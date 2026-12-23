@@ -183,4 +183,42 @@ TEST_SUITE("pretty printer") {
 		REQUIRE( first != std::string::npos );
 		CHECK( out.find("ex ", first + 1) != std::string::npos );
 	}
+
+	// Each level names the one before twice, so written out the formula has over a
+	// million nodes; its text names each level once.
+	TEST_CASE("a formula with repeated parts prints as definitions") {
+		auto zero = [](const std::string& name) {
+			return tau::build_bf_eq_0(tau::get(tau::bf,
+				build_variable<node_t>(name, sbf_type_id<node_t>())));
+		};
+		// a stream keeps its step in a definition
+		tref fm = tau::build_wff_and(zero("x"), tau::build_bf_eq_0(
+			tau::build_out_var_at_t(build_var_name<node_t>("o1"),
+				sbf_type_id<node_t>())));
+		for (int i = 0; i < 20; ++i) {
+			const std::string n = std::to_string(i);
+			fm = tau::build_wff_or(tau::build_wff_and(fm, zero("y" + n)),
+				tau::build_wff_and(fm, zero("z" + n)));
+		}
+		const std::string text = tau::get(fm).to_str();
+		CHECK( text.starts_with("part1(") );
+		CHECK( text.size() < 100000 );
+		tau::get_options opts = { .reget_with_hooks = false };
+		CHECK( text.find("::") == std::string::npos );
+		CHECK( text.find("untyped") == std::string::npos );
+		CHECK( text.find("o1[t]") != std::string::npos );
+		CHECK( text.find("o1[arg") == std::string::npos );
+		CHECK( tau::get(text + ".", opts).value_or(nullptr) != nullptr );
+		// beside a read of an earlier step a definition reads no stream
+		const std::string back = tau::get(tau::build_wff_and(fm,
+			tau::build_bf_eq_0(tau::build_out_var_at_t_minus(
+				build_var_name<node_t>("o1"), 1,
+				sbf_type_id<node_t>())))).to_str();
+		CHECK( back.starts_with("part1(") );
+		CHECK( back.find("o1[t-1]") != std::string::npos );
+		const size_t main = back.rfind("). ");
+		REQUIRE( main != std::string::npos );
+		CHECK( back.substr(0, main).find("o1[t") == std::string::npos );
+		CHECK( tau::get(back + ".", opts).value_or(nullptr) != nullptr );
+	}
 }

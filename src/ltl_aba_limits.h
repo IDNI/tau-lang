@@ -784,6 +784,25 @@ inline thread_local bool open_reads_say_nothing = false;
 /// their deepest lookback on.
 inline thread_local size_t early_steps_written = 0;
 
+/// The deepest lookback beside the formula that a start at step 0
+/// (start_reads_at_zero) reads: the first steps are written out up to it, also
+/// for a formula that reads less far back itself. The values of an expression
+/// are decided as one formula, whose clauses start at the deepest lookback of
+/// all of them.
+inline thread_local int32_t start_lookback_beside = 0;
+
+/// Sets start_lookback_beside for its lifetime.
+struct start_lookback_beside_scope {
+	const int32_t saved = start_lookback_beside;
+	explicit start_lookback_beside_scope(int32_t k) {
+		start_lookback_beside = k;
+	}
+	~start_lookback_beside_scope() { start_lookback_beside = saved; }
+	start_lookback_beside_scope(const start_lookback_beside_scope&) = delete;
+	start_lookback_beside_scope& operator=(
+		const start_lookback_beside_scope&) = delete;
+};
+
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {
 	bool saved = start_reads_at_zero_on;

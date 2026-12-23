@@ -438,6 +438,8 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  *   one that reads an output of a step before: the body is asked there
  *   where the values played let it hold with the update.
  * Where neither names a step from @p start_time on, the body stays as it is.
+ * The more steps are cut, the more has to be decided of the result: a caller
+ * that could not decide it asks again without the steps only the body names.
  * @tparam node Tree node type.
  * @param written A non-temporal formula, the running always body.
  * @param update A non-temporal formula, the always body of the update, with
@@ -452,13 +454,17 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  * @param waits Set to true, when given, where @p next_plays made that
  * difference at a step: the result then has no solution at some steps by
  * intent, and need not hold at every step.
+ * @param own_steps When given, false leaves @p written as it is where the update
+ * names no step. Set to whether the result gives way at steps cut only because
+ * the body names them.
  * @return @p written, or `body || c` with c the steps where it is not asked and
  * body what pwr_fixed_at_their_step gives; an error when a normalization fails.
  */
 template <NodeType node>
 result<tref> pwr_free_where_named(tref written, tref update,
 	const int_t start_time, const bool by_played = false,
-	const bool next_plays = false, bool* waits = nullptr)
+	const bool next_plays = false, bool* waits = nullptr,
+	bool* own_steps = nullptr)
 {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
@@ -496,7 +502,11 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			&& get_io_time_point<node>(v) >= start_time)
 				points.insert(get_io_time_point<node>(v));
 	cut_at_constraints(update);
+	const bool update_names = !points.empty() || !cuts.empty();
+	if (!update_names && own_steps && !*own_steps)
+		return r.with_value(written);
 	cut_at_constraints(body);
+	if (own_steps) *own_steps = !update_names && !cuts.empty();
 	if (points.empty() && cuts.empty()) return r.with_value(written);
 	for (int_t p : points) cut(static_cast<size_t>(p)),
 		cut(static_cast<size_t>(p) + 1);
@@ -610,6 +620,7 @@ result<tref> pwr_free_where_named(tref written, tref update,
 				build_wff_neg<node>(holds));
 		freed = freed ? build_wff_or<node>(freed, where) : where;
 	}
+	if (!freed && own_steps) *own_steps = false;
 	return r.with_value(freed ? build_wff_or<node>(body, freed) : written);
 }
 

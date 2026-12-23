@@ -1342,7 +1342,7 @@ specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
 `o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
-`x' = 0`. A constant as written keeps one start for the always
+`x' = 0`. Over finite traces a constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
 its clauses (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
@@ -3747,7 +3747,8 @@ own.
 | `isnan(x)`, `isinf`, `isfinite`, `iszero`, `isnormal`, `issubnormal`, `signbit` | the class of `x`: formulas |
 | `bits(x)`, `frombits(b)`, `frombits(b):f32`      | the bits of `x` as a `bv[e+p]`, and the value of given bits |
 
-The names are reserved with these numbers of operands. An operation whose result
+A function you define with one of these names and as many operands wins over
+the operation (see [Reserved symbols](#reserved-symbols)). An operation whose result
 is no number gives the one NaN `{nan}`, on every machine; there are no flags and
 no traps. `x / 0` is an infinity or `{nan}`, never an error. There is no `%`
 (write `rem`) and no shift.
@@ -6210,7 +6211,7 @@ What became of an update has four answers. A program that uses Tau as a library 
 |---|---|
 | `none` | no update was given |
 | `applied` | the running specification changed; its revision number is one higher |
-| `unchanged` | the running specification already implied the update; the revision number stays |
+| `unchanged` | the running specification already implied the update, after every past; the revision number stays |
 | `refused` | the update is not in force, and nothing changed; the reason says why |
 
 An update given twice is `applied` the first time and `unchanged` the second. `unchanged` is
@@ -6322,6 +6323,51 @@ form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two 
 the two outputs are equal, and an update of `o1` leaves the rule of `o8`. So is `o8[t] = i2[t]`
 beside `i2[t] != 0 -> o1[t] = 1`. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
+
+   **Rules that give outputs their values** need no alternatives. A rule is `condition -> output =
+   term`, where the condition and the term read inputs, earlier steps and time constraints, however it
+   is written: `G (i2[t] = 1 -> o1[t] = i3[t])`, `G (i2[t] != 1 || o1[t] = i3[t])` and two outputs in
+   one clause, `G (i2[t] = 1 -> (o1[t] = 0 && o2[t] = 1))`, which is a rule for each. When `update` is
+   made of such rules and so are the parts it shares an output with, each output is a part of its own
+   that keeps its rules in order. At a step the newest rule whose condition holds gives the output its
+   value, and where the condition of none holds the output is free. With `o1 = 0` running, the updates
+   `i2 = 1 -> o1 = 1`, `i2 = 2 -> o1 = 2` and `i2 = 1 -> o1 = 3` play 3 where `i2` is 1, 2 where it is 2
+   and 0 elsewhere. An update of `o1` leaves the rules of every other output, those of the same clause
+   and those that read earlier values of `o1` included. The revised specification writes each rule once.
+
+   **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
+   in order in the same way, also where they read earlier steps. At a step each is revised by the next one: both hold where they can hold together;
+   where they cannot, the newer holds and as few outputs as possible change against what the older
+   allowed. With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
+   `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. An output stays also where the
+   rule that gave it its value is about both: with `o1` and `o2` never 1 together running, and `o1 = 1` where
+   both `i1` and `i2` ask, the update "where both ask, `o2 = 1`" leaves `o1 = 1`, so both are 1 there. Say in the
+   update again that they are never 1 together, or keep updates from breaking it in the rule of `u`.
+
+   A rule or a choice that fits what came after it at a step is played at that step, also when it
+   cannot fit at every later one: with `o1[0]:bv[3] = 0` and `o1[t] = o1[t-1] + 1` running, the update
+   `o1[t] != 5` plays 0, 1, 2, 3, 4, and gives the counting up at the one step where it would be 5. The
+   next step counts on from the value played there. The revised specification is
+   printed as definitions, one or two for each update, that speak of each other and read back:
+
+   ```
+   r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2])
+   ```
+
+   `r2` says: not 0, and what `r1` asks unless nothing meets both. Where the
+   specification reads an earlier step, each value read is an argument: `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)`
+   is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. There a definition with a time constraint is printed, but
+   refused as input (see [Lookback initialization](#lookback-initialization)). An update that gives every output of
+   the choice its value at every step ends it.
+
+   A statement about fixed steps, such as `o1[2] = 3` or `o1[2] = i1[1]`, is a rule for that step:
+   `o1` is 3 there, and what ran before gives the other steps their values.
+
+   The steps below revise everything else: an update or a part that has `F` statements, asks something
+   of the inputs alone, names an uninterpreted constant, or has streams of type `tau`;
+   and an update after which a program can keep every rule at every step by what it chooses at an
+   earlier one, since that program is the one to run. The option `revision-by-rules` turns all
+   of this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
@@ -6333,7 +6379,10 @@ running specification is taken before one that makes a part of it give way. When
 chosen has no program from the values already played, the other operands are asked before anything
 weaker.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+   - If the `G` parts of the alternatives already imply the clause after every past, the part stays
+     unchanged. A past counts also when this run has not reached it: with `o1[t]:sbf = 1` running,
+     `o1[t]:sbf = o1[t-1]:sbf` is no repetition, since after a step with `o1 = 0` it asks for 0. It is
+     the newer rule from then on, so an update that sets `o1` to 0 for one step leaves it at 0.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
@@ -6515,7 +6564,7 @@ same way.
 
 A part the revision keeps plays on as if there had been no update: its clauses, its time constraints
 and its goals read the clock and the values of the run as before. An update that every part it
-touches already implies, and that adds no part, leaves the specification as it is, so
+touches already implies after every past, and that adds no part, leaves the specification as it is, so
 `[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on,
 leaves a counter of it counting. (Without the guard, `this[0]` still holds a start such as
 `o1[0]:bv[4] = 0`. As an update this is a demand on its own first step, `o1[1] = 0`, and the counter
@@ -6632,13 +6681,17 @@ user-defined function of the same name. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
 [Floating point](#floating-point), are not reserved: a function you define with
 such a name and as many arguments as the call has is what the call means, as in
-`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
+predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
+give it another name.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
-`alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
+exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
+name that starts with none of these words.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
@@ -6738,6 +6791,7 @@ over the variable:
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
+|     --revision-by-rules       | keep updates that look at no later step in order and revise one by the next at each step (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -7119,6 +7173,13 @@ decision kept across steps, instead of as a whole. It is on by default.
 semantic revision it enabled is removed, and the default fast-mode pointwise
 revision revises. Setting it on prints a one-time warning. It is off by
 default.
+
+* `revision-by-rules`: Can be on/off. An update made of rules that give outputs
+their values, over such rules, is kept as rules, the newest that speaks first, and
+one that leaves an output a choice is revised by the next one at each step (see
+[Pointwise revision details](#pointwise-revision-details)), so the specification
+grows by the text of the update. Off, the alternatives of the revision are written
+out for every update. It is on by default.
 
 * `step-definitional-propagation`: Can be on/off. Before the paths of a step
 are enumerated, normalizes the step formula once, substitutes every top-level

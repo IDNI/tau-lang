@@ -1,7 +1,8 @@
 # Revising a running specification
 
 Code: `interpreter::update`, `plan_update`, `pointwise_revision`,
-`plan_data_game_update` in `src/interpreter.tmpl.h`; `src/pointwise_revision.h` for
+`plan_data_game_update` in `src/interpreter.tmpl.h`; `src/output_rules.h` for updates
+made of rules, `src/output_choices.h` for those that leave a choice; `src/pointwise_revision.h` for
 nested temporal operators; the data of a run in `src/interpreter.h`
 (`run_revision`). The user's view, with every case, is in the README, [Pointwise
 revision](../../README.md#pointwise-revision).
@@ -89,6 +90,118 @@ after it, "psi where phi alone had an answer", plays there too, and what an earl
 asked is lost at a step where all three fit. When all entries read
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
+
+**Rules that give outputs their values are kept as rules** (`plan_by_rules_`,
+`output_rules.h`). Let the body `B` of a part have an answer after every past and for every
+input, and let the update `U` say, where a condition `c` on the inputs and the past holds,
+which value each output of the part has. Then the operator is
+
+    c ? U : B
+
+Where `c` holds, `U` leaves one answer: `B` agrees with it, or gives way. Where it does
+not hold `U` asks nothing and `B` has an answer. The result has an answer after every past
+again, so the next update meets the same case, and nothing has to be eliminated or looked
+ahead for. Written out for a list of updates it is the newest rule whose condition holds,
+else the next older one, and each rule is in the formula once: a thousand updates are a
+formula of a thousand rules. The way of the alternatives writes for the same updates which
+of them hold together, which doubles with each.
+
+A run keeps the list beside the formula (`rule_parts_`), and a step looks the rule up
+instead of solving the formula. The formula stays where every other part has its own, in
+`original_spec` and `ubt_ctn`: the printed specification, `this`, a later update of
+another form and the game read it there and know nothing of the list. The list is found by
+the formula, so a part that is rebuilt in another way has none.
+
+The rules are read from the meaning of the clauses and not from their text: a disjunction
+is read as conditions and what is asked under them, and a clause about two outputs as a
+rule for each. So each output is a part of its own, and an update takes away nothing it does
+not speak of. The alternatives lose the rule of `o7` in `c -> (o5 = 1 && o7 = 1)` to an update
+of `o5`, and keep it when the clause is written as two.
+
+A clause that reads an output of the step beside the one it is about is read with the value
+that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` beside
+`o3[t] = o3[t-1] + 1` is the rule `o3[t-1] + 1 = 3 -> o5[t] = 0`. The two texts have the same programs,
+so an update must do the same to both. A later update of `o3` therefore leaves the rule of
+`o5` as it is, with the counter it was written about.
+
+Outputs of two values that several statements bind together, such as "not both, and one of
+them when somebody asks", are read by meaning (`two_valued_group`): an output is 1 where
+some values of the others go with 1 and none with 0. That is kept when it says all the
+statements say, which one question decides; otherwise they stay a choice.
+
+A statement about fixed steps is asked at the last of them (`fixed_steps_as_lookback`):
+`o1[4] = i1[2]` is `[t = 4] -> o1[t] = i1[t-2]`. Steps that are played are read from the run. So an
+exception for one step is one more rule, and an initial value is over once it is played.
+
+An update that gives an output a value at every step leaves nothing of what ran for it. A
+part that went the way of the alternatives is dropped then, when the update does so for
+every output the part names, and the outputs are kept as rules from there on.
+
+A statement that asks nothing any more, as one about steps that are over, is left out when
+the rules are read, and conditions are compared at the steps that are still to come.
+
+A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
+says nothing new leaves the revision number alone and the list as long as it was. A rule
+that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
+it that is still in the list gives the value, and else the output is free.
+
+**Updates that leave a choice are revised at the step** (`output_choices.h`,
+`choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But each update has
+an answer after every past, so no choice at a step leaves a later one without an answer, and
+the operator can be applied when the inputs and the past are known. A group of outputs keeps
+its updates in order, and a step folds them, oldest first: with `T` what is left so far and
+`U` the next update, the answers are those of both where there are any, and else
+
+    the answers of U that differ from some answer of T in as few outputs as possible
+
+where few is meant by inclusion (`revise_choice_`). For a group of one output that is `U` alone,
+as for the alternatives. For more it keeps what the alternatives lose: they drop all that
+the group had, this only the outputs that have to change, so an output an update does not speak
+of stays. It also makes the grouping harmless: revising two groups that share nothing as
+one gives the same as each by itself, so a clause that joins two groups puts their lists one
+after the other, and how the clauses are worded has no influence.
+
+What a program chooses at a step can still decide whether an older rule fits at a later
+one, when that rule reads the output. The operator does not look for it: a rule is
+played at each step where it fits, and given up where it does not. Only when a program
+keeps the update and every rule for good is it that program that has to run, since then
+nothing gives way at all. `plan_by_rules_` asks this once for an update
+(`alternative_plays_`), and only when a rule that can give way reads, through however
+many others, an output of which a program that keeps everything has a choice at some
+step (`two_values`). A counter beside a value it must not take is none: asked for good,
+the question would count up to that value. With the answer yes the update goes the way
+of the alternatives, which looks ahead.
+
+Two updates of one output that take turns do not make the list longer: A, B, A, B leaves what
+B, A, B does. Longer turns, or two outputs, have no
+such short form: which older update still counts depends on all of them.
+
+A step asks one small question for each update from the last one that leaves a single answer
+on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the
+step before asks nothing.
+
+The part has one formula here too (`output_choices::written_out`), for `this`, the game and
+an update of another form. It names what was allowed before twice for each update. As a tree
+that is shared and has a bounded number of nodes for each update; as text it would double,
+so the text is written as definitions that speak of each other
+(`output_choices::definitions`), which read back. Beside a read of an earlier step a definition that
+reads a stream by itself does not, so there each value read is an argument, in both kinds of
+text. One that holds a time constraint is still refused as input there. The specification of a run is printed by
+`text_with_choices_`. Any other text that contains the formula, such as a message or a
+value of `this` (`tree::to_str`), writes the parts that occur more than once as definitions
+as soon as the formula written out would have more than 200,000 nodes.
+
+Alternatives considered: the formula of the group simplified after each update. It is as
+short as the function in force, but finding it asks for every value of the inputs, which a
+step does not need. And a whole group that gives way: cheaper by the search for the outputs
+to change, but then `o4` is lost in the README's example.
+
+What does not have this form goes the way of the alternatives, inside the same run. One
+case only looks as if it had: a rule that reads the earlier values of an output that is
+free at some step. What the program chooses there can decide whether a rule of the run
+holds with the update later, and the operator asks for the choice that keeps it. Where
+the rules that read outputs never disagree (`output_rules::agree`) nothing gives way, and
+the rules stay rules.
 
 A run that hands a part to the game has to give one formula for its list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
@@ -195,11 +308,37 @@ leaves the revision number alone.
   that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
+- No clause of a choice reads an earlier step of an output that is free at some step, one
+  of its own group least of all: the choice of a step would then decide whether a later
+  step can keep a rule, and folding at the step would be wrong. The same for a rule that
+  can give way.
+- The list of rules of a part and its formula say the same. A step that plays the list and a
+  reader of the formula would else follow two specifications.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
   played in its place, and the run says that it could not decide.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
+- It must also hold after every past, and so must the one whether the revised part is the
+  same as before (`compared_after_every_past`). Two rules are the same only when they ask
+  the same after each past, also one the run does not reach: a later update can make it
+  reach one. `o1[t] = o1[t-1]` follows from `o1[t] = 1` along each trace, yet with it in
+  force a later `o1 = 0` for one step stays, and without it o1 is 1 again. Both texts are
+  therefore asked from a step on that an output of the question chooses; the steps before
+  it are any past. That is one decision, for all types of values alike. Asking each step
+  by itself with the steps before it open is cheaper, but it takes a rule that asks the
+  same one step later (`o1[t-1] = 1`) for another one, and past operators read all steps.
+- Both questions are about the steps from the update on. A part keeps the clocks of earlier
+  revisions: `o8[t] = 0 && ([t >= 3] || [t = 2])` holds on no trace from step 0, so asked from
+  there it implied every update, and the next one was lost. Both sides are moved to a
+  clock that starts at the update. Written as a guard, `[t < 4000] ||`, the late start is the
+  same question, but it takes a flag at each step up to it, too many at a late step. A
+  fixed step the run has played becomes a free value: moved along, `o8[2] = 0` would speak
+  of a step to come.
+- An alternative plays no step at which its time constraints are false. A list can hold one
+  that is over (`o1[t] = o1[t-1] && [t <= 0]`). What it asks is left out only where a
+  value it reads is missing (an input never read, a step the run no longer keeps, one
+  before step 0), not where it is false.
 - A clause of an alternative that reads only steps before the revision is a condition on
   that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
   (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
@@ -211,6 +350,11 @@ leaves the revision number alone.
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they
   let the run off a rule by a value it has yet to choose.
+  In a list of alternatives both the alternative and "psi where phi alone had an answer" are
+  written so. With `o1[3] = 1` as given, the second asks for it instead of saying where phi has
+  an answer: with `o1[3] = 1` and then the rule `o1[t] = i1[t-1]` in force, an update of step 4
+  alone made step 3 play 1 against the rule. Written so in the second only, phi is over once
+  step 3 has played another value, while the second still says that it has an answer.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 
@@ -221,6 +365,9 @@ leaves the revision number alone.
   although the two agree at three steps of four.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
+- The steps the running rules name are cut as well, which gives a form with more cases. Where
+  that form cannot be decided, the clause is planned again without those steps
+  (`plan_update`), so a rule can give way at more steps than it has to.
 - A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
   `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
 - A lookback in an update that reaches a step the run no longer keeps, or an input the

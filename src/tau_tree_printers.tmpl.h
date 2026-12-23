@@ -11,6 +11,7 @@
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <unordered_map>
@@ -318,7 +319,7 @@ std::ostream& print(std::ostream& os, const rewriter::rules& rs) {
 template <NodeType node>
 std::ostream& print(std::ostream& os, const rr<node>& rr_) {
 	print<node>(os, rr_.rec_relations);
-	if (rr_.main) os << tree<node>::get(rr_.main);
+	if (rr_.main) os << tree<node>::get(rr_.main).to_str();
 	return os;
 }
 
@@ -460,11 +461,125 @@ std::ostream& tree<node>::print_tree(std::ostream& os, size_t s) const {
 	return os;
 }
 
+// The text of the formula @p fm in two parts, to be read one after the other:
+// definitions, and @p fm itself over them. The definitions are the statements
+// that occur in it more than once, each over its variables: `part1(arg1:bv[1]) :=
+// (...). ... `. It reads back as @p fm, unless @p fm reads earlier steps and a
+// definition holds a time constraint. A formula is a tree whose equal parts are
+// one, and written out in place they can double its text with every level. With
+// @p back, @p fm stands beside a formula that reads an earlier step.
+template <NodeType node>
+std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
+	using tau = tree<node>;
+	// past this size the parts a formula repeats make its text
+	constexpr size_t repeats = 200000;
+	// a call left in it is one of a quantified function, no matter of a part
+	if (!tau::get(fm).is(tau::wff)
+		|| log_unfolded_size<node>(fm, repeats) <= repeats
+		|| tau::get(fm).find_top(is<node, tau::ref>))
+	{
+		std::stringstream plain;
+		return tau::get(fm).print(plain), std::pair{ std::string(),
+			plain.str() };
+	}
+	// A node is one with what stands beside it: a part is the same wherever it
+	// stands only without that.
+	auto alone = [](tref n) { return tau::trim_right_sibling(n); };
+	// every node once, the parts of one before it
+	std::vector<tref> order;
+	std::unordered_map<tref, size_t> uses;
+	std::vector<std::pair<tref, bool>> open{ { alone(fm), false } };
+	while (!open.empty()) {
+		auto [n, parts_done] = open.back();
+		open.pop_back();
+		if (parts_done) { order.push_back(n); continue; }
+		if (uses[n]++) continue;
+		open.emplace_back(n, true);
+		for (tref c : tau::get(n).children())
+			open.emplace_back(alone(c), false);
+	}
+	std::unordered_map<tref, size_t> size;
+	// the variables free in a node, by name and type
+	using variables = std::map<std::pair<std::string, size_t>, tref>;
+	std::unordered_map<tref, variables> free_in;
+	auto key = [](tref v) { return std::pair{ get_var_name<node>(v),
+		tau::get(v).get_ba_type() }; };
+	std::set<std::string> taken;
+	// Beside a read of an earlier step a definition cannot read a stream by
+	// itself: its value is an argument there.
+	auto is_stream = [](tref n) {
+		return is_child<node, tau::io_var>(n) && !is_io_initial<node>(n); };
+	back = back || tau::get(fm).find_top([&](tref n) {
+		return is_stream(n) && get_io_var_shift<node>(n) != 0; }) != nullptr;
+	subtree_map<node, tref> named;
+	std::stringstream ss;
+	for (tref n : order) {
+		const auto& t = tau::get(n);
+		variables& vars = free_in[n];
+		size[n] = 1;
+		if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+		{
+			vars.emplace(key(n), n);
+			taken.insert(get_var_name<node>(n));
+		}
+		// the step a stream is read at stays as it is: `o1[t]` in a definition
+		// is the stream at the step it is called at
+		const bool stream = t.child_is(tau::io_var);
+		if (stream && back && is_stream(n)) {
+			std::stringstream text;
+			t.print(text);
+			vars.emplace(std::pair{ text.str(), t.get_ba_type() }, n);
+		}
+		for (tref with_next : t.children()) {
+			const tref c = alone(with_next);
+			// a count past this says no more, and must not run over
+			size[n] = std::min<size_t>(size[n] + size[c], 1000000);
+			if (stream) continue;
+			const variables& of = free_in[c];
+			vars.insert(of.begin(), of.end());
+		}
+		if (is_logical_or_functional_quant<node>(n))
+			vars.erase(key(t.first()));
+		// a short part is written where it stands
+		if (n == alone(fm) || !t.is(tau::wff) || uses[n] < 2 || size[n] < 40)
+			continue;
+		const std::string name = "part" + std::to_string(named.size() + 1);
+		// The printer names a bound variable anew in every text, so the
+		// definition gets names of its own.
+		trefs args;
+		subtree_map<node, tref> own;
+		size_t k = 0;
+		ss << name << "(";
+		for (const auto& [typed, v] : vars) {
+			std::string arg;
+			do arg = "arg" + std::to_string(++k);
+			while (taken.contains(arg));
+			const size_t type = typed.second;
+			ss << (args.empty() ? "" : ", ") << arg;
+			// `:bv[1]`
+			if (auto type_name = get_ba_type_name<node>(type);
+				type && type_name.has_value()) ss << type_name.value();
+			args.push_back(tau::get(tau::bf, v));
+			own.emplace(v, build_variable<node>(arg, type));
+		}
+		tref body = rewriter::replace<node>(
+			rewriter::replace<node>(n, named), own);
+		tau::get(body).print(ss << ") := (") << "). ";
+		named.emplace(n, tau::get(tau::wff, tau::get(tau::wff_ref,
+			build_ref<node>(name, args))));
+		size[n] = 1 + args.size();
+	}
+	std::stringstream main;
+	tau::get(rewriter::replace<node>(fm, named)).print(main);
+	return { ss.str(), main.str() };
+}
+
 /** @internal @copydoc tree::to_str @endinternal */
 template <NodeType node>
 std::string tree<node>::to_str() const {
-	std::stringstream ss;
-	return print(ss), ss.str();
+	auto [definitions, text] = shared_to_str<node>(get());
+	return definitions + text;
 }
 
 /** @internal @copydoc tree::tree_to_str @endinternal */

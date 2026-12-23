@@ -3002,6 +3002,11 @@ result<bool> missing_temp_quants(tref fm) {
 	return missing_temp_quants_written_out<node>(expanded ? expanded : fm);
 }
 
+/// While a text is typed, its tree, after those of the texts it stands in. A
+/// constant of type tau in it is read and checked on its own meanwhile, and calls
+/// the definitions they state (expand_enclosing_definitions).
+inline thread_local trefs texts_around{};
+
 // The calls that bring no time t of their own: no definition such a call can
 // reach, by name, reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas
@@ -3009,8 +3014,8 @@ result<bool> missing_temp_quants(tref fm) {
 // bodies all the same: that of a function, as `o1[0] = k(1)` with `k(x) := x'`,
 // and that of a fixpoint, which has no finite text: with `h[n](x) := H (o1[t] =
 // x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does. Every
-// definition of a name counts, those fm states and those of the session,
-// whichever is in force. A definition without an index that calls itself again
+// definition of a name counts, those fm states, those of the texts around it and
+// those of the session, whichever is in force. A definition without an index that calls itself again
 // under a temporal operator, `p() := F (o1[t] = 1) && G (p())`, has no such
 // meaning: written out it grows without end, so its call is none of these.
 template <NodeType node>
@@ -3020,9 +3025,13 @@ struct timeless_calls {
 		auto add = [&](tref head, tref body) {
 			if (tref h = unwrap_to_ref<node>(head); h)
 				bodies[get_rr_sig<node>(h).name].push_back(body); };
-		for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-			for (const auto& [head, body] : get_rec_relations<node>(d))
-				add(head->get(), body->get());
+		trefs texts = texts_around;
+		texts.push_back(fm);
+		for (tref text : texts) for (tref d : tau::get(text).select_all(
+			is<node, tau::rec_relation>))
+				for (const auto& [head, body]
+					: get_rec_relations<node>(d))
+						add(head->get(), body->get());
 		for (const auto& [head, body]
 			: definitions<node>::instance().get_sym_defs())
 				add(head->get(), body->get());
@@ -5063,13 +5072,73 @@ tref delay_plain_always_alone(tref fm) {
 	return all;
 }
 
+// Whether @p fm holds a past operator.
+template <NodeType node>
+static bool holds_past_operator(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically); }) != nullptr;
+}
+
+// The temporal statement @p s read @p k steps later and asked from the step on that
+// was its step 0: `G p` as `G ([t < k] || p')`, `F p` as `F (p' && [t >= k])` and
+// `a U b` as `([t < k] || a') U (b' && [t >= k])`. It says what @p s says from step 0
+// on, whichever of the steps up to k it is asked from. nullptr where it holds a past
+// operator, which would range over the steps the delay adds.
+template <NodeType node>
+static tref statement_later(tref s, int_t k) {
+	using tau = tree<node>;
+	if (holds_past_operator<node>(s)) return nullptr;
+	tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
+	tref before = tau::build_wff_ctn_lt(v,
+		tau::get_num(static_cast<size_t>(k)));
+	auto kept = [&](tref x) { return tau::build_wff_or(before,
+		delay_part<node>(x, k)); };
+	auto met = [&](tref x) { return tau::build_wff_and(
+		tau::build_wff_neg(before), delay_part<node>(x, k)); };
+	const auto& t = tau::get(s);
+	if (t.child_is(tau::wff_always))
+		return tau::build_wff_always(kept(t[0].first()));
+	if (t.child_is(tau::wff_sometimes))
+		return tau::build_wff_sometimes(met(t[0].first()));
+	if (t.child_is(tau::wff_until))
+		return tau::build_wff_until(kept(t[0].first()), met(t[0].second()));
+	if (t.child_is(tau::wff_weak_until))
+		return tau::build_wff_weak_until(kept(t[0].first()),
+			met(t[0].second()));
+	if (t.child_is(tau::wff_release))
+		return tau::build_wff_release(met(t[0].first()), kept(t[0].second()));
+	return nullptr;
+}
+
+// The formula @p fm with each of its outermost temporal statements that looks back
+// less than @p depth steps read later (statement_later), so that all of them look
+// back as far: a clause that starts there asks each what it asks from step 0 on.
+// nullptr with a past operator, which is asked at the start of its clause.
+template <NodeType node>
+tref statements_looking_back(tref fm, int_t depth) {
+	using tau = tree<node>;
+	if (holds_past_operator<node>(fm)) return nullptr;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> later;
+	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
+		const int_t k = depth - zero_lookback<node>(s);
+		if (k <= 0) continue;
+		tref x = statement_later<node>(s, k);
+		if (!x) return nullptr;
+		later.emplace(s, x);
+	}
+	return later.empty() ? fm : rewriter::replace<node>(fm, later);
+}
+
 // The clause @p c with each of its outermost temporal statements that reads ahead
-// read later by as many steps as it does itself, and asked from the step on that
-// was its step 0: `G (p[t] -> F q[t+1])` as `G ([t < 1] || (p[t-1] -> F q[t]))`, and
-// `a U b` as `([t < k] || a') U (b' && [t >= k])`. Each says what it said, so it can
-// stand under any connective. nullptr where a statement that reads ahead holds a
-// past operator, which would range over the steps the delay adds, or where
-// something outside the statements reads ahead.
+// read later by as many steps as it does itself: `G (p[t] -> F q[t+1])` as
+// `G ([t < 1] || (p[t-1] -> F q[t]))` (statement_later). Each says what it said, so
+// it can stand under any connective. nullptr where a statement that reads ahead
+// holds a past operator, or where something outside the statements reads ahead.
 template <NodeType node>
 static tref delay_statements_alone(tref c) {
 	using tau = tree<node>;
@@ -5080,34 +5149,9 @@ static tref delay_statements_alone(tref c) {
 		gone.emplace(s, tau::_T());
 		const int_t k = max_forward_offset<node>(s);
 		if (k == 0) continue;
-		if (tau::get(s).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger)
-				|| t.child_is(tau::wff_once)
-				|| t.child_is(tau::wff_historically); })) return nullptr;
-		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
-		tref before = tau::build_wff_ctn_lt(v,
-			tau::get_num(static_cast<size_t>(k)));
-		auto kept = [&](tref x) { return tau::build_wff_or(before,
-			delay_part<node>(x, k)); };
-		auto met = [&](tref x) { return tau::build_wff_and(
-			tau::build_wff_neg(before), delay_part<node>(x, k)); };
-		const auto& t = tau::get(s);
-		if (t.child_is(tau::wff_always))
-			later.emplace(s, tau::build_wff_always(kept(t[0].first())));
-		else if (t.child_is(tau::wff_sometimes))
-			later.emplace(s, tau::build_wff_sometimes(met(t[0].first())));
-		else if (t.child_is(tau::wff_until))
-			later.emplace(s, tau::build_wff_until(
-				kept(t[0].first()), met(t[0].second())));
-		else if (t.child_is(tau::wff_weak_until))
-			later.emplace(s, tau::build_wff_weak_until(
-				kept(t[0].first()), met(t[0].second())));
-		else if (t.child_is(tau::wff_release))
-			later.emplace(s, tau::build_wff_release(
-				met(t[0].first()), kept(t[0].second())));
-		else return nullptr;
+		tref x = statement_later<node>(s, k);
+		if (!x) return nullptr;
+		later.emplace(s, x);
 	}
 	if (max_forward_offset<node>(rewriter::replace<node>(c, gone)) > 0)
 		return nullptr;
@@ -6868,7 +6912,8 @@ template <NodeType node>
 static bool zero_moves_a_body(tref fm, const call_definitions<node>& stated) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::ref>)) return false;
-	const bool back = zero_lookback<node>(fm) > 0;
+	const bool back = zero_lookback<node>(fm) > 0
+		|| start_lookback_beside > 0;
 	call_definitions<node> all = stated;
 	for (const auto& d : stated_and_registered_definitions<node>(fm))
 		all.push_back(d);
@@ -6957,7 +7002,8 @@ result<tref> start_reads_at_zero(tref fm,
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
 	// count (the streams the body reads do, below).
-	const int_t K = zero_lookback<node>(fm);
+	const int_t K = std::max(zero_lookback<node>(fm),
+		static_cast<int_t>(start_lookback_beside));
 	// The calls such a formula could have written out are
 	// (zero_write_out_calls): what is left here has none (a recursion that
 	// does not end, a fixpoint call).

@@ -673,7 +673,9 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// a hidden stream or a hidden choice of a compiled union or
 	// complement is reported as interpreter::current_spec reports it, as
 	// written: never a hidden name.
-	if (i.spec_reads_hidden()) return i.current_spec();
+	// So is one that keeps updates as choices: their definitions.
+	if (i.spec_reads_hidden() || i.spec_has_choices())
+		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(fm);
@@ -723,7 +725,8 @@ const update_result& api<node>::last_update(const interpreter<node>& i) {
 }
 
 // Whether a statement of @p rule constrains input streams alone: no program
-// chooses them, so none keeps the rule.
+// chooses them, so none keeps the rule. An output counts at whatever step it is
+// read: `o5[t] = i7[t+1]` is delayed to `o5[t-1] = i7[t]`, which speaks of o5.
 template <NodeType node>
 bool constrains_inputs_alone(tref rule) {
 	using tau = tree<node>;
@@ -733,7 +736,9 @@ bool constrains_inputs_alone(tref rule) {
 		return !tau::get(c).equals_T()
 			&& tau::get(c).find_top(is_child<node, tau::io_var>)
 			&& !tau::get(c).find_top(is_uconst<node>)
-			&& select_output_vars<node>(c).empty();
+			&& !tau::get(c).find_top([](tref n) {
+				return is_child<node, tau::io_var>(n)
+					&& tau::get(n).is_output_variable(); });
 	};
 	for (tref s : statements) {
 		trefs parts;
