@@ -17214,6 +17214,36 @@ result<assignment<node>> interpreter<node>::solution_with_max_update(
 	return ::idni::tau_lang::solution_with_max_update<node>(spec, time_point);
 }
 
+// The formula @p fm with each value of type tau that was typed as the term `1` or
+// `0` (tau_ba::term_constant) as the constant 1 or 0 of the tree. Such a value
+// prints back as it was typed, and is another element than `T` or `F`, which it
+// equals.
+template <NodeType node>
+tref typed_constants_as_bare(tref fm) {
+	using tau = tree<node>;
+	if constexpr (!pack_has_tau_ba_v<node>) return fm;
+	else {
+		subtree_map<node, tref> bare;
+		for (tref b : tau::get(fm).select_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child() && t[0].is_ba_constant()
+				&& t[0].get_ba_constant_id() != 0; }))
+			std::visit([&](const auto& x) {
+				using BA = std::decay_t<decltype(x)>;
+				if constexpr (is_tau_ba_v<BA>) {
+					if (!x.term || !x.term->get()) return;
+					const auto& t = tau::get(x.term->get());
+					const size_t type = tau::get(b).get_ba_type();
+					if (t.child_is(tau::bf_t))
+						bare.emplace(b, tau::_1(type));
+					else if (t.child_is(tau::bf_f))
+						bare.emplace(b, tau::_0(type));
+				}
+			}, tau::get(b)[0].get_ba_constant());
+		return bare.empty() ? fm : rewriter::replace<node>(fm, bare);
+	}
+}
+
 /** @internal @copydoc solution_with_max_update(tref, int_t) @endinternal */
 template <NodeType node>
 result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
@@ -17233,6 +17263,20 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		return n == u;
 	};
 	auto sc = r.open("solution_with_max_update");
+	// The solver found no solution for `{ 0 } = x ^ { 1 } && y' = { 1 }` with the
+	// values typed as 1 and 0, which has one: a refutation of a formula with
+	// such values is asked again with the constants themselves, and the
+	// second answer counts, a failure to decide as well.
+	auto solved = [&options](tref f) {
+		auto found = solve<node>(f, options);
+		if (found.has_value() || !report_refutes(found.report()))
+			return found;
+		const tref bare = typed_constants_as_bare<node>(f);
+		if (bare == f) return found;
+		LOG_DEBUG << "No solution, asked again with the constants 1 and 0: "
+			<< LOG_FM(bare);
+		return solve<node>(bare, options);
+	};
 	// The paths of spec are not ranked among themselves: each one's own
 	// maximal update is as good as another's (solve_step_outputs_as_given
 	// reads paths alike). A path whose maximal update could not be decided
@@ -17269,7 +17313,7 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		// A path with no solution is not terminal -- another path of
 		// spec may still admit a maximal update, so its report rides
 		// along demoted; only the final fallback below is terminal.
-		auto sol_r = solve<node>(max_u_spec, options);
+		auto sol_r = solved(max_u_spec);
 		if (!sol_r.has_value()) {
 			if (!report_refutes(sol_r.report())) {
 				gave_up.emplace_back(path, std::move(sol_r).report());
@@ -17306,8 +17350,7 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 			"maximal update could not be decided");
 	}
 	// In case there is no maximal solution for u on any path of spec
-	TAU_TRY_OR(r, solve<node>(spec, options),
-		code::unsat, "No update solution found");
+	TAU_TRY_OR(r, solved(spec), code::unsat, "No update solution found");
 	DBG(assert(r.is_well_formed());)
 	return r;
 }

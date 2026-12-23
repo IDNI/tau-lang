@@ -840,6 +840,27 @@ endfunction()
 common_start_three_deep(refused 1 T F)
 common_start_three_deep(allowed 0 F T)
 
+# A meet of values that read no input is kept as one value of all their statements.
+# It lies below each of them by that alone, whatever stands beside it: five such
+# values and one that looks back were decided as a game, with no answer in 40 seconds.
+set(_either_78 "{(always o7[t]:bv[1] = 0) || (always o8[t]:bv[1] = 0)}:tau")
+set(_either_910 "{(always o9[t]:bv[1] = 0) || (always o10[t]:bv[1] = 0)}:tau")
+set(_five "${_either_12} & ${_either_34} & ${_either_56} & ${_either_78} & ${_either_910} & {always ([t > 0] -> o11[t]:bv[1] = (i1[t-1]:bv[1] & o1[t-1]:bv[1] & o3[t-1]:bv[1] & o5[t-1]:bv[1] & o7[t-1]:bv[1] & o9[t-1]:bv[1]))}:tau")
+function(below_by_its_statements name cmd)
+	add_repl_test(tau_constant_reads_before_start-same_statement_${name} "${cmd}"
+		"%1: T[\r\n]" NO_TRACE ENV TAU_LTL_SELF_CHECK_STEPS=0
+		FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]"
+		TIMEOUT 20 REQUIRES ltlsynt bv)
+endfunction()
+below_by_its_statements(meet_of_five_below_the_first "valid ${_five} <= ${_either_12}")
+below_by_its_statements(meet_of_five_below_the_last "valid ${_five} <= ${_either_910}")
+set(_two_rules "{(always (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)) && (always o3[t]:bv[1] = i1[t]:bv[1])}:tau")
+same_statement_test(two_rules_below_a_conjunct "valid ${_two_rules} <= {always o2[t]:bv[1] = 0}:tau" T F)
+same_statement_test(two_rules_not_below_another "valid ${_two_rules} <= {always o2[t]:bv[1] = 1}:tau" F T)
+same_statement_test(conjunct_not_below_two_rules "valid {always o2[t]:bv[1] = 0}:tau <= ${_two_rules}" F T)
+same_statement_test(two_rules_are_their_conjuncts
+	"valid ${_two_rules} = ({always o1[t]:bv[1] = 0}:tau & {always o2[t]:bv[1] = 0}:tau & {always o3[t]:bv[1] = i1[t]:bv[1]}:tau)" T F)
+
 # A value is 1 when each of its parts is: o1 can start with 1, also beside a part
 # that always holds and looks back.
 set(_starts_zero "((o1[t]:bv[1] = 0) until ([t > 0]))")
@@ -847,3 +868,17 @@ set(_always_holds "((always o3[t]:bv[1] = o3[t-1]:bv[1]) || (sometimes o3[t]:bv[
 same_statement_test(one_by_parts_1 "valid { ${_starts_zero} && ${_always_holds} }:tau = 1" F T)
 same_statement_test(one_by_parts_2 "valid { ${_always_holds} && ${_starts_zero} }:tau = 1" F T)
 same_statement_test(one_by_parts_holds "valid { ${_always_holds} }:tau = 1" T F)
+
+# Unions and intersections compared by which statement is below which, in either
+# direction, also with a statement that stands on both sides.
+set(_p1 "(always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1))")
+set(_q1 "(sometimes o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_p2 "(always (o3[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1))")
+set(_q2 "(sometimes o3[t]:bv[1] = o3[t-1]:bv[1])")
+set(_p1_less "(always (o1[t-1]:bv[1] = 1))")
+same_statement_test(letters_shared
+	"valid {(${_p1_less} || ${_q1}) && ${_p2}}:tau <= {(${_p2} && ${_p1}) || (${_q1} && ${_p2})}:tau" T F)
+same_statement_test(letters_shared_not
+	"valid {(${_p1} || ${_q1}) && ${_p2}}:tau <= {(${_p2} && ${_p1_less}) || (${_q1} && ${_p2})}:tau" F T)
+same_statement_test(letters_a_case_missing
+	"valid {(${_p1} || ${_q1}) && (${_p2} || ${_q2})}:tau <= {(${_p1} && ${_p2}) || (${_p1} && ${_q2}) || (${_q1} && ${_p2})}:tau" F T)

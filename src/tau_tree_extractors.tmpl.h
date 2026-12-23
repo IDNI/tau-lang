@@ -5962,6 +5962,9 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 		{{label::value, truncate_for_message(TAU_TO_STR(statement))}});
 }
 
+// Whether zero_nnf moves a negation through U, R and W too.
+inline thread_local bool nnf_through_until = false;
+
 // The Boolean structure of @p fm above its temporal statements in negation
 // normal form, of the negation of @p fm with @p negate: `!` is pushed down
 // to the temporal statements and through them, `!G B` to `F !B` and `!F B`
@@ -5974,7 +5977,9 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 // at, and one written once may be copied (`<->`), each copy read at the
 // same step. A part without temporal operators is left as it is, negated
 // with `!` where it has to be; so is a statement under a negation that is
-// neither G nor F (U, R, W, since, trigger, a quantifier). Only
+// neither G nor F (U, R, W, since, trigger, a quantifier). With
+// nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
+// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`. Only
 // start_reads_at_zero calls it, on a formula read over infinite traces.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate) {
@@ -6015,6 +6020,15 @@ tref zero_nnf(tref fm, bool negate) {
 		return tau::build_wff_sometimes(at(0, true));
 	if (negate && t.is(tau::wff_sometimes))
 		return tau::build_wff_always(at(0, true));
+	if (negate && nnf_through_until) {
+		if (t.is(tau::wff_until))
+			return tau::build_wff_release(at(0, true), at(1, true));
+		if (t.is(tau::wff_release))
+			return tau::build_wff_until(at(0, true), at(1, true));
+		if (t.is(tau::wff_weak_until))
+			return tau::build_wff_until(at(1, true),
+				tau::build_wff_and(at(0, true), at(1, true)));
+	}
 	return as_is();
 }
 
@@ -6721,6 +6735,89 @@ static result<tref> calls_written_for_start(tref fm,
 	return r.with_value(written);
 }
 
+// True while a formula is started that only its negation is decided of, as valid
+// decides it: every statement is read there with the opposite sign.
+inline thread_local bool decided_by_negation = false;
+
+// The extent of the start of such a formula, with @p on.
+struct decided_by_negation_scope {
+	const bool saved = decided_by_negation;
+	explicit decided_by_negation_scope(bool on) {
+		if (on) decided_by_negation = true; }
+	~decided_by_negation_scope() { decided_by_negation = saved; }
+	decided_by_negation_scope(const decided_by_negation_scope&) = delete;
+	decided_by_negation_scope& operator=(const decided_by_negation_scope&)
+		= delete;
+};
+
+// True while a text is read whose validity is asked, with no command in it to
+// say so (api::valid of a string).
+inline thread_local bool validity_asked = false;
+
+// The extent of reading such a text.
+struct validity_asked_scope {
+	const bool saved = std::exchange(validity_asked, true);
+	validity_asked_scope() = default;
+	~validity_asked_scope() { validity_asked = saved; }
+	validity_asked_scope(const validity_asked_scope&) = delete;
+	validity_asked_scope& operator=(const validity_asked_scope&) = delete;
+};
+
+// Whether a temporal statement that reads ahead stands under a negation in the
+// Boolean structure of @p fm, on the left of an implication too, or below a
+// connective that reads its sides both ways. With @p negated @p fm stands under one.
+template <NodeType node>
+static bool reads_ahead_negated(tref fm, bool negated = false) {
+	using tau = tree<node>;
+	if (!zero_has_temporal<node>(fm) || max_forward_offset<node>(fm) == 0)
+		return false;
+	tref o = zero_op<node>(fm);
+	if (!o) return negated;
+	const auto& t = tau::get(o);
+	auto at = [&](size_t i, bool n) {
+		return reads_ahead_negated<node>(t.child(i), n); };
+	if (t.is(tau::wff_neg)) return at(0, !negated);
+	if (t.is(tau::wff_and) || t.is(tau::wff_or))
+		return at(0, negated) || at(1, negated);
+	if (t.is(tau::wff_imply)) return at(0, !negated) || at(1, negated);
+	if (t.is(tau::wff_rimply)) return at(0, negated) || at(1, !negated);
+	return negated || t.is(tau::wff_equiv) || t.is(tau::wff_xor)
+		|| t.is(tau::wff_conditional);
+}
+
+// The formula @p fm, which reads nothing back, with every negation above a
+// statement that reads ahead moved into the statement, where one stands under a
+// negation; @p fm itself elsewhere. With @p negation the negation of @p fm is
+// what is decided, and its statements are the ones brought to that form.
+//
+// A statement delayed by a forward reference keeps its start by a literal, which
+// holds only where `&&` and `||` join statements that occur positively
+// (pin_written_warm_ups). Under a negation a run lost it where the body folds,
+// or two bodies joined do: of `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1
+// at a step from 1 on, `o1[0] = 1` was taken for that step. A statement that
+// reads nothing ahead has no start to lose, and is left as written.
+template <NodeType node>
+tref negations_moved_in(tref fm, bool negation) {
+	using tau = tree<node>;
+	const bool apart = max_forward_offset<node>(fm) > 0
+		&& (reads_ahead_negated<node>(fm, negation)
+			|| tau::get(fm).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return (t.child_is(tau::wff_equiv)
+						|| t.child_is(tau::wff_xor)
+						|| t.child_is(tau::wff_conditional))
+					&& zero_has_temporal<node>(n); }));
+	if (!apart) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	// an until or a release under the negation reads ahead as well
+	struct through_until_scope {
+		const bool saved = std::exchange(nnf_through_until, true);
+		~through_until_scope() { nnf_through_until = saved; }
+	} through_until;
+	return negation ? tau::build_wff_neg(zero_nnf<node>(fm, true))
+		: zero_nnf<node>(fm, false);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6735,19 +6832,8 @@ result<tref> start_reads_at_zero(tref fm,
 	// count (the streams the body reads do, once it stands in the text).
 	const int_t K = std::max(zero_lookback<node>(fm),
 		static_cast<int_t>(start_lookback_beside));
-	if (K == 0) {
-		// A statement delayed by a forward reference keeps its start by a
-		// literal, which holds only where `&&`, `||` and `!` join the
-		// statements (pin_written_warm_ups).
-		const bool apart = max_forward_offset<node>(fm) > 0
-			&& tau::get(fm).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return (t.child_is(tau::wff_equiv)
-						|| t.child_is(tau::wff_xor)
-						|| t.child_is(tau::wff_conditional))
-					&& zero_has_temporal<node>(n); });
-		return r.with_value(apart ? zero_nnf<node>(fm, false) : fm);
-	}
+	if (K == 0) return r.with_value(
+		negations_moved_in<node>(fm, decided_by_negation));
 	// The instances below are written out at each of the K steps before
 	// the lookback, and read up to the step K-1 plus the furthest forward
 	// reference: a lookback past zero_start_max_lookback, or a step past
@@ -7139,14 +7225,17 @@ result<tref> shift_forward_references(tref fm) {
 		if (start_reads_at_zero_on && !zero.contains(w)) return false;
 		return true;
 	};
-	subtree_map<node, tref> changes;
-	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
+	// The formula @p w of the line as its command reads it, started and delayed.
+	// With @p refutes the command decides the negation of @p w.
+	auto shifted = [&](tref w, bool refutes) -> result<tref> {
+		result<tref> r;
 		const bool body = std::ranges::find(bodies, w) != bodies.end();
 		// A formula that a decision or a run takes over infinite traces
 		// starts at step 0, as written, before any delay: a definition is
 		// not started, it is read where it is called.
 		tref z = w;
 		if (zero.contains(w)) {
+			const decided_by_negation_scope negated(refutes);
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
 				marked.contains(w)));
 			if (!marked.contains(w)) {
@@ -7163,18 +7252,37 @@ result<tref> shift_forward_references(tref fm) {
 		}
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.
-		if (body && defer_past_forward_shift) continue;
+		if (body && defer_past_forward_shift) return r.with_value(w);
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
 		if (at_call_site && (body
 			|| tau::get(z).find_top(is<node, tau::ref>)))
-		{
-			if (z != w) changes[w] = z;
-			continue;
-		}
+				return r.with_value(z);
 		TAU_TRY(tref s,
 			shift_forward_references_of_wff<node>(z, joint_always(w)));
-		if (s != w) changes[w] = s;
+		return r.with_value(s);
+	};
+	// valid decides the negation of its formula. The same formula can stand
+	// under another command of the line, which reads it as it is written, and a
+	// replaced node is not descended into: a valid command is replaced whole.
+	const bool refuted = validity_asked && !tau_constant_shift
+		&& !tau_value_shift;
+	subtree_map<node, tref> changes;
+	for (tref x : tau::get(fm).select_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) || t.is(tau::valid_cmd); }))
+	{
+		if (tau::get(x).is(tau::wff)) {
+			TAU_TRY(tref s, shifted(x, refuted));
+			if (s != x) changes[x] = s;
+			continue;
+		}
+		subtree_map<node, tref> own;
+		for (tref w : tau::get(x).select_top(is<node, tau::wff>)) {
+			TAU_TRY(tref s, shifted(w, true));
+			if (s != w) own[w] = s;
+		}
+		if (!own.empty()) changes[x] = rewriter::replace<node>(x, own);
 	}
 	return r.with_value(changes.empty() ? fm
 		: rewriter::replace<node>(fm, changes));

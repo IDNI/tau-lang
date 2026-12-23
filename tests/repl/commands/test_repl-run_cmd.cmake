@@ -1180,3 +1180,21 @@ add_multiline_repl_test(run_cmd-two_rules_share_an_input
 	"o2\\[0\\] := 1.*o3\\[0\\] := 0.*o2\\[1\\] := 0.*o3\\[1\\] := 1"
 	STDIN "run 2 steps always (o2[t]:bv[1] = i3[t]:bv[1] & i2[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1] + o2[t]:bv[1])\n1\n1\n1\n0\nq\n"
 	REQUIRES bv)
+
+# An input of type tau typed as 1 is the value T, and prints back as 1. Two rules
+# that need its complement beside a xor had no outputs for it, and had them for T.
+function(typed_one_test name inputs regex)
+	add_multiline_repl_test(run_cmd-${name} "${regex}"
+		STDIN "run 1 steps (G (o2[t]:tau = (o3[t]:tau ^ i1[t]:tau) && o2[t]:tau' = i2[t]:tau)) && (G F o5[t]:bv[1] = 1)\n${inputs}\nq\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no outputs in its move"
+		REQUIRES ltlsynt bv)
+endfunction()
+typed_one_test(typed_one_twice "1\n1" "o2\\[0\\] := (0|F).*o3\\[0\\] := (1|T)")
+typed_one_test(typed_one_beside_t "1\nT" "o2\\[0\\] := (0|F).*o3\\[0\\] := (1|T)")
+typed_one_test(typed_zero_beside_t "T\n0" "o2\\[0\\] := (1|T).*o3\\[0\\] := (0|F)")
+typed_one_test(typed_t_twice "T\nT" "o2\\[0\\] := (0|F).*o3\\[0\\] := (1|T)")
+add_multiline_repl_test(run_cmd-typed_one_in_a_rule_with_memory
+	"o2\\[2\\] := (0|F).*o3\\[2\\] := (1|T)"
+	STDIN "run 3 steps (G ([t > 1] -> o3[t]:tau = ((i2[t-2]:tau & o3[t-2]:tau) ^ i2[t-1]:tau))) && (G ([t > 0] -> o2[t]:tau = i2[t-1]:tau')) && (G (i2[t]:tau != 0:tau -> F o5[t]:tau = 1:tau)) && o3[0]:tau = 0\n1\n1\n1\nq\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no outputs in its move"
+	REQUIRES ltlsynt bv)

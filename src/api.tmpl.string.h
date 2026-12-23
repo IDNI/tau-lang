@@ -515,8 +515,12 @@ template <NodeType node>
 result<bool> api<node>::valid(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::premise).and_then(
+		auto read = [&expr] {
+			const validity_asked_scope asked;
+			return parse_as_written(expr, true,
+				tau::facts_place::premise);
+		}();
+		return std::move(read).and_then(
 			[](tref e) { return valid(e); });
 	});
 }
@@ -525,8 +529,12 @@ template <NodeType node>
 result<bool> api<node>::valid_spec(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::premise).and_then(
+		auto read = [&expr] {
+			const validity_asked_scope asked;
+			return parse_as_written(expr, true,
+				tau::facts_place::premise);
+		}();
+		return std::move(read).and_then(
 			[](tref e) { return valid_spec(e); });
 	});
 }
