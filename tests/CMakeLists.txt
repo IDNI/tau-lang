@@ -138,10 +138,7 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # range of their doctest cases (--dt-first/--dt-last, counted in file order
 # among the cases that are not skipped), so their cases run in parallel. The
 # ranges must be contiguous from 1 and the last one open, so that every case
-# runs once. test_ltl_aba: the cases 497 to 501, "smaller tables never
-# change the verdict" at 2^11 to 2^15 nodes, took 1,280 s of a release run
-# as one case (timeout 1,500 s): each runs in a test of its own.
-set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-497 498-498 499-499 500-500 501-)
+# runs once.
 # test_integration-far_fixed_steps: the closed forms (1-5), the near
 # counterexamples over sbf (6) and over bv (7, in a pack with bv), the nine
 # parts of the grid (8 to 16) and the walk (17 on). A release run took 53 s
@@ -171,6 +168,25 @@ set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
 # and every case still runs once.
 set(TAU_TEST_SHARDS_test_integration-splitter
 	1-4 5-5 6-6 7-22 23-23 24-24 25-)
+# The slow cases of a suite that each run in a test of their own, as name
+# patterns of doctest's --test-case: the tests <suite>-1 ... <suite>-k, one per
+# pattern, and <suite>-<k+1> for every case no pattern names. A case added
+# before them moves the numbers of a range but not a name: test_ltl_aba, split
+# at the numbers its five slow cases once had, ran all five one after another
+# in its last shard, 1,360 s of a release build against a timeout of 1,500 s.
+# A pattern that names no case fails its test (_tau_no_case_ran).
+# test_ltl_aba: "smaller tables never change the verdict" at 2^11 to 2^15
+# nodes, up to 360 s each.
+set(TAU_TEST_OWN_CASES_test_ltl_aba
+	"smaller tables never change the verdict: 2^11 nodes"
+	"smaller tables never change the verdict: 2^12 nodes"
+	"smaller tables never change the verdict: 2^13 nodes"
+	"smaller tables never change the verdict: 2^14 nodes"
+	"smaller tables never change the verdict: 2^15 nodes")
+# What doctest prints when its filters leave no case, with or without colors.
+string(ASCII 27 _tau_esc)
+set(_tau_no_case_ran "test cases:[ ]*(${_tau_esc}\\[[0-9;]*m)*[ ]*0 ")
+
 # The doctest cases of a suite that build an emitted program with a nested
 # cmake project (one name pattern of doctest's --test-case) run as the test
 # <suite>-compile, a compile test (tau_test_mark_compile) with the TIMEOUT of
@@ -182,8 +198,39 @@ set(TAU_TEST_COMPILE_CASES_test_cpp_codegen_program_desc
 	"echo.tau: compile_spec emits the artifact*")
 
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
-# and, for each, its doctest arguments joined by commas.
+# and, for each, its doctest arguments joined by _tau_arg_sep, a character no
+# argument holds (the name patterns of one filter are joined by commas).
+string(ASCII 31 _tau_arg_sep)
 function(_tau_test_shards suite out_names out_args)
+	if(DEFINED TAU_TEST_OWN_CASES_${suite})
+		if(DEFINED TAU_TEST_SHARDS_${suite})
+			message(FATAL_ERROR "${suite}: TAU_TEST_OWN_CASES_${suite} and "
+				"TAU_TEST_SHARDS_${suite} exclude each other")
+		endif()
+		set(_names "")
+		set(_args "")
+		set(_rest "")
+		set(_i 0)
+		foreach(_case IN LISTS TAU_TEST_OWN_CASES_${suite})
+			# doctest and the lists here both split at a comma
+			if(_case MATCHES "," OR _case STREQUAL "")
+				message(FATAL_ERROR "TAU_TEST_OWN_CASES_${suite}: '${_case}' is "
+					"empty or holds a comma; write * for the comma")
+			endif()
+			math(EXPR _i "${_i} + 1")
+			list(APPEND _names "${suite}-${_i}")
+			list(APPEND _args "--test-case=${_case}")
+			list(APPEND _rest "${_case}")
+		endforeach()
+		math(EXPR _i "${_i} + 1")
+		# doctest reads the last option of a name only: one for all patterns
+		list(JOIN _rest "," _rest)
+		list(APPEND _names "${suite}-${_i}")
+		list(APPEND _args "--test-case-exclude=${_rest}")
+		set(${out_names} "${_names}" PARENT_SCOPE)
+		set(${out_args} "${_args}" PARENT_SCOPE)
+		return()
+	endif()
 	if(NOT DEFINED TAU_TEST_SHARDS_${suite})
 		set(${out_names} "${suite}" PARENT_SCOPE)
 		set(${out_args} "" PARENT_SCOPE)
@@ -205,7 +252,7 @@ function(_tau_test_shards suite out_names out_args)
 			list(APPEND _args "--dt-first=${CMAKE_MATCH_1}")
 			set(_next "")
 		else()
-			list(APPEND _args "--dt-first=${CMAKE_MATCH_1},--dt-last=${CMAKE_MATCH_2}")
+			list(APPEND _args "--dt-first=${CMAKE_MATCH_1}${_tau_arg_sep}--dt-last=${CMAKE_MATCH_2}")
 			math(EXPR _next "${CMAKE_MATCH_2} + 1")
 		endif()
 	endforeach()
@@ -632,7 +679,7 @@ function(_tau_add_test_target N src work_dir)
 			"--test-case-exclude=${TAU_TEST_COMPILE_CASES_${N}}")
 	endif()
 	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
-		string(REPLACE "," ";" _tau_args "${_tau_args}")
+		string(REPLACE "${_tau_arg_sep}" ";" _tau_args "${_tau_args}")
 		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
 			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}" ${_tau_args})
 		_tau_suite_environment(_tau_test_env "${_tau_test}")
@@ -641,6 +688,10 @@ function(_tau_add_test_target N src work_dir)
 			ENVIRONMENT "${_tau_test_env}"
 			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
 			TIMEOUT ${_TAU_TEST_TIMEOUT})
+		if(DEFINED TAU_TEST_OWN_CASES_${N})
+			set_tests_properties(${_tau_test}
+				PROPERTIES FAIL_REGULAR_EXPRESSION "${_tau_no_case_ran}")
+		endif()
 		tau_test_mark_slow(${_tau_test} ${N})
 	endforeach()
 	if(DEFINED TAU_TEST_COMPILE_CASES_${N})
