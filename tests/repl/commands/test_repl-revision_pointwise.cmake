@@ -16,18 +16,15 @@ include(add_repl_test)
 # An update written at step s takes effect at s+1. Before, the alternatives
 # of the part were conjoined with each update and the update alone was
 # appended only when no conjunction held anywhere: step 4 played o1 = 0
-# (psi2 lost where it still held) and i3 was no longer read. At step 2 the
-# step offers every value of {1,2,3} (21 Dec 2026): the alternative "psi2
-# where chi1 solves" was also played only with values of the alternative
-# o1 = 2 after it, {2}. UNVERIFIED (not run; 21 Dec 2026): the run prefers
-# o1 = 1 (output-prefer), which only
-# the whole of chi2 offers at step 2: o1[2] = 1, where the code before
-# played 2; chi3 = {1,3} plays the preferred 1 at step 3.
+# (psi2 lost where it still held) and i3 was no longer read. Of the values chi
+# leaves, the run plays one that keeps the newest of the older statements it can
+# keep: at step 2 psi1 leaves 2 of {1,2,3}. Only then the preferred value counts
+# (output-prefer): 1 of {1,3} at step 3.
 add_multiline_repl_test(revision_pointwise-updates_in_a_row
-	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
+	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nalways (o1[t]:bv[2] = 0 || o1[t]:bv[2] = { 2 }:bv[2])\\n0\\nalways o1[t]:bv[2] != 0\\n0\\nalways o1[t]:bv[2] != { 2 }:bv[2]\\n0\\nalways o1[t]:bv[2] != { 3 }:bv[2]\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=1"
-	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?2|o1\\[[45]\\] *:= (\\{ )?[023]|no solvable alternative|Error|Assertion|Aborted"
+	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|o1\\[[345]\\] *:= (\\{ )?[023]|no solvable alternative|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # r9: the same operator on a run of the data game. The first update reads a
@@ -2397,10 +2394,11 @@ add_multiline_repl_test(revision_pointwise-two_steps_of_an_update_beside_one_a_f
 	FAIL_REGEX "o[57]\\[[3-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 # An update that is overruled at every step takes no older rule away, also after a
-# third update about another output. The first asks for o7 = 1, the second for 0.
+# third update about another output, from which on i3 is not asked for. The first asks
+# for o7 = 1, the second for 0.
 add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_beside_another
 	"o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
-	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = (i4[t]:bv[1] | i5[t]:bv[1])) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o9[t]:bv[1] = 0) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = o9[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i5[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o2[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nq\\nq\\n"
+	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = (i4[t]:bv[1] | i5[t]:bv[1])) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o9[t]:bv[1] = 0) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = o9[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i5[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o2[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[2-7]\\] := 1|o7\\[[2-7]\\] := 1|o2\\[[3-7]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 # The same with a third update for a single step: o7 = 1 there, and 0 again after it.
@@ -2992,15 +2990,17 @@ add_multiline_repl_test(revision_pointwise-update_that_takes_nothing
 # A program that lets o2 be 1 at every step keeps both the new rule of o1 and the old one
 # for good, so it runs. The next update ends that. Then each output has its newest rule
 # that speaks: o2 is 1 again at step 6, though the old rule of o1 does not fit there.
+# Until then no input can change anything, so none is asked for.
 add_multiline_repl_test(revision_pointwise-kept_for_good_until_an_update_ends_it
 	"o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1.*o2\\[3\\] *:= 0.*o1\\[4\\] *:= 1.*o2\\[4\\] *:= 0.*o1\\[5\\] *:= 0.*o1\\[6\\] *:= 1.*o2\\[6\\] *:= 1"
-	STDIN "run 7 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nF\\n0\\n0\\nG (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)\\n1\\n0\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
+	STDIN "run 7 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nF\\nG (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
 	FAIL_REGEX "\\|\\| always|${_by_rules_bad}" REQUIRES bv)
 # Two updates in a row that a program keeps for good, with one about another output
-# between them: o2 is still 1 at every step, whatever i2 and i3 are.
+# between them: o2 is still 1 at every step, whatever i2 and i3 are. i2 can change nothing
+# after the first update and is not asked for.
 add_multiline_repl_test(revision_pointwise-kept_for_good_by_two_updates
 	"o1\\[4\\] *:= 1.*o2\\[4\\] *:= 1.*o3\\[4\\] *:= 0.*o1\\[5\\] *:= 1.*o2\\[5\\] *:= 1.*o3\\[5\\] *:= 1"
-	STDIN "run 6 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nG (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = 1)\\n0\\n0\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nF\\n1\\n1\\nq\\nq\\n"
+	STDIN "run 6 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nG (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = 1)\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[1-5]\\] *:= 0|o2\\[[1-4]\\] *:= 0|\\|\\| always|${_by_rules_bad}" REQUIRES bv)
 
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
@@ -3059,16 +3059,17 @@ foreach(_with IN ITEMS alone a_goal an_unknown_step)
 		REQUIRES bv)
 endforeach()
 # The same for a statement that leaves a choice: said again beside a change of o4, and as one
-# clause of an older update. o3 = 0 is older than it both times, and gives way.
+# clause of an older update. o3 = 0 is older than it both times, and gives way. It has taken
+# the place of o3 = 1 for good, so any other value o1 can have is right.
 add_multiline_repl_test(revision_pointwise-first_choice_said_again_is_newer
-	"o1\\[3\\] := (\\{ )?1.*o3\\[3\\] := (\\{ )?1.*o1\\[4\\] := (\\{ )?1.*o3\\[4\\] := (\\{ )?1"
+	"o1\\[3\\] := (\\{ )?[123].*o3\\[3\\] := (\\{ )?[123].*o1\\[4\\] := (\\{ )?[123].*o3\\[4\\] := (\\{ )?[123]"
 	STDIN "run 5 steps ${_u_takes} && G (o1[t]:bv[2] != 0) && G (o3[t]:bv[2] = {1}:bv[2]) && G (o4[t]:bv[2] = 0)\\nG (o3[t]:bv[2] = 0)\\nG (o1[t]:bv[2] != 0) && G (o4[t]:bv[2] = {1}:bv[2])\\nG (o1[t]:bv[2] = o3[t]:bv[2])\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "o[13]\\[[34]\\] := (0|(\\{ )?[23])|no update was performed|not supported|Error|Assertion|Aborted"
+	FAIL_REGEX "o[13]\\[[34]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 add_multiline_repl_test(revision_pointwise-one_clause_said_again_is_newer
-	"o1\\[4\\] := (\\{ )?1.*o3\\[4\\] := (\\{ )?1.*o1\\[5\\] := (\\{ )?1.*o3\\[5\\] := (\\{ )?1"
+	"o1\\[4\\] := (\\{ )?[123].*o3\\[4\\] := (\\{ )?[123].*o1\\[5\\] := (\\{ )?[123].*o3\\[5\\] := (\\{ )?[123]"
 	STDIN "run 6 steps ${_u_takes} && G (o3[t]:bv[2] = {1}:bv[2])\\nG (o1[t]:bv[2] != 0) && G (o1[t]:bv[2] != {2}:bv[2])\\nG (o3[t]:bv[2] = 0)\\nG (o1[t]:bv[2] != 0)\\nG (o1[t]:bv[2] = o3[t]:bv[2])\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "o[13]\\[[45]\\] := (0|(\\{ )?[23])|not supported|Error|Assertion|Aborted"
+	FAIL_REGEX "o[13]\\[[45]\\] := (0|(\\{ )?2)|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 # The first update reads a step the run does not have, so the revision operator makes the part
 # of o1. It stays as old as that update: o3 = 0 is newer than it.

@@ -70,9 +70,10 @@ add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_swapped
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed" REQUIRES ltlsynt)
 
-# The same without a bound on the second goal, and with the first one about o2 alone.
+# The same without a bound on the second goal, which step 1 can meet already and which is
+# not asked for again then, and with the first one about o2 alone.
 add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_without_a_bound
-	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[234]\\] *:= 1\n"
+	"Updated specification[^\n]*\n.*o3\\[[1234]\\] *:= 1\n"
 	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[0]:sbf=0 && F(o2[t]:sbf=1 && o3[t]:sbf=1) && F(o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed")
