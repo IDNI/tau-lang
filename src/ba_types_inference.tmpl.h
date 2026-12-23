@@ -1753,6 +1753,23 @@ void inference_error_message(
 	auto element_of = [](tref element) {
 		return truncate_for_message(TAU_TO_STR(element));
 	};
+	// The annotation of @p element names the type @p type_name, which is none.
+	auto unknown_type_message = [](const std::string& element,
+		std::string type_name)
+	{
+		if (type_name.starts_with(":")) type_name.erase(0, 1);
+		// `progs` named the braces around a term of type tau, which are
+		// no longer part of the language: say what to write instead
+		const std::string removed_hint = type_name == "progs"
+			? ". " + std::string(tau_term_in_braces_hint) : std::string();
+		// an unknown name is most often a type of the user's own that
+		// is declared after its use, or in the same command
+		return element + ": the type " + type_name + " is not one of "
+			+ std::string(node::ba::types_joined())
+			+ ", and no type declaration names it: declare it "
+			"first, in a command of its own (type " + type_name
+			+ " = ...)" + removed_hint;
+	};
 	auto emit = [&](code c, const std::string& msg) {
 		if (diagnostics) diagnostics->error(c, msg);
 		else LOG_ERROR << msg << "\n";
@@ -1777,18 +1794,8 @@ void inference_error_message(
 		std::string type_name = nm.has_value() ? nm.value() : std::string();
 		if (!type_name.empty() && type_name.front() == ':')
 			type_name.erase(0, 1);
-		// `progs` named the braces around a term of type tau, which are
-		// no longer part of the language: say what to write instead
-		const std::string removed_hint = type_name == "progs"
-			? ". " + std::string(tau_term_in_braces_hint) : std::string();
-		// an unknown name is most often a type of the user's own that
-		// is declared after its use, or in the same command
 		const std::string msg = parse_err.unknown_type
-			? element + ": the type " + type_name + " is not one of "
-				+ std::string(node::ba::types_joined())
-				+ ", and no type declaration names it: declare it "
-				"first, in a command of its own (type " + type_name
-				+ " = ...)" + removed_hint
+			? unknown_type_message(element, type_name)
 			: type_name.empty()
 			? "Unable to parse " + element + ": its type is not one of "
 				+ std::string(node::ba::types_joined())
@@ -1858,6 +1865,16 @@ void inference_error_message(
 		auto inference_err = std::get<inference_error>(error);
 		const std::string expected = type_name_of(inference_err.expected);
 		const std::string found = type_name_of(inference_err.found);
+		// a name that is no type agrees with nothing: that is the error,
+		// and not the type it met
+		auto unknown = [](size_t type) {
+			return type && !is_untyped<node>(type)
+				&& !pack_owns_ba_type<node>(type); };
+		if (unknown(inference_err.found)) return emit(code::type_error,
+			unknown_type_message(element_of(inference_err.element), found));
+		if (inference_err.other && unknown(inference_err.expected))
+			return emit(code::type_error, unknown_type_message(
+				element_of(inference_err.other), expected));
 		// the element that gave the expected type, when one did
 		const std::string source = inference_err.other
 			? " (" + element_of(inference_err.other) + " has "

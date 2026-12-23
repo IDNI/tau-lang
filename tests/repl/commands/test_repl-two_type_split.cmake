@@ -141,6 +141,13 @@ add_multiline_repl_test(two_type_split-refused_progs_stream_is_not_kept
 two_type_refused(tuple_member_of_type_progs_is_refused
 	"type P = {a:progs}. i9:P := in console"
 	"[Uu]nknown type|progs is not one of")
+# so is an alias of an unknown type, and a member of a member
+two_type_refused(alias_of_an_unknown_type_is_refused_for_a_stream
+	"type A = progs. i9:A := in console"
+	"[Uu]nknown type")
+two_type_refused(nested_member_of_an_unknown_type_is_refused
+	"type Q = {b:progs}. type P = {a:Q}. i9:P := in console"
+	"[Uu]nknown type")
 # A stream of type tau holds any value of type tau, a union or a complement
 # included (no variable or stream "holds a set" refusal any more). An input
 # value in braces around a term is the syntax error, and the step asks
