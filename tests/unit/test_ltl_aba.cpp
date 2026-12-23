@@ -5415,6 +5415,14 @@ TEST_SUITE("Data game node collection") {
 
 TEST_SUITE("ltl_explain diagnostics") {
 
+	// The direct fixpoint route for the cases about what it prints: this file
+	// turns it off, for the cases about the LTL pipeline.
+	struct direct_route {
+		bool before = ltl_fixpoint_route_param;
+		direct_route() { ltl_fixpoint_route_param = true; }
+		~direct_route() { ltl_fixpoint_route_param = before; }
+	};
+
 	// two values of one stream keep the abstraction inexact, the data game decides it, so execution plays that game's strategy
 	TEST_CASE("a realizable relative-time formula prints REALIZABLE with the strategy it executes") {
 		tref fm = parse_wff_or_fail("F (o1[t] = 0) && F (o1[t] = 1)");
@@ -5431,6 +5439,7 @@ TEST_SUITE("ltl_explain diagnostics") {
 	}
 
 	TEST_CASE("an unrealizable formula still prints its diagnostic sections") {
+		direct_route on;
 		tref fm = parse_wff_or_fail("F (i1[t] = 0)");
 		REQUIRE(fm != nullptr);
 		std::ostringstream oss;
@@ -5466,6 +5475,7 @@ TEST_SUITE("ltl_explain diagnostics") {
 	}
 
 	TEST_CASE("a positional spec is realizable and shows its game") {
+		direct_route on;
 		tref p0 = parse_wff_or_fail("o2[0] = 1");
 		tref f_atom = parse_wff_or_fail("F (o1[t] = 1)");
 		REQUIRE(p0 != nullptr);
@@ -5484,6 +5494,7 @@ TEST_SUITE("ltl_explain diagnostics") {
 	}
 
 	TEST_CASE("a positional atom under F is explained by its game") {
+		direct_route on;
 		tref fm = parse_wff_or_fail("F (o1[0] = 1)");
 		REQUIRE(fm != nullptr);
 		std::ostringstream oss;
