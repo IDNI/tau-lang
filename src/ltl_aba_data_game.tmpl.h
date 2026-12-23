@@ -233,7 +233,7 @@ static result<void> build_data_arena(data_arena<node>& a,
 // when `exists` and all otherwise. The constants are bound in the order of
 // their printed form, each by a variable of its type.
 template <NodeType node>
-static tref close_over_constants(tref f, bool exists) {
+tref close_over_constants(tref f, bool exists) {
 	using tau = tree<node>;
 	trefs cs;
 	for (tref n : tau::get(f).select_all([](tref n) {
@@ -994,7 +994,7 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 // codes can take: `n` values distinct from 0, 1 and one another, and with
 // `orbits` from each other's complements, none its own complement.
 template <NodeType node>
-static bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
+bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 	using tau = tree<node>;
 	auto var = [&](size_t j) {
 		return build_out_var_at_t<node>(build_var_name<node>(
@@ -1042,7 +1042,7 @@ static bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 // two, and its constants of the values 0, 1, ... name them: element 0 is 0,
 // no two are equal and no other value exists.
 template <NodeType node>
-static std::optional<trefs> finite_elements(size_t tid, size_t max,
+std::optional<trefs> finite_elements(size_t tid, size_t max,
 	report& rep)
 {
 	using tau = tree<node>;
@@ -1224,7 +1224,7 @@ static std::optional<tref> class_condition(tref f, tref ph, size_t tid,
 // condition in `w` (see the codes above); false when the normalizer fails
 // on one.
 template <NodeType node>
-static bool class_code(code_window& w, size_t s,
+bool class_code(code_window& w, size_t s,
 	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
 	bool preferred)
 {
@@ -1428,7 +1428,7 @@ static size_t order_point(const code_window& w, tref operand) {
 // max_code_width bits whose streams take no class code their bits. Either
 // has fewer variables than the ids of the BDD name (data_bdd::freed).
 template <NodeType node>
-static std::optional<code_window> make_code_window(
+std::optional<code_window> make_code_window(
 	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
 	bool preferred)
 {
@@ -5307,7 +5307,7 @@ protected:
 
 // The streams, depth and vertices of a strategy of `arena` over `atoms`.
 template <NodeType node>
-static void describe_strategy(data_game_strategy<node>& st,
+void describe_strategy(data_game_strategy<node>& st,
 	const data_arena<node>& arena,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
@@ -5389,7 +5389,7 @@ static void describe_layers(Strategy& st, const Arena& arena, const Won& won,
 
 // The streams and uninterpreted constants `atoms` read.
 template <NodeType node>
-static trefs atom_streams_and_constants(
+trefs atom_streams_and_constants(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
@@ -5492,7 +5492,7 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // formula regions unsets `codes_again`, tries that route, and builds the
 // codes again last, with `codes_only`.
 template <NodeType node>
-static result<data_game_verdict> solve_data_game_once(
+result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
@@ -6017,7 +6017,7 @@ struct data_game_reuse_scope {
 // solve_data_game_once, except that inside a data_game_reuse_scope a game
 // won before is not solved again.
 template <NodeType node>
-static result<data_game_verdict> solve_data_game(const std::string& skeleton,
+result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
@@ -6085,7 +6085,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 // when the strategy does not say; with @p exact, also where it says only that
 // every value wins the game it was read from.
 template <NodeType node>
-static result<tref> won_game_condition(data_game_strategy<node>* won,
+result<tref> won_game_condition(data_game_strategy<node>* won,
 	bool exact)
 {
 	using tau = tree<node>;

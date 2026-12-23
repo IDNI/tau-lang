@@ -112,13 +112,13 @@ std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 }
 
 template <NodeType node>
-static tref block_reading_constant(tref fm,
+tref block_reading_constant(tref fm,
 	const std::vector<std::string>* names = nullptr);
 template <NodeType node>
-static tref constant_through_a_definition(tref as_written, tref value,
+tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names);
 template <NodeType node>
-static trefs constants_deep(tref fm);
+trefs constants_deep(tref fm);
 template <NodeType node>
 static std::pair<std::string, size_t> uconst_name_and_type(tref n);
 
@@ -131,7 +131,7 @@ static std::pair<std::string, size_t> uconst_name_and_type(tref n);
 // update read from it chooses the constants with that condition
 // (plan_update).
 template <NodeType node>
-static std::vector<std::string> constants_read_by_condition(tref text,
+std::vector<std::string> constants_read_by_condition(tref text,
 	const std::vector<std::string>& held)
 {
 	std::vector<std::string> unheld;
@@ -624,7 +624,7 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 // fresh file_output_stream opens with truncation), and restored verbatim on
 // failure so a rejected rebuild leaves the interpreter exactly as it was.
 template <typename streams_t, typename sources_t>
-static result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
+result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
 	auto&& build)
 {
 	result<bool> r;
@@ -1590,7 +1590,7 @@ static void in_text_order(tref root, const auto& visit) {
 // first written (in_text_order), added to @p names; a `{ }` block adds the
 // names its formula reads where the block stands.
 template <NodeType node>
-static void add_constants_in_text_order(tref fm,
+void add_constants_in_text_order(tref fm,
 	std::vector<std::string>& names)
 {
 	using tau = tree<node>;
@@ -1632,7 +1632,7 @@ static std::vector<std::string> constants_in_text_order(tref fm) {
 // constants as they occur in the text), a constant @p order does not name
 // after the others, by its name.
 template <NodeType node>
-static void print_chosen_constants(
+void print_chosen_constants(
 	std::vector<std::pair<htref, htref>> values,
 	const std::vector<std::string>& order)
 {
@@ -1697,7 +1697,7 @@ inline std::string hidden_prefix_of(std::string name) {
 // The written terms whose hidden streams (is_program_set_stream) or first
 // predicted values (is_hidden_prediction_constant_name) @p fm reads.
 template <NodeType node>
-static std::set<std::string> hidden_prefixes(tref fm) {
+std::set<std::string> hidden_prefixes(tref fm) {
 	using tau = tree<node>;
 	std::set<std::string> out;
 	if (!fm) return out;
@@ -1882,7 +1882,7 @@ private:
 // @p fm with each constant of @p chosen at its value; @p read gets the
 // constants @p fm held.
 template <NodeType node>
-static tref read_chosen_constants(tref fm, const assignment<node>& chosen,
+tref read_chosen_constants(tref fm, const assignment<node>& chosen,
 	std::vector<std::pair<tref, tref>>* read = nullptr)
 {
 	using tau = tree<node>;
@@ -1900,7 +1900,7 @@ static tref read_chosen_constants(tref fm, const assignment<node>& chosen,
 // The constants @p fm reads, as `bf` nodes, inside the tau constants it
 // holds too, each once.
 template <NodeType node>
-static trefs constants_deep(tref fm) {
+trefs constants_deep(tref fm) {
 	using tau = tree<node>;
 	trefs out;
 	auto add = [&](tref v) {
@@ -1934,7 +1934,7 @@ static trefs constants_deep(tref fm) {
 //   The input's own local definitions are not told apart from the
 //   session's ones of the same name (such an input is refused).
 template <NodeType node>
-static tref constant_through_a_definition(tref as_written, tref value,
+tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names)
 {
 	using tau = tree<node>;
@@ -2047,7 +2047,7 @@ static tref tau_expression_term(tref b) {
 // and the run has one value of each constant. A block keeps its local
 // definitions (tau_constant_with_main).
 template <NodeType node>
-static tref read_chosen_constants_deep(tref fm,
+tref read_chosen_constants_deep(tref fm,
 	const assignment<node>& chosen)
 {
 	using tau = tree<node>;
@@ -2081,7 +2081,7 @@ static tref read_chosen_constants_deep(tref fm,
 }
 
 template <NodeType node>
-static tref read_chosen_constants(tref fm,
+tref read_chosen_constants(tref fm,
 	const std::vector<std::pair<htref, htref>>& chosen)
 {
 	assignment<node> values;
@@ -2101,7 +2101,7 @@ static tref typed_default_constant(size_t tid) {
 // The constants @p fm reads, each once, as `bf` nodes over their typed
 // names, in the order they first occur in @p fm.
 template <NodeType node>
-static trefs constants_of(tref fm) {
+trefs constants_of(tref fm) {
 	using tau = tree<node>;
 	trefs out;
 	if (!fm) return out;
@@ -2118,7 +2118,7 @@ static trefs constants_of(tref fm) {
 // uninterpreted constant, at any depth; nullptr when none does. With
 // @p names, only a constant of one of these names counts.
 template <NodeType node>
-static tref block_reading_constant(tref fm,
+tref block_reading_constant(tref fm,
 	const std::vector<std::string>* names)
 {
 	using tau = tree<node>;
@@ -2250,7 +2250,7 @@ static tref block_left_reading_constant(tref spec) {
 // a refutation. A solver that gives up passes its own error on, and a
 // state the steps above rule out is an internal error; neither is unsat.
 template <NodeType node>
-static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
+result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
 {
 	using tau = tree<node>;
@@ -2921,7 +2921,7 @@ inline std::string encoding_too_large_message(const report& rep) {
 // @p f with each io var whose stream name @p renamed maps renamed to the
 // name it maps to (keep_flags_apart).
 template <NodeType node>
-static tref rename_flag_streams(tref f,
+tref rename_flag_streams(tref f,
 	const std::map<std::string, std::string>& renamed)
 {
 	using tau = tree<node>;
@@ -2950,7 +2950,7 @@ static tref rename_flag_streams(tref f,
 // reads; a part whose flags no other part reads keeps them.
 // With @p renamed, the renames made are put there (old name to new name).
 template <NodeType node>
-static void keep_flags_apart(std::vector<htrefs>& parts, size_t k,
+void keep_flags_apart(std::vector<htrefs>& parts, size_t k,
 	std::map<std::string, std::string>* renamed = nullptr)
 {
 	using tau = tree<node>;
@@ -5231,7 +5231,7 @@ bool interpreter<node>::plays_data_game() const {
 // Which element a value equals is decided where it is read, by the zero
 // test of the set (whether u is 0: is_update_value_zero).
 template <NodeType node>
-static result<tref> canonicalize_committed_value(tref value) {
+result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!tau::get(value).is(tau::bf)) return r.with_value(value);
@@ -5265,7 +5265,7 @@ static result<tref> canonicalize_committed_value(tref value) {
 // and no comparison of two tau constants is left undecided in it that
 // replace would have decided.
 template <NodeType node>
-static tref replace_deciding_tau_equations_last(tref fm,
+tref replace_deciding_tau_equations_last(tref fm,
 	const assignment<node>& memory)
 {
 	using tau = tree<node>;
@@ -5318,7 +5318,7 @@ static tref replace_deciding_tau_equations_last(tref fm,
 // grounded `atoms`, in first-appearance order; nullopt unless every atom is
 // an atomless disequality and the decode succeeds.
 template <NodeType node>
-static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
+result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 	const trefs& atoms, const trefs& missing, fresh_element_ledger& ledger)
 {
 	using tau = tree<node>;
@@ -5343,7 +5343,7 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 // The reads the value of u can come from (defined below, beside the other
 // helpers of the update stream).
 template <NodeType node>
-static std::set<std::pair<std::string, int_t>> update_carrying_reads(
+std::set<std::pair<std::string, int_t>> update_carrying_reads(
 	tref fm, int_t at);
 
 // The tau streams of @p fm whose values flow into the update stream `u`:
@@ -6807,7 +6807,7 @@ static int_t past_lookback(tref f) {
 // @p f read @p k steps later: each read `x[t-j]` of it becomes `x[t-(j-k)]`.
 // Every read of @p f looks back k steps at least (past_lookback).
 template <NodeType node>
-static tref read_later(tref f, int_t k) {
+tref read_later(tref f, int_t k) {
 	using tau = tree<node>;
 	if (k <= 0) return f;
 	subtree_map<node, tref> changes;
@@ -7709,7 +7709,7 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 // update, @p f is an update moved onto the run's clock: its constraints on
 // run_time_variable are there already, and become constraints on `t`.
 template <NodeType node>
-static tref shift_time_constraints(tref f, const int_t by,
+tref shift_time_constraints(tref f, const int_t by,
 	const bool update = false)
 {
 	using tau = tree<node>;
@@ -7747,7 +7747,7 @@ static tref shift_time_constraints(tref f, const int_t by,
 // where the sum would wrap around to a negative time point; nullopt when
 // every one of them lands at or before it.
 template <NodeType node>
-static std::optional<std::string> moved_past_last_time_point(tref f,
+std::optional<std::string> moved_past_last_time_point(tref f,
 	const int_t by)
 {
 	using tau = tree<node>;
@@ -7873,7 +7873,7 @@ bool interpreter<node>::is_memory_access_valid(const auto& io_vars) const
 // before it. The formula of the quote is no part of the specification, so
 // the variables of the specification do not name these streams.
 template <NodeType node>
-static void quoted_update_input_reads(tref fm,
+void quoted_update_input_reads(tref fm,
 	std::vector<std::pair<tref, int_t>>& reads)
 {
 	using tau = tree<node>;
@@ -8853,7 +8853,7 @@ result<bool> interpreter<node>::value_text_constant(tref c) {
 // otherwise than the run, whose type for it is @p running:
 // `<:c>:tau in the update, <:c>:sbf in the run`.
 template <NodeType node>
-static std::string constant_types_text(tref c, size_t running,
+std::string constant_types_text(tref c, size_t running,
 	std::string_view where)
 {
 	auto type_name = [](size_t t) {
@@ -9405,7 +9405,7 @@ static void report_read_constants(auto& r,
 // clause, so the clause loop of plan_update has no continuation for it and
 // only the data game plays it.
 template <NodeType node>
-static bool nests_always_or_sometimes(tref fm) {
+bool nests_always_or_sometimes(tref fm) {
 	using tau = tree<node>;
 	auto is_aw_or_st = [](tref n) {
 		return is_child<node>(n, tau::wff_always)
@@ -13179,7 +13179,7 @@ static tref pwr_always_part(tref clause) {
 // clause of the spec takes when this[t] writes it back to u, its time
 // constraints moved onto the run's clock.
 template <NodeType node>
-static bool pwr_conjunct_implies(tref s, tref k) {
+bool pwr_conjunct_implies(tref s, tref k) {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
 	if (tau::subtree_equals(s, k) || tau::get(k).equals_T()) return true;
@@ -15648,7 +15648,7 @@ tref interpreter<node>::written_form(tref fm, std::string& why) const {
 // the steps 0 to @p at are kept: no step after it was played. A forward
 // read is rewritten into lookbacks before a run (shift_forward_references).
 template <NodeType node>
-static std::set<std::pair<std::string, int_t>> update_carrying_reads(
+std::set<std::pair<std::string, int_t>> update_carrying_reads(
 	tref fm, int_t at)
 {
 	using tau = tree<node>;
@@ -15703,7 +15703,7 @@ static std::set<std::pair<std::string, int_t>> update_carrying_reads(
 // it no longer holds is read from the run's history; one the run no longer
 // keeps either (revision_history_steps) is not read.
 template <NodeType node>
-static trefs update_source_rules(interpreter<node>& i, tref spec) {
+trefs update_source_rules(interpreter<node>& i, tref spec) {
 	using tau = tree<node>;
 	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
 	const auto reads = update_carrying_reads<node>(spec, i.time_point - 1);

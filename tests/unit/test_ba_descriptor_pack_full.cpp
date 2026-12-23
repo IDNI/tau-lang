@@ -9,20 +9,27 @@
 
 #include "test_init.h"
 #include "tau.h"
+#define TAU_FIXTURE_TAU_SBF
+#include "fixture_packs.h"
 
 namespace idni::tau_lang {
 
 // The smallest descriptor-complete pack, the foil the per-pack checks below
 // compare against; test_ba_descriptor_pack.cpp exercises it on its own.
 using mini_node = node<tau_ba<sbf_ba>, sbf_ba>;
-using conv_node = node<tau_ba<sbf_ba, qint, qlt, hsb, nlang_ba, bv>, sbf_ba, qint, qlt, hsb, nlang_ba, bv>;
+// The order is that of the default pack, whose engine the libraries hold; with
+// another one this file would compile the whole engine for itself.
+using conv_node = node<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
 using conv_dispatcher =
+	base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
+// The same algebras in another order, for what follows the order of a pack.
+using reordered_dispatcher =
 	base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, hsb, nlang_ba, bv>, sbf_ba, qint, qlt, hsb, nlang_ba, bv>;
 
 static_assert(assert_pack_descriptors_complete<conv_node>(),
 	"a converted BA's descriptor is incomplete");
 
-template struct base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, hsb, nlang_ba, bv>, sbf_ba, qint, qlt, hsb, nlang_ba, bv>;
+template struct base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
 template result<typename conv_node::constant_with_type>
 ba_constants<conv_node>::get(const std::string&, tref, const std::string);
 
@@ -38,7 +45,7 @@ TEST_SUITE("configuration") {
 TEST_SUITE("generic dispatcher over the converted-BA pack") {
 
 	TEST_CASE("types() folds the descriptors in pack order") {
-		CHECK( conv_dispatcher::types()
+		CHECK( reordered_dispatcher::types()
 			== std::vector<std::string>{ "tau", "sbf", "qint", "qlt", "hsb", "nlang", "bv" } );
 	}
 
@@ -131,7 +138,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 
 	TEST_CASE("bv, sbf, qint, qlt, hsb, nlang, tau") {
 		using N = conv_node;
-		using tau_t = tau_ba<sbf_ba, qint, qlt, hsb, nlang_ba, bv>;
+		using tau_t = tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
 		static_assert(ba_has_solve<N, bv>);
 		static_assert(!ba_has_solve<N, sbf_ba> && !ba_has_solve<N, qlt>);
 		static_assert(ba_has_can_solve<N, bv> && ba_has_sat_status<N, bv>);

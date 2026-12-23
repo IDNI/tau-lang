@@ -1,9 +1,11 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-#ifndef __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__
-#define __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__
+// The implementation of backends/spot/spot.h: the calls of the Spot tools and
+// the reading of what they print. None of it depends on the tau tree or on the
+// pack, so it is compiled once, here, and not in every unit that includes the
+// header.
 
-#include "backends/spot/spot.h" // Only for IDE resolution, not really needed.
+#include "backends/spot/spot_detail.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "spot"
@@ -25,7 +27,6 @@
 #include <sstream>
 #include <string_view>
 #include <thread>
-
 #include "utility/temp_file.h"
 #include "hoa_scan.h"
 
@@ -67,14 +68,14 @@ struct tool_budget {
 // What a request whose timeout (@p timeout_sec seconds, given by its
 // caller) ran out says: the limit its caller set was reached. That is the
 // answer of the request, never an undecided verdict.
-inline std::string request_time_limit_reached(int timeout_sec) {
+static std::string request_time_limit_reached(int timeout_sec) {
 	return "the time limit of the request (" + std::to_string(timeout_sec)
 		+ " s) was reached";
 }
 
 // The options of every call of a Spot tool, each of which recurses on the
 // formula or the automaton it reads (spawn_options::deep_stack).
-inline spawn_options spot_spawn_options() {
+static spawn_options spot_spawn_options() {
 	spawn_options opts;
 	opts.deep_stack = true;
 	return opts;
@@ -83,7 +84,7 @@ inline spawn_options spot_spawn_options() {
 // spawn_capture with the watchdog @p budget leaves. When nothing is left
 // the tool does not start, and the error carries label::timeout as the
 // kill of a watchdog does.
-inline result<std::string> spawn_within(const tool_budget& budget,
+static result<std::string> spawn_within(const tool_budget& budget,
 	const std::vector<std::string>& argv, std::function<bool(int)> exit_ok)
 {
 	const auto left = budget.left();
@@ -101,20 +102,11 @@ inline result<std::string> spawn_within(const tool_budget& budget,
 
 // ltlsynt's --ins=/--outs= take a single comma-joined argument; this is the
 // only place in the backend that needs it.
-inline std::string csv_join(const std::vector<std::string>& v) {
+static std::string csv_join(const std::vector<std::string>& v) {
 	std::string s;
 	for (size_t i = 0; i < v.size(); ++i) { if (i) s += ","; s += v[i]; }
 	return s;
 }
-
-// The longest command line, in characters, that the proposition lists may
-// take: Linux caps one argument at MAX_ARG_STRLEN (32 pages, 131072 bytes
-// with its NUL), Windows a whole command line at 32767 characters.
-#ifdef _WIN32
-inline constexpr size_t ltlsynt_max_list_chars = 30000;
-#else
-inline constexpr size_t ltlsynt_max_list_chars = 131000;
-#endif
 
 // Appends --ins= and --outs= to @p argv. When the two, with @p reserved
 // characters of other lists, do not fit in ltlsynt_max_list_chars, only the
@@ -124,9 +116,9 @@ inline constexpr size_t ltlsynt_max_list_chars = 131000;
 // letter. The calls of this backend give ltlsynt_names_for the propositions
 // first, so that lists which do not fit are shortened by new names before
 // this error is met.
-inline result<void> add_proposition_lists(std::vector<std::string>& argv,
+result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, size_t reserved = 0)
+	const std::vector<std::string>& outs, size_t reserved)
 {
 	result<void> r;
 	std::string i = ins.empty() ? "" : "--ins=" + csv_join(ins);
@@ -154,10 +146,10 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 // reads those as inputs also when --ins= is left out. That list counts
 // before the longer of --ins= and --outs= is chosen to be left out, and it
 // always goes. Only the inputs named in @p unobservable are hidden.
-inline result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
+result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs,
-	const std::vector<std::string>& unobservable = {})
+	const std::vector<std::string>& unobservable)
 {
 	if (unobservable.empty()) return add_proposition_lists(argv, ins, outs);
 	result<void> r;
@@ -176,13 +168,13 @@ inline result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 
 // Whether a character can be part of a name written without quotes in
 // Spot's formula syntax.
-inline bool spot_name_char(unsigned char c) {
+static bool spot_name_char(unsigned char c) {
 	return std::isalnum(c) || c == '_' || c == '.';
 }
 
 // The words of Spot's syntax that no proposition is written as without
 // quotes.
-inline bool spot_operator_word(const std::string& w) {
+static bool spot_operator_word(const std::string& w) {
 	return w == "U" || w == "R" || w == "W" || w == "M" || w == "G"
 		|| w == "F" || w == "X" || w == "xor" || w == "true"
 		|| w == "false";
@@ -195,9 +187,9 @@ inline bool spot_operator_word(const std::string& w) {
 // of a quoted name, whose `\"` and `\\` stand for `"` and `\`. Everything
 // else stays as it is. When @p seen is given, it gets the name of every
 // proposition of @p text.
-inline std::string rename_spot_names(const std::string& text,
+std::string rename_spot_names(const std::string& text,
 	const std::map<std::string, std::string>& to,
-	std::set<std::string>* seen = nullptr)
+	std::set<std::string>* seen)
 {
 	std::string out;
 	out.reserve(text.size());
@@ -234,17 +226,9 @@ inline std::string rename_spot_names(const std::string& text,
 	return out;
 }
 
-// What ltlsynt is given for a formula and its propositions.
-struct ltlsynt_names {
-	std::string formula;
-	std::vector<std::string> ins, outs, unobservable;
-	// The name each short name stands for; empty when no name was changed.
-	std::map<std::string, std::string> original;
-};
-
 // Whether @p ins, @p outs and @p unobservable, as add_ltlsynt_propositions
 // writes them, fit a command line.
-inline bool proposition_lists_fit(const std::vector<std::string>& ins,
+static bool proposition_lists_fit(const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs,
 	const std::vector<std::string>& unobservable)
 {
@@ -266,7 +250,7 @@ inline bool proposition_lists_fit(const std::vector<std::string>& ins,
 // (restore_hoa_names, restore_aiger_names) must go back to the names that
 // were given. A name that is an output and also an input or a hidden input
 // is an error: ltlsynt reads a proposition as one kind only.
-inline result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
+result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs,
 	const std::vector<std::string>& unobservable)
@@ -328,7 +312,7 @@ inline result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 // the short names of @p original (ltlsynt_names::original), with the names
 // they stand for. A name of the item that is not short stays; the rest of
 // the text stays as it is. Nothing changes when @p original is empty.
-inline result<std::string> restore_hoa_names(const std::string& hoa,
+result<std::string> restore_hoa_names(const std::string& hoa,
 	const std::map<std::string, std::string>& original)
 {
 	result<std::string> r;
@@ -389,7 +373,7 @@ inline result<std::string> restore_hoa_names(const std::string& hoa,
 // (`i<k> name`, `l<k> name`, `o<k> name`) that are short names of
 // @p original replaced by the names they stand for; the comment after the
 // line `c` stays as it is.
-inline std::string restore_aiger_names(const std::string& aag,
+std::string restore_aiger_names(const std::string& aag,
 	const std::map<std::string, std::string>& original)
 {
 	if (original.empty()) return aag;
@@ -422,15 +406,11 @@ inline std::string restore_aiger_names(const std::string& aag,
 	return out;
 }
 
-// A verdict line is "REALIZABLE\n<hoa>" or "UNREALIZABLE\n", anywhere else
-// there is no verdict. Used only by `synthesize`.
-struct verdict_line { bool realizable; std::string body; };
-
 // The verdict of ltlsynt's output when its first line is a verdict word, a
 // CR before the newline allowed, with the text after that line as body;
 // nullopt otherwise. A line that only starts with the word, such as a
 // diagnostic, is no verdict.
-inline std::optional<verdict_line> parse_verdict_line(const std::string& out) {
+std::optional<verdict_line> parse_verdict_line(const std::string& out) {
 	const auto nl = out.find('\n');
 	std::string_view line = std::string_view(out).substr(0, nl);
 	if (line.ends_with('\r')) line.remove_suffix(1);
@@ -441,7 +421,7 @@ inline std::optional<verdict_line> parse_verdict_line(const std::string& out) {
 
 // Removes the last line of @p text that is exactly @p note, and what
 // follows it; false when no line is.
-inline bool cut_at_note(std::string& text, std::string_view note) {
+bool cut_at_note(std::string& text, std::string_view note) {
 	for (size_t at = text.rfind(note); at != std::string::npos;
 		at = at ? text.rfind(note, at - 1) : std::string::npos)
 	{
@@ -469,7 +449,7 @@ struct ltlsynt_probe {
 	const char* verdict;
 };
 
-inline const std::vector<ltlsynt_probe>& ltlsynt_probes() {
+static const std::vector<ltlsynt_probe>& ltlsynt_probes() {
 	// without 0001 the strategy breaks its formula: --verify exits with 2
 	static const std::vector<ltlsynt_probe> probes{
 		{ "0001", { "-f", "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))",
@@ -489,7 +469,7 @@ inline const std::vector<ltlsynt_probe>& ltlsynt_probes() {
 // nullopt when it answers each as a correct ltlsynt does. @p timed_out is
 // set when the time of the request stopped a probe, or left none for it,
 // which then says nothing about the tool.
-inline std::optional<std::string> ltlsynt_probe_failure(
+static std::optional<std::string> ltlsynt_probe_failure(
 	const std::string& exe, const tool_budget& budget, bool& timed_out)
 {
 	timed_out = false;
@@ -531,7 +511,7 @@ inline std::optional<std::string> ltlsynt_probe_failure(
 // The configuration error of an ltlsynt tau cannot run. A build with no
 // process model (WebAssembly) starts no program at all, so its message names
 // the build: installing Spot would not help there.
-inline std::string ltlsynt_missing_message() {
+static std::string ltlsynt_missing_message() {
 #if defined(__EMSCRIPTEN__)
 	return "configuration error: this build of tau (WebAssembly) cannot "
 		"start other programs, so it cannot run ltlsynt; a native build "
@@ -553,7 +533,7 @@ inline std::string ltlsynt_missing_message() {
 // @p budget, the time of the request that needs the tool; a probe it
 // stopped judges nothing, and the request has then reached its time limit
 // (an error with `label::timeout`).
-inline result<void> check_ltlsynt(const tool_budget& budget) {
+static result<void> check_ltlsynt(const tool_budget& budget) {
 	result<void> r;
 	const std::string exe = spot_tool_path("ltlsynt");
 	if (exe.empty())
@@ -591,7 +571,7 @@ inline result<void> check_ltlsynt(const tool_budget& budget) {
 	return r;
 }
 
-inline result<void> check_ltlsynt(int timeout_sec) {
+result<void> check_ltlsynt(int timeout_sec) {
 	return check_ltlsynt(tool_budget(timeout_sec));
 }
 
@@ -603,7 +583,7 @@ inline result<void> check_ltlsynt(int timeout_sec) {
 // no fault of the tool and no verdict: another construction may decide the
 // formula. The line ltlsynt printed, from what it wrote on stderr
 // (@p err), or "" when it did not give up so.
-inline std::string ltlsynt_give_up_line(const std::string& err) {
+static std::string ltlsynt_give_up_line(const std::string& err) {
 	const size_t at = err.find("Too many acceptance sets used");
 	if (at == std::string::npos) return {};
 	std::string line = err.substr(at, err.find('\n', at) - at);
@@ -614,7 +594,7 @@ inline std::string ltlsynt_give_up_line(const std::string& err) {
 
 // The start of the file at @p path, at most @p max bytes; "" when it
 // cannot be read.
-inline std::string file_head(const std::string& path, size_t max = 65536) {
+static std::string file_head(const std::string& path, size_t max = 65536) {
 	std::ifstream in(path, std::ios::binary);
 	std::string text(max, '\0');
 	in.read(text.data(), (std::streamsize) max);
@@ -625,7 +605,7 @@ inline std::string file_head(const std::string& path, size_t max = 65536) {
 // The line of a construction that gave up (ltlsynt_give_up_line), from
 // the error synthesize_once or synthesize_game_once made of it in @p rep;
 // nullopt when @p rep holds no such error.
-inline std::optional<std::string> ltlsynt_give_up(const report& rep) {
+static std::optional<std::string> ltlsynt_give_up(const report& rep) {
 	for (const auto& n : rep.nodes())
 		if (n.tag == code::unsupported_operation)
 			return node_attr_text(rep, n, label::value).value_or("");
@@ -637,7 +617,7 @@ inline std::optional<std::string> ltlsynt_give_up(const report& rep) {
 // some realizable formulas Spot 2.16.3 builds with it a game the
 // environment wins, and answers UNREALIZABLE, which carries no strategy to
 // check.
-inline std::vector<std::string> constructions_after_give_up(
+static std::vector<std::string> constructions_after_give_up(
 	const std::string& asked)
 {
 	const std::string gave_up = asked.empty() ? "lar" : asked;
@@ -648,14 +628,14 @@ inline std::vector<std::string> constructions_after_give_up(
 }
 
 // A construction of ltlsynt as a message names it.
-inline std::string construction_name(const std::string& algo) {
+static std::string construction_name(const std::string& algo) {
 	return algo.empty() ? std::string("lar, its default")
 		: "--algo=" + algo;
 }
 
 // The construction of the ltlsynt call @p opts of a verdict as a message
 // names it, with the decomposition it asked, if any.
-inline std::string construction_name(const synthesis_options& opts) {
+static std::string construction_name(const synthesis_options& opts) {
 	std::string name = construction_name(opts.algo);
 	if (!opts.decompose.empty())
 		name += ", with --decompose=" + opts.decompose;
@@ -665,7 +645,7 @@ inline std::string construction_name(const synthesis_options& opts) {
 // The warning of a call whose construction @p asked (construction_name)
 // gave up on the formula (@p why, the line ltlsynt printed), and whose
 // @p what (verdict, game) is that of the construction @p used.
-inline std::string give_up_warning(const std::string& asked,
+static std::string give_up_warning(const std::string& asked,
 	const std::string& why, const std::string& what,
 	const std::string& used)
 {
@@ -683,7 +663,7 @@ inline std::string give_up_warning(const std::string& asked,
 // default of ltlsynt, and the formula is realizable exactly when every
 // part is, so the verdict is that of the formula. Only how the verdict
 // is found changes.
-inline std::vector<synthesis_options> attempts_after_give_up(
+static std::vector<synthesis_options> attempts_after_give_up(
 	const synthesis_options& sent)
 {
 	std::vector<synthesis_options> attempts;
@@ -712,7 +692,7 @@ inline std::vector<synthesis_options> attempts_after_give_up(
 // game. sd is still among the constructions of a strategy
 // (strategy_constructions), whose strategies are checked, and where an
 // UNREALIZABLE answer is a rejected candidate.
-inline std::string sd_not_asked_warning(const std::string& what) {
+static std::string sd_not_asked_warning(const std::string& what) {
 	return "the construction --algo=sd is not used: Spot 2.16.3 answers "
 		"UNREALIZABLE with it for some realizable formulas, so the " + what
 		+ " is that of --algo=acd";
@@ -721,7 +701,7 @@ inline std::string sd_not_asked_warning(const std::string& what) {
 // The number of acceptance sets the Spot of ltlsynt allows, from the line
 // it printed when a construction gave up (ltlsynt_give_up_line): "Too many
 // acceptance sets used.  The limit is 32."; 0 when the line does not say.
-inline size_t accsets_limit(const std::string& why) {
+static size_t accsets_limit(const std::string& why) {
 	const std::string key = "The limit is ";
 	const size_t at = why.find(key);
 	if (at == std::string::npos) return 0;
@@ -764,7 +744,7 @@ result<T> all_gave_up_refusal(result<T>& r,
 
 // The tokens of `ltlfilt --lbt` output: prefix notation, a quoted atom one
 // token.
-inline std::vector<std::string> lbt_tokens(const std::string& text) {
+std::vector<std::string> lbt_tokens(const std::string& text) {
 	std::vector<std::string> tokens;
 	size_t i = 0;
 	while (i < text.size()) {
@@ -785,7 +765,7 @@ inline std::vector<std::string> lbt_tokens(const std::string& text) {
 }
 
 // How many operands the LBT token takes; nullopt when it is no token.
-inline std::optional<int> lbt_arity(const std::string& t) {
+static std::optional<int> lbt_arity(const std::string& t) {
 	if (t == "!" || t == "X" || t == "F" || t == "G") return 1;
 	if (t == "&" || t == "|" || t == "i" || t == "e" || t == "^"
 		|| t == "U" || t == "V" || t == "W" || t == "M") return 2;
@@ -801,7 +781,7 @@ inline std::optional<int> lbt_arity(const std::string& t) {
 // formula of the tokens, read as `A1 -> (... (Ak -> (C1 & ... & Cm)))`,
 // one `A1 & ... & Ak & !Ci` per conjunct, a G over a conjunction giving one
 // G per conjunct of it. nullopt when the tokens are not one formula.
-inline std::optional<std::vector<std::string>> violation_formulas(
+std::optional<std::vector<std::string>> violation_formulas(
 	const std::vector<std::string>& tokens)
 {
 	const size_t n = tokens.size();
@@ -868,7 +848,7 @@ struct strategy_check_graph {
 // that the projection lists depend on how many outputs the graph has,
 // not on their names or on outputs it does not have. Duplicate AP names,
 // invalid HOA, are refused.
-inline result<strategy_check_graph> graph_for_strategy_check(
+static result<strategy_check_graph> graph_for_strategy_check(
 	const std::string& hoa, const std::vector<std::string>* outputs = nullptr)
 {
 	result<strategy_check_graph> r;
@@ -912,7 +892,7 @@ inline result<strategy_check_graph> graph_for_strategy_check(
 }
 
 // strategy_satisfies within @p budget, which its tools share.
-inline result<bool> strategy_satisfies(const std::string& formula,
+static result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, const tool_budget& budget)
 {
 	result<bool> r;
@@ -955,7 +935,7 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	return r.with_value(count == "0");
 }
 
-inline result<bool> strategy_satisfies(const std::string& formula,
+result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, int timeout_sec)
 {
 	return strategy_satisfies(formula, hoa, tool_budget(timeout_sec));
@@ -963,9 +943,9 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 
 // `--remove-ap=` arguments that name @p names between them, each of at
 // most @p max_chars characters unless one name alone is longer.
-inline std::vector<std::string> remove_ap_arguments(
+std::vector<std::string> remove_ap_arguments(
 	const std::vector<std::string>& names,
-	size_t max_chars = ltlsynt_max_list_chars)
+	size_t max_chars)
 {
 	static const std::string option = "--remove-ap=";
 	std::vector<std::string> args;
@@ -979,7 +959,7 @@ inline std::vector<std::string> remove_ap_arguments(
 
 // strategy_answers_every_input within @p budget, which its tools share.
 // @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
-inline result<bool> strategy_answers_every_input(const std::string& hoa,
+static result<bool> strategy_answers_every_input(const std::string& hoa,
 	const std::vector<std::string>& outs, const tool_budget& budget,
 	size_t max_chars)
 {
@@ -1019,7 +999,7 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 	return r.with_value(count == "1");
 }
 
-inline result<bool> strategy_answers_every_input(const std::string& hoa,
+result<bool> strategy_answers_every_input(const std::string& hoa,
 	const std::vector<std::string>& outs, int timeout_sec,
 	size_t max_chars)
 {
@@ -1027,7 +1007,7 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 		max_chars);
 }
 
-inline result<bool> strategy_answers_every_input(const std::string& hoa,
+result<bool> strategy_answers_every_input(const std::string& hoa,
 	const std::vector<std::string>& outs, int timeout_sec)
 {
 	return strategy_answers_every_input(hoa, outs, timeout_sec,
@@ -1037,7 +1017,7 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
 // a strategy that satisfies its formula: @p first, the one of the call,
 // then the others. An empty name is the default of ltlsynt, which is `lar`.
-inline std::vector<std::string> strategy_constructions(
+std::vector<std::string> strategy_constructions(
 	const std::string& first)
 {
 	std::vector<std::string> algos{ first };
@@ -1060,7 +1040,7 @@ inline std::vector<std::string> strategy_constructions(
 // @p original: the names that the short names of the file, @p ins, @p outs
 // and `opts.unobservable_ins` stand for (ltlsynt_names::original); the
 // strategy comes back under the names they stand for.
-inline result<synthesis_verdict> synthesize_once(const std::string& path,
+static result<synthesis_verdict> synthesize_once(const std::string& path,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, std::optional<int> watchdog,
 	int timeout_sec, const synthesis_options& opts,
@@ -1180,7 +1160,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	return r.with_value(synthesis_verdict{true, std::move(strategy)});
 }
 
-inline result<synthesis_verdict> synthesize(const std::string& formula,
+result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const synthesis_options& opts)
@@ -1417,7 +1397,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 // When it leaves nothing, or the watchdog stops ltlsynt, the request has
 // reached the time limit its caller set, and the error says so (with
 // `label::timeout`).
-inline result<std::string> synthesize_game_once(const std::string& formula,
+static result<std::string> synthesize_game_once(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, const tool_budget& budget,
 	const std::string& algo,
@@ -1485,7 +1465,7 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 	return r.with_value(std::move(game));
 }
 
-inline result<std::string> synthesize_game(const std::string& formula,
+result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const std::string& algo,
@@ -1555,7 +1535,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	return all_gave_up_refusal(r, asked, *why);
 }
 
-inline result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) {
+result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) {
 	result<std::string> r;
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_strategy", hoa_text));
 	TAU_TRY(auto dot, spawn_capture({"autfilt", "--dot", tmp.path()},
@@ -1563,7 +1543,7 @@ inline result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) 
 	return r.with_value(std::move(dot));
 }
 
-inline result<bool> is_tautology(const std::string& formula, int timeout_sec) {
+result<bool> is_tautology(const std::string& formula, int timeout_sec) {
 	result<bool> r;
 	// a file, as in synthesize: a long formula passed inline exceeds
 	// MAX_ARG_STRLEN
@@ -1575,7 +1555,7 @@ inline result<bool> is_tautology(const std::string& formula, int timeout_sec) {
 	return r.with_value(out == "1");
 }
 
-inline result<std::string> from_ltlf(const std::string& formula,
+result<std::string> from_ltlf(const std::string& formula,
 	const std::string& alive, int timeout_sec)
 {
 	result<std::string> r;
@@ -1592,7 +1572,7 @@ inline result<std::string> from_ltlf(const std::string& formula,
 	return r.with_value(std::move(out));
 }
 
-inline result<std::vector<bool>> are_tautologies(
+result<std::vector<bool>> are_tautologies(
 	const std::vector<std::string>& formulas, int timeout_sec)
 {
 	result<std::vector<bool>> r;
@@ -1622,7 +1602,7 @@ inline result<std::vector<bool>> are_tautologies(
 	return r.with_value(std::move(taut));
 }
 
-inline bool available(int timeout_sec) {
+bool available(int timeout_sec) {
 	// the spot-bin the answer was probed with, and the answer
 	static std::optional<std::pair<std::string, bool>> probed;
 	if (probed && probed->first == spot_bin_param) return probed->second;
@@ -1636,5 +1616,3 @@ inline bool available(int timeout_sec) {
 }
 
 } // namespace idni::tau_lang
-
-#endif // __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__
