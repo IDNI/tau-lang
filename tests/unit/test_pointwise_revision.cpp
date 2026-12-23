@@ -1574,6 +1574,11 @@ TEST_SUITE("[rules that give way to an update]") {
 			"o3[t-1]:sbf' = 0") == "i2[t] = { 3 } && [t > 4] && o3[t-1] = 1" );
 		CHECK( without_types("a : b") == "a : b" );
 		CHECK( list_of_names({ "o3", "o1", "o2" }) == "o1, o2 and o3" );
+		CHECK( list_of_names({ "o3", "u", "o1" }) == "u, o1 and o3" );
+		CHECK( given_way_text({ nullptr, { "o1", "u" }, { "u" } }, "", true)
+			== "The new rule takes the place of the old rules of u and "
+				"o1: u is left without a rule. The run takes no update "
+				"any more." );
 		CHECK( given_way_text({}, "", false).empty() );
 		CHECK( given_way_text({ nullptr, { "o1" }, {} }, "i2[t] = 1", false)
 			== "Where i2[t] = 1, the old rule of o1 gives way to the "

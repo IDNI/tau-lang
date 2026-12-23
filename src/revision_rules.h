@@ -464,11 +464,15 @@ inline std::string without_types(const std::string& text) {
 	return out;
 }
 
-/// The names @p names as a list to read: `o1`, `o1 and o2`, `o1, o2 and o3`.
+/// The names @p names as a list to read: `o1`, `o1 and o2`, `u, o1 and o2`. The
+/// update stream comes first: what happens to it matters most.
 inline std::string list_of_names(const std::set<std::string>& names) {
+	std::vector<std::string> in_order(names.begin(), names.end());
+	std::ranges::stable_partition(in_order, [](const std::string& n) {
+		return n == "u"; });
 	std::string out;
 	size_t k = 0;
-	for (const std::string& n : names) {
+	for (const std::string& n : in_order) {
 		if (k) out += k + 1 == names.size() ? " and " : ", ";
 		out += n;
 		++k;
@@ -511,6 +515,10 @@ inline std::string given_way_text(const rules_given_way& g,
 	else out += ": " + list_of_names(g.free)
 		+ (g.free.size() == 1 ? " is" : " are") + (every_step
 			? " left without a rule." : " free there.");
+	// a free u is 0
+	if (g.free.contains("u")) out += every_step
+		? " The run takes no update any more."
+		: " An update given at such a step is lost.";
 	return out;
 }
 
