@@ -2967,14 +2967,19 @@ under `F`, say), the verdict of `sat` is taken. A T taken from any of
 these is self-checked as any other (`ltl-self-check-steps`).
 
 For full LTL (`U`, `R`, `W`, `S`, `T`, nested temporal operators) the same
-notion is realizability: `sat` and `realizable` decide it through the LTL(ABA)
-synthesis pipeline and agree in both directions. So does a Boolean combination
+notion is realizability: `sat` and `realizable` decide it by one game, that of the
+[direct fixpoint route](#direct-fixpoint-route) or, where the route leaves the
+formula, of the [LTL pipeline](#realizability-algorithm), and agree in both
+directions. So do they for a Boolean combination
 of `always` and `sometimes` clauses that reads an input, such as
 `(G i1[t] = 1) -> (G o1[t] = 1)`: a strategy may wait for the inputs before it
 picks the disjunct it fulfils, so the disjuncts are not decided one by one.
 
 Validity is not quantified over an environment but over traces: `valid φ`
-holds when no trace violates φ. It is `unsat ! φ` with every input stream read
+holds when no trace violates φ. So whether *some* history of inputs and outputs
+satisfies φ, which `sat φ` does not ask, is asked by `valid !φ`, whose `F` says that
+one does: `sat always i1[t] = 0` is `F`, since no program keeps an input at 0, and
+`valid !(always i1[t] = 0)` is `F` too, since the input can stay 0. `valid φ` is `unsat ! φ` with every input stream read
 as an output, for `always`/`sometimes` specifications as well as for full LTL,
 so that `valid φ` implies `sat φ`. For example `valid sometimes i1[t] = 1` is
 F, since the input can stay 0 at every step, and `G (F i1[t] = 1)` is neither
@@ -3115,8 +3120,8 @@ and with `charvar` on (the default) `xy`, is the same as `x & y`,
 * `constant` stands for an element from an available Boolean algebra. The type of the constant
 determines the type of the Boolean function (see subsection [Constants](#constants) for details).
 * `uninterpreted_constant` stands for an uninterpreted constant from the fixed Boolean
-algebra, which can be thought of as a variable being existentially quantified from the outside of
-the formula. Its syntax is as follows:
+algebra: a symbol for one element, the same wherever its name stands, which nothing
+quantifies (see [Uninterpreted constants](#uninterpreted-constants)). Its syntax is as follows:
 
 ```
 uninterpreted_constant => "<" [name] ":" name ">"
@@ -3382,6 +3387,7 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | (term _ "!|" _ term) | (term _ "!^" _ term) | (term _ "<<" _ term)
       | (term _ ">>" _ term) | ("(" "bv" [ "[" bit_width "]" ] ")" _ term)
       | ("(" "int" [ "[" bit_width "]" ] ")" _ term)
+      | ("(" float_type ")" _ term)     -- float[e,p] or f16, f32, f64, f128
       | ("min" _ "(" _ term _ "," _ term _ ")")
       | ("max" _ "(" _ term _ "," _ term _ ")")
       | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
@@ -3494,15 +3500,11 @@ bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
 saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
 complement is taken against the all-ones top.
 
-`min` and `max` are call-style builtins, defined only for bitvectors: using
-them on operands of any other Boolean algebra is a type-resolution error. Like
-the comparison operators they compare unsigned, so e.g.
-`max({200}:bv[8], {100}:bv[8])` is `{200}:bv[8]` even though 200 is negative
-as a signed 8-bit value. For satisfiability they are handed to CVC5 as
-`ite(bvule(x, y), ...)`; under predicate blasting (`-B`) they blast through a
-fresh result variable `r` constrained by
-`((x < y) -> r = x) && ((x >= y) -> r = y)` (the dual for `max`), with no
-constant-operand precondition. Being self-delimiting they take no part in
+`min` and `max` are call-style builtins, defined for `bv[n]`, `int[n]` and
+`float[e,p]` only: using them on operands of any other type is a type-resolution
+error. They compare as the comparison operators of the type do, unsigned on `bv[n]`:
+`max({200}:bv[8], {100}:bv[8])` is `{200}:bv[8]`, although its bits are the
+negative number -56 in `int[8]`. Being self-delimiting they take no part in
 operator precedence, and the names `min` and `max` are reserved: a user
 function of that name cannot be called with exactly two arguments.
 
@@ -3524,10 +3526,11 @@ typed on its own: a bare `0` with nothing else to type it takes the width of
 the cast (`(bv[8]) 0` is `0:bv[8]`), while a bare `1`, the top of its width,
 must give one (`(bv[8]) 1:bv[4]` is `{ 15 }:bv[8]`).
 
-A cast converts between bitvector widths, and between `bv` and `int`, only. Its
-operand must itself be a
-bitvector term, and its result is a bitvector of the target width that takes
-part in the surrounding formula like any other term: casting an `sbf` or
+A cast converts among the types `bv[n]`, `int[n]` and `float[e,p]` only (what it does
+with a sign and with a floating-point number is told in
+[Signed integers](#signed-integers) and [Floating point](#floating-point)). Its
+operand must be a term of one of them, and its result takes
+part in the surrounding formula like any other term of its type: casting an `sbf` or
 `tau` term, or mixing a cast with a non-bitvector sibling as in
 `((bv[8]) x:bv[4]) & y:sbf = 0`, is a type error reported during type
 inference.
@@ -4379,7 +4382,7 @@ following (from higher precedence to lower):
 ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 ```
 
-The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
+`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
 together at one level, `-` and `+` at the next, and `<<` and `>>` at the last.
 Operators of one level chain left to right, so `a + b - c` parses as
 `(a + b) - c` and `a * b / c` as `(a * b) / c`. Parenthesize whenever the
@@ -4503,8 +4506,8 @@ f[n](w,x,y,z) := f[n-1](x,y,z,w)
 h[0](w,x,y,z) := f[0](w,x,y,z)
 h[n](w,x,y,z) := h[n-1](w,x,y,z) && f[n](w,x,y,z)
 ```
-As a result, calling `h[3](w,x,y,z)` checks that none of the arguments `w, x, y, z`
-assumes `F o1[t] != 0`.
+As a result, calling `h[3](w,x,y,z)` checks that each of the arguments `w, x, y, z`,
+read as a set of programs, has a program that keeps `o1` at 0.
 
 As can be seen, recurrence relations can also refer to other recurrence relations.
 The rule one must follow is that the `index` at the right-hand side of `:=` is not bigger
@@ -4643,7 +4646,8 @@ no `bv`, `hsb` or `nlang`.  Most are Boolean algebras; `qlt` is ω-categorical
 and decidable, and is supported for that reason:
 1. the Boolean algebra of Tau specifications (also referred to as Tau Boolean algebra)
 2. the Boolean algebra of simple Boolean functions (`sbf`)
-3. the Boolean algebra of bitvectors of fixed bit width (`bv`)
+3. the Boolean algebra of bitvectors of fixed bit width (`bv`), with two more readings of
+   the same bits as numbers, signed integers (`int`) and floating-point numbers (`float`)
 4. the ω-categorical theory of dense linear order without endpoints (`qlt`) — rationals under `<`; ω-categorical and decidable, hence supported
 5. the Boolean algebra of rational intervals `[x, y)` (`qint`) — left-closed, right-open; accepts both rational (`1/4`) and decimal (`0.25`) constants
 6. the Natural Language Boolean Algebra (`nlang`)
@@ -4664,7 +4668,10 @@ where `base_boolean_algebra_type` is given by:
 
 ```
 base_boolean_algebra_type => "tau" | "sbf" | "bv" '[' bit_width ']'
+                           | "int" '[' bit_width ']' | float_type
                            | "qlt" | "qint" | "nlang" | "hsb"
+float_type                => "float" '[' exponent_bits ',' precision ']'
+                           | "f16" | "f32" | "f64" | "f128"
 ```
 
 Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, while
@@ -4713,7 +4720,9 @@ The prefix `#x` is written in lower case. The prefixes `0x`/`0X` and
 `0b`/`0B` are read like `#x` and `#b`: `{0x1f}:bv[8]` and
 `{0b00011111}:bv[8]` are `{ 31 }:bv[8]`. A value must fit in its width:
 `{256}:bv[8]` is refused with "the value does not fit in the width
-(width=8)".
+(width=8)". The constants of `int[n]` may have a minus sign, and those of
+`float[e,p]` are decimals too (see [Signed integers](#signed-integers) and
+[Floating point](#floating-point)).
 
 For example, the following are valid bitvector constants of width 8:
 
@@ -4810,9 +4819,10 @@ which the stream is used. The inference is performed by the general type system
 described in section [Type system](#type-system), so constants, variables and
 other streams occurring in the same atomic formula all contribute to the inferred
 type. A stream that remains untyped after inference is assigned the default type
-`tau`. In the REPL a stream keeps the type it first gets, from its definition or
-from the first command that types it, until `reset`: after `sat always o1[t] = 0`,
-`o1` is a `tau` stream, and `sat always o1[t]:sbf = 0` is refused.
+`tau`. In the REPL a type given by a declaration of the stream, or by a definition that
+reads it, lasts until `reset`: after `o1 : sbf := out console`, `sat always o1[t]:tau = 0`
+is refused. A type that a command finds lasts for the commands of its line only: after
+`sat always o1[t]:sbf = 0`, a line `sat always o1[t] = 0` reads `o1` as a `tau` stream.
 
 In case a type mismatch is detected, the specification is rejected and execution
 does not start.
@@ -4822,7 +4832,7 @@ The syntax of a stream definition is
 stream_definition => stream_name [":" type] ":=" ("in" | "out") stream
 ```
 where `stream_name` is the name of the stream, `type` is a supported type (`tau`,
-`sbf`, `bv[8]`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
+`sbf`, `bv[8]`, `int[8]`, `f32`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
@@ -4902,9 +4912,11 @@ A command that decides or runs a formula refuses a free variable and names it:
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `run`, a spec file, `gen` and `compile`. Bind the variable with a
 quantifier, or write `<:x>` for an uninterpreted constant. In a formula over time
-`<:x>` is one value for the whole trace, and a quantifier stands inside the temporal
-operator: in front of one it is decided only for a type with finitely many values,
-such as `bv[2]`.
+`<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
+In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
+same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
+and `all x sometimes ...`, one value for all steps, are decided only for a type with
+finitely many values, such as `bv[2]`.
 
 | Command | Answer |
 |---|---|
@@ -4913,6 +4925,8 @@ such as `bv[2]`.
 | `valid all x x:sbf = 0` | `F` |
 | `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
 | `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
+| `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
+| `sat ex x:sbf always o1[t]:sbf = x` | an error: write `<:x>` for `x` |
 
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
@@ -5068,7 +5082,10 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 1. `tau`: the type of Tau specifications,
 2. `sbf`: the type of simple Boolean functions,
 3. `bv[n]`: the type of bitvectors of bit width `n`, a number from 1 to
-   65535 (another width is refused where it is written),
+   65535 (another width is refused where it is written); with the same bits,
+   `int[n]`, signed integers (see [Signed integers](#signed-integers)), and
+   `float[e,p]`, floating-point numbers, `f32` among them (see
+   [Floating point](#floating-point)),
 4. `qlt`: the ω-categorical theory of the rationals under `<` (dense linear order, no endpoints) — ω-categorical and decidable, hence supported,
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
 6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and
@@ -5112,7 +5129,8 @@ p(x : tau) := ...
 q[n](x : sbf, y : tau) := ...
 ```
 
-In general, if no type information is present, the default type `tau` is assumed.
+In general, if no type information is present, the default type `tau` is assumed. A
+function bound by `ex` or `all` has no default (see [Types](#types)).
 
 A call of a predicate takes no type from its definition: an argument that its
 context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
@@ -5153,8 +5171,9 @@ are each 0, while the constant of their disjunction is not. An untyped
 Boolean term has type `tau` (see [Constants](#constants)).
 
 `tau` is atomless: every nonzero value has a nonzero proper part. The
-splitter takes it with a new output stream `o__split<n>`, so a value that
-`solve` or `run` prints may mention one (see
+splitter takes it by a condition on an output stream that the value reads or, when none
+serves, on a new one, `o__split<n>`, so a value that `solve` or `run` prints may mention
+such a stream (see
 [Atomlessness and split streams](#atomlessness-and-split-streams)).
 
 #### `qlt` — ω-categorical dense linear order
