@@ -18031,6 +18031,35 @@ result<update_preview<node>> interpreter<node>::preview(tref psi) {
 	return told(std::move(lost));
 }
 
+// The statement @p s, asked from step @p step on, as it shows. The marker of a
+// warm-up that was written (pin_written_warm_ups) says that a statement starts
+// later: a goal says that with a time constraint, and an always statement, whose
+// start its reads tell, says nothing in its place.
+template <NodeType node>
+static tref without_warm_up_marker(tref s, const int_t step) {
+	using tau = tree<node>;
+	const bool every = tau::get(s).child_is(tau::wff_always);
+	subtree_map<node, tref> shown;
+	for (tref c : tau::get(s).select_top([](tref n) {
+		return is_child<node, tau::bf_eq>(n)
+			|| is_child<node, tau::bf_neq>(n); }))
+	{
+		tref v = tau::get(c).find_top(is_child<node, tau::io_var>);
+		if (!v || get_var_name<node>(v) != "o__warmup") continue;
+		const bool holds = tau::get(c).child_is(tau::bf_eq);
+		if (every) {
+			shown.emplace(c, holds ? tau::_T() : tau::_F());
+			continue;
+		}
+		tref time = tau::get(tau::ctnvar, "t"), start = tau::get_num(
+			static_cast<size_t>(step + (is_io_initial<node>(v) ? 0
+				: std::max<int_t>(get_io_var_shift<node>(v), 0))));
+		shown.emplace(c, holds ? tau::build_wff_ctn_gteq(time, start)
+			: tau::build_wff_ctn_lt(time, start));
+	}
+	return shown.empty() ? s : rewriter::replace<node>(s, shown);
+}
+
 /** @internal @copydoc interpreter::statements_of_ @endinternal */
 template <NodeType node>
 std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
@@ -18059,8 +18088,10 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 		if (tau::get(s).equals_T() || std::ranges::any_of(found,
 			[&](const given_statement<node>& g) {
 				return tau::subtree_equals(g.formula->get(), s); })) return;
-		const htref kept = tau::geth(s);
-		found.push_back({ kept, kept, step, last_step(s) });
+		tref shown = without_warm_up_marker<node>(s, step);
+		if (tau::get(shown).equals_T()) return;
+		found.push_back({ tau::geth(s), tau::geth(shown), step,
+			last_step(s) });
 	};
 	trefs conjuncts;
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, conjuncts);
