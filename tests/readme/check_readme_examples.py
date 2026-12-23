@@ -22,22 +22,27 @@ lines; the first character of a line says what the line is:
     * needs ltlsynt  left out under --without ltlsynt
     # text     a remark
 
-What --text compares, so that a changed README fails until somebody has typed
-it again:
+What --text compares:
 
 - every line of a fenced block, unless it is bash, sh, powershell or python: a
-  command is typed by an entry, and an answer stands in the entry of a command of
-  the same block, as an answer or a given value, or is an `@` line of any entry. The rules of the
-  grammar, remarks and the lines a run prints about itself are passed over. A
-  block may be named under `- first line of the block | why it is not typed`;
-- a row of a table with an example and a cell `T` or `F`, and a line of a block
-  with `T` or `F` behind the example;
-- a sentence that says "`example` is `T`", or answers, gives or stays.
+  command is typed by an entry, an answer stands in the entry of the command
+  above it (or is an `@` line of any entry), and the values given to a run are
+  those of the entry, in their order. The rules of the grammar, remarks and the
+  lines a run prints about itself are passed over. A block may be named under
+  `- first line of the block | why it is not typed`, and is then not compared;
+- a row of a table with an example and a cell that starts with `T` or `F` or is
+  REALIZABLE or UNREALIZABLE, and a line of a block with `T` or `F` behind the
+  example;
+- a sentence that says "`example` is `T`", or answers, gives or stays, or has
+  the (`T`) in parentheses. Where two entries type the example, one of them has
+  to agree.
 
-Any other claim of a sentence is not compared. An entry
-that names a type of a Boolean algebra which
-the tau under test was built without is left out, and the types left out are named. A section of the table starts with `[name]`; --section
-types one of them.
+It compares no other claim of a sentence (that an example prints a value, say),
+and does not see that an answer was taken out of a block.
+
+An entry that names a type of a Boolean algebra which the tau under test was
+built without is left out, and the types left out are named. A section of the
+table starts with `[name]`; --section types one of them.
 """
 import argparse
 import concurrent.futures
@@ -92,10 +97,8 @@ class Entry:
 		line = re.sub(r"^%\d+: ", "", line)
 		text = squeeze(line)
 		answers = [squeeze(t) for _, t in self.checks]
-		prompt = re.match(r"[iu]\w*\[\d+\] : \S+ := (.*)$", line)
 		return (text in answers or len(text) > 3 and text in "".join(answers)
-			or text in map(squeeze, self.given)
-			or prompt and prompt[1] in self.given)
+			or text in map(squeeze, self.given))
 
 	def verdicts(self):
 		return {t for kind, t in self.checks if kind == "="}
@@ -163,6 +166,9 @@ def blocks(readme):
 		language = None
 
 
+# The question of a run for the value of a console input, and the value given.
+PROMPT = re.compile(r"\w+\[\d+\] : \S+ := (.*)$")
+
 # What a run prints about itself, and the end of a solution.
 CHATTER = re.compile(r"Temporal normalization of |Execution step: \d+$|"
 	r"continue\? \[|\.\.\.$|\}$")
@@ -179,19 +185,29 @@ WITH_VERDICT = re.compile(r"(.*[^\s>])\s{2,}([TF])(?:\s+\(.*)?$")
 
 def check_block(lines, entries):
 	"""The lines of one block that no entry types or shows."""
-	of_block, rest = [], []
+	of_block, above, rest, asked = [], [], [], 0
 	for number, line in lines:
+		if above and (m := PROMPT.match(line)):
+			if not any(e.given[asked:asked + 1] == [m[1]] for e in above):
+				yield f"README.md:{number}: no entry gives this value here: {line}"
+			asked += 1
+			continue
 		if m := WITH_VERDICT.match(line):
 			yield from check_verdict(number, [m[1]], m[2], entries)
 		by = [e for e in entries if e.types_text(code_of(line))
 			or e.types_text(squeeze(line).rstrip("."))]
 		of_block += by
-		if not by and not CHATTER.match(line):
-			rest.append((number, line))
-	for number, line in rest:
-		if not any(e.shows(line) for e in of_block) \
+		if any(e.shows(line) for e in above):
+			continue
+		if by:
+			above, asked = by, 0
+		elif not CHATTER.match(line):
+			rest.append((number, line, above))
+	for number, line, above in rest:
+		# The answer of the command above it; without one, of any of the block.
+		if not any(e.shows(line) for e in above or of_block) \
 			and not any(squeeze(line) in map(squeeze, e.said) for e in entries):
-			yield f"README.md:{number}: no entry of this block types or shows: {line}"
+			yield f"README.md:{number}: no entry of the command above types or shows: {line}"
 
 
 def check_verdict(number, examples, verdict, entries):
@@ -204,8 +220,12 @@ def check_verdict(number, examples, verdict, entries):
 		yield f"README.md:{number}: the entry of the example does not say {verdict}"
 
 
-SAYS = re.compile(r"`([^`]+ [^`]+)`\s+(?:is|answers|gives|stays)\s+"
-	r"(?:`([TF])`|([TF])\b)")
+SAYS = re.compile(r"`([^`]+ [^`]+)`\s+(?:(?:is|answers|gives|stays)\s+"
+	r"(?:`([TF])`|([TF])\b)|\(`([TF])`\))")
+
+# A cell that gives the verdict of the example of its row, perhaps with a remark.
+VERDICT_CELL = re.compile(r"(`?)([TF]|(?:UN)?REALIZABLE)\1(?=$|[,;:. ])")
+IN_WORDS = {"REALIZABLE": "T", "UNREALIZABLE": "F"}
 
 
 def check_text(readme, entries, left_out):
@@ -231,7 +251,8 @@ def check_text(readme, entries, left_out):
 	for number, line in enumerate(readme.splitlines(), 1):
 		cells = [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]] \
 			if line.startswith("|") else []
-		for verdict in (c.strip("`") for c in cells if c.strip("`") in ("T", "F")):
+		for verdict in (IN_WORDS.get(m[2], m[2]) for c in cells
+				if (m := VERDICT_CELL.match(c))):
 			examples = [c.strip("`") for c in cells if c.startswith("`") and " " in c]
 			wrong += check_verdict(number, examples, verdict, entries)
 	# The blocks out, the lines kept: a sentence may go over several.
@@ -239,7 +260,7 @@ def check_text(readme, entries, left_out):
 		flags=re.S | re.M)
 	for m in SAYS.finditer(prose):
 		number = prose[:m.start()].count("\n") + 1
-		wrong += check_verdict(number, [m[1]], m[2] or m[3], entries)
+		wrong += check_verdict(number, [m[1]], m[2] or m[3] or m[4], entries)
 	return wrong
 
 
