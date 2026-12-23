@@ -230,6 +230,22 @@ std::set<std::string> formula_value_names(tref f) {
 template <NodeType node>
 inline thread_local subtree_set<node> shared_comparisons;
 
+// The extent of one decision that builds a skeleton. Finding the comparisons,
+// and the walk, can ask the algebra whether two values of type tau differ, a
+// decision with a skeleton of its own: the comparisons of the outer decision
+// are back when it ends, whatever streams the values read.
+template <NodeType node>
+struct shared_comparisons_scope {
+	subtree_set<node> outer = std::exchange(shared_comparisons<node>, {});
+	shared_comparisons_scope() = default;
+	~shared_comparisons_scope() {
+		shared_comparisons<node> = std::move(outer);
+	}
+	shared_comparisons_scope(const shared_comparisons_scope&) = delete;
+	shared_comparisons_scope& operator=(
+		const shared_comparisons_scope&) = delete;
+};
+
 // Whether @p n is a comparison the hybrid propositions keep apart.
 template <NodeType node>
 static bool is_shared_comparison(tref n) {
