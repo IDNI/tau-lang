@@ -59,6 +59,6 @@ add_repl_test(numeric_types-value_of_the_bits
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 add_repl_test(numeric_types-bits_prints_and_reads_back
-	"n frombits(bits(x:f32) & {#x7fffffff}:bv[32]):f32 = {1.0}:f32. valid %1 <-> abs(x:f32) = {1.0}:f32"
+	"n frombits(bits(<:x>:f32) & {#x7fffffff}:bv[32]):f32 = {1.0}:f32. valid %1 <-> abs(<:x>:f32) = {1.0}:f32"
 	"%2: T[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)

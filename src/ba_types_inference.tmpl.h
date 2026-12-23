@@ -3338,7 +3338,7 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 		if (t.is(tau::offset)) return 0;
 		if (t.is(tau::variable)) {
 			const size_t ty = get_effective_ba_type<node>(x);
-			return usable(ty) && binder_key<node>(x) == key ? ty : 0;
+			return usable(ty) && canonize<node>(x) == key ? ty : 0;
 		}
 		if (is_logical_or_functional_quant<node>(x)
 			&& binder_key<node>(t.first()) == key) return 0;
@@ -3352,8 +3352,7 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 	auto type_of = [&](tref v) -> size_t {
 		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
 			return ty;
-		tref key = binder_key<node>(v);
-		if (!key) return 0;
+		tref key = canonize<node>(v);
 		if (auto it = env.find(key); it != env.end()) return it->second;
 		size_t ty = annotated(annotated, n, key);
 		if (!ty) ty = resolver.type_id_of(key);
