@@ -4225,9 +4225,17 @@ tref drop_repeated_conjuncts(tref fm) {
 	};
 	const trefs clauses = get_cnf_wff_clauses<node>(fm);
 	trefs seen, out;
-	// the conjuncts of the always bodies kept, each with the reach of its
-	// body
-	std::vector<std::pair<tref, std::array<int_t, 4>>> aw_seen;
+	// The conjuncts of each always body, and their reach once it is asked for:
+	// that walks the whole body, and only a conjunct of two bodies asks.
+	struct always_body {
+		trefs conjuncts;
+		std::optional<std::array<int_t, 4>> known = {};
+		const std::array<int_t, 4>& reach() {
+			if (!known) known = relative_reach<node>(conjuncts);
+			return *known;
+		}
+	};
+	std::vector<always_body> bodies;
 	bool dropped = false;
 	for (tref c : clauses) {
 		if (contains(seen, c)) {
@@ -4242,18 +4250,18 @@ tref drop_repeated_conjuncts(tref fm) {
 		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(c));
 		trefs uniq;
 		for (tref b : body) if (!contains(uniq, b)) uniq.push_back(b);
-		const auto reach = relative_reach<node>(uniq);
+		always_body own{ uniq };
 		trefs rest;
 		for (tref b : uniq)
-			if (std::ranges::none_of(aw_seen, [&](const auto& p) {
-				return p.second == reach
-					&& tau::subtree_equals(p.first, b); }))
+			if (std::ranges::none_of(bodies, [&](always_body& earlier) {
+				return contains(earlier.conjuncts, b)
+					&& earlier.reach() == own.reach(); }))
 				rest.push_back(b);
-		for (tref b : uniq) aw_seen.emplace_back(b, reach);
 		// Without the conjuncts an earlier body holds, this body must
 		// still read as far: else it would start or end at other steps.
-		const trefs& kept = (rest.empty()
-			|| relative_reach<node>(rest) == reach) ? rest : uniq;
+		const trefs& kept = (rest.empty() || rest.size() == uniq.size()
+			|| relative_reach<node>(rest) == own.reach()) ? rest : uniq;
+		bodies.push_back(std::move(own));
 		if (kept.size() == body.size()) {
 			out.push_back(c);
 			continue;
