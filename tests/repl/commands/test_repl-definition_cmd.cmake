@@ -1021,3 +1021,16 @@ add_repl_test(definitions-digits_in_a_name_no_numeral_hint
 	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
 	"Unexpected '2'"
 	FAIL_REGEX "only 0 and 1 are written bare")
+
+# A definition over a recurrence whose argument changes at each step is stored
+# as one whose argument stays is: at the index n no rule reads the argument, so
+# the call at n - 1 repeats the call at n. ga[2](x) is x + 2 = 0.
+add_multiline_repl_test(definitions-recurrence_with_a_changing_argument
+	"\\[3\\] gb\\[n\\]\\(x:bv\\[8\\]\\) := .*%1: x = { 254 }:bv\\[8\\]"
+	STDIN "ga[0](x:bv[8]) := x = 0\\nga[n](x:bv[8]) := ga[n-1](x + {1}:bv[8])\\ngb[n](x:bv[8]) := ga[n](x) && x != 0\\nnormalize gb[2](x:bv[8])\\nq\\nq\\n"
+	FAIL_REGEX "Error|limit" TIMEOUT 60 REQUIRES bv)
+# The argument changes on the way through another relation.
+add_multiline_repl_test(definitions-recurrence_with_an_argument_changed_by_another
+	"\\[4\\] gb\\[n\\]\\(x:bv\\[8\\]\\) := .*%1: x = { 254 }:bv\\[8\\]"
+	STDIN "ga[0](x:bv[8]) := x = 0\\nga[n](x:bv[8]) := gc[n](x + {1}:bv[8])\\ngc[n](x:bv[8]) := ga[n-1](x)\\ngb[n](x:bv[8]) := ga[n](x) && x != 0\\nnormalize gb[2](x:bv[8])\\nq\\nq\\n"
+	FAIL_REGEX "Error|limit" TIMEOUT 60 REQUIRES bv)
