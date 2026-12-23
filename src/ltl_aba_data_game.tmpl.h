@@ -73,7 +73,7 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
 // The arena: the game vertices, two sinks and a vertex per coloured target.
-// A label is a formula over the atoms of one step. Who moves (`owner`) and what
+// A label is a formula over the atoms of one step. Which side moves and what
 // the move chooses (`picks`) are independent: where a run is searched for
 // (run_product.h), the system picks the inputs too.
 template <NodeType node>
