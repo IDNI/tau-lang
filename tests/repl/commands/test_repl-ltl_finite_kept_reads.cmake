@@ -35,7 +35,7 @@ function(kept_read_refused name cmd message)
 	add_repl_test(ltl_finite_kept_reads-${name} "${cmd}" "${message}" ${_env}
 		FAIL_REGEX ": [TF][\r\n]" REQUIRES bv)
 endfunction()
-set(_before_zero "o1\\[t-1\\] at step 0 is a read before step 0")
+set(_before_zero "o1\\[t-1\\](:(sbf|f16))? at step 0 is a read before step 0")
 set(_float_order "over finite traces an order between floating-point values")
 
 # --- orders of floating-point values ---
