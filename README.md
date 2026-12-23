@@ -2314,10 +2314,15 @@ this section).
    on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
    always` with any formula in them, 3 applies.
-9. **Refused as not supported yet** beside a read back: a quantifier with a
-   temporal operator in its scope, and a call of a definition whose body
-   reads back, or whose body reads a stream at a relative step or holds a
-   time constraint in a formula that reads back. Write such calls out.
+9. **A call of a definition** is short for its body, and starts as the body
+   does: with `rules() := always ([t > 0] -> o1[t] = o1[t-1])`, the answer to
+   `valid rules() -> (always o1[t] = o1[0])` is the one of the formula with
+   the body in place of `rules()`.
+10. **Refused as not supported yet** beside a read back: a quantifier with a
+   temporal operator in its scope, and a call of a recurrence, or of a
+   definition at other types than it was defined with, whose body reads a
+   stream at a relative step or holds a time constraint. Write such calls
+   out.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,
@@ -2336,9 +2341,9 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
 that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A formula that
-calls a definition with a read back is refused (9 above), and the first steps of an
-update are described in [Pointwise revision](#pointwise-revision).
+shape keeps the older start with the rest of the constant. A call that has
+no text to stand in its place is refused beside a read back (10 above), and the
+first steps of an update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
 by the forward shift too. `run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
