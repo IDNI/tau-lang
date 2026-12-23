@@ -25,7 +25,7 @@ not the 2^k keys there are:
 
 | the step | the store | cost |
 |---|---|---|
-| reads or writes the row of a named key | `get`, `set` | one operation of a hash map |
+| reads or writes the row of a named key | `get`, `set` | one operation of a hash map; after E bulk steps a `get` also applies at most `2*log2(E) + 2` functions |
 | every other key keeps its row | nothing | none |
 | every other key gets `s(its row)` | `bulk(s)` | one application of `s`; one composition on average |
 
@@ -61,8 +61,11 @@ the value `v` one must store some `r` with `f(r) = v`, and after "clear"
 family, so the special case was not added.
 
 **Applying a bulk function to every stored row at once.** Correct, and one
-operation per stored row at each bulk step. With stamps a row costs something
-only when it is read again, and never more in total than this method.
+operation per stored row at each bulk step. With stamps a function is applied
+to a row only when the row is read again, and never more often than by this
+method. The compositions of the tree come on top, at most one for each bulk
+step made while a row is stored. A table with few stored rows that are never
+read again therefore does more work than this method would.
 
 **A balanced tree or a list of the functions without composition.** A list
 makes a read cost the number of bulk steps since the row was written. It is
@@ -90,6 +93,11 @@ what a family that is not closed under composition would need; none is in use.
   tables have equal hashes. The map of this store is copied whole.
 - Rows of several tables that are solved together, and the join and meet of
   all rows kept current.
+- The table of an earlier step. `get` replaces a stored pair by the row
+  brought up to date, so the pair as it was is gone. Reading an earlier table
+  needs the pairs that each step replaced, with the number of bulk steps and
+  the default row of that step; a list of the values that were overwritten is
+  not enough, because a bulk step changes rows without writing them.
 
 ## Tests
 
