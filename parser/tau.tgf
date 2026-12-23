@@ -8,8 +8,8 @@
 # The guards has_call, has_index and nosep mark the alternatives that a long
 # run of letters predicts at each of its positions: a call (it needs a '('),
 # an indexed stream (it needs a '[') and an operand of a product without a
-# separator. They are always on, except for one parse of a text that cannot
-# use them (parse_tau_text in src/tau_tree.h).
+# separator. They are always on, except for a text that cannot use them
+# (parse_tau_text in src/tau_tree.h).
 #
 # The guards loosedot and strictdot choose how a '.' ends a definition in
 # spec (see definitions). loosedot is on and strictdot off, except for a

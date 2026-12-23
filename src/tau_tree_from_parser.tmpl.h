@@ -1874,6 +1874,7 @@ result<tref> tree<node>::get_from_file(const std::string& filename,
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
+	tau_guards::use_configured();
 	auto result = tau_parser::instance().parse(filename, parse);
 	return tree<node>::get(result, options);
 }
