@@ -355,18 +355,34 @@ private:
 		return narrow(phi, memo);
 	}
 
+	/// What `lift` made of the formulas below one ex. A formula that reads a
+	/// variable of an ex around it is another one below another ex: in
+	/// `ex y (p(y) && ex x n(x,y)) && ex y (q(y) && ex x n(x,y))` the two y may
+	/// need two different x, though `ex x n(x,y)` is one node. One that reads
+	/// no such variable has one truth, and one witness serves all its places.
+	/// So each result is kept with the innermost ex whose variables it reads.
+	struct lift_scope {
+		const vids* bound = nullptr; ///< of this ex; none outside all of them
+		lift_scope* up = nullptr;
+		std::map<fid, fid> memo;
+	};
 	/// The existential quantifiers of phi that no `all` encloses and that bind
 	/// a variable in @p V, pulled to the front with fresh names.
-	fid lift(fid phi, const vidset& V, vids& front, std::map<fid, fid>& memo) {
+	fid lift(fid phi, const vidset& V, vids& front, lift_scope& at) {
+		lift_scope* home = &at;
+		while (home->up && std::ranges::none_of(*home->bound,
+			[&](vid v) { return g.mentions(phi, v); })) home = home->up;
+		auto& memo = home->memo;
 		if (auto it = memo.find(phi); it != memo.end()) return it->second;
 		const fnode n = g.f(phi);
 		fid r = phi;
 		if (n.k == fk::conj || n.k == fk::disj) {
 			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(lift(c, V, front, memo));
+			for (fid c : n.ch) m.push_back(lift(c, V, front, at));
 			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
 		} else if (n.k == fk::ex) {
-			const fid body = lift(n.ch[0], V, front, memo);
+			lift_scope below{ &n.vars, &at, {} };
+			const fid body = lift(n.ch[0], V, front, below);
 			vids stay;
 			substitution s;
 			for (vid v : n.vars) {
@@ -464,8 +480,8 @@ private:
 			}
 			// an ex that no all encloses commutes with ex F
 			vids front;
-			std::map<fid, fid> lifted;
-			const fid body = lift(phi, argument_vars(phi, F), front, lifted);
+			lift_scope outside;
+			const fid body = lift(phi, argument_vars(phi, F), front, outside);
 			if (!front.empty()) {
 				auto r = block(F, body, opens);
 				if (!r) return r;
