@@ -5,6 +5,7 @@
 
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "parse_error_hint.h"
 
 namespace idni::tau_lang {
 
@@ -389,7 +390,10 @@ rewriter::rules registered_definitions_called(tref fm,
  * (not empty), a specification command or, with @p formula, `sat`, `unsat` or
  * `valid`: it names each one and says how to write it instead. With
  * @p over_time the formula has a temporal operator or a stream: a quantifier
- * in front of one is decided only for a type with finitely many values.
+ * in front of one is decided only for a type with finitely many values. It
+ * begins with what the typed text shows (free_variable_word_note): somebody
+ * who wrote `eventually` has to be told about that word, not about the
+ * variables a, e, l, n, t, u, v and y.
  */
 inline std::string spec_free_variables_message(
 	const std::vector<std::string>& names, bool formula = false,
@@ -447,6 +451,8 @@ inline std::string spec_free_variables_message(
 				"written {bot}:T and {top}:T.";
 			break;
 		}
+	if (const std::string note = free_variable_word_note(names);
+		!note.empty()) m = note + " " + m;
 	return m;
 }
 
