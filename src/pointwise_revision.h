@@ -1088,8 +1088,9 @@ result<tref> pointwise_revision_temporal(
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
 	// The always clauses with a non-temporal body are one body again, on
-	// either side. The operator keeps the running always part at a step
-	// exactly where `ex o. phi && psi` holds, phi its whole body; and_distribute
+	// either side. The operator keeps the running always part at a step exactly
+	// where `ex o. phi && psi` holds, phi all its clauses that are connected by
+	// their outputs (pwr_revise_bodies); and_distribute
 	// split G(a && b) into G a && G b, and keeping each conjunct the update
 	// admits on its own kept a where the update admits a and b, but not both
 	// together, at the same step.
@@ -1144,11 +1145,8 @@ result<tref> pointwise_revision_temporal(
 			&& is_non_temporal_fm<node>(tau::get(sc)[0].first()))
 		{
 			tref u_body = tau::get(update_always)[0].first();
-			TAU_TRY(tref s_body, pwr_free_where_named<node>(
+			TAU_TRY(tref chi, pwr_revise_bodies<node>(
 				tau::get(sc)[0].first(), u_body, start_time));
-			TAU_TRY(tref chi, semantic_revise_atoms<node>(
-				pwr_fixed_at_their_step<node>(s_body, start_time),
-				u_body));
 			revised.push_back(tau::build_wff_always(chi));
 			untouched.push_back(false);
 			continue;
