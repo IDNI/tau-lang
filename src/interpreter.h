@@ -2492,13 +2492,14 @@ private:
 	/// at every step. False for a caller that decides each alternative as
 	/// a whole (the data game): a guard is no program of the revision
 	/// there, and the caller builds the operator as one formula itself.
+	/// @param own_steps As in pwr_free_where_named, for every alternative.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
 		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		bool step_guards = true);
+		bool step_guards = true, bool* own_steps = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

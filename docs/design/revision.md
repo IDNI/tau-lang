@@ -221,6 +221,9 @@ leaves the revision number alone.
   although the two agree at three steps of four.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
+- The steps the running rules name are cut as well, which gives a form with more cases. Where
+  that form cannot be decided, the clause is planned again without those steps
+  (`plan_update`), so a rule can give way at more steps than it has to.
 - A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
   `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
 - A lookback in an update that reaches a step the run no longer keeps, or an input the

@@ -10607,8 +10607,21 @@ result<typename interpreter<node>::update_plan>
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
 	};
-	// For each clause of update, check if we can do pointwise revision
-	for (tref clause : expression_paths<node>(shifted_update)) {
+	// For each clause of update, check if we can do pointwise revision.
+	// The revision gives way at the steps the running rules name as well
+	// (pwr_free_where_named). Where that form cannot be decided, the clause is
+	// planned again without those steps: the update holds as before, and the
+	// run goes on.
+	tref again = nullptr;
+	const expression_paths<node> update_clauses(shifted_update);
+	for (auto path = update_clauses.begin();
+		again || path != update_clauses.end(); )
+	{
+		const bool cut_at_own_steps = !again;
+		tref clause = again ? again : *path;
+		if (cut_at_own_steps) ++path;
+		again = nullptr;
+		bool gives_way_at_own_steps = false;
 		LOG_DEBUG << "Update clause to apply: " << LOG_FM(clause);
 		auto current_spec = memory_spec;
 		auto current_ubd_ctn = ubt_ctn;
@@ -10780,10 +10793,12 @@ result<typename interpreter<node>::update_plan>
 					alt = tree<node>::geth(
 						fixed_steps_asked_until_played<node>(
 							alt->get(), (int_t)time_point, true));
+				bool own_steps = cut_at_own_steps;
 				auto revision_r = pointwise_revision(
 					current_spec[i].first,
 					collected_updates[i], time_point, true,
-					&revised_by, aw_warm_up);
+					&revised_by, aw_warm_up, true, &own_steps);
+				if (own_steps) gives_way_at_own_steps = true;
 				// An empty optional is a decided rejection. A missing
 				// result or a failure report carries no such verdict.
 				tref part = part_alts_fm<node>(current_spec[i].first);
@@ -10967,6 +10982,15 @@ result<typename interpreter<node>::update_plan>
 				update_valid = false;
 				break;
 			}
+		}
+		if (undecided && gives_way_at_own_steps) {
+			LOG_DEBUG << "The revision that gives way at the steps the "
+				"running rules name is not decided: once more without them";
+			hide_superseded_unknowns(undecided->second);
+			update_failures.push_back(std::move(*undecided));
+			undecided.reset();
+			again = clause;
+			continue;
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -14725,8 +14749,10 @@ template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
 	bool check_goals, tref* revised_clause, const int_t aw_warm_up,
-	bool step_guards)
+	bool step_guards, bool* own_steps)
 {
+	const bool cut_at_own_steps = !own_steps || *own_steps;
+	if (own_steps) *own_steps = false;
 	// the update clause the returned alternatives are revised by
 	auto revised_by = [&](tref c) {
 		if (revised_clause) *revised_clause = c;
@@ -15001,10 +15027,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// step when a program keeps it so, as a run can play
 				// for a step ahead)
 				if (u_body) {
-					bool waits = false;
-					TAU_TRY(tref kept, pwr_free_where_named<node>(
+					bool waits = false, own = cut_at_own_steps;
+					auto freed = pwr_free_where_named<node>(
 						bodies[i], u_body, start_time, step_guards,
-						step_guards && i + 1 < n, &waits));
+						step_guards && i + 1 < n, &waits, &own);
+					if (own && own_steps) *own_steps = true;
+					TAU_TRY(tref kept, std::move(freed));
 					leaves_steps[i] = waits;
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(
