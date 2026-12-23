@@ -6582,6 +6582,28 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	return r.with_value(all);
 }
 
+// Whether a temporal statement that reads ahead stands under a negation in the
+// Boolean structure of @p fm, on the left of an implication too, or below a
+// connective that reads its sides both ways. With @p negated @p fm stands under one.
+template <NodeType node>
+static bool reads_ahead_negated(tref fm, bool negated = false) {
+	using tau = tree<node>;
+	if (!zero_has_temporal<node>(fm) || max_forward_offset<node>(fm) == 0)
+		return false;
+	tref o = zero_op<node>(fm);
+	if (!o) return negated;
+	const auto& t = tau::get(o);
+	auto at = [&](size_t i, bool n) {
+		return reads_ahead_negated<node>(t.child(i), n); };
+	if (t.is(tau::wff_neg)) return at(0, !negated);
+	if (t.is(tau::wff_and) || t.is(tau::wff_or))
+		return at(0, negated) || at(1, negated);
+	if (t.is(tau::wff_imply)) return at(0, !negated) || at(1, negated);
+	if (t.is(tau::wff_rimply)) return at(0, negated) || at(1, !negated);
+	return negated || t.is(tau::wff_equiv) || t.is(tau::wff_xor)
+		|| t.is(tau::wff_conditional);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6628,15 +6650,20 @@ result<tref> start_reads_at_zero(tref fm,
 	}
 	if (K == 0) {
 		// A statement delayed by a forward reference keeps its start by a
-		// literal, which holds only where `&&`, `||` and `!` join the
-		// statements (pin_written_warm_ups).
+		// literal, which holds only where `&&` and `||` join statements
+		// that occur positively (pin_written_warm_ups). Under a negation a
+		// run lost it where the body folds, or two bodies joined do: of
+		// `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1 at a step from 1
+		// on, `o1[0] = 1` was taken for that step. A statement that reads
+		// nothing ahead has no start to lose, and is left as written.
 		const bool apart = max_forward_offset<node>(fm) > 0
-			&& tau::get(fm).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return (t.child_is(tau::wff_equiv)
-						|| t.child_is(tau::wff_xor)
-						|| t.child_is(tau::wff_conditional))
-					&& zero_has_temporal<node>(n); });
+			&& (reads_ahead_negated<node>(fm)
+				|| tau::get(fm).find_top([](tref n) {
+					const auto& t = tau::get(n);
+					return (t.child_is(tau::wff_equiv)
+							|| t.child_is(tau::wff_xor)
+							|| t.child_is(tau::wff_conditional))
+						&& zero_has_temporal<node>(n); }));
 		return r.with_value(apart ? zero_nnf<node>(fm, false) : fm);
 	}
 	// The instances below are written out at each of the K steps before

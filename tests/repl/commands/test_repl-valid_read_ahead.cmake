@@ -47,6 +47,11 @@ foreach(_t bv sbf)
 		"${_on} && ${_off} && (always ([t > 0] -> o3[t]${_y} = o3[t-1]${_y})) -> ${_first}" ${_t})
 	valid_read_ahead(cases_that_leave_one_out-${_t} F
 		"${_on} && (always (i2[t]${_y} = 0 -> o1[t+1]${_y} = 0)) -> (o1[1]${_y} = 0)" ${_t})
+	# One rule whose read at `t` goes when it is simplified: it says o1[t+1] = 0.
+	valid_read_ahead(one_rule_that_folds-${_t} F
+		"(o1[0]${_y} = 1) -> !(always (o1[t+1]${_y} ^ o1[t]${_y}) = o1[t]${_y})" ${_t})
+	valid_read_ahead(one_goal_that_folds-${_t} F
+		"(o1[0]${_y} = 1) -> (sometimes (o1[t+1]${_y} ^ o1[t]${_y}) != o1[t]${_y})" ${_t})
 
 	# What they say.
 	valid_read_ahead(both_cases_second_step-${_t} T
