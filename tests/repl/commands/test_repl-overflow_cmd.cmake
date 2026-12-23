@@ -1600,6 +1600,12 @@ add_repl_test(overflow_cmd-complement_to_zero_reads_back
 	"overflow off. n x:bv[4] ^ (bv[4]) (0:bv[4] - z:bv[4]) = 0. n x:bv[4] ^ (bv[4]) (bv[5]) (0:bv[4] - z:bv[4]) = 0"
 	"%1: x\\^\\(bv\\[4\\]\\) (\\(bv\\[5\\]\\) )?\\(0:bv\\[4\\]-z:bv\\[4\\]\\) = 0[\r\n]"
 	FAIL_REGEX "bv\\[[67]\\]|Error" REQUIRES bv)
+# ... and without the cast to its width the text meant another number: at y = 1
+# the value is 7, and `(bv[4]) (0:bv[3]-(bv[3]) y:bv[2])` is 15
+add_repl_test(overflow_cmd-complement_to_zero_keeps_its_width
+	"overflow off. n (bv[4]) ((bv[3]) ({0}:bv[2] - y:bv[2])) = z:bv[4]. valid all y:bv[2] all z:bv[4] ((bv[4]) ((bv[3]) ({0}:bv[2] - y)) = z <-> z = (bv[4]) (bv[3]) (0:bv[2]-y:bv[2]))"
+	"%1: z = \\(bv\\[4\\]\\) \\(bv\\[3\\]\\) \\(0:bv\\[2\\]-y:bv\\[2\\]\\)[\r\n].*%2: T[\r\n]"
+	FAIL_REGEX "Error" REQUIRES bv)
 # Under `overflow on` a signed value that is widened is read through exact
 # operators, but its result is text of `overflow on`: each cast is written.
 add_repl_test(overflow_cmd-signed_extension_under_on_keeps_its_casts
