@@ -565,8 +565,8 @@ add_repl_test(second_order-solve_undefined_call
 # It is printed in the answers and messages that name it, as here for a
 # variable that no quantifier binds.
 add_repl_test(second_order-type_of_a_free_function_is_printed
-	"n f:bf[1]<sbf>(0) = 0" "f.*bf\\[1\\]" NO_TRACE
+	"n f:bf[1]<sbf>(0) = 0" "no ex or all binds it: write ex f:bf.1.<sbf> or all f:bf.1.<sbf> in front" NO_TRACE
 	FAIL_REGEX "Segmentation fault")
 add_repl_test(second_order-type_of_a_free_function_over_bv_is_printed
-	"n f:bf[2]<bv[2]> = 0" "f.*bf\\[2\\]" NO_TRACE
+	"n f:bf[2]<bv[2]> = 0" "no ex or all binds it: write ex f:bf.2.<bv.2.> or" NO_TRACE
 	FAIL_REGEX "Segmentation fault")

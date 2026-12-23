@@ -47,6 +47,23 @@ def quote(s):
     return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
 
 
+def closed(line):
+    """The commands of line with their free variables as uninterpreted constants, `x` as `<:x>`: sat and
+    valid refuse a free variable. sat asks for some value of a constant and valid for every value."""
+    token = re.compile(r'\{[^}]*\}|<:[a-z]\w*>|(?<![\w:])([a-z])(?![\w\[(])')
+    history = re.search(r'\b(sat|valid) %', line) is not None
+
+    def close(cmd):
+        if not history and not re.match(r'\s*(sat|unsat|valid)\b', cmd):
+            return cmd
+        bound = set()
+        for names in re.findall(r'\b(?:ex|all|fex|fall) ([a-z]\w*(?::\S+?)?(?:, ?[a-z]\w*(?::\S+?)?)*) ', cmd):
+            bound |= {n.strip().split(':')[0] for n in names.split(',')}
+        word, rest = re.match(r'(\s*(?:n )?)(.*)', cmd, re.S).groups()  # the command n is no variable
+        return word + token.sub(lambda m: '<:%s>' % m[1] if m[1] and m[1] not in bound else m[0], rest)
+    return '. '.join(close(c) for c in line.split('. '))
+
+
 class Group:
     def __init__(self, name):
         self.name, self.out, self.n, self.seen = name, [], 0, set()
@@ -59,6 +76,7 @@ class Group:
         assert name not in self.seen, name
         self.seen.add(name)
         self.n += 1
+        cmd = closed(cmd)
         self.out.append('add_repl_test(%s\n\t"%s"\n\t"%s"%s REQUIRES bv)'
                         % (name, quote(cmd), fix(quote(regex)), opts))
 
@@ -358,7 +376,7 @@ def typed_text(f, env):
 
 def g_read_back(g):
     g.note('The normal form of a formula is the formula: the two history entries are compared under\n'
-           'their free variables. Typed under `overflow off` they compute without wrapping, so they\n'
+           'the constants of their variables. Typed under `overflow off` they compute without wrapping, so they\n'
            'mean the same under `overflow on`, where they are compared.')
     for off in (False, True):
         R = Random(31 + off, off)

@@ -225,10 +225,10 @@ add_repl_test(implicit_always_warning-repl_free_variable_of_a_body_needs_no_scop
 	"\\[2\\] s\\(y:sbf\\) := " FAIL_REGEX "must be scoped|semantic error"
 	NO_TRACE)
 # a free variable has one value at every step, so a fixed step compared with it
-# needs no scope; `sat` says that it is free
+# needs no scope; `sat` refuses it because it is free
 add_repl_test(implicit_always_warning-repl_free_argument_needs_no_scope
 	"${_fixed_body} sat r(y:sbf)"
-	"the free variable y" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
+	"y is a free variable" FAIL_REGEX "must be scoped|semantic error|%1: [TF]" NO_TRACE)
 unset(_fixed_body)
 add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"

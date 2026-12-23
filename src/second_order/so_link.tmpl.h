@@ -709,6 +709,14 @@ struct linker {
 		const std::string name = name_of(v);
 		const entry* e = name.empty() ? nullptr : lookup(name);
 		if (tref type = annotation(v); e && type) check_use(*e, type);
+		else if (type && is_function_type(type)) {
+			fail(text(v) + " has a type of functions, " + type_text(type)
+				+ (name.empty() ? ", which is for the variables of ex and all"
+					: ", but no ex or all binds it: write ex " + name + ":"
+						+ type_text(type) + " or all " + name + ":"
+						+ type_text(type) + " in front"));
+			return t;
+		}
 		if (e && e->letters && d.empty()) {
 			// an element of sbf is its value at its own letters
 			trefs args{ function_term(*e) };

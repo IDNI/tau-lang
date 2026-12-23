@@ -426,7 +426,7 @@ add_repl_test(overflow_cmd-review1_zero_operands
 add_repl_test(overflow_cmd-review1_zero_shift_has_no_type
 	"overflow off. n 0 << {3}" "is not determined" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_minus_zero
-	"overflow off. valid 0 - 0 = x:bv[8] <-> x = 0" "%1: T[\r\n]"
+	"overflow off. valid all x:bv[8] (0 - 0 = x <-> x = 0)" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review1_remainder_by_zero_alone
 	"overflow off. n {5}:bv[8] % 0" "divides by 0, so it has no value"
