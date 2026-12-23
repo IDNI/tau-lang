@@ -147,9 +147,8 @@ struct stream_desc {
 };
 
 /**
- * @brief A tuple-typed stream of the spec (io_context::adt_streams) whose
- * members an atom reads: the program reads and writes it as one tuple per
- * step, as `run` does.
+ * @brief A tuple-typed stream of the spec (io_context::adt_streams): the
+ * program reads and writes it as one tuple per step where `run` does.
  */
 struct adt_stream_desc {
 	/// One flattened member, in the type's order.

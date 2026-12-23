@@ -1157,6 +1157,22 @@ struct api {
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
 	/**
+	 * @brief Whether @p spec has a program that starts after the steps
+	 * whose values @p played gives.
+	 *
+	 * @p played is a conjunction of equations of a stream at a fixed step
+	 * with a value, `i1[0] = 1 && o1[0] = 0`. The last step it names is the
+	 * last one played, and @p spec is read as an update that takes effect at
+	 * the next one: `o1[t-1]` and `o1[-1]` read the played values, and
+	 * `[t = 0]` is its own first step. A stream takes the type either text
+	 * gives it.
+	 * @return The verdict, or an error where @p played is another formula or
+	 * gives two values to one step, or where @p spec can depend on a value it
+	 * does not give (code::invalid_argument).
+	 */
+	static result<bool> realizable_after(const std::string& spec,
+		const std::string& played);
+	/**
 	 * @brief realizable() of @p spec, without its check of the user's
 	 * input (run_accepts): for a specification Tau built from an input
 	 * already checked, such as the core unsat_core found or the bit
@@ -1935,10 +1951,12 @@ private:
 	static bool has_free_revision(const interpreter<node>& i,
 		const std::string& psi, result<bool>& r);
 	/// What @p ask answers of the update @p given of @p i, read as update()
-	/// reads it; @p refused for one its text already refuses.
+	/// reads it; @p refused for one its text already refuses. @p types gives
+	/// streams of the update a type.
 	template <typename T>
 	static result<T> ask_of_revision(interpreter<node>& i,
-		const std::string& given, const T& refused, const auto& ask);
+		const std::string& given, const T& refused, const auto& ask,
+		subtree_map<node, size_t>* types = nullptr);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

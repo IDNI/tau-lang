@@ -150,11 +150,11 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	// The general grammar and its guards stay on: parse_tau_text turns
-	// them off for one parse only (parser/tau.tgf)
+	// The general grammar and its guards are configured: parse_tau_text
+	// turns them off for a text that cannot need them (parser/tau.tgf)
 	std::set<std::string> guards{ charvar ? "charvar" : "var",
 		"has_call", "has_index", "nosep", "loosedot", "general" };
-	tau_parser::instance().get_grammar().set_enabled_productions(guards);
+	tau_guards::configure(guards);
 	pack_set_charvar<node>(charvar);
 	pretty_printer_charvar = charvar;
 }
@@ -990,17 +990,20 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // every statement at step 0 (get_options::start_at_zero). With
 // @p asks_functions, @p input is an argument of solve. With
 // @p as_specification the text may have several statements, read as their
-// conjunction, and definitions of its own.
+// conjunction, and definitions of its own. The streams have the types that
+// @p types gives them, where it has one, and the types found are added to it.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
 	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
-	bool asks_functions = false, bool as_specification = false)
+	bool asks_functions = false, bool as_specification = false,
+	subtree_map<node, size_t>* types = nullptr)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
 		auto opts = get_options<node>(as_specification
 			? tau::spec : tau::wff, simplified);
+		opts.global_scope = types;
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;

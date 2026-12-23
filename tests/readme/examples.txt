@@ -2494,6 +2494,12 @@
 
 [Logical procedures]
 
+> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {2}:bv[4]
+= F
+
+> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
+= T
+
 > solve --min (x:sbf != 0 && x <= {a}:sbf)
 ~ Solutions exist, but no minimum solution was found
 

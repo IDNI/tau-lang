@@ -42,6 +42,13 @@
 
 namespace idni::tau_lang {
 
+/// The two formulas of the command `realizable U after H` or `unrealizable U
+/// after H`, as written, and which of the two it is.
+struct after_question {
+	std::string formula, played;
+	bool negated = false;
+};
+
 /**
  * @brief REPL evaluator for the Tau interactive shell.
  *
@@ -492,6 +499,10 @@ private:
 	int run_commands(const std::string& src, const std::string& line,
 		std::optional<size_t> at);
 
+	/// @brief The question of @p src when it is `realizable U after H` or
+	/// `unrealizable U after H`.
+	std::optional<after_question> question_after_steps(const std::string& src);
+
 	/// @brief The types and the directions of the streams and the global
 	/// type scope before a command line, and the names of the streams the
 	/// line declared or used in a definition.
@@ -923,6 +934,9 @@ private:
 	std::string cmd_text_;
 	/// The line given last as an input value of a run.
 	std::string answer_;
+	/// The question run_commands() is evaluating, when it is one about a
+	/// program that starts after given steps.
+	std::optional<after_question> after_;
 	/// Where each command of the line make_cli() read last begins in it;
 	/// and the line as typed of the command eval_cmd() is evaluating, with
 	/// where that command begins in it (none when unknown), to name a

@@ -194,6 +194,7 @@ TEST_SUITE("several statements") {
 			"f(x) := x'. x = 0. y = f(x)." })
 		{
 			CAPTURE(text);
+			tau_guards::use_configured();
 			auto parsed = tau_parser::instance().parse(text,
 				std::string(text).size(), { .start = tau_parser::spec });
 			REQUIRE(parsed.found);
