@@ -6317,7 +6317,10 @@ running specification is taken before one that makes a part of it give way. When
 chosen has no program from the values already played, the other operands are asked before anything
 weaker.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged. Implied
+     means after every past, also one this run does not reach: with `o1 = 1` running, the update
+     `o1[t] = o1[t-1]` says something new, as it asks for 0 after a 0. It is the newest rule from
+     then on, so after a later `o1[0] = 0` the output stays 0.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
