@@ -1222,6 +1222,26 @@ struct api {
 	static result<program_set_compiled<node>> program_set_compile(
 		const program_set_expr<node>& expr);
 	/**
+	 * @brief Whether the set of programs @p expr denotes holds one, by one
+	 * game on the runs of its literals (fixpoint_route_nonempty). No stream
+	 * is added to them, and there is no program to run after a verdict.
+	 * @param expr The expression.
+	 * @return The verdict, or nullopt when this way does not give one.
+	 */
+	static result<std::optional<bool>> program_set_by_runs(
+		const program_set_expr<node>& expr);
+	/**
+	 * @brief The values of the uninterpreted constants of @p expr for which
+	 * its set of programs holds one, by the game of program_set_by_runs
+	 * (fixpoint_route_nonempty_for).
+	 * @param expr The expression.
+	 * @return Exactly these values as a formula over the constants, or
+	 * nullopt when this way does not give them.
+	 */
+	static result<std::optional<tref>> program_set_values_by_runs(
+		const program_set_expr<node>& expr);
+
+	/**
 	 * @brief Whether a program-set expression denotes a nonempty set: some
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref),
@@ -1861,6 +1881,10 @@ private:
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);
+	/// The intersections of @p expr (program_set_parts), each formula prepared
+	/// as decide_realizable hands one to the direct fixpoint route.
+	static result<std::vector<program_set_part>> prepared_parts(
+		const program_set_expr<node>& expr);
 	/// The body of normalize_formula(): the definitions of @p fm, its own
 	/// and the registered ones it calls, applied, then the formula they
 	/// give normalized. With @p refuse_unresolved, for a decision

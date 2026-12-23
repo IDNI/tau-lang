@@ -11,6 +11,7 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -24,6 +25,7 @@
 #include "backends/bdds/data_bdd.h"
 #include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
+#include "run_product.h"
 
 using namespace idni::tau_lang;
 
@@ -174,7 +176,8 @@ public:
 		while (n > data_bdd::T) {
 			const auto& d = f_.nodes[n];
 			const atom_t& a = atoms_[d.var];
-			REQUIRE_MESSAGE(a.k == kind::read, "a label reads the step alone");
+			// asked millions of times: only a failure is counted
+			if (a.k != kind::read) FAIL("a label reads the step alone");
 			n = word(a.a, t - a.b) ? d.hi : d.lo;
 		}
 		return n == data_bdd::T;
@@ -1048,6 +1051,335 @@ bool same_arena(const reduced_arena& a, const reduced_arena& b) {
 				return x.steps == y.steps && x.plays == y.plays; });
 }
 
+// ── the runs of the core (run_product.h) ─────────────────────────────────
+
+spec negated(const spec& s) {
+	spec n{ !s.all, {} };
+	for (const auto& [f, start] : s.clauses)
+		n.clauses.emplace_back(fm{ "!", 0, 0, { f } }, start);
+	return n;
+}
+
+// Specifications over the same letters, and the runs of the core of one that
+// break another: as the searches find them and, with no search, on the
+// positions of the two automata.
+struct core_runs {
+	using letter = std::array<bool, 3>;
+	using window = std::array<letter, letters::back>;
+	using position = std::tuple<size_t, window, int>; // the input, -1 for none
+	letters l;
+
+	std::optional<reduced_arena> arena(const spec& s) {
+		using clause = reduction::clause_expr;
+		reduction r(l);
+		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
+		for (const auto& [f, start] : s.clauses) c.of.push_back(
+			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
+		auto a = r.game(c);
+		if (!a || l.before_start) return std::nullopt;
+		return a->layers.empty() ? a
+			: std::optional(step_by_step(*a, [] {}));
+	}
+	static window pushed(const letter& now, const window& w) {
+		return { now, w[0], w[1] };
+	}
+	bool holds(int label, const letter& now, const window& w) const {
+		return l.holds(label, 0, [&](int name, int t) {
+			return nth(t == 0 ? now : w.at(static_cast<size_t>(-t - 1)), name);
+		});
+	}
+	static letter letter_of(int i, int o) {
+		return { i == 1, (o & 1) != 0, (o & 2) != 0 };
+	}
+
+	// the positions reached from the first one, of a game or of the automaton
+	// of a specification
+	struct positions {
+		solver s;
+		std::map<position, size_t> ids;
+		std::vector<position> all;
+
+		bool won() const { return s.won(solver::region(all.size(), 1))[0]; }
+	};
+	static run_game as_game(const reduced_arena& a) {
+		run_game g;
+		using chooses = run_game::chooses;
+		for (size_t x = 2; x < a.v.size(); ++x) g.add({ a.v[x].system,
+			a.v[x].system ? chooses::outputs : chooses::inputs,
+			a.v[x].priority, a.v[x].edges });
+		g.init = a.init;
+		return g;
+	}
+	positions expand(const run_game& g) const {
+		using chooses = run_game::chooses;
+		positions p;
+		auto id = [&](const position& k) {
+			auto [it, fresh] = p.ids.try_emplace(k, p.all.size());
+			if (fresh) {
+				const auto& x = g.v[std::get<0>(k)];
+				p.all.push_back(k);
+				p.s.v.push_back({ x.system, x.priority, {} });
+			}
+			return it->second;
+		};
+		id({ g.init, {}, -1 });
+		for (size_t n = 0; n < p.all.size(); ++n) {
+			const auto [at, w, input] = p.all[n];
+			std::vector<size_t> to;
+			for (const auto& e : g.v[at].edges) {
+				if (g.v[at].what != chooses::outputs && e.label != 1)
+					FAIL("a choice of inputs has a label");
+				if (e.dst == at) to.push_back(n);
+				else if (g.v[at].what == chooses::nothing)
+					to.push_back(id({ e.dst, w, -1 }));
+				else if (g.v[at].what == chooses::inputs)
+					for (int i : { 0, 1 }) to.push_back(id({ e.dst, w, i }));
+				else for (int o = 0; o < 4; ++o)
+					if (const letter now = letter_of(input, o);
+						holds(e.label, now, w))
+							to.push_back(id({ e.dst, pushed(now, w), -1 }));
+			}
+			// a search without a move is lost
+			if (to.empty()) to.push_back(id(
+				{ reduced_arena::environment_wins, {}, -1 }));
+			p.s.v[n].to = to;
+		}
+		p.s.from.resize(p.all.size());
+		for (size_t x = 0; x < p.all.size(); ++x)
+			for (size_t y : p.s.v[x].to) p.s.from[y].push_back(x);
+		return p;
+	}
+
+	// The positions of both automata together, which each letter moves to one
+	// other, over the positions the system wins the game at: a run is a path
+	// whose largest priority met for ever is odd in both. A set of positions a
+	// path can stay in holds one when both of its largest priorities are odd;
+	// else the path must leave out those of the even one.
+	struct place {
+		size_t a, b;
+		window w;
+		auto operator<=>(const place&) const = default;
+	};
+	struct step { size_t to; letter by; };
+	struct run { std::vector<letter> steps; size_t loop; };
+
+	// the game of a specification, and the positions the system wins it from
+	struct solved {
+		const reduced_arena& a;
+		positions p;
+		solver::region won;
+	};
+	solved solve(const reduced_arena& a) const {
+		positions p = expand(as_game(a));
+		auto won = p.s.won(solver::region(p.all.size(), 1));
+		return { a, std::move(p), std::move(won) };
+	}
+
+	std::optional<run> searched(const solved& game, const reduced_arena& b)
+		const
+	{
+		const reduced_arena& a = game.a;
+		auto allowed = [&](size_t x, const window& w) {
+			return x == reduced_arena::system_wins
+				|| (x != reduced_arena::environment_wins
+					&& game.won[game.p.ids.at({ x, w, -1 })]);
+		};
+		auto moved = [&](const reduced_arena& of, size_t x, const letter& now,
+			const window& w)
+		{
+			if (x <= reduced_arena::environment_wins) return x;
+			for (const auto& e : of.v[of.v[x].edges[0].dst].edges)
+				if (holds(e.label, now, w)) return e.dst;
+			REQUIRE(false);
+			return x;
+		};
+		if (!allowed(a.init, {})) return std::nullopt;
+		std::map<place, size_t> ids{ { { a.init, b.init, {} }, 0 } };
+		std::vector<place> all{ { a.init, b.init, {} } };
+		std::vector<std::vector<step>> to;
+		for (size_t n = 0; n < all.size(); ++n) {
+			const place at = all[n];
+			to.emplace_back();
+			for (int m = 0; m < 8; ++m) {
+				const letter now = letter_of(m & 1, m >> 1);
+				const window w = pushed(now, at.w);
+				const place next{ moved(a, at.a, now, at.w),
+					moved(b, at.b, now, at.w), w };
+				if (!allowed(next.a, w)) continue;
+				auto [it, fresh] = ids.try_emplace(next, all.size());
+				if (fresh) all.push_back(next);
+				to[n].push_back({ it->second, now });
+			}
+		}
+		// a path from x to a place `goal` accepts, of one step or more
+		using region = std::vector<char>;
+		auto path = [&](size_t x, const region& in, auto goal)
+			-> std::optional<std::pair<std::vector<letter>, size_t>>
+		{
+			std::map<size_t, std::pair<size_t, letter>> from;
+			std::vector<size_t> todo{ x };
+			for (size_t n = 0; n < todo.size(); ++n)
+				for (const step& e : to[todo[n]]) {
+					if (!in[e.to] || from.contains(e.to)) continue;
+					from[e.to] = { todo[n], e.by };
+					if (!goal(e.to)) { todo.push_back(e.to); continue; }
+					std::vector<letter> steps;
+					size_t y = e.to;
+					do steps.push_back(from[y].second), y = from[y].first;
+					while (y != x);
+					std::ranges::reverse(steps);
+					return { { steps, e.to } };
+				}
+			return std::nullopt;
+		};
+		// the places of `in` that x reaches and that reach x
+		auto around = [&](size_t x, const region& in) {
+			region out(all.size());
+			std::vector<std::vector<size_t>> from(all.size());
+			for (size_t y = 0; y < all.size(); ++y) if (in[y])
+				for (const step& e : to[y]) if (in[e.to])
+					from[e.to].push_back(y);
+			region ahead(all.size()), back(all.size());
+			std::vector<size_t> todo{ x };
+			while (!todo.empty()) {
+				const size_t y = todo.back();
+				todo.pop_back();
+				for (const step& e : to[y]) if (in[e.to] && !ahead[e.to])
+					ahead[e.to] = 1, todo.push_back(e.to);
+			}
+			todo = { x };
+			while (!todo.empty()) {
+				const size_t y = todo.back();
+				todo.pop_back();
+				for (size_t z : from[y]) if (!back[z])
+					back[z] = 1, todo.push_back(z);
+			}
+			for (size_t y = 0; y < all.size(); ++y) out[y] = ahead[y] && back[y];
+			return out;
+		};
+		auto rank = [&](const reduced_arena& of, size_t x) {
+			return of.v[x].priority; };
+		const region every(all.size(), 1);
+		auto look = [&](auto& self, region in) -> std::optional<run> {
+			for (size_t x = 0; x < all.size(); ++x) {
+				if (!in[x]) continue;
+				const region c = around(x, in);
+				in[x] = 0;
+				if (!c[x]) continue;
+				int m = -1, n = -1;
+				for (size_t y = 0; y < all.size(); ++y) if (c[y])
+					m = std::max(m, rank(a, all[y].a)),
+					n = std::max(n, rank(b, all[y].b));
+				if (m % 2 == 0 || n % 2 == 0) {
+					region less = c;
+					for (size_t y = 0; y < all.size(); ++y)
+						if ((m % 2 == 0 && rank(a, all[y].a) == m)
+							|| (n % 2 == 0 && rank(b, all[y].b) == n))
+							less[y] = 0;
+					if (auto r = self(self, less)) return r;
+				} else {
+					run r;
+					if (x != 0) r.steps = path(0, every,
+						[&](size_t y) { return y == x; })->first;
+					const size_t first = r.steps.size();
+					size_t at = x;
+					for (auto goal : { std::function<bool(size_t)>(
+						[&](size_t y) { return rank(a, all[y].a) == m; }),
+						std::function<bool(size_t)>([&](size_t y) {
+							return rank(b, all[y].b) == n; }),
+						std::function<bool(size_t)>([&](size_t y) {
+							return y == x; }) })
+					{
+						const auto go = path(at, c, goal);
+						r.steps.insert(r.steps.end(), go->first.begin(),
+							go->first.end());
+						at = go->second;
+					}
+					r.loop = r.steps.size() - first;
+					return r;
+				}
+				for (size_t y = 0; y < all.size(); ++y) if (c[y]) in[y] = 0;
+			}
+			return std::nullopt;
+		};
+		return look(look, every);
+	}
+	// whether every step of a word keeps to the positions the system wins
+	bool in_core(const solved& game, const word& w) const {
+		const auto& [a, p, won] = game;
+		size_t at = 0;
+		for (const auto& now : w.steps) {
+			if (!won[at]) return false;
+			const auto [x, before, none] = p.all[at];
+			if (x == reduced_arena::system_wins) return true;
+			for (const auto& e : a.v[a.v[x].edges[0].dst].edges)
+				if (holds(e.label, now, before)) {
+					at = p.ids.at({ e.dst, pushed(now, before), -1 });
+					break;
+				}
+		}
+		return won[at];
+	}
+};
+
+struct set_counts { size_t specs = 0, empty = 0, some = 0; };
+
+// Unions of sets of programs, each those that realize one specification `next`
+// gives and break up to two others, against a search on the positions of the
+// automata, and what that finds against the meaning on words.
+set_counts check_sets(generator g, const std::function<spec(generator&)>& next,
+	size_t specs, size_t words)
+{
+	set_counts out;
+	while (specs--) {
+		core_runs r;
+		run_game_maker<letters> make(r.l);
+		std::string shown;
+		bool usable = true, some = false;
+		for (size_t parts = 1 + g.to(3) / 2; usable && parts--;) {
+			const spec a = next(g);
+			shown += (shown.empty() ? "" : "  OR  ") + text(a);
+			const auto game = r.arena(a);
+			usable = game && game->v.size() <= 60;
+			if (!usable) break;
+			std::vector<reduced_arena> breaks;
+			const auto solved = r.solve(*game);
+			bool all = solved.p.won();
+			for (size_t n = g.to(3); usable && n--;) {
+				const spec c = next(g);
+				shown += "  AND NOT  " + text(c);
+				CAPTURE(shown);
+				auto b = r.arena(negated(c));
+				usable = b && b->v.size() <= 60;
+				if (!usable) break;
+				const auto run = r.searched(solved, *b);
+				all = all && run;
+				breaks.push_back(std::move(*b));
+				if (run) {
+					word w{ run->steps, run->loop };
+					for (int k = 0; k < 8 || w.steps.size() < 24; ++k)
+						w.steps.insert(w.steps.end(), run->steps.end()
+							- (std::ptrdiff_t) run->loop, run->steps.end());
+					CHECK(meaning(a, w));
+					CHECK(!meaning(c, w));
+					CHECK(r.in_core(solved, w));
+				} else for (size_t k = 0; k < words; ++k) {
+					const word w = random_word(g.rng, 8 + g.far);
+					if (!meaning(a, w) || meaning(c, w)) continue;
+					CHECK(!r.in_core(solved, w));
+				}
+			}
+			if (usable) make.add(*game, breaks);
+			some = some || all;
+		}
+		if (!usable) continue;
+		CAPTURE(shown);
+		++out.specs, ++(some ? out.some : out.empty);
+		CHECK(r.expand(make.made()).won() == some);
+	}
+	return out;
+}
+
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
@@ -1403,5 +1735,92 @@ TEST_SUITE("the size of the game") {
 			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);
 		CHECK(vertices("(-> (& (W (W p (! q)) (U i (! p)))"
 			" (G (F (| i q)))) (G q))") <= 30);
+	}
+}
+
+TEST_SUITE("sets of programs, by the runs of the core") {
+	size_t of(generator g, size_t specs, size_t words,
+		const std::function<spec(generator&)>& next = &generator::specification)
+	{
+		const set_counts c = check_sets(std::move(g), next, specs, words);
+		CHECK(c.some > c.specs / 10);
+		CHECK(c.empty > c.specs / 10);
+		return c.specs;
+	}
+	TEST_CASE("every temporal operator") {
+		CHECK(of({ std::mt19937(61) }, 200, 40) > 100);
+	}
+	TEST_CASE("reads of earlier steps, clauses at their own starts") {
+		CHECK(of({ std::mt19937(62), 2 }, 100, 40) > 50);
+	}
+	TEST_CASE("fixed steps and time constraints") {
+		CHECK(of({ std::mt19937(63), 1, 15, 10 }, 100, 40) > 50);
+	}
+	// both automata ask for something that comes again and again
+	TEST_CASE("what recurs") {
+		auto recurring = [](generator& g) {
+			auto part = [&] {
+				static const char* const of[]{ "p", "(! p)", "i", "(! i)",
+					"(& p i)", "(| p i)", "(<-> p i)", "q" };
+				const std::string x = of[g.to(8)];
+				return g.to(2) ? "(G (F " + x + "))" : "(F (G " + x + "))";
+			};
+			std::string f = part();
+			for (int n = g.to(3); n--;) f = std::string("(")
+				+ std::array{ "&", "|", "->" }[static_cast<size_t>(g.to(3))]
+				+ " " + part() + " " + f + ")";
+			return spec{ true, { { parse(f.c_str()), 0 } } };
+		};
+		CHECK(of({ std::mt19937(64) }, 120, 10, recurring) > 60);
+	}
+	// whether a program realizes `a` and none of `broken`: the answers are
+	// those of the meaning
+	bool some_program(const char* a, const std::vector<const char*>& broken) {
+		core_runs r;
+		run_game_maker<letters> make(r.l);
+		const auto of = [&](const std::string& f) {
+			auto game = r.arena({ true, { { parse(f.c_str()), 0 } } });
+			REQUIRE(game.has_value());
+			return *game;
+		};
+		std::vector<reduced_arena> breaks;
+		for (const char* c : broken)
+			breaks.push_back(of("(! " + std::string(c) + ")"));
+		make.add(of(a), breaks);
+		return r.expand(make.made()).won();
+	}
+	TEST_CASE("a run meets what is asked and breaks the complement for ever") {
+		CHECK(!some_program("(G (F p))", { "(F p)" }));
+		CHECK(!some_program("(G (F p))", { "(G (F p))" }));
+		CHECK(!some_program("(F (G p))", { "(G (F p))" }));
+		CHECK(some_program("(G (F p))", { "(F (G p))" }));
+		CHECK(!some_program("(& (G (F p)) (G (F q)))", { "(G (F p))" }));
+		CHECK(some_program("(& (G (F p)) (G (F q)))",
+			{ "(G (F (& p q)))", "(F (G (| p q)))" }));
+		// i need not recur
+		CHECK(some_program("(-> (G (F i)) (G (F p)))", { "(G (F p))" }));
+		CHECK(!some_program("(-> (G (F i)) (G (F p)))",
+			{ "(-> (F (G i)) (G (F p)))" }));
+		CHECK(some_program("(F (G (<-> p i)))",
+			{ "(-> (G (F i)) (F (G p)))" }));
+		CHECK(!some_program("(F (G (<-> p i)))",
+			{ "(-> (F (G i)) (F (G p)))" }));
+	}
+	TEST_CASE("a run no program can make breaks nothing") {
+		// after p = 0 at step 0 the next i = 0 would break the first
+		CHECK(!some_program("(| p (G i))", { "p" }));
+		CHECK(some_program("(| p (G i))", { "(G p)" }));
+		CHECK(!some_program("(G i)", { "p" }));
+		CHECK(!some_program("(G i)", {}));
+	}
+	TEST_CASE("each complement has a run of its own") {
+		CHECK(some_program("(| p (! p))", { "p", "(! p)" }));
+		CHECK(some_program("(G (<-> p i))", { "(G p)", "(G (! p))" }));
+		CHECK(!some_program("(G (<-> p i))", { "(G p)", "(-> i p)" }));
+	}
+	TEST_CASE("no set holds no program") {
+		core_runs r;
+		run_game_maker<letters> make(r.l);
+		CHECK(!r.expand(make.made()).won());
 	}
 }

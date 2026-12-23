@@ -225,6 +225,10 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixpoint-route", ltl_fixpoint_route_param,
 		hook));
+	TAU_TRY_VOID(repo.bind("program-set-route", program_set_route_param,
+		word_set_codec{ "program-set-route", { "streams", "runs", "both" },
+			"streams" },
+		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));

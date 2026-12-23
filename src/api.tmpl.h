@@ -3578,6 +3578,128 @@ result<bool> api<node>::program_set_realizable(tref term) {
 	});
 }
 
+/** @internal @copydoc api::prepared_parts @endinternal */
+template <NodeType node>
+result<std::vector<program_set_part>> api<node>::prepared_parts(
+	const program_set_expr<node>& expr)
+{
+	result<std::vector<program_set_part>> r;
+	// a union of very many intersections is one specification
+	// (program-set-max-disjuncts)
+	TAU_TRY(auto parts, program_set_parts<node>(expr,
+		std::max(program_set_max_disjuncts_param, size_t{ 1 })));
+	auto prepare = [](tref fm) -> result<tref> {
+		result<tref> r;
+		TAU_TRY(fm, prepare_realizability(fm));
+		if (tau::get(fm).is(tau::spec)) {
+			TAU_TRY(fm, apply_all_defs(fm));
+		}
+		return r.with_value(inputs_before_start_as_outputs<node>(
+			flatten_always_conjuncts<node>(fm)));
+	};
+	for (auto& part : parts) {
+		TAU_TRY(part.realized, prepare(part.realized));
+		for (tref& f : part.broken) { TAU_TRY(f, prepare(f)); }
+	}
+	return r.with_value(std::move(parts));
+}
+
+/** @internal @copydoc api::program_set_by_runs @endinternal */
+template <NodeType node>
+result<std::optional<bool>> api<node>::program_set_by_runs(
+	const program_set_expr<node>& expr)
+{
+	return with_budget<node>([&] {
+		result<std::optional<bool>> r;
+		TAU_TRY(auto parts, prepared_parts(expr));
+		if (parts.empty()) return r.with_value(std::nullopt);
+		TAU_TRY(auto v, fixpoint_route_nonempty<node>(parts));
+		if (v == fixpoint_verdict::not_taken)
+			return r.with_value(std::nullopt);
+		return r.with_value(v == fixpoint_verdict::realizable);
+	});
+}
+
+/** @internal @copydoc api::program_set_values_by_runs @endinternal */
+template <NodeType node>
+result<std::optional<tref>> api<node>::program_set_values_by_runs(
+	const program_set_expr<node>& expr)
+{
+	return with_budget<node>([&] {
+		result<std::optional<tref>> r;
+		TAU_TRY(auto parts, prepared_parts(expr));
+		if (parts.empty()) return r.with_value(std::nullopt);
+		TAU_TRY(auto w, fixpoint_route_nonempty_for<node>(parts));
+		return r.with_value(w);
+	});
+}
+
+namespace api_detail {
+
+/// Decides whether the set @p expr holds a program by the way
+/// `program-set-route` names; @p by_streams decides its compiled
+/// specification.
+template <NodeType node, typename ByStreams>
+result<bool> decide_program_set(const program_set_expr<node>& expr,
+	const ByStreams& by_streams)
+{
+	const bool runs = program_set_route_param == "runs",
+		both = program_set_route_param == "both";
+	if (!runs && !both) return by_streams();
+	result<bool> r;
+	// the literals may hold sets of programs of their own, which each way
+	// decides by itself
+	struct route_scope {
+		std::string saved;
+		explicit route_scope(const char* way)
+			: saved(std::exchange(program_set_route_param, way)) {}
+		~route_scope() { program_set_route_param = std::move(saved); }
+	};
+	auto by_runs = [&] {
+		const route_scope way("runs");
+		return api<node>::program_set_by_runs(expr);
+	}();
+	if (by_runs.has_value() && by_runs.value() && runs) {
+		const bool nonempty = *by_runs.value();
+		r.merge(std::move(by_runs));
+		return r.with_assert_check_value(nonempty);
+	}
+	auto streams = [&] {
+		const route_scope way(both ? "streams" : "runs");
+		return by_streams();
+	}();
+	if (!by_runs.has_value()) {
+		append_rejected_candidate(r, "the game on the runs of this set of "
+			"programs gave no verdict", "", std::move(by_runs).report());
+	} else if (by_runs.value() && streams.has_value()
+		&& *by_runs.value() != streams.value())
+	{
+		std::string text;
+		auto literals = [&](const auto& self, const auto& x) -> void {
+			if (x.args.empty()) text += (text.empty() ? "" : ", ")
+				+ tree<node>::get(x.spec).to_str();
+			for (const auto& a : x.args) self(self, a);
+		};
+		literals(literals, expr);
+		return r.with_error(code::internal_error, std::string(
+			"program-set-route both: by its runs this set of programs is ")
+			+ (*by_runs.value() ? "nonempty" : "empty") + ", and by its "
+			"compiled specification it is "
+			+ (streams.value() ? "nonempty" : "empty"),
+			{{label::value, truncate_for_message(text)}});
+	} else if (by_runs.value() && !streams.has_value()) {
+		const bool nonempty = *by_runs.value();
+		append_rejected_candidate(r, "the compiled specification of this set "
+			"of programs was not decided", "", std::move(streams).report());
+		return r.with_assert_check_value(nonempty);
+	}
+	auto v = r.merge_take(std::move(streams));
+	if (!v) return r;
+	return r.with_assert_check_value(*v);
+}
+
+} // namespace api_detail
+
 template <NodeType node>
 result<bool> api<node>::program_set_realizable(
 	const program_set_expr<node>& expr)
@@ -3640,7 +3762,8 @@ result<bool> api<node>::program_set_realizable(
 			if (memo) if (auto known = memo->find(c->formula))
 				return pr.with_assert_check_value(*known);
 			++program_set_detail::set_parts_decided;
-			auto v = pr.merge_take(decide_realizable(c->formula));
+			auto v = pr.merge_take(api_detail::decide_program_set<node>(part,
+				[&] { return decide_realizable(c->formula); }));
 			if (!v) return pr;
 			if (memo) memo->store(c->formula, *v);
 			return pr.with_assert_check_value(*v);
@@ -3943,7 +4066,8 @@ result<bool> api<node>::program_set_realizable(
 		// the hidden streams; its realizability is the nonemptiness. It
 		// is Tau's, not the user's: its hidden streams bear the reserved
 		// prefix w_ps, which `run` refuses from the user.
-		auto v = r.merge_take(decide_realizable(compiled.formula));
+		auto v = r.merge_take(api_detail::decide_program_set<node>(expr,
+			[&] { return decide_realizable(compiled.formula); }));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});

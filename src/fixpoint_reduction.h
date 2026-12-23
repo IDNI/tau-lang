@@ -2561,8 +2561,9 @@ private:
 		return a;
 	}
 
-	// The components of the vertices `in` in the order a search closes them,
-	// so after those they lead to; `cyclic` where a play can stay.
+public:
+	/// The components of the vertices `in` in the order a search closes them,
+	/// so after those they lead to; `cyclic` where a play can stay.
 	struct components {
 		std::vector<size_t> of;
 		std::vector<bool> cyclic;
@@ -2605,6 +2606,7 @@ private:
 		}
 		return c;
 	}
+private:
 
 	// The least priorities that give every play its winner, over the vertices
 	// `in` alone; -1 where no play passes twice (Carton and Maceiras,

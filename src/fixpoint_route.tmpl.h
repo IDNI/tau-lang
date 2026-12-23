@@ -9,6 +9,7 @@
 #include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
+#include "run_product.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "fixpoint_route"
@@ -586,20 +587,22 @@ struct game {
 	std::vector<std::pair<tref, std::string>> atoms;
 };
 
-// The game of the reduction on the arena of the data game.
+// The formulas of the letters on the edges of a game, and the atoms of the
+// data game: every predicate such a formula reads, each once.
 template <NodeType node>
-game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
+class edge_labels {
 	using tau = tree<node>;
-	using chooser = typename data_arena<node>::chooser;
-	game<node> out;
-	// the atoms: every predicate a label reads, each once
-	subtree_set<node> seen;
-	auto atoms_in = [&](tref label) {
+	letters<node>& l_;
+	std::vector<std::pair<tref, std::string>>& atoms_;
+	std::map<int, tref> labels_;
+	subtree_set<node> seen_;
+
+	void atoms_in(tref label) {
 		for (trefs todo{ label }; !todo.empty(); ) {
 			tref f = todo.back();
 			todo.pop_back();
 			const auto& t = tau::get(f);
-			if (t.equals_T() || t.equals_F() || !seen.insert(f).second)
+			if (t.equals_T() || t.equals_F() || !seen_.insert(f).second)
 				continue;
 			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
 				|| t.child_is(tau::wff_neg)
@@ -607,11 +610,30 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 				|| t.child_is(tau::wff_parenthesis))
 			{
 				for (tref c : t[0].get_children()) todo.push_back(c);
-			} else out.atoms.emplace_back(f,
-				"p" + std::to_string(out.atoms.size()));
+			} else atoms_.emplace_back(f,
+				"p" + std::to_string(atoms_.size()));
 		}
-	};
-	std::map<int, tref> labels;
+	}
+public:
+	edge_labels(letters<node>& l,
+		std::vector<std::pair<tref, std::string>>& atoms)
+		: l_(l), atoms_(atoms) {}
+	tref operator()(int label) {
+		auto [it, fresh] = labels_.try_emplace(label, nullptr);
+		if (fresh) {
+			it->second = shift_io_vars<node>(l_.formula(label), 0);
+			atoms_in(it->second);
+		}
+		return it->second;
+	}
+};
+
+// The game of the reduction on the arena of the data game.
+template <NodeType node>
+game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
+	using chooser = typename data_arena<node>::chooser;
+	game<node> out;
+	edge_labels<node> labels(l, out.atoms);
 	for (const auto& x : a.v) {
 		const size_t id = out.arena.v.size();
 		const bool sink = id == reduced_arena::system_wins
@@ -619,19 +641,33 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 		auto& y = out.arena.v.emplace_back(typename data_arena<node>::vertex{
 			x.system ? 1 : 0, x.priority, sink ? chooser::none
 				: x.system ? chooser::outputs : chooser::inputs, {} });
-		for (const auto& e : x.edges) {
-			auto [it, fresh] = labels.try_emplace(e.label, nullptr);
-			if (fresh) {
-				it->second = shift_io_vars<node>(l.formula(e.label), 0);
-				atoms_in(it->second);
-			}
-			y.edges.push_back({ it->second, e.dst, x.system });
-		}
+		for (const auto& e : x.edges)
+			y.edges.push_back({ labels(e.label), e.dst, x.system });
 	}
 	out.arena.init = a.init;
 	for (const auto& [steps, plays] : a.layers)
 		out.arena.layers.push_back({ steps, plays });
 	out.arena.steady = a.steady;
+	return out;
+}
+
+// The game of a set of programs on the arena of the data game.
+template <NodeType node>
+game<node> game_on_formulas(const run_game& g, letters<node>& l) {
+	using chooser = typename data_arena<node>::chooser;
+	using chooses = run_game::chooses;
+	game<node> out;
+	edge_labels<node> labels(l, out.atoms);
+	for (const auto& x : g.v) {
+		auto& y = out.arena.v.emplace_back(typename data_arena<node>::vertex{
+			x.system ? 1 : 0, x.priority,
+			x.what == chooses::nothing ? chooser::none
+				: x.what == chooses::inputs ? chooser::inputs
+				: chooser::outputs, {} });
+		for (const auto& e : x.edges) y.edges.push_back(
+			{ labels(e.label), e.dst, x.what == chooses::outputs });
+	}
+	out.arena.init = g.init;
 	return out;
 }
 
@@ -681,45 +717,38 @@ tref always_statements_from(tref fm, int_t from) {
 			tau::get_num(static_cast<uint64_t>(from))), t[0].first()));
 }
 
-// The game of @p fm as asked from @p start_time, its always statements from
-// @p warm_up steps later at the earliest, when the route takes it. An output
-// of ltlsynt asked for beside the verdict needs its call. Over finite traces
-// the game has the hidden stream that says where the trace ends. With
-// @p step_vertices each step of a stretch that reads alike is a vertex of its
-// own, as a machine needs it. With @p won, which says who wins a game, a game
-// that takes long to make is left for one with the same winner, where every
-// winning strategy wins @p fm too; such a one is asked for sooner when no
-// @p program is to be read off. With @p asks_only the game is empty: there is
-// one.
+// The atoms are widened while the streams stand in them, as the normalizer
+// widens them for the pipeline: an equation with one bare stream side stores
+// its other side cut to the width of the stream, and the game puts values in
+// the place of the streams.
 template <NodeType node>
-result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
-	int_t warm_up, bool step_vertices = false,
-	const std::function<std::optional<bool>(const game<node>&)>& won = {},
-	bool asks_only = false, bool program = false)
+result<tref> widened(tref fm) {
+	if (!pack_widening_active<node>()) return result<tref>{}.with_value(fm);
+	return pack_widen_arithmetic<node>(fuse_constants<node>(fm));
+}
+
+// A formula as a game of the route reads it.
+struct readable_formula {
+	tref fm;
+	int_t warm_up;
+	bool finite;
+	size_t type; // of the stream that says where a finite trace ends
+};
+
+// @p fm as a game reads it, asked from @p start_time, its always statements
+// from @p warm_up steps later at the earliest; `fm` is nullptr when the route
+// does not take it, and @p why then says why, if there is anything to say. The
+// caller holds the scopes of the decision: infinite traces and the carrier.
+template <NodeType node>
+result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
+	bool finite, const char*& why)
 {
 	using tau = tree<node>;
-	result<std::optional<game<node>>> r;
-	auto left = [&](const char* why) {
-		LOG_DEBUG << "Fixpoint route: the LTL pipeline decides: " << why;
-		return std::move(r).with_value(std::nullopt);
+	result<readable_formula> r;
+	auto left = [&](const char* reason) {
+		why = reason;
+		return std::move(r).with_value({ nullptr, 0, finite, 0 });
 	};
-	if (!ltl_fixpoint_route_param || start_time < 0
-		|| !fm || !tau::get(fm).is(tau::wff) || ltlsynt_outputs_asked())
-			return r.with_value(std::nullopt);
-	const bool finite = ltl_finite_routing();
-	if (finite && start_time > 0)
-		return left("a finite trace asked from a later step");
-	// The atoms are widened while the streams stand in them, as the
-	// normalizer widens them for the pipeline: an equation with one bare
-	// stream side stores its other side cut to the width of the stream, and
-	// the game puts values in the place of the streams. Before the scope
-	// below: the constants of type tau that are merged on the way are sets
-	// of programs over the traces the question is about.
-	if (pack_widening_active<node>()) {
-		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
-	}
-	const infinite_traces_scope infinite;
-	const bool_carrier_scope<node> carrier(fm);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
@@ -772,10 +801,51 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
 		> std::numeric_limits<int_t>::max())
 			return left("a window past the last step Tau represents");
+	return r.with_value({ fm, warm_up, finite, type });
+}
+
+// The game of @p fm as asked from @p start_time, its always statements from
+// @p warm_up steps later at the earliest, when the route takes it. An output
+// of ltlsynt asked for beside the verdict needs its call. Over finite traces
+// the game has the hidden stream that says where the trace ends. With
+// @p step_vertices each step of a stretch that reads alike is a vertex of its
+// own, as a machine needs it. With @p won, which says who wins a game, a game
+// that takes long to make is left for one with the same winner, where every
+// winning strategy wins @p fm too; such a one is asked for sooner when no
+// @p program is to be read off. With @p asks_only the game is empty: there is
+// one.
+template <NodeType node>
+result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
+	int_t warm_up, bool step_vertices = false,
+	const std::function<std::optional<bool>(const game<node>&)>& won = {},
+	bool asks_only = false, bool program = false)
+{
+	using tau = tree<node>;
+	result<std::optional<game<node>>> r;
+	auto left = [&](const char* why) {
+		LOG_DEBUG << "Fixpoint route: the LTL pipeline decides: " << why;
+		return std::move(r).with_value(std::nullopt);
+	};
+	if (!ltl_fixpoint_route_param || start_time < 0
+		|| !fm || !tau::get(fm).is(tau::wff) || ltlsynt_outputs_asked())
+			return r.with_value(std::nullopt);
+	const bool finite = ltl_finite_routing();
+	if (finite && start_time > 0)
+		return left("a finite trace asked from a later step");
+	// before the scope below: the constants of type tau that are merged on
+	// the way are sets of programs over the traces the question is about
+	TAU_TRY(fm, widened<node>(fm));
+	const infinite_traces_scope infinite;
+	const bool_carrier_scope<node> carrier(fm);
+	const char* why = nullptr;
+	TAU_TRY(auto ready, readable<node>(fm, start_time, warm_up, finite, why));
+	if (!ready.fm) return left(why);
+	fm = ready.fm, warm_up = ready.warm_up;
+	const size_t type = ready.type;
 	// The second round reads the fixed steps compared with a moving one
 	// through held copies.
 	for (bool held : { false, true }) {
-		if (const char* why = unplayable<node>(fm, start_time, finite))
+		if ((why = unplayable<node>(fm, start_time, finite)))
 			return left(why);
 		letters<node> l(start_time);
 		using reduction = fixpoint_reduction<letters<node>>;
@@ -905,6 +975,136 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
+// The automata of formulas over the same letters: the game of each, step by
+// step, which reads a word in one way.
+template <NodeType node>
+class automata {
+	letters<node>& l_;
+	std::vector<std::pair<tref, reduced_arena>> made_;
+public:
+	explicit automata(letters<node>& l) : l_(l) {}
+
+	// The automaton of @p fm; nullopt when the route has none, @p why then
+	// says why.
+	result<std::optional<reduced_arena>> operator()(tref fm, const char*& why) {
+		using tau = tree<node>;
+		result<std::optional<reduced_arena>> r;
+		for (const auto& [of, a] : made_)
+			if (tau::subtree_equals(of, fm)) return r.with_value(a);
+		TAU_TRY(tref wide, widened<node>(fm));
+		TAU_TRY(auto ready, readable<node>(wide, 0, 0, false, why));
+		if (!ready.fm) return r.with_value(std::nullopt);
+		if ((why = unplayable<node>(ready.fm, 0, false)))
+			return r.with_value(std::nullopt);
+		fixpoint_reduction<letters<node>> f(l_);
+		lowering<node> lower(l_, f);
+		written_formulas<node> formulas(0, ready.type);
+		typename lowering<node>::reading read(formulas, false);
+		const auto clauses = lower.clauses(ready.fm, ready.warm_up, read);
+		if (!clauses) {
+			why = "a temporal operator under a quantifier";
+			return r.with_value(std::nullopt);
+		}
+		// not a game with the same winner: every run counts
+		auto a = f.game(*clauses);
+		if (!a) {
+			why = f.refused();
+			return r.with_value(std::nullopt);
+		}
+		if (!a->layers.empty()) {
+			size_t vertices = 0;
+			for (const auto& layer : a->layers)
+				vertices += static_cast<size_t>(layer.steps)
+					* layer.plays.size();
+			if (vertices > (size_t{ 1 } << 16)) {
+				why = "a fixed step too far away for a vertex each step";
+				return r.with_value(std::nullopt);
+			}
+			a = step_by_step(*a, [] { check_limits(); });
+		}
+		made_.emplace_back(fm, *a);
+		return r.with_value(std::move(a));
+	}
+};
+
+// The game on the runs of the literals of @p parts (run_product.h); nullopt
+// when a formula has no automaton here, which @p why then explains. The caller
+// holds the scopes of the decision: infinite traces and the carrier.
+template <NodeType node>
+result<std::optional<game<node>>> game_on_runs(
+	const std::vector<program_set_part>& parts, const char*& why)
+{
+	result<std::optional<game<node>>> r;
+	letters<node> l(0);
+	automata<node> automaton(l);
+	run_game_maker<letters<node>> make(l);
+	for (const auto& part : parts) {
+		TAU_TRY(auto a, automaton(part.realized, why));
+		if (!a) return r.with_value(std::nullopt);
+		std::vector<reduced_arena> breaks;
+		for (tref f : part.broken) {
+			TAU_TRY(auto b, automaton(f, why));
+			if (!b) return r.with_value(std::nullopt);
+			breaks.push_back(std::move(*b));
+		}
+		make.add(*a, breaks);
+	}
+	auto g = game_on_formulas<node>(make.made(), l);
+	LOG_DEBUG << "Runs of a set of programs: " << parts.size()
+		<< " intersections, a game of " << g.arena.v.size() << " vertices, "
+		<< g.atoms.size() << " atoms";
+	return r.with_value(std::move(g));
+}
+
+// Why no game on runs is asked for now, nullptr when one is.
+inline const char* runs_not_asked() {
+	return !ltl_fixpoint_route_param || ltlsynt_outputs_asked()
+		? "the direct fixpoint route is not asked"
+		: ltl_finite_routing() ? "finite traces" : nullptr;
+}
+
+// Who wins a game on runs. No strategy is asked for: the system has chosen the
+// inputs too, so its moves are no program.
+template <NodeType node>
+result<data_game_verdict> winner_on_runs(const game<node>& g) {
+	return solve_data_game_once<node>(std::string{}, g.atoms, {}, {}, true,
+		nullptr, nullptr, nullptr, false, false, true, &g.arena);
+}
+
+inline trefs formulas_of(const std::vector<program_set_part>& parts) {
+	trefs out;
+	for (const auto& part : parts) {
+		out.push_back(part.realized);
+		out.insert(out.end(), part.broken.begin(), part.broken.end());
+	}
+	return out;
+}
+
+// The values of the constants the system wins @p g for, F when for none, and
+// nullopt when the game does not give them: not decided, no condition, or,
+// unless @p exact, one that keeps a quantifier.
+template <NodeType node>
+result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	std::shared_ptr<data_game_strategy<node>> won;
+	htref condition;
+	auto v = r.merge_take(solve_data_game_once<node>(std::string{}, g.atoms,
+		{}, {}, true, &won, &condition, nullptr, false, true, false,
+		&g.arena));
+	if (!v) return r;
+	if (*v == data_game_verdict::undecided) return r.with_value(std::nullopt);
+	if (*v == data_game_verdict::unrealizable) return r.with_value(tau::_F());
+	tref values = nullptr;
+	if (condition) values = condition->get();
+	else { TAU_TRY(values, won_game_condition<node>(won.get(), exact)); }
+	if (!values || (!exact && tau::get(values).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all); })))
+			return r.with_value(std::nullopt);
+	return r.with_value(values);
+}
+
 // The values of the constants the game of @p fm is won for, and nullopt when
 // it does not give them.
 template <NodeType node>
@@ -920,27 +1120,13 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	const auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(std::nullopt);
 	auto _s = r.open("fixpoint_route");
-	std::shared_ptr<data_game_strategy<node>> won;
-	htref condition;
-	auto game = solve_data_game_once<node>(std::string{}, g->atoms, {}, {},
-		true, &won, &condition, nullptr, false, true, false, &g->arena);
-	if (!game.has_value()) {
+	auto w = condition_of<node>(*g, exact);
+	if (!w.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
-			"not be decided", fm, std::move(game).report());
+			"not be decided", fm, std::move(w).report());
 		return r.with_value(std::nullopt);
 	}
-	const data_game_verdict v = game.value();
-	r.merge(std::move(game));
-	if (v == data_game_verdict::undecided) return r.with_value(std::nullopt);
-	if (v == data_game_verdict::unrealizable) return r.with_value(tau::_F());
-	tref values = nullptr;
-	if (condition) values = condition->get();
-	else { TAU_TRY(values, won_game_condition<node>(won.get(), exact)); }
-	if (!values || (!exact && tau::get(values).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all); })))
-			return r.with_value(std::nullopt);
-	return r.with_value(values);
+	return r.with_value(r.merge_take(std::move(w)).value());
 }
 
 // The parts of @p fm that play a game each, one after the other, where the
@@ -1018,6 +1204,88 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	LOG_TRACE << "fixpoint_route_realizable/result: "
 		<< fixpoint_route_detail::verdict_text(v);
 	return r.with_value(v);
+}
+
+/** @internal @copydoc fixpoint_route_nonempty @endinternal */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_nonempty(
+	const std::vector<program_set_part>& parts)
+{
+	namespace fr = fixpoint_route_detail;
+	result<fixpoint_verdict> r;
+	const trefs formulas = fr::formulas_of(parts);
+	for (tref f : formulas)
+		LOG_TRACE << "fixpoint_route_nonempty/formulas: " << LOG_FM(f);
+	auto left = [&](const char* why) {
+		LOG_DEBUG << "Runs of a set of programs: another way decides: " << why;
+		return std::move(r).with_value(fixpoint_verdict::not_taken);
+	};
+	const char* why = fr::runs_not_asked();
+	if (why) return left(why);
+	const fr::infinite_traces_scope infinite;
+	const bool_carrier_scope<node> carrier(formulas);
+	auto _s = r.open("runs_of_program_sets");
+	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));
+	if (!g) return left(why);
+	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
+	auto game = fr::winner_on_runs<node>(*g);
+	if (!game.has_value()) {
+		append_rejected_candidate(r, "the game on the runs of a set of "
+			"programs could not be decided", "", std::move(game).report());
+		return r.with_value(fixpoint_verdict::not_taken);
+	}
+	const data_game_verdict v = game.value();
+	r.merge(std::move(game));
+	if (v == data_game_verdict::undecided)
+		return left("the data game leaves the game undecided");
+	count_ltl_route("runs of program sets");
+	const auto out = v == data_game_verdict::realizable
+		? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable;
+	LOG_TRACE << "fixpoint_route_nonempty/result: " << fr::verdict_text(out);
+	return r.with_value(out);
+}
+
+/** @internal @copydoc fixpoint_route_nonempty_for @endinternal */
+template <NodeType node>
+result<std::optional<tref>> fixpoint_route_nonempty_for(
+	const std::vector<program_set_part>& parts)
+{
+	namespace fr = fixpoint_route_detail;
+	result<std::optional<tref>> r;
+	auto left = [&](const char* why) {
+		LOG_DEBUG << "Constants of a set of programs: another way decides: "
+			<< why;
+		return std::move(r).with_value(std::nullopt);
+	};
+	const char* why = fr::runs_not_asked();
+	if (why) return left(why);
+	const fr::infinite_traces_scope infinite;
+	const bool_carrier_scope<node> carrier(fr::formulas_of(parts));
+	auto _s = r.open("runs_of_program_sets");
+	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));
+	if (!g) return left(why);
+	// The values come with the moves on the regions that hold the constants,
+	// which are not played here. A game that reads no constant is won for all
+	// values or for none, and its moves are not asked for (winner_on_runs).
+	const bool reads = std::ranges::any_of(g->atoms, [](const auto& a) {
+		return reads_constant<node>(a.first); });
+	if (std::ranges::any_of(g->atoms, [](const auto& a) {
+		return reads_constant_in_block<node>(a.first); }))
+			return left("a value in it reads a constant");
+	auto w = reads ? fr::condition_of<node>(*g, true)
+		: fr::winner_on_runs<node>(*g).and_then([](data_game_verdict v) {
+			return result<std::optional<tref>>{ v
+				== data_game_verdict::undecided ? std::optional<tref>{}
+				: v == data_game_verdict::realizable ? tree<node>::_T()
+				: tree<node>::_F() }; });
+	if (!w.has_value()) {
+		append_rejected_candidate(r, "the game on the runs of a set of "
+			"programs gave no values of its constants", "",
+			std::move(w).report());
+		return r.with_value(std::nullopt);
+	}
+	return r.with_value(r.merge_take(std::move(w)).value());
 }
 
 /** @internal @copydoc fixpoint_route_strategy @endinternal */

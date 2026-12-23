@@ -15,6 +15,9 @@
 # alone; and a reference to the step before. In the second half the meet of a
 # and b is written inside the braces, `{ a && b }:tau`, where no law of the
 # expression as written gives the answer: only the sets of programs do.
+#
+# Each law is asked a second time by the runs of the specifications
+# (`program-set-route runs`), which adds no stream.
 
 include(add_repl_test)
 
@@ -29,6 +32,9 @@ function(tau_law name equation verdict)
 	endif()
 	add_repl_test(tau_boolean_laws-${name} "sat ${equation}"
 		"%1: ${verdict}[\r\n]"
+		FAIL_REGEX "${_tbl_fail}|%1: ${_other}" REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-by_runs-${name} "sat ${equation}"
+		"%1: ${verdict}[\r\n]" FLAGS --program-set-route runs
 		FAIL_REGEX "${_tbl_fail}|%1: ${_other}" REQUIRES ltlsynt)
 endfunction()
 
@@ -97,3 +103,48 @@ tau_laws(step_before
 	"always o1[t]:bv[1] = o1[t-1]:bv[1]"
 	"always o2[t]:bv[1] = i1[t-1]:bv[1]"
 	"always o1[t]:bv[1] = 1" F)
+
+# the option takes its three words, and `both` compares the two ways
+add_repl_test(tau_boolean_laws-route_option
+	"set program-set-route runs. get program-set-route. set program-set-route both. get program-set-route. set program-set-route streams. get program-set-route"
+	"program-set-route: *runs.*program-set-route: *both.*program-set-route: *streams"
+	FAIL_REGEX "${_tbl_fail}")
+add_repl_test(tau_boolean_laws-route_option_refuses_another_word
+	"set program-set-route sideways"
+	"does not take the value \\(name=program-set-route value=sideways\\)"
+	NO_FAIL_REGEX)
+add_repl_test(tau_boolean_laws-both_ways_of_a_copier_outside_a_constant
+	"set program-set-route both. sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0"
+	"%1: T[\r\n]" FAIL_REGEX "${_tbl_fail}|%1: F" REQUIRES ltlsynt)
+
+# A set that is empty for some values of a constant: the runs give the values
+# it holds a program for, in one game. The constant has one value throughout,
+# also under a union, whose sets hold programs at different values.
+foreach(_route streams runs)
+	set(_flags FLAGS --program-set-route ${_route})
+	add_repl_test(tau_boolean_laws-constant_bounds_an_input-${_route}
+		"sat { always (i1[t]:sbf & <:c>:sbf) = 0 }:tau != 0 && <:c>:sbf != 0"
+		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-constant_zero_frees_the_input-${_route}
+		"sat { always (i1[t]:sbf & <:c>:sbf) = 0 }:tau != 0 && <:c>:sbf = 0"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
+		REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-constant_output_outside_zero-${_route}
+		"sat { always o1[t]:sbf = <:c>:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0 && <:c>:sbf = 0"
+		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-constant_output_outside_zero_else-${_route}
+		"valid { always o1[t]:sbf = <:c>:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0 || <:c>:sbf = 0"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
+		REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-union_over_the_values_of_a_constant-${_route}
+		"valid ({ always (i1[t]:bv[1] & <:c>:bv[1]) = 0 }:tau | { always (i1[t]:bv[1] & <:c>:bv[1]') = 0 }:tau) != 0"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
+		REQUIRES ltlsynt)
+	# of an atomless type, a constant between 0 and 1 leaves both sets empty
+	add_repl_test(tau_boolean_laws-union_and_a_constant_between-${_route}
+		"valid ({ always (i1[t]:sbf & <:c>:sbf) = 0 }:tau | { always (i1[t]:sbf & <:c>:sbf') = 0 }:tau) != 0"
+		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		REQUIRES ltlsynt)
+endforeach()

@@ -66,6 +66,15 @@ letters are numbers. `fixpoint_reading.h` prepares finite traces and clauses tha
 start later. `fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
 letters their meaning and calls the data game.
 
+**6. A set of programs is one game over several formulas.** The game of a formula reads
+each letter in one way, so it is a deterministic automaton too. With
+`program-set-route runs` the automata of the literals of an expression over type `tau`,
+all over the same letters, are put into one arena, where a run that breaks a complement
+is searched for by the system alone (`src/run_product.h`, and
+[tau_algebra.md](tau_algebra.md) for why that decides the set). This needs the exact
+game of each formula: a neighbour with the same winner accepts other runs. A formula
+with a step far away gets a vertex for each step up to it.
+
 ## Why it is done this way
 
 **Build the game directly, beside `ltlsynt`.** Many specifications have a small game

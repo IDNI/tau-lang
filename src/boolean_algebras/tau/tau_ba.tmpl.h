@@ -2388,8 +2388,15 @@ result<std::optional<tref>> empty_for_rigid_constants(
 	// values go in once the calls are expanded (program_set_realizable).
 	TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
 		expr, program_set_detail::expand_literal<node>));
-	TAU_TRY(auto compiled, compile_program_set<node>(
-		program_set_with_values<node>(expanded, values)));
+	const auto at_values = program_set_with_values<node>(expanded, values);
+	if (program_set_route_param == "runs") {
+		TAU_TRY(auto w, api<node>::program_set_values_by_runs(at_values));
+		if (w) return r.with_value(std::optional<tref>(
+			tau::get(*w).equals_T() ? tau::_F()
+			: tau::get(*w).equals_F() ? tau::_T()
+			: tau::build_wff_neg(*w)));
+	}
+	TAU_TRY(auto compiled, compile_program_set<node>(at_values));
 	TAU_TRY(bool some, api<node>::decide_realizable(compiled.formula));
 	if (!some) return r.with_value(std::optional<tref>(tau::_T()));
 	TAU_TRY(bool every, realizable_for_every_value<node>(
@@ -2702,6 +2709,13 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
 	else re.emplace(conjunction<node>(rest));
 	bool r_reads = element_reads_uconst<BAs...>(*re);
+	// The condition for the element to be empty when R holds a program
+	// exactly for the values @p w of the constants.
+	auto empty_outside = [&](tref w) -> tref {
+		return tau::get(w).equals_T() ? p_false()
+			: tau::get(w).equals_F() ? tau::_T()
+			: tau::build_wff_or(p_false(), tau::build_wff_neg(w));
+	};
 	// R read at each assignment of values to its constants, when each has
 	// finitely many or is a point of a dense order, read at one point of
 	// each cell (empty_at_values): the condition under which the element
@@ -2756,6 +2770,14 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 					&& t.child_is(tau::uconst_name)
 					&& pack_type_is_non_aba_omcat<node>(
 						t.get_ba_type()); });
+		// One game on the runs of the literals gives the values R holds a
+		// program for, each constant one value throughout, whatever its
+		// type but a dense order's.
+		if (program_set_route_param == "runs" && !omcat) {
+			TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+			TAU_TRY(auto w, api<node>::program_set_values_by_runs(expr));
+			if (w) return r.with_value(done(empty_outside(*w)));
+		}
 		if (omcat || input_term) {
 			auto cond = by_values(omcat);
 			if (!cond.has_value()) {
@@ -2828,10 +2850,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		r.append(std::move(won).report());
 		LOG_DEBUG << "The values of the constants the data game of R is "
 			"won for: " << LOG_FM(w);
-		if (tau::get(w).equals_T()) return r.with_value(done(p_false()));
-		if (tau::get(w).equals_F()) return r.with_value(done(tau::_T()));
-		return r.with_value(done(
-			tau::build_wff_or(p_false(), tau::build_wff_neg(w))));
+		return r.with_value(done(empty_outside(w)));
 	}
 	// no condition is given: the refusal stands, and what the game found
 	// explains it
