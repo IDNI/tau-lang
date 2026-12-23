@@ -84,6 +84,19 @@ The pass runs when a constant is decided or compiled. The value itself, and what
 printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
+**A call is replaced by its body only where the start has to move it.** The steps
+written out name their own step, and a call has no place for one: `later()` for
+`later() := [t > 0] -> !on()` is read at the step of the call. Such formulas were
+refused at first, so that rules lost their names as soon as one of them looked back.
+A call is short for its body, so the pass puts the body there
+(`write_calls_out`) and starts the formula as if it had been typed so. A definition
+that says the same at every step keeps its calls, and so does everything that reads
+no step back: a long specification of plain definitions is not written out at the
+parse. Values that are decided together have one start (`start_lookback_beside`), so a
+call in one of them is written out as well where another looks back. A recurrence has no such text and is still refused, and so is a call at other
+types than its definition was read with, since the evaluation infers the types of
+both together.
+
 ## What must stay true
 
 - The result of the pass has the same meaning from every start 0 to K. A new form of
@@ -115,11 +128,12 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   formula with a call hides the rule, the stream `u` or the read ahead that decide this,
   so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
   step whether it has a name or not, beside a call of a recurrence, and when a stored
-  formula is run. The shared delay stays for a formula given to the API that calls a
-  registered definition, which is delayed before its calls are expanded, for a
-  specification with a quantifier over a temporal operator, and where a since or a
-  trigger stands in a statement that reads ahead: it would range over the steps the
-  delay adds.
+  formula is run. The one formula whose calls are written out only for this question is
+  one given to the API that calls a registered definition (`calls_written_for_updates`),
+  as it is delayed before they are expanded; with a call that has no text it keeps the
+  shared delay. So do a specification with a quantifier over a temporal operator, and
+  one where a since or a trigger stands in a statement that reads ahead: it would range
+  over the steps the delay adds.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
   and also below a condition, a choice, a negation or an `all`
   (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
@@ -147,10 +161,10 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 ## What is missing
 
 - Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
-- Refused as not supported yet: a call of a definition whose body reads back; and
-  beside a read back, a call whose body reads a stream at a relative step or holds a
-  time constraint or a temporal operator, a quantifier around a temporal operator, and
-  a capture.
+- Refused as not supported yet: a call of a recurrence whose body reads back; and
+  beside a read back, a call of one whose body reads a stream at a relative step or
+  holds a time constraint or a temporal operator, a quantifier around a temporal
+  operator, and a capture.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 

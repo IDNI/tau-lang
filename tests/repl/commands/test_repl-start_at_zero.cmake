@@ -363,12 +363,12 @@ add_repl_test(start_at_zero-uncalled_definition_not_read
 	"%1: T[\r\n]" FAIL_REGEX "not supported|%1: F|rror")
 # A time constraint in a called body says something at one step only:
 # p(0) holds at step 0, where G asks o3[0] = 1 against o3[0] = 0, so the
-# rule gives F. Such a call beside a read back is refused for now, never
+# rule gives F. Such a call beside a read back is replaced by its body, never
 # read from step 1 (T).
 add_repl_test(start_at_zero-called_time_constraint
 	"p(x) := [t = 0]. sat (G (p(0) -> o3[t] = 1)) && (G ([t > 0] -> o2[t] = o2[t-1])) && o3[0] = 0"
-	"time constraint is not supported|%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|not supported|rror")
 # A specification read whole whose definition q reads ahead: the main
 # formula, which calls p, is delayed once its calls are expanded, and starts
 # at step 0 first. G o1[t] = 0 asks o1[0] = 0 against o1[0] = 1.
@@ -533,14 +533,21 @@ add_repl_test(start_at_zero-history_folded_in_definition_beside_t_refused
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := T && %1. sat q()"
 	"${_derived_refused}"
 	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
-# A call taken alone is the body it calls: refused for now when the body
-# reads back (the rule gives F for the first), never read from step 1 (T).
+# A call taken alone is the body it calls, never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
 	"p() := (G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1. sat p()"
-	"not supported|%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+# the body reads a sample that does not exist, and is refused as it is when
+# it is typed in place of the call
 add_repl_test(start_at_zero-call_argument_uncovered_read
 	"p() := G o5[t-1] = 0. sat p()"
-	"not supported" FAIL_REGEX "${_zero_verdict}")
+	"the read o5\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}")
+# a body that reads t outside every temporal operator is too open where it is
+# called so, also beside a read back: it is not read at step 0 only
+add_repl_test(start_at_zero-call_too_open_beside_read_back
+	"q(x:sbf) := o1[t]:sbf = x. sat q(1:sbf) && (G ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))"
+	"Specification is too open" FAIL_REGEX "%[0-9]+: [TF][\r\n]|Assertion|Segmentation fault")
 add_repl_test(start_at_zero-call_argument_no_read_back
 	"p() := (G o1[t] = 0) && o1[0] = 1. sat p()"
 	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")

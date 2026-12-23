@@ -1,0 +1,107 @@
+#
+# What somebody meets who writes a first specification: words, operators and
+# layouts of other languages, and rules that are given a name. Each message
+# has to name what was written and what Tau writes instead.
+#
+
+include(add_repl_test)
+
+set(_no_verdict "%[0-9]+: [TF][\r\n]|Assertion|Segmentation fault")
+
+# ── the read before step 0 inside a since ──────────────────────────────────
+
+add_repl_test(first_program-guard_inside_since
+	"realizable always ((o2[t]:bv[1] = 0) S (i1[t]:bv[1] = o1[t-2]:bv[1]))"
+	"as in \\[t > 1\\] -> [.][.][.], written beside the read: inside the operand of a since, once or until that holds it, not around the operator"
+	FAIL_REGEX "${_no_verdict}" REQUIRES bv)
+
+# ── rules with a name, asked about beside a read back ──────────────────────
+#
+# A call is short for the body of its definition, so each answer is that of
+# the formula with the body in its place.
+
+set(_echo_rules "rules() := (always o1[t]:bv[1] = i1[t]:bv[1]) && (always ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])).")
+# o2 repeats the input of the step before, and not that of the same step
+add_repl_test(first_program-named_rules_claim_holds
+	"${_echo_rules} valid rules() -> (always ([t > 0] -> o2[t]:bv[1] = i1[t-1]:bv[1]))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror" REQUIRES bv)
+add_repl_test(first_program-named_rules_claim_fails
+	"${_echo_rules} valid rules() -> (always o2[t]:bv[1] = i1[t]:bv[1])"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+add_repl_test(first_program-named_rules_realizable
+	"${_echo_rules} realizable rules()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror" REQUIRES bv)
+# nothing says what o1 does in this one, so its first value is free: the
+# call alone is started at step 0 as the formula is
+add_repl_test(first_program-lone_call_starts_at_zero
+	"still() := (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] = 0 && o1[3]:bv[1] = 1. sat still()"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+# a condition with a name, which holds no temporal operator, beside a rule
+# that reads back: o1 never changes and is 0 from step 1 on, so also at 0
+add_repl_test(first_program-named_condition
+	"on() := o1[t]:bv[1] = 1. later() := [t > 0] -> !on(). sat (always later()) && (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes on())"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+# without the rule that o1 never changes, it may be 1 at step 0
+add_repl_test(first_program-named_condition_control
+	"on() := o1[t]:bv[1] = 1. later() := [t > 0] -> !on(). sat (always later()) && (always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes on())"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror" REQUIRES bv)
+# an argument, and a body that reads back itself
+add_repl_test(first_program-argument_beside_read_back
+	"kept(x:bv[1]) := [t > 0] -> x = o1[t-1]:bv[1]. sat (always kept(o1[t]:bv[1])) && o1[0]:bv[1] = 0 && o1[5]:bv[1] = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+# a value with a name
+add_repl_test(first_program-named_value_reads_back
+	"before():sbf := o1[t-1]:sbf. sat (always ([t > 0] -> o1[t]:sbf = before())) && o1[0]:sbf = 0 && o1[3]:sbf = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+# a body with a temporal operator
+add_repl_test(first_program-named_eventuality
+	"soon() := sometimes o1[t]:bv[1] = 1. sat (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] = 0 && soon()"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+# the example of the README on a call of a definition, as two commands and
+# without a type: a value that never changes is the first one
+add_multiline_repl_test(first_program-untyped_rules_defined_a_command_before
+	"%[0-9]+: T[\r\n]"
+	STDIN "rules() := always ([t > 0] -> o1[t] = o1[t-1])\\nvalid rules() -> (always o1[t] = o1[0])\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# The variable a definition binds is its own, whatever the call around it binds:
+# q says that another value than x exists, which holds for every value of sbf.
+# With the `w` of the argument read as the `w` of its `ex`, q would say `w != w`.
+set(_another "q(x:sbf) := ex w (w:sbf != x). still() := always ([t > 0] -> o1[t]:sbf = o1[t-1]).")
+add_repl_test(first_program-argument_named_as_a_bound_variable
+	"sat ${_another} (always all w q(w:sbf)) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+add_repl_test(first_program-argument_named_as_a_bound_variable_negated
+	"sat ${_another} (always ex w !q(w:sbf)) && still()"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+# two definitions that bind the same letter, and no variable in the formula
+add_repl_test(first_program-definitions_that_bind_one_letter
+	"sat ${_another} p() := ex w q(w:sbf). (always p()) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# a parameter whose name the body binds again: 1 is not 0, and 0 exists
+add_repl_test(first_program-parameter_named_as_a_bound_variable
+	"sat z(w:sbf) := w != 0 && ex w (w:sbf = 0). still() := always ([t > 0] -> o1[t]:sbf = o1[t-1]). (always z(1:sbf)) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# the same in a file, which would be refused as one no program can keep
+add_raw_repl_test(first_program-file_argument_named_as_a_bound_variable
+	"d=$(mktemp -d) && printf 'q(x:sbf) := ex w (w:sbf != x).\\nheld() := [t > 0] -> o1[t]:sbf = o1[t-1].\\nalways ((all w q(w:sbf)) && held() && ([t = 0] -> o1[t]:sbf = 0)).\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0"
+	FAIL_REGEX "nrealizable|not supported|rror|Assertion" REQUIRES hostfs)
+# A rule whose name also holds a rule that looks back keeps its step beside one
+# that reads ahead: o5 follows i2, 1 at the steps 0 and 1, and the update keeps it
+# from its second step on. The same without the look back stands in
+# test_repl-revision_pointwise.cmake (behind_a_name).
+add_multiline_repl_test(first_program-look_back_in_a_name_beside_one_ahead
+	"o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+	STDIN "r() := G (o5[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && r() && G (o7[t+1]:bv[1] = i2[t]:bv[1])\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[0-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# a recurrence is no text: its calls stay refused beside a read back
+add_repl_test(first_program-recurrence_beside_read_back
+	"w[n](x) := [t = 0] || w[n-1](x). w[0](x) := x = 0. sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf))"
+	"definition is recursive or is called at other types"
+	FAIL_REGEX "${_no_verdict}")
+# A file runs its named rules: o1 gives back the input of the step before.
+add_raw_repl_test(first_program-file_runs_named_rules
+	"d=$(mktemp -d) && printf 'ask : bv[1] := in console.\\nsay : bv[1] := out console.\\nechoed() := [t > 0] -> say[t] = ask[t-1].\\nalways (echoed() && ([t = 0] -> say[t] = 0)).\\n' > $d/s.tau && printf '1\\n0\\n1\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+	"say\\[0\\] *:= 0.*say\\[1\\] *:= ({ )?1.*say\\[2\\] *:= 0"
+	FAIL_REGEX "not supported|Assertion|Segmentation fault" REQUIRES hostfs bv)
