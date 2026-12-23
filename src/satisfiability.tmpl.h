@@ -4002,8 +4002,8 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 		return (t.is(tau::bf_mul) || t.is(tau::bf_div) || t.is(tau::bf_mod))
 			&& varies(t[0]) && varies(t[1]);
 	})) return std::nullopt;
-	// A revision plays its own game without a warm-up. A constant decided
-	// inside it is a question of its own, asked from its lookback on as the
+	// A revision plays its own game without a warm-up. A clause asked about
+	// beside it is not that game: it is asked from its lookback on, as the
 	// step-by-step computation asks it.
 	const struct own_warm_up {
 		const bool saved = std::exchange(ltl_skeleton_without_warm_up, false);
@@ -5299,10 +5299,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// must not return the first query's answer. Drop the entries whenever
 	// the budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
-	{
+	const uint64_t asked_budget = verdict_budget_fingerprint<node>();
+	if (asked_budget != cache_budget) {
 		cache.clear();
-		cache_budget = fp;
+		cache_budget = asked_budget;
 	}
 	if (!output) {
 		if (auto it = cache.find(cache_key); it != cache.end())
@@ -5311,7 +5311,11 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
-		cache.emplace(cache_key, value);
+		// A constant of type tau asked about meanwhile sets the game of a
+		// revision aside (tau_ba_detail::own_question_scope): the memo is
+		// that question's then, and this verdict is none of its.
+		if (cache_budget == asked_budget)
+			cache.emplace(cache_key, value);
 #endif // TAU_CACHE
 		r = value;
 	};

@@ -528,6 +528,12 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	using own_width_scope = bv_widening_pass_scope;
 
 	/**
+	 * @brief While one lives, formulas are computed as if no @ref
+	 * own_width_scope did (`bv_outside_widening_pass_scope`).
+	 */
+	using outside_own_width_scope = bv_outside_widening_pass_scope;
+
+	/**
 	 * @brief Give the atoms of @p fm, computed at the width of their types, a
 	 * shape that @ref widen_arithmetic leaves as it is
 	 * (`pin_bv_atom_widths`).

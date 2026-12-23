@@ -81,6 +81,32 @@ struct tau_decision_cache {
 
 } // namespace detail
 
+namespace tau_ba_detail {
+
+// A constant is a question of its own, and has one answer wherever it is asked.
+// While one of these lives, what the question around it has switched is set
+// aside. Every operation of the algebra holds one, since the memos of the
+// answers do not say where a constant was asked. What is set aside:
+// - The width of a pass. The elimination of quantifiers computes the formula
+//   around the constant at the width of the types, where `o1[t] + 1 = 0` has a
+//   solution that it has not under bv-widening; its atoms were widened before,
+//   those of the constant were not.
+// - The game of a revision without a warm-up (ltl_skeleton_without_warm_up),
+//   which goes on from the values played. A constant is asked from its start.
+template <typename node>
+struct own_question_scope {
+	pack_outside_own_width_scopes<node> widths;
+	const bool without_warm_up
+		= std::exchange(ltl_skeleton_without_warm_up, false);
+	own_question_scope() {}
+	~own_question_scope() {
+		ltl_skeleton_without_warm_up = without_warm_up; }
+	own_question_scope(const own_question_scope&) = delete;
+	own_question_scope& operator=(const own_question_scope&) = delete;
+};
+
+} // namespace tau_ba_detail
+
 // Main formula of `fm` with its temporal quantifiers normalized;
 // normalize_scopes=false leaves the formulas below the temporal
 // quantifiers as they are. Used by ~, &, |, ^ below so newly combined
@@ -89,6 +115,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 	using node = typename tau_ba<BAs...>::node;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	// Memoised per main tree: every Boolean operation on constants
 	// (~, &, |, +) normalises the temporal layer of its operands, and the
 	// same constants are operands over and over. Same key discipline as
@@ -813,6 +840,7 @@ static tref complement_own_starts(tref nnf) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	// Inside a run an update the run carries keeps the negation in place
 	// as its main: its normalization, which reads it (read_with_run), then
 	// folds `x & x'` to F. The complement of such an update is one, and it
@@ -1058,6 +1086,7 @@ static result<void> own_starts_refusal(const tau_ba<BAs...>& x) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	// an operation on an update the run carries is one (run_update)
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1142,6 +1171,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	// as in operator&
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1172,6 +1202,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	// as in operator&
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1583,21 +1614,13 @@ std::optional<bool> emptiness_of_independent_literals(tref key);
 // by the term; the memo is one of
 // the tree's caches, which a BA option write clears. A term whose constants
 // call a session definition is not memoized: the tree outlives a
-// redefinition and would answer from the old body. The elimination of
-// quantifiers asks about terms while it computes at the width of the types,
-// where `o1[t] + 1 = 0` has a solution that it has not under `bv-widening`, so
-// what is decided there is kept apart (pack_any_widening_holds_folds).
+// redefinition and would answer from the old body.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> term_is_zero(tref key) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache_at_own_width
-		= tree<node>::template create_cache<cache_t>();
-	static cache_t& cache_widened
-		= tree<node>::template create_cache<cache_t>();
-	cache_t& cache = pack_any_widening_holds_folds<node>()
-		? cache_widened : cache_at_own_width;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	result<bool> r;
 	const bool memoize = !tau_ba_detail::reads_definitions<node>(key);
 	if (memoize)
@@ -1618,33 +1641,20 @@ result<bool> term_is_zero(tref key) {
 	// it, but every part of it except the new one was decided before
 	// (program_set_independent_parts, program_set_single_complements): the
 	// verdicts of the parts are kept too, until a limit that a decision
-	// depends on changes, and apart for the two widths as above.
-	static cache_t& parts_at_own_width
-		= tree<node>::template create_cache<cache_t>();
-	static cache_t& parts_widened
-		= tree<node>::template create_cache<cache_t>();
+	// depends on changes.
+	static cache_t& parts = tree<node>::template create_cache<cache_t>();
 	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>();
-		fp != parts_budget)
-	{
-		parts_at_own_width.clear();
-		parts_widened.clear();
-		parts_budget = fp;
-	}
-	static const auto parts_now = []() -> cache_t& {
-		return pack_any_widening_holds_folds<node>()
-			? parts_widened : parts_at_own_width;
-	};
+		fp != parts_budget) { parts.clear(); parts_budget = fp; }
 	const program_set_detail::set_verdict_memo memo{
 		[](tref fm) -> std::optional<bool> {
-			const cache_t& parts = parts_now();
 			auto it = parts.find(fm);
 			if (it == parts.end()) return std::nullopt;
 			return it->second;
 		},
 		[](tref fm, bool nonempty) {
 			pin_decided_key<node>(fm);
-			parts_now().insert_or_assign(fm, nonempty);
+			parts.insert_or_assign(fm, nonempty);
 		} };
 	program_set_detail::set_verdict_memo_scope parts_remembered(
 		memoize ? &memo : nullptr);
@@ -1896,6 +1906,7 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
 	if (tau_ba_detail::constant_by_its_form(*this, false))
 		return result<bool>{}.with_value(true);
@@ -2031,6 +2042,7 @@ tau_ba<BAs...> tau_ba<BAs...>::term_constant(bool one) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
+	const tau_ba_detail::own_question_scope<node> own_question;
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// as in is_zero
 	if (tau_ba_detail::constant_by_its_form(*this, true))
@@ -2809,6 +2821,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	using tau = tree<node>;
 	using namespace tau_ba_detail;
 	result<std::optional<tref>> r;
@@ -3128,6 +3141,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	using tau = tree<node>;
 	using namespace tau_ba_detail;
 	result<std::optional<tref>> r;
@@ -3198,6 +3212,7 @@ requires BAsPack<BAs...>
 std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	const tau_ba<BAs...>& x, const Transform& transform) {
 	using namespace tau_ba_detail;
+	const own_question_scope<typename tau_ba<BAs...>::node> own_question;
 	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
 		return std::nullopt;
 	tref main = expanded_main(x), term = element_term_tree(x);
@@ -3263,6 +3278,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	using node = typename tau_ba<BAs...>::node;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	using cache = detail::tau_decision_cache<node>;
 	// A qlt constant under a temporal operator: the decisions that would
 	// simplify the element can find no program for a value that has one
@@ -3611,6 +3627,8 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
+	const tau_ba_detail::own_question_scope<
+		typename tau_ba<BAs...>::node> own_question;
 	result<tau_ba<BAs...>> r;
 	const tau_ba<BAs...> e = fm.run_update ? tau_ba<BAs...>(fm, false) : fm;
 	// a part over the streams e reads, when one is proper (parsimony:
@@ -3636,6 +3654,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	using tau = tree<node>;
 	result<bool> r;
 	// The parser decides this with the hooks off, but an indexed

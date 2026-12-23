@@ -1273,8 +1273,10 @@ struct api {
 	 * (api_detail::program_set_output_groups): nonempty when the
 	 * complement breaks on one group and every other group is nonempty.
 	 * One with several complements is nonempty when it is with each of
-	 * them alone, and is decided so, unless what a program holds before it
-	 * reads an input joins them or a strategy is asked for
+	 * them alone, and is decided so. It is decided whole over finite
+	 * traces, where a strategy is asked for, and where a literal reads a
+	 * step before 0, an uninterpreted constant or `this`, calls a
+	 * definition or holds a constant of type tau
 	 * (api_detail::program_set_single_complements).
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @return `true` iff the set has a program, or an error when the

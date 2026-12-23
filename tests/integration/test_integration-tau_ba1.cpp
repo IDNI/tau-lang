@@ -51,6 +51,33 @@ TEST_SUITE("tau_ba predicates") {
 		CHECK(fm.is_one().value());
 		CHECK(fm == true);
 	}
+
+	// A program that copies its input one step late and writes 0 first is in
+	// the set. The game of a revision goes on from the values played and gives
+	// no clause a warm-up: asked so, the copy would hold from step 0 on, where
+	// o1[0] is the input before the start, which need not be 0, and the set be
+	// empty. The second set is the first with other names, so that no memo
+	// answers for it.
+	TEST_CASE("a constant asked about beside the game of a revision") {
+		auto empty = [](const char* sample) {
+			tau_ba<bv, sbf_ba> fm(small_get_nso_rr(sample)->main->get());
+			auto r = fm.is_zero();
+			REQUIRE(r.has_value());
+			return r.value();
+		};
+		{
+			struct in_game {
+				const bool saved = std::exchange(
+					ltl_skeleton_without_warm_up, true);
+				~in_game() { ltl_skeleton_without_warm_up = saved; }
+			} game;
+			CHECK_FALSE(empty(
+				"(always o1[t]:sbf = i1[t-1]:sbf) && o1[0]:sbf = 0."));
+			CHECK(ltl_skeleton_without_warm_up);
+		}
+		CHECK_FALSE(empty(
+			"(always o2[t]:sbf = i2[t-1]:sbf) && o2[0]:sbf = 0."));
+	}
 }
 
 TEST_SUITE("operators: conjunction") {
