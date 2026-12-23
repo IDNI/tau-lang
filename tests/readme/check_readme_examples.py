@@ -17,14 +17,26 @@ lines; the first character of a line says what the line is:
     = text     the last answer is this text, such as T
     ~ text     the output holds this text, after the text of the `~` before it
     ! text     the output does not hold this text
+    @ line     the README gives the answers of this entry in this line, in words
+               of its own, such as `modular -> 0, 128, 48`
     * needs ltlsynt  left out under --without ltlsynt
     # text     a remark
 
-A fenced block of the README without a language must be typed by an entry, at
-least its first line that is no remark, or be named under `- first line of the block | why it is
-not typed`. A block that is new or changed therefore fails the test until
-somebody has typed it. An entry that names a type of a Boolean algebra which
-the tau under test was built without is left out. A section of the table starts with `[name]`; --section
+What --text compares, so that a changed README fails until somebody has typed
+it again:
+
+- every line of a fenced block, unless it is bash, sh, powershell or python: a
+  command is typed by an entry, and an answer stands in the entry of a command of
+  the same block, as an answer or a given value, or is an `@` line of any entry. The rules of the
+  grammar, remarks and the lines a run prints about itself are passed over. A
+  block may be named under `- first line of the block | why it is not typed`;
+- a row of a table with an example and a cell `T` or `F`, and a line of a block
+  with `T` or `F` behind the example;
+- a sentence that says "`example` is `T`", or answers, gives or stays.
+
+Any other claim of a sentence is not compared. An entry
+that names a type of a Boolean algebra which
+the tau under test was built without is left out, and the types left out are named. A section of the table starts with `[name]`; --section
 types one of them.
 """
 import argparse
@@ -60,12 +72,33 @@ def one_line(text):
 class Entry:
 	def __init__(self, number, section):
 		self.number, self.section = number, section
-		self.typed, self.given, self.checks = [], [], []
+		self.typed, self.given, self.checks, self.said = [], [], [], []
 		self.needs = set()
 
 	def types(self):
 		"""The types it names."""
 		return set(TYPE.findall(" ".join([t for _, t in self.typed] + self.given)))
+
+	def types_text(self, text):
+		"""Whether it types this squeezed text: a command, or a part of a line."""
+		if not hasattr(self, "commands"):
+			self.commands = {squeeze(c).rstrip(".") for _, t in self.typed
+				for c in (t, COMMAND_WORD.sub("", t))}
+			self.whole = squeeze(". ".join(t for _, t in self.typed))
+		return text in self.commands or len(text) > 3 and text in self.whole
+
+	def shows(self, line):
+		"""Whether a line of the README is an answer or a value of it."""
+		line = re.sub(r"^%\d+: ", "", line)
+		text = squeeze(line)
+		answers = [squeeze(t) for _, t in self.checks]
+		prompt = re.match(r"[iu]\w*\[\d+\] : \S+ := (.*)$", line)
+		return (text in answers or len(text) > 3 and text in "".join(answers)
+			or text in map(squeeze, self.given)
+			or prompt and prompt[1] in self.given)
+
+	def verdicts(self):
+		return {t for kind, t in self.checks if kind == "="}
 
 
 def read_table(path):
@@ -87,7 +120,7 @@ def read_table(path):
 				sys.exit(f"{path}:{number}: no reason after ` | `")
 			left_out[squeeze(block).rstrip(".")] = number
 			continue
-		if line[1:2] != " " or kind not in ">+<=~!*":
+		if line[1:2] != " " or kind not in ">+<=~!@*":
 			sys.exit(f"{path}:{number}: not a line of the table: {line}")
 		if entry is None:
 			entry = Entry(number, section)
@@ -96,6 +129,8 @@ def read_table(path):
 			entry.typed.append((kind, text))
 		elif kind == "<":
 			entry.given.append(text)
+		elif kind == "@":
+			entry.said.append(text)
 		elif kind in "=~!":
 			entry.checks.append((kind, text))
 		elif text.startswith("needs "):
@@ -108,48 +143,103 @@ def read_table(path):
 	return entries, left_out
 
 
-def blocks_without_language(readme):
-	"""(line number, first line) of each fenced block without a language.
+def blocks(readme):
+	"""The fenced blocks that may hold Tau: their lines with their numbers.
 
-	Remarks are passed over, and so is a rule of the grammar, `name => ...`."""
-	fence = None
+	Remarks are left out, and so is a block of rules of the grammar."""
+	language, lines = None, []
 	for number, line in enumerate(readme.splitlines(), 1):
 		if not line.lstrip().startswith("```"):
-			if fence == "" and line.strip() and not line.lstrip().startswith("#"):
-				if not re.match(r"\s*\w+\s+=> ", line):
-					yield number, line.strip()
-				fence = "seen"
+			if language is not None and line.strip() \
+				and not line.lstrip().startswith("#"):
+					lines.append((number, line.strip().removeprefix("tau> ")))
 			continue
-		fence = line.strip()[3:] if fence is None else None
+		if language is None:
+			language, lines = line.strip()[3:], []
+			continue
+		if language not in ("bash", "sh", "powershell", "python") and lines \
+			and not any(re.match(r"\w+\s+=> ", l) for _, l in lines):
+				yield lines
+		language = None
+
+
+# What a run prints about itself, and the end of a solution.
+CHATTER = re.compile(r"Temporal normalization of |Execution step: \d+$|"
+	r"continue\? \[|\.\.\.$|\}$")
+
+
+def code_of(line):
+	"""The line without the remark or the answer that stands after an example."""
+	return squeeze(re.split(r"\s+#\s|\s{2,}", line)[0]).rstrip(".")
+
+
+# An example with its verdict behind it, and perhaps a remark in parentheses.
+WITH_VERDICT = re.compile(r"(.*[^\s>])\s{2,}([TF])(?:\s+\(.*)?$")
+
+
+def check_block(lines, entries):
+	"""The lines of one block that no entry types or shows."""
+	of_block, rest = [], []
+	for number, line in lines:
+		if m := WITH_VERDICT.match(line):
+			yield from check_verdict(number, [m[1]], m[2], entries)
+		by = [e for e in entries if e.types_text(code_of(line))
+			or e.types_text(squeeze(line).rstrip("."))]
+		of_block += by
+		if not by and not CHATTER.match(line):
+			rest.append((number, line))
+	for number, line in rest:
+		if not any(e.shows(line) for e in of_block) \
+			and not any(squeeze(line) in map(squeeze, e.said) for e in entries):
+			yield f"README.md:{number}: no entry of this block types or shows: {line}"
+
+
+def check_verdict(number, examples, verdict, entries):
+	"""A table row or a sentence that gives T or F for an example."""
+	by = [e for x in examples for e in entries
+		if e.types_text(squeeze(COMMAND_WORD.sub("", x)).rstrip("."))]
+	if not by:
+		yield f"README.md:{number}: no entry types the example that is {verdict}"
+	elif not any(verdict in e.verdicts() for e in by):
+		yield f"README.md:{number}: the entry of the example does not say {verdict}"
+
+
+SAYS = re.compile(r"`([^`]+ [^`]+)`\s+(?:is|answers|gives|stays)\s+"
+	r"(?:`([TF])`|([TF])\b)")
 
 
 def check_text(readme, entries, left_out):
 	"""What of the table does not stand in the README, and the other way round."""
-	whole, wrong, typed = squeeze(readme), [], []
+	whole, wrong, used = squeeze(readme), [], set()
 	for e in entries:
-		# Commands of one README line stand on lines of their own here.
-		typed.append(squeeze(". ".join(text for _, text in e.typed)))
 		for kind, text in e.typed:
-			if kind != ">":
-				continue
 			bare = squeeze(COMMAND_WORD.sub("", text)).rstrip(".")
-			typed.append(squeeze(text))
-			if squeeze(text) not in whole and bare not in whole:
+			if kind == ">" and squeeze(text) not in whole and bare not in whole:
 				wrong.append(f"examples.txt:{e.number}: the README does not hold: {text}")
-	used = set()
-	for number, first in blocks_without_language(readme):
-		# A remark or an answer stands after the example, behind two spaces.
-		first = re.split(r"\s# |\s{2,}", first.removeprefix("tau> "))[0]
-		first = squeeze(first).rstrip(".")
-		if any(first in t for t in typed):
-			continue
+		for text in e.said:
+			if squeeze(text) not in whole:
+				wrong.append(f"examples.txt:{e.number}: the README does not say: {text}")
+	for lines in blocks(readme):
+		first = code_of(lines[0][1])
 		if first in left_out:
 			used.add(first)
-			continue
-		wrong.append(f"README.md:{number}: no entry types this block, and none says why not")
+		else:
+			wrong += check_block(lines, entries)
 	for block, number in left_out.items():
 		if block not in used:
 			wrong.append(f"examples.txt:{number}: the README has no such untyped block")
+	for number, line in enumerate(readme.splitlines(), 1):
+		cells = [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]] \
+			if line.startswith("|") else []
+		for verdict in (c.strip("`") for c in cells if c.strip("`") in ("T", "F")):
+			examples = [c.strip("`") for c in cells if c.startswith("`") and " " in c]
+			wrong += check_verdict(number, examples, verdict, entries)
+	# The blocks out, the lines kept: a sentence may go over several.
+	prose = re.sub(r"^ *```.*?^ *```", lambda m: "\n" * m[0].count("\n"), readme,
+		flags=re.S | re.M)
+	for m in SAYS.finditer(prose):
+		number = prose[:m.start()].count("\n") + 1
+		wrong += check_verdict(number, [m[1]], m[2] or m[3], entries)
 	return wrong
 
 
@@ -191,11 +281,13 @@ def check_entry(entry, tau, limit):
 			if last != text:
 				return f"the last answer is not `{text}`\n{output}"
 		elif kind == "~":
-			found = flat.find(one_line(text), at)
-			if found < 0:
+			# `:= 1` is not the beginning of `:= 128`.
+			found = re.compile(re.escape(one_line(text))
+				+ (r"(?!\w)" if text[-1].isalnum() else "")).search(flat, at)
+			if not found:
 				return f"the output does not hold `{text}`" \
 					f"{' after the text before it' if at else ''}\n{output}"
-			at = found + len(one_line(text))
+			at = found.end()
 		elif one_line(text) in flat:
 			return f"the output holds `{text}`\n{output}"
 	return None
@@ -223,10 +315,18 @@ def main():
 		print(f"{len(entries)} entries, {len(wrong)} do not fit")
 		return bool(wrong)
 	tau = os.path.abspath(o.tau)
+	# A setting or a key of the caller would change the answers.
+	for name in list(os.environ):
+		if name.startswith("TAU_") or name.endswith("_API_KEY"):
+			del os.environ[name]
 	version = subprocess.run([tau, "--version"], text=True,
 		stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
 	pack = re.search(r"^algebras: (.*)$", version, re.M)
-	pack = set(pack.group(1).split(", ")) if pack else set()
+	if not pack:
+		sys.exit(f"{tau} --version names no algebras:\n{version}")
+	pack = set(pack.group(1).split(", "))
+	if absent := set().union(*(e.types() for e in entries)) - pack:
+		print("left out, not in this build:", ", ".join(sorted(absent)))
 	chosen = [e for e in entries
 		if e.types() <= pack
 		and not e.needs & set(o.without)

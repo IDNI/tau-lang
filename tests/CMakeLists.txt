@@ -1167,9 +1167,9 @@ endif ()
 
 #
 # README.md and the table of its examples fit together: every example the table
-# says is in the README stands there, and every block of the README is typed by
-# an entry or named with the reason why not (textual, no tau, under a second).
-# test_repl-readme_examples_* type them.
+# says is in the README stands there, and every line of a block, every table row
+# and every sentence that gives an example its T or F agrees with an entry
+# (textual, no tau, under a second). test_repl-readme_examples_* type the entries.
 #
 if (TAU_PACK_CHECK_PYTHON)
 	add_test(NAME test_readme_examples_fit

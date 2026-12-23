@@ -241,7 +241,12 @@
 = T
 
 > run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1)
-~ Execution step: 5
+~ o1[0] := 1
+~ o1[1] := 0
+~ o1[2] := 0
+~ o1[3] := 0
+~ o1[4] := 0
+~ o1[5] := 0
 
 [Multi-type LTL formulas]
 
@@ -354,7 +359,9 @@
 ~ the formula must be scoped by a temporal quantifier
 
 + run 3 steps (o1[t] = 1) W (O (G (i1[t] = 1)))
-~ Execution step: 2
+~ o1[0] := T
+~ o1[1] := T
+~ o1[2] := T
 
 > realizable F(o1[0] = 1 && o1[t] = 0)
 = T
@@ -531,14 +538,14 @@
 = F
 
 > solve x:tau != 0 && x < { always o1[t]:sbf = 0 }:tau
-~ solution: { x := (
+~ solution: { x := ({ always o1[t]:sbf = 0 }:tau & { always (o1[t]:sbf = 0 && o__split1[t]:tau = 0) }:tau') }
 
 + solve x:tau != 0 && x < { always o1[t]:sbf != 0 }:tau
-~ solution: { x := (
+~ solution: { x := ({ always o1[t]:sbf != 0 }:tau & { always (o1[t]:sbf = 1 && o1[t]:sbf != 0) }:tau') }
 
 + run 4 steps G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
-~ Execution step: 3
-~ o1[3] :=
+~ o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
+~ o1[3] := (({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau') & { always o__split2[t]:tau = 0 }:tau')
 * needs ltlsynt
 
 [Parameters]
@@ -599,7 +606,7 @@
 = T
 
 > solve x & y | z = 0
-~ solution: {
+~ solution: { y := { T }:tau z := { F }:tau x := { F }:tau }
 
 > solve x:sbf = $a && $a = 0
 ~ x := { 0 }:sbf
@@ -807,6 +814,7 @@
 
 + run 1 steps G(o1[t]:bv[8] = i1[t]:bv[8])
 < 256
+~ Error creating bitvector constant from string '256': the value does not fit in the width (width=8)
 ! o1[0] :=
 
 + sat ex x:bv[24] x = 300
@@ -1002,29 +1010,17 @@
 = T
 ~ the inputs can force it on every controller
 
-+ run 2 steps always ( ( ( i1[t]:bv[24] + i2[t]:bv[24] ) >= i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] + i2[t]:bv[24] ) ) || ( ( i1[t]:bv[24] + i2[t]:bv[24] ) <  i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
-< 16777115
-< 100
-< 16777215
-< 100
-~ o1[0] := 16777215
-~ o1[1] := 16777215
-
-+ run 2 steps always ( ( i1[t]:bv[24] <= { #x333333 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * { #x000005 }:bv[24] ) ) || ( i1[t]:bv[24] >  { #x333333 }:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
-< 3355443
-< 3355444
-~ o1[0] := 16777215
-~ o1[1] := 16777215
-
 + run 1 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) =  i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) ) || ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) != i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
 < 4000000
 < 5
 ~ o1[0] := 16777215
+@ 4000000 * 5  ->  16777215   (detected; the raw product wraps)
 
 + run 1 steps always ( ( i1[t]:bv[24] >= i2[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] - i2[t]:bv[24] ) ) || ( i1[t]:bv[24] <  i2[t]:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
 < 100
 < 1000
 ~ o1[0] := 0
+@ 100 - 1000  ->  0   (clamped instead of 16776316)
 
 + run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] + min(i2[t]:bv[24], i1[t]:bv[24]') )
 < 16777215
@@ -1035,14 +1031,6 @@
 < 100
 < 1000
 ~ o1[0] := 0
-
-+ run 2 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])
-< 100
-< 100
-< -100
-< -100
-~ o1[0] := 127
-~ o1[1] := -128
 
 + sat {1}:bv[2] + {3}:bv[2] = 0
 = T
@@ -1143,7 +1131,7 @@
 
 > overflow off
 > n 0 / x:bv[2]
-~ overflow: off
+~ divides by a term that can be 0, where it has no value
 
 > overflow off
 > sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
@@ -1152,30 +1140,36 @@
 > overflow off
 > sat x:bv[8] + y:bv[8] = z:bv[8]
 ~ the sides of `x:bv[8]+y:bv[8] = z:bv[8]` have widths 9 and 8.
-~ to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
+~ Write `(bv[8]) (x:bv[8]+y:bv[8]) = z:bv[8]` to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
 
 [Exact (widened) arithmetic mode]
 
 > sat ex x:bv[4] (x:bv[4] << {4}:bv[4] != {0}:bv[4])
 = F
+@ modular                        ->  F   (a 4-bit value shifted left by 4 is always 0)
 
 > set bv-widening on
 > sat ex x:bv[4] (x:bv[4] << {4}:bv[4] != {0}:bv[4])
 = T
+@ widened (--bv-widening)        ->  T   (the shift runs at W = 8: 1 << 4 = 16 != 0, so x = 1 works)
 
 > valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8])
 = F
+@ modular                        ->  F   (128 + 128 wraps to 0 < 128)
 
 > set bv-widening on
 > valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8])
 = T
+@ widened (--bv-widening)        ->  T   (the sum runs at W = 9 and never wraps)
 
 > n x:bv[4] << {4}:bv[4] = {0}:bv[4]
 = T
+@ modular                        ->  T
 
 > set bv-widening on
 > n x:bv[4] << {4}:bv[4] = {0}:bv[4]
 = { 16 }:bv[8]*(bv[8]) x:bv[4] = 0
+@ widened (--bv-widening)        ->  { 16 }:bv[8]*(bv[8]) x:bv[4] = 0
 
 > sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 = F
@@ -1190,24 +1184,30 @@
 
 > qelim ex x (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 = T
+@ modular                        ->  T   (x = 16: the product wraps to 0)
 
 > set bv-widening on
 > qelim ex x (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 = F
+@ widened (--bv-widening)        ->  F   (as sat below)
 
 > sat ex x:bv[8] (x * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 = T
+@ modular                        ->  T
 
 > set bv-widening on
 > sat ex x:bv[8] (x * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 = F
+@ widened (--bv-widening)        ->  F   (the product runs at W = 16 and is never 0 for x != 0)
 
 > solve --bv[8] (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 ~ x := { 240 }:bv[8]
+@ modular                        ->  x := { 240 }:bv[8]
 
 > set bv-widening on
 > solve --bv[8] (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
 ~ no solution
+@ widened (--bv-widening)        ->  no solution
 
 > set bv-widening on
 > n { 16 }:bv[8] * { 16 }:bv[8]
@@ -1226,10 +1226,10 @@
 
 > set bv-widening on
 > n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]
-~ = 0
+= x:bv[8] = 0
 
 > n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]
-~ = 0
+= x:bv[8] = 0
 
 > set bv-widening on
 > sat ({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] = {255}:bv[8]
@@ -1252,17 +1252,6 @@
 > n fn(x) <= { 200 }:bv[8]
 = (bv[16]) x:bv[8]*(bv[16]) x:bv[8] < { 201 }:bv[16]
 
-+ run 2 steps always u[t] = i1[t]
-< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
-< F
-~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-
-> set bv-widening on
-+ run 2 steps always u[t] = i1[t]
-< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
-< F
-~ bv-widening: true
-
 + run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] * {5}:bv[24] ) / {100}:bv[24]
 < 3355444
 ~ o1[0] := 0
@@ -1272,39 +1261,18 @@
 < 3355444
 ~ o1[0] := 167772
 
-+ run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
-< 128
-< 128
-~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-
-> set bv-widening on
-+ run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
-< 128
-< 128
-~ bv-widening: true
-
-+ run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
-~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-
-> set bv-widening on
-+ run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
-~ bv-widening: true
-
 > sat ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
 = T
+@ modular                        ->  T   (x = 1 gives complement 0 <= 200)
 
 > set bv-widening on
 > sat ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
 = F
+@ widened (--bv-widening)        ->  F   (the complement is computed at W = 16, always >= 510)
 
 > set bv-widening on
 > sat ex x ((bv[8]) (x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
 = T
-
-+ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
-< 16
-< 16
-~ o1[0] := 0
 
 > set bv-widening on
 > sat ex x x:bv[64] << {18446744073709551615}:bv[64] != 0
@@ -1705,13 +1673,10 @@
 ~ only 0 and 1 are written bare
 
 > n {[0,1)}:qlt = x:qlt
-~ A qlt constant holds one rational
+~ A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
 
 + n {top}:qlt = x:qlt
 ~ A qlt constant holds one rational
-
-> n {[0,1)}:qlt = x:qlt
-~ A qlt
 
 + valid {0.45}:qlt = {9/20}:qlt
 = T
@@ -1726,7 +1691,7 @@
 ~ Unable to parse { 1e10001 } as a constant of type qlt
 
 > n x:qlt & y = {0}:qlt
-~ The type :qlt is not a Boolean algebra
+~ The type :qlt is not a Boolean algebra: its values are points, and &, |, ', ^, fex and fall do not apply to them. Compare points with =, !=, <, <=, > and >=. (value=xy)
 
 > valid all x:qlt (x > {1}:qlt || x <= {1}:qlt)
 = T
@@ -1914,10 +1879,10 @@
 ~ nlang-api-key: unset
 
 > n {nothing}:nlang = 0
-~ T
+= T
 
 > n {mammals}:nlang = {mammals}:nlang
-~ T
+= T
 
 + n { X | (Y & Z) }:sbf
 = { X | Y Z }:sbf
@@ -2523,12 +2488,16 @@
 < 100
 ~ o1[0] := 16777215
 ~ o1[1] := 16777215
+@ 16777115 + 100  ->  16777215   (exact sum, no clamp needed)
+@ 16777215 + 100  ->  16777215   (clamped instead of wrapping to 99)
 
 > run 2 steps always ( ( i1[t]:bv[24] <= { #x333333 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * { #x000005 }:bv[24] ) ) || ( i1[t]:bv[24] >  { #x333333 }:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
 < 3355443
 < 3355444
 ~ o1[0] := 16777215
 ~ o1[1] := 16777215
+@ 3355443  ->  16777215   (largest exact product)
+@ 3355444  ->  16777215   (clamped instead of wrapping to 4)
 
 > run 3 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) =  i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) ) || ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) != i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
 < 4096
@@ -2572,6 +2541,8 @@
 < -100
 ~ o1[0] := 127
 ~ o1[1] := -128
+@ 100 +  100  ->   127
+@ -100 + -100  ->  -128
 
 [Exact arithmetic with bv-widening]
 
@@ -2582,6 +2553,7 @@
 ~ o1[0] := 0
 ~ o1[1] := 128
 ~ o1[2] := 48
+@ modular                        ->  0, 128, 48    (256 and 3200 wrap on the way into o1)
 
 + set bv-widening on
 > run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
@@ -2591,6 +2563,7 @@
 ~ o1[0] := 0
 ~ o1[1] := 128
 ~ o1[2] := 48
+@ widened (--bv-widening)        ->  0, 128, 48    (same: the assignment truncates the exact product)
 
 > run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
 < 16
@@ -2599,6 +2572,7 @@
 ~ o1[0] := 0
 ~ o1[1] := 128
 ~ o1[2] := 48
+@ modular                        ->  0, 128, 48    (the guard compares the wrapped product, so it never fires)
 
 + set bv-widening on
 > run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
@@ -2608,6 +2582,7 @@
 ~ o1[0] := 200
 ~ o1[1] := 200
 ~ o1[2] := 48
+@ widened (--bv-widening)        ->  200, 200, 48  (the guard sees 256 and 3200 and clamps)
 
 > run 2 steps always u[t] = i1[t]
 < always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
@@ -2624,6 +2599,7 @@
 
 > run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
 ~ Tau specification is unsat
+@ modular                        ->  Tau specification is unsat   (i1 = 128 doubles to 0 < 128)
 
 + set bv-widening on
 > run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
@@ -2631,35 +2607,42 @@
 < 255
 ~ o1[0] := { 1 }
 ~ o1[1] := { 1 }
+@ widened (--bv-widening)        ->  o1[0] := { 1 }, o1[1] := { 1 }, ...  (the product runs at W = 16, so it always holds)
 
 > run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
 ~ o1[0] := 240
+@ modular                        ->  o1[0] := 240                (240 * 16 = 3840 wraps to 0)
 
 + set bv-widening on
 > run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
 ~ Tau specification is unsat
+@ widened (--bv-widening)        ->  Tau specification is unsat  (no nonzero 8-bit value has a zero exact product)
 
 + set bv-widening on
 > run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
 < 200
 < 100
 ~ o1[0] := 200
+@ 200 + 100  ->  200   (exact sum 300 does not fit under {200}, so min clamps to it)
 
 > run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
 < 200
 < 100
 ~ o1[0] := 44
+@ 200 + 100  ->  44    (default mode: the sum itself already wrapped to 44 before min ever ran)
 
 + set bv-widening on
 > run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
 < 16
 < 16
 ~ o1[0] := 200
+@ 16 * 16  ->  200   (exact product 256 does not fit under {200}, so min clamps to it)
 
 > run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
 < 16
 < 16
 ~ o1[0] := 0
+@ 16 * 16  ->  0     (default mode: the product itself already wrapped to 0; no post-hoc min can recover it)
 
 [Time constraints]
 
@@ -2674,6 +2657,8 @@
 < always o1[t] = 1
 < always (o2[t] = 0 && o2[t] = 1)
 < always o1[t] = 0
+< F
+< F
 < q
 ~ u[0] := always o1[t]:tau = 1
 ~ Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 1)
@@ -2683,6 +2668,10 @@
 ~ o1[2] := T
 ~ u[2] := always o1[t]:tau = 0
 ~ Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
+~ o1[3] := F
+~ u[3] := F
+~ o1[4] := F
+~ u[4] := F
 
 [Which inputs a run asks for, and in what order]
 
@@ -2724,8 +2713,78 @@
 
 [Blocks that are not typed]
 
+[from the second reading]
+# A relation between constants of type tau whose streams have one type
+> sat { always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau
+= T
+
+# On one line a stream keeps the type an earlier command gave it
+> sat G o[t]:bv[1] = 0
+> sat G (o[t] != 0 && o[t] != 1)
+= F
+
+> sat G (o[t] != 0 && o[t] != 1)
+= T
+
+# A name that starts with a reserved word is an ordinary name
++ Gate(x) := x = 1
++ sat Gate(1)
+= T
+
+> o.a : sbf := out console
+~ an io stream definition takes a plain stream name
+
+> set nlang-model gemini-2.0-flash
+~ nlang-model: gemini-2.0-flash
+
+> sensor : bv[8] := in file("samples.in")
+~ sensor:bv[8] := in file("samples.in").
+
++ run 7 steps (always u[t] = i9[t]) && (always ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])) && o1[1]:bv[2] = {2}:bv[2]
+< F
+< always ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])
+< F
+< F
+< F
+< F
+< F
+~ o1[1] := 2
+~ o1[2] := 3
+~ o1[3] := 0
+~ o1[4] := 3
+~ o1[5] := 0
+~ o1[6] := { 1 }
+
+# The constants that the README lists, in a formula each
++ sat { #b00001111 }:bv[16] = {15}:bv[16]
+= T
+@ { #b00001111 } : bv[16]
+
++ valid { ex x ex y (x & y) = 0 }:tau = 1
+= T
+@ { ex x ex y (x & y) = 0 } : tau
+
++ valid { T }:tau = 1
+= T
+@ { T }:tau                                # every program (1)
+
++ valid { F }:tau = 0
+= T
+@ { F }:tau                                # no program (0)
+
++ valid { always o1[t]:sbf = 1 }:tau <= { always o1[t]:sbf = 0 }:tau | { always o1[t]:sbf = 1 }:tau
+= T
+@ { always o1[t]:sbf = 0 }:tau | { always o1[t]:sbf = 1 }:tau
+
++ n { [-inf,0) }:qint' = { [0,+inf) }:qint
+= T
+@ { [-inf,0) }:qint        # everything strictly negative
+
++ n { large birds }:nlang = { large birds }:nlang
+= T
+@ { large birds }:nlang
+
 - i1 : tau := in file("input.in") | reads a file
-- sensor : bv[8] := in file("samples.in") | reads a file
 - (G local_spec1) && (F local_spec2) | a shape, not a formula
 - !, F, G, O, H | the order of precedence
 - all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ) | says what the program knows at a step; streams cannot be bound
