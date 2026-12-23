@@ -71,7 +71,8 @@ over the first K steps in the same way, and each operator goes on from step K. T
 alternative was to teach the start to every engine: two fixpoint searches, the
 temporal pipeline, the data game, the interpreter and code generation. One pass is
 one place to be right. The cost is a longer formula when K is large, so more than
-16384 steps are refused.
+16384 steps are refused. `valid` decides the negation of its formula, so the pass starts
+that one, with the negation moved into its statements, and negates the result back.
 
 **`sat`, `unsat` and `valid` can say more than `realizable`.** They may meet a
 comparison that stays open and still have an answer that every choice shares, `F`

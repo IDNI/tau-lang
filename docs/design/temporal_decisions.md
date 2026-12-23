@@ -228,12 +228,21 @@ on and the user may.
   uninterpreted constants, one value of the constant serves the whole play.
 - `realizable` and `run` must agree: what is realizable has a program to run. The
   exceptions are named in the README.
+- `valid` of a formula is `sat` of its negation, and the negation has to be the one a
+  user would type: `!p || !q` for `!(p && q)`, each part asked from step 0 on. A clause
+  that begins with `!` is one clause with one start, its deepest lookback, and a
+  statement in it that a forward reference delays loses the literal that says from which
+  step it is asked. So the start pass moves the negation in before it starts anything
+  ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its
+  literal already stands under the negation.
 
 ## What is missing
 
 - Route 3 always plays from step 0. A decision that starts later (a revision) and
   has a time constraint or a fixed step still ahead must be answered by route 1 or
   2; route 3 would treat steps already played as open.
+- A formula parsed by itself through the API is started as it stands. `valid` of that
+  handle still decides `!(p && q)` as one clause; `valid` of the text does not.
 - A region over formulas can grow with every round of a fixpoint, and an input that
   counts down makes a stream of n bits take up to 2^n rounds.
 - Routes 2 and 3 are meant to shrink as route 1 takes over. Route 2 cannot go yet:
