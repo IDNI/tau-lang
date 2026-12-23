@@ -2031,12 +2031,12 @@ build of `tau compile` is bounded only by the limits of the command.
 Every limit, flag and algebra option of tau is an option of the options
 repository. An option has one name on every surface:
 
-- the command line: `--max-enum-steps 1000`
-- the REPL: `set max-enum-steps 1000`, `get max-enum-steps`
-- the environment: `TAU_MAX_ENUM_STEPS=1000`
-- the C++ API: `api<node>::set_option("max-enum-steps", "1000")`,
-  `api<node>::get_option("max-enum-steps")`
-- the bindings: `set_option("max-enum-steps", "1000")` in Python and
+- the command line: `--time-limit 60`
+- the REPL: `set time-limit 60`, `get time-limit`
+- the environment: `TAU_TIME_LIMIT=60`
+- the C++ API: `api<node>::set_option("time-limit", "60")`,
+  `api<node>::get_option("time-limit")`
+- the bindings: `set_option("time-limit", "60")` in Python and
   JavaScript
 
 The variable of an option is `TAU_` plus the name in upper case, with `-` as
@@ -8043,11 +8043,11 @@ the type of every variable and constant, as `--print-types` does. Each switch
 and mode has a getter of the same name (`get_charvar()`, `get_preprocessing()`,
 `get_print_types()`, `get_severity()`, ...). The limits of core have
 setters named after their options (`set_block_max_splits`,
-`set_max_enum_steps`, ...; `ltl-refinement-rounds` has
+`set_time_limit`, ...; `ltl-refinement-rounds` has
 `set_ltl_max_refinement_rounds`), and
 so do `ba-decision-pins` and `bv-blastdepth` (`set_ba_decision_pins`,
 `set_max_blast_reentry_depth`). Each has a getter beside it
-(`get_max_enum_steps()`, ...) that reads back the value in force, with a
+(`get_time_limit()`, ...) that reads back the value in force, with a
 cap read as 0 when unlimited. `tau_init()` declares the options of core and
 of the algebras of the pack. A program
 then reads the environment with `idni::options().load_env("TAU_")`. The `tau`
@@ -8159,10 +8159,10 @@ print(o_stream.get_values())   # ['T', 'F', 'T']
 ```
 
 The module also carries the api's runtime budgets and engine switches under
-the same names (`tau.set_max_enum_steps(1000)`,
-`tau.set_time_limit(120)`, `tau.set_preprocessing(False)`, ...), a
-getter for each budget (`tau.get_max_enum_steps()`,
-`tau.get_time_limit()`, `tau.get_gc_growth_factor()`, ...) and every
+the same names (`tau.set_time_limit(120)`,
+`tau.set_memory_limit(2000)`, `tau.set_preprocessing(False)`, ...), a
+getter for each budget (`tau.get_time_limit()`,
+`tau.get_memory_limit()`, `tau.get_gc_growth_factor()`, ...) and every
 option by name: `tau.option_names()` lists the names, and
 `tau.set_option("bv-widening", "on")`,
 `tau.set_option("nlang-provider", "anthropic")` and `tau.get_option(name)`
@@ -8205,7 +8205,7 @@ through its C ABI (`tau_lang_set_limit`, `tau_lang_get_limit`,
 `tau_lang_limit_names`, and the `tau_lang_set_*` / `tau_lang_get_*` pairs of
 the gc growth factor and the synthesis algorithm). Its
 `tau_lang.py` spells them like the nanobind module
-(`tau_lang.set_max_enum_steps(1000)`,
+(`tau_lang.set_time_limit(60)`,
 `tau_lang.get_limit("time_limit")`). Every option, the ones the
 algebras declare included, is reached by its command-line name through
 `tau_lang_set_option`, `tau_lang_get_option` and `tau_lang_option_names`
@@ -8223,11 +8223,11 @@ and `tau_lang.reset()` releases every machine. The JavaScript
 
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
-(`tau.set_max_enum_steps(1000)`, `tau.set_memory_limit(n)`,
+(`tau.set_time_limit(60)`, `tau.set_memory_limit(n)`,
 `tau.set_preprocessing(false)`,
 `tau.set_bf_dependence_max_nodes(n)`, `tau.tref_count()`, ...), reads each budget
 back with the getter of the same name (`tau.get_memory_limit()`,
-`tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
+`tau.get_time_limit()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
 `tau.set_option("ltl-strategy-max-states", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
 `tau.get_option(name)`, which return the text the option reads, or `null`
