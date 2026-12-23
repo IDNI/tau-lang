@@ -6238,7 +6238,9 @@ first alternative that has a solution for the current inputs and memory is execu
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
 weaker alternative. Let `aw_update`
 denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
-The clauses of `update` are tried in order, and the first one that yields a revision is taken:
+The clauses of `update` are tried in order, and the first one that yields a revision is taken.
+The operands of a union (`u[t] = {A}:tau | {B}:tau`) have no order: one that holds together with the
+running specification is taken before one that makes a part of it give way.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a

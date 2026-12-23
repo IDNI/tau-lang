@@ -11693,7 +11693,8 @@ result<typename interpreter<node>::update_plan>
 	// output with the update are revised; the others, the definition of
 	// the update stream among them, are kept as they run.
 	// A choice between statements (`(F a) || (F b)`, as a complement of
-	// type tau compiles to one) is one conjunct with all its outputs: it is
+	// type tau compiles to one, and as an earlier union
+	// leaves one) is one conjunct with all its outputs: it is
 	// kept, or revised, as a whole, and what stands beside it apart from it.
 	tref revised_part = running, kept = tau::_T();
 	{
@@ -12084,6 +12085,25 @@ result<typename interpreter<node>::update_plan>
 		auto at = std::ranges::find(clauses, revised_clause);
 		if (at != clauses.end())
 			later_clauses.assign(std::next(at), clauses.end());
+	}
+	// The operands of a union have no order, unlike the clauses of a
+	// disjunction the user wrote: where the running part holds together
+	// with any of them nothing of it gives way, so these conjunctions come
+	// before the first candidate of the clause above that gives up some
+	// of it.
+	if (has_hidden_choice_constant<node>(shifted_update)) {
+		std::vector<candidate> together;
+		for (tref c : later_clauses) {
+			tref all = with_kept(unsqueeze_always(
+				tau::build_wff_and(revised_part, c)));
+			if (seen.insert(all).second)
+				together.push_back({ all, nullptr, false });
+		}
+		candidates.insert(std::ranges::find_if(candidates,
+			[&](const candidate& c) {
+				return c.last_resort || c.operator_fm || c.keeps_goals
+					|| update_alone.contains(c.fm); }),
+			together.begin(), together.end());
 	}
 	size_t next_clause = 0;
 	// the setting the revision above was made under, which the games
