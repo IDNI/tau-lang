@@ -343,7 +343,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   In a choice, `(A) || (B)` or `{ A }:tau | { B }:tau`, the side that has no program from step 0
   would be dropped, and the update would lose what only that side can do. So each side is asked.
   The game starts such an update from the values played, too, unless the running specification
-  has obligations of its own, whose start the game does not know (`reads_before_a_goal_start`).
+  has obligations nested in other statements (`goal_reads_before_step_zero`).
+  Once a step has met the goal it is met for good, also when that step read one before the update:
+  otherwise it would stay open for ever, and every later update would be refused because of it.
   A union or a complement brings constants, and their values are chosen for the game from the
   step of the update, before the values played are looked at. So its goals that look back are
   written out there first: `o1[2] != 1 || F (o1[t] != o1[t-1])` (`first_steps_written_out`).

@@ -1737,11 +1737,10 @@ for some reads in past operators, see
 [Pointwise revision details](#pointwise-revision-details)).
 A goal of the update reads the steps the run played, as its other statements do: after
 `o1 = 1`, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by the first step of the update.
-The game does not start from the played values when a goal of the running specification could then
-read a step before its own start: such a goal counts from the step it took
-effect at, so a witness of it reads no step before that one. The revision is then decided from the
-revision step, as is one of a running specification with temporal operators other than `always`
-and `sometimes`. A revision whose game is lost from the values already played is
+It has been met then: the next update does not ask for it again. The game does not start from the
+played values when a goal of the running specification could then read a step before step 0. The
+revision is then decided from the revision step, as is one of a running specification with
+temporal operators other than `always` and `sometimes`. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. In an LTL revision, a

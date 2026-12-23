@@ -979,8 +979,8 @@ struct run_step {
 	std::vector<size_t> chosen_alt_;
 	/// A top-level `sometimes` statement of the running spec and the step
 	/// its obligation counts from: the start of the run, or the step of
-	/// the revision that last rebuilt its part. A witness counts only
-	/// when it reads no step before that one.
+	/// the revision that last rebuilt its part. A witness is a step from
+	/// there on; it can read the steps played before.
 	struct goal_record {
 		htref goal;
 		int_t start = 0;

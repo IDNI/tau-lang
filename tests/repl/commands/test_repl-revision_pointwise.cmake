@@ -1840,6 +1840,21 @@ foreach(_choice "formula|((F (${_changes})) && ${_o2_0}) <or> ${_o4_stays}"
 		FAIL_REGEX "o4\\[[0-4]\\] := 1|no update was performed|not applied|Error|Assertion|Aborted" REQUIRES bv ltlsynt)
 endforeach()
 
+# The change is made at step 2 and asked for no more: an update of another output at step
+# 3 is performed, o5 = 1 from step 4 on, and o2 stays 0. The goal had read the step before
+# its update there, was not counted as met and stayed open for ever, and the later update
+# was refused as unsat. The second one has a program from step 0, too.
+foreach(_first "alone|(F (${_changes})) && ${_o2_0}"
+	"with_a_program_from_step_0|(F (${_changes})) && G (o2[t]:bv[1] = 0 <or> ([t = 0] && i3[t-1]:bv[1] = 0))")
+	string(REGEX REPLACE "^([a-z_0]+)\\|(.*)$" "\\1" _form "${_first}")
+	string(REGEX REPLACE "^([a-z_0]+)\\|(.*)$" "\\2" _update "${_first}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_before_another_update_${_form}
+		"o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 0\n.*o5\\[4\\] := 1\n.*o2\\[5\\] := 0\n.*o5\\[5\\] := 1\n"
+		STDIN "run 6 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\n${_update}\\n1\\nF\\n1\\nG (o5[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not applied|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
 # --- a rule with a name beside one that reads ahead --------------------------
 # o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step
 # 0, keeps it from its second step on: o5 is 1 at every step. The rules hide behind
