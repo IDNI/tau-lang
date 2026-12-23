@@ -4000,7 +4000,7 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 // && B }` is `{ A } & { B }`: as its formula writes them, or for a comparison
 // (@p join_always), as `G (a && b)` is `G a && G b`, one `always` of all the
 // plain conjuncts of its `always` statements (is_plain_body), an `always` of
-// each other conjunct, as one with a time constraint, and each other
+// each other conjunct, as one with a temporal operator, and each other
 // statement. None when it is read as it is.
 template <typename... BAs>
 static trefs statements_of_literal(const tau_ba<BAs...>& x, bool join_always) {

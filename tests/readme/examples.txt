@@ -2528,7 +2528,7 @@
 = ex b2 all b1 b2 = 0 && b1 = y
 
 + pnf ex x always x = o1[t]
-~ the formula must be scoped by a temporal quantifier
+~ not decided yet: a quantifier around this temporal operator
 
 [Specifications in a file]
 
