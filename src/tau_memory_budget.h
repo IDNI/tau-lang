@@ -109,8 +109,8 @@ bool take_bdd_node_table_exhausted() {
 
 /// Set when the caches were not emptied after a command a limit stopped:
 /// the REPL leaves them to the next line, so that its answer and its end
-/// come at once, and a clear that found no memory to list the live nodes
-/// leaves them too. The next command empties them before it starts.
+/// come at once, and a clear that failed leaves them too. The next command
+/// empties them before it starts.
 inline bool caches_left_after_limit = false;
 
 /**

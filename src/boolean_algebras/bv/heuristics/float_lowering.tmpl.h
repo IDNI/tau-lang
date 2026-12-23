@@ -227,6 +227,24 @@ bool reads_float(const tree<node>& o) {
 	return false;
 }
 
+/** @internal @copydoc compares_float_bits @endinternal */
+template <NodeType node>
+bool compares_float_bits(tref x) {
+	using tau = tree<node>;
+	using ts = bv_lowering_detail::terms<node>;
+	if (!is_atomic_fm<node>(x)) return false;
+	const auto& o = tau::get(x)[0];
+	if (!float_lowering_detail::is_order<node>(o)) return false;
+	if (const size_t type = float_lowering_detail::operand_type<node>(o);
+		!type || is_float_type_family<node>(type)) return false;
+	return o.find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf_cast) || !t.has_child()) return false;
+		const size_t from = ts::type_of(t.first());
+		return from && is_float_type_family<node>(from);
+	}) != nullptr;
+}
+
 /** @internal @copydoc lower_float_atom @endinternal */
 template <NodeType node>
 tref lower_float_atom(const tree<node>& o) {

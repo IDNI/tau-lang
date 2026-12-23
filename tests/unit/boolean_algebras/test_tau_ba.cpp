@@ -1259,61 +1259,68 @@ TEST_CASE("a live normalize_tau row survives a collect") {
 } // TEST_SUITE normalize memos drop with their keys
 
 // ============================================================================
-TEST_SUITE("tau_ba — memos are kept per finite/infinite routing") {
+TEST_SUITE("tau_ba — a constant is read the same inside a decision") {
 // ============================================================================
 
-// Under `ltl-semantics finite` a constant is read over finite traces at
-// command level and over infinite ones inside an LTL decision
-// (ltl_finite_routing). `always o[t-1] = 1` starts at step 1, so with
-// `o[0] = 0` it is unsatisfiable over infinite traces, while a finite trace
-// may end at step 0, before the lookback is enforced. An ltl_semantics_scope
-// makes the code below run as it does inside a decision. The streams of the
-// cases differ, so that no case finds a memo another one filled.
+// Under `ltl-semantics finite` a constant is read over finite traces, at the
+// command and inside an LTL decision, whose own checks read infinite ones
+// (tau_constant_traces_scope). A stream can be 0 again and again and 1 again
+// and again over infinite traces only: a finite one has a last step, where both
+// would hold. An ltl_semantics_scope makes the code below run as it does inside
+// a decision. The streams of the cases differ, so that no case finds a memo
+// another one filled.
 struct finite_semantics {
 	std::string saved = ltl_semantics_param;
 	finite_semantics() { ltl_semantics_param = "finite"; }
 	~finite_semantics() { ltl_semantics_param = saved; }
 };
 
-static test_ba lookback_constant(const char* stream) {
-	return from_spec((std::string(stream) + "[0]:sbf = 0 && always "
-		+ stream + "[t-1]:sbf = 1.").c_str());
+static test_ba both_values_recur(const char* stream) {
+	return from_spec(("(always (sometimes " + std::string(stream)
+		+ "[t]:sbf = 0)) && (always (sometimes " + stream
+		+ "[t]:sbf = 1)).").c_str());
 }
 
-TEST_CASE("is_zero: the verdict of a decision does not answer at command level"
+static void check_zero(const test_ba& k) {
+	auto zero = k.is_zero();
+	REQUIRE(zero.has_value());
+	CHECK(zero.value());
+}
+
+TEST_CASE("is_zero: not over infinite traces"
 	* doctest::skip(!ltlsynt_available()))
 {
-	const test_ba k = lookback_constant("o71");
+	auto zero = both_values_recur("o74").is_zero();
+	REQUIRE(zero.has_value());
+	CHECK_FALSE(zero.value());
+}
+
+TEST_CASE("is_zero: first inside a decision, then at the command"
+	* doctest::skip(!ltlsynt_available()))
+{
+	const test_ba k = both_values_recur("o71");
 	finite_semantics finite;
 	{
 		ltl_semantics_scope decision;
-		auto inside = k.is_zero();
-		REQUIRE(inside.has_value());
-		CHECK(inside.value());
+		check_zero(k);
 	}
-	auto outside = k.is_zero();
-	REQUIRE(outside.has_value());
-	CHECK_FALSE(outside.value());
+	check_zero(k);
 }
 
-TEST_CASE("is_zero: the verdict at command level does not answer in a decision"
+TEST_CASE("is_zero: first at the command, then inside a decision"
 	* doctest::skip(!ltlsynt_available()))
 {
-	const test_ba k = lookback_constant("o72");
+	const test_ba k = both_values_recur("o72");
 	finite_semantics finite;
-	auto outside = k.is_zero();
-	REQUIRE(outside.has_value());
-	CHECK_FALSE(outside.value());
+	check_zero(k);
 	ltl_semantics_scope decision;
-	auto inside = k.is_zero();
-	REQUIRE(inside.has_value());
-	CHECK(inside.value());
+	check_zero(k);
 }
 
-TEST_CASE("normalize_tau: the normal form of a decision does not answer at "
-	"command level" * doctest::skip(!ltlsynt_available()))
+TEST_CASE("normalize_tau: the same normal form inside a decision"
+	* doctest::skip(!ltlsynt_available()))
 {
-	const test_ba k = lookback_constant("o73");
+	const test_ba k = both_values_recur("o73");
 	finite_semantics finite;
 	{
 		ltl_semantics_scope decision;
@@ -1323,7 +1330,23 @@ TEST_CASE("normalize_tau: the normal form of a decision does not answer at "
 	}
 	auto outside = normalize_tau(k);
 	REQUIRE(outside.has_value());
-	CHECK_FALSE(is_tau_syntactic_zero(outside.value()));
+	CHECK(is_tau_syntactic_zero(outside.value()));
 }
 
-} // TEST_SUITE memos per routing
+TEST_CASE("the reading of a constant leaves the decision as it was") {
+	finite_semantics finite;
+	ltl_semantics_scope decision;
+	const size_t depth = ltl_decision_depth;
+	CHECK_FALSE(ltl_finite_routing());
+	CHECK(ltl_finite_decision);
+	{
+		tau_constant_traces_scope traces;
+		CHECK(ltl_finite_routing());
+		CHECK(ltl_finite_reading());
+	}
+	CHECK_FALSE(ltl_finite_routing());
+	CHECK(ltl_finite_decision);
+	CHECK(ltl_decision_depth == depth);
+}
+
+} // TEST_SUITE a constant is read the same inside a decision

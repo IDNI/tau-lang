@@ -63,8 +63,8 @@ step that repeats: a step back over it is the same map each time, and there are
 finitely many regions, so the solver finds the period and jumps.
 
 The files: `fixpoint_reduction.h` does steps 1 to 5 and knows no Tau type; its
-letters are numbers. `fixpoint_reading.h` prepares finite traces and clauses that
-start later. `fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
+letters are numbers. `fixpoint_reading.h` prepares finite traces and, over infinite
+ones, clauses that start later. `fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
 letters their meaning and calls the data game.
 
 **6. A set of programs is one game over several formulas.** The game of a formula reads
@@ -204,7 +204,13 @@ made only when a letter needs it.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
-and the system chooses the end, as LTLf wants. What a formula asks of its end is asked
+and the system chooses the end, as LTLf wants. Every clause is asked at step 0: a
+comparison that reads k steps back stands beside `[t >= k]` or `[t < k]`
+([time.md](time.md#finite-traces)), so a part of a clause that holds no temporal
+operator is one letter, never split into the constraint and the read it covers. The game with the end
+in it also gives the values of the constants it is won for, as over infinite traces
+(`fixpoint_route_constants`).
+What a formula asks of its end is asked
 of one step, so all of it is one event there: `F p`, `G q` and their Boolean
 combinations do not wait for the end each on its own. The only game beside the
 formula's own is the one with bits. A stronger or weaker neighbour is not asked, since

@@ -320,16 +320,20 @@ add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
 	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
 	"%1: [^\r\n]*o1\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o1\\[t\\]|rror")
 
-# ── finite traces: the old start ──────────────────────────────────
+# ── finite traces ─────────────────────────────────────────────────
 
-# Over finite traces every formula keeps the old start, as before the start
-# at step 0: the trace of length 1 satisfies this one.
+# Over finite traces a comparison says itself that the step it reads exists,
+# so no read before step 0 is refused. The trace of length 1 satisfies this one.
 add_repl_test(start_at_zero-finite_read_back_as_before
 	"sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
 	"%1: T[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
-add_repl_test(start_at_zero-finite_uncovered_read_as_before
+add_repl_test(start_at_zero-finite_uncovered_read_is_false_at_step_0
 	"sat G o5[t] = o5[t-1]"
+	"%1: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: T|not supported|rror" REQUIRES ltlsynt)
+add_repl_test(start_at_zero-finite_uncovered_disequality_is_true_at_step_0
+	"sat G o5[t] != o5[t-1]"
 	"%1: T[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 # A `set ltl-semantics finite` on the same line runs after the line is
@@ -553,9 +557,14 @@ add_repl_test(start_at_zero-history_selected_reads_at_t_decided
 add_repl_test(start_at_zero-history_selected_reads_at_t_decided_alone
 	"always o1[t] = 1. select 1 %1. sat %2"
 	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
-# Over finite traces nothing is refused: the result is decided as before.
+# Over finite traces nothing is refused: the result is decided as the formula
+# is.
 add_repl_test(start_at_zero-history_derived_finite_decided
 	"n G o5[t] = o5[t-1]. sat %1"
+	"%2: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: T|not supported|rror" REQUIRES ltlsynt)
+add_repl_test(start_at_zero-history_derived_finite_covered_decided
+	"n G ([t > 0] -> o5[t] = o5[t-1]). sat %1"
 	"%2: T[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-history_derived_infinite_refused

@@ -3968,8 +3968,6 @@ static int_t always_part_start(tref fm) {
 // root, the skeleton reads it as a clause of its own, at step 0:
 // `always o1[t] = i1[t-1] && o2[0] = 0 && o3[0] = 0 && O(o3 U o2)` was
 // unrealizable, though `O(o3 U o2)` asked at step 1 is met by o2[1] = 1.
-// The `always` keeps the reading of an always statement on a finite trace
-// that ends before k, where it asks nothing.
 template <NodeType node>
 tref ask_root_past_at_step(tref fm, int_t k) {
 	using tau = tree<node>;

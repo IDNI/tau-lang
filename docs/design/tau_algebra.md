@@ -207,6 +207,15 @@ So an operation leaves such a formula as it is and keeps the expression, and a d
 first writes the calls out in each literal and joins the literals again
 (`with_calls_expanded`). A redefinition then changes the answer, as it should.
 
+A definition that states no types has none in the session, and its body is typed with
+the constant that calls it, once the call is written out (`applied_bodies_typed`). What
+`a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
+write the second when there is no type. So while the calls are written out an order
+between terms without a type waits (`orders_wait_for_types`) and is built again on the
+typed formula (`apply_session_defs_to_constant`). The other hooks run: an indexed
+definition, or one that calls itself, ends only because they fold. The memos of the
+rules are kept apart by it (`hooks_state`).
+
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
 
@@ -223,6 +232,16 @@ decides nothing except in that last case.
   0, an input too (`program_set_independent_parts`).
 - Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
   saves time and decides nothing the game would decide otherwise.
+- A constant is one value: it is read over the traces `ltl-semantics` names wherever it
+  is asked. A decision reads infinite traces in the checks of its own strategies, so
+  every operation of the algebra opens a `tau_constant_traces_scope`. Without it a
+  constant was 0 at the command and not 0 inside a decision, and memos kept either.
+  The values of `<:c>` at which a constant is 0 over finite traces come from the game
+  that gives the verdict there (`fixpoint_route_constants`), never from one over
+  infinite traces; where it gives none, the condition is refused.
+- Over finite traces a statement of a constant starts at step 0 as one of a formula
+  does, and a comparison says itself whether the step it reads exists
+  ([time.md](time.md#finite-traces)), so an operation combines the formulas as they are.
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 

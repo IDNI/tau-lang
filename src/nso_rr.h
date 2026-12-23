@@ -129,6 +129,18 @@ template <NodeType node>
 result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr);
 
 /**
+ * @brief The main formula of @p nso_rr with its calls expanded, the fixed points
+ * among them calculated: nso_rr_apply() without what it does about time. For
+ * rules Tau writes itself, which read no stream.
+ * @tparam node Tree node type.
+ * @param nso_rr Recurrence relation to unfold.
+ * @param finite Whether the comparisons of the rules are read over finite traces.
+ * @return As nso_rr_apply().
+ */
+template <NodeType node>
+result<tref> expand_calls(const rr<node>& nso_rr, bool finite = false);
+
+/**
  * @brief Unfold a recurrence relation into a plain formula.
  *
  * Transforms reference arguments to captures, calculates all fixed points,
@@ -229,6 +241,18 @@ result<tref> calculate_all_fixed_points(const rr<node>& nso_rr);
  */
 template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr);
+
+/// The rules of @p nso_rr that its main formula reaches through calls.
+template <NodeType node>
+rr<node> rules_reached_from_main(const rr<node>& nso_rr);
+
+/// The rules of @p defs that a call of the signature @p call_sig reaches.
+template <NodeType node>
+rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig);
+
+/// Whether @p n is a term that has no type.
+template <NodeType node>
+bool is_untyped_term(tref n);
 
 } // namespace idni::tau_lang
 

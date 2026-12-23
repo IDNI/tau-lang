@@ -38,6 +38,18 @@ struct type_inference_options {
 	/// Receives the error of an arithmetic operator over a type without
 	/// arithmetic operations; the error is logged when null.
 	report* diagnostics = nullptr;
+	/// The comparisons of a tree over finite traces, or with a starred read, and
+	/// the operators in them that can fold, are left as typed, for the caller to
+	/// decide the comparisons where they read a step that does not exist, and to
+	/// lower them (shift_forward_references).
+	bool comparisons_wait = false;
+	/// Receives the tree as it is left over finite traces, over infinite ones
+	/// too: a formula kept to be read again under either semantics.
+	tref* as_typed = nullptr;
+	/// Internal: a part of a line or of a specification, of which only the
+	/// operators that read a mode in force are lowered; the whole is
+	/// afterwards. Set by infer_ba_types, not by its callers.
+	bool in_parts = false;
 	/// Internal: the state of the `overflow off` typing of the part being
 	/// typed (overflow_off_state in ba_types_inference_off.tmpl.h); null
 	/// under `overflow on`. Set by infer_ba_types, not by its callers.

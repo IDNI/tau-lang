@@ -2360,10 +2360,10 @@ void type_then_fold(result<tref>& r) {
 			})) return n;
 		return fuse_constants<node>(n);
 	};
-	const tref folded = tau::reget(typed);
+	const tref folded = reget_read_now<node>(typed);
 	const tref valued = pre_order<node>(folded)
 		.apply_unique(value_of_constants);
-	r = valued == folded ? folded : tau::reget(valued);
+	r = valued == folded ? folded : reget_read_now<node>(valued);
 }
 
 template <NodeType node>
@@ -2396,6 +2396,9 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		if (s && tau::get(with).find_top(
 				is_logical_or_functional_quant<node>))
 			s = canonize_quantifier_ids<node>(s);
+		if (s && ltl_finite_routing()) {
+			TAU_TRY_VOID(refuse_orders_over_bits<node>(s));
+		}
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else {
 			LOG_TRACE << "substitute/s: " << LOG_FM(s);
@@ -2447,6 +2450,9 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		}
 		tref s = tau::get(expr).substitute(changes);
 		if (s && canonize) s = canonize_quantifier_ids<node>(s);
+		if (s && ltl_finite_routing()) {
+			TAU_TRY_VOID(refuse_orders_over_bits<node>(s));
+		}
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
 		hooks_off.reset();
@@ -4527,8 +4533,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// with an anchor at k, so dropping the conjunct that reads k does
 		// not start the others earlier: without the anchors a subset could
 		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces
-		// the old start stays, and the anchors keep it alike. The core
+		// would not be monotone. Over finite traces every conjunct starts
+		// at step 0 and needs none (body_max_lookback). The core
 		// prints the conjuncts of the formula as it was given.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);
@@ -4803,6 +4809,8 @@ template <NodeType node>
 result<tref> formula_to_solve(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
+	// each read of a stream is a variable, with a value to find
+	const reads_as_written_scope values;
 	// The solver takes a formula; a term has nothing to solve.
 	if (!fm || !tau::get(fm).is(tau::wff))
 		return r.with_assert_check_error(code::invalid_argument,
@@ -4834,6 +4842,7 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 		// as captures until definitions have been applied, so none is
 		// counted as a coordinate of a minimum or maximum.
 		using tau = tree<node>;
+		const reads_as_written_scope values;
 		if (written && tau::get(written).is(tau::wff)
 			&& tau::get(written).find_top(is<node, tau::capture>)) {
 			trefs captures;
@@ -4867,6 +4876,9 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 
 template <NodeType node>
 result<subtree_map<node, tref>> api<node>::solve(tref fm, solver_mode mode) {
+	// a tree read already, with its constraints; a text is read as written
+	if (fm && ltl_finite_routing() && !reads_as_written)
+		fm = where_all_reads_exist<node>(fm);
 	return solve_as_written<node>(fm, mode, fm);
 }
 
@@ -4982,6 +4994,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		result<subtree_map<node, tref>> r;
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
+		if (equation && ltl_finite_routing() && !reads_as_written)
+			equation = where_all_reads_exist<node>(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
 		// A reproductive solution is a construction of Boolean algebras:
 		// a variable whose values are the points of an order (qlt) has
@@ -5336,7 +5350,7 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 			TAU_TRY(spec, shift_forward_references<node>(spec));
 		}
 		TAU_TRY(spec, pin_main(spec));
-		spec = tau::reget(spec);
+		spec = reget_read_now<node>(spec);
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
 			code::solver_error,
@@ -5539,7 +5553,8 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 			defs.get_definition_heads(),
 			{ .use_defaults = use_defaults,
 				.default_type = default_type,
-				.diagnostics = &r.report() });
+				.diagnostics = &r.report(),
+				.comparisons_wait = true });
 		tref inferred = canonize_quantifier_ids<node>(infer_result.first);
 		if (!inferred) {
 			LOG_DEBUG << "Type inference produced no formula for: "
@@ -5595,7 +5610,7 @@ result<tref> api<node>::simplify(tref expr, bool use_defaults) {
 		}
 		LOG_TRACE << "simplify/expr: " << LOG_FM(expr);
 		TAU_TRY(auto inferred, infer(expr, use_defaults));
-		tref e = canonize_quantifier_ids<node>(tau::reget(inferred));
+		tref e = reget_canonized<node>(inferred);
 		if (!e) r.error(code::internal_error, "Simplification failed");
 		else {
 			e = calls_typed_as_registered<node>(e);
@@ -5840,7 +5855,7 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		if (!tau::get(inferred).find_top(is_future_temporal_quantifier<node>))
 			warn_implicit_always<node>(inferred, r);
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
-		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
+		tref e = reget_canonized<node>(pinned);
 		if (!e) r.error(code::internal_error, "Simplification failed");
 		else {
 			// A call whose definition rule depends on the values of

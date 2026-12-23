@@ -153,7 +153,7 @@ result<tref> bit(tref operand, int_t bit) {
 	// bit is a non-negative bit index; the helper takes a size_t.
 	auto call = make_bit_call_from_index<node>(operand, static_cast<size_t>(bit));
 	auto rr = make_rr<node>(rules, call);
-	TAU_TRY(auto applied, nso_rr_apply(rr));
+	TAU_TRY(auto applied, expand_calls<node>(rr));
 	return r.with_value(applied);
 }
 

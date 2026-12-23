@@ -139,10 +139,10 @@ get_typeable_type_ids_by_type Bool
 get_typeable_type_ids_by_type bv_Bool
 get_typeable_type_ids_by_type bv_sbf
 get_typeable_type_ids_by_type sbf_Bool
-guard_reads_past_end Bool
-guard_reads_past_end bv_Bool
-guard_reads_past_end bv_sbf
-guard_reads_past_end sbf_Bool
+guard_reads_outside_trace Bool
+guard_reads_outside_trace bv_Bool
+guard_reads_outside_trace bv_sbf
+guard_reads_outside_trace sbf_Bool
 holds_surviving_binder Bool
 implicit_always_warning Bool
 implicit_always_warning bv_Bool

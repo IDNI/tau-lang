@@ -1105,8 +1105,7 @@ value past the end of the trace makes it false (see
 semantics are those in force when a command takes the formula, not when
 its line is read: a `set ltl-semantics` earlier on the same line applies,
 and a definition is read under the semantics of the command that calls it.
-A formula stored in the history keeps the reading of the line that stored
-it. A formula that calls a
+So is a formula stored in the history as it was typed. A formula that calls a
 definition is read with the call expanded, so the clause and the
 definition move together, and is read as the same formula written in place
 (a call of a recurrence, which has no finite text, as its bodies would be: with
@@ -1331,8 +1330,8 @@ A comparison reads values of the trace. Where one of them lies past the end
 of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
 atomic relation is false there, as with the strong next of LTL on finite
 traces, and a comparison that abbreviates the negation of one is true.
-`x != y` is `!(x = y)` in every type. On a total order (`bv`, `int`, `qlt`) the
-atomic relations are `=` and `<`, and `x > y` is the
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `int`, `float`,
+`qlt`) the atomic relations are `=` and `<`, and `x > y` is the
 converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
 are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
 `!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`, and
@@ -1340,34 +1339,50 @@ are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
 an equation: `x <= y` is `x & y' = 0`, false where a value is
 missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
 are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
-`qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
+`qlt` (a total order). A test of floating-point values, such as `flt(x, y)`
+or `isnan(x)`, is an atomic relation too. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
 the atomic relation true past the end (and its negation false). So does a read
 ahead inside `S`, `T`, `once` or `historically`: `G((o1[t+1] = 1) S (o2[t] = 1))`
 asks `o2[t] = 1` at the last step, where `o1[t+1]` has no value. The direct
 fixpoint route alone decides such a formula; without it (`ltl-fixpoint-route
 off`, or a command that asks ltlsynt for an output) it is refused.
 
-A clause that reads a lookback starts at that step, and the trace may end
-before it. The clause then holds when it holds past the end of the trace: an
-`always` asks nothing there, and a `sometimes` or `until` has no witness.
+Every statement is asked from step 0 on, and a step before 0 is outside the
+trace as a step after its end is. A plain read `x[t-k]` says that there is a
+step `t-k` and compares its value, and a starred one, `x[t-k*]`, compares its
+value if there is such a step:
 
-Over finite traces the operations on constants of type tau keep the start of each operand's
-always statements, those of a complement included: the meet of
-`{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau` asks `o1[0] = 0`
-on every trace, and the meet of two constants keeps the start of
-each operand's always part. A trace may end before a delayed start, so each such always
-part is written as a clause of its own, `(φ) W F`, which starts at its
-own lookback. Over infinite traces every statement of a constant starts at step 0
-(see [Lookback initialization](#lookback-initialization)). Over finite traces a complement keeps the
-starts of the specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
-the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
-`o2[t-1] != 0` from step 1. Over infinite traces it asks `o2[t-1] != 0` from step 0 too, there of the
-past. Either way it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
-`x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
-`x' = 0`. Over finite traces a constant as written keeps one start for the always
-statements of each of its clauses, and a formula keeps the older start of
-its clauses (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+- `o1[t-1] = 1` is `[t >= 1] && o1[t-1] = 1`, false at step 0,
+- `o1[t-1] != 1` is its negation, `[t < 1] || o1[t-1] != 1`, true at step 0,
+- `o1[t-1*] = 1` is `[t < 1] || o1[t-1] = 1`, true at step 0.
+
+On a type with an order, `<=` and `>=` are negations too, of `>` and `<`: at step 0
+`o1[t-1] < 1` is false and `o1[t-1] >= 1` true.
+
+The same holds for every operator, inside `S`, `T`, `once` and `historically`
+too, and for a formula and its negation: on every trace exactly one of them
+holds. So `sat always o1[t-1] = 1` is `F`, as no trace has a step before step 0.
+Write `always ([t > 0] -> o1[t-1] = 1)` or `always o1[t-1*] = 1` for what is meant
+from step 1 on. A warning names each plain read that is asked at a step where it
+has no value and decides the answer there. Where one comparison reads several
+steps outside the trace, its plain reads decide before its starred ones, and
+`a <= b <= c` is the conjunction of its two comparisons. The command
+[`explicit`](#reads-before-step-0-and-the-explicit-command) prints a formula with
+these time constraints written out.
+
+A constant of type tau is one value, whose specification is read over finite
+traces too, wherever the constant stands. `{ G F o1[t]:sbf = 0 && G F o1[t] != 0 }:tau`
+has a program over infinite traces and none over finite ones. So under
+`finite` it is 0, and no stream can be equal to it and not 0:
+`sat G (o2[t]:tau = { G F o1[t]:sbf = 0 && G F o1[t] != 0 }:tau && o2[t] != 0)`
+is `F` (over infinite traces `T`).
+
+A constant reads the steps before 0 as a formula does, and its statements start
+at step 0 too, so `{ A }:tau & { B }:tau` is `{ A && B }:tau`. The complement
+`{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds the programs that, on some input
+sequence, keep `o1[t] != 0` from step 0 on and `o2[t] != 0` up to the last step but
+one, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference
+`x ^ y` (and so `x = y`) is `(x & y') | (x' & y)`, and `x = 1` is `x' = 0`.
 
 ```
 # infinite: T, finite: F (both values would recur up to the last step)
@@ -1383,8 +1398,8 @@ realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
 # and a starred read past the end leaves the comparison true)
 realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
 
-# F in both: the witness has to be a step of the trace (the guard covers
-# the read before step 0, which every statement would otherwise reach)
+# F in both: the witness has to be a step of the trace (over infinite traces
+# the time constraint is needed: without it the read at step 0 is refused)
 realizable F([t > 0] && i1[t-1]:bv[1] = 1)
 ```
 
@@ -1399,11 +1414,22 @@ is read, not when it is decided. Set `ltl-semantics` before the formula is
 read: with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`), or with `set
 ltl-semantics finite` before the command, also earlier on the same line or
 in the same `-e`, since a REPL command reads its formula when it runs. A
-formula stored in the history keeps the reading it was stored with. A formula
-read under finite semantics and decided over infinite traces keeps its
-meaning there; one read under infinite semantics and decided over finite
-traces keeps the infinite reading of its forward references (they are
-shifted back when it is read, so its last steps are not asked).
+formula stored in the history as it was typed, and the body of a definition,
+are read again under the semantics of the command that uses them. What no
+longer says how it was typed is refused there, and the message asks to type the
+formula again: the result of a command, such as `normalize`, stored under
+`infinite` from a formula that reads ahead or back. A `{ }` constant keeps the
+constraints of the semantics it was read under: write it again after the
+setting has changed. So does a definition given to the library, not to a REPL
+line: register it again.
+
+`solve` and `lgrs` look for values and not for steps: each read of a stream is a
+variable there, and `solve o1[t-1] = 1` answers `o1[t-1] := 1` under both
+semantics.
+
+A call of a recurrence without an index, `r(o1[t-1])`, asks for its fixed point. Over
+finite traces that is refused for a value of another step: write it
+to a stream, `[t > 0] -> o2[t] = o1[t-1]`, and call `r(o2[t])`.
 
 #### Strategy verification
 
@@ -1580,11 +1606,14 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - over finite traces, a comparison of constants of type `tau` under no temporal
-  operator: they are sets of programs over finite traces there.
+  operator.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
-`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the
-same; it serves to compare the two.
+`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. It serves to compare
+the two. Two kinds of question are refused there, both over finite traces: a
+read ahead inside `S`, `T`, `once` or `historically`, and one that needs the
+values of a constant `<:c>` of infinitely many values at which a constant of type
+`tau` that reads it is 0. The direct route alone answers them.
 
 ### Realizability algorithm
 
@@ -2347,8 +2376,9 @@ changes its truth on any trace, and its verdict is then the one all
 choices give. Otherwise it is rejected, naming a read. Over infinite
 traces the interpreter decides this rule for the shapes below and refuses
 the others as not supported yet, also beside a capture; it gives no
-verdict there that the rule does not give. Finite traces are not covered yet (see the end of
-this section).
+verdict there that the rule does not give. Over finite traces no choice is
+left: each comparison says itself whether the step it reads exists (see
+[Finite traces (LTLf)](#finite-traces-ltlf)).
 
 1. **A read under a time constraint.** `always ([t > 0] -> o1[t] = o1[t-1])`
    reads `o1[t-1]` only from step 1 on, so no choice matters there. Such a
@@ -2440,12 +2470,7 @@ whatever their bodies, so each still starts at step 0:
 `(always o1[t] = 0) && o1[0] = 1 && (always ((o2[t+1] = 1) since (o3[t] = 1)))`
 is unsatisfiable.
 
-What the rule does not cover yet keeps the older start, each clause at its
-deepest lookback, with the verdicts it gave before: a formula read over
-finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line), as `explicit` writes it (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). The
-statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
+The statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `{ A }:tau & { B }:tau` are one set of programs: with
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
@@ -2474,11 +2499,9 @@ specification is, unless its normal form is without that quantifier, as it is
 for a type of finitely many values. A formula that
 calls a definition with a read back is refused where 10 above says so, and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
-A formula with the older start keeps the older grouping of its always statements
-by the forward shift too. `run` follows infinite traces only: under
+`run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
-[Finite traces (LTLf)](#finite-traces-ltlf)), so no run keeps the older
-start for that reason; a `run` with `ltl-semantics infinite` in force
+[Finite traces (LTLf)](#finite-traces-ltlf)); a `run` with `ltl-semantics infinite` in force
 reads its formula as a decision over infinite traces does, also a
 history entry stored under finite semantics. A formula that reads back beside a capture is
 refused. A term of type tau is decided and run as the specification
@@ -2493,10 +2516,8 @@ A specification with semantic operators, like a term of type tau, keeps the star
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).
 
-A warning names a time constraint that holds at no step its statement is
-asked at, since it then has no effect: `[t < 0]` anywhere, and, over finite
-traces, a constraint such as `[t = 0]` beside a read `o1[t-1]`, whose
-statement is asked from step 1 on.
+A warning names a time constraint that holds at no step, such as `[t < 0]`, since
+it then has no effect.
 
 ### Known LTL limitations
 
@@ -2683,9 +2704,7 @@ the input that stays 0 it never mismatches.
 
 For `&` the two readings agree: a program realizes `S1 && S2` exactly when
 it realizes `S1` and realizes `S2`, so `{ S1 }:tau & { S2 }:tau` is
-`{ S1 && S2 }:tau`. Over finite traces each operand keeps its own start,
-though (see [Lookback initialization](#lookback-initialization)), and the two
-are the same when the always parts of the operands start at the same step.
+`{ S1 && S2 }:tau`.
 `{ always o1[t]:sbf = 0 }:tau &
 { always o1[t]:sbf = 1 }:tau = 0` is `T`.
 
@@ -2989,16 +3008,10 @@ splits with `o__split1`, and chooses `<:c>:sbf := { 0 }:sbf`.
 
 Over infinite traces, the default, the guard is
 `always o__split<n>[t]:tau = 0`, as above. Over finite traces
-(`ltl-semantics finite`) the system may end a trace at any step, and an
-`always` clause asks nothing after the end. An `always` guard would share
-the start of the always part of `S`, and a trace can end before that start.
-`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` looks back one step, and every
-trace of it ends at step 0. The guard would then ask nothing, and `y` would
-be `x` again. So over finite traces the guard is
-`sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0,
-which every trace has. Over infinite traces every trace reaches the start
-of every always part, and the `always` guard is cheaper to decide than an
-eventuality in every later value built from it.
+(`ltl-semantics finite`) it is
+`sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0 alone,
+which every trace has. The `always` guard is cheaper to decide over infinite
+traces than an eventuality in every later value built from it.
 
 The number `n` depends only on the formulas involved. It never depends on
 what the session declared or read before, so a split is the same in every
@@ -5161,28 +5174,35 @@ are all valid stream variables. A negative position, `o1[-1]`, is refused
 outside an update and the text of a `:tau` constant (see
 [Pointwise revision details](#pointwise-revision-details)).
 
-A `*` after a fixed position or a shifted index (`o1[3*]`, `o1[t+1*]`, not
-`o1[t*]`) marks a weak read. It matters only where the read falls
-outside the trace, past the end of a finite trace (see
-[Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
-comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
-infinite traces such a read means the same as a plain one.
+A `*` after a fixed position or a shifted index (`o1[3*]`, `o1[t+1*]`,
+`o1[t-1*]`, not `o1[t*]`) marks a weak read. It matters only where the read falls
+outside the trace: past the end of a finite trace or before step 0. Over finite
+traces a plain read makes its comparison false there, and a starred one true (see
+[Finite traces (LTLf)](#finite-traces-ltlf)). On infinite traces a read ahead or
+at a fixed step has a value, starred or not.
 
-A starred read before the current step (`o1[t-k*]`) makes its comparison, as
-written, true at the steps `t < k`, where the step it reads does not exist:
+A starred read before the current step (`o1[t-k*]`) makes its comparison
+true at the steps `t < k`, where the step it reads does not exist:
 `G(o1[t] = o1[t-1*])` is `G([t < 1] || o1[t] = o1[t-1])`, so `o1[0]` is free
 and `o1` keeps its value from there on. With the plain read `o1[t-1]` the
 statement depends on a missing sample at step 0, and is refused (see
 [Lookback initialization](#lookback-initialization)). A plain read of a
-missing step decides the comparison whatever its starred reads give. The star
-belongs to the comparison as written: `o1[t] != o1[t-1*]` is true at step 0,
-and `!(o1[t] = o1[t-1*])` false. A formula that `sat`, `realizable`, `run` or
+missing step decides the comparison whatever its starred reads give. `!=` is the
+negation of `=`, so `o1[t] != o1[t-1*]` is false at step 0, as `!(o1[t] = o1[t-1*])`
+is, and `G(o1[t] != o1[t-1*])` is `F`; on a type with an order so are `<=` and
+`>=`, the negations of `>` and `<`. An interval is its two comparisons, each with
+its own reads, and a test of floating-point values (`signbit(o1[t-1*])`) is
+true there like `=`. Under `overflow off` the condition that a divisor is not 0
+belongs to its comparison, so `o2[t] / o1[t-1*] = 1` is true at step 0. For a
+comparison that holds at the steps `t < k`, write them:
+`[t < 1] || o1[t] != o1[t-1]`. A formula that `sat`,
+`realizable`, `run` or
 another decision takes over infinite traces reads the star so, and so does an
 update of a run (see
 [Pointwise revision details](#pointwise-revision-details)), where a starred
 fixed step before the update (`o1[-3*]`) is read too.
 
-Elsewhere (a formula read over finite traces, a `{ }` constant, a
+Elsewhere over infinite traces (a `{ }` constant, a
 specification with semantic operators, a definition, a formula stored in the
 history) a clause starts at its deepest lookback, starred or not (in a
 constant over infinite traces it starts at step 0 and reads the past, see
@@ -5459,9 +5479,6 @@ constant of a type with infinitely many values is held as one value fixed
 at step 0 on every path. A complement or union of sets over inputs that reads it
 is decided as above, when it is nonempty for every value or by the
 condition of its data game.
-Over finite traces (`ltl-semantics finite`)
-an always part is kept whole, since the program may end the trace before
-it starts.
 
 A formula that reads no stream, no time point and no definition, only
 constants, has one value at every step: `U`, `R`, `S` and `T` of such
@@ -6495,7 +6512,13 @@ starts at its own lookback, and a `sometimes` there starts with the always
 part. `valid` reads a formula by the clauses of its negation, so a formula
 given to `valid` takes `explicit_valid`, which swaps every polarity. The
 operand of a past operator is asked from its own deepest lookback on, and
-gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
+gets its own guard.
+
+Under `--ltl-semantics finite` every statement starts at step 0 already, and
+`explicit` writes out what each comparison says at the steps before its reads
+exist: `explicit G o1[t-1] = 0` prints `always ([t >= 1] && o1[t-1] = 0).`, a
+comparison written as a negation gets `[t < 1] || ...`, and so does one with a
+starred read. Nothing is shifted, and `explicit_valid` prints the same.
 
 `explicit` does not rewrite a formula that calls a definition, whether
 the definition is in the specification or stored, a recurrence included,
@@ -6509,12 +6532,9 @@ call reaches reads no stream, so it is kept as written, whatever it reads:
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
 keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier or
-a past operator, two statements in one alternative of a disjunction, a read
-back outside every statement but beside one, and, on finite traces, an
-`until`, `release` or `weak_until` that reads back, and an `always` statement
-(or a negated `sometimes`) that holds a conjunct such as `o2[0] = 0` and is
-not a top-level `always`: a trace can end before its guard opens, and the
-guard would drop the conjunct that the warm-up asks.
+a past operator, two statements in one alternative of a disjunction, and a read
+back outside every statement but beside one. Over finite traces it refuses
+only a `{ }` constant that reads back and a statement under a past operator.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
@@ -7076,7 +7096,7 @@ What a step before the update reads:
   `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which reads `o2[-1]` at step 1. A
   time constraint starts the clause where its reads exist:
   `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
-  The starred read makes the comparison true there instead:
+  The starred read makes the comparison true there instead (and `!=`, its negation, false):
   `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is that same update when `i5` is new, and reads `i5[s]` at step
   `s+1` when the run has it. So does a starred fixed step, `o1[-3*]`. The value is read with the
   steps the run has when it is read, so a starred lookback is refused in a value that `u` takes at a

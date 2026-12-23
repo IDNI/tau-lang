@@ -176,7 +176,7 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 }
 
 // @p fm with each comparison of the hidden stream of the guards of reads past
-// the end (guard_reads_past_end) written over `= 1`. Over a one-bit carrier the
+// the end (guard_reads_outside_trace) written over `= 1`. Over a one-bit carrier the
 // normalizer writes the guard `!(o__ltl_alive[t+1] = 1)` as
 // `o__ltl_alive[t+1] = 0`, an atomic comparison, which the skeleton reads as
 // false past the end of the trace, where the guard holds.
@@ -289,7 +289,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// DFA state variables + constraints instead.
 	ltl_aba_solution<node> sol;
 	// The guards of reads past the end of a finite trace read the hidden
-	// stream that is 1 at every step of the trace (guard_reads_past_end).
+	// stream that is 1 at every step of the trace (guard_reads_outside_trace).
 	// Its definition is conjoined here, past any negation of the formula
 	// a decision made, and the LTLf reading relativises it to the trace.
 	// A formula read under finite semantics and decided over infinite
@@ -1818,15 +1818,21 @@ result<tref> game_constants_condition(tref fm, bool exact,
 	// the identities is_ltl_aba_realizable applies first (as it reads the
 	// formula, ltl_decided_formula: at step 0, no implicit always)
 	bool_carrier_scope<node> carrier(fm);
-	if (ltl_past_over_future_rewrite)
+	// The exact set of values over finite traces, asked for a constant of
+	// type tau, is that of the direct route, which reads the end of the
+	// trace. The identities hold over infinite traces, and the games below
+	// play those. Without @p exact a run asks, which follows infinite traces.
+	const bool finite = exact && ltl_finite_routing();
+	if (ltl_past_over_future_rewrite && !finite)
 		fm = rewrite_past_over_future<node>(fm, true);
 	// The game of the verdict, where the direct fixpoint route decides it:
 	// exact, and read without ltlsynt.
-	{
+	if (exact || !ltl_finite_routing()) {
 		TAU_TRY(auto direct, fixpoint_route_constants<node>(
 			flatten_always_conjuncts<node>(fm), exact));
 		if (direct) return r.with_value(*direct);
 	}
+	if (finite) return r.with_value(nullptr);
 	// A past tester over a future operand that reads an input, given to
 	// the system, must predict the inputs: its game is won only for some
 	// of the values the exact game is won for, and its loss proves

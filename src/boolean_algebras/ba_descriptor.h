@@ -771,12 +771,17 @@ concept ba_has_keeps_type = ba_has_descriptor_v<Node, BA>
 /**
  * @brief @p BA writes the operators of a typed tree whose meaning depends on
  * how a type reads its bits over the types its engines know:
- * `lower_readings(fm)`. Optional. The result says the same as @p fm, and
- * lowering it again changes nothing. `raise_readings(fm)` gives a tree to
+ * `lower_readings(fm, all)`. Optional. The result says the same as @p fm, and
+ * lowering it again changes nothing. Without @p all only the operators of its
+ * terms that read a mode in force, as the rounding mode, are written: the others
+ * can fold there, and stay as typed. `raise_readings(fm)` gives a tree to
  * print for a lowered one, with the operators as they are written.
  * `carrier_view(fm, m)` gives the formula an engine is asked in place of
  * @p fm, over those types alone, with the variables it renames in @p m, and
  * `written_view(fm, m)` the answer in the variables of @p fm.
+ * `lowers(x)` holds of an operator, comparison or test that `lower_readings`
+ * rewrites, and `is_lowered_comparison(x)` of an order that can be one of
+ * several it wrote for one comparison.
  */
 template <typename Node, typename BA>
 concept ba_has_lower_readings = ba_has_descriptor_v<Node, BA>
@@ -785,10 +790,14 @@ concept ba_has_lower_readings = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<tref>;
 		{ ba_descriptor<BA, Node>::written_view(t, m) }
 			-> std::convertible_to<tref>;
-		{ ba_descriptor<BA, Node>::lower_readings(t) }
+		{ ba_descriptor<BA, Node>::lower_readings(t, true) }
 			-> std::same_as<result<tref>>;
 		{ ba_descriptor<BA, Node>::raise_readings(t) }
-			-> std::convertible_to<tref>; };
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::lowers(t) }
+			-> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::is_lowered_comparison(t) }
+			-> std::convertible_to<bool>; };
 
 /*
  * The flag capabilities, read as values: `false` when absent.

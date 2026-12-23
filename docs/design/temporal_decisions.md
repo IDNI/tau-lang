@@ -221,7 +221,9 @@ on and the user may.
   and the next one is asked; `append_rejected_candidate` keeps its report.
 - A verdict is memoized under every option that can change it
   (`ltl_verdict_budget_fingerprint`). A new option of this kind has to be added
-  there, or one question answers another.
+  there, or one question answers another. Whether traces are finite is one of them and
+  changes inside a command (`ltl_finite_routing`), so the memos of whole verdicts are
+  compared with it before a lookup and again before a store.
 - The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
   uninterpreted constants, one value of the constant serves the whole play.
 - `realizable` and `run` must agree: what is realizable has a program to run. The

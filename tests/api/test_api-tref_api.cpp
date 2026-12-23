@@ -1443,6 +1443,52 @@ TEST_SUITE("Tau API - tref - solving") {
 		REQUIRE(solution.has_value());
 		CHECK(!solution.value().empty());
 	}
+	// A tree read over finite traces has `[t >= 1]` beside a read of o1[t-1].
+	// A solver takes the read as a value; a time constraint of the user has
+	// none, and its formula is refused, not solved without it.
+	TEST_CASE_FIXTURE(api_fixture, "solve a tree read over finite traces") {
+		option_text_guard semantics("ltl-semantics", "finite");
+		auto solved = [](const std::string& text) {
+			auto fm = tau_api::get_formula(text);
+			REQUIRE(fm.has_value());
+			return tau_api::solve(fm.value(), solver_mode::general);
+		};
+		for (const std::string text : { "o1[t-1]:sbf = 1",
+			"o1[t-1]:sbf = 1 && o2[t]:sbf = 0",
+			"o1[t-1]:sbf != 0 || o2[t]:sbf != 0" })
+		{
+			auto s = solved(text);
+			CAPTURE(text);
+			REQUIRE(s.has_value());
+			CHECK(!s.value().empty());
+		}
+		for (const std::string text : { "[t < 1] && o1[t-1]:sbf = 1",
+			"[t >= 2] && o1[t-1]:sbf = 1" })
+		{
+			auto s = solved(text);
+			CAPTURE(text);
+			CHECK(!s.has_value());
+			CHECK(report_has_code(s.report(), code::unsupported_operation));
+		}
+	}
+#ifdef TAU_PACK_HAS_BA_BV
+	// A cast has its type before the variables have theirs: an order beside
+	// it is written over the bits only once all of them are typed.
+	TEST_CASE_FIXTURE(api_fixture, "solve a formula parsed without its types") {
+		for (const std::string op : { ">", "<" }) {
+			CAPTURE(op);
+			auto raw = tau_api::get_formula("(f16) x9400:int[8] " + op
+				+ " (f16) y9400:int[8] && x9400 = {-1}:int[8]"
+				" && y9400 = {-2}:int[8]", false);
+			REQUIRE(raw.has_value());
+			auto s = tau_api::solve(raw.value(), solver_mode::general);
+			CHECK(s.has_value() == (op == ">"));
+		}
+		auto least = tau_api::solve("(f16) x9401:int[8] > {1.0}:f16",
+			solver_mode::minimum);
+		CHECK(least.has_value());
+	}
+#endif // TAU_PACK_HAS_BA_BV
 	// solve and eliminate_quantifiers take a formula: a term is rejected
 	// instead of being solved or returned as if it had been eliminated.
 	TEST_CASE_FIXTURE(api_fixture, "solve and eliminate_quantifiers reject a term") {

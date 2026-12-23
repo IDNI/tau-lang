@@ -17,6 +17,8 @@ sat o1[t]:bv[1] = 1                             refused: t is under no temporal 
 sat o1[t]:bv[1] = 1 S o2[t]:bv[1] = 1           T, with a warning: said of step 0 only
 ```
 
+Over finite traces the first one is `F`: see [below](#finite-traces).
+
 Three rules:
 
 1. Steps are absolute and start at 0. `[t = 3]`, `o1[3]` and an `always` beside them
@@ -54,7 +56,11 @@ has none.
 
 So the specification must not depend on it, and one that does gets a message that
 names the read and the step. `always sometimes B` never depends on finitely many
-steps and is accepted with any read.
+steps and is accepted with any read. A starred read leaves nothing open: `o1[t-1*] = 1`
+is true at step 0, and its negation `o1[t-1*] != 1` false, as over finite traces.
+That is decided on the comparisons as typed (`decide_weak_lookbacks`), so with a
+starred read they wait for it in type inference, as over finite traces (below): over
+the bits `signbit(x)` is `x >= m`, a negated comparison.
 
 **The rule is written into the formula once, before anything else sees it.** The
 engine below still starts a clause at its deepest lookback K. The start pass
@@ -112,6 +118,99 @@ no step back: a long specification of plain definitions is not written out at th
 parse. A recurrence has no such text and is still refused, and so is a call at other
 types than its definition was read with, since the evaluation infers the types of
 both together.
+
+### Finite traces
+
+Under `ltl-semantics finite` a read says itself whether the step it reads exists, and
+nothing is refused:
+
+```
+o1[t-1] = 1     there is a step t-1, and o1 is 1 there       [t >= 1] && o1[t-1] = 1
+o1[t-1] != 1    the negation                                 [t < 1] || o1[t-1] != 1
+o1[t-1*] = 1    if there is a step t-1, o1 is 1 there        [t < 1] || o1[t-1] = 1
+```
+
+So a shifted read is a bounded quantifier over the steps that exist, `ex s (s = t-1 &&
+...)`, or `all s (s = t-1 -> ...)` with a star, around the comparison and inside every
+negation. A read past the end has the same rule, so the two ends of a trace are alike.
+Every statement is asked from step 0 on, and of a formula and its negation exactly one
+holds on each trace.
+
+- *Start a clause at its lookback* does not keep that: on a trace that ends before the
+  start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a
+  read back loses its first steps, and `{ A } & { B }` is not `{ A && B }`.
+- *The comparison is false*, the first candidate above, fails for infinite traces
+  because `!=` was a comparison too. Here `!=`, and `<=` and `>=` of an ordered type, are
+  written as negations first.
+
+`guard_reads_outside_trace` writes the time constraints into the formula when it is
+parsed, before anything folds or merges comparisons, or, where it calls a definition,
+when the call has been expanded. An interval `a <= b <= c` is two comparisons first:
+each is asked by its own reads. The value a read has before step 0 then decides
+nothing, and the engines below start every clause at step 0 (`body_max_lookback` is 0).
+
+The constraint has to stand around the comparison *as it was asked*, and several steps
+lose what was asked. So there is one order for all of them: the types are found, the
+calls of definitions expanded, the constraints written, the orders of `int[n]` and
+`float[e,p]` written over the bits, and only then the hooks fold.
+
+- An argument is a read of the comparison it stands in: `p(x) := x = x` in `p(o1[t-1])`
+  asks `o1[t-1] = o1[t-1]`, false at step 0. So a definition, and a formula that calls
+  one, stay as they were typed (`waits_for_expansion`), and where a read of another step
+  is about, the calls are expanded with the hooks off (`expand_and_delay`). Names of
+  their own for the reads in the arguments would not do: the body folds to `T` when it
+  is stored.
+- An order of `float[e,p]` over the bits is several comparisons, some of them negated,
+  and `x >= {0.0}` and `x > {-0.0}` give the same bits. An order of `int[n]` with the
+  least or the largest value folds, and so does `min(x, y)` with the least one for y:
+  the term no longer says that it reads x. So the comparisons are constrained first
+  (`comparisons_over_finite`), and type inference leaves them and the operators of
+  `int[n]` as typed for that (`type_inference_options::comparisons_wait`). The operators
+  of `float[e,p]` in a term it writes at once, in the rounding mode in force where they
+  stand; they fold over constants alone.
+- The fixed point of a recurrence is found by folding round after round. So the
+  comparisons of its body are constrained before it is calculated (`rules_over_finite`).
+  A definition without an index that a body calls with a value of another step is
+  expanded in the body first (`with_definitions_in_bodies_expanded`). A recurrence
+  called with one, or with a function that reads one, is refused: the comparisons its
+  argument stands in are seen only once the rounds are done. To calculate it, a round
+  would carry for each argument whether the step it reads exists. So is one a constant
+  of type tau calls whose body states no types and reads another step by `<=` or `>=`
+  (`untyped_order_of_other_step`): the body is typed only after the calculation, and
+  the constraint depends on the type.
+- `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
+  for them (`reads_as_written`), and `explicit`, which prints the formula as written,
+  takes the types from the inferred one.
+  A definition that states no types brings a body without them into a constant of type
+  `tau`, so there the expanded formula is typed first, then constrained
+  (`bodies_typed_next`).
+
+`overflow off` writes `x / y = z` as `x / y = z && y != 0`, a comparison and the
+condition under which it has a value. The steps they read decide the two as one: with
+`o1[t-1*]` for `y` the comparison is true at step 0, where `o1[t-1*] != 0` alone is
+false. So inference marks the condition (`condition_of_comparison`), and it is asked
+where the steps exist that its comparison reads. The mark is on the tree as typed. The
+formula that is decided, printed or searched by `subst` has none (`conditions_unmarked`):
+there `y != 0` is the formula the user writes.
+
+A constraint is not written where the formula around the comparison says already that
+the step exists (`steps_known`), so a formula read twice has each of them once.
+
+A formula that is kept and read later may be read under the other semantics. So the
+history and the list of definitions keep each formula as typed beside the one that was
+shifted, and read it again when the semantics changed (`history_read_now`,
+`session_def`). As typed means before anything is written over the bits, over infinite
+traces too (`type_inference_options::as_typed`): `x > {127}:int[8]` is `F` over the bits,
+and with a starred read true at step 0. A formula a command gave back, and a definition
+the library read over infinite traces, have their orders over the bits already: such an
+order of floating-point values of another step is refused (`refuse_orders_over_bits`),
+also when a substitution makes it one. `solve` and
+`lgrs` ask no step: they take each formula as typed, and one that has its constraints
+already where every step it reads exists (`where_all_reads_exist`). A time constraint of
+the user is refused there, as no value is asked of it.
+
+A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
+chooses, over finite traces as over infinite ones.
 
 ## What must stay true
 
@@ -174,13 +273,13 @@ both together.
   constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
   step 0, and the constant's normal form drops it. The body of a definition is
   delayed when its call is expanded, so a constant's calls are expanded with the
-  same rule in force (`apply_defs_to_constant`).
+  same rule in force (`apply_defs_to_constant`), and so are those of an update
+  (`input_with_definitions`): its statements hold from the step it is given at.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
 ## What is missing
 
-- Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
 - Refused as not supported yet: a fixpoint call of a recurrence whose body reads back,
   and a call at other types than those its definition was read with; and
   beside a read back, such a call where the body reads a stream at a relative step or
@@ -199,4 +298,6 @@ carrying older specifications over, not part of a decision.
 `test_repl-implicit_always_warning.cmake`, `test_repl-tau_value_laws_at_the_start.cmake`
 (constants), `tests/unit/test_early_time.cpp`, and
 `test_repl-temporal_independent_step0.cmake` and `..._lookback.cmake`, whose answers
-come from the solver in `tests/temporal_oracle/`.
+come from the solver in `tests/temporal_oracle/`. `finite_traces.py` there answers a
+question over finite traces by trying every trace or every strategy up to a length,
+and compares the finite REPL tests of a build with its own answers.
