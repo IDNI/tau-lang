@@ -7421,7 +7421,8 @@ replaced since no longer counts) and an ADT type. A stored formula (`%1`)
 keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
 `sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
 fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
-declaration without a type (`o := out console`) gives the stream none.
+declaration without a type (`o := out console`) gives the stream none, and a
+stream that an earlier declaration typed keeps that type.
 
 ## **Memory related commands**
 
