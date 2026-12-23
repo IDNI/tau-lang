@@ -76,6 +76,23 @@ add_repl_test(numeric_types-minimum_of_an_unbounded_float
 	"y := [{] #b111111 [}]:float"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 
+# A comparison that every number of the type satisfies says nothing of x, and x
+# is a variable of the formula still. It folded to T with x gone.
+add_repl_test(numeric_types-maximum_under_the_greatest_number
+	"solve --max (x:int[8] <= {127}:int[8])" "x := [{] 127 [}]:int\\[8\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-minimum_over_the_least_number
+	"solve --min (x:int[8] >= {-128}:int[8] && y:int[8] = {3})"
+	"solution: [^}]*x := [{] -128 [}]:int\\[8\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-free_variable_of_a_comparison_that_holds
+	"sat x:int[8] <= {127}:int[8]" "x is a free variable"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion" REQUIRES bv)
+add_repl_test(numeric_types-control-comparison_that_holds
+	"valid all x:int[4] {-8}:int[4] <= x <= {7}. sat ex x:int[4] x > {7}. n x:int[4] <= {7}:int[4] && y:int[4] = 0"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: y:int[[]4[]] = 0[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+
 # bits(x) has the width of x where no other term gives it.
 add_repl_test(numeric_types-bits_there_and_back
 	"valid all x:float[3,3] (frombits(bits(x)):float[3,3] = x). valid all b:bv[6] (bits(frombits(b):float[3,3]) = b). sat frombits(bits({1.5}:f32)):f32 = {1.5}:f32. sat frombits(bits({1.5}:f32)):f32 = {2.5}:f32"

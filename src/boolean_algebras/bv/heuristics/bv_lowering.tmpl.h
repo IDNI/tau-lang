@@ -395,6 +395,22 @@ result<tref> lower_bv_readings(tref fm) {
 		return changed ? tau::get_raw(tau::get(x).value, ch.data(),
 			ch.size()) : x;
 	};
+	// A comparison that holds for every value, `x <= {127}` over int[8], or
+	// for none, folds to T or F as it is built, and its variables are gone
+	// before anyone reads the formula: `solve --max` gave x no value and
+	// `sat` did not refuse it as free. An atom over bv folds later, in the
+	// normal form, and so does this one: it is built once more as it is.
+	auto compared = [](size_t nt, tref l, tref r) -> tref {
+		tref c = lower_int_comparison<node>(nt, l, r);
+		if (!tau::get(c).equals_T() && !tau::get(c).equals_F()) return c;
+		const trefs codes = [&] {
+			use_hooks_guard<node> hooks_on(true);
+			return trefs{ ts::order_code(l), ts::order_code(r) }; }();
+		if (ts::value(codes[0]) && ts::value(codes[1])) return c;
+		use_hooks_guard<node> hooks_off(false);
+		return tau::get(tau::wff, tau::get(
+			static_cast<typename node::type>(nt), codes[0], codes[1]));
+	};
 	auto f = [&](tref x) {
 		tref n = rebuild(x);
 		const auto& t = tau::get(n);
@@ -420,12 +436,9 @@ result<tref> lower_bv_readings(tref fm) {
 			if (o.is(tau::bf_interval)) {
 				use_hooks_guard<node> hooks_on(true);
 				n = tau::build_wff_and(
-					lower_int_comparison<node>(tau::bf_lteq, side(0),
-						side(1)),
-					lower_int_comparison<node>(tau::bf_lteq, side(1),
-						side(2)));
-			} else n = lower_int_comparison<node>(o.value.nt, side(0),
-				side(1));
+					compared(tau::bf_lteq, side(0), side(1)),
+					compared(tau::bf_lteq, side(1), side(2)));
+			} else n = compared(o.value.nt, side(0), side(1));
 		}
 		if (n != x) changes.insert_or_assign(x, n);
 		return true;
