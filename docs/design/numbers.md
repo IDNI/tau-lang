@@ -51,7 +51,9 @@ and answer wrongly without a message.
 **It happens in the construction hooks**, so a comparison that an engine builds itself
 is signed too. The printer goes the other way (`raise_bv_readings`) and shows the signed
 operators where it knows the shape. A shape it does not know stays under its casts and
-reads back to the same formula.
+reads back to the same formula. A tree read as written, with the hooks off, is lowered
+at the end of its typing. The comparison is then built without folding: one that is always
+true keeps the streams and variables that the checks of a specification look for.
 
 **Rounding is toward zero** for `/` and `%`, as in C, C++, Rust, Java and in the
 operators of SMT solvers. Python rounds down. `>>` copies the sign and rounds down.

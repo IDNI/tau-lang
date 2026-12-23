@@ -25,6 +25,25 @@ add_repl_test(run_written_output-constraint_beside_a_tautology
 	"run 2 steps G (o1[t]:bv[1] <= 1 && o2[t]:bv[1] = 1)."
 	"o2\\[0\\] := 1.*o2\\[1\\] := 1"
 	REQUIRES bv)
+# A signed bound is written over unsigned numbers when it is typed, and the
+# output it names stays: 3 is the largest value of int[3], -4 the least.
+add_repl_test(run_written_output-signed_upper_bound_keeps_the_output
+	"run 2 steps G (o1[t]:int[3] <= {3}:int[3])."
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0"
+	FAIL_REGEX "currently no output is specified|Error" REQUIRES bv)
+add_repl_test(run_written_output-signed_interval_beside_a_constraint
+	"run 2 steps G ({-4}:int[3] <= o1[t]:int[3] <= {3}:int[3] && o2[t]:bv[1] = 1)."
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0"
+	FAIL_REGEX "Error" REQUIRES bv)
+# ... and so does a variable of it, which a specification cannot have free,
+# and a time outside every temporal operator
+add_repl_test(run_written_output-signed_bound_of_a_free_variable
+	"realizable x:int[3] <= {3}:int[3]."
+	"x is a free variable" FAIL_REGEX ": T" REQUIRES bv)
+add_repl_test(run_written_output-signed_bound_outside_a_temporal_operator
+	"realizable o1[t]:int[3] <= {3}:int[3]."
+	"Time t occurs outside a temporal operator" FAIL_REGEX ": T" REQUIRES bv)
+
 # A stream is an output by its declaration, by its name only without one:
 # `o5 := in console` makes o5 an input, so a written o5 whose constraint the
 # normalization drops is no output the run prints. Read by its name, it was
