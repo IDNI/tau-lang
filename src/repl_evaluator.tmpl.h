@@ -1725,6 +1725,26 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	print_benchmarks(rep);
 }
 
+/** @internal @copydoc repl_evaluator::console_input_type @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<tref> repl_evaluator<BAs...>::console_input_type(
+	const std::string& name) const
+{
+	if (running) for (const auto& [var, stream] : running->interp.inputs) {
+		if (!find_repl_pending_input<node>(stream)) continue;
+		if (const adt_stream_layout<node>* layout =
+			find_adt_stream_for_member<node>(running->interp.ctx, var);
+			layout)
+		{
+			if (dict(layout->root_name_sid) == name) return nullptr;
+		} else if (get_var_name<node>(var) == name)
+			return get_ba_type_tree<node>(
+				running->interp.ctx.type_of(var));
+	}
+	return std::nullopt;
+}
+
 // Drives a `run` session's step loop, suspending via `pending` (instead of
 // blocking) when it needs input; the next eval() call resumes it.
 /** @internal @copydoc repl_evaluator::continue_running @endinternal */
@@ -1800,10 +1820,12 @@ void repl_evaluator<BAs...>::continue_running(
 			// member's leaf() reuse the SAME successful read once one
 			// member consumes the pending value, instead of re-querying
 			// the physical stream and re-flagging it awaiting.
+			bool given_by_name = false;
 			for (auto& [var, stream] : running->interp.inputs) {
 				auto rp = find_repl_pending_input<node>(stream);
 				if (!rp || !rp->awaiting()) continue;
 				size_t tp = rp->awaiting_time_point();
+				std::string name = get_var_name<node>(var);
 				std::stringstream lbl;
 				tref type_tree = nullptr;
 				if (const adt_stream_layout<node>* layout =
@@ -1817,7 +1839,8 @@ void repl_evaluator<BAs...>::continue_running(
 					// type_tree stays null: a tuple literal isn't a single
 					// BA type, so stream_value_incomplete (below) skips
 					// its type-specific incomplete-value checks for it.
-					lbl << dict(layout->root_name_sid) << "[" << tp
+					name = dict(layout->root_name_sid);
+					lbl << name << "[" << tp
 						<< "] := " << adt_wire_hint<node>(*layout) << " ";
 				} else {
 					size_t tid = running->interp.ctx.type_of(var);
@@ -1831,15 +1854,25 @@ void repl_evaluator<BAs...>::continue_running(
 					}
 					if (!type_name.empty() && type_name.front() == ':')
 						type_name.erase(0, 1);
-					lbl << get_var_name<node>(var) << "[" << tp << "] : "
+					lbl << name << "[" << tp << "] : "
 						<< type_name << " := ";
 					type_tree = get_ba_type_tree<node>(tid);
 				}
-				pending = { pending_request::stream_value, lbl.str(),
-					rp, tp, type_tree };
+				pending_request asked{ pending_request::stream_value,
+					lbl.str(), name, rp, tp, type_tree };
+				if (auto given = running->named.take(name, tp)) {
+					out << asked.label << *given << "\n";
+					rp->set(*given);
+					// a value it does not take is asked for again
+					retry = std::move(asked);
+					first = given_by_name = true;
+					break;
+				}
+				pending = std::move(asked);
 				reprompt();
 				return; // suspend: wait for the answer
 			}
+			if (given_by_name) continue;
 			// A read that failed on a stream reading a file: no prompt can
 			// ask a file again, and asking the console value again would
 			// read the file's next row in its place.
@@ -4324,6 +4357,33 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
+		// A line that names an input of the run and a step is the value of
+		// that read, whatever is asked for now: a script then gives each
+		// step its values without knowing which of them the step reads.
+		if (auto line = run_abort_ ? std::nullopt
+			: read_named_input_line(src))
+				if (auto type = console_input_type(line->stream)) {
+			if (pending->kind == pending_request::stream_value
+				&& pending->name == line->stream
+				&& pending->time_point == line->step)
+					return eval(line->value);
+			if (stream_value_incomplete(line->value, *type))
+				return idni::diagnostics::result<int>(2);
+			if (*type && is_tau_type<node>(*type)
+				&& line->value.find('%') != std::string::npos)
+			{
+				// read now, as an answer is (below)
+				auto value = expand_formula_history_refs(line->value,
+					tau::spec);
+				expanded_history_refs_.clear();
+				if (value) line->value = std::move(*value);
+			}
+			running->named.keep(std::move(*line));
+			if (pending->kind == pending_request::continue_or_quit)
+				return eval("");
+			reprompt();
+			return idni::diagnostics::result<int>(0);
+		}
 		// q or quit, with spaces around it and the period that ends a
 		// command
 		const bool quit_answer = [&src] {

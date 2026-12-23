@@ -17815,6 +17815,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "Please provide requested input, or press ENTER to terminate                                               |";
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
+	stdin_named_lines().clear();
 
 	// Continuously perform execution step until user quits. Each step, the
 	// writing of its outputs and an update of the spec it makes are each a
@@ -17900,6 +17901,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				taken.keep();
 				break;
 			}
+			// a value given by name before its step asks for it
+			if (auto named = stdin_named_lines().read(line))
+				stdin_named_lines().keep(std::move(*named));
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0

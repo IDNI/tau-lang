@@ -83,11 +83,79 @@ inline std::string spacing(const std::string& name, size_t max_length) {
 		: std::string(max_length - name.length(), ' ');
 }
 
+// -- named input lines --
+
+inline std::optional<named_input_line> read_named_input_line(
+	const std::string& line)
+{
+	auto blank = [](char c) {
+		return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+	auto name_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'
+			|| c == '.'; };
+	size_t at = 0;
+	auto skip = [&]() { while (at < line.size() && blank(line[at])) ++at; };
+	skip();
+	const size_t name = at;
+	while (at < line.size() && name_char(line[at])) ++at;
+	if (at == name || std::isdigit(static_cast<unsigned char>(line[name]))
+		|| at == line.size() || line[at] != '[') return std::nullopt;
+	named_input_line r{ line.substr(name, at - name) };
+	const size_t digits = ++at;
+	while (at < line.size()
+		&& std::isdigit(static_cast<unsigned char>(line[at])))
+			r.step = r.step * 10 + static_cast<size_t>(line[at++] - '0');
+	// a longer number is past every step
+	if (at == digits || at - digits > 10 || at == line.size()
+		|| line[at] != ']') return std::nullopt;
+	++at, skip();
+	const size_t assign = line.find(":=", at);
+	// between them at most a type: `i2[0] : bv[3] := 3`
+	if (assign == std::string::npos
+		|| (assign != at && line[at] != ':')) return std::nullopt;
+	at = assign + 2;
+	skip();
+	r.value = line.substr(at);
+	while (!r.value.empty() && blank(r.value.back())) r.value.pop_back();
+	return r;
+}
+
+inline std::optional<std::string> named_input_lines::take(
+	const std::string& stream, size_t step)
+{
+	auto it = waiting_.find({ stream, step });
+	if (it == waiting_.end()) return std::nullopt;
+	std::string value = std::move(it->second);
+	waiting_.erase(it);
+	return value;
+}
+
+inline void named_input_lines::keep(named_input_line line) {
+	waiting_.insert_or_assign({ std::move(line.stream), line.step },
+		std::move(line.value));
+}
+
+inline std::optional<named_input_line> console_named_lines::read(
+	const std::string& line) const
+{
+	auto r = read_named_input_line(line);
+	if (r && !streams.contains(r->stream)) r.reset();
+	return r;
+}
+
+inline console_named_lines& stdin_named_lines() {
+	static console_named_lines lines;
+	return lines;
+}
+
 // -- console_prompt_input_stream --
 
 inline console_prompt_input_stream::console_prompt_input_stream(
 	const std::string& name, size_t label_width)
-	: name(name), label_width(label_width) {}
+	: name(name), label_width(label_width)
+{
+	stdin_named_lines().streams.insert(name);
+}
 
 inline std::shared_ptr<serialized_constant_input_stream>
 	console_prompt_input_stream::rebuild()
@@ -101,10 +169,24 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	if (delivered && delivered->first == time_point)
 		return delivered->second;
 
-	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, label_width) << " := ";
-
-	std::optional<std::string> result = this->get();
+	auto prompt = [&]() {
+		std::cout << name << "[" << time_point << "]"
+			<< spacing(name, label_width) << " := "; };
+	prompt();
+	auto& named = stdin_named_lines();
+	std::optional<std::string> result = named.take(name, time_point);
+	if (result) std::cout << *result << "\n";
+	else while (true) {
+		result = this->get();
+		auto line = result ? named.read(*result) : std::nullopt;
+		if (!line) break;
+		if (line->stream == name && line->step == time_point) {
+			result = std::move(line->value);
+			break;
+		}
+		named.keep(std::move(*line));
+		prompt();
+	}
 	// Empty/failed read means read() will treat this as end-of-input: close
 	// the dangling prompt line (the newline the user's own ENTER, or the
 	// tape's own missing line, never supplied) before anything else prints.

@@ -197,6 +197,8 @@ private:
 		std::optional<size_t> steps_to_run;
 		/// Steps that produced output so far in this session.
 		size_t steps_done   = 0;
+		/// The values given by name for reads that have not come yet.
+		named_input_lines named;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
 	};
@@ -206,6 +208,7 @@ private:
 		/// The continue/quit gate, or a value for a console input stream.
 		enum kind_t { continue_or_quit, stream_value } kind;
 		std::string label; ///< prompt text shown while awaiting the answer
+		std::string name; ///< name of the stream asked for; stream_value only
 		/// Stream the answer is written to.
 		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
 		/// Time point the stream waits at.
@@ -359,6 +362,9 @@ private:
 	/// @brief Resume a `run` session until it finishes or needs input
 	/// (suspends via `pending`); @p retry re-asks it on a rejected value.
 	void continue_running(std::optional<pending_request> retry = std::nullopt);
+	/// @brief The type tree of the console input @p name of the run, null for
+	/// a tuple; nullopt when the run reads no such stream from the console.
+	std::optional<tref> console_input_type(const std::string& name) const;
 	/// @brief Print benchmarks and clear the current `run` session.
 	void finish_running();
 	/// @brief True if @p src is an incomplete (multiline) value of BA type

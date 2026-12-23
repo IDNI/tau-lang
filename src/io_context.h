@@ -15,7 +15,11 @@
 
 #include <cctype>
 #include <functional>
+#include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <utility>
 
 #include "tau_tree.h"
 
@@ -200,6 +204,49 @@ struct silent_output_stream : public serialized_constant_output_stream {
 	virtual bool put(const std::string&) override { return true; }
 };
 
+/// A line that names the input it is for, as a run prints it: `i2[0] := 3`,
+/// also with the type, `i2[0] : bv[3] := 3`.
+struct named_input_line {
+	std::string stream;  ///< The name of the input stream.
+	size_t step = 0;     ///< The step the value is for.
+	std::string value;   ///< The text after `:=`.
+};
+
+/// @p line as a named_input_line; nullopt when it is not written as one.
+inline std::optional<named_input_line> read_named_input_line(const std::string& line);
+
+/**
+ * @brief The values a run was given by name before it asked for them.
+ *
+ * A step asks only for the inputs that something reads there, so a script
+ * that gives one bare line for each input and step is a line off after a step
+ * that reads fewer. A line that names its stream and step is the value of that
+ * read alone, whatever is asked for when it comes: it waits here until the run
+ * asks, and is never used when nothing reads it.
+ */
+struct named_input_lines {
+	/// The value given for @p stream at @p step, taken out; nullopt when none
+	/// was given.
+	std::optional<std::string> take(const std::string& stream, size_t step);
+	/// Keeps @p line until its read asks for it; the last one given counts.
+	void keep(named_input_line line);
+	/// Forgets every line.
+	void clear() { waiting_.clear(); }
+private:
+	std::map<std::pair<std::string, size_t>, std::string> waiting_;
+};
+
+/// The lines given by name on the standard input, for the runs that read it
+/// themselves (console_prompt_input_stream, interpreter::run_loop), and the
+/// names of the streams that do: a line that names none of them is no such
+/// line but a value.
+struct console_named_lines : named_input_lines {
+	std::set<std::string> streams;
+	/// @p line as the value of one of `streams`; nullopt for any other.
+	std::optional<named_input_line> read(const std::string& line) const;
+};
+inline console_named_lines& stdin_named_lines();
+
 /**
  * @brief Input stream that prompts the user before reading from stdin.
  */
@@ -214,7 +261,8 @@ struct console_prompt_input_stream : public console_input_stream {
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	using console_input_stream::get;
 	/** @brief Print `name[time_point] := `, then read a line; an empty read
-	 *  also ends the prompt line. */
+	 *  also ends the prompt line. A line that names another read is kept for
+	 *  it and the next one is read (named_input_lines). */
 	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief The value of @p time_point was refused: it is asked for again. */
 	virtual void reject(size_t time_point) override;

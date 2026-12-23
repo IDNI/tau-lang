@@ -4883,6 +4883,13 @@ its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream
 whose file has ended. A run refuses an output on the file of an input.
 
+A run asks for a console value only where the step reads the stream, so a script that writes
+one bare line for each input and step is a line off after the first step that reads fewer. A line
+can name its stream and step instead, as the run prints them: `i2[0] := {3}`, or with the type,
+`i2[0] : bv[3] := {3}`. It is the value of that read alone, whatever the run asks for when it comes,
+in any order and ahead of its step, and it is left unused when the step does not read the stream.
+A program that uses Tau as a library gives the inputs by name already (`take_step`).
+
 A row that is no value of the stream's type, a blank one before the last value included, does not
 end the run, since its files can come from many. A warning names the stream and the step. On a
 stream of type `tau` the row is no command: the step reads 0 there, and every other row stays with
