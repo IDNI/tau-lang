@@ -184,6 +184,30 @@ struct repl_evaluator {
 #endif
 
 private:
+	/// @brief What the *next* eval() call's input line answers, while set;
+	/// eval() checks this before parsing src as a normal CLI command.
+	struct pending_request {
+		/// The continue/quit gate, or a value for a console input stream.
+		enum kind_t { continue_or_quit, stream_value } kind;
+		std::string label; ///< prompt text shown while awaiting the answer
+		/// Stream the answer is written to, and its name.
+		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
+		std::string name{}; // stream_value only
+		/// Time point the stream waits at.
+		size_t time_point = 0; // stream_value only
+		/// BA type of the value; null for a tuple-typed (ADT) stream.
+		tref type_tree = nullptr; // stream_value only: for incomplete check
+	};
+	/// An update given after the word `preview` at a prompt: the question it
+	/// asks waits for the values of its step.
+	struct held_preview {
+		std::string update;
+		/// The prompt it was given at, asked again after the answer.
+		pending_request asked;
+		/// The values of the step so far, by the name of the stream; the one
+		/// of the prompt carries no update.
+		std::map<std::string, std::string> inputs;
+	};
 	/// @brief State for one resumable `run` session: the interpreter and
 	/// its benchmarking survive across multiple eval() calls. `rep`
 	/// accumulates one timed scope per continue_running() invocation, so
@@ -197,21 +221,10 @@ private:
 		std::optional<size_t> steps_to_run;
 		/// Steps that produced output so far in this session.
 		size_t steps_done   = 0;
+		/// The preview that waits for the values of its step.
+		std::optional<held_preview> preview;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
-	};
-	/// @brief What the *next* eval() call's input line answers, while set;
-	/// eval() checks this before parsing src as a normal CLI command.
-	struct pending_request {
-		/// The continue/quit gate, or a value for a console input stream.
-		enum kind_t { continue_or_quit, stream_value } kind;
-		std::string label; ///< prompt text shown while awaiting the answer
-		/// Stream the answer is written to.
-		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
-		/// Time point the stream waits at.
-		size_t time_point = 0; // stream_value only
-		/// BA type of the value; null for a tuple-typed (ADT) stream.
-		tref type_tree = nullptr; // stream_value only: for incomplete check
 	};
 
 	// commands
@@ -359,6 +372,16 @@ private:
 	/// @brief Resume a `run` session until it finishes or needs input
 	/// (suspends via `pending`); @p retry re-asks it on a rejected value.
 	void continue_running(std::optional<pending_request> retry = std::nullopt);
+	/// @brief The request that asks for the value of the input @p var at step
+	/// @p step, which @p stream holds.
+	pending_request request_for(tref var,
+		const std::shared_ptr<repl_pending_input_stream>& stream, size_t step);
+	/// @brief Answer the preview of the running session, or ask for a value of
+	/// its step first; @p last is the request just answered, asked again when
+	/// its value is refused.
+	void continue_preview(const pending_request& last);
+	/// @brief Print what @p told says of an update.
+	void print_preview(const typename api<node>::update_preview& told) const;
 	/// @brief Print benchmarks and clear the current `run` session.
 	void finish_running();
 	/// @brief True if @p src is an incomplete (multiline) value of BA type
