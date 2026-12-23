@@ -4633,6 +4633,57 @@ tref delay_plain_always_alone(tref fm) {
 	return all;
 }
 
+// The clause @p c with each of its outermost temporal statements that reads ahead
+// read later by as many steps as it does itself, and asked from the step on that
+// was its step 0: `G (p[t] -> F q[t+1])` as `G ([t < 1] || (p[t-1] -> F q[t]))`, and
+// `a U b` as `([t < k] || a') U (b' && [t >= k])`. Each says what it said, so it can
+// stand under any connective. nullptr where a statement that reads ahead holds a
+// past operator, which would range over the steps the delay adds, or where
+// something outside the statements reads ahead.
+template <NodeType node>
+static tref delay_statements_alone(tref c) {
+	using tau = tree<node>;
+	subtree_map<node, tref> later, gone;
+	for (tref s : tau::get(c).select_top(
+		is_child_temporal_quantifier<node>))
+	{
+		gone.emplace(s, tau::_T());
+		const int_t k = max_forward_offset<node>(s);
+		if (k == 0) continue;
+		if (tau::get(s).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger)
+				|| t.child_is(tau::wff_once)
+				|| t.child_is(tau::wff_historically); })) return nullptr;
+		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
+		tref before = tau::build_wff_ctn_lt(v,
+			tau::get_num(static_cast<size_t>(k)));
+		auto kept = [&](tref x) { return tau::build_wff_or(before,
+			delay_part<node>(x, k)); };
+		auto met = [&](tref x) { return tau::build_wff_and(
+			tau::build_wff_neg(before), delay_part<node>(x, k)); };
+		const auto& t = tau::get(s);
+		if (t.child_is(tau::wff_always))
+			later.emplace(s, tau::build_wff_always(kept(t[0].first())));
+		else if (t.child_is(tau::wff_sometimes))
+			later.emplace(s, tau::build_wff_sometimes(met(t[0].first())));
+		else if (t.child_is(tau::wff_until))
+			later.emplace(s, tau::build_wff_until(
+				kept(t[0].first()), met(t[0].second())));
+		else if (t.child_is(tau::wff_weak_until))
+			later.emplace(s, tau::build_wff_weak_until(
+				kept(t[0].first()), met(t[0].second())));
+		else if (t.child_is(tau::wff_release))
+			later.emplace(s, tau::build_wff_release(
+				met(t[0].first()), kept(t[0].second())));
+		else return nullptr;
+	}
+	if (max_forward_offset<node>(rewriter::replace<node>(c, gone)) > 0)
+		return nullptr;
+	return later.empty() ? c : rewriter::replace<node>(c, later);
+}
+
 // The formula @p fm of a run that takes updates (it has the stream `u`), with
 // its plain always statements delayed one by one (delay_plain_always_alone).
 // What it yields reads back, so it has to be started at step 0
@@ -4640,10 +4691,12 @@ tref delay_plain_always_alone(tref fm) {
 // one that reads fixed steps or no stream and a goal as they are, any other
 // with its first steps written out. Of the clauses that read ahead themselves,
 // a goal of its own (F, U, R, W) is delayed alone by
-// shift_forward_references_of_wff, and `G F B` says the same read k steps
-// later. @p fm itself where another clause reads ahead, which is delayed with
-// all always statements, or where a quantifier stands over a temporal
-// operator, whose first steps start_reads_at_zero cannot write out.
+// shift_forward_references_of_wff, `G F B` says the same read k steps later,
+// and the statements of any other are delayed where they stand
+// (delay_statements_alone). @p fm itself where they cannot be, or where a
+// quantifier stands over a temporal operator, whose first steps
+// start_reads_at_zero cannot write out: every always statement is delayed
+// together then.
 template <NodeType node>
 tref delay_alone_for_updates(tref fm) {
 	using tau = tree<node>;
@@ -4671,10 +4724,13 @@ tref delay_alone_for_updates(tref fm) {
 			|| t.child_is(tau::wff_release)
 			|| t.child_is(tau::wff_weak_until)) continue;
 		tref goal = t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-		if (!goal || !tau::get(goal).child_is(tau::wff_sometimes)
-			|| zero_has_temporal<node>(tau::get(goal)[0].first()))
-				return fm;
-		c = delay_part<node>(c, k);
+		const bool recurs = goal
+			&& tau::get(goal).child_is(tau::wff_sometimes)
+			&& !zero_has_temporal<node>(tau::get(goal)[0].first());
+		tref later = recurs ? delay_part<node>(c, k)
+			: delay_statements_alone<node>(c);
+		if (!later) return fm;
+		c = later;
 		moved = true;
 	}
 	if (!moved) return delay_plain_always_alone<node>(fm);

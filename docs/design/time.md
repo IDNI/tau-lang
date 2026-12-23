@@ -107,14 +107,19 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
   step took the rule of `o1` away without speaking of it. Clauses of other kinds may stand
-  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. A
+  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. One
+  that nests operators or stands under a connective and reads ahead itself has each of
+  its outermost statements delayed where it stands (`delay_statements_alone`):
+  `G (p[t] -> F q[t+1])` is `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard
+  leaves `a` out of the steps the delay adds and `b` no witness there. A
   formula with a call hides the rule, the stream `u` or the read ahead that decide this,
   so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
   step whether it has a name or not, beside a call of a recurrence, and when a stored
   formula is run. The shared delay stays for a formula given to the API that calls a
   registered definition, which is delayed before its calls are expanded, for a
-  specification with a quantifier over a temporal operator, and where a statement that
-  nests operators or stands under `||` reads ahead itself, `always F` aside.
+  specification with a quantifier over a temporal operator, and where a since or a
+  trigger stands in a statement that reads ahead: it would range over the steps the
+  delay adds.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
   and also below a condition, a choice, a negation or an `all`
   (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step

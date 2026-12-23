@@ -1558,6 +1558,15 @@ beside_a_clause(response "G (o1[t]:bv[1] = 1 -> F o4[t]:bv[1] = 1)" "")
 beside_a_clause(goal_ahead "F (o4[t+1]:bv[1] = 1)" "")
 beside_a_clause(recurring_ahead "G F (o4[t+1]:bv[1] = 1)" "")
 beside_a_clause(recurring_ahead_alone "G (o4[t]:bv[1] = 1)" "o4\\[[0-3]\\] := 0" "G F (o2[t+1]:bv[2] = {2}:bv[2])")
+# the clause nests operators or stands under a connective, and reads ahead itself:
+# each of these but the first keeps o4 at 1 from step 1 on
+set(_o4_after_0 "o4\\[[1-3]\\] := 0")
+beside_a_clause(response_ahead "G (o1[t]:bv[1] = 1 -> F o4[t+1]:bv[1] = 1)" "")
+beside_a_clause(until_ahead "G (o4[t+1]:bv[1] = 1 U (o4[t+1]:bv[1] = 1 && o5[t]:bv[1] = 1))" "${_o4_after_0}")
+beside_a_clause(either_ahead "(G (o4[t+1]:bv[1] = 1) || G (o4[t+1]:bv[1] = 1 && o5[t+2]:bv[1] = 1))" "${_o4_after_0}")
+beside_a_clause(implied_ahead "(F (o4[t+1]:bv[1] = 1) -> G (o4[t+1]:bv[1] = 1)) && o4[1]:bv[1] = 1" "${_o4_after_0}")
+beside_a_clause(released_ahead "((o4[t+1]:bv[1] = 0 R o4[t+1]:bv[1] = 1) || G (o4[t+1]:bv[1] = 1))" "${_o4_after_0}")
+beside_a_clause(weakly_ahead "((o4[t+1]:bv[1] = 1 W (o4[t+1]:bv[1] = 1 && o4[t+1]:bv[1] = 0)) || G (o4[t+1]:bv[1] = 1))" "${_o4_after_0}")
 
 # The small form of a union whose operand that holds at every step was asked for
 # the step before the update: the second operand keeps o3 as it is.
