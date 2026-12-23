@@ -262,6 +262,26 @@ TEST_SUITE("table_step_provider") {
 		CHECK(printed.str().find("o1[0]  ") == std::string::npos);
 	}
 
+	TEST_CASE("a table interpreter holds the constants its strategy was "
+	          "made for")
+	{
+		using tau = tree<node_t>;
+		const size_t tid = get_ba_type_id<node_t>(
+			pack_bool_carrier_type<node_t>());
+		const std::vector<std::pair<tref, tref>> constants{ {
+			tau::build_bf_uconst("", "c", tid),
+			build_bf_t_type<node_t>(tid) } };
+		auto interp = interpreter<node_t>::make_table_interpreter(
+			io_context<node_t>{}, nullptr, 0, 0, trefs{}, constants);
+		REQUIRE(interp.has_value());
+		const auto held = interp.value().chosen_constants();
+		REQUIRE(held.size() == 1);
+		CHECK(tau::subtree_equals(held.begin()->first,
+			constants[0].first));
+		CHECK(tau::subtree_equals(held.begin()->second,
+			constants[0].second));
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("data-atom spec (bv): table provider matches the solve provider "
 	          "on a real (non-carrier) guard atom"

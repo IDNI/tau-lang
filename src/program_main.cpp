@@ -108,6 +108,7 @@ public:
 		if (repo.get<bool>("license")) return std::cout << license, 0;
 		quit_on_idle_ = repo.get<bool>("quit");
 		benchmarks_ = repo.get<bool>("benchmarks");
+		rule_counting = benchmarks_;
 		return std::nullopt;
 	}
 
@@ -236,6 +237,7 @@ io_context<node_t> streams_of(const table& t) {
 struct term_content {
 	std::vector<std::pair<std::string, tref>> atoms, values;
 	trefs history;
+	std::vector<std::pair<tref, tref>> constants;
 };
 
 } // namespace
@@ -258,6 +260,13 @@ void term_table::value(const char* name, tref constant) {
 
 void term_table::history(tref formula) {
 	term_table_access::of(*this).history.push_back(formula);
+}
+
+void term_table::constant(const char* name, std::size_t type, tref value) {
+	using tau = tree<node_t>;
+	term_table_access::of(*this).constants.emplace_back(tau::get(tau::bf,
+		tau::get_typed(tau::variable,
+			tau::get(tau::uconst_name, std::string(name)), type)), value);
 }
 
 namespace {
@@ -333,7 +342,7 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	return d.play([&] {
 		return interpreter<node_t>::make_table_interpreter(ctx,
 			std::move(provider), t.lookback, t.highest_initial_pos,
-			live);
+			live, terms.constants);
 	});
 }
 

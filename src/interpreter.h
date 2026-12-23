@@ -1345,6 +1345,10 @@ public:
 	 *        input filter can tell which declared inputs a given step
 	 *        actually needs, the same way the general solve path uses
 	 *        `ubt_ctn` (left empty here -- see the member's doc comment).
+	 * @param constants The uninterpreted constants of the specification with
+	 *        the values the strategy was made for, in the order the
+	 *        specification names them: an input that names one is read at
+	 *        its value.
 	 * @return Initialized interpreter, or a report error if a stream in
 	 *         @p ctx could not be opened.
 	 */
@@ -1352,7 +1356,8 @@ public:
 		const io_context<node>& ctx,
 		std::shared_ptr<step_provider<node>> provider,
 		int_t lookback, int_t highest_initial_pos = 0,
-		const trefs& live_probe_atoms = {});
+		const trefs& live_probe_atoms = {},
+		const std::vector<std::pair<tref, tref>>& constants = {});
 
 	/// The outputs of a step, and whether the step read an input (the
 	/// caller then continues without prompting).

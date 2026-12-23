@@ -4134,7 +4134,8 @@ result<interpreter<node>>
 		const io_context<node>& ctx,
 		std::shared_ptr<step_provider<node>> provider,
 		int_t lookback, int_t highest_initial_pos,
-		const trefs& live_probe_atoms)
+		const trefs& live_probe_atoms,
+		const std::vector<std::pair<tref, tref>>& constants)
 {
 	result<interpreter<node>> r;
 	// Empty spec-side state: table mode has no normalized spec to derive
@@ -4157,6 +4158,11 @@ result<interpreter<node>>
 	i.live_probe_atoms.reserve(live_probe_atoms.size());
 	for (tref a : live_probe_atoms)
 		i.live_probe_atoms.push_back(tree<node>::geth(a));
+	for (const auto& [c, v] : constants) {
+		i.constants_.emplace_back(tree<node>::geth(c), tree<node>::geth(v));
+		i.constant_order_.push_back(uconst_name_and_type<node>(c).first);
+		i.text_constants_.push_back(tree<node>::geth(c));
+	}
 
 	subtree_map<node, size_t> current_inputs;
 	for (const auto& [var, sid] : ctx.inputs) current_inputs[var->get()] = sid;
@@ -4168,6 +4174,7 @@ result<interpreter<node>>
 	if (auto rebuilt = r.merge_take(i.rebuild_outputs(current_outputs));
 		!rebuilt) return r;
 
+	print_chosen_constants<node>(i.constants_, i.constant_order_);
 	return r.with_value(std::move(i));
 }
 

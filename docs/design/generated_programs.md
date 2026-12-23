@@ -85,6 +85,11 @@ text could read back as another tree of the same set.
 - Both build their program from the same normal form (`normalizer_keeping_parts`). Two
   normal forms of a specification are equivalent, but what it leaves open could be played
   in two ways.
+- A table holds the uninterpreted constants with the values `run` chose, which it chooses
+  from the specification as written. They are in the machine already; the program shows them
+  as `run` does, and an input of type tau that names one is read at its value. When `run`
+  gave one no value, because no part of the specification reads it, the program solves each
+  step.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

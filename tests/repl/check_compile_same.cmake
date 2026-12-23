@@ -64,10 +64,10 @@ function(matches_of raw regex out_var)
 	list(JOIN _lines "\n" _lines)
 	set(${out_var} "${_lines}\n" PARENT_SCOPE)
 endfunction()
-# the line that starts a step, and every line that names a stream and a step,
-# whatever the stream is called: a prompt, an output after it, and one that
-# should not be shown at all
-set(_step_lines "Execution step: [0-9]+|[^\n]*<[0-9]+> +:=[^\n]*")
+# the line that starts a step, and every line that gives a name a value: a
+# prompt, an output after it, one that should not be shown at all, and the
+# value chosen for an uninterpreted constant
+set(_step_lines "Execution step: [0-9]+|[^\n]* :=[^\n]*")
 # an output, which may stand after a prompt on its line
 set(_outputs "[ou][A-Za-z0-9_.]*<[0-9]+> +:= [^\n]*")
 

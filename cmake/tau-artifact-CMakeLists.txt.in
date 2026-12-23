@@ -45,10 +45,15 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE -fno-lto)
 endif()
 # The stack of the tau executable: it bounds how deep a specification the
-# program reads may nest, and the default of Windows is 1 MiB.
+# program reads may nest, and the default is 1 MiB on Windows, 64 KiB on
+# WebAssembly. There the memory a program starts with must hold it beside the
+# static data, and grows with the heap.
 if(MSVC)
 	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE "/STACK:16777216")
 elseif(EMSCRIPTEN)
 	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE
-		"SHELL:-s STACK_SIZE=16777216")
+		"SHELL:-s STACK_SIZE=16777216"
+		"SHELL:-s INITIAL_MEMORY=33554432"
+		"SHELL:-s ALLOW_MEMORY_GROWTH=1"
+		"-Wno-pthreads-mem-growth")
 endif()
