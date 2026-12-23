@@ -596,6 +596,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 				"&& (sometimes o3[t]:bv[1] = 1).", true },
 			{ "(always o1[t]:bv[8] = {0}:bv[8]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", true },
+			// a value with every bit set is the 1 of its type
+			{ "(always o1[t]:bv[8] = {255}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", true },
 			// up to 16 bits the view chooses the value itself: o1 = {4}
 			{ "(always o1[t]:bv[8] & {12}:bv[8] = {4}:bv[8]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", true },
