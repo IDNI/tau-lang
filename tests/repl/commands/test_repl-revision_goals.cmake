@@ -513,3 +513,35 @@ foreach(_type "bv[1]" "sbf")
 			FAIL_REGEX "o2\\[[0-${_before}]\\] *:= [1T]|o3\\[[3-${_before}]\\] *:= [1T]|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# A condition on a constant beside the statement of an update that goes against the
+# running rule o2 = 0. The constant has the value the update gives it, not the one that
+# would keep the rule.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_all "o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n")
+	set(_beside "G(o2[t]:${_type} = <:c>:${_type}) && <:c>:${_type} = 1")
+	foreach(_form equal not_equal of_type_tau at_a_step with_a_goal)
+		set(_expected "${_all}")
+		if(_form STREQUAL "equal")
+			set(_update "${_beside}")
+		elseif(_form STREQUAL "not_equal")
+			set(_update "G(o2[t]:${_type} != <:c>:${_type}) && <:c>:${_type} = 0")
+			if(_type STREQUAL "sbf")
+				set(_update "G(o2[t]:${_type} = <:c>:${_type}') && <:c>:${_type} = 0")
+			endif()
+		elseif(_form STREQUAL "of_type_tau")
+			set(_update "{ ${_beside} }:tau")
+		elseif(_form STREQUAL "at_a_step")
+			set(_update "G([t = 1] -> o2[t]:${_type} = <:c>:${_type}') && <:c>:${_type} = 0")
+			set(_expected "o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [0F]\n")
+		else()
+			set(_update "(F o2[t]:${_type} = <:c>:${_type}) && <:c>:${_type} = 1")
+			set(_expected "o2\\[[1-3]\\] *:= [1T]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-a_condition_on_a_constant_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 0)\\n${_update}\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()

@@ -10830,6 +10830,43 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
+// @p fm, an update, with each condition on uninterpreted constants that stands
+// beside its always and sometimes statements in an always statement: `G A && <:c> = 1`
+// as `G A && G <:c> = 1`. A constant has one value for the whole run, so the two say
+// the same. The revision of a running rule reads the always and the sometimes
+// statements of an update only, and gave the constant the value that keeps the rule.
+// Not for a choice Tau adds for a union, nor for an update of no such statement.
+template <NodeType node>
+static tref constant_conditions_as_statements(tref fm) {
+	using tau = tree<node>;
+	auto temporal = [](tref n) {
+		return tau::get(n).find_top([](tref m) {
+			const auto& t = tau::get(m);
+			return is_child_temporal_quantifier<node>(m)
+				|| (t.is(tau::wff) && t.has_child()
+					&& sat_needs_ltl_pipeline(t[0].value.nt));
+		}) != nullptr;
+	};
+	auto walk = [&](auto&& self, tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (temporal(n)) {
+			const bool conj = t.child_is(tau::wff_and);
+			if (!conj && !t.child_is(tau::wff_or)) return n;
+			tref l = self(self, t[0].first());
+			tref r = self(self, t[0].second());
+			if (l == t[0].first() && r == t[0].second()) return n;
+			return conj ? tau::build_wff_and(l, r)
+				: tau::build_wff_or(l, r);
+		}
+		const bool of_constants = t.find_top(is_uconst<node>)
+			&& !has_hidden_choice_constant<node>(n)
+			&& !t.find_top(is_child<node, tau::io_var>)
+			&& !t.find_top(is<node, tau::constraint>);
+		return of_constants ? tau::build_wff_always(n) : n;
+	};
+	return temporal(fm) ? walk(walk, fm) : fm;
+}
+
 /** @internal @copydoc interpreter::prepare_update_at_time_point @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
@@ -10921,7 +10958,8 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	return normalizer_keeping_parts<node>(
-		rewriter::replace<node>(shifted, memory));
+		constant_conditions_as_statements<node>(
+			rewriter::replace<node>(shifted, memory)));
 }
 
 // ── The run a revision reads ─────────────────────────────────────────────────
