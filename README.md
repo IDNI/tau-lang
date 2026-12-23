@@ -505,9 +505,9 @@ controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
 path when given). The spec must be LTL over `bv[1]` streams whose atoms
 compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
 the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
-`1`), (a circuit is one linear-time
-controller) and no update stream `u`, under `ltl-semantics infinite` (a
-circuit follows a strategy over infinite traces). A fixed position `x[k]` is
+`1`). It has no update stream `u`, since a circuit is one fixed controller, and
+is read under `ltl-semantics infinite`, since a circuit follows a strategy over
+infinite traces. A fixed position `x[k]` is
 read when the run reaches step k, as by `realizable`, and kept in a latch from
 then on.
 Each atom becomes a Boolean formula over the bits of its streams, a past read
@@ -834,9 +834,10 @@ The time variable `t` of a specification must stand under a temporal
 operator. A specification, or a conjunct of one, that reads a stream at a
 relative step (`o1[t]`, `o1[t-1]`, `[t > 2]`) outside every temporal operator
 is refused as too open, before anything is decided, run or generated: write
-the `G` that was meant, as in `G(o1[t] = 0)`. (Two places do not refuse it yet:
-`normalize` and a constant `{ o1[t] = 0 }:tau` read a formula with no temporal
-operator at all as if it stood under `always`. Write the `always` there too.) A `G` over one conjunct does not
+the `G` that was meant, as in `G(o1[t] = 0)`. (Three places do not refuse it yet:
+`normalize`, a constant `{ o1[t] = 0 }:tau` and a value typed for a stream of type
+`tau` read a formula with no temporal operator at all as if it stood under `always`.
+Write the `always` there too.) A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
 `o1[0] = 1` need no temporal operator, nor does a part that reads no stream
@@ -1385,7 +1386,8 @@ with UNKNOWN; with the check off the strategy of ltlsynt is used unchecked.
 A decision with a route of its own still decides: the data game takes from
 ltlsynt only the game arena, which Tau solves, building its own strategy,
 and the self-check runs that strategy. So `realizable G(F(o1[t]:bv[1] =
-1))`, whose formula ltlsynt alone decides with the check off, answers T from
+1))` with `ltl-fixpoint-route off`, whose formula ltlsynt alone then decides
+with the check off, answers T from
 the data game when every strategy of ltlsynt fails the check; the warning
 still names the constructions rejected, and no refusal is printed. `run`,
 and so `gen` and `compile`, play the data game before they ask ltlsynt for
@@ -2043,11 +2045,12 @@ The variable of an option is `TAU_` plus the name in upper case, with `-` as
 `_`. tau reads the environment once at start. A flag on the command line and a
 later `set` write over the value of the variable. The options of the
 executable alone have no variable (`severity`, `benchmarks`, `charvar`,
-`status`, `error-quits`, `indenting`, `highlighting` and the options of the
+`print-types`, `status`, `error-quits`, `indenting`, `highlighting` and the options of the
 command line such as `evaluate`): of them only `color`, `cxx` and `sdk-dir`
 read one, and `TAU_CHARVAR=false` changes nothing. A bad value in a variable is
 an error, and tau exits with 1. A count above the largest value it holds is an
-error too, never a wrapped value. Zero is a value, not an absence. For every
+error too, never a wrapped value; only `time-limit` and `memory-limit` take their
+largest value instead. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
 text or the table says otherwise. Two variables belong to no option, both
 hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
@@ -2109,10 +2112,10 @@ and `--nlang-effort`, beside the flag `--nlang-fallback`. In the REPL
 `set nlang-model claude-opus-5-5` or
 `set nlang-endpoint = http://localhost:8080/v1` writes one and
 `get nlang-model` reads it; a text takes letters, digits and `. - _ : /`.
-A text may go in double quotes, which hold any characters, and one with a
-`.` should: `set nlang-endpoint "https://api.anthropic.com/v1"`,
-`set nlang-model "gemini-2.0-flash"`. A `.` also separates two commands, so
-without the quotes the value may end at the dot. Empty quotes clear the
+A `.` with no space around it is part of the text, as in
+`set nlang-model gemini-2.0-flash`; one with a space after it ends the command.
+A text with any other character, such as a space, goes in double quotes, which
+hold any characters. Empty quotes clear the
 option: `set nlang-model ""` goes back to the default.
 The table of the [`nlang` section](#nlang--natural-language-boolean-algebra-experimental)
 lists each with its environment variable and its default.
@@ -4874,12 +4877,10 @@ or, using an arbitrary stream name,
 sensor : bv[8] := in file("samples.in")
 ```
 
-A stream definition names a whole stream: a specification refuses a member
-path in the name, as in `o.a : sbf := out console`, and a stream with members
-is declared with a tuple type instead (see
-[Tuple-typed streams](#tuple-typed-streams)). In the REPL, where a `.` ends a
-command, that line reads as the term `o` followed by a definition of a stream
-named `a`.
+A stream definition names a whole stream: a member path in the name, as in
+`o.a : sbf := out console`, is refused, in a specification and in the REPL, and
+a stream with members is declared with a tuple type instead (see
+[Tuple-typed streams](#tuple-typed-streams)).
 
 Stream definitions can be given either as part of a specification's definitions
 (each terminated by `.`) or entered directly in the REPL — see subsection
@@ -5800,8 +5801,8 @@ the same constants.
 A member of a tuple prints with its type in a formula, `x.a:bv[1] = 1` for
 `n x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
 it is not in the printed text. A `.` with a letter right after it and no space
-before it is a member path; a `.` that ends a command has a space or the end of
-the line after it.
+before it is a member path; a `.` that ends a command has a space before or
+after it, or the end of the line after it.
 
 `solve` reports one value per flattened member, not a single tuple value.
 
@@ -6023,7 +6024,7 @@ definition call either (`{ h(0) }:nlang`).
 As mentioned in the beginning, pointwise revision refers to the feature to incorporate
 updates into a currently running specification. To this end, the special output stream `u`
 is introduced. A Tau specification written into this stream, will be interpreted as a potential
-update. If the proposed update is not satisfiable as a stand-alone specification, no update is performed. Otherwise,
+update. If the proposed update is not realizable as a stand-alone specification, no update is performed. Otherwise,
 the pointwise revision procedure is called, updating the currently running specification with the specification
 written into `u`.
 
@@ -6244,13 +6245,13 @@ running specification is taken before one that makes a part of it give way.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
-     with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
+     with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
      and `o1 = 1` again from step 2 on. A rule that reads the step before goes on from the value the
-     update sets: with `o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]` running and `o1[1] = 2`, the update
-     `[t = 2] -> o1[t]:bv[2] = {3}:bv[2]` written at step 1 plays 3, 0, 3, 0, 1 from step 2 on, and
-     only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
-     the named ones included, `b_i` gives way at none: with `o2[t]:bv[2] = o1[t-1]:bv[2]` running,
-     the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
+     update sets: with `always ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])` running and
+     `o1[1] = 2`, the update `always ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])` written at step 1, whose
+     step 2 is step 4 of the run, plays 3, 0, 3, 0, 1 from step 2 on, and only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
+     the named ones included, `b_i` gives way at none: with
+     `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
@@ -6531,7 +6532,7 @@ The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
-reserved: a name that merely starts with one, such as `Ok`, `Above` or
+reserved: a name that merely starts with one, such as `Ok`, `Gate` or
 `alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
@@ -6887,6 +6888,9 @@ each read and typed as if it stood on a line of its own. A later command
 knows the definitions, streams and history entries of the earlier ones. It
 takes no type from a variable of another command: after
 `normalize x:bv[3] = 1.` the command `normalize x:bv[8] = 1` types its own `x`.
+A stream is no such variable: it keeps the type a command gave it to the end of
+the line, so `sat G o[t]:bv[1] = 0. sat G (o[t] != 0 && o[t] != 1)` answers `F`
+to the second command, and on a line of its own that command answers `T`.
 
 The Tau REPL provides a set of basic commands that allow you to obtain help,
 version information, exit the REPL and clear the screen. The syntax of
@@ -7651,10 +7655,11 @@ stream reads `q` as the variable `q`, and there `quit.` ends the run.
   their declarations. When the values of a run come through a pipe, one line
   each, the lines must stand in that order. An input that is read only under
   `[t > 0]` has no line for step 0, and one that is read in
-  `o1[t] = i1[t] || o2[t-1] = 1` has none for the step after an `o2 = 1`. An
-  input with a file of its own (`in file(<filename>)`) does not depend on the
-  order, but the file too is read only at the steps that ask: when that is from
-  step 1 on, its first line is the value at step 1.
+  `o1[t] = i1[t] || ([t > 0] && o2[t-1] = 1)` has none for the step after an
+  `o2 = 1`. An input with a file of its own (`in file(<filename>)`) does not
+  depend on the order. The first line of the file belongs to the first step that
+  reads the stream, and every step after it has a line of its own, also one that
+  does not read the stream: its line is skipped.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more

@@ -56,7 +56,7 @@ n ex l:Line (l.p:Point = 1:Point && l.p.a = 0)
 n x:Line != 0
 
 # A . with a letter right after it and no space before it is a member path, and
-# the . that ends a command has a space or the end of the line after it. The
+# the . that ends a command has a space on one side or ends the line. The
 # variable x is free: n keeps it, where sat would refuse it:
 
 n x.tag:bv[1] != 0
