@@ -85,6 +85,24 @@ inline bool is_program_set_stream_name(std::string_view name) {
 	return name.size() > 4 && name.starts_with("w_ps");
 }
 
+/// Whether @p name is an input of the universe of programs that a compiled
+/// value of type tau adds (program_set_compiled::universe_inputs):
+/// `w_ps_u<j>`, or `w_psup<n>__u<j>` in an update a run compiled
+/// (interpreter::update_specification). Every other hidden stream of such a
+/// value is an output, a prediction `w_ps<n>_d_<x>` among them, whatever the
+/// name of the input x it predicts.
+inline bool is_universe_input_name(std::string_view name) {
+	if (!name.starts_with("w_ps")) return false;
+	name.remove_prefix(4);
+	if (name.starts_with("up")) {
+		const size_t end = name.find('_');
+		if (end == std::string_view::npos || !is_numbered_stream_name(
+			name.substr(0, end), "up")) return false;
+		name.remove_prefix(end + 1);
+	}
+	return is_numbered_stream_name(name, "_u");
+}
+
 /// Whether @p name is a stream Tau makes for itself that a value it prints
 /// can name (`o__split<n>`, `o__chk<n>`): an ordinary output stream, which
 /// a user may name too (the file comment).
