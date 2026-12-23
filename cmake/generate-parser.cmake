@@ -8,7 +8,8 @@ cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 # each build directory keeps its own copy.
 #
 # `--header-only false` puts the grammar table in a .cpp compiled once, instead
-# of in the header where every including TU pays for it.
+# of in the header where every including TU pays for it, and
+# parser-tables.cmake moves the names, options and the grammar there too.
 function(generate_parser tgf_filename out_dir)
 	get_filename_component(_stem "${tgf_filename}" NAME_WE)
 	set(_header "${out_dir}/${_stem}_parser.generated.h")
@@ -21,7 +22,10 @@ function(generate_parser tgf_filename out_dir)
 			--header-only false --output-dir "${out_dir}"
 		COMMAND ${CMAKE_COMMAND} -DHEADER=${_header}
 			-P "${PROJECT_SOURCE_DIR}/cmake/sanitize-generated.cmake"
+		COMMAND ${CMAKE_COMMAND} -DHEADER=${_header} -DSOURCE=${_source}
+			-P "${PROJECT_SOURCE_DIR}/cmake/parser-tables.cmake"
 		DEPENDS ${TAU_TGF_DEPEND} "${tgf_filename}"
+			"${PROJECT_SOURCE_DIR}/cmake/parser-tables.cmake"
 		COMMENT "Generating parser from ${_stem}.tgf"
 		VERBATIM)
 
