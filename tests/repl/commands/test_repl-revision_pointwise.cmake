@@ -1033,6 +1033,19 @@ update_keeps_rule(beside_two_rules_of_the_same_input
 	4 "F\\nG (o1[t]:bv[2] = i2[t]:bv[2]) && G (o8[t]:bv[2] = i2[t]:bv[2])\\nF\\n1\\nF\\n1\\n"
 	"o1\\[2\\] := { 1 }[^~]*o8\\[2\\] := { 1 }[^~]*o9\\[2\\] := { 1 }[^~]*o1\\[3\\] := { 1 }[^~]*o8\\[3\\] := { 1 }[^~]*o9\\[3\\] := { 1 }"
 	"o[189]\\[[23]\\] := [023]")
+# The same over bv[1], and where the two rules read two inputs.
+foreach(_case "one_input:i2[t]" "two_inputs:i3[t]")
+	string(REPLACE ":" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _in)
+	string(REPLACE "i2[t]" "" _more "${_in}")
+	string(REPLACE "i3[t]" "1\\n" _more "${_more}")
+	update_keeps_rule(beside_two_rules_of_${_name}_over_one_bit
+		"G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0) && G(o8[t]:bv[1] = 0 || o9[t]:bv[1] = 1)"
+		4 "F\\nG (o1[t]:bv[1] = i2[t]:bv[1]) && G (o8[t]:bv[1] = ${_in}:bv[1])\\nF\\n1\\n${_more}F\\n1\\n${_more}"
+		"o1\\[2\\] := 1[^~]*o8\\[2\\] := 1[^~]*o9\\[2\\] := 1[^~]*o1\\[3\\] := 1[^~]*o8\\[3\\] := 1[^~]*o9\\[3\\] := 1"
+		"o[189]\\[[23]\\] := 0")
+endforeach()
 # The rule of o1 holds at every step and that of o2 from step 2 on: the guard
 # of the second stands around both, and an update of o2 leaves the first.
 update_keeps_rule(under_the_guard_of_a_read_back

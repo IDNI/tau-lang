@@ -57,7 +57,8 @@ normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would
 take the rule of `o8` with it. So can `o8 = i2` beside `i2 = 0 || o1 = 1`, written as
 `o8 = i2 && (o8 = 0 || o1 = 1)`, where no atom names both outputs but a clause does,
 and parts are made of clauses. So where a clause of the normal form names outputs of
-two parts, each part is normalized on its own (`normalizer_keeping_parts`). Making the
+two parts, each part is normalized on its own (`normalizer_keeping_parts`), in the
+value of `u` too. Making the
 normal form name the input instead was the other way. It is a rule about spelling that
 every later rewrite would have to keep, and it does not help where the common term is
 no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as

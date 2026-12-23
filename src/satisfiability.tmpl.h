@@ -5571,7 +5571,9 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				"not be decided", TAU_TO_STR(fm), std::move(v).report());
 		}
 	}
-	TAU_TRY_OR(tref normalized_fm, normalize_with_temp_simp<node>(fm),
+	// (a value of type tau can be an update, whose rules a revision takes one
+	// by one: two that share no output stay two)
+	TAU_TRY_OR(tref normalized_fm, normalizer_keeping_parts<node>(fm),
 		code::internal_error, "Normalization failed");
 	trefs clauses = {tau::_F()};
 	// Check satisfiability of each clause -- unit-wise where exact
