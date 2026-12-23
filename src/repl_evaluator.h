@@ -503,6 +503,9 @@ private:
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
+	/// @p text with its names marked for the parse (declared_names.h): the
+	/// streams and the definitions of the session, and those it states.
+	static std::string names_marked(const std::string& text);
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 

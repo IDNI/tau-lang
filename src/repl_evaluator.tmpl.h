@@ -2216,7 +2216,8 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	std::vector<written_type> written;
 	std::string option;
 	if (!cmd_text_.empty()) {
-		limited_reading text(cmd_text_);
+		const std::string marked = names_marked(cmd_text_);
+		limited_reading text(marked);
 		tau_parser::result parsed = parse_tau_text(text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		if (parsed.found)
@@ -3065,7 +3066,8 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	const auto loc = tau_parser::tree::get(text_of).get_location();
 	const std::string inner = src.substr(loc[0], loc[1] - loc[0]);
 	if (inner.find('%') == std::string::npos) return;
-	limited_reading text(inner);
+	const std::string marked = names_marked(inner);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .dynamic_ctx = &names });
 	if (!parsed.found) return; // the constant's parser reports it
@@ -3080,13 +3082,23 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
 }
 
+/** @internal @copydoc repl_evaluator::names_marked @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+	auto& defs = definitions<node>::instance();
+	return with_names_marked<node>(text, defs.get_io_context(),
+		defs.get_definition_heads());
+}
+
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const std::string& src, size_t start)
 {
-	limited_reading text(src);
+	const std::string marked = names_marked(src);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
@@ -3425,7 +3437,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		explicit planned_scope(bool on) { arith_planned_run = on; }
 		~planned_scope() { arith_planned_run = saved; }
 	} planned(run_mode_.has_value());
-	limited_reading text(filt, deadline_due(reading_deadline_));
+	const std::string marked = names_marked(filt);
+	limited_reading text(marked, deadline_due(reading_deadline_));
 	tau_parser::result result = parse_tau_text(text,
 		{ .start = tau::cli, .dynamic_ctx = &names });
 	// a line read past the time limit runs none of its commands
@@ -3437,8 +3450,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r;
 	}
 	if (!result.found) {
-		auto msg = result.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
+		auto msg = unmarked(result.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
 		// a command that ends too early waits for its next line, unless
 		// no line follows
 		if (whole_input_ || !result.parse_error.at_eof())
@@ -4454,6 +4467,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				std::min(time_limit_param, time_limit_max))))
 		: std::nullopt;
 	const std::string& filt = src;
+	const std::string marked = names_marked(filt);
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
 	// A command that is refused, when it is read, typed or run, or that
@@ -4462,7 +4476,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
-		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		filt_text.emplace(marked, deadline_due(reading_deadline_));
 		auto parsed = parse_tau_text(*filt_text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		// a line read past the limit is answered by make_cli, whose

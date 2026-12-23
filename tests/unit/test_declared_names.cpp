@@ -1,0 +1,126 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The marking of declared stream names that start like an operator
+// (src/declared_names.h): which words are marked, that every position stays, and
+// that the text comes back.
+
+#include "test_init.h"
+#include "declared_names.h"
+
+using namespace idni::tau_lang;
+
+namespace {
+
+// @p text marked, with ^ before each letter that has a mark.
+std::string shown(const std::string& text, const declared_name_set& before = {}) {
+	const std::string m = mark_declared_names(text,
+		[&](std::string_view n) { return before.contains(n); });
+	REQUIRE( m.size() == text.size() );
+	CHECK( unmarked(m) == text );
+	std::string out;
+	for (size_t i = 0; i < m.size(); ++i) {
+		if (m[i] != text[i]) out += '^';
+		out += text[i];
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("a declared name that starts like an operator is marked") {
+	CHECK( shown("G Hot[t] = 1", { "Hot" }) == "G ^Hot[t] = 1" );
+	CHECK( shown("GHot[t] = 1", { "Hot" }) == "G^Hot[t] = 1" );
+	CHECK( shown("GFHot[t-1] = Hot[0]", { "Hot" }) == "GF^Hot[t-1] = ^Hot[0]" );
+	CHECK( shown("G alwaysOn[t] = 1", { "alwaysOn" }) == "G ^alwaysOn[t] = 1" );
+	CHECK( shown("Ghot[t] = 1", { "Ghot", "hot" }) == "^Ghot[t] = 1" );
+}
+
+TEST_CASE("no other text is marked") {
+	for (const char* s : { "G Hot[t] = 1", "G H ot[t] = 1", "Glamp[t] = 1", "x[",
+		"[", ":= in", "", "f(x) := inner(x). Hot[t]" })
+			CHECK( shown(s, { "lamp", "x", "ot" }) == s );
+	CHECK( shown("G H ot[t] = 1", { "Hot" }) == "G H ot[t] = 1" );
+}
+
+TEST_CASE("the names the text declares itself") {
+	CHECK( shown("Hot:sbf := out console.\nG Hot[t] = 1")
+		== "Hot:sbf := out console.\nG ^Hot[t] = 1" );
+	CHECK( shown("a := in console. Sink:tau := out file(\"x\"). F Sink[t] = 1")
+		== "a := in console. Sink:tau := out file(\"x\"). F ^Sink[t] = 1" );
+	CHECK( declared_names_in("a:bv[8] := in console.\n  Hot := out console. "
+		"p(x) := x = 0. inner := y")
+		== declared_name_set{ "a", "Hot" } );
+}
+
+TEST_CASE("a stream named by an operator letter, beside a time constraint") {
+	CHECK( shown("G G[t] = 1 && G[t > 0] -> x = 1", { "G" })
+		== "G ^G[t] = 1 && G[t > 0] -> x = 1" );
+}
+
+namespace {
+
+// @p text marked for the definitions of @p before beside those it states.
+std::string called(const std::string& text, const std::string& before = "") {
+	names_before names;
+	names.add(before);
+	const std::string m = mark_names(text,
+		[](std::string_view) { return false; }, names);
+	REQUIRE( m.size() == text.size() );
+	CHECK( unmarked(m) == text );
+	std::string out;
+	for (size_t i = 0; i < m.size(); ++i) {
+		if (m[i] != text[i]) out += '^';
+		out += text[i];
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("a definition with the name of a builtin value is what its call means") {
+	CHECK( called("neg(x) := x = 0. neg(0) && T")
+		== "^neg(x) := x = 0. ^neg(0) && T" );
+	CHECK( called("sat neg({2}:bv[8]) && T", "neg(x:bv[8]) := x < {3}:bv[8].")
+		== "sat ^neg({2}:bv[8]) && T" );
+	CHECK( called("abs(x:bv[8]):bv[8] := x. abs((y)) + neg(y)")
+		== "^abs(x:bv[8]):bv[8] := x. ^abs((y)) + neg(y)" );
+	CHECK( called("rem[0](x, y) := x. rem[n](x, y) := y. rem(f(a, b), {1, 2})")
+		== "^rem[0](x, y) := x. ^rem[n](x, y) := y. ^rem(f(a, b), {1, 2})" );
+}
+
+TEST_CASE("and with another number of arguments or name it is not") {
+	for (const char* s : { "neg(x)", "neg(x, y) + xneg(x)", "neg()", "neg(",
+		"n neg(x)\nlamp := out console" }) CHECK( called(s, "") == s );
+	CHECK( called("neg(x, y) := x. neg(x)") == "^neg(x, y) := x. neg(x)" );
+	CHECK( called("negate(x) := x. neg(x)") == "negate(x) := x. neg(x)" );
+	CHECK( called("neg(x) = y:bv[8]. k(x) := x") == "neg(x) = y:bv[8]. k(x) := x" );
+}
+
+TEST_CASE("neither the text of a constant nor a comment is marked") {
+	CHECK( shown("{ G Hot[t] = 1 }:tau != 0 && G Hot[t] = 1", { "Hot" })
+		== "{ G Hot[t] = 1 }:tau != 0 && G ^Hot[t] = 1" );
+	CHECK( shown("# {\nG Hot[t] = 1 # Hot[t] }", { "Hot" })
+		== "# {\nG ^Hot[t] = 1 # Hot[t] }" );
+	CHECK( shown("{ { a } Hot[t] } Hot[t]", { "Hot" })
+		== "{ { a } Hot[t] } ^Hot[t]" );
+	CHECK( shown("{ Hot[t]", { "Hot" }) == "{ ^Hot[t]" );
+	CHECK( called("neg({2}:bv[8]) = { neg(x) }:tau", "neg(x) := x.")
+		== "^neg({2}:bv[8]) = { neg(x) }:tau" );
+	CHECK( called("# neg(x) := x\nneg(y)") == "# neg(x) := x\nneg(y)" );
+}
+
+TEST_CASE("a character that is a mark is none in the text itself") {
+	const std::string m = mark_declared_names("G \x03ot[t] = 1",
+		[](std::string_view) { return true; });
+	CHECK( m == "G \x7fot[t] = 1" );
+	CHECK( unmarked(m).find("Hot") == std::string::npos );
+}
+
+TEST_CASE("a definition whose name starts like an operator") {
+	CHECK( called("Fun(x) := x'. Fun(1) = 0") == "^Fun(x) := x'. ^Fun(1) = 0" );
+	CHECK( called("alwaysOn[0](x) := x. alwaysOn[n](x) := alwaysOn[n-1](x)")
+		== "^alwaysOn[0](x) := x. ^alwaysOn[n](x) := ^alwaysOn[n-1](x)" );
+	for (const char* s : { "Fun(1) = 0", "G(x = 0)", "F un(1) = 0" })
+		CHECK( called(s, "Fun(x, y) := x. un(x) := x.") == s );
+	CHECK( called("G(p(x)) && F(x = 0)", "G1(x) := x.") == "G(p(x)) && F(x = 0)" );
+}

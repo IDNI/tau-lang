@@ -1198,8 +1198,15 @@ foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
 		NO_TRACE)
 endforeach()
-# the names of tests are read as predicates, too
-foreach(_name isnan iszero signbit)
+# a predicate, too, beside a temporal operator, under one and in a definition
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits isnan iszero
+	signbit)
+	add_repl_test(definitions-own_predicate_named_${_name}_in_formulas
+		"valid ${_name}(x:sbf) := x = 0. p(x:sbf) := ${_name}(x). (${_name}(0:sbf) || F) && !${_name}(1:sbf) && (G ${_name}(0:sbf)) && p(0:sbf)"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|takes|gives" NO_TRACE)
+	add_repl_test(definitions-own_predicate_named_${_name}_alone
+		"n ${_name}(x:bv[8]) := x < {3}:bv[8]. ${_name}({2}:bv[8])"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|takes|gives" NO_TRACE)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
 		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
@@ -1269,7 +1276,7 @@ foreach(_name rem copysign feq flt fge)
 		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
 endforeach()
-foreach(_name feq flt fge)
+foreach(_name rem copysign feq flt fge)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
@@ -1282,6 +1289,13 @@ add_repl_test(definitions-own_function_named_fma
 add_repl_test(definitions-own_function_named_neg_in_terms
 	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
+add_multiline_repl_test(definitions-own_predicate_named_neg_on_its_own_line
+	"%1: T[\r\n].*%2: F[\r\n]"
+	STDIN "neg(x:sbf) := x = 0\\nsat neg(0:sbf) && (G o1[t]:sbf = 0)\\nsat neg(1:sbf) && (G o1[t]:sbf = 0)\\nq\\n"
+	FAIL_REGEX "rror|gives a value" REQUIRES ltlsynt)
+add_raw_repl_test(definitions-own_predicate_named_neg_in_a_file
+	"d=$(mktemp -d) && printf 'neg(x:sbf) := o1[0]:sbf = x.\\nneg(1) && (G o2[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 1" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
 # stated on a line of its own, for the commands after it
 add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
 	"%1: T[\r\n]"
@@ -1489,3 +1503,53 @@ add_repl_test(definitions-untyped_function_in_a_constant_at_two_types
 add_repl_test(definitions-untyped_function_in_a_constant_through_another
 	"k() := 1. h() := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+
+# In every place a definition can stand before the call: on the same line, on an
+# earlier one, in the command, in a file; for a function and for a predicate;
+# with the call alone and within a term or a formula. dim is the control.
+foreach(_name dim neg abs sqrt round bits)
+	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
+	set(_p "${_name}(x:sbf) := x = 0")
+	set(_t "definitions-own_name_in_every_place_${_name}")
+	add_repl_test(${_t}_function_same_line
+		"${_f}. n ${_name}({2}:bv[8])" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_repl_test(${_t}_function_same_line_in_a_term
+		"${_f}. valid T. n ${_name}({2}:bv[8]) + {1}:bv[8]" "%2: [{] 6 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_repl_test(${_t}_function_in_the_command
+		"n ${_f}. ${_name}({2}:bv[8])" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_multiline_repl_test(${_t}_function_earlier_line
+		"[[]1[]] ${_name}[(]x.*%1: [{] 5 [}]:bv.*%2: T[\r\n]"
+		STDIN "${_f}\\nn ${_name}({2}:bv[8])\\nn ${_name}({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+		FAIL_REGEX "rror|failed|%2: F")
+	add_repl_test(${_t}_predicate_same_line
+		"${_p}. n ${_name}(0:sbf)" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_predicate_same_line_in_a_formula
+		"${_p}. sat ${_name}(1:sbf) || (G o1[t]:sbf = 0) && ${_name}(1:sbf)" "%1: F[\r\n]"
+		FAIL_REGEX "%1: T|rror|failed" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(${_t}_predicate_in_the_command
+		"n ${_p}. ${_name}(0:sbf) && T" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_multiline_repl_test(${_t}_predicate_earlier_line
+		"%1: T[\r\n].*%2: F[\r\n]"
+		STDIN "${_p}\\nn ${_name}(0:sbf)\\nn ${_name}(1:sbf) && T\\nq\\n"
+		FAIL_REGEX "rror|failed")
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '${_f}.\\nq(x:bv[8]) := G o1[t]:bv[8] = ${_name}(x).\\nq({2}:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o1\\[0\\] := 5[\r\n]" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
+endforeach()
+
+# A function whose name starts like an operator is called in a term too, where it
+# is defined: `Fun(1) = 0` is no `F un(1) = 0`. dim is the control.
+foreach(_name dim Fun Gun Hash Op False Since Until alwaysOn onceMore)
+	set(_f "${_name}(x:sbf):sbf := x'")
+	set(_t "definitions-name_like_an_operator_${_name}")
+	add_repl_test(${_t}_same_line
+		"${_f}. sat ${_name}(1:sbf) = 0 && !(${_name}(0:sbf) = 0)" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE)
+	add_multiline_repl_test(${_t}_earlier_line
+		"%1: T[\r\n].*%2: 1"
+		STDIN "${_f}\\nn ${_name}(1:sbf) = 0\\nn ${_name}(0:sbf)\\nq\\n" FAIL_REGEX "%1: F|rror")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_f}. G o1[t]:sbf = ${_name}(0:sbf) && F o1[t]:sbf = 0" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror" NO_TRACE)
+	add_repl_test(${_t}_recurrence
+		"${_name}[0](x:sbf):sbf := x. ${_name}[n](x:sbf):sbf := ${_name}[n-1](x)'. n ${_name}[1](0:sbf) = 1"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE)
+endforeach()

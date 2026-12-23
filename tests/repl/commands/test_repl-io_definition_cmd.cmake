@@ -115,3 +115,81 @@ add_raw_repl_test(io_definition_cmd-undeclared_stream_exit_status
 	"^exit=1 .*undefined I/O stream s: declare its direction" NO_FAIL_REGEX)
 add_repl_test(io_definition_cmd-declared_stream_accepted
 	"s := out console. sat always (s[t] = 0)" "%[0-9]+: T")
+
+# A declared stream may have a name that starts like an operator, a letter or a
+# word: the declared name wins where no space follows the operator. lamp, which
+# starts like none, is the control.
+foreach(_name lamp Hot Fan Gate Oven Sink Tank Unit Water Rail alwaysOn sometimesUp
+	onceMore historically1 untilted since2 trigger1 release_it weak_untilX)
+	add_multiline_repl_test(io_definition-declared_name_${_name}
+		"%1: T[\r\n].*%2: F[\r\n].*${_name}\\[0\\] := 1[\r\n]"
+		STDIN "${_name}:sbf := out console\\nsat (F ${_name}[t] = 1) && (G(${_name}[t] = 1))\\nsat (F ${_name}[t] = 0) && G${_name}[t] = 1\\nrun 1 step G ${_name}[t] = 1\\nq\\n"
+		FAIL_REGEX "rror|undefined" REQUIRES ltlsynt)
+	add_raw_repl_test(io_definition-declared_name_${_name}_in_a_file
+		"d=$(mktemp -d) && printf '${_name}:sbf := out console.\\nvalve:sbf := out console.\\nG ${_name}[t] = 1 && F ${_name}[t] = valve[t].\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"${_name}\\[0\\] +:= 1[\r\n]" FAIL_REGEX "rror|undefined" REQUIRES hostfs ltlsynt)
+endforeach()
+# in a constant of type tau, a definition, an input and an update, printed and
+# read back, and in an error, whose place and text are those typed
+foreach(_out lamp Hot)
+	if(_out STREQUAL "Hot")
+		set(_in Oven)
+	else()
+		set(_in button)
+	endif()
+	string(LENGTH "sat G ${_out}[t] = =" _place)
+	add_multiline_repl_test(io_definition-declared_name_in_a_constant_${_out}
+		"%1: T[\r\n].*%2: F[\r\n]"
+		STDIN "${_out}:sbf := out console\\nsat { G ${_out}[t] = 1 }:tau != 0\\nsat { G ${_out}[t] = 1 }:tau & { F ${_out}[t] = 0 }:tau != 0\\nq\\n"
+		FAIL_REGEX "rror|undefined" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-declared_name_in_a_definition_${_out}
+		"${_out}\\[0\\] := 1[\r\n]"
+		STDIN "${_out}:sbf := out console\\nhold(x:sbf) := G ${_out}[t] = x\\nrun 1 step hold(1)\\nq\\n"
+		FAIL_REGEX "rror|undefined" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-declared_name_of_an_input_${_out}
+		"${_in}\\[0\\].*${_out}\\[0\\] +:= 1[\r\n]"
+		STDIN "${_in}:sbf := in console\\n${_out}:sbf := out console\\nrun 1 step G ${_out}[t] = ${_in}[t]\\n1\\nq\\n"
+		FAIL_REGEX "rror|undefined" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-declared_name_in_an_update_${_out}
+		"Updated specification.*${_out}\\[1\\] +:= 1[\r\n]"
+		STDIN "${_out}:sbf := out console\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG ${_out}[t] = 1\\nF\\nq\\nq\\n"
+		FAIL_REGEX "undefined|no update was performed" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-declared_name_printed_is_read_back_${_out}
+		"always ${_out}\\[t\\].*%2: T[\r\n]"
+		STDIN "${_out}:sbf := out console\\nn G ${_out}[t] = 1\\nvalid %1 <-> (G ${_out}[t] = 1)\\nq\\n"
+		FAIL_REGEX "rror|undefined|%2: F" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-operator_with_a_space_beside_${_out}
+		"%1: T[\r\n]"
+		STDIN "${_out}:sbf := out console\\not:sbf := out console\\nsat (G H ot[t] = 1) && (G ${_out}[t] = 0)\\nq\\n"
+		FAIL_REGEX "rror|undefined|%1: F" REQUIRES ltlsynt)
+	add_multiline_repl_test(io_definition-error_after_a_declared_name_${_out}
+		"Unexpected '=' at 1:${_place} [(]${_place}[)]: sat G ${_out}\\[t\\] = ="
+		STDIN "${_out}:sbf := out console\\nsat G ${_out}[t] = = 1\\nq\\n"
+		FAIL_REGEX "%1:")
+endforeach()
+# where no such name is declared the operator needs no space
+add_repl_test(io_definition-operator_without_a_space
+	"sat Go1[t]:sbf = 1 && Fo1[t]:sbf = 0" "%1: F" FAIL_REGEX "rror|%1: T" NO_TRACE)
+# a stream named by the operator letter alone, beside a time constraint
+add_multiline_repl_test(io_definition-declared_name_is_an_operator_letter
+	"%1: T[\r\n].*%2: F[\r\n]"
+	STDIN "G:sbf := out console\\nsat (G G[t] = 1) && G([t > 0] -> G[0] = 1)\\nsat (G G[t] = 1) && G[1] = 0\\nq\\n"
+	FAIL_REGEX "rror|undefined|%1: F" REQUIRES ltlsynt)
+
+# A stream declared without a type that an update reads first has the update's
+# type from there on: the input is asked for and the output is played once.
+foreach(_type "" ":bv[1]")
+	if(_type STREQUAL "")
+		set(_n untyped)
+	else()
+		set(_n typed)
+	endif()
+	add_multiline_repl_test(io_definition-${_n}_input_of_an_update
+		"sensor\\[1\\] : bv\\[1\\].*valve\\[1\\] +:= 1.*valve\\[2\\] +:= 0"
+		STDIN "sensor${_type} := in console\\nvalve${_type} := out console\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)\\nG valve[t]:bv[1] = sensor[t]:bv[1]\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "failed to find the type|untyped" REQUIRES ltlsynt bv)
+	add_multiline_repl_test(io_definition-${_n}_output_of_an_update
+		"valve\\[1\\] +:= 1[\r\n]"
+		STDIN "valve${_type} := out console\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)\\nG valve[t]:bv[1] = 1\\nF\\nq\\nq\\n"
+		FAIL_REGEX "failed to find the type|valve\\[1\\][^\n]*\n+valve\\[1\\]" REQUIRES ltlsynt bv)
+endforeach()

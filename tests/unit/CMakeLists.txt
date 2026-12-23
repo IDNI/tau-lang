@@ -45,6 +45,7 @@ set(TESTS
 	adt_parsing
 	adt_types
 	adt_wire_parsing
+	declared_names
 	early_time
 	base_ba_dispatcher
 	bv_ba_hooks

@@ -742,3 +742,22 @@ help_arg               => rounding_sym.
 # text spells it like a call of a definition, `f(x)`; the tree holds it as a node
 # of its own below bf_ref, so that nothing takes it for one.
 unreachable            => application.
+
+# Names that the text or the session gives to its own things and the grammar
+# reads otherwise: a declared stream that starts like an operator, `Hot` in
+# `G Hot[t] = 1`, and a definition with the name of a builtin operation on
+# numbers, `neg(x) := x = 0`. The first letter of such a name is replaced by a mark
+# before the parse, so that it is read as the name only (src/declared_names.h,
+# which lists the letters in the order of these marks). They stand in the two
+# rules themselves, since the characters of any other nonterminal are trimmed. No
+# text holds them.
+io_var_name            => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
+                           | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x18' | '\x19' | '\x1a')
+                          (alnum | '_')*.
+sym                    => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
+                           | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x18' | '\x19' | '\x1a')
+                          (alnum | '_')*.

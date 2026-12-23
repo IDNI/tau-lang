@@ -1263,6 +1263,11 @@ realizable G (o1[t] = i1[t+1]).
 
 Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input), whatever its name; a stream with no declaration takes its direction from its name: `this` and a name starting with a lower-case `i` are inputs, `u` and a name starting with a lower-case `o` are outputs, and any other undeclared name, such as `x1` or `O1`, is refused (see [Streams](#streams)).
 
+Any other name can be used once it is declared, as `lamp:sbf := out console`. It
+may start like an operator: where `Hot` is declared, `G Hot[t] = 1`, and `GHot[t] = 1`
+too, reads the stream `Hot`, and `G H ot[t] = 1`, with a space after the `H`, is the
+operator `H` over the stream `ot`.
+
 #### Finite traces (LTLf)
 
 `ltl-semantics finite` reads a temporal specification over finite traces, as
@@ -6572,19 +6577,17 @@ builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
 call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
 user-defined function of the same name. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
-[Floating point](#floating-point), are not reserved: a function you define with
-such a name and as many arguments as the call has is what the call means, as in
-`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
-predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
-give it another name.
+[Floating point](#floating-point), are not reserved: a function or a predicate you
+define with such a name and as many arguments as the call has is what the call
+means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
-`alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
-exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
-name that starts with none of these words.
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it, in a term too, as
+`Ok(1) = 0`, where a function `Ok` is defined. In the same way `Ok[t]` is the
+stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
