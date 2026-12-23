@@ -9,6 +9,7 @@
 
 #include "test_init.h"
 #include "tau.h"
+#include "boolean_algebras/str/str_ba.h"
 #define TAU_FIXTURE_TAU_SBF
 #include "fixture_packs.h"
 
@@ -19,9 +20,9 @@ namespace idni::tau_lang {
 using mini_node = node<tau_ba<sbf_ba>, sbf_ba>;
 // The order is that of the default pack, whose engine the libraries hold; with
 // another one this file would compile the whole engine for itself.
-using conv_node = node<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
+using conv_node = node<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>;
 using conv_dispatcher =
-	base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
+	base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>;
 // The same algebras in another order, for what follows the order of a pack.
 using reordered_dispatcher =
 	base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, hsb, nlang_ba, bv>, sbf_ba, qint, qlt, hsb, nlang_ba, bv>;
@@ -29,7 +30,7 @@ using reordered_dispatcher =
 static_assert(assert_pack_descriptors_complete<conv_node>(),
 	"a converted BA's descriptor is incomplete");
 
-template struct base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
+template struct base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>;
 template result<typename conv_node::constant_with_type>
 ba_constants<conv_node>::get(const std::string&, tref, const std::string);
 
@@ -85,6 +86,14 @@ TEST_SUITE("generic dispatcher over the converted-BA pack") {
 		CHECK( conv_dispatcher::zero(t).value() == "nothing" );
 	}
 
+	TEST_CASE("one/zero route to the str descriptor's literals") {
+		tref t = ba_type_tree<str_ba, conv_node>();
+		REQUIRE(t != nullptr);
+		// the typed 1 and 0 of str are its first two strings
+		CHECK( conv_dispatcher::one(t).value() == "#x00" );
+		CHECK( conv_dispatcher::zero(t).value() == "\"\"" );
+	}
+
 	TEST_CASE("bv is the one parameterized type: subtype round-trips") {
 		tref t8  = ba_descriptor<bv, conv_node>::type_tree_for(8);
 		tref t16 = ba_descriptor<bv, conv_node>::type_tree_for(16);
@@ -138,7 +147,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 
 	TEST_CASE("bv, sbf, qint, qlt, hsb, nlang, tau") {
 		using N = conv_node;
-		using tau_t = tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>;
+		using tau_t = tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>;
 		static_assert(ba_has_solve<N, bv>);
 		static_assert(!ba_has_solve<N, sbf_ba> && !ba_has_solve<N, qlt>);
 		static_assert(ba_has_can_solve<N, bv> && ba_has_sat_status<N, bv>);
@@ -189,6 +198,34 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_splitter<N, qlt> && !ba_has_splitter<N, bv>);
 		static_assert(!ba_two_element_v<N, bv> && !ba_two_element_v<N, qlt>);
 		CHECK(true);
+	}
+
+	TEST_CASE("str is points without an order") {
+		using N = conv_node;
+		static_assert(ba_has_fresh_point<N, str_ba>);
+		static_assert(!ba_has_fresh_point<N, qlt> && !ba_has_fresh_point<N, bv>);
+		static_assert(!ba_has_dense_order<N, str_ba>);
+		static_assert(!ba_has_order_is_total<N, str_ba>);
+		static_assert(ba_has_omcat_qe<N, str_ba>
+			&& ba_has_omcat_qe_residual<N, str_ba>);
+		static_assert(ba_has_term_is_domain_element<N, str_ba>);
+		static_assert(ba_has_zero_constant<N, str_ba>);
+		static_assert(ba_has_codegen_witness<N, str_ba>
+			&& ba_has_codegen_constant_expr<N, str_ba>);
+		static_assert(!ba_can_host_bool_v<N, str_ba>);
+		const size_t str = ba_type_id<str_ba, N>();
+		const size_t order = ba_type_id<qlt, N>();
+		CHECK( pack_type_is_equality_only<N>(str) );
+		CHECK_FALSE( pack_type_is_equality_only<N>(order) );
+		CHECK( pack_type_is_non_aba_omcat<N>(str) );
+		CHECK_FALSE( pack_type_is_dense_order<N>(str) );
+		tref a = pack_fresh_point<N>(str, {});
+		tref b = pack_fresh_point<N>(str, { a });
+		REQUIRE( a != nullptr );
+		REQUIRE( b != nullptr );
+		CHECK( tree<N>::get(a).to_str() == "{ \"\" }:str" );
+		CHECK( tree<N>::get(b).to_str() == "{ #x00 }:str" );
+		CHECK( pack_fresh_point<N>(order, {}) == nullptr );
 	}
 
 	TEST_CASE("a type that is no BA declares nothing") {

@@ -319,6 +319,24 @@ bool order_is_total(tref a, tref b) {
 	return pack_order_is_total<node>(type, a, b);
 }
 
+/** @internal @copydoc equality_points @endinternal */
+template <NodeType node>
+trefs equality_points(size_t ba_type, const trefs& fms) {
+	using tau = tree<node>;
+	trefs points{ pack_fresh_point<node>(ba_type, {}) };
+	points.push_back(pack_fresh_point<node>(ba_type, points));
+	for (tref fm : fms)
+		for (tref c : tau::get(fm).select_all(is<node, tau::ba_constant>)) {
+			if (tau::get(c).get_ba_type() != ba_type) continue;
+			tref p = tau::get(tau::bf, c);
+			if (std::ranges::none_of(points, [&](tref q) {
+				return tau::subtree_equals(p, q); }))
+					points.push_back(p);
+		}
+	points.push_back(pack_fresh_point<node>(ba_type, points));
+	return points;
+}
+
 /** @internal @copydoc is_atomic_fm @endinternal */
 // True if n is a wff whose child is a comparison (=, !=, <, <=, >, >= or a
 // negated order). bf_interval and wff_ref are deliberately excluded as they

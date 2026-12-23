@@ -2095,7 +2095,7 @@ static size_t finite_value_count(size_t tid) {
 	return size_t{ 1 } << width;
 }
 
-// A point of a cell of a dense order, with the formula over a constant that
+// A point of a cell of a type of points, with the formula over a constant that
 // says the constant is in that cell; `gap` when the cell is no single point.
 template <typename node>
 struct dense_order_cell {
@@ -2104,7 +2104,7 @@ struct dense_order_cell {
 	bool gap = false;
 };
 
-// A constant of a dense order given a point of a gap: the cells of the
+// A constant of a type of points given a point of a gap: the cells of the
 // constants after it are cut by that point, which stands for the constant.
 template <typename node>
 struct dense_order_placed {
@@ -2122,6 +2122,8 @@ struct dense_order_placed {
 // same set of programs up to an automorphism of the order that fixes every
 // end, so one point decides the cell. Nullopt when the points cannot be
 // listed or ordered (a named end: the position of another constant).
+// A type that only equality compares has a cell for each point the literals
+// name and one for all the others (equality_points).
 template <typename node>
 static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 	const program_set_expr<node>& expr, const program_set_parameter<node>& p,
@@ -2129,6 +2131,29 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 {
 	using tau = tree<node>;
 	using expr_t = program_set_expr<node>;
+	if (pack_type_is_equality_only<node>(p.type)) {
+		trefs specs;
+		auto add = [&](const auto& self, const expr_t& e) -> void {
+			if (e.op == expr_t::kind::literal) specs.push_back(e.spec);
+			for (const auto& a : e.args) self(self, a);
+		};
+		add(add, expr);
+		const trefs points = equality_points<node>(p.type, specs);
+		std::vector<dense_order_cell<node>> cells;
+		tref other = tau::_T();
+		for (tref x : points) {
+			if (x == points.back()) break;
+			tref name = x;
+			for (const auto& q : placed)
+				if (q.type == p.type && tau::subtree_equals(q.value, x))
+					name = q.constant;
+			cells.push_back({ x, tau::build_bf_eq(p.constant, name), false });
+			other = tau::build_wff_and(other,
+				tau::build_bf_neq(p.constant, name));
+		}
+		cells.push_back({ points.back(), other, true });
+		return cells;
+	}
 	tref zero = pack_zero_constant<node>(p.type);
 	if (!zero) return std::nullopt;
 	tref ends;
@@ -2263,7 +2288,8 @@ result<std::optional<tref>> empty_at_values(
 	bool rest = false;
 	for (const auto& p : program_set_parameters<node>(expr))
 		if (finite_value_count<node>(p.type)
-			|| pack_type_is_dense_order<node>(p.type))
+			|| pack_type_is_dense_order<node>(p.type)
+			|| pack_type_is_equality_only<node>(p.type))
 				params.push_back(p);
 		else if (rigid_rest) rest = true;
 		else return r.with_value(std::nullopt);
@@ -2563,8 +2589,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			if (cond.value()) return r.with_value(done(*cond.value()));
 			// the routes below hold no qlt constant rigid
 			if (omcat) return unsupported_error(
-				"its qlt constant is read at one value of each of its "
-				"order types, and these are not listed, or at one of them "
+				"its constant of a type of points (qlt, str) is read at "
+				"one value of each of its types over the other constants, "
+				"and these are not listed, or at one of them "
 				"a constant of another type of infinitely many values "
 				"gets no exact condition");
 		}

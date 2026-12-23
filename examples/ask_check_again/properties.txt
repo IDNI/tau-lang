@@ -1,0 +1,23 @@
+# What must be true of agent.tau, and two statements that must not be. Each line
+# is a name, the answer (T or F) and a formula: `valid (agent) -> (formula)`.
+# check.py asks Tau for each; the answers hold for whatever the model replies.
+#
+# nothing is shown that the checker did not pass, but the apology
+gate   T always (shown[t] = 0 || (answer[t] = reply[t] && passed[t] = 1) || answer[t] = { "sorry" }:str)
+# a prompt is filled from the task and from the reply of this step only
+about  T always (about[t] = { "" }:str || about[t] = task[t] || ([t > 0] && about[t] = kept[t-1]))
+instead T always (instead[t] = { "" }:str || instead[t] = reply[t])
+# what can be asked is a list of two templates
+asked  T always (send[t] = { "" }:str || send[t] = { "ask" }:str || send[t] = { "again" }:str)
+# no fourth prompt for one task
+stops  T always (([t > 0] && tries[t-1] = { 3 }:bv[2] && arrives[t] = 0) -> send[t] = { "" }:str)
+# a prompt goes out exactly while a task is open
+open   T always (send[t] = { "" }:str <-> tries[t] = 0)
+# the task kept changes only when a new one arrives
+kept   T always (([t > 0] && arrives[t] = 0) -> kept[t] = kept[t-1])
+# three steps without a new task close the open one
+ends   T always (([t > 2] && arrives[t] = 0 && arrives[t-1] = 0 && arrives[t-2] = 0) -> tries[t] = 0)
+# false: every task gets a reply that passed
+always F always (shown[t] = 0 || passed[t] = 1)
+# false: nothing is ever shown
+never  F always (shown[t] = 0)

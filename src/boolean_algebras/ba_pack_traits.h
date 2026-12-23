@@ -1332,6 +1332,33 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
 		}).value_or(false);
 }
 
+/**
+ * @brief `true` when the values of @p ba_type are points that only `=` and
+ * `!=` compare: no Boolean operation, no order (see ba_has_fresh_point).
+ */
+template <typename Node>
+bool pack_type_is_equality_only(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_has_fresh_point<Node, BA>;
+		}).value_or(false);
+}
+
+/**
+ * @brief The least point of the equality-only type @p ba_type that differs
+ * from each constant of @p used; nullptr when one of them is no constant of
+ * the type or the type is not such a type (see ba_has_fresh_point).
+ */
+template <typename Node>
+tref pack_fresh_point(size_t ba_type, const std::vector<tref>& used) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_fresh_point<Node, BA>)
+				return ba_descriptor<BA, Node>::fresh_point(ba_type, used);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
 /// @brief @p BA's descriptor reads a bare `0` or `1` of one of its types as
 /// one of its points: `bare_end_point(ba_type, one)`. A named concept, for
 /// the reason of ba_has_undecided_hint.

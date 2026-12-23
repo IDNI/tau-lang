@@ -476,7 +476,7 @@ for w, is_cg, text in entries:
 	# TAU_PACK_NODE, so that a fixture pack can reuse the list
 	rest = text.replace(PACK, "")
 	any_pack = PACK in text and not re.search(
-		r"\bnode<|tau_ba<|cvc5::|\b(?:sbf_ba|qint|qlt|nlang_ba|hsb|Bool)\b", rest)
+		r"\bnode<|tau_ba<|cvc5::|\b(?:sbf_ba|qint|qlt|nlang_ba|hsb|str_ba|Bool)\b", rest)
 	if any_pack: text = text.replace(PACK, "TAU_PACK_NODE")
 	kind = ("_CG" if is_cg or text in known_cg else "_FULL" if text in known_full
 		else "" if any_pack else "_ONE")

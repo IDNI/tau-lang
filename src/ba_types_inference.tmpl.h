@@ -684,15 +684,31 @@ std::variant<tref, inference_error, parse_error> update_arith_symbol(tref n,
 	return inference_error{n, untyped_type_id<node>(), t};
 }
 
-// The first use, in @p n, of a Boolean operator (&, |, ', ^, fex, fall) or of a bare
-// 0 or 1 in a term whose type is a non-aba omega-categorical order (qlt),
-// paired with whether it is a bare 0 or 1; nullopt when there is none. A
-// bare 0 or 1 that the type reads as one of its points (pack_bare_end_point)
-// is replaced in @p n by that point instead.
-template<NodeType node>
-std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
+// What a term or a comparison of a point type may not hold.
+enum class point_misuse {
+	end,       // a bare 0 or 1
+	operation, // a Boolean operator (&, |, ', ^, fex, fall)
+	order      // an order comparison of points that have no order
+};
+
+// Whether node type @p nt is an order comparison of terms.
+template <NodeType node>
+bool is_order_comparison_nt(size_t nt) {
 	using tau = tree<node>;
-	std::optional<std::pair<tref, bool>> bad;
+	return nt == tau::bf_lt || nt == tau::bf_nlt || nt == tau::bf_lteq
+		|| nt == tau::bf_nlteq || nt == tau::bf_gt || nt == tau::bf_ngt
+		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
+		|| nt == tau::bf_interval;
+}
+
+// The first part of @p n that a point type, one that is no Boolean algebra
+// (qlt, str), does not have, and what is wrong with it; nullopt when there is
+// none. A bare 0 or 1 that the type reads as one of its points
+// (pack_bare_end_point) is replaced in @p n by that point instead.
+template<NodeType node>
+std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
+	using tau = tree<node>;
+	std::optional<std::pair<tref, point_misuse>> bad;
 	subtree_map<node, tref> points;
 	auto visit = [&](tref x) {
 		if (bad) return false;
@@ -700,6 +716,12 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 		const bool end = t.is(tau::bf_t) || t.is(tau::bf_f);
 		// a Boolean-function quantifier is a join (fex) or a meet (fall)
 		const bool fq = t.is(tau::bf_fex) || t.is(tau::bf_fall);
+		if (is_order_comparison_nt<node>(t.value.nt)) {
+			if (!pack_type_is_equality_only<node>(find_ba_type<node>(x)))
+				return true;
+			bad = std::pair{ x, point_misuse::order };
+			return false;
+		}
 		if (!end && !fq && !t.is(tau::bf_and) && !t.is(tau::bf_or)
 			&& !t.is(tau::bf_xor) && !t.is(tau::bf_neg)) return true;
 		const size_t type = fq ? find_ba_type<node>(x) : t.get_ba_type();
@@ -712,7 +734,8 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 				return true;
 			}
 		}
-		bad = std::pair<tref, bool>{ x, end };
+		bad = std::pair{ x, end ? point_misuse::end
+			: point_misuse::operation };
 		return false;
 	};
 	pre_order<node>(n).visit(visit);
@@ -803,17 +826,20 @@ tref constants_as_symbols(tref n) {
 	return rewriter::replace<node>(n, symbols);
 }
 
-// The refusal of point_type_misuse: a bare 0 or 1 (@p bare), or a Boolean
-// operator, in a term of the point type named @p type_name.
+// The refusal of point_type_misuse in the point type named @p type_name,
+// whose values have no order when @p equality_only.
 inline std::string point_type_misuse_message(const std::string& type_name,
-	bool bare)
+	point_misuse what, bool equality_only)
 {
-	return bare
-		? "A bare 0 or 1 is not a value of the type " + type_name + "."
-		: "The type " + type_name + " is not a Boolean algebra: its "
-			"values are points, and &, |, ', ^, fex and fall do not "
-			"apply to them. Compare points with =, !=, <, <=, > "
-			"and >=.";
+	if (what == point_misuse::end)
+		return "A bare 0 or 1 is not a value of the type " + type_name + ".";
+	if (what == point_misuse::order)
+		return "The values of the type " + type_name + " have no order: "
+			"compare them with = and != only.";
+	return "The type " + type_name + " is not a Boolean algebra: its "
+		"values are points, and &, |, ', ^, fex and fall do not "
+		"apply to them. Compare points with " + (equality_only
+			? "= and !=." : "=, !=, <, <=, > and >=.");
 }
 
 // Hoists the reference's type onto its bf_ref wrapper: takes the first
@@ -4926,7 +4952,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto type_nm = ba_types<node>::name(find_ba_type<node>(bad->first));
 		const std::string nm = type_nm.has_value() ? type_nm.value()
 			: std::string("INVALID");
-		const std::string msg = point_type_misuse_message(nm, bad->second);
+		const std::string msg = point_type_misuse_message(nm, bad->second,
+			pack_type_is_equality_only<node>(
+				find_ba_type<node>(bad->first)));
 		if (options.diagnostics)
 			options.diagnostics->error(code::type_error, msg,
 				{{label::value, truncate_for_message(

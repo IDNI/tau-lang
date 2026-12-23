@@ -375,7 +375,9 @@ constraint =>
 # does (parse_tau, tau_brace_body.h), placed at the outer brace.
 ba_constant            => '{' space* (capture | source) space* '}' [ typed ].
 source                 => src_c [ (src_c | space)* src_c ].
-src_c                  => alnum | punct & ~'{' & ~'}' | '{' (src_c | space)* '}'.
+# a source with a quote in it is read by the rules at the end
+src_c                  => alnum | punct & ~'{' & ~'}' & ~'"'
+                        | '{' (src_c | space)* '}'.
 
 # variables, io variables and and uninterpreted constants
 variable               => (uconst | io_var | var_name) [ member_path ] [ typed ].
@@ -737,3 +739,25 @@ rounding_to            => "even":rounding_even | "away":rounding_away
                         | "up":rounding_up | "down":rounding_down
                         | "zero":rounding_zero.
 help_arg               => rounding_sym.
+
+# Quotes in the source of a constant. They stand last for the same reason.
+# A source, or a brace group in it, that begins with a quote begins with a
+# quoted text, a quote in it written twice, and a brace or a # there is text
+# ({ "a}b" }:str). It ends on its line. Any other quote is a character like the
+# others, also a lone one ({ 5" pipe }:nlang), and hides no brace, so two
+# constants on a line with one quote each stay two. A source these rules accept
+# ends where brace_group_end (tau_brace_body.h) ends it.
+source                 => src_c (src_c | space)* src_quote
+                           [ (src_char | space)* src_char ]
+                        | src_text [ (src_c | space) (src_char | space)* src_char
+                           | src_c ].
+src_c                  => '{' space* src_c (src_c | space)* src_quote
+                           (src_char | space)* '}'
+                        | '{' space* src_text
+                           [ (src_c | space) (src_char | space)* ] '}'.
+src_quote              => '"'.
+src_char               => src_c | src_quote.
+src_text               => src_quoted src_quoted*.
+src_quoted             => '"' (any & ~(cntrl & ~'\t') & ~'"')* '"'.
+
+@inline any, src_quote, src_char, src_text, src_quoted.

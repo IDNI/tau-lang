@@ -161,7 +161,7 @@ when neither decides.
 
 Declare `non_aba_omcat = true` only for a theory whose variables denote
 points of an ω-categorical structure rather than elements of a Boolean
-algebra, its constants being such points too (qlt). The type check then
+algebra, its constants being such points too (qlt, str). The type check then
 refuses `&`, `|`, `'` and `^` on terms of your type, and replaces a bare `0`
 or `1` by the point your `bare_end_point(ba_type, one)` returns, or refuses
 it when you return `nullptr` or have no such member. Core then hands every
@@ -172,6 +172,10 @@ binder when both decline: no Boolean-algebra law reaches it, since
 and both `solve` and the substitution heuristics put a variable of your type
 equal to a term only when the term is a point: another variable, or a
 constant your `dense_order_compare` orders against itself.
+When only `=` and `!=` tell the points apart, declare `fresh_point` instead of
+an order (str): the type check then refuses the order comparisons as well,
+`solve` refuses `--min` and `--max`, and the data game gives each point the
+comparisons name a code of its own.
 A comparison your `order_is_total` (below) does not call total is not read
 with the laws of a total order: `a >= b` stays `b <= a` rather than
 `!(a < b)`, and `a <= a` is left to your hooks.
@@ -250,6 +254,7 @@ need solver types, which sit beside their single consumer:
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when simplification leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Anti-prenexing then asks such a formula of constants alone as a whole at the end of its run and replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `constant_atoms(c)` | that your constants are Boolean functions of named atoms, and the atoms of the constant `c`, each as a constant of the type, in your canonical order of atoms; `nullopt` for a node that is no constant of yours. A run reads the least value of an uninterpreted constant over these atoms instead of over the constants themselves (sbf declares it) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
+| `fresh_point(ba_type, used)` | that the type has infinitely many values which only `=` and `!=` tell apart, and the least value that is none of the constants `used`, by an order of your choice in which every value has finitely many below it; `nullptr` when one of `used` is no constant of the type. The typed 0 must denote the point given for no constant and the typed 1 the one given for that. The data game codes such streams by which of their values are equal and which are points the comparisons name (str declares it) | owner |
 | `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or an exact constant of one point) | owner; `true` when no BA owns the type or the owner does not declare it |
 | `order_is_total(ba_type, a, b)` | that the type's `<` is a total order between the terms `a` and `b`. Core then reads their comparison with the laws of a total order: `a <= b` is `!(b < a)`, `a <= a` holds, and anti-prenexing spells every comparison between them as `<` under at most one `!`. Absent means no, as for the lattice order of a Boolean algebra (bv declares it for any two terms, qlt for two points) | owner; `false` when no BA owns the type or the owner does not declare it |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |

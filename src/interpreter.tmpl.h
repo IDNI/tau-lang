@@ -2675,7 +2675,22 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				if (*ok) { value = p; break; }
 			}
 		} else if (*zero_meets) value = zero;
-		else {
+		else if (pack_type_is_equality_only<node>(tid)) {
+			// the least point with which the condition stays satisfiable,
+			// the constants after it still free: a point no constant of the
+			// condition names does as well as any other such point, and the
+			// least of them is listed
+			trefs points = equality_points<node>(tid, { cur });
+			std::ranges::stable_sort(points, [](tref a, tref b) {
+				return atomless_value_order<node>(
+					tau::get(a)[0].get_ba_constant(),
+					tau::get(b)[0].get_ba_constant()) < 0; });
+			for (tref p : points) {
+				auto ok = sat(with(cur, c, p));
+				if (!ok) return undecided(c);
+				if (*ok) { value = p; break; }
+			}
+		} else {
 			// no order of the type's own. A value the solver gives is
 			// taken first when cur leaves c no other: then it is the only
 			// value that meets cur, so the least. Otherwise the first
@@ -4364,6 +4379,282 @@ result<std::optional<solution<node>>> solve_preferring(tref fm,
 	return r.with_value(std::move(sol));
 }
 
+// What the comparisons of a specification say about the streams and constants
+// of its equality-only types, from which the outputs of such a type are chosen
+// (docs/design/strings.md, "Which string a program gives";
+// code_strategy::pick_outputs is the rule in a game).
+template <NodeType node>
+struct compared_points {
+	struct term {
+		std::string name;
+		size_t tid = 0;
+		bool input = false;
+		htref constant;            // a constant, a bf; null for a stream
+		int_t reach = 0;           // the deepest step back it is read at
+		std::set<int_t, std::greater<int_t>> fixed;    // fixed steps read
+		// the first of the terms it is compared with, directly or
+		// through others
+		size_t tie = 0;
+	};
+	std::vector<htrefs> of;        // the parts of the specification read
+	std::vector<term> terms;       // the shorter name first
+	// the points named, the least first, each with the `tie` of a term it
+	// is compared with
+	std::vector<std::pair<size_t, htref>> named;
+};
+
+// An output of an equality-only type at the step played.
+template <NodeType node>
+struct open_point {
+	tref out = nullptr;    // a bf
+	size_t tid = 0;
+	// The points beside it, in the order copies are taken in: the ones the
+	// specification names and the values at hand of the constants and the
+	// streams it is tied to (compared_points::term::tie).
+	trefs beside;
+	// every point of the type that is named or at hand
+	trefs held;
+	// the outputs of the type chosen before it, each with whether it is tied
+	std::vector<std::pair<tref, bool>> before;
+	// the last part of the step that reads it, -1 for none
+	int last = -1;
+};
+
+// The value @p x of the equality-only type @p tid as a constant, the typed 0
+// and 1 as the points they stand for; nullptr for a term that is no constant.
+template <NodeType node>
+tref point_as_constant(size_t tid, tref x) {
+	using tau = tree<node>;
+	const auto& t = tau::get(x);
+	tref zero = pack_fresh_point<node>(tid, {});
+	if (t.equals_0()) return zero;
+	if (t.equals_1()) return pack_fresh_point<node>(tid, { zero });
+	return t.has_child() && t[0].is_ba_constant() ? x : nullptr;
+}
+
+template <NodeType node>
+bool compares_points(tref n) {
+	return is_aba_comparison<node>(n)
+		&& pack_type_is_equality_only<node>(find_ba_type<node>(n));
+}
+
+template <NodeType node>
+compared_points<node> read_compared_points(const std::vector<htrefs>& parts) {
+	using tau = tree<node>;
+	compared_points<node> c;
+	c.of = parts;
+	using key = std::tuple<size_t, std::string, size_t>;
+	auto less = [](const auto& a, const auto& b) {
+		return atomless_value_order<node>(
+			tau::get(a.second->get())[0].get_ba_constant(),
+			tau::get(b.second->get())[0].get_ba_constant()) < 0; };
+	std::map<key, typename compared_points<node>::term> terms;
+	std::vector<std::vector<key>> together;   // the terms of a comparison
+	std::vector<std::pair<key, htref>> named;
+	for (const htrefs& part : parts) for (const htref& fm : part)
+		for (tref n : tau::get(fm->get()).select_top(compares_points<node>)) {
+			const size_t tid = find_ba_type<node>(n);
+			auto& of = together.emplace_back();
+			for (tref v : tau::get(n).select_top(is<node, tau::variable>)) {
+				const bool stream = tau::get(v).child_is(tau::io_var);
+				const std::string name = stream
+					? get_var_name<node>(v) : TAU_TO_STR(v);
+				of.emplace_back(name.size(), name, tid);
+				auto& x = terms[of.back()];
+				x.name = name;
+				x.tid = tid;
+				if (!stream) x.constant = tau::geth(tau::get(tau::bf, v));
+				else if (is_io_initial<node>(v))
+					x.fixed.insert(get_io_time_point<node>(v));
+				else x.reach = std::max(x.reach,
+					get_io_var_shift<node>(v));
+				x.input = stream && tau::get(v).is_input_variable();
+			}
+			for (size_t i = 0; !of.empty() && i < 2; ++i)
+				if (tref p = point_as_constant<node>(tid,
+					tau::get(n)[0].child(i)))
+						named.emplace_back(of[0], tau::geth(p));
+		}
+	std::map<key, size_t> index;
+	for (auto& [k, x] : terms) {
+		x.tie = c.terms.size();
+		index.emplace(k, x.tie);
+		c.terms.push_back(std::move(x));
+	}
+	for (const auto& of : together) for (const key& k : of) {
+		const size_t a = c.terms[index[of[0]]].tie, b = c.terms[index[k]].tie;
+		for (auto& x : c.terms)
+			if (x.tie == a || x.tie == b) x.tie = std::min(a, b);
+	}
+	for (const auto& [k, p] : named)
+		c.named.emplace_back(c.terms[index[k]].tie, p);
+	std::ranges::stable_sort(c.named, less);
+	return c;
+}
+
+// The outputs of equality-only types at step `time_point` that have no value
+// in `memory` yet, in the order they are chosen, the shorter name first.
+// `parts` has the alternatives of each part of the step, in the order the
+// parts are solved.
+template <NodeType node>
+result<std::vector<open_point<node>>> open_points(
+	const compared_points<node>& c, const std::vector<trefs>& parts,
+	const assignment<node>& memory, int_t time_point,
+	int_t formula_time_point)
+{
+	using tau = tree<node>;
+	result<std::vector<open_point<node>>> r;
+	std::vector<open_point<node>> points;
+	if (c.terms.empty()) return r.with_value(std::move(points));
+	auto at_step = [](const auto& x, int_t step) {
+		return x.input ? build_in_var_at_n<node>(x.name, step, x.tid)
+			: build_out_var_at_n<node>(x.name, step, x.tid); };
+	// the values a copy is taken from after the named points, in this order,
+	// each with its term
+	std::vector<std::pair<size_t, tref>> at_hand;
+	auto add = [&](size_t i, tref var) {
+		const auto it = memory.find(var);
+		tref p = it == memory.end() ? nullptr
+			: point_as_constant<node>(c.terms[i].tid, it->second);
+		if (p) at_hand.emplace_back(i, p);
+	};
+	for (size_t i = 0; i < c.terms.size(); ++i)
+		if (c.terms[i].constant) add(i, c.terms[i].constant->get());
+	for (size_t i = 0; i < c.terms.size(); ++i)
+		if (c.terms[i].input) add(i, at_step(c.terms[i], time_point));
+	for (size_t i = 0; i < c.terms.size(); ++i) {
+		const auto& x = c.terms[i];
+		if (x.constant) continue;
+		auto steps = x.fixed;
+		for (int_t k = 1; k <= x.reach; ++k) steps.insert(time_point - k);
+		for (int_t step : steps)
+			if (step >= 0 && step < time_point) add(i, at_step(x, step));
+	}
+	subtree_map<node, int> last;
+	for (size_t part = 0; part < parts.size(); ++part)
+		for (tref alternative : parts[part]) {
+			if (!tau::get(alternative).find_top(compares_points<node>))
+				continue;
+			TAU_TRY(tref at_t, update_to_time_point<node>(alternative,
+				formula_time_point));
+			for (tref n : tau::get(at_t).select_top(compares_points<node>))
+				for (tref v : tau::get(n).select_top(
+					is_child<node, tau::io_var>))
+						last[tau::get(tau::bf, v)] = (int)part;
+		}
+	std::vector<size_t> chosen;
+	for (size_t i = 0; i < c.terms.size(); ++i) {
+		const auto& x = c.terms[i];
+		if (x.input || x.constant) continue;
+		open_point<node> p;
+		p.out = at_step(x, time_point);
+		p.tid = x.tid;
+		if (memory.find(p.out) != memory.end()) continue;
+		if (auto it = last.find(p.out); it != last.end())
+			p.last = it->second;
+		for (const auto& [tie, point] : c.named) {
+			if (find_ba_type<node>(point->get()) != x.tid) continue;
+			p.held.push_back(point->get());
+			if (tie == x.tie) p.beside.push_back(point->get());
+		}
+		for (const auto& [j, value] : at_hand) {
+			if (c.terms[j].tid != x.tid) continue;
+			p.held.push_back(value);
+			if (c.terms[j].tie == x.tie) p.beside.push_back(value);
+		}
+		for (size_t j : chosen)
+			if (c.terms[j].tid == x.tid) p.before.emplace_back(
+				at_step(c.terms[j], time_point),
+				c.terms[j].tie == x.tie);
+		chosen.push_back(i);
+		points.push_back(std::move(p));
+	}
+	return r.with_value(std::move(points));
+}
+
+// A solution of `fm`, part `part` of a step, by `solve`, in which the outputs
+// `points` that `fm` leaves open stand at the points their rule chooses, one
+// output after the other: at one that is not beside it, when a solution allows
+// that, else at the first beside it that one allows. Two points that are not
+// beside an output differ in nothing, so one of them is tried. An output that
+// this part and the later ones do not read at the step takes such a point too:
+// a later step may compare it. `propagated` and `memory` have the values the
+// step has already.
+template <NodeType node, typename Solve>
+result<std::optional<solution<node>>> choose_points(tref fm, int part,
+	const std::vector<open_point<node>>& points,
+	const subtree_map<node, tref>& propagated,
+	const assignment<node>& memory, Solve&& solve)
+{
+	using tau = tree<node>;
+	result<std::optional<solution<node>>> r;
+	std::optional<solution<node>> best;
+	subtree_map<node, tref> chosen;
+	auto value_of = [&](tref out) -> tref {
+		if (auto it = chosen.find(out); it != chosen.end())
+			return it->second;
+		if (auto it = propagated.find(out); it != propagated.end())
+			return it->second;
+		auto it = memory.find(out);
+		return it != memory.end() ? it->second : nullptr;
+	};
+	for (const auto& p : points) {
+		if (value_of(p.out)) continue;
+		trefs beside = p.beside, held = p.held;
+		for (const auto& [out, tied] : p.before)
+			if (tref v = value_of(out);
+				v && (v = point_as_constant<node>(p.tid, v)))
+			{
+				held.push_back(v);
+				if (tied) beside.push_back(v);
+			}
+		auto stands_beside = [&](tref x) {
+			return std::ranges::any_of(beside, [&](tref y) {
+				return tau::subtree_equals(x, y); }); };
+		tref zero = pack_fresh_point<node>(p.tid, {});
+		tref one = pack_fresh_point<node>(p.tid, { zero });
+		tref other = zero;
+		if (stands_beside(zero)) {
+			other = one;
+			if (stands_beside(one)) {
+				held.push_back(zero), held.push_back(one);
+				other = pack_fresh_point<node>(p.tid, held);
+			}
+		}
+		if (!tau::get(fm).find_top([&](tref n) {
+			return tau::get(n).is(tau::bf)
+				&& tau::subtree_equals(n, p.out); }))
+		{
+			if (part >= p.last) chosen.emplace(p.out, other);
+			continue;
+		}
+		beside.insert(beside.begin(), other);
+		for (tref x : beside) {
+			tref with = tau::build_wff_and(fm, tau::build_bf_eq(p.out, x));
+			auto solved = solve(with);
+			if (!solved.has_value()) {
+				append_rejected_candidate(r, "whether an output can stand "
+					"at a point could not be decided", TAU_TO_STR(with),
+					std::move(solved).report());
+				continue;
+			}
+			std::optional<solution<node>> s = std::move(solved.value());
+			r.merge(std::move(solved));
+			if (!s) continue;
+			best = std::move(s);
+			fm = with;
+			chosen.emplace(p.out, x);
+			break;
+		}
+	}
+	if (!best) {
+		TAU_TRY(best, solve(fm));
+		if (!best) return r.with_value(std::nullopt);
+	}
+	for (const auto& [out, value] : chosen) best->emplace(out, value);
+	return r.with_value(std::move(best));
+}
+
 /**
  * @brief Solves `step_spec` by re-running the general solver each step.
  * @tparam node Tree node type.
@@ -4376,8 +4667,13 @@ struct solve_step_provider : step_provider<node> {
 	/// their solves are set aside (far_only_notes). Null otherwise.
 	const std::vector<bool>* far_parts = nullptr;
 	report* far_notes = nullptr;
+	/// The parts of the running specification, set by the interpreter for
+	/// each of its steps; null for a formula solved on its own.
+	const std::vector<htrefs>* specification = nullptr;
+	/// What they say about the streams of equality-only types.
+	compared_points<node> compared;
 
-	// it keeps nothing from step to step
+	// it keeps nothing from step to step that a clone would not find again
 	std::shared_ptr<step_provider<node>> clone() const override {
 		return std::make_shared<solve_step_provider>();
 	}
@@ -4449,6 +4745,10 @@ struct solve_step_provider : step_provider<node> {
 				solve_far.insert(solve_far.begin(), state_far);
 			}
 		}
+		if (specification && compared.of != *specification)
+			compared = read_compared_points<node>(*specification);
+		TAU_TRY(const auto points, open_points<node>(compared, solve_parts,
+			memory, time_point, formula_time_point));
 		for (size_t k = 0; k < solve_parts.size(); ++k) {
 			const trefs& alts = solve_parts[k];
 			// a question the step-by-step executables never lead to:
@@ -4458,7 +4758,8 @@ struct solve_step_provider : step_provider<node> {
 			std::optional<solution<node>> solved;
 			if (alts.size() == 1) {
 				TAU_TRY(solved, solve_spec_part(alts[0], local_memory,
-					memory, time_point, formula_time_point));
+					memory, time_point, formula_time_point, points,
+					(int)k));
 				if (!solved) return r.with_assert_check_value(std::nullopt);
 			} else {
 				// The first alternative that solves is the part's: one
@@ -4469,7 +4770,8 @@ struct solve_step_provider : step_provider<node> {
 				std::vector<std::pair<tref, report>> rejected;
 				for (size_t a = 0; a < alts.size() && !solved; ++a) {
 					auto attempt = solve_spec_part(alts[a], local_memory,
-						memory, time_point, formula_time_point);
+						memory, time_point, formula_time_point, points,
+						(int)k);
 					if (!attempt.has_value()) {
 						for (auto& [candidate, rep] : rejected)
 							append_rejected_candidate(r, "the alternative "
@@ -4522,12 +4824,15 @@ struct solve_step_provider : step_provider<node> {
 
 private:
 	// The solution of @p spec_part, one part of the step: its first path
-	// that solves, with @p local_memory holding the earlier parts' values;
-	// nullopt when each path is refuted, an error when one gave up.
+	// that solves, with @p local_memory holding the earlier parts' values
+	// and the outputs @p points of the step chosen by their rule, this being
+	// its part @p part; nullopt when each path is refuted, an error when one
+	// gave up.
 	result<std::optional<solution<node>>> solve_spec_part(tref spec_part,
 		const assignment<node>& local_memory,
 		const assignment<node>& memory, int_t time_point,
-		int_t formula_time_point)
+		int_t formula_time_point,
+		const std::vector<open_point<node>>& points, int part)
 	{
 		using tau = tree<node>;
 		result<std::optional<solution<node>>> r;
@@ -4637,8 +4942,13 @@ private:
 		};
 		TAU_TRY(trefs atoms, output_preference_atoms<node>(part_at_t,
 			time_point, memory, 0));
+		auto solve_chosen = [&](tref f) -> decltype(r) {
+			if (points.empty()) return solve_part(f);
+			return choose_points<node>(f, part, points, propagated,
+				local_memory, solve_part);
+		};
 		TAU_TRY(auto solved, solve_preferring<node>(part_at_t, atoms,
-			solve_part));
+			solve_chosen));
 		if (!solved) return r.with_assert_check_value(std::nullopt);
 		auto path_sol = std::move(*solved);
 		for (const auto& [pv, pval] : propagated)
@@ -5683,17 +5993,19 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// The default provider sets aside the notes of those parts alone;
 	// another one, all the notes of its solve.
 	auto* solver = dynamic_cast<solve_step_provider<node>*>(provider_.get());
-	struct far_parts_scope {
+	struct solver_scope {
 		solve_step_provider<node>* provider;
-		~far_parts_scope() {
+		~solver_scope() {
 			if (!provider) return;
+			provider->specification = nullptr;
 			provider->far_parts = nullptr;
 			provider->far_notes = nullptr;
 		}
-	} parts_scope{ far_spec ? solver : nullptr };
-	if (parts_scope.provider) {
-		parts_scope.provider->far_parts = &far_parts;
-		parts_scope.provider->far_notes = &far_only_notes_;
+	} parts_scope{ solver };
+	if (solver) solver->specification = &ubt_ctn;
+	if (solver && far_spec) {
+		solver->far_parts = &far_parts;
+		solver->far_notes = &far_only_notes_;
 	}
 	// A part whose weaker alternatives were cut off is undecided when its
 	// alternative has no solution, which only the probe tells

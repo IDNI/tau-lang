@@ -14,6 +14,7 @@
 // wired to the wrong predicate, not enough to test an algebra's theory, which
 // stays with its own suite.
 
+#include <algorithm>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -416,6 +417,39 @@ void check_constant_builders() {
 	}
 }
 
+// Points that only equality compares: every point asked for is new, whichever
+// were given before, and the first two are the typed 0 and 1 of core.
+template <typename BA>
+void check_fresh_points() {
+	using desc = ba_descriptor<BA, node_t>;
+	if constexpr (ba_has_fresh_point<node_t, BA>) {
+		static_assert(desc::non_aba_omcat);
+		static_assert(!ba_has_dense_order<node_t, BA>);
+		tref type = desc::type_tree();
+		const size_t ba_type = ba_types<node_t>::id(type);
+		std::vector<BA> values;
+		trefs used;
+		for (size_t i = 0; i < 300; ++i) {
+			tref p = desc::fresh_point(ba_type, used);
+			REQUIRE(p != nullptr);
+			auto v = constant_of<BA>(p);
+			REQUIRE(v.has_value());
+			CHECK(tau_constant_is_value(v.value()));
+			CHECK(std::ranges::find(values, v.value()) == values.end());
+			check_term_round_trip<BA>(p, ba_type, type);
+			values.push_back(v.value());
+			used.push_back(p);
+		}
+		// the least one, so a point that is given back comes again
+		used.erase(used.begin() + 7);
+		CHECK(constant_of<BA>(desc::fresh_point(ba_type, used)) == values[7]);
+		CHECK(parsed_literal<BA>(desc::literal_zero(type), type) == values[0]);
+		CHECK(parsed_literal<BA>(desc::literal_one(type), type) == values[1]);
+		CHECK(desc::fresh_point(ba_type,
+			{ tau::build_bf_variable("x", ba_type) }) == nullptr);
+	}
+}
+
 // How an algebra renders, when its own operator<< is not what Tau should print,
 // and whether the algebra offered as the Boolean carrier can really carry one.
 template <typename BA>
@@ -505,6 +539,7 @@ void check_ba() {
 		check_constant_builders<BA>();
 		check_modular_bits<BA>();
 		check_domain_elements<BA>();
+		check_fresh_points<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
 		check_closed_decisions<BA>();

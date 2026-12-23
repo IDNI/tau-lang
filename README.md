@@ -355,7 +355,7 @@ Each Boolean algebra (BA) is a plugin, and a build contains the set — the
 
 `tau` is the wrapper algebra that embeds a whole Tau spec as a value; the other
 ids are base algebras, and a pack needs at least one. The default pack is every
-in-tree algebra, `sbf,tau,qint,qlt,nlang,bv,hsb`, less the ones the target does
+in-tree algebra, `sbf,tau,qint,qlt,nlang,bv,hsb,str`, less the ones the target does
 not support: a WebAssembly build drops `bv`, `hsb` and `nlang`, and naming one
 of them there is an error. A BA's dependencies are declared in its own manifest, so
 a pack without `bv` and `hsb` does not need CVC5, and one without `nlang` does
@@ -620,6 +620,8 @@ Full worked example: `examples/reactive_program/` (the `Makefile` runs
 `tau_program` class, which the library API `build_program_desc` +
 `emit_program` in `src/cpp_codegen.h` produces over its `program.tau`, as
 `tests/unit/test_cpp_codegen_program_desc.cpp` does to build and run it).
+`examples/ask_check_again/` is a program that decides what to ask a language model next
+(see [str](#str--strings-compared-for-equality)): its host runs it interpreted or compiled.
 
 **Correctness**: synthesis produces a program whose behaviour is consistent
 with the spec on every input trace.  Unrealizable specs are rejected up front.
@@ -4572,8 +4574,8 @@ with their own syntax.
 A build supports the base types of its pack (see
 [Selecting Boolean algebras](#selecting-boolean-algebras--dtau_bas)). The
 default pack of a native build has the following, and a WebAssembly build has
-no `bv`, `hsb` or `nlang`.  Most are Boolean algebras; `qlt` is ω-categorical
-and decidable, and is supported for that reason:
+no `bv`, `hsb` or `nlang`.  Most are Boolean algebras; `qlt` and `str` are
+ω-categorical and decidable, and are supported for that reason:
 1. the Boolean algebra of Tau specifications (also referred to as Tau Boolean algebra)
 2. the Boolean algebra of simple Boolean functions (`sbf`)
 3. the Boolean algebra of bitvectors of fixed bit width (`bv`)
@@ -4581,6 +4583,7 @@ and decidable, and is supported for that reason:
 5. the Boolean algebra of rational intervals `[x, y)` (`qint`) — left-closed, right-open; accepts both rational (`1/4`) and decimal (`0.25`) constants
 6. the Natural Language Boolean Algebra (`nlang`)
 7. the Boolean algebra of lex-half-open polyhedra in ℝ^d (`hsb`) — generalizes `qint` from 1D to d dimensions using canonical halfspaces
+8. strings of bytes compared for equality (`str`), the theory of pure equality over infinitely many elements
 
 The Boolean algebra of Tau specifications is an extensional Boolean
 algebra that encodes Tau specifications over arbitrary available other Boolean algebras.
@@ -4597,7 +4600,7 @@ where `base_boolean_algebra_type` is given by:
 
 ```
 base_boolean_algebra_type => "tau" | "sbf" | "bv" '[' bit_width ']'
-                           | "qlt" | "qint" | "nlang" | "hsb"
+                           | "qlt" | "qint" | "nlang" | "hsb" | "str"
 ```
 
 Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, while
@@ -4755,7 +4758,7 @@ The syntax of a stream definition is
 stream_definition => stream_name [":" type] ":=" ("in" | "out") stream
 ```
 where `stream_name` is the name of the stream, `type` is a supported type (`tau`,
-`sbf`, `bv[8]`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
+`sbf`, `bv[8]`, `qlt`, `qint`, `nlang`, `hsb`, `str`, ..., or a user-defined type — see
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
@@ -4915,6 +4918,7 @@ bits while `bv-widening` is off) the part with streams is decided at each
 value; over `qlt`, at one value of each order type the constant takes over
 the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
 o1[t]:qlt < {2}:qlt) }:tau` is empty exactly for `<:c>:qlt >= {2}:qlt`);
+over `str`, at each string and constant the block names and at one other string;
 and over any other type, a bitvector under `bv-widening` among them
 (`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`),
 the data game of that part, which holds the constant at one value for the
@@ -5005,8 +5009,9 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
    65535 (another width is refused where it is written),
 4. `qlt`: the ω-categorical theory of the rationals under `<` (dense linear order, no endpoints) — ω-categorical and decidable, hence supported,
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
-6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and
-7. `hsb`: the Boolean algebra of lex-half-open polyhedra in ℝ^d — generalizes `qint` from 1D to d dimensions using canonical halfspaces (see [hsb](#hsb--lex-half-open-polyhedra)).
+6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)),
+7. `hsb`: the Boolean algebra of lex-half-open polyhedra in ℝ^d — generalizes `qint` from 1D to d dimensions using canonical halfspaces (see [hsb](#hsb--lex-half-open-polyhedra)), and
+8. `str`: strings of bytes, compared with `=` and `!=` only (see [str](#str--strings-compared-for-equality)).
 
 Variables bound by `ex` and `all` can also be Boolean functions over one of the
 Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
@@ -5259,6 +5264,71 @@ prefers the run's value of `<:c>:qlt`.  A preference that names a point
 the run cannot read is dropped, with a warning the first time, and the
 step goes on without it; it reads the point once the run has a value for
 it, for example after an update that gives one.
+
+#### `str` — strings compared for equality
+
+A `str` value is a string of bytes, and `=` and `!=` are the only things to ask of
+it: names, keys, prompts and replies that a program keeps, passes on and compares.
+
+```
+{ "yes" }:str               # the text between the quotes
+{ "" }:str                  # the empty string
+{ "say ""no""" }:str        # a quote inside is written twice: say "no"
+{ "C:\new }" }:str          # every other character is itself, a backslash and a brace too
+{ #x00ff }:str              # any bytes, two hexadecimal digits each
+<:key>:str                  # a constant whose value is open
+```
+
+A text is UTF-8 without control characters; a string with a line break or with bytes
+that are no text is written in hexadecimal. Tau prints a value the same way, as text
+when it is text and by its bytes otherwise, so what it prints reads back as the same
+value. Two strings are equal when their bytes are; two spellings of one accented
+letter differ. A word without quotes is refused, since it could mean two things:
+
+```
+tau> sat { yes }:str = <:a>:str
+a string is written in quotes: write { "yes" }:str for the text, or <:yes>:str for a name whose value is open
+```
+
+There are infinitely many strings, so there is always one more:
+`all x:str ex y:str (y != x && y != { "a" }:str)` is `T` and `ex x:str all y:str (x = y)`
+is `F`. Quantifiers are eliminated exactly, and `realizable` is decided with strings
+kept from step to step.
+
+What does not apply to strings is a type error: `&`, `|`, `'`, `^`, `fex`, `fall`, a bare
+`0` or `1`, and the order comparisons, so `solve` takes no `--min` or `--max` either.
+Nothing looks inside a string: no length, no concatenation, no "begins with". With one
+of them it could no longer be decided whether a program exists
+([why](docs/design/strings.md)). An ordinary function outside computes such a thing and
+hands the answer in on a `bv[1]` stream.
+
+A program or `solve` that needs a string nothing names makes one up, the first it may
+take of the empty string, `#x00`, `#x01`, ... So `solve x:str != y:str` gives
+`x := { "" }:str` and `y := { #x00 }:str`, and an output that nothing constrains is empty.
+Such a string is predictable; it is no password. Where the specification leaves an output
+nothing but copies, the program takes the first that is allowed by its place, a literal,
+then an input of the step, then an earlier value, each by name, and never by what the
+strings say: `always (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)` gives `i1`
+([the rule](docs/design/strings.md#which-string-a-program-gives)).
+
+On a stream a value stands on a line of its own, without the braces and the type:
+
+```
+tau> run always (o1[t]:str = i1[t]:str)
+i1[0] := "hello"
+o1[0] := "hello"
+```
+
+The Python module takes a `str` or `bytes` for an input of this type as the string
+itself, quotes and all, so a text from outside is never read as Tau syntax. `str(v)` of an
+output `v` is the string, `bytes(v)` its bytes when they need not be text, and `v.text` the
+literal as Tau writes it.
+
+`examples/ask_check_again` is a program over strings that decides what to prompt: it asks a
+language model, has the reply checked, asks again with the reply that failed, and gives up
+after three tries. `check.py` there asks Tau for what must be true of it whatever the model
+answers, such as that nothing but an apology is shown which the checker did not pass; `host.py` runs it
+with a stand-in for the model.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -7978,7 +8048,8 @@ given to `step`, which returns its outputs.
 
 An `int` given to a bitvector stream is the number it is, `1` among them. `True` and
 `False` are the top and the bottom of a type without numbers (and of `bv[1]`); a
-number given to such a type is a `TypeError`. The decision procedures `sat`, `unsat`,
+number given to such a type is a `TypeError`. A `str` or `bytes` given to a stream of
+the type `str` is the string itself, not Tau syntax. The decision procedures `sat`, `unsat`,
 `valid`, `realizable` (alias `is_realizable`) and `unrealizable` take a full
 specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,

@@ -73,7 +73,7 @@ REPL = [(SBF, "sbf_ba"), (r"cvc5::Term", "bv"), (r"\[abi:cxx11\]", ""),
 	 r"std::allocator<char> ?>", "std::string"),
 	(r"idni::tau_lang::", "")]
 GUARD = {"sbf_ba": "SBF", "bv": "BV", "qint": "QINT", "qlt": "QLT",
-	"nlang_ba": "NLANG", "hsb": "HSB"}
+	"nlang_ba": "NLANG", "hsb": "HSB", "str_ba": "STR"}
 # a local entity, an inline member or a name the source cannot spell, as
 # binutils' c++filt and as llvm-cxxfilt write it
 LOCAL = ("{lambda", "(anonymous namespace)", "{unnamed", "::{", "_GLOBAL",
@@ -105,7 +105,7 @@ def algebra_of(hits):
 	if len(dirs) == 1 and "core" not in dirs:
 		d = dirs.pop()
 		return {"sbf": "SBF", "bv": "BV", "qint": "QINT", "qlt": "QLT",
-			"nlang": "NLANG", "hsb": "HSB"}.get(d)
+			"nlang": "NLANG", "hsb": "HSB", "str": "STR"}.get(d)
 	return None
 
 def plugin_of(fn):
@@ -162,7 +162,7 @@ for n, d in zip(names, dem):
 	if qn.startswith(("idni::", "::")): continue
 	fn = re.sub(r"<.*", "", qn).split("::")[-1]
 	if fn not in plugin: plugin[fn] = plugin_of(fn)
-	g = {GUARD[w] for w in re.findall(r"\b(sbf_ba|bv|qint|qlt|nlang_ba|hsb)\b", s)}
+	g = {GUARD[w] for w in re.findall(r"\b(sbf_ba|bv|qint|qlt|nlang_ba|hsb|str_ba)\b", s)}
 	if plugin[fn]: g.add(plugin[fn])
 	# a member's own name says nothing: its class may be of one algebra
 	for c in classes_of(qn):

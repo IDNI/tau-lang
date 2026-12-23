@@ -62,5 +62,9 @@ ba_run(nlang nothing everything)
 include(add_compile_test)
 add_compile_run_test(ba_compile-hsb 2 "G (o1[t]:hsb = {top}:hsb).")
 add_compile_run_test(ba_compile-qint 2 "G (o1[t]:qint = { [1,2) }:qint).")
+# every byte of a string reaches the program, a quote and a zero byte among them
+add_compile_run_test(ba_compile-str 2 "G (o1[t]:str = { \"a \"\"b\"\" }\" }:str && o2[t]:str = { #x00ff22 }:str).")
+add_compile_run_test(ba_compile-str_invented 4 "G ([t > 0] -> (o1[t]:str != o1[t-1]:str && o1[t]:str != { \"\" }:str)).")
+add_compile_run_test(ba_compile-str_strategy 5 "(G ([t > 0] -> o1[t]:str != o1[t-1]:str)) && (F (o1[t]:str = { \"a\" }:str))")
 # a constant the structure decides: the oracle is not asked
 add_compile_run_test(ba_compile-nlang 2 "G (o1[t]:nlang = {(it rains) or (not (it rains))}:nlang).")

@@ -1839,6 +1839,17 @@ bool is_point_term(size_t ba_type, tref term);
 template <NodeType node>
 bool order_is_total(tref a, tref b);
 
+/**
+ * @brief The points that stand for every point of the equality-only type
+ * @p ba_type (pack_type_is_equality_only) in @p fms: first the ones its typed
+ * 0 and 1 name, then those of its constants in @p fms, each once, and last
+ * the least point different from all of them. Two points that no constant of
+ * @p fms names give each of @p fms the same truth, with its other variables
+ * quantified.
+ */
+template <NodeType node>
+trefs equality_points(size_t ba_type, const trefs& fms);
+
 /** @brief Return `true` if @p n is a CLI command node. */
 template <NodeType node>
 bool is_cli_cmd(tref n);

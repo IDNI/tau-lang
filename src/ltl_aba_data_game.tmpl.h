@@ -10,6 +10,11 @@
 
 namespace idni::tau_lang {
 
+// solver.tmpl.h
+template <NodeType node>
+std::weak_ordering atomless_value_order(const typename node::constant& a,
+	const typename node::constant& b);
+
 // ── The data game ────────────────────────────────────────────────────────────
 //
 // `ltlsynt --print-game-hoa` gives the parity game of the plain skeleton: an
@@ -705,6 +710,13 @@ struct formula_regions {
 // on the codes of the classes it holds in, and an output takes any value
 // of its class (class_code).
 //
+// The points of a type that only equality compares
+// (pack_type_is_equality_only) have no complement and no value apart from
+// the others but the ones the comparisons name: such a type gets a code per
+// named point, 0 and 1 for the points its typed 0 and 1 name, the constants
+// after them (code_window::named), and the values no comparison names take
+// the codes after these.
+//
 // A stream of an arithmetic type (pack_type_has_arith_ops) whose values are
 // the integers below 2^n (pack_modular_width), with no widening active, takes
 // its n bits as its code, and a comparison over such streams becomes a circuit
@@ -772,6 +784,11 @@ struct code_window {
 		size_t width = 1;
 		size_t tid = 0;
 		size_t reach = 0;       // the deepest step back it is read at
+		// the codes of the named points the atoms compare it with
+		// (code_window::named), the least first, and the first of the
+		// streams they compare it with, directly or through others
+		std::vector<size_t> literals;
+		size_t tie = 0;
 		// whether the stream's values are the codes themselves
 		bool finite() const {
 			return two || !values.empty() || modular || !classes.empty();
@@ -807,6 +824,9 @@ struct code_window {
 	};
 	std::vector<stream> streams;
 	std::map<std::string, size_t> index;
+	// per equality-only type, the points of codes 0, 1, 2, ..., the ones
+	// the atoms name after the first two and in the type's order
+	std::map<size_t, std::vector<htref>> named;
 	size_t depth = 0, max_width = 0;
 	// Whether the bit layers go from the highest bit to the lowest: the sum
 	// of two floating-point values is small only when their exponents, the
@@ -830,6 +850,37 @@ struct code_window {
 	// per uninterpreted constant a comparison over modular streams reads
 	// (its bf node), the conditions of its bits, least significant first
 	std::vector<std::pair<htref, std::vector<size_t>>> constant_bits;
+
+	// The number of codes of type `tid`, no orbit codes, that stand for one
+	// value each.
+	size_t named_count(size_t tid) const {
+		auto it = named.find(tid);
+		return it == named.end() ? 2 : it->second.size();
+	}
+	// The value of the code `c` below named_count(tid).
+	template <NodeType node>
+	tref named_value(size_t tid, size_t c) const {
+		auto it = named.find(tid);
+		return it != named.end() ? it->second[c]->get()
+			: c ? build_bf_t_type<node>(tid) : build_bf_f_type<node>(tid);
+	}
+	// The code of the constant `x` of the equality-only type `tid`.
+	template <NodeType node>
+	std::optional<int> named_code(size_t tid, tref x) const {
+		auto it = named.find(tid);
+		if (it != named.end())
+			for (size_t c = 0; c < it->second.size(); ++c)
+				if (tree<node>::subtree_equals(it->second[c]->get(), x))
+					return (int)c;
+		return std::nullopt;
+	}
+
+	// Whether the values of stream `s` have the codes of `named` and,
+	// after these, a code for each class of equal ones.
+	bool has_named_codes(size_t s) const {
+		const auto& x = streams[s];
+		return !x.finite() && !x.order && named.contains(x.tid);
+	}
 
 	// The variables of one bit layer: one per stream and step back.
 	uint32_t block() const {
@@ -942,13 +993,14 @@ struct code_window {
 	}
 };
 
-// One side of an equality read on codes: an io_var (its variable node) or
-// the constant 0 or 1.
+// One side of an equality read on codes: an io_var (its variable node), the
+// constant 0 or 1, or a constant of an equality-only type (its bf node).
 template <NodeType node>
-struct code_side { tref var = nullptr; int constant = -1; };
+struct code_side { tref var = nullptr; int constant = -1; tref point = nullptr; };
 
-// The sides of `cmp` when it is an equality or a disequality between io_vars
-// and the constants 0 and 1, else nullopt; `equal` tells which. A
+// The sides of `cmp` when it is an equality or a disequality between io_vars,
+// the constants 0 and 1 and the constants of an equality-only type, else
+// nullopt; `equal` tells which. A
 // complement is read off: x' = c is x = c', and x' = y' is x = y; `flip`
 // tells an equality of one variable with the complement of the other.
 template <NodeType node>
@@ -975,6 +1027,12 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 		if (x.equals_1()) { sides[i].constant = 1; continue; }
 		if ((sides[i].var = var_of(x))) continue;
 		if (x.children_size() != 1) return std::nullopt;
+		if (tau::get(x.first()).is_ba_constant()
+			&& pack_type_is_equality_only<node>(x.get_ba_type()))
+		{
+			sides[i].point = t[0].child(i);
+			continue;
+		}
 		const auto& n = tau::get(x.first());
 		if (!n.is(tau::bf_neg) || n.children_size() != 1
 			|| !(sides[i].var = var_of(tau::get(n.first()))))
@@ -1496,6 +1554,52 @@ std::optional<code_window> make_code_window(
 	for (auto& s : w.streams)
 		if (!s.two && pack_type_is_dense_order<node>(s.tid))
 			order_types.insert(s.tid);
+	trefs read;
+	for (auto& [atom, _] : atoms) read.push_back(atom);
+	for (auto& s : w.streams) {
+		if (!pack_type_is_equality_only<node>(s.tid)
+			|| w.named.contains(s.tid)) continue;
+		trefs points = equality_points<node>(s.tid, read);
+		points.pop_back();
+		std::sort(points.begin() + 2, points.end(), [](tref a, tref b) {
+			return atomless_value_order<node>(
+				tau::get(a)[0].get_ba_constant(),
+				tau::get(b)[0].get_ba_constant()) < 0; });
+		for (tref p : points) w.named[s.tid].push_back(tau::geth(p));
+	}
+	for (size_t i = 0; i < w.streams.size(); ++i) w.streams[i].tie = i;
+	for (auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+			// the streams and the named points of the comparison
+			std::vector<size_t> tied, points;
+			for (tref v : tau::get(c).select_top(
+				is_child<node, tau::io_var>))
+			{
+				const size_t i = w.index.at(get_var_name<node>(v));
+				if (w.named.contains(w.streams[i].tid)) tied.push_back(i);
+			}
+			if (tied.empty()) continue;
+			const size_t tid = w.streams[tied[0]].tid;
+			for (size_t i = 0; i < 2; ++i) {
+				tref x = tau::get(c)[0].child(i);
+				if (tau::get(x).equals_0()) points.push_back(0);
+				else if (tau::get(x).equals_1()) points.push_back(1);
+				else if (auto code = w.template named_code<node>(tid, x))
+					points.push_back((size_t)*code);
+			}
+			for (size_t i : tied) {
+				const size_t from = w.streams[i].tie,
+					to = w.streams[tied[0]].tie;
+				for (auto& s : w.streams) if (s.tie == from) s.tie = to;
+				auto& l = w.streams[i].literals;
+				l.insert(l.end(), points.begin(), points.end());
+			}
+		}
+	for (auto& s : w.streams) {
+		std::ranges::sort(s.literals);
+		const auto twice = std::ranges::unique(s.literals);
+		s.literals.erase(twice.begin(), twice.end());
+	}
 	for (auto& s : w.streams) {
 		if (s.two) continue;
 		if (modular_types.contains(s.tid)) {
@@ -1582,7 +1686,8 @@ std::optional<code_window> make_code_window(
 			if (!c) return fail();
 			w.fixed[{ p, q }] = *c;
 		}
-	// Each other type needs as many values as a window holds, plus 0 and 1.
+	// Each other type needs as many values as a window holds, plus 0 and 1
+	// or the points its constants name.
 	// A type with too few takes the codes of a modular type, or value
 	// codes, as when a comparison other than an equality reads it.
 	std::map<size_t, size_t> slots;
@@ -1591,10 +1696,14 @@ std::optional<code_window> make_code_window(
 	std::map<size_t, size_t> width;
 	for (auto& [tid, n] : slots) {
 		const bool orbits = orbit_types.contains(tid);
-		// codes 0 .. n+1, or pairs 0 .. n and the bit telling the value
+		// the named codes and n more, or pairs 0 .. n and the bit telling
+		// the value
 		size_t bits = 1;
-		while ((size_t{1} << bits) < n + (orbits ? 1 : 2)) ++bits;
+		while ((size_t{1} << bits)
+			< n + (orbits ? 1 : w.named_count(tid))) ++bits;
 		width[tid] = bits + (orbits ? 1 : 0);
+		// any finite set of points leaves another one (fresh_point)
+		if (w.named.contains(tid)) continue;
 		if (codes_realized<node>(tid, n, orbits, rep)) continue;
 		if (const size_t m = pack_modular_width<node>(tid);
 			m && m <= max_blasted_width && !widening
@@ -2482,6 +2591,13 @@ struct code_regions {
 		auto sides = code_equality<node>(f, equal, flip);
 		if (!sides) return std::nullopt;
 		auto& [l, rr] = *sides;
+		for (auto* x : { &l, &rr })
+			if (x->point) {
+				auto c = w.template named_code<node>(
+					find_ba_type<node>(x->point), x->point);
+				if (!c) return std::nullopt;
+				x->constant = *c;
+			}
 		region r;
 		if (l.var && rr.var) r = code_eq(l.var, -1, rr.var, flip);
 		else if (l.var) r = code_eq(l.var, rr.constant, nullptr);
@@ -3752,11 +3868,12 @@ protected:
 	}
 
 	// The bits of the known values of `win`, -1 for an unknown one. A
-	// value of a coded stream gets code 0 when it is 0, 1 when it is 1,
-	// and otherwise the code of the first equal value met or a new one; a
-	// value of an orbit-coded stream gets the pair of the first value met
-	// it equals or complements, or a new one. A relation of two known
-	// points of an order gets their order.
+	// value of a coded stream gets code 0 when it is 0, 1 when it is 1, the
+	// code of the named point it is (code_window::named), and otherwise the
+	// code of the first equal value met or a new one; a value of an
+	// orbit-coded stream gets the pair of the first value met it equals or
+	// complements, or a new one. A relation of two known points of an order
+	// gets their order.
 	result<std::optional<std::vector<int>>> encode(const window& win) {
 		result<std::optional<std::vector<int>>> r;
 		// `same` answers through a value; its report is merged here.
@@ -3816,6 +3933,19 @@ protected:
 						bits[w.var(s, k, b)] = (int)(c >> b & 1);
 					continue;
 				}
+				std::optional<size_t> point;
+				if (w.named.contains(tid))
+					for (size_t j = 0; j < w.named_count(tid) && !point; ++j) {
+						auto eq = same(x,
+							w.template named_value<node>(tid, j));
+						if (!eq) { drop(); return r.with_value(std::nullopt); }
+						if (*eq) point = j;
+					}
+				if (point) {
+					for (size_t b = 0; b < ws.width; ++b)
+						bits[w.var(s, k, b)] = (int)(*point >> b & 1);
+					continue;
+				}
 				auto one = same(x, build_bf_t_type<node>(tid));
 				if (!one) { drop(); return r.with_value(std::nullopt); }
 				if (ws.two) c = *one ? 1 : 0;
@@ -3826,8 +3956,8 @@ protected:
 					if (*zero) c = 0;
 					else {
 						auto& reps = seen[tid];
-						const size_t fresh = ws.orbit ? reps.size() + 1
-							: reps.size() + 2;
+						const size_t fresh = reps.size()
+							+ (ws.orbit ? 1 : w.named_count(tid));
 						c = fresh;
 						for (auto& [y, cy] : reps) {
 							auto eq = same(x, y);
@@ -3932,6 +4062,79 @@ protected:
 		return true;
 	}
 
+	// pick for a move `any` of a step, by the rule of an equality-only type
+	// for the outputs it lets several points stand at (docs/design/strings.md,
+	// "Which string a program gives"; choose_points does the same without a
+	// game). The outputs are chosen one after the other by their names, the
+	// shorter name first. Beside an output stand the named points and the
+	// values at hand of the streams it is tied to
+	// (code_window::stream::tie); `at_hand` tells of which slots before the
+	// step and of which inputs of the step the player has the value. It takes
+	// - a point that is none of these, when `any` allows one: that of code 0
+	//   or 1, else one no atom names and no value at hand of the type is;
+	// - else the first of these that `any` allows: the named points, the least
+	//   first, the inputs of the step, the values before it, the latest first
+	//   for each stream, the outputs chosen before, each by name.
+	// So the choice follows where a value stands and never what it is.
+	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,
+		const std::function<bool(size_t, size_t)>& at_hand,
+		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
+	{
+		if (w.named.empty()) return pick(any, bits, stop, met);
+		std::vector<size_t> sorted(streams.size());
+		std::iota(sorted.begin(), sorted.end(), size_t{ 0 });
+		std::ranges::sort(sorted, [&](size_t a, size_t b) {
+			const auto &x = streams[a].name, &y = streams[b].name;
+			return std::pair(x.size(), x) < std::pair(y.size(), y);
+		});
+		std::vector<size_t> chosen;
+		for (size_t s : sorted) {
+			if (streams[s].input || !w.has_named_codes(s)) continue;
+			const auto& x = w.streams[s];
+			std::vector<size_t> beside, held;
+			for (const auto& y : w.streams)
+				if (y.tie == x.tie) beside.insert(beside.end(),
+					y.literals.begin(), y.literals.end());
+			std::ranges::sort(beside);
+			auto add = [&](size_t s2, size_t k) {
+				if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2))
+					return;
+				held.push_back(code_of(bits, s2, k));
+				if (w.streams[s2].tie == x.tie)
+					beside.push_back(held.back());
+			};
+			for (size_t s2 : sorted)
+				if (streams[s2].input && at_hand(s2, 0)) add(s2, 0);
+			for (size_t s2 : sorted)
+				for (size_t k = 1; k <= w.depth; ++k)
+					if (at_hand(s2, k)) add(s2, k);
+			for (size_t s2 : chosen) add(s2, 0);
+
+			std::vector<size_t> codes;
+			for (size_t c : { 0, 1 })
+				if (!std::ranges::contains(beside, c)) codes.push_back(c);
+			size_t other = w.named_count(x.tid);
+			while (std::ranges::contains(held, other)) ++other;
+			codes.push_back(other);
+			codes.insert(codes.end(), beside.begin(), beside.end());
+			for (size_t c : codes) {
+				if (c >> x.width) continue;
+				std::vector<int> with = bits;
+				for (size_t b = 0; b < x.width; ++b)
+					with[w.var(s, 0, b)] = (int)(c >> b & 1);
+				const std::vector<int> set = with;
+				if (pick(any, with, stop, met)) {
+					bits = set;
+					chosen.push_back(s);
+					break;
+				}
+				// a bit that is split on first
+				if (met && *met != data_bdd::leaf) return false;
+			}
+		}
+		return pick(any, bits, stop, met);
+	}
+
 	// The code of stream `s` at step back `k` in `bits`; an unknown bit
 	// reads as 0.
 	size_t code_of(const std::vector<int>& bits, size_t s, size_t k) const {
@@ -4014,9 +4217,9 @@ protected:
 					ws.values[c]->get()));
 				continue;
 			}
-			if (ws.two || (ws.orbit ? pair == 0 : c < 2)) {
-				tref v = (ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
-					: build_bf_f_type<node>(tid);
+			if (ws.two || (ws.orbit ? pair == 0 : c < w.named_count(tid))) {
+				tref v = w.template named_value<node>(tid,
+					ws.orbit ? side : c);
 				// Code 1 or 0 of type tau (the value is the set of all
 				// programs, or none): played as a value of the window
 				// with that code, as written, whatever its form (a
@@ -4091,9 +4294,9 @@ protected:
 				continue;
 			}
 			// a value none of the window holds, nor its complement
-			f = tau::build_wff_and(f, tau::build_wff_and(
-				tau::build_bf_neq(x, build_bf_f_type<node>(tid)),
-				tau::build_bf_neq(x, build_bf_t_type<node>(tid))));
+			for (size_t j = 0; j < w.named_count(tid); ++j)
+				f = tau::build_wff_and(f, tau::build_bf_neq(x,
+					w.template named_value<node>(tid, j)));
 			for (size_t s2 = 0; s2 < streams.size(); ++s2)
 				if (streams[s2].tid == tid)
 					for (tref y : win[s2]) if (y) {
@@ -4152,7 +4355,10 @@ protected:
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
 		any = bdd.conj(any, order_extensions(*bits, win, slots));
-		if (bdd.full || !pick(any, *bits))
+		auto at_hand = [&](size_t s, size_t k) {
+			return (int_t)k <= t && k <= w.streams[s].reach && win[s][k];
+		};
+		if (bdd.full || !pick_outputs(any, *bits, at_hand))
 			return r.with_error(code::internal_error,
 				"the data game strategy has no move from the history");
 		TAU_TRY(tref d, decode(*bits, win, slots));
@@ -4313,14 +4519,20 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	auto coded = [&](size_t s) {   // an equality or an orbit code
 		return !w.streams[s].finite() && !w.streams[s].order;
 	};
-	// the value a code stands for when it is 0 or 1, else -1
+	// the number of the named value a code stands for: 0, 1 or a further
+	// point (code_window::named), else -1
 	auto constant = [&](size_t s, size_t c) -> int {
 		const auto& x = w.streams[s];
 		if (x.two) return (int)c;
 		if (!x.values.empty() || !x.classes.empty()) return -1;
 		if (x.orbit) return (c & pair_mask(s)) ? -1
 			: (int)(c >> (x.width - 1));
-		return c < 2 ? (int)c : -1;
+		return c < w.named_count(x.tid) ? (int)c : -1;
+	};
+	// how many named values the codes of an equality or orbit code have
+	auto constants = [&](size_t s) {
+		return w.streams[s].orbit ? size_t{ 2 }
+			: w.named_count(w.streams[s].tid);
 	};
 	// A point of the order relations the window keeps: a constant, or a
 	// slot the state holds.
@@ -4389,7 +4601,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					auto& m = ren[tid];
 					auto it = m.find(p);
 					if (it == m.end()) {
-						auto [nx, _] = next.emplace(tid, x.orbit ? 1 : 2);
+						auto [nx, _] = next.emplace(tid,
+							x.orbit ? 1 : constants(s));
 						it = m.emplace(p, std::pair{ nx->second++, side })
 							.first;
 					}
@@ -4420,10 +4633,12 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			: tau::build_out_var_at_t_minus(x.name, k, x.tid);
 	};
 	auto zero = [&](size_t s) { return build_bf_f_type<node>(streams[s].tid); };
-	auto one = [&](size_t s) { return build_bf_t_type<node>(streams[s].tid); };
+	auto named = [&](size_t s, size_t val) {
+		return w.template named_value<node>(streams[s].tid, val);
+	};
 
 	// The atoms, each kept once: the current value of stream s compared,
-	// equal or not, with a constant 0 or 1 (kind 0), an element of its type
+	// equal or not, with its named value `val` (kind 0), an element of its type
 	// (1), a slot (s2, k2) (2) or its complement (3); bit `val` of s set
 	// (4); s the value `val` of its modular type (5); s below (6), above
 	// (7) or equal to (8) a slot (s2, k2) or, with s2 = SIZE_MAX, the
@@ -4447,7 +4662,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		if (kind == 1 && !ws.classes.empty())
 			a = ws.template at<node>(ws.classes[val]->get(), x);
 		else if (kind <= 3) {
-			tref other = kind == 0 ? (val ? one(s) : zero(s))
+			tref other = kind == 0 ? named(s, val)
 				: kind == 1 ? w.streams[s].values[val]->get()
 				: kind == 2 ? term(s2, k2)
 				: tau::build_bf_neg(term(s2, k2));
@@ -4582,13 +4797,23 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 							start[w.var(s, k, b)] = -1;
 	}
 	if (bdd.full || !pick(won, start)) return false;
-	const size_t first = state(this->follow(this->init), canonical(start));
+	// With named codes a state also counts the steps played, up to the
+	// depth of the window: what stands for the steps before the start is no
+	// value an output has beside it (pick_outputs).
+	auto aged = [&](std::vector<int> bits, int age) {
+		if (!w.named.empty()) bits.push_back(std::min(age, (int)d));
+		return bits;
+	};
+	const size_t first = state(this->follow(this->init),
+		aged(canonical(start), from ? (int)d : 0));
 
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (states.size() > max_states || edge_count > max_edges)
 			return false;
 		const size_t vx = states[q].first;
-		const std::vector<int> cbits = states[q].second;
+		std::vector<int> cbits = states[q].second;
+		const int age = cbits.size() > V ? cbits[V] : (int)d;
+		cbits.resize(V);
 		if (vs[vx].picks != 0) {
 			// a sink: the play is decided
 			edges[q].push_back({ {}, {}, q });
@@ -4689,7 +4914,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				data_bdd::id any = any_move(next, ins, full);
 				if (bdd.full) return false;
-				if (!pick(any, full, &open, &split)) {
+				auto at_hand = [&](size_t s, size_t k) {
+					return k ? kept(s, k) && (int)k <= age : (bool)need[s];
+				};
+				if (!pick_outputs(any, full, at_hand, &open, &split)) {
 					if (split != data_bdd::leaf) return branch();
 					return false;
 				}
@@ -4736,7 +4964,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						e.guard[atom(true, 1, s, 0, 0, val)]
 							= c == val ? 1 : -1;
 				else {
-					for (size_t val = 0; val < 2; ++val)
+					for (size_t val = 0; val < constants(s); ++val)
 						e.guard[atom(true, 0, s, 0, 0, val)]
 							= constant(s, c) == (int)val ? 1 : -1;
 					for (auto [s2, k2] : partners(s, need)) {
@@ -4833,7 +5061,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						}
 					}
 					if (!found) {
-						for (size_t val = 0; val < 2; ++val)
+						for (size_t val = 0; val < constants(s); ++val)
 							e.out.push_back(atom(false, 0, s, 0, 0,
 								val));
 						for (auto [s2, k2] : ps) {
@@ -4855,7 +5083,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			for (uint32_t v = w.code_vars(); v < V; ++v)
 				if (w.shift[v] != data_bdd::leaf)
 					shifted[v] = full[w.shift[v]] > 0;
-			e.dst = state(after, canonical(shifted));
+			e.dst = state(after, aged(canonical(shifted), age + 1));
 			// an order output is solved after the outputs it is placed
 			// against, so its atoms keep the order of the outputs
 			if (!w.has_order()) std::sort(e.out.begin(), e.out.end());
@@ -4917,7 +5145,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (constant(s, c2) < 0)
 						held_codes.insert(x.orbit ? c2 & pair_mask(s) : c2);
 				}
-				size_t fresh = x.orbit ? 1 : 2;
+				size_t fresh = x.orbit ? 1 : constants(s);
 				while (held_codes.contains(fresh)) ++fresh;
 				held_codes.insert(fresh);
 				if (x.orbit) {
@@ -4929,7 +5157,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						if (p != fresh) codes.push_back(p | high);
 					}
 				} else {
-					codes = { 0, 1 };
+					for (size_t c = 0; c < constants(s); ++c)
+						codes.push_back(c);
 					for (size_t c : held_codes) {
 						if (c >> x.width) return false;
 						codes.push_back(c);
@@ -5132,7 +5361,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					x.values[c]->get()));
 			else if (constant(s, c) >= 0)
 				sol.history.push_back(tau::build_bf_eq(v,
-					constant(s, c) ? one(s) : zero(s)));
+					named(s, (size_t)constant(s, c))));
 			else {
 				bool found = false;
 				for (auto [s2, k2] : met) {
@@ -5147,8 +5376,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					}
 				}
 				if (!found) {
-					sol.history.push_back(tau::build_bf_neq(v, zero(s)));
-					sol.history.push_back(tau::build_bf_neq(v, one(s)));
+					for (size_t val = 0; val < constants(s); ++val)
+						sol.history.push_back(
+							tau::build_bf_neq(v, named(s, val)));
 					for (auto [s2, k2] : met) {
 						if (streams[s2].tid != streams[s].tid) continue;
 						tref y = at(s2, k2);

@@ -86,15 +86,15 @@ file(REMOVE_RECURSE "${WORK}/short/boolean_algebras/nlang")
 expect("the default pack of the source tree" ok
 	ARGS -DSCENARIO=default "-DTAU_SOURCE_ROOT=${ROOT}/src"
 		-DTAU_DEPS_TARGET=linux-x86_64
-	TEXT "TAU_BAS=sbf,tau,qint,qlt,nlang,bv,hsb\n")
+	TEXT "TAU_BAS=sbf,tau,qint,qlt,nlang,bv,hsb,str\n")
 expect("a new manifest joins the default pack after the others" ok
 	ARGS -DSCENARIO=default "-DTAU_SOURCE_ROOT=${WORK}/tree"
 		-DTAU_DEPS_TARGET=linux-x86_64
-	TEXT "TAU_BAS=sbf,tau,qint,qlt,nlang,bv,hsb,zz\n")
+	TEXT "TAU_BAS=sbf,tau,qint,qlt,nlang,bv,hsb,str,zz\n")
 expect("it leaves the pack of a target its manifest does not support" ok
 	ARGS -DSCENARIO=default "-DTAU_SOURCE_ROOT=${WORK}/tree"
 		-DTAU_DEPS_TARGET=wasm32-emscripten
-	TEXT "TAU_BAS=sbf,tau,qint,qlt\n"
+	TEXT "TAU_BAS=sbf,tau,qint,qlt,str\n"
 		"skipping zz on wasm32-emscripten: not built there")
 expect("the default order names no BA without a manifest" error
 	ARGS -DSCENARIO=default "-DTAU_SOURCE_ROOT=${WORK}/short"

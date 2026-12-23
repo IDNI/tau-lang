@@ -103,6 +103,7 @@ struct messages {
 		= "Solutions exist, but no maximum solution was found";
 	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
 	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
+	static constexpr sv no_order_no_extreme = "The values of this type have no order, so no solution is least or greatest: solve without --min and --max";
 	// A resource limit, as a memory limit is: a default table grows until
 	// memory ends, so only a table of an explicit size
 	// (bdd_options<>::create(id, shift)) fills, at 2^id nodes or at a

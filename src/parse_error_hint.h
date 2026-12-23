@@ -26,6 +26,8 @@
 #include <string_view>
 #include <vector>
 
+#include "tau_brace_body.h"
+
 namespace idni::tau_lang {
 
 /// The REPL's command words of three letters or more (tau.tgf, cli_command).
@@ -194,12 +196,11 @@ inline live_text scan_live_text(const std::string& s) {
 			if (q2 != std::string::npos && q2 < eol) l.sure = false;
 			blank(i + 1, q), i = q + 1;
 		} else if (c == '{') {
-			// a constant's source may hold balanced braces (src_c)
-			size_t depth = 1, j = i + 1;
-			for (; j < n && depth; ++j)
-				if (s[j] == '{') ++depth;
-				else if (s[j] == '}') --depth;
-			if (depth) l.unclosed_brace = i, blank(i + 1, n), i = n;
+			// a constant's source may hold balanced braces and quoted
+			// texts (src_c)
+			const size_t j = brace_group_end(s, i);
+			if (j == std::string::npos)
+				l.unclosed_brace = i, blank(i + 1, n), i = n;
 			else blank(i + 1, j - 1), i = j;
 		} else {
 			if (c == '}') l.stray_braces.push_back(i);
