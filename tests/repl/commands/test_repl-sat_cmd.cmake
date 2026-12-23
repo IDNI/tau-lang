@@ -279,8 +279,16 @@ add_repl_test(sat_cmd-bv_budget_product_of_steps "sat F (${_step_factors})"
 	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 1 s"
 	FLAGS --normalize-timeout 1 NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
-# A sequence of short questions may outlive one solver budget. The
-# command deadline must still interrupt it, without a partial verdict.
+# Products of two values of different steps, which are decided: o1[0] = 0,
+# o1[1] = 1 where i1[0] = 0, and o1[t] = i1[t-1] at every other step meet the
+# three parts whatever i1 is.
+add_repl_test(sat_cmd-bv_product_of_steps_decided "${_bv_product_of_steps}"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F|UNKNOWN|limit reached" TIMEOUT 60
+	REQUIRES bv)
+# Over 16 bits it takes a long sequence of short questions, which may outlive
+# one solver budget. The command deadline must still interrupt it, without a
+# partial verdict.
+string(REPLACE "bv[8]" "bv[16]" _bv_product_of_steps "${_bv_product_of_steps}")
 add_repl_test(sat_cmd-bv_product_command_limit "${_bv_product_of_steps}"
 	"time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|bitvector time limit reached" TIMEOUT 30
@@ -319,13 +327,6 @@ add_repl_test(sat_cmd-bv_history_pinned_loss
 	"%1: F" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T|UNKNOWN|limit reached" TIMEOUT 40
 	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
-# The same question with a time limit too. It passes while the steps of the
-# search are analysed (analyse_formula), where no solver question is open:
-# the command ends by then, if its budget has not ended it before.
-add_repl_test(sat_cmd-bv_product_of_steps_time_limit
-	"sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))"
-	"time limit reached" FLAGS --bv-solve-timeout 3 --time-limit 30 NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60)
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice

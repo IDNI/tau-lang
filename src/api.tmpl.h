@@ -2686,12 +2686,19 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		// first.
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
-		TAU_TRY(auto simplified, simplify(widened));
-		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
-			[](tref asked) {
-				return anti_prenexing::anti_prenex<node>(asked); }));
-		a = decide_closed_functional_parts<node>(a);
-		r = off_marked_as<node>(simplified, a);
+		tref a = nullptr;
+		{
+			// the widened atoms are computed at the width of their types
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+			TAU_TRY(auto simplified, simplify(widened));
+			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
+				[](tref asked) {
+					return anti_prenexing::anti_prenex<node>(asked); }));
+			a = off_marked_as<node>(simplified,
+				decide_closed_functional_parts<node>(a));
+		}
+		TAU_TRY(a, pack_pin_atom_widths<node>(a));
+		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2716,15 +2723,18 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// as one, so the constants are merged first.
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
-		TAU_TRY(auto applied, simplify(expanded));
-		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
-			[](tref asked) {
-				return anti_prenexing::anti_prenex<node>(asked); }));
-		e = decide_closed_functional_parts<node>(e);
-		e = off_marked_as<node>(applied, e);
-		// The substitutions of the elimination build atoms whose folds
-		// wait for the widening pass; the pass gives them their folds.
-		TAU_TRY(e, pack_widen_arithmetic<node>(e));
+		tref e = nullptr;
+		{
+			// the widened atoms are computed at the width of their types
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+			TAU_TRY(auto applied, simplify(expanded));
+			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
+				[](tref asked) {
+					return anti_prenexing::anti_prenex<node>(asked); }));
+			e = off_marked_as<node>(applied,
+				decide_closed_functional_parts<node>(e));
+		}
+		TAU_TRY(e, pack_pin_atom_widths<node>(e));
 		// A quantifier the elimination could not remove stays in the
 		// result, which is still equivalent to the input; without a word
 		// the result reads as quantifier-free when it is not. Each kept
