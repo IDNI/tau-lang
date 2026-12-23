@@ -948,10 +948,20 @@ TEST_SUITE("semantic-error predicates") {
 
 	TEST_CASE("has_semantic_error aggregates the individual predicates") {
 		tref x = tau::build_variable(std::string("x"), tau_type_id<node_t>());
-		tref bad = tau::build_wff_ex(x, tau::build_wff_always(x_eq_0("x")), false);
+		const tref o1 = build_out_var_at_t<node_t>(
+			tau::build_var_name("o1"), tau_type_id<node_t>());
+		// nothing names the value of x, which is one for all steps
+		tref bad = tau::build_wff_ex(x, tau::build_wff_always(
+			tau::build_wff_or(x_eq_0("x"), tau::build_bf_eq_0(o1))), false);
 		auto bad_r = has_semantic_error<node_t>(bad);
 		REQUIRE(bad_r.has_value());
 		CHECK(*bad_r);
+		// here the operator names it: the formula says T
+		tref named = tau::build_wff_ex(x,
+			tau::build_wff_always(x_eq_0("x")), false);
+		auto named_r = has_semantic_error<node_t>(named);
+		REQUIRE(named_r.has_value());
+		CHECK(!*named_r);
 		auto good_r = has_semantic_error<node_t>(
 			get_nso_rr("x=0.").value().main->get());
 		REQUIRE(good_r.has_value());
