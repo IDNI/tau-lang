@@ -511,6 +511,13 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		return lower_float_symbol<node>(symbol);
 	const bool is_float = is_float_type_family<node>(src_type_id)
 		|| is_float_type_family<node>(target_type_id);
+	// (T) x:T := x for a variable or another cast. Over arithmetic the cast
+	// stays: it pins the width for the exact arithmetic mode. In that mode
+	// it stays over a variable too, where it tells a compared value from a
+	// stored one (`(bv[8]) x:bv[8] = y + z` and `x = y + z`).
+	if (src_type_id == target_type_id && !bv_widening
+		&& (operand_value.is(tau::variable) || operand_value.is(tau::bf_cast)))
+			return tau::trim_right_sibling(tau::get(symbol)[0].first());
 	// An integer keeps its number in a wider type: its top bit is copied.
 	const bool from_int = is_int_type_family<node>(src_type_id);
 	auto src_width_r = get_bv_width<node>(get_ba_type_tree<node>(src_type_id));

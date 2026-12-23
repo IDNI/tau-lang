@@ -540,8 +540,8 @@ TEST_SUITE("Tau API - htref - procedures") {
 TEST_SUITE("Tau API - htref - decisions") {
 
 	TEST_CASE_FIXTURE(api_fixture, "sat, unsat, valid and valid_spec") {
-		for (const char* src : { "T", "F", "x = 0", "x = 0 && x != 0",
-				"x = 0 || x != 0" })
+		for (const char* src : { "T", "F", "ex x x = 0", "all x x = 0",
+				"ex x (x = 0 && x != 0)", "all x (x = 0 || x != 0)" })
 		{
 			CAPTURE(src);
 			auto fm = tau_api::geth_formula(src);
@@ -573,6 +573,13 @@ TEST_SUITE("Tau API - htref - decisions") {
 		CHECK(is_invalid_argument(tau_api::unsat(htref{})));
 		CHECK(is_invalid_argument(tau_api::valid(htref{})));
 		CHECK(is_invalid_argument(tau_api::valid_spec(htref{})));
+		// a free variable is refused
+		auto open = tau_api::geth_formula("x = 0");
+		REQUIRE(open.has_value());
+		CHECK(is_invalid_argument(tau_api::sat(open.value())));
+		CHECK(is_invalid_argument(tau_api::unsat(open.value())));
+		CHECK(is_invalid_argument(tau_api::valid(open.value())));
+		CHECK(is_invalid_argument(tau_api::valid_spec(open.value())));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "realizable and unrealizable") {
@@ -698,7 +705,7 @@ TEST_SUITE("Tau API - htref - across a sweep") {
 		CHECK(tau_api::to_str(h) == before);
 		CHECK(tau_api::is_formula(h));
 		CHECK(tau_api::contains(h, tau::wff_or));
-		auto s = tau_api::sat(h);
+		auto s = tau_api::sat(close_formula(h->get(), false));
 		REQUIRE(s.has_value());
 		CHECK(s.value());
 		// the same formula parsed again, after the sweep

@@ -72,17 +72,28 @@ std::optional<pin<node>> best_pin(const trefs& cs, Match&& match) {
 }
 
 /**
- * @brief §3 the WIDTH GUARD's scope at a bound-variable pin site, over a
- * member list: the atoms that mention `x` in each member, gathered once, on
- * the first arithmetic pin that asks.
+ * @brief §3 the scope of the two guards on a pin at a bound-variable site, over
+ * a member list. THE STEP GUARD: a witness whose value depends on the step may
+ * not go where `x` is read at another one, below a temporal operator or in a
+ * predicate call (`held_at_other_steps`). THE WIDTH GUARD: the atoms that
+ * mention `x` in each member, gathered once, on the first arithmetic pin that
+ * asks.
  */
 template <NodeType node>
 struct width_scope {
 	width_scope(const trefs& parts, tref x)
-		: parts(parts), x(x), atoms(parts.size()) {}
-	/// Does the guard @p g admit every rewrite in the parts but @p skip, the
+		: parts(parts), x(x), atoms(parts.size()),
+			elsewhere(parts.size()) {}
+	/// Do the guards admit the pin of @p g in every part but @p skip, the
 	/// pin's own or the one its case sits in?
 	bool admits(const width_guard<node>& g, size_t skip) {
+		for (size_t i = 0; i < parts.size(); ++i) {
+			if (i == skip) continue;
+			if (!elsewhere[i]) elsewhere[i] =
+				held_at_other_steps<node>(parts[i], x);
+			if (*elsewhere[i] && witness_depends_on_step<node>(g.t))
+				return false;
+		}
 		if (!g.arithmetic) return true;
 		for (size_t i = 0; i < parts.size(); ++i) {
 			if (i == skip) continue;
@@ -94,6 +105,7 @@ struct width_scope {
 	const trefs& parts;
 	const tref x;
 	std::vector<std::optional<trefs>> atoms;
+	std::vector<std::optional<bool>> elsewhere;
 };
 
 /// §3 `TRY_WITNESS`'s TAIL, the one both modes run once their own `search`

@@ -25,6 +25,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -157,7 +158,7 @@ inline size_t ltl_window_max_paths_param = 0;
 /**
  * @brief Most intersections a program-set expression with a union is
  * decided as, one by one (program_set_intersections); an expression with
- * more, or one with a parameter, is decided as one compiled specification.
+ * more is decided as one compiled specification.
  * A choice of method, not a limit: either way the verdict is the same.
  *
  * Runtime parameter by policy (`--program-set-max-disjuncts`, REPL
@@ -598,6 +599,20 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// The decisions of compiled sets of programs running on this thread, each one
+/// a program_set_decision_scope.
+inline thread_local size_t program_set_decision_depth = 0;
+
+/// The extent of the decision of a set of programs (program_set.h), whose
+/// formulas are compiled from its operands and are no text of the user.
+struct program_set_decision_scope {
+	program_set_decision_scope() { ++program_set_decision_depth; }
+	~program_set_decision_scope() { --program_set_decision_depth; }
+	program_set_decision_scope(const program_set_decision_scope&) = delete;
+	program_set_decision_scope& operator=(const program_set_decision_scope&)
+		= delete;
+};
+
 /// True while the forward references of a parsed command line are shifted
 /// (get_options::defer_past_forward_shift). shift_forward_references then
 /// leaves as written a formula whose clause with since or trigger reads
@@ -649,16 +664,19 @@ inline thread_local bool semantic_operators_allowed = true;
 /// ba_types_inference.tmpl.h); `types` is what that typing gives each
 /// stream, by name, tau for a stream nothing types. While it runs
 /// (`typing`), a constant of type tau is not read: its body takes part as a
-/// tree of its own. Then each constant is read once, with `types`
-/// (parse_tau), and its value kept in `read` for the rest of the command's
-/// typing. A proof that runs meanwhile has a session of its own and none of
-/// this (private_session_scope).
+/// tree of its own. Then each constant is read with `types`, once in each
+/// mode it stands in (parse_tau), and its value kept in `read` for the rest
+/// of the command's typing. A proof that runs meanwhile has a session of its
+/// own and none of this (private_session_scope).
 struct tau_stream_typing {
 	bool typing = false;
 	std::map<std::string, size_t> types;
-	/// the value of each constant read, by its source text and whether it
-	/// is read as a stream value (of the reader's node type)
-	std::map<std::pair<std::string, bool>, std::shared_ptr<const void>> read;
+	/// the value of each constant read (of the reader's node type), by its
+	/// source text, whether it is read as a stream value, and the modes it
+	/// is read in, `overflow off` and the rounding: one command can hold one
+	/// text in two modes, and `x + {1}` means another element in each
+	using read_key = std::tuple<std::string, bool, bool, int>;
+	std::map<read_key, std::shared_ptr<const void>> read;
 };
 
 /// The typing of the command being typed, or nullptr.
@@ -741,6 +759,19 @@ inline thread_local bool start_reads_at_zero_on = false;
 /// past the last one Tau represents is refused (satisfiability's
 /// no_time_point). README "Lookback initialization".
 inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
+
+/// True while the formula of a constant of type tau is started at step 0
+/// (constant_at_step_zero): a member of a statement that reads a step before
+/// step 0 there, which no time constraint covers, says nothing at that step,
+/// as under the older start of such a constant, and the members beside it are
+/// asked. In a specification such a read refuses the formula.
+inline thread_local bool open_reads_say_nothing = false;
+
+/// How often a start at step 0 (start_reads_at_zero) wrote a statement about a
+/// step before the lookback out. constant_at_step_zero keeps the formula of a
+/// constant as it is when none was: its statements then say all they say from
+/// their deepest lookback on.
+inline thread_local size_t early_steps_written = 0;
 
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {

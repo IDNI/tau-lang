@@ -55,7 +55,7 @@ endforeach()
 function(temporal_core op formula printed)
 	set(_spec "(${formula}) && (G (o2[t]:bv[1] = 1))")
 	add_repl_test(temporal_commands-${op}-unrealizable_core
-		"unrealizable_core ${_spec}" "\n${printed}\n"
+		"unrealizable_core ${_spec}" "(^|\n)${printed}\n"
 		NO_TRACE FLAGS ${_plain} REQUIRES ltlsynt bv)
 	add_repl_test(temporal_commands-${op}-explain
 		"explain ${_spec}"

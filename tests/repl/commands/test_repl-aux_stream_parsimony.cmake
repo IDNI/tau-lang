@@ -16,7 +16,7 @@
 # only decide realizability, never Boolean normalization: no
 # value, normalized, printed, solved or run, names one.
 #
-# Written 21 Dec 2026, expectations derived by hand; NOT RUN (no build).
+# The expectations are derived by hand.
 
 include(add_repl_test)
 

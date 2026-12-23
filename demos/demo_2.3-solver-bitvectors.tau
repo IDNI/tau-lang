@@ -58,11 +58,10 @@ n max({200}:bv[8], {100}:bv[8])
 n min(x:sbf, y:sbf)
 
 # For the solver they lower to an if-then-else over an unsigned comparison,
-# and the pair satisfies the usual algebra. valid reads x and y, which no
-# quantifier binds, as uninterpreted constants quantified universally, and
-# says so before its answer:
+# and the pair satisfies the usual algebra. valid takes no free variable, so
+# x and y are quantified:
 
-valid min(x:bv[8], y:bv[8]) + max(x:bv[8], y:bv[8]) = x:bv[8] + y:bv[8]
+valid all x, y (min(x:bv[8], y:bv[8]) + max(x:bv[8], y:bv[8]) = x:bv[8] + y:bv[8])
 
 # Their main use is clamping: min(x, cap) never exceeds the cap. Below the
 # cap the clamp is the identity, so this constraint pins x exactly:
@@ -105,11 +104,11 @@ solve x:bv[8] % {2}:bv[8] = {1}:bv[8]
 
 solve x:bv[8] = (bv[8]) ( ((bv[16]) {200}:bv[8] * {5}:bv[16]) / {100}:bv[16] )
 
-# sat, unsat and valid work over bitvectors too, sat quantifying a free
-# variable existentially. Modular arithmetic has zero divisors, so a nonzero
-# 8-bit value can square to zero -- 16 * 16 = 256, which wraps to 0:
+# sat, unsat and valid work over bitvectors too. Modular arithmetic has zero
+# divisors, so a nonzero 8-bit value can square to zero -- 16 * 16 = 256,
+# which wraps to 0:
 
-sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
+sat ex x (x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8])
 
 # Division and remainder are total, with the SMT-LIB meaning at a zero divisor:
 # x / 0 is the all-ones value, which prints as 1, the top element of the

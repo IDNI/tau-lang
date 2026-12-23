@@ -1044,8 +1044,8 @@ TEST_SUITE("Tau API - tref - normal forms") {
 				|| tau::get(m).child_is(tau::wff_ex))
 				m = tau::get(m)[0].second();
 			CHECK(tau::get(m).find_top(is_quantifier<node_t>) == nullptr);
-			auto eq = tau_api::valid(std::string("(") + f + ") <-> ("
-				+ printed + ")");
+			auto eq = tau_api::valid(close_formula(std::string("(") + f
+				+ ") <-> (" + printed + ")", true));
 			REQUIRE(eq.has_value());
 			CHECK(eq.value());
 		}
@@ -1360,7 +1360,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 	}
 	TEST_CASE_FIXTURE(api_fixture, "valid") {
 		auto t_r = tau_api::get_formula("T");
-		auto x_r = tau_api::get_formula("x = 0");
+		auto x_r = tau_api::get_formula("all x x = 0");
 		REQUIRE(t_r.has_value());
 		REQUIRE(x_r.has_value());
 		auto valid_t = tau_api::valid(t_r.value());
@@ -1372,7 +1372,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 	}
 	TEST_CASE_FIXTURE(api_fixture, "valid_spec") {
 		auto t_r = tau_api::get_formula("T");
-		auto x_r = tau_api::get_formula("x = 0");
+		auto x_r = tau_api::get_formula("all x x = 0");
 		REQUIRE(t_r.has_value());
 		REQUIRE(x_r.has_value());
 		auto valid_t = tau_api::valid_spec(t_r.value());
@@ -1380,14 +1380,21 @@ TEST_SUITE("Tau API - tref - procedures") {
 		REQUIRE(valid_t.has_value());
 		REQUIRE(valid_x.has_value());
 		CHECK(valid_t.value());
-		// x = 0 is not logically equivalent to T
+		// all x x = 0 is not logically equivalent to T
 		CHECK(!valid_x.value());
 	}
 	// issue #132: a term is not a formula. valid and valid_spec are both
 	// public and both reject it before any negation or backend call
-	// (a bv term used to abort the process on a cvc5 exception).
+	// (a bv term used to abort the process on a cvc5 exception). A closed
+	// term of type tau is a set of programs, which they decide: `0` holds
+	// none.
 	TEST_CASE_FIXTURE(api_fixture, "valid and valid_spec reject a term") {
-		for (const auto& t : { "x", "x & y'", "0" }) {
+		auto empty_r = tau_api::get_term("0");
+		REQUIRE(empty_r.has_value());
+		auto empty = tau_api::valid(empty_r.value());
+		REQUIRE(empty.has_value());
+		CHECK(!empty.value());
+		for (const auto& t : { "x", "x & y'", "0:sbf" }) {
 			CAPTURE(t);
 			auto term_r = tau_api::get_term(t);
 			REQUIRE(term_r.has_value());
@@ -2104,7 +2111,9 @@ TEST_SUITE("Tau API - htref - handles answer as their tref overloads") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "sat and valid") {
-		for (const char* src : { "T", "F", "x = 0", "x = 0 && x != 0" }) {
+		for (const char* src : { "T", "F", "ex x x = 0", "all x x = 0",
+			"ex x (x = 0 && x != 0)" })
+		{
 			CAPTURE(src);
 			tref fm = tau_api::get_formula(src).value_or(nullptr);
 			REQUIRE(fm != nullptr);

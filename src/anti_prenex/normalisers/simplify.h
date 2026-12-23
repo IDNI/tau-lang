@@ -122,6 +122,20 @@ template <NodeType node>
 trefs atoms_mentioning(tref phi, tref x);
 
 /**
+ * @brief §3 THE STEP GUARD's scope: does @p phi hold @p x where its value can be
+ * read at another step than the one of the formula @p phi stands in — below a
+ * temporal operator, or in the arguments of a predicate call, whose definition
+ * may put them below one? A pin may rewrite no such occurrence unless its
+ * witness has one value at every step (`depends_on_step`).
+ */
+template <NodeType node>
+bool held_at_other_steps(tref phi, tref x);
+
+/// Does the value of the witness @p t, plain or BDD-backed, depend on the step?
+template <NodeType node>
+bool witness_depends_on_step(tref t);
+
+/**
  * @brief §3 `TRY_WITNESS`'s PIN TEST in the PLAIN regime, over a pair of
  * cofactors: what `f₀` and `f₁` say about the variable `y` they were taken
  * on, recorded in a `cof_entry` (fwd.h).

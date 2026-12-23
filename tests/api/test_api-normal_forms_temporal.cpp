@@ -177,13 +177,14 @@ TEST_SUITE("normal forms of temporal formulas") {
 	TEST_CASE("the duals of always and sometimes agree with an input"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		const std::string oi = "o1[t]:bv[1] = i1[t]:bv[1]";
-		const std::string oi0 = p(oi) + " || i1[t]:bv[1] = {0}:bv[1]";
+		// streams of their own: o1 has the type the cases above gave it
+		const std::string oi = "o7[t]:bv[1] = i7[t]:bv[1]";
+		const std::string oi0 = p(oi) + " || i7[t]:bv[1] = {0}:bv[1]";
 		struct { std::string negated, dual; bool realizable; } cases[] = {
 			// the program answers each input with the other value
 			{ neg(un("G", oi)), un("F", neg(oi)), true },
 			{ neg(un("F", oi)), un("G", neg(oi)), true },
-			// the environment keeps i1 at 0
+			// the environment keeps i7 at 0
 			{ neg(un("G", oi0)), un("F", neg(oi0)), false },
 		};
 		for (const auto& cs : cases) {
@@ -241,7 +242,8 @@ TEST_SUITE("onf of the string api") {
 		auto nf_r = tau_api::onf(f, "x");
 		REQUIRE_MESSAGE(nf_r.has_value(), nf_r.report());
 		CAPTURE(nf_r.value());
-		auto eq_r = tau_api::valid(p(f) + " <-> " + p(nf_r.value()));
+		auto eq_r = tau_api::valid(close_formula(
+			p(f) + " <-> " + p(nf_r.value()), true));
 		REQUIRE(eq_r.has_value());
 		CHECK(eq_r.value());
 	}

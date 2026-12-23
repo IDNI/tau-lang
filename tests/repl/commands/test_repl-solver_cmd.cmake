@@ -287,7 +287,7 @@ add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
 add_repl_test(solver_cmd-qlt-sat-undefined_function
-	"sat x:qlt < f(y:qlt)."
+	"sat ex x, y (x:qlt < f(y:qlt))."
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
 # Rationals have no size limit: the point past the greatest long long is a
@@ -800,7 +800,7 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
 	"x := ${_split_value}"
-	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	STDIN "sat ex x x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror")
 # Determinism (audit rank 10): the values a run builds between 0 and 1 are
 # the same after zero, one and twenty earlier commands, at all five steps.
@@ -1030,12 +1030,12 @@ add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infin
 # reads such a value as the 0 or 1 it is). Over finite traces as well.
 add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_infinite
 	"solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
-	"x := \\{"
+	"x := \\(?\\{"
 	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
 	REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_finite
 	"set ltl-semantics finite . solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
-	"x := \\{"
+	"x := \\(?\\{"
 	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
 	REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_and_its_complement
@@ -1048,17 +1048,59 @@ add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_and_its_complement
 # printed a fresh constant <:splitN> instead.
 add_repl_test(solver_cmd-tau_value_below_a_constant_reading_o__split1_tests_o__split2
 	"solve x:tau != 0 && x < {G o__split1[t]:sbf = 0}:tau"
-	"x := \\{ [^\r\n]*o__split2\\[t\\]:tau[^\r\n]*\\}:tau[\r\n]"
+	"x := [^\r\n]*o__split2\\[t\\]:tau"
 	FAIL_REGEX "o__split1\\[t\\]:tau|o__split3|<:split|rror|Assert|Abort")
 
-# One Boolean algebra for tau (21 Dec 2026): the split of a value E is the
-# meet E & { always o__split<n>[t]:tau = 0 }:tau, printed as that term (a
-# value is kept as written), not merged into one constant. NEW, unverified.
-add_repl_test(solver_cmd-tau_split_of_a_value_is_a_meet
-	"solve x:tau != 0 && x < {G o1[t]:sbf = 0}:tau"
-	"x := (\\{ always o1\\[t\\]:sbf = 0 \\}:tau & \\{ always o__split1\\[t\\]:tau = 0 \\}:tau|\\{ always o__split1\\[t\\]:tau = 0 \\}:tau & \\{ always o1\\[t\\]:sbf = 0 \\}:tau)"
-	FAIL_REGEX "<:split|o1\\[t\\]:sbf = 0 && always o__split1|no solution|rror|Assert|Abort"
+# An empty value is 0 to the solver whatever it is written as: no program
+# keeps o1 at 0 and at 1, so nothing nonzero is below the meet of the two
+# values, and everything but 1 is above the join of their complements. (The
+# solver tested a value for 0 by its form, took the meet for a nonzero one,
+# and built an answer that failed its own check.)
+add_repl_test(solver_cmd-tau_value_below_an_empty_meet
+	"solve x:tau != 0 && x <= {G o1[t]:sbf = 0}:tau & {G o1[t]:sbf = 1}:tau"
+	"no solution" FAIL_REGEX "x := |does not satisfy|UNKNOWN|rror|Assert|Abort")
+add_repl_test(solver_cmd-tau_value_below_two_values_that_do_not_meet
+	"solve x:tau != 0 && x <= {G o1[t]:sbf = i1[t]:sbf}:tau && x <= {G o1[t]:sbf = 1}:tau"
+	"no solution" FAIL_REGEX "x := |does not satisfy|UNKNOWN|rror|Assert|Abort"
 	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_value_above_two_complements_that_fill_the_type
+	"solve x:tau != 1 && x >= {G o1[t]:sbf = 0}:tau' && x >= {G o1[t]:sbf = 1}:tau'"
+	"no solution" FAIL_REGEX "x := |does not satisfy|UNKNOWN|rror|Assert|Abort")
+# a value joined with a part of it is that value
+add_repl_test(solver_cmd-tau_value_equal_to_a_join_with_a_part
+	"solve x:tau = {G o1[t]:sbf = 0}:tau | ({G o1[t]:sbf = 0}:tau & {G o2[t]:sbf = 0}:tau)"
+	"x := [^\n]*o1\\[t\\]:sbf = 0"
+	FAIL_REGEX "no solution|does not satisfy|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+
+# The value found below E is E without a split of it, an expression over
+# constants: E as written, met with the complement of the split, which keeps
+# o__split1 at 0 beside E. It is not merged into one constant.
+add_repl_test(solver_cmd-tau_split_of_a_value_is_an_expression_over_it
+	"solve x:tau != 0 && x < {G o1[t]:sbf = 0}:tau"
+	"x := [^\n]*\\{ always o1\\[t\\]:sbf = 0 \\}:tau[^\n]*o__split1\\[t\\]:tau = 0"
+	FAIL_REGEX "<:split|o__split2|no solution|does not satisfy|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# solve --min and --max over tau: x | A = 1 holds from A' on, so A' is the
+# least solution, and x & A = 0 up to A', the greatest. The solver compared
+# the bounds with 1 and 0 by their form, and denied the least one.
+add_repl_test(solver_cmd-tau_least_value_that_fills_the_type_with_another
+	"solve --min (x | {G o1[t]:sbf = 0}:tau = 1)"
+	"x := \\{ always o1\\[t\\]:sbf = 0 \\}:tau'"
+	FAIL_REGEX "no minimum|no solution|does not satisfy|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_greatest_value_that_misses_another
+	"solve --max (x & {G o1[t]:sbf = 0}:tau = 0)"
+	"x := \\{ always o1\\[t\\]:sbf = 0 \\}:tau'"
+	FAIL_REGEX "no maximum|no solution|does not satisfy|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# with a second unknown, x or y may be the larger, but an answer exists
+add_repl_test(solver_cmd-tau_small_values_that_fill_the_type
+	"solve --min (x | {G o1[t]:sbf = 0}:tau = 1 && x | y = 1)"
+	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
+	FAIL_REGEX "no minimum|no solution|does not satisfy|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+
 # The meet is the set of the conjunction, so both spellings are one value,
 # strictly between 0 and the value it splits.
 add_repl_test(solver_cmd-tau_split_meet_is_the_conjunction
@@ -1134,7 +1176,7 @@ add_repl_test(solver_cmd-parameter_read_beside_a_stream
 	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-parameter_read_beside_a_stream_max
 	"solve --max (${_c_block})"
-	"<:c> := \\{ T \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau' = 0 \\}:tau"
+	"<:c> := \\{ T \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau(' = 0| = 1) \\}:tau"
 	FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "does not satisfy|no solution|no maximum|UNKNOWN|rror" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-parameter_read_beside_a_stream_min

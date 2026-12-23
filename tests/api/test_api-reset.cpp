@@ -62,7 +62,7 @@ TEST_SUITE("Tau API - reset") {
 	}
 
 	TEST_CASE("the engine answers the same after a reset") {
-		const std::string fm = "x = 0 && (y != 0 || x != 0)";
+		const std::string fm = "ex x, y (x = 0 && (y != 0 || x != 0))";
 		auto first = tau_api::sat(fm);
 		REQUIRE( first.has_value() );
 		tau_api::reset();

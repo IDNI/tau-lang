@@ -252,6 +252,23 @@ template <NodeType node>
 tref eliminate_functional_quantifiers(tref fm);
 
 /**
+ * @brief @p fm with each closed part of it that holds a functional quantifier
+ * (`fex x t`, `fall x t`) replaced by its truth value, where the algebra that
+ * owns its types decides it.
+ *
+ * The elimination of quantifiers reads a functional quantifier only over a
+ * Boolean body, and leaves a scope that holds one over arithmetic
+ * (`ex b (fex x (x + b)) = 0` over bitvectors) as it is, closed or not. The
+ * algebra decides a closed one whole (pack_decide_closed). A part that it
+ * leaves undecided stays.
+ * @tparam node Tree node type.
+ * @param fm Formula the elimination gave.
+ * @return The formula with the decided parts replaced.
+ */
+template <NodeType node>
+tref decide_closed_functional_parts(tref fm);
+
+/**
  * @brief @p fm without a data quantifier over time whose variable has
  * finitely many values (is_finite_quantifier_over_time: bool, bv[n]).
  *
@@ -652,6 +669,53 @@ result<tref> normalizer(const rr<node>& nso_rr);
  */
 template <NodeType node>
 result<tref> normalizer(tref fm);
+
+/**
+ * @brief The clauses of a conjunction in groups that share no output stream
+ * and no uninterpreted constant, the parts of a specification.
+ *
+ * The groups come in the order of their first clauses, and so do the clauses
+ * of a group. A clause that names neither an output nor a constant stays with
+ * the first group.
+ * @tparam node Tree node type.
+ * @param clauses Conjuncts to group.
+ */
+template <NodeType node>
+std::vector<trefs> parts_by_outputs(const trefs& clauses);
+
+/**
+ * @brief The body of an `always` statement as clauses that share no output,
+ * where a guard stands around several of them.
+ *
+ * The start at step 0 writes the guard of a read back around the whole body,
+ * so `always (A && B)` arrives as `[t <= 0] || (A && B)`: one clause, although
+ * A and B were written as two. Each part of the conjunction takes the guard
+ * for itself, which says the same at every step. An operand that reads a
+ * stream is a condition of the specification and no guard: the clause under it
+ * stays as it was written.
+ * @tparam node Tree node type.
+ * @param body Body of an `always` statement, or one conjunct of it.
+ * @return The clauses, or @p body alone where there is nothing to split.
+ */
+template <NodeType node>
+trefs clauses_behind_guard(tref body);
+
+/**
+ * @brief The normal form of a specification that a run plays or an update
+ * brings, with the parts that its text has.
+ *
+ * Which clause speaks of which output is decided by the text. The normal form
+ * names equal terms by one of them, so `o8 = i && o1 = i` can become
+ * `o1 = o8 && o8 = i`: the clause of o8 then belongs to the part of o1, and an
+ * update of o1 would revise it. So can `o8 = i && (i = 0 || o1 = 1)`, as
+ * `o8 = i && (o8 = 0 || o1 = 1)`. Where a clause of the normal form names
+ * outputs of two parts of @p fm, each part is normalized on its own.
+ * @tparam node Tree node type.
+ * @param fm Formula to normalize; must not be null.
+ * @return As `normalizer(tref)`.
+ */
+template <NodeType node>
+result<tref> normalizer_keeping_parts(tref fm);
 
 /**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.

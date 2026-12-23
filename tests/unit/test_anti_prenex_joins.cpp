@@ -721,12 +721,13 @@ TEST_CASE("J56: a dense RANGE keeps its constants as nodes") {
 		== std::optional<bool>(true));
 	CHECK(value_under(d, parsed("{1}:qlt < x:qlt")) == std::nullopt);
 	CHECK(value_under(d, parsed("x:qlt < {2}:qlt")) == std::nullopt);
-	// A constant that is no point sets no RANGE; its term is still a handle.
-	tref set = parsed("x:qlt < {[0,1]}:qlt");
-	const auto env = ap::env_of<node_t>(set);
+	// A named point sets no RANGE, its value being open; its term is still a
+	// handle.
+	tref named = parsed("x:qlt < <:a>:qlt");
+	const auto env = ap::env_of<node_t>(named);
 	CHECK(env.ranges.empty());
-	CHECK(env.answers(formula_literal_handle<node_t>(set)));
-	CHECK(value_under(set, parsed("x:qlt < {1}:qlt")) == std::nullopt);
+	CHECK(env.answers(formula_literal_handle<node_t>(named)));
+	CHECK(value_under(named, parsed("x:qlt < {1}:qlt")) == std::nullopt);
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
@@ -1536,8 +1537,8 @@ TEST_CASE("J75: RESOLUTION's prover within guard_size_max") {
 TEST_CASE("J76: an order atom whose constant sets no RANGE shrinks by its "
 	"exact key") {
 	// The hooks spell `<` over sbf and tau as lattice equations, so the
-	// case takes a set constant, which is no point of its type.
-	tref lt = wff("x76:qlt < {[0,1]}:qlt");
+	// case takes a named point, whose value is open.
+	tref lt = wff("x76:qlt < <:a76>:qlt");
 	REQUIRE(is_child<node_t>(lt, tau::bf_lt));
 	REQUIRE(tau::get(formula_literal_handle<node_t>(lt)).is(tau::bf));
 	CHECK(ap::env_of<node_t>(lt).ranges.empty());

@@ -7,19 +7,19 @@ include(add_repl_test)
 # the valid command checks if no trace violates a Tau formula and prints
 # T or F
 add_repl_test(valid_cmd-t "valid T" ": T")
-add_repl_test(valid_cmd-formula "valid x = 0" ": F")
-add_repl_test(valid_cmd-excluded_middle "valid x=0 || !x=0" ": T")
+add_repl_test(valid_cmd-formula "valid all x (x = 0)" ": F")
+add_repl_test(valid_cmd-excluded_middle "valid all x (x=0 || !x=0)" ": T")
 
 # tautologies (always T)
 add_repl_test(valid_cmd-tautology "valid T || F"         ": T")
 
 # non-tautologies
 add_repl_test(valid_cmd-F         "valid F"              ": F")
-add_repl_test(valid_cmd-not_valid "valid X = 0"          ": F")
-add_repl_test(valid_cmd-not_valid2 "valid X != 0"        ": F")
+add_repl_test(valid_cmd-not_valid "valid all X (X = 0)"          ": F")
+add_repl_test(valid_cmd-not_valid2 "valid all X (X != 0)"        ": F")
 
 # valid with rec-relation defs
-add_repl_test(valid_cmd-rr_pred "p(X) := T. valid p(t)" ": T")
+add_repl_test(valid_cmd-rr_pred "p(X) := T. valid all t (p(t))" ": T")
 
 # history references
 add_repl_test(valid_cmd-mem_rel  "T.  valid %-0"  "%1[^:]*: T.*%[0-9]+[^:]*: T")
@@ -28,35 +28,35 @@ add_repl_test(valid_cmd-mem_last "T.  valid %"    "%1[^:]*: T.*%[0-9]+[^:]*: T")
 add_repl_test(valid_cmd-mem_F    "F.  valid %"    "%1[^:]*: F.*%[0-9]+[^:]*: F")
 
 # satisfiability: bv (cvc5)
-add_repl_test(valid_cmd-bv-cvc5-implicit_exists_neg   "valid ! (all x x + y = { 1 }:bv[4])"           ": T")
+add_repl_test(valid_cmd-bv-cvc5-implicit_exists_neg   "valid ! (all x x + <:y> = { 1 }:bv[4])"           ": T")
 add_repl_test(valid_cmd-bv-cvc5-positive_neg          "valid ! (all x x > { 0 }:bv[4])"               ": T")
 add_repl_test(valid_cmd-bv-cvc5-plus_one_eq_neg       "valid ! (all x x + { 1 } = { 1 }:bv[4])"       ": T")
 add_repl_test(valid_cmd-bv-cvc5-plus_one_lt_neg       "valid ! (all x x + { 1 } < { 1 }:bv[4])"       ": T")
 add_repl_test(valid_cmd-bv-cvc5-typed_plus_one_lt_neg "valid ! (all x x + { 1 }:bv[4] < { 1 }:bv[4])" ": T")
 
 # hooks: two-sided `valid (A) <-> (B)` equivalence, migrated from tests/unit/test_hooks.cpp
-add_repl_test(valid_cmd-hooks_wff_imply-02_t_imply_x_eq_x            "valid (T -> x = 0) <-> (x = 0)"                      ": T")
-add_repl_test(valid_cmd-hooks_wff_imply-03_x_imply_f_eq_negx         "valid ((x = 0) -> F) <-> (!(x = 0))"                 ": T")
-add_repl_test(valid_cmd-hooks_wff_imply-06_non_degenerate_not_t      "valid (x = 0) -> (y = 0)"                            ": F")
-add_repl_test(valid_cmd-hooks_wff_imply-06_non_degenerate_not_f      "valid !((x = 0) -> (y = 0))"                         ": F")
+add_repl_test(valid_cmd-hooks_wff_imply-02_t_imply_x_eq_x            "valid (T -> <:x> = 0) <-> (<:x> = 0)"                      ": T")
+add_repl_test(valid_cmd-hooks_wff_imply-03_x_imply_f_eq_negx         "valid all x (((x = 0) -> F) <-> (!(x = 0)))"                 ": T")
+add_repl_test(valid_cmd-hooks_wff_imply-06_non_degenerate_not_t      "valid all x, y ((x = 0) -> (y = 0))"                            ": F")
+add_repl_test(valid_cmd-hooks_wff_imply-06_non_degenerate_not_f      "valid all x, y (!((x = 0) -> (y = 0)))"                         ": F")
 
-add_repl_test(valid_cmd-hooks_wff_rimply-01_x_rimply_y_eq_y_imply_x  "valid ((x = 0) <- (y = 0)) <-> ((y = 0) -> (x = 0))" ": T")
-add_repl_test(valid_cmd-hooks_wff_rimply-02_f_rimply_x_eq_negx       "valid (F <- (x = 0)) <-> (!(x = 0))"                 ": T")
-add_repl_test(valid_cmd-hooks_wff_rimply-03_x_rimply_t_eq_x          "valid ((x = 0) <- T) <-> (x = 0)"                    ": T")
+add_repl_test(valid_cmd-hooks_wff_rimply-01_x_rimply_y_eq_y_imply_x  "valid all x, y (((x = 0) <- (y = 0)) <-> ((y = 0) -> (x = 0)))" ": T")
+add_repl_test(valid_cmd-hooks_wff_rimply-02_f_rimply_x_eq_negx       "valid all x ((F <- (x = 0)) <-> (!(x = 0)))"                 ": T")
+add_repl_test(valid_cmd-hooks_wff_rimply-03_x_rimply_t_eq_x          "valid ((<:x> = 0) <- T) <-> (<:x> = 0)"                    ": T")
 
-add_repl_test(valid_cmd-hooks_wff_equiv-01_f_equiv_x_eq_negx         "valid (F <-> (x = 0)) <-> (!(x = 0))"                ": T")
-add_repl_test(valid_cmd-hooks_wff_equiv-02_t_equiv_x_eq_x            "valid (T <-> (x = 0)) <-> (x = 0)"                   ": T")
-add_repl_test(valid_cmd-hooks_wff_equiv-03_x_equiv_f_eq_negx         "valid ((x = 0) <-> F) <-> (!(x = 0))"                ": T")
-add_repl_test(valid_cmd-hooks_wff_equiv-04_x_equiv_t_eq_x            "valid ((x = 0) <-> T) <-> (x = 0)"                   ": T")
+add_repl_test(valid_cmd-hooks_wff_equiv-01_f_equiv_x_eq_negx         "valid all x ((F <-> (x = 0)) <-> (!(x = 0)))"                ": T")
+add_repl_test(valid_cmd-hooks_wff_equiv-02_t_equiv_x_eq_x            "valid (T <-> (<:x> = 0)) <-> (<:x> = 0)"                   ": T")
+add_repl_test(valid_cmd-hooks_wff_equiv-03_x_equiv_f_eq_negx         "valid all x (((x = 0) <-> F) <-> (!(x = 0)))"                ": T")
+add_repl_test(valid_cmd-hooks_wff_equiv-04_x_equiv_t_eq_x            "valid ((<:x> = 0) <-> T) <-> (<:x> = 0)"                   ": T")
 
-add_repl_test(valid_cmd-hooks_wff_conditional-01_f_cond_x_y_eq_y     "valid (F ? (x = 0) : (y = 0)) <-> (y = 0)"           ": T")
-add_repl_test(valid_cmd-hooks_wff_conditional-02_t_cond_x_y_eq_x     "valid (T ? (x = 0) : (y = 0)) <-> (x = 0)"           ": T")
-add_repl_test(valid_cmd-hooks_wff_conditional-03_z_cond_x_x_eq_x     "valid ((z = 0) ? (x = 0) : (x = 0)) <-> (x = 0)"     ": T")
-add_repl_test(valid_cmd-hooks_wff_conditional-04_non_degenerate_ne_x "valid ((z = 0) ? (x = 0) : (y = 0)) <-> (x = 0)"     ": F")
-add_repl_test(valid_cmd-hooks_wff_conditional-04_non_degenerate_ne_y "valid ((z = 0) ? (x = 0) : (y = 0)) <-> (y = 0)"     ": F")
+add_repl_test(valid_cmd-hooks_wff_conditional-01_f_cond_x_y_eq_y     "valid all x, y ((F ? (x = 0) : (y = 0)) <-> (y = 0))"           ": T")
+add_repl_test(valid_cmd-hooks_wff_conditional-02_t_cond_x_y_eq_x     "valid (T ? (<:x> = 0) : (<:y> = 0)) <-> (<:x> = 0)"           ": T")
+add_repl_test(valid_cmd-hooks_wff_conditional-03_z_cond_x_x_eq_x     "valid all x, z (((z = 0) ? (x = 0) : (x = 0)) <-> (x = 0))"     ": T")
+add_repl_test(valid_cmd-hooks_wff_conditional-04_non_degenerate_ne_x "valid all x, y, z (((z = 0) ? (x = 0) : (y = 0)) <-> (x = 0))"     ": F")
+add_repl_test(valid_cmd-hooks_wff_conditional-04_non_degenerate_ne_y "valid all x, y, z (((z = 0) ? (x = 0) : (y = 0)) <-> (y = 0))"     ": F")
 
-add_repl_test(valid_cmd-hooks_wff_lt_lteq-01_lt_expansion            "valid (x < y) <-> ((x & y') = 0 && x != y)"          ": T")
-add_repl_test(valid_cmd-hooks_wff_lt_lteq-02_lteq_expansion          "valid (x <= y) <-> ((x & y') = 0)"                   ": T")
+add_repl_test(valid_cmd-hooks_wff_lt_lteq-01_lt_expansion            "valid all x, y ((x < y) <-> ((x & y') = 0 && x != y))"          ": T")
+add_repl_test(valid_cmd-hooks_wff_lt_lteq-02_lteq_expansion          "valid all x, y ((x <= y) <-> ((x & y') = 0))"                   ": T")
 
 # AP1-1: the same normalization failure, reached through valid_spec's
 # is_tau_impl call instead of is_tau_formula_sat. `valid` reports the
@@ -70,7 +70,7 @@ add_repl_test(valid_cmd-issue132_bv1_term "valid x:bv[1]" "Invalid formula" NO_F
 add_repl_test(valid_cmd-issue132_bv1_constant "valid 0:bv[1]" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(valid_cmd-issue132_bv64_term "valid x:bv[64]" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(valid_cmd-issue132_sbf_term "valid x:sbf" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(valid_cmd-issue132_bv_formula_control "valid x:bv[1] = x:bv[1]" ": T")
+add_repl_test(valid_cmd-issue132_bv_formula_control "valid <:x>:bv[1] = <:x>:bv[1]" ": T")
 
 # a top-level sometimes is decided, not rejected as a Boolean combination
 # of models
@@ -109,13 +109,13 @@ add_repl_test(valid_cmd-issue144_input_excluded_middle "valid (sometimes i1[t] =
 
 # GitHub #148: a qlt disequality removes one point of a dense order, which
 # empties the set only when the other constraints pin the variable to that point
-add_repl_test(valid_cmd-qlt_neq-constant_singleton "valid ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)" ": F")
-add_repl_test(valid_cmd-qlt_neq-symbolic_singleton_equivalence "valid (ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)) <-> a:qlt != b:qlt" ": T")
-add_repl_test(valid_cmd-qlt_neq-constant_singleton_equivalence "valid (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)) <-> a:qlt != {1}:qlt" ": T")
-add_repl_test(valid_cmd-qlt_neq-open_constant_interval "valid ex x ({0}:qlt < x:qlt && x:qlt < {1}:qlt && x:qlt != a:qlt)" ": T")
-add_repl_test(valid_cmd-qlt_neq-closed_constant_interval "valid ex x ({0}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)" ": T")
-add_repl_test(valid_cmd-qlt_neq-open_symbolic_interval "valid a:qlt < b:qlt -> (ex x (a:qlt < x:qlt && x:qlt < b:qlt && x:qlt != c:qlt))" ": T")
-add_repl_test(valid_cmd-qlt_neq-closed_symbolic_interval "valid a:qlt < b:qlt -> (ex x (a:qlt <= x:qlt && x:qlt <= b:qlt && x:qlt != c:qlt))" ": T")
+add_repl_test(valid_cmd-qlt_neq-constant_singleton "valid ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != <:a>:qlt)" ": F")
+add_repl_test(valid_cmd-qlt_neq-symbolic_singleton_equivalence "valid all a, b ((ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)) <-> a:qlt != b:qlt)" ": T")
+add_repl_test(valid_cmd-qlt_neq-constant_singleton_equivalence "valid all a ((ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)) <-> a:qlt != {1}:qlt)" ": T")
+add_repl_test(valid_cmd-qlt_neq-open_constant_interval "valid all a (ex x ({0}:qlt < x:qlt && x:qlt < {1}:qlt && x:qlt != a:qlt))" ": T")
+add_repl_test(valid_cmd-qlt_neq-closed_constant_interval "valid all a (ex x ({0}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" ": T")
+add_repl_test(valid_cmd-qlt_neq-open_symbolic_interval "valid all a, b, c (a:qlt < b:qlt -> (ex x (a:qlt < x:qlt && x:qlt < b:qlt && x:qlt != c:qlt)))" ": T")
+add_repl_test(valid_cmd-qlt_neq-closed_symbolic_interval "valid all a, b, c (a:qlt < b:qlt -> (ex x (a:qlt <= x:qlt && x:qlt <= b:qlt && x:qlt != c:qlt)))" ": T")
 
 # A chain of <-> over always and sometimes statements that read step t: each
 # <-> negates a conjunction, and the temporal layer's DNF grew clauses
@@ -210,3 +210,13 @@ add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
 	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
 	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)
+
+# A bare conjunct at a fixed step beside a sometimes statement holds at that
+# step: o2[0] is not both 0 and 1. The conjunct was dropped, and the negated
+# implication satisfiable. The control asks for 1 at another step.
+add_repl_test(valid_cmd-fixed_step_beside_a_goal_at_it
+	"valid (o2[0]:sbf = 0) -> !(F(o2[0]:sbf = 1))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F" REQUIRES sbf)
+add_repl_test(valid_cmd-fixed_step_beside_a_goal_after_it
+	"valid (o2[0]:sbf = 0) -> !(F(o2[1]:sbf = 1))"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T" REQUIRES sbf)

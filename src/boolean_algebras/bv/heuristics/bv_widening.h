@@ -130,7 +130,9 @@ inline bool bv_widening_holds_folds() {
  * @param bf A `bf` node.
  * @return `true` iff folds wait, @p bf is of a bitvector type, and its
  * arithmetic needs more bits than that type has (`needed_width`, the widest
- * of its nodes), or the pass cannot see through it.
+ * of its nodes), or its value uses every bit of the width it is computed at
+ * (`bv_width_dependence`: a complement, a subtraction), or the pass cannot
+ * see through it.
  */
 template <NodeType node>
 bool bv_widening_exceeds_type(tref bf);
@@ -374,6 +376,27 @@ result<tref> widen_atom(tref atom);
  */
 template <NodeType node>
 result<tref> widen_bv_arithmetic(tref fm);
+
+/**
+ * @brief Give each bitvector atom of @p fm, a formula the elimination of
+ * quantifiers or a normalization has written from widened atoms, a shape that
+ * widen_bv_arithmetic leaves as it is.
+ *
+ * Such a formula is computed at the width of its types: over two bits `y < x -
+ * {3}` comes back as `y < x+{1}`, and `x - y = z - w` as `x+w = z+y`. Read as
+ * written by a later pass, the `+` would take a bit more and the atom would be
+ * another one. The sides of an atom that the pass would widen get a cast to
+ * their own width, `y < (bv[2]) (x+{1})`, which the pass does not look into
+ * and which changes no value. An equation that stores the other side in a
+ * variable stays without one where the cut to the width of the variable gives
+ * the same value.
+ * @tparam node Tree node type.
+ * @param fm The formula.
+ * @return The formula with those casts; @p fm itself when `bv_widening` is off
+ * or no atom needs one; an error of reading a width.
+ */
+template <NodeType node>
+result<tref> pin_bv_atom_widths(tref fm);
 
 } // namespace idni::tau_lang
 

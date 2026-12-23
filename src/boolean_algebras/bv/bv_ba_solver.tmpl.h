@@ -952,8 +952,14 @@ inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
 }
 
 /// How long a check works in the process before a command that can be
-/// cancelled asks it in a child (bv_check_sat).
+/// cancelled, or has a memory limit, asks it in a child (bv_check_sat).
 inline constexpr std::chrono::milliseconds bv_cancel_slice{ 100 };
+
+/// Whether a check can be stopped by more than its time: by the token of the
+/// command or by its memory limit, neither of which cvc5 looks at.
+inline bool bv_check_is_watched() {
+	return limits_cancellable() || limits_memory() != 0;
+}
 
 /// The verdict of the check @p r.
 inline bv_sat_status bv_status_of(const cvc5::Result& r) {
@@ -1018,11 +1024,11 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
  * @param own_bound Whether `bv_solve_timeout` gives @p deadline; the note of
  * a cut-off says so.
  * @param again Makes a new solver that holds the same question. cvc5 has no
- * interrupt, so in a command that can be cancelled (limits_cancellable) a
- * check that is not decided within `bv_cancel_slice` is asked again in a
- * child process, which the cancellation kills (run_bounded). Without it, or
- * without child processes, the check ends as in any other command, and the
- * cancellation is seen then.
+ * interrupt, so in a command that can be cancelled or has a memory limit
+ * (bv_check_is_watched) a check that is not decided within `bv_cancel_slice`
+ * is asked again in a child process, which the cancellation or the limit
+ * kills (run_bounded). Without it, or without child processes, the check ends
+ * as in any other command, and the cancellation is seen then.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
@@ -1034,7 +1040,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	using namespace std::chrono;
 	const auto command = limits_deadline();
 	const auto at = command ? std::min(deadline, *command) : deadline;
-	if (again && limits_cancellable() && bounded_calls_available()
+	if (again && bv_check_is_watched() && bounded_calls_available()
 		&& at - steady_clock::now() > bv_cancel_slice)
 	{
 		// one the solver decides at once pays no child
@@ -1094,9 +1100,9 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
  * @brief bv_check_sat for a check whose model is read from @p solver after it,
  * which a child process could not give back.
  *
- * A command that can be cancelled (limits_cancellable) asks it in slices of
- * doubling length, each on a new solver @p again makes, and looks at its token
- * between two of them: a cancellation waits at most as long as the check has
+ * A command that can be cancelled or has a memory limit (bv_check_is_watched)
+ * asks it in slices of doubling length, each on a new solver @p again makes,
+ * and looks at its token and its memory between two of them: a cancellation waits at most as long as the check has
  * taken so far, and the slices cut off take together no longer than the last.
  * The search does not depend on the slice, so the model is the one of an
  * uncut check.
@@ -1110,7 +1116,7 @@ inline bv_sat_status bv_check_sat_in_slices(
 	bool own_bound)
 {
 	using namespace std::chrono;
-	if (limits_cancellable()) {
+	if (bv_check_is_watched()) {
 		const auto command = limits_deadline();
 		const auto at = command ? std::min(deadline, *command) : deadline;
 		// the last slice is the check with its deadline, below
