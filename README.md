@@ -5375,8 +5375,10 @@ quantifier, or write `<:x>` for an uninterpreted constant. In a formula over tim
 `<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
 In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
-and `all x sometimes ...`, one value for all steps, are decided only for a type with
-finitely many values, such as `bv[2]`.
+and `all x sometimes ...`, one value for all steps, are decided for a type with
+finitely many values, such as `bv[2]`, and for any type where the formula names the
+value: in `ex x (x != 0 && always o1[t] = x)` it is the value of `o1`, which keeps it
+from step 0 on.
 
 | Command | Answer |
 |---|---|
@@ -5386,7 +5388,9 @@ finitely many values, such as `bv[2]`.
 | `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
 | `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
 | `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
-| `sat ex x:sbf always o1[t]:sbf = x` | an error: write `<:x>` for `x` |
+| `sat ex x:sbf always o1[t]:sbf = x` | `T`, the formula names the value: it is `o1[0]` |
+| `sat ex x:sbf (x != 0 && always o1[t]:sbf = x)` | `T` |
+| `sat ex x:sbf always (o1[t]:sbf = x \| i1[t]:sbf)` | an error: write `<:x>` for `x` |
 
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
