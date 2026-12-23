@@ -5661,11 +5661,12 @@ it: names, keys, prompts and replies that a program keeps, passes on and compare
 <:key>:str                  # a constant whose value is open
 ```
 
-A text is UTF-8 without control characters; a string with a line break or with bytes
-that are no text is written in hexadecimal. Tau prints a value the same way, as text
-when it is text and by its bytes otherwise, so what it prints reads back as the same
-value. Two strings are equal when their bytes are; two spellings of one accented
-letter differ. A word without quotes is refused, since it could mean two things:
+A text is UTF-8 without control characters (U+0000 to U+001F and U+007F to U+009F); a
+string with a line break or with bytes that are no text is written in hexadecimal. Tau
+prints a value the same way, as text when it is text and by its bytes otherwise, so what
+it prints reads back as the same value. Two strings are equal when their bytes are; two
+spellings of one accented letter differ. A word without quotes is refused, since it
+could mean two things:
 
 ```
 tau> sat { yes }:str = <:a>:str
@@ -5679,22 +5680,27 @@ kept from step to step.
 
 What does not apply to strings is a type error: `&`, `|`, `'`, `^`, `fex`, `fall`, a bare
 `0` or `1`, and the order comparisons, so `solve` takes no `--min` or `--max` either.
-Nothing looks inside a string: no length, no concatenation, no "begins with". With one
-of them it could no longer be decided whether a program exists
-([why](docs/design/strings.md)). An ordinary function outside computes such a thing and
-hands the answer in on a `bv[1]` stream.
+Nothing looks inside a string: no length, no concatenation, no "begins with". With
+concatenation, or with strings compared by length or by how they begin, it could no longer be
+decided whether a program exists ([why](docs/design/strings.md#why-equality-only)). An
+ordinary function outside computes such a thing and hands the answer in on a `bv[1]` stream.
 
-A program or `solve` that needs a string nothing names makes one up, the first it may
-take of the empty string, `#x00`, `#x01`, ... So `solve x:str != y:str` gives
-`x := { "" }:str` and `y := { #x00 }:str`, and an output that nothing constrains is empty.
-Such a string is predictable; it is no password. Where the specification leaves an output
-nothing but copies, the program takes the first that is allowed by its place: a literal,
-then an input of the step, then an earlier value, then another output of the step. Among
-streams the name decides and never what the strings say:
-`always (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)` gives `i1`
+Where a string is left open, a program or `solve` makes one up, the first it may take of the
+empty string, `#x00`, `#x01`, ... So `solve x:str != y:str` gives `x := { "" }:str` and
+`y := { #x00 }:str`, and an output that nothing constrains is empty. Such a string is
+predictable; it is no password.
+
+Where an output must repeat one of several strings, the program takes the first it may take
+of: a literal, an input of this step, an earlier value, another output of this step. Of two
+literals the shorter comes first, of two streams the one with the shorter name, then the
+alphabet: `always (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)` gives `i1`, whichever text
+is shorter. If it matters which one is taken, say it in the specification
 ([the rule](docs/design/strings.md#which-string-a-program-gives)).
 
-On a stream a value stands on a line of its own, without the braces and the type:
+On a stream a string is typed with its quotes, or by its bytes as `#x00ff`, one to a line and
+without the braces and the type. It is printed the same way. The empty string is a string
+like any other, so a program that has nothing to say at a step says so on a `bv[1]` output
+beside the text, as `shown` does in the example below.
 
 ```
 tau> run always (o1[t]:str = i1[t]:str)
@@ -5710,8 +5716,8 @@ literal as Tau writes it.
 `examples/ask_check_again` is a program over strings that decides what to prompt: it asks a
 language model, has the reply checked, asks again with the reply that failed, and gives up
 after three tries. `check.py` there asks Tau for what must be true of it whatever the model
-answers, such as that nothing but an apology is shown which the checker did not pass; `host.py` runs it
-with a stand-in for the model.
+answers, for example: a reply that the checker did not pass is never shown, only an apology.
+`host.py` runs it with a stand-in for the model.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -6108,7 +6114,7 @@ the alias to its underlying type in their output.
 A declared type is a new name: a type declared with the name of a base type,
 such as `type sbf = bv[8]` or `type int = bv[8]`, is refused, and the message names
 it. The names taken are `tau`, `sbf`, `bv`, `int`, `float`, `f16`, `f32`, `f64`,
-`f128`, `qint`, `qlt`, `hsb`, `nlang`, `nat` and `untyped`.
+`f128`, `qint`, `qlt`, `hsb`, `nlang`, `str`, `nat` and `untyped`.
 
 ### Tuples
 

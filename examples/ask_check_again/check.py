@@ -13,8 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def read(name):
+    """The lines of a file without their comments; a `#` in a constant is none."""
     with open(os.path.join(HERE, name)) as f:
-        return [re.sub(r'(^|\s)#.*', '', line).strip() for line in f]
+        return [re.sub(r'("[^"]*"|\{\s*#[^{}]*\})|#.*',
+                       lambda m: m[1] or '', line).strip() for line in f]
 
 
 def agent():
@@ -22,8 +24,10 @@ def agent():
     lines = [l for l in read('agent.tau') if l]
     streams = [l for l in lines if ':=' in l]
     text = ' '.join(l for l in lines if ':=' not in l)
+    # a statement ends at a dot before a blank that no quotes hold
+    statements = re.findall(r'(?:"[^"]*"|[^".]|\.(?!\s|$))+', text)
     return streams, ' && '.join(
-        '(%s)' % s.strip() for s in re.split(r'\.(?:\s+|$)', text) if s.strip())
+        '(%s)' % s.strip() for s in statements if s.strip())
 
 
 def main():

@@ -4586,7 +4586,8 @@ bool compares_points(tref n) {
 // kept form spells out a first step that has rules of its own: `[t = 0] -> o1[t]
 // != i1[t]` beside `[t > 0] -> ...` is `o1[0] != i1[0]`. A comparison of fixed
 // steps alone counts as asked at the latest of them, so what o1 held at step 0
-// does not stand beside the outputs of every later step.
+// does not stand beside the outputs of every later step. An update rewrites such
+// a comparison for its last step, `[t != 4] || o1[t] = i1[2]`; then i1[2] does.
 template <NodeType node>
 compared_points<node> read_compared_points(
 	const std::vector<std::pair<htrefs, htref>>& parts,

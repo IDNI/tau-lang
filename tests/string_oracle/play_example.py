@@ -87,41 +87,50 @@ def parse(text):
     return out
 
 
-def value(f, run, t):
-    """The value of a term or a formula at step t of the run, a list of steps."""
+def source(f):
+    """A term or a formula as a Python expression over a run, a list of steps,
+    and the number t of a step. What follows a guard [t > n] may read n steps
+    back: `and` and `or` ask their right side only when it counts."""
     kind = f[0]
     if kind == 'at':
-        return run[t - f[3] if f[2] == 't' else f[3]][f[1]]
+        return 'run[%s%d][%r]' % ('t - ' if f[2] == 't' else '', f[3], f[1])
     if kind == 'is':
-        return f[1]
+        return repr(f[1])
     if kind == 'after':
-        return t > f[1]
-    if kind == '&&':    # what follows a guard [t > n] may read n steps back
-        return value(f[1], run, t) and value(f[2], run, t)
-    if kind == '||':
-        return value(f[1], run, t) or value(f[2], run, t)
-    if kind == '->':
-        return not value(f[1], run, t) or value(f[2], run, t)
-    a, b = value(f[1], run, t), value(f[2], run, t)
-    return {'=': a == b, '!=': a != b, '<->': a == b,
-            '+': (a + b) % 4 if kind == '+' else None}[kind]
+        return '(t > %d)' % f[1]
+    return {'&&': '(%s and %s)', '||': '(%s or %s)', '->': '(not %s or %s)',
+            '=': '(%s == %s)', '<->': '(%s == %s)', '!=': '(%s != %s)',
+            '+': '((%s + %s) %% 4)'}[kind] % (source(f[1]), source(f[2]))
+
+
+def function(f):
+    return eval('lambda run, t: ' + source(f))
 
 
 def equations(f):
     if f[0] == '&&':
         return equations(f[1]) + equations(f[2])
     assert f[0] == '=' and f[1][0] == 'at' and f[1][2:] in (('t', 0), ('0', 0))
-    return [(f[1][1], f[2])]
+    return [(f[1][1], function(f[2]))]
+
+
+def rule(always, f):
+    """A statement of agent.tau: whether it says always, its condition and the
+    term of each output."""
+    assert f[0] == '->'
+    terms = dict(equations(f[2]))
+    assert sorted(terms) == sorted(OUTPUTS), terms
+    return always, function(f[1]), terms
 
 
 def respond(rules, run):
     """Puts the outputs into the last step of the run."""
     t = len(run) - 1
-    now = [f for always, f in rules if (always or t == 0) and value(f[1], run, t)]
+    now = [terms for always, holds, terms in rules
+           if (always or t == 0) and holds(run, t)]
     assert len(now) == 1, now
-    fixed = {name: value(term, run, t) for name, term in equations(now[0][2])}
-    assert sorted(fixed) == sorted(OUTPUTS), fixed
-    run[t].update(fixed)
+    for name, term in now[0].items():
+        run[t][name] = term(run, t)
 
 
 def broken(rules, statements):
@@ -138,7 +147,7 @@ def broken(rules, statements):
             run = [dict(s) for s in past[-3:]] + [dict(given)]
             respond(rules, run)
             out |= {name for name, f in statements.items()
-                    if name not in out and not value(f, run, len(run) - 1)}
+                    if name not in out and not f(run, len(run) - 1)}
             state = (len(run), run[-1]['kept'], run[-1]['tries'],
                      tuple(s['arrives'] for s in run[-3:]))
             if state not in seen:
@@ -165,15 +174,17 @@ class Reference:
         pass
 
 
-RULES = parse(' '.join(l for l in check.read('agent.tau') if ':=' not in l))
+RULES = [rule(*s) for s in
+         parse(' '.join(l for l in check.read('agent.tau') if ':=' not in l))]
 
 
 def main():
     wrong, answers, statements = 0, {}, {}
     for line in filter(None, check.read('properties.txt')):
         name, answers[name], formula = line.split(None, 2)
-        [(always, statements[name])] = parse(formula)
+        [(always, f)] = parse(formula)
         assert always
+        statements[name] = function(f)
     failing = broken(RULES, statements)
     for name, answer in answers.items():
         got = 'F' if name in failing else 'T'

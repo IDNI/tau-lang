@@ -1088,12 +1088,10 @@ bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 	}
 	// Where the size of the type is known, counting answers: splitting 1
 	// often enough gives an atomless Boolean algebra any number of such
-	// values, an algebra of m atoms has 2^m values, 0 and 1 among them, and a
-	// type of points that only equality compares has infinitely many.
+	// values, and an algebra of m atoms has 2^m values, 0 and 1 among them.
 	// The question below holds a comparison for every pair of values, and a
 	// specification of a hundred streams has five thousand of them.
-	if (pack_type_is_atomless<node>(tid)
-		|| pack_type_is_equality_only<node>(tid)) return true;
+	if (pack_type_is_atomless<node>(tid)) return true;
 	if (const size_t m = pack_modular_width<node>(tid)) {
 		const size_t needed = (orbits ? 2 * n : n) + 2;
 		return m >= 8 * sizeof(size_t) || (size_t{1} << m) >= needed;
@@ -4140,7 +4138,8 @@ protected:
 	// - the named points, the least first, the inputs of the step, the values
 	//   before it, the latest first for each stream, the outputs chosen
 	//   before, each by name.
-	// So the choice follows where a value stands and never what it is.
+	// So among streams the choice follows where a value stands and not its
+	// text.
 	// `known` tells of which slots before the step and of which inputs of the
 	// step the player has a value, `played` of which of them a step gave it.
 	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,

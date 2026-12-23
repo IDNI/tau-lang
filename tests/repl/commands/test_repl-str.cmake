@@ -114,7 +114,7 @@ add_multiline_repl_test(str-run_two_different_outputs
 	STDIN "disable benchmarks\\nrun 2 steps G (o1[t]:str != o2[t]:str).\\n\\n\\nq\\n"
 	FAIL_REGEX "${_str_fail}" REQUIRES str)
 # A string of an input is taken only where nothing can be made up, and then by
-# the place of the input, not by what it says: neither the shorter nor the empty
+# the place of the input, not by its text: neither the shorter nor the empty
 # one gets itself chosen.
 add_multiline_repl_test(str-run_copies_the_first_of_two
 	"o1\\[0\\] := \"bb\"[\r\n].*o1\\[1\\] := \"x\"[\r\n].*o1\\[2\\] := \"\"[\r\n]"

@@ -8,7 +8,8 @@ strings (the back-and-forth game of equality: each of q moves meets a string
 named or chosen before, or one more that is new). A free variable and an
 unknown constant count as a quantifier. A game over n streams read at the last
 k + 1 steps chooses among the values its window holds, so n (k + 1) further
-strings do for it.
+strings do for it, and one more for each unknown constant and each quantifier
+inside another.
 
 Formulas are tuples:
 

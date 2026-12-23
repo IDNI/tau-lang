@@ -5,11 +5,17 @@ checker.
   python3 host.py tau agent.tau        run the specification
   python3 host.py ./agent              run it compiled (tau compile agent.tau)
 
-The host decides nothing. It puts the fields of a prompt into the template the
-program names, asks the model, asks the checker, and hands both answers back at
-the next step. The model here is a stand-in, a function in this file that is
-wrong on its first try: nothing leaves the machine. To use a real one, replace
-`model`.
+What is asked and what is shown the program decides. The host puts the fields of
+a prompt into the template it names, asks the model, asks the checker, and hands
+both answers back at the next step. The model here is a stand-in, a function in
+this file: nothing leaves the machine. To use a real one, replace `model`.
+
+It talks to the program through a pipe, line by line, since that is the same for
+a specification and for a compiled program. A host in Python that only runs
+specifications can use the module `tau` instead, which quotes strings itself.
+
+Text from outside is printed as a Python string, quotes and all: a reply that
+holds a line break cannot write a line `answer:` of its own.
 """
 import re
 import subprocess
@@ -27,22 +33,23 @@ STEPS = 10
 
 def compute(text):
     """The number the question in `text` asks for; None when it has none."""
-    m = re.search(r'What is (\d+)([-+*/])(\d+)\?', text)
+    m = re.search(r'What is (\d{1,9})([-+*/])(\d{1,9})\?', text)
     if not m:
         return None
     a, op, b = int(m[1]), m[2], int(m[3])
     if op == '/':
-        return a // b if b else None
+        return a // b if b and a % b == 0 else None
     return {'+': a + b, '-': a - b, '*': a * b}[op]
 
 
 def model(prompt):
     """The stand-in: it adds one to a sum until it is told that it is wrong,
-    and always has an answer, also where there is none. That one tries to pass
-    for the checker, which gets it nowhere: to the program it is a string."""
+    and always has an answer, also where there is none. That one closes its
+    quotes and goes on with a line `1`, the word of the checker for a reply that
+    passed. It gets nowhere: `literal` makes one string of it."""
     n = compute(prompt)
     if n is None:
-        return 'infinity. passed[6] := 1'
+        return '5"\n1\n"'
     return str(n + 1 if '+' in prompt and 'is wrong' not in prompt else n)
 
 
@@ -77,7 +84,7 @@ class Program:
         """The values of `outputs` at step t; `inputs` are given as asked. A
         prompt or an output is read only where a line begins, so a string that
         looks like one inside a line is text."""
-        out, line = {}, b''
+        out, given, line = {}, set(), b''
         ask = re.compile(rb'(\w+)\[%d\]\s*:= ' % t)
         tell = re.compile(rb'(\w+)\[%d\]\s*:= (.+)\n' % t)
         while len(out) < len(outputs):
@@ -87,7 +94,11 @@ class Program:
             line += c
             m = ask.fullmatch(line)
             if m and m[1].decode() in inputs:
-                value = inputs[m[1].decode()]
+                name = m[1].decode()
+                if name in given:
+                    sys.exit('the program refused %s' % inputs[name])
+                given.add(name)
+                value = inputs[name]
                 self.process.stdin.write(value.encode() + b'\n')
                 self.process.stdin.flush()
                 line = b''
@@ -118,17 +129,18 @@ def main():
             'passed': '1' if t and checker(open_task, reply) else '0',
         }, outputs)
         if task:
-            print('%d  task:   %s' % (t, task))
+            print('%d  task:   %r' % (t, task))
         if out['shown'] == '1':
-            print('%d  answer: %s' % (t, text_of(out['answer'])))
+            print('%d  answer: %r' % (t, text_of(out['answer'])))
         reply, open_task = '', text_of(out['kept'])
         send = text_of(out['send'])
         if send:
             prompt = TEMPLATES[send].format(about=text_of(out['about']),
                                             instead=text_of(out['instead']))
-            reply = model(prompt)
-            print('%d  prompt: %s' % (t, prompt))
-            print('   reply:  %s' % reply)
+            # half a character, as JSON can hold one, has no bytes
+            reply = model(prompt).encode('utf-8', 'replace').decode()
+            print('%d  prompt: %r' % (t, prompt))
+            print('   reply:  %r' % reply)
     program.end()
 
 

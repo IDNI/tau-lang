@@ -3,12 +3,15 @@
 # At each step it gets a task when one arrives, the reply of a language model to
 # the prompt of the step before, and whether a checker passed that reply. It
 # says which prompt to send next and what to show the user. It asks at most
-# three times and then gives up.
+# three times and then gives up. A new task takes the place of an open one, also
+# when the reply to the old one has just passed.
 #
 # A prompt is the name of a template and the strings that fill it; the host
 # (host.py) holds the texts of the templates. Every text here is a value that is
 # only compared, never looked into, so nothing in a task or a reply can change
-# what the program does, except by the verdict of the checker.
+# what the program does, except by the verdict of the checker. What the model
+# makes of a prompt with such a text in it is another matter: therefore the
+# checker, which sees every reply before the user does.
 
 task    : str   := in console     # the text of a task
 arrives : bv[1] := in console     # 1: a task arrives at this step
@@ -20,10 +23,11 @@ about   : str   := out console    # its first field: the task
 instead : str   := out console    # its second field: the reply that failed
 shown   : bv[1] := out console    # 1: the user is shown an answer
 answer  : str   := out console    # that answer
-kept    : str   := out console    # the task being worked on
+kept    : str   := out console    # the last task that arrived
 tries   : bv[2] := out console    # the prompts sent for it, 0 when none is open
 
-# a task arrives: keep it and ask
+# a task arrives: keep it and ask. The number 1 is { 1 }:bv[2]; a bare 1 is the
+# greatest value of its type, so it is 1 in bv[1] and 3 in bv[2]
 always (arrives[t] = 1 -> (kept[t] = task[t] && tries[t] = { 1 }:bv[2]
 	&& send[t] = { "ask" }:str && about[t] = task[t] && instead[t] = { "" }:str
 	&& shown[t] = 0 && answer[t] = { "" }:str)).
@@ -48,11 +52,12 @@ always (([t > 0] && arrives[t] = 0 && tries[t-1] = { 3 }:bv[2] && passed[t] = 0)
 	&& send[t] = { "" }:str && about[t] = { "" }:str && instead[t] = { "" }:str
 	&& shown[t] = 1 && answer[t] = { "sorry" }:str)).
 
-# nothing to do
+# nothing to do: no task is open and none arrives
 always (([t > 0] && arrives[t] = 0 && tries[t-1] = 0)
 	-> (kept[t] = kept[t-1] && tries[t] = 0
 	&& send[t] = { "" }:str && about[t] = { "" }:str && instead[t] = { "" }:str
 	&& shown[t] = 0 && answer[t] = { "" }:str)).
+# the same at step 0, which has no step before it
 (arrives[0] = 0
 	-> (kept[0] = { "" }:str && tries[0] = 0
 	&& send[0] = { "" }:str && about[0] = { "" }:str && instead[0] = { "" }:str

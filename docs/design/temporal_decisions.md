@@ -77,8 +77,8 @@ tried once more with wider bounds.
 Codes for values read only through equalities need a type with enough values for all
 streams of a window to differ. That is a count, not a question for the solver: an
 atomless algebra has any number of values, as has `str`, an algebra of `m` atoms has
-`2^m`. As a formula it compares every pair of streams, and with a hundred outputs the comparisons
-took more time and memory than the game.
+`2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
+comparisons took more time and memory than the game.
 
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
