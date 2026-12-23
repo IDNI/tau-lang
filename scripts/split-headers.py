@@ -280,26 +280,34 @@ def included(p, line, files):
 	for q in (os.path.normpath(os.path.join(os.path.dirname(p), m[1])), os.path.normpath(m[1])) if m else ():
 		if q in files: return q
 
-def include_order(files):
+def include_order(files, pack_header):
 	"""the headers in the order a compiler reads them: a header after those it includes at its top and before those it
-	includes further down. So a body sees no helper of a later header, as in src: two helpers may share a name."""
-	order, seen = [], set()
-	def visit(p):
+	includes further down, the set of those the precompiled header
+	holds, and the header to include for the text of a given one. So a body sees no helper of a later header,
+	as in src: two helpers may share a name."""
+	order, seen, by = [], set(), {}
+	def visit(p, parent=None):
 		if p in seen: return
-		seen.add(p); later = []; content = False
+		seen.add(p); by[p] = parent; later = []; content = False
 		for e in files[p]:
 			if e[0] in 'tf' or e[0] == 'open': content = True
 			elif e[0] == 'p':
 				q = included(p, e[1], files)
 				if q and content: later.append(q)
-				elif q: visit(q)
+				elif q: visit(q, p)
 		order.append(p)
-		for q in later: visit(q)
-	for p in ('api.h', 'tau_spec.h', 'table_step_provider.h', 'pack_extern.h', *sorted(files)):
+		for q in later: visit(q, p)
+	pack = re.findall(r'^#include "([^"]+)"', open(pack_header).read(), re.M) if pack_header and os.path.exists(pack_header) else []
+	for p in ('api.h', 'tau_spec.h', 'table_step_provider.h', 'pack_extern.h', *pack):
 		if p in files: visit(p)
-	return order
+	shared = set(order)
+	for p in sorted(files): visit(p)
+	def includable(p):   # a part without an include guard comes with the header that includes it
+		while by[p] and not any(e[0] == 'p' and re.match(r'#\s*(ifndef|pragma once)', e[1]) for e in files[p][:2]): p = by[p]
+		return p
+	return order, shared, includable
 
-def finish(a, src, out, found, moved, files, headers, context, insts, kind):
+def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
 	"compiles the functions of found into one object of the archive, over whole headers, and leaves their names for the units of the next build"
 	whole = out + '/whole'; headers(whole + '/src', True); kinds = {}; at = {}
 	for n, k in found: kinds.setdefault(n, set()).add(k)
@@ -309,6 +317,7 @@ def finish(a, src, out, found, moved, files, headers, context, insts, kind):
 	for p, i in moved:
 		if kind(files[p][i][1]) in kinds: at.setdefault(p, set()).add(i)
 	o = ['// Written by scripts/split-headers.py: instances for the packs inside the configured one that no unit holds yet', '#include "pack_pch.h"']
+	o += [f'#include "{q}"' for q in dict.fromkeys(includable(p) for p in files if p in at and p not in shared)]
 	for p in files:
 		if p in at: o += context(p, at[p], insts(kinds))
 	unit = whole + '/split_found.cpp'; write(unit, '\n'.join(o) + '\n')
@@ -328,6 +337,7 @@ def main():
 	ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	ap.add_argument('--src', required=True); ap.add_argument('--out', required=True); ap.add_argument('--tests', nargs='*', default=[])
 	ap.add_argument('--inner', required=True); ap.add_argument('--pack', required=True, help='the algebras of the pack inside tau_ba, as C++ text')
+	ap.add_argument('--pack-header', help='the generated tau_pack.h, which names the headers of the algebras')
 	ap.add_argument('--units', type=int, default=40); ap.add_argument('--rest', type=int, default=8)
 	ap.add_argument('--finish', help='an archive of the units: adds the instances it refers to and does not hold'); ap.add_argument('--nm', default='nm'); ap.add_argument('--ar', default='ar'); ap.add_argument('--commands', help='compile_commands.json, for --finish')
 	a = ap.parse_args(); t0 = time.time(); found = set()
@@ -341,7 +351,7 @@ def main():
 	with multiprocessing.Pool(min(8, os.cpu_count() or 1)) as pool: got = pool.map(load, todo, chunksize=2) if len(todo) > 40 and not os.path.exists(out + '/cache') else None
 	got = got or [load(x) for x in todo]
 	files = {os.path.relpath(p, src): g[0] for p, g in zip(heads, got)}; read = sum(g[1] for g in got)
-	files = {p: files[p] for p in include_order(files)}
+	order, shared, includable = include_order(files, a.pack_header); files = {p: files[p] for p in order}
 	inner = read_inner(a.inner, a.out + '/inner_found.txt')
 	# a header included inside a namespace of another one stands in that namespace
 	outer = {}
@@ -435,7 +445,7 @@ def main():
 			if kinds is not inner: return ks
 			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
 		return put
-	if a.finish: return finish(a, src, out, found, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
+	if a.finish: return finish(a, src, out, found, shared, includable, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
 	wrote = headers(out + '/src', False)
 	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
@@ -483,6 +493,7 @@ def main():
 			for p, i, x in decls.get(n, ()): d.setdefault(p, {})[i] = [x]
 			for p, i in small.get(n, ()): d.setdefault(p, {})[i] = [unstatic(files[p][i][1].head, n) + ';']; sm.setdefault(p, set()).add(i)
 		for p, f in mine: at.setdefault(p, set()).add(where[id(f)][1])
+		o += [f'#include "{q}"' for q in dict.fromkeys(includable(p) for p in files if p not in shared and (p in first or p in here or p in at))]
 		for p in files:
 			if p in first: o += context(p, first[p], lambda i, e: first[p][i])
 		for p in files:

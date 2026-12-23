@@ -34,6 +34,7 @@ if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED)
 			--tests "${PROJECT_SOURCE_DIR}/tests"
 			--inner "${PROJECT_SOURCE_DIR}/src/pack_inner_instances.txt"
 			--pack "${_tau_split_pack}"
+			--pack-header "${TAU_PACK_INCLUDE_DIR}/tau_pack.h"
 			--units ${TAU_SPLIT_UNITS} --rest ${TAU_SPLIT_REST})
 		# once now: the targets name the files it writes
 		execute_process(COMMAND ${TAU_SPLIT_COMMAND}
