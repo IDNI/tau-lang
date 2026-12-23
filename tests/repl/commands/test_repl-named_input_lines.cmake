@@ -30,8 +30,8 @@ add_multiline_repl_test(named_input_lines-at_the_pause
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 # A value given by name that the stream does not take is asked for again.
 add_multiline_repl_test(named_input_lines-a_wrong_value_is_asked_again
-	"o1\\[0\\] := 1\r?\n.*o1\\[1\\] := 3\r?\n"
-	STDIN "run 2 steps G(o1[t]:bv[3] = i1[t]:bv[3]).\\ni1[1] := nonsense\\ni1[0] := {1}:bv[3]\\n3\\nq\\nq\\n"
+	"o1\\[0\\] := 2\r?\n.*o1\\[1\\] := 3\r?\n"
+	STDIN "run 2 steps G(o1[t]:bv[3] = i1[t]:bv[3]).\\ni1[1] := nonsense\\ni1[0] := {2}:bv[3]\\n3\\nq\\nq\\n"
 	FAIL_REGEX "Assertion|Aborted" REQUIRES bv)
 # An update given by name, over several lines.
 add_multiline_repl_test(named_input_lines-an_update_over_two_lines
