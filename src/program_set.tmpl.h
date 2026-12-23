@@ -419,6 +419,14 @@ std::pair<size_t, size_t> complements_in_intersection(
 	return { 0, 0 };
 }
 
+// The distinct literals of @p e, added to @p out.
+template <NodeType node>
+void distinct_literals(const program_set_expr<node>& e, std::set<tref>& out) {
+	if (e.op == program_set_expr<node>::kind::literal)
+		out.insert(e.spec);
+	else for (const auto& a : e.args) distinct_literals<node>(a, out);
+}
+
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
@@ -426,10 +434,28 @@ std::pair<size_t, size_t> complements_in_intersection(
 // constants (tau_zero_condition) decides it as the literal of a set of
 // programs; that literal keeps the reading of the zero test, and is not
 // refused as one that a program plays from step 0 (prepare_literal).
-// Every decision of a value of type tau sets it (floating_literals_scope in
-// tau_ba.tmpl.h); a specification decided at the top level, `A ||| B`
-// included, keeps that refusal.
+// Every decision of a value of type tau sets it (floating_literals_scope),
+// `realizable x` as `x != 0` does.
 inline thread_local bool zero_test_literal = false;
+
+// The extent of a decision of a value of type tau, whose literals are read
+// as a constant of type tau is under its zero test: a stream read at a
+// fixed step before step 0 is a value of the past the system chooses once,
+// not a read the compilation refuses (zero_test_literal, prepare_literal):
+// values of type tau float. A specification is anchored at step 0, and
+// the operands of `A ||| B` are refused such a read before they become
+// constants (desugar_semantic_operators).
+struct floating_literals_scope {
+	bool saved;
+	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
+		zero_test_literal, on)) {}
+	~floating_literals_scope() {
+		zero_test_literal = saved;
+	}
+	floating_literals_scope(const floating_literals_scope&) = delete;
+	floating_literals_scope& operator=(
+		const floating_literals_scope&) = delete;
+};
 
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
@@ -1425,8 +1451,11 @@ result<program_set_compiled<node>> compile_program_set(
 	// empty, yet nonempty beside a literal that reads an input (a program
 	// that copies an input to o1 realizes neither literal). An answer does
 	// not depend on the inputs the expression happens to name.
-	if (const size_t k = program_set_detail::complements_in_intersection<
-		node>(prepared).first; k >= 2)
+	// (a complement an intersection holds twice asks for one path)
+	std::set<tref> literals;
+	program_set_detail::distinct_literals<node>(prepared, literals);
+	if (const size_t k = std::min(literals.size(), program_set_detail::
+		complements_in_intersection<node>(prepared).first); k >= 2)
 	{
 		const size_t carrier = get_ba_type_id<node>(
 			bool_carrier_type<node>());

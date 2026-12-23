@@ -5,6 +5,7 @@
 
 #include "boolean_algebras/tau/tau_ba.h"
 
+#include <array>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -703,6 +704,38 @@ static bool reads_relative_offset(tref m) {
 
 /**
  * @internal
+ * @brief @p x with the definitions it holds applied, when they read a stream
+ * at a relative offset and leave no call in its formula; nothing otherwise.
+ *
+ * The start of an always part is read from its formula, and
+ * `{ q(x) := o2[t-1] = x. always q(0) }:tau` shows no lookback behind the
+ * call. Met as written with `{ always o1[t] = 0 }:tau`, its always part joined
+ * the other one, which then started at step 1 and left o1[0] free.
+ * @endinternal
+ */
+template <typename... BAs>
+std::optional<tau_ba<BAs...>> with_own_lookbacks(
+	const tau_ba<BAs...>& x)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (x.term || x.nso_rr.rec_relations.empty() || !x.nso_rr.main)
+		return std::nullopt;
+	use_hooks_guard<node> hooks_on(true);
+	auto applied = nso_rr_apply<node>(x.nso_rr);
+	if (!applied.has_value()) {
+		note_pending_failure(std::move(applied));
+		return std::nullopt;
+	}
+	tref m = applied.value();
+	if (!reads_relative_offset<node>(m)
+		|| tau::get(m).find_top(is<node, tau::ref>)) return std::nullopt;
+	return marked_written_relative(tau_ba<BAs...>(tau::geth(m)),
+		x.written_relative);
+}
+
+/**
+ * @internal
  * @brief The negation @p nnf of the main of a formula constant, in
  * negation normal form, with each always statement outside every temporal
  * operator written as a clause of its own, `φ W F`
@@ -977,6 +1010,11 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			& tau_ba<BAs...>(other, false), true);
+	// each operand keeps its start, also behind a definition it holds
+	if (auto x = tau_ba_detail::with_own_lookbacks(*this))
+		return *x & other;
+	if (auto y = tau_ba_detail::with_own_lookbacks(other))
+		return *this & *y;
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The intersection of two sets of programs is the set of the
@@ -1452,24 +1490,7 @@ result<int> factored_tau_valid(tref fm) {
 
 namespace tau_ba_detail {
 
-// The extent of a decision of a value of type tau, whose literals are read
-// as a constant of type tau is under its zero test: a stream read at a
-// fixed step before step 0 is a value of the past the system chooses once
-// (decision 43: values of type tau float, specifications are anchored at
-// step 0), not a read the compilation refuses (zero_test_literal,
-// prepare_literal). A specification decided at the top level, `A ||| B`
-// included, keeps the anchored reading.
-struct floating_literals_scope {
-	bool saved;
-	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
-		program_set_detail::zero_test_literal, on)) {}
-	~floating_literals_scope() {
-		program_set_detail::zero_test_literal = saved;
-	}
-	floating_literals_scope(const floating_literals_scope&) = delete;
-	floating_literals_scope& operator=(
-		const floating_literals_scope&) = delete;
-};
+using program_set_detail::floating_literals_scope;
 
 } // namespace tau_ba_detail
 
@@ -1587,10 +1608,70 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 		});
 }
 
+namespace tau_ba_detail {
+
+// Whether the term of @p x is @p one (1) or 0 whatever sets its literals
+// are, as `A & A'` is 0: the value it takes for every way to put 0 and 1
+// for its distinct literals, read off the term alone. A Boolean combination
+// that is constant there is constant in every Boolean algebra. No literal
+// is decided or compiled, so it answers also where a decision is refused,
+// and before the run's steps are known (read_with_run). False says nothing;
+// a term with more than ten distinct literals is left to the decisions.
+template <typename... BAs>
+bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	static constexpr size_t max_literals = 10;
+	using bits = std::array<uint64_t, (size_t{1} << max_literals) / 64>;
+	if (!is_expression(x)) return false;
+	std::unordered_map<tref, bits> memo;
+	size_t literals = 0;
+	std::function<const bits*(tref)> value = [&](tref t) -> const bits* {
+		t = tau::trim_right_sibling(t);
+		if (auto it = memo.find(t); it != memo.end()) return &it->second;
+		const auto& n = tau::get(t);
+		if (!n.is(tau::bf) || !n.has_child()) return nullptr;
+		const auto& c = n[0];
+		bits v{};
+		if (c.is(tau::bf_t)) v.fill(~uint64_t{0});
+		else if (c.is(tau::bf_f)) {}
+		else if (c.is_ba_constant()) {
+			if (literals == max_literals) return nullptr;
+			const size_t k = literals++;
+			for (size_t a = 0; a < v.size() * 64; ++a)
+				if (a >> k & 1) v[a / 64] |= uint64_t{1} << (a % 64);
+		} else if (c.is(tau::bf_neg)) {
+			const bits* a = value(c.child(0));
+			if (!a) return nullptr;
+			for (size_t w = 0; w < v.size(); ++w) v[w] = ~(*a)[w];
+		} else if (c.is(tau::bf_and) || c.is(tau::bf_or)
+			|| c.is(tau::bf_xor))
+		{
+			for (size_t i = 0; i < c.children_size(); ++i) {
+				const bits* a = value(c.child(i));
+				if (!a) return nullptr;
+				for (size_t w = 0; w < v.size(); ++w)
+					if (!i) v[w] = (*a)[w];
+					else if (c.is(tau::bf_and)) v[w] &= (*a)[w];
+					else if (c.is(tau::bf_or)) v[w] |= (*a)[w];
+					else v[w] ^= (*a)[w];
+			}
+		} else return nullptr;
+		return &memo.emplace(t, v).first->second;
+	};
+	const bits* v = value(element_term_tree(x));
+	return v && std::ranges::all_of(*v, [one](uint64_t w) {
+		return w == (one ? ~uint64_t{0} : 0); });
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
+	if (tau_ba_detail::constant_by_its_form(*this, false))
+		return result<bool>{}.with_value(true);
 	// An update the run carries is read by its normalization alone, before
 	// any reading below: each of them decides the element or its parts.
 	if (tau_ba_detail::read_with_run(*this))
@@ -1691,6 +1772,8 @@ requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// as in is_zero
+	if (tau_ba_detail::constant_by_its_form(*this, true))
+		return result<bool>{}.with_value(true);
 	if (tau_ba_detail::read_with_run(*this))
 		return run_normalizes_to(*this, true);
 	if (result<bool> r;

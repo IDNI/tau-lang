@@ -1418,8 +1418,9 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 		TAU_TRY(tref not_v, red_not(v));
 		TAU_TRY(region, red_and(region, not_v));
 	}
-	if (tau::get(region).equals_0())
-		return r.with_value(std::nullopt); // real check
+	// (an empty expression over tau constants keeps its form, decide_zero)
+	TAU_TRY(bool no_region, decide_zero(tau::get(region)));
+	if (no_region) return r.with_value(std::nullopt); // real check
 
 	// atomless_bad_splitter needs a ba_constant child, which the literal-1
 	// sentinel (region on this run's very first mint) lacks; use
@@ -1428,16 +1429,19 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 	tref x = nullptr;
 	if (tau::get(region).equals_1()) x = options.splitter_one;
 	else { TAU_TRY(x, atomless_bad_splitter<node>(region)); }
-	if (!x || tau::get(x).equals_0())
-		return r.with_value(std::nullopt); // real check
+	if (!x) return r.with_value(std::nullopt);
+	TAU_TRY(bool no_value, decide_zero(tau::get(x)));
+	if (no_value) return r.with_value(std::nullopt); // real check
 	TAU_TRY(tref not_x, red_not(x));
 	TAU_TRY(tref rest, red_and(region, not_x));
-	if (tau::get(rest).equals_0())
+	TAU_TRY(bool no_rest, decide_zero(tau::get(rest)));
+	if (no_rest)
 		return r.with_value(std::nullopt); // not a proper split (see atomless_bad_splitter)
 
 	for (tref v : external) { // real checks, category (b) only
 		TAU_TRY(tref common, red_and(x, v));
-		if (!tau::get(common).equals_0())
+		TAU_TRY(bool apart, decide_zero(tau::get(common)));
+		if (!apart)
 			return r.with_value(std::nullopt);
 	}
 
@@ -1711,8 +1715,17 @@ result<std::optional<tref>> atomless_choose_value(
 	auto red_not = [&](tref a) {
 		return reduce((~tau::get(a)).get());
 	};
+	// Whether a ground value is 0. An expression over tau constants keeps
+	// its form when it is empty (`A & A'`, tau_ba::term), so the form of
+	// the reduced value does not say it is nonzero: its own zero test does.
+	auto is_zero = [&](tref t) -> bool {
+		if (failed) return false;
+		auto z = r.merge_take(decide_zero(tau::get(t)));
+		if (!z) return failed = true, false;
+		return *z;
+	};
 
-	// Per-call memo for red_and(a,b)==0 (containment/overlap): equals_0() is
+	// Per-call memo for red_and(a,b)==0 (containment/overlap): is_zero is
 	// a fresh Tau-SAT call unless already in the global cache, and
 	// logically-related pairs here reduce to distinct trefs so that cache
 	// misses for them. Keyed on the unordered tref pair, scoped to this
@@ -1747,12 +1760,12 @@ result<std::optional<tref>> atomless_choose_value(
 			z = *d;
 			if (check_overlap_bdd) {
 				++overlap_intersections_built;
-				if (tau::get(red_and(a, b)).equals_0() != z)
+				if (is_zero(red_and(a, b)) != z)
 					++overlap_bdd_disagreements;
 			}
 		} else {
 			++overlap_intersections_built;
-			z = tau::get(red_and(a, b)).equals_0();
+			z = is_zero(red_and(a, b));
 		}
 		and_zero_memo.emplace(key, z);
 		return z;
@@ -1788,9 +1801,9 @@ result<std::optional<tref>> atomless_choose_value(
 
 	for (const auto& [c0, c1] : cofactors) {
 		if (failed) return r;
-		bool c1_side = !tau::get(c1).equals_0();
+		bool c1_side = !is_zero(c1);
 		tref b = c1_side ? c1 : c0;
-		if (tau::get(b).equals_0()) {
+		if (!c1_side && is_zero(b)) {
 			LOG_DEBUG << "Cofactor pair (0, 0), no value of " << LOG_FM(var)
 				<< " satisfies the row";
 			return r.with_value(std::nullopt); // (0,0) row: not satisfiable
@@ -1846,7 +1859,7 @@ result<std::optional<tref>> atomless_choose_value(
 			tref c = red_and(b, reps[j]);
 
 			auto try_split = [&](tref s) {
-				if (!s || tau::get(s).equals_0()) return false;
+				if (!s || is_zero(s)) return false;
 				if (is_and_zero(c, red_not(s))) return false;
 				// s <= c <= reps[j], so reps_union is unchanged.
 				DBG(ledger_gen_of.erase(reinterpret_cast<uintptr_t>(reps[j]));)
