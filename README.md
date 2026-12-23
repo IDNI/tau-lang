@@ -834,7 +834,9 @@ The time variable `t` of a specification must stand under a temporal
 operator. A specification, or a conjunct of one, that reads a stream at a
 relative step (`o1[t]`, `o1[t-1]`, `[t > 2]`) outside every temporal operator
 is refused as too open, before anything is decided, run or generated: write
-the `G` that was meant, as in `G(o1[t] = 0)`. A `G` over one conjunct does not
+the `G` that was meant, as in `G(o1[t] = 0)`. (Two places do not refuse it yet:
+`normalize` and a constant `{ o1[t] = 0 }:tau` read a formula with no temporal
+operator at all as if it stood under `always`. Write the `always` there too.) A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
 `o1[0] = 1` need no temporal operator, nor does a part that reads no stream
@@ -1855,7 +1857,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead. ltlsynt finds it on the propositional abstraction, so it prints only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success, after the self-check of the verdict. A verdict that rests on several strategies (the parts of a conjunction decided part by part) writes them all, as one HOA stream. |
-| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. On a REPL line a path that contains a dot must be quoted: `set spot-bin "/path/.tau/x"`; unquoted, the `.` ends the command and the rest runs as a new statement. |
+| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. When every construction gives up, the command fails with an error that says so: the number of acceptance sets is fixed when Spot is built (its `--enable-max-accsets`, 32 by default), and a Spot built with the patches of the Tau package and a larger `--enable-max-accsets`, given as `spot-bin`, may decide the formula. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). With `no`, when every construction gives up on the formula for want of acceptance sets, each is asked again with the decomposition on, which solves the parts of the formula that share no output one by one; the verdict is then that of the decomposed call, with a warning. The parity game of the data game is never decomposed. Any other word is an error. |
@@ -4691,9 +4693,9 @@ Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, whi
 a bare `bv` is not (a cast `(bv)` takes its width from its atom, see
 [Bitvectors](#bitvectors)). Omitting the width is an error: `x:bv = 0` reports
 "Incomplete type :bv in x:bv = 0. The type needs a parameter." A width is 1 to
-65535: `bv[0]` and `bv[65536]` are refused with "... The parameter is not one
-the type takes.", and so is a parameter on a type that takes none, as in
-`qlt[8]`. (`sbf[8]` is a type of functions, see [Types](#types).)
+65535: `bv[0]` and `bv[65536]` are refused with "a bitvector width is a number
+from 1 to 65535". A parameter on a type that takes none, as in `qlt[8]`, is
+refused with "... The parameter is not one the type takes." (`sbf[8]` is a type of functions, see [Types](#types).)
 
 As mentioned, we can have a Tau specification seen as a Boolean algebra element (you can omit
 the type, since `tau` is the default type). For example, the following is a valid
@@ -4953,7 +4955,7 @@ forms keep them.
 Finally, we also have uninterpreted constants. An uninterpreted constant is a
 constant symbol of the signature, not a variable: nothing quantifies it over
 its values, neither existentially nor universally. Binding one is refused:
-`ex <:c> ...`, `all <:c> ...` (and `fex`, `fall`) and a definition head with
+`ex <:c>:sbf ...`, `all <:c>:sbf ...` (and `fex`, `fall`) and a definition head with
 `<:c>` as a parameter (`p(<:c>) := ...`) give the error "The constant <:c>
 cannot be bound by a quantifier" (or "as a parameter of a definition"); use a
 variable.
@@ -5771,8 +5773,7 @@ and a member path then chains accesses: `s.line.p.a`. Member-wise expansion
 works at any depth, not only at the leaves, so an equality between two
 tuple-typed *members* again expands to all their flattened members. When a
 member is accessed on a quantified variable, annotate the variable at the
-binder and parenthesize the body, so that the member access sees the
-annotation:
+binder:
 
 ```
 ex l:Line (l.tag = 0 && l.p.a = 0)
@@ -5798,8 +5799,9 @@ the same constants.
 
 A member of a tuple prints with its type in a formula, `x.a:bv[1] = 1` for
 `n x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
-it is not in the printed text. A member path at the top level of a command
-must be in parentheses, `n (x.a:bv[1] != 0)`: a `.` there ends the command.
+it is not in the printed text. A `.` with a letter right after it and no space
+before it is a member path; a `.` that ends a command has a space or the end of
+the line after it.
 
 `solve` reports one value per flattened member, not a single tuple value.
 
@@ -6931,10 +6933,9 @@ commands use the name:
 * `set <option> [=] <value>`: sets an option to a value. A flag takes `on` or
 `off` (also `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, `1`/`0`, in any
 case). A count takes a number. A text takes letters, digits and `. - _ : /`,
-or any characters in double quotes. A period ends the command when what
-follows it reads as a command, so such a text needs the quotes:
-`set ltl-synth-algo "lar.old"` (without them the option is set to `lar`, and
-`old` is read as the next command).
+or any characters in double quotes. A period with no space around it is part
+of the text (`set ltl-synth-algo lar.old`); one with a space after it ends the
+command.
 
 * `enable <option>`: sets a flag to on.
 
@@ -7236,9 +7237,7 @@ only the `time-limit` or `memory-limit` stops it; a `run` plays its view within
 
 * `ltl-witness`, `ltl-export-strategy`, `ltl-export-strategy-file`,
 `spot-bin`: the LTL synthesis outputs and the Spot directory, as in the
-table of LTL synthesis options. Off or empty by default. On a REPL line a
-path that contains a dot is quoted (`set spot-bin "/path/.tau/x"`): unquoted,
-the `.` ends the command and the rest runs as a new statement.
+table of LTL synthesis options. Off or empty by default.
 
 * `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
 `ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
