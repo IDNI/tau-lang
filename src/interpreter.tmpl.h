@@ -7417,7 +7417,10 @@ static tref for_every_missing_value(tref f, const int_t t,
 // before @p t is read at its value in @p values. A conjunct that reads there a
 // value the run does not have (an input no step read, a step the run no longer
 // keeps) is asked for every such value (for_every_missing_value), and left out at
-// that step when no output fits them all.
+// that step when no output fits them all. One that is false there whatever the
+// values are is asked: the body does not play a step its time constraint leaves out.
+// One that is false for want of a step before step 0 is left out: a tree made by a
+// program is not given the guard that parsing a text writes (start_reads_at_zero).
 template <NodeType node>
 static result<trefs> first_steps_of_body(tref body, const int_t t,
 	const int_t ut, const int_t start, const assignment<node>& values,
@@ -7450,11 +7453,12 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 			const int_t read = u - last.value_or(0);
 			if (!played_too && read < t && !(conditions && read < start))
 				continue;
-			TAU_TRY(tref at_u, update_to_time_point<node>(
-				decide_reads_before_zero<node>(c, u), u));
+			const tref decided = decide_reads_before_zero<node>(c, u);
+			TAU_TRY(tref at_u, update_to_time_point<node>(decided, u));
 			if (tau::get(at_u).equals_T()) continue;
 			tref for_all = for_every_missing_value<node>(at_u, t, values);
-			if (!for_all || tau::get(for_all).equals_F()) continue;
+			if (!for_all || ((for_all != at_u || decided != c)
+				&& tau::get(for_all).equals_F())) continue;
 			asked.push_back(for_all);
 		}
 	}
@@ -8568,6 +8572,116 @@ tref shift_time_constraints(tref f, const int_t by,
 			num_left ? trefs{ num, var } : trefs{ var, num })));
 	}
 	return moved.empty() ? f : rewriter::replace<node>(f, moved);
+}
+
+template <NodeType node>
+static tref asked_from_step(tref fm, const int_t from);
+
+// Two texts of always statements as a revision compares them
+// (compared_after_every_past), and what the switch in them obeys, nullptr where
+// they have none.
+struct compared_texts { tref a, b, past; };
+
+// @p a and @p b, two texts of always statements, written so that a decision over
+// traces compares them at every step from @p from on, where a revision takes
+// effect, and after every past, also one the run does not reach. `o1[t] = o1[t-1]`
+// follows from `o1[t] = 1` along each trace, but after a past with o1 = 0 it asks
+// for another value; taken for the same, it was lost to an update that set o1 = 0
+// for one step.
+//
+// Both are asked from a step on that a switch chooses, an output of its own that
+// stays on once it is: the steps before it are any past. Both also move onto a
+// clock of their own, on which @p from is the first step with all the steps they
+// look back to before it: written as `[t < from]`, a late start would take a flag at
+// each step up to it. A fixed step from @p from on is asked at that step, and one
+// before those the clock keeps was played, and is a free value of its own.
+//
+// Where neither looks back or names a step, no past and no start makes a
+// difference, and both stay as they are.
+template <NodeType node>
+static compared_texts compared_after_every_past(tref a, tref b,
+	const int_t from)
+{
+	using tau = tree<node>;
+	auto names_step = [](tref n) {
+		return is<node, tau::constraint>(n)
+			|| (is_child<node, tau::io_var>(n) && is_io_initial<node>(n));
+	};
+	auto reads = [](tref fm) {
+		return tau::get(fm).select_top(is_child<node, tau::io_var>); };
+	auto same_at_every_step = [&](tref fm) {
+		return !tau::get(fm).find_top(names_step)
+			&& !has_past_operators<node>(fm)
+			&& get_max_shift<node>(reads(fm)) == 0;
+	};
+	if (same_at_every_step(a) && same_at_every_step(b))
+		return { a, b, nullptr };
+	auto each_always = [](tref fm, const auto& change) {
+		subtree_map<node, tref> changed;
+		for (tref aw : tau::get(fm).select_top(
+			is_child<node, tau::wff_always>))
+				changed.emplace(aw, tau::build_wff_always(
+					change(tau::trim2(aw))));
+		return changed.empty() ? fm
+			: rewriter::replace<node>(fm, changed);
+	};
+	auto at_their_step = [&](tref body) {
+		return pwr_fixed_at_their_step<node>(body, from); };
+	a = each_always(a, at_their_step), b = each_always(b, at_their_step);
+	trefs io_vars = reads(a);
+	const trefs of_b = reads(b);
+	io_vars.insert(io_vars.end(), of_b.begin(), of_b.end());
+	const int_t start = std::min(from, get_max_shift<node>(io_vars));
+	std::set<std::string> names;
+	for (tref v : io_vars) names.insert(get_var_name<node>(v));
+	auto new_name = [&names](std::string name) {
+		while (!names.insert(name).second) name += "_";
+		return name;
+	};
+	std::map<std::pair<std::string, int_t>, std::string> played;
+	subtree_map<node, tref> moved;
+	for (tref v : io_vars) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t at = get_io_time_point<node>(v);
+		const int_t here = at - from + start;
+		const size_t type = tau::get(v).get_ba_type();
+		if (here < 0) {
+			std::string& name = played[{ get_var_name<node>(v), at }];
+			if (name.empty()) name = new_name("o_at_"
+				+ std::to_string(at) + "_" + get_var_name<node>(v));
+			moved.emplace(v, tau::trim(
+				build_out_var_at_n<node>(name, 0, type)));
+		} else moved.emplace(v, tau::get(v).is_input_variable()
+			? tau::trim(build_in_var_at_n<node>(
+				get_var_name_node<node>(v), here, type))
+			: tau::trim(build_out_var_at_n<node>(
+				get_var_name_node<node>(v), here, type)));
+	}
+	const std::string on = new_name("o_from_here");
+	const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
+	auto is_on = [&](size_t back, const std::string& t) {
+		return tau::build_bf_eq(back
+				? tau::build_out_var_at_t_minus(on, back, bit, t)
+				: tau::build_out_var_at_t(
+					build_var_name<node>(on), bit, t),
+			build_bf_t_type<node>(bit));
+	};
+	auto once_on = [&](tref body) {
+		return tau::build_wff_or(tau::build_wff_neg(
+			is_on(0, relative_time_variable<node>(body))), body);
+	};
+	auto on_own_clock = [&](tref fm) {
+		if (!moved.empty()) fm = rewriter::replace<node>(fm, moved);
+		fm = shift_time_constraints<node>(fm, start - from);
+		fm = each_always(fm, once_on);
+		return start > 0 ? asked_from_step<node>(fm, start) : fm;
+	};
+	tref stays_on = tau::build_wff_always(tau::build_wff_or(
+		tau::build_wff_ctn_lteq(tau::get(tau::ctnvar, std::string("t")),
+			tau::get_num(static_cast<size_t>(start))),
+		tau::build_wff_or(tau::build_wff_neg(is_on(1, "t")),
+			is_on(0, "t"))));
+	return { on_own_clock(a), on_own_clock(b), stays_on };
 }
 
 // The refusal of moving @p f @p by steps later, as shift_time_constraints
@@ -11911,17 +12025,22 @@ result<typename interpreter<node>::update_plan>
 						|| pwr_contains_arith_content<node>(new_fm)) break;
 					// Compare on every trace. Assign the same output
 					// name to an input on both sides.
+					auto [was, now, past] =
+						compared_after_every_past<node>(
+							old_fm, new_fm, (int_t)time_point);
 					tref both;
 					{
 						use_hooks_guard<node> hooks_off(false);
+						if (past) was = tau::build_wff_and(was, past),
+							now = tau::build_wff_and(now, past);
 						both = inputs_as_outputs<node>(
-							tau::build_wff_and(old_fm, new_fm));
+							tau::build_wff_and(was, now));
 					}
 					const auto& b = tau::get(both);
 					auto eq = b.child_is(tau::wff_and)
 						? are_tau_equivalent<node>(
 							b[0].first(), b[0].second())
-						: are_tau_equivalent<node>(old_fm, new_fm);
+						: are_tau_equivalent<node>(was, now);
 					unchanged = eq.has_value() && eq.value();
 					update_failures.emplace_back(new_fm,
 						std::move(eq).report());
@@ -16003,11 +16122,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// inputs are read as outputs: under universally read
 			// inputs, an update that differs from the spec only for
 			// some input values would count as implied and be dropped.
+			auto [rules, asked, past] = compared_after_every_past<node>(
+				spec_fm, clause, start_time);
 			tref trace_implication;
 			{
 				use_hooks_guard<node> hooks_off(false);
+				if (past) rules = tau::build_wff_and(rules, past);
 				trace_implication = inputs_as_outputs<node>(
-					tau::build_wff_imply(spec_fm, clause));
+					tau::build_wff_imply(rules, asked));
 			}
 			auto impl = is_tau_impl<node>(tau::_T(), trace_implication);
 			if (impl.has_value()) {
@@ -16043,7 +16165,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (size_t i = 0; i < n; ++i) {
 			if (tref aw = pwr_always_part<node>(alts[i]); aw)
 			{
-				bodies[i] = tau::trim2(aw);
+				// A step the alternative fixes is asked at that step, as
+				// one the run chooses: the alternative and the guard
+				// after it (guard_entry) have to agree on where it solves.
+				bodies[i] = step_guards ? pwr_fixed_at_their_step<node>(
+					tau::trim2(aw), start_time) : tau::trim2(aw);
 				any_always = true;
 			}
 			alt_sometimes[i] = pwr_statements<node>(alts[i],

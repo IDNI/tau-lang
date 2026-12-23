@@ -948,4 +948,62 @@ TEST_CASE("pwr/clock: time constraints move onto another clock") {
 	}
 }
 
+// Two texts are compared from the step of the update on and after every past
+// (compared_after_every_past), on a clock of their own: a constraint that is over
+// by then is what it is from there on, a fixed step to come keeps its distance to
+// the update, one that was played is a value of its own, and a switch chooses the
+// step both are asked from.
+TEST_CASE("pwr/compared: from the step of the update on, after every past") {
+	auto realizable = [](tref fm) {
+		auto r = is_tau_formula_sat<node_t>(fm);
+		REQUIRE( r.has_value() );
+		return r.value();
+	};
+	// whether a says already what b asks from step @p from on
+	auto says_already = [](const char* a, const char* b, int_t from) {
+		const auto [rules, asked, past] =
+			compared_after_every_past<node_t>(
+				spec_or_fail(a), spec_or_fail(b), from);
+		auto r = is_tau_impl<node_t>(
+			past ? tau::build_wff_and(rules, past) : rules, asked);
+		REQUIRE( r.has_value() );
+		return r.value();
+	};
+	const char* one = "always o1[t]:sbf = 1.";
+	const char* keeps = "always o1[t]:sbf = o1[t-1]:sbf.";
+
+	// nothing holds this from step 0 on
+	const char* late = "always (o1[t]:sbf = 0 && [t >= 3]).";
+	CHECK_FALSE( realizable(spec_or_fail(late)) );
+	CHECK_FALSE( says_already(late, one, 5) );
+	CHECK( says_already(late, "always o1[t]:sbf = 0.", 5) );
+
+	// the past: along every trace of 1 the value stays, after one of 0 not
+	CHECK_FALSE( says_already(one, keeps, 5) );
+	CHECK_FALSE( says_already(one,
+		"always ([t < 7] || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already(one,
+		"always (o1[t]:sbf = 1 || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already(keeps,
+		"always ([t < 7] || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already("always o1[t-1]:sbf = 1.", one, 5) );
+
+	// fixed steps: to come, and played
+	CHECK( says_already(one, "always o1[7]:sbf = 1.", 5) );
+	CHECK_FALSE( says_already("always o1[7]:sbf = 1.", one, 5) );
+	const tref fixed = spec_or_fail("always (o1[t]:sbf = 0 && o1[2]:sbf = 1 "
+		"&& o1[5]:sbf = 0 && o1[7]:sbf = 0).");
+	CHECK_FALSE( realizable(fixed) );
+	const auto moved = compared_after_every_past<node_t>(fixed,
+		spec_or_fail(one), 5);
+	CHECK( realizable(tau::build_wff_and(moved.a, moved.past)) );
+
+	// where neither looks back or names a step nothing is moved
+	const tref a = spec_or_fail(one);
+	const auto same = compared_after_every_past<node_t>(a, a, 5);
+	CHECK( same.a == a );
+	CHECK( same.b == a );
+	CHECK( same.past == nullptr );
+}
+
 }

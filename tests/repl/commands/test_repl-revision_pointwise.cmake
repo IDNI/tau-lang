@@ -1762,6 +1762,115 @@ add_multiline_repl_test(revision_pointwise-trigger_ahead_beside_a_rule
 	STDIN "run 3 steps ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_t_o8}\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
 
+# Whether a rule says already what an update asks is a question about the steps from
+# the update on. A rule kept with a clock, `o8[t] = 0 && ([t >= 3] || [t = 2])` after an
+# update of step 2, holds on no trace from step 0, and seemed to say everything.
+set(_o8_is_1 "G (o8[t]:sbf = 1)")
+set(_o8_is_0 "G (o8[t]:sbf = 0)")
+set(_o8_once_0 "o8[1]:sbf = 0")
+foreach(_case
+	"back_to_the_first_rule|6|${_o8_once_0}\\n${_o8_is_0}\\n${_o8_is_1}|o8|2:0 3:1 4:1 5:1"
+	"back_after_a_clock_in_the_update|6|F\\nG ([t >= 1] && o8[t]:sbf = 0 $ [t < 1] && o8[t]:sbf = 0)\\n${_o8_is_1}|o8|2:0 3:1 4:1 5:1"
+	"another_output_after_a_clock|6|${_o8_once_0}\\n${_o8_is_0}\\nG (o9[t]:sbf != o8[t]:sbf)|o9|3:1 4:1 5:1"
+	# a step played before the update says nothing of the steps after it
+	"a_step_already_played|7|${_o8_once_0}\\nF\\nF\\n${_o8_is_0}|o8|2:0 3:1 4:0 5:0 6:0"
+	"a_step_already_played_and_back|8|${_o8_once_0}\\nF\\nF\\n${_o8_is_0}\\nF\\n${_o8_is_1}|o8|3:1 4:0 5:0 6:1 7:1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _steps)
+	list(GET _case 2 _updates)
+	list(GET _case 3 _out)
+	list(GET _case 4 _values)
+	string(REPLACE "$" "||" _updates "${_updates}")
+	string(REGEX REPLACE "([0-9]):([01]) ?" "${_out}\\\\[\\1\\\\] := \\2\n.*" _regex "${_values}")
+	add_multiline_repl_test(revision_pointwise-asked_from_its_step_${_name}
+		"${_regex}"
+		STDIN "run ${_steps} steps ${_u_takes} && ${_o8_is_1}\\n${_updates}\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted")
+endforeach()
+
+# An alternative whose time constraint is over does not play. o1 changes at each step,
+# is held from step 1 on, changes again from step 3 on, and is 0 from the second step
+# of the last update on. The first alternative, o1 held at step 0 only, was played.
+set(_o1_changes "G ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])")
+set(_o1_held "G (o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_o1_then_0 "G ([t > 0] -> o1[t]:bv[1] = 0)")
+foreach(_case "at_once|${_o1_then_0}\\nF" "a_step_later|F\\n${_o1_then_0}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _updates)
+	add_multiline_repl_test(revision_pointwise-alternative_over_with_its_clock_${_name}
+		"o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 0\n"
+		STDIN "run 7 steps ${_u_takes} && ${_o1_changes}\\n${_o1_held}\\n${_o1_changes}\\n${_updates}\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
+# The same for an alternative that is over at one step. After two updates in a row for one
+# step each, the first alternative is the oldest rule at every step but the first of the two:
+# there it does not play. In o2 the next rule holds from the step after the exception on.
+# i1 is 1 and i2 is x' at each step.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	add_multiline_repl_test(revision_pointwise-two_exceptions_in_a_row_${_name}
+		"o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && G (o1[t]:${_type} = 0)\\nG ([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\no1[1]:${_type} = 1\\n1\\no1[1]:${_type} = 1\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[2-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+add_multiline_repl_test(revision_pointwise-exception_before_a_rule_that_keeps
+	"o2\\[3\\] := x'\n.*o2\\[4\\] := x'\n.*o2\\[5\\] := 1\n"
+	STDIN "run 6 steps ${_u_takes} && G (o2[t]:sbf = 0)\\nG ([t > 0] -> o2[t]:sbf = i2[t-1]:sbf)\\nF\\nx'\\nF\\nx'\\no2[1]:sbf = 1\\nx'\\nG ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)\\nx'\\nF\\nx'\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[5\\] := 0|no update was performed|not supported|Error|Assertion|Aborted")
+
+# An update about one step leaves the others as they were: o1 follows i1 of the step before
+# from step 3 on, newer than the 1 asked of step 3, and i1[2] is 0. The last update speaks of
+# step 4 only. In the second case a step fixed long ago was not kept: the rule after it
+# still holds at the steps the next exception does not name.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	set(_o1_follows "G ([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})")
+	add_multiline_repl_test(revision_pointwise-rule_after_an_exception_and_the_next_${_name}
+		"o1\\[3\\] := 0\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+		STDIN "run 6 steps ${_u_takes} && ${_o1_follows} && G ([t = 0] -> o1[t]:${_type} = 0)\\no1[2]:${_type} = 1\\n0\\n${_o1_follows}\\n0\\no1[1]:${_type} = 0\\n0\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[3\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+	add_multiline_repl_test(revision_pointwise-rule_after_an_exception_given_up_${_name}
+		"o1\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 1\n.*o1\\[7\\] := 1\n"
+		STDIN "run 8 steps ${_u_takes} && G (o1[t]:${_type} = 1)\\nF\\n${_o1_follows}\\no1[2]:${_type} = 1\\n1\\n${_o1_follows}\\n0\\no1[2]:${_type} = 1\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[5\\] := 1|o1\\[6\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
+# A rule says already what an update asks only if it does after every past. o8 = 1
+# and "o8 keeps its value" agree as long as o8 is 1. The second is the newer rule,
+# so 0 for one step stays, for every type of values. In the last case the update asks
+# less than the rule after every past, and 1 is back after the step.
+set(_bad "no update was performed|not supported|Error|Assertion|Aborted|No solution")
+foreach(_values "sbf 1 0" "qint top bot" "bv[1] 1 0")
+	string(REPLACE " " ";" _values "${_values}")
+	list(GET _values 0 _type)
+	list(GET _values 1 _one)
+	list(GET _values 2 _zero)
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	string(REGEX REPLACE "[^a-z].*" "" _pack "${_type}")
+	set(_o8_one "run 6 steps ${_u_takes} && G (o8[t]:${_type} = 1)")
+	set(_o8_keeps "o8[t]:${_type} = o8[t-1]:${_type}")
+	set(_o8_zero "F\\no8[0]:${_type} = 0\\nF\\nF\\nF\\nq\\nq\\n")
+	add_multiline_repl_test(revision_pointwise-new_after_some_past_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_zero}\n.*o8\\[5\\] := ${_zero}\n"
+		STDIN "${_o8_one}\\nG ([t > 0] -> ${_o8_keeps})\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+	add_multiline_repl_test(revision_pointwise-new_after_some_past_no_clock_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_zero}\n.*o8\\[5\\] := ${_zero}\n"
+		STDIN "${_o8_one}\\nG (${_o8_keeps})\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+	add_multiline_repl_test(revision_pointwise-nothing_new_after_every_past_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_one}\n.*o8\\[5\\] := ${_one}\n"
+		STDIN "${_o8_one}\\nG ([t > 0] -> (o8[t]:${_type} = 1 || ${_o8_keeps}))\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+endforeach()
+
 # A trigger whose left side looks back, beside a rule that reads two steps ahead:
 # o9 is asked from step 1 on only, so nothing is read before step 0, also when the
 # formula was stored and started at step 0 before its rules are delayed.

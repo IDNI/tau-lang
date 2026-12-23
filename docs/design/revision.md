@@ -312,6 +312,26 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
+- It must also hold after every past, and so must the one whether the revised part is the
+  same as before (`compared_after_every_past`). Two rules are the same only when they ask
+  the same after each past, also one the run does not reach: a later update can make it
+  reach one. `o1[t] = o1[t-1]` follows from `o1[t] = 1` along each trace, yet with it in
+  force a later `o1 = 0` for one step stays, and without it o1 is 1 again. Both texts are
+  therefore asked from a step on that an output of the question chooses; the steps before
+  it are any past. That is one decision, for all types of values alike. Asking each step
+  by itself with the steps before it open is cheaper, but it takes a rule that asks the
+  same one step later (`o1[t-1] = 1`) for another one, and past operators read all steps.
+- Both questions are about the steps from the update on. A part keeps the clocks of earlier
+  revisions: `o8[t] = 0 && ([t >= 3] || [t = 2])` holds on no trace from step 0, so asked from
+  there it implied every update, and the next one was lost. Both sides are moved to a
+  clock that starts at the update. Written as a guard, `[t < 4000] ||`, the late start is the
+  same question, but it takes a flag at each step up to it, too many at a late step. A
+  fixed step the run has played becomes a free value: moved along, `o8[2] = 0` would speak
+  of a step to come.
+- An alternative plays no step at which its time constraints are false. A list can hold one
+  that is over (`o1[t] = o1[t-1] && [t <= 0]`). What it asks is left out only where a
+  value it reads is missing (an input never read, a step the run no longer keeps, one
+  before step 0), not where it is false.
 - A clause of an alternative that reads only steps before the revision is a condition on
   that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
   (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
@@ -323,6 +343,11 @@ leaves the revision number alone.
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they
   let the run off a rule by a value it has yet to choose.
+  In a list of alternatives both the alternative and "psi where phi alone had an answer" are
+  written so. With `o1[3] = 1` as given, the second asks for it instead of saying where phi has
+  an answer: with `o1[3] = 1` and then the rule `o1[t] = i1[t-1]` in force, an update of step 4
+  alone made step 3 play 1 against the rule. Written so in the second only, phi is over once
+  step 3 has played another value, while the second still says that it has an answer.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 
