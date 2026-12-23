@@ -11,6 +11,9 @@ if (TAU_BUILD_REPL_TESTS)
 	add_test(NAME test_repl-pack_gate
 		COMMAND ${CMAKE_COMMAND} -P
 			${CMAKE_CURRENT_SOURCE_DIR}/test_repl_pack_gate.cmake)
+	add_test(NAME test_repl-verdict_patterns
+		COMMAND ${CMAKE_COMMAND} -P
+			${CMAKE_CURRENT_SOURCE_DIR}/test_repl_verdict.cmake)
 	tau_repl_report_skips()
 endif ()
 # the tests run with the self-check on, as in every test directory

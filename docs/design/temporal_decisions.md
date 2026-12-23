@@ -1,0 +1,162 @@
+# How a temporal specification is decided
+
+Code: `src/satisfiability.*`, `src/fixpoint_*`, `src/ltl_aba*`,
+`src/backends/spot/`. What the user sees is in the README, [Full LTL
+operators](../../README.md#full-ltl-operators) and the sections after it.
+
+## The question
+
+A specification is *realizable* when some program meets it whatever the inputs
+do. `sat` and `realizable` ask this one question. At each step the environment
+gives the inputs, then the program gives the outputs, and it knows the past and
+the inputs of this step but no later one:
+
+```
+realizable G (o1[t]:bv[1] = i1[t])      T
+realizable G (o1[t]:bv[1] = i1[t+1])    F    (o1 would have to know the next input)
+```
+
+So a decision is a game between the inputs and the outputs, and a program is a
+winning strategy of the outputs.
+
+The game has two sides that no single tool covers. The *temporal* side (until,
+again and again, at step 7) is finite and well known. The *data* side is
+infinite: a stream holds an `sbf`, a rational or a specification. Every route
+below splits them in the same place. A **letter** is a formula about the values of
+one step and the few steps before it, such as `o1[t] < o1[t-1]`. The temporal side
+sees letters as yes or no. The data side answers whether values exist that make
+them so, now and for ever.
+
+## The routes, in the order they are asked
+
+| route | takes | code |
+|---|---|---|
+| 1. direct fixpoint route | every temporal operator, nested in any way; on by default | [fixpoint_route.md](fixpoint_route.md) |
+| 2. Tau fixpoints | where route 1 does not answer: `always` and `sometimes` that are not nested (`sat`), plain `always` (`realizable`) | `satisfiability.tmpl.h` |
+| 3. `ltlsynt`, then the data game | everything else | `ltl_aba*`, `backends/spot` |
+
+Routes 1 and 3 build the temporal game in two different ways and play it with the
+same **data game** (`ltl_aba_data_game.tmpl.h`). `api::sat` and `api::realizable` ask
+route 1 with the formula as written, before they normalize it for the others.
+`is_tau_formula_sat` asks all three in this order and serves `sat`, revision and the
+values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
+(`is_ltl_aba_realizable`), which takes route 2 for plain `always` formulas.
+
+`run` of a specification made of plain `always` statements needs no game: there is
+no goal that could be put off, so each step takes any values from which the rest
+can go on. Any other specification is run by the strategy of the game that decided
+it. (An `always` run that an update gives a `sometimes` goes on without a game, see
+[revision.md](revision.md).)
+
+## The data game
+
+A vertex of the temporal game says what is still owed. The data game adds the
+values: the *region* of a vertex is the set of histories (the last few values of
+every stream) from which the program wins there. Regions are computed backwards
+with Zielonka's algorithm for parity games. One step back is
+
+    for every input there is an output such that the next position is in the region
+
+which is two quantifiers over data, and Tau's own elimination removes them. A
+region is held in one of two forms: a decision diagram over codes when each stream
+has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
+through equalities), else a formula. When the formulas leave a game open, codes are
+tried once more with wider bounds.
+
+## Why it is done this way
+
+**One formula, one game: a formula is not taken apart into clauses.** Realizability
+does not distribute over `||`:
+
+```
+realizable G (i1[t]:bv[1] = 0)                                              F
+realizable F (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1)                           F
+realizable (G (i1[t]:bv[1] = 0)) || (F (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1))    T
+```
+
+No program can keep `i1` at 0 and none can make it 1, but one program meets the
+disjunction: it answers the first 1. The older way brought the temporal formula to
+a disjunction of clauses first and asked each. It needed special cases to find the
+formulas for which that is wrong; route 2 still works so, and still has them
+(`disjunction_needs_game`). On routes 1 and 3 the formula goes whole to the game, and
+only a conjunction may be split, into parts that share no output.
+
+**Letters are whole subformulas, not comparisons.** In `G F (o1[t] = 1 || i1[t] =
+0)` the body is one letter. The temporal side then has fewer letters, and what the
+comparisons mean together is left to the side that knows data. Over `bv[1]`,
+`o1 = 0` and `o1 = 1` exclude each other; as two letters the temporal side would not
+know. On route 3, where a letter hides a comparison that another part of the
+formula also reads, it is split (`ltl-propositions hybrid`).
+
+**The data game decides, not the abstraction.** Before the data game existed,
+`ltlsynt` gave a strategy for letters without meaning, and the strategy was checked
+against the data and corrected in rounds. When that failed, the answer was often
+"unknown". The game on the data is exact, so it is asked first, and the older loop
+runs only where it leaves a game open. One case keeps the abstraction in front:
+letters that are independent of each other, where it is exact too and much faster
+(a conjunction of `n` requests and answers took minutes from `n = 7` on).
+
+**Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
+formula and its constants there are only finitely many sets that formulas can
+define: a bitvector is finite; `sbf`, `tau`, `qint` and `hsb` are atomless Boolean
+algebras, where such a set is a combination of equations with coefficients from the
+constants; `qlt` is a dense order, where it is a union of orderings of the values.
+A chain of growing sets is therefore finite. This is why a growing region is
+compared by its values and never by its text. `nlang` has no such bound, since a
+language model need not answer as one algebra.
+
+**A program must come nearer to its goal, not only stay winning.** From a position
+where `F (o1[t] = 1)` can still be met, "stay where the goal can be met" is
+satisfied by never meeting it. So a strategy keeps the distance to the goal
+(the round in which a position was won) and each move lowers it. A verdict needs
+no distance, a program does. Whoever changes the solver should run
+`tests/unit/test_fixpoint_route.cpp` for goals that conflict at every step.
+
+**`ltlsynt` runs as a separate program and is never linked.** Spot has the GPL
+licence, which Tau does not. The wrapper in `backends/spot` therefore exchanges
+text. This also contains its failures: a crash or a time limit ends one call.
+
+**Spot is patched, and its answers are not taken on trust.** Tests against other
+constructions found wrong verdicts in Spot 2.16.3. The store package is built with
+the patches of `scripts/dep/common/spot/patches`, each with the smallest formula
+that shows its fault. A user may have an unpatched Spot. So configure takes a Spot
+from the `PATH` only when it passes probes for patches `0001` to `0004`, and the
+wrapper keeps away from the other faults itself: `--global-equivalence=no` with every
+call, a second try without decomposition, no `--algo=sd`.
+
+**The self-check is off by default.** `ltl-self-check-steps` runs the program of a
+realizable verdict for a few steps and reads the specification on the trace. It
+guards against faults of Tau and costs a run for each verdict, so the tests turn it
+on and the user may.
+
+## What must stay true
+
+- An error is never read as "unrealizable". A route that gives no verdict says so
+  and the next one is asked; `append_rejected_candidate` keeps its report.
+- A verdict is memoized under every option that can change it
+  (`ltl_verdict_budget_fingerprint`). A new option of this kind has to be added
+  there, or one question answers another.
+- The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
+  uninterpreted constants, one value of the constant serves the whole play.
+- `realizable` and `run` must agree: what is realizable has a program to run. The
+  exceptions are named in the README.
+
+## What is missing
+
+- Route 3 always plays from step 0. A decision that starts later (a revision) and
+  has a time constraint or a fixed step still ahead must be answered by route 1 or
+  2; route 3 would treat steps already played as open.
+- A region over formulas can grow with every round of a fixpoint, and an input that
+  counts down makes a stream of n bits take up to 2^n rounds.
+- Routes 2 and 3 are meant to shrink as route 1 takes over. Route 2 cannot go yet:
+  a run of plain `always` statements and the revision of a run play the executable
+  formulas it builds (`transform_to_execution`).
+
+## Where it is checked
+
+- `tests/temporal_oracle/`: an explicit-state solver written in Python that shares
+  nothing with Tau or Spot. It decides each specification in two ways and
+  generates the `test_repl-temporal_independent_*` cases.
+- `ltl-fixpoint-route off` sends every formula to routes 2 and 3, so that two ways
+  can be compared in one program.
+- `tests/sweep/`, `tests/unit/test_ltl_*`, `test_data_game_*`.

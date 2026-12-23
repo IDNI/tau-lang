@@ -307,7 +307,7 @@ static void take_undecided_checks(R& r) {
 // that report is no part of `r`: its errors, as warnings, wait in
 // ltl_undecided_checks for an UNKNOWN that rests on them.
 template <NodeType node, typename R>
-static std::optional<bool> decided_satisfiability(tref f, R& r) {
+std::optional<bool> decided_satisfiability(tref f, R& r) {
 	auto sat = is_non_temp_nso_satisfiable<node>(f);
 	if (sat.has_value()) {
 		bool v = sat.value();
@@ -330,7 +330,7 @@ static std::optional<bool> decided_satisfiability(tref f, R& r) {
 // decided answer is cached (under TAU_CACHE) until the verdict budgets or the
 // pack's options change.
 template <NodeType node>
-static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
+result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	using tau = tree<node>;
 	result<std::optional<bool>> r;
 	if (tau::get(fm).equals_T()) return r.with_value(true);
@@ -481,7 +481,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 // @p marks is false. A failed check is a rejected candidate: the verdict
 // it leaves incomplete is reported as UNKNOWN.
 template <NodeType node>
-static result<bool> feasibility_or(tref fm,
+result<bool> feasibility_or(tref fm,
 	result<std::optional<bool>>&& checked, bool undecided, bool marks = true)
 {
 	result<bool> r;
@@ -524,7 +524,7 @@ static bool is_input_stream(tref v) {
 // instance may depend on an earlier one, never the reverse. Under
 // ltl_observed_abstraction every instance is existential.
 template <NodeType node>
-static result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
+result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
 	using tau = tree<node>;
 	result<std::optional<bool>> r;
 	if (tau::get(fm).equals_T()) return r.with_value(true);
@@ -659,7 +659,7 @@ static bool propositions_interact(tref a, tref b) {
 // independent (propositions_interact, closed transitively). Under
 // `ltl-propositions atoms` the class is the BA type id.
 template <NodeType node>
-static std::vector<size_t> independence_classes(const trefs& fs) {
+std::vector<size_t> independence_classes(const trefs& fs) {
 	std::vector<size_t> cls(fs.size());
 	if (!ltl_subformula_propositions()) {
 		for (size_t i = 0; i < fs.size(); ++i)
@@ -764,7 +764,7 @@ static result<bool> guard_conj_feasible(const std::vector<guard_lit<node>>& lits
 // no satisfiable cube -- a vacuously feasible edge, not a product. A label
 // that does not read is an error; every cube of one that does is a product.
 template <NodeType node>
-static result<std::vector<guard_product<node>>> build_guard_live_products(
+result<std::vector<guard_product<node>>> build_guard_live_products(
     const std::string& guard_label,
     const std::vector<std::string>& aps,
     const std::vector<std::pair<tref, std::string>>& atoms,
@@ -816,7 +816,7 @@ static result<std::vector<guard_product<node>>> build_guard_live_products(
 // looked up by its underlying atom; nullopt if the atom has no such name.
 // Shared by guard_infeasible_products and the window oracle's check_path.
 template <NodeType node>
-static std::optional<std::pair<std::string, bool>> name_literal(
+std::optional<std::pair<std::string, bool>> name_literal(
     const guard_lit<node>& gl,
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
@@ -1137,7 +1137,7 @@ static bool ground_eq_pair_syntactically_infeasible(tref a, tref b) {
 // the number of FEASIBLE subsets visited, not just infeasible ones. Fallback
 // for groups too large for the mus enumeration's explored bitset.
 template <NodeType node>
-static result<void> extend_consistency_positive_k_ary_walk(
+result<void> extend_consistency_positive_k_ary_walk(
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::string& skeleton,
     std::vector<std::string>* out_constraints,
@@ -1215,7 +1215,7 @@ static result<void> extend_consistency_positive_k_ary_walk(
 // scales with the number of infeasible subsets found (grows to a maximal
 // feasible witness instead of exhaustive descent). Requires n <= 22.
 template <NodeType node>
-static result<void> extend_consistency_positive_k_ary_mus(
+result<void> extend_consistency_positive_k_ary_mus(
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::string& skeleton,
     std::vector<std::string>* out_constraints,
@@ -1452,7 +1452,7 @@ static result<void> extend_consistency_positive_k_ary(
 // SAT(lo&hi/lo&!hi/!lo&hi/!lo&!hi) pick equivalent/complementary/lo=>hi/
 // hi=>lo/exclusion. Input-only pairs go to input_assumptions, else skeleton.
 template <NodeType node>
-static result<void> add_shift_chain_constraints(
+result<void> add_shift_chain_constraints(
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::string& skeleton,
     std::string& input_assumptions,
@@ -1559,7 +1559,7 @@ static result<void> add_shift_chain_constraints(
 // straight to the kept one, never through another member. The negation is
 // built and placed with hooks off: they would fold it back into an atom.
 template <NodeType node>
-static result<tref> merge_complementary_atoms(tref fm) {
+result<tref> merge_complementary_atoms(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	const auto atoms = extract_data_atoms<node>(fm);
@@ -1699,7 +1699,7 @@ static inline bool skeleton_has_conjunct(std::string_view skeleton,
 // `seed_input_assumptions`, become an assumption the whole skeleton is
 // wrapped under.
 template <NodeType node>
-static result<void> add_consistency_constraints(
+result<void> add_consistency_constraints(
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::string& skeleton,
     std::vector<std::string>* out_constraints = nullptr,
@@ -2018,7 +2018,7 @@ static result<void> add_consistency_constraints(
 // written. A text that does not parse, or a stream it leaves untyped, is a
 // broken text and so an internal error.
 template <NodeType node>
-static result<tref> get_built_text(const std::string& txt, size_t start) {
+result<tref> get_built_text(const std::string& txt, size_t start) {
 	using tau = tree<node>;
 	result<tref> r;
 	typename tau::get_options opts;
@@ -2073,7 +2073,7 @@ static result<tref> get_built_text(const std::string& txt, size_t start) {
 // under trigger, where the held copy takes a second.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
-static result<tref> hold_fixed_steps_beside_relative(tref fm) {
+result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto mixed = [](tref n) {
@@ -2338,7 +2338,7 @@ static tref time_step_as_read(int_t back) {
 // formula_time_point's lookback-shifted one (table_step_provider::produce
 // grounds it accordingly).
 template <NodeType node>
-static result<std::string> apply_step_counter_encoding(
+result<std::string> apply_step_counter_encoding(
     const std::vector<tref>& hoist_conjuncts,
     const std::vector<int_t>& hoist_starts,
     const trefs& latch_atoms,
@@ -2744,7 +2744,7 @@ static result<std::string> apply_step_counter_encoding(
 // equal; each variable keeps its input or output side. The caller keeps
 // every shift >= 0.
 template <NodeType node>
-static tref shift_io_vars(tref fm, int_t delta) {
+tref shift_io_vars(tref fm, int_t delta) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
@@ -2772,7 +2772,7 @@ static tref shift_io_vars(tref fm, int_t delta) {
 // a strategy sets the value while it is still open. The twins come after
 // the consistency constraints and so are not constrained by them.
 template <NodeType node>
-static void add_present_twins(
+void add_present_twins(
     std::vector<std::pair<tref, std::string>>& atoms,
     std::vector<std::string>& output_props,
     std::string& skeleton)
@@ -2810,7 +2810,7 @@ static void add_present_twins(
 // the atoms as an input, so the shift chains tie the two by an
 // assumption and the consistency constraints cover the twin.
 template <NodeType node>
-static void add_input_twins(
+void add_input_twins(
     std::vector<std::pair<tref, std::string>>& atoms,
     std::vector<std::string>& input_props)
 {
@@ -2901,7 +2901,7 @@ struct ltl_aba_solution {
 // not a sum of products, or a cube leaving the step open, keeps its
 // literals.
 template <NodeType node>
-static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
+result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 	result<void> r;
 	if (sol.counter_gated_props.empty() || sol.counter_bits.empty())
 		return r;
@@ -3022,7 +3022,7 @@ struct window_oracle_result {
 // ends by itself; no count of paths ends it, only the limits of the command,
 // which it polls at every step.
 template <NodeType node>
-static result<window_oracle_result> window_infeasible_paths(
+result<window_oracle_result> window_infeasible_paths(
     const ltl_aba_solution<node>& sol, int_t W)
 {
 	using tau = tree<node>;
@@ -3337,7 +3337,7 @@ enum class strategy_data_verdict { wins, loses, undecided };
 // `rounds` receives the number of fixpoint rounds run. `won_init`, when
 // given, receives R_init of a strategy that wins.
 template <NodeType node>
-static result<strategy_data_verdict> strategy_wins_on_data(
+result<strategy_data_verdict> strategy_wins_on_data(
     const ltl_aba_solution<node>& sol, size_t& rounds,
     tref* won_init = nullptr)
 {
@@ -3434,7 +3434,7 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 // leaving some combination unassumed would only leave the environment more
 // choices than the data gives it.
 template <NodeType node>
-static result<void> assume_observation_consistency(
+result<void> assume_observation_consistency(
 	ltl_aba_solution<node>& sol)
 {
 	using tau = tree<node>;
@@ -3523,7 +3523,7 @@ static result<void> assume_observation_consistency(
 // observed whole only when each of its literals can be forced alone.
 // Returns the constraints, none when every claim can be forced.
 template <NodeType node>
-static result<std::vector<std::string>> add_forceability_observations(
+result<std::vector<std::string>> add_forceability_observations(
     ltl_aba_solution<node>& sol)
 {
 	using tau = tree<node>;
@@ -3760,7 +3760,7 @@ static bool is_read_at_one_step(tref fm) {
 
 // The disjuncts of @p fm, an implication read as its disjunction.
 template <NodeType node>
-static void collect_disjuncts(tref fm, trefs& out) {
+void collect_disjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (t.has_child()) {
@@ -3844,7 +3844,7 @@ static tref separate_once_under_always(tref body) {
 // step 0 too (rewrite_past_over_future); like @p at_start it is dropped
 // below a temporal operator.
 template <NodeType node>
-static tref rewrite_past_over_future_rec(tref fm, bool at_start,
+tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	bool always_at_start)
 {
 	using tau = tree<node>;
@@ -3955,7 +3955,7 @@ static int_t always_part_start(tref fm) {
 // The `always` keeps the reading of an always statement on a finite trace
 // that ends before k, where it asks nothing.
 template <NodeType node>
-static tref ask_root_past_at_step(tref fm, int_t k) {
+tref ask_root_past_at_step(tref fm, int_t k) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (t.child_is(tau::wff_parenthesis)) {
@@ -4038,7 +4038,7 @@ tref rewrite_past_over_future(tref fm, bool at_start) {
 
 // Build   name[t+shift]:<carrier> = {value}   (shift ≤ 0: -1 → t-1, 0 → t).
 template <NodeType node>
-static result<tref> build_carrier_eq_aux(const std::string& name, int shift, int value) {
+result<tref> build_carrier_eq_aux(const std::string& name, int shift, int value) {
 	using tau = tree<node>;
 	result<tref> r;
 	assert(shift <= 0 && "build_carrier_eq_aux: shift must be <= 0 (past or current)");
@@ -4072,7 +4072,7 @@ static result<tref> build_carrier_eq_aux(const std::string& name, int shift, int
 // afterwards, with no condition on an absolute step its lookback may not
 // reach.
 template <NodeType node>
-static result<tref> compile_since_trigger_rec(
+result<tref> compile_since_trigger_rec(
     tref fm,
     int& counter,
     std::vector<tref>& safety_invs,

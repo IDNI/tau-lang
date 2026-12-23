@@ -81,7 +81,7 @@ static size_t qlt_negated_op(size_t op) {
 // set when a conjunct without var was passed over: then a non-empty result
 // says nothing of ∃var. body either, since that conjunct may be false.
 template<NodeType node>
-static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
+std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 	bool* symbolic = nullptr, bool* foreign = nullptr)
 {
 	using tau = tree<node>;
@@ -774,7 +774,7 @@ static std::optional<trefs> qlt_point_params(tref var, tref body) {
 // `x & y' = 0` is `x = y`, `x & y = 0` is `x != y` and `x' & y' = 0` is F,
 // their disequalities the negations.
 template<NodeType node>
-static tref qlt_point_meets(tref body) {
+tref qlt_point_meets(tref body) {
 	using tau = tree<node>;
 	// (the variable's bf, complemented) of a bare or complemented variable
 	auto operand = [](tref n) -> std::optional<std::pair<tref, bool>> {
@@ -870,7 +870,7 @@ static tref qlt_binder_body(tref var, tref body, bool* universal = nullptr) {
 // when body has another shape, a cell is undecided or the runs depend on
 // where the names lie.
 template<NodeType node>
-static tref qlt_cells_residual(tref var, tref body) {
+tref qlt_cells_residual(tref var, tref body) {
 	using tau = tree<node>;
 	body = qlt_binder_body<node>(var, body);
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
@@ -1102,7 +1102,7 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 // (see qlt_point_eval); nullopt means the truth depends on the other
 // variables in a way neither reads.
 template<NodeType node>
-static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
+std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 	bool universal = false;
 	tref inner = qlt_binder_body<node>(var, body, &universal);
 	inner = qlt_point_meets<node>(inner);
@@ -1371,7 +1371,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 // a compound term, or beside a term that is no point (against a set the
 // order reads every one of its points, so its truth changes at two ends).
 template<NodeType node>
-static tref qlt_test_point_residual(tref var, tref body) {
+tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
 	auto is_bare_var = [&](tref side) {

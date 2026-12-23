@@ -273,8 +273,7 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// trace with o170 = 1, so its negation is not valid. The formula is
 	// read over finite traces, where its clause keeps the start at its
 	// lookback and with it the warm-up: over infinite traces every
-	// statement starts at step 0, and an until beside a read back is
-	// refused there as not supported yet.
+	// statement starts at step 0 and reads o171 before it there.
 	TEST_CASE("a name Tau generates is no name of the user's"
 		* doctest::skip(!ltlsynt_available()))
 	{

@@ -108,7 +108,7 @@ static std::optional<tref> split_on_two_valued_constant(tref atom) {
 // split_on_two_valued_constant of the comparison being built, when one of
 // its operands holds a constant.
 template <NodeType node>
-static std::optional<tref> split_comparison(const node& v, const tref* ch,
+std::optional<tref> split_comparison(const node& v, const tref* ch,
 	size_t len)
 {
 	using tau = tree<node>;

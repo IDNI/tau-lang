@@ -44,10 +44,9 @@ past_over_future_run(historically_eventually_or_persistence
 
 # Every statement starts at step 0 (README "Lookback initialization"). A
 # weak until that reads o1[t-1] depends at step 0 on the value chosen for
-# it, and a statement other than always or sometimes beside a read back is
-# refused, by realizable and by run alike. (Before, the clause started at
-# its lookback, step 1, and o1 stayed 1.)
-set(_pof_refused "this statement beside a read before the current step is not supported yet")
+# it, so it is refused, by realizable and by run alike. (Before, the clause
+# started at its lookback, step 1, and o1 stayed 1.)
+set(_pof_refused "reads? before step 0")
 add_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback-realizable
 	"realizable (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))"
 	"${_pof_refused}" NO_TRACE
@@ -59,8 +58,8 @@ add_multiline_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback
 # Every statement starts at step 0, so the always part starts there, where
 # `G (β || O ψ)` is `β W ψ`: o1 stays 1 while i1 has not been 1, as before.
 # The sometimes meets o2[t-1] = 1 past step 0, so no value read before step
-# 0 changes the verdict (T). Beside the read back the always over
-# `β || O ψ` is refused for now, by realizable and by run alike.
+# 0 changes the verdict (T). No constraint covers that read, so realizable and
+# run may refuse it.
 add_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-realizable
 	"realizable G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
 	"${_pof_refused}|: T(\r|\n|$)" NO_TRACE

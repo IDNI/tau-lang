@@ -2,6 +2,8 @@
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
+#define TAU_FIXTURE_TAU_BV_SBF
+#include "fixture_packs.h"
 
 variant<tau_ba<bv, sbf_ba>, bv, sbf_ba> parse(const char* src) {
 	auto parsed = parse_sbf<tau_ba<bv, sbf_ba>, bv, sbf_ba>(src);

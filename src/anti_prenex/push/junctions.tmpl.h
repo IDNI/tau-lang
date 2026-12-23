@@ -93,8 +93,9 @@ template <NodeType node>
 std::optional<tref> narrow_to_one_disjunction(const trefs& cs, const block& X,
 	ctx<node>& c)
 {
-	const size_t disjunctions = std::ranges::count_if(cs, [](tref m) {
-		return is_child<node>(m, tree<node>::wff_or); });
+	const auto disjunctions = static_cast<size_t>(
+		std::ranges::count_if(cs, [](tref m) {
+			return is_child<node>(m, tree<node>::wff_or); }));
 	// A lone ∨-conjunct has no other to be multiplied with.
 	if (disjunctions < 2) return std::nullopt;
 	// Innermost first, the order the leaves retire variables in.

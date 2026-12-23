@@ -8,12 +8,7 @@
 // other shard's entries extern (src/pack_extern.h), so the shared template
 // closure is compiled once in the whole build, and instantiates its own.
 
-#include "tau.h"
-#include "api.h"
-#include "tau_spec.h"
-#include "tau_pack.h"
-#include "table_step_provider.h"
-#include "pack_extern.h"
+#include "pack_pch.h"
 
 // what instantiate_pack.cpp, which the shards replace, asserts of the pack
 static_assert(sizeof(idni::tau_lang::tau_pack::node_t) == 24);
@@ -21,8 +16,18 @@ static_assert(sizeof(idni::tau_lang::tau_pack::node_t) == 24);
 #define TAU_PACK_INST(id, weight, ...) \
 	TAU_PACK_CAT(TAU_PACK_IF_, TAU_PACK_OWN(id))(template __VA_ARGS__;)
 #define TAU_PACK_INST_CG(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)
+#define TAU_PACK_INST_HOT(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)
+#define TAU_PACK_INST_HOT_ONE(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)
+#define TAU_PACK_INST_ONE(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)
+#define TAU_PACK_INST_FULL(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)
+#define TAU_PACK_NODE idni::tau_lang::tau_pack::node_t
 
 #include "pack_instances.def"
 
 #undef TAU_PACK_INST
 #undef TAU_PACK_INST_CG
+#undef TAU_PACK_INST_HOT
+#undef TAU_PACK_INST_HOT_ONE
+#undef TAU_PACK_INST_ONE
+#undef TAU_PACK_INST_FULL
+#undef TAU_PACK_NODE

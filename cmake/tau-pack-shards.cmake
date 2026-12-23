@@ -1,6 +1,7 @@
-# The layered build of the pack's template instantiations (-DTAU_PACK_SHARDS=N).
+# The layered build of the pack's template instantiations (-DTAU_PACK_SHARDS=N;
+# by default 16 where the list below fits the build, else 0).
 #
-# Without it (N = 0, the default), src/instantiate_pack.cpp and
+# Without it (N = 0), src/instantiate_pack.cpp and
 # src/instantiate_artifact_pack.cpp instantiate the pack's classes, and with
 # them the whole closure of function templates below (tree, normalizer,
 # satisfiability, solver, ...), each in one translation unit. The CLI's
@@ -18,14 +19,21 @@
 # instantiate_pack.cpp and instantiate_artifact_pack.cpp in libTAU.
 #
 # The list holds the spellings one compiler gives one pack, so the layered
-# build needs clang on 64-bit Linux and the pack the list was generated for;
-# elsewhere the option falls back to 0 with a message. So it does when the
-# shared library is built: src/CMakeLists.txt compiles its sources without
-# target_setup(), so its shards would miss TAU_PACK_LAYERED. A list that has gone
-# stale (a listed function renamed or removed, or its parameters changed) fails
-# to compile in a shard, and fails test_pack_instances_list in every test build
-# the list fits: correct the entry the error names, or rerun
-# scripts/gen-pack-instances.py on a build with -DTAU_PACK_SHARDS=0.
+# build needs clang on 64-bit Linux, an optimized build type, in which alone it
+# has been checked, and the pack the list was generated for;
+# elsewhere the option falls back to 0.
+#
+# When a listed function is renamed or removed, or its parameters change, the
+# build stops at its line of src/pack_instances.def: correct the line or delete
+# it. A function without a line is compiled in every unit that uses it, as in a
+# build that is not layered, so a missing line costs build time only. Rerun
+# scripts/gen-pack-instances.py on a release build now and then to list new
+# functions. A build with 0 that the list fits checks the list in the test
+# test_pack_instances_list.
+#
+# The list holds the functions of 1 KB of code and more. A smaller one, and the
+# members of the classes marked HOT, stay inline wherever they are used, so the
+# layered engine runs as fast as the other.
 #
 # Sets TAU_PACK_LAYERED, TAU_PACK_LIST_FITS, TAU_PACK_INSTANTIATION_SOURCES
 # (what libTAU compiles in place of instantiate_pack.cpp) and adds
@@ -33,11 +41,13 @@
 # the same choice.
 include_guard(GLOBAL)
 
-set(TAU_PACK_SHARDS "0" CACHE STRING
-	"Instantiate the pack's templates in N translation units (0: in one)")
-if(NOT TAU_PACK_SHARDS MATCHES "^[0-9]+$")
+set(TAU_PACK_SHARDS "" CACHE STRING
+	"Instantiate the pack's templates in N translation units (0: in one; empty: 16 where src/pack_instances.def fits the build, else 0)")
+if(NOT TAU_PACK_SHARDS MATCHES "^[0-9]*$")
 	message(FATAL_ERROR "TAU_PACK_SHARDS=${TAU_PACK_SHARDS}: expected a number")
 endif()
+
+option(TAU_PACK_PCH "Precompile the headers the shards of a layered build share" ON)
 
 set(TAU_PACK_LAYERED OFF)
 set(TAU_PACK_INSTANTIATION_SOURCES instantiate_pack.cpp)
@@ -52,6 +62,8 @@ if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC OR EMSCRIPTEN)
 	set(_why "it is generated for clang")
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 	set(_why "it is generated for 64-bit Linux")
+elseif(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+	set(_why "it is checked in optimized builds only")
 else()
 	file(STRINGS "${_tau_pack_def}" _list_pack
 		REGEX "^// TAU_PACK_INSTANCES_PACK ")
@@ -69,6 +81,14 @@ else()
 	set(TAU_PACK_LIST_FITS ON)
 endif()
 
+if(TAU_PACK_SHARDS STREQUAL "")
+	# the cache entry stays empty, so that a later configure decides again
+	if(_why)
+		set(TAU_PACK_SHARDS 0)
+	else()
+		set(TAU_PACK_SHARDS 16)
+	endif()
+endif()
 if(TAU_PACK_SHARDS GREATER 0)
 	if(_why)
 		message(STATUS "TAU_PACK_SHARDS=${TAU_PACK_SHARDS} ignored: "
@@ -78,30 +98,49 @@ if(TAU_PACK_SHARDS GREATER 0)
 	endif()
 endif()
 
-if(TAU_PACK_LAYERED)
-	list(APPEND TAU_DEFINITIONS TAU_PACK_LAYERED)
-	# Longest processing time first: the ids run from the heaviest entry down,
-	# and each goes to the shard with the least code so far.
-	file(READ "${_tau_pack_def}" _def)
-	string(REGEX MATCHALL "\nTAU_PACK_INST(_CG)?\\([0-9]+, [0-9]+," _items "${_def}")
-	math(EXPR _last "${TAU_PACK_SHARDS} - 1")
+# tau_pack_partition(<kinds> <count> <out_own> <out_load> <out_n>): spreads the
+# entries of src/pack_instances.def whose macro name ends in <kinds> (a regular
+# expression) over <count> units. Sets <out_own>_<k>, the TAU_PACK_IS_<id>
+# definitions of unit k, <out_load>_<k>, its bytes of code, and <out_n>, the
+# number of entries. The units are contiguous parts of the list of equal
+# weight: the list is sorted by pack and name, and the entries of one pack or
+# class share small functions that a unit then compiles once.
+function(tau_pack_partition kinds count out_own out_load out_n)
+	file(READ "${PROJECT_SOURCE_DIR}/src/pack_instances.def" _def)
+	string(REGEX MATCHALL "\nTAU_PACK_INST${kinds}\\([0-9]+, [0-9]+," _items "${_def}")
+	math(EXPR _last "${count} - 1")
 	foreach(_k RANGE ${_last})
 		set(_load_${_k} 0)
 		set(_own_${_k} "")
 	endforeach()
+	set(_total 0)
+	foreach(_item IN LISTS _items)
+		string(REGEX MATCH ", ([0-9]+)," _m "${_item}")
+		math(EXPR _total "${_total} + ${CMAKE_MATCH_1}")
+	endforeach()
+	set(_sum 0)
 	foreach(_item IN LISTS _items)
 		string(REGEX MATCH "\\(([0-9]+), ([0-9]+)," _m "${_item}")
 		set(_id "${CMAKE_MATCH_1}")
 		set(_w "${CMAKE_MATCH_2}")
-		set(_best 0)
-		foreach(_k RANGE ${_last})
-			if(_load_${_k} LESS _load_${_best})
-				set(_best ${_k})
-			endif()
-		endforeach()
+		# the unit the middle of the entry falls into
+		math(EXPR _best "(2 * ${_sum} + ${_w}) * ${count} / (2 * ${_total})")
+		math(EXPR _sum "${_sum} + ${_w}")
 		math(EXPR _load_${_best} "${_load_${_best}} + ${_w}")
 		string(APPEND _own_${_best} "#define TAU_PACK_IS_${_id} ~, 1\n")
 	endforeach()
+	foreach(_k RANGE ${_last})
+		set(${out_own}_${_k} "${_own_${_k}}" PARENT_SCOPE)
+		set(${out_load}_${_k} "${_load_${_k}}" PARENT_SCOPE)
+	endforeach()
+	list(LENGTH _items _n)
+	set(${out_n} "${_n}" PARENT_SCOPE)
+endfunction()
+
+if(TAU_PACK_LAYERED)
+	list(APPEND TAU_DEFINITIONS TAU_PACK_LAYERED)
+	tau_pack_partition("(_CG|_FULL|_HOT|_HOT_ONE|_ONE)?" ${TAU_PACK_SHARDS} _own _load _n)
+	math(EXPR _last "${TAU_PACK_SHARDS} - 1")
 	set(_dir "${CMAKE_BINARY_DIR}/generated/pack_shards")
 	set(TAU_PACK_INSTANTIATION_SOURCES "")
 	set(_loads "")
@@ -125,7 +164,6 @@ ${_own_${_k}}
 			file(REMOVE "${_f}")
 		endif()
 	endforeach()
-	list(LENGTH _items _n)
 	string(REPLACE ";" " " _loads "${_loads}")
 	message(STATUS "TAU_PACK_SHARDS=${TAU_PACK_SHARDS}: ${_n} instantiations, "
 		"KB of code per shard: ${_loads}")
