@@ -113,9 +113,9 @@ add_repl_test(overflow_warnings-example_number_one_stays_braced
 # A check that passes bv-solve-timeout leaves the verdict as it is, and its
 # warning names the limit that stopped it. The limit comes as the error of
 # the check's question, which the warning prefixes with "the check failed: ".
-# The divisor is 0 where o2^3 + 7 o3^3 is 4 modulo 2^64, which takes the solver
-# far more than a second to find.
+# The divisor is 0 where o2 and o3 are the factors of the prime 2^127 - 1 below
+# 2^64, a question no solver decides in a reasonable time.
 add_repl_test(overflow_warnings-undecided_names_the_limit
-	"realizable G (T || (o1[t]:bv[64] = o2[t]:bv[64] / ((o2[t]:bv[64] * o2[t]:bv[64] * o2[t]:bv[64] + o3[t]:bv[64] * o3[t]:bv[64] * o3[t]:bv[64] * {7}:bv[64]) ^ {4}:bv[64])))"
+	"realizable G (T || (o1[t]:bv[128] = o2[t]:bv[128] / (((o2[t]:bv[128] * o3[t]:bv[128]) ^ {170141183460469231731687303715884105727}:bv[128]) | (o2[t]:bv[128] >> {64}:bv[128]) | (o3[t]:bv[128] >> {64}:bv[128]))))"
 	"reaches it could not be decided: (the check failed: )?bitvector time limit reached [(]bv-solve-timeout, 1 s[)][^~]*: T"
 	FLAGS --bv-solve-timeout 1 TIMEOUT 120 REQUIRES bv)
