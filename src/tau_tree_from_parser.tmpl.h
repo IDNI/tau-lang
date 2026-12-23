@@ -593,32 +593,49 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// one warning per parse, whatever the number of nlang types written
 	bool nlang_warned = false;
 
-	// The history entries spliced in as stored trees (history_lookup), and
-	// the counter of the names that keep a binder apart from them.
-	std::unordered_set<tref> spliced;
+	// A history entry is spliced in as its stored tree (history_lookup), and
+	// its free variables stay free under the binders around it. While the
+	// line is converted every name of an entry ends in entry_mark, which the
+	// grammar cannot spell: the names of the line and those of the entry
+	// stay apart wherever the entry stands, at the left or the right of a
+	// connective or as the whole body of a quantifier, and also where the
+	// line writes the same formula itself. Neither the node of the entry nor
+	// a set of such nodes tells them apart: a node changes with what stands
+	// to its right, and two equal formulas are one node.
+	static constexpr char entry_mark = '#';
+	bool spliced = false;
+	// the counter of the names that keep a binder apart from an entry
 	size_t apart = 0;
-	// Whether @p body, a converted subtree, holds a spliced entry in which
-	// a variable is named @p name. Inference numbers the bound variables
-	// of an entry, so a name like x there is free; a fex or fall binder
-	// that keeps its name only makes a renaming apart needless.
-	auto spliced_uses = [&spliced](tref body, const std::string& name) {
-		if (spliced.empty()) return false;
-		auto named = [&name](tref k) {
-			const auto& t = get(k);
-			return t.is(var_name) && t.get_string() == name;
-		};
-		auto uses = [&spliced, &named](tref n) {
-			return spliced.contains(n)
-				&& rewriter::find_top<node>(n, named) != nullptr;
-		};
-		return rewriter::find_top<node>(body, uses) != nullptr;
+	// @p n with every var_name renamed by @p rename
+	auto rename_names = [](tref n, auto&& rename) -> tref {
+		subtree_map<node, tref> change;
+		auto named = [](tref k) { return get(k).is(var_name); };
+		for (tref v : get(n).select_all(named)) {
+			const std::string name = get(v).get_string();
+			if (std::string to = rename(name); to != name)
+				change.emplace(v, build_var_name(to));
+		}
+		return change.empty() ? n : rewriter::replace<node>(n, change);
 	};
-	// @p n with the var_name @p from replaced by @p to, outside the
-	// spliced entries
-	auto rename_outside = [&spliced](tref n, tref from, tref to) {
-		subtree_map<node, tref> change{ { from, to } };
-		auto in_entry = [&spliced](tref k) { return spliced.contains(k); };
-		return rewriter::replace_until<node>(n, change, in_entry);
+	auto mark_entry = [&rename_names](tref n) {
+		return rename_names(n, [](const std::string& name) {
+			return name + entry_mark; });
+	};
+	auto unmark_entries = [&rename_names](tref n) {
+		return rename_names(n, [](const std::string& name) {
+			return name.ends_with(entry_mark)
+				? name.substr(0, name.size() - 1) : name; });
+	};
+	// Whether @p body, a converted subtree, holds an entry in which a
+	// variable is named @p name. A binder of the entry that keeps its name
+	// only makes a renaming apart needless.
+	auto entry_uses = [&spliced](tref body, const std::string& name) {
+		if (!spliced) return false;
+		const std::string marked = name + entry_mark;
+		return rewriter::find_top<node>(body, [&marked](tref k) {
+			const auto& t = get(k);
+			return t.is(var_name) && t.get_string() == marked;
+		}) != nullptr;
 	};
 
 	// The call @p ref, standing as a term when @p as_term, of an operation
@@ -747,7 +764,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// q_vars transformation (ex x,y to ex x ex y)
 		auto process_quantifier_vars =
-			[&ptr, &m_get, &getx, &spliced_uses, &rename_outside, &apart]
+			[&ptr, &m_get, &getx, &entry_uses, &apart]
 			(type nt) -> tref
 		{
 			const auto& q_vars = m_get(ptr.first());
@@ -765,12 +782,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				if (!vv.is(variable) || !vv.has_child()
 					|| !vv[0].is(var_name)) continue;
 				const std::string name = vv[0].get_string();
-				if (!spliced_uses(x, name)) continue;
-				tref from = vv.first();
-				tref to = build_var_name(name + "#"
-					+ std::to_string(++apart));
-				x = rename_outside(x, from, to);
-				v = rename_outside(v, from, to);
+				if (!entry_uses(x, name)) continue;
+				subtree_map<node, tref> change{ { vv.first(),
+					build_var_name(name + entry_mark
+						+ std::to_string(++apart)) } };
+				x = rewriter::replace<node>(x, change);
+				v = rewriter::replace<node>(v, change);
 			}
 			for (size_t vi = 0; vi != vars.size(); ++vi) {
 				// create a new quantifier node with var and new
@@ -1104,7 +1121,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					tref stored = (*options.history_lookup)(ch[0]);
 					if (!stored) r.error(code::invalid_argument,
 						"the history reference cannot be used here");
-					else x = stored, spliced.insert(stored);
+					else x = mark_entry(stored), spliced = true;
 				}
 
 				// A stream Tau makes for itself (engine_streams.h) is
@@ -1153,6 +1170,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (r.has_error()) return r;
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
+		if (spliced) transformed = unmark_entries(transformed);
 		if (options.as_written) *options.as_written = transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
 

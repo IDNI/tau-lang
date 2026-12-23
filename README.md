@@ -7313,6 +7313,13 @@ the same)
 * `%<number>`: to retrieve the Tau expression stored at position `<number>`
 * `%-<number>`: to retrieve the Tau expression stored at the latest position minus `<number>`
 
+A stored formula used inside another formula keeps its free variables free: a
+quantifier written around it does not bind them, wherever the position stands.
+With `x:sbf = 1` at `%1`, the `x` of `ex x:sbf (x = 0 && %1)` and of
+`ex x:sbf (%1 && x = 0)` is not the `x` of `%1`, so `n` gives `x:sbf = 1` for
+both. To quantify a variable of a stored formula, write the formula out or
+replace the variable first.
+
 ## **Expression manipulation**
 
 You can substitute expressions into other expressions or instantiate variables
