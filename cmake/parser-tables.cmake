@@ -6,6 +6,10 @@
 # includes the header would compile the filling, and the grammar class with it:
 # about 15 seconds for each unit of the engine and each suite.
 #
+# A program may use a parser while its own global variables are initialized, so
+# the tables have to be there before those: init_priority sees to it, which gcc
+# and clang have on Linux. Elsewhere cmake/generate-parser.cmake does not run this.
+#
 # Run after the header and the source are generated. A file that does not have the
 # expected form stays as it is.
 #
@@ -58,7 +62,7 @@ endforeach()
 
 # the source: defined in the order of the header, the rules between
 foreach(_t _tables _start _grammar)
-	string(REPLACE "\ninline " "\n" ${_t} "${${_t}}")
+	string(REPLACE "\ninline " "\n__attribute__((init_priority(101))) " ${_t} "${${_t}}")
 endforeach()
 string(SUBSTRING "${_s}" 0 ${_q} _s1)
 string(SUBSTRING "${_s}" ${_q} -1 _s2)

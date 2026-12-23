@@ -15,6 +15,12 @@ function(generate_parser tgf_filename out_dir)
 	set(_header "${out_dir}/${_stem}_parser.generated.h")
 	set(_source "${out_dir}/${_stem}_parser.generated.cpp")
 
+	set(_tables "")
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+		set(_tables COMMAND ${CMAKE_COMMAND} -DHEADER=${_header} -DSOURCE=${_source}
+			-P "${PROJECT_SOURCE_DIR}/cmake/parser-tables.cmake")
+	endif()
+
 	add_custom_command(
 		OUTPUT "${_header}" "${_source}"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${out_dir}"
@@ -22,8 +28,7 @@ function(generate_parser tgf_filename out_dir)
 			--header-only false --output-dir "${out_dir}"
 		COMMAND ${CMAKE_COMMAND} -DHEADER=${_header}
 			-P "${PROJECT_SOURCE_DIR}/cmake/sanitize-generated.cmake"
-		COMMAND ${CMAKE_COMMAND} -DHEADER=${_header} -DSOURCE=${_source}
-			-P "${PROJECT_SOURCE_DIR}/cmake/parser-tables.cmake"
+		${_tables}
 		DEPENDS ${TAU_TGF_DEPEND} "${tgf_filename}"
 			"${PROJECT_SOURCE_DIR}/cmake/parser-tables.cmake"
 		COMMENT "Generating parser from ${_stem}.tgf"
