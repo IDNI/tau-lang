@@ -4305,7 +4305,7 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		REQUIRE(sol.has_value());
 		bool held = false;
 		for (auto& [a, name] : sol->atoms)
-			if (tau::get(a).to_str().find("o__ltl_ctr_hold0__")
+			if (tau::get(a).to_str().find("o__ltl_ctr_hold_i1_")
 				!= std::string::npos) held = true;
 		CHECK(held);
 	}
@@ -4337,7 +4337,7 @@ TEST_SUITE("Positional atoms: X-encoding") {
 			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
 			REQUIRE(held.has_value());
 			// a split comparison gets no held copy
-			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold_i1_")
 				!= std::string::npos);
 		}
 	}
@@ -4392,7 +4392,7 @@ TEST_SUITE("Positional atoms: X-encoding") {
 			CHECK(past_operands_read_ahead<node_t>(tau::get(past)[0]));
 			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
 			REQUIRE(held.has_value());
-			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold_i1_")
 				!= std::string::npos);
 			tref after = tau::get(held.value()).find_top(is_past);
 			REQUIRE(after != nullptr);

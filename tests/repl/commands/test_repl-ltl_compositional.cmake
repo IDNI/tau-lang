@@ -309,3 +309,17 @@ add_repl_test(ltl_compositional-frozen_constant_beside_a_stream_is_split
 	"realizable G (([t >= 1] || <:c>:sbf = o2[t]:sbf) && F (o1[t] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T" NO_TRACE
 	FAIL_REGEX "%1: F" ${_comp_pipeline} REQUIRES ltlsynt)
+
+# Two parts that each compare a stream with a fixed step hold a copy each: o2
+# keeps i2[0] and does not take i1[0], the copy of the other part. The second
+# case has no option on: it reads more than 8 stream positions, so its parts
+# play side by side by themselves.
+set(_two_fixed_steps "G(o1[t]:bv[4] = i1[0]:bv[4]) && G(o2[t]:bv[4] = i2[0]:bv[4]) && (G F o3[t]:bv[1] = 1) && (G F o4[t]:bv[1] = 1) && G(o3[t] = 1 -> o1[t] = i1[0]) && G(o4[t] = 1 -> o2[t] = i2[0])")
+add_multiline_repl_test(ltl_compositional-each_part_holds_its_fixed_step
+	"o1\\[1\\] := 5\n.*o2\\[1\\] := 9\n.*o1\\[2\\] := 5\n.*o2\\[2\\] := 9"
+	STDIN "run 3 steps ${_two_fixed_steps}\\n5\\n9\\nq\\n"
+	FAIL_REGEX "o2\\[[0-9]\\] := 5" "not executable" ${_comp})
+add_multiline_repl_test(ltl_compositional-each_part_holds_its_fixed_step_unasked
+	"o1\\[1\\] := 5\n.*o2\\[1\\] := 9\n.*o1\\[2\\] := 5\n.*o2\\[2\\] := 9"
+	STDIN "run 3 steps ${_two_fixed_steps} && G([t > 0] -> o5[t]:bv[1] = o5[t-1]) && (G F o6[t]:bv[1] = 1) && G([t > 0] -> o7[t]:bv[1] = o7[t-1])\\n5\\n9\\nq\\n"
+	FAIL_REGEX "o2\\[[0-9]\\] := 5" "not executable")

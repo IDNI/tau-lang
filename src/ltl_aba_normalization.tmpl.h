@@ -2211,8 +2211,12 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			const int_t k = get_io_time_point<node>(v);
 			const std::string key = name + "[" + std::to_string(k) + "]";
 			if (!holds.count(key)) {
-				held h{ name, type_of(v), "o__ltl_ctr_hold"
-					+ std::to_string(holds.size()) + "__", k, nullptr };
+				// Named after what it copies: parts that share no output
+				// are games of their own, played side by side on one memory
+				// (composite_step_provider), so two copies of one name have
+				// to hold one value.
+				held h{ name, type_of(v), "o__ltl_ctr_hold_" + name + "_"
+					+ std::to_string(k) + "__", k, nullptr };
 				TAU_TRY(h.var, variable(h.hold + "[t]" + h.type));
 				holds.emplace(key, std::move(h));
 			}
