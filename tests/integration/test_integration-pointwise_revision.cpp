@@ -896,18 +896,17 @@ tref once_over_quantifier(tref fm) {
 
 // A quantifier over a past operator, read at the steps before the update:
 // x is one value at every step, so the value of the body is read with x
-// free and bound again. i2 is 1 at step 0 in the first run and never in the
-// second, so `ex x ((x = 1) && O (i2 = x))` holds at step 1 in the first
-// alone, and `all x ((x != 1) || O (i2 = x))` alike. The reading was
-// refused: "an operator of an unknown kind reads the steps before".
+// free and bound again. i2 is 1 at step 0 and 0 at step 1 in the first run and
+// 0 at both in the second, so `all x O (i2 = x)` holds at step 1 in the first
+// alone, and `ex x (O (i2 = x) && O (i2 = x'))` alike.
 TEST_CASE("pwr/history: a quantifier over a past operator is read") {
 	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
 	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
 	REQUIRE( one );
 	REQUIRE( zero );
 	for (const char* body : {
-		"ex x:bv[1] ((x = 1) && O(i2[t]:bv[1] = x))",
-		"all x:bv[1] ((x != 1) || O(i2[t]:bv[1] = x))" })
+		"ex x:bv[1] (O(i2[t]:bv[1] = x) && O(i2[t]:bv[1] = x'))",
+		"all x:bv[1] O(i2[t]:bv[1] = x)" })
 	for (const bool once_one : { true, false }) {
 		const std::string update = std::string(
 			"G((o2[t]:bv[1] = 1) <-> O(") + body + ")).";
@@ -937,7 +936,8 @@ TEST_CASE("pwr/history: a quantifier over a past operator is read") {
 TEST_CASE("pwr/history: an open value that reads a bound variable is "
 	"refused")
 {
-	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[1] ((x = 1) && "
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[1] ("
+		"O(i2[t]:bv[1] = x') && "
 		"O((i2[t]:bv[1] != x) && G(i3[t]:bv[1] != x)))).");
 	fold_run_history<node_t> fold(0, 2,
 		[](tref, int_t) -> tref { return nullptr; });
