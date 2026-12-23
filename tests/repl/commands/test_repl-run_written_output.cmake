@@ -33,3 +33,15 @@ add_raw_repl_test(run_written_output-declared_input_with_an_output_name
 	"d=$(mktemp -d) && printf 'o5 : sbf := in console.\\nalways (o1[t]:sbf = i1[t] && (o5[t]:sbf | 1) = 1).\\n' > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
 	"o1\\[0\\] := 1.*o1\\[1\\] := 0"
 	FAIL_REGEX "o5\\[[0-9]+\\] := 0|Error" REQUIRES hostfs)
+# The same for a specification read from a file, which is built from its text
+# whole: its streams are marked as inputs and outputs only here, and marking
+# them folded the tautology away again. The file of a declared output is
+# written as well.
+add_raw_repl_test(run_written_output-tautology_in_a_file
+	"d=$(mktemp -d) && printf 'G (o1[t]:bv[1] <= 1).\\n' > \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "currently no output is specified|Error" REQUIRES bv hostfs)
+add_raw_repl_test(run_written_output-file_of_an_output_in_a_file
+	"d=$(mktemp -d) && printf 'o1 : bv[1] := out file(\"%s/o1.txt\").\\nG (o1[t] <= 1) && G (o2[t]:bv[1] = i1[t]:bv[1]).\\n' \"$d\" > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; r=$?; echo \"rows: $(tr '\\n' ' ' < \"$d/o1.txt\")\"; rm -rf \"$d\"; exit $r"
+	"o2\\[0\\] := 1.*o2\\[1\\] := 0.*rows: 0 0 "
+	FAIL_REGEX "Error" REQUIRES bv hostfs)
