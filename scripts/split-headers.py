@@ -33,6 +33,7 @@ import argparse, hashlib, json, multiprocessing, os, pickle, re, sys, time
 LIMIT = 400          # characters of a body, spacing aside
 UNIT = 60000         # characters of bodies in one unit, about
 HOT = {'tree', 'get_hook'}
+ADL = {'hash_value', 'swap', 'begin', 'end', 'to_string'}   # called without being named here
 KINDS = {'Bool': '::idni::tau_lang::node<::idni::tau_lang::Bool>',
 	'bv_sbf': '::idni::tau_lang::node<::idni::tau_lang::bv, ::idni::tau_lang::sbf_ba>',
 	'bv_Bool': '::idni::tau_lang::node<::idni::tau_lang::bv, ::idni::tau_lang::Bool>',
@@ -292,7 +293,7 @@ def main():
 	while again:
 		again = False
 		for n in own:
-			if n in private or count.get(n, 0) > sum(n in ws for ws in own[n]): continue
+			if n in private or not n.isidentifier() or n in ADL or count.get(n, 0) > sum(n in ws for ws in own[n]): continue
 			if not any(files[p][i][0] == 'f' for p, i in items[n]): continue
 			private.add(n); again = True
 			for ws in own[n]:
@@ -322,7 +323,7 @@ def main():
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
 		if '/tests/' not in q: wrote += write(f'{out}/src/{os.path.relpath(q, src)}', f'#line 1 "{q}"\n' + open(q, errors='replace').read())
 	# instances of the list that are not moved: classes, and templates with other parameters
-	gone = {f.name for p, f in F if id(f) in mv}; rest = []; keep = []
+	gone = {f.name for p, f in F if id(f) in mv} | private; rest = []; keep = []
 	for l in open(src + '/pack_instances.def').read().split('\n'):
 		m = re.match(r'TAU_PACK_INST([A-Z_]*)\((\d+), (\d+), (.*)\)\s*(//.*)?$', l)
 		if not m: keep.append(l); continue
