@@ -14321,7 +14321,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// for a step ahead)
 				if (u_body) {
 					TAU_TRY(tref kept, pwr_free_where_named<node>(
-						bodies[i], u_body, start_time, step_guards));
+						bodies[i], u_body, start_time, step_guards,
+						step_guards && i + 1 < n));
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(
 							drop_repeated_conjuncts<node>(

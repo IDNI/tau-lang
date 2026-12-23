@@ -325,6 +325,17 @@ _alternatives_that_look_back(revised_twice 4
 	"G(o2[t]:bv[1] = i2[t]:bv[1])" "G([t > 0] -> o2[t]:bv[1] = i2[t]:bv[1])"
 	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 1\n"
 	"o2\\[[1-3]\\] *:= 0\n")
+# The same with a second update about one step, and with the value 1 in it.
+_alternatives_that_look_back(revised_twice_at_a_step 5
+	"G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && o2[0]:bv[1] = 0"
+	"G(o2[t]:bv[1] = i2[t]:bv[1])" "G([t = 1] -> o2[t]:bv[1] = i2[t]:bv[1])"
+	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 1\n"
+	"o2\\[[1-4]\\] *:= 0\n")
+_alternatives_that_look_back(revised_twice_by_a_value 5
+	"G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && o2[0]:bv[1] = 0"
+	"G(o2[t]:bv[1] = i2[t]:bv[1])" "G([t > 0] -> o2[t]:bv[1] = 1)"
+	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 1\n"
+	"o2\\[[1-4]\\] *:= 0\n")
 # An output that alternates, then a complement about another output.
 _alternatives_that_look_back(then_a_complement 5
 	"G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 0"

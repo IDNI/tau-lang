@@ -378,12 +378,16 @@ bool pwr_reads_its_step_only(tref body) {
  * @param by_played True for a caller that plays the result as it is; false
  * for one that builds the operator of it, which binds the outputs of the
  * step itself (semantic_revise_atoms).
+ * @param next_plays True for an alternative of a rule with another one after
+ * it, which plays where @p body has no solution by itself. There @p body does
+ * not give way: it is asked, and is not the one that plays.
  * @return `body`, or `body || c` with c the steps where it is not asked; an
  * error when a normalization fails.
  */
 template <NodeType node>
 result<tref> pwr_free_where_named(tref body, tref update,
-	const int_t start_time, const bool by_played = false)
+	const int_t start_time, const bool by_played = false,
+	const bool next_plays = false)
 {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
@@ -435,7 +439,18 @@ result<tref> pwr_free_where_named(tref body, tref update,
 		const int_t at = *it;
 		const auto next = std::next(it);
 		const bool last = next == cuts.end();
-		tref where, holds, psi;
+		// `alone`: whether the body has a solution without the update
+		tref where, holds, psi, alone = tau::_T();
+		// ex o. fm, o the outputs at step `at` a formula of fixed steps reads
+		auto some_outputs_at = [&](tref fm) {
+			trefs outs;
+			for (tref v : select_output_vars<node>(fm))
+				if (is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) == at
+					&& std::find(outs.begin(), outs.end(), v)
+						== outs.end()) outs.push_back(v);
+			return outs.empty() ? fm : tau::build_wff_ex_many(outs, fm);
+		};
 		if (points.contains(at)) {
 			// both bodies at the step the update names
 			const auto both = zero_at<node>(
@@ -448,13 +463,13 @@ result<tref> pwr_free_where_named(tref body, tref update,
 			psi = own.kind == zero_value::t_v ? tau::_T() : own.fm;
 			holds = both.kind == zero_value::t_v ? tau::_T()
 				: both.kind == zero_value::f_v ? tau::_F() : both.fm;
-			trefs outs;
-			for (tref v : select_output_vars<node>(holds))
-				if (is_io_initial<node>(v)
-					&& get_io_time_point<node>(v) == at
-					&& std::find(outs.begin(), outs.end(), v)
-						== outs.end()) outs.push_back(v);
-			if (!outs.empty()) holds = tau::build_wff_ex_many(outs, holds);
+			holds = some_outputs_at(holds);
+			if (next_plays) {
+				const auto mine = zero_at<node>(body, at);
+				alone = mine.kind == zero_value::f_v ? tau::_F()
+					: mine.kind == zero_value::formula_v
+						? some_outputs_at(mine.fm) : tau::_T();
+			}
 			where = tau::build_wff_ctn_eq(tv, num(at));
 		} else {
 			auto here = [&](tref fm) {
@@ -470,6 +485,10 @@ result<tref> pwr_free_where_named(tref body, tref update,
 			psi = here(update);
 			TAU_TRY(holds, pwr_exists_current_outputs<node>(
 				build_wff_and<node>(here(body), psi)));
+			if (next_plays) {
+				TAU_TRY(alone,
+					pwr_exists_current_outputs<node>(here(body)));
+			}
 			where = last ? tau::build_wff_ctn_gteq(tv, num(at))
 				: *next == at + 1 ? tau::build_wff_ctn_eq(tv, num(at))
 				: build_wff_and<node>(tau::build_wff_ctn_gteq(tv, num(at)),
@@ -481,6 +500,14 @@ result<tref> pwr_free_where_named(tref body, tref update,
 		TAU_TRY(tref refuted, normalize_non_temp<node>(
 			build_wff_and<node>(build_wff_neg<node>(holds), psi)));
 		if (tau::get(refuted).equals_F()) continue;
+		if (next_plays) {
+			TAU_TRY(alone, normalize_non_temp<node>(alone));
+			TAU_TRY(tref gives_way, normalize_non_temp<node>(
+				build_wff_and<node>(alone, refuted)));
+			if (tau::get(gives_way).equals_F()) continue;
+			if (!tau::get(alone).equals_T())
+				where = build_wff_and<node>(where, alone);
+		}
 		// between the named steps a conflict the inputs decide is left to
 		// the alternatives of the revision, which are tried at each step.
 		// One that a played output decides is none of theirs: a body with
