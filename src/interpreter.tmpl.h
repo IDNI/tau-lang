@@ -9376,32 +9376,62 @@ static bool goal_body_nests_temporal(tref body) {
 	}) != nullptr;
 }
 
+// Whether no step from @p from on can keep @p f, a step formula. Its time
+// constraints are the same at every step past their numerals: where the normal
+// form does not see it, they are decided at each step up to there, if those are
+// not many.
+template <NodeType node>
+static bool holds_at_no_step_from(tref f, const int_t from) {
+	using tau = tree<node>;
+	auto never = [](tref g) {
+		auto n = normalize_non_temp<node>(g);
+		return n.has_value() && tau::get(n.value()).equals_F();
+	};
+	if (never(f)) return true;
+	const trefs constraints = tau::get(f).select_top(
+		is<node, tau::constraint>);
+	if (constraints.empty()) return false;
+	int_t last = from;
+	for (tref c : constraints) {
+		const auto& ctn = tau::get(c);
+		const int_t k = ctn[0][0].is(tau::num)
+			? get_payload_int<node>(ctn[0][0])
+			: get_payload_int<node>(ctn[0][1]);
+		last = std::max(last, k + 1);
+	}
+	if (last - from > 32) return false;
+	for (int_t u = from; u <= last; ++u)
+		if (!never(asked_at_step<node>(f, u))) return false;
+	return true;
+}
+
 // The alternatives @p given of a part, of which a step plays the first that
 // solves there, as one always statement asked from step @p from on, whose body
 // says which plays: `b0 || (!s0 && b1) || ...`, s the inputs and the values
 // played `ex o. b` a body has a solution for, o the outputs of the step
 // (pwr_exists_current_outputs). As `(G b0) || (G b1)`, the formula of the part
-// (part_alts_fm), a game could keep to b1 where the run plays b0. Alternatives
-// that look back are written so where one of them has a solution at every step,
-// whatever was played: else a step the statement allows could be one with no way
-// on, which only a plan of the whole sees. nullptr then, and when an alternative
-// is no conjunction of always statements about steps, names a step from @p from
-// on, or holds hidden streams or an uninterpreted constant, or when an s keeps a
-// quantifier.
+// (part_alts_fm), a game could keep to b1 where the run plays b0. An alternative
+// that is never played is left out: one an earlier one follows from, or one after
+// those of which one has a solution at every step. What an alternative asks of a
+// fixed step, it asks at that step (fixed_steps_asked_until_played). Several
+// alternatives that look back are written so where one of them has a solution at
+// every step, whatever was played: else a step the statement allows could be one
+// with no way on, which only a plan of the whole sees. nullptr then, and when an
+// alternative is no conjunction of always statements about steps, still names a
+// step from @p from on, or holds hidden streams or an uninterpreted constant, or
+// when an s keeps a quantifier.
 template <NodeType node>
 static tref alternatives_as_one(const htrefs& given, const int_t from) {
 	using tau = tree<node>;
 	tref one = nullptr, none = nullptr;
-	bool looks_back = false;
-	htrefs alts;
-	for (const htref& alt : given)
-		if (std::ranges::none_of(alts, [&](const htref& a) {
-			return tau::subtree_equals(a->get(), alt->get()); }))
-				alts.push_back(alt);
-	for (size_t k = 0; k < alts.size(); ++k) {
+	bool looks_back = false, one_solves = false;
+	trefs played;
+	for (size_t k = 0; k < given.size() && !one_solves; ++k) {
 		trefs cs, bodies;
 		::idni::tau_lang::gather_top_conjuncts<node>(
-			with_constraints_decided_from<node>(alts[k]->get(), from), cs);
+			with_constraints_decided_from<node>(
+				fixed_steps_asked_until_played<node>(given[k]->get(),
+					from, false), from), cs);
 		for (tref c : cs) {
 			if (tau::get(c).equals_T()) continue;
 			if (!tau::get(c).child_is(tau::wff_always)) return nullptr;
@@ -9418,10 +9448,14 @@ static tref alternatives_as_one(const htrefs& given, const int_t from) {
 				if (get_io_time_point<node>(v) >= from) return nullptr;
 				looks_back = true;
 			} else if (get_io_var_shift<node>(v) != 0) looks_back = true;
+		if (std::ranges::any_of(played, [&](tref before) {
+			return tau::subtree_equals(before, body)
+				|| holds_at_no_step_from<node>(tau::build_wff_and(body,
+					build_wff_neg<node>(before)), from); })) continue;
+		played.push_back(body);
 		one = one ? tau::build_wff_or(one, tau::build_wff_and(none, body))
 			: body;
-		const bool last = k + 1 == alts.size();
-		if (last && !looks_back) break;
+		if (k + 1 == given.size() && !looks_back) break;
 		auto solves = pwr_exists_current_outputs<node>(body);
 		if (!solves.has_value()) return nullptr;
 		auto s = normalize_non_temp<node>(solves.value());
@@ -9430,13 +9464,10 @@ static tref alternatives_as_one(const htrefs& given, const int_t from) {
 				return nullptr;
 		tref not_s = build_wff_neg<node>(s.value());
 		none = none ? tau::build_wff_and(none, not_s) : not_s;
+		one_solves = holds_at_no_step_from<node>(none, from);
 	}
-	if (!one) return nullptr;
-	if (looks_back) {
-		auto stuck = normalize_non_temp<node>(none);
-		if (!stuck.has_value() || !tau::get(stuck.value()).equals_F())
-			return nullptr;
-	}
+	if (!one || (looks_back && !one_solves && played.size() > 1))
+		return nullptr;
 	if (auto n = normalize_non_temp<node>(one); n.has_value()) one = n.value();
 	return tau::build_wff_always(one);
 }

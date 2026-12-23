@@ -792,3 +792,21 @@ add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_t
 	"o1\\[1\\] *:= 1\n.*(o1:tau in the input, o1:sbf in the run|in o1, expected :sbf, found :tau).*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 0\n"
 	STDIN "o1 := out console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]:sbf = 1\\nF\\nG o1[t]:tau = 0\\nG o1[t] = 0\\nF\\nq\\nq\\n"
 	FAIL_REGEX "unsolved|could not be decided|Assertion|Aborted")
+
+# An update about one step, then a union. The rule gives way at step 3 alone, and is one
+# rule again after it, so the side of a union that breaks it later is not taken: o2 is i1
+# of the step before, 1 at step 4, where the first side wants i1[4] = 0. The other side,
+# o5 = 0, breaks nothing.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	_union_in_both_orders(revision_goals-the_side_that_breaks_nothing_after_an_update_about_one_step_${_name}
+		"o2\\[3\\] *:= [1T]\n.*o5\\[3\\] *:= [0F]\n.*o2\\[4\\] *:= [1T]\n.*o5\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G(o2[t+1]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\no2[2]:${_type} = 1\\n0\\nF\\n0\\n{ G([t = 1] -> o2[t]:${_type} = i1[t]:${_type}) }:tau | { G(o5[t]:${_type} = 0) }:tau\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	# o8 alternates from step 1 on and is 0 at step 3, so it is 1 at step 2, whichever side
+	# is taken there: o2 = 1, or o8 is i5 of the step before from step 3 on. i5 is 1.
+	_union_in_both_orders(revision_goals-a_union_that_names_no_step_leaves_the_rule_there_${_name}
+		"o8\\[2\\] *:= [1T]\n.*(o2\\[3\\] *:= [1T]\n.*o8\\[3\\] *:= [0F]\n|o2\\[3\\] *:= [0F]\n.*o8\\[3\\] *:= [1T]\n)"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t]:${_type} = 0) && G(o8[t]:${_type} = 1) && G(o9[t]:${_type} = i5[t]:${_type})\\nG(o8[t]:${_type} = o8[t-1]:${_type}') && G([t = 2] -> o8[t]:${_type} = 0)\\n1\\n{ G(o2[t]:${_type} = 1) }:tau | { G(o8[t+1]:${_type} = i5[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
