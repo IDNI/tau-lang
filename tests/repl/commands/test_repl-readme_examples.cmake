@@ -3,8 +3,8 @@ include(add_repl_test)
 #
 # The examples of README.md, typed into the tau of this build, each compared
 # with the answer the README gives: tests/readme/examples.txt holds them. Four
-# parts, so that no single test holds the suite up. The entries marked slow
-# are left out; type them by hand with --slow.
+# parts of about 25 s of processor time each, so that no single test holds the
+# suite up.
 #
 
 find_package(Python3 COMPONENTS Interpreter QUIET)

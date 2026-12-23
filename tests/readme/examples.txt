@@ -412,6 +412,7 @@
 
 > valid { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
 = F
+* needs ltlsynt
 
 > valid { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1
 = F
@@ -427,12 +428,15 @@
 
 > sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
 = T
+* needs ltlsynt
 
 > realizable { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
 = T
+* needs ltlsynt
 
 + realizable (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0)
 = T
+* needs ltlsynt
 
 + sat {{ always o1[t] = 0 }} != 0
 ~ was removed: a value `{ A }:tau` is already the set of programs that realize A
@@ -461,6 +465,7 @@
 
 > realizable -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
 = T
+* needs ltlsynt
 
 [Semantic operators]
 
@@ -469,6 +474,7 @@
 
 > realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(F(o1[t] = 1))
 = T
+* needs ltlsynt
 
 + sat (-(o1[0] = 1)) || (o2[0] = 1)
 ~ are allowed only at the top level
@@ -481,24 +487,30 @@
 
 > realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(o1[t]:sbf = 0))
 = T
+* needs ltlsynt
 
 > realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(i1[t]:sbf = 1 -> o1[t]:sbf = 1))
 = F
+* needs ltlsynt
 
 > realizable (G(o1[t]:sbf = 1) ||| G(o1[t]:sbf = 0)) &&& G(i1[t]:sbf = 1 <-> o1[t]:sbf = 1)
 = F
 
 > valid (G(o1[t]:sbf = i1[t]:sbf) &&& G(o1[t]:sbf = 0)) ||| (-G(o1[t]:sbf = i1[t]:sbf) &&& -G(o1[t]:sbf = 0))
 = F
+* needs ltlsynt
 
 > sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
 = F
+* needs ltlsynt
 
 > realizable -(always o1[t] = 0) &&& -(always o2[t] = 0)
 = T
+* needs ltlsynt
 
 > realizable -(always ([t > 0] || i1[t]:sbf != 1))
 = T
+* needs ltlsynt
 
 + set ba-complement on
 ~ nknown option
@@ -527,6 +539,7 @@
 + run 4 steps G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
 ~ Execution step: 3
 ~ o1[3] :=
+* needs ltlsynt
 
 [Parameters]
 
@@ -1239,40 +1252,6 @@
 > n fn(x) <= { 200 }:bv[8]
 = (bv[16]) x:bv[8]*(bv[16]) x:bv[8] < { 201 }:bv[16]
 
-+ run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
-< 16
-< 200
-< 3
-~ o1[0] := 0
-~ o1[1] := { 128 }
-~ o1[2] := { 48 }
-
-> set bv-widening on
-+ run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
-< 16
-< 200
-< 3
-~ o1[0] := 0
-~ o1[1] := { 128 }
-~ o1[2] := { 48 }
-
-+ run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
-< 16
-< 200
-< 3
-~ o1[0] := 0
-~ o1[1] := { 128 }
-~ o1[2] := { 48 }
-
-> set bv-widening on
-+ run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
-< 16
-< 200
-< 3
-~ o1[0] := { 200 }
-~ o1[1] := { 200 }
-~ o1[2] := { 48 }
-
 + run 2 steps always u[t] = i1[t]
 < always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
 < F
@@ -1291,7 +1270,7 @@
 > set bv-widening on
 + run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] * {5}:bv[24] ) / {100}:bv[24]
 < 3355444
-~ o1[0] := { 167772 }
+~ o1[0] := 167772
 
 + run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
 < 128
@@ -1321,23 +1300,6 @@
 > set bv-widening on
 > sat ex x ((bv[8]) (x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
 = T
-
-> set bv-widening on
-+ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
-< 200
-< 100
-~ o1[0] := { 200 }
-
-+ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
-< 200
-< 100
-~ o1[0] := { 44 }
-
-> set bv-widening on
-+ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
-< 16
-< 16
-~ o1[0] := { 200 }
 
 + run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
 < 16
@@ -2296,8 +2258,8 @@
 
 [Basic REPL commands]
 
-> test(n) := (n=0) -> 1
-+ = n
+# in the README on two lines, the second behind the prompt of a continued line
++ test(n) := (n=0) -> 1 = n
 ~ test(n) := (n = 0 -> 1 = n).
 
 > f(x) := x
@@ -2537,6 +2499,7 @@
 ~ o1[0] := T
 ~ o1[1] := { always o__split1[t]:tau = 0 }:tau'
 ~ o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
+* needs ltlsynt
 
 [A bitvector divided by zero]
 

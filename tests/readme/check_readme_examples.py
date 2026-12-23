@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Types the examples of README.md into tau and compares the answers.
 
-    check_readme_examples.py --tau build/release/tau          the quick examples
-    check_readme_examples.py --tau build/release/tau --slow   all of them
-    check_readme_examples.py --tau ... --only 'fex'           those that hold a regex
-    check_readme_examples.py --text                           no tau: README and
-                                                              table fit together
+    check_readme_examples.py --tau build/release/tau   types every example
+    check_readme_examples.py --tau ... --only 'fex'    those that hold a regex
+    check_readme_examples.py --text                    no tau: README and table
+                                                       fit together
 
 The table is examples.txt beside this file. Its entries are separated by blank
 lines; the first character of a line says what the line is:
@@ -18,7 +17,6 @@ lines; the first character of a line says what the line is:
     = text     the last answer is this text, such as T
     ~ text     the output holds this text, after the text of the `~` before it
     ! text     the output does not hold this text
-    * slow     typed with --slow only: it takes more than about two seconds
     * needs ltlsynt  left out under --without ltlsynt
     # text     a remark
 
@@ -33,7 +31,6 @@ import argparse
 import concurrent.futures
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -64,7 +61,7 @@ class Entry:
 	def __init__(self, number, section):
 		self.number, self.section = number, section
 		self.typed, self.given, self.checks = [], [], []
-		self.slow, self.needs, self.seconds = False, set(), 0.0
+		self.needs = set()
 
 	def types(self):
 		"""The types it names."""
@@ -101,8 +98,6 @@ def read_table(path):
 			entry.given.append(text)
 		elif kind in "=~!":
 			entry.checks.append((kind, text))
-		elif text == "slow":
-			entry.slow = True
 		elif text.startswith("needs "):
 			entry.needs.update(text.split()[1:])
 		else:
@@ -158,19 +153,13 @@ def check_text(readme, entries, left_out):
 	return wrong
 
 
-def processor_seconds():
-	"""The processor time of the programs this one has started and waited for."""
-	used = resource.getrusage(resource.RUSAGE_CHILDREN)
-	return used.ru_utime + used.ru_stime
-
-
 def answers(output):
 	return [l.strip() for l in output.splitlines() if l.strip()]
 
 
 def check_entry(entry, tau, limit):
 	"""Types one entry in a folder of its own; what is wrong, or None."""
-	folder, start = tempfile.mkdtemp(prefix="readme_example_"), processor_seconds()
+	folder = tempfile.mkdtemp(prefix="readme_example_")
 	try:
 		# With console input the lines go to the REPL as a user types them:
 		# -e reads no value of a stream.
@@ -191,7 +180,6 @@ def check_entry(entry, tau, limit):
 			return f"no answer after {limit} s"
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
-		entry.seconds = processor_seconds() - start
 	output = re.sub(r"\x1b\[[0-9;]*m", "", p.stdout)
 	if p.returncode < 0 or p.returncode > 1:
 		return f"tau ended with {p.returncode}\n{output}"
@@ -219,7 +207,6 @@ def main():
 	a.add_argument("--readme", type=Path, default=HERE.parent.parent / "README.md")
 	a.add_argument("--table", type=Path, default=HERE / "examples.txt")
 	a.add_argument("--text", action="store_true", help="compare README and table only")
-	a.add_argument("--slow", action="store_true", help="type the slow examples too")
 	a.add_argument("--without", action="append", default=[], metavar="X",
 		help="leave out the entries that need X, such as ltlsynt")
 	a.add_argument("--part", metavar="K/N", help="type every N-th entry from the K-th on")
@@ -227,9 +214,6 @@ def main():
 	a.add_argument("--only", help="type the entries that hold this regular expression")
 	a.add_argument("--jobs", type=int, default=2)
 	a.add_argument("--limit", type=float, default=600, help="seconds for one entry")
-	a.add_argument("--times", action="store_true",
-		help="print the processor seconds of each entry, typed one after the other, "
-			"to find those to mark `* slow`")
 	o = a.parse_args()
 	entries, left_out = read_table(o.table)
 	if o.text or not o.tau:
@@ -244,7 +228,7 @@ def main():
 	pack = re.search(r"^algebras: (.*)$", version, re.M)
 	pack = set(pack.group(1).split(", ")) if pack else set()
 	chosen = [e for e in entries
-		if (o.slow or not e.slow) and e.types() <= pack
+		if e.types() <= pack
 		and not e.needs & set(o.without)
 		and (not o.section or e.section == o.section)
 		and (not o.only or any(re.search(o.only, t) for _, t in e.typed))]
@@ -253,8 +237,6 @@ def main():
 		chosen = chosen[k - 1::n]
 	if not chosen:
 		sys.exit("no entry was chosen")
-	if o.times:
-		o.jobs = 1
 	bad = 0
 	with concurrent.futures.ThreadPoolExecutor(o.jobs) as pool:
 		for e, wrong in zip(chosen, pool.map(
@@ -263,8 +245,6 @@ def main():
 				bad += 1
 				typed = "\n".join("  " + t for _, t in e.typed)
 				print(f"WRONG examples.txt:{e.number}\n{typed}\n{wrong}", flush=True)
-			if o.times:
-				print(f"{e.seconds:8.1f} s  examples.txt:{e.number}", flush=True)
 	print(f"typed {len(chosen)} of {len(entries)} entries, {bad} wrong")
 	return bool(bad)
 
