@@ -843,6 +843,9 @@ tref adt_flatten_close_quantifier(size_t nt, const std::vector<tref>& member_var
 // once, on their binder, and stay bare everywhere else, including as call
 // arguments.
 //
+// A 0 or 1 given for a tuple parameter is the 0 or 1 of the tuple type, one
+// argument per member: `p(0:K)`, and `p(0)` where the callee is known.
+//
 // @p pinned, at a call site, holds the members each formal of the callee was
 // read with (io_context::adt_formals): a tuple argument then expands to
 // those members, by name and in that order, so a later declaration of the
@@ -872,11 +875,58 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 	};
 	bool any_tuple = false;
 	tref misplaced = nullptr; // the first argument that does not fit
+	auto refuse = [&](tref content) {
+		return r.with_error(code::type_error,
+			"a tuple argument does not have the members its definition "
+			"was read with",
+			{{label::name, adt_flatten_head_str<node>(sym)},
+			 {label::value, tau::get(content).is(tau::variable)
+				? adt_flatten_describe_var<node>(content)
+				: tau::get(content).to_str()}});
+	};
 	for (tref ra : tau::get(ref_args_node).get_children()) {
 		const size_t i = pos++;
 		tref arg_bf = tau::get(ra).first();
 		tref content = tau::get(arg_bf).first();
 		bool is_tuple = false;
+		const auto* layout = pinned && i < pinned->size()
+			&& !(*pinned)[i].empty() ? &(*pinned)[i] : nullptr;
+		// The 0 and the 1 of a tuple type are that constant in every member.
+		// `p(0:K)` names the type; a bare 0 or 1 has the type of the
+		// parameter it is given for, as over a base type: `p(0)` was left
+		// as a call that no definition answers.
+		if (const auto& c = tau::get(content); !head_style
+			&& (c.is(tau::bf_t) || c.is(tau::bf_f)))
+		{
+			tref typed = adt_flatten_find_child<node>(content, tau::typed);
+			size_t tname = 0;
+			if (typed) tname = typename tau::traverser(typed)
+				| tau::type | tau::traverser::data;
+			const bool own = typed && reg.is_tuple(tname)
+				&& !reg.members(tname).empty();
+			if (own || (!typed && layout)) {
+				any_tuple = any_tuple || own;
+				if (!misplaced && !takes_tuples(i, true))
+					misplaced = arg_bf;
+				std::vector<adt_formal_member<node>> members;
+				if (own) for (const auto& m : reg.members(tname))
+					members.push_back({ m.path, m.base_type });
+				if (own && layout && (members.size() != layout->size()
+					|| !std::ranges::all_of(*layout, [&](const auto& fm) {
+						return std::ranges::any_of(members,
+							[&](const auto& m) {
+								return m.path == fm.path
+									&& is_same_ba_type<node>(m.base_type,
+										fm.base_type); }); })))
+					return refuse(content);
+				for (const auto& m : layout ? *layout : members)
+					new_args.push_back(tau::get(tau::ref_arg, tau::get(
+						tau::bf, tau::get(c.get_type(),
+							trefs{ m.base_type }))));
+				changed = true;
+				continue;
+			}
+		}
 		if (tau::get(content).is(tau::variable)) {
 			TAU_TRY(adt_resolution<node> res,
 				adt_resolve_var<node>(content, reg, scopes));
@@ -894,26 +944,18 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 				if (formals && i < formals->size())
 					for (const auto& m : res.members)
 						(*formals)[i].push_back({ m.suffix, m.base_type });
-				const auto* layout = pinned && i < pinned->size()
-					&& !(*pinned)[i].empty() ? &(*pinned)[i] : nullptr;
 				if (!layout) {
 					for (const auto& m : res.members) push(m);
 					continue;
 				}
-				auto refuse = [&] {
-					return r.with_error(code::type_error,
-						"a tuple argument does not have the members its "
-						"definition was read with",
-						{{label::name, adt_flatten_head_str<node>(sym)},
-						 {label::value, adt_flatten_describe_var<node>(content)}});
-				};
-				if (layout->size() != res.members.size()) return refuse();
+				if (layout->size() != res.members.size())
+					return refuse(content);
 				for (const auto& fm : *layout) {
 					auto it = std::find_if(res.members.begin(), res.members.end(),
 						[&](const auto& m) { return m.suffix == fm.path; });
 					if (it == res.members.end()
 						|| !is_same_ba_type<node>(it->base_type, fm.base_type))
-						return refuse();
+						return refuse(content);
 					push(*it);
 				}
 				continue;
@@ -987,6 +1029,8 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 	auto& [new_args, changed] = args_pair;
 	if (ctx && std::ranges::any_of(formals, [](const auto& f) { return !f.empty(); }))
 		ctx->adt_formals[callee] = std::move(formals);
+	// (a later definition of the name without a tuple, on the same line)
+	else if (ctx && head_style) ctx->adt_formals.erase(callee);
 
 	tref new_typed = typed_node;
 	if (typed_node) {

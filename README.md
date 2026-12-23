@@ -5870,7 +5870,8 @@ the type: with `type P = {a:sbf, b:sbf}`, `g(x:P) := x.a = 0` is listed as
 earlier, with a warning, since what was typed does not show it. In a call the
 tuples must stand where the definition has tuple parameters: with
 `k(x:sbf, y:P) := y.a = x`, the call `k(u:P, v:sbf)` is refused, although it
-has as many members.
+has as many members. A `0` or `1` given for a tuple parameter is the 0 or the 1
+of the tuple type: `g(0)` and `g(0:P)` are `g(0, 0)`.
 
 ### Tuple-typed streams
 

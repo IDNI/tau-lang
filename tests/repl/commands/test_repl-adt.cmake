@@ -407,6 +407,36 @@ add_repl_test(adt-aliases_of_two_types_conflict
 	"type A = bv[8]. type C = bv[4]. sat x:A = 0 && x:C = 0"
 	"conflicting type annotations for a variable" NO_FAIL_REGEX)
 
+# A 0 or a 1 for a tuple parameter is that constant in every member. `p(0)`
+# stayed a call and `p(0:K)` said that no declaration names K.
+add_repl_test(adt-zero_and_one_for_a_tuple_parameter
+	"type K = {a:sbf, b:bv[2]}. p(x:K) := x = 0. n p(0). n p(0:K). n p(1). n p(1:K). sat p(0)"
+	"%1: T[\r\n].*%2: T[\r\n].*%3: F[\r\n].*%4: F[\r\n].*%5: T[\r\n]")
+add_repl_test(adt-zero_for_a_tuple_beside_another_argument
+	"type K = {a:sbf, b:bv[2]}. k(x:K, y:sbf) := x.a = y. n k(0, z). n k(1:K, 1). n k(1, 0)"
+	"%1: z:sbf = 0[\r\n].*%2: T[\r\n].*%3: F[\r\n]")
+add_repl_test(adt-one_for_a_tuple_of_a_function
+	"type K = {a:sbf, b:bv[2]}. f(x:K) := x.b. n f(1) = {3}:bv[2]. n f(0:K) = {3}:bv[2]"
+	"%1: T[\r\n].*%2: F[\r\n]")
+# h[2](1) is h[1](0), that is h[0](0): the last call decides.
+add_repl_test(adt-zero_for_a_tuple_in_a_recurrence
+	"type K = {a:sbf, b:sbf}. h[0](x:K) := x.a = 0. h[n](x:K) := h[n-1](0). n h[2](1). n h[0](1)"
+	"%1: T[\r\n].*%2: F[\r\n]")
+# The members are those the definition was read with.
+add_repl_test(adt-zero_for_a_tuple_declared_again
+	"type K = {a:sbf, b:sbf}. p(x:K) := x = 0. type K = {a:sbf}. n p(0). n p(0:K)"
+	"%1: T[\r\n].*a tuple argument does not have the members")
+add_repl_test(adt-zero_of_a_tuple_for_another_parameter
+	"type K = {a:sbf, b:sbf}. k(x:sbf, y:K) := y.a = x. n k(0:K, 0)"
+	"the tuple arguments of a call must stand where")
+# The last definition of the name with one parameter takes no tuple.
+add_repl_test(adt-control-zero_for_a_later_scalar_parameter
+	"type K = {a:sbf, b:sbf}. p(x:K) := x = 0. p(x:sbf) := x = 1. n p(0). n p(1)"
+	"%1: F[\r\n].*%2: T[\r\n]")
+add_repl_test(adt-control-one_argument_per_member
+	"type K = {a:sbf, b:sbf}. p(x:K) := x = 0. n p(0, 0). n p(0, 1)"
+	"%1: T[\r\n].*%2: F[\r\n]")
+
 # An alias means its base type anywhere a type stands, also below a binder that
 # names the base type itself, where any declared type was taken for a tuple, and
 # at the member of a variable of no known type, where the alias was said to be
