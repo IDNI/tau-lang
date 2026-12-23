@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "overflow_mode.h"
 #include "floating_point/float_calls.h" // the formats and the operations
 #include "second_order/so_link_operators.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
@@ -733,10 +734,25 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// at the same widths, and `n` of it prints it again. The text used as
 	// a sort key (to_str without these modes) is left as it was, and a
 	// tree with no exact node (`overflow on`) prints as before.
+	// The lowering of signed numbers marks operators of its own in both
+	// modes (bv_lowering: the sums, the differences and the shift of the
+	// sign in terms), each over operands of its own width. Such an operator
+	// computes what the unmarked one does, so under `overflow on` it makes
+	// no text of the width rule: `n x:int[8] + {100}:int[8] < 0` printed the
+	// constant 28 at the 7 bits that the rule would widen, and the text was
+	// refused beside the 8 bits of x.
+	auto rule_mark = [](tref x) {
+		const auto& n = get(x);
+		if (n.value.ext == 0) return false;
+		if (arith_overflow_off || n.is(bf_cast) || !n.has_child())
+			return true;
+		for (tref c : n.children())
+			if (get(c).get_ba_type() != n.get_ba_type()) return true;
+		return false;
+	};
 	const bool off_text = (pretty_printer_read_back_types
 		|| pretty_printer_all_types)
-		&& get(this->get()).find_top([](tref x) {
-			return get(x).value.ext != 0; }) != nullptr;
+		&& get(this->get()).find_top(rule_mark) != nullptr;
 	// the width of the type @p ty, if it has one
 	auto type_width = [](size_t ty) -> std::optional<size_t> {
 		if (!ty || is_untyped<node>(ty)) return std::nullopt;
