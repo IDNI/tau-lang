@@ -505,9 +505,9 @@ controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
 path when given). The spec must be LTL over `bv[1]` streams whose atoms
 compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
 the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
-`1`). It has no update stream `u`, since a circuit is one fixed controller, and
-is read under `ltl-semantics infinite`, since a circuit follows a strategy over
-infinite traces. A fixed position `x[k]` is
+`1`). It must have no update stream `u`, since a circuit is one fixed controller,
+and `ltl-semantics` must be `infinite`, the default, since a circuit follows a
+strategy over infinite traces; otherwise the command is refused. A fixed position `x[k]` is
 read when the run reaches step k, as by `realizable`, and kept in a latch from
 then on.
 Each atom becomes a Boolean formula over the bits of its streams, a past read
@@ -1846,7 +1846,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
-| `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
+| `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F([t >= 800] && o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
@@ -6249,8 +6249,9 @@ out in constants, as `u[t] = {A}:tau | {B}:tau`: there the first operand that yi
      with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
      and `o1 = 1` again from step 2 on. A rule that reads the step before goes on from the value the
      update sets: with `always ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])` running and
-     `o1[1] = 2`, the update `always ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])` written at step 1, whose
-     step 2 is step 4 of the run, plays 3, 0, 3, 0, 1 from step 2 on, and only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
+     `o1[1] = 2`, take the update `always ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])`, written at step 1. Its
+     step 2 is step 4 of the run. From step 2 on the run plays 3, 0, 3, 0, 1: only step 4 breaks the rule.
+     Where a program from the values played keeps `b_i` at every step,
      the named ones included, `b_i` gives way at none: with
      `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
@@ -6374,7 +6375,10 @@ the part and plays at the steps where none of them has a solution. With
 `o1[s+1] = 1`, where the running clause has no solution with it, and both hold from step `s+2` on.
 
 What a step before the update reads:
-- a value the run played, while the run still keeps the step (see `revision-history-steps`);
+- a value the run played, while the run still keeps the step (see `revision-history-steps`). Not yet so
+  where a time constraint holds only at steps below the lookback: the update
+  `always ([t = 1] -> o2[t]:bv[1] = o3[t-2]:bv[1])` performs no update, without a message. Write
+  `[t >= 1]`, or the steps themselves: `o2[1]:bv[1] = o3[-1]:bv[1]`;
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
   have, input or output. An update that can depend on a comparison that reads one is refused, as a
   specification is (see [Lookback initialization](#lookback-initialization); not yet so for some
@@ -6398,7 +6402,9 @@ What a step before the update reads:
   value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
   names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
   clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
-  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,
+  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. With an input
+  in place of the output `o9` it is worse: at the first 40 steps of the update no rule of the
+  specification is kept, every output is 0, and the run takes no update. To avoid both,
   let the run keep at least as many steps as the update looks back, before the steps are played:
   `set revision-history-steps 40`, or 0 for every step.
 
@@ -6885,12 +6891,12 @@ specification of a command such as `sat` or `run`:
 `sat f(x:P) := x.a = x.b. f(y:P)` defines `f` by the equation. A
 specification given to the API or read from a file still takes any `.`
 after a definition as its end. The commands run one by one,
-each read and typed as if it stood on a line of its own. A later command
+each read and typed as if it stood on a line of its own, except that a stream
+keeps the type a command gave it to the end of the line. A later command
 knows the definitions, streams and history entries of the earlier ones. It
 takes no type from a variable of another command: after
 `normalize x:bv[3] = 1.` the command `normalize x:bv[8] = 1` types its own `x`.
-A stream is no such variable: it keeps the type a command gave it to the end of
-the line, so `sat G o[t]:bv[1] = 0. sat G (o[t] != 0 && o[t] != 1)` answers `F`
+A stream is no such variable, so `sat G o[t]:bv[1] = 0. sat G (o[t] != 0 && o[t] != 1)` answers `F`
 to the second command, and on a line of its own that command answers `T`.
 
 The Tau REPL provides a set of basic commands that allow you to obtain help,
