@@ -964,10 +964,22 @@ struct run_revision {
 		std::vector<std::vector<size_t>> of_part;
 		/// Per part, the names of its outputs.
 		std::vector<std::set<std::string>> outputs;
+		/// The rules of one text that speak of a part, and the place of the
+		/// text in written_rules_.
+		struct text {
+			size_t age;
+			std::vector<htref> rules;
+		};
+		/// Per part, the texts that speak of it, the newest first, where a
+		/// step goes by their age (texts_by_age_); none elsewhere.
+		std::vector<std::vector<text>> texts;
 	};
 	/// Made by the first step after a change of written_rules_ or ubt_ctn;
 	/// nullptr until then.
 	std::shared_ptr<const later_rules> later_rules_;
+	/// Per part and alternative of it, what newest_texts_kept_ found; goes with
+	/// later_rules_.
+	std::vector<std::vector<std::optional<size_t>>> newest_kept_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1279,6 +1291,7 @@ private:
 	using run_revision<node>::own_step_ctns_;
 	using run_revision<node>::written_rules_;
 	using run_revision<node>::later_rules_;
+	using run_revision<node>::newest_kept_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
@@ -2553,16 +2566,46 @@ private:
 	result<void> ask_updates_whole_(pwr_later_rules& later,
 		const std::vector<std::set<std::string>>& parts);
 
-	/// @brief The formula @p chosen that part @p part plays at this step,
-	/// with what its rules ask of the step before the last step they read:
-	/// that there are later values with which they hold.
+	/// @brief The texts of written_rules_ that speak of the outputs @p outs of
+	/// part @p part, the newest first, where a step of the part goes by their
+	/// age (newest_first_): a part of several alternatives without a goal, one
+	/// of whose rules reads an earlier step of an output. None for another part.
+	/// Without such a read the first alternative that solves is the right one
+	/// (docs/design/revision.md).
+	std::vector<typename run_revision<node>::later_rules::text> texts_by_age_(
+		size_t part, const std::set<std::string>& outs) const;
+
+	/// @brief How many of the newest texts of part @p part (later_rules::texts)
+	/// its alternative @p alternative keeps at every step from this one on,
+	/// whatever the inputs are: those its always body states, when it is played
+	/// by its executable form. 0 for one played by its body, after which the
+	/// run can come to a step where only a weaker one has an answer.
+	size_t newest_texts_kept_(size_t part, size_t alternative);
+
+	/// @brief The formula part @p part plays at this step, where @p chosen is
+	/// that of @p alternative, the first one that has an answer.
 	///
-	/// The newer rules are asked first, and each only where it has an answer
-	/// with @p chosen and the ones before it: one without gives way. So the
-	/// step plays nothing else than @p chosen allows, whichever alternative
-	/// that is. Where the update alone plays, because a rule was overruled
-	/// at the step before, the rule is asked for again from this step on.
-	result<tref> with_rules_asked_later_(size_t part, tref chosen);
+	/// Every alternative holds the newest update. Which of the others a step
+	/// keeps is a question of their age and not of the order of the
+	/// alternatives: the first of them can hold an old rule at the cost of a
+	/// later step of a newer update. So the step first takes the executable
+	/// form that keeps the most of the newest texts for good, and then goes
+	/// through the older ones from the newest to the oldest. It asks for each
+	/// rule, and then for what the text asks of the step before the last step
+	/// it reads: that there are later values with which it holds
+	/// (rules_asked_later_). What has no answer with what was kept before it, in
+	/// any alternative, gives way at this step; at the next one it is asked for
+	/// again. Of the alternatives that hold all that was kept the first one
+	/// plays, which changes the fewest outputs.
+	///
+	/// A part whose steps do not go by age (texts_by_age_) plays @p chosen, with
+	/// what its rules ask of later steps where that has an answer beside it.
+	/// @param part The part.
+	/// @param chosen The formula of @p alternative at this step.
+	/// @param alternative The first alternative that has an answer; becomes the
+	/// one that plays.
+	/// @return The formula the step plays.
+	result<tref> newest_first_(size_t part, tref chosen, size_t& alternative);
 
 	/// What one probe of first_solvable_alternative found, kept to be
 	/// replayed: the pick and the report of the probe.

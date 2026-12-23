@@ -6917,7 +6917,12 @@ clauses are merged first.
    earlier one, since that program is the one to run. The option `revision-by-rules` turns all
    of this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
-first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
+first alternative that has a solution for the current inputs and memory is executed. Where a rule
+reads an earlier step of an output, and the part has no `F` statement, this is the first alternative that also keeps what the
+newest statements ask, the older ones as far as they fit beside them: a step does not keep an old rule at the
+cost of the next step of a newer one. With `o5[t] = i2[t]` running, take the updates `o7[t] = o5[t-1] &&
+(o7[t] = 0 || i2[t] = 0)` and then `o7[t] = 0`. They need `o5 = 0`, since `o5 = 1` would break the first of them
+at the next step, so `o5` is 0 also where `i2` is 1. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
 weaker alternative. Let `aw_update`
 denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
