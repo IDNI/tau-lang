@@ -1749,17 +1749,18 @@ TEST_SUITE("[revision rule by rule]") {
 			"always o1[t]:sbf = 0.").body == nullptr );
 	}
 
-	// what the update says of step 7 is a rule for that step alone
-	TEST_CASE("an update that names a step to come") {
+	// what the update says of step 7 is asked at step 7
+	TEST_CASE("a fixed step to come has its own rules") {
 		auto r = revised("always o1[t]:sbf = i1[t]:sbf.",
 			"always (o1[7]:sbf = 1 && o1[t]:sbf != 0).");
 		REQUIRE( r.body != nullptr );
-		for (int_t at : { 3, 6, 7, 8 }) {
+		CHECK( same(body_in_stretch<node_t>(r.body, 7, 3),
+			"always o1[t]:sbf = 1.") );
+		for (int_t at : { 3, 6, 8 }) {
 			CAPTURE(at);
-			CHECK( same(body_in_stretch<node_t>(r.body, at, 3), at == 7
-				? "always o1[t]:sbf = 1."
-				: "always (o1[t]:sbf != 0 && "
-					"(i1[t]:sbf = 0 || o1[t]:sbf = i1[t]:sbf)).") );
+			CHECK( same(body_in_stretch<node_t>(r.body, at, 3),
+				"always (o1[t]:sbf != 0 && "
+				"(i1[t]:sbf = 0 || o1[t]:sbf = i1[t]:sbf)).") );
 		}
 	}
 

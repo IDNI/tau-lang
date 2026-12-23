@@ -278,8 +278,9 @@ TEST_SUITE("adt integration") {
 		ctx.add_output("o", tau_type_id<node_t>(), o);
 		auto maybe_i = run<node_t>(spec, ctx, 1);
 		CHECK( !maybe_i.has_value() );
-		// the row was read: it is its text that is wrong
-		CHECK_FALSE( report_has_code(maybe_i.report(), code::io_error) );
+		// a row that is no value of the type is no failure to read: a run
+		// from files skips its step, and the console asks again
+		CHECK( !report_has_code(maybe_i.report(), code::io_error) );
 		CHECK( report_has_code(maybe_i.report(), code::parse_error) );
 		bool names_wire_error = false, names_read_failure = false;
 		for (const auto& n : maybe_i.report().nodes()) {

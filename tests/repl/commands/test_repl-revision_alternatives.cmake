@@ -95,6 +95,6 @@ endforeach()
 # speak again, so the text stays as long as after the first of them.
 add_multiline_repl_test(revision_alternatives-cases_that_cover_every_step_end_the_older_rules
 	"o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0.*o1\\[5\\] := 1"
-	STDIN "run 6 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 1))\\n1\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = i3[t]:bv[1]) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 0))\\n0\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 1))\\n0\\n0\\nF\\n0\\n0\\nF\\n1\\n0\\nF\\n0\\n0\\nq\\nq\\n"
+	STDIN "run 6 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 1))\\n1\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = i3[t]:bv[1]) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 0))\\n0\\nalways ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 1))\\n0\\n0\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification \\(([3-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars\\)|Error|Assertion|Aborted"
 	REQUIRES bv)

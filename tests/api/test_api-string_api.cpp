@@ -520,7 +520,11 @@ TEST_SUITE("Tau API - string - execution") {
 
 	TEST_CASE("two runs can type a stream differently") {
 		tau_api::reset_definitions();
-		auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
+		// a build from a tau_spec types its streams for later ones, where
+		// one from text leaves the session as it was
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("G(o7[t]:sbf = i7[t]:sbf)."));
+		auto first = tau_api::get_interpreter(spec);
 		REQUIRE(first.has_value());
 		CHECK(tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());

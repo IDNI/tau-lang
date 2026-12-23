@@ -988,16 +988,16 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		}
 	}
 	else {
-		// get_update has set the reason when it refused the update itself
-		if (i.last_update.status == update_status::none) {
-			if (tref rule = i.rule_not_carried())
-				i.last_update = update_result::refused(
-					i.spec_revision(),
-					refusal_of<node>(nullptr, rule));
-			else if (i.refused_rule)
-				i.last_update = update_result::refused(
-					i.spec_revision(), *i.refused_rule);
-		}
+		// A union that reads a step the run does not have is refused, with
+		// its reason, before there is a formula to revise with.
+		const bool said = i.last_update.status == update_status::refused;
+		if (said) TAU_LOG_DEBUG << "The update was refused as it was read";
+		else if (tref rule = i.rule_not_carried())
+			i.last_update = update_result::refused(i.spec_revision(),
+				refusal_of<node>(nullptr, rule));
+		else if (i.refused_rule)
+			i.last_update = update_result::refused(i.spec_revision(),
+				*i.refused_rule);
 		warn_if_update_dropped<node>(i, output.value());
 	}
 

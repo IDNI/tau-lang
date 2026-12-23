@@ -4010,8 +4010,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r;
 	}
 	if (!result.found) {
-		auto msg = unmarked(result.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
+		auto msg = unmarked_error(result.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC),
+			filt, result.parse_error.loc);
 		// a command that ends too early waits for its next line, unless
 		// no line follows
 		if (whole_input_ || !result.parse_error.at_eof())

@@ -75,13 +75,10 @@ def test_unsat_core():
 	assert r and len(r.value) == 2, f"core {r.value}"
 	assert all("o7" in c for c in r.value), r.value
 
-def test_reset_between_typings():
-	# The decision procedures type streams like get_interpreter does, so a
-	# host that retypes a stream resets in between.
+def test_no_reset_between_typings():
+	# A decision leaves no stream type behind, so the next one may type the
+	# stream otherwise.
 	assert verdict(tau.sat("always o9[t]:bv[8] = {1}:bv[8].")) is True
-	clash = tau.sat("always o9[t]:bv[16] = {1}:bv[16].")
-	assert not clash, "o9 retyped without a reset"
-	tau.reset_definitions()
 	assert verdict(tau.sat("always o9[t]:bv[16] = {1}:bv[16].")) is True
 
 def refused(r, pattern):
@@ -139,7 +136,7 @@ def main():
 	test_apply_preferences()
 	if not HAS_BV:
 		tau.skip("the bv cases need bv in the pack")
-	test_reset_between_typings()
+	test_no_reset_between_typings()
 	print("Test passed!")
 
 if __name__ == "__main__":

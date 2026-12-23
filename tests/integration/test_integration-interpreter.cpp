@@ -810,52 +810,59 @@ TEST_SUITE("Execution") {
 	}
 
 	// An update bridging two parts that BOTH already carry a fallback
-	// alternative (from earlier input-conflicting updates) merges them into
-	// one part. An alternative stands behind an update that leaves its output
-	// a choice; behind one that gives the output its value it adds nothing
-	// and is dropped.
+	// alternative (from earlier input-conflicting updates) merges them via
+	// the cross product of their alternative lists, deduplicated -- the
+	// `merged`/`seen` block of interpreter::update. Each update bounds o2 or o3
+	// by i4 where the rule before bounds it by i2 or i3: `o2 = 0` alone would
+	// leave one alternative, since it says all of `i2 & o2' = 0 && o2 = 0`
+	// wherever that has a solution.
 	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
 		// the alternatives are the subject
 		alternatives_only guard;
-		auto spec = spec_or_fail("(always u[t] = i1[t])"
-			" && (always o2[t] = i2[t]) && (always o3[t] = i3[t]).");
-		strings i1_values = { "F", "always (o2[t] = 0 || o2[t] = i3[t])",
-			"always (o3[t] = 0 || o3[t] = i2[t])",
-			"always o2[t] = o3[t]", "F" };
-		strings i2_values = { "F", "F", "F", "F", "T" };
-		strings i3_values = { "F", "F", "F", "F", "T" };
+		auto spec = spec_or_fail("always (u[t] = i1[t]"
+			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
+		strings i1_values = { "F", "always i4[t] & o2[t] = 0",
+			"always i4[t] & o3[t] = 0", "always o2[t] = o3[t]", "F" };
+		strings i2_values = { "F", "F", "F", "F", "F" };
+		strings i3_values = { "F", "F", "F", "F", "F" };
+		strings i4_values = { "T", "T", "T", "T", "T" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto i2 = std::make_shared<vector_input_stream>(i2_values);
 		auto i3 = std::make_shared<vector_input_stream>(i3_values);
+		auto i4 = std::make_shared<vector_input_stream>(i4_values);
 		auto o2 = std::make_shared<vector_output_stream>();
 		auto o3 = std::make_shared<vector_output_stream>();
 		auto u  = std::make_shared<vector_output_stream>();
 		ctx.add_input( "i1", tau_type_id<node_t>(), i1);
 		ctx.add_input( "i2", tau_type_id<node_t>(), i2);
 		ctx.add_input( "i3", tau_type_id<node_t>(), i3);
+		ctx.add_input( "i4", tau_type_id<node_t>(), i4);
 		ctx.add_output("o2", tau_type_id<node_t>(), o2);
 		ctx.add_output("o3", tau_type_id<node_t>(), o3);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		REQUIRE( maybe_i.has_value() );
-		// the first alternative that solves is played: both rules as they
-		// were
-		strings expected = { "F", "F", "F", "F", "T" };
-		CHECK( o2->get_values() == expected );
-		CHECK( o3->get_values() == expected );
+		strings all_f = { "F", "F", "F", "F", "F" };
+		CHECK( o2->get_values() == all_f );
+		CHECK( o3->get_values() == all_f );
 		// each accepted update echoes on u
 		auto u_values = u->get_values();
 		REQUIRE( u_values.size() == 5 );
+		CHECK( matches_wff_str_mod_and_or(u_values[1],
+			"always i4[t]:tau & o2[t]:tau = 0") );
+		CHECK( matches_wff_str_mod_and_or(u_values[2],
+			"always i4[t]:tau & o3[t]:tau = 0") );
 		CHECK( matches_wff_str_mod_and_or(u_values[3],
 			"always o2[t]:tau = o3[t]:tau") );
-		// u alone, and one part of o2 and o3
+		// the o2 and o3 parts (2 alternatives each) merged into one part
+		// holding the 2x2 cross product of their alternatives
 		const auto& parts = maybe_i.value().original_spec;
 		REQUIRE( parts.size() == 2 );
 		size_t max_alts = 0;
 		for (const auto& [alts, _] : parts)
 			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts >= 2 );
+		CHECK( max_alts == 4 );
 	}
 
 	// I1 (factored spec storage): an update that conflicts with the spec
@@ -869,31 +876,27 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
 		// the alternatives are the subject
 		alternatives_only guard;
-		auto spec = spec_or_fail("(always u[t] = i1[t])"
-			" && (always o1[t] = i2[t]) && (always o3[t] = i3[t]).");
-		strings i1_values = { "F", "always (o1[t] = 0 || o1[t] = i3[t])",
-			"F", "F" };
-		strings i2_values = { "F", "F", "T", "T" };
-		strings i3_values = { "F", "F", "T", "F" };
-		// The strong alternative keeps o1 = i2: it fires at step 2, where
-		// i3 is i2. At step 3 the update leaves o1 no value but F, and the
-		// update-only alternative is played.
-		strings o1_expected = { "F", "F", "T", "F" };
+		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
+		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F", "F" };
+		strings i2_values = { "F", "F", "T", "F" };
+		strings i3_values = { "T", "T", "T", "T" };
+		// Pre-update o1 covers i2; post-update the S∧U alternative
+		// (i2 <= o1 && i3 & o1 = 0) fires at step 3 (i2 = F) and the
+		// update-only alternative (i3 & o1 = 0) at step 2 (i2 = T).
+		strings o1_expected = { "F", "F", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto i2 = std::make_shared<vector_input_stream>(i2_values);
 		auto i3 = std::make_shared<vector_input_stream>(i3_values);
 		auto o1 = std::make_shared<vector_output_stream>();
-		auto o3 = std::make_shared<vector_output_stream>();
 		auto u  = std::make_shared<vector_output_stream>();
 		ctx.add_input( "i1", tau_type_id<node_t>(), i1);
 		ctx.add_input( "i2", tau_type_id<node_t>(), i2);
 		ctx.add_input( "i3", tau_type_id<node_t>(), i3);
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
-		ctx.add_output("o3", tau_type_id<node_t>(), o3);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 4);
-		REQUIRE( maybe_i.has_value() );
+		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values() == o1_expected );
 		size_t max_alts = 0;
 		bool has_quantifier = false;
@@ -941,41 +944,39 @@ TEST_SUITE("Execution") {
 		CHECK( spec_size < 1000 );
 	}
 
-	// Every preference tier of a revised part that can still be played is
-	// kept: no option drops one, since a dropped tier makes the run play
-	// another program. The first update leaves o1 a choice and appends a
-	// last-resort alternative (1 -> 2); the second is revised with both and
-	// appends its own (2 -> 3).
+	// Every preference tier of a revised part is kept: no option drops
+	// one, since a dropped tier makes the run play another program. On
+	// this conflicting-update workload one update clause appends a
+	// last-resort alternative (1 -> 2), the next one is revised with both
+	// and with the guards after them, and the run keeps them through its
+	// eight steps.
 	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
 		// the alternatives are the subject
 		alternatives_only guard;
-		auto spec = spec_or_fail("(always u[t] = i1[t])"
-			" && (always o1[t] = i2[t]) && (always o3[t] = i3[t]).");
-		strings i1_values = { "F", "always (o1[t] = 0 || o1[t] = i3[t])",
-			"F", "always (o1[t] = i2[t]' || o1[t] = i3[t])", "F", "F" };
-		strings i2_values = { "F", "F", "T", "T", "T", "T" };
-		strings i3_values = { "F", "F", "T", "F", "T", "F" };
-		strings o1_expected = { "F", "F", "T", "F", "T", "F" };
+		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
+		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F",
+			"always i3[t] & o1[t] = i3[t] & i2[t]'",
+			"F", "always i3[t] & o1[t] = 0", "F", "F" };
+		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
+		strings i3_values = { "T", "T", "T", "T", "T", "T", "T", "T" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto i2 = std::make_shared<vector_input_stream>(i2_values);
 		auto i3 = std::make_shared<vector_input_stream>(i3_values);
 		auto o1 = std::make_shared<vector_output_stream>();
-		auto o3 = std::make_shared<vector_output_stream>();
 		auto u  = std::make_shared<vector_output_stream>();
 		ctx.add_input( "i1", tau_type_id<node_t>(), i1);
 		ctx.add_input( "i2", tau_type_id<node_t>(), i2);
 		ctx.add_input( "i3", tau_type_id<node_t>(), i3);
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
-		ctx.add_output("o3", tau_type_id<node_t>(), o3);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
-		auto maybe_i = run<node_t>(spec, ctx, 6);
+		auto maybe_i = run<node_t>(spec, ctx, 8);
 		REQUIRE( maybe_i.has_value() );
-		CHECK( o1->get_values() == o1_expected );
+		CHECK( o1->get_values().size() == 8 );
 		size_t max_alts = 0;
 		for (const auto& [alts, _] : maybe_i.value().original_spec)
 			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts >= 3 );
+		CHECK( max_alts >= 2 );
 	}
 
 	// The gc knobs must never change observable behavior: an

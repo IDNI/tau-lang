@@ -59,7 +59,7 @@ program uses it.
 
 **A question leaves nothing behind.** Streams get their types from the first specification
 that names them, and those types are kept for the process. A decision (`sat`,
-`unsat_core`, ...) and a build that fails run in a scope that puts the types back
+`unsat_core`, ...) and a build from text run in a scope that puts the types back
 (`definitions_scope`). Without it, asking about one rule changed which rules were
 accepted later.
 
@@ -105,7 +105,7 @@ answers come from a language model outside.
 - A step works in place and is put back on failure. What it wrote to a stream before that
   stays written, and a step that is taken again writes it again.
 - An entry of `api` that does work opens a budget (`with_budget`). One that answers a
-  question about a text, and a build that can fail, also open a `definitions_scope`. A
+  question about a text, and a build from text, also open a `definitions_scope`. A
   caller that uses the functions below `api` has to do both itself (`tau_lang_api.h`).
 - A live interpreter keeps its trees alive during a sweep (`live_registry`). Whoever holds
   trees elsewhere uses `htref`.
@@ -113,6 +113,8 @@ answers come from a language model outside.
 
 ## What is missing
 
+- Reading a specification into a tree or a `tau_spec` still types its streams for the
+  ones built after it, until `reset_definitions`. A build from text leaves no type behind.
 - A checkpoint lives in memory and cannot be written to a file.
 - A run that is revised often keeps replaced rules as alternatives that add nothing, so its
   specification grows (see [revision.md](revision.md)).

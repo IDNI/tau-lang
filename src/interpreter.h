@@ -876,11 +876,25 @@ struct run_revision {
 	rules_registry rule_parts_;
 	/// The parts a revision made of updates that leave their outputs a choice
 	/// (plan_by_rules_), by their single continuation: the always body the
-	/// updates stand for (output_choices::body). A step revises one update by
-	/// the next (choices_at_step_) in place of that body.
+	/// updates stand for (output_choices::body). A step goes through the updates
+	/// (choices_at_step_) in place of that body.
 	using choices_registry = std::unordered_map<tref,
 		std::shared_ptr<const output_choices<node>>>;
 	choices_registry choice_parts_;
+	/// How many updates the run has taken, those that asked nothing new included
+	/// (output_rule::said_at).
+	int_t updates_taken_ = 0;
+	/// Rules and choices that a program keeps for good together, which takes a
+	/// look at later steps: a part of several outputs, played by its
+	/// continuation. A later update that changes one of them finds here which
+	/// of them is the newer one.
+	struct kept_together {
+		std::vector<output_rules<node>> rules;
+		std::vector<output_choices<node>> choices;
+	};
+	using kept_registry = std::unordered_map<tref,
+		std::shared_ptr<const kept_together>>;
+	kept_registry kept_parts_;
 	/// The statements given so far, those of the first specification included,
 	/// for preview(); null until the first update. Shared by the copies of a run,
 	/// and replaced as a whole by an update.
@@ -918,6 +932,20 @@ struct run_revision {
 	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
 	/// revision the data game plays.
 	std::vector<part_steps> part_steps_;
+	/// How old what a part asks is (output_rule::said_at).
+	struct part_age {
+		/// the number of the update that made the part, 0 for the first
+		/// specification
+		int_t said_at = 0;
+		/// what later updates said again in the same words, each with the
+		/// number of the last one: the clause of a rule, or clauses of a
+		/// choice
+		std::vector<std::pair<htrefs, int_t>> said_again = {};
+	};
+	/// Per part of ubt_ctn, set by update(); none before the first one. A part
+	/// made of rules or choices (rule_parts_, choice_parts_, kept_parts_) has
+	/// the numbers in them.
+	std::vector<part_age> part_ages_;
 	/// The continuations of ubt_ctn that play an alternative the transform
 	/// refuted, one that holds for some inputs only, by its always body
 	/// (compute_part_continuations), each with the disjunction of the
@@ -947,10 +975,22 @@ struct run_revision {
 		std::vector<std::vector<size_t>> of_part;
 		/// Per part, the names of its outputs.
 		std::vector<std::set<std::string>> outputs;
+		/// The rules of one text that speak of a part, and the place of the
+		/// text in written_rules_.
+		struct text {
+			size_t age;
+			std::vector<htref> rules;
+		};
+		/// Per part, the texts that speak of it, the newest first, where a
+		/// step goes by their age (texts_by_age_); none elsewhere.
+		std::vector<std::vector<text>> texts;
 	};
 	/// Made by the first step after a change of written_rules_ or ubt_ctn;
 	/// nullptr until then.
 	std::shared_ptr<const later_rules> later_rules_;
+	/// Per part and alternative of it, what newest_texts_kept_ found; goes with
+	/// later_rules_.
+	std::vector<std::vector<std::optional<size_t>>> newest_kept_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1019,7 +1059,7 @@ struct run_step {
 		int_t step;
 		htref value;
 	};
-	/// What revise_choice_ found at the last two steps, by its two formulas:
+	/// What keep_older_ found at the last two steps, by its two formulas:
 	/// a step that brings the inputs of the step before asks nothing again.
 	struct choice_answers {
 		using by_question = std::map<std::pair<tref, tref>,
@@ -1246,6 +1286,10 @@ private:
 	using typename run_revision<node>::rules_registry;
 	using run_revision<node>::rule_parts_;
 	using run_revision<node>::choice_parts_;
+	using run_revision<node>::updates_taken_;
+	using run_revision<node>::kept_parts_;
+	using typename run_revision<node>::kept_together;
+	using typename run_revision<node>::kept_registry;
 	using run_revision<node>::given_;
 	using typename run_revision<node>::choices_registry;
 	using run_revision<node>::demote_failure_;
@@ -1255,10 +1299,13 @@ private:
 	using run_revision<node>::revision_reads_from_;
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
+	using typename run_revision<node>::part_age;
+	using run_revision<node>::part_ages_;
 	using run_revision<node>::body_played_;
 	using run_revision<node>::own_step_ctns_;
 	using run_revision<node>::written_rules_;
 	using run_revision<node>::later_rules_;
+	using run_revision<node>::newest_kept_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
@@ -2273,6 +2320,13 @@ private:
 		rules_registry rule_parts;
 		/// The parts of ubt_ctn the plan made of choices (choice_parts_).
 		choices_registry choice_parts;
+		/// The ages of the parts played by their text that the plan keeps and
+		/// the update says something of again, by their place in the run
+		/// (renew_ages_).
+		std::map<size_t, part_age> said_again;
+		/// The parts of ubt_ctn whose rules a program keeps for good
+		/// together (kept_parts_).
+		kept_registry kept_parts;
 		/// The rules of the revised run as they were written
 		/// (written_rules_); empty for a plan of the data game.
 		std::vector<pwr_written_rules> written_rules;
@@ -2321,6 +2375,16 @@ private:
 	/// choice can decide whether a rule that ran is kept.
 	result<std::optional<update_plan>> plan_by_rules_(tref update,
 		tref given);
+	/// @brief The rules and the choices that the always statements @p fm, on the
+	/// clock of the run, are made of.
+	/// @return nullopt where they are not, and for a null @p fm.
+	result<std::optional<output_rules_reader<node>>> read_rules_(tref fm)
+		const;
+	/// @brief Makes what @p plan keeps of the run and its update says again in
+	/// the same words as new as the update (output_rule::said_at).
+	/// @param said What the update asks at every step.
+	result<void> renew_ages_(const output_rules_reader<node>& said,
+		update_plan& plan) const;
 	/// @brief The rules of the part with the continuations @p part, if a
 	/// revision made it of rules.
 	const output_rules<node>* rules_of_(const htrefs& part) const;
@@ -2331,17 +2395,20 @@ private:
 	/// @p part asks (rules_of_, choices_of_).
 	bool by_lookup_(const htrefs& part) const {
 		return rules_of_(part) || choices_of_(part); }
-	/// @brief What the updates @p of leave to the outputs at step @p t: each
-	/// is revised by the next one. A clause that reads a step before step 0
-	/// asks nothing.
+	/// @brief The rules and choices that the part with the continuations @p part
+	/// keeps together; null where a revision made no such part of it.
+	const kept_together* kept_of_(const htrefs& part) const;
+	/// @brief What the updates @p of leave to the outputs at step @p t: from
+	/// the newest to the oldest each is kept as far as it can be. A clause that
+	/// reads a step before step 0 asks nothing.
 	/// @param values What the clauses read; without one of them, or with none
 	/// at all, the formula for every value.
 	result<tref> choices_at_step_(const output_choices<node>& of, int_t t,
 		const assignment<node>* values);
-	/// @brief The answers of @p asks that change as few of the outputs @p outs
-	/// as possible against @p left: those of both where there are any. The
-	/// two name no other stream.
-	result<tref> revise_choice_(tref left, tref asks, const trefs& outs);
+	/// @brief The answers of @p newer that @p older has too, or where there are
+	/// none, those that differ from one of @p older in as few of the outputs
+	/// @p outs as possible. The two name no other stream.
+	result<tref> keep_older_(tref newer, tref older, const trefs& outs);
 	/// @brief The text of the revised specification @p fm of @p plan.
 	std::string spec_text_(const update_plan& plan, tref fm) const;
 	/// @brief The text of the parts @p spec, those in @p made or in
@@ -2519,16 +2586,46 @@ private:
 	result<void> ask_updates_whole_(pwr_later_rules& later,
 		const std::vector<std::set<std::string>>& parts);
 
-	/// @brief The formula @p chosen that part @p part plays at this step,
-	/// with what its rules ask of the step before the last step they read:
-	/// that there are later values with which they hold.
+	/// @brief The texts of written_rules_ that speak of the outputs @p outs of
+	/// part @p part, the newest first, where a step of the part goes by their
+	/// age (newest_first_): a part of several alternatives without a goal, one
+	/// of whose rules reads an earlier step of an output. None for another part.
+	/// Without such a read the first alternative that solves is the right one
+	/// (docs/design/revision.md).
+	std::vector<typename run_revision<node>::later_rules::text> texts_by_age_(
+		size_t part, const std::set<std::string>& outs) const;
+
+	/// @brief How many of the newest texts of part @p part (later_rules::texts)
+	/// its alternative @p alternative keeps at every step from this one on,
+	/// whatever the inputs are: those its always body states, when it is played
+	/// by its executable form. 0 for one played by its body, after which the
+	/// run can come to a step where only a weaker one has an answer.
+	size_t newest_texts_kept_(size_t part, size_t alternative);
+
+	/// @brief The formula part @p part plays at this step, where @p chosen is
+	/// that of @p alternative, the first one that has an answer.
 	///
-	/// The newer rules are asked first, and each only where it has an answer
-	/// with @p chosen and the ones before it: one without gives way. So the
-	/// step plays nothing else than @p chosen allows, whichever alternative
-	/// that is. Where the update alone plays, because a rule was overruled
-	/// at the step before, the rule is asked for again from this step on.
-	result<tref> with_rules_asked_later_(size_t part, tref chosen);
+	/// Every alternative holds the newest update. Which of the others a step
+	/// keeps is a question of their age and not of the order of the
+	/// alternatives: the first of them can hold an old rule at the cost of a
+	/// later step of a newer update. So the step first takes the executable
+	/// form that keeps the most of the newest texts for good, and then goes
+	/// through the older ones from the newest to the oldest. It asks for each
+	/// rule, and then for what the text asks of the step before the last step
+	/// it reads: that there are later values with which it holds
+	/// (rules_asked_later_). What has no answer with what was kept before it, in
+	/// any alternative, gives way at this step; at the next one it is asked for
+	/// again. Of the alternatives that hold all that was kept the first one
+	/// plays, which changes the fewest outputs.
+	///
+	/// A part whose steps do not go by age (texts_by_age_) plays @p chosen, with
+	/// what its rules ask of later steps where that has an answer beside it.
+	/// @param part The part.
+	/// @param chosen The formula of @p alternative at this step.
+	/// @param alternative The first alternative that has an answer; becomes the
+	/// one that plays.
+	/// @return The formula the step plays.
+	result<tref> newest_first_(size_t part, tref chosen, size_t& alternative);
 
 	/// What one probe of first_solvable_alternative found, kept to be
 	/// replayed: the pick and the report of the probe.
@@ -2735,8 +2832,9 @@ private:
 	/// at every step from time_point on, whatever the inputs. False for one
 	/// that holds for some inputs only.
 	/// @param aw_warm_up As in pointwise_revision.
+	/// @param continuations Set to those of @p alt where the answer is yes.
 	result<bool> alternative_plays_(tref alt, tref update,
-		int_t aw_warm_up) const;
+		int_t aw_warm_up, htrefs* continuations = nullptr) const;
 
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.

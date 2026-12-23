@@ -368,9 +368,10 @@ TEST_SUITE("Tau API - interpreter calls") {
 		CHECK(r.report().has_error());
 	}
 
-	// The remaps of a run are its own: a call leaves those of the global
-	// io_context as they were, whether it builds an interpreter or not.
-	TEST_CASE("get_interpreter leaves the remaps of the session") {
+	// A build from text leaves the remaps of the global io_context as they
+	// were: they are the interpreter's own. One from a tau_spec writes them
+	// there, once it succeeds.
+	TEST_CASE("get_interpreter writes its remaps only when it succeeds") {
 		const auto& ctx = *definitions<node_t>::instance().get_io_context();
 		interpreter_options opts;
 		opts.output_remaps["o73"] = std::make_shared<vector_output_stream>();
@@ -381,6 +382,15 @@ TEST_SUITE("Tau API - interpreter calls") {
 		auto sat = tau_api::get_interpreter("G(o73[t]:sbf = 1).", opts);
 		REQUIRE_MESSAGE(sat.has_value(), sat.report());
 		CHECK_FALSE(ctx.output_remaps.contains("o73"));
+		tau_spec<node_t> no_program, program;
+		REQUIRE(no_program.parse(
+			"always (o73[t]:sbf = 0 && o73[t]:sbf = 1)."));
+		REQUIRE_FALSE(tau_api::get_interpreter(no_program, opts).has_value());
+		CHECK_FALSE(ctx.output_remaps.contains("o73"));
+		REQUIRE(program.parse("G(o73[t]:sbf = 1)."));
+		auto built = tau_api::get_interpreter(program, opts);
+		REQUIRE_MESSAGE(built.has_value(), built.report());
+		CHECK(ctx.output_remaps.contains("o73"));
 	}
 
 	TEST_CASE("can_extend answers without changing the interpreter") {

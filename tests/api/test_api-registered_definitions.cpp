@@ -1152,12 +1152,13 @@ TEST_SUITE("Tau API - registered definitions") {
 		for (const auto& question : asked) {
 			const std::string& spec = question.first;
 			CAPTURE(spec);
-			for (auto r : { tau_api::sat(spec), tau_api::realizable(spec) })
-			{
+			auto answers = [&](const auto& r) {
 				INFO( printed(r.report()) );
 				REQUIRE( r.has_value() );
 				CHECK( r.value() == question.second );
-			}
+			};
+			answers(tau_api::sat(spec));
+			answers(tau_api::realizable(spec));
 		}
 	}
 }

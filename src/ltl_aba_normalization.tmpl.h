@@ -2093,6 +2093,18 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		return rr.with_value(resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), *parsed));
 	};
+	// x with each read of the stream of @p v on the side @p v has: the name
+	// of a stream gives its side in a text, and in the specification of the
+	// environment an input of the system is an output
+	auto on_side_of = [](tref v, tref x) {
+		const std::string& name = get_var_name<node>(v);
+		subtree_map<node, tref> m;
+		for (tref w : tau::get(x).select_top(is_child<node, tau::io_var>))
+			if (get_var_name<node>(w) == name)
+				m[w] = io_var_read_at<node>(v,
+					tau::get(io_var_node<node>(w))[1].first());
+		return m.empty() ? x : rewriter::replace<node>(x, m);
+	};
 	// the variable node of a term holding one stream variable, read as
 	// written: a term is not shifted, a formula is
 	auto variable = [&](const std::string& txt) -> result<tref> {
@@ -2104,20 +2116,6 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			"a held copy of a fixed step reads no single variable",
 			{{label::value, truncate_for_message(txt)}});
 		return rr.with_value(vs[0]);
-	};
-	// @p n, read from text, with each read of the stream of @p v given the
-	// direction it has in @p v: a text gives it by the name, and in the
-	// specification of the environment the players are swapped
-	// (read_by_other_player)
-	auto directed_as = [](tref n, tref v) {
-		subtree_map<node, tref> m;
-		for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
-			if (get_var_name<node>(x) == get_var_name<node>(v)
-				&& tau::get(x).is_input_variable()
-					!= tau::get(v).is_input_variable())
-				m[x] = io_var_read_at<node>(v,
-					tau::get(io_var_node<node>(x))[1].first());
-		return m.empty() ? n : rewriter::replace<node>(n, m);
 	};
 	// the type annotation printed after a variable, ":bv[2]"
 	auto type_of = [](tref v) {
@@ -2162,6 +2160,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				auto is_value = rr.merge_take(parse(at + " = " + constant,
 					tau::wff));
 				if (!is_value) return rr;
+				*is_value = on_side_of(v, *is_value);
 				auto term = rr.merge_take(parse(constant, tau::bf));
 				if (!term) return rr;
 				// v is the stream's variable, whose parent is a bf: the
@@ -2170,8 +2169,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				const tref value_node = tau::get(*term).first();
 				for (tref cs : cases) {
 					subtree_map<node, tref> m{ { v, value_node } };
-					next.push_back(tau::build_wff_and(
-						directed_as(*is_value, v),
+					next.push_back(tau::build_wff_and(*is_value,
 						rewriter::replace<node>(cs, m)));
 				}
 			}
@@ -2183,12 +2181,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		return rr.with_value(out);
 	};
 
-	// `copied` is a read of the stream it copies, `var` the copy at t
-	struct held {
-		std::string name, type, hold;
-		int_t k;
-		tref copied, var;
-	};
+	// a held copy: the read x[k] it copies, and its own read at step t
+	struct held { std::string name, type, hold; int_t k; tref of, var; };
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
 	// Over finite traces only the occurrences inside a since or trigger
@@ -2260,7 +2254,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				auto ahead = rr.merge_take(variable(read_at(h.name, "t+"
 					+ std::to_string(h.k - j)) + h.type));
 				if (!ahead) return rr;
-				m[v] = directed_as(*ahead, v);
+				m[v] = on_side_of(h.of, *ahead);
 			}
 			return rr.with_value(rewriter::replace<node>(c, m));
 		};
@@ -2294,7 +2288,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		TAU_TRY(tref def, parse("G([t = " + k + "] -> " + hold_t + " = "
 			+ read_at(h.name, "t") + h.type + ") && G([t > " + k + "] -> "
 			+ hold_t + " = " + h.hold + "[t-1]" + h.type + ")", tau::wff));
-		out = tau::build_wff_and(out, directed_as(def, h.copied));
+		out = tau::build_wff_and(out, on_side_of(h.of, def));
 	}
 	// An infinite trace has the entire delayed suffix. Execution uses that
 	// reindexing to schedule its lookbacks. A finite trace may end within

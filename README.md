@@ -5354,13 +5354,18 @@ The constants of type `sbf` are read the same way: with `charvar` enabled
 `{ rated }:sbf`, and Tau warns about a word of four letters or more there.
 
 With either setting, where a formula can start, a `G`, `H` or `O`
-written right before a letter or a digit is read as that operator whenever
+written right before a letter, or before a single `0` or `1`, is read as that operator whenever
 the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
 `G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
-disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Inside a term the same text is read as variables
+disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Any other number right behind the
+letter belongs to the name: `G2 = x` speaks of the variable `G2`, and `G 2 = x` is `G (2 = x)`.
+So it is behind `U`, `S`, `W`, `R` and the operators that are words: `y = z U U2 = x` is
+`(y = z) U (U2 = x)`. No variable starts with `F` or `T`.
+Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
-`x & Goo = 0` the variable `Goo` with it disabled. So start a variable of
-more than one character with a lower-case letter.
+`x & Goo = 0` the variable `Goo` with it disabled. A name that a quantifier of the text binds is
+that variable everywhere in it: `ex G1 G1 = 0`, and `ex Goo Goo = 0` with `charvar` disabled.
+Else start a variable of more than one character with a lower-case letter.
 
 A variable (or stream variable) of a tuple type may additionally be followed
 by a member path, as in `l.tag` or `s.line.p.a` — see
@@ -5378,8 +5383,10 @@ quantifier, or write `<:x>` for an uninterpreted constant. In a formula over tim
 `<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
 In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
-and `all x sometimes ...`, one value for all steps, are decided only for a type with
-finitely many values, such as `bv[2]`.
+and `all x sometimes ...`, one value for all steps, are decided for a type with
+finitely many values, such as `bv[2]`, and for any type where the formula names the
+value: in `ex x (x != 0 && always o1[t] = x)` it is the value of `o1`, which keeps it
+from step 0 on.
 
 | Command | Answer |
 |---|---|
@@ -5389,7 +5396,9 @@ finitely many values, such as `bv[2]`.
 | `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
 | `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
 | `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
-| `sat ex x:sbf always o1[t]:sbf = x` | an error: write `<:x>` for `x` |
+| `sat ex x:sbf always o1[t]:sbf = x` | `T`, the formula names the value: it is `o1[0]` |
+| `sat ex x:sbf (x != 0 && always o1[t]:sbf = x)` | `T` |
+| `sat ex x:sbf always (o1[t]:sbf = x \| i1[t]:sbf)` | an error: write `<:x>` for `x` |
 
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
@@ -6810,7 +6819,29 @@ at the end of an execution step in which a Tau specification, let's call it `upd
 into the output stream `u`. First, it is checked that `update` is realizable: whatever the inputs are,
 there are outputs at every step that keep it. If there are none, no update is applied.
 
-Otherwise the following steps are performed:
+**What is played after updates.** Take a step with its inputs and its past, and the outputs that the
+statements tie together. The first specification allows some answers for them. Each update leaves
+those that it allows too, or, where there are none, all that it allows itself. Where this leaves a
+choice, the run prefers the answer that keeps the older rules, the newer of them first.
+
+| the specification and the updates | what is played |
+|---|---|
+| `always` statements that leave every later step an answer, whatever was played before | exactly this, but for the case below |
+| `always` statements that can lead to a step without an answer | this among the answers after which the run can go on; the update looks ahead, which can take long |
+| `F` and other goals | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
+| outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | mostly this: a statement that still fits can be lost, and the older of two can win. Outputs of a rule that gives way are all free, those the update does not name included |
+
+The first row has one exception. What an update says again counts as new when it is said in the
+same words. In other words it does not. Where a later update ties outputs that had nothing to do
+with each other, an older statement can then win over it.
+
+A rule can read an earlier step of an output that has a choice. Then the run looks for a program
+that keeps the update and every rule for good, and plays it if there is one. With `o4[t]:bv[2] = 3`
+running, take the updates `o1[t] != 0`, then `o4[t] = o1[t-1]`: the program with `o1 = 3` keeps
+all three. The update `o1[t] != 3 && o1[t] != 2` ends that. Every rule is revised by itself from
+there on: `o1` is 1, since `o1[t] != 0` still fits, and so is `o4` one step later.
+
+The following steps are performed:
 
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
@@ -6853,9 +6884,10 @@ clauses are merged first.
    older rules once the rules of one update give the output a value at every step.
 
    **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
-   in order in the same way, also where they read earlier steps. At a step each is revised by the next one: both hold where they can hold together;
-   where they cannot, the newer holds and as few outputs as possible change against what the older
-   allowed. With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
+   in order in the same way, also where they read earlier steps. At a step the newest holds, and each
+   older one, from the newest on, is kept where it can hold with those kept before it; where it
+   cannot, as few outputs as possible differ from what it allowed.
+   With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
    `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. An output stays also where the
    rule that gave it its value is about both: with `o1` and `o2` never 1 together running, and `o1 = 1` where
    both `i1` and `i2` ask, the update "where both ask, `o2 = 1`" leaves `o1 = 1`, so both are 1 there. Say in the
@@ -6868,10 +6900,10 @@ clauses are merged first.
    printed as definitions, one or two for each update, that speak of each other and read back:
 
    ```
-   r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2])
+   r1(o1:bv[2]) := (o1 != 0). r2(o1:bv[2]) := r1(o1) && ((o1 = i2[t]) || !(ex y1:bv[2] (r1(y1) && (y1 = i2[t])))). always r2(o1[t]:bv[2])
    ```
 
-   `r2` says: not 0, and what `r1` asks unless nothing meets both. Where the
+   `r1` is the newest. `r2` says: what `r1` asks, and `o1 = i2[t]` unless nothing meets both. Where the
    specification reads an earlier step, each value read is an argument: `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)`
    is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. There a definition with a time constraint is printed, but
    refused as input (see [Lookback initialization](#lookback-initialization)). An update that gives every output of
@@ -6886,7 +6918,12 @@ clauses are merged first.
    earlier one, since that program is the one to run. The option `revision-by-rules` turns all
    of this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
-first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
+first alternative that has a solution for the current inputs and memory is executed. Where a rule
+reads an earlier step of an output, and the part has no `F` statement, this is the first alternative that also keeps what the
+newest statements ask, the older ones as far as they fit beside them: a step does not keep an old rule at the
+cost of the next step of a newer one. With `o5[t] = i2[t]` running, take the updates `o7[t] = o5[t-1] &&
+(o7[t] = 0 || i2[t] = 0)` and then `o7[t] = 0`. They need `o5 = 0`, since `o5 = 1` would break the first of them
+at the next step, so `o5` is 0 also where `i2` is 1. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
 weaker alternative. Let `aw_update`
 denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
@@ -7370,7 +7407,7 @@ over the variable:
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-|     --revision-by-rules       | keep updates that look at no later step in order and revise one by the next at each step (on by default) |
+|     --revision-by-rules       | keep updates that look at no later step in order and find at each step what is left of them (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -7766,7 +7803,7 @@ default.
 
 * `revision-by-rules`: Can be on/off. An update made of rules that give outputs
 their values, over such rules, is kept as rules, the newest that speaks first, and
-one that leaves an output a choice is revised by the next one at each step (see
+one that leaves an output a choice is kept as it came, for each step to find what is left of it (see
 [Pointwise revision details](#pointwise-revision-details)), so the specification
 grows by the text of the update. Off, the alternatives of the revision are written
 out for every update. It is on by default.
@@ -8827,8 +8864,9 @@ interpreter gives the stream, or `tau`. Building an interpreter from text, updat
 it and a question on text (`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
 `unsat_core`, `solve`, `can_extend`) leave no type behind, so nothing needs a reset
 between them. What does stay is what is registered on purpose, the definitions and
-stream declarations of `get_definition`, and the types that reading a formula on its
-own (`get_formula`, `infer`, ...) gives its streams; `reset_definitions` drops them.
+stream declarations of `get_definition`, and the types that reading a specification
+into a tree and rewriting a formula (`get_spec`, `infer`, the normal forms, ...) give
+the streams; `reset_definitions` drops them.
 `last_update` tells what became of the update the last `step`, `update` or
 `can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
 of a refusal, and the revision before and after it (the tables are in
@@ -8957,7 +8995,8 @@ when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
 for a spec with no conflict. A decision and a build leave the stream types of
-the process as they were. `reset_definitions()` drops the definitions,
+the process as they were: the streams of an interpreter and their types are its
+own. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a

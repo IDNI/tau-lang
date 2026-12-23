@@ -444,8 +444,8 @@ bool is_declared_stream(const std::string& name) {
  * Reading a specification records its streams and their types in the
  * session, where they type every later one. A call that only answers a
  * question (sat, realizable, unsat_core) must not leave them there, and
- * neither must a build that fails: a later specification is free to use the
- * same names with other types. A build that succeeds calls keep().
+ * neither must a build from text, whose interpreter has them for itself: a
+ * later specification is free to use the same names with other types.
  *
  * The type scope of the saved state is keyed by raw trefs, which a sweep of
  * the tree store during the call cannot see (definitions::collect_live_refs

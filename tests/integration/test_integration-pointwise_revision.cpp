@@ -896,33 +896,35 @@ tref once_over_quantifier(tref fm) {
 
 // A quantifier over a past operator, read at the steps before the update:
 // x is one value at every step, so the value of the body is read with x
-// free and bound again. i2 is 1 at step 0 and 0 at step 1 in the first run and
-// 0 at both in the second, so `all x O (i2 = x)` holds at step 1 in the first
-// alone, and `ex x (O (i2 = x) && O (i2 = x'))` alike.
+// free and bound again. i2 is 3 at step 0 in the first run and never in the
+// second, and 3 alone is above 2, so `ex x ((x > 2) && O (i2 = x))` holds at
+// step 1 in the first alone, and `all x ((x !> 2) || O (i2 = x))` alike. A
+// quantifier over `x = 1` would be gone once the formula is built: 1 takes the
+// place of x.
 TEST_CASE("pwr/history: a quantifier over a past operator is read") {
-	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
-	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
-	REQUIRE( one );
+	tref three = tau::get("{ 3 }:bv[2]", parse_bf()).value_or(nullptr);
+	tref zero = tau::get("{ 0 }:bv[2]", parse_bf()).value_or(nullptr);
+	REQUIRE( three );
 	REQUIRE( zero );
 	for (const char* body : {
-		"ex x:bv[1] (O(i2[t]:bv[1] = x) && O(i2[t]:bv[1] = x'))",
-		"all x:bv[1] O(i2[t]:bv[1] = x)" })
-	for (const bool once_one : { true, false }) {
+		"ex x:bv[2] ((x > { 2 }) && O(i2[t]:bv[2] = x))",
+		"all x:bv[2] ((x !> { 2 }) || O(i2[t]:bv[2] = x))" })
+	for (const bool once_three : { true, false }) {
 		const std::string update = std::string(
 			"G((o2[t]:bv[1] = 1) <-> O(") + body + ")).";
 		CAPTURE( update );
-		CAPTURE( once_one );
+		CAPTURE( once_three );
 		auto sample = [&](tref v, int_t pos) -> tref {
 			if (get_var_name<node_t>(v) != "i2") return nullptr;
-			return tau::trim(pos == 0 && once_one ? one : zero);
+			return tau::trim(pos == 0 && once_three ? three : zero);
 		};
 		tref fm = spec_or_fail(update.c_str());
 		fold_run_history<node_t> at_step(0, 2, sample);
 		tref v = at_step.value_at(once_over_quantifier(fm), 1);
 		CHECK( at_step.failure == "" );
 		REQUIRE( v );
-		CHECK( tau::get(v).equals_T() == once_one );
-		CHECK( tau::get(v).equals_F() == !once_one );
+		CHECK( tau::get(v).equals_T() == once_three );
+		CHECK( tau::get(v).equals_F() == !once_three );
 		fold_run_history<node_t> fold(0, 2, sample);
 		CHECK( fold(fm) );
 		CHECK( fold.failure == "" );
@@ -936,9 +938,8 @@ TEST_CASE("pwr/history: a quantifier over a past operator is read") {
 TEST_CASE("pwr/history: an open value that reads a bound variable is "
 	"refused")
 {
-	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[1] ("
-		"O(i2[t]:bv[1] = x') && "
-		"O((i2[t]:bv[1] != x) && G(i3[t]:bv[1] != x)))).");
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[2] ((x > { 1 }) && "
+		"O((i2[t]:bv[2] != x) && G(i3[t]:bv[2] != x)))).");
 	fold_run_history<node_t> fold(0, 2,
 		[](tref, int_t) -> tref { return nullptr; });
 	CHECK_FALSE( fold(fm) );

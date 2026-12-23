@@ -3872,6 +3872,17 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
+// Whether @p n is a command that decides or runs a specification.
+template <NodeType node>
+static bool takes_specification(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::sat_cmd) || t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
+		|| t.is(tau::realizable_cmd) || t.is(tau::unrealizable_cmd)
+		|| t.is(tau::unrealizable_core_cmd) || t.is(tau::explain_cmd)
+		|| t.is(tau::run_cmd) || t.is(tau::ltl_cmd);
+}
+
 // Only a command deciding or running a specification binds time here.
 // A definition or stored expression acquires its scope at the call site.
 template <NodeType node>
@@ -3879,11 +3890,7 @@ trefs input_specifications(tref fm) {
 	using tau = tree<node>;
 	trefs targets;
 	if (!fm) return targets;
-	const trefs cmds = tau::get(fm).select_top(is<node>({
-		tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
-		tau::realizable_cmd, tau::unrealizable_cmd,
-		tau::unrealizable_core_cmd, tau::explain_cmd, tau::run_cmd,
-		tau::ltl_cmd }));
+	const trefs cmds = tau::get(fm).select_top(takes_specification<node>);
 	for (tref cmd : cmds)
 		for (tref arg : tau::get(cmd).children())
 			if (tau::get(arg).is(tau::wff) || tau::get(arg).is(tau::spec))
@@ -8242,18 +8249,80 @@ result<tref> constant_at_step_zero(tref fm) {
 	return r.with_value(s);
 }
 
+// Whether the formula @p n reads a stream at a relative step outside every
+// temporal operator.
+template <NodeType node>
+static bool reads_bare_time(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top_until([](tref v) {
+		return is_child<node, tau::io_var>(v)
+			&& reads_stream_at_relative_time<node>(v); },
+		is_temporal_quantifier<node>) != nullptr;
+}
+
+// @p n with its reads outside every temporal operator at step 0, where such a
+// part of a statement is read. nullptr when one of them would be before step 0.
+template <NodeType node>
+static tref bare_reads_at_zero(tref n) {
+	using tau = tree<node>;
+	bool before = false;
+	auto fixed = [&before](tref v) -> tref {
+		if (!is_child<node, tau::io_var>(v) || is_io_initial<node>(v))
+			return v;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		const int_t j = off.is(tau::shift) ? -get_io_shift<node>(v)
+			: forward_offset<node>(v);
+		if (j < 0) before = true;
+		return j < 0 ? v : io_var_read_at<node>(v, tau::get_integer(j));
+	};
+	auto visit = [](tref v) { return !is_temporal_quantifier<node>(v); };
+	const tref out = pre_order<node>(n).apply_unique_until_change(fixed, visit);
+	return before ? nullptr : out;
+}
+
 // @p fm, a REPL line or a specification, with each formula in it that is no
 // definition read by commute_quantifiers_over_time, a stream that keeps a
 // quantified value in place of the value. Before the start at step 0 and the
 // delay, so that the reads this adds are read as those written. A variable
 // whose type is not inferred yet is not the one its quantifier binds as a tree,
 // so such a formula is left for later.
+//
+// Beside the `G` that keeps it the value is the one of the current step: in
+// `ex v (f(v) = 1 && G (o1[t] = v))` the part f(v) = 1 stands outside every
+// temporal operator, and f(o1[t]) = 1 there would be a bare read of t, which
+// is refused (missing_temp_quants, check_spec_time) though nobody wrote it. A
+// formula of @p at_zero, those a decision or a run takes, is read at step 0,
+// so the value is o1[0] there. Any other formula can come to stand at another
+// step, as an entry of the history under a `G`, so there the quantifier stays.
 template <NodeType node>
-static tref keep_quantified_values(tref fm) {
+static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 	using tau = tree<node>;
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
 	if (!tau::get(fm).find_top(over_time)) return fm;
 	use_hooks_guard<node> hooks_off(false);
+	// @p n with the values kept in each part of it that @p top selects
+	auto keep_parts = [](tref n, auto top, auto keep) {
+		subtree_map<node, tref> m;
+		for (tref p : tau::get(n).select_top(top))
+			if (tref k = keep(p); k != p) m[p] = k;
+		return m.empty() ? n : rewriter::replace<node>(n, m);
+	};
+	auto keep = [](tref n) {
+		return commute_quantifiers_over_time<node>(n, true); };
+	// The rewrite of a formula replaces it wherever it stands in the line: one
+	// that stands in a definition or under another command as well is not
+	// written for step 0.
+	auto starts_at_zero = [&](tref w) {
+		if (!at_zero.contains(w)) return false;
+		const trefs others = tau::get(fm).select_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::rec_relation) || (t.is(tau::cli_command)
+				&& !(t.has_child() && takes_specification<node>(t.first())));
+		});
+		return std::none_of(others.begin(), others.end(), [w](tref o) {
+			return tau::get(o).find_top([w](tref n) {
+				return tau::subtree_equals(n, w); }) != nullptr; });
+	};
 	subtree_map<node, tref> m;
 	for (tref w : tau::get(fm).select_top([](tref n) {
 		return tau::get(n).is(tau::rec_relation)
@@ -8264,8 +8333,19 @@ static tref keep_quantified_values(tref fm) {
 		if (qs.empty() || std::any_of(qs.begin(), qs.end(), [](tref q) {
 			return tau::get(tau::get(q)[0].first()).get_ba_type() == 0; }))
 				continue;
-		if (tref k = commute_quantifiers_over_time<node>(w, true); k != w)
-			m[w] = k;
+		// each outermost quantifier over time or temporal operator by itself
+		const tref k = keep_parts(w, [&](tref n) {
+			return over_time(n) || is_child_temporal_quantifier<node>(n);
+		}, [&](tref n) -> tref {
+			const tref kept = keep(n);
+			// a bare read that was written is refused as before
+			if (!reads_bare_time<node>(kept) || reads_bare_time<node>(n))
+				return kept;
+			if (starts_at_zero(w))
+				if (tref z = bare_reads_at_zero<node>(kept)) return z;
+			return keep_parts(n, is_child_temporal_quantifier<node>, keep);
+		});
+		if (k != w) m[w] = k;
 	}
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
@@ -8425,7 +8505,7 @@ result<tref> shift_forward_references(tref fm) {
 		const std::set<tref> zero = zero_starts(fm, &calls);
 		fm = zero_write_out_calls<node>(fm, zero, calls, stated_of(fm));
 	}
-	fm = keep_quantified_values<node>(fm);
+	fm = keep_quantified_values<node>(fm, zero_starts(fm));
 	// The starred lookbacks of an update, and of the formulas that start at
 	// step 0. Elsewhere one reads as a plain read where its clause starts at
 	// its step all the same, and any other is refused. The constants an

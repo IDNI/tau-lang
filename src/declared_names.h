@@ -20,6 +20,13 @@
  * builtin: the grammar reads `neg(0)` as a term only, and marked it is a call as
  * any other, which can stand for a formula. The same holds for a definition whose
  * name starts like an operator: `Fun(1) = 0` calls Fun where it is defined.
+ *
+ * A variable needs it too. A number stands without braces, so `G2 = x` could be
+ * `G (2 = x)`: an operator with a number right behind it is the variable G2, as
+ * it was when a number needed them, and the operator over a number takes a
+ * space, `G 2 = x`. `G0` and `G1` stay the operator over a truth value of the
+ * algebra. And a name that a quantifier of the text binds is that variable:
+ * `ex Gun Gun = 1` speaks of Gun (@ref mark_variables).
  */
 
 #ifndef __IDNI__TAU__DECLARED_NAMES_H__
@@ -59,7 +66,8 @@ inline constexpr std::array<std::string_view, 13> value_operations{
 	"round", "copysign", "bits", "frombits"
 };
 /// The letters all those words start with, and the mark of each, in one order. The
-/// marks are the terminals of the last two rules of parser/tau.tgf.
+/// marks are the terminals of the rules for io_var_name and sym, and but for F and
+/// T of those for var_name, near the end of parser/tau.tgf.
 inline constexpr std::string_view letters = "FGHOSTUWRashourwtnfcb";
 inline constexpr std::string_view marks =
 	"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16"
@@ -234,6 +242,162 @@ inline void mark_type_colons(const std::string& written, std::string& out,
 	}
 }
 
+namespace declared_names_detail {
+
+/// Whether @p s is a number that stands without braces: 0 and 1 alone are the
+/// bottom and the top of an algebra, which an operator took before as well.
+inline bool is_bare_number(std::string_view s) {
+	return !s.empty() && s != "0" && s != "1"
+		&& std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+/// The names that the quantifiers of @p text bind, `x` and `Gun` in
+/// `ex x:bv[8], Gun x = Gun`. @p text is one of outside_constants.
+inline declared_name_set bound_names_in(const std::string& text) {
+	declared_name_set out;
+	size_t at = 0;
+	auto skip_space = [&] {
+		while (at < text.size() && is_space(text[at])) ++at; };
+	auto word = [&] {
+		const size_t from = at;
+		while (at < text.size() && in_word(text[at])) ++at;
+		return std::string_view(text).substr(from, at - from);
+	};
+	while (at < text.size()) {
+		if (!in_word(text[at])) { ++at; continue; }
+		const std::string_view w = word();
+		if (w != "ex" && w != "all" && w != "fex" && w != "fall") continue;
+		for (bool more = true; more; ) {
+			skip_space();
+			const size_t from = at;
+			const std::string_view name = word();
+			if (name.empty()) break;
+			// `ex ex x`: the second word is a quantifier again
+			if (name == "ex" || name == "all" || name == "fex"
+				|| name == "fall") { at = from; break; }
+			out.emplace(name);
+			const size_t after = at;
+			skip_space();
+			if (at < text.size() && text[at] == ':') {
+				++at;
+				skip_space();
+				word();
+				skip_space();
+				// `bv[8]`, `bf<sbf>`, `bf[2]<sbf>`
+				for (const auto [open, close] : { std::pair{ '[', ']' },
+					std::pair{ '<', '>' } })
+				{
+					if (at >= text.size() || text[at] != open) continue;
+					const size_t end = text.find(close, at);
+					at = end == text.npos ? text.size() : end + 1;
+					skip_space();
+				}
+			}
+			more = at < text.size() && text[at] == ',';
+			if (more) ++at;
+			else at = after;
+		}
+	}
+	return out;
+}
+
+/// Whether the bracket that opens at @p open holds a replacement, as in
+/// `subst G2 = x [G2 = x / T]`, and no step and no time constraint.
+inline bool opens_replacement(const std::string& text, size_t open) {
+	size_t depth = 0;
+	for (size_t i = open; i < text.size(); ++i) {
+		if (text[i] == '[') ++depth;
+		else if (text[i] == ']') { if (--depth == 0) return false; }
+		else if (text[i] == '/' && depth == 1) return true;
+	}
+	return false;
+}
+
+/// Whether the ':' at @p colon stands in an uninterpreted constant whose name
+/// ends at @p right, `<: G2>` or `<a : G2>`.
+inline bool in_constant_name(const std::string& text, size_t colon, size_t right) {
+	if (right >= text.size() || text[right] != '>') return false;
+	size_t at = colon;
+	while (at > 0 && is_space(text[at - 1])) --at;
+	while (at > 0 && in_word(text[at - 1])) --at;
+	while (at > 0 && is_space(text[at - 1])) --at;
+	return at > 0 && text[at - 1] == '<';
+}
+
+} // namespace declared_names_detail
+
+/// Puts a mark into @p out, a copy of @p written with other marks, for the first
+/// letter of each variable that the grammar would read as an operator: a name
+/// that a quantifier of the text binds, and an operator with a number right
+/// behind it where the number would start a comparison, `G2 = x` and
+/// `historically12:bv[8] < x`. As in mark_declared_names, a word that is no such
+/// name is read as operators and one where it can be, `GG2 = 1` as `G G2 = 1`.
+/// With whole words for names the grammar takes a mark inside a word for a letter
+/// where a term stands, so `x = HO2` has the one variable HO2.
+/// A name of another kind has no mark: one of a stream or a call, which `[` or
+/// `(` follows, of a type, of a constant `<:G2>`, of a member or of a step.
+inline void mark_variables(const std::string& written, std::string& out) {
+	using namespace declared_names_detail;
+	const std::string text = outside_constants(written);
+	const declared_name_set bound = bound_names_in(text);
+	auto starts_variable = [](char c) { // no variable starts with F or T
+		return c != 'F' && c != 'T'; };
+	const bool conditional = text.find('?') != text.npos;
+	bool quoted = false;
+	std::string_view before; // the word before
+	for (size_t from = 0, end = 0; from < text.size(); from = end) {
+		if (!in_word(text[from])) {
+			if (text[from] == '"') quoted = !quoted;
+			end = from + 1;
+			continue;
+		}
+		for (end = from; end < text.size() && in_word(text[end]); ) ++end;
+		const std::string_view previous = std::exchange(before,
+			std::string_view(text).substr(from, end - from));
+		if (quoted || previous == "type") continue;
+		size_t left = from;
+		while (left > 0 && is_space(text[left - 1])) --left;
+		const char ahead = left ? text[left - 1] : '\0';
+		// `x:G2` and `<:G2>`, but the last part of a conditional in
+		// `a ? b : G2 = 1` and `a ? b: G2 = 1`
+		const bool names_type = ahead == ':' && (!conditional
+			|| (left == from && left > 1 && !is_space(text[left - 2])));
+		if (names_type || ahead == '<'
+			|| (ahead == '[' && !opens_replacement(text, left - 1))
+			|| (left == from && (ahead == '.' || ahead == '$'))) continue;
+		if (end < text.size() && (text[end] == '[' || text[end] == '('))
+			continue;
+		size_t right = end; // past a comment too
+		while (right < text.size()
+			&& (is_space(text[right]) || text[right] == '~')) ++right;
+		// the type of a declaration, `p : H2 := in console`, beside a conditional
+		if (text.compare(right, 2, ":=") == 0
+			|| (ahead == ':' && in_constant_name(text, left - 1, right)))
+				continue;
+		const bool compared = right < text.size()
+			&& std::string_view("'=!<>+-*/%|^&:").contains(text[right]);
+		for (size_t at = from; at < end; ) {
+			const std::string_view name(text.data() + at, end - at);
+			const size_t length = operator_prefix(name);
+			if (!length) {
+				// a variable of one letter and its number: `aG2` is `a G2`
+				for (++at; at < end && std::isdigit(
+					static_cast<unsigned char>(text[at])); ) ++at;
+				continue;
+			}
+			if (starts_variable(name[0]) && length < name.size()
+				&& (bound.contains(name) || (compared
+					&& is_bare_number(name.substr(length)))))
+			{
+				if (out[at] == text[at])
+					out[at] = marks[letters.find(text[at])];
+				break;
+			}
+			at += length;
+		}
+	}
+}
+
 /// The definitions of a text or a session, by name and number of arguments.
 using definition_names = std::set<std::pair<std::string, size_t>>;
 
@@ -359,8 +523,9 @@ struct names_before {
  * @brief @p text with a mark for the first letter of each declared stream's name
  * that starts like an operator (@ref mark_declared_names) and of each call of a
  * definition that has the name of a value operation, and for the '.' of each
- * number (@ref mark_decimal_points) and the ':' of a type in a conditional
- * (@ref mark_type_colons).
+ * number (@ref mark_decimal_points), the ':' of a type in a conditional
+ * (@ref mark_type_colons) and the variables that start like an operator
+ * (@ref mark_variables).
  * @param text The text to parse.
  * @param declared Whether a stream is declared before @p text.
  * @param before What else the text can name.
@@ -374,6 +539,7 @@ inline std::string mark_names(const std::string& text,
 		return before.streams.contains(name) || declared(name); });
 	mark_decimal_points(text, out);
 	mark_type_colons(text, out, before.types);
+	mark_variables(text, out);
 	const definition_names here = value_definitions_in(text);
 	if (here.empty() && before.definitions.empty()) return out;
 	calls_read_otherwise(text, [&](size_t at, std::string_view name,
@@ -394,6 +560,41 @@ inline std::string unmarked(std::string text) {
 		else if (c == decimal_point) c = '.';
 		else if (c == type_colon) c = ':';
 	return text;
+}
+
+/// @p msg, the parser's report of an error at byte @p loc of a marked text, as it
+/// is for @p written, the text without the marks. The parser quotes the character
+/// it stopped at, escaped when it does not print, and ends its excerpt with it. A
+/// mark there is the letter it stands for, and what stands for a character that is
+/// a mark is that character again: a Ctrl-V typed is reported as '\x16'.
+inline std::string unmarked_error(const std::string& msg,
+	const std::string& written, size_t loc)
+{
+	using namespace declared_names_detail;
+	std::string out = unmarked(msg);
+	if (loc >= written.size()) return out;
+	auto quoted = [](char c) -> std::string {
+		if (c == '\a') return "'\\a'";
+		if (c == '\b') return "'\\b'";
+		const unsigned char u = static_cast<unsigned char>(c);
+		if (u >= 0x20 && u != 0x7f) return { '\'', c, '\'' };
+		constexpr std::string_view hex = "0123456789abcdef";
+		return { '\'', '\\', 'x', hex[u >> 4], hex[u & 15], '\'' };
+	};
+	const std::string lead = "Unexpected ";
+	const size_t at = msg.find(lead);
+	if (at == msg.npos) return out;
+	std::string put(marks);
+	put += { decimal_point, type_colon, foreign };
+	for (char m : put) {
+		// before the quote no character changes its place
+		const std::string mark = quoted(m);
+		if (out.compare(at + lead.size(), mark.size(), mark) != 0) continue;
+		out.replace(at + lead.size(), mark.size(), quoted(written[loc]));
+		break;
+	}
+	if (out.back() == foreign) out.back() = written[loc];
+	return out;
 }
 
 } // namespace idni::tau_lang

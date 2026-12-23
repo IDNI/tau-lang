@@ -384,3 +384,65 @@ add_repl_test(quantifier_under_temporal-value_runs
 	"run 3 steps (ex x:sbf G(o1[t]:sbf = x)) && o1[0]:sbf = 1"
 	"o1\\[2\\] := 1" NO_TRACE
 	FAIL_REGEX "o1\\[[012]\\] := 0|could not be decided|must be scoped|Error" TIMEOUT 60)
+
+#
+# The value also stands beside the operator that keeps it, outside every temporal
+# operator: a statement is read at step 0, so it is the value there. The read is
+# none the user wrote, and is not refused as one without a step.
+#
+value_test(beside "realizable ex x:sbf (x != 0 && G(o1[t]:sbf = x))" T)
+value_test(beside_never_the_other
+	"realizable ex x:sbf (x != 0 && G(o1[t]:sbf = x) && F(o1[t]:sbf = 0))" F)
+value_test(beside_input "realizable ex x:sbf (x != 0 && G(i1[t]:sbf = x))" F)
+value_test(beside_all "realizable all x:sbf (x = 0 || F(o1[t]:sbf != x))" T)
+value_test(beside_all_constant
+	"sat (all x:sbf (x = 0 || F(o1[t]:sbf != x))) && G(o1[t]:sbf = 1)" F)
+value_test(beside_term
+	"realizable ex x:bv[1] (x + {1}:bv[1] = {1}:bv[1] && G(o1[t]:bv[1] = x))" T
+	REQUIRES bv)
+# 2^64 values are not listed here either.
+value_test(beside_wide
+	"sat ex x:bv[64] (x != {1}:bv[64] && G(o1[t]:bv[64] = x))" T REQUIRES bv)
+value_test(beside_a_read_back
+	"realizable (ex x:bv[1] (x != 0 && G(o1[t]:bv[1] = x))) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])" T
+	REQUIRES bv)
+# A bare read that is written stays refused.
+add_repl_test(quantifier_under_temporal-bare_read_beside_a_kept_value
+	"realizable ex x:bv[1] (x != 0 && o2[t]:bv[1] = 0 && G(o1[t]:bv[1] = x))"
+	"Time t occurs outside a temporal operator|must be scoped"
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" REQUIRES bv)
+# Calls of definitions with a parameter, a function and a predicate.
+set(_call_error
+	"%[0-9]+: F|too open|must be scoped|could not be decided|UNKNOWN|Error")
+add_multiline_repl_test(quantifier_under_temporal-beside_a_function_call
+	"%[0-9]+: T[\r\n]"
+	"f(x:bv[1]):bv[1] := x + {1}:bv[1]"
+	"realizable ex v:bv[1] (f(v) = {1}:bv[1] && (G o1[t]:bv[1] = v))"
+	FAIL_REGEX "${_call_error}" TIMEOUT 60 REQUIRES bv)
+add_multiline_repl_test(quantifier_under_temporal-beside_a_function_call_run
+	"o1\\[1\\] := 0"
+	"f(x:bv[1]):bv[1] := x + {1}:bv[1]"
+	"run 2 steps ex v:bv[1] (f(v) = {1}:bv[1] && (G o1[t]:bv[1] = v))"
+	FAIL_REGEX "o1\\[[01]\\] := \\{? ?1|too open|must be scoped|Error"
+	TIMEOUT 60 REQUIRES bv)
+add_multiline_repl_test(quantifier_under_temporal-kept_by_a_predicate_call
+	"%[0-9]+: T[\r\n]"
+	"p(x:bv[1]) := G o1[t]:bv[1] = x"
+	"realizable ex v:bv[1] (v != 0 && p(v))"
+	FAIL_REGEX "${_call_error}" TIMEOUT 60 REQUIRES bv)
+add_multiline_repl_test(quantifier_under_temporal-beside_in_a_definition
+	"%[0-9]+: T[\r\n]"
+	"p() := ex v:bv[1] (v != 0 && (G o1[t]:bv[1] = v))"
+	"realizable p()"
+	FAIL_REGEX "${_call_error}" TIMEOUT 60 REQUIRES bv)
+# A normal form can come to stand under a G, so no step is written into it, also
+# where a command on the same line decides the same formula.
+set(_beside "ex x:bv[1] (x != 0 && G(o1[t]:bv[1] = x))")
+add_repl_test(quantifier_under_temporal-beside_normal_form
+	"normalize ${_beside}"
+	"%1: always o1\\[t\\]:bv\\[1\\] = 1[\r\n]"
+	NO_TRACE FAIL_REGEX "o1\\[0\\]|must be scoped|Error" REQUIRES bv)
+add_repl_test(quantifier_under_temporal-beside_normal_form_after_a_verdict
+	"realizable ${_beside}. normalize ${_beside}"
+	"%2: always o1\\[t\\]:bv\\[1\\] = 1[\r\n]"
+	NO_TRACE FAIL_REGEX "o1\\[0\\]|must be scoped|Error" REQUIRES bv)

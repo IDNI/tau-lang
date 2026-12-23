@@ -397,7 +397,8 @@ TEST_SUITE("the result of an update") {
 				CHECK(lost[k].where.empty());
 				continue;
 			}
-			// where a rule is broken can depend on the step before
+			// a condition can read the step before: asked where there
+			// is one
 			auto same = tau_api::valid("always ([t > 0] -> (((" + lost[k].where
 				+ ") && (" + losses[k].where + ")) || (!(" + lost[k].where
 				+ ") && !(" + losses[k].where + "))))");
@@ -443,15 +444,13 @@ TEST_SUITE("the result of an update") {
 
 	TEST_CASE("preview tells which goal an update would end") {
 		tau_api::reset_definitions();
-		// o1 can be neither 0 nor 1 where i1 is 0, so the goal can be met
-		// whatever i1 is
 		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
-			"o1[t]:sbf != 1)) && (sometimes o1[t+1]:sbf != 0).");
+			"o2[t]:sbf = 0)) && (sometimes o1[t+1]:sbf = 1).");
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
 			{ { 0, true, "sometimes", "" } });
 		// a statement beside the goal is broken at a step
-		check_preview(built.value(), "always o1[t]:sbf = 1", applied(0),
+		check_preview(built.value(), "always o2[t]:sbf = 1", applied(0),
 			{ { 0, true, "always", "i1[t]:sbf = 0" } });
 	}
 

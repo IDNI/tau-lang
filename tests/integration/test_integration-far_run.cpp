@@ -504,31 +504,28 @@ TEST_SUITE("far fixed steps: the run side") {
 		using values = std::map<std::string, std::vector<int>>;
 		struct subject {
 			const char* spec;
-			// whether i1 can change a value from step t on, after the
-			// values before it: 1 | i1 is 1
-			bool (*asked)(const values&, size_t t);
+			size_t first_asked;
+			// the output that keeps its 1 whatever the input is, so that
+			// the input is not asked for once it is 1; none for nullptr
+			const char* settled;
 			// whether the values of a run up to step t keep the spec at t
 			bool (*kept)(const values&, size_t t);
 		};
 		const subject subjects[] = {
-			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).",
-				[](const values&, size_t t) { return t >= 8; },
+			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).", 8,
+				nullptr,
 				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t] == v.at("i1")[t - 1];
 				} },
 			{ "always ([t > 8] -> o1[t]:bv[1] = "
-				"(o1[t-1]:bv[1] | i1[t]:bv[1])).",
-				[](const values& v, size_t t) {
-					return t >= 9 && !v.at("o1")[t - 1]; },
+				"(o1[t-1]:bv[1] | i1[t]:bv[1])).", 9, "o1",
 				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t]
 						== (v.at("o1")[t - 1] | v.at("i1")[t]);
 				} },
 			{ "always (([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | "
 				"i1[t]:bv[1])) && ([t > 8] -> o1[t]:bv[1] = "
-				"o2[t-1]:bv[1])).",
-				[](const values& v, size_t t) {
-					return t >= 1 && !v.at("o2")[t - 1]; },
+				"o2[t-1]:bv[1])).", 1, "o2",
 				[](const values& v, size_t t) {
 					return (t == 0 || v.at("o2")[t]
 							== (v.at("o2")[t - 1] | v.at("i1")[t]))
@@ -549,7 +546,10 @@ TEST_SUITE("far fixed steps: the run side") {
 				v["i1"].push_back(given);
 				auto asked = tau_api::get_inputs_for_step(i);
 				REQUIRE( asked.has_value() );
-				CHECK( !asked.value().empty() == s.asked(v, t) );
+				const bool settled = s.settled && t > 0
+					&& v.at(s.settled)[t - 1] == 1;
+				CHECK( !asked.value().empty()
+					== (t >= s.first_asked && !settled) );
 				std::map<std::string, std::string> in;
 				if (!asked.value().empty())
 					in["i1"] = std::to_string(given);
@@ -843,9 +843,14 @@ TEST_SUITE("a part asked at each step alone") {
 	TEST_CASE("a reset plays the same run again") {
 		own_step_hooks h(true);
 		io_context<node_t> ctx;
-		auto built = interpreter<node_t>::make_interpreter(spec_or_fail(
-			(toggles + "(always ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1]))."
-				).c_str()), ctx);
+		// started at step 0, as a command starts it: as the text stands the
+		// part starts at its look back, and o9 is free at the steps 1 to 4
+		auto started = start_at_step_zero<node_t>(spec_or_fail((toggles
+			+ "(always ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1]))."
+				).c_str()));
+		REQUIRE( started.has_value() );
+		auto built = interpreter<node_t>::make_interpreter(
+			started.value(), ctx);
 		REQUIRE( built.has_value() );
 		CHECK( own_step_built > 0 );
 		auto& i = built.value();
