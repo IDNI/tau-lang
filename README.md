@@ -6490,7 +6490,9 @@ goals), `b` and `u` the `always` bodies of the revised part and of the update; o
 is refuted does the update alone follow, with a warning that the revision is unrealizable. The
 operator is built for every clause of `update` the revision is made by, the later ones the game
 reaches when it refutes every candidate of the earlier ones included, whenever both `always` bodies
-are step formulas (no temporal operator inside them). An operator that cannot be built (its
+are step formulas (no temporal operator inside them). Where the running part holds a choice between
+statements, as an earlier union leaves one, the operator keeps the choice as it is, then takes `b` with
+one side of it after the other, and last gives the choice up. An operator that cannot be built (its
 normalization fails) is no candidate: the report says why, and the other candidates are still
 decided. Nor is it refuted, so the revision is undecided: the update alone, which drops the running
 part at every step, is not played (neither last nor as the revision where the update has no solution

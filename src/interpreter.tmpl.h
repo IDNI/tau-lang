@@ -12836,75 +12836,119 @@ result<typename interpreter<node>::update_plan>
 	// update where the running part solves", decided as a whole, is the
 	// update alone or one the inputs must keep, never a revision played
 	// before the operator.
+	// Where the running part holds a choice between statements, as a union leaves
+	// one, the choice is asked like the goals: with them, or given up with them.
+	// Before it is given up, each side of it is revised as a rule of its own, since
+	// a program of the revised choice keeps to one side: one that the update goes
+	// against at one step gives way there alone. Not the alternatives left of a
+	// part, of which a step plays the first that solves.
 	auto operator_candidates = [&](tref clause)
 		-> result<std::vector<candidate>>
 	{
 		result<std::vector<candidate>> r;
 		std::vector<candidate> chis;
-		trefs p_alws, p_sts, u_alws, u_sts;
-		// a choice of the running part is asked like its goals: with
-		// them, or given up with them
+		trefs p_alws, p_sts, p_choices, u_alws, u_sts;
 		const bool of_statements = clause
-			&& statements(revised_part, p_alws, p_sts, &p_sts)
+			&& statements(revised_part, p_alws, p_sts, &p_choices)
 			&& statements(clause, u_alws, u_sts)
-			&& !p_alws.empty() && !u_alws.empty();
+			&& !(p_alws.empty() && p_choices.empty()) && !u_alws.empty();
 		if (!of_statements) {
 			LOG_DEBUG << "The running part or the update clause is no "
 				"conjunction of always and sometimes statements: the "
 				"revision is the temporal procedure's";
 			return r.with_value(std::move(chis));
 		}
-		trefs pb, ub;
-		for (tref a : p_alws) pb.push_back(tau::trim2(a));
+		trefs ub;
 		for (tref a : u_alws) ub.push_back(tau::trim2(a));
-		// the operator binds the outputs of one step: a body that
-		// nests a temporal operator reads other steps through it
-		if (std::ranges::any_of(pb, goal_body_nests_temporal<node>)
-			|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+		const tref u_body = build_wff_and<node>(ub);
+		// The operator of the always statements @p alws, its goals the
+		// update's, with the running goals @p goals the update does not
+		// issue itself and, as the next candidate, without them.
+		using revised_t = std::pair<tref, tref>;
+		auto revise = [&](const trefs& alws, const trefs& goals)
+			-> result<revised_t>
 		{
-			LOG_DEBUG << "An always body nests a temporal operator: the "
-				"revision is the temporal procedure's";
-			return r.with_value(std::move(chis));
+			result<revised_t> r;
+			const revised_t no_operator{ nullptr, nullptr };
+			trefs pb;
+			for (tref a : alws) pb.push_back(tau::trim2(a));
+			// the operator binds the outputs of one step: a body that
+			// nests a temporal operator reads other steps through it
+			if (pb.empty()
+				|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
+				|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+			{
+				LOG_DEBUG << "No always body, or one that nests a temporal "
+					"operator: the revision is the temporal procedure's";
+				return r.with_value(no_operator);
+			}
+			auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb),
+				u_body, time_point);
+			tref chi_body = nullptr;
+			if (chi_r.has_value()) {
+				auto body_r = normalize_non_temp<node>(chi_r.value());
+				if (body_r.has_value()) chi_body = body_r.value();
+				r.append(std::move(body_r).report());
+			}
+			r.append(std::move(chi_r).report());
+			if (!chi_body) {
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::solver_error,
+					"the revision of the running specification by the "
+					"update could not be built",
+					{{label::value, truncate_for_message(
+						hidden_free_text<node>(clause))}});
+			}
+			if (tau::get(chi_body).equals_F())
+				return r.with_value(no_operator);
+			trefs running_goals;
+			for (tref st : goals)
+				if (std::ranges::find(u_sts, st) == u_sts.end())
+					running_goals.push_back(st);
+			tref with_update_goals = build_wff_and<node>(
+				build_wff_always<node>(chi_body),
+				build_wff_and<node>(u_sts));
+			return r.with_value(revised_t{ running_goals.empty() ? nullptr
+				: with_kept(build_wff_and<node>(with_update_goals,
+					build_wff_and<node>(running_goals))),
+				with_kept(with_update_goals) });
+		};
+		auto add = [&](tref fm) {
+			if (fm && seen.insert(fm).second)
+				chis.push_back({ fm, nullptr, false, {}, {}, true });
+		};
+		trefs goals = p_sts;
+		goals.insert(goals.end(), p_choices.begin(), p_choices.end());
+		TAU_TRY(const revised_t rules, revise(p_alws, goals));
+		add(rules.first);
+		if (!alternatives_left && !p_choices.empty()) {
+			// the running part with a side of each choice, the first
+			// sides first
+			std::vector<std::pair<trefs, trefs>> parts{ { p_alws, p_sts } };
+			for (tref choice : p_choices) {
+				std::vector<std::pair<trefs, trefs>> next;
+				for (const auto& [alws, sts] : parts)
+					for (tref side : expression_paths<node>(choice)) {
+						auto with = std::make_pair(alws, sts);
+						if (next.size() < 8 && statements(side,
+							with.first, with.second))
+								next.push_back(std::move(with));
+					}
+				parts = std::move(next);
+			}
+			for (const auto& [alws, sts] : parts) {
+				auto side = revise(alws, sts);
+				if (side.has_value()) {
+					add(side.value().first);
+					add(side.value().second);
+				}
+				report rep = std::move(side).report();
+				rep.demote_errors_to_warnings();
+				r.append(std::move(rep));
+			}
 		}
-		tref u_body = build_wff_and<node>(ub);
-		auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb), u_body,
-			time_point);
-		tref chi_body = nullptr;
-		if (chi_r.has_value()) {
-			auto body_r = normalize_non_temp<node>(chi_r.value());
-			if (body_r.has_value()) chi_body = body_r.value();
-			r.append(std::move(body_r).report());
-		}
-		r.append(std::move(chi_r).report());
-		if (!chi_body) {
-			demote_errors_with_code(r.report(), code::unsat);
-			if (r.has_error()) return r;
-			return r.with_error(code::solver_error,
-				"the revision of the running specification by the "
-				"update could not be built",
-				{{label::value, truncate_for_message(
-					hidden_free_text<node>(clause))}});
-		}
-		if (tau::get(chi_body).equals_F())
-			return r.with_value(std::move(chis));
-		// the update's goals, and the running goals the update does
-		// not issue itself
-		trefs running_goals;
-		for (tref st : p_sts)
-			if (std::ranges::find(u_sts, st) == u_sts.end())
-				running_goals.push_back(st);
-		tref with_update_goals = build_wff_and<node>(
-			build_wff_always<node>(chi_body),
-			build_wff_and<node>(u_sts));
-		if (!running_goals.empty()) {
-			tref all = with_kept(build_wff_and<node>(with_update_goals,
-				build_wff_and<node>(running_goals)));
-			if (seen.insert(all).second)
-				chis.push_back({ all, nullptr, false, {}, {}, true });
-		}
-		tref own = with_kept(with_update_goals);
-		if (seen.insert(own).second)
-			chis.push_back({ own, nullptr, false, {}, {}, true });
+		add(rules.second);
 		return r.with_value(std::move(chis));
 	};
 	// Puts @p chis, the operator candidates of the update clause @p clause,

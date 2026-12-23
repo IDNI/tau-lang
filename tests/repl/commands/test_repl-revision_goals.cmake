@@ -810,3 +810,20 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t]:${_type} = 0) && G(o8[t]:${_type} = 1) && G(o9[t]:${_type} = i5[t]:${_type})\\nG(o8[t]:${_type} = o8[t-1]:${_type}') && G([t = 2] -> o8[t]:${_type} = 0)\\n1\\n{ G(o2[t]:${_type} = 1) }:tau | { G(o8[t+1]:${_type} = i5[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# A union, then an update that goes against both of its sides at one step. A program of
+# the union keeps to a side, and gives way there alone: i2 is 1, so both sides ask o3 = 1
+# at every step from step 2 on, and the update asks o3 = 0 at step 4.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_union "{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 1) }:tau | { G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}) }:tau")
+	_union_in_both_orders(revision_goals-an_update_against_both_sides_at_one_step_${_name}
+		"o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n.*o3\\[4\\] *:= [0F]\n.*o3\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\nG([t = 1] -> o3[t]:${_type} = 0)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	# the update a union itself, whose other side is about o2, 1 so far and 1 with it
+	_union_in_both_orders(revision_goals-a_union_after_a_union_leaves_it_after_one_step_${_name}
+		"o3\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o2\\[5\\] *:= [1T]\n.*o3\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 1) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\n{ G([t = 1] -> o3[t]:${_type} = 0) }:tau | { G(o2[t]:${_type} = i2[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
