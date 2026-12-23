@@ -13377,6 +13377,9 @@ result<typename interpreter<node>::update_plan>
 		};
 		// the outputs of the parts the update replaces as a whole
 		std::set<std::string> replaced;
+		// the outputs of the parts it writes anew, whose texts say no more
+		// what is asked of steps that are over
+		std::set<std::string> asked_from_now_on;
 		bool update_valid = true;
 		// Whether the clause rebuilds a part (a revision, a merge) or
 		// adds one. When it does neither, every part stays as it was,
@@ -13525,6 +13528,13 @@ result<typename interpreter<node>::update_plan>
 						revision.size() != previous.size(),
 						/* keeps_the_rest */ false,
 						std::move(by_rule) });
+					if (std::ranges::all_of(revision, [&](const htref& alt) {
+						return tau::subtree_equals(alt->get(),
+							pwr_without_past_constraints<node>(
+								alt->get(), (int_t)time_point)); }))
+							asked_from_now_on.insert(
+								outputs_before.begin(),
+								outputs_before.end());
 					current_spec[i].first =
 						std::move(revision);
 					need_recompute = true;
@@ -13730,10 +13740,20 @@ result<typename interpreter<node>::update_plan>
 				false, true);
 			// A rule goes with its part, and one the update repeats is
 			// asked with the update.
+			// The rules of a part say what its text says: a run that starts
+			// again (reset) plays both from step 0 on, and a rule that began
+			// later there than the text has it would ask something else.
 			for (pwr_written_rules& w : plan.written_rules) {
+				for (htref& rule : w.rules)
+					if (std::ranges::any_of(output_names_of<node>(
+						rule->get()), [&](const std::string& n) {
+							return asked_from_now_on.contains(n); }))
+						rule = tau::geth(pwr_asked_from<node>(
+							rule->get(), (int_t)time_point));
 				const size_t gone = std::erase_if(w.rules,
 					[&](const htref& rule) {
-					return std::ranges::any_of(output_names_of<node>(
+					return tau::get(rule->get()).equals_T()
+						|| std::ranges::any_of(output_names_of<node>(
 						rule->get()), [&](const std::string& n) {
 							return replaced.contains(n); })
 						|| std::ranges::any_of(newest.rules,

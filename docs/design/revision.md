@@ -104,7 +104,9 @@ is dropped only when the entries before it have a solution whatever the steps be
 on, but its text kept the entries apart, and a rule for one step sent again and again more
 than doubled the specification each time. Before a revision each comparison of the clock
 with an earlier step is replaced by its value (`pwr_without_past_constraints`), and
-entries that then read the same are one.
+entries that then read the same are one. The rules of the part as they were written are
+changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
+left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
 **Rules that give outputs their values are kept as rules** (`plan_by_rules_`,
 `output_rules.h`). Let the body `B` of a part have an answer after every past and for every
