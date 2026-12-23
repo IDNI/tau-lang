@@ -590,6 +590,37 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(os.str(), "t.from_start = true;"));
 	}
 
+	TEST_CASE("build_program_desc: a value is held only where no atom of the view leaves a choice") {
+		struct { const char* spec; bool held; } cases[] = {
+			{ "(always o1[t]:bv[8] = {5}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", true },
+			// any value whose bits 2 and 3 are 1 and 0
+			{ "(always o1[t]:bv[8] & {12}:bv[8] = {4}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", false },
+			// o2 has one value, and o1 is solved together with it
+			{ "(always o1[t]:bv[8] != i1[t]:bv[8]) "
+				"&& (always o2[t]:bv[8] = {5}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", false } };
+		for (const auto& c : cases) {
+			CAPTURE(c.spec);
+			tref fm = parse_like_compile_spec(c.spec);
+			REQUIRE(fm != nullptr);
+			std::shared_ptr<data_game_strategy<node_t>> data;
+			auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
+			REQUIRE(full.has_value());
+			REQUIRE(data != nullptr);
+			REQUIRE(data->view != nullptr);
+			auto d = build_program_desc<node_t>(*data->view, "choice");
+			REQUIRE(d.has_value());
+			for (const auto& f : d->outputs)
+				CHECK((f.kind == field_kind::witness_template) != c.held);
+			for (const auto& es : d->edges) for (const auto& e : es) {
+				CHECK(e.witness_ctors.empty() != c.held);
+				CHECK(e.witness_template_props.empty() == c.held);
+			}
+		}
+	}
+
 	// ── a strategy whose atoms read earlier outputs ───────────────────────
 
 	TEST_CASE("build_program_desc: atoms over earlier outputs play the data game's Mealy view") {

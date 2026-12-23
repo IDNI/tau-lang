@@ -140,6 +140,23 @@ add_compile_same_test(compile_types-tau_tuple_member_sometimes
 	"type P = {a: bv[8], b: sbf}. o:P := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always o[t].a = 1)) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "{always o[t].b = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
 
+# the input this is the specification, which a table does not have. A program
+# that never makes o3 1 does not meet it, so it is not 1.
+add_compile_same_test(compile_types-tau_this_sometimes
+	"(always ((this[t]:tau = 1 -> o4[t]:bv[1] = 1) && (this[t]:tau != 1 -> o4[t]:bv[1] = 0))) && (sometimes o3[t]:bv[1] = 1)."
+	EXPECT "o4[0] := 0~o4[1] := 0~o4[2] := 0" KIND SOLVING)
+
+# what several outputs leave open is chosen for all of them together
+add_compile_same_test(compile_types-choices_of_two_outputs_sometimes
+	"(always o1[t]:sbf != i1[t]:sbf) && (always o2[t]:bv[64] & {12}:bv[64] = {4}:bv[64]) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "0~1~0" KIND TABLE)
+# 5 has the bits 0100 under the mask 1100, as the preferred value has to
+add_compile_same_test(compile_types-preferred_output_sometimes
+	"(always o1[t]:bv[64] & {12}:bv[64] = {4}:bv[64]) && (sometimes o3[t]:bv[1] = 1)."
+	EXPECT "o1[0] := 5~o1[1] := 5~o1[2] := 5" KIND TABLE)
+set_property(TEST test_repl-compile_types-preferred_output_sometimes
+	APPEND PROPERTY ENVIRONMENT "TAU_OUTPUT_PREFER=o1=5")
+
 # functions, definitions, tuples, two types at once
 # f(1) = 1 makes f(x) at least x, so f(x) = 0 only for x = 0
 add_compile_same_test(compile_types-function_quantifier
@@ -227,6 +244,18 @@ add_compile_same_test(compile_types-missing_file
 add_compile_same_test(compile_types-missing_file_sometimes
 	"i1:bv[1] := in file(\"missing.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
 	KIND TABLE ERROR "failed to open file (name=missing.in)")
+# i100 constrains nothing that is left open, and its file is opened all the same
+add_compile_same_test(compile_types-missing_file_of_an_unread_input_sometimes
+	"i100:bv[8] := in file(\"missing.in\"). (always (i100[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {3}:bv[8] || o1[t]:bv[8] = {4}:bv[8])) && (always o1[t]:bv[8] = {3}:bv[8]) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "1" KIND TABLE ERROR "failed to open file (name=missing.in)")
+# without the file its name widens the prompts
+add_compile_same_test(compile_types-unread_input_sometimes
+	"(always (i100[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {3}:bv[8] || o1[t]:bv[8] = {4}:bv[8])) && (always o1[t]:bv[8] = {3}:bv[8]) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "1~0" EXPECT "o1[0] := 3~o4[0] := 1~o4[1] := 0" KIND TABLE)
+# a tuple that constrains nothing is printed as one all the same
+add_compile_same_test(compile_types-unread_tuple_sometimes
+	"type P = {a: bv[8], b: bv[8]}. o:P := out console. (always (o[t].a <= {255}:bv[8] && o[t].b <= {255}:bv[8])) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "1~0" EXPECT "o4[0] := 1~o4[1] := 0" KIND TABLE)
 # The value of i1 is that of o1, and at a step without it o2 is left open.
 add_compile_same_test(compile_types-parts_of_two_outputs_sometimes
 	"(always (o1[t]:bv[1] = i1[t]:bv[1] && (i1[t]:bv[1] = 0 || o2[t]:bv[1] = 1))) && (sometimes o3[t]:bv[1] = 1)."

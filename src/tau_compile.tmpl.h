@@ -702,15 +702,19 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			|| !compiled.universe_inputs.empty();
 		fm = resolve_io_vars<Node>(gctx, compiled.formula);
 	}
-	// the update stream u of a revising spec, which a table does not read
+	// the update stream u of a revising spec, which a table does not read,
+	// and the input this, which is the spec
 	const size_t tau_id = get_ba_type_id<Node>(tau_type<Node>());
-	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
-		if (!tau::get(v).is_input_variable()
-			&& get_var_name<Node>(v) == "u"
-			&& find_ba_type<Node>(v) == tau_id)
-				return r.with_error(code::unsupported_operation, "the spec "
-					"revises itself through its update stream u, which a "
-					"table does not follow");
+	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>)) {
+		const bool input = tau::get(v).is_input_variable();
+		if (get_var_name<Node>(v) != (input ? "this" : "u")
+			|| find_ba_type<Node>(v) != tau_id) continue;
+		return r.with_error(code::unsupported_operation, input
+			? "the spec reads itself through the input this, and a table "
+				"has no spec to give it"
+			: "the spec revises itself through its update stream u, which "
+				"a table does not follow");
+	}
 	if (streams) *streams = fm;
 	// the hidden 0/1 streams in the carrier the spec's types name, as in
 	// the run (make_interpreter)
@@ -1136,8 +1140,9 @@ result<codegen_result> gen_spec(
 	// `run` builds no program, and sol is the machine of the strategy of
 	// the game that decides the spec (verdict_machine)
 	bool run_builds_none = false;
-	// the output streams `run` prints, with their types
-	std::vector<std::pair<std::string, size_t>> run_outputs;
+	// the output streams `run` prints and the input streams it opens, with
+	// their types
+	std::vector<std::pair<std::string, size_t>> run_outputs, run_inputs;
 	// the uninterpreted constants at the values `run` chose
 	result<std::vector<program_desc::chosen_constant>> constants(
 		std::vector<program_desc::chosen_constant>{});
@@ -1164,18 +1169,26 @@ result<codegen_result> gen_spec(
 				if (!interpreter<Node>::is_excluded_output(var))
 					run_outputs.emplace_back(get_var_name<Node>(var),
 						run.ctx.type_of(var));
+			for (const auto& [var, _] : run.inputs)
+				run_inputs.emplace_back(get_var_name<Node>(var),
+					run.ctx.type_of(var));
 			// a run revises its spec with what the update stream u carries,
-			// which only a solving program does too
-			const bool revises = std::ranges::any_of(run_outputs,
-				[](const auto& o) { return o.first == "u"
-					&& o.second == get_ba_type_id<Node>(tau_type<Node>()); });
+			// and gives the spec to a reader of the input this: only a
+			// solving program has the spec
+			auto has_tau_stream = [](const auto& streams, const char* name) {
+				return std::ranges::any_of(streams, [&](const auto& s) {
+					return s.first == name && s.second
+						== get_ba_type_id<Node>(tau_type<Node>()); });
+			};
+			const bool revises = has_tau_stream(run_outputs, "u");
+			const bool reads_itself = has_tau_stream(run_inputs, "this");
 			// the edges of the table, one per cube of a guard
 			const size_t edges = run.cached_solution
 				? codegen_detail::table_edge_count(
 					run.cached_solution->aut) : 0;
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
-				&& max_edges > 0 && edges <= max_edges)
+				&& !reads_itself && max_edges > 0 && edges <= max_edges)
 			{
 				sol = *run.cached_solution;
 				constants = compile_detail::constants_of_run<Node>(
@@ -1187,6 +1200,8 @@ result<codegen_result> gen_spec(
 				if (run.plays_data_game() && run.cached_solution) {
 					const char* why = revises
 						? "the spec revises itself through `u`"
+						: reads_itself
+						? "the spec reads itself through `this`"
 						: max_edges == 0
 						? "compile-max-table-edges is 0"
 						: "the machine has more edges than "
@@ -1313,21 +1328,30 @@ result<codegen_result> gen_spec(
 	// A stream the strategy reads no atom of still prints, as in `run`, and
 	// so does one the spec names that its normalization dropped.
 	if (sol) compile_detail::add_written_outputs<Node>(run_outputs, written);
-	if (sol) for (const auto& [name, type] : run_outputs) {
-		if (std::ranges::any_of(d.output_streams,
-			[&](const auto& s) { return s.name == name; })) continue;
-		stream_desc sd;
-		sd.name = name;
-		sd.ba_type = type;
-		auto& ctx = *definitions<Node>::instance().get_io_context();
-		tref var = build_canonized_io_var<Node>(name);
-		if (auto it = ctx.outputs.find(var);
-			it != ctx.outputs.end() && it->second != 0)
-		{
-			sd.bind = stream_desc::binding::file;
-			sd.filename = dict(it->second);
+	// An input no atom reads is opened too, and widens the prompts.
+	auto complete = [](std::vector<stream_desc>& streams,
+		const std::vector<std::pair<std::string, size_t>>& of_run,
+		const auto& bound)
+	{
+		for (const auto& [name, type] : of_run) {
+			if (std::ranges::any_of(streams,
+				[&](const auto& s) { return s.name == name; })) continue;
+			stream_desc sd;
+			sd.name = name;
+			sd.ba_type = type;
+			if (auto it = bound.find(build_canonized_io_var<Node>(name));
+				it != bound.end() && it->second != 0)
+			{
+				sd.bind = stream_desc::binding::file;
+				sd.filename = dict(it->second);
+			}
+			streams.push_back(std::move(sd));
 		}
-		d.output_streams.push_back(std::move(sd));
+	};
+	if (sol) {
+		const auto& ctx = *definitions<Node>::instance().get_io_context();
+		complete(d.output_streams, run_outputs, ctx.outputs);
+		complete(d.input_streams, run_inputs, ctx.inputs);
 	}
 
 	// Every flag output field must key its stream on a single variable --
