@@ -11687,6 +11687,18 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	plan.choice_parts = std::move(choice_parts);
 	plan.spec_str = spec_text_(plan, revised);
 	plan.keeps_run = changed.empty();
+	// A part made of rules is played by them, with no look at later steps. What
+	// the texts of the other parts ask of those goes on.
+	plan.written_rules = written_rules_;
+	for (pwr_written_rules& w : plan.written_rules) {
+		const size_t gone = std::erase_if(w.rules, [&](const htref& rule) {
+			return std::ranges::any_of(output_names_of<node>(rule->get()),
+				[&](const std::string& n) {
+					return now.contains(n) || in_group.contains(n); }); });
+		if (gone) w.as_one.clear();
+	}
+	std::erase_if(plan.written_rules, [](const auto& w) {
+		return w.rules.empty() && w.others.empty(); });
 	plan.warm_up = back;
 	for (const auto& [k, v] : before)
 		plan.values_before.emplace_back(tau::geth(k), tau::geth(v));
@@ -12430,11 +12442,24 @@ result<typename interpreter<node>::update_plan>
 		plan.kept_far = std::move(kept_far);
 		plan.body_played = std::move(body_played);
 		plan.written_rules = written_rules_;
-		if (plan.written_rules.empty())
-			for (const auto& [part_alts, _] : memory_spec)
+		{
+			// before the first text every part is written down, but one that
+			// rules or choices play on (plan_by_rules_); such a part once
+			// this update makes another one of it
+			const bool first = plan.written_rules.empty();
+			for (size_t i = 0; i < memory_spec.size(); ++i) {
+				const bool looked_up = i < ubt_ctn.size()
+					&& by_lookup_(ubt_ctn[i]);
+				if (looked_up ? std::ranges::any_of(plan.ubt_ctn,
+					[&](const htrefs& part) { return part.size() == 1
+						&& part[0]->get() == ubt_ctn[i][0]->get(); })
+					: !first) continue;
+				const auto& part_alts = memory_spec[i].first;
 				for (const htref& alt : part_alts)
 					plan.written_rules.push_back(rules_as_written<node>(
 						alt->get(), part_alts.size() > 1, false));
+			}
+		}
 		{
 			// with the values chosen for the constants it brings
 			pwr_written_rules newest = rules_as_written<node>(

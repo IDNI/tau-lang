@@ -863,8 +863,9 @@ struct run_revision {
 	/// it: those of the updates, the newest first, then those of the
 	/// specification the first of them found. A rule goes with the last
 	/// alternative that holds it, where an update replaces a part as a
-	/// whole. Empty before the first update, and for a run the data game
-	/// plays.
+	/// whole. A part that rules or choices play (rule_parts_, choice_parts_)
+	/// has none here. Empty before the first update, and for a run the data
+	/// game plays.
 	std::vector<pwr_written_rules> written_rules_;
 	/// What written_rules_ ask of a step before the last step they read
 	/// (pwr_rules_asked_later), and per part of ubt_ctn which of them.

@@ -222,7 +222,8 @@ update that is no longer so. A rule the update can overrule is written as free w
 no answer (below), and any a[t] satisfies that; where the update alone plays, because the
 rule was broken a step before, nothing speaks of the rule at all.
 So a run keeps its rules as they were written, the newest update first and the first
-specification last (`written_rules_`). Before a step plays the alternative it chose, it
+specification last (`written_rules_`), without those of a part that is played as a list
+of rules or choices (above), which looks at no later step. Before a step plays the alternative it chose, it
 asks for each of them that there are later values with which it holds at the next steps
 (`pwr_rules_asked_later`, `with_rules_asked_later_`): here `i[t] = 1 -> a[t] = c[t]`. A
 rule that has no answer beside the alternative and the rules asked before it gives way,

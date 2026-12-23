@@ -1919,8 +1919,7 @@ rule_about_two_steps(an_always_in_a_condition
 	"(o6[0]:bv[1] = 1 -> G (${_o5_o7})) && o6[0]:bv[1] = 1")
 rule_about_two_steps(an_always_in_an_alternative
 	"o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (${_o5_o7})) || (o6[0]:bv[1] = 0 && G (${_both_0})))")
-# In an update, in force from step 1 on. It changes o7, so it is no update of new
-# outputs alone, which the game would play.
+# In an update, in force from step 1 on.
 add_multiline_repl_test(revision_pointwise-two_steps_in_an_update
 	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
 	STDIN "run 5 steps ${_u_takes} && G (o8[t]:bv[1] = i2[t]:bv[1]) && G (o7[t]:bv[1] = 0)\\nG ([t >= 0] <-> (${_o5_o7}))\\n1\\n${_o5_kept}"
@@ -1946,6 +1945,13 @@ add_multiline_repl_test(revision_pointwise-two_steps_come_back_after_an_overrule
 add_multiline_repl_test(revision_pointwise-two_steps_beside_a_silent_update
 	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
 	STDIN "run 5 steps ${_u_takes} && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]))\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# And after a second update that says nothing of the rule: o3 is 1 from step 2 on, which
+# a list of rules plays, and the rule about o5 and o7 is asked as before.
+add_multiline_repl_test(revision_pointwise-two_steps_after_an_update_of_another_output
+	"o5\\[1\\] := 1\n.*o3\\[2\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]))\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n1\\n0\\n1\\nG (o3[t]:bv[1] = 1)\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 # Two rules about two steps ask different values of o5 at step 2, and the newer one
