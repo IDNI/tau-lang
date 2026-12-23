@@ -162,7 +162,8 @@ struct operator_translation {
 		// a part of an operator is named after it
 		if (const size_t i = name.find('@'); i && i != std::string::npos)
 			name.resize(i);
-		return name;
+		// a number is printed so
+		return is_bound_var_name(name) ? "b" + name : name;
 	}
 	vid id_of(tref v) {
 		v = tau::trim_right_sibling(v);
@@ -416,7 +417,8 @@ struct operator_translation {
 };
 
 /// @p n with every bound variable whose name another binder or a free variable
-/// has renamed; @p written gets the names that the new ones stand for.
+/// has renamed; @p written has the names that the text gave to some and gets those
+/// that the new ones stand for.
 template <NodeType node>
 tref binders_apart(tref n, size_t& names,
 	std::map<std::string, std::string>& written)
@@ -483,7 +485,7 @@ template <NodeType node>
 result<tref> eliminate_operators_in(tref n, size_t& names) {
 	using tau = tree<node>;
 	result<tref> r;
-	std::map<std::string, std::string> written;
+	std::map<std::string, std::string> written = names_as_written<node>(n);
 	n = binders_apart<node>(tau::trim_right_sibling(n), names, written);
 	operator_translation<node> tr(names, written);
 	if (auto type = tr.read_operators(n); type) {

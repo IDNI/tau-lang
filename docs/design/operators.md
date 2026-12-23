@@ -200,6 +200,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   The operator in the fact about a constant is the exception: a side of `&&&` and `|||` is printed
   and read again, so that operator is called `h1`, or the first `h2`, `h3`, ... that the command
   does not hold as a variable or a definition.
+- A refusal calls an operator and a variable by the names that were written. The tree has numbers
+  in their place, so the names of the text read last are kept beside it and found by the order of
+  the quantifiers (`names_as_written`). A formula that has changed since is described with the
+  numbers, `b4`, as it prints. Nothing else may read these names.
 - The two switches of size (`written`, `before_columns`) choose between forms that say the same.
 
 ## What is missing

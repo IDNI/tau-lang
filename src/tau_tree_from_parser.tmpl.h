@@ -1804,7 +1804,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	if (options.infer_ba_types) {
 		std::optional<use_hooks_guard<node>> hooks_off;
 		if (!options.reget_with_hooks || waits) hooks_off.emplace(false);
+		const tref written = transformed;
 		transformed = canonize_quantifier_ids<node>(transformed);
+		second_order::keep_written_names<node>(written, transformed);
 	}
 	LOG_TRACE << "get/transformed: " << LOG_VAL(transformed);
 	return r.with_value(transformed);

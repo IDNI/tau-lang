@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <tuple>
 
 #include "so_link_terms.h"
@@ -1306,6 +1307,63 @@ struct operator_linker : operator_syntax<node> {
 };
 
 } // namespace detail
+
+namespace detail {
+
+/// The names of the variables bound in @p n in the order of the text, and no more
+/// than @p most and one of them.
+template <NodeType node>
+std::vector<std::string> bound_names(tref n, size_t most) {
+	using tau = tree<node>;
+	std::vector<std::string> out;
+	subtree_unordered_set<node> plain; // without a binder
+	std::function<void(tref)> read = [&](tref x) {
+		x = tau::trim_right_sibling(x);
+		if (out.size() > most || plain.contains(x)) return;
+		const size_t from = out.size();
+		if (is_logical_or_functional_quant<node>(x))
+			out.push_back(get_var_name<node>(tau::get(x).first()));
+		for (tref c : tau::get(x).children()) read(c);
+		if (out.size() == from) plain.insert(x);
+	};
+	read(n);
+	return out;
+}
+
+} // namespace detail
+
+template <NodeType node>
+void keep_written_names(tref written, tref numbered) {
+	written_binders.clear();
+	if (!written || !numbered || !has_operator<node>(numbered)) return;
+	const size_t all = std::numeric_limits<size_t>::max() - 1;
+	const auto names = detail::bound_names<node>(written, all),
+		numbers = detail::bound_names<node>(numbered, all);
+	if (names.size() != numbers.size()) return;
+	for (size_t i = 0; i < names.size(); ++i)
+		written_binders.push_back({ numbers[i], names[i] });
+}
+
+template <NodeType node>
+std::map<std::string, std::string> names_as_written(tref n) {
+	std::map<std::string, std::string> out;
+	const auto& all = written_binders;
+	const auto part = detail::bound_names<node>(n, all.size());
+	if (part.empty() || part.size() > all.size()) return out;
+	std::set<std::string> several;
+	for (size_t i = 0; i + part.size() <= all.size(); ++i) {
+		size_t k = 0;
+		while (k < part.size() && all[i + k].first == part[k]) ++k;
+		if (k < part.size()) continue;
+		for (k = 0; k < part.size(); ++k) {
+			const std::string& name = all[i + k].second;
+			if (auto [it, fresh] = out.emplace(part[k], name);
+				!fresh && it->second != name) several.insert(part[k]);
+		}
+	}
+	for (const std::string& s : several) out.erase(s);
+	return out;
+}
 
 template <NodeType node>
 bool uses_operators(tref n) {
