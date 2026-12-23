@@ -718,10 +718,10 @@ trefs clauses_behind_guard(tref body);
  * lookback, so `(o1[0] = 0 || i1[0] = 1) && G (o1[t] = 1)` would ask
  * `o1[0] = 1` once the literal that starts it at step 1 is in another part. With
  * @p from_its_start such a part gets the marker of pin_written_warm_ups. A
- * specification that takes updates (it has the stream `u`) gets none: an update
- * of one such part would take the others away, which read the same marker. Its
- * rules are delayed one by one, with their first steps written out
- * (delay_alone_for_updates).
+ * specification that takes updates (it has the stream `u`) gets none: with
+ * the marker in two such parts, an update of one can take the choice of the
+ * other away. Its rules are delayed one by one, with their first steps written
+ * out (delay_alone_for_updates).
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.
  * @param from_its_start Whether @p fm is a specification that is played from its

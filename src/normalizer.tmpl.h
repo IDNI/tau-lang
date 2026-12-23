@@ -5432,8 +5432,8 @@ result<tref> normalizer_keeping_parts(tref fm, bool from_its_start) {
 		return r.with_value(whole);
 	LOG_DEBUG << "The normal form names an output of one part in another, "
 		"so each part is normalized on its own: " << LOG_FM(whole);
-	// The marker is one stream for all: beside updates, an update of one
-	// choice that reads it would take the other choices away with it.
+	// None beside updates: with the marker in two such parts, an update of
+	// one can take the choice of the other away.
 	if (from_its_start) for (tref v : tau::get(fm).select_top(
 		is_child<node, tau::io_var>))
 			if (get_var_name<node>(v) == "u") from_its_start = false;
