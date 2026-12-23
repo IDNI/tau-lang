@@ -3763,6 +3763,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
 	use_hooks_guard<node> hooks_on(true);
+	// The arguments of the call folded and typed, as a rule leaves them. A
+	// rule whose head does not match the call still builds it again: with
+	// the call as written that folds `{3}:bv[2]` to 1, and the new tree
+	// would count as a step of the recurrence.
+	form = tau::reget(form);
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
 	const rr<node> nso_rr = call_sig

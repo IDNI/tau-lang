@@ -450,7 +450,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// simplification below could fold a refused name away.
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
-	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
+	// The arguments of a call as written have no type, those of a head do.
+	TAU_TRY(tref fm, nso_rr_apply<node>(
+		tau_lang::own_call_arguments_typed<node>(defs)));
 	// The formula realizable decides (realizability_target, whose checks
 	// of the spec as written are made above), so that the circuit and the
 	// machine read it as realizable and run do, normalized, not merely
