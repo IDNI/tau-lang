@@ -907,7 +907,13 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 	// console`) is an input of the run, and no output it prints. The
 	// directions are those of the streams of this run, as the normalized
 	// specification has them.
-	written = resolve_io_vars<node>(ctx, written);
+	{
+		// marking a stream rebuilds the atom that holds it, and the hooks
+		// would fold one that holds for every value (o1 <= 1), its stream
+		// with it: the very ones looked for here
+		use_hooks_guard<node> hooks_off(false);
+		written = resolve_io_vars<node>(ctx, written);
+	}
 	auto is_out_var = [](tref n) {
 		const tau& tn = tau::get(n);
 		return tn.is(tau::variable)
