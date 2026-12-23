@@ -12641,6 +12641,9 @@ result<typename interpreter<node>::update_plan>
 		return with_warm_up.has_value() && with_warm_up.value();
 	};
 	bool operator_refuted_noted = false;
+	// Per candidate, the choices left of the bits it brings (the side of a
+	// union, a membership): not those its game was lost with.
+	subtree_map<node, tref> choices_left;
 	for (size_t ci = 0;; ++ci) {
 		// every candidate so far is refuted: the revision by the next
 		// update clause comes before the update alone (an undecided
@@ -12790,6 +12793,16 @@ result<typename interpreter<node>::update_plan>
 		// hold at step 0 hold here whatever the clause looks back to.
 		if (ltl_past_over_future_rewrite)
 			rebased = rewrite_past_over_future<node>(rebased, true);
+		const char* const lost_with_chosen = "the game of the revision is lost "
+			"with the values chosen for the uninterpreted constants it "
+			"brings, and other values were not tried";
+		auto is_choice_bit = [](tref c) {
+			tref u = tau::get(c).find_top(is_uconst<node>);
+			if (!u) return false;
+			const auto name = tau::get(u).get_string();
+			return is_hidden_choice_constant_name(name)
+				&& !is_hidden_prediction_constant_name(name);
+		};
 		// A constant the candidate brings is one value for the rest of
 		// the run, chosen once, now, as make_interpreter chooses those of
 		// a run: from the values the game of the candidate, played from
@@ -12822,7 +12835,17 @@ result<typename interpreter<node>::update_plan>
 				rep.demote_errors_to_warnings();
 				r.append(std::move(rep));
 			}
+			auto left = choices_left.find(given);
+			if (left != choices_left.end())
+				cond = tau::build_wff_and(cond, left->second);
 			auto values_r = choose_constant_values<node>(cond, fresh);
+			// a constant that is no bit has values not tried
+			if (left != choices_left.end() && !values_r.has_value()
+				&& !std::ranges::all_of(fresh, is_choice_bit))
+			{
+				failures.emplace_back(alt, std::move(values_r).report());
+				return fail_candidate(lost_with_chosen);
+			}
 			if (!values_r.has_value()) {
 				// no values meet the condition: a refutation; any other
 				// failure leaves the candidate undecided
@@ -12873,11 +12896,33 @@ result<typename interpreter<node>::update_plan>
 		};
 		// The values brought were chosen from the game played from this
 		// step, not from the values already played: a game lost with
-		// them, there or for its values, refutes them only, and other
-		// values are not searched for.
-		const char* lost_with_chosen = "the game of the revision is lost "
-			"with the values chosen for the uninterpreted constants it "
-			"brings, and other values were not tried";
+		// them, there or for its values, refutes them only. The candidate
+		// is then asked again with another choice of the bits it brings,
+		// next, as it gives up no more of the running specification than
+		// those after it. Other constants are not searched for.
+		auto ask_with_another_choice = [&] {
+			tref other = nullptr;
+			for (const auto& [c, v] : brought) {
+				if (!is_choice_bit(c->get())) continue;
+				tref zero = tau::build_bf_eq_0(v->get());
+				if (!tau::get(zero).equals_T()
+					&& !tau::get(zero).equals_F()) return false;
+				tref lit = tau::get(zero).equals_T()
+					? tau::build_bf_neq_0(c->get())
+					: tau::build_bf_eq_0(c->get());
+				other = other ? tau::build_wff_or(other, lit) : lit;
+			}
+			if (!other) return false;
+			auto [it, fresh] = choices_left.emplace(given, other);
+			if (!fresh) it->second = tau::build_wff_and(it->second, other);
+			candidate again = cand;
+			again.fm = given;
+			again.base.clear();
+			again.running.clear();
+			candidates.insert(candidates.begin()
+				+ static_cast<std::ptrdiff_t>(ci + 1), std::move(again));
+			return true;
+		};
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
 		auto full = [&] {
@@ -12998,8 +13043,10 @@ result<typename interpreter<node>::update_plan>
 			const std::string too_large = full.has_value()
 				? std::string{} : encoding_too_large_message(full.report());
 			failures.emplace_back(alt, std::move(full).report());
-			if (unrealizable && !brought.empty())
+			if (unrealizable && !brought.empty()) {
+				if (ask_with_another_choice()) continue;
 				return fail_candidate(lost_with_chosen);
+			}
 			if (!unrealizable) return fail_candidate(
 				too_large.empty() ? reason : too_large.c_str());
 			if (unrealizable) refuted.insert(given);
@@ -13073,8 +13120,10 @@ result<typename interpreter<node>::update_plan>
 					next = std::move(continuous);
 				} else if (lost) {
 					failures.emplace_back(alt, std::move(again).report());
-					if (!brought.empty())
+					if (!brought.empty()) {
+						if (ask_with_another_choice()) continue;
 						return fail_candidate(lost_with_chosen);
+					}
 					refuted.insert(given);
 					r.info("the revised specification is not realizable "
 						"from the values already played; the alternative "
@@ -13098,8 +13147,10 @@ result<typename interpreter<node>::update_plan>
 						if (predictive_loss())
 							return fail_candidate("a tester would have "
 								"to predict future inputs");
-						if (!brought.empty())
+						if (!brought.empty()) {
+							if (ask_with_another_choice()) continue;
 							return fail_candidate(lost_with_chosen);
+						}
 						refuted.insert(given);
 						r.info("the data game of the revised "
 							"specification is not won from the values "

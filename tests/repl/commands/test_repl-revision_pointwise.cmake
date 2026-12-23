@@ -258,6 +258,44 @@ foreach(v IN ITEMS 0 1)
 		FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?${w}|o3\\[[123]\\] *:= (\\{ )?0|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+# Neither side of the union holds together with phi from the values played, and
+# the side chosen first may lose for good where the other one asks phi to give
+# way at one step only: the other side is then asked before anything weaker.
+#   phi = G([t > 0] -> o1 = i2[t-1]), i2 = 0 0 1 0 0; at step 0 u = {G o1 = 1} |
+#   {G([t = 0] -> o1 = 1)}. The right side: o1[1] = 1, then the copy again,
+#   o1 = 0 1 0 1 0. The left side would leave o1 = 1 at every step.
+set(_union_always "{ G(o1[t]:bv[1] = 1) }:tau")
+set(_union_once "{ G([t = 0] -> o1[t]:bv[1] = 1) }:tau")
+foreach(_case IN ITEMS "left|${_union_always} | ${_union_once}"
+	"right|${_union_once} | ${_union_always}")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _union)
+	add_multiline_repl_test(revision_pointwise-union_update_asks_the_other_side_${_name}
+		"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 0\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])\\n${_union}\\n0\\nF\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nq\\n"
+		FAIL_REGEX "could not be decided|w_ps[^\\n]*:=|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# Neither side fits phi here, and a run by either is one of the union.
+#   phi = o1 changes at every step from 1 on, i2 = 1 1 0 1 0; at step 0
+#   u = {G o1 = i2} | {G([t = 2] -> o1 = 1)}: o1 = 1 1 0 1 0 by the left side,
+#   and by the right one 1 0 1 1 0, as phi gives way at step 3 only.
+set(_union_copy "{ G(o1[t]:bv[1] = i2[t]:bv[1]) }:tau")
+set(_union_step "{ G([t = 2] -> o1[t]:bv[1] = 1) }:tau")
+foreach(_case IN ITEMS "left|${_union_copy} | ${_union_step}"
+	"right|${_union_step} | ${_union_copy}")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _union)
+	add_multiline_repl_test(revision_pointwise-union_update_beside_a_rule_with_memory_${_name}
+		"o1\\[1\\] *:= (1\n.*o1\\[2\\] *:= 0|0\n.*o1\\[2\\] *:= 1)\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 0\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1\\n${_union}\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\n"
+		FAIL_REGEX "could not be decided|w_ps[^\\n]*:=|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
 # The specification a union left is a disjunction. An update that contradicts
 # it revises that part alone: u = i1 is kept, so the next update is read.
 #   Step 0: {G o3 = 1} | {G (o3 = 1 && o4 = 1)}; step 1: G o3 = 0, in effect
