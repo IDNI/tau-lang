@@ -800,3 +800,53 @@ add_multiline_repl_test(revision_goals-value_read_at_the_second_step
 	"o1\\[3\\] := (F|0).*o1\\[4\\] := (T|1).*o1\\[5\\] := (F|0)"
 	STDIN "i0:tau := in console\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && G (o3[t]:tau = i1[t]:tau) && G (o1[t]:tau = 0)\\nF\\nF\\nF\\nF\\nG ((i1[t-2]:tau = 1 -> o1[t]:tau = 1) && (i1[t-2]:tau != 1 -> o1[t]:tau = 0)) && G F (o1[t]:tau = 0 || o4[t]:bv[1] = 1) && G (o4[t]:bv[1] = 1 -> o4[t-1*]:bv[1] = 0)\\nT\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	REQUIRES bv)
+
+# An update about one step, then a union. The rule gives way at step 3 alone, and is one
+# rule again after it, so the side of a union that breaks it later is not taken: o2 is i1
+# of the step before, 1 at step 4, where the first side wants i1[4] = 0. The other side,
+# o5 = 0, breaks nothing.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	_union_in_both_orders(revision_goals-the_side_that_breaks_nothing_after_an_update_about_one_step_${_name}
+		"o2\\[3\\] *:= [1T]\n.*o5\\[3\\] *:= [0F]\n.*o2\\[4\\] *:= [1T]\n.*o5\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G(o2[t+1]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\no2[2]:${_type} = 1\\n0\\nF\\n0\\n{ G([t = 1] -> o2[t]:${_type} = i1[t]:${_type}) }:tau | { G(o5[t]:${_type} = 0) }:tau\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	# o8 alternates from step 1 on and is 0 at step 3, so it is 1 at step 2, whichever side
+	# is taken there: o2 = 1, or o8 is i5 of the step before from step 3 on. i5 is 1.
+	_union_in_both_orders(revision_goals-a_union_that_names_no_step_leaves_the_rule_there_${_name}
+		"o8\\[2\\] *:= [1T]\n.*(o2\\[3\\] *:= [1T]\n.*o8\\[3\\] *:= [0F]\n|o2\\[3\\] *:= [0F]\n.*o8\\[3\\] *:= [1T]\n)"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t]:${_type} = 0) && G(o8[t]:${_type} = 1) && G(o9[t]:${_type} = i5[t]:${_type})\\nG(o8[t]:${_type} = o8[t-1]:${_type}') && G([t = 2] -> o8[t]:${_type} = 0)\\n1\\n{ G(o2[t]:${_type} = 1) }:tau | { G(o8[t+1]:${_type} = i5[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+
+# A union, then an update that goes against both of its sides at one step. A program of
+# the union keeps to a side, and gives way there alone: i2 is 1, so both sides ask o3 = 1
+# at every step from step 2 on, and the update asks o3 = 0 at step 4.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_union "{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 1) }:tau | { G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}) }:tau")
+	_union_in_both_orders(revision_goals-an_update_against_both_sides_at_one_step_${_name}
+		"o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n.*o3\\[4\\] *:= [0F]\n.*o3\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\nG([t = 1] -> o3[t]:${_type} = 0)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	# the update a union itself, whose other side is about o2, 1 so far and 1 with it
+	_union_in_both_orders(revision_goals-a_union_after_a_union_leaves_it_after_one_step_${_name}
+		"o3\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o2\\[5\\] *:= [1T]\n.*o3\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 1) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\n{ G([t = 1] -> o3[t]:${_type} = 0) }:tau | { G(o2[t]:${_type} = i2[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+
+# An update that looks back and asks nothing at any step, as its time constraints leave
+# none, not even the first step of the update. It changes nothing: o1 alternates on.
+foreach(_form "no_step" "a_step_before_it" "every_step_left_out")
+	set(_update "G([t = 0] -> ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
+	if(_form STREQUAL "a_step_before_it")
+		set(_update "G([t < 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])")
+	elseif(_form STREQUAL "every_step_left_out")
+		set(_update "G([t > 0] || [t = 0] || o1[t]:bv[1] = o1[t-1]:bv[1])")
+	endif()
+	add_multiline_repl_test(revision_goals-an_update_that_asks_nothing_${_form}
+		"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 1\n"
+		STDIN "run 4 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[0]:bv[1] = 0\\nF\\n${_update}\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "No solution found|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

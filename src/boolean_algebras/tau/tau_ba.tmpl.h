@@ -403,8 +403,42 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	if (get_max_shift<node>(main.select_top(is_child<node, tau::io_var>)) <= 0)
 		return false;
 	auto decided = normalize_tau(x);
-	return decided.has_value() && decided.value().nso_rr.main
-		&& tau::get(decided.value().nso_rr.main->get()).equals_T();
+	if (!decided.has_value() || !decided.value().nso_rr.main
+		|| !tau::get(decided.value().nso_rr.main->get()).equals_T())
+			return false;
+	// A value of always statements about steps that asks nothing at those
+	// steps either, as `G ([t = 0] -> ([t > 0] -> o1[t] = o1[t-1]))`, is no
+	// update: it is T.
+	trefs statements{ expanded_main(x) };
+	while (!statements.empty()) {
+		const tref st = statements.back();
+		statements.pop_back();
+		const auto& s = tau::get(st);
+		if (s.equals_T()) continue;
+		if (s.child_is(tau::wff_and)) {
+			statements.push_back(s[0].first());
+			statements.push_back(s[0].second());
+			continue;
+		}
+		if (!s.child_is(tau::wff_always)) return true;
+		const tref body = tau::trim2(st);
+		if (tau::get(body).find_top(is_temporal_quantifier<node>))
+			return true;
+		const int_t start = static_cast<int_t>(get_max_shift<node>(
+			tau::get(body).select_top(is_child<node, tau::io_var>)));
+		for (int_t u = 0; u < start; ++u) {
+			subtree_map<node, tref> at;
+			for (tref c : tau::get(body).select_top(
+				is<node, tau::constraint>))
+					at.emplace(c, tau::trim(ctn_holds_at<node>(c, u)
+						? tau::_T() : tau::_F()));
+			auto asked = normalize_non_temp<node>(
+				rewriter::replace<node>(body, at));
+			if (!asked.has_value()
+				|| !tau::get(asked.value()).equals_T()) return true;
+		}
+	}
+	return false;
 }
 
 // The most complements one intersection holds in an expression and in its
