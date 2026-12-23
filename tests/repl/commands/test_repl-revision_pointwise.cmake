@@ -1335,6 +1335,21 @@ foreach(_first "F" "G ([t > 0] -> o5[t]:bv[2] = 0)")
 	endforeach()
 endforeach()
 
+# Two updates that ask 0 and 1 of the same later step, over a rule that reads an
+# input the run did not read, as nothing depended on it: the later one is played,
+# and the run still reads the update of that step. o2 is i9 of the step before but
+# 1 at step 3 and 2 at step 4; i9 is 1 1 1 3 2 3.
+foreach(_first "G ([t = 1] -> o2[t]:bv[2] = 0)" "F")
+	set(_case later_update_of_one_step)
+	if(_first STREQUAL "F")
+		set(_case update_of_one_step)
+	endif()
+	add_raw_repl_test(revision_pointwise-${_case}_beside_an_unread_input
+		"printf 'G ([t > 0] -> o1[t]:bv[1] = 0)\\n${_first}\\n(G ([t > 0] -> o2[t]:bv[2] = i9[t-1]:bv[2])) && (o2[0]:bv[2] = {1}:bv[2])\\no2[0]:bv[2] = {2}:bv[2]\\nF\\nF\\nF\\nF\\n' > ${_case}_i0.txt; printf '1\\n1\\n1\\n3\\n2\\n3\\n1\\n2\\n' > ${_case}_i9.txt; printf 'i0 : tau := in file(\"${_case}_i0.txt\").\\ni9 : bv[2] := in file(\"${_case}_i9.txt\").\\nrun 7 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o2[t]:bv[2] = i9[t-1]:bv[2])\\nq\\n' | ${TAU_RUN}; rm -f ${_case}_i0.txt ${_case}_i9.txt"
+		"o2\\[3\\] := { 1 }\n.*u\\[3\\] *:= [^\n]*o2\\[0\\].*o2\\[4\\] := 2\n.*o2\\[5\\] := 2\n.*o2\\[6\\] := 3\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv hostfs)
+endforeach()
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.

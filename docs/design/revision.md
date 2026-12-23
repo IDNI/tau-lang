@@ -55,6 +55,10 @@ makes the groups again, from the clauses of both sides (`pwr_revise_bodies`): an
 update of two outputs that has no answer beside the rule of one would else let the
 run off the rule of the other at that step as well.
 
+A candidate whose first steps read an input the run did not read is decided by the
+forms with those steps written out. Its own game would start from values of its own
+and ask nothing there, so it is not played once the form that leaves the unread
+input out is refuted: it asks more.
 The parts are those of the text. Which rule belongs to which output is something the
 author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
 normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then

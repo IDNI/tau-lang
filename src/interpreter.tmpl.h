@@ -6851,12 +6851,13 @@ static tref bind_steps_from(tref fm, const int_t from);
 // all that is asked; the others are not asked at that step, and @p left_out holds
 // them. In a choice between statements each side is written out by itself. nullptr
 // when nothing looks back, a goal does, a statement nests a temporal operator, the
-// value of an output is missing, or a first step cannot hold. A goal that reads
-// no step before @p from stays as it is.
+// value of an output is missing, or a first step cannot hold with the values
+// played, which sets @p cannot_hold. A goal that reads no step before @p from stays
+// as it is.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	const auto& played, const bool for_every_value, bool& unknown,
-	trefs& left_out)
+	trefs& left_out, bool& cannot_hold)
 {
 	using tau = tree<node>;
 	auto lookback = [](tref n) {
@@ -6932,8 +6933,10 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 				if (!at.has_value()) return nullptr;
 				tref step = played(at.value());
 				if (tau::get(step).equals_T()) continue;
-				if (tau::get(step).equals_F())
+				if (tau::get(step).equals_F()) {
+					cannot_hold = cannot_hold || whole;
 					return whole ? nullptr : tau::_F();
+				}
 				bool missing = false;
 				for (tref v : tau::get(step).select_top(
 					is_child<node, tau::io_var>))
@@ -13375,6 +13378,10 @@ result<typename interpreter<node>::update_plan>
 	std::unordered_set<tref> written_next, once_more;
 	// what each of them does not ask at a first step
 	std::unordered_map<tref, trefs> not_asked;
+	// per candidate that looks back, its form that leaves out what reads an input
+	// the run did not read: refuted, it refutes the candidate, whose own game
+	// would start from values of its own and ask nothing at its first steps
+	std::unordered_map<tref, tref> asks_less;
 	for (size_t ci = 0;; ++ci) {
 		// every candidate so far is refuted: the revision by the next
 		// update clause comes before the update alone (an undecided
@@ -13406,12 +13413,15 @@ result<typename interpreter<node>::update_plan>
 		// input is asked for every value of it, then not at all.
 		if (time_point > 0 && !written_out.contains(candidates[ci].fm)) {
 			const tref looks_back = candidates[ci].fm;
-			bool unknown = false;
+			bool unknown = false, cannot_hold = false;
 			auto write_out = [&](bool for_every_value) {
 				trefs left_out;
 				tref written = first_steps_written_out<node>(
 					played(looks_back), update_asked, (int_t)time_point,
-					played, for_every_value, unknown, left_out);
+					played, for_every_value, unknown, left_out,
+					cannot_hold);
+				if (written && unknown && !for_every_value)
+					asks_less.emplace(looks_back, written);
 				if (!written || !seen.insert(written).second) return;
 				written_out.insert(written);
 				if (!unknown) written_next.insert(looks_back);
@@ -13428,11 +13438,29 @@ result<typename interpreter<node>::update_plan>
 					std::move(c));
 			};
 			write_out(false);
+			if (cannot_hold) {
+				r.info("the first steps of the revised specification "
+					"cannot hold with the values already played; the "
+					"alternative is skipped", {{label::value,
+						hidden_free_message<node>(looks_back)}});
+				refuted.insert(looks_back);
+				continue;
+			}
 			if (unknown) write_out(true);
 		}
 		// a copy: a candidate may be inserted after this one
 		const candidate cand = candidates[ci];
 		tref given = cand.fm;
+		if (auto it = asks_less.find(given); it != asks_less.end()
+			&& refuted.contains(it->second))
+		{
+			r.info("the revised specification is refuted without what "
+				"reads an input the run did not read; the alternative is "
+				"skipped", {{label::value,
+					hidden_free_message<node>(given)}});
+			refuted.insert(given);
+			continue;
+		}
 		// The revision operator as one formula, refuted: a
 		// weaker candidate is no revision of the running part, and the
 		// run says so. Only when no operator is left to try: none after
