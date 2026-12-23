@@ -153,6 +153,15 @@ table: the smaller tables before it are begun anew each time, and with the formu
 turns between them cost about as much again (a delay of ten steps that the
 environment wins: 8 s in place of 4 s).
 
+**A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
+and "another one", and which it is, or whether two are equal, is a question about all runs of a
+specification. The window of a run that takes updates holds the updates themselves (`u[t-1]`,
+`u[t-2]`) as soon as anything looks back, although the game compares none of them. Two updates of
+eight inputs with look-backs took more than a minute and two gigabytes to compare, and what they
+are was never used. So a value of type `tau` that no function of the vertex reads is not coded
+(`values_read`). The verdict cannot change: the regions are exact for every assignment of codes, so
+one that does not read a slot is right whatever stands in it.
+
 **Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
 formula and its constants there are only finitely many sets that formulas can
 define: a bitvector is finite; `sbf`, `tau`, `qint` and `hsb` are atomless Boolean
