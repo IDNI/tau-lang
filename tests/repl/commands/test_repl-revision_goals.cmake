@@ -607,3 +607,13 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:${_type} = i9[t-1]:${_type}) && G(o8[t]:${_type} = i9[t]:${_type})\\n{ G([t < 1] -> o5[t]:${_type} = i9[t]:${_type}) }:tau'\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# A union stays on one side while a later update speaks of a later step only. o7 is i1,
+# 0, then free, then all 1 or all 0. The last update names step 4: there o7 = i1 = 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-a_union_stays_until_a_named_step_${_name}
+		"o7\\[2\\] *:= [1T]\n.*o7\\[3\\] *:= [1T]\n.*o7\\[4\\] *:= [0F]\n|o7\\[2\\] *:= [0F]\n.*o7\\[3\\] *:= [0F]\n.*o7\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G(o7[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\n{ G(o7[t]:${_type} = i1[t]:${_type}) }:tau'\\n0\\n{ G(o7[t]:${_type} = 1) }:tau | { G(o7[t]:${_type} = 0) }:tau\\n0\\nG([t = 1] -> o7[t]:${_type} = i1[t]:${_type})\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

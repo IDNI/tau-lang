@@ -7026,6 +7026,48 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	return build_wff_and<node>(statements);
 }
 
+// @p fm, a specification, with each side of a choice between its statements gone
+// that holds an always statement no step can keep: `(G o1[t] = 1) || (G (o1[t] = 0 &&
+// o1[t] = 1))` is `G o1[t] = 1`. A choice is kept or given up as a whole by an update,
+// where one statement gives way at a step alone.
+template <NodeType node>
+static tref without_dead_sides(tref fm) {
+	using tau = tree<node>;
+	auto walk = [&](auto&& self, tref st) -> tref {
+		const auto& t = tau::get(st);
+		const bool conj = t.child_is(tau::wff_and);
+		if (conj || t.child_is(tau::wff_or)) {
+			tref l = self(self, t[0].first());
+			tref r = self(self, t[0].second());
+			const bool no_l = tau::get(l).equals_F();
+			const bool no_r = tau::get(r).equals_F();
+			if (conj ? no_l || no_r : no_l && no_r) return tau::_F();
+			if (no_l) return r;
+			if (no_r) return l;
+			if (l == t[0].first() && r == t[0].second()) return st;
+			return conj ? tau::build_wff_and(l, r)
+				: tau::build_wff_or(l, r);
+		}
+		if (!t.child_is(tau::wff_always)) return st;
+		tref body = tau::trim2(st);
+		if (goal_body_nests_temporal<node>(body)) return st;
+		auto n = normalize_non_temp<node>(body);
+		return n.has_value() && tau::get(n.value()).equals_F()
+			? tau::_F() : st;
+	};
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	bool changed = false;
+	for (tref& st : statements) {
+		if (!tau::get(st).child_is(tau::wff_or)
+			|| !tau::get(st).find_top(is_child<node, tau::wff_always>))
+				continue;
+		if (tref s = walk(walk, st); s != st && !tau::get(s).equals_F())
+			st = s, changed = true;
+	}
+	return changed ? build_wff_and<node>(statements) : fm;
+}
+
 // The step @p t of @p f, a continuation that holds its time constraints as
 // written (decide_time_constraints), at a warm-up step @p t that reads @p f
 // at the later step @p ut (get_ubt_ctn_at) where a constraint of @p f reads
@@ -12194,7 +12236,8 @@ result<typename interpreter<node>::update_plan>
 		return rewriter::replace<node>(fm, values);
 	};
 	tref running = fixed_steps_asked_until_played<node>(
-		played(running_spec), (int_t)time_point, false);
+		without_dead_sides<node>(played(running_spec)),
+		(int_t)time_point, false);
 	// As in plan_update, only the parts of the running spec that share an
 	// output with the update are revised; the others, the definition of
 	// the update stream among them, are kept as they run.
