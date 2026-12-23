@@ -5291,7 +5291,8 @@ protected:
 	};
 
 	// Places `x` where `f` holds; false when it holds nowhere, or when it
-	// reads an unknown bit, whose variable is then in `*met`. Of several
+	// reads an unknown bit, whose variable is then in `*met`, and `bits` then
+	// hold some place that is none. Of several
 	// places the first in the order of the variables, 0 before 1, as pick()
 	// takes them: so above an earlier value rather than at it, and at it
 	// rather than below.
@@ -5299,21 +5300,36 @@ protected:
 		const order_slot& x, uint32_t* met)
 	{
 		const auto cs = w.classes_of(bits, x.beside);
+		// the relations of x to these points in the order of the variables:
+		// the first variable, whether it has x as its second point, and the
+		// class of the other one. A machine places its outputs at every edge,
+		// so a place is these variables only and no copy of all bits.
+		struct related { uint32_t v; bool flip; size_t c; };
+		std::vector<related> mine;
+		for (size_t c = 0; c < cs.size(); ++c)
+			for (size_t p : cs[c])
+				if (auto r = w.relation(x.slot, p))
+					mine.push_back({ r->first, r->second, c });
+		std::ranges::sort(mine, {}, &related::v);
 		// the gap below class g (2 g), or class g itself (2 g + 1)
 		std::vector<std::vector<int>> places;
 		for (size_t i = 0; i <= 2 * cs.size(); ++i) {
-			places.push_back(bits);
-			for (size_t c = 0; c < cs.size(); ++c)
-				for (size_t p : cs[c]) w.compare_as(places.back(), x.slot, p,
-					c < i / 2 ? 1 : c == i / 2 && i % 2 ? 0 : -1);
+			auto& at = places.emplace_back();
+			for (const auto& r : mine) {
+				const int c = r.c < i / 2 ? 1 : r.c == i / 2 && i % 2 ? 0 : -1;
+				at.push_back((r.flip ? -c : c) < 0);
+				at.push_back(c == 0);
+			}
 		}
 		std::ranges::sort(places);
-		for (auto& b : places) {
-			auto holds = eval(f, b, met);
+		for (const auto& at : places) {
+			for (size_t i = 0; i < mine.size(); ++i) {
+				bits[mine[i].v] = at[2 * i];
+				bits[mine[i].v + 1] = at[2 * i + 1];
+			}
+			auto holds = eval(f, bits, met);
 			if (!holds) return false;
-			if (!*holds) continue;
-			bits = std::move(b);
-			return true;
+			if (*holds) return true;
 		}
 		return false;
 	}
@@ -5677,6 +5693,8 @@ protected:
 					streams[s].name, t, streams[s].tid));
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
+		for (const auto& g : w.sets)
+			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
 		auto known = [&](size_t s, size_t k) {
 			return win[s][k] != nullptr; };
 		// what start_from gives was played, by the run before this game
