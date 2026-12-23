@@ -63,6 +63,11 @@ has a code (a small type, a bitvector up to 16 bits, a dense order, values read 
 through equalities), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
+The diagram of a label is built once for each part the labels share, and a comparison
+is read once for a whole game. Reading a comparison may ask one normalization for each
+value, and a game with one grant a step has hundreds of labels over the same few
+comparisons: reading each label by itself took longer than building the temporal game.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability

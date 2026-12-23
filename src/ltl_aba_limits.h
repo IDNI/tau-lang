@@ -192,6 +192,9 @@ inline bool data_game_test_exhaust_moves = false;
 inline bool data_game_test_whole_game = false;
 /// How many data games ended once their start was won, for the tests.
 inline size_t data_game_early_stops = 0;
+/// How many labels that are neither T nor F the codes of the data games read,
+/// and how many comparisons they evaluated for them, for the tests.
+inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;
 
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
