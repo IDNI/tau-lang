@@ -2104,6 +2104,7 @@ The limits of the engine:
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
 | `revision-history-steps` | 32 (0 = every step) |
+| `revision-by-rule` | off |
 | `block-max-splits` | 0 (unlimited). Has no effect. |
 | `block-max-rounds` | 0 (unlimited). Has no effect. |
 | `ba-decision-pins` | 4096 (0 = none) |
@@ -6420,6 +6421,8 @@ o1[t]:tau = 0
 
 Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
 
+The new rule takes the place of the old rule of o1.
+The rule of u holds at every step.
 
 Execution step: 3
 
@@ -6437,6 +6440,21 @@ u[4]  := F
 Note, in order to interpret the output, that `1` of type `tau` is represented as `T` and `0` as `F` (every program, and no program).
 Furthermore, Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
+When rules of the running specification give way to the update, the lines after it say at which steps, and
+which outputs no rule speaks of there; when none does, nothing more is printed.
+
+The rules that share outputs give way together, so an update can leave an output free that it does not name.
+With `always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))` running,
+where `o2` remembers whether `o1` was ever 1, the update `always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)` prints
+```
+Where i2[t] != 0 && i3[t] = 1, the old rules of o1 and o2 give way to the new one: o2 is free there.
+```
+(or the same condition written otherwise): at such a step `o2` can forget what it remembered. An update that
+also says what `o2` is keeps it, such as the same with `&& ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))`.
+The condition is left out when it is long, and for specifications with arithmetic. With the option
+`revision-by-rule` on, `o2` keeps its rule in such a specification, and follows the new `o1`. The line then
+also says when nothing settles what an output is where its rule gives way: a counter that is never to be 2
+(`always o1[t]:bv[2] != {2}`) needs a rule for what comes after 1, or it goes on from any other value.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 For a program that uses Tau as a library, the step that carried the update is then not taken, and
@@ -6623,6 +6641,25 @@ are the output streams of the step:
 at a step where the current input lets `update` and the old specification hold together, both are
 executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
 The guard formula itself is never built.
+
+With the option `revision-by-rule` on (off by default), a part with one alternative that defines its
+outputs one after the other is revised rule by rule instead. An output's rule is the conjuncts that
+say what it is given the outputs before it; the last output of the order is one whose conjuncts have
+a solution for it whatever the others are, and the outputs before it are found the same way. In
+`always (o1[t] = i1[t] && ([t > 0] -> o2[t] = (o2[t-1] | o1[t])))`, `o2` is defined from `o1` and not
+the other way round. Each conjunct of `aw_update` speaks of the last output it reads, `x` say, and the
+rule `D` of `x` becomes `B && ((ex x. B && D) -> D)`, with `B` the conjuncts that speak of it. The
+rules of the other outputs stay as they are: they read the new value of `x`, and always have a
+solution. So `always (i2[t] = 1 -> o1[t] = 0)` changes `o1`, and `o2` goes on from what it remembers
+and the new `o1`. Where a rule in conflict reads an output that is itself left several values, `update`
+with the whole part is tried first at the step, as without the option. The parts that are not
+written so (a relation such as `o1[t] < o2[t]`, which has no solution for either output at some values
+of the other, a condition on inputs alone, a goal), and the updates that bind an output through another one or have a goal, are
+revised as above. An update about one step, such as `o1[0] = 0` ("not tomorrow"), is a rule of that step: the same as
+`always ([t = 0] -> o1[t] = 0)`. This depends on how the specification is written, not only
+on its programs: with the rule of `o1` put in the place of `o1` in the rule of `o2`, `o2` no longer
+follows `o1`. The rules are read as they were written, with definitions applied, and a part whose
+written rules are not shown to say what it plays is revised as above.
 
 A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
 counting from the step they did. This is not so when `update` issues again an `F` statement the part
@@ -6969,6 +7006,7 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
+|     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
@@ -7439,6 +7477,11 @@ sweeps. A store that takes three quarters of `memory-limit` still sweeps.
 
 * `spec-size-warn`: warn when an updated specification exceeds this many
 printed characters. 0 (off) by default.
+
+* `revision-by-rule`: Can be on/off. A revision keeps the rules of a specification one by
+one, where it defines its outputs one after the other (see
+[Pointwise revision details](#pointwise-revision-details)). Off by default: rules that share
+outputs give way to an update together.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
@@ -8341,13 +8384,17 @@ return a `result<T>` that carries the value or a report. `get_interpreter` appli
 a definition registered with `get_definition` to a call of it, as the REPL's
 `run` applies a session definition. An interpreter keeps the definitions
 registered when it was built: one registered later changes neither its steps
-nor a revision given to `update` or `can_extend`. The types a built
-specification gives its streams hold for every later one: another type for the
-same stream is an error, until `reset_definitions` drops the definitions, the
-stream declarations and the stream types. A question on text (`sat`, `unsat`,
-`valid`, `realizable`, `unrealizable`, `unsat_core`, `solve`, `can_extend`) and
-a `get_interpreter` that fails leave no type behind, so nothing needs a reset
-after them.
+nor a revision given to `update` or `can_extend`. The streams of an interpreter
+and their types are its own. A program can hold many interpreters and use them in
+any order, and two of them can give one stream different types. What an interpreter
+does depends on its specification and on what it was given, not on what else the
+program did: a rule that names a stream without a type takes the type its own
+interpreter gives the stream, or `tau`. Building an interpreter from text, updating
+it and a question on text (`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
+`unsat_core`, `solve`, `can_extend`) leave no type behind, so nothing needs a reset
+between them. What does stay is what is registered on purpose, the definitions and
+stream declarations of `get_definition`, and the types that reading a formula on its
+own (`get_formula`, `infer`, ...) gives its streams; `reset_definitions` drops them.
 `last_update` tells what became of the update the last `step`, `update` or
 `can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
 of a refusal, and the revision before and after it (the tables are in

@@ -25,6 +25,7 @@ set(TESTS
 	hidden_names
 	clone
 	failed_step
+	own_types
 )
 
 foreach(TEST IN LISTS TESTS)

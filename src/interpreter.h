@@ -35,6 +35,17 @@
 
 namespace idni::tau_lang {
 
+/// Where rules give way to an update, and what is left there.
+struct rules_given_way {
+	/// The condition on a step, T when it is every step; null when the
+	/// condition is not given (arithmetic, a failed normalization).
+	tref where = nullptr;
+	/// The outputs whose rules do not hold at such a step.
+	std::set<std::string> rules;
+	/// Those of them no rule speaks of there.
+	std::set<std::string> free;
+};
+
 /**
  * @brief True for a stream name the interpreter keeps for its own outputs,
  * which it solves every step and never writes: the LTL state bits, the
@@ -866,6 +877,21 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
+	/// An always body of the specification as it was written.
+	struct written_rule {
+		htref body;
+		/// The outputs a later revision gave other rules: its conjuncts
+		/// about them no longer run.
+		std::set<std::string> replaced = {};
+	};
+	/// The rules of the running specification as written, its definitions
+	/// applied, for a revision rule by rule. original_spec holds the normal
+	/// form, which says the same and can define one output by another
+	/// one than the author did: `o1 = i2 && o2 = i2` is kept as
+	/// `o1 = o2 && o2 = i2`, and `o1 = 0 && o2 = (o2[t-1] | o1)` as
+	/// `o1 = 0 && o2 = o2[t-1]`. An output none of them speaks of has no
+	/// written rule.
+	std::vector<written_rule> rules_written_;
 };
 
 /// @brief Where a run is: what every step changes.
@@ -1119,6 +1145,8 @@ private:
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::part_goal_start_;
+	using run_revision<node>::rules_written_;
+	using typename run_revision<node>::written_rule;
 	using run_step<node>::formula_time_point;
 	using run_step<node>::announced_step_;
 	using run_step<node>::dropped_preferences_;
@@ -1177,6 +1205,22 @@ public:
 	 * `TAU_REVISION_HISTORY_STEPS`) or `api::set_revision_history_steps`.
 	 */
 	static inline size_t revision_history_steps = 32;
+
+	/**
+	 * @brief Whether a revision keeps the rules of a specification one by one.
+	 *
+	 * The rules that share outputs give way to an update together, at a step
+	 * where they have no solution with it. With this option, a part that
+	 * defines its outputs one after the other, `o2` from `o1` and the steps
+	 * before, is revised rule by rule (revise_rule_by_rule): the update takes
+	 * the place of the rules of the outputs it speaks of, where they have no
+	 * solution with it, and every other rule holds at every step. A part or
+	 * an update of another form is revised as without the option.
+	 * OFF by default. Set via the option `revision-by-rule`
+	 * (`--revision-by-rule`, `set revision-by-rule on`,
+	 * `TAU_REVISION_BY_RULE`) or `api::set_revision_by_rule`.
+	 */
+	static inline bool revision_by_rule = false;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
@@ -1823,6 +1867,10 @@ public:
 	/// @param normalized The specification the interpreter was made from.
 	/// @return true; the report names a stream that cannot be opened.
 	result<bool> keep_written_outputs(tref written, tref normalized);
+	/// @brief Keeps the always statements of @p applied, the specification
+	/// of the run with its definitions applied and not normalized, as its
+	/// rules as written (rules_written_).
+	void keep_written_rules(tref applied);
 
 private:
 	/// Prepare the execution state of one safety clause at step zero.
@@ -2004,6 +2052,26 @@ private:
 		/// alternative by its always body, each with the continuations
 		/// after it it is conjoined with (body_played_).
 		std::unordered_map<tref, tref> body_played;
+		/// A part of the running specification the plan revised, as it
+		/// was, and the update clause it is revised by.
+		struct revised_part {
+			htrefs before;
+			htref by;
+			/// Whether the clause alone took the place of the part.
+			bool replaced = false;
+			/// Whether a step of the revision can play the clause alone
+			/// where the part would have played.
+			bool can_give_way = true;
+			/// Set when the part was revised rule by rule: the rules that
+			/// give way, each alone.
+			std::optional<std::vector<rules_given_way>> by_rule = {};
+		};
+		/// What the lines about the cost of the update are read from
+		/// (update_cost_text).
+		std::vector<revised_part> revised;
+		/// Whether the plan was made part by part: `revised` then holds
+		/// every part that did not stay as it was.
+		bool by_parts = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2036,6 +2104,19 @@ private:
 	/// @return The streams, or the report of the first that fails.
 	result<candidate_streams> open_candidate_streams(const trefs& fms);
 	/// @brief The plan made of @p cs and the other parts of an update.
+	/// @brief The rules as written that still run, with the values of the
+	/// constants and of the steps the run played in place; nullptr when
+	/// there are none.
+	tref rules_as_written() const;
+	/// @brief Brings rules_written_ up to date with @p plan, before it is
+	/// committed.
+	void revise_written_rules(const update_plan& plan);
+	/// @brief What the update of @p plan costs, for the lines under
+	/// "Updated specification": the steps at which old rules give way to
+	/// the new one, the outputs without a rule there, and the outputs whose
+	/// rules hold at every step. Empty when no rule gives way. Read before
+	/// the plan is committed.
+	std::string update_cost_text(const update_plan& plan) const;
 	update_plan make_update_plan(std::vector<htrefs>&& ubt,
 		std::vector<std::pair<htrefs, htref>>&& spec,
 		union_find_with_sets<decltype(stream_comp), node>&& partition,
@@ -2495,13 +2576,17 @@ private:
 	/// at every step. False for a caller that decides each alternative as
 	/// a whole (the data game): a guard is no program of the revision
 	/// there, and the caller builds the operator as one formula itself.
+	/// @param by_rule When not null, receives the rules that give way when
+	/// the part was revised rule by rule (@ref revision_by_rule); left as
+	/// it is otherwise.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
 		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		bool step_guards = true);
+		bool step_guards = true,
+		std::optional<std::vector<rules_given_way>>* by_rule = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time
