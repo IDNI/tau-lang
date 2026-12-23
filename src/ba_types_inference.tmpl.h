@@ -2195,6 +2195,17 @@ bool off_directive_is_off(tref n) {
 	return tau::get(n).find_top(is<node, tau::overflow_off>) != nullptr;
 }
 
+/** @internal @copydoc off_after_command @endinternal */
+template <NodeType node>
+bool off_after_command(tref c) {
+	using tau = tree<node>;
+	if (tau::get(c).find_top(is<node, tau::overflow_directive>))
+		return off_directive_is_off<node>(c)
+			&& (!pack_widening_active<node>() || arith_overflow_off);
+	return tau::get(c).find_top(is<node, tau::reset_cmd>)
+		? !overflow_on_by_default : arith_overflow_off;
+}
+
 // An uninterpreted constant <:c> is a symbol of the signature: one name is one
 // constant with one type in a whole command or program, inside its tau
 // constants `{ ... }:tau` at any depth and in the definitions it calls too.
@@ -2831,10 +2842,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 				continue;
 			}
 			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
-				const bool to = off_directive_is_off<node>(c)
-					? (pack_widening_active<node>() ? arith_overflow_off
-						: true)
-					: false;
+				const bool to = off_after_command<node>(c);
 				if (to == arith_overflow_off) { run.push_back(c); continue; }
 				if (!flush()) return failed;
 				arith_overflow_off = to;
@@ -2933,9 +2941,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 			continue;
 		}
 		if (modes && tau::get(c).find_top(is<node, tau::overflow_directive>)) {
-			const bool to = off_directive_is_off<node>(c)
-				? (pack_widening_active<node>() ? arith_overflow_off : true)
-				: false;
+			const bool to = off_after_command<node>(c);
 			if (to != arith_overflow_off) {
 				arith_overflow_off = to;
 				out.push_back(c);

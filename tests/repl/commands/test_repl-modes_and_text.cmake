@@ -97,3 +97,34 @@ add_repl_test(modes_and_text-definition_shows_neg
 	"h(x:f32) := neg(x). definitions 1"
 	"\\[1\\] h[^\r\n]* := neg\\(x(:f32)?\\).*h[^\r\n]* := neg\\(x(:f32)?\\)"
 	REQUIRES bv)
+
+# An entry keeps its exact sums where the question stands under another mode:
+# the output is 4 where the input is 3, also after a directive on the line of
+# the question, and whatever types are printed.
+add_multiline_repl_test(modes_and_text-exact_entry_under_overflow_on
+	"%2: T[\r\n].*%3: F[\r\n].*%4: T[\r\n].*%4: T[\r\n]"
+	"overflow off"
+	"G(o1[t]:bv[3] = (bv[3]) (i1[t]:bv[2] + {1}:bv[2]))"
+	"overflow on. realizable %1 &&& G(i1[t] = {3}:bv[2] -> o1[t] = {4}:bv[3])"
+	"realizable %1 &&& G(i1[t] = {3}:bv[2] -> o1[t] = {0}:bv[3])"
+	"set print-types on"
+	"realizable G(i1[t] = {3}:bv[2] -> o1[t] = {4}:bv[3]) &&& %1"
+	"overflow off. realizable G(o1[t]:bv[3] = (bv[3]) i1[t]:bv[2]) ||| %1"
+	FAIL_REGEX "%2: F|%3: T|%4: F" REQUIRES bv ltlsynt)
+
+# the function of an application prints no type: its node has the type of the
+# algebra, and its binder prints the type of the function
+add_multiline_repl_test(modes_and_text-entry_with_a_function
+	"%2: T[\r\n]"
+	"overflow off"
+	"G(ex f:bf[1]<sbf> (f(0) = o1[t]:sbf && f(1) = 0))"
+	"realizable %1 &&& G(o1[t] = 0)"
+	FAIL_REGEX "%2: F|is written with the type" REQUIRES ltlsynt)
+add_repl_test(modes_and_text-definition_shows_a_function
+	"set print-types on. p(x:sbf) := ex f:bf[1]<sbf> (f(0) = x && f(1) = 0)"
+	"\\[1\\] p[^\r\n]* := \\(ex b1:bf.1.<sbf> b1\\(0\\) = x:sbf && b1\\(1\\) = 0\\)")
+# (bv[16]) x is the number x, bits(x) its pattern of the same width
+add_repl_test(modes_and_text-definition_shows_a_cast_of_the_number
+	"set print-types on. q(x:float[5,11], y:bv[16]) := y = (bv[16]) x"
+	"\\[1\\] q[^\r\n]* := \\(y:bv.16. = \\(bv.16.\\) x:f16\\)"
+	REQUIRES bv)
