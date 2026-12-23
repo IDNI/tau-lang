@@ -650,7 +650,7 @@ add_multiline_repl_test(adt-constant_member_reads_back
 # printed text, entered again, is the same formula (untyped, x.a is tau and
 # the second command was T).
 add_multiline_repl_test(adt-member_prints_its_type
-	"%1: x[.]a:bv\\[1\\] != 0.*%2: F[\r\n]"
+	"%1: x[.]a:bv\\[1\\] = 1.*%2: F[\r\n]"
 	"type K={a:bv[1]}. n (x:K != 0)" "sat (x.a:bv[1] != 0 && x.a:bv[1] != 1)"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
 # ... and so does the member read back from that text, which is x with the

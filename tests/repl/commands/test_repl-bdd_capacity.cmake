@@ -52,8 +52,12 @@ add_multiline_repl_test(bdd_capacity-fresh_variable
 	"%1: T[\r\n].*%1: T[\r\n]"
 	"${_bdd_prime}" "sat {(${_bdd_low_pairs}&${_bdd_high})&z}:sbf != 0")
 add_multiline_repl_test(bdd_capacity-whatis
-	"node type: wff[\r\n].*%[0-9]+: T[\r\n]"
+	"node type: wff[\r\n]"
 	"${_bdd_prime}" "whatis (${_bdd_both}) != 0")
+# whatis shows the formula as written; normalize takes the product
+add_multiline_repl_test(bdd_capacity-normalize
+	"%1: T[\r\n].*%1: T[\r\n]"
+	"${_bdd_prime}" "normalize (${_bdd_both}) != 0")
 add_multiline_repl_test(bdd_capacity-ltl
 	"[\r\n]REALIZABLE[\r\n].*[\r\n]UNREALIZABLE[\r\n]"
 	"${_bdd_prime}" "ltl G (${_bdd_both} != 0)" "ltl G (${_bdd_both} = 0)"

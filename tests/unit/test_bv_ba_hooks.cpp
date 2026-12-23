@@ -692,7 +692,8 @@ TEST_SUITE("bv widening: fit-gated constant folding") {
 TEST_SUITE("bv widening: folds that depend on the width") {
 
 	// A complement and the top element are those of the width the atom is
-	// computed at, unknown until the pass; with widening off they fold.
+	// computed at, unknown until the pass; with widening off they fold. The
+	// hooks keep constants apart, so fuse_constants folds a complement.
 
 	TEST_CASE("x | x' and x ^ x' wait for the pass when bv_widening is on") {
 		bv_widening_scope widen;
@@ -711,11 +712,13 @@ TEST_SUITE("bv widening: folds that depend on the width") {
 	}
 
 	TEST_CASE("a complement of a constant waits for the pass") {
-		bv_widening_scope widen;
 		tref src = parse_bf_or_fail("{3}:bv[8]'");
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_neg>) != nullptr);
+		CHECK(fuse_constants<node_t>(src) == parse_bf_or_fail("{252}:bv[8]"));
+		bv_widening_scope widen;
+		src = parse_bf_or_fail("{3}:bv[8]'");
+		CHECK(fuse_constants<node_t>(src) == src);
 		bv_widening_pass_scope pass;
-		CHECK(parse_bf_or_fail("{3}:bv[8]'") == parse_bf_or_fail("{252}:bv[8]"));
+		CHECK(fuse_constants<node_t>(src) == parse_bf_or_fail("{252}:bv[8]"));
 	}
 
 	TEST_CASE("1 | X and X & 1 fold only when X fits its type") {

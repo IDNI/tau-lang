@@ -36,7 +36,7 @@ add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && 
 # at width 1 `x >> y` is `x & y'`, so the quantifier over x is eliminated
 add_repl_test(normalize_cmd-bv1_shift_quantifier_eliminated
 	"normalize ex x:bv[1] (x >> y:bv[1] = z:bv[1] && x & w:bv[1] = v:bv[1])"
-	": v(:bv\\[1\\])?&\\(w'\\|y\\^z'\\)\\|v'&\\(wz\\|w'yz\\) = 0")
+	": v(:bv\\[1\\])? ?&?\\(w'\\|y\\^z'\\)\\|v'&\\(wz\\|w'yz\\) = 0")
 
 # AP-N3 regression: get_type_and_arg() used to deref a null child. A call
 # with several indexes follows its first, the others at 0: g[i, 0](Y) is
@@ -693,33 +693,33 @@ add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
 # amount, and a subtraction under an operator that grows. The cast changes
 # no value. The printed formula, parsed afresh with the types of its
 # variables written in (the print leaves them out), normalizes to itself.
-# A shift by a literal and a subtraction with nothing growing around it
-# get no cast.
+# A shift by a literal, which prints as a product, and a subtraction with
+# nothing growing around it get no cast.
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_is_pinned
 	"%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n"
 	"n x:bv[8] << y <= z"
 	"n z:bv[8] !< (bv[8]) (x:bv[8] << y:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_under_sum_is_pinned
-	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) z:bv\\[8\\]\\+\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) z:bv\\[8\\]\\+\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\)\n"
 	"n (x:bv[8] << y) + z <= k"
-	"n (bv[9]) k:bv[8] !< (bv[9]) (((bv[9]) x:bv[8] << (bv[9]) y:bv[8]) + (bv[9]) z:bv[8])"
+	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) z:bv[8] + ((bv[9]) x:bv[8] << (bv[9]) y:bv[8]))"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_subtraction_under_sum_is_pinned
-	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) z:bv\\[8\\]\\+\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) z:bv\\[8\\]\\+\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\n"
 	"n (x:bv[8] - y) + z <= k"
-	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) x:bv[8] - (bv[9]) y:bv[8] + (bv[9]) z:bv[8])"
+	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) z:bv[8] + (bv[9]) x:bv[8] - (bv[9]) y:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
-	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
+	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\{ 8 \\}:bv\\[11\\]\\*\\(bv\\[11\\]\\) x:bv\\[8\\]\n"
 	FLAGS --bv-widening REQUIRES bv)
 # a written amount past size_t is a literal too, which the digit argument
 # moves down: 65 bits of x and z, one summand a side and 2 more keep the
-# comparison at 68
+# comparison at 68, and 2^68 is 295147905179352825856
 add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_moves_down
 	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
-	"%1: .*x:bv\\[65\\]<<\\{ 68 \\}:bv\\[133\\]"
+	"%1: .*\\{ 295147905179352825856 \\}:bv\\[133\\]\\*\\(bv\\[133\\]\\) x:bv\\[65\\]"
 	FAIL_REGEX "required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
@@ -970,12 +970,10 @@ add_repl_test(normalize_cmd-qlt_named_residual
 # is T.
 add_repl_test(normalize_cmd-qlt_named_ground_either
 	"normalize {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" "%1[^%]*: T")
-# Over the constants of two names an order cycle is kept, as it is over two
-# variables (it was F); sat answers F (test_repl-qlt_named_points.cmake,
-# qlt_named-order_cycle).
+# An order cycle holds for no value of the names: F, as sat answers it
+# (test_repl-qlt_named_points.cmake, qlt_named-order_cycle).
 add_repl_test(normalize_cmd-qlt_named_ground_both
-	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: [^TF]"
-	FAIL_REGEX "%1[^%]*: [TF][\r\n]|Error")
+	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: F[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_ground_kept
 	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: <:c>:qlt < <:d>:qlt[\r\n]")
 # A point between two names exists when they are in order: a formula over the

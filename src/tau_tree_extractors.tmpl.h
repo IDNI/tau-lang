@@ -2755,50 +2755,31 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 			return false;
 		return true;
 	};
-	// A part that reads streams only at fixed steps (`o2[0] = 1`) has the
-	// same value at every step, so it needs no scope of its own: beside a
-	// temporal operator under `!`, `->` or `||` it is accepted as it is
-	// alone, or as a conjunct, where `always` is written around it
-	// (always_of_bare_conjuncts) without changing its meaning. A part that
-	// reads a stream at a relative step, a time constraint, a call, a
-	// capture or a free variable still needs one. In a definition,
-	// the head parameters stand for the arguments checked at each call.
-	// A call can introduce a relative read even into a fixed comparison.
-	subtree_set<node> parameters;
-	auto fixed = [&parameters](tref n) {
-		if (reads_stream_at_relative_time<node>(n)) return false;
-		return !tau::get(n).find_top([&parameters](tref m) {
-			const tau& m_t = tau::get(m);
-			return is_temporal_quantifier<node>(m)
-				|| m_t.is(tau::constraint) || m_t.is(tau::ref)
-				|| m_t.is(tau::capture) || is_functional_quantifier<node>(m)
-				|| (m_t.is(tau::variable)
-					&& !m_t.child_is(tau::io_var)
-					&& !m_t.child_is(tau::uconst_name)
-					&& !parameters.contains(m));
-		});
+	// A part that reads streams only at fixed steps (`o2[0] = 1`), or none at
+	// all (`x = 0`, `all x (x = x)`), has the same value at every step, so it
+	// needs no scope of its own: it stands beside a temporal operator as it
+	// is. A data variable, free or bound, is one value and no function of the
+	// step. A part that reads a stream at a relative step, a time constraint,
+	// a call or a capture still needs a scope: a call can bring a relative
+	// read even into a fixed comparison.
+	auto fixed = [](tref n) {
+		return !reads_stream_at_relative_time<node>(n)
+			&& !tau::get(n).find_top([](tref m) {
+				const tau& m_t = tau::get(m);
+				return is_temporal_quantifier<node>(m)
+					|| m_t.is(tau::constraint) || m_t.is(tau::ref)
+					|| m_t.is(tau::capture);
+			});
 	};
 	// asked of atoms only, so that each part is read once
 	auto scoped = [&atom, &fixed](tref n) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
 	for (tref f : fms) {
-		// Keep the parameters local to this body. A different definition
-		// or the main formula can share the very same comparison.
-		parameters.clear();
 		const bool body = tau::get(f).is(tau::rec_relation);
 		if (body) {
-			using tt = typename tau::traverser;
-			const tref head = unwrap_to_ref<node>(tau::get(f).first());
 			f = tau::get(f).second();
 			if (!f || !tau::get(f).is(tau::wff)) continue;
-			if (head) for (tref a : (tt(head) | tau::ref_args
-				|| tau::ref_arg).values()) {
-				const auto& arg = tau::get(a);
-				if (arg.has_child() && arg[0].child_is(tau::variable)
-					&& arg[0][0].child_is(tau::var_name))
-					parameters.insert(arg[0].first());
-			}
 		}
 		// A body gets its scope at each call: without a future operator,
 		// a conjunct of it with no temporal operator needs no scope of its

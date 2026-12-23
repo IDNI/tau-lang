@@ -204,11 +204,8 @@ add_repl_test(ba_paths-bv_blasting_declines_a_shift_by_a_variable
 	"n ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]"
 	"ex b1 x<<b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
-# the all-ones constant, which the hooks print as 1, is a constant to blast
-add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_divisor
-	"normalize ex x:bv[3] (x / {7}:bv[3] = y:bv[3])"
-	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
-	FLAGS --preprocessing true --bv-widening false)
+# the all-ones constant, which the hooks print as 1, is a constant. Its division
+# is blasting_equiv-div_all_ones.
 add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_multiplier
 	"normalize ex x:bv[3] (x * {7}:bv[3] = y:bv[3] && x < {2}:bv[3])"
 	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
@@ -270,7 +267,7 @@ add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 # exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: z:qlt !< w && z:qlt !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
+	"%1[^\r\n]*: z:qlt !< y && z:qlt !< w && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
 	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's
@@ -282,7 +279,7 @@ add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
 	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
-	"%1[^\r\n]*: w != \\{ 9 \\}:qlt && w < \\{ 1 \\}:qlt && w !< \\{ 0 \\}:qlt[\r\n]" NO_TRACE)
+	"%1[^\r\n]*: w !< \\{ 0 \\}:qlt && w < \\{ 1 \\}:qlt && w != \\{ 9 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
