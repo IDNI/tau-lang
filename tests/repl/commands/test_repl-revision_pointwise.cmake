@@ -1443,6 +1443,15 @@ foreach(_first "waits@G ([t > 0] -> o7[t]:bv[1] = 1)" "at_once@G (o7[t]:bv[1] = 
 		REQUIRES bv hostfs)
 endforeach()
 
+# An update that joins two parts: o8 = o5 beside "o8 turns over at each step" fits the
+# rules o5 = 1 and o7[t] = o5[t-1] and the update o7 = 1 at step 2 and not at step 3. At
+# step 2 all of them hold: o5, o7 and o8 are 1.
+add_raw_repl_test(revision_pointwise-two_parts_joined_by_an_update_fit_at_one_step
+	"printf 'run 3 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = 1) && G ([t > 0] -> o7[t]:bv[1] = o5[t-1]:bv[1]) && G ([t > 0] -> o8[t]:bv[1] = o8[t-1]:bv[1]\\047) && o8[0]:bv[1] = 1\\nG (o7[t]:bv[1] = 1)\\nG (o8[t]:bv[1] = o5[t]:bv[1])\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o7\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o8\\[2\\] := 1\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
 # The rule o1 = 1 cannot hold at every step beside "never 1 twice in a row". It comes
 # back at every step where it can: 0 after a 1, and 1 after a 0.
 add_raw_repl_test(revision_pointwise-rule_comes_back_beside_never_twice_in_a_row
