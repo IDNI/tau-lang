@@ -52,10 +52,12 @@ TEST_SUITE("tau_ba predicates") {
 		CHECK(fm == true);
 	}
 
-	// The game of a revision goes on from the values played and gives no
-	// clause a warm-up: asked so, the first set would be read at step 0,
-	// where `t > 0` fails, and be empty. The names differ so that no memo
-	// answers for the other.
+	// A program that copies its input one step late and writes 0 first is in
+	// the set. The game of a revision goes on from the values played and gives
+	// no clause a warm-up: asked so, the copy would hold from step 0 on, where
+	// o1[0] is the input before the start, which need not be 0, and the set be
+	// empty. The second set is the first with other names, so that no memo
+	// answers for it.
 	TEST_CASE("a constant asked about beside the game of a revision") {
 		auto empty = [](const char* sample) {
 			tau_ba<bv, sbf_ba> fm(small_get_nso_rr(sample)->main->get());
@@ -63,13 +65,18 @@ TEST_SUITE("tau_ba predicates") {
 			REQUIRE(r.has_value());
 			return r.value();
 		};
-		const bool in_game = std::exchange(ltl_skeleton_without_warm_up, true);
-		const bool beside = empty(
-			"always ([t > 0] && o1[t]:sbf = o1[t-1]:sbf).");
-		CHECK(ltl_skeleton_without_warm_up);
-		ltl_skeleton_without_warm_up = in_game;
-		CHECK(beside == empty(
-			"always ([t > 0] && o2[t]:sbf = o2[t-1]:sbf)."));
+		{
+			struct in_game {
+				const bool saved = std::exchange(
+					ltl_skeleton_without_warm_up, true);
+				~in_game() { ltl_skeleton_without_warm_up = saved; }
+			} game;
+			CHECK_FALSE(empty(
+				"(always o1[t]:sbf = i1[t-1]:sbf) && o1[0]:sbf = 0."));
+			CHECK(ltl_skeleton_without_warm_up);
+		}
+		CHECK_FALSE(empty(
+			"(always o2[t]:sbf = i2[t-1]:sbf) && o2[0]:sbf = 0."));
 	}
 }
 
