@@ -6828,7 +6828,7 @@ choice, the run prefers the answer that keeps the older rules, the newer of them
 |---|---|
 | `always` statements that leave every later step an answer, whatever was played before | exactly this, but for the case below |
 | `always` statements that can lead to a step without an answer | this among the answers after which the run can go on; the update looks ahead, which can take long |
-| `F` and other goals | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
+| goals, such as `F` | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
 | outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | mostly this: a statement that still fits can be lost, and the older of two can win. Outputs of a rule that gives way are all free, those the update does not name included |
 
 The first row has one exception. What an update says again counts as new when it is said in the
