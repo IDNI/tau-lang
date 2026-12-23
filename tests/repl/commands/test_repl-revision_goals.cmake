@@ -566,3 +566,99 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 8 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type}) && G(o1[t]:${_type} = i2[t]:${_type} && o2[t]:${_type} = i2[t]:${_type}')\\nG([t = 1] -> (i2[t]:${_type} = 0 -> o1[t]:${_type} = 1))\\n0\\n{ G([t = 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G([t = 1] -> ([t > 0] -> o3[t]:${_type} = o3[t-1]:${_type}')) }:tau\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t = 0] -> o1[t]:${_type} = 0)\\n0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# A union, and then one that goes against the rule it left for some inputs only. i2 is
+# 1 1 0 0 0 0. With the first side, o3 != i2 of the step before, o3 is 0 at step 1, or 1
+# there with the second one, which asks no more. The later union asks nothing where i2
+# is 0, so that rule holds on.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-the_side_of_a_union_outlives_a_union_${_name}
+		"o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n.*o3\\[4\\] *:= [1T]\n.*o3\\[5\\] *:= [1T]\n|o3\\[1\\] *:= [1T]\n.*o3\\[5\\]"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}') }:tau | { G([t = 0] -> o3[t]:${_type} = 1) }:tau\\n1\\nF\\n1\\n{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 0) }:tau | { G([t = 0] -> (i2[t]:${_type} = 1 -> o3[t]:${_type} = 0)) }:tau\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# An update that reads a fixed step ahead of step t, in a run with a goal: o3 has at
+# every step from 1 on the value it has at step 2, which is 1 with o3 = 1 at step 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_form "and_a_fixed_step" "alone")
+		set(_ones "o3\\[1\\] *:= [1T]\n.*o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n")
+		set(_update "(always o3[1]:${_type} = o3[t]:${_type}) && o3[0]:${_type} = 1")
+		set(_expected "${_ones}")
+		if(_form STREQUAL "alone")
+			set(_update "always o3[1]:${_type} = o3[t]:${_type}")
+			set(_expected "${_ones}|o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [0F]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-a_fixed_step_ahead_beside_a_goal_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 4 steps (always u[t] = i1[t]) && (sometimes o1[t]:${_type} = 1) && o3[0]:${_type} = 0\\n${_update}\\nT\\nT\\nT\\nq\\nq\\n"
+			FAIL_REGEX "no update was performed|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()
+
+# A complement that the running rule is outside of already: the rule, o5 = i9 of the
+# step before, breaks the statement when i9 changes. So it stays. i9 is 1 0 1 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-a_rule_outside_the_set_already_stays_${_name}
+		"o5\\[1\\] *:= [1T]\n.*o5\\[2\\] *:= [0F]\n.*o5\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:${_type} = i9[t-1]:${_type}) && G(o8[t]:${_type} = i9[t]:${_type})\\n{ G([t < 1] -> o5[t]:${_type} = i9[t]:${_type}) }:tau'\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# A union stays on one side while a later update speaks of a later step only. o7 is i1,
+# 0, then free, then all 1 or all 0. The last update names step 4: there o7 = i1 = 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-a_union_stays_until_a_named_step_${_name}
+		"o7\\[2\\] *:= [1T]\n.*o7\\[3\\] *:= [1T]\n.*o7\\[4\\] *:= [0F]\n|o7\\[2\\] *:= [0F]\n.*o7\\[3\\] *:= [0F]\n.*o7\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G(o7[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\n{ G(o7[t]:${_type} = i1[t]:${_type}) }:tau'\\n0\\n{ G(o7[t]:${_type} = 1) }:tau | { G(o7[t]:${_type} = 0) }:tau\\n0\\nG([t = 1] -> o7[t]:${_type} = i1[t]:${_type})\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# At its first step an update of the form `[t > 0] -> ...` asks nothing, and the update
+# before it still holds there, not the rule that one overruled. Every input is 0, so o2
+# is 1 from step 2 on; in the last case o2 is o1 of the step before, 0 from step 1 on.
+# o8 and o9 read both inputs at every step.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_first "G([t > 0] -> o2[t]:${_type} = i2[t-1]:${_type}')")
+	foreach(_form "the_same_again" "another_input" "a_rule_in_force")
+		set(_rule "G(o2[t]:${_type} = 0)")
+		set(_update "${_first}")
+		set(_second "${_first}")
+		set(_expected "o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n")
+		if(_form STREQUAL "another_input")
+			set(_second "G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type}')")
+		elseif(_form STREQUAL "a_rule_in_force")
+			set(_rule "G(o1[t]:${_type} = i1[t]:${_type}) && G(o2[t]:${_type} = 1)")
+			set(_update "G(o2[t]:${_type} = o1[t-1]:${_type})")
+			set(_second "G(o1[t]:${_type} = i1[t]:${_type})")
+			set(_expected "o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [0F]\n.*o2\\[4\\] *:= [0F]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-the_update_before_holds_at_the_first_step_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 5 steps G(u[t] = i0[t]) && ${_rule} && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_update}\\n0\\n0\\n${_second}\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+	# Two updates that hand values to each other, then the first once more, which asks
+	# nothing before step 5. i1 is 1. o3[2] is free: 0 travels between the two, or 1.
+	add_multiline_repl_test(revision_goals-the_update_before_holds_at_the_first_step_two_outputs_${_name}
+		"o3\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o3\\[4\\] *:= [0F]\n.*o2\\[5\\] *:= [0F]\n.*o3\\[5\\] *:= [1T]\n|o3\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o2\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\nG([t > 0] -> o3[t]:${_type} = o2[t-1]:${_type})\\n1\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# An update changes a rule, and the next one brings the rule back. o2 is i1 of the step
+# before, 1 at step 1; from step 3 on it is to change at each step, which the second
+# update leaves to step 3 alone. No step reads i1[2], so there the run has no value of
+# it, and o2[3] = 1 is asked all the same. i1 is 1 0, then not read, then 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-an_update_brings_a_rule_back_${_name}
+		"o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

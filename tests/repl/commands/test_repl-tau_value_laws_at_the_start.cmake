@@ -120,7 +120,9 @@ law_test(first_step_beside_a_kept_value_in_one_constant
 law_test(first_step_beside_a_kept_value_leaves_a_program
 	"valid ${_starts_0} & ${_keeps} = 0" F T)
 # A request the past can answer: the program repeats its last output when the
-# input is 1, at step 0 too, and that output differs from 1.
+# input is 1, at step 0 too, and that output differs from 1. This needs a type
+# with more than two elements: over one bit the input 1, 0, 1, 0, ... forces the
+# output 0, 1, 0, 1, ..., which never repeats.
 law_test(request_answered_at_once
 	"valid {always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf)}:tau & {always o1[t]:sbf != i1[t]:sbf}:tau = 0"
 	F T)

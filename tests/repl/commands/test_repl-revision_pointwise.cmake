@@ -1212,3 +1212,345 @@ rule_beside_one_ahead(two_steps bv
 	"G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\n"
 	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o7\\[4\\] := 0\n"
 	"o5\\[[0-4]\\] := 0")
+
+# --- a complement beside a rule over a dense order ---------------------------
+# A complement adds a stream that predicts i5, of the type of i5. It has no value
+# before the update; the game was given the typed 0 there, which is no point of
+# the order, could not place it, and the run ended after step 0.
+foreach(_case "always|G (o5[t]:bv[1] = 1)" "one_step|o5[0]:bv[1] = 1"
+	"over_the_order|G (o5[t]:qlt = {1}:qlt)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_pointwise-complement_beside_an_order_${_name}
+		"o1\\[0\\] := 5\n.*o1\\[1\\] := 7\n.*o1\\[2\\] := 3\n"
+		STDIN "run 3 steps G (([t = 0] -> u[t] = { ${_update} }:tau') && ([t > 0] -> u[t] = 0)) && G (o1[t]:qlt = i5[t]:qlt)\\n{5}\\n{7}\\n{3}\\nq\\nq\\n"
+		FAIL_REGEX "Error|cannot decide|no update was performed|Assertion|Aborted"
+		REQUIRES qlt)
+endforeach()
+
+# --- a rule beside a statement about fixed steps -----------------------------
+# `o8[3] = 0`, kept from the first update, is a matter of step 3 only. A run that
+# broke it was let off the rule `o8 = i5` at the steps before as well: o8[2] was 0.
+# At step 3 the first side of the union asks x and the second 0.
+add_multiline_repl_test(revision_pointwise-fixed_step_of_a_union_beside_a_rule
+	"o8\\[1\\] := x\n.*o8\\[2\\] := x\n.*o8\\[3\\] := (x|0)\n.*o8\\[4\\] := 0\n"
+	STDIN "run 5 steps G (([t = 0] -> u[t] = ({ G (o8[t]:sbf = {x}:sbf) }:tau | { o8[2]:sbf = 0 }:tau)) && ([t = 1] -> u[t] = { G ([t >= 2] -> o8[t]:sbf = 0) }:tau) && ([t > 1] -> u[t] = 0)) && G (o8[t]:sbf = i5[t]:sbf) && G (o9[t]:sbf = i5[t]:sbf)\\nx\\nx\\nx\\nx\\nx\\nq\\nq\\n"
+	FAIL_REGEX "o8\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES sbf)
+# The same with updates that are typed. The run asks the kept statement up to its
+# step only, `o8[3] = 0 || [t > 3]`, and that was taken for a statement about every
+# step.
+foreach(_case "sbf|{x}:sbf|x|x" "bv[1]|1|1|1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _type)
+	list(GET _case 1 _one)
+	list(GET _case 2 _in)
+	list(GET _case 3 _out)
+	string(REGEX REPLACE "\\[.*" "" _ba "${_type}")
+	foreach(_order first second)
+		set(_union "{ G (o8[t]:${_type} = ${_one}) }:tau | { o8[2]:${_type} = 0 }:tau")
+		if(_order STREQUAL "second")
+			set(_union "{ o8[2]:${_type} = 0 }:tau | { G (o8[t]:${_type} = ${_one}) }:tau")
+		endif()
+		add_multiline_repl_test(revision_pointwise-fixed_step_of_a_typed_union_${_order}_${_ba}
+			"o8\\[1\\] := ${_out}\n.*o8\\[2\\] := ${_out}\n.*o8\\[4\\] := 0\n"
+			STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o8[t]:${_type} = i5[t]:${_type})\\n${_union}\\n${_in}\\nG ([t >= 2] -> o8[t]:${_type} = 0)\\n${_in}\\nF\\n${_in}\\nF\\n${_in}\\nF\\n${_in}\\nq\\nq\\n"
+			FAIL_REGEX "o8\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+			REQUIRES ${_ba})
+	endforeach()
+endforeach()
+# A rule that gave way at one step stays when an update of another output is planned
+# by the game. The rule has two alternatives then, with the step and without the
+# rule, and the second is met once the step is played: o7 is 0 at steps 0 and 1 and
+# i2 a step later from there on, i2 = 1 1 0 1 1.
+set(_rule "G ([t > 0] -> o7[t]:bv[1] = i2[t-1]:bv[1])")
+set(_other_time "G ([t > 0] -> o8[t]:bv[1] = 1)")
+set(_other_back "G (o8[t]:bv[1] = i2[t-1]:bv[1])")
+set(_other_union "{ G (o8[t]:bv[1] = 1) }:tau | { G (o8[t]:bv[1] = 0) }:tau")
+set(_other_complement "{ G (o8[t]:bv[1] = 1) }:tau'")
+foreach(_other time back union complement)
+	add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_${_other}
+		"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+		STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule}\\no7[0]:bv[1] = 0\\n1\\n${_other_${_other}}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# two such rules
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_two
+	"o6\\[2\\] := 1\no7\\[2\\] := 1\n.*o6\\[3\\] := 0\no7\\[3\\] := 0\n.*o6\\[4\\] := 1\no7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule} && G ([t > 0] -> o6[t]:bv[1] = i2[t-1]:bv[1])\\no7[0]:bv[1] = 0 && o6[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[67]\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# a rule that names a step still to come: o7[4] = i2[3] says what the rule says
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_step_to_come
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule} && o7[4]:bv[1] = i2[3]:bv[1]\\no7[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# a rule with a constant the run chooses, which has to be 1
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_constant
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:bv[1] = i2[t-1]:bv[1] && <:c>:bv[1] = 1)\\no7[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_sbf
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := x\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := y\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:sbf = i2[t-1]:sbf)\\no7[0]:sbf = 0\\nx\\nG ([t > 0] -> o8[t]:sbf = 1)\\nx\\nF\\n0\\nF\\ny\\nF\\ny\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES sbf)
+
+# A revision that reads an input no step read. After the union takes the side that
+# reads ahead, o1[3] = 1 is asked and i2[2] matters to nothing, so the run does not
+# read it; the last update asks for o1 = 1 from step 3 on, whatever i2[2] was. All
+# inputs are 1.
+foreach(_type "bv[1]" sbf)
+	string(REGEX REPLACE "\\[.*" "" _ba "${_type}")
+	set(_first "{ G (o1[t]:${_type} = i2[t]:${_type}') }:tau | { G (o1[t+1]:${_type} = i2[t]:${_type}) }:tau")
+	add_multiline_repl_test(revision_pointwise-input_no_step_read_${_ba}
+		"o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1\n"
+		STDIN "run 6 steps G (([t = 0] -> u[t]:tau = (${_first})) && ([t = 1] -> u[t]:tau = {o1[1]:${_type} = 1}:tau) && ([t = 2] -> u[t]:tau = {G (o1[t]:${_type} = 1)}:tau) && ([t > 2] -> u[t]:tau = 0)) && G (i9[t]:${_type} != 1 -> o1[t]:${_type} = i2[t]:${_type})\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|no update was performed|Assertion|Aborted"
+		REQUIRES ${_ba})
+endforeach()
+
+# An update that relates two fixed steps asks nothing at the first of them: the
+# later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
+# rule is kept at every step; elsewhere it gives way at the later step only.
+# The update is part of the specification and o9 repeats i9, so that i9 is the one
+# input and is asked for at every step, also where the rule gives way.
+# steps_related(<name> <type> <update> <i9> <o5>), values of steps 0 to 4
+function(steps_related name type update i9 o5)
+	set(_ba ${type})
+	if(type STREQUAL "bv[1]")
+		set(_ba bv)
+	endif()
+	string(REPLACE "@" ":${type}" update "${update}")
+	set(_in "")
+	set(_out "")
+	foreach(_k RANGE 4)
+		list(GET i9 ${_k} _i)
+		list(GET o5 ${_k} _o)
+		string(APPEND _in "${_i}\\n")
+		string(APPEND _out "o5\\[${_k}\\] := ${_o}\n.*")
+	endforeach()
+	add_multiline_repl_test(revision_pointwise-steps_related_${name}_${_ba}
+		"${_out}"
+		STDIN "run 5 steps G (([t = 0] -> u[t] = { ${update} }:tau) && ([t > 0] -> u[t] = 0)) && G (o5[t]:${type} = i9[t]:${type}) && G (o9[t]:${type} = i9[t]:${type})\\n${_in}q\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES ${_ba})
+endfunction()
+foreach(_type "bv[1]" sbf)
+	steps_related(next_agrees "${_type}" "o5[1]@ = o5[0]@" "1;1;1;1;0" "1;1;1;1;0")
+	steps_related(next_differs "${_type}" "o5[1]@ = o5[0]@" "0;1;0;1;0" "0;1;1;1;0")
+	steps_related(two_apart_agrees "${_type}" "o5[2]@ = o5[0]@" "1;1;1;1;0" "1;1;1;1;0")
+	steps_related(two_apart_differs "${_type}" "o5[2]@ = o5[0]@" "0;1;0;0;1" "0;1;0;1;1")
+	steps_related(chain_agrees "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
+		"1;1;1;1;0" "1;1;1;1;0")
+	steps_related(chain_differs "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
+		"0;1;0;0;1" "0;1;1;1;1")
+endforeach()
+
+# --- a union whose operands read back differently ----------------------------
+# No program keeps the operand that reads back, so the other one is played from
+# the first step of the update. It asks nothing of the step before, where o1 has
+# no value ("the update reads a step that does not exist") or was 0 by the rule
+# ("the updated specification is unsat").
+# reads_back_differently(<name> <rule about o1> <update>)
+set(_never "G (o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])")
+function(reads_back_differently name rule update)
+	add_multiline_repl_test(revision_pointwise-reads_back_differently_${name}
+		"o1\\[1\\] := 1\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n"
+		STDIN "run 4 steps G (([t = 0] -> u[t] = (${update})) && ([t > 0] -> u[t] = 0)) && G (o3[t]:bv[1] = i1[t]:bv[1])${rule}\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+foreach(_o1 new played)
+	set(_rule "")
+	if(_o1 STREQUAL "played")
+		set(_rule " && G (o1[t]:bv[1] = 0)")
+	endif()
+	reads_back_differently(${_o1} "${_rule}"
+		"{ G (o1[t]:bv[1] = 1) }:tau | { ${_never} }:tau")
+	reads_back_differently(${_o1}_turned "${_rule}"
+		"{ ${_never} }:tau | { G (o1[t]:bv[1] = 1) }:tau")
+	reads_back_differently(${_o1}_xor "${_rule}"
+		"{ G (o1[t]:bv[1] = 1) }:tau ^ { ${_never} }:tau")
+endforeach()
+
+# --- a rule beside one that reads ahead, and a third clause ------------------
+# The update asks o1 = 0 from its second step on, so o1 is 1 1 0 0. While a third
+# clause made all rules move by the step o2 reads ahead, the rule of o1 was lost at
+# step 1. The clause itself keeps its start: o4 is asked from step 0.
+# beside_a_clause(<name> <clause> <what the clause forbids> [<rule that reads ahead>])
+function(beside_a_clause name clause o4)
+	set(_ahead "G (o2[t+1]:bv[2] = {2}:bv[2])")
+	if(ARGC GREATER 3)
+		set(_ahead "${ARGV3}")
+	endif()
+	set(_out "o1\\[0\\] := 1\n")
+	set(_o1 "1;1;0;0")
+	foreach(_k RANGE 1 3)
+		list(GET _o1 ${_k} _v)
+		string(APPEND _out ".*o1\\[${_k}\\] := ${_v}\n")
+	endforeach()
+	set(_wrong "o1\\[1\\] := 0")
+	if(NOT o4 STREQUAL "")
+		set(_wrong "${_wrong}|${o4}")
+	endif()
+	add_multiline_repl_test(revision_pointwise-beside_a_clause_${name} "${_out}"
+		STDIN "run 4 steps G (([t = 0] -> u[t] = { G ([t > 0] -> o1[t]:bv[1] = 0) }:tau) && ([t > 0] -> u[t] = 0)) && G (o1[t]:bv[1] = 1) && ${_ahead} && ${clause}\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted|${_wrong}"
+		REQUIRES bv)
+endfunction()
+beside_a_clause(fixed_step "o4[0]:bv[1] = 1" "o4\\[0\\] := 0")
+beside_a_clause(fixed_steps_either "(o4[0]:bv[1] = 1 || o4[0]:bv[1] = 1 && o4[1]:bv[1] = 1)" "o4\\[0\\] := 0")
+beside_a_clause(constant "<:c>:bv[1] = 1" "")
+beside_a_clause(alternatives "(G (o4[t]:bv[1] = 1) || G (o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))" "o4\\[[0-3]\\] := 0")
+beside_a_clause(rule_that_starts "(o4[0]:bv[1] = 1 -> G (o4[t]:bv[1] = 1)) && o4[0]:bv[1] = 1" "o4\\[[0-3]\\] := 0")
+beside_a_clause(response "G (o1[t]:bv[1] = 1 -> F o4[t]:bv[1] = 1)" "")
+beside_a_clause(goal_ahead "F (o4[t+1]:bv[1] = 1)" "")
+beside_a_clause(recurring_ahead "G F (o4[t+1]:bv[1] = 1)" "")
+beside_a_clause(recurring_ahead_alone "G (o4[t]:bv[1] = 1)" "o4\\[[0-3]\\] := 0" "G F (o2[t+1]:bv[2] = {2}:bv[2])")
+
+# The small form of a union whose operand that holds at every step was asked for
+# the step before the update: the second operand keeps o3 as it is.
+add_multiline_repl_test(revision_pointwise-reads_back_differently_same_output
+	"o3\\[1\\] := ([01])\n.*o3\\[2\\] := [01]\n.*o3\\[3\\] := [01]\n"
+	STDIN "run 4 steps G (([t = 0] -> u[t] = ({ G (o3[t]:bv[1] = 1) }:tau | { G ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau)) && ([t > 0] -> u[t] = 0)) && G (o9[t]:bv[1] = i2[t]:bv[1])\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[1\\] := 1\n.*o3\\[[23]\\] := 0|o3\\[1\\] := 0\n.*o3\\[[23]\\] := 1|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
+# --- a rule with a name beside one that reads ahead --------------------------
+# o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step
+# 0, keeps it from its second step on: o5 is 1 at every step. The rules hide behind
+# a name, a call or a stored entry here, and the question whether each keeps its
+# step is asked once they are written in place. Asked before, o5 was moved one step
+# back, and was 0 from step 1 on, against the rule and the update.
+# behind_a_name(<name> <definitions> <specification> [<the lines of the run>])
+set(_o5_follows "G (o5[t]:bv[1] = i2[t]:bv[1])")
+set(_o7_ahead "G (o7[t+1]:bv[1] = i2[t]:bv[1])")
+set(_o9_keeps "G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])")
+set(_u_takes "G (u[t]:tau = i0[t]:tau)")
+set(_o5_kept "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n")
+set(_o5_is_1 "o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n")
+function(behind_a_name name definitions specification)
+	set(_lines "${_o5_kept}")
+	if(ARGC GREATER 3)
+		set(_lines "${ARGV3}")
+	endif()
+	add_multiline_repl_test(revision_pointwise-behind_a_name_${name}
+		"${_o5_is_1}"
+		STDIN "${definitions}\\nrun 5 steps ${specification}\\n${_lines}"
+		FAIL_REGEX "o5\\[[0-4]\\] := 0|o3\\[0\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+# CONTROL: the rule typed in place
+behind_a_name(in_place "nothing() := T"
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead}")
+behind_a_name(a_rule "r() := ${_o5_follows}"
+	"${_u_takes} && r() && ${_o7_ahead}")
+behind_a_name(all_rules
+	"rules() := ${_u_takes} && ${_o5_follows} && ${_o7_ahead}" "rules()")
+behind_a_name(names_in_a_name
+	"r() := ${_o5_follows}\\nahead() := ${_o7_ahead}\\nrules() := r() && ahead() && ${_u_takes}"
+	"rules()")
+behind_a_name(a_helper
+	"same(x:bv[1], y:bv[1]) := x = y"
+	"${_u_takes} && G same(o5[t]:bv[1], i2[t]:bv[1]) && ${_o7_ahead}")
+# a rule named before its streams had a type
+behind_a_name(an_untyped_rule "r() := G (o5[t] = i2[t])"
+	"${_u_takes} && r() && ${_o7_ahead}")
+behind_a_name(an_untyped_rule_in_a_name
+	"r() := G (o5[t] = i2[t])\\nrules() := ${_u_takes} && ${_o7_ahead} && r()"
+	"rules()")
+# a condition on the first step beside the rules, in place and with a name: o3 is 1
+# at step 0
+behind_a_name(a_rule_and_a_start_condition "r() := ${_o5_follows}"
+	"${_u_takes} && r() && ${_o7_ahead} && o3[0]:bv[1] = 1")
+behind_a_name(a_named_start_condition "s() := o3[0]:bv[1] = 1"
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead} && s()")
+# a call that has nothing to do with the rule of o5: one of a recurrence, also with
+# a third rule that looks back, and one whose head repeats a parameter
+set(_o6_is_0 "w[n](x:bv[1]) := w[n-1](x)\\nw[0](x:bv[1]) := x = 0")
+behind_a_name(a_recurrence "${_o6_is_0}"
+	"${_u_takes} && ${_o5_follows} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}")
+behind_a_name(a_recurrence_and_a_look_back "${_o6_is_0}"
+	"${_u_takes} && ${_o5_follows} && ${_o9_keeps} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}")
+behind_a_name(a_repeated_parameter
+	"h(x:bv[1], x:bv[1]) := T\\nh(x:bv[1], y:bv[1]) := x = y"
+	"${_u_takes} && ${_o5_follows} && G h(o6[t]:bv[1] & o6[t]:bv[1], o6[t]:bv[1]) && ${_o7_ahead}")
+# the recurrence itself is kept: o6 is 0
+add_multiline_repl_test(revision_pointwise-behind_a_name_a_recurrence_is_kept
+	"o6\\[0\\] := 0\n.*o6\\[1\\] := 0\n"
+	STDIN "${_o6_is_0}\\nrun 2 steps ${_u_takes} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o6\\[[0-1]\\] := 1|not supported|Error|Assertion|Aborted" REQUIRES bv)
+# no name at all: the rules are typed first and run as the entry they were stored in
+behind_a_name(a_stored_entry
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead}" "%1")
+# and in a file: say follows ask
+add_raw_repl_test(revision_pointwise-behind_a_name_in_a_file
+	"d=$(mktemp -d) && printf 'change : tau := in console.\\nask : bv[1] := in console.\\nsay : bv[1] := out console.\\nlate : bv[1] := out console.\\nr() := G (say[t] = ask[t]).\\nG (u[t]:tau = change[t]) && r() && G (late[t+1] = ask[t]).\\n' > $d/s.tau && printf '1\\nG ([t > 0] -> say[t]:bv[1] = say[t-1]:bv[1])\\n1\\nF\\n0\\nF\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+	"say\\[0\\] *:= 1.*say\\[1\\] *:= 1.*say\\[2\\] *:= 1"
+	FAIL_REGEX "say\\[[0-2]\\] *:= 0|no update was performed|not supported|rror|Assertion" REQUIRES hostfs bv)
+# Two rules in one statement, one of them beside a third rule that looks back: the
+# start at step 0 puts a condition over both. Stored, with a call of a recurrence
+# between them, and all rules under one operator with a helper that has a name.
+set(_o5_o7 "o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]")
+behind_a_name(a_stored_pair_and_a_look_back
+	"${_u_takes} && G (${_o5_o7}) && ${_o9_keeps}" "%1")
+behind_a_name(a_recurrence_in_the_statement "${_o6_is_0}"
+	"${_u_takes} && G (${_o5_o7} && w[2](o6[t]:bv[1])) && ${_o9_keeps}")
+behind_a_name(a_helper_in_one_statement
+	"same(x:bv[1], y:bv[1]) := x = y"
+	"G (u[t]:tau = i0[t]:tau && same(o5[t]:bv[1], i2[t]:bv[1]) && o7[t+1]:bv[1] = i2[t]:bv[1] && ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]))")
+# A condition over two rules is the condition over each: typed in place, without a
+# name, the rule of o5 keeps its step under a time condition, a condition on an
+# input (i9 is 1 at every step), a choice, a negation and a quantifier.
+set(_none "nothing() := T")
+set(_o5_kept_i9 "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n0\\n1\\nF\\n0\\n1\\nq\\nq\\n")
+behind_a_name(a_time_condition "${_none}"
+	"${_u_takes} && G ([t > 0] -> (${_o5_o7})) && o5[0]:bv[1] = i2[0]:bv[1]")
+behind_a_name(a_condition "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 -> (${_o5_o7}))" "${_o5_kept_i9}")
+behind_a_name(a_choice "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 ? (${_o5_o7}) : o5[t]:bv[1] = 0)" "${_o5_kept_i9}")
+behind_a_name(a_negation "${_none}"
+	"${_u_takes} && G !(i9[t]:bv[1] = 1 && !(${_o5_o7}))" "${_o5_kept_i9}")
+behind_a_name(a_quantifier "${_none}"
+	"${_u_takes} && G (all x (x:bv[1] = i2[t]:bv[1] -> (o5[t]:bv[1] = x && o7[t+1]:bv[1] = x)))")
+# CONTROL: the condition typed over each rule
+behind_a_name(a_condition_over_each "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 -> o5[t]:bv[1] = i2[t]:bv[1]) && G (i9[t]:bv[1] = 1 -> o7[t+1]:bv[1] = i2[t]:bv[1])" "${_o5_kept_i9}")
+# and in an update: it brings both rules under a condition, in force from step 1 on,
+# and the next update keeps o5 from step 2 on. CONTROL: without the condition.
+foreach(_case "a_condition_in_an_update|[t >= 0] -> (${_o5_o7})"
+	"no_condition_in_an_update|${_o5_o7}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rules)
+	add_multiline_repl_test(revision_pointwise-behind_a_name_${_name}
+		"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && G (o8[t]:bv[1] = i2[t]:bv[1])\\nG (${_rules})\\n1\\n${_o5_kept}"
+		FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
+# A trigger whose left side looks back, beside a rule that reads two steps ahead:
+# o9 is asked from step 1 on only, so nothing is read before step 0, also when the
+# formula was stored and started at step 0 before its rules are delayed.
+set(_o9_or_o8 "G (([t > 0] -> o9[t-1]:bv[1] = 1) T (o8[t]:bv[1] = 1))")
+add_multiline_repl_test(revision_pointwise-trigger_looks_back_in_a_stored_run
+	"o8\\[0\\] := 1\n.*o8\\[1\\] := 1\n"
+	STDIN "${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}\\nrun 2 steps %1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
+foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _cmd)
+	list(GET _case 1 _right)
+	list(GET _case 2 _not)
+	add_repl_test(revision_pointwise-trigger_looks_back_${_cmd}
+		"${_cmd} ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}"
+		"%[0-9]+: ${_right}[\r\n]"
+		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
+endforeach()

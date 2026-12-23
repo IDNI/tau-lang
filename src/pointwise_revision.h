@@ -14,6 +14,8 @@
 #ifndef __IDNI__TAU__POINTWISE_REVISION_H__
 #define __IDNI__TAU__POINTWISE_REVISION_H__
 
+#include <functional>
+#include <map>
 #include <set>
 #include <string>
 
@@ -351,7 +353,56 @@ bool pwr_reads_its_step_only(tref body) {
 }
 
 /**
- * @brief The running always body @p body, free at the steps where the update
+ * @brief @p body with each conjunct that reads streams at fixed steps only
+ * asked at the last step it names: `o1[3] = 0` as `[t != 3] || o1[t] = 0`.
+ *
+ * Such a conjunct says the same at every step, so under `always` this is the
+ * same statement. A revision asks at each step whether the outputs of the step
+ * can keep the body: as written, the conjunct is no matter of any step's
+ * outputs, and a run that breaks it at step 3 would be let off the whole body
+ * at the steps before.
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, an always body.
+ * @param start_time The first step the body is asked at; a conjunct whose
+ * steps are all before it stays as written.
+ * @return The body, or @p body itself when it has no such conjunct.
+ */
+template <NodeType node>
+tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
+	using tau = tree<node>;
+	trefs conjuncts;
+	gather_top_conjuncts<node>(body, conjuncts);
+	bool changed = false;
+	for (tref& c : conjuncts) {
+		if (tau::get(c).find_top(is<node, tau::constraint>)) continue;
+		const trefs reads = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		int_t last = -1;
+		bool fixed = !reads.empty();
+		for (tref v : reads) {
+			fixed = fixed && is_io_initial<node>(v);
+			if (fixed) last = std::max(last, get_io_time_point<node>(v));
+		}
+		if (!fixed || last < start_time) continue;
+		subtree_map<node, tref> now;
+		for (tref v : reads) if (get_io_time_point<node>(v) == last) {
+			const size_t type = find_ba_type<node>(v);
+			tref name = build_var_name<node>(get_var_name<node>(v));
+			now.emplace(v, tau::trim(tau::get(v).is_output_variable()
+				? build_out_var_at_t<node>(name, type)
+				: build_in_var_at_t<node>(name, type)));
+		}
+		tref asked = rewriter::replace<node>(c, now);
+		c = build_wff_or<node>(tau::build_wff_ctn_neq(
+			tau::get(tau::ctnvar, relative_time_var<node>(asked)),
+			tau::get_num(static_cast<uint64_t>(last))), asked);
+		changed = true;
+	}
+	return changed ? build_wff_and<node>(conjuncts) : body;
+}
+
+/**
+ * @brief The running always body @p written, free at the steps where the update
  * body @p update refutes it by naming them.
  *
  * An update names steps by a fixed position (`o1[0] = 0`) or by a time
@@ -363,7 +414,10 @@ bool pwr_reads_its_step_only(tref body) {
  * step refutes it. So the steps from @p start_time on are cut where the update
  * names one:
  * - at a step it reads as a fixed position, `ex o.` is read with both bodies
- *   at that step, and the body is asked there where it holds;
+ *   at that step, and the body is asked there where it holds. The later steps
+ *   the update names are not played yet: their outputs are still to be
+ *   chosen, each after the inputs of its step (`o1[2] = o1[1]` refutes no value
+ *   of o1[1]);
  * - between two cuts the constraints are T or F, and the body is dropped
  *   there when it has no solution with the update. A conflict that depends
  *   on more than the step is left to the caller, but with @p by_played for
@@ -371,30 +425,31 @@ bool pwr_reads_its_step_only(tref body) {
  *   where the values played let it hold with the update.
  * An update that names no step leaves the body as it is.
  * @tparam node Tree node type.
- * @param body A non-temporal formula, the running always body.
+ * @param written A non-temporal formula, the running always body.
  * @param update A non-temporal formula, the always body of the update, with
- * its steps on the clock of @p body.
+ * its steps on the clock of @p written.
  * @param start_time The first step the update holds at.
  * @param by_played True for a caller that plays the result as it is; false
  * for one that builds the operator of it, which binds the outputs of the
  * step itself (semantic_revise_atoms).
  * @param next_plays True for an alternative of a rule with another one after
- * it, which plays where @p body has no solution by itself. There @p body does
+ * it, which plays where @p written has no solution by itself. There it does
  * not give way: it is asked, and is not the one that plays.
  * @param waits Set to true, when given, where @p next_plays made that
  * difference at a step: the result then has no solution at some steps by
  * intent, and need not hold at every step.
- * @return `body`, or `body || c` with c the steps where it is not asked; an
- * error when a normalization fails.
+ * @return @p written, or `body || c` with c the steps where it is not asked and
+ * body what pwr_fixed_at_their_step gives; an error when a normalization fails.
  */
 template <NodeType node>
-result<tref> pwr_free_where_named(tref body, tref update,
+result<tref> pwr_free_where_named(tref written, tref update,
 	const int_t start_time, const bool by_played = false,
 	const bool next_plays = false, bool* waits = nullptr)
 {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
 	result<tref> r;
+	const tref body = pwr_fixed_at_their_step<node>(written, start_time);
 	std::set<int_t> points, cuts;
 	auto cut = [&](size_t step) {
 		if (step <= static_cast<size_t>(
@@ -427,7 +482,7 @@ result<tref> pwr_free_where_named(tref body, tref update,
 			&& get_io_time_point<node>(v) >= start_time)
 				points.insert(get_io_time_point<node>(v));
 	cut_at_constraints(update);
-	if (points.empty() && cuts.empty()) return r.with_value(body);
+	if (points.empty() && cuts.empty()) return r.with_value(written);
 	cut_at_constraints(body);
 	for (int_t p : points) cut(static_cast<size_t>(p)),
 		cut(static_cast<size_t>(p) + 1);
@@ -444,15 +499,27 @@ result<tref> pwr_free_where_named(tref body, tref update,
 		const bool last = next == cuts.end();
 		// `alone`: whether the body has a solution without the update
 		tref where, holds, psi, alone = tau::_T();
-		// ex o. fm, o the outputs at step `at` a formula of fixed steps reads
+		// ex o. fm, o the outputs at step `at` a formula of fixed steps
+		// reads, after `all i. ex o.` of each later step it names
 		auto some_outputs_at = [&](tref fm) {
-			trefs outs;
-			for (tref v : select_output_vars<node>(fm))
-				if (is_io_initial<node>(v)
-					&& get_io_time_point<node>(v) == at
-					&& std::find(outs.begin(), outs.end(), v)
-						== outs.end()) outs.push_back(v);
-			return outs.empty() ? fm : tau::build_wff_ex_many(outs, fm);
+			std::map<int_t, std::pair<trefs, trefs>, std::greater<>> later;
+			for (tref v : tau::get(fm).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (!is_io_initial<node>(v)
+					|| get_io_time_point<node>(v) < at) continue;
+				auto& [outs, ins] = later[get_io_time_point<node>(v)];
+				trefs& vs = tau::get(v).is_output_variable() ? outs : ins;
+				if (std::find(vs.begin(), vs.end(), v) == vs.end())
+					vs.push_back(v);
+			}
+			for (const auto& [step, vars] : later) {
+				const auto& [outs, ins] = vars;
+				if (!outs.empty()) fm = tau::build_wff_ex_many(outs, fm);
+				if (step > at && !ins.empty())
+					fm = tau::build_wff_all_many(ins, fm);
+			}
+			return fm;
 		};
 		if (points.contains(at)) {
 			// both bodies at the step the update names
@@ -529,7 +596,7 @@ result<tref> pwr_free_where_named(tref body, tref update,
 				build_wff_neg<node>(holds));
 		freed = freed ? build_wff_or<node>(freed, where) : where;
 	}
-	return r.with_value(freed ? build_wff_or<node>(body, freed) : body);
+	return r.with_value(freed ? build_wff_or<node>(body, freed) : written);
 }
 
 /**
@@ -1014,7 +1081,8 @@ result<tref> pointwise_revision_temporal(
 			TAU_TRY(tref s_body, pwr_free_where_named<node>(
 				tau::get(sc)[0].first(), u_body, start_time));
 			TAU_TRY(tref chi, semantic_revise_atoms<node>(
-				s_body, u_body));
+				pwr_fixed_at_their_step<node>(s_body, start_time),
+				u_body));
 			revised.push_back(tau::build_wff_always(chi));
 			untouched.push_back(false);
 			continue;

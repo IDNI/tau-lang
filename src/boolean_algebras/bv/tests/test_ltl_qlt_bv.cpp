@@ -426,7 +426,7 @@ TEST_SUITE("qlt_execution") {
 	}
 
 	TEST_CASE("QE-22: (o1={3/4}:qlt) T (o1={3/4}:qlt) — realizable, constant 3/4" * doctest::skip(!ltlsynt_available())) {
-		auto vals = run_qlt_no_input("(o1[t]:qlt = {3/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt).", 4);
+		auto vals = run_qlt_no_input("always ((o1[t]:qlt = {3/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt)).", 4);
 		REQUIRE(vals.size() == 4);
 		for (auto& v : vals) CHECK(v == "3/4");
 	}

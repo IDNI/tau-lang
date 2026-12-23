@@ -160,20 +160,20 @@ TEST_SUITE("the hidden streams of a run") {
 		const auto& session
 			= *definitions<node_t>::instance().get_io_context();
 		run_t i = built(rules);
-		give(i, either);
+		// a complement: a union is one of its sides, with nothing hidden
+		give(i, anything_but);
 		CHECK(!hidden_of(i.ctx).empty());
 		CHECK(hidden_of(session).empty());
 		give(i, "F");
 		CHECK(hidden_of(session).empty());
 		// a run of a term is compiled as a whole
-		run_t whole = built("{ always o5[t]:sbf = 0 }:tau "
-			"| { always o6[t]:sbf = 0 }:tau.");
+		run_t whole = built("{ always o5[t]:sbf = i5[t]:sbf }:tau'.");
 		CHECK(!hidden_of(whole.ctx).empty());
 		CHECK(hidden_of(session).empty());
 		give(whole, "F");
 		CHECK(hidden_of(session).empty());
 		// two runs, stepped in turn, keep apart
-		give(i, anything_but);
+		give(i, either);
 		give(whole, "F");
 		give(i, "F");
 		CHECK(hidden_of(session).empty());
