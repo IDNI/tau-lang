@@ -7667,7 +7667,12 @@ std::set<std::string> interpreter<node>::stream_names_() const {
 template <NodeType node>
 step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 	using tau = tree<node>;
-	return [this, start, had = stream_names_()](tref v, int_t j) {
+	// the oldest step the run keeps when it takes the update (record_history)
+	int_t oldest = history_.kept_from();
+	if (const size_t keep = revision_history_steps;
+		keep && start > 0 && (size_t)start > keep)
+			oldest = std::max(oldest, start - (int_t)keep);
+	return [this, start, oldest, had = stream_names_()](tref v, int_t j) {
 		const std::string& name = get_var_name<node>(v);
 		const int_t at = is_io_initial<node>(v)
 			? start + get_io_time_point<node>(v)
@@ -7676,8 +7681,12 @@ step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 		if (at < 0) return true;
 		if (!update_lookback_reads_run && !is_io_initial<node>(v))
 			return true;
-		if (had.contains(name)) return false;
-		// a stream the run had before: a value it kept
+		// (a fixed step the run dropped is refused by its number,
+		// prepare_update_at_time_point)
+		if (had.contains(name) && (at >= oldest || is_io_initial<node>(v)))
+			return false;
+		// a stream the run had before, or a step it no longer keeps: a value
+		// it has all the same, as one the running specification looks back to
 		size_t tid = tau::get(v).get_ba_type();
 		if (!tid) tid = ctx.type_of(v);
 		for (const bool input : { true, false })
@@ -10414,8 +10423,14 @@ result<typename interpreter<node>::update_plan>
 	{
 		auto [read, open] = decide_missing_reads_(update);
 		if (open) {
+			const int_t oldest = oldest_kept_step();
 			r.warning("the update reads a step that does not exist, one "
-				"before step 0 or one before the run had the stream, and "
+				"before step 0 or one before the run had the stream, "
+				+ (oldest > 0 ? "or one before step "
+					+ std::to_string(oldest) + ", the oldest the run "
+					"keeps (revision-history-steps "
+					+ std::to_string(revision_history_steps) + "), "
+					: std::string()) + "and "
 				"can depend on it there. Guard the read, as in "
 				"[t > 0] -> ..., where t = 0 is the first step of the "
 				"update, or star it, as in x[t-1*], which makes its "

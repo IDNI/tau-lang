@@ -1162,7 +1162,10 @@ public:
 	 * `revision_history_steps` steps (record_history) and drops the
 	 * older ones, so its memory stays bounded on a long run. An update's
 	 * negative position that reads an older step reads a value the run
-	 * does not have, and no update is performed. The past operators of
+	 * does not have, and no update is performed; nor is one that can
+	 * depend on an older step it looks back to (missing_in_update_at),
+	 * but for a value the running specification keeps in memory. The past
+	 * operators of
 	 * the running specification are carried forward step by step
 	 * (carry_past_operators), so a revision reads them without the
 	 * dropped steps; a past operator a revision reads otherwise (one of
@@ -1665,8 +1668,9 @@ public:
 		size_t type) const;
 
 	/// @brief Whether a read of an update whose step 0 is the step @p start
-	/// falls on a step that does not exist: one before step 0 of the run, or
-	/// one before @p start of a stream the run does not have; without
+	/// falls on a step that does not exist: one before step 0 of the run,
+	/// one before @p start of a stream the run does not have, or one the run no
+	/// longer keeps (revision_history_steps); without
 	/// update_lookback_reads_run any `x[t-k]` before @p start.
 	step_missing missing_in_update_at(int_t start) const;
 
