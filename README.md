@@ -6404,6 +6404,8 @@ clauses are merged first.
    `i2 = 1 -> o1 = 1`, `i2 = 2 -> o1 = 2` and `i2 = 1 -> o1 = 3` play 3 where `i2` is 1, 2 where it is 2
    and 0 elsewhere. An update of `o1` leaves the rules of every other output, those of the same clause
    and those that read earlier values of `o1` included. The revised specification writes each rule once.
+   A rule about steps that are over leaves it with the next update of its output, and so do all the
+   older rules once the rules of one update give the output a value at every step.
 
    **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
    in order in the same way, also where they read earlier steps. At a step each is revised by the next one: both hold where they can hold together;

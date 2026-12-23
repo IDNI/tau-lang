@@ -151,7 +151,19 @@ part that went the way of the alternatives is dropped then, when the update does
 every output the part names, and the outputs are kept as rules from there on.
 
 A statement that asks nothing any more, as one about steps that are over, is left out when
-the rules are read, and conditions are compared at the steps that are still to come.
+the rules are read, and conditions are compared at the steps that are still to come. The
+running rules are read the same way when an update speaks of their output
+(`pwr_asked_from`): one that spoke at step 3 only is gone from the list after it, and one
+that speaks from step 3 on ends the rules before it.
+
+The rules of one update can give a value at every step together and none of them alone, as
+`i2 = 1 -> o1 = 1` with `i2 != 1 -> o1 = 0`. Then too nothing older can speak again, and the
+list starts anew with them.
+
+A rule that leaves the list this way still counts in one question: whether a program keeps
+the update and every rule for good (below). `o1[t] != o3[t-1]` under the update
+`o1[t] = i1[t-1]` is kept by the program that plays the right `o3`, so what the rules that
+leave read of earlier outputs is remembered until that question is asked (`gone_reads`).
 
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
 says nothing new leaves the revision number alone and the list as long as it was. The

@@ -11305,6 +11305,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	std::vector<output_choices<node>> groups;
 	std::vector<std::vector<std::string>> in_place(original_spec.size());
 	std::vector<bool> taken(original_spec.size(), false);
+	// The outputs whose past the rules read that leave the list for the update.
+	std::map<std::string, std::set<std::string>> gone_reads;
 	// what the first steps of the rules read before the update
 	htrefs read_anew{ tau::geth(asked) };
 	// A part is read where it speaks of an output the update speaks of, or of one
@@ -11368,14 +11370,18 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		// whatever a part that is not made of rules asks is over where the
 		// update gives each output it names a value at every step
-		std::set<std::string> outputs_named;
+		std::set<std::string> outputs_named, past_of_part;
 		bool over = !runs;
 		for (const htref& alt : alts) {
 			over = over && is_always_only<node>(alt->get());
 			for (tref v : tau::get(alt->get()).select_top(
 				is_child<node, tau::io_var>))
-				if (io_var_direction<node>(tau::trim(v)) == 2)
+				if (io_var_direction<node>(tau::trim(v)) == 2) {
 					outputs_named.insert(get_var_name<node>(v));
+					if (!is_io_initial<node>(v)
+						&& get_io_var_shift<node>(v) > 0)
+							past_of_part.insert(get_var_name<node>(v));
+				}
 		}
 		over = over && std::ranges::all_of(outputs_named,
 			[&](const std::string& name) {
@@ -11391,6 +11397,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				it->second.stream = brought->read.at(name).stream;
 				it->second.agree = true;
 				in_place[i].push_back(name);
+				gone_reads[name] = past_of_part;
 			}
 			continue;
 		}
@@ -11455,9 +11462,23 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		std::vector<output_choices<node>> next;
 		for (const auto& names : joined) {
 			output_choices<node> all;
-			for (const auto& g : groups)
-				if (names.contains(g.name_of(g.outputs.front()->get())))
-					for (const htrefs& u : g.updates) all.add(u);
+			const bool spoken_of = std::ranges::any_of(names,
+				[&](const auto& n) { return brought->speaks_of(n); });
+			for (const auto& g : groups) {
+				if (!names.contains(g.name_of(g.outputs.front()->get())))
+					continue;
+				for (const htrefs& u : g.updates) {
+					htrefs left;
+					if (!spoken_of) left = u;
+					// what is asked of steps that are over leaves
+					else for (const htref& c : u)
+						if (tref now_on = pwr_asked_from<node>(
+							c->get(), time_point);
+							!tau::get(now_on).equals_T())
+								left.push_back(tau::geth(now_on));
+					if (!left.empty()) all.add(left);
+				}
+			}
 			htrefs asks;
 			bool settles = true, new_output = false;
 			for (const std::string& name : names) {
@@ -11489,6 +11510,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					now[name].stream = brought->read.at(name).stream;
 					now[name].agree = true;
 					changed.insert(name);
+					gone_reads[name] = all.outputs_read;
 				}
 				continue;
 			}
@@ -11519,6 +11541,20 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			added.push_back(name);
 			it->second.stream = of.stream;
 		}
+		if (it->second.timed) {
+			// a rule for steps that are over leaves, and one that has begun
+			// to speak at every step takes the place of those before it
+			output_rules<node> left;
+			left.stream = it->second.stream;
+			left.agree = it->second.agree;
+			left.never_free = it->second.never_free;
+			for (auto rule : it->second.rules) {
+				rule.when = tau::geth(pwr_asked_from<node>(
+					rule.when->get(), time_point));
+				if (!tau::get(rule.when->get()).equals_F()) left.add(rule);
+			}
+			it->second = std::move(left);
+		}
 		// a rule the running ones hold already would only make the list longer
 		const output_rules<node> running = it->second;
 		if (fresh) it->second.agree = true;
@@ -11535,7 +11571,16 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			it->second.add(rule);
 			changed.insert(name);
 		}
-		if (changed.contains(name)) it->second.agree = agree || fresh;
+		if (!changed.contains(name)) continue;
+		it->second.agree = agree || fresh;
+		if (!it->second.agree) gone_reads[name] = running.outputs_read;
+		// one that speaks at every step, by its cases together, takes the place
+		// of the rules before it
+		if (of.rules.size() < 2 || running.rules.empty()) continue;
+		TAU_TRY(const bool whole, brought->speaks_always(of));
+		if (!whole) continue;
+		it->second = of;
+		it->second.never_free = it->second.agree = true;
 	}
 	LOG_DEBUG << "Outputs whose rules the update changes: "
 		<< changed.size();
@@ -11565,6 +11610,13 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					"else speaks of");
 		if (!of.outputs_read.empty() && !of.agree)
 			look_at(name, of.outputs_read);
+	}
+	for (const auto& [name, read] : gone_reads) {
+		std::set<std::string> spoken_of;
+		for (const std::string& o : read)
+			if (now.contains(o) || in_group.contains(o)) spoken_of.insert(o);
+			else reads_choice = true;
+		if (!read.empty()) look_at(name, spoken_of);
 	}
 	for (const auto& g : groups) {
 		for (const std::string& read : g.outputs_read)

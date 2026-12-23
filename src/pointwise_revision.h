@@ -999,10 +999,32 @@ bool pwr_has_no_solution(tref fm) {
 }
 
 /**
- * @brief @p clause with each comparison of the clock with a number that has
- * one value at every step from @p start on replaced by that value, inside its
- * always statements. They are asked at no earlier step, so nothing changes in
- * what they say. A rule for one step so leaves the specification once the step
+ * @brief @p fm with each comparison of the clock with a number that has one value
+ * at every step from @p start on replaced by that value.
+ * @tparam node Tree node type.
+ * @param fm A formula without temporal operators, asked at no step before
+ * @p start.
+ * @param start The step from which on it is asked.
+ * @return The formula, @p fm itself when no comparison is over.
+ */
+template <NodeType node>
+tref pwr_asked_from(tref fm, int_t start) {
+	using tau = tree<node>;
+	subtree_map<node, tref> over;
+	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
+		const auto& ctn = tau::get(c);
+		const int_t n = get_payload_int<node>(
+			ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]);
+		if (n < start) over[c] = tau::get(ctn_holds_at<node>(c, start)
+			? tau::_T() : tau::_F()).first();
+	}
+	return over.empty() ? fm
+		: tau::reget(rewriter::replace<node>(fm, over));
+}
+
+/**
+ * @brief @p clause with its always statements as they are asked from @p start on
+ * (pwr_asked_from). A rule for one step so leaves the specification once the step
  * is over: `[t = 3] -> o1[t] = 1` is T from step 4 on.
  * @tparam node Tree node type.
  * @param clause A formula whose always statements nest no temporal operator.
@@ -1013,19 +1035,9 @@ template <NodeType node>
 tref pwr_without_past_constraints(tref clause, int_t start) {
 	using tau = tree<node>;
 	subtree_map<node, tref> values;
-	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>)) {
-		subtree_map<node, tref> over;
-		for (tref c : tau::get(aw).select_top(is<node, tau::constraint>)) {
-			const auto& ctn = tau::get(c);
-			const int_t n = get_payload_int<node>(
-				ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]);
-			if (n < start) over[c] = tau::get(
-				ctn_holds_at<node>(c, start)
-					? tau::_T() : tau::_F()).first();
-		}
-		if (!over.empty()) values[aw] = tau::reget(
-			rewriter::replace<node>(aw, over));
-	}
+	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>))
+		if (tref now = pwr_asked_from<node>(aw, start); now != aw)
+			values[aw] = now;
 	return values.empty() ? clause
 		: tau::reget(rewriter::replace<node>(clause, values));
 }
