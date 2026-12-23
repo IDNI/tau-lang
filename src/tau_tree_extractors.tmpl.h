@@ -6560,7 +6560,8 @@ result<tref> start_reads_at_zero(tref fm,
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
 	// count (the streams the body reads do, below).
-	const int_t K = zero_lookback<node>(fm);
+	const int_t K = std::max(zero_lookback<node>(fm),
+		static_cast<int_t>(start_lookback_beside));
 	// A call is read where it stands. A definition whose body reads no
 	// relative stream, has no temporal operator and no time constraint says
 	// the same at every step, so its calls are kept as they are. Any other

@@ -758,4 +758,39 @@ same_statement_test(one_of_twelve_looks_back
 same_statement_test(one_of_twelve_looks_back_not
 	"valid {${_rules}}:tau <= {${_rules} && (always o99[t]:sbf = 0)}:tau" F T)
 
-
+# Values decided together have one start: a part under `||` or `<->`, or a past
+# operator at the root, of one that does not look back is asked at step 0 beside
+# one that does. A read of step -1 takes the decision to the route by the normal
+# form, which gives the always parts of a clause one start.
+set(_or "{(always (o1[t]:bv[1] = 0 || i1[t]:bv[1] = 1)) || (always o2[t]:bv[1] = 0)}:tau")
+set(_or_back "{always ([t > 0] -> (o2[t]:bv[1] = o2[t-1]:bv[1] || i1[t]:bv[1] = 1))}:tau")
+set(_or_first "{o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o2[-1]:bv[1] = 1}:tau")
+set(_iff "{(always o1[t]:bv[1] = 0) <-> (always o2[t]:bv[1] = 0)}:tau")
+set(_iff_back "{always ([t > 0] -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = i1[t-1]:bv[1]))}:tau")
+set(_iff_first "{o1[0]:bv[1] = 1 && o2[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau")
+same_statement_test(common_start_or_1 "valid ${_or} & ${_or_back} & ${_or_first} = 0" T F)
+same_statement_test(common_start_or_2 "valid ${_or_first} & ${_or_back} & ${_or} = 0" T F)
+same_statement_test(common_start_or_allowed
+	"valid ${_or} & ${_or_back} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o2[-1]:bv[1] = 1}:tau = 0" F T)
+same_statement_test(common_start_iff_1 "valid ${_iff} & ${_iff_back} & ${_iff_first} = 0" T F)
+same_statement_test(common_start_iff_2 "valid ${_iff_back} & ${_iff_first} & ${_iff} = 0" T F)
+same_statement_test(common_start_iff_allowed
+	"valid ${_iff} & ${_iff_back} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+set(_once "{once ((o3[t]:sbf = 0) U (o2[t]:sbf = 0))}:tau")
+set(_neither "{o2[0]:sbf = 0 || o3[0]:sbf = 0}:tau'")
+set(_keeps "{sometimes ([t > 0] && o2[t]:sbf != o2[t-1]:sbf)}:tau'")
+same_statement_test(common_start_once_1 "valid ${_once} & ${_neither} & ${_keeps} = 0" T F)
+same_statement_test(common_start_once_2 "valid ${_keeps} & ${_neither} & ${_once} = 0" T F)
+same_statement_test(common_start_once_allowed "valid ${_once} & ${_keeps} = 0" F T)
+# three values of which only the middle one looks back, the two others with parts
+# that would lose their first step
+set(_either_12 "{(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau")
+set(_either_45 "{(always o4[t]:bv[1] = 0) || (always o5[t]:bv[1] = 0)}:tau")
+set(_middle "{always ([t > 0] -> o3[t]:bv[1] = (i1[t-1]:bv[1] & o1[t-1]:bv[1] & o4[t-1]:bv[1]))}:tau")
+set(_past_is "o1[-1]:bv[1] = 1")
+same_statement_test(common_start_middle_left
+	"valid ${_either_12} & ${_middle} & ${_either_45} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && ${_past_is}}:tau = 0" T F)
+same_statement_test(common_start_middle_right
+	"valid ${_either_12} & ${_middle} & ${_either_45} & {o4[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ${_past_is}}:tau = 0" T F)
+same_statement_test(common_start_middle_allowed
+	"valid ${_either_12} & ${_middle} & ${_either_45} & {o1[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && ${_past_is}}:tau = 0" F T)

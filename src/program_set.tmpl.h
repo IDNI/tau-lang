@@ -1381,6 +1381,57 @@ result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
 	return r.with_value(std::move(out));
 }
 
+// Whether a clause of @p fm can lose its start to a deeper one beside it: a
+// temporal statement under `||`, `<->` or another connective, whose always
+// parts the normal form gives the start of their clause, or one with a past
+// operator at its root, which is asked at that start. Any other statement keeps
+// its own.
+template <NodeType node>
+static bool start_is_shared(tref fm) {
+	using tau = tree<node>;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		if (!zero_has_temporal<node>(c)) continue;
+		const auto& t = tau::get(zero_op<node>(c));
+		if (!t.is(tau::wff_always) && !t.is(tau::wff_sometimes)
+			&& !t.is(tau::wff_until) && !t.is(tau::wff_weak_until)
+			&& !t.is(tau::wff_release)) return true;
+	}
+	return false;
+}
+
+// The prepared expression @p e with the first steps of its sets written out up to
+// the deepest lookback among its literals where a set could lose them
+// (start_is_shared). Each literal was started by itself, and one that does not
+// look back was left as written: beside one that does, `(always p) || (always q)`
+// was asked from the later start on. A complement keeps the start of each
+// statement (compiler::complemented).
+template <NodeType node>
+void start_literals_together(program_set_expr<node>& e) {
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	int_t deepest = 0;
+	auto look = [&](auto& self, const expr& x) -> void {
+		if (x.op == kind::literal) deepest = std::max(deepest,
+			zero_lookback<node>(x.spec));
+		for (const auto& a : x.args) self(self, a);
+	};
+	look(look, e);
+	if (deepest == 0 || ltl_finite_reading()) return;
+	start_lookback_beside_scope beside(deepest);
+	auto start = [&](auto& self, expr& x, bool positive) -> void {
+		if (x.op == kind::symmetric_difference) return;
+		if (x.op == kind::literal) {
+			if (positive && zero_lookback<node>(x.spec) < deepest
+				&& start_is_shared<node>(x.spec))
+					x.spec = constant_at_step_zero<node>(x.spec);
+			return;
+		}
+		for (auto& a : x.args) self(self, a,
+			(x.op == kind::complement) != positive);
+	};
+	start(start, e, true);
+}
+
 // @p e with every literal prepared, or the error of a refused one.
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
@@ -1389,7 +1440,7 @@ template <NodeType node>
 result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 {
 	std::map<tref, tref> prepared;
-	return map_literals<node>(e, [&](tref spec) -> result<tref> {
+	auto mapped = map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
@@ -1397,6 +1448,10 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 		if (r.has_value()) prepared.emplace(spec, r.value());
 		return r;
 	});
+	result<program_set_expr<node>> r;
+	TAU_TRY(auto out, std::move(mapped));
+	start_literals_together<node>(out);
+	return r.with_value(std::move(out));
 }
 
 // Appends to @p inputs the input streams the literals of @p e read, each
