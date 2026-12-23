@@ -353,6 +353,14 @@ foreach(_type "bv[1]" "bv[8]" "sbf" "tau")
 		": F[\r\n]" ENV TAU_TIME_LIMIT=60 REQUIRES bv)
 endforeach()
 
+# An input that only the next step reads: the machine a run plays has to remember
+# each bit of it, although no rule reads it at its own step.
+add_raw_repl_test(fixpoint_route-run_remembers_an_input_for_the_next_step
+	"printf '200\\n7\\n129\\n0\\n86\\n1\\n' > kept_input_i1.txt; printf 'i1 : bv[8] := in file(\"kept_input_i1.txt\")\\nrun 6 steps G ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8]) && G (F (o1[t]:bv[8] = {1}:bv[8] || o2[t]:bv[8] = {2}:bv[8]))\\nq\\n' | ${TAU_RUN}; r=$?; rm -f kept_input_i1.txt; exit $r"
+	"o1\\[1\\] := [{]? ?200 ?[}]?\n.*o1\\[2\\] := [{]? ?7 ?[}]?\n.*o1\\[3\\] := [{]? ?129 ?[}]?\n.*o1\\[4\\] := [{]? ?0 ?[}]?\n.*o1\\[5\\] := [{]? ?86 ?[}]?\n"
+	FAIL_REGEX "Error|Assertion|Aborted"
+	REQUIRES bv hostfs)
+
 # A revision asks its formulas at the step of the update, step 1 here, and the
 # time constraints and the fixed steps of the run stay where they are: a step
 # already played is no step where a goal can still be met.

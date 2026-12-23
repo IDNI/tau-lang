@@ -4736,10 +4736,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				if (after == SIZE_MAX || (vs[after].picks != 0
 					&& vs[after].picks != -1)) return false;
-				// the open bits the next state keeps
+				// the open bits the next state keeps; one step further
+				// back is the next variable (code_window::var)
 				if (d >= 1)
-					for (uint32_t x = 0; x < V; ++x)
-						if (open[x] && bits[x] < 0 && later[x + S]) {
+					for (uint32_t x = 0; x + 1 < V; ++x)
+						if (open[x] && bits[x] < 0 && later[x + 1]) {
 							split = x;
 							return branch();
 						}
