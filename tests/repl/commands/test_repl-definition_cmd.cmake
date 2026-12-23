@@ -559,8 +559,8 @@ add_repl_test(definitions-fixed_point_term_call_valid
 
 # The argument of a fixed point call may fold: {3}:bv[2], a | a' and x | x'
 # are 1. The steps of p are T, F, F, ..., those of f are T, F, F, T, T, ... and
-# those of g({3}) are 1, so the values are F, T and 1. The enumeration took the
-# folding of the argument for a step of the recurrence and never ended.
+# those of g({3}) are 1, so the values are F, T and 1. The folding of the
+# argument is no step of the recurrence.
 set(_fp_folded_p "p[0](x:bv[2]) := T. p[n](x:bv[2]) := p[n-1](x) && x != x")
 add_repl_test(definitions-fixed_point_folded_argument
 	"${_fp_folded_p}. valid !p({3}:bv[2])" "%[0-9]+: T[\r\n]"
