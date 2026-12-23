@@ -934,18 +934,9 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 {
 	result<bool> r;
 	if (!written || !normalized) return r.with_value(true);
-	// The tree as written carries the directions its names give (`o5` an
-	// output); a stream its declaration makes an input (`o5 := in
-	// console`) is an input of the run, and no output it prints. The
-	// directions are those of the streams of this run, as the normalized
-	// specification has them.
-	{
-		// marking a stream rebuilds the atom that holds it, and the hooks
-		// would fold one that holds for every value (o1 <= 1), its stream
-		// with it: the very ones looked for here
-		use_hooks_guard<node> hooks_off(false);
-		written = resolve_io_vars<node>(ctx, written);
-	}
+	// A stream its declaration makes an input (`o5 := in console`) is an
+	// input of the run, and no output it prints: the directions are those
+	// of the streams of this run, as the normalized specification has them.
 	auto is_out_var = [](tref n) {
 		const tau& tn = tau::get(n);
 		return tn.is(tau::variable)
@@ -960,9 +951,8 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 	// selected stays closed). A stream inside a constant (`{ ... }`) is
 	// no stream of this run.
 	subtree_map<node, size_t> dropped;
-	for (tref var_node : tau::get(written).select_all_until(is_out_var,
-		is<node, tau::ba_constant>))
-	{
+	for (tref var_node : streams_as_written<node>(ctx, written)) {
+		if (!is_out_var(var_node)) continue;
 		tref var = canonize<node>(var_node);
 		if (still_named.contains(var) || outputs.contains(var)
 			|| dropped.contains(var)) continue;

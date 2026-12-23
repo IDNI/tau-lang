@@ -513,11 +513,12 @@ then on.
 Each atom becomes a Boolean formula over the bits of its streams, a past read
 `x[t-k]` a history latch, and `ltlsynt --aiger --verify` synthesizes and
 checks the circuit; the circuit's inputs and outputs are the input and output
-streams by name. It is a correct controller, not necessarily the one `run`
-executes: where the strategy leaves an output free, `run` picks it per step
-and the circuit fixes it. When ltlsynt's verdict on the circuit's formula and
-the verdict of `realizable` differ, nothing is written, and an unrealizable
-spec has no circuit.
+streams by name. An output whose constraint holds for every value is 0, and an
+input nothing depends on is no input of the circuit. It is a correct
+controller, not necessarily the one `run` executes: where the strategy leaves
+an output free, `run` picks it per step and the circuit fixes it. When
+ltlsynt's verdict on the circuit's formula and the verdict of `realizable`
+differ, nothing is written, and an unrealizable spec has no circuit.
 `--machine` beside `--aiger` builds no program: the circuit is written and a
 warning says the option is ignored.
 

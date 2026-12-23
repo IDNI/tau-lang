@@ -45,3 +45,15 @@ add_raw_repl_test(run_written_output-file_of_an_output_in_a_file
 	"d=$(mktemp -d) && printf 'o1 : bv[1] := out file(\"%s/o1.txt\").\\nG (o1[t] <= 1) && G (o2[t]:bv[1] = i1[t]:bv[1]).\\n' \"$d\" > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; r=$?; echo \"rows: $(tr '\\n' ' ' < \"$d/o1.txt\")\"; rm -rf \"$d\"; exit $r"
 	"o2\\[0\\] := 1.*o2\\[1\\] := 0.*rows: 0 0 "
 	FAIL_REGEX "Error" REQUIRES bv hostfs)
+
+# Beside an output the normalization keeps, and with an input.
+add_raw_repl_test(run_written_output-tautology_beside_an_output_in_a_file
+	"d=$(mktemp -d) && printf 'always (o1[t]:bv[1] <= 1 && o2[t]:bv[1] = i1[t]:bv[1]).\\n' > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0"
+	FAIL_REGEX "Error" REQUIRES bv hostfs)
+# An equation of o1 with itself folds in the same way: its file gets a value for
+# each step.
+add_raw_repl_test(run_written_output-tautology_in_a_file_to_a_file
+	"d=$(mktemp -d) && printf 'o1 : bv[2] := out file(\"%s/o1.out\").\\nalways (o1[t] = o1[t] && o2[t]:bv[1] = i1[t]:bv[1]).\\n' \"$d\" > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; echo \"written: $(tr '\\n' ' ' < \"$d/o1.out\")\"; rm -rf \"$d\""
+	"written: 0 0 "
+	FAIL_REGEX "Error|No such file" REQUIRES bv hostfs)

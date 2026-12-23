@@ -89,6 +89,32 @@ tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
 	return resolved;
 }
 
+/**
+ * @brief The streams the main formula of the specification @p written names,
+ * as written: each `variable` node that holds one, with its direction
+ * (resolve_io_vars). A stream inside a constant (`{ ... }`) is none of them.
+ *
+ * Normalization drops an atom that is true for every value, and its stream
+ * with it, which is still a stream of the specification. The hooks are off
+ * here for the same reason: giving a stream its direction rebuilds the atom
+ * that holds it, and an atom true by itself (`o1[t] <= 1` of a bv[1] o1)
+ * would fold.
+ */
+template <NodeType node>
+trefs streams_as_written(const io_context<node>& ctx, tref written) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (written && tau::get(written).is(tau::spec))
+		written = tt(written) | tau::main | tt::ref;
+	if (!written) return {};
+	use_hooks_guard<node> hooks_off(false);
+	return tau::get(resolve_io_vars<node>(ctx, written)).select_all_until(
+		[](tref n) {
+			const tau& t = tau::get(n);
+			return t.is(tau::variable) && t.child_is(tau::io_var);
+		}, is<node, tau::ba_constant>);
+}
+
 /** @internal @copydoc get_rec_relations(io_context<node>&, tref) @endinternal */
 template <NodeType node>
 rewriter::rules get_rec_relations(io_context<node>& ctx, tref rrs) {

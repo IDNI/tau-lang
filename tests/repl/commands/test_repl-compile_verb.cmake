@@ -140,6 +140,10 @@ add_compile_run_test(compile_verb-plays_run_strategy_witness 6
 # An output no atom of the strategy reads is printed, as `run` prints it.
 add_compile_run_test(compile_verb-prints_every_output 6
 	"(always (o2[0]:bv[1] = 1 || o2[0]:bv[1] = 0) && o1[1]:bv[1] = 1 && (always ([t > 0] -> !((o3[t-1]:bv[1] = 1 && o3[t]:bv[1] = 0))))) && (sometimes ([t > 1] && o3[t]:bv[1] = o1[t-1]:bv[1] && !(o3[t-2]:bv[1] = 1)))")
+# So is one whose atom is true for every value by itself, which folds as soon as
+# it is rebuilt with the hooks on.
+add_compile_run_test(compile_verb-prints_output_of_a_tautology 4
+	"((o3[t]:bv[1] = 0) U (o3[t]:bv[1] = 1)) && (always o1[t]:bv[1] <= 1)")
 # `run` executes each of these specs by solving each step, with no
 # strategy, and so does the program. It used to play the abstraction's
 # strategy, which broke the specification at step 1,
