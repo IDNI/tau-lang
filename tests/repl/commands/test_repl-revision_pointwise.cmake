@@ -849,6 +849,77 @@ add_multiline_repl_test(revision_pointwise-new_stream_beside_a_goal_unguarded
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
 
+# An update the running specification implies leaves it as it is. Implied
+# means: at the steps to come, after the steps the run played, and for a run
+# that plays another alternative at each step. The four updates below are each
+# implied by the formulas of the specification and not by the run, and were
+# dropped over sbf. Over bv[1], whose formulas are compared step by step
+# only, they were kept.
+foreach(_type sbf "bv[1]")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	# The part has the alternatives (i2 != 0 && o1 = 1) and (i2 = 0 && o1 = 0)
+	# from step 2 on. In each of them alone o1 never changes, so each alone
+	# implies the third update, "o1 keeps its value while i2 is on". The run
+	# goes from the one to the other: i2 is 0, 1, 1 at the steps 3, 4 and 5.
+	#   phi && psi at step 4: o1 = 1 and o1 = o1[3] = 0, none; psi alone: 0.
+	#   Step 5 is the same.
+	# The rule of o4 keeps i2 read at every step, whatever the updates leave.
+	add_multiline_repl_test(revision_pointwise-implied_by_each_alternative_only_${_name}
+		"o1\\[3\\] *:= 0\n.*o1\\[4\\] *:= 0\n.*o1\\[5\\] *:= 0\n"
+		STDIN "run 6 steps (always u[t] = i1[t]) && (always o4[t]:${_type} = i2[t]:${_type}) && (always ((i2[t]:${_type} = 0 && o1[t]:${_type} = 1) || (i2[t]:${_type} != 0 && o1[t]:${_type} = 0))).\\nalways o1[t]:${_type} = 0.\\n0\\nalways ((i2[t]:${_type} = 0 && o1[t]:${_type} = 0) || (i2[t]:${_type} != 0 && o1[t]:${_type} = 1)).\\n0\\nalways (i2[t]:${_type} = 0 || o1[t]:${_type} = o1[t-1]:${_type}).\\n0\\nF.\\n0\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[345]\\] *:= 1|no update was performed|no solvable alternative|Error|Assertion|Aborted")
+	# o1 = 0 holds from step 1 on and implies "o1 was 0 two steps ago" from
+	# step 3 on only. At step 2 that was o1[0] = 1, so o2 = 1 is due.
+	add_multiline_repl_test(revision_pointwise-implied_but_for_the_steps_before_${_name}
+		"o2\\[2\\] *:= 1\n"
+		STDIN "run 4 steps (always u[t] = i1[t]) && (always o1[t]:${_type} = 1).\\nalways o1[t]:${_type} = 0.\\nalways (o1[t-2]:${_type} = 0 || o2[t]:${_type} = 1).\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "o2\\[2\\] *:= 0|no update was performed|no solvable alternative|Error|Assertion|Aborted")
+	# The steps 0 and 1 met the goal before it was asked. Asked at step 2, it
+	# is due from step 3 on, so the specification has to hold it. When it is met
+	# is open: a goal has no last step.
+	add_multiline_repl_test(revision_pointwise-goal_met_before_it_is_asked_${_name}
+		"Updated specification[^\n]* F [^\n]*\n.*Execution step: 6"
+		STDIN "run 7 steps (always u[t] = i1[t]) && (always ([t <= 1] -> o1[t]:${_type} = 1)).\\nF.\\nF.\\nsometimes o1[t]:${_type} = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|no solvable alternative|Error|Assertion|Aborted")
+	# The rules ask o1 = 1 from step 2 on, where their lookback ends, and the
+	# update from step 1 on. In it t = 0 is step 1, so its rule for o3 starts at
+	# step 2 as well.
+	add_multiline_repl_test(revision_pointwise-implied_from_the_end_of_its_lookback_${_name}
+		"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 1\n"
+		STDIN "run 4 steps (always u[t] = i1[t]) && (always ([t > 1] -> o1[t]:${_type} = 1 && o3[t]:${_type} = o1[t-2]:${_type})).\\nalways (o1[t]:${_type} = 1 && ([t > 0] -> o3[t]:${_type} = o1[t-2]:${_type})).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[12]\\] *:= 0|no update was performed|no solvable alternative|Error|Assertion|Aborted")
+endforeach()
+# Controls: what is implied at every step stays unsaid. Both alternatives of
+# the first run above keep "o1 = 1 while i2 is on", and o1 = 1 at every step
+# meets the goal o1 = 1 from any step on.
+add_multiline_repl_test(revision_pointwise-implied_by_every_step_of_the_alternatives
+	"Execution step: 2.*Updated specification[^\n]*o1\\[t\\]:sbf[^\n]*\n.*o1\\[3\\] *:= 1\n"
+	STDIN "run 4 steps (always u[t] = i1[t]) && (always o4[t]:sbf = i2[t]:sbf) && (always ((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0))).\\nalways o1[t]:sbf = 0.\\n0\\nalways ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1)).\\n0\\nalways (i2[t]:sbf = 0 || o1[t]:sbf = 1).\\n0\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification[^\n]*(i2\\[t\\]:sbf = 0 \\|\\| o1\\[t\\]:sbf = 1|o1\\[t\\]:sbf = 1 \\|\\| i2\\[t\\]:sbf = 0)|no update was performed|Error|Assertion|Aborted")
+add_multiline_repl_test(revision_pointwise-implied_goal_stays_unsaid
+	"Updated specification[^\n]*o1\\[t\\]:sbf = 1\\)\n.*o1\\[2\\] *:= 1\n"
+	STDIN "run 3 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 1).\\nF.\\nsometimes o1[t]:sbf = 1.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification[^\n]* F |no update was performed|Error|Assertion|Aborted")
+# Each update speaks of the step after the next one alone, "o1 keeps its value
+# there". Both steps it reads are played under o1 = 0, so it stays unsaid, and
+# the specification does not grow by a rule at each step.
+add_multiline_repl_test(revision_pointwise-implied_by_the_steps_after_the_update
+	"o1\\[4\\] *:= 0\n"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 0).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification[^\n]*o1\\[(t-1|[0-9]+)\\]|no update was performed|Error|Assertion|Aborted")
+# The third update asks o3 = 1 one step before each step, and with it over all
+# endless runs. So the fourth, "o3 = 1 at every step", is implied by the
+# formulas, but a run that plays o3 = 0 has no next step and is not endless.
+add_multiline_repl_test(revision_pointwise-implied_only_while_the_run_goes_on
+	"o3\\[4\\] *:= 1\n.*o3\\[5\\] *:= 1\n.*o3\\[6\\] *:= 1\n.*o3\\[7\\] *:= 1\n"
+	STDIN "run 8 steps (always u[t] = i1[t]) && (always o4[t]:sbf = i2[t]:sbf) && (always ((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0))).\\nalways o1[t]:sbf = 0.\\n0\\nalways ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1 && o3[t]:sbf = 1)).\\n0\\nalways ([t > 0] -> (o5[t]:sbf = o3[t-1]:sbf && o5[t]:sbf = 1)).\\n1\\nalways o3[t]:sbf = 1.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "No solution|o3\\[[4-7]\\] *:= 0|no update was performed|Error|Assertion|Aborted")
+# Implied by two rules together, and by no rule alone.
+add_multiline_repl_test(revision_pointwise-implied_by_two_rules
+	"o1\\[2\\] *:= 0\n"
+	STDIN "run 3 steps (always u[t] = i1[t]) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o2[t]:sbf = 1))).\\nF.\\nalways (o1[t]:sbf = 0 || o3[t]:sbf = 1).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification[^\n]*o3|no update was performed|Error|Assertion|Aborted")
+
 # Whether x[t-k] in an update reads the steps the run played before it
 # (interpreter::update_lookback_reads_run), written at step 0 of a run with
 # o2 = 1. ON: at step 1 it reads o2[0]. OFF: it reads no step before the

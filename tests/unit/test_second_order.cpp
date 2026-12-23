@@ -841,6 +841,58 @@ TEST_SUITE("second order") {
 			if (r) CHECK(x.eval(*r) == t);
 		}
 	}
+	TEST_CASE("a formula shared by two quantifiers has a witness below each") {
+		// The formula n(y) = ex x f(x) = y is one node below both ex y. Pulled
+		// to the front, its x depends on y: f(x1) = 0 and f(x2) = 1 need two
+		// different x. The link gives every binder a name of its own, so only
+		// a formula built by hand has this shape.
+		struct known { const char* what; bool truth; std::function<fid(ir&, vid)> make; };
+		auto two = [](ir& g, vid f, bool conj, bool reads_y) {
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const tid fx = g.app(f, { g.var(x) }), fy = g.app(f, { g.var(y) });
+			const fid n = g.ex({ x }, reads_y ? g.eq(fx, g.var(y)) : g.eq(fx, g.one()));
+			const fid p = g.ex({ y }, g.conj(g.eq0(fy), n));
+			const fid q = g.ex({ y }, g.conj(g.eq(fy, g.one()), n));
+			return conj ? g.conj(p, q) : g.disj(p, q);
+		};
+		const std::vector<known> all{
+		{ "ex f (ex y (y = 0 && ex x f(x) = y) && ex y (y = 1 && ex x f(x) = y))", true, [](ir& g, vid f) {
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const fid n = g.ex({ x }, g.eq(g.app(f, { g.var(x) }), g.var(y)));
+			return g.conj(g.ex({ y }, g.conj(g.eq0(g.var(y)), n)),
+				g.ex({ y }, g.conj(g.eq(g.var(y), g.one()), n))); } },
+		{ "ex f (ex y (f(y) = 0 && ex x f(x) = y) && ex y (f(y) = 1 && ex x f(x) = y))", true,
+			[&](ir& g, vid f) { return two(g, f, true, true); } },
+		{ "ex f (ex y (f(y) = 0 && ex x f(x) = y) || ex y (f(y) = 1 && ex x f(x) = y))", true,
+			[&](ir& g, vid f) { return two(g, f, false, true); } },
+		{ "ex f (ex y (f(y) = 0 && ex x f(x) = 1) && ex y (f(y) = 1 && ex x f(x) = 1))", true,
+			[&](ir& g, vid f) { return two(g, f, true, false); } },
+		{ "ex f (all z f(z) = z && ex y (f(y)' = y' && y = 0 && ex x (f(x) = y && x = z0)) && ..)", false, [](ir& g, vid f) {
+			// both x are asked to be one value, which f sends to 0 and to 1
+			const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+			const fid n = g.ex({ x }, g.conj(g.eq(g.app(f, { g.var(x) }), g.var(y)), g.eq(g.var(x), g.var(z))));
+			return g.ex({ z }, g.conj(g.ex({ y }, g.conj(g.eq0(g.var(y)), n)),
+				g.ex({ y }, g.conj(g.eq(g.var(y), g.one()), n)))); } } };
+		for (const known& k : all) for (unsigned w : { 1u, 2u }) for (unsigned m = 0; m < 8; ++m) {
+			INFO(k.what, ", W=", w, ", options ", m);
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", 1);
+			const fid phi = g.ex({ f }, k.make(g, f));
+			elimination_options o;
+			o.horn = m & 1;
+			o.constant = o.dropped = m & 2;
+			o.colouring = o.pinned = m & 4;
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK(x.eval(phi) == k.truth);
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(phi);
+			oracle z(g, w);
+			z.env.resize(g.vars.size());
+			CHECK(z.eval(r) == k.truth);
+		}
+	}
 	TEST_CASE("functions without arguments") {
 		size_t same = 0, truths = 0;
 		for (size_t i = 0; i < 600 * rounds(); ++i) {

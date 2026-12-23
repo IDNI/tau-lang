@@ -9481,7 +9481,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 // optimizations -- skipping them is always sound. Their decided checks are
 // restricted to arithmetic-free formulas (pwr_always_parts_imply reads an
 // implied update off the formulas on any content) because
-// is_tau_impl/are_tau_equivalent can hang even on SMALL mixed lookback bv
+// is_tau_impl can hang even on SMALL mixed lookback bv
 // pairs (observed on bv_stress_check inputs of ~100-200 chars).
 template <NodeType node>
 static bool pwr_contains_arith_content(tref f) {
@@ -9490,6 +9490,14 @@ static bool pwr_contains_arith_content(tref f) {
 			tree<node>::get(t).get_ba_type());
 	}) != nullptr;
 }
+
+// Whether each step of a run that plays the alternatives @p alts from step
+// @p played_from on meets @p clause, asked from step @p start on, or, with
+// @p by, the steps the alternative @p by plays (defined with the revision
+// below).
+template <NodeType node>
+result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
+	const int_t start, const int_t played_from, tref by = nullptr);
 
 // Whether the body of a sometimes statement nests a temporal operator: no
 // single step is a witness of it.
@@ -10946,24 +10954,45 @@ result<typename interpreter<node>::update_plan>
 					same_text = false;
 					unchanged = false;
 					// No semantic fallback on arithmetic (B11).
-					if (pwr_contains_arith_content<node>(old_fm)
-						|| pwr_contains_arith_content<node>(new_fm)) break;
-					// Compare on every trace. Assign the same output
-					// name to an input on both sides.
-					tref both;
+					auto arith = [](const htref& alt) { return
+						pwr_contains_arith_content<node>(alt->get()); };
+					if (std::ranges::any_of(previous, arith)
+						|| std::ranges::any_of(revision, arith)) break;
+					// The two are the same when, from this step on
+					// and whatever was played before, a step the one
+					// plays meets what only the other states. Equal
+					// traces of the two from step 0 on are not
+					// enough. Under `always o1[t] = 0` alone,
+					// `always (o1[t] = 0 && (o1[t-2] = 0 || o2[t] = 1))`
+					// has the same traces, but where o1 was 1 two
+					// steps ago, before the first rule held, the
+					// second one asks o2 = 1.
+					auto meets = [&](const htrefs& list, tref played,
+						tref asked)
 					{
-						use_hooks_guard<node> hooks_off(false);
-						both = inputs_as_outputs<node>(
-							tau::build_wff_and(old_fm, new_fm));
-					}
-					const auto& b = tau::get(both);
-					auto eq = b.child_is(tau::wff_and)
-						? are_tau_equivalent<node>(
-							b[0].first(), b[0].second())
-						: are_tau_equivalent<node>(old_fm, new_fm);
-					unchanged = eq.has_value() && eq.value();
-					update_failures.emplace_back(new_fm,
-						std::move(eq).report());
+						trefs held, stated, others, alts;
+						::idni::tau_lang::gather_top_conjuncts<node>(
+							played, held);
+						::idni::tau_lang::gather_top_conjuncts<node>(
+							asked, stated);
+						for (tref c : stated)
+							if (std::ranges::none_of(held, [&](tref h) {
+								return tau::subtree_equals(h, c); }))
+								others.push_back(c);
+						if (others.empty()) return true;
+						for (const htref& alt : list)
+							alts.push_back(alt->get());
+						auto m = pwr_each_step_meets<node>(alts,
+							build_wff_and<node>(others), time_point,
+							std::max<int_t>(time_point,
+								formula_time_point), played);
+						const bool met = m.has_value() && m.value();
+						update_failures.emplace_back(new_fm,
+							std::move(m).report());
+						return met;
+					};
+					unchanged = meets(previous, old_fm, new_fm)
+						&& meets(revision, new_fm, old_fm);
 				}
 				// A kept part plays on with its continuations, and its
 				// goals keep counting from where they did (update());
@@ -14928,6 +14957,10 @@ bool pwr_conjunct_implies(tref s, tref k) {
 // pointwise_revision is skipped (pwr_contains_arith_content): an update
 // equal to the running spec, as u[t] = this[t] writes, leaves a bv spec as
 // it is, instead of adding a copy of its guarded clauses at every step.
+// The alternatives may be taken one by one here, though a run changes between
+// them: each conjunct is compared at one step, so the step an alternative
+// plays meets the clause by that alternative alone, whatever was played at
+// the steps before it (as pwr_each_step_meets, which decides it).
 template <NodeType node>
 static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 	using tau = tree<node>;
@@ -14951,6 +14984,153 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 				return false;
 	}
 	return true;
+}
+
+// @p fm with its fixed steps and its time constraints moved @p by steps later,
+// earlier when @p by is negative. nullopt when that takes a fixed step before
+// step 0, or one past the last step Tau represents.
+template <NodeType node>
+static std::optional<tref> pwr_moved_in_time(tref fm, const int_t by) {
+	using tau = tree<node>;
+	if (moved_past_last_time_point<node>(fm, by)) return std::nullopt;
+	subtree_map<node, tref> moved;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t at = get_io_time_point<node>(v) + by;
+		if (at < 0) return std::nullopt;
+		const size_t type = tau::get(v).get_ba_type();
+		tref name = get_var_name_node<node>(v);
+		moved.emplace(v, tau::trim(tau::get(v).is_input_variable()
+			? build_in_var_at_n<node>(name, at, type)
+			: build_out_var_at_n<node>(name, at, type)));
+	}
+	return shift_time_constraints<node>(moved.empty() ? fm
+		: rewriter::replace<node>(fm, moved), by);
+}
+
+// Whether each step of a run that plays the alternatives @p alts from step
+// @p played_from on meets the update clause @p clause, asked from step
+// @p start on, whatever was played before @p start. With @p by, one of the
+// alternatives, an always statement of the clause is asked only at the steps
+// that @p by plays.
+//
+// An implication between the two as formulas does not answer this:
+//
+// - The run changes between its alternatives from step to step. Each of
+//   `always (i = 0 && o = 0)` and `always (i != 0 && o = 1)` implies
+//   `always (i[t] = 0 || o[t] = o[t-1])`; a run that plays now the one and
+//   now the other breaks it.
+// - The steps before were played under other rules. `always o = 0` implies
+//   `always (o[t-2] = 0 || p[t] = 1)` from step 0 on, but a run that has
+//   just taken the first rule may have played o = 1 two steps ago.
+// - What the specification did at its start is over. `always ([t <= 1] ->
+//   o = 1)` implies `sometimes o = 1`, but not from step 2 on.
+// - An always statement alone is decided from its deepest lookback on, and a
+//   run asks its own rules from there too, but no clause of an update waits.
+//   `always ([t > 1] -> o = 1 && p[t] = o[t-2])` implies `always o = 1` from
+//   step 2 on, and an update at step 0 asks o = 1 at step 1.
+// - An implication between always statements speaks of traces that never end.
+//   A run can play a step that has no next one, where no alternative of a part
+//   knows how to go on. `always ([t > 0] -> p[t] = o[t-1] && p[t] = 1)`
+//   implies `always o = 1` over the endless traces. A run of it can play o = 0
+//   and end; revised by `always o = 1`, it plays o = 1 and goes on.
+//
+// So the question is asked of one step: for any values at the steps before
+// it, when one of the alternatives holds there, and one at each step before it
+// that the clause reads and that lies in the run from @p played_from on, then
+// the clause holds there. Nothing is taken from the steps after it. Both
+// formulas are moved in time to where a trace has the step @p start after as
+// many steps as they read back together. That also keeps the numerals of past
+// steps in the time constraints small: the decision counts up to them, and one
+// at step 1000 took it minutes.
+//
+// A goal is met at the first step whose lookback ends in the run of the clause
+// (goal_body_at) and that the alternatives play: a run that does not come so
+// far has ended with the goal or without it. An operator over other steps does
+// not speak of one step: nothing is implied by an alternative that has one,
+// nor a clause with one. Only the always parts of the alternatives are read:
+// they allow no less than the whole, and the negated update next to the
+// sometimes clauses of the specification can take the temporal decision
+// minutes. False costs a copy of the clause in the specification, never its
+// meaning.
+template <NodeType node>
+result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
+	const int_t start, const int_t played_from, tref by)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	if (alts.empty()) return r.with_value(false);
+	auto body_of = [](tref alt) {
+		tref aw = pwr_always_part<node>(alt);
+		return aw ? tau::trim2(aw) : tau::_T();
+	};
+	auto reads_other_steps = [](tref fm) {
+		return tau::get(fm).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return is_temporal_quantifier<node>(n)
+				|| t.is(tau::wff_once) || t.is(tau::wff_historically)
+				|| t.is(tau::wff_since) || t.is(tau::wff_trigger);
+		}) != nullptr;
+	};
+	trefs bodies, statements;
+	for (tref alt : alts) bodies.push_back(body_of(alt));
+	::idni::tau_lang::gather_top_conjuncts<node>(clause, statements);
+	tref played = tau::build_wff_or(bodies);
+	tref here = by ? body_of(by) : tau::_T();
+	if (reads_other_steps(played)) return r.with_value(false);
+	for (tref s : statements)
+		if ((!tau::get(s).child_is(tau::wff_always)
+			&& !tau::get(s).child_is(tau::wff_sometimes))
+			|| reads_other_steps(tau::trim2(s)))
+				return r.with_value(false);
+	// the step of the traces that is the step start of the run, and the
+	// first one that the alternatives play
+	const int_t read_back = get_deepest_lookback<node>(clause);
+	const int_t first = read_back + std::max(read_back,
+		get_deepest_lookback<node>(played));
+	const int_t first_played = first + played_from - start;
+	auto moved = [&](tref fm) {
+		return pwr_moved_in_time<node>(fm, first - start); };
+	const auto played_then = moved(played), here_then = moved(here);
+	if (!played_then || !here_then) return r.with_value(false);
+	auto at = [](int_t step) {
+		return tau::get_num(static_cast<uint64_t>(step)); };
+	auto from = [&at](int_t step) {
+		return step <= 0 ? tau::_T() : tau::build_wff_ctn_gteq(
+			tau::get(tau::ctnvar, "t"), at(step));
+	};
+	// @p fm as it reads @p by steps earlier; its fixed steps stay
+	auto earlier = [](tref fm, int_t by) {
+		return shift_time_constraints<node>(shift_io_vars_in_fm<node>(fm,
+			tau::get(fm).select_top(is_child<node, tau::io_var>), by), by);
+	};
+	trefs asked;
+	tref fm;
+	{
+		use_hooks_guard<node> hooks_off(false);
+		trefs steps;
+		for (int_t i = 0; i <= read_back; ++i)
+			steps.push_back(tau::build_wff_imply(from(first_played + i),
+				earlier(*played_then, i)));
+		tref played_there = tau::build_wff_and(steps);
+		for (tref s : statements) {
+			const auto body = moved(tau::trim2(s));
+			if (!body) return r.with_value(false);
+			tref where = tau::get(s).child_is(tau::wff_always)
+				? tau::build_wff_and(from(first), *here_then)
+				: tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
+					at(std::max(first_played, first
+						+ get_deepest_lookback<node>(*body))));
+			asked.push_back(tau::build_wff_imply(
+				tau::build_wff_and(where, played_there), *body));
+		}
+		// the inputs are read as outputs: under universally read inputs,
+		// a clause that differs from the specification only for some
+		// input values would count as implied
+		fm = inputs_as_outputs<node>(tau::build_wff_always(
+			tau::build_wff_and(asked)));
+	}
+	return is_tau_impl<node>(tau::_T(), fm);
 }
 
 /** @internal @copydoc interpreter::pointwise_revision @endinternal */
@@ -15093,35 +15273,19 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 
 		// An update already implied by the running spec is a no-op;
 		// conjoining it anyway re-embeds it verbatim and feeds the
-		// per-update growth (review I3). Only the always parts are
-		// read: they imply no more than the whole spec, which keeps
-		// the check sound, while the negated update next to the
-		// spec's sometimes clauses can take the temporal decision
-		// minutes.
-		trefs spec_always;
-		for (tref alt : alts) {
-			tref aw = pwr_always_part<node>(alt);
-			spec_always.push_back(aw ? aw : tau::_T());
-		}
-		tref spec_fm = tau::build_wff_or(spec_always);
-		// First the implication read off the formulas: it needs no
-		// solver, and it is the only one asked on arithmetic content.
+		// per-update growth (review I3). First the implication read
+		// off the formulas: it needs no solver, and it is the only one
+		// asked on arithmetic content.
 		bool spec_implies_clause =
 			pwr_always_parts_imply<node>(alts, clause);
-		if (!spec_implies_clause && !alts.empty()
-			&& !pwr_contains_arith_content<node>(spec_fm)
+		if (!spec_implies_clause
+			&& std::ranges::none_of(alts, [](tref alt) {
+				tref aw = pwr_always_part<node>(alt);
+				return aw && pwr_contains_arith_content<node>(aw); })
 			&& !pwr_contains_arith_content<node>(clause)) {
-			// A no-op needs the implication on every trace, so the
-			// inputs are read as outputs: under universally read
-			// inputs, an update that differs from the spec only for
-			// some input values would count as implied and be dropped.
-			tref trace_implication;
-			{
-				use_hooks_guard<node> hooks_off(false);
-				trace_implication = inputs_as_outputs<node>(
-					tau::build_wff_imply(spec_fm, clause));
-			}
-			auto impl = is_tau_impl<node>(tau::_T(), trace_implication);
+			auto impl = pwr_each_step_meets<node>(alts, clause,
+				start_time, std::max<int_t>(start_time,
+					formula_time_point));
 			if (impl.has_value()) {
 				spec_implies_clause = impl.value();
 				r.merge(std::move(impl));
@@ -15132,8 +15296,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			}
 		}
 		if (spec_implies_clause) {
-			LOG_DEBUG << "The always parts of the spec imply the update "
-				"clause: the alternatives stay unchanged";
+			LOG_DEBUG << "Every step of the alternatives meets the update "
+				"clause: they stay unchanged";
 			revised_by(clause);
 			return r.with_assert_check_value(
 				std::optional<htrefs>(to_htrefs(alts)));

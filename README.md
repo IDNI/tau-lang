@@ -2839,11 +2839,12 @@ Through the C++ API, `api::program_set_realizable` says whether a term of
 type tau is nonzero, and `api::program_set_compile` gives the compiled
 specification and the names of its hidden streams.
 
-The splitter and the pointwise revision compare specifications by trace
-implication. When every trace of `S1` satisfies `S2`, every program that
-realizes `S1` realizes `S2`, so `{ S1 }:tau <= { S2 }:tau`; the converse
-does not hold. So an update that the specification implies is never missed
-there, and no game is played at each update.
+The splitter compares specifications by trace implication. When every trace
+of `S1` satisfies `S2`, every program that realizes `S1` realizes `S2`, so
+`{ S1 }:tau <= { S2 }:tau`; the converse does not hold. The pointwise revision
+asks this for the steps to come, after any steps before
+([Pointwise revision details](#pointwise-revision-details)), and no game is
+played at each update.
 `{ always o1[t]:sbf = 1 }:tau <= { always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) }:tau`
 is `T`. Without the constraint it is `F`: after a past with `o1[-1] = 0` the right
 one asks `o1[0] = 0`.
@@ -6588,7 +6589,15 @@ running specification is taken before one that makes a part of it give way. When
 chosen has no program from the values already played, the other operands are asked before anything
 weaker.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+   - If each step of the alternatives from the step `update` takes effect at meets the clause,
+     whatever was played before, the part stays unchanged. An implication between the formulas is
+     not enough: the part may play another alternative at each step, the steps before may have been
+     played under another specification, a rule that looks back starts later than a clause of
+     `update`, which does not wait, and a run can end where the formulas speak of endless ones. So
+     with `G o1 = 0` running since the last step, `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two
+     steps ago `o1` may have been 1. Nor is an `F` statement that only the first steps of the run
+     met. A clause that is implied and not seen to be is conjoined like any other: the part is longer
+     and means the same.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
