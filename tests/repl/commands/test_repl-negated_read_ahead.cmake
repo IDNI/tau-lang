@@ -47,3 +47,21 @@ negated_read_ahead(not_paid_later F
 	"realizable !${_folds} && o1[0]:bv[1] = 1 && (always ([t > 0] -> o1[t]:bv[1] = 0))")
 negated_read_ahead(two_rules_not_paid_later F
 	"realizable !${_cases} && o1[0]:bv[1] = 1 && (always ([t > 0] -> o1[t]:bv[1] = 0))")
+# The same with until, release and weak until, which are read later as a whole:
+# `!((o3[t+1] = 1) until (o2[t+1] = 1))` says nothing of o2[0] and o3[0].
+negated_read_ahead(until_alone T
+	"realizable !((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) && o2[0]:bv[1] = 1")
+negated_read_ahead(until_left_of_implication T
+	"realizable (((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) -> (o1[0]:bv[1] = 1)) && o2[0]:bv[1] = 1 && o1[0]:bv[1] = 0")
+negated_read_ahead(until_under_and F
+	"realizable !(((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 1 && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0")
+negated_read_ahead(until_under_or T
+	"sat !(((o1[t+1]:bv[1] = 0) until (o1[t+1]:bv[1] = 1)) || o2[0]:bv[1] = 1) && o1[0]:bv[1] = 1")
+negated_read_ahead(two_untils_under_and T
+	"realizable !(((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) && ((o3[t+1]:bv[1] = 1) until (o1[t+1]:bv[1] = 1))) && o2[0]:bv[1] = 1 && o1[0]:bv[1] = 1")
+negated_read_ahead(release_under_and T
+	"realizable !(((o3[t+1]:bv[1] = 1) release (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o2[1]:bv[1] = 0")
+negated_read_ahead(weak_until_under_and T
+	"realizable !(((o3[t+1]:bv[1] = 1) weak_until (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[0]:bv[1] = 1")
+negated_read_ahead(weak_until_not_refuted_early F
+	"realizable !(((o3[t+1]:bv[1] = 1) weak_until (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 1 && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0")

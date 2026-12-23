@@ -5878,6 +5878,9 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 		{{label::value, truncate_for_message(TAU_TO_STR(statement))}});
 }
 
+// Whether zero_nnf moves a negation through U, R and W too.
+inline thread_local bool nnf_through_until = false;
+
 // The Boolean structure of @p fm above its temporal statements in negation
 // normal form, of the negation of @p fm with @p negate: `!` is pushed down
 // to the temporal statements and through them, `!G B` to `F !B` and `!F B`
@@ -5890,7 +5893,9 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 // at, and one written once may be copied (`<->`), each copy read at the
 // same step. A part without temporal operators is left as it is, negated
 // with `!` where it has to be; so is a statement under a negation that is
-// neither G nor F (U, R, W, since, trigger, a quantifier). Only
+// neither G nor F (U, R, W, since, trigger, a quantifier). With
+// nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
+// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`. Only
 // start_reads_at_zero calls it, on a formula read over infinite traces.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate) {
@@ -5931,6 +5936,15 @@ tref zero_nnf(tref fm, bool negate) {
 		return tau::build_wff_sometimes(at(0, true));
 	if (negate && t.is(tau::wff_sometimes))
 		return tau::build_wff_always(at(0, true));
+	if (negate && nnf_through_until) {
+		if (t.is(tau::wff_until))
+			return tau::build_wff_release(at(0, true), at(1, true));
+		if (t.is(tau::wff_release))
+			return tau::build_wff_until(at(0, true), at(1, true));
+		if (t.is(tau::wff_weak_until))
+			return tau::build_wff_until(at(1, true),
+				tau::build_wff_and(at(0, true), at(1, true)));
+	}
 	return as_is();
 }
 
@@ -6664,7 +6678,13 @@ result<tref> start_reads_at_zero(tref fm,
 							|| t.child_is(tau::wff_xor)
 							|| t.child_is(tau::wff_conditional))
 						&& zero_has_temporal<node>(n); }));
-		return r.with_value(apart ? zero_nnf<node>(fm, false) : fm);
+		if (!apart) return r.with_value(fm);
+		// an until or a release under the negation reads ahead as well
+		struct through_until_scope {
+			const bool saved = std::exchange(nnf_through_until, true);
+			~through_until_scope() { nnf_through_until = saved; }
+		} through_until;
+		return r.with_value(zero_nnf<node>(fm, false));
 	}
 	// The instances below are written out at each of the K steps before
 	// the lookback, and read up to the step K-1 plus the furthest forward
