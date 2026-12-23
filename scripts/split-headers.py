@@ -276,7 +276,7 @@ def listed(h):
 	m = re.search(r'\w+$', q)
 	return m[0] if m else ''
 
-OWN_PACK = re.compile(r'^\s*#\s*define\s+bas_pack\s+(?!TAU_PACK_FULL_BAS\b)|"fixture_packs\.h"', re.M)   # test_helpers.h makes node<bas_pack> of it
+OWN_PACK = re.compile(r'^\s*#\s*define\s+bas_pack\s+(?!TAU_PACK_FULL_BAS\b)|"fixture_packs\.h"|\b(?!tau_ba\b|repl_evaluator\b)\w+\s*<\s*TAU_PACK_BASE_BAS\s*>', re.M)   # test_helpers.h makes node<bas_pack> of it
 OWN_NODE = re.compile(r'\bnode<\s*(?!bas_pack\b|PackBAs\b|BAs\b)[\w:]')
 
 def own_pack_tests(src, tests):
@@ -290,7 +290,8 @@ def own_pack_tests(src, tests):
 	def own(x, seen):
 		if x in seen or x not in text: return False
 		seen.add(x)
-		if OWN_PACK.search(text[x]) or OWN_NODE.search(re.sub(r'//[^\n]*', '', text[x])): return True
+		code = re.sub(r'//[^\n]*', '', text[x])
+		if OWN_PACK.search(code) or OWN_NODE.search(code): return True
 		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
 	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
 
@@ -404,6 +405,7 @@ def main():
 		if len(seen[(tuple(f.scope), f.cls, re.sub(r'\bstatic ', '', f.plain))]) > 1: return False
 		return f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain or any('tau_ba_detail' in s for s in f.scope)
 	mv = {id(f) for p, f in F if moved(p, f)}
+	listed_names = {listed(m[1]) for m in re.finditer(r'^TAU_PACK_INST[A-Z_]*\(\d+, \d+, (.*)\)\s*(?://.*)?$', open(src + '/pack_instances.def').read(), re.M)}
 	# helpers that no shared text names: words are counted by the items that hold them, and a private helper takes its own with it
 	word = re.compile(r'[A-Za-z_]\w+'); count = {}; own = {}; items = {}
 	def item(ws, name=None, ref=None):
@@ -499,6 +501,11 @@ def main():
 		if not m or listed(m[1]) not in gone: keep.append(l)
 	wrote += write(f'{out}/src/test_pack_instances.def', '\n'.join(keep))
 	wrote += write(f'{out}/tests.cmake', '# Written by scripts/split-headers.py\nset(TAU_SPLIT_OWN_PACK_TESTS ' + ' '.join(own_pack_tests(src, a.tests)) + ')\n')
+	# a listed name can have a version that stays in the headers: its line is gone with the other, so a unit instantiates it too
+	beside = {}; before = None
+	for p, f in F:
+		if id(f) in mv: before = (p, f)
+		elif f.name in listed_names and f.name in gone and f.cls not in HOT and (f.cls or f.name not in private) and (f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain): beside.setdefault(id(before[1]) if before else None, []).append((p, f))
 	# units: who was in a unit stays there; a new function joins the one before it
 	q = out + '/plan.json'; old = json.load(open(q)) if os.path.exists(q) else {}; old = old if old.get('n') == [a.units, a.rest] else {}
 	key = lambda p, f: f'{p}|{f.cls}|{f.plain[:300]}'; plan, last = {}, 0; M = [(p, f) for p, f in F if id(f) in mv]
@@ -535,6 +542,7 @@ def main():
 			if p in here: o += context(p, here[p], lambda i, e: here[p][i])
 			if p in sm: o += context(p, sm[p], lambda i, e: [without_static_defaults(e[1].head) + ' ' + e[1].body])
 			if p in at: o.append(f'// {p}'); o += context(p, at[p], lambda i, e: [re.sub(r'\bstatic\s+', '', template_line(e[1].head)[0] + without_defaults(template_line(e[1].head)[1]), count=1) + ' ' + e[1].body])
+		for p, f in [b for _, g in mine for b in beside.get(id(g), ())] + (beside.get(None, []) if u == 0 else []): at.setdefault(p, set()).add(where[id(f)][1])
 		for p in files:
 			if p in at: o += context(p, at[p], insts(inner))
 		wrote += write(f'{out}/units/split_{u:02d}.cpp', '\n'.join(o) + '\n')
