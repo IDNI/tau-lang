@@ -96,8 +96,7 @@ add_repl_test(refuses_like_run-definition_is_closed
 # A stream name Tau generates is no name of the user's: the input is checked
 # once, as written, and valid decides the negation as Tau prepared it. The
 # until holds on a trace of two steps with o2[1] = 1, so its negation is not
-# valid. The formula is read over finite traces: over infinite traces an until
-# beside a read back is refused as not supported yet.
+# valid. The formula is read over finite traces.
 set(_generated_marker "!((o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2]))")
 add_repl_test(refuses_like_run-valid_generated_marker
 	"set ltl-semantics finite. valid ${_generated_marker}."

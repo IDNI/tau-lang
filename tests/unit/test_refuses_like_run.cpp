@@ -267,11 +267,9 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// valid decides the negation of its input, whose clause keeps its
 	// warm-up with the marker o__warmup (pin_written_warm_ups). The input
 	// is checked once, as written; the negation is Tau's own. Before: the
-	// refusal of o__warmup, then UNKNOWN. The until holds at step 0 on a
-	// trace with o170 = 1, so its negation is not valid. The formula is
-	// read over finite traces, where its clause keeps the start at its
-	// lookback and with it the warm-up: over infinite traces every
-	// statement starts at step 0 and reads o171 before it there.
+	// refusal of o__warmup, then UNKNOWN. The until holds on a trace
+	// of two steps with o170 = 1 at step 1, so its negation is not valid. The formula is
+	// read over finite traces.
 	TEST_CASE("a name Tau generates is no name of the user's"
 		* doctest::skip(!ltlsynt_available()))
 	{

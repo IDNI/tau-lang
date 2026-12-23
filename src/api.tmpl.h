@@ -4740,8 +4740,8 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// start of a statement that reads ahead: `always (a || b)` and
 		// `always (a || !b)`, with a about the next step and b about this one,
 		// are joined to `always a`, and the read of b, which said that a is
-		// asked from step 1 on, is gone. Over finite traces every clause keeps
-		// the older start.
+		// asked from step 1 on, is gone. Over finite traces every clause is
+		// asked from step 0 on, so none has such a start to lose.
 		if (sat_has_ltl_operators<node>(fm) || (!ltl_finite_semantics()
 			&& statement_reads_other_step<node>(fm))) {
 			counterexample_scope scope;

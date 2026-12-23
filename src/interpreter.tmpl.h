@@ -11404,9 +11404,7 @@ result<typename node::constant_with_type>
 		if (called.empty()) return r.with_value(std::move(c));
 		// Joined to the value as its definitions, an untyped registered
 		// head is typed with the calls, as a spec types its own
-		// definitions (join_registered_definitions). The bodies read ahead
-		// as the value does (parse_tau).
-		tau_constant_shift_scope value_shift(false);
+		// definitions (join_registered_definitions).
 		tau_spec<node> with_called;
 		with_called.no_implicit_always_warning();
 		if (!with_called.parse(text)) return r.with_value(std::move(c));

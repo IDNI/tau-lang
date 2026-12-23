@@ -116,9 +116,10 @@ A call is short for its body, so the pass puts the body there
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
 parse. Values that are decided together have one start (`start_lookback_beside`), so a
-call in one of them is written out as well where another looks back. A recurrence has no such text and is still refused, and so is a call at other
-types than its definition was read with, since the evaluation infers the types of
-both together.
+call in one of them is written out as well where another looks back. A recurrence
+called without its index has no such text and is still refused, and so is a call at
+other types than its definition was read with, since the evaluation infers the types
+of both together.
 
 ### Finite traces
 
