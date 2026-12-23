@@ -4911,6 +4911,10 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
 	return r.with_value(std::move(sol));
 }
 
+/// Whether nothing a revised specification asks reads the stream of a name at
+/// a step before the revision (data_game_step_provider::prior_values).
+using unread_step = std::function<bool(const std::string&, int_t)>;
+
 /**
  * @brief Plays a strategy of the data game: each step's outputs are the
  * ones the strategy chooses for the history in memory and the step's
@@ -5000,14 +5004,14 @@ struct data_game_step_provider : step_provider<node> {
 	// other streams starts from, prior[s][k-1] the value of its stream s
 	// k steps before: from the first of `parts` that plays a stream of
 	// that name and type, the values its strategy started from before its
-	// first step, else from memory; 0 for a stream no part has and, with
-	// @p zero_before_start, for a step before step 0. nullopt when one is
-	// not known.
+	// first step, else from memory; 0 for a stream no part has and for a step
+	// @p unread says nothing reads the stream at. nullopt when one is not
+	// known.
 	static std::optional<std::vector<std::vector<tref>>> prior_values_of(
 		const std::vector<const data_game_step_provider*>& parts,
 		const data_game_strategy<node>& next,
 		const assignment<node>& memory, int_t time_point,
-		bool zero_before_start)
+		const unread_step& unread)
 	{
 		std::vector<std::vector<tref>> prior(next.streams.size());
 		for (size_t s = 0; s < next.streams.size(); ++s) {
@@ -5040,7 +5044,7 @@ struct data_game_step_provider : step_provider<node> {
 				// revision; it takes 0 there, as value_of gives an
 				// output no solution names. No comparison of the update
 				// depends on it (decide_missing_reads_)
-				if (!v && (!known || (zero_before_start && at < 0)))
+				if (!v && (!known || unread(x.name, at)))
 					v = build_bf_f_type<node>(x.tid);
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
@@ -5051,10 +5055,9 @@ struct data_game_step_provider : step_provider<node> {
 	std::optional<std::vector<std::vector<tref>>> prior_values(
 		const data_game_strategy<node>& next,
 		const assignment<node>& memory, int_t time_point,
-		bool zero_before_start) const
+		const unread_step& unread) const
 	{
-		return prior_values_of({ this }, next, memory, time_point,
-			zero_before_start);
+		return prior_values_of({ this }, next, memory, time_point, unread);
 	}
 
 	// values chosen at earlier steps, the latest last
@@ -5192,13 +5195,13 @@ struct composite_step_provider : step_provider<node> {
 	std::optional<std::vector<std::vector<tref>>> prior_values(
 		const data_game_strategy<node>& next,
 		const assignment<node>& memory, int_t time_point,
-		bool zero_before_start) const
+		const unread_step& unread) const
 	{
 		std::vector<const data_game_step_provider<node>*> ps;
 		ps.reserve(parts.size());
 		for (const auto& part : parts) ps.push_back(part.get());
 		return data_game_step_provider<node>::prior_values_of(ps, next,
-			memory, time_point, zero_before_start);
+			memory, time_point, unread);
 	}
 
 	std::optional<trefs> read_set(const trefs& vars) const override {
@@ -12197,7 +12200,7 @@ result<typename interpreter<node>::update_plan>
 	// A safety run keeps the values it played, and a stream
 	// absent from them at every step is new to the run.
 	auto from_memory = [&](const data_game_strategy<node>& g,
-		const assignment<node>& played, bool zero_before_start)
+		const assignment<node>& played, const unread_step& unread)
 		-> std::optional<std::vector<std::vector<tref>>>
 	{
 		std::vector<std::vector<tref>> prior(g.streams.size());
@@ -12216,7 +12219,7 @@ result<typename interpreter<node>::update_plan>
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != played.end()) v = it->second;
 				}
-				if (!v && (!known || (zero_before_start && at < 0)))
+				if (!v && (!known || unread(x.name, at)))
 					v = build_bf_f_type<node>(x.tid);
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
@@ -12226,21 +12229,39 @@ result<typename interpreter<node>::update_plan>
 	};
 	// The values before the revision step the game @p g of the candidate
 	// @p fm reads, @p fm on the game's clock. The game keeps every stream
-	// for as many steps as the deepest read of any, so one that looks back
-	// past step 0 names steps of all streams that nothing asks for: they
-	// are 0 when no statement of @p fm depends on a read of a step that
-	// does not exist. Without a value there the revised specification
-	// would restart (below), and no rule of the run would be asked for as
-	// many steps as the update looks back.
+	// for as many steps as the deepest read of any, so it names steps of a
+	// stream that nothing asks for: further back than @p fm reads the stream
+	// (a stream an earlier update added may not have had a value there), and
+	// before step 0 when no statement of @p fm depends on a read of a step
+	// that does not exist. They are 0. Without a value there the revised
+	// specification would restart (below), and no rule of the run would be
+	// asked for as many steps as the update looks back.
 	auto prior_of = [&](const data_game_strategy<node>& g, tref fm) {
 		const assignment<node> played = played_before(g);
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
 			&& !decide_missing_reads_(fm).second;
+		// how far back @p fm reads each stream; a read ahead moves the
+		// statement that holds it, so nothing is known of its reads then
+		std::map<std::string, int_t> reads;
+		bool ahead = false;
+		for (tref v : tau::get(fm).select_all(
+			is_child<node, tau::io_var>))
+		{
+			if (tau::get(v).find_top(is<node, tau::fwd_shift>))
+				ahead = true;
+			int_t& back = reads[get_var_name<node>(v)];
+			back = std::max(back, get_io_var_shift<node>(v));
+		}
+		const unread_step unread = [&](const std::string& name, int_t at) {
+			if (at < 0 && zero_before_start) return true;
+			auto it = reads.find(name);
+			return !ahead && it != reads.end()
+				&& (int_t)time_point - at > it->second;
+		};
 		return comp ? comp->prior_values(g, played, (int_t)time_point,
-				zero_before_start)
-			: dg ? dg->prior_values(g, played, (int_t)time_point,
-				zero_before_start)
-			: from_memory(g, played, zero_before_start);
+				unread)
+			: dg ? dg->prior_values(g, played, (int_t)time_point, unread)
+			: from_memory(g, played, unread);
 	};
 	// Whether the game @p g of the candidate @p fm, started from the values
 	// already played, could credit a goal with a witness that reads a step

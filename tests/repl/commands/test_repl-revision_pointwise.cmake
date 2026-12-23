@@ -858,6 +858,11 @@ update_looks_back(past_the_update_before_beside_a_goal
 	"${_rule} && G F (o7[t]:bv[1] = 1)" 9
 	"F\\nF\\nF\\nF\\nG(o8[t]:bv[1] = 1)\\n${_back4}\\nF\\nF\\nF\\n"
 	"o8\\[5\\] := 1[^~]*o8\\[6\\] := 1[^~]*i1\\[7\\][^~]*o8\\[7\\] := 1[^~]*i1\\[8\\][^~]*o8\\[8\\] := 1")
+# The first update adds o8 at step 1 and the second one, at step 2, looks back two
+# steps: o8 has no value at step 0, and nothing reads it there.
+update_looks_back(past_the_start_of_a_stream "${_rule}" 5
+	"G(o8[t]:bv[1] = 1)\\n${_back2}\\nF\\nF\\nF\\n"
+	"o8\\[2\\] := 1[^~]*i1\\[3\\][^~]*o8\\[3\\] := 1[^~]*i1\\[4\\][^~]*o8\\[4\\] := 1")
 # Rules of the run that start at different steps: o5 = 1 from step 1 on, o4
 # from step 3 on, the update from step 2 on.
 add_multiline_repl_test(revision_pointwise-update_beside_rules_that_start_later

@@ -134,9 +134,10 @@ leaves the revision number alone.
   as many steps as the deepest read of any, so an update that looks back past step 0, or
   past the revision before it, makes the game name steps that no statement asks for. The
   first are 0 (nothing depends on them, [time.md](time.md)), the second are the values
-  the run played. Starting the game without them instead means its first steps ask no
+  the run played. A stream an earlier update added has no value before that update: it is
+  0 where the revised specification does not read the stream that far back. Starting the game without them instead means its first steps ask no
   statement at all: every rule is off and no input is read for as long as the update
-  looks back. That is left for a step the run played and no longer keeps.
+  looks back. That is left for a step that is read and that the run no longer keeps.
 - The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
   `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
   that step writes it into the text, since the game it plays starts at once.
