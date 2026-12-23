@@ -193,3 +193,29 @@ add_multiline_repl_test(revision_history_steps-kept_rule_holds_after_a_forgotten
 	"no update was performed.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n"
 	STDIN "set revision-history-steps 1\\nrun 6 steps G (o7[t]:tau = { always (${_o7_keeps}) }:tau) && G (i1[t]:tau <= o7[t]:tau ? u[t]:tau = i1[t]:tau : u[t]:tau = 0) && G (i2[t]:bv[1] = 1 ? o5[t]:bv[1] = 0 : o5[t]:bv[1] = 1)\\nF\\n0\\nF\\n0\\n${_first_order}\\n0\\nalways (o5[t]:bv[1] = i2[t]:bv[1] && u[t]:tau = i1[t]:tau)\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[45]\\] := 1|Error" REQUIRES bv)
+
+# A past operator reads the kept steps first. o1 is 5 at step 5, so the once below holds
+# from step 6 on, whatever o1 was at step 3, which the run no longer has at step 7. With
+# 6 in place of 5 at a step still to come it depends on it, and no update is performed.
+revision_history_looks_back(settled_by_a_kept_step "${_three}"
+	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {5}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
+	"o2\\[7\\] := 7\n.*o2\\[8\\] := 8\n.*o2\\[9\\] := 9\n" "no update was performed")
+revision_history_looks_back(not_settled_by_a_kept_step "${_three}"
+	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {60}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
+	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
+
+# A stream has no value before the update that brought it. o9 is there from step 3 on,
+# and the update that takes effect at step 4 reads it at step 1. Its whole clause was left
+# out at the steps before step 6, o6 = 1 with it, without a message.
+set(_o9_from_3 "run 7 steps G (u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:bv[1])\\nF\\n1\\nF\\n1\\nG (o9[t]:bv[1] = 1)\\n1\\n")
+set(_then_f "\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n")
+set(_reads_o9 "(o6[t]:bv[1] = 1 && o3[t]:bv[1] = 1 && o9[t-3]:bv[1] = 1) || (o6[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o9[t-3]:bv[1] != 1)")
+add_multiline_repl_test(revision_history_steps-before_the_run_had_the_stream
+	"reads a step that does not exist[^\n]*no update was performed"
+	STDIN "${_o9_from_3}G (${_reads_o9})${_then_f}"
+	FAIL_REGEX "o6\\[|Error" REQUIRES bv)
+add_multiline_repl_test(revision_history_steps-from_the_step_the_run_had_the_stream
+	"o6\\[6\\] := 1\n"
+	STDIN "${_o9_from_3}G ([t >= 2] -> (${_reads_o9}))${_then_f}"
+	FAIL_REGEX "no update was performed|o6\\[6\\] := 0|Error" REQUIRES bv)
+

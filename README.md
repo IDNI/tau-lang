@@ -6420,7 +6420,8 @@ other looks back to. When the two contradict each other the value is 0, and ther
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
-  have, input or output, nor a step the run no longer keeps. An update that can depend on a comparison that reads one is refused, as a
+  have, input or output, nor one before an earlier update brought the stream, nor one the run no
+  longer keeps. An update that can depend on a comparison that reads one is refused, as a
   specification is (see [Lookback initialization](#lookback-initialization); not yet so for some
   reads in past operators, see the end of this section). So the update
   `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is refused, also written with `!=` or beside
