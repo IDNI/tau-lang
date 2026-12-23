@@ -344,22 +344,22 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_b
 # The same definition called in a formula without a future operator (the read
 # back is under `historically`: a bare o2[t-1] is refused as too open): the
 # since it brings in asks o3[0] = 1, as every statement starts at step 0:
-# unsat by the rule, whatever o2[t-1] reads at step 0. A call of a body that
-# reads a stream at a relative step beside a read back is refused for now.
+# unsat by the rule, whatever o2[t-1] reads at step 0. The call is written
+# out before the start; the refusal of the read o2[t-1] is accepted too.
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_bare_past_unsat
 	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(historically o2[t-1]:bv[1] = 0) && q({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
-	"exit=[1-9][0-9]* .*(unsat|nrealizable|not supported)"
-	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	"exit=[1-9][0-9]* .*(unsat|nrealizable|reads? before step 0)"
+	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # The future operator comes in by a call too: expanded, the formula has one,
 # and every statement starts at step 0, where the since asks o3[0] = 1: unsat
 # by the rule, whatever the always statement o2[t-1] reads at step 0 (before,
 # the always part started at step 1 with o2[t-1], where o3[1] = 1 witnessed
 # the since; the read back is written under `always` as a bare one is refused
-# as too open). Refused for now, as above; never sat.
+# as too open). The refusal of that read is accepted too; never sat.
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_definitions
 	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\nr(x) := sometimes (o4[t]:bv[1] = x).\\n(always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
-	"exit=[1-9][0-9]* .*(unsat|nrealizable|not supported)"
-	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	"exit=[1-9][0-9]* .*(unsat|nrealizable|reads? before step 0)"
+	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # A definition that does not read ahead, whose F is the only future operator,
 # called beside a since that reads ahead: expanded, the call is the
 # `sometimes` it brings in, not `always sometimes`. o5 records that o4 was
@@ -372,8 +372,8 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_d
 # `always`, as a bare one is refused as too open).
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_future_definition_beside_since
 	"d=$(mktemp -d) && printf 'r(x) := sometimes (o4[t]:bv[1] = x).\\n((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && r({1}:bv[1]) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
-	"exit=[1-9][0-9]* .*not supported"
-	FAIL_REGEX "o4\\[0\\] := |unsat|nrealizable|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	"exit=[1-9][0-9]* .*reads? before step 0"
+	FAIL_REGEX "not supported|o4\\[0\\] := |unsat|nrealizable|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # A definition whose body reads ahead in one conjunct and has a since in
 # another, called in the one always statement of the formula, is read as the
 # formula written in place: o1 copies the input of the step before.
@@ -472,15 +472,13 @@ add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start_unshifte
 # whatever the always statement o2[t-1] reads at step 0 (written under
 # `always`: a bare one is refused as too open), in place and with the since
 # and the future operator brought in by definitions (before, the always part
-# started at step 1 with o2[t-1], where o3[1] = 1 witnessed the since). A call
-# of a body that reads a stream at a relative step beside a read back is
-# refused for now.
+# started at step 1 with o2[t-1], where o3[1] = 1 witnessed the since).
 add_repl_test(ltl_features-forward_reference_since_beside_future_in_place
 	"sat (always o2[t-1]:bv[1] = 0) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (o3[0]:bv[1] = 0)"
 	"%1: F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 	"p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1). r(x) := sometimes (o4[t]:bv[1] = x). sat (always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0)"
-	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+	": F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 # o4 is 1 at most once (o5 records it): sometimes, not always sometimes.
 # Written in place it reads o5[t-1] at step 0 as in the spec file above: the
 # rule decides nothing, refused (before, sat from step 1; the conjuncts that

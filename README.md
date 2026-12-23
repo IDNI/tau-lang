@@ -2318,9 +2318,12 @@ this section).
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
    always` with any formula in them, 3 applies.
 9. **Refused as not supported yet** beside a read back: a quantifier with a
-   temporal operator in its scope, and a call of a definition whose body
-   reads back, or whose body reads a stream at a relative step or holds a
-   time constraint in a formula that reads back. Write such calls out.
+   temporal operator in its scope, and a call without its index that asks for
+   the fixpoint of a recurrence whose body reads back, or whose body reads a
+   stream at a relative step or holds a time constraint in a formula that
+   reads back. Any other call of such a definition is written out first, so
+   `p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1` is `F`, as
+   the formula typed without the call is.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,

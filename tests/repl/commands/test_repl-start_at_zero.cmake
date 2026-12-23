@@ -355,7 +355,12 @@ add_repl_test(start_at_zero-bare_formula_covered_read_too_open_control
 	"sat o1[t] = 0 && ([t > 0] -> o2[t] = o2[t-1]) && o2[0] = 1"
 	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
 
-# ── calls: only the definitions the formula calls are read ──────────────────
+# ── calls ───────────────────────────────────────────────────────────────────
+#
+# Only the definitions the formula calls are read. A call of a body that reads
+# a stream at a relative step or holds a time constraint is written out where
+# the formula or the body reads back, so the formula starts at step 0 as the
+# same formula typed without calls does.
 
 # sz_q reads back, but the formula calls only sz_p, which reads no step back
 add_repl_test(start_at_zero-uncalled_definition_not_read
@@ -363,12 +368,53 @@ add_repl_test(start_at_zero-uncalled_definition_not_read
 	"%1: T[\r\n]" FAIL_REGEX "not supported|%1: F|rror")
 # A time constraint in a called body says something at one step only:
 # p(0) holds at step 0, where G asks o3[0] = 1 against o3[0] = 0, so the
-# rule gives F. Such a call beside a read back is refused for now, never
-# read from step 1 (T).
+# rule gives F. Read from step 1 it would be T.
 add_repl_test(start_at_zero-called_time_constraint
 	"p(x) := [t = 0]. sat (G (p(0) -> o3[t] = 1)) && (G ([t > 0] -> o2[t] = o2[t-1])) && o3[0] = 0"
-	"time constraint is not supported|%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|not supported|Assertion|Segmentation fault")
+# The body reads back: p(0) asks o1[0] = 0 at step 1.
+add_repl_test(start_at_zero-called_body_reads_back
+	"p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+add_repl_test(start_at_zero-called_body_reads_back_met
+	"p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# The constraint that covers the read may stand in the body or at the call;
+# one the text leaves uncovered is refused by its name in the body.
+add_repl_test(start_at_zero-called_body_covers_its_read
+	"p(x) := [t > 0] -> o1[t-1] = x. realizable (G p(0)) && o1[0] = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+add_repl_test(start_at_zero-called_body_uncovered_read
+	"p(x) := o1[t-1] = x. realizable G p(0)"
+	"o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}")
+# A function whose body reads back, through another definition.
+add_repl_test(start_at_zero-called_function_reads_back
+	"f(x) := o1[t-1] & x. p(x) := f(x) = 0. sat (G ([t > 0] -> p(1))) && o1[0] = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+add_repl_test(start_at_zero-called_function_reads_back_met
+	"f(x) := o1[t-1] & x. sat (G ([t > 0] -> f(1) = 0)) && o1[0] = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# A recursion over an index ends: c[2](0) is o1[t] = 0 && o2[t-1] = 0.
+add_repl_test(start_at_zero-called_recursion_reads_back
+	"c[0](x) := o1[t] = x. c[n](x) := c[n-1](x) && o2[t-1] = x. sat (G ([t > 0] -> c[2](0))) && o2[0] = 1"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+# A call without its index asks for the fixpoint of the recursion, which has
+# no text to write out: refused.
+add_repl_test(start_at_zero-called_fixpoint_reads_back
+	"g[0](x) := o1[t-1] = x. g[n](x) := g[n-1](x). sat G ([t > 0] -> g(0))"
+	"not supported" FAIL_REGEX "${_zero_verdict}")
+# The body holds a request answered later, beside a stream that remembers the
+# step before.
+add_repl_test(start_at_zero-called_response_beside_read_back
+	"resp(x) := G (i1[t]:bv[1] = 1 -> F (x = {1}:bv[1])). realizable resp(o1[t]:bv[1]) && (G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# The definition in force when the command runs is the one written out: with
+# the first p the formula would be F.
+add_repl_test(start_at_zero-called_definition_replaced
+	"p(x) := o1[t-1] = x. p(x) := o2[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1 && o2[0] = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
 # A specification read whole whose definition q reads ahead: the main
 # formula, which calls p, is delayed once its calls are expanded, and starts
 # at step 0 first. G o1[t] = 0 asks o1[0] = 0 against o1[0] = 1.
@@ -533,14 +579,14 @@ add_repl_test(start_at_zero-history_folded_in_definition_beside_t_refused
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := T && %1. sat q()"
 	"${_derived_refused}"
 	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
-# A call taken alone is the body it calls: refused for now when the body
-# reads back (the rule gives F for the first), never read from step 1 (T).
+# A call taken alone is the body it calls: G o1[t] = 0 asks o1[0] = 0 against
+# o1[0] = 1, and the read o5[t-1] is refused as in the body typed in place.
 add_repl_test(start_at_zero-call_argument_reads_back
 	"p() := (G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1. sat p()"
-	"not supported|%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
 add_repl_test(start_at_zero-call_argument_uncovered_read
 	"p() := G o5[t-1] = 0. sat p()"
-	"not supported" FAIL_REGEX "${_zero_verdict}")
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
 add_repl_test(start_at_zero-call_argument_no_read_back
 	"p() := (G o1[t] = 0) && o1[0] = 1. sat p()"
 	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
