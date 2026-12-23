@@ -251,10 +251,18 @@ add_repl_test(start_at_zero-nested_uncovered_read_refused
 	"realizable (o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)"
 	"o1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0"
 	FAIL_REGEX "${_zero_verdict}" REQUIRES bv)
-add_repl_test(start_at_zero-nested_quantifier_refused
-	"realizable (ex x:bv[1] G (o1[t]:bv[1] = x)) && ${_zero_back}"
-	"a quantifier over a temporal operator beside a read before the current step is not supported yet"
-	FAIL_REGEX "${_zero_verdict}" REQUIRES bv)
+# A quantifier over a temporal operator binds one value for all steps, those
+# before the lookback among them.
+_zero_nested(quantifier
+	"realizable (ex x:bv[1] G (o1[t]:bv[1] = x)) && ${_zero_back}" T F)
+_zero_nested(quantifier_keeps_step_0
+	"sat (all x:bv[1] F (o1[t]:bv[1] = x)) && (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]))" F T)
+_zero_nested(quantifier_of_step_0
+	"sat (all x:bv[1] F (o1[t]:bv[1] = x)) && (G ([t > 1] -> o1[t]:bv[1] = o1[t-1]))" T F)
+_zero_nested(quantifier_in_scope_of_the_read
+	"sat (G (ex x:bv[2] (x = o1[t]:bv[2] && F ([t > 1] && o1[t-2]:bv[2] = x)))) && o1[0]:bv[2] = {3} && G ([t > 0] -> o1[t]:bv[2] != {3})" T F)
+_zero_nested(quantifier_of_infinitely_many_values
+	"sat (G (ex x:sbf (x = o1[t]:sbf && G (o1[t]:sbf = x)))) && (F ([t > 0] && o1[t]:sbf != o1[t-1]))" F T)
 
 # the run answers: o1 is 1 from the step after the first i1 = 1 on
 add_multiline_repl_test(start_at_zero-nested_once_reads_back_run

@@ -146,15 +146,15 @@ route again for each.
 
 What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisions.md):
 
-- a temporal operator under a quantifier over infinitely many values. `ex x G(o1[t] =
-  x)` may choose `x` after seeing the whole trace, and a constant is chosen before it,
-  so no game of this kind is known for it;
+- a temporal operator under a quantifier over infinitely many values, unless the
+  formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
+  (then `x` is `o1[t]` there, and `o1` keeps it). In general `x` may be chosen after
+  seeing the whole trace, and whether a formula of this kind is realizable is
+  undecidable;
 - a decision that reads a step before its start whose value is not known, and a
   finite trace asked from a later step;
 - over finite traces, a comparison of `tau` constants under no temporal operator;
-- free variables and calls that are not expanded;
-- the outputs that only `ltlsynt` gives (`ltl-witness`, `explain`, the exported
-  strategy).
+- calls that cannot be written out (a recursion that does not end).
 
 For very deep nestings (eleven temporal operators and more, most of them untils in
 untils) `ltlsynt` can still be faster: it makes one small automaton of the whole

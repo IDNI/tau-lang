@@ -335,30 +335,6 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 	if (!fm || !tau::get(fm).find_top(is_temporal_quantifier<node>)
 		|| !tau::get(fm).find_top(is_finite_quantifier_over_time<node>))
 		return r.with_value(fm);
-	// @p scope with @p value in place of each free occurrence of @p var
-	auto instance = [](tref scope, tref var, tref value) {
-		std::unordered_map<tref, tref> memo;
-		std::function<tref(tref)> put = [&](tref n) -> tref {
-			if (auto it = memo.find(n); it != memo.end()) return it->second;
-			tref out = n;
-			if (tau::subtree_equals(n, var)) out = value;
-			else if (!tau::get(n).is_ba_constant()
-				&& !binds<node>(n, var) && tau::get(n).has_child())
-			{
-				const trefs ch = tau::get(n).get_children();
-				trefs put_ch;
-				bool changed = false;
-				for (tref c : ch) {
-					put_ch.push_back(put(c));
-					changed |= put_ch.back() != c;
-				}
-				if (changed) out = tau::get(tau::get(n).value, put_ch);
-			}
-			memo.emplace(n, out);
-			return out;
-		};
-		return put(scope);
-	};
 	bool broken = false;
 	// Post-order: an inner quantifier is expanded before the one around it.
 	auto expand = [&](tref n) -> tref {
@@ -380,7 +356,8 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 		for (tref v = pack_first_value<node>(type); v; ) {
 			// a value is a bf around the constant, which takes the
 			// place of the variable inside the bf around it
-			instances.push_back(instance(scope, var, tau::trim(v)));
+			instances.push_back(put_value<node>(scope, var,
+				tau::trim(v)));
 			auto next = pack_next_value<node>(type, v);
 			if (!next) { broken = true; return n; }
 			v = *next;

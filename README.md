@@ -1122,8 +1122,23 @@ moves under the temporal operator of its own kind, on every trace and for
 every type:
 `all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`, where quantifier
 elimination then decides it as any other. `all x F φ` and `ex x G φ` do not
-exchange, since the value would then depend on the step. Over a type with
-finitely many values (`bv[n]`), such a quantifier is its expansion, the
+exchange, since the value would then depend on the step. In the same way
+`all` moves to the left of `U`, `W` and `S` and to the right of `R` and `T`,
+and `ex` to the other side, when the operand it does not move to has no `x`:
+`all x (φ U ψ)` is `(all x φ) U ψ`, and `ex x (φ U ψ)` is `φ U (ex x ψ)`.
+
+No quantifier is left, for any type, when the formula says what the value is
+at the step that chooses it. `ex x (x = {3}:bv[8] && G φ)` is `G φ` with 3 for
+`x`, and so for every term that does not change in time, such as `o1[0]`. A
+stream changes, so it cannot be put under the `G`; but where the `G` asks `x`
+of a stream at every step, that stream keeps the value:
+`G(ex x:sbf (x = o1[t]:sbf && G(o2[t]:sbf = x)))` is
+`G(o1[t]:sbf = o2[t]:sbf && G(o2[t+1*]:sbf = o2[t]:sbf))`, so `o1` and `o2` are
+one constant stream. `ex x:sbf G(o1[t]:sbf = x)`, a constant output, is
+`G(o1[t+1*]:sbf = o1[t]:sbf)`, and `all x:sbf F(o1[t]:sbf != x)` is its negation.
+
+Any other quantifier over a type with
+finitely many values (`bv[n]`) is its expansion, the
 conjunction (`all`) or disjunction (`ex`) of its scope at each value:
 `all x:bv[1] F(o1[t]:bv[1] = x)` is
 `F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)`, realizable, and
@@ -1135,7 +1150,7 @@ so the formula is realizable. The expansion holds one instance per value,
 2^n for `bv[n]`, built one value at a time under the user's limits (see
 [Time and memory limits](#time-and-memory-limits)), so a wide type can reach
 a limit the user set. A quantifier over a type with infinitely many values
-that no exchange moves stays (see
+that none of this removes stays (see
 [Known LTL limitations](#known-ltl-limitations)).
 
 ### Examples
@@ -2396,10 +2411,11 @@ statement is asked from step 1 on.
   [Realizability algorithm](#realizability-algorithm)):
   `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
   `o1[t] = i1[t]` meets it. One with a temporal operator in its scope is
-  moved under that operator or expanded over the values of a `bv[n]`
+  moved under that operator, replaced by the value the formula names, or
+  expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
+  where none of this applies (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
   and no verdict is given: the command reports that the skeleton has no
   proposition for it and that realizability could not be decided, or, for one
