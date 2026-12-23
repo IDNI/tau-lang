@@ -825,6 +825,7 @@ include(tau-common)
 include(tau-heavy-pool)
 # the layered instantiation of the pack's templates: -DTAU_PACK_SHARDS=N
 include(tau-pack-shards)
+include(tau-split)
 # precompiled headers ccache can cache: tau_pch_cacheable()
 include(tau-pch)
 

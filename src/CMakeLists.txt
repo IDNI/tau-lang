@@ -109,6 +109,11 @@ set(CLI_SOURCES
 	main.cpp
 )
 
+if(TAU_SPLIT)
+	tau_split_sources(TAU_SOURCES)
+	tau_split_sources(CLI_SOURCES)
+endif()
+
 set(TAU_HEADER_TEMPLATE ${CMAKE_CURRENT_SOURCE_DIR}/tau.h.in)
 # Generated beside the tau_pack.h it includes, in each build folder: every
 # target that includes tau.h has that folder on its include path.
@@ -138,6 +143,9 @@ add_custom_command(
 add_custom_target(tau_header ALL DEPENDS ${TAU_HEADER})
 # a file-level DEPENDS across directory scopes is not enough for Unix Makefiles
 add_dependencies(tau_header tau_parsers)
+if(TAU_SPLIT)
+	tau_split_rules()
+endif()
 
 
 #
@@ -170,6 +178,11 @@ endif()
 set_target_properties(${TAU_STATIC_LIB_NAME} PROPERTIES
 	OUTPUT_NAME ${PROJECT_LIB_NAME})
 add_dependencies(${TAU_STATIC_LIB_NAME} tau_header)
+if(TAU_SPLIT)
+	tau_split_target(${TAU_STATIC_LIB_NAME})
+	# the bodies of the units use macros that tau.h undefines at its end
+	target_compile_definitions(${TAU_STATIC_LIB_NAME} PRIVATE TAU_SPLIT_UNIT)
+endif()
 # A shard holds the entries of several packs, and an explicitly instantiated
 # class all of its members, so a program would link much that it never calls:
 # each function gets a section of its own, and the linker of whatever links the
@@ -182,11 +195,15 @@ endif()
 # The shards of a layered build start with the same headers, precompiled once
 # (src/pack_pch.h); the other sources of the library do not include them.
 if(TAU_PACK_LAYERED AND TAU_PACK_PCH)
-	target_precompile_headers(${TAU_STATIC_LIB_NAME} PRIVATE
-		"${CMAKE_CURRENT_SOURCE_DIR}/pack_pch.h")
+	set(_tau_pch "${CMAKE_CURRENT_SOURCE_DIR}/pack_pch.h")
+	if(TAU_SPLIT)
+		set(_tau_pch "${TAU_SPLIT_DIR}/src/pack_pch.h")
+	endif()
+	target_precompile_headers(${TAU_STATIC_LIB_NAME} PRIVATE "${_tau_pch}")
 	tau_pch_cacheable(${TAU_STATIC_LIB_NAME})
 	set(_tau_no_pch ${TAU_SOURCES})
-	list(REMOVE_ITEM _tau_no_pch ${TAU_PACK_INSTANTIATION_SOURCES} tau_options.cpp)
+	list(REMOVE_ITEM _tau_no_pch ${TAU_PACK_INSTANTIATION_SOURCES} tau_options.cpp
+		"${TAU_SPLIT_DIR}/src/tau_options.cpp")
 	set_source_files_properties(${_tau_no_pch}
 		PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
@@ -564,6 +581,9 @@ if(TAU_BUILD_EXECUTABLE)
 		$<BUILD_INTERFACE:${TAU}/parser>
 	)
 	add_dependencies(${TAU_EXECUTABLE_NAME} tau_header)
+	if(TAU_SPLIT)
+		tau_split_target(${TAU_EXECUTABLE_NAME})
+	endif()
 	# main.cpp and the LTO link of the CLI take about 5 GB each
 	tau_heavy_pool(${TAU_EXECUTABLE_NAME} LINK)
 	if(EMSCRIPTEN)
