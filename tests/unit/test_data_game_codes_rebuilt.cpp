@@ -109,15 +109,19 @@ TEST_SUITE("data game: the codes built again") {
 #endif // TAU_PACK_HAS_BA_BV
 
 	// Five distinct comparisons read o1 alone, one more than a class code
-	// of the first window tells apart: built again, its classes are the six
-	// valuations some value satisfies (o1 is at most one of the five).
-	TEST_CASE("five comparisons of one stream take a class code"
+	// of the first window tells apart. Over an atomless algebra the first
+	// window reads them through the cells of the five constants and o1
+	// instead, which decide the game. A program is built from codes alone,
+	// without cells: the codes are built again for it, and the classes of o1
+	// are the six valuations some value satisfies (o1 is at most one of the
+	// five).
+	TEST_CASE("five comparisons of one atomless stream are decided on cells"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const auto s = solution_of("G(F(o1[t]:sbf = {a}:sbf)) "
 			"&& G(F(o1[t]:sbf = {b}:sbf)) && G(F(o1[t]:sbf = {c}:sbf)) "
 			"&& G(F(o1[t]:sbf = {d}:sbf)) && G(F(o1[t]:sbf = {e}:sbf)).");
-		CHECK(verdict(s, false) == data_game_verdict::undecided);
+		CHECK(verdict(s, false) == data_game_verdict::realizable);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		CHECK(verdict(s, true, &strategy) == data_game_verdict::realizable);
 		CHECK(std::dynamic_pointer_cast<code_strategy<node_t>>(strategy)
@@ -125,6 +129,24 @@ TEST_SUITE("data game: the codes built again") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
+	// The same over bv[32], which has no cells and is too wide for codes of its
+	// values: the first window declines, and the codes built again decide the
+	// game too.
+	TEST_CASE("five comparisons of one 32-bit stream wait for a class code"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of("G(F(o1[t]:bv[32] = {1}:bv[32])) "
+			"&& G(F(o1[t]:bv[32] = {2}:bv[32])) "
+			"&& G(F(o1[t]:bv[32] = {3}:bv[32])) "
+			"&& G(F(o1[t]:bv[32] = {4}:bv[32])) "
+			"&& G(F(o1[t]:bv[32] = {5}:bv[32])).");
+		CHECK(verdict(s, false) == data_game_verdict::undecided);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		CHECK(verdict(s, true, &strategy) == data_game_verdict::realizable);
+		CHECK(std::dynamic_pointer_cast<code_strategy<node_t>>(strategy)
+			!= nullptr);
+	}
+
 	// A constant of 12 bits is read bit by bit, more than the 8 bits of the
 	// first window, and so are two streams: o1 = c + i1 is kept for every
 	// value of c.

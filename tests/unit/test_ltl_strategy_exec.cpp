@@ -406,36 +406,77 @@ TEST_SUITE("Strategy execution: bv type") {
 		CHECK(!vals[0].empty());
 	}
 
-	TEST_CASE("revision preserves a revised always body's normalization error") {
-		struct restore_options {
-			bool widening = bv_widening;
-			size_t width = bv_max_width;
-			~restore_options() {
-				option_change_guard<node_t> guard;
-				bv_widening = widening;
-				bv_max_width = width;
-			}
-		} restore;
-		{
+	// The options of a run whose stored sum of two bv[8] inputs is read
+	// without widening, and needs nine bits, more than the cap set here, once
+	// widening is on. With @p by_rules an update that gives an output its value
+	// at every step takes the place of the older rules of that output; without,
+	// the revision operator reads both.
+	struct outgrown_sum {
+		bool widening = bv_widening;
+		size_t width = bv_max_width;
+		bool rules = interpreter<node_t>::revision_by_rules;
+		explicit outgrown_sum(bool by_rules) {
 			option_change_guard<node_t> guard;
 			bv_widening = false;
 			bv_max_width = 8;
+			interpreter<node_t>::revision_by_rules = by_rules;
 		}
+		~outgrown_sum() {
+			option_change_guard<node_t> guard;
+			bv_widening = widening;
+			bv_max_width = width;
+			interpreter<node_t>::revision_by_rules = rules;
+		}
+		void widen() {
+			option_change_guard<node_t> guard;
+			bv_widening = true;
+		}
+	};
+
+	TEST_CASE("revision preserves a revised always body's normalization error") {
+		outgrown_sum options(false);
 		auto made = api<node_t>::get_interpreter(
 			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
 		REQUIRE(made.has_value());
 		REQUIRE_FALSE(made->plays_data_game());
 		auto update = api<node_t>::get_formula("always o179[t]:bv[8] = 1");
 		REQUIRE(update.has_value());
-		{
-			option_change_guard<node_t> guard;
-			bv_widening = true;
-		}
+		options.widen();
 		// The stored sum now needs nine bits when the update conjoins it.
 		auto revised = made->update(update.value());
 		CHECK_FALSE(revised.has_value());
 		CHECK(report_has_code(revised.report(), code::out_of_range));
 		CHECK(api<node_t>::spec_revision(made.value()) == 0);
+	}
+
+	// A rule that gives the output its value at every step takes the place of
+	// the sum, which never speaks again: the update does not depend on whether
+	// the sum can still be read.
+	TEST_CASE("a rule takes the place of one that can no longer be read") {
+		outgrown_sum options(true);
+		auto made = api<node_t>::get_interpreter(
+			"always o181[t]:bv[8] = i181[t]:bv[8] + i182[t]:bv[8].");
+		REQUIRE(made.has_value());
+		REQUIRE_FALSE(made->plays_data_game());
+		auto update = api<node_t>::get_formula(
+			"always o181[t]:bv[8] = {4}:bv[8]");
+		REQUIRE(update.has_value());
+		options.widen();
+		auto revised = made->update(update.value());
+		REQUIRE(revised.has_value());
+		CHECK(revised.value());
+		CHECK(api<node_t>::spec_revision(made.value()) == 1);
+		// whichever of the two inputs the run still asks for, with values
+		// whose sum needs nine bits
+		const size_t t = static_cast<size_t>(made->time_point);
+		auto asked = api<node_t>::get_inputs_for_step(made.value());
+		REQUIRE(asked.has_value());
+		std::map<stream_at, std::string> given;
+		for (const stream_at& in : asked.value())
+			given[in] = in.name == "i181" ? "200" : "100";
+		auto out = api<node_t>::step(made.value(), given, false);
+		REQUIRE(out.has_value());
+		CHECK(out.value()[stream_at{ "o181", t }] == "4");
 	}
 
 } // TEST_SUITE "Strategy execution: bv type"
@@ -574,7 +615,9 @@ TEST_SUITE("Strategy export: ltl-export-strategy-file writes HOA") {
 			auto fm = get_nso_rr<node_t>(tau::get("F (G (o1[t] = 0)).").value_or(nullptr));
 			REQUIRE(fm.has_value());
 			tref f = fm.value().main->get();
-			auto sat_r = is_tau_formula_sat<node_t>(f);
+			// the file is written beside a verdict that is asked for, as
+			// `sat` asks for it, not beside one a decision takes on its way
+			auto sat_r = is_tau_formula_sat<node_t>(f, 0, true);
 			REQUIRE(sat_r.has_value());
 			bool result = sat_r.value();
 			CHECK(result);
