@@ -509,6 +509,27 @@ foreach(_cmd realizable sat)
 		"%1: T" REQUIRES qlt)
 endforeach()
 
+# The points of one game are related only where they are compared: a value above
+# six copies joins them, and a step held from the start stands beside the inputs
+# of three steps.
+set(_above "")
+foreach(_i RANGE 1 6)
+	string(APPEND _above " && o7[t]:qlt > o${_i}[t]:qlt")
+endforeach()
+add_repl_test(fixpoint_route-points_joined_by_one
+	"realizable always (${_copies}${_above})" "%1: T" REQUIRES qlt)
+add_repl_test(fixpoint_route-points_joined_by_one_fixed
+	"realizable always (${_copies}${_above} && o7[t]:qlt = {1}:qlt)" "%1: F"
+	REQUIRES qlt)
+# from step 2 on o1 repeats the inputs, and it stays what it was at step 1
+add_repl_test(fixpoint_route-points_beside_a_held_step
+	"realizable G ((i2[2]:qlt = o1[t]:qlt) || ({0}:qlt < o1[t]:qlt)) && G (o1[t+1]:qlt = o1[1]:qlt) && G ([t >= 2] -> (o1[t]:qlt = i2[t-2]:qlt))"
+	"%1: F" REQUIRES qlt)
+# without the copy it may stay at any value above 0
+add_repl_test(fixpoint_route-points_beside_a_held_step_free
+	"realizable G ((i2[2]:qlt = o1[t]:qlt) || ({0}:qlt < o1[t]:qlt)) && G (o1[t+1]:qlt = o1[1]:qlt) && G ([t >= 2] -> (i2[t-2]:qlt = i2[t-2]:qlt || o1[t]:qlt = i2[t-1]:qlt))"
+	"%1: T" REQUIRES qlt)
+
 # Over finite traces what is asked at the end is asked of one step, and the
 # requests are bits as over infinite ones. At a last step with every request
 # all grants are due at once.

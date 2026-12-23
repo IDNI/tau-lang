@@ -779,7 +779,9 @@ struct formula_regions {
 // second) and `eq`; neither set means above. An assignment that is no weak
 // order codes no window; the moves of the game keep to weak orders
 // (code_regions::quantify_step), so the positions that are none form a
-// part of the game no play from a window enters.
+// part of the game no play from a window enters. A region reads the pairs the
+// comparisons relate, and those related through a value that is gone, so a
+// step asks no more of the others.
 //
 // Bit b of stream s at step t-k is variable b * block() + s * (depth + 1) + k:
 // the same bit of every value sits in one layer, so an equality of two values
@@ -2060,6 +2062,38 @@ inline data_bdd::id order_literal(const code_window& w, data_bdd& bdd,
 	return bdd.conj(bit(v, r == -1), bit(v + 1, r == 0));
 }
 
+// Whether points a, b and c relate to each other as in a weak order.
+inline data_bdd::id order_triangle(const code_window& w, data_bdd& bdd,
+	size_t a, size_t b, size_t c, const std::vector<int>* known = nullptr)
+{
+	// the relations (a, b), (b, c), (a, c) of the 13 weak orders of a, b, c
+	static const auto triples = [] {
+		std::set<std::array<int, 3>> out;
+		auto cmp = [](int x, int y) { return x < y ? -1 : x > y ? 1 : 0; };
+		for (int x = 0; x < 3; ++x)
+			for (int y = 0; y < 3; ++y)
+				for (int z = 0; z < 3; ++z)
+					out.insert({ cmp(x, y), cmp(y, z), cmp(x, z) });
+		return out;
+	}();
+	data_bdd::id some = data_bdd::F;
+	for (const auto& t : triples)
+		some = bdd.disj(some,
+			bdd.conj(order_literal(w, bdd, a, b, t[0], known),
+			bdd.conj(order_literal(w, bdd, b, c, t[1], known),
+				order_literal(w, bdd, a, c, t[2], known))));
+	return some;
+}
+
+// Whether points p and q are related, below, equal or above.
+inline data_bdd::id order_pair(const code_window& w, data_bdd& bdd,
+	size_t p, size_t q, const std::vector<int>* known = nullptr)
+{
+	return bdd.disj(order_literal(w, bdd, p, q, -1, known),
+		bdd.disj(order_literal(w, bdd, p, q, 0, known),
+			order_literal(w, bdd, p, q, 1, known)));
+}
+
 // The weak orders of the points `pts` (of one type), as far as the pairs
 // and triples with a point flagged in `in_x` read them. Over points whose
 // relations are a weak order, it holds exactly when the relations of the
@@ -2069,44 +2103,48 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 	const std::vector<size_t>& pts, const std::vector<bool>& in_x,
 	const std::vector<int>* known = nullptr)
 {
-	// the relations (a, b), (b, c), (a, c) of the 13 weak orders of a, b, c
-	static const auto triples = [] {
-		std::set<std::array<int, 3>> out;
-		auto cmp = [](int x, int y) { return x < y ? -1 : x > y ? 1 : 0; };
-		for (int a = 0; a < 3; ++a)
-			for (int b = 0; b < 3; ++b)
-				for (int c = 0; c < 3; ++c)
-					out.insert({ cmp(a, b), cmp(b, c), cmp(a, c) });
-		return out;
-	}();
 	data_bdd::id all = data_bdd::T;
-	auto lit = [&](size_t i, size_t j, int r) {
-		return order_literal(w, bdd, pts[i], pts[j], r, known);
-	};
 	const size_t n = pts.size();
 	for (size_t i = 0; i < n; ++i)
 		for (size_t j = i + 1; j < n; ++j) {
-			if (!in_x[i] && !in_x[j]) continue;
-			all = bdd.conj(all, bdd.disj(lit(i, j, -1),
-				bdd.disj(lit(i, j, 0), lit(i, j, 1))));
-			for (size_t l = j + 1; l < n; ++l) {
-				data_bdd::id some = data_bdd::F;
-				for (const auto& t : triples)
-					some = bdd.disj(some, bdd.conj(lit(i, j, t[0]),
-						bdd.conj(lit(j, l, t[1]), lit(i, l, t[2]))));
-				all = bdd.conj(all, some);
+			if (in_x[i] || in_x[j]) all = bdd.conj(all,
+				order_pair(w, bdd, pts[i], pts[j], known));
+			for (size_t l = j + 1; l < n; ++l)
+				if (in_x[i] || in_x[j] || in_x[l]) all = bdd.conj(all,
+					order_triangle(w, bdd, pts[i], pts[j], pts[l], known));
+		}
+	return all;
+}
+
+// Relations of the points `chosen` to others, for a formula that reads those
+// of the pairs `read`: over other points in a weak order, some relations of
+// this kind agree with those read exactly when some weak order of all points
+// does. The chosen points go one by one, the one related to the fewest
+// others first; each is placed among those it is related to, which are then
+// related to each other. Weak orders that agree on the points they share are
+// parts of one weak order, so no other pair is needed: a condition over all
+// pairs of points that are never compared grows faster than exponentially.
+inline data_bdd::id order_extends(const code_window& w, data_bdd& bdd,
+	const std::set<size_t>& chosen,
+	const std::set<std::pair<size_t, size_t>>& read)
+{
+	std::map<size_t, std::set<size_t>> related;
+	for (auto [p, q] : read) related[p].insert(q), related[q].insert(p);
+	data_bdd::id all = data_bdd::T;
+	for (std::set<size_t> left = chosen; !left.empty(); ) {
+		const size_t x = *std::ranges::min_element(left, {},
+			[&](size_t p) { return related[p].size(); });
+		left.erase(x);
+		const auto others = std::move(related[x]);
+		for (auto i = others.begin(); i != others.end(); ++i) {
+			related[*i].erase(x);
+			all = bdd.conj(all, order_pair(w, bdd, x, *i));
+			for (auto j = std::next(i); j != others.end(); ++j) {
+				all = bdd.conj(all, order_triangle(w, bdd, x, *i, *j));
+				related[*i].insert(*j), related[*j].insert(*i);
 			}
 		}
-	for (size_t i = 0; i < n; ++i)
-		for (size_t j = i + 1; j < n; ++j)
-			for (size_t l = j + 1; l < n; ++l) {
-				if (in_x[i] || in_x[j] || !in_x[l]) continue;
-				data_bdd::id some = data_bdd::F;
-				for (const auto& t : triples)
-					some = bdd.disj(some, bdd.conj(lit(i, j, t[0]),
-						bdd.conj(lit(j, l, t[1]), lit(i, l, t[2]))));
-				all = bdd.conj(all, some);
-			}
+	}
 	return all;
 }
 
@@ -2182,7 +2220,9 @@ struct code_regions {
 	report rep;
 	std::vector<region> labels;           // per vertex, per edge
 	std::vector<size_t> edge_base;
-	std::map<std::vector<size_t>, region> consistent;
+	// order_extends() per chosen points and pairs read
+	std::map<std::pair<std::set<size_t>,
+		std::set<std::pair<size_t, size_t>>>, region> extensions;
 	// per slot (stream, step back) of a class code with conditions, the
 	// codes whose class the constants let exist (availability)
 	std::map<std::pair<size_t, size_t>, region> available;
@@ -2271,7 +2311,7 @@ struct code_regions {
 	template <typename Roots>
 	void collect(Roots&& each_root) {
 		if (bdd.full) {
-			consistent.clear();
+			extensions.clear();
 			available.clear();
 			set_parts.clear();
 			next_cells.clear();
@@ -2280,7 +2320,7 @@ struct code_regions {
 		moved.clear();
 		bdd.collect([&](auto&& mark) {
 			for (region l : labels) mark(l);
-			for (const auto& [_, c] : consistent) mark(c);
+			for (const auto& [_, c] : extensions) mark(c);
 			for (const auto& [_, c] : available) mark(c);
 			for (const auto& [_, c] : set_parts) mark(c);
 			for (const auto& [_, c] : next_cells) mark(c);
@@ -2344,9 +2384,10 @@ struct code_regions {
 
 	// `body` with the chooser's values at step t-k quantified: over the
 	// values, or, for order streams, over the relations that extend the
-	// order of the other points to a weak order. Only the points `body`
-	// relates to the chosen slots constrain that extension. A class code
-	// with conditions is quantified over the codes whose class exists:
+	// order of the other points to a weak order. Only the pairs `body`
+	// reads of the chosen slots constrain that extension (order_extends).
+	// A class code with conditions is quantified over the codes whose class
+	// exists:
 	// ex code (exists && body), all code (exists -> body). A slot `body`
 	// does not read needs none, since for every value of the constants
 	// some class exists. The sets of a step are quantified over the ways to
@@ -2385,27 +2426,24 @@ struct code_regions {
 			}
 		}
 		if (w.has_order()) {
-			std::set<size_t> used;
+			std::set<size_t> points;
+			std::set<std::pair<size_t, size_t>> pairs;
 			for (uint32_t v : bdd.support(body)) {
 				// the relation variables only: the cells and the conditions
 				// on the constants come after them and read no point
 				if (v < w.code_vars() || v >= w.cell_vars()) continue;
 				auto [p, q] = w.rel_points[(v - w.code_vars()) / 2];
-				if (chosen(p, k, inputs) || chosen(q, k, inputs))
-					used.insert(p), used.insert(q);
+				const bool here = chosen(p, k, inputs);
+				if (here) points.insert(p);
+				if (chosen(q, k, inputs)) points.insert(q);
+				else if (!here) continue;
+				pairs.emplace(p, q);
 			}
-			std::map<size_t, std::vector<size_t>> by_type;
-			for (size_t p : used) by_type[w.points[p].tid].push_back(p);
-			for (auto& [_, pts] : by_type) {
-				std::vector<bool> in_x;
-				std::vector<size_t> key;
-				for (size_t p : pts) {
-					in_x.push_back(chosen(p, k, inputs));
-					key.push_back(2 * p + in_x.back());
-				}
-				auto it = consistent.find(key);
-				if (it == consistent.end()) it = consistent.emplace(key,
-					order_consistent(w, bdd, pts, in_x)).first;
+			if (!points.empty()) {
+				auto [it, fresh] = extensions.try_emplace(
+					{ points, pairs }, data_bdd::F);
+				if (fresh)
+					it->second = order_extends(w, bdd, points, pairs);
 				body = exists ? bdd.conj(body, it->second)
 					: bdd.disj(bdd.neg(it->second), body);
 			}

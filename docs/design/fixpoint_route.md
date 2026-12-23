@@ -133,6 +133,14 @@ and a bit `o__bit<n>` comes as soon as the streams that set it are there. In a g
 nine rules under one `allow[t] <-> (rule 1 && ... && rule 9)` this took a sixth of
 the memory of an order with `allow` and all the rules' outputs first.
 
+**Points of an order are related only where something compares them.** A value of
+type `qlt` is known by how it stands to the other values and constants of the window.
+That all these relations together are an order is a condition on every three points,
+and over ten points it no longer fits in memory. Forgetting a value only needs the
+points it is compared with, which are then related to each other. Orders that agree on
+the points they share are parts of one order, so nothing else can go wrong
+(`order_extends`).
+
 **A step tests the goals it meets one after the other.** Of n goals a step can meet
 any set, and an edge for each set would be 2^n of them. What the game needs is only
 which goal the play waits for next (the leaf of the Zielonka tree), so each vertex
