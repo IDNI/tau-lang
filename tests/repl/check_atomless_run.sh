@@ -2,7 +2,9 @@
 # Reads the output of a run on stdin, passes it through, and checks with tau
 # itself, step by step, what the run's specification asks of the values it
 # printed. Each printed value is read back as the constant { v }:<type>, so
-# the check holds for any value of an atomless algebra, not only 0 and 1.
+# the check holds for any value of an atomless algebra, not only 0 and 1. A
+# value of type tau that a run computed can print as an expression over
+# constants, `({ A }:tau & { B }:tau')`, which is read as it stands.
 #
 # <property> is one of
 #   decreasing   o1[t] != 0 at every step, and o1[t] < o1[t-1] from step 1 on
@@ -41,10 +43,24 @@ while IFS= read -r line; do
 	fi
 done <<< "${OUT}"
 
+# Whether a printed value of type tau is a term over constants
+# (`{ A }:tau'`, `({ A }:tau & { B }:tau)`): nothing but operators and
+# parentheses is left without its constants, innermost first. Braces around a
+# term are a syntax error, and it is read as it is printed.
+is_term() {
+	local v="$1" w
+	[[ ${v} == *"}:tau"* ]] || return 1
+	while w="$(sed -E 's/\{[^{}]*\}:[a-z]+(\[[0-9]+\])?//' <<< "${v}")" \
+		&& [[ ${w} != "${v}" ]]; do v="${w}"; done
+	[[ ${v} =~ ^[]\[()\&|^\'\ ]*$ ]]
+}
+
 # the constant of a printed value; empty when the value was not printed
 c() {
 	local v="${VAL[$1,$2]-}"
-	[[ -n ${v} ]] && printf '{ %s }:%s' "${v}" "${TYPE}"
+	[[ -n ${v} ]] || return
+	if [[ ${TYPE} == tau ]] && is_term "${v}"; then printf '(%s)' "${v}"
+	else printf '{ %s }:%s' "${v}" "${TYPE}"; fi
 }
 
 FAILED=0

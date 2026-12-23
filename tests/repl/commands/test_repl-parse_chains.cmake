@@ -26,21 +26,21 @@ function(chain out count separator term)
 	set(${out} "${_chain}" PARENT_SCOPE)
 endfunction()
 
-chain(_and 800 " && " "x:sbf = 0")
+chain(_and 800 " && " "<:x>:sbf = 0")
 add_repl_test(parse_chains-and_chain "sat ${_and}" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
-chain(_or 800 " || " "x:sbf = 0")
+chain(_or 800 " || " "<:x>:sbf = 0")
 add_repl_test(parse_chains-or_chain "sat ${_or}" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
 # A term of 800 operands takes about 3 s.
 chain(_bf_or 800 " | " "x:sbf")
-add_repl_test(parse_chains-bf_or_chain "sat ${_bf_or} = 0" "%1: T[\r\n]"
+add_repl_test(parse_chains-bf_or_chain "sat ex x ${_bf_or} = 0" "%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
 chain(_bf_xor 800 " ^ " "x:sbf")
-add_repl_test(parse_chains-bf_xor_chain "valid ${_bf_xor} = 0" "%1: T[\r\n]"
+add_repl_test(parse_chains-bf_xor_chain "valid all x ${_bf_xor} = 0" "%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
 chain(_bf_and 800 " & " "x:sbf")
-add_repl_test(parse_chains-bf_and_chain "valid ${_bf_and} = x" "%1: T[\r\n]"
+add_repl_test(parse_chains-bf_and_chain "valid all x ${_bf_and} = x" "%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
 
 # The bracketing of a chain is the same as before. An implication is not
@@ -52,10 +52,10 @@ add_repl_test(parse_chains-rimply_groups_right "sat F <- T <- F" "%1: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T")
 # A chain beside another connective keeps its precedence and its answer.
 add_repl_test(parse_chains-mixed_connectives
-	"sat x:sbf = 0 && x = 0 || x != 0 && x != 0 -> x = 0 && x = 0 && x = 0"
+	"sat ex x (x:sbf = 0 && x = 0 || x != 0 && x != 0 -> x = 0 && x = 0 && x = 0)"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%[0-9]+: F")
 add_repl_test(parse_chains-short_chain_control
-	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
+	"sat ex x (x:sbf = 0 && x:sbf != 0 && x:sbf = 0)" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
 
 # In multi-letter mode the full grammar prefers the temporal operator
@@ -71,19 +71,19 @@ add_repl_test(parse_chains-until_inside_a_name
 string(CONCAT _at "a:bv[8] = {1} && b:bv[8] = {1} && c:bv[8] = {3}"
 	" && d:bv[8] = {2} && e:bv[8] = {2}")
 add_repl_test(parse_chains-sum_then_xor_and_and
-	"valid ${_at} -> a + b + c ^ d & e = {3}" "%1: T[\r\n]" NO_TRACE
+	"valid all a, b, c, d, e (${_at} -> a + b + c ^ d & e = {3})" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F")
 # 1 + 1 + (3 * 2 * 2) is 14 and (1 + 1 + 3 * 2) * 2 is 16
 add_repl_test(parse_chains-sum_then_two_products
-	"valid ${_at} -> a + b + c * d * e = {14}" "%1: T[\r\n]" NO_TRACE
+	"valid all a, b, c, d, e (${_at} -> a + b + c * d * e = {14})" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F")
 # 3 - 1 - (3 ^ (2 & 2)) is 1 and (3 - 1 - 3) ^ (2 & 2) is 253
 add_repl_test(parse_chains-difference_then_xor_and_and
-	"valid ${_at} -> c - a - c ^ d & e = {1}" "%1: T[\r\n]" NO_TRACE
+	"valid all a, b, c, d, e (${_at} -> c - a - c ^ d & e = {1})" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F")
 # 3 * 3 * (3 ^ (2 & 2)) is 9 and (3 * 3 * 3) ^ (2 & 2) is 25
 add_repl_test(parse_chains-product_then_xor_and_and
-	"valid ${_at} -> c * c * c ^ d & e = {9}" "%1: T[\r\n]" NO_TRACE
+	"valid all a, b, c, d, e (${_at} -> c * c * c ^ d & e = {9})" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F")
 
 # A formula nested deeper than the stack shapes is refused before the

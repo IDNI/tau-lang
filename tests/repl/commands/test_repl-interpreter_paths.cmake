@@ -61,6 +61,25 @@ add_multiline_repl_test(interpreter_paths-disjunction_played_as_game_same_type_c
 	STDIN "run 3 steps G(o3[t]:sbf = 0) && (G(i1[0]:sbf = 0 && o1[t]:sbf = 0) || G(i1[0]:sbf != 0 && o1[t]:sbf = 1)).\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
+# --- an input the values played leave unread ----------------------------------
+# o2 is 1 at step 0, so the clause holds at step 1 whatever i1[1] is: no step
+# asks for i1. The step 1 of a clause under a time constraint was asked for it,
+# and the values of a file at i1 were then read one step off.
+foreach(_type_value "sbf;1" "bv[2];{2}:bv[2]")
+	list(GET _type_value 0 _type)
+	list(GET _type_value 1 _value)
+	string(MAKE_C_IDENTIFIER "${_type}" _name)
+	set(_requires "")
+	if(_type MATCHES "bv")
+		set(_requires REQUIRES bv)
+	endif()
+	add_repl_test(interpreter_paths-settled_input_under_a_time_constraint_${_name}
+		"run 4 steps G ([t >= 1] -> (i1[t]:${_type} = o1[t-1]:${_type} || o2[t-1]:${_type} = ${_value}))"
+		"o2\\[3\\] := " NO_TRACE
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|waits for the value|i1\\[[0-9]\\] :="
+		${_requires})
+endforeach()
+
 # --- atomless decode of a warm-up step ----------------------------------------
 # Every statement starts at step 0; the time constraint [t > 0] covers the
 # read back, so step 0, which the atomless decode completes, may take any
@@ -345,8 +364,8 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_beside_a_lookba
 # i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 7] -> o1 = 1)), else ([t > 7] -> o1
 # = 1). The extra output lets the first clause read i2 without requiring the
 # independent inputs i2 and i3 to agree. The second update, written at step
-# 5, takes effect at step 6, reads two steps back and leaves the part as it
-# is. So i2[6] is read at step 6 for step 7, and the run finds a value of o1
+# 5, takes effect at step 6, reads two steps back from its third step on, o5
+# being new to the run, and leaves the part as it is. So i2[6] is read at step 6 for step 7, and the run finds a value of o1
 # at every step, 1 at step 8, which both alternatives ask. i2 and i3 come
 # from a file; i1 is read at every step.
 set(_kept_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/kept_alternative_not_kept_value.in")
@@ -357,7 +376,7 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_the_step_
 	"i3:sbf := in file(\"${_kept_alt_ones}\")."
 	"run 9 steps (always u[t] = i1[t]) && (always ([t > 0] -> (([t < 8] -> (o4[t]:sbf ^ o1[t]:sbf) = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)))."
 	"F." "always ([t > 5] -> o1[t]:sbf = 1)." "F." "F." "F."
-	"always o5[t]:sbf = o5[t-2]:sbf." "F." "F." "F."
+	"always ([t > 1] -> o5[t]:sbf = o5[t-2]:sbf)." "F." "F." "F."
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|no solvable alternative"
 	REQUIRES hostfs)
 
@@ -612,11 +631,12 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # and the run goes on. i2 and i3 are 0 for the first four values a step
 # reads, so o2 is 0 when the second update takes effect at step 4, and 1
 # after. The printed update ends with the third alternative, an always over
-# one comparison, printed without parentheses.
+# one comparison, printed without parentheses; the rule of u stands apart, and
+# the alternatives in parentheses.
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0[)]?\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
@@ -718,9 +738,9 @@ add_raw_repl_test(interpreter_paths-revised_disequalities_hold_from_the_first_st
 	FAIL_REGEX "Error|unsat|EQUAL OUTPUTS|o2\\[2\\] := (0|F)[\r\n]")
 # A time constraint of an update is asked at each step from the one the
 # update takes effect at, its step 0: conjoined, [t >= 2] is false there, so
-# the update is refused, also where it revises a running part; as a guard it
-# makes the clause hold from two steps later on. Written at step 0, `guarded`
-# asks o3[t-2] = 1 from step 3 on, so o3 = 1 from step 1.
+# the update is 0 and changes nothing, also where it revises a running part;
+# as a guard it makes the clause hold from two steps later on. Written at step
+# 0, `guarded` asks o3[t-2] = 1 from step 3 on, so o3 = 1 from step 1.
 foreach(_case new_output running_output)
 	if(_case STREQUAL "new_output")
 		set(_running "always u[t] = i1[t]")
@@ -728,7 +748,7 @@ foreach(_case new_output running_output)
 		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
 	endif()
 	add_multiline_repl_test(interpreter_paths-update_false_at_its_first_step_is_refused_${_case}
-		"no update was performed.*Execution step: 2"
+		"(no update was performed|the rule was not applied).*Execution step: 2"
 		STDIN "run 3 steps ${_running}.\\nalways ([t>=2] && o3[t-2]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "Updated specification|Assertion|Aborted")
 endforeach()
@@ -739,17 +759,19 @@ add_multiline_repl_test(interpreter_paths-update_guarded_by_a_time_constraint
 # A fixed step of an update is counted from the step the update takes effect
 # at, and its always clauses hold there too: written at step 0, o3[0] = 1 asks
 # o3[1] = 1, which o3[t] = 0 contradicts, so the update is refused, beside a
-# clause that looks back or not.
+# clause that looks back or not, and the run goes on by its old rule.
 foreach(_case new_output running_output)
 	if(_case STREQUAL "new_output")
 		set(_running "always u[t] = i1[t]")
+		set(_goes_on "Execution step: 1.*Execution step: 2")
 	else()
 		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
+		set(_goes_on "o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n")
 	endif()
 	add_multiline_repl_test(interpreter_paths-update_against_its_own_fixed_step_is_refused_${_case}
-		"no update was performed.*Execution step: 2"
+		"(no update was performed|the rule was not applied).*${_goes_on}"
 		STDIN "run 3 steps ${_running}.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && ([t > 0] -> o4[t-1]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
-		FAIL_REGEX "Updated specification|Assertion|Aborted")
+		FAIL_REGEX "Updated specification|o3\\[[12]\\] := 1|Assertion|Aborted")
 endforeach()
 # Under a time constraint that leaves its first step out, the same clauses
 # hold together: o3[1] = 1, and o3 = 0 from step 2.
@@ -790,4 +812,12 @@ add_multiline_repl_test(interpreter_paths-growing_values_have_no_size_cap
 	"o1\\[3\\] := "
 	STDIN "run 4 steps always ([t > 0] -> (o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf)).\\nq\\n"
 	FAIL_REGEX "found no solution for the current step|has no solvable alternative|No valid witness|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+# An update of a fixed step beside a goal plays both: written at step 0, it asks
+# o2 = 0 at step 1 and o2 = 1 at some step from there on. The fixed step was
+# dropped from the executed formula, and step 1 played 1.
+add_multiline_repl_test(interpreter_paths-update_of_a_fixed_step_beside_a_goal
+	"o2\\[1\\] := 0\n.*o2\\[[234]\\] := 1\n"
+	STDIN "run 5 steps G(u[t] = i1[t])\\no2[0]:sbf = 0 && F(o2[t]:sbf = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[1\\] := 1|no update was performed|Error|Assertion|Aborted"
 	REQUIRES sbf)

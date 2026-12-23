@@ -278,6 +278,9 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// Return early if atomic_fm is either T or F
 	if (tau::get(atomic_fm).equals_T() || tau::get(atomic_fm).equals_F())
 		return r.with_value(atomic_fm);
+	// or var a function in it, which is no element of the algebra
+	if (second_order::application_of<node>(atomic_fm, var))
+		return r.with_value(atomic_fm);
 	LOG_TRACE << "syntactic_variable_simplification/atomic_fm: "
 		<< LOG_FM(atomic_fm);
 	LOG_TRACE << "syntactic_variable_simplification/var: " << LOG_FM(var);

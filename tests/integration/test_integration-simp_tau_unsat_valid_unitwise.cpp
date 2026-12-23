@@ -73,12 +73,15 @@ TEST_SUITE("simp_tau_unsat_valid unit-wise") {
 	}
 
 	// The unit-wise decisions find the time budget spent and fail: the
-	// paths they cover must not be dropped as unsatisfiable.
+	// paths they cover must not be dropped as unsatisfiable. The direct
+	// fixpoint route would decide them without the search that reads the
+	// budget, so it is off.
 	TEST_CASE("a unit-wise decision that fails is not an unsat path") {
 		tref fm = spec_or_fail("(always o1[t]:sbf = o1[t-2]:sbf)"
 			" && (always o2[t]:sbf = o2[t-2]:sbf).");
 		REQUIRE( fm != nullptr );
 		option_text_guard on("ba-component-factoring", "true");
+		option_text_guard route("ltl-fixpoint-route", "false");
 		time_budget_handled scope;
 		note_time_budget_exhausted("test budget");
 		auto res = simp_tau_unsat_valid<node_t>(fm, 0, false);

@@ -2149,8 +2149,11 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 				specialized.expr, given, typing, apply));
 			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
 				typing, &given_heads));
-			r = tau_lang::copies_renamed_back<node>(checked,
-				specialized.copied_from);
+			// a value that a definition gave, where a function stands
+			TAU_TRY(tref resolved, second_order::resolve_values<node>(
+				tau_lang::copies_renamed_back<node>(checked,
+					specialized.copied_from)));
+			r = resolved;
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}();
@@ -2219,8 +2222,11 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 				specialized.expr, defs, typing, apply));
 			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
 				typing, &heads));
-			r = tau_lang::copies_renamed_back<node>(checked,
-				specialized.copied_from);
+			// a value that a definition gave, where a function stands
+			TAU_TRY(tref resolved, second_order::resolve_values<node>(
+				tau_lang::copies_renamed_back<node>(checked,
+					specialized.copied_from)));
+			r = resolved;
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}();
@@ -2286,7 +2292,28 @@ void type_then_fold(result<tref>& r) {
 		return t.is(tau::variable) && (t.get_ba_type() == 0
 			|| t.get_ba_type() == untyped_type_id<node>());
 	})) { r = typed; return; }
-	r = tau::reget(typed);
+	// The hooks keep the constants of a Boolean combination apart. One of
+	// constants alone (`{1}:bv[2] & {2}:bv[2]'`) becomes its value, so that
+	// the comparison it stands in folds; the rest stays as substituted.
+	auto value_of_constants = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()
+			|| is_tau_type<node>(t.get_ba_type())
+			|| (!t.child_is(tau::bf_and) && !t.child_is(tau::bf_or)
+				&& !t.child_is(tau::bf_xor) && !t.child_is(tau::bf_neg))
+			|| t.find_top([](tref m) {
+				const auto& c = tau::get(m);
+				return !c.is(tau::bf) && !c.is(tau::ba_constant)
+					&& !c.is(tau::bf_and) && !c.is(tau::bf_or)
+					&& !c.is(tau::bf_xor) && !c.is(tau::bf_neg)
+					&& !c.is(tau::bf_t) && !c.is(tau::bf_f);
+			})) return n;
+		return fuse_constants<node>(n);
+	};
+	const tref folded = tau::reget(typed);
+	const tref valued = pre_order<node>(folded)
+		.apply_unique(value_of_constants);
+	r = valued == folded ? folded : tau::reget(valued);
 }
 
 template <NodeType node>
@@ -2499,7 +2526,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 		}
 		TAU_TRY(tref o, tau_lang::onf<node>(a, var));
 		if (!o) r.error(code::internal_error, "ONF conversion failed");
-		else    r = o;
+		else    r = fuse_constants<node>(o);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2655,14 +2682,22 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		}
 		// Anti-prenexing substitutes and inverts arithmetic as it is
 		// written, so an atom must be widened first when widening is on;
-		// widening reads only a bare constant, so complements go into the
-		// constants first.
+		// widening reads a constant as one, so the constants are merged
+		// first.
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
-		TAU_TRY(auto simplified, simplify(widened));
-		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
-			[](tref asked) {
-				return anti_prenexing::anti_prenex<node>(asked); }));
+		tref a = nullptr;
+		{
+			// the widened atoms are computed at the width of their types
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+			TAU_TRY(auto simplified, simplify(widened));
+			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
+				[](tref asked) {
+					return anti_prenexing::anti_prenex<node>(asked); }));
+			a = off_marked_as<node>(simplified,
+				decide_closed_functional_parts<node>(a));
+		}
+		TAU_TRY(a, pack_pin_atom_widths<node>(a));
 		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -2684,17 +2719,22 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		// The elimination substitutes and inverts arithmetic as it is
 		// written, so the atoms are widened first when widening is on, as
-		// the normalizer widens what it decides; widening reads only a bare
-		// constant, so complements go into the constants first.
+		// the normalizer widens what it decides; widening reads a constant
+		// as one, so the constants are merged first.
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
-		TAU_TRY(auto applied, simplify(expanded));
-		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
-			[](tref asked) {
-				return anti_prenexing::anti_prenex<node>(asked); }));
-		// The substitutions of the elimination build atoms whose folds
-		// wait for the widening pass; the pass gives them their folds.
-		TAU_TRY(e, pack_widen_arithmetic<node>(e));
+		tref e = nullptr;
+		{
+			// the widened atoms are computed at the width of their types
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+			TAU_TRY(auto applied, simplify(expanded));
+			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
+				[](tref asked) {
+					return anti_prenexing::anti_prenex<node>(asked); }));
+			e = off_marked_as<node>(applied,
+				decide_closed_functional_parts<node>(e));
+		}
+		TAU_TRY(e, pack_pin_atom_widths<node>(e));
 		// A quantifier the elimination could not remove stays in the
 		// result, which is still equivalent to the input; without a word
 		// the result reads as quantifier-free when it is not. Each kept
@@ -3246,7 +3286,7 @@ std::optional<std::vector<program_set_output_group<node>>>
 				return false;
 			const std::string& name = get_var_name<node>(iov);
 			if (name.empty() || name == "this"
-				|| is_engine_stream_name(name)
+				|| is_engine_hidden_stream_name(name)
 				|| is_reserved_stream_name(name)) return false;
 			const size_t dir = io_var_direction<node>(iov);
 			if (dir == 2) c.outputs.push_back(name);
@@ -3323,6 +3363,88 @@ std::optional<std::vector<program_set_output_group<node>>>
 	return groups;
 }
 
+// The parts of the intersection @p e of literals and complemented literals
+// that share no output stream, as intersections of their own, in the order
+// first met; empty when there are fewer than two, or @p e is kept whole.
+//
+// @p e is nonempty exactly when every part is. Unlike
+// program_set_output_groups, which looks into the statements of a literal,
+// it takes any number of complements and any temporal operators: the split
+// streams of a value computed in many steps are a part each.
+//
+// What a program holds once for all the literals joins them as an output
+// does: a stream, an input too, read at a fixed step before step 0, whose
+// value the program chooses, and a variable or an uninterpreted constant.
+// Kept whole: an expression over finite traces, whose end is chosen once; and
+// a literal that calls a definition or reads `this`, a stream of no known
+// direction, a hidden stream, a capture or a value of type tau.
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_independent_parts(
+	const program_set_expr<node>& e)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	if (ltl_finite_routing()) return {};
+	std::vector<expr> literals;
+	bool flat = true;
+	std::function<void(const expr&)> walk = [&](const expr& x) {
+		if (!flat) return;
+		if (x.op == kind::intersection) for (const auto& a : x.args) walk(a);
+		else if (x.op == kind::literal || (x.op == kind::complement
+			&& x.args[0].op == kind::literal)) literals.push_back(x);
+		else flat = false;
+	};
+	walk(nnf_program_set<node>(e));
+	if (!flat || literals.size() < 2) return {};
+	std::vector<size_t> up(literals.size());
+	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
+	auto root = [&up](size_t i) {
+		while (up[i] != i) i = up[i] = up[up[i]];
+		return i;
+	};
+	std::unordered_map<std::string, size_t> first;
+	auto joins = [&](size_t i, const std::string& what) {
+		auto [it, fresh] = first.emplace(what, i);
+		if (fresh) return;
+		const size_t a = root(i), b = root(it->second);
+		if (a != b) up[std::max(a, b)] = std::min(a, b);
+	};
+	for (size_t i = 0; i < literals.size(); ++i) {
+		const expr& x = literals[i];
+		const tref spec = x.op == kind::literal ? x.spec : x.args[0].spec;
+		if (tau::get(spec).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::ref) || t.is(tau::capture)
+				|| (t.is_ba_constant()
+					&& is_spec_type<node>(t.get_ba_type())); })) return {};
+		for (tref v : tau::get(spec).select_top(is<node, tau::variable>)) {
+			const std::string& name = get_var_name<node>(v);
+			if (name.empty()) return {};
+			if (!tau::get(v).child_is(tau::io_var)) {
+				joins(i, "<>" + name);
+				continue;
+			}
+			const size_t direction = io_var_direction<node>(tau::trim(v));
+			if (!direction || name == "this"
+				|| is_engine_hidden_stream_name(name)
+				|| is_reserved_stream_name(name)) return {};
+			if (direction == 2 || (is_io_initial<node>(v)
+				&& get_io_time_point<node>(v) < 0)) joins(i, name);
+		}
+	}
+	std::vector<expr> parts;
+	std::unordered_map<size_t, size_t> part_of;
+	for (size_t i = 0; i < literals.size(); ++i) {
+		auto [it, fresh] = part_of.emplace(root(i), parts.size());
+		if (fresh) parts.push_back(std::move(literals[i]));
+		else parts[it->second] = expr::intersection(
+			std::move(parts[it->second]), std::move(literals[i]));
+	}
+	if (parts.size() < 2) return {};
+	return parts;
+}
+
 } // namespace api_detail
 
 template <NodeType node>
@@ -3350,6 +3472,7 @@ result<bool> api<node>::program_set_realizable(tref term) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		program_set_detail::floating_literals_scope floating;
 		auto v = r.merge_take(program_set_realizable(expr));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
@@ -3482,9 +3605,20 @@ template <NodeType node>
 result<bool> api<node>::program_set_realizable(
 	const program_set_expr<node>& expr)
 {
+	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// A literal written more than once can cancel, and each time it is
+		// written it adds clauses and hidden streams to the game: the set
+		// is decided written with fewer, once every literal as given has
+		// compiled, so that a refused one is refused also when it cancels.
+		if (auto fewer = program_set_detail::with_fewer_literals<node>(expr))
+		{
+			auto v = r.merge_take(program_set_realizable(*fewer));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		// A union over inputs compiles to one selector, whose clauses
 		// `(always b = 0) -> c` put the literals of every operand into
 		// one game: the strategy carries the atoms of all of them, and
@@ -3498,9 +3632,9 @@ result<bool> api<node>::program_set_realizable(
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
-		// are few (program-set-max-disjuncts). A parameter keeps the
-		// expression whole: the set is nonempty under every value of it
-		// only as a whole, not one intersection for all values.
+		// are few (program-set-max-disjuncts). A parameter is one value
+		// the system chooses for the whole set: a value that gives the
+		// union a program gives one of its intersections one.
 		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
@@ -3521,7 +3655,8 @@ result<bool> api<node>::program_set_realizable(
 		// over the inputs of the whole expression: about two decisions
 		// per group, with no joint elimination over the outputs of all
 		// of them, and none on a group where the statements of Y are
-		// among those of X (two spellings of one value). nullopt when
+		// among those of X (two spellings of one value). An expression
+		// with a parameter is not decided so. nullopt when
 		// the intersection does not split; a result with no value when
 		// a group gave none, and the intersection is then decided whole.
 		auto by_output_groups = [&](const program_set_expr<node>& part)
@@ -3635,11 +3770,12 @@ result<bool> api<node>::program_set_realizable(
 			exports.commit(gr.report());
 			return gr.with_assert_check_value(true);
 		};
-		auto decide_part = [&](const program_set_expr<node>& part)
+		auto decide_dependent = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
-			if (auto g = by_output_groups(part)) {
+			if (!program_set_parameters<node>(part).empty()) {}
+			else if (auto g = by_output_groups(part)) {
 				if (g->has_value()) return std::move(*g);
 				append_rejected_candidate(pr, "an output group of this "
 					"intersection was not decided", "",
@@ -3649,11 +3785,32 @@ result<bool> api<node>::program_set_realizable(
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
-		if ((!compiled.selectors.empty()
-			|| !compiled.memberships.empty())
-			&& program_set_max_disjuncts_param > 1
-			&& program_set_parameters<node>(expr).empty())
+		// An intersection whose literals fall into parts that share no
+		// output stream (program_set_independent_parts) is nonempty when
+		// each part is. The strategies of the parts are those of the
+		// verdict when it is T.
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
 		{
+			auto independent =
+				api_detail::program_set_independent_parts<node>(part);
+			if (independent.empty()) return decide_dependent(part);
+			LOG_DEBUG << "Program-set intersection split into parts that "
+				"share no output: " << independent.size();
+			strategy_export_scope exports;
+			result<bool> pr;
+			for (const auto& p : independent) {
+				auto v = decide_dependent(p);
+				if (!v.has_value() || !v.value()) return v;
+				pr.append(std::move(v).report());
+			}
+			exports.commit(pr.report());
+			return pr.with_assert_check_value(true);
+		};
+		// A union is nonempty when one of its intersections is. One that
+		// reads no input has no selector: compiled, it is a disjunction of
+		// formulas, whose game grows with every subset of them.
+		if (program_set_max_disjuncts_param > 1) {
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_disjuncts_param);
 			// A long chain of ^ can exceed the split budget even
@@ -3727,8 +3884,14 @@ result<bool> api<node>::program_set_realizable(
 			}
 		}
 		// An expression that is one intersection is decided over its
-		// output groups as a part of a union is; a parameter keeps it
-		// whole, as it keeps a union whole.
+		// independent parts, or its output groups, as a part of a union
+		// is.
+		if (!api_detail::program_set_independent_parts<node>(expr).empty())
+		{
+			auto v = r.merge_take(decide_part(expr));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		if (program_set_parameters<node>(expr).empty()) {
 			if (auto g = by_output_groups(expr)) {
 				if (g->has_value()) {
@@ -3795,129 +3958,8 @@ result<bool> api<node>::unrealizable(tref fm) {
 	});
 }
 
-// The free variables of @p fm (free_variable_names), each with the
-// uninterpreted constant of its type that sat and valid read it as, chosen by
-// free_variable_constants from the names of @p given (the formula the caller
-// was given) and @p fm: <:x>, or <:x_1> when <:x> is written too. sat reads
-// it as one value chosen before step 0, existentially quantified from the
-// outside, and valid, which asks sat about the negation, universally. A
-// variable that simplification removed from @p fm is not read. Of a spec
-// root, the variables of its main formula and of the definitions it calls,
-// less their parameters (spec_free_variable_names).
-template <NodeType node>
-typename api<node>::free_variable_reading free_variable_reading_of(tref fm,
-	tref given)
-{
-	using tau = tree<node>;
-	typename api<node>::free_variable_reading read;
-	if (!fm) return read;
-	const tau& f = tau::get(fm);
-	const auto names = f.is(tau::spec)
-		|| (f.is(tau::start) && f.child_is(tau::spec))
-			? spec_free_variable_names<node>(fm)
-			: free_variable_names<node>(fm);
-	if (names.empty()) return read;
-	const auto consts = free_variable_constants<node>({ given, fm }, names);
-	for (size_t i = 0; i < names.size(); ++i)
-		read.emplace_back(names[i], consts[i]);
-	return read;
-}
-
-// @p fm with each free variable x of @p read replaced by its constant. Over
-// no stream and no temporal operator a free variable already reads as one
-// value, and @p fm is returned. A binder of the same name is renamed apart
-// first, within its own scope, so that only the free occurrences are
-// replaced.
-template <NodeType node>
-tref free_variables_as_constants(tref fm,
-	const typename api<node>::free_variable_reading& read)
-{
-	using tau = tree<node>;
-	if (!fm || read.empty()
-		|| (!tau::get(fm).find_top(is<node, tau::io_var>)
-		&& !tau::get(fm).find_top(is_temporal_quantifier<node>)))
-			return fm;
-	const std::map<std::string, std::string> constant_of(
-		read.begin(), read.end());
-	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
-	auto is_binder = [](const tau& t) {
-		return t.is(tau::wff_all) || t.is(tau::wff_ex)
-			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
-	};
-	// the variables a binder binds: its children before the body
-	auto bound_by = [](const tau& t) {
-		trefs vs;
-		const trefs& ch = t.get_children();
-		for (size_t i = 0; i + 1 < ch.size(); ++i)
-			if (tau::get(ch[i]).is(tau::variable)) vs.push_back(ch[i]);
-		return vs;
-	};
-	std::set<std::string> used;
-	bool shadowed = false;
-	auto visit = [&](tref n) {
-		const tau& t = tau::get(n);
-		if (t.is(tau::variable) && !t.child_is(tau::io_var)
-			&& !t.child_is(tau::uconst_name))
-				used.insert(get_var_name<node>(n));
-		if (is_binder(t)) for (tref v : bound_by(t))
-			if (constant_of.contains(root(get_var_name<node>(v))))
-				shadowed = true;
-		return true;
-	};
-	pre_order<node>(fm).visit_unique(visit);
-	if (shadowed) {
-		subtree_map<node, tref> memo;
-		std::function<tref(tref)> apart = [&](tref n) -> tref {
-			if (auto it = memo.find(n); it != memo.end()) return it->second;
-			tref m = n;
-			if (const tau& t = tau::get(n); is_binder(t))
-				for (tref v : bound_by(t)) {
-					const std::string name = get_var_name<node>(v);
-					if (!constant_of.contains(root(name))) continue;
-					std::string fresh;
-					size_t k = 1;
-					do fresh = name + "_" + std::to_string(k++);
-					while (used.contains(fresh));
-					used.insert(fresh);
-					m = rewriter::replace<node>(m, v, tau::build_variable(
-						fresh, tau::get(v).get_ba_type()));
-				}
-			const tau& mt = tau::get(m);
-			trefs ch = mt.get_children();
-			bool changed = false;
-			for (tref& c : ch)
-				if (tref a = apart(c); a != c) c = a, changed = true;
-			if (changed) m = tau::get(mt.value, ch);
-			memo.emplace(n, m);
-			return m;
-		};
-		fm = apart(fm);
-	}
-	subtree_map<node, tref> changes;
-	for (tref v : get_free_vars<node>(fm)) {
-		const tau& t = tau::get(v);
-		if (!t.is(tau::variable) || t.child_is(tau::io_var)
-			|| t.child_is(tau::uconst_name)) continue;
-		const std::string name = get_var_name<node>(v);
-		if (name.find(':') != std::string::npos) continue;
-		auto it = constant_of.find(root(name));
-		if (it == constant_of.end()) continue;
-		// a member x.a of a tuple variable is the member of the constant
-		const std::string c = it->second + name.substr(it->first.size());
-		changes.emplace(v, tau::get_typed(tau::variable,
-			tau::get(tau::uconst_name, c), t.get_ba_type()));
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
-}
-
 template <NodeType node>
 result<bool> api<node>::sat(tref fm) {
-	free_variable_reading read;
-	return sat(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, as -, &&& and ||| over specifications give
@@ -3929,11 +3971,10 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 			&& is_tau_type<node>(tau::get(set).get_ba_type()))
 			return realizable(fm);
 		// The user's input, checked here once: a stream name `run` refuses
-		// as the user's error is refused with the same error. A free
-		// variable is not: sat decides open formulas (README "Variables
-		// and uninterpreted constants").
+		// as the user's error is refused with the same error, and so is a
+		// free variable (README "Variables and uninterpreted constants").
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto v = r.merge_take(decide_sat(fm, read));
+		auto v = r.merge_take(decide_sat(fm));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
@@ -3942,14 +3983,6 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 /** @internal @copydoc api::decide_sat(tref, tref) @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, tref program) {
-	free_variable_reading read;
-	return decide_sat(fm, read, program);
-}
-
-template <NodeType node>
-result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
-	tref program)
-{
 	// As in decide_realizable: the strategies wait for the verdict the
 	// self-check below leaves.
 	strategy_export_scope exports;
@@ -3990,9 +4023,7 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		// etc.) survive flatten unchanged and are routed to the full-LTL
 		// pipeline by is_tau_formula_sat itself; this layer does not
 		// reject them.
-		read = free_variable_reading_of<node>(simplified, fm);
-		fm = flatten_always_conjuncts<node>(
-			free_variables_as_constants<node>(simplified, read));
+		fm = flatten_always_conjuncts<node>(simplified);
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
@@ -4004,19 +4035,6 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
 		auto verdict = sat_prepared(fm);
-		// With a free variable, which sat decides and `run` refuses, there
-		// is no program of `run` to check a T on: the T stands unchecked,
-		// and a warning says so.
-		if (verdict.has_value() && verdict.value()
-			&& self_check_applies<node>(fm)
-			&& run_leaves_free(written))
-		{
-			TAU_TRY(bool v, std::move(verdict));
-			r.warning("the satisfiability verdict T is not checked on a "
-				"run of its program (self-check): run refuses a "
-				"specification with a free variable");
-			return r.with_assert_check_value(v);
-		}
 		// With no input stream the satisfiability is the realizability,
 		// and realizable takes it from sat when the LTL pipeline gives no
 		// verdict. Such a T, which `run` has no program for, stands with
@@ -4101,12 +4119,6 @@ result<bool> api<node>::sat_prepared(tref fm) {
 
 template <NodeType node>
 result<bool> api<node>::unsat(tref fm) {
-	free_variable_reading read;
-	return unsat(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::unsat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// AP1-11: null input is invalid, not "unsatisfiable" (see
@@ -4114,7 +4126,7 @@ result<bool> api<node>::unsat(tref fm, free_variable_reading& read) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto s, sat(fm, read));
+		TAU_TRY(auto s, sat(fm));
 		return r.with_assert_check_value(!s);
 	});
 }
@@ -4227,12 +4239,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		}
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
 			code::invalid_argument, "Invalid formula");
-		// a specification has no free variable (realizable)
-		if (realizability)
-			if (auto names = spec_free_variables<node>(as_given);
-				!names.empty())
-				return r.with_error(code::invalid_argument,
-					spec_free_variables_message(names));
+		// it has no free variable (realizable, sat)
+		if (auto names = spec_free_variables<node>(as_given); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names, !realizability,
+					is_over_time<node>(as_given)));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
 		// A formula a decision takes over infinite traces was started at
@@ -4335,12 +4346,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
-	free_variable_reading read;
-	return valid(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, a set of programs (sat above): valid asks
@@ -4353,14 +4358,13 @@ result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 			return r.with_assert_check_value(every);
 		}
 		// The user's input, checked here once, as written: a stream name
-		// `run` refuses as the user's error is refused, as sat refuses it.
+		// `run` refuses as the user's error is refused, and a free
+		// variable, as sat refuses them.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
-			read = free_variable_reading_of<node>(simplified, fm);
-			fm = flatten_always_conjuncts<node>(
-				free_variables_as_constants<node>(simplified, read));
+			fm = flatten_always_conjuncts<node>(simplified);
 		}
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
@@ -4671,6 +4675,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 			else if (!tree<node>::get(held.value()).equals_T())
 				LOG_WARNING << "The values of the functions could not "
 					"be checked against the formula";
+			second_order::name_arguments<node>(asked, values);
 			return r.with_value(std::move(values));
 		}
 		return r;
@@ -4827,7 +4832,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 			nso_rr.rec_relations));
 	}
 	if (fixpoint_route_plays<node>(applied)) return r.with_value(applied);
-	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
+	TAU_TRY_OR(tref normalized, normalizer_keeping_parts<node>(applied),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);
 }
@@ -5151,7 +5156,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 /** @internal @copydoc api::run_accepts @endinternal */
 template <NodeType node>
-result<bool> api<node>::run_accepts(tref input, bool free_variables) {
+result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	result<bool> r;
 	// a term of type tau or a set of programs, which `run` reads itself,
 	// is taken
@@ -5165,7 +5170,13 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-	if (!free_variables) return r.with_value(true);
+	if (!normal_form) {
+		if (auto names = spec_free_variables<node>(spec); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names, true,
+					is_over_time<node>(spec)));
+		return r.with_value(true);
+	}
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.
 	TAU_TRY(tref normalized, run_normal_form_if_open<node>(spec));
@@ -5173,20 +5184,6 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	TAU_TRY([[maybe_unused]] bool closed,
 		free_variable_refusal<node>(normalized));
 	return r.with_value(true);
-}
-
-/** @internal @copydoc api::run_leaves_free @endinternal */
-template <NodeType node>
-bool api<node>::run_leaves_free(tref spec) {
-	spec = run_input_of<node>(spec);
-	if (!spec) return false;
-	// run refuses a free variable of the specification as written
-	// (spec_free_variables) before it normalizes it
-	if (!spec_free_variables<node>(spec).empty()) return true;
-	auto normalized = run_normal_form_if_open<node>(spec);
-	if (!normalized.has_value() || !normalized.value()) return false;
-	auto free = has_free_vars<node>(normalized.value());
-	return free.has_value() && free.value();
 }
 
 /** @internal @copydoc api::get_nso_rr @endinternal */

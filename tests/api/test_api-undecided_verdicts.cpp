@@ -18,11 +18,17 @@ using tau_api = api<node_t>;
 
 namespace {
 
+// @p cmd applied to @p fm, whose free variables are bound by `all` for valid
+// and by `ex` for sat and unsat.
+result<bool> decide(const std::string& cmd, const std::string& fm) {
+	const tref f = close_formula(fm, cmd == "valid");
+	return cmd == "sat" ? tau_api::sat(f) : cmd == "unsat" ? tau_api::unsat(f)
+		: tau_api::valid(f);
+}
+
 // The verdict of @p cmd applied to @p fm: T, F, or nullopt for no verdict.
 std::optional<bool> verdict(const std::string& cmd, const std::string& fm) {
-	auto r = cmd == "sat" ? tau_api::sat(fm)
-		: cmd == "unsat" ? tau_api::unsat(fm)
-		: tau_api::valid(fm);
+	auto r = decide(cmd, fm);
 	if (!r.has_value()) return std::nullopt;
 	return r.value();
 }
@@ -41,9 +47,7 @@ void check_verdict(const std::string& cmd, const std::string& fm,
 // UNKNOWN error (code::solver_error): a parse error, a refused budget or an
 // internal error alone is no UNKNOWN.
 bool unknown_verdict(const std::string& cmd, const std::string& fm) {
-	auto r = cmd == "sat" ? tau_api::sat(fm)
-		: cmd == "unsat" ? tau_api::unsat(fm)
-		: tau_api::valid(fm);
+	auto r = decide(cmd, fm);
 	return !r.has_value() && report_has_code(r.report(), code::solver_error);
 }
 
@@ -167,14 +171,14 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	// realizability off the core is an unsatisfiable subset.
 	TEST_CASE("the core of a bare unsatisfiable formula") {
 		auto fm = tau_api::get_formula(
-			"x & y = 1 && w = 0 && x | y = 0");
+			"<:x> & <:y> = 1 && <:w> = 0 && <:x> | <:y> = 0");
 		REQUIRE(fm.has_value());
 		auto core = tau_api::unsat_core(fm.value(), false);
 		REQUIRE(core.has_value());
 		CAPTURE(core_str(core.value()));
 		CHECK(core.value().size() == 2);
 		auto none = tau_api::unsat_core(
-			tau_api::get_formula("x = 0 && y = 1").value(), false);
+			tau_api::get_formula("<:x> = 0 && <:y> = 1").value(), false);
 		REQUIRE(none.has_value());
 		CHECK(none.value().empty());
 	}

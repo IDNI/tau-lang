@@ -717,6 +717,16 @@ tref always_statements_from(tref fm, int_t from) {
 			tau::get_num(static_cast<uint64_t>(from))), t[0].first()));
 }
 
+// The atoms are widened while the streams stand in them, as the normalizer
+// widens them for the pipeline: an equation with one bare stream side stores
+// its other side cut to the width of the stream, and the game puts values in
+// the place of the streams.
+template <NodeType node>
+result<tref> widened(tref fm) {
+	if (!pack_widening_active<node>()) return result<tref>{}.with_value(fm);
+	return pack_widen_arithmetic<node>(fuse_constants<node>(fm));
+}
+
 // A formula as a game of the route reads it.
 struct readable_formula {
 	tref fm;
@@ -786,6 +796,11 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 		&& last + body_max_lookback<node>(fm) + 1
 			> std::numeric_limits<int_t>::max())
 				return left("a step past the last one Tau represents");
+	// The values of a window as deep as the deepest lookback are all new
+	// after as many steps, and stand still at the earliest after as many more.
+	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
+		> std::numeric_limits<int_t>::max())
+			return left("a window past the last step Tau represents");
 	return r.with_value({ fm, warm_up, finite, type });
 }
 
@@ -817,6 +832,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	const bool finite = ltl_finite_routing();
 	if (finite && start_time > 0)
 		return left("a finite trace asked from a later step");
+	// before the scope below: the constants of type tau that are merged on
+	// the way are sets of programs over the traces the question is about
+	TAU_TRY(fm, widened<node>(fm));
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
 	const char* why = nullptr;
@@ -973,7 +991,8 @@ public:
 		result<std::optional<reduced_arena>> r;
 		for (const auto& [of, a] : made_)
 			if (tau::subtree_equals(of, fm)) return r.with_value(a);
-		TAU_TRY(auto ready, readable<node>(fm, 0, 0, false, why));
+		TAU_TRY(tref wide, widened<node>(fm));
+		TAU_TRY(auto ready, readable<node>(wide, 0, 0, false, why));
 		if (!ready.fm) return r.with_value(std::nullopt);
 		if ((why = unplayable<node>(ready.fm, 0, false)))
 			return r.with_value(std::nullopt);

@@ -34,6 +34,12 @@
 
 namespace idni::tau_lang::second_order {
 
+/// @p n with what an application of a constant, or of a value that a definition
+/// gave, stands for. A value whose definition is not expanded yet stays; one that
+/// is no constant is an error.
+template <NodeType node>
+result<tref> resolve_values(tref n);
+
 /// @p phi without its quantifiers over functions; @p phi itself when it has
 /// none. An error when a function ranges over a type that is no Boolean
 /// algebra, or has more arguments than its coefficients can be written for.
@@ -54,11 +60,16 @@ struct asked_functions {
 	/// for a function; with `letters`, v is a variable of type sbf that is
 	/// applied and its parts are functions of the first `arity` letters.
 	struct split { tref v; bool letters, function; unsigned arity; trefs parts; };
+	/// A function that is asked for; arity 0 for an applied variable of type sbf,
+	/// whose value is an element.
+	struct mark { tref f; size_t arity; };
 	tref written; ///< the formula with its functions
 	tref formula;
 	std::vector<one> functions;
 	std::vector<split> splits;
-	bool empty() const { return functions.empty() && splits.empty(); }
+	std::vector<mark> unused; ///< asked for, but any function will do
+	bool empty() const {
+		return functions.empty() && splits.empty() && unused.empty(); }
 };
 
 /// Takes the free functions out of @p phi. An error when one has too many
@@ -85,6 +96,14 @@ void close_functions(const asked_functions<node>& asked,
 template <NodeType node>
 tref put_functions(const asked_functions<node>& asked,
 	const subtree_map<node, tref>& solution);
+
+/// Writes the functions of @p asked in @p solution with their arguments, as the
+/// head of a definition: `f(x1) := x1'`. The variables x1, x2, ... of a value
+/// are these; the letters x1, x2, ... in a constant of it are not. An applied
+/// variable of type sbf is an element: `f := { x1' }:sbf`.
+template <NodeType node>
+void name_arguments(const asked_functions<node>& asked,
+	subtree_map<node, tref>& solution);
 
 } // namespace idni::tau_lang::second_order
 

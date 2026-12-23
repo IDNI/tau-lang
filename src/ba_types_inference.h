@@ -24,6 +24,7 @@
 #include "overflow_mode.h"
 #include "rounding_mode.h"
 #include "floating_point/float_calls.h"
+#include "engine_streams.h"
 
 namespace idni::tau_lang {
 

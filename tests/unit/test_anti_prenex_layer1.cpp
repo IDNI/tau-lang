@@ -38,8 +38,13 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-tref bvar(const char* name) { return tau::build_bf_variable(name, 0); }
-tref fvar(const char* name) { return tau::build_variable(name, 0); }
+// Of the type a parsed formula without annotations has.
+tref bvar(const char* name) {
+	return tau::build_bf_variable(name, tau_type_id<node_t>());
+}
+tref fvar(const char* name) {
+	return tau::build_variable(name, tau_type_id<node_t>());
+}
 
 tref eq(tref l, tref r)   { return tau::build_bf_eq(l, r); }
 tref eq0(tref t)          { return tau::build_bf_eq_0(t); }

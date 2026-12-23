@@ -56,9 +56,9 @@ n ex l:Line (l.p:Point = 1:Point && l.p.a = 0)
 n x:Line != 0
 
 # A member path at the top level of a command goes in parentheses, since a
-# . there ends the command. The variable x is free, and sat reads it as the
-# uninterpreted constant <:x>, as its warning says:
+# . there ends the command. The variable x is free: n keeps it, where sat would
+# refuse it:
 
-sat (x.tag:bv[1] != 0)
+n (x.tag:bv[1] != 0)
 
 quit

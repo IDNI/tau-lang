@@ -87,10 +87,25 @@ session_stream_types_case(session_stream_types-declared_type_lasts_past_question
 	EXPECT =T =F
 	LINES "o:bv[1] := out console" "sat G o[t] = 0" "${_sst_q}" REQUIRES bv)
 
+# The internal streams that decide a value of type tau are named after its
+# streams (`w_ps0_d_i1` for the input i1): their types end with the line too,
+# or a value over an i1 of another type is refused on a later line, naming a
+# stream the user never wrote.
+session_stream_types_case(session_stream_types-internal_streams_of_a_value
+	EXPECT =F =F
+	LINES "sat {o1[0]:bv[1] = i1[0]:bv[1]}:tau' & {o2[0]:bv[1] = 0}:tau' = 0"
+		"sat {o1[0]:bv[2] = i1[0]:bv[2]}:tau' & {o2[0]:bv[2] = 0}:tau' = 0"
+	FAIL "w_ps" REQUIRES bv)
+# control: the second question in a session of its own
+session_stream_types_case(session_stream_types-internal_streams_of_a_value_fresh
+	EXPECT =F
+	LINES "sat {o1[0]:bv[2] = i1[0]:bv[2]}:tau' & {o2[0]:bv[2] = 0}:tau' = 0"
+	FAIL "w_ps" REQUIRES bv)
+
 # A type declaration refused for a duplicate member registers no type name:
 # `(P)` is still a variable on the next line (before: a syntax error at `=`,
 # as P had become a type name). The first answer is the control.
 session_stream_types_case(stream_direction-refused_type_registers_no_name
 	EXPECT =T "duplicate member in type \\(name=P value=a\\)" =T
-	LINES "sat (P)=0" "type P={a:sbf,a:sbf}" "sat (P)=0"
+	LINES "sat ex P (P)=0" "type P={a:sbf,a:sbf}" "sat ex P (P)=0"
 	FAIL "Unexpected" NO_ERROR_CHECK REQUIRES sbf)

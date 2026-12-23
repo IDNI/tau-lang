@@ -2342,7 +2342,9 @@ tref repl_evaluator<BAs...>::written_arg(tref arg) const {
 /** @internal @copydoc repl_evaluator::reject_free_variables @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::reject_free_variables(tref arg) const {
+bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
+	bool formula) const
+{
 	tref written = written_arg(arg);
 	if (!written) return false;
 	// a term is no formula: the command says so (a program-set
@@ -2353,7 +2355,9 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg) const {
 	if (!main || tau::get(main).is(tau::bf)) return false;
 	const auto names = spec_free_variables<node>(written);
 	if (names.empty()) return false;
-	print_error(code::invalid_argument, spec_free_variables_message(names));
+	print_error(code::invalid_argument,
+		spec_free_variables_message(names, formula,
+			is_over_time<node>(written)));
 	return true;
 }
 
@@ -2363,7 +2367,7 @@ requires BAsPack<BAs...>
 template <typename F>
 tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// as written: folding and expansion may drop a free variable
-	if (spec && reject_free_variables(n[1].get())) return nullptr;
+	if (reject_free_variables(n[1].get(), !spec)) return nullptr;
 	tref arg = n[1].get();
 	// A read before step 0 that the start at step 0 left in a formula sat,
 	// unsat or valid takes stands as a mark (zero_open_mark), the
@@ -3503,6 +3507,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	};
 	tref as_written = nullptr;
 	tref before_shift = nullptr;
+	const auto like_applications = products_like_applications(t, filt);
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
@@ -3522,6 +3527,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.warn_implicit_always = true,
 		.check_spec_time = check_spec_time<node>,
 		.history_lookup = &history_lookup,
+		.like_applications = &like_applications,
 		.before_shift = &before_shift
 	};
 	// Type inference records the streams and types it reads in the
@@ -4036,30 +4042,16 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
-	// the warning names the free variables the check read as constants,
-	// with the constants it read them as
 	case tau::sat_cmd: result = verdict_cmd(command,
 		[](tref v) {
-			typename tau_api::free_variable_reading read;
-			auto r = tau_api::sat(v, read);
+			auto r = tau_api::sat(v);
 			tau_api::add_sometimes_input_hint(v, r);
-			tau_api::add_free_variable_warning(read, r, false);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v) {
-			typename tau_api::free_variable_reading read;
-			auto r = tau_api::valid(v, read);
-			tau_api::add_free_variable_warning(read, r, true);
-			return r;
-		}); break;
+		[](tref v) { return tau_api::valid(v); }); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v) {
-			typename tau_api::free_variable_reading read;
-			auto r = tau_api::unsat(v, read);
-			tau_api::add_free_variable_warning(read, r, false);
-			return r;
-		}); break;
+		[](tref v) { return tau_api::unsat(v); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
 		[](tref v) {
 			auto r = tau_api::realizable(v);
@@ -4751,9 +4743,13 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 			|| names.contains(name.substr(0, name.find('.')));
 	};
 	// The internal streams of a run (reserved names) stay registered for
-	// the text the run parses later.
-	auto reserved = [](tref var) {
-		return is_reserved_stream_name(get_var_name<node>(var));
+	// the text the run parses later, so as long as a run is held. Those of
+	// a verdict end with the line: `w_ps0_d_i1` has the type of the stream
+	// i1 of a value of type tau, and the next line may read an i1 of
+	// another type, whose own internal stream has the same name.
+	auto reserved = [&](tref var) {
+		return running
+			&& is_reserved_stream_name(get_var_name<node>(var));
 	};
 	// A stream the session defines keeps the entry this line gave it if
 	// the line declared or defined it, and the entry it had before the
@@ -5058,8 +5054,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "a selection is a Tau expression like any other: with x = 0 && ex y (y = 0 && x = 1)\n"
 		<< "at %1, 'select 5 %1' stores its quantified part at %2, 'qelim %' eliminates the\n"
-		<< "quantifier of the selection and stores x' = 0 at %3, and 'subst %1 [%2 / %]' puts\n"
-		<< "the result back into the formula: x = 0 && x' = 0\n"
+		<< "quantifier of the selection and stores x = 1 at %3, and 'subst %1 [%2 / %]' puts\n"
+		<< "the result back into the formula: x = 0 && x = 1\n"
 		<< "\n"
 		<< "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
 		<< "subst and inst refuse to put it where a binder could capture it, except when\n"
@@ -5225,8 +5221,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		break;
 	case tau::sat_sym: out
 		<< "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
-		<< "a tau formula is satisfiable if there exists a variable assignment to non-temporal variables\n"
-		<< "such that for all possible inputs there exist time compatible outputs at each point in time\n"
+		<< "a tau formula is satisfiable if for all possible inputs there exist time compatible outputs at each\n"
+		<< "point in time; an uninterpreted constant <:x> has one value, chosen before the first step\n"
+		<< "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		<< "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		<< "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
@@ -5251,6 +5248,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "the valid command checks if a Tau formula is valid and if so prints T and else F\n\n"
 		<< "a tau formula is valid if no trace violates it: validity quantifies over traces, not over\n"
 		<< "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
+		<< "a free variable is refused: quantify it (all x ...) or write <:x>\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; the cases the README\n"
 		<< "names as not decided yet (Known LTL limitations, Uninterpreted constants) print an error\n"
@@ -5266,8 +5264,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		break;
 	case tau::unsat_sym: out
 		<< "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
-		<< "a tau formula is unsatisfiable if for every variable assignment to non-temporal variables\n"
-		<< "there exist inputs such that there are no time compatible outputs at some point in time\n"
+		<< "a tau formula is unsatisfiable if there exist inputs such that there are no time compatible outputs\n"
+		<< "at some point in time, whatever the values of the uninterpreted constants\n"
+		<< "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
 		<< "decided remains only for the cases the README names\n"
@@ -5483,7 +5482,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "  # using them: prints %1: ab|c, then %2: T, then the definitions\n"
 		<< "  normalize rr1(a,b,c)\n"
-		<< "  sat rr2(a,b,c)\n"
+		<< "  sat ex a, b, c rr2(a,b,c)\n"
 		<< "  definitions\n"
 		<< "\n"
 		<< "each line runs as it is printed, one line at a time; a # starts a comment\n"

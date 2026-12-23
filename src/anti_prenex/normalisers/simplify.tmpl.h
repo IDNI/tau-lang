@@ -371,6 +371,31 @@ trefs atoms_mentioning(tref phi, tref x) {
 	return out;
 }
 
+template <NodeType node>
+bool held_at_other_steps(tref phi, tref x) {
+	using tau = tree<node>;
+	bool held = false;
+	// Decided at the wrappers, which have the free-variable sets.
+	auto visit = [&held, x](tref m) {
+		if (held) return false;
+		if (!tau::get(m).is(tau::wff)) return true;
+		if (!free_in<node>(m, x) || is_atomic_fm<node>(m)) return false;
+		held = may_read_other_steps<node>(tau::get(m).first());
+		return !held;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(tau::trim_right_sibling(phi)).visit_unique(visit,
+		while_is_formula<node>, up);
+	return held;
+}
+
+template <NodeType node>
+bool witness_depends_on_step(tref t) {
+	// A stream or a reference may be hidden in a BDD.
+	return depends_on_step<node>(
+		term_handle<node>::convert_to_tau_terms(t));
+}
+
 namespace detail {
 
 /**
@@ -472,23 +497,14 @@ private:
 		/// The lookups of the extent that nothing inside it settles.
 		std::vector<lookup> noted{};
 	};
-	/// What one admission did: the index of the pin it added, and whether
-	/// it also REWROTE a range in force. An admission that did changes the
-	/// environment for the leaves before it too, so its own leaf's first
-	/// form was computed under an environment that no longer exists —
-	/// which is what stage 2's shortcut has to watch for.
-	struct admission {
-		size_t index = 0;
-		bool rewrote_ranges = false;
-	};
 	/// What stage 1 of a frame learned about one equation leaf: the form
-	/// it was matched in, the admission it produced (if any), the size
+	/// it was matched in, the index of the pin it admitted (if any), the size
 	/// of the pin list right after its own step and that of the constant
 	/// entries when its form was taken, which tell stage 2 whether
 	/// anything joined the environment after that form.
 	struct matched_leaf {
 		tref first = nullptr;
-		std::optional<admission> own;
+		std::optional<size_t> own;
 		size_t pins_after = 0;
 		size_t constants_at = 0;
 	};
@@ -547,8 +563,8 @@ private:
 
 	/// THE PIN ENVIRONMENT: the admitted pins, the active ones in
 	/// `substitute`'s own parameter form (§3). A value type, because the
-	/// pass holds one LIVE environment, `env`, while stage 2 re-derives a
-	/// SCRATCH copy of it per pinning leaf (`open_frame`).
+	/// pass holds one LIVE environment, `env`, while stage 2 takes the later
+	/// pins of it alone per pinning leaf (`rewrite_by_later`).
 	struct environment {
 		std::vector<pin_state> pins;
 		subtree_map<node, tref> changes;
@@ -645,7 +661,7 @@ private:
 	}
 
 	/// The same under the LIVE environment, which is what every caller
-	/// outside stage 2's exclusion wants.
+	/// outside stage 2's back substitution wants.
 	tref rewrite_atom(tref a) { return rewrite_under(env, a); }
 
 	/// §3 the width guard on the rewrite of the atom `a` by `e`; no guard
@@ -678,57 +694,40 @@ private:
 	}
 
 	/**
-	 * @brief §3: a PINNING conjunct rewritten by every pin but its OWN.
-	 * Its own would erase it — `f[y ← f₁′]` IS the residual `p = 0`, which
-	 * a strict pin folds to `T`, taking the constraint on `y` with it.
+	 * @brief §3 BACK SUBSTITUTION: the pinning conjunct of the pin at index
+	 * `own`, in its stage-1 form `first`, rewritten by the pins admitted
+	 * AFTER its own.
 	 *
-	 * The exclusion is a RE-DERIVATION, not a mask: stage 1 runs again
-	 * over `candidates`, in the same order and from the same
-	 * starting environment `before`, with `leaf` LEFT OUT and its own
-	 * VARIABLE barred from being pinned at all, and the ORIGINAL leaf is
-	 * rewritten under what that leaves. Masking the leaf's own index in
-	 * the final environment is not enough: admitting a pin NORMALISES the
-	 * ranges in force, so a later admission can fold this leaf's own pin
-	 * INTO another pin's range, where a mask does not reach it, and the
-	 * conjunct is then rewritten by its own equation and folds to `T`.
+	 * Stage 1 solves the frame's equations into a triangle: `first` holds
+	 * no variable pinned before it, and the range of a later pin, kept
+	 * normalised by every admission, holds no pinned variable at all. So
+	 * the later pins leave the conjunct's own variable alone, and each of
+	 * them is what its own conjunct says IN THE RESULT.
 	 *
-	 * BARRING THE KEY is the other half. Without the leaf, a sibling may
-	 * pin the SAME variable with a different witness, and rewriting the
-	 * leaf by that pin erases the leaf's own constraint just as its own
-	 * pin would — in `y = a·b ∧ y = c·d` it would leave neither conjunct
-	 * mentioning `y`. In the live environment a variable is pinned once,
-	 * so "every pin but its own" is exactly "every pin on another
-	 * variable", which is what the bar reproduces.
-	 *
-	 * Cost: one re-derivation per pinning leaf the shortcut does not
-	 * cover. `find_strict_pin` is memoised per atom for the whole call, so
-	 * a candidate whose rewritten form is unchanged is a lookup.
+	 * Never the pins an environment WITHOUT this conjunct would hold: they
+	 * are read off the other conjuncts as they stood before the pass, and
+	 * those are rewritten by this one. In `a = b c ∧ d = c ^ a` the second
+	 * alone defines `c ↦ d ^ a`, and `a = b (d ^ a)` beside
+	 * `d = c ^ b c` no longer says `a = b c`.
 	 */
-	tref rewrite_atom_excluding(const environment& before, tref conj,
-		const trefs& candidates, tref leaf, tref own_key)
-	{
-		const size_t scratch_from = next_version;
-		environment e = before;
-		// The frame's constant entries are in every environment of the
-		// conjunction (§3), the re-derived one included.
-		for (size_t i = before.constants.size(); i < env.constants.size();
-			++i) admit_constant(e, env.constants[i].from,
-				env.constants[i].to, nullptr);
-		for (tref c : candidates) {
-			// One conjunct is left out, not every copy of it: a
-			// content-equal candidate at another position is still
-			// a conjunct of the frame.
-			if (c == leaf) continue;
-			bool refused = false;
-			const tref r = rewrite_under(e, c, &refused);
-			if (!refused) admit_into(e, conj, r, nullptr, own_key);
+	tref rewrite_by_later(tref first, size_t own) {
+		environment e;
+		for (size_t i = own + 1; i < env.pins.size(); ++i) {
+			const pin_state& ps = env.pins[i];
+			if (!ps.active) continue;
+			e.entry[ps.var] = e.pins.size();
+			e.changes[ps.key] = ps.witness;
+			e.pins.push_back(ps);
 		}
-		const tref res = rewrite_under(e, leaf);
-		// The scratch versions are never met again.
-		for (size_t v = scratch_from + 1; v <= next_version; ++v) {
-			prepared.erase(v);
-			DBG(prepared_from.erase(v);)
+		for (const constant_state& c : env.constants) {
+			e.constants.push_back(c);
+			put(e.changes, c);
 		}
+		e.version = ++next_version;
+		const tref res = rewrite_under(e, first);
+		// The scratch version is never met again.
+		prepared.erase(e.version);
+		DBG(prepared_from.erase(e.version);)
 		return res;
 	}
 
@@ -778,25 +777,16 @@ private:
 	 * @brief §3: admit the pin of `atom`, a member of the conjunction
 	 * `conj`, into the environment `e`, if it has one and the cap allows it.
 	 *
-	 * The environment is EXPLICIT because stage 2's exclusion re-derives
-	 * one from scratch: `e` is the live `env` when `rec` is the pass's
-	 * `undo` list, and a copy when `rec` is null — a scratch
-	 * run records nothing, since nothing has to be undone. `blocked`, when
-	 * given, is a substitution key no pin may take: the variable of the
-	 * leaf an exclusion is re-deriving without (`rewrite_atom_excluding`
-	 * says why).
+	 * What it did to `e` is recorded in `rec`, when given.
 	 *
-	 * @return what the admission did — the pin's index, and whether it
-	 *         also REWROTE a range in force — or `nullopt` when nothing
-	 *         was admitted.
+	 * @return the pin's index, or `nullopt` when nothing was admitted.
 	 */
-	std::optional<admission> admit_into(environment& e, tref conj,
-		tref atom, std::vector<undo_record>* rec, tref blocked = nullptr)
+	std::optional<size_t> admit_into(environment& e, tref conj,
+		tref atom, std::vector<undo_record>* rec)
 	{
 		const std::optional<pin<node>> p = matched(atom);
 		if (!p) return {};
 		const tref key = tau::get(tau::bf, p->var);
-		if (blocked && tau::subtree_equals(key, blocked)) return {};
 		// A variable already pinned IN FORCE cannot be pinned again:
 		// its occurrences are rewritten before they are ever matched.
 		// (One only SUSPENDED may be, and the two undo in order.)
@@ -859,7 +849,7 @@ private:
 			guard.arithmetic, guard.affine });
 		e.changes[key] = w;
 		e.version = ++next_version;
-		return admission{ e.pins.size() - 1, !rewritten.empty() };
+		return e.pins.size() - 1;
 	}
 
 	/// The keys of the constant entry @p c in @p changes, with their values.
@@ -1227,17 +1217,12 @@ private:
 	 *
 	 * STAGE 2, REWRITE: EVERY positive equation of the frame, X-touching
 	 * ones included, rewritten from the ORIGINAL leaf — one substitution
-	 * and one `SIMPLIFY_ATOM` per equation — with the leaf's OWN pin left
-	 * out. Every OTHER pin applies, so `z = y` under a later `y ↦ a`
-	 * becomes `z = a`, which is what the normalised environment already
-	 * says. A leaf that admitted nothing takes the final environment as it
-	 * stands; one that admitted a pin takes the environment RE-DERIVED
-	 * without it (`rewrite_atom_excluding`), the environment that would
-	 * exist had that leaf never been a candidate. It keeps its stage-1
-	 * form, and needs no re-derivation at all, when nothing joined after
-	 * its own step AND its own admission rewrote no range — exactly when
-	 * the environment minus its own pin is still the one that form was
-	 * computed under.
+	 * and one `SIMPLIFY_ATOM` per equation. A leaf that admitted nothing
+	 * takes the final environment as it stands. One that admitted a pin
+	 * would be erased by it, and takes its stage-1 form under the pins
+	 * admitted after its own (`rewrite_by_later`), so `z = y` under a later
+	 * `y ↦ a` becomes `z = a`. A leaf after which nothing joined keeps its
+	 * stage-1 form.
 	 *
 	 * The non-equation members are untouched here; the traversal rewrites
 	 * them under the environment this leaves behind.
@@ -1256,19 +1241,12 @@ private:
 		frames.push_back(std::move(fr));
 		m.kind = frame_top;
 		markers.push_back(m);
-		trefs eqs, candidates;
+		trefs eqs;
 		for (tref l : leaves)
 			if (is_positive_equation<node>(l)) eqs.push_back(l);
 		// --- stage 1 -----------------------------------------------
 		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
 		eqs = dependency_order(eqs);
-		for (tref l : eqs)
-			if (!fv_meets<node>(l, X)) candidates.push_back(l);
-		// The environment stage 1 starts from: what an exclusion has to
-		// re-derive from (the outer pins, this frame's admissions not
-		// yet among them). Copied only when there is a candidate.
-		const environment before = candidates.empty() ? environment{}
-							     : env;
 		// What each equation learns, by POSITION like `pending`: an
 		// equation spelled at two positions is matched twice, the
 		// second time under the pin the first admitted.
@@ -1289,7 +1267,7 @@ private:
 			// A leaf that only BECOMES a pin once rewritten joins
 			// the environment like any other (§3); one the width
 			// guard keeps as it stands is no candidate.
-			const std::optional<admission> own = !candidate || refused
+			const std::optional<size_t> own = !candidate || refused
 				? std::nullopt : admit_into(env, n, first, &undo);
 			stage1.emplace(e, matched_leaf{ first, own,
 				env.pins.size(), constants_at });
@@ -1350,25 +1328,14 @@ private:
 		// --- stage 2 -----------------------------------------------
 		for (tref e : eqs) {
 			const auto it = stage1.find(e);
-			const std::optional<admission> own =
-				it == stage1.end() ? std::nullopt
-						   : it->second.own;
-			// The shortcut: nothing joined the environment after
-			// this leaf's own step, and its own admission left
-			// every range in force alone, so the environment minus
-			// its own pin IS the one its first form was computed
-			// under.
-			if (it != stage1.end()
-				&& it->second.pins_after == env.pins.size()
-				&& it->second.constants_at == env.constants.size()
-				&& !(own && own->rewrote_ranges)) {
-				frames.back().pending.emplace(e,
-					it->second.first);
-				continue;
-			}
-			frames.back().pending.emplace(e, own
-				? rewrite_atom_excluding(before, n, candidates, e,
-					env.pins[own->index].key)
+			DBG(assert(it != stage1.end());)
+			const matched_leaf& ml = it->second;
+			// Nothing joined after this leaf's own step.
+			if (ml.pins_after == env.pins.size()
+				&& ml.constants_at == env.constants.size())
+					frames.back().pending.emplace(e, ml.first);
+			else frames.back().pending.emplace(e, ml.own
+				? rewrite_by_later(ml.first, *ml.own)
 				: rewrite_atom(e));
 		}
 		frames.back().own_noted = markers.back().noted.size();

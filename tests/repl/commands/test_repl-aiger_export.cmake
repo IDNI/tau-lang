@@ -5,29 +5,42 @@ include(add_repl_test)
 # ltlsynt synthesizes for it.
 #
 
-# The export refuses an atom whose terms are not bits, naming the term,
-# wherever in the atom it stands: under a complement, on the left of the
-# comparison, as an operand of an or, in a data subformula, and as an
-# uninterpreted constant, which is no 0 or 1. Nothing is written.
+# The export refuses an atom over an uninterpreted constant, which is no 0 or
+# 1, naming the term, wherever in the atom it stands: alone, under a
+# complement, on the left of the comparison, as an operand of an or and in a
+# data subformula. Nothing is written.
 function(add_aiger_refusal_test name spec term)
 	add_raw_repl_test(aiger_export-${name}
 		"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 		"takes atoms over bits only [^\n]*\\(value=${term}\\)"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endfunction()
-set(_aiger_product "i1\\[t\\]:bv\\[1\\]\\*i2\\[t\\]:bv\\[1\\]")
-add_aiger_refusal_test(refuses_complement_of_a_product
-	"G(o1[t]:bv[1] = (i1[t]:bv[1] * i2[t]:bv[1])'\\'')" "${_aiger_product}")
-add_aiger_refusal_test(refuses_product_on_the_left
-	"G(i1[t]:bv[1] * i2[t]:bv[1] = o1[t]:bv[1])" "${_aiger_product}")
-add_aiger_refusal_test(refuses_product_beside_an_or
-	"G(o1[t]:bv[1] = (i3[t]:bv[1] | (i1[t]:bv[1] * i2[t]:bv[1])))"
-	"${_aiger_product}")
-add_aiger_refusal_test(refuses_product_in_a_data_subformula
-	"G(F(o1[t]:bv[1] = 1 && o2[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1]))"
-	"${_aiger_product}")
+set(_aiger_constant "<:c>:bv\\[1\\]")
 add_aiger_refusal_test(refuses_uninterpreted_constant
-	"G(o1[t]:bv[1] = <:c>:bv[1])" "<:c>:bv\\[1\\]")
+	"G(o1[t]:bv[1] = <:c>:bv[1])" "${_aiger_constant}")
+add_aiger_refusal_test(refuses_complement_of_a_constant
+	"G(o1[t]:bv[1] = (i1[t]:bv[1] & <:c>:bv[1])'\\'')" "${_aiger_constant}")
+add_aiger_refusal_test(refuses_constant_on_the_left
+	"G(<:c>:bv[1] & i1[t]:bv[1] = o1[t]:bv[1])" "${_aiger_constant}")
+add_aiger_refusal_test(refuses_constant_beside_an_or
+	"G(o1[t]:bv[1] = (i3[t]:bv[1] | <:c>:bv[1]))" "${_aiger_constant}")
+add_aiger_refusal_test(refuses_constant_in_a_data_subformula
+	"G(F(o1[t]:bv[1] = 1 && o2[t]:bv[1] = i1[t]:bv[1] & <:c>:bv[1]))"
+	"${_aiger_constant}")
+
+# Arithmetic on one bit is Boolean: the product of two bits is their
+# conjunction, one and-gate over the inputs 2 and 4 with the output 6, and its
+# complement is the inverted output 7.
+foreach(_case "product||6" "complement_of_a_product|'\\''|7")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _complement)
+	list(GET _case 2 _output)
+	add_raw_repl_test(aiger_export-${_name}_of_bits
+		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = (i1[t]:bv[1] * i2[t]:bv[1])${_complement})\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+		"\naag 3 2 0 1 1\n2\n4\n${_output}\n6 (2 4|4 2)\ni0 i1\ni1 i2\no0 o1\n"
+		REQUIRES hostfs bv ltlsynt)
+endforeach()
 
 # A read two steps back is a chain of two history outputs, each the one
 # before it a step later: the circuit keeps at least two latches. Every

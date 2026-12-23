@@ -51,6 +51,19 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
 
+The parts are those of the text. Which rule belongs to which output is something the
+author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
+normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then
+take the rule of `o8` with it. So can `o8 = i2` beside `i2 = 0 || o1 = 1`, written as
+`o8 = i2 && (o8 = 0 || o1 = 1)`, where no atom names both outputs but a clause does,
+and parts are made of clauses. So where a clause of the normal form names outputs of
+two parts, each part is normalized on its own (`normalizer_keeping_parts`), in the
+value of `u` too. Making the
+normal form name the input instead was the other way. It is a rule about spelling that
+every later rewrite would have to keep, and it does not help where the common term is
+no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as
+the start at step 0 writes it) is given to each of them (`clauses_behind_guard`).
+
 **A part is a list of alternatives, strongest first**, and each step plays the first
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
 alone had an answer", then "psi". The formula with the guard is never built. Written
@@ -59,6 +72,16 @@ specification 2^k times inside one formula, and every step would solve it. Repea
 unreachable entries of the list are dropped (`prune_revision`). When all entries read
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
+
+**An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
+memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
+no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is
+therefore asked at every step but the named ones where the two conflict
+(`pwr_free_where_named`). That alone gives away too much. A run can prepare for a step it
+knows of, and with `o2[t] = o1[t-1]` running it keeps the rule through `o2[2] = 1` by
+playing `o1 = 1` before. So the rule stays whole when it has a program with the update from
+the values played (`alternative_plays_`), and gives way only else. Always freeing it is
+simpler and breaks rules without need; always asking it whole loses them.
 
 **Two ways to play it.**
 
@@ -89,7 +112,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
-  update that reads further back is refused and says so. Past operators of the
+  update that names an older step, `o1[-40]`, is refused and says so (what a lookback
+  such as `o1[t-40]` does is under "What is missing"). Past operators of the
   running specification are carried along as values and need no old steps, except
   those over a future operator.
 
@@ -98,7 +122,14 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. `this` and the
+kept as a constant, so that a later step cannot change its mind. It falls on an operand
+that holds together with the running specification where there is one: which operand the
+normal form writes first says nothing about them. The choice is made from the game of
+the revision, before the values already played are put in, so it can fall on an operand
+that these rule out: the same candidate is then asked with the operands left, and only
+when none is left is it refuted. (The clauses of an `||` are tried in
+the order written.) After that the running specification is a disjunction, one part of
+which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
 
 **`this[t]` holds the running specification with the values already played put in.**
@@ -117,6 +148,19 @@ leaves the revision number alone.
 
 - `phi * psi` implies `psi` at every step, the first ones included.
 - A part the update does not touch is not rebuilt: rebuilding restarts goals.
+- Every normal form a run or an update is read from keeps the parts of its text. A new
+  call of `normalizer` on that way joins them again.
+- No rule of the run pauses because the update looks back. A game keeps every stream for
+  as many steps as the deepest read of any, so an update that looks back past step 0, or
+  past the revision before it, makes the game name steps that no statement asks for. The
+  first are 0 (nothing depends on them, [time.md](time.md)), the second are the values
+  the run played. A stream an earlier update added has no value before that update: it is
+  0 where the revised specification does not read the stream that far back. Starting the game without them instead means its first steps ask no
+  statement at all: every rule is off and no input is read for as long as the update
+  looks back. That is left for a step that is read and that the run no longer keeps.
+- The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
+  `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
+  that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
@@ -129,8 +173,19 @@ leaves the revision number alone.
 
 ## What is missing
 
-- A body is kept or dropped whole. With `o1 = 1 && o2 = o1` running, the update
-  `o1 = 0` also frees `o2`, although `o2 = o1` would still fit.
+- An update that names no step and refutes a rule with memory for good ends the rule.
+  With `o1[t] = o1[t-1] + 1` over two bits running, `always o1[t] != 0` leaves only itself,
+  although the two agree at three steps of four.
+- Whether the rule stays whole is asked once for all steps an update names. Where one of
+  them cannot be kept, the run does not prepare for the others.
+- A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
+  `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
+- A lookback in an update that reaches a step the run no longer keeps, or an input the
+  run did not read, is not refused: the update is applied, and its clause is not kept at
+  the steps that read such a value.
+- In a past operator of an update, a comparison that reads a value the run does not have
+  is taken as false, and a negated one as true, so equivalent spellings can differ. It
+  should be refused when the update depends on it, as everywhere else.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
   forgets the others, so an update cannot fall back to them.
 - The two ways above do not always keep the same amount: the game compares whole

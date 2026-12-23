@@ -18,6 +18,7 @@
 #include <string>
 
 #include "satisfiability.h"
+#include "early_time.h"
 #include "logging.h"
 
 #include <atomic>
@@ -347,6 +348,184 @@ bool pwr_reads_its_step_only(tref body) {
 		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
 			return false;
 	return tau::get(body).find_top(is<node, tau::constraint>) == nullptr;
+}
+
+/**
+ * @brief The running always body @p body, free at the steps where the update
+ * body @p update refutes it by naming them.
+ *
+ * An update names steps by a fixed position (`o1[0] = 0`) or by a time
+ * constraint (`[t < 3] -> o1[t] = 0`). The pointwise revision operator
+ * `update && ((ex o. body && update) -> body)`, o the outputs of the step,
+ * gives way there and keeps the body at every other step. `ex o.` over the
+ * relative outputs `o[t]` does not see that a fixed position is one of them
+ * at its own step, and `always (body && update)` holds nowhere when one
+ * step refutes it. So the steps from @p start_time on are cut where the update
+ * names one:
+ * - at a step it reads as a fixed position, `ex o.` is read with both bodies
+ *   at that step, and the body is asked there where it holds;
+ * - between two cuts the constraints are T or F, and the body is dropped
+ *   there when it has no solution with the update. A conflict that depends
+ *   on more than the step is left to the caller, but with @p by_played for
+ *   one that reads an output of a step before: the body is asked there
+ *   where the values played let it hold with the update.
+ * An update that names no step leaves the body as it is.
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, the running always body.
+ * @param update A non-temporal formula, the always body of the update, with
+ * its steps on the clock of @p body.
+ * @param start_time The first step the update holds at.
+ * @param by_played True for a caller that plays the result as it is; false
+ * for one that builds the operator of it, which binds the outputs of the
+ * step itself (semantic_revise_atoms).
+ * @param next_plays True for an alternative of a rule with another one after
+ * it, which plays where @p body has no solution by itself. There @p body does
+ * not give way: it is asked, and is not the one that plays.
+ * @return `body`, or `body || c` with c the steps where it is not asked; an
+ * error when a normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_free_where_named(tref body, tref update,
+	const int_t start_time, const bool by_played = false,
+	const bool next_plays = false)
+{
+	using tau = tree<node>;
+	namespace et = early_time_detail;
+	result<tref> r;
+	std::set<int_t> points, cuts;
+	auto cut = [&](size_t step) {
+		if (step <= static_cast<size_t>(
+			std::numeric_limits<int_t>::max() - 1)
+			&& static_cast<int_t>(step) > start_time)
+				cuts.insert(static_cast<int_t>(step));
+	};
+	auto constraints = [&](tref fm) {
+		return tau::get(fm).select_top(is<node, tau::constraint>); };
+	auto cut_at_constraints = [&](tref fm) {
+		for (tref c : constraints(fm))
+			for (const auto& [lo, hi] : et::constraint_steps<node>(c).iv) {
+				cut(lo);
+				if (hi != early_time_never) cut(hi + 1);
+			}
+	};
+	// whether fm, a formula of the steps from `at` on, reads an output of a
+	// step before its own
+	auto reads_played_output = [](tref fm, int_t at) {
+		return tau::get(fm).find_top([&](tref v) {
+			return is_child<node, tau::io_var>(v)
+				&& tau::get(v).is_output_variable()
+				&& (is_io_initial<node>(v)
+					? get_io_time_point<node>(v) < at
+					: get_io_var_shift<node>(v) > 0);
+		}) != nullptr;
+	};
+	for (tref v : tau::get(update).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) >= start_time)
+				points.insert(get_io_time_point<node>(v));
+	cut_at_constraints(update);
+	if (points.empty() && cuts.empty()) return r.with_value(body);
+	cut_at_constraints(body);
+	for (int_t p : points) cut(static_cast<size_t>(p)),
+		cut(static_cast<size_t>(p) + 1);
+	cuts.insert(start_time);
+
+	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
+		build_wff_and<node>(body, update)));
+	auto num = [](int_t k) {
+		return tau::get_num(static_cast<uint64_t>(k)); };
+	tref freed = nullptr;
+	for (auto it = cuts.begin(); it != cuts.end(); ++it) {
+		const int_t at = *it;
+		const auto next = std::next(it);
+		const bool last = next == cuts.end();
+		// `alone`: whether the body has a solution without the update
+		tref where, holds, psi, alone = tau::_T();
+		// ex o. fm, o the outputs at step `at` a formula of fixed steps reads
+		auto some_outputs_at = [&](tref fm) {
+			trefs outs;
+			for (tref v : select_output_vars<node>(fm))
+				if (is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) == at
+					&& std::find(outs.begin(), outs.end(), v)
+						== outs.end()) outs.push_back(v);
+			return outs.empty() ? fm : tau::build_wff_ex_many(outs, fm);
+		};
+		if (points.contains(at)) {
+			// both bodies at the step the update names
+			const auto both = zero_at<node>(
+				build_wff_and<node>(body, update), at);
+			const auto own = zero_at<node>(update, at);
+			// a read before step 0: the step is left to the revision
+			if (both.kind == zero_value::open_v
+				|| own.kind == zero_value::open_v
+				|| own.kind == zero_value::f_v) continue;
+			psi = own.kind == zero_value::t_v ? tau::_T() : own.fm;
+			holds = both.kind == zero_value::t_v ? tau::_T()
+				: both.kind == zero_value::f_v ? tau::_F() : both.fm;
+			holds = some_outputs_at(holds);
+			if (next_plays) {
+				const auto mine = zero_at<node>(body, at);
+				alone = mine.kind == zero_value::f_v ? tau::_F()
+					: mine.kind == zero_value::formula_v
+						? some_outputs_at(mine.fm) : tau::_T();
+			}
+			where = tau::build_wff_ctn_eq(tv, num(at));
+		} else {
+			auto here = [&](tref fm) {
+				subtree_map<node, tref> m;
+				for (tref c : constraints(fm))
+					m[c] = tau::get(et::has_step(
+						et::constraint_steps<node>(c),
+						static_cast<size_t>(at))
+							? tau::_T() : tau::_F()).first();
+				return m.empty() ? fm : tau::reget(
+					rewriter::replace<node>(fm, m));
+			};
+			psi = here(update);
+			TAU_TRY(holds, pwr_exists_current_outputs<node>(
+				build_wff_and<node>(here(body), psi)));
+			if (next_plays) {
+				TAU_TRY(alone,
+					pwr_exists_current_outputs<node>(here(body)));
+			}
+			where = last ? tau::build_wff_ctn_gteq(tv, num(at))
+				: *next == at + 1 ? tau::build_wff_ctn_eq(tv, num(at))
+				: build_wff_and<node>(tau::build_wff_ctn_gteq(tv, num(at)),
+					tau::build_wff_ctn_lt(tv, num(*next)));
+		}
+		TAU_TRY(holds, normalize_non_temp<node>(holds));
+		if (tau::get(holds).equals_T()) continue;
+		// what the update itself does not already ask at the step
+		TAU_TRY(tref refuted, normalize_non_temp<node>(
+			build_wff_and<node>(build_wff_neg<node>(holds), psi)));
+		if (tau::get(refuted).equals_F()) continue;
+		if (next_plays) {
+			TAU_TRY(alone, normalize_non_temp<node>(alone));
+			TAU_TRY(tref gives_way, normalize_non_temp<node>(
+				build_wff_and<node>(alone, refuted)));
+			if (tau::get(gives_way).equals_F()) continue;
+			if (!tau::get(alone).equals_T())
+				where = build_wff_and<node>(where, alone);
+		}
+		// between the named steps a conflict the inputs decide is left to
+		// the alternatives of the revision, which are tried at each step.
+		// One that a played output decides is none of theirs: a body with
+		// memory that no run keeps through the step is no alternative.
+		if (!points.contains(at)) {
+			TAU_TRY(tref some, normalize_non_temp<node>(
+				build_wff_and<node>(holds, psi)));
+			const bool never = tau::get(some).equals_F();
+			if (!never && !(by_played
+				&& reads_played_output(holds, at))) continue;
+			if (!never) where = build_wff_and<node>(where,
+				build_wff_neg<node>(holds));
+		} else if (!tau::get(holds).equals_F())
+			where = build_wff_and<node>(where,
+				build_wff_neg<node>(holds));
+		freed = freed ? build_wff_or<node>(freed, where) : where;
+	}
+	return r.with_value(freed ? build_wff_or<node>(body, freed) : body);
 }
 
 /**
@@ -772,7 +951,7 @@ result<tref> pointwise_revision_temporal(
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
 	// The always clauses with a non-temporal body are one body again, on
-	// either side. The revision operator keeps the running always part at a step
+	// either side. The operator keeps the running always part at a step
 	// exactly where `ex o. phi && psi` holds, phi its whole body; and_distribute
 	// split G(a && b) into G a && G b, and keeping each conjunct the update
 	// admits on its own kept a where the update admits a and b, but not both
@@ -827,9 +1006,11 @@ result<tref> pointwise_revision_temporal(
 			&& get_temporal_op<node>(sc) == temporal_op::ALWAYS
 			&& is_non_temporal_fm<node>(tau::get(sc)[0].first()))
 		{
+			tref u_body = tau::get(update_always)[0].first();
+			TAU_TRY(tref s_body, pwr_free_where_named<node>(
+				tau::get(sc)[0].first(), u_body, start_time));
 			TAU_TRY(tref chi, semantic_revise_atoms<node>(
-				tau::get(sc)[0].first(),
-				tau::get(update_always)[0].first()));
+				s_body, u_body));
 			revised.push_back(tau::build_wff_always(chi));
 			untouched.push_back(false);
 			continue;

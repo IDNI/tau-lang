@@ -184,13 +184,18 @@ struct terms {
 };
 
 /// Whether the operands of the operator node @p o, the child of a `bf` or of
-/// a `wff`, are of a type `int[n]`.
+/// a `wff`, are of a type `int[n]`. An operand that inference has not typed
+/// yet has no width: the operator is read once it has one.
 template <NodeType node>
 bool over_int(const tree<node>& o) {
+	using ts = terms<node>;
 	if (!o.has_child() || !o.first_tree().is(tree<node>::bf)) return false;
-	const size_t type = terms<node>::type_of(o.first());
-	return type && is_int_type_family<node>(type)
-		&& terms<node>::width(type);
+	const size_t type = ts::type_of(o.first());
+	if (!type || !is_int_type_family<node>(type)) return false;
+	for (tref c : o.children())
+		if (tree<node>::get(c).is(tree<node>::bf)
+			&& !ts::width(ts::type_of(c))) return false;
+	return true;
 }
 
 /// Whether the meaning of the operator node @p o over `int[n]` operands
@@ -442,6 +447,9 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 	if (!fm || !tau::get(fm).find_top(signed_node)) return fm;
 	// a term kept as a BDD is not walked here
 	if (tau::get(fm).find_top(is<node, tau::BDD_ID>)) return fm;
+	// a call that is not expanded keeps its arguments and its type: the
+	// definition that may still come has them
+	if (tau::get(fm).find_top(is<node, tau::ref>)) return fm;
 	auto lowered = lower_bv_readings<node>(fm);
 	if (!lowered.has_value()) return fm; // the caller's own reading reports
 	auto unsigned_type = [](size_t type) {
@@ -659,6 +667,13 @@ struct raiser {
 	/// What plain gave, for one use of raise_bv_readings.
 	static inline subtree_map<node, tref> plains;
 
+	/// The candidate @p c lowered, with the operands raised for it: one of
+	/// them may be a cast to a wider type, or another operator.
+	static tref lowered(tref c) {
+		auto l = lower_bv_readings<node>(c);
+		return l.has_value() && l.value() ? l.value() : c;
+	}
+
 	/// Whether the order code of the term @p a is @p u.
 	static bool codes(tref a, tref u) {
 		return plain(ts::order_code(a)) == plain(u); }
@@ -712,7 +727,7 @@ struct raiser {
 				if (!a || !b) return nullptr;
 				const bool exact = ts::op_of(u).value.ext != 0;
 				tref c = raw(nt, { a, b }, t, exact);
-				return taken(lower_int_symbol<node>(c), c);
+				return taken(lowered(c), c);
 			}
 		tref base = u;
 		std::optional<bv> k;
@@ -726,8 +741,8 @@ struct raiser {
 			if (ts::width(ts::type_of(s)) < n)
 				if (tref a = coded(s)) {
 					const bool exact = ts::op_of(base).value.ext != 0;
-					return taken(lower_int_extension<node>(a, t, exact),
-						raw(tau::bf_cast, { a }, t, exact));
+					tref c = raw(tau::bf_cast, { a }, t, exact);
+					return taken(lowered(c), c);
 				}
 		}
 		// a shift by a written amount
@@ -736,7 +751,7 @@ struct raiser {
 				tref c = raw(tau::bf_shr, { a, ts::constant(
 					*ts::value(arg(base, 1)), t) }, t,
 					ts::op_of(base).value.ext != 0);
-				if (tref x = taken(lower_int_symbol<node>(c), c)) return x;
+				if (tref x = taken(lowered(c), c)) return x;
 			}
 		// a quotient or a remainder, and a shift by an unsigned amount
 		if (k)
@@ -752,6 +767,19 @@ struct raiser {
 		if (!binary(u, tau::bf_sub) || !binary(arg(u, 0), tau::bf_xor))
 			return nullptr;
 		return arg(arg(u, 0), 0);
+	}
+
+	/// The dividend @p a of a quotient of the type @p t under the width rule,
+	/// which gives a quotient one bit more than its dividend: a constant that
+	/// fits is written at one bit less, or the text would read back wider.
+	static tref dividend(tref a, size_t t) {
+		const auto v = ts::value(a);
+		const size_t n = ts::width(t);
+		if (!v || n < 3) return a;
+		const std::string bits = v->getBitVectorValue(2);
+		if (bits.size() != n || bits[0] != bits[1]) return a;
+		return raw(tau::bf_cast, { ts::constant(make_bitvector_value(n - 1,
+			bits.substr(1), 2), int_type_id<node>(n - 1)) }, t, true);
 	}
 
 	/// `a / b`, `a % b` and `a >> k` from the bits @p u of their lowering,
@@ -774,7 +802,9 @@ struct raiser {
 		auto check = [&](tref a, tref b) -> tref {
 			if (!a || !b) return nullptr;
 			tref c = raw(nt, { a, b }, t, exact);
-			return codes(lower_int_symbol<node>(c), code) ? c : nullptr;
+			if (!codes(lowered(c), code)) return nullptr;
+			tref d = nt == tau::bf_div && exact ? dividend(a, t) : a;
+			return d == a ? c : raw(nt, { d, b }, t, exact);
 		};
 		if (nt == tau::bf_shr) {
 			if (!binary(arg(x, 0), tau::bf_xor)) return nullptr;
@@ -861,7 +891,11 @@ tref raise_bv_readings(tref fm) {
 			size_t own = type;
 			// under the width rule neg gives one bit more than its operand
 			if (o.value.ext) {
-				if (ts::is_op(a, tau::bf_cast) && ts::op_of(a).value.ext
+				// (the cast of the operand to that type may have lost its
+				// mark on the way: it keeps the value either way)
+				if (ts::is_op(a, tau::bf_cast)
+					&& is_int_type_family<node>(
+						ts::type_of(ts::op_of(a).first()))
 					&& ts::width(ts::type_of(ts::op_of(a).first())) + 1
 						== ts::width(type)) a = ts::op_of(a).first();
 				else own = int_type_id<node>(std::min<size_t>(

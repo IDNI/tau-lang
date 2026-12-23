@@ -165,7 +165,7 @@ add_multiline_repl_test(pwr_matrix-game_fallback_of_a_disjunct_keeps_an_untouche
 # 0); devel installed the whole update and dropped the running `o2 = o1'`,
 # which the revision by the right arm `G (o1 = 1)` keeps: one always with o2
 # in it, no disjunction of the update.
-set(_next_clause_spec "(always u[t] = i1[t]) && G(o2[t]:bv[1] = o1[t]:bv[1]') && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)")
+set(_next_clause_spec "(always u[t] = i1[t]) && G(o2[t]:bv[1] = o1[t]:bv[1]') && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1) && (o1[1]:bv[1] = 1)")
 set(_next_clause_left "(G(o1[t]:bv[1] = o1[t-1]:bv[1]) && F(o1[t]:bv[1] = 0))")
 set(_next_clause_right "G(o1[t]:bv[1] = 1)")
 set(_next_clause_kept "o1\\[1\\] := 1[\r\n][^~]*Updated specification \\([0-9]+ chars\\): always \\([^\n]*o2\\[t\\]:bv\\[1\\][^\n]*\\)[\r\n][^~]*o1\\[2\\] := 1[\r\n][^~]*o2\\[2\\] := 0[\r\n][^~]*o1\\[4\\] := 1[\r\n][^~]*o2\\[4\\] := 0[\r\n]")

@@ -90,10 +90,10 @@ add_raw_repl_test(error_quits-e_run_waiting_for_a_console_value
 
 # A command spans several lines under --error-quits too, in both frontends.
 add_raw_repl_test(error_quits-multi_line_command
-	"printf 'sat x = 0 &&\\n y = 0.\\n' | ${TAU_RUN} --error-quits 2>&1; echo exit=$?"
+	"printf 'sat ex x, y (x = 0 &&\\n y = 0).\\n' | ${TAU_RUN} --error-quits 2>&1; echo exit=$?"
 	"%1: T.*exit=0" FAIL_REGEX "Syntax Error")
 add_raw_repl_test(error_quits-multi_line_command_legacy
-	"printf 'sat x = 0 &&\\n y = 0.\\n' | ${TAU_RUN} -X --error-quits 2>&1; echo exit=$?"
+	"printf 'sat ex x, y (x = 0 &&\\n y = 0).\\n' | ${TAU_RUN} -X --error-quits 2>&1; echo exit=$?"
 	"%1: T.*exit=0" FAIL_REGEX "Syntax Error")
 
 # A command that a piped input leaves incomplete at its end is a syntax

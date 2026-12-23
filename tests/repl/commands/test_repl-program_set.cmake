@@ -317,12 +317,13 @@ add_raw_repl_test(program_set-trace_reading_flag_is_unknown
 program_set_verdict(copier_outside_zero_realizable
 	"realizable ${_copy} & ${_zero}'" T)
 
-# ltl and unrealizable_core read the compiled expression
+# ltl reads the compiled expression; the core names the values themselves
 add_repl_test(program_set-ltl_of_a_term
 	"ltl ${_copy} & ${_zero}'" "w_ps0_d_i1" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set-unrealizable_core_of_a_term
-	"unrealizable_core ${_copy} & ${_copy}'" "w_ps0_d_i1" NO_TRACE
-	FAIL_REGEX "^realizable" REQUIRES ltlsynt sbf)
+	"unrealizable_core ${_copy} & ${_copy}'"
+	"\\{ always o1\\[t\\]:sbf = i1\\[t\\]:sbf \\}:tau\n\\{ always o1\\[t\\]:sbf = i1\\[t\\]:sbf \\}:tau'" NO_TRACE
+	FAIL_REGEX "^realizable|w_ps" REQUIRES ltlsynt sbf)
 
 # A run of a term plays the compiled expression; the hidden streams are
 # solved and never printed. The input goes through printf in single quotes,
@@ -643,7 +644,7 @@ add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
 # (it names the variable), and gives no verdict.
 add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy_tau}'"
-	"[Vv]ariable|free"
+	"Boolean combination of tau constants \\(value=x\\)|[Vv]ariable|free"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|: [TF]\n|ssert|Segmentation|Aborted" REQUIRES sbf)
 # A literal that compares a stream with a constant of type tau, a
 # quotation inside the quotation, reads the constant as a closed value, as
@@ -1040,3 +1041,115 @@ add_repl_test(program_set-record_stream_under_a_semantic_operator
 	"${_ps_point} realizable -(o[0].a = 1)"
 	"%1: T\n" FAIL_REGEX "Incompatible type|Type inference failed" NO_TRACE
 	REQUIRES ltlsynt sbf)
+
+# Each operand of an intersection keeps its own start, also one whose
+# lookback stands in a definition it holds: the first operand asks o1 = 0 at
+# step 0, the third one 1 there. Without the third a program meets both.
+set(_ps_lookback_in_a_rule "{ G o1[t]:sbf = 0 }:tau & { q(x) := o2[t-1]:sbf = x. G q(0) }:tau")
+add_repl_test(program_set-lookback_in_a_definition_keeps_the_other_start
+	"sat (${_ps_lookback_in_a_rule} & { o1[0]:sbf = 1 }:tau) != 0"
+	"%1: F\n" FAIL_REGEX "%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-lookback_in_a_definition_meets_the_other
+	"sat (${_ps_lookback_in_a_rule}) != 0"
+	"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+	REQUIRES ltlsynt sbf)
+
+# An until, a since or a release beside an always statement is asked at one
+# step only, also when an operand reads back and the complement of the other
+# one writes its always part out: a set is equal to itself, spelled with the
+# read one step earlier, and solve gives it back. Each pair below is one set.
+set(_ps_beside_always "(always o1[t]:bv[1] = 0)")
+foreach(_case
+	"until|(o3[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)|((o3[t]:bv[1] = 1) || [t < 1]) U ((o2[t-1]:bv[1] = 1) && [t >= 1])"
+	"since|(o3[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)|o2[1]:bv[1] = 1"
+	"release|(o3[t]:bv[1] = 1) R (o2[t+1]:bv[1] = 1)|((o3[t-1]:bv[1] = 1) && [t >= 1]) R ((o2[t]:bv[1] = 1) || [t < 1])")
+	string(REGEX REPLACE "^([a-z]+)\\|.*" "\\1" _name "${_case}")
+	string(REGEX REPLACE "^[a-z]+\\|" "" _case "${_case}")
+	string(REPLACE "||" "@OR@" _case "${_case}")
+	string(REPLACE "|" ";" _pair "${_case}")
+	string(REPLACE "@OR@" "||" _pair "${_pair}")
+	list(GET _pair 0 _a)
+	list(GET _pair 1 _b)
+	add_repl_test(program_set-${_name}_beside_always_is_asked_once
+		"n { (${_a}) && ${_ps_beside_always} }:tau = { (${_b}) && ${_ps_beside_always} }:tau"
+		"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+	add_repl_test(program_set-solve_${_name}_beside_always
+		"solve x:tau = { (${_a}) && ${_ps_beside_always} }:tau"
+		"solution: {[^x]*x := {"
+		FAIL_REGEX "does not satisfy|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()
+
+# A since outside every other operator is asked at step 0 only, also in a
+# complement beside a constant that reads back: with o2 = 1 and o4 = 1 at step 0
+# it holds, so no program is outside of it, and with o4 = 0 there one is, where
+# o5 stays 0. Before, such a complement was refused, or asked at every step.
+set(_ps_since "((o2[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))")
+set(_ps_some_o5 "(sometimes o5[t]:bv[1] = 1)")
+set(_ps_reads_back "{ always ([t > 0] -> o6[t-1]:bv[1] = 0) }:tau")
+foreach(_case
+	"alone|{ ${_ps_since} }:tau' & { o4[0]:bv[1] = 1 }:tau & ${_ps_reads_back} = 0"
+	"beside_a_goal|{ ${_ps_since} && ${_ps_some_o5} }:tau' & { o4[0]:bv[1] = 1 && ${_ps_some_o5} }:tau & ${_ps_reads_back} = 0"
+	"or_a_goal|{ (${_ps_some_o5} @OR@ ${_ps_since}) && (o2[0]:bv[1] = 1) }:tau' & { o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 }:tau & ${_ps_reads_back} = 0"
+	"or_a_goal_broken|{ (${_ps_some_o5} @OR@ ${_ps_since}) && (o2[0]:bv[1] = 1) }:tau' & { o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 }:tau & ${_ps_reads_back} != 0")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	string(REPLACE "@OR@" "||" _question "${_question}")
+	add_repl_test(program_set-complement_of_a_since_${_name}
+		"sat ${_question}" "%1: T\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|refused" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()
+
+# Every statement of a constant is asked from step 0 on, whatever the one
+# beside it reads: `{ A && B }` is `{ A } & { B }`. A keeps o1 as it was at the
+# step before, B asks o3 = 1 at every step.
+set(_ps_keep "(always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
+set(_ps_keep_bare "(always o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_ps_one "(always o3[t]:bv[1] = 1)")
+# o1 is 0 at step 0 only, so neither `always o1 = 1` nor a later 0 holds
+set(_ps_once_0 "o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))")
+set(_ps_later_0 "(sometimes o1[t+1]:bv[1] = 0)")
+# an always over a past operator that reads no earlier step, met with a set that does
+set(_ps_always_since "(always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)))")
+set(_ps_back "(always ([t < 1] @OR@ o2[t-1]:bv[1] = 1))")
+foreach(_case
+	"below_its_conjunct|{ ${_ps_keep} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
+	"misses_step_0|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[0]:bv[1] = 0 }:tau != 0|F"
+	"misses_step_0_written_in_it|{ ${_ps_keep} && ${_ps_one} && (o3[0]:bv[1] = 0) }:tau != 0|F"
+	"misses_step_1|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[1]:bv[1] = 0 }:tau != 0|F"
+	"is_the_meet|{ ${_ps_keep} && ${_ps_one} }:tau = { ${_ps_one} }:tau & { ${_ps_keep} }:tau|T"
+	"is_not_its_conjunct|{ ${_ps_one} }:tau <= { ${_ps_keep} && ${_ps_one} }:tau|F"
+	"meets_no_complement|{ ${_ps_keep} && ${_ps_one} }:tau & { ${_ps_one} }:tau' = 0|T"
+	"in_one_always|{ always (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o3[t]:bv[1] = 1) }:tau <= { ${_ps_one} }:tau|T"
+	"uncovered_read|{ ${_ps_keep_bare} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
+	"uncovered_read_is_the_meet|{ ${_ps_keep_bare} && ${_ps_one} }:tau = { ${_ps_one} }:tau & { ${_ps_keep_bare} }:tau|T"
+	"on_an_input|{ ${_ps_keep} && (always o3[t]:bv[1] = i1[t]:bv[1]) }:tau <= { always o3[t]:bv[1] = i1[t]:bv[1] }:tau|T"
+	"sometimes|{ sometimes (([t > 0] && o1[t]:bv[1] != o1[t-1]:bv[1]) @OR@ o3[t]:bv[1] = 1) }:tau >= { o3[0]:bv[1] = 1 }:tau|T"
+	"sometimes_beside_a_past_read_ahead|{ (H (o4[t+2]:bv[1] = 1)) && (sometimes (o3[t]:bv[1] = 0 && ([t < 1] @OR@ o4[t-1]:bv[1] = 0))) && (always o4[t]:bv[1] = 1) }:tau != 0|T"
+	"equivalence_reads_ahead|{ ((always o1[t]:bv[1] = 1) <-> ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
+	"exclusive_or_reads_ahead|{ ((always o1[t]:bv[1] = 1) ^^ ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
+	"choice_reads_ahead|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
+	"choice_reads_ahead_negated|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : !${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
+	"always_a_since|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0) }:tau != 0|F"
+	"always_a_since_control|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[1]:bv[1] = 0) }:tau != 0|T"
+	"meet_of_a_since|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau != 0|T"
+	"meet_of_a_since_is_the_conjunction|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau = { ${_ps_always_since} && ${_ps_back} }:tau|T"
+	"meet_of_a_since_keeps_step_0|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau & { o4[0]:bv[1] = 0 }:tau = 0|T"
+	"meet_of_a_once|{ always O (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau != 0|T"
+	"meet_of_a_historically|{ always H (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau & { o4[1]:bv[1] = 0 }:tau = 0|T"
+	"meet_of_a_trigger|{ always ((o3[t]:bv[1] = 1) T (o4[t]:bv[1] = 1)) }:tau & { ${_ps_back} }:tau != 0|T"
+	"until|{ ${_ps_keep} && ((o3[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0) && (o4[0]:bv[1] = 0) }:tau = 0|T")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	list(GET _parts 2 _verdict)
+	string(REPLACE "@OR@" "||" _question "${_question}")
+	add_repl_test(program_set-statement_beside_a_read_back_${_name}
+		"sat ${_question}" "%1: ${_verdict}\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()

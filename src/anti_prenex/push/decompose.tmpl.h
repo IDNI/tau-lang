@@ -322,6 +322,10 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 		for (tref v : vs) {
 			const std::optional<pin<node>> p = cof_pin<node>(a, v);
 			if (!p) continue;
+			// The step guard, then the width guard (§3).
+			if (held_at_other_steps<node>(guarded, v)
+				&& witness_depends_on_step<node>(p->witness))
+					continue;
 			const width_guard<node> g(v, p->witness);
 			if (g.arithmetic
 				&& !g.admits(atoms_mentioning<node>(guarded, v), a))

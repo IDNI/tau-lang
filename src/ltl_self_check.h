@@ -596,6 +596,27 @@ tref first_violated_clause(tref spec, const trace<node>& tr,
 } // namespace self_check_detail
 
 /**
+ * @brief Open while a verdict is checked. The run of the check decides
+ * verdicts of its own, such as whether a value of type tau is 0, and a check
+ * of each of those would run a program that decides more of them: with a
+ * specification that compares its own `this` with 0 the checks never end.
+ * The verdicts asked inside a check are not checked.
+ */
+class self_check_scope {
+	static int& depth() {
+		static thread_local int d = 0;
+		return d;
+	}
+public:
+	self_check_scope() { ++depth(); }
+	~self_check_scope() { --depth(); }
+	self_check_scope(const self_check_scope&) = delete;
+	self_check_scope& operator=(const self_check_scope&) = delete;
+	/// Whether a check is under way.
+	static bool running() { return depth() != 0; }
+};
+
+/**
  * @brief Run the program `run` makes of @p program for at most @p steps
  * steps on generated inputs and read each top-level clause of @p fm on the
  * trace.
@@ -668,6 +689,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	using tau = tree<node>;
 	using namespace self_check_detail;
 	result<std::optional<self_check_finding>> r;
+	const self_check_scope checking;
 	const htref keep_fm = tau::geth(fm);
 	// What `run` reads: a spec, a formula, a term of type tau or a set of
 	// programs. A parsed spec comes as `start`, which holds the spec.
@@ -742,6 +764,18 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			return is_io_var<node>(n)
 				&& is_program_set_stream(get_var_name<node>(n));
 		}) != nullptr;
+	// Where a set reads `this`, its program quotes the specification it plays.
+	// The compiled one has no text to quote here, as `run` has it from the set
+	// it is given: the run would stop at its first step, which shows nothing
+	// against the verdict.
+	if (compiled_program_set && tau::get(written).find_top([](tref n) {
+		return is_io_var<node>(n) && get_var_name<node>(n) == "this"; }))
+	{
+		r.warning("the self-check did not run, so the verdict is not "
+			"checked: the set of programs reads `this`, and the program "
+			"of the verdict has no text of its own to give for it");
+		return r.with_value(std::nullopt);
+	}
 	auto interp = compiled_program_set
 		? api<node>::get_interpreter(fm, memory_only.options)
 		: api<node>::get_interpreter(run_spec, memory_only.options);
@@ -1147,12 +1181,14 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 }
 
 /// Whether a T of @p fm is checked (@ref checked_realizable_verdict): the
-/// check is on (`ltl-self-check-steps`), traces are infinite, and @p fm
-/// reads a stream, which a program runs.
+/// check is on (`ltl-self-check-steps`), traces are infinite, @p fm reads a
+/// stream, which a program runs, and no check is under way
+/// (@ref self_check_scope).
 template <NodeType node>
 bool self_check_applies(tref fm) {
 	using tau = tree<node>;
-	if (!fm || !ltl_self_check_steps() || ltl_finite_semantics())
+	if (!fm || !ltl_self_check_steps() || ltl_finite_semantics()
+		|| self_check_scope::running())
 		return false;
 	// a stream may also be read inside a definition
 	return tau::get(fm).find_top(is_child<node, tau::io_var>)
