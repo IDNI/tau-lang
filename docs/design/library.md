@@ -113,8 +113,6 @@ answers come from a language model outside.
 
 ## What is missing
 
-- Types are still shared by the process: a specification that is built types its streams
-  for the ones built after it, until `reset_definitions`.
 - A checkpoint lives in memory and cannot be written to a file.
 - A run that is revised often keeps replaced rules as alternatives that add nothing, so its
   specification grows (see [revision.md](revision.md)).
