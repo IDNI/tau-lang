@@ -2111,6 +2111,12 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		const size_t at = txt.find(':');
 		return at == std::string::npos ? std::string() : txt.substr(at);
 	};
+	// the read of a stream at @p step, as the parser reads it: a member of a
+	// tuple is a stream named "o.b", and its read is o[1].b, not o.b[1]
+	auto read_at = [](const std::string& name, const std::string& step) {
+		const size_t path = std::min(name.find('.'), name.size());
+		return name.substr(0, path) + "[" + step + "]" + name.substr(path);
+	};
 
 	// the width of a bitvector type ":bv[w]", 0 for any other type
 	auto bv_width = [](const std::string& type) -> int_t {
@@ -2131,8 +2137,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		trefs cases{ c };
 		for (tref v : fixed) {
 			const std::string type = type_of(v);
-			const std::string at = get_var_name<node>(v) + "["
-				+ std::to_string(get_io_time_point<node>(v)) + "]" + type;
+			const std::string at = read_at(get_var_name<node>(v),
+				std::to_string(get_io_time_point<node>(v))) + type;
 			trefs next;
 			for (int_t value = 0; value < (int_t(1) << bv_width(type));
 				++value)
@@ -2227,8 +2233,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			for (auto& [v, key] : fixed) {
 				const held& h = holds.at(key);
 				if (h.k <= j) { m[v] = h.var; continue; }
-				auto ahead = rr.merge_take(variable(h.name + "[t+"
-					+ std::to_string(h.k - j) + "]" + h.type));
+				auto ahead = rr.merge_take(variable(read_at(h.name, "t+"
+					+ std::to_string(h.k - j)) + h.type));
 				if (!ahead) return rr;
 				m[v] = *ahead;
 			}
@@ -2262,7 +2268,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		const std::string k = std::to_string(h.k);
 		const std::string hold_t = h.hold + "[t]" + h.type;
 		TAU_TRY(tref def, parse("G([t = " + k + "] -> " + hold_t + " = "
-			+ h.name + "[t]" + h.type + ") && G([t > " + k + "] -> "
+			+ read_at(h.name, "t") + h.type + ") && G([t > " + k + "] -> "
 			+ hold_t + " = " + h.hold + "[t-1]" + h.type + ")", tau::wff));
 		out = tau::build_wff_and(out, def);
 	}
