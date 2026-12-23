@@ -464,7 +464,7 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 
 	// Beside U, R, W or a past operator the engine does not start a
-	// negated sometimes with the always part (review c14-04): `sat` of the
+	// negated sometimes with the always part: `sat` of the
 	// first formula is F today, and a rewrite that guards `G o3` from step 2
 	// makes it T. Without such an operator the negated sometimes is an
 	// always statement and the rewrite stays.
@@ -850,7 +850,7 @@ TEST_SUITE("rewrite_explicit_time") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
 			"F ([t != 4] && o1[t-2] = 1)",
-			// review c14-05: the split fixed initializer, and a negated
+			// the split fixed initializer, and a negated
 			// until (its rewrite was a negated sometimes, which the second
 			// pass took into the always part)
 			"G (o2[0] = 0 && o2[t] = o2[t-1])",
@@ -900,7 +900,7 @@ TEST_SUITE("early_time_uncovered_reads_limits") {
 	}
 }
 
-// review c15-api-20: the warning was added by the string overload of
+// The warning was once added by the string overload of
 // get_interpreter only; a caller holding a tau_spec got none
 TEST_SUITE("early_time_api") {
 	TEST_CASE("get_interpreter from a tau_spec warns") {
