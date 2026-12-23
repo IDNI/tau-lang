@@ -3303,8 +3303,12 @@ tref streams_annotated_in(const std::string& source) {
 	tref all = nullptr;
 	for (tref v : tau::get(parsed.value()).select_all([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& t[0].child_is(tau::io_var) && t[0].get_ba_type()
+		if (!t.is(tau::bf) || !t.child_is(tau::variable)
+			|| !t[0].child_is(tau::io_var)) return false;
+		// before the inference a type stands beside the name as written
+		for (tref c : t[0].children())
+			if (tau::get(c).is(tau::typed)) return true;
+		return t[0].get_ba_type()
 			&& !is_untyped<node>(t[0].get_ba_type()); }))
 	{
 		tref eq = tau::build_bf_eq(v, v);
