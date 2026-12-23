@@ -875,6 +875,21 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
+	/// An always body of the specification as it was written.
+	struct written_rule {
+		htref body;
+		/// The outputs a later revision gave other rules: its conjuncts
+		/// about them no longer run.
+		std::set<std::string> replaced = {};
+	};
+	/// The rules of the running specification as written, its definitions
+	/// applied, for a revision rule by rule. original_spec holds the normal
+	/// form, which says the same and can define one output by another
+	/// one than the author did: `o1 = i2 && o2 = i2` is kept as
+	/// `o1 = o2 && o2 = i2`, and `o1 = 0 && o2 = (o2[t-1] | o1)` as
+	/// `o1 = 0 && o2 = o2[t-1]`. An output none of them speaks of has no
+	/// written rule.
+	std::vector<written_rule> rules_written_;
 };
 
 /// @brief Where a run is: what every step changes.
@@ -1132,6 +1147,8 @@ private:
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::part_goal_start_;
+	using run_revision<node>::rules_written_;
+	using typename run_revision<node>::written_rule;
 	using run_step<node>::formula_time_point;
 	using run_step<node>::announced_step_;
 	using run_step<node>::dropped_preferences_;
@@ -1859,6 +1876,10 @@ public:
 	/// @param normalized The specification the interpreter was made from.
 	/// @return true; the report names a stream that cannot be opened.
 	result<bool> keep_written_outputs(tref written, tref normalized);
+	/// @brief Keeps the always statements of @p applied, the specification
+	/// of the run with its definitions applied and not normalized, as its
+	/// rules as written (rules_written_).
+	void keep_written_rules(tref applied);
 
 private:
 	/// Prepare the execution state of one safety clause at step zero.
@@ -2057,6 +2078,9 @@ private:
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
 		std::vector<revised_part> revised;
+		/// Whether the plan was made part by part: `revised` then holds
+		/// every part that did not stay as it was.
+		bool by_parts = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2089,6 +2113,13 @@ private:
 	/// @return The streams, or the report of the first that fails.
 	result<candidate_streams> open_candidate_streams(const trefs& fms);
 	/// @brief The plan made of @p cs and the other parts of an update.
+	/// @brief The rules as written that still run, with the values of the
+	/// constants and of the steps the run played in place; nullptr when
+	/// there are none.
+	tref rules_as_written() const;
+	/// @brief Brings rules_written_ up to date with @p plan, before it is
+	/// committed.
+	void revise_written_rules(const update_plan& plan);
 	/// @brief What the update of @p plan costs, for the lines under
 	/// "Updated specification": the steps at which old rules give way to
 	/// the new one, the outputs without a rule there, and the outputs whose

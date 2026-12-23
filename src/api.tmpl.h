@@ -4890,6 +4890,10 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 		return failed;
 	}
 	r.append(std::move(kept).report());
+	// The rules as written, for a revision rule by rule: a specification
+	// whose definitions cannot be applied did not get here.
+	if (auto applied = nso_rr_apply<node>(nso_rr); applied.has_value())
+		r.value().keep_written_rules(applied.value());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);

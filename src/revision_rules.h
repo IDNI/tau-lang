@@ -293,22 +293,30 @@ struct rule_revision {
  * own rule: neither is o2 left free, nor does it keep the value it would have
  * had without the update.
  * @tparam node Tree node type.
- * @param body The running always body.
+ * @param body The running always body, in its normal form.
  * @param update The always body of the update, on the clock of the run.
  * @param start The step the update takes effect at.
- * @return The revision; its body is null when the running body or the update
- * is not of this form, or the update binds an output to later or fixed steps.
+ * @param written The running rules as written, maybe with those of other
+ * outputs. Which output is defined from which is read there: a normal form
+ * can define one by another one than the author did.
+ * @return The revision; its body is null when the written rules or the update
+ * are not of this form, the written rules are not shown to say what @p body
+ * does, or a rule or the update reads a later step or a fixed one to come.
  */
 template <NodeType node>
 result<rule_revision> revise_rule_by_rule(tref body, tref update,
-	const int_t start)
+	const int_t start, tref written)
 {
 	using tau = tree<node>;
 	result<rule_revision> r;
 	const rule_revision none;
+	if (!written) return r.with_value(none);
 	rule_revision done;
 	const std::set<int_t> stretches = constraint_stretches<node>(
-		trefs{ body, update }, start);
+		trefs{ body, update, written }, start);
+	auto implies = [](tref a, tref b) {
+		auto i = is_nso_impl<node>(a, b);
+		return i.has_value() && i.value(); };
 	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
 		build_wff_and<node>(body, update)));
 	auto reads_ahead = [&](tref fm) {
@@ -326,7 +334,20 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 		tref in_stretch = stretches.size() == 1 ? tau::_T()
 			: steps_condition<node>(tv, *it,
 				next == stretches.end() ? nullptr : &*next);
-		tref phi = body_in_stretch<node>(body, *it, start);
+		tref played = body_in_stretch<node>(body, *it, start);
+		std::set<std::string> of_part;
+		for (tref o : pwr_step_outputs<node>(played))
+			of_part.insert(get_var_name<node>(o));
+		trefs as_written;
+		for (tref c : get_cnf_wff_clauses<node>(
+			body_in_stretch<node>(written, *it, start)))
+				if (std::ranges::any_of(pwr_step_outputs<node>(c),
+					[&](tref o) { return of_part.contains(
+						get_var_name<node>(o)); }))
+							as_written.push_back(c);
+		tref phi = build_wff_and<node>(as_written);
+		if (!implies(phi, played) || !implies(played, phi))
+			return r.with_value(none);
 		tref psi = body_in_stretch<node>(update, *it, start);
 		if (reads_ahead(phi) || reads_ahead(psi)) return r.with_value(none);
 		if (tau::get(psi).equals_F()) return r.with_value(none);
