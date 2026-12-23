@@ -333,6 +333,32 @@ add_repl_test(fixpoint_route-pairs_of_goals_beside_a_lost_part
 	"realizable ${_three_pairs} && ((always sometimes i4[t]:bv[1] = 1) <-> (sometimes always o4[t]:bv[1] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]4[^0-9].*: F" TIMEOUT 60)
 
+# The game of six fairness pairs, one output at a time, is large, and ltlsynt has
+# it at once. It is asked beside the route, and the verdict is its own: each output
+# has its turn. In the second the first request may never be granted while it
+# stands, and the environment holds it. No self-check, which plays the large game.
+set(_six_pairs "((always sometimes i1[t]:bv[1] = 1) -> (always sometimes o1[t]:bv[1] = 1))")
+set(_requests "(always (i1[t]:bv[1] = 1 -> !(o1[t]:bv[1] = 1))) && (always (i1[t]:bv[1] = 1 -> (sometimes o1[t]:bv[1] = 1)))")
+foreach(_k RANGE 2 8)
+	set(_alone "")
+	math(EXPR _below "${_k} - 1")
+	foreach(_m RANGE 1 ${_below})
+		string(APPEND _alone " && (always !(o${_k}[t]:bv[1] = 1 && o${_m}[t]:bv[1] = 1))")
+	endforeach()
+	string(APPEND _requests " && (always (i${_k}[t]:bv[1] = 1 -> (sometimes o${_k}[t]:bv[1] = 1)))${_alone}")
+	if(_k LESS 7)
+		string(APPEND _six_pairs " && ((always sometimes i${_k}[t]:bv[1] = 1) -> (always sometimes o${_k}[t]:bv[1] = 1))${_alone}")
+	endif()
+endforeach()
+add_repl_test(fixpoint_route-ltlsynt_beside_a_large_game
+	"realizable ${_six_pairs}"
+	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: T"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
+add_repl_test(fixpoint_route-ltlsynt_beside_a_large_lost_game
+	"realizable ${_requests}"
+	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: F"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
+
 # The program of a formula nested deep meets a stronger formula. It is the same
 # one twice in a session, with other work between, and in another process.
 set(_deep "((i1[t]:bv[1] = 1) S ((((o2[t]:bv[1] = 1 && o1[t]:bv[1] = 1) R (historically o2[t]:bv[1] = 1)) S ((i1[t]:bv[1] = 1) W (historically o2[t]:bv[1] = 1))) S (((o2[t]:bv[1] = 1 -> i1[t]:bv[1] = 1) R ((i1[t]:bv[1] = 1) W (o2[t]:bv[1] = 1))) U (historically ((o2[t]:bv[1] = 1) W (o1[t]:bv[1] = 1)))))) W (historically ((!(sometimes (!(i1[t]:bv[1] = 1)))) W (sometimes (historically o2[t]:bv[1] = 1))))")

@@ -1463,6 +1463,49 @@ bool past_testers_predict_inputs(tref fm) {
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 }
 
+/** @internal @copydoc ltlsynt_verdict_beside @endinternal */
+template <NodeType node>
+std::optional<bool> ltlsynt_verdict_beside(tref fm,
+	const std::function<bool(const std::function<bool()>&)>& meanwhile)
+{
+	using tau = tree<node>;
+	if (ltl_finite_decision) return std::nullopt;
+	// what no exact abstraction reads (independent_atom_stream), before
+	// one is built
+	const trefs streams = tau::get(fm).select_top(
+		is_child<node, tau::io_var>);
+	if (streams.empty() || !std::ranges::all_of(streams, [](tref v) {
+		return !is_io_initial<node>(v) && get_io_var_shift<node>(v) == 0; }))
+			return std::nullopt;
+	if (!ltlsynt_available()) return std::nullopt;
+	// The settings of the abstraction end here: the work beside ltlsynt has
+	// its own.
+	const auto exact = [&]() -> std::optional<ltl_aba_solution<node>> {
+		ltl_verdict_scope verdict_scope;
+		ltl_undecided_checks_scope undecided_checks;
+		const ltl_decided_formula<node> decided(fm, 0);
+		if (past_testers_predict_inputs<node>(decided.fm))
+			return std::nullopt;
+		// what fails here says nothing about the formula: the caller goes
+		// on without ltlsynt
+		auto abstraction = abstract_ltl_aba<node>(decided.fm);
+		if (!abstraction.has_value() || abstraction.value().solved)
+			return std::nullopt;
+		result<bool> checks;
+		if (!abstraction_is_exact<node>(abstraction.value().shape(), checks)
+			// a loss would then be no proof
+			|| ltl_verdict_unknown_cause()) return std::nullopt;
+		return abstraction.value().shape();
+	}();
+	if (!exact) return std::nullopt;
+	LOG_DEBUG << "The propositions are independent: ltlsynt is asked for the "
+		"verdict beside the direct fixpoint route";
+	const auto verdict = realizability(exact->skeleton, exact->input_props,
+		exact->output_props, ltlsynt_options(exact->input_props), meanwhile);
+	if (!verdict.has_value()) return std::nullopt;
+	return verdict.value();
+}
+
 // The reads of @p fm of an output at a fixed step before step 0, each as an
 // uninterpreted constant of its type, one per stream and step. A formula
 // command refuses such a read; it is in the text of a Tau constant, as in an

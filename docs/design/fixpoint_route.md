@@ -14,7 +14,8 @@ synthesis tool, and hands it to the data game:
 realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))    T
 ```
 
-No external program runs, and `tau` needs no `ltlsynt` for the formulas it takes.
+`tau` needs no `ltlsynt` for the formulas it takes. For a verdict whose game is large
+it may start one beside the route (below), and goes on without it where there is none.
 It takes all temporal operators, future and past, nested in any way, over infinite
 and over finite traces.
 
@@ -75,6 +76,27 @@ a process, is not there on every platform (WebAssembly has none), and was found 
 give wrong verdicts on some formulas. The first version took only such shapes. It
 turned out that the same construction, with flags, covers every formula, so there is
 no list of shapes any more, and none that a user would have to know.
+
+**A second way to a verdict, beside the first.** Neither way is always the faster one.
+For n fairness pairs `(G F i_k) -> (G F o_k)`, one output at a time, the game grows fast
+and `ltlsynt` answers at once; for n requests of which none may be granted without
+need, `ltlsynt` is the slow one. Over 235 formulas (17 families of growing size and 150
+random ones, 3 s each) the reduction alone took 73 s and left 19 open, `ltlsynt` alone
+89 s and 7. No count of operators tells the two kinds apart: the best one took 43 s. So
+the route starts alone, and most formulas are done within its first work. After that
+`ltlsynt` runs beside it, and the first answer counts: 32 s and 3 left open, where
+knowing the faster one beforehand would take 29 s. (The times of the two were
+measured, the time of the pair computed from them.)
+
+No thread is needed. The engine keeps its tables without locks, but `ltlsynt` is a
+process, and Tau would only wait for it: the route uses that time
+(`spawn_options::meanwhile`), and asks now and then whether the answer is there.
+
+`ltlsynt` is asked only where its word is the verdict: over independent propositions
+(`abstraction_is_exact`). Everywhere else a data game would follow, which is what the
+route plays already, without the detour. It is not asked for a program: that comes from
+the route, so that it is the same one on every machine. Both ways are exact, so which
+one is first changes the time only.
 
 **Verdict and program come from the same game.** Before, an `always`/`sometimes`
 clause was decided by one search for the invariant and another for a *deadline*, a
@@ -143,8 +165,11 @@ route again for each.
   the value is known (`instance`, `last_fixed`).
 - `gen` needs a finite machine. A stretch that repeats has none, so the finished game
   gets a vertex for each of its steps there (`step_by_step`).
-- Every loop that can be long calls `tick`, for the limits of the user and for the
-  count of work. Work that is not counted breaks the shares above.
+- Every loop that can be long calls `tick`, for the limits of the user, for the
+  count of work and for the question whether `ltlsynt` has answered. Work that is not
+  counted breaks the shares above.
+- What is asked beside the route has to decide the same question. An answer that is
+  only a bound (a loss on an abstraction that is not exact) is none.
 
 ## What is missing
 
@@ -162,7 +187,8 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
   strategy).
 
 For very deep nestings (eleven temporal operators and more, most of them untils in
-untils) `ltlsynt` can still be faster: it makes one small automaton of the whole
+untils) `ltlsynt` can still be faster, and is not asked where the comparisons depend on
+each other: it makes one small automaton of the whole
 formula and reduces it as it goes, while the reduction follows the formula and
 merges at the end. Merging earlier was measured and saves about a fifth of the time
 there, which was not enough to pay for it.
@@ -175,6 +201,8 @@ there, which was not enough to pay for it.
 - `tests/unit/test_fixpoint_route.cpp`, `tests/integration/test_integration-fixpoint_route.cpp`,
   `test_repl-fixpoint_route.cmake`: verdicts, programs, constants, far steps.
 - `tests/temporal_oracle/`: verdicts from a solver that shares no code with it.
+- `ltl_route_verdict_work = 1` starts `ltlsynt` at once in a test, so that both ways
+  meet small formulas too.
 - Against `ltlsynt`: while it was built, more than 100,000 random formulas were
   decided both ways. The one difference was a wrong verdict of `ltlsynt`, which is
   now patch `0005` of `scripts/dep/common/spot/patches`.

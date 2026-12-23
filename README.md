@@ -1407,9 +1407,9 @@ The verdict never depends on the bound.
 
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `run` and `tau gen` first
 take the **direct fixpoint route**: Tau builds the game between the system and its
-inputs from the formula itself and solves it on the data by fixpoints. No
-external program runs, so these commands need no `ltlsynt` for the formulas
-the route takes. It is on by default and needs no setting. A `run` of plain
+inputs from the formula itself and solves it on the data by fixpoints. These
+commands need no `ltlsynt` for the formulas the route takes. It is on by default
+and needs no setting. A `run` of plain
 `always` statements has no goal to reach and is solved step by step, without a
 game.
 
@@ -1456,6 +1456,21 @@ system, the step at which the trace ends.
 The parts of a formula that share no output are decided as games of their own
 (over infinite traces). A run plays them so when `ltl-compositional` is on, or
 when the formula reads more than 8 stream positions.
+
+The game of some formulas is large, although `ltlsynt` has them at once, and for
+others it is the other way round. Nobody has to know which. Where a verdict over
+infinite traces needs more than a first small amount of work, each comparison
+tests one stream of its own against a constant, at the current step, and
+`ltlsynt` is there, Tau starts it beside the route, and the first answer counts:
+
+```
+# if a request recurs, its grant recurs, one grant at a time. For six of them the
+# game takes seconds, ltlsynt a fraction of one
+realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:bv[1] = 1)) -> (G F (o2[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
+```
+
+Both decide the same question, so only the time changes. A program for `run` or
+`gen` always comes from the route, and is the same one every time.
 
 The size of the game follows the formula, and deciding a temporal formula is
 hard in the worst case. Where the game of a formula nested deep grows large,
@@ -1846,7 +1861,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: by the Tau fixpoints, the game deciding only what they leave open; `game`: by the game, as every other temporal formula, the fixpoints deciding only what it leaves open and a formula without streams (needs ltlsynt; without it the fixpoints decide). Any other word is an error. |
-| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Direct fixpoint route](#direct-fixpoint-route)). |
+| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Direct fixpoint route](#direct-fixpoint-route)). |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 0 | No effect: the cmake build of `tau compile` has no timeout of its own; only the `time-limit` or `memory-limit` of the command stops it. On Linux and macOS the whole build is stopped then. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
 
@@ -7131,7 +7146,8 @@ Tau fixpoints, or by the game, as every other temporal formula, the fixpoints de
 open and a formula without streams. `fixpoints` by default. The same option is
 `--ltl-safety-route` and `TAU_LTL_SAFETY_ROUTE`.
 * `ltl-fixpoint-route`: whether a temporal formula is decided and run by the
-game of its direct fixpoint reduction where it has one, without `ltlsynt`.
+game of its direct fixpoint reduction where it has one, without needing
+`ltlsynt`.
 On by default (see [Direct fixpoint route](#direct-fixpoint-route)). The same
 option is `--ltl-fixpoint-route` and `TAU_LTL_FIXPOINT_ROUTE`.
 
