@@ -1957,14 +1957,18 @@ add_multiline_repl_test(revision_pointwise-two_steps_beside_a_counter_with_a_bou
 	REQUIRES bv)
 # A rule that can be split keeps its other half too, where the update overrules the
 # rule of o5: o7 follows i2 = 0 0 1 1 a step later, o5 stays 0. Under a condition
-# (i9 is 1), and with a local value, however its equations are written.
+# (i9 is 1), and with a local value, in whatever order its equations stand.
 set(_x_is "x:bv[1] = i2[t]:bv[1]")
 set(_i2_only "0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1")
 foreach(_case
 	"under_a_condition|G (i9[t]:bv[1] = 1 -> (${_o5_o7}))|0\\n1\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nF\\n1\\n1"
 	"with_a_local_value|G (ex x (${_x_is} && o5[t]:bv[1] = x && o7[t+1]:bv[1] = x))|${_i2_only}"
+	"with_a_local_value_the_later_use_first|G (ex x (${_x_is} && o7[t+1]:bv[1] = x && o5[t]:bv[1] = x))|${_i2_only}"
 	"with_a_local_value_after_its_use|G (ex x (o5[t]:bv[1] = x && ${_x_is} && o7[t+1]:bv[1] = x))|${_i2_only}"
+	"with_a_local_value_after_its_later_use|G (ex x (o7[t+1]:bv[1] = x && ${_x_is} && o5[t]:bv[1] = x))|${_i2_only}"
 	"with_a_local_value_last|G (ex x (o7[t+1]:bv[1] = x && o5[t]:bv[1] = x && ${_x_is}))|${_i2_only}"
+	"with_a_local_value_last_the_later_use_second|G (ex x (o5[t]:bv[1] = x && o7[t+1]:bv[1] = x && ${_x_is}))|${_i2_only}"
+	"with_a_local_value_given_the_other_way_round|G (ex x (x = o5[t]:bv[1] && x = o7[t+1]:bv[1] && i2[t]:bv[1] = x))|${_i2_only}"
 	"with_two_local_values|G (ex x ex y (${_x_is} && y:bv[1] = i2[t]:bv[1] && o5[t]:bv[1] = x && o7[t+1]:bv[1] = y))|${_i2_only}"
 	"with_a_local_value_of_one_rule|G (ex x (o5[t]:bv[1] = i2[t]:bv[1] && x:bv[1] != i2[t]:bv[1] && o7[t+1]:bv[1] != x))|${_i2_only}")
 	string(REPLACE "|" ";" _case "${_case}")
@@ -1977,6 +1981,13 @@ foreach(_case
 		FAIL_REGEX "o7\\[[34]\\] := 0|o5\\[[0-4]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+# The same where the declaration says which stream is the input and the name says the
+# opposite: the input is `open`, the outputs are `idle` and `late`.
+add_multiline_repl_test(revision_pointwise-split_rule_with_a_local_value_of_declared_streams
+	"idle\\[2\\] := 0\n.*late\\[3\\] := 1\n.*late\\[4\\] := 1\n"
+	STDIN "open : bv[1] := in console\\nidle : bv[1] := out console\\nlate : bv[1] := out console\\nrun 5 steps ${_u_takes} && G (ex x (idle[t] = x && x = open[t] && late[t+1] = x))\\nG ([t > 0] -> idle[t] = idle[t-1])\\n${_i2_only}\\nq\\nq\\n"
+	FAIL_REGEX "late\\[[34]\\] := 0|idle\\[[0-4]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # A constant reads the condition over two rules as the condition over each: the read
 # of o1 before step 0 says nothing, and the rule of o2 beside it is asked.
 set(_o3_then "o3[t]:bv[1] = 1 ->")

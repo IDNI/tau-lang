@@ -4535,9 +4535,10 @@ static tref all_of_them(const trefs& fs) {
 // its quantifier: `ex x (o1[t] = x && x = i1[t] && o2[t+1] = x)` as `o1[t] = i1[t] &&
 // o2[t+1] = i1[t]`. Of several equations the one that reads no output counts,
 // then one that reads no later step: with x = o1[t] the two rules would be
-// joined by o1. The equation stays, as `c = c`, where c looks back or reads a
-// fixed step, which a start may not have. @p f itself where there is nothing to
-// write.
+// joined by o1. The streams of a specification that is being read do not carry
+// their directions yet, so these are taken from the declarations and the names.
+// The equation stays, as `c = c`, where c looks back or reads a fixed step, which
+// a start may not have. @p f itself where there is nothing to write.
 template <NodeType node>
 static tref local_values_written(tref f) {
 	using tau = tree<node>;
@@ -4556,6 +4557,7 @@ static tref local_values_written(tref f) {
 	trefs beside, of_x;
 	for (tref c : get_cnf_wff_clauses<node>(scope))
 		(contains<node>(c, x) ? of_x : beside).push_back(c);
+	const auto& declared = *definitions<node>::instance().get_io_context();
 	// how well the conjunct @p c gives x, 3 for not at all
 	auto gives = [&](tref c) {
 		const auto& eq = tau::get(c)[0];
@@ -4566,7 +4568,8 @@ static tref local_values_written(tref f) {
 			if (!tau::subtree_equals(tau::get(v).first(), x)
 				|| contains<node>(value, x)) continue;
 			if (max_forward_offset<node>(value) > 0) return 2;
-			return tau::get(value).find_top([](tref n) {
+			tref directed = resolve_io_vars<node>(declared, value);
+			return tau::get(directed).find_top([](tref n) {
 				return is_child<node, tau::io_var>(n)
 					&& tau::get(n).is_output_variable(); }) ? 1 : 0;
 		}

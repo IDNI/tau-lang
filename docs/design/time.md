@@ -126,8 +126,11 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
   over several rules. A local value is written where it is used first
   (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1] = x)` is two rules,
-  however the equations are ordered. A rule beside an operator in one `always` is a
-  statement of its own (`rules_beside_operators`). What cannot be split, such as
+  however the equations are ordered. The input gives the value: with `x = a[t]` the rule
+  of b would be `b[t+1] = a[t]` and follow an a that an update overrules. Which stream is
+  an input is asked of its declaration, then of its name, since a specification is split
+  while it is read, before its streams carry their directions. A rule beside an operator
+  in one `always` is a statement of its own (`rules_beside_operators`). What cannot be split, such as
   `i[t] = 1 <-> (a[t] = 0 && b[t+1] = 0)`, one term over both outputs, or a disjunction
   whose two sides both read ahead, stays one rule with its delay. It speaks of a step
   already played when it is asked, so it can give way there after an update that said
