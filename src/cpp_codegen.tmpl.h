@@ -371,7 +371,7 @@ atom_field_info classify_atom_field(
 
 // Snapshot the emitting process's full ba-type registry, in id order, as
 // replayable recipes: a reserved builder, a pack family (+param), or a bare
-// syntactic type tree. The emitted main replays every entry and asserts its
+// syntactic type tree. The program replays every entry and checks its
 // id, so each numeric type id baked anywhere in the desc resolves to the
 // same type in the artifact -- static initialization registers types before
 // main in both processes, in an order neither controls, and only a full
@@ -967,7 +967,7 @@ result<program_desc> build_program_desc(
 
 	// The emitted artifact needs a ground tref for every input guard atom
 	// (table_step_provider's evaluate_atom) and every witness_template output
-	// atom (emit_main's per-edge templates array looks each one up by prop) --
+	// atom (an edge of emit_main's program names each by its place) --
 	// collect whichever the data gate above skipped. Carrier-typed atoms
 	// included: build_atom_term_expr's is_one/is_zero path covers a carrier
 	// whose owner spells no constants of its own (an undecided constant is an

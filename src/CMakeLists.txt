@@ -181,8 +181,9 @@ if(TAU_PACK_LAYERED)
 		-ffunction-sections -fdata-sections)
 	target_link_options(${TAU_STATIC_LIB_NAME} INTERFACE -Wl,--gc-sections)
 endif()
-# The shards of a layered build start with the same headers, precompiled once
-# (src/pack_pch.h); the other sources of the library do not include them.
+# The shards of a layered build, tau_options.cpp and program_main.cpp start with
+# the same headers, precompiled once (src/pack_pch.h); the other sources of the
+# library do not include them.
 if(TAU_PACK_LAYERED AND TAU_PACK_PCH)
 	target_precompile_headers(${TAU_STATIC_LIB_NAME} PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}/pack_pch.h")

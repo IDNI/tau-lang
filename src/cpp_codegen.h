@@ -112,7 +112,7 @@ struct atom_desc {
  * @brief One entry of the emitting process's ba-type registry snapshot, in
  * id order.
  *
- * The emitted main replays every entry through its recipe and asserts
+ * The program replays every entry through its recipe and checks
  * the resulting id, so each baked numeric type id in the artifact resolves
  * to the same type it named at emission -- regardless of what either
  * process's static initialization registered first.

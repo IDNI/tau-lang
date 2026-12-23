@@ -562,9 +562,6 @@ TAU_TEST_PACK_INST(6, idni::diagnostics::result<void> qlt_bind_options<test_node
 TAU_TEST_PACK_INST(1, std::optional<qlt_rational> qlt_pick_witness<test_node_t >(qlt const&))
 #endif
 
-#if defined(TAU_PACK_HAS_BA_SBF)
-#endif
-
 #if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
 TAU_TEST_PACK_INST(2, bool is<node<bv, sbf_ba, Bool>, (tau_parser_nonterminals::nonterminal)245>(tref))
 TAU_TEST_PACK_INST(1, bool is<node<bv, sbf_ba, Bool>, (tau_parser_nonterminals::nonterminal)246>(tref))

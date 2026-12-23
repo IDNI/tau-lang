@@ -1,11 +1,17 @@
 # `tau compile` against `tau <spec.tau>`, over the same input: the program of a
-# spec and the interpreter print the same outputs, and each line of EXPECT.
+# spec and the interpreter ask for the same inputs, print the same outputs in
+# the same order, write the same file and end with the same exit code, and the
+# program prints each line of EXPECT.
 # Usage: cmake -DTAU=<tau> -DSPEC=<specification> -DTMP=<scratch>
 #               -DEXE_SUFFIX=<.exe|> [-DINPUT=<line~line...>] [-DEXPECT=<line~line...>]
+#               [-DDATA=<line~line...>] [-DKIND=TABLE|SOLVING]
 #               -P check_compile_same.cmake
 # INPUT holds the values the console streams read, in the order run asks for
-# them; a spec without inputs runs three steps. A `~` parts the lines, since
-# CMake's `;` and an interval's bracket both mean something in a list.
+# them; a spec without inputs runs three steps. DATA is the content of the file
+# data.in, which the spec may read; what it writes to data.out is compared.
+# KIND is the program expected: the table of a machine, or one that solves each
+# step. A `~` parts the lines, since CMake's `;` and an interval's bracket both
+# mean something in a list.
 if(NOT TAU OR NOT SPEC OR NOT TMP)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DSPEC=<specification> "
 		"-DTMP=<scratch> -DEXE_SUFFIX=<.exe|> -P check_compile_same.cmake")
@@ -22,6 +28,10 @@ if(DEFINED INPUT AND NOT INPUT STREQUAL "")
 else()
 	file(WRITE "${TMP}/in" "\n\nq\n")
 endif()
+if(DEFINED DATA AND NOT DATA STREQUAL "")
+	string(REPLACE "~" "\n" _data "${DATA}")
+	file(WRITE "${TMP}/data.in" "${_data}\n")
+endif()
 
 execute_process(COMMAND "${TAU}" compile "${TMP}/spec.tau" -o "${_exe}"
 	RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
@@ -29,44 +39,76 @@ if(NOT _rc STREQUAL "0" OR NOT EXISTS "${_exe}")
 	message("${_out}${_err}")
 	message(FATAL_ERROR "FAIL: tau compile exited ${_rc}")
 endif()
+if(DEFINED KIND AND NOT KIND STREQUAL "")
+	set(_call_TABLE "program::run_table(")
+	set(_call_SOLVING "program::run_spec(")
+	file(READ "${TMP}/spec.tau.build/main.cpp" _main)
+	string(FIND "${_main}" "${_call_${KIND}}" _at)
+	if(NOT DEFINED _call_${KIND} OR _at EQUAL -1)
+		message("${_out}${_err}")
+		message(FATAL_ERROR "FAIL: the program is not of the kind ${KIND}")
+	endif()
+endif()
 
-# The lines `name[t] := value` of an output stream, one per line.
-function(outputs_of raw out_var)
+# The parts of a text that match, one per line; brackets are written < and >,
+# since a bracket keeps a CMake list from being taken apart.
+function(matches_of raw regex out_var)
 	string(ASCII 27 _esc)
 	string(REGEX REPLACE "${_esc}\\[[0-9;]*m" "" _text "\n${raw}")
 	string(REPLACE "\r" "" _text "${_text}")
 	string(REPLACE ";" "<semicolon>" _text "${_text}")
 	string(REPLACE "[" "<" _text "${_text}")
 	string(REPLACE "]" ">" _text "${_text}")
-	# a prompt for an input may stand before an output on its line
-	string(REGEX MATCHALL "[ou][A-Za-z0-9_.]*<[0-9]+> +:= [^\n]*" _lines "${_text}")
+	string(REGEX MATCHALL "${regex}" _lines "${_text}")
 	list(JOIN _lines "\n" _lines)
 	set(${out_var} "${_lines}\n" PARENT_SCOPE)
 endfunction()
+# every line that names a stream and a step, whatever the stream is called: a
+# prompt, an output after it, and one that should not be shown at all
+set(_step_lines "[^\n]*<[0-9]+> +:=[^\n]*")
+# an output, which may stand after a prompt on its line
+set(_outputs "[ou][A-Za-z0-9_.]*<[0-9]+> +:= [^\n]*")
 
-execute_process(COMMAND "${_exe}" INPUT_FILE "${TMP}/in"
-	RESULT_VARIABLE _prc OUTPUT_VARIABLE _pout ERROR_VARIABLE _perr TIMEOUT 120)
-execute_process(COMMAND "${TAU}" "${TMP}/spec.tau" INPUT_FILE "${TMP}/in"
-	RESULT_VARIABLE _rrc OUTPUT_VARIABLE _rout ERROR_VARIABLE _rerr TIMEOUT 120)
-outputs_of("${_pout}" _program)
-outputs_of("${_rout}" _run)
+# Runs a program over the input; sets _<who>_rc, _<who>_err, _<who> (its step
+# lines) and _<who>_file (what it wrote to data.out).
+macro(run_over_input who)
+	file(REMOVE "${TMP}/data.out")
+	execute_process(COMMAND ${ARGN} INPUT_FILE "${TMP}/in"
+		WORKING_DIRECTORY "${TMP}" RESULT_VARIABLE _${who}_rc
+		OUTPUT_VARIABLE _${who}_out ERROR_VARIABLE _${who}_err TIMEOUT 120)
+	matches_of("${_${who}_out}" "${_step_lines}" _${who})
+	set(_${who}_file "")
+	if(EXISTS "${TMP}/data.out")
+		file(READ "${TMP}/data.out" _${who}_file)
+	endif()
+endmacro()
+run_over_input(program "${_exe}")
+run_over_input(run "${TAU}" "${TMP}/spec.tau")
 
-if(NOT _program STREQUAL _run OR _program STREQUAL "\n" OR NOT _prc STREQUAL _rrc)
-	message("program (exit ${_prc}):\n${_program}${_perr}")
-	message("run (exit ${_rrc}):\n${_run}${_rerr}")
+# a result that is no number is a timeout or a signal
+if(NOT _program STREQUAL _run OR NOT _program_rc STREQUAL _run_rc
+		OR NOT _program_file STREQUAL _run_file
+		OR NOT _program_rc MATCHES "^[0-9]+$"
+		OR "${_program}${_program_file}" STREQUAL "\n")
+	message("program (exit ${_program_rc}):\n${_program}${_program_file}${_program_err}")
+	message("run (exit ${_run_rc}):\n${_run}${_run_file}${_run_err}")
 	message(FATAL_ERROR "FAIL: the program and run differ or print no output")
 endif()
 if(DEFINED EXPECT AND NOT EXPECT STREQUAL "")
-	string(REPLACE "~" "\n" _expect "${EXPECT}")
-	outputs_of("${_expect}" _expect)
-	string(REPLACE "\n" ";" _expect "${_expect}")
+	matches_of("${_program_out}" "${_outputs}" _program_outputs)
+	string(REPLACE "~" ";" _expect "${EXPECT}")
+	string(REPLACE "[" "<" _expect "${_expect}")
+	string(REPLACE "]" ">" _expect "${_expect}")
 	foreach(_line IN LISTS _expect)
-		string(FIND "\n${_program}" "\n${_line}\n" _at)
-		if(NOT _line STREQUAL "" AND _at EQUAL -1)
-			message("program:\n${_program}")
+		if(NOT _line MATCHES "^${_outputs}$")
+			message(FATAL_ERROR "FAIL: EXPECT holds no output: ${_line}")
+		endif()
+		string(FIND "\n${_program_outputs}" "\n${_line}\n" _at)
+		if(_at EQUAL -1)
+			message("program:\n${_program_outputs}")
 			message(FATAL_ERROR "FAIL: no output ${_line}")
 		endif()
 	endforeach()
 endif()
-message("SAME: ${_program}")
+message("SAME: ${_program}${_program_file}")
 file(REMOVE_RECURSE "${TMP}")

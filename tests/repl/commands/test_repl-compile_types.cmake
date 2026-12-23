@@ -2,6 +2,8 @@
 # prints what the interpreter prints over the same input. The EXPECT lines are
 # the values the specification itself fixes, worked out from its meaning.
 # nlang is left out, since its values come from an oracle over the network.
+# KIND says which program is expected: the table of the machine run plays, whose
+# constants went through the texts of their algebras, or one that solves.
 
 include(add_compile_test)
 
@@ -15,7 +17,8 @@ add_compile_same_test(compile_types-bv_constant
 # modulo 256
 add_compile_same_test(compile_types-bv_arithmetic
 	"always o1[t]:bv[8] = i1[t]:bv[8] + {10}:bv[8]."
-	INPUT "5~250~7" EXPECT "o1[0] := 15~o1[1] := 4~o1[2] := 17")
+	INPUT "5~250~7" EXPECT "o1[0] := 15~o1[1] := 4~o1[2] := 17"
+	KIND SOLVING)
 add_compile_same_test(compile_types-bv_choice
 	"always (o1[t]:bv[8] > i1[t]:bv[8] || i1[t]:bv[8] = {255}:bv[8])."
 	INPUT "5~250~7")
@@ -27,36 +30,43 @@ add_compile_same_test(compile_types-bv_positions
 	EXPECT "o1[0] := 7~o1[1] := 2~o1[2] := 3")
 add_compile_same_test(compile_types-bv_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
-	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND TABLE)
 add_compile_same_test(compile_types-bv_response
 	"always ((i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 0 -> F (o1[t]:bv[1] = 0)))."
-	INPUT "0~1~0")
+	INPUT "0~1~0"
+	KIND TABLE)
 add_compile_same_test(compile_types-bv_past
 	"always (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1))."
-	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 1")
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 1"
+	KIND TABLE)
 add_compile_same_test(compile_types-bv_constant_chosen
 	"always (o1[t]:bv[8] = <:c>:bv[8] && <:c>:bv[8] > {250}:bv[8]).")
 # x + x is every even number
 add_compile_same_test(compile_types-bv_quantifier
 	"always ((ex x x:bv[8] + x = i1[t]:bv[8]) <-> o1[t]:bv[1] = 1)."
-	INPUT "5~250~7" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+	INPUT "5~250~7" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND SOLVING)
 add_compile_same_test(compile_types-int_arithmetic
 	"always o1[t]:int[8] = i1[t]:int[8] - {1}:int[8]."
 	INPUT "-5~100~7" EXPECT "o1[0] := -6~o1[1] := 99~o1[2] := 6")
 add_compile_same_test(compile_types-int_sometimes
 	"(always (o1[t]:bv[1] = 1 <-> i1[t]:int[8] < {-1}:int[8])) && (sometimes o2[t]:bv[1] = 1)."
-	INPUT "-5~100~7" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0")
+	INPUT "-5~100~7" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0"
+	KIND TABLE)
 add_compile_same_test(compile_types-float_arithmetic
 	"always o1[t]:float[5,11] = i1[t]:float[5,11] + {1.0}:float[5,11]."
 	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 2.5~o1[1] := -1.0~o1[2] := 1.25")
 add_compile_same_test(compile_types-float_sometimes
 	"(always (o1[t]:bv[1] = 1 <-> i1[t]:float[5,11] > {0.0}:float[5,11])) && (sometimes o2[t]:bv[1] = 1)."
-	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 1")
+	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 1"
+	KIND TABLE)
 # a format without a short name; its program is the machine as well
 set(_bfloat_spec "(always (o1[t]:bv[1] = 1 <-> i1[t]:float[8,8] > {0.5}:float[8,8])) && (sometimes o2[t]:bv[1] = 1).")
 add_compile_same_test(compile_types-float_format_sometimes
 	"${_bfloat_spec}"
-	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0")
+	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0"
+	KIND TABLE)
 
 # qlt
 add_compile_same_test(compile_types-qlt_echo
@@ -69,7 +79,8 @@ add_compile_same_test(compile_types-qlt_growing
 	INPUT "1~1/2~-3")
 add_compile_same_test(compile_types-qlt_sometimes
 	"(always o1[t]:qlt = i1[t]:qlt) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt = {7}:qlt))."
-	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3")
+	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3"
+	KIND TABLE)
 
 # sbf, qint, hsb, tau
 add_compile_same_test(compile_types-sbf_operations
@@ -80,7 +91,8 @@ add_compile_same_test(compile_types-sbf_constant
 	EXPECT "o1[0] := X Y'~o1[1] := X Y'~o1[2] := X Y'")
 add_compile_same_test(compile_types-sbf_sometimes
 	"(always o1[t]:sbf = i1[t]:sbf) && (sometimes o2[t]:sbf = {X}:sbf)."
-	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X")
+	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X"
+	KIND SOLVING)
 add_compile_same_test(compile_types-qint_echo
 	"always o1[t]:qint = i1[t]:qint."
 	INPUT "[0,1)~[2,3)~[0,5)"
@@ -88,7 +100,8 @@ add_compile_same_test(compile_types-qint_echo
 add_compile_same_test(compile_types-qint_sometimes
 	"(always o1[t]:qint = i1[t]:qint) && (sometimes o2[t]:qint = {[0, 1)}:qint)."
 	INPUT "[0,1)~[2,3)~[0,5)"
-	EXPECT "o1[0] := [0, 1)~o1[1] := [2, 3)~o1[2] := [0, 5)")
+	EXPECT "o1[0] := [0, 1)~o1[1] := [2, 3)~o1[2] := [0, 5)"
+	KIND SOLVING)
 add_compile_same_test(compile_types-hsb_echo
 	"always o1[t]:hsb = i1[t]:hsb."
 	INPUT "x[0] < 0~x[1] < 0~top"
@@ -127,4 +140,45 @@ add_compile_same_test(compile_types-two_types
 	INPUT "5~1~250~1/2~7~-3" EXPECT "o1[0] := 6~o1[1] := 251~o1[2] := 8")
 add_compile_same_test(compile_types-two_types_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes o3[t]:bv[1] = 1)."
-	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND TABLE)
+
+# The constants a table holds: the least of a signed type, the negative zero of
+# a float and its nan, one past 64 bits, a fraction past long long, a Boolean
+# function.
+add_compile_same_test(compile_types-constants_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes (o2[t]:int[8] = {-128}:int[8] && o3[t]:float[5,11] = {-0.0}:float[5,11] && o4[t]:bv[128] = {340282366920938463463374607431768211454}:bv[128] && o5[t]:qlt = {-1/9223372036854775809}:qlt && o6[t]:sbf = {X & Y' | Z}:sbf && o7[t]:float[5,11] = {nan}:float[5,11]))."
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND TABLE)
+# The values of a float that no number names, read and printed by a table.
+add_compile_same_test(compile_types-float_special_sometimes
+	"(always o1[t]:float[5,11] = i1[t]:float[5,11]) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "nan~-0.0~inf" EXPECT "o1[0] := nan~o1[1] := -0.0~o1[2] := inf"
+	KIND TABLE)
+
+# Streams bound to files, in both kinds of program.
+add_compile_same_test(compile_types-files
+	"i1:bv[8] := in file(\"data.in\"). o1:bv[8] := out file(\"data.out\"). always (o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8] && o2[t]:bv[8] = i1[t]:bv[8])."
+	DATA "5~250" EXPECT "o2[0] := 5~o2[1] := 250" KIND SOLVING)
+add_compile_same_test(compile_types-files_sometimes
+	"i1:bv[1] := in file(\"data.in\"). o1:bv[1] := out file(\"data.out\"). (always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])) && (sometimes o2[t]:bv[1] = 1)."
+	DATA "0~1" EXPECT "o3[0] := 0~o3[1] := 1" KIND TABLE)
+# A value that is none of the type, and an input that ends within a step.
+add_compile_same_test(compile_types-malformed_input
+	"always o1[t]:bv[8] = i1[t]:bv[8]."
+	INPUT "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING)
+add_compile_same_test(compile_types-malformed_input_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE)
+add_compile_same_test(compile_types-input_ends_within_a_step
+	"(always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "1~0~1" EXPECT "o1[0] := 1~o2[0] := 0" KIND TABLE)
+# Read on a stack as large as the one of run: 2000 levels of nesting are twice
+# what 8 MiB hold. The number of negations is even.
+if(NOT WIN32)
+	string(REPEAT "!(" 2000 _open)
+	string(REPEAT ")" 2000 _close)
+	add_compile_same_test(compile_types-nested_deeply
+		"always ${_open}o1[t]:bv[1] = 1${_close}."
+		EXPECT "o1[0] := 1~o1[1] := 1~o1[2] := 1")
+endif()

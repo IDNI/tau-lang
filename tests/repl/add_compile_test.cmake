@@ -108,13 +108,16 @@ function(add_compile_run_test test_name steps spec)
 	tau_repl_disable_skipped("test_repl-${test_name}")
 endfunction()
 
-# add_compile_same_test(<name> <spec> [INPUT <line~line...>] [EXPECT <line~line...>])
+# add_compile_same_test(<name> <spec> [INPUT <line~line...>] [EXPECT <line~line...>]
+#     [DATA <line~line...>] [KIND TABLE|SOLVING] [REQUIRES <capability>...])
 #
-# `tau compile` against `tau <spec.tau>` over the same input: the program prints
-# the outputs of the interpreter, and each EXPECT line (check_compile_same.cmake).
+# `tau compile` against `tau <spec.tau>` over the same input: the program asks
+# and prints what the interpreter does, and each EXPECT line; DATA fills the
+# file data.in, KIND is the program expected (check_compile_same.cmake).
 function(add_compile_same_test test_name spec)
-	cmake_parse_arguments(PARSE_ARGV 2 _tau "" "INPUT;EXPECT" "")
-	set(_tau_REQUIRES subprocess)
+	cmake_parse_arguments(PARSE_ARGV 2 _tau "" "INPUT;EXPECT;DATA;KIND"
+		"REQUIRES")
+	list(APPEND _tau_REQUIRES subprocess)
 	tau_repl_gate_case("test_repl-${test_name}" spec)
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND}
@@ -122,6 +125,7 @@ function(add_compile_same_test test_name spec)
 			"-DTMP=${CMAKE_BINARY_DIR}/test_repl-${test_name}.scratch"
 			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
 			"-DINPUT=${_tau_INPUT}" "-DEXPECT=${_tau_EXPECT}"
+			"-DDATA=${_tau_DATA}" "-DKIND=${_tau_KIND}"
 			-P "${TAU_COMPILE_SAME_CHECKER}")
 	set_tests_properties("test_repl-${test_name}" PROPERTIES
 		PASS_REGULAR_EXPRESSION "SAME: "

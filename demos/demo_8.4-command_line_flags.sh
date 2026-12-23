@@ -67,7 +67,7 @@ ls -A mirror.tau.build
 # A spec read from standard input (-) goes to a.build. main.cpp embeds the
 # text of the spec:
 printf 'G(o1[t]:bv[1] = 1).\n' | "$TAU" codegen - | grep -E '^generated:'
-grep -m 1 -A 1 'spec_src()' a.build/main.cpp
+grep 's.spec = ' a.build/main.cpp
 
 # -o (--output-dir) names the output directory, for one spec file only:
 "$TAU" codegen -o delay_project delay.tau | grep -E '^generated:'

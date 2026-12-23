@@ -675,7 +675,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"|| i1[t]:bv[1] = 1)))", "dg_no_view");
 		data_game_mealy_max_states = saved;
 		CHECK(has(m, "t.from_start = true;"));
-		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	TEST_CASE("compile_spec: a spec run solves step by step is solved step by step") {
@@ -685,7 +685,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))",
 			"safety_pipeline");
-		CHECK(has(m, "api<node_t>::get_interpreter"));
+		CHECK(has(m, "program::run_spec("));
 		CHECK_FALSE(has(m, "program::run_table("));
 	}
 
@@ -695,7 +695,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
 			"|| i1[t]:bv[1] = 1)))", "dg_view");
 		CHECK(has(m, "t.from_start = true;"));
-		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	// The view of a strategy on the bits of a bitvector wider than 4 bits
@@ -706,7 +706,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"&& (sometimes (i1[t]:bv[8] > {100}:bv[8] "
 			"|| o1[t]:bv[8] = {200}:bv[8]))", "dg_view_bits");
 		CHECK(has(m, "t.from_start = true;"));
-		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	// The view of a strategy on the order types of qlt values places each
@@ -717,7 +717,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"U ((o1[t+1]:qlt != i1[t+1]:qlt && o1[t]:qlt != i1[t]:qlt))",
 			"dg_view_order");
 		CHECK(has(m, "t.from_start = true;"));
-		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	// Every atom of the view reads the step played, but the strategy
@@ -728,7 +728,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau))) "
 			"&& (F ([t > 0] && o2[t-1]:tau = 0))", "warm_up_lookback");
 		REQUIRE(has(m, "t.from_start = true;"));
-		CHECK(has(m, "std::move(provider), 2, "));
+		CHECK(has(m, "t.lookback = 2;"));
 	}
 
 	// The flags of an sbf-only spec are sbf values: the table opens the
@@ -1475,8 +1475,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// ── (h) program_desc::atoms (atom_desc) emission ──────────────────────
 
 	// ground_expr reconstructs a single-variable equality atom via build_bf_eq
-	// and the literal's own codegen_constant_text rendering (qlt_rational(1LL, 2LL),
-	// not a re-parsed string).
+	// and the text the literal's algebra writes for it (codegen_constant_text).
 	TEST_CASE("build_program_desc: atom_desc captures a ground-equality atom "
 	          "over a real BA type" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt = {1/2}:qlt)");

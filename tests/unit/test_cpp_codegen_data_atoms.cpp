@@ -5,9 +5,9 @@
 // When a spec contains qlt (DLO) output atoms, build_program_desc<node_t> +
 // emit_program should:
 //   - Emit `tref varname` in outputs instead of `bool o_pN`
-//   - Embed an exact-rational witness factory expression (qlt_rational(p,q)
-//     via the BA's own ba_constants pool), not a rounded double
-//   - Set needs_tau_link=true, since the factory expression links tau
+//   - Embed the witness as the text of an exact rational, p/q, not a rounded
+//     double
+//   - Set needs_tau_link=true, since the library reads that text
 
 #include "test_init.h"
 #include "test_codegen_helpers.h"
