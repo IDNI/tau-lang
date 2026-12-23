@@ -3393,8 +3393,9 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 		size_t type = t.get_ba_type();
 		if (open_bits(x)) {
 			const size_t own = term_type(term_type, ch[0]);
-			const size_t w = own && !pack_ends_order<node>(own)
-				? pack_modular_width<node>(own) : 0;
+			const auto w = static_cast<unsigned short>(
+				own && !pack_ends_order<node>(own)
+					? pack_modular_width<node>(own) : 0);
 			if (w)
 				if (auto sized = pack_type_with_width<node>(
 						t.get_ba_type(), w); sized)
