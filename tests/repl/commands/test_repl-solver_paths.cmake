@@ -563,3 +563,27 @@ add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
 	"solve x:bv[4] = {2}:bv[4] && all z:bv[4] (z * z != {4}:bv[4] || x * x = z * z)"
 	"x := \\{ 2 \\}:bv\\[4\\]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
+
+# No program sets its input, so `{i1[0]:bv[1] = 1}:tau` is 0, and nothing in
+# its form says so. With x this constant the inequality has no variable left,
+# and whether it holds is decided, not read off the form: it is false, and x
+# is 1.
+add_repl_test(solver_paths-inequality_left_without_a_variable
+	"solve (x = {i1[0]:bv[1] = 1}:tau || x = 1) && x & {o1[0]:bv[1] = 0}:tau != 0"
+	"x := \\{ T \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|x := \\{ always|does not satisfy" NO_TRACE REQUIRES bv)
+add_repl_test(solver_paths-inequality_left_without_a_variable-differs
+	"solve (x = {i1[0]:bv[1] = 1}:tau || x = 1) && x & {o1[0]:bv[1] = 0}:tau != x"
+	"x := \\{ T \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|x := \\{ always|does not satisfy" NO_TRACE REQUIRES bv)
+# control: with x the first constant the inequality holds
+add_repl_test(solver_paths-inequality_left_without_a_variable-holds
+	"solve (x = {o2[0]:bv[1] = 1}:tau || x = 0) && x & {o1[0]:bv[1] = 0}:tau != 0"
+	"x := \\{ always o2\\[0\\]:bv\\[1\\] = 1 \\}:tau"
+	NO_TRACE REQUIRES bv)
+# The same under a quantifier that binds nothing of it: the left side of the
+# equivalence is true at the first constant and the right side false.
+add_repl_test(solver_paths-solution_under_a_quantifier
+	"solve ex z:tau (x = {i1[0]:bv[1] = 1}:tau <-> x & {i1[0]:bv[1] = o1[0]:bv[1]}:tau != x)"
+	"x := \\{ always i1\\[0\\]:bv\\[1\\] = o1\\[0\\]:bv\\[1\\] \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|i1\\[0\\]:bv\\[1\\] = 1 \\}|does not satisfy" NO_TRACE REQUIRES bv)
