@@ -137,12 +137,12 @@ function(add_repl_test test_name test_cmd test_regex)
 endfunction()
 
 # `test_cmd` asks a bitvector question that neither the bits nor cvc5 decide
-# within the 3 seconds set by --bv-solve-timeout: the command gives no answer,
+# within the second set by --bv-solve-timeout: the command gives no answer,
 # names that limit, and says UNKNOWN nowhere.
 function(add_repl_budget_test test_name test_cmd)
 	add_repl_test(${test_name} "${test_cmd}"
-		"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
-		FLAGS --bv-solve-timeout 3 NO_TRACE
+		"bitvector time limit reached [(]bv-solve-timeout, 1 s[)]"
+		FLAGS --bv-solve-timeout 1 NO_TRACE
 		FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 120)
 endfunction()
 

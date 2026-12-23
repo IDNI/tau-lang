@@ -12,12 +12,12 @@ endforeach()
 list(JOIN _bdd_pairs "|" _bdd_sum)
 set(_bdd_names ${_bdd_a} ${_bdd_b})
 list(JOIN _bdd_names "|" _bdd_order)
-set(_bdd_query "sat x:sbf = {${_bdd_sum}}:sbf")
+set(_bdd_query "sat ex x x:sbf = {${_bdd_sum}}:sbf")
 
 add_repl_test(bdd_capacity-fresh "${_bdd_query}" ": T" NO_TRACE)
 add_multiline_repl_test(bdd_capacity-grouped_order
 	"%1: T[\r\n].*%1: T[\r\n].*%2: F[\r\n]"
-	"sat y:sbf = {${_bdd_order}}:sbf" "${_bdd_query}"
+	"sat ex y y:sbf = {${_bdd_order}}:sbf" "${_bdd_query}"
 	"sat {${_bdd_sum}}:sbf = 0"
 	FLAGS --benchmarks=false -S error)
 
@@ -52,8 +52,12 @@ add_multiline_repl_test(bdd_capacity-fresh_variable
 	"%1: T[\r\n].*%1: T[\r\n]"
 	"${_bdd_prime}" "sat {(${_bdd_low_pairs}&${_bdd_high})&z}:sbf != 0")
 add_multiline_repl_test(bdd_capacity-whatis
-	"node type: wff[\r\n].*%[0-9]+: T[\r\n]"
+	"node type: wff[\r\n]"
 	"${_bdd_prime}" "whatis (${_bdd_both}) != 0")
+# whatis shows the formula as written; normalize takes the product
+add_multiline_repl_test(bdd_capacity-normalize
+	"%1: T[\r\n].*%1: T[\r\n]"
+	"${_bdd_prime}" "normalize (${_bdd_both}) != 0")
 add_multiline_repl_test(bdd_capacity-ltl
 	"[\r\n]REALIZABLE[\r\n].*[\r\n]UNREALIZABLE[\r\n]"
 	"${_bdd_prime}" "ltl G (${_bdd_both} != 0)" "ltl G (${_bdd_both} = 0)"

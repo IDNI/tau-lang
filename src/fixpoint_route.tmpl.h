@@ -713,6 +713,15 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	const bool finite = ltl_finite_routing();
 	if (finite && start_time > 0)
 		return left("a finite trace asked from a later step");
+	// The atoms are widened while the streams stand in them, as the
+	// normalizer widens them for the pipeline: an equation with one bare
+	// stream side stores its other side cut to the width of the stream, and
+	// the game puts values in the place of the streams. Before the scope
+	// below: the constants of type tau that are merged on the way are sets
+	// of programs over the traces the question is about.
+	if (pack_widening_active<node>()) {
+		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
+	}
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
@@ -762,6 +771,11 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		&& last + body_max_lookback<node>(fm) + 1
 			> std::numeric_limits<int_t>::max())
 				return left("a step past the last one Tau represents");
+	// The values of a window as deep as the deepest lookback are all new
+	// after as many steps, and stand still at the earliest after as many more.
+	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
+		> std::numeric_limits<int_t>::max())
+			return left("a window past the last step Tau represents");
 	// The second round reads the fixed steps compared with a moving one
 	// through held copies.
 	for (bool held : { false, true }) {

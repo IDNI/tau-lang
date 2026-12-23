@@ -208,6 +208,20 @@ struct base_ba_dispatcher {
 		const std::variant<BAs...>& elem);
 
 	/**
+	 * @brief The shorter form of a wrapper (tau_ba) element that a
+	 * computation built. Such an element is an expression that holds every
+	 * operand it was computed from: it writes a few literals many times,
+	 * and it keeps its term when it is the empty set, which a caller that
+	 * tests a value for 0 by its form would take for a nonzero one.
+	 * @param elem The Boolean algebra element.
+	 * @return The same element: 0 when it is decided to be, else the
+	 * expression with fewer literals; nullopt when @p elem is no
+	 * expression or has neither form.
+	 */
+	static std::optional<std::variant<BAs...>> computed_value(
+		const std::variant<BAs...>& elem);
+
+	/**
 	 * @brief Normalizes the Boolean algebra element.
 	 * @param v The element to normalize.
 	 * @return The normalized variant, or the report of a failed

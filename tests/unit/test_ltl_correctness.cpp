@@ -781,9 +781,10 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 	}
 
 	// Regression guard for the half of the propagation that must NOT change:
-	// on a top-level conjunct spine the S keeps the outer treatment, so ψ is
-	// still required at every step.  The other conjuncts carry their own
-	// temporal quantifiers for the same `missing_temp_quants` reason.
+	// on a top-level conjunct spine the S under G keeps the outer treatment, so
+	// ψ is required at every step where 1/4 is not.  The other conjuncts carry
+	// their own temporal quantifiers for the same `missing_temp_quants` reason.
+	// An S without a G is a statement about step 0 alone, where it asks 3/4.
 	//
 	// THREE conjuncts, not two: `A && B && C` is ONE n-ary wff_and node, and
 	// the obligation wrapper in `ltl_to_safety_formula_full` used to read only
@@ -793,7 +794,7 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 	// once ψ has held (the `φ ∧ prev` arm), so its loss is observable.
 	TEST_CASE("[LT2-EXEC-03] conjunct spine keeps the outer treatment") {
 		auto vals = run_qlt_no_input(
-		    "((o1[t]:qlt = {1/4}:qlt) since (o1[t]:qlt = {3/4}:qlt)) "
+		    "(G ((o1[t]:qlt = {1/4}:qlt) since (o1[t]:qlt = {3/4}:qlt))) "
 		    "&& always (o1[t]:qlt != {1/2}:qlt) "
 		    "&& always (o1[t]:qlt != {1/4}:qlt).", 4);
 		REQUIRE(vals.size() == 4);
@@ -801,6 +802,16 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 			CHECK(v == "3/4");
 			CHECK(v != "1/2");   // second conjunct
 			CHECK(v != "1/4");   // third conjunct — dropped by the old wrapper
+		}
+		auto at_0 = run_qlt_no_input(
+		    "((o1[t]:qlt = {1/4}:qlt) since (o1[t]:qlt = {3/4}:qlt)) "
+		    "&& always (o1[t]:qlt != {1/2}:qlt) "
+		    "&& always (o1[t]:qlt != {1/4}:qlt).", 4);
+		REQUIRE(at_0.size() == 4);
+		CHECK(at_0[0] == "3/4");
+		for (auto& v : at_0) {
+			CHECK(v != "1/2");
+			CHECK(v != "1/4");
 		}
 	}
 

@@ -233,10 +233,15 @@ add_repl_test(semantic_operators-declared_streams_in_an_intersection
 	"${_sem_decl} realizable (o1[0]:sbf = 0) &&& (i1[0] = 1)"
 	"%1: F\n" FAIL_REGEX "Incompatible type|Type inference failed|%1: T"
 	NO_TRACE REQUIRES ltlsynt sbf)
-# a constant is typed by itself: its untyped o1 is not the declared one
-add_repl_test(semantic_operators-declared_stream_in_braces_refused
+# one namespace of streams: the untyped o1 of a constant is the declared one,
+# of type sbf
+add_repl_test(semantic_operators-declared_stream_in_braces
 	"${_sem_decl} realizable { o1[0] = 1 }:tau"
-	"Incompatible type information in o1" NO_FAIL_REGEX REQUIRES sbf)
+	"%1: T\n" FAIL_REGEX "Incompatible type|Type inference failed|%1: F"
+	REQUIRES sbf)
+add_repl_test(semantic_operators-declared_stream_in_braces_of_another_type_refused
+	"${_sem_decl} realizable { o1[0]:qint = 1 }:tau"
+	"Incompatible type information in o1" NO_FAIL_REGEX REQUIRES sbf qint)
 
 # An operand that does not read says why once, and does not name the
 # internal type of the sets of programs

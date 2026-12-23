@@ -112,7 +112,8 @@ function stripTrailingPeriod(s) {
 
 // -- sat / unsat / valid --------------------------------------------------
 // [formula, expected sat, expected unsat, expected valid] (null = not
-// asserted for that predicate here, still cross-checked where present).
+// asserted for that predicate here, still cross-checked where present). The
+// variables are bound by closed().
 
 const BOOL_CASES = [
 	['T', true, false, true],
@@ -146,15 +147,24 @@ function checkVerdict(predicate, formula, wasmVal, nativeVal, expected) {
 		`${label} answered on one side at least`);
 }
 
+// The formula with its variables x, y, X, Y bound: a decision takes no free
+// variable, so valid asks for all of their values and sat and unsat for some.
+function closed(predicate, formula) {
+	const names = ['x', 'y', 'X', 'Y'].filter(
+		(n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(formula));
+	return names.length === 0 ? formula
+		: `${predicate === 'valid' ? 'all' : 'ex'} ${names.join(', ')} (${formula})`;
+}
+
 function runBoolCases(tau) {
-	for (const [formula, expSat, expUnsat, expValid] of BOOL_CASES) {
-		checkVerdict('sat', formula, tau.sat(formula),
-			native.nativeBool('sat', formula), expSat);
-		checkVerdict('unsat', formula, tau.unsat(formula),
-			native.nativeBool('unsat', formula), expUnsat);
-		checkVerdict('valid', formula, tau.valid(formula),
-			native.nativeBool('valid', formula), expValid);
-	}
+	for (const [formula, expSat, expUnsat, expValid] of BOOL_CASES)
+		for (const [predicate, expected] of [['sat', expSat],
+			['unsat', expUnsat], ['valid', expValid]])
+		{
+			const f = closed(predicate, formula);
+			checkVerdict(predicate, f, tau[predicate](f),
+				native.nativeBool(predicate, f), expected);
+		}
 }
 
 // -- normalize_formula -------------------------------------------------------
@@ -252,7 +262,7 @@ function runSettingsCases(tau) {
 	tau.set_preprocessing(true);
 	tau.set_highlighting(false);
 	tau.set_severity('error');
-	check(tau.sat('x = 0') === true,
+	check(tau.sat('ex x x = 0') === true,
 		'sat still correct after touching every setting');
 }
 

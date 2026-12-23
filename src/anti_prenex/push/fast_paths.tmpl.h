@@ -43,8 +43,11 @@
 #include "fast_paths.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
-#include <set>
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
 #include <utility>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -89,6 +92,127 @@ size_t clause_degree(tref n, const block& X,
 	d = std::min<size_t>(d, 2);
 	seen.emplace(n, d);
 	return d;
+}
+
+/// BIT PATTERNS: what a term is under 256 choices of 0 and 1 for its variables
+/// at once, a bit each, read off its BDD with nothing built. A Boolean function
+/// is 0 exactly when it is 0 at every such choice, in any Boolean algebra.
+template <NodeType node>
+struct patterns {
+	using tbdd = tau_term_bdd<node>;
+	using ref = typename tbdd::ref;
+	using bits = std::array<uint64_t, 4>;
+	/// `low` where the value is 1, `up` where it is not known to be 0: a leaf
+	/// other than a constant 0 or 1 may be anything between.
+	struct bounds { bits low, up; };
+
+	/// The variables that take the patterns; any other one stays open, both
+	/// 0 and 1 at every pattern. `nullptr`: all of them, at random.
+	const block* X;
+	subtree_unordered_map<node, bits> chosen;
+	std::unordered_map<ref, bounds> memo;
+	uint64_t state = 0;
+
+	static bits all(bool b) {
+		const uint64_t w = b ? ~uint64_t{ 0 } : 0;
+		return { w, w, w, w };
+	}
+
+	/// splitmix64: the same numbers in every run.
+	uint64_t random() {
+		uint64_t z = (state += 0x9e3779b97f4a7c15u);
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u;
+		z = (z ^ (z >> 27)) * 0x94d049bb133111ebu;
+		return z ^ (z >> 31);
+	}
+
+	/// For a block, pattern `j` gives variable `i < 8` the bit `i` of `j`, so
+	/// up to eight variables see every choice; pattern 0 is all 0 and pattern
+	/// 255 all 1 whatever their number. At random, a word has half, a quarter,
+	/// an eighth, a sixteenth of its bits set: a union of many terms is rarely
+	/// 0 at an even choice.
+	bits pattern(size_t i) {
+		bits b = all(false);
+		for (size_t w = 0; w < b.size(); ++w) {
+			if (!X) {
+				b[w] = random();
+				for (size_t k = 0; k < w; ++k) b[w] &= random();
+			} else if (i >= 8) b[w] = random();
+			else for (size_t k = 0; k < 64; ++k)
+				b[w] |= uint64_t{ ((w * 64 + k) >> i) & 1 } << k;
+		}
+		if (X) b[0] &= ~uint64_t{ 1 }, b[3] |= uint64_t{ 1 } << 63;
+		return b;
+	}
+
+	bounds variable(tref v) {
+		if (auto it = chosen.find(v); it != chosen.end())
+			return { it->second, it->second };
+		size_t i = chosen.size();
+		if (X) {
+			const auto at = std::ranges::find_if(*X, [v](tref x) {
+				using tau = tree<node>;
+				return tau::subtree_equals(
+					tau::trim_right_sibling(x), v); });
+			if (at == X->end()) return { all(false), all(true) };
+			i = static_cast<size_t>(at - X->begin());
+		}
+		const bits b = pattern(i);
+		chosen.emplace(v, b);
+		return { b, b };
+	}
+
+	bounds of(ref r) {
+		if (r == tbdd::F || r == tbdd::T)
+			return { all(r == tbdd::T), all(r == tbdd::T) };
+		if (tbdd::leaf(r)) return { all(false), all(true) };
+		if (const auto it = memo.find(r); it != memo.end())
+			return it->second;
+		const bounds v = variable(tbdd::get_var(r)),
+			h = of(tbdd::child(r, true)),
+			l = of(tbdd::child(r, false));
+		bounds b;
+		for (size_t w = 0; w < b.low.size(); ++w) {
+			b.low[w] = (~v.up[w] | h.low[w]) & (v.low[w] | l.low[w]);
+			b.up[w] = (v.up[w] & h.up[w]) | (~v.low[w] & l.up[w]);
+		}
+		memo.emplace(r, b);
+		return b;
+	}
+};
+
+/// Does one choice of 0 and 1 for @p X make @p phi, an ∧/∨ skeleton over
+/// equations, hold whatever the other variables are? It is a witness then, and
+/// `∃X.φ` is `T`.
+template <NodeType node>
+bool has_constant_witness(tref phi, const block& X) {
+	using tau = tree<node>;
+	using bits = typename patterns<node>::bits;
+	patterns<node> p{ &X, {}, {} };
+	subtree_unordered_map<node, bits> seen;
+	// The patterns at which `n` holds.
+	auto holds = [&](auto&& self, tref n) -> bits {
+		if (!is_junction<node>(n)) {
+			DBG(assert(is_child<node>(n, tau::bf_eq));)
+			bits b = p.of(tau_term_bdd<node>::build_bdd(
+				term_of<node>(n, regime::backed))).up;
+			for (uint64_t& w : b) w = ~w;
+			return b;
+		}
+		if (const auto it = seen.find(n); it != seen.end())
+			return it->second;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		bits b = patterns<node>::all(conj);
+		for (tref m : members<node>(n)) {
+			const bits c = self(self, m);
+			for (size_t w = 0; w < b.size(); ++w)
+				b[w] = conj ? b[w] & c[w] : b[w] | c[w];
+		}
+		seen.emplace(n, b);
+		return b;
+	};
+	return std::ranges::any_of(holds(holds, phi),
+		[](uint64_t w) { return w != 0; });
 }
 
 } // namespace fast_paths_detail
@@ -170,12 +294,25 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	// 2b. `f₁ = 0 ∧ f₂ = 0 ≡ f₁ ∪ f₂ = 0` (prop:squeeze-pos) and ∧ over ∨,
 	// on terms of one value type, in any BA — reaching a clause of one atom
 	// per type with no expansion. An X-free part refutes it: the term-level
-	// squeeze has no way to carry a formula through the cross product.
-	if (k.free == 0 && k.neg == 0 && k.pos > 0) {
+	// squeeze has no way to carry a formula through the cross product. So
+	// does a type of points (an order): `x = y` is no `x + y = 0` there, the
+	// sum and the union being none of its elements.
+	if (k.free == 0 && k.neg == 0 && k.pos > 0
+		&& std::ranges::none_of(types_of<node>(X), [](ba_type_id t) {
+			return pack_type_is_non_aba_omcat<node>(t); }))
+	{
+		// A choice of 0 and 1 that makes `φ` hold is a witness, found with
+		// nothing multiplied. A kept chain is emitted, not decided.
+		if (!c.keep_functional
+			&& fast_paths_detail::has_constant_witness<node>(phi, X))
+				return tau::_T();
+		const std::optional<std::vector<trefs>> es =
+			project_positives<node>(phi, X, c);
+		if (!es) return std::nullopt;
 		// Eager `T` (invariant 7): a `T` among the eliminations
 		// stops the rest of the list from being eliminated at all.
 		join_builder<node, false> acc;
-		for (const trefs& E : project_positives<node>(phi, X, c)) {
+		for (const trefs& E : *es) {
 			// An atom built here is simplified as it is built
 			// (invariant 6).
 			trefs atoms;
@@ -332,118 +469,211 @@ std::vector<trefs> squeeze_positives(tref phi) {
 
 // --- the squeeze, conjunct by conjunct ------------------------------------------------
 
+namespace fast_paths_detail {
+
+/// More disjuncts than this left after pruning and 2b declines: the other
+/// steps of the ladder take the block, one case at a time.
+constexpr size_t positives_max = 256;
+
+/// 2b's lists of partial unions, pruned wherever two meet: at every junction,
+/// not at the top alone, or a product nested below a disjunction multiplies out
+/// before anything looks at it.
 template <NodeType node>
-std::vector<trefs> project_positives(tref phi, const block& X, ctx<node>& c) {
+struct live_unions {
 	using tau = tree<node>;
 	using tbdd = tau_term_bdd<node>;
 	using thandle = term_handle<node>;
 	using ref = typename tbdd::ref;
-	// One conjunct has nothing to multiply with.
-	if (!is_child<node>(phi, tau::wff_and))
-		return squeeze_positives<node>(phi);
-	// The conjuncts in EXPAND's order (§6), so that the block variables
-	// retire in `prio`'s; the last conjunct holding a variable retires it.
-	trefs cs = members<node>(phi);
-	std::ranges::stable_sort(cs, {}, [&](tref m) {
-		return prio_of<node>(innermost<node>(
-			fv_intersect<node>(m, X), c), c); });
-	// `∀_x` is an element's only over a Boolean algebra, and a kept chain
-	// needs its body whole: elsewhere the leaf quantifies as before.
-	const method_kind k = method<node>(types_of<node>(X));
-	const bool algebra = k == method_kind::finite
-		|| k == method_kind::atomless;
-	std::vector<block> retired(cs.size());
-	if (algebra && !c.keep_functional) for (tref x : X)
-		for (size_t j = cs.size(); j-- > 0; )
-			if (free_in<node>(cs[j], x)) {
-				retired[j].push_back(x);
-				break;
-			}
-	// A live disjunct: one union per value type, `0` where it has none.
-	type_set types;
+	/// A disjunct: one union per value type, `0` where it has none.
 	using disjunct = std::vector<ref>;
-	auto slot = [&types](tref t) {
-		const ba_type_id b = find_ba_type<node>(t);
-		const size_t i = static_cast<size_t>(
-			std::ranges::find(types, b) - types.begin());
-		if (i == types.size()) types.push_back(b);
-		return i;
-	};
-	auto term = [&types](const disjunct& h, size_t i) {
+	using list = std::vector<disjunct>;
+
+	const block& X;
+	ctx<node>& c;
+	/// Is `X` over a Boolean algebra? Only there is one disjunct implied by
+	/// another, and `∀_x` an element's.
+	const bool algebra;
+	type_set types;
+	/// The list of each junction below the top level; a shared one is built
+	/// once.
+	subtree_unordered_map<node, list> seen;
+
+	tref term(const disjunct& h, size_t i) const {
 		return thandle::convert_to_tau_node_or_term(thandle(h[i]),
 			types[i]);
-	};
-	// `h ≤ g` slot by slot: `g = 0` implies `h = 0`. The product is
-	// derived, so its node test's sweep is dropped.
-	auto below = [&](const disjunct& h, const disjunct& g) {
+	}
+
+	/// Random choices of 0 and 1, which tell most pairs of unions apart.
+	mutable patterns<node> sample{ nullptr, {}, {} };
+
+	/// Is there a sampled choice at which `h` is 1 and `g` is 0?
+	bool told_apart(const disjunct& h, const disjunct& g) const {
+		using bits = typename patterns<node>::bits;
+		for (size_t i = 0; i < h.size(); ++i) {
+			const bits one = sample.of(h[i]).low, rest = i < g.size()
+				? sample.of(g[i]).up : patterns<node>::all(false);
+			for (size_t w = 0; w < one.size(); ++w)
+				if (one[w] & ~rest[w]) return true;
+		}
+		return false;
+	}
+
+	/// `h ≤ g` slot by slot: `g = 0` implies `h = 0`. Most pairs fail, and the
+	/// product, which builds nodes, is not for them. It is derived, so its node
+	/// test's sweep is dropped.
+	bool below(const disjunct& h, const disjunct& g) const {
+		if (told_apart(h, g)) return false;
 		for (size_t i = 0; i < h.size(); ++i) {
 			const ref d = tbdd::bdd_and(h[i],
 				i < g.size() ? tbdd::bdd_not(g[i]) : tbdd::T);
-			if (d == tbdd::F) continue;
-			if (!node_test<node>(
+			if (d != tbdd::F && !node_test<node>(
 				thandle::convert_to_tau_node_or_term(
 					thandle(d), types[i]),
 				node_question::zero).is(node_question::zero))
 					return false;
 		}
 		return true;
-	};
-	std::vector<disjunct> live{ disjunct{} };
-	for (size_t j = 0; j < cs.size(); ++j) {
-		std::vector<disjunct> next;
-		std::set<disjunct> seen;
-		const std::vector<trefs> es = squeeze_positives<node>(cs[j]);
-		for (const disjunct& h : live) for (const trefs& E : es) {
-			disjunct g = h;
-			for (tref t : E) {
-				const size_t i = slot(t);
-				if (g.size() <= i) g.resize(i + 1, tbdd::F);
-				g[i] = tbdd::bdd_or(g[i], tbdd::build_bdd(t));
-			}
-			// `∀_x (h ∪ g) = ∀_x h ∪ g` for every `g` still to
-			// come. `x` hidden in a leaf stays for the leaf method.
-			bool dead = false;
-			for (size_t i = 0; i < g.size(); ++i) {
-				for (tref x : retired[j]) {
-					const tref f = term(g, i);
-					if (!free_in<node>(f, x)) continue;
-					const cof_entry e = cof<node>(f, x);
-					if (e.usable) g[i] = tbdd::build_bdd(e.p);
-				}
-				// A union whose leaves meet in a nonzero constant
-				// has no zero, whatever joins it.
-				if (g[i] != tbdd::F && node_test<node>(term(g, i),
-					node_question::nonzero).is(
-						node_question::nonzero))
-							dead = true;
-			}
-			while (!g.empty() && g.back() == tbdd::F) g.pop_back();
-			if (dead || !seen.insert(g).second) continue;
-			next.push_back(std::move(g));
-		}
-		// THE WEAKEST SURVIVE: `h ≤ g` keeps `h`, and every later union
-		// and `∀_x` is monotone. The scan is quadratic, so past the
-		// subsumption cap it is skipped, which costs precision alone.
-		if (algebra && next.size() <= c.subsume_max) {
-			std::vector<disjunct> kept;
-			for (size_t a = 0; a < next.size(); ++a) {
-				bool implied = false;
-				for (size_t b = 0; b < next.size() && !implied; ++b)
-					implied = a != b && below(next[b], next[a])
-						&& (b < a || !below(next[a], next[b]));
-				if (!implied) kept.push_back(next[a]);
-			}
-			next = std::move(kept);
-		}
-		live = std::move(next);
-		if (live.empty()) break;
 	}
-	std::vector<trefs> out;
-	out.reserve(live.size());
-	for (const disjunct& h : live) {
-		trefs E;
+
+	/// Has a union no zero, whatever joins it: do its leaves meet in a nonzero
+	/// constant?
+	bool refuted(const disjunct& h) const {
 		for (size_t i = 0; i < h.size(); ++i)
-			if (h[i] != tbdd::F) E.push_back(term(h, i));
+			if (h[i] != tbdd::F && node_test<node>(term(h, i),
+				node_question::nonzero).is(node_question::nonzero))
+					return true;
+		return false;
+	}
+
+	/// @p g joins @p l: THE WEAKEST SURVIVE, as `h ≤ g` makes `g = 0` imply
+	/// `h = 0`, and every later union and `∀_x` is monotone. `false` when the
+	/// list is past `positives_max`.
+	bool add(list& l, disjunct g) const {
+		while (!g.empty() && g.back() == tbdd::F) g.pop_back();
+		if (refuted(g)) return true;
+		for (const disjunct& h : l)
+			if (h == g || (algebra && below(h, g))) return true;
+		if (algebra) std::erase_if(l, [&](const disjunct& h) {
+			return below(g, h); });
+		l.push_back(std::move(g));
+		return l.size() <= positives_max;
+	}
+
+	/// `f₁ = 0 ∧ f₂ = 0` is `f₁ ∪ f₂ = 0`, slot by slot.
+	static disjunct joined(disjunct a, const disjunct& b) {
+		if (a.size() < b.size()) a.resize(b.size(), tbdd::F);
+		for (size_t i = 0; i < b.size(); ++i)
+			a[i] = tbdd::bdd_or(a[i], b[i]);
+		return a;
+	}
+
+	/// The disjuncts of @p n, nothing quantified; `nullopt` past the bound.
+	std::optional<list> of(tref n) {
+		list out;
+		if (!is_junction<node>(n)) {
+			DBG(assert(is_child<node>(n, tau::bf_eq));)
+			const ba_type_id b = find_ba_type<node>(n);
+			const auto i = static_cast<size_t>(
+				std::ranges::find(types, b) - types.begin());
+			if (i == types.size()) types.push_back(b);
+			disjunct h(i + 1, tbdd::F);
+			h[i] = tbdd::build_bdd(term_of<node>(n, regime::backed));
+			add(out, std::move(h));
+			return out;
+		}
+		if (const auto it = seen.find(n); it != seen.end())
+			return it->second;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		if (conj) out.emplace_back();
+		for (tref m : members<node>(n)) {
+			const std::optional<list> l = of(m);
+			if (!l || !(conj ? multiply(out, *l) : unite(out, *l)))
+				return {};
+		}
+		seen.emplace(n, out);
+		return out;
+	}
+
+	bool unite(list& l, const list& r) const {
+		for (const disjunct& g : r) if (!add(l, g)) return false;
+		return true;
+	}
+
+	bool multiply(list& l, const list& r, const block& retired = {}) const {
+		list out;
+		for (const disjunct& h : l) for (const disjunct& g : r)
+			if (!add(out, without_variables(joined(h, g), retired)))
+				return false;
+		l = std::move(out);
+		return true;
+	}
+
+	/// `∀_x (h ∪ g) = ∀_x h ∪ g` for every `g` still to come. An `x` hidden in
+	/// a leaf stays for the leaf method.
+	disjunct without_variables(disjunct h, const block& xs) const {
+		for (size_t i = 0; i < h.size(); ++i) for (tref x : xs) {
+			const tref f = term(h, i);
+			if (!free_in<node>(f, x)) continue;
+			if (const cof_entry e = cof<node>(f, x); e.usable)
+				h[i] = tbdd::build_bdd(e.p);
+		}
+		return h;
+	}
+
+	/// Disjuncts `E₁ … E_k` with `∃X.n ≡ ∃X.E₁ ∨ … ∨ ∃X.E_k`.
+	std::optional<list> project(tref n) {
+		if (!is_junction<node>(n)) return of(n);
+		list out;
+		// `∃X` distributes over `∨`: every member quantifies on its own.
+		if (is_child<node>(n, tau::wff_or)) {
+			for (tref m : members<node>(n)) {
+				const std::optional<list> l = project(m);
+				if (!l || !unite(out, *l)) return {};
+			}
+			return out;
+		}
+		// The conjuncts in EXPAND's order (§6), so that the block
+		// variables retire in `prio`'s; the last one holding a variable
+		// retires it. A kept chain needs its body whole.
+		trefs cs = members<node>(n);
+		std::ranges::stable_sort(cs, {}, [&](tref m) {
+			return prio_of<node>(innermost<node>(
+				fv_intersect<node>(m, X), c), c); });
+		std::vector<block> retired(cs.size());
+		if (algebra && !c.keep_functional) for (tref x : X)
+			for (size_t j = cs.size(); j-- > 0; )
+				if (free_in<node>(cs[j], x)) {
+					retired[j].push_back(x);
+					break;
+				}
+		out.emplace_back();
+		for (size_t j = 0; j < cs.size() && !out.empty(); ++j) {
+			const std::optional<list> l = of(cs[j]);
+			if (!l || !multiply(out, *l, retired[j])) return {};
+		}
+		return out;
+	}
+};
+
+} // namespace fast_paths_detail
+
+template <NodeType node>
+std::optional<std::vector<trefs>> project_positives(tref phi, const block& X,
+	ctx<node>& c)
+{
+	using tbdd = tau_term_bdd<node>;
+	const method_kind k = method<node>(types_of<node>(X));
+	fast_paths_detail::live_unions<node> u{ X, c, k == method_kind::finite
+		|| k == method_kind::atomless, {}, {} };
+	const auto live = u.project(phi);
+	if (!live) return {};
+	std::vector<trefs> out;
+	out.reserve(live->size());
+	for (const auto& h : *live) {
+		trefs E;
+		// An empty slot is `0 = 0`, which holds.
+		for (size_t i = 0; i < h.size(); ++i)
+			if (h[i] != tbdd::F) E.push_back(u.term(h, i));
 		out.push_back(std::move(E));
 	}
 	return out;

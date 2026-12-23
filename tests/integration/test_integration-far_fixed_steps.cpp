@@ -156,8 +156,14 @@ TEST_SUITE("far fixed steps: closed forms") {
 			check_verdict(with_num(spec, "C", c), false);
 	}
 
-	// The far cases on the default setting: decided by the walk.
+	// The far cases on the default setting of the walk: decided by it, where
+	// the direct fixpoint route, which is asked first, does not decide them.
 	TEST_CASE("far parity and lookback 3 take the walk") {
+		struct route_off {
+			bool direct = ltl_fixpoint_route_param;
+			route_off() { ltl_fixpoint_route_param = false; }
+			~route_off() { ltl_fixpoint_route_param = direct; }
+		} step_by_step;
 		struct row { const char* spec; bool sat; };
 		const row rows[] = {
 			// The lookback covers the interval up to the guard.

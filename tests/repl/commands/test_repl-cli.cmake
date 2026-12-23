@@ -537,12 +537,12 @@ add_repl_test(cli-bv_widening_flag_changes_semantics
 # attrs (limit=.. width=..) instead of being spliced into the sentence
 # (bv_widening.tmpl.h).
 add_repl_test(cli-bv_widening_past_the_widest_type
-	"sat o:bv[40000] = x * y" "required width exceeds the widest bitvector type" NO_FAIL_REGEX NO_TRACE
+	"sat <:o>:bv[40000] = <:x> * <:y>" "required width exceeds the widest bitvector type" NO_FAIL_REGEX NO_TRACE
 	FLAGS --bv-widening)
 # bv-max-width is retired: 12, which refused the width 16 of this product,
 # changes nothing.
 add_repl_test(cli-bv_max_width_flag_has_no_effect
-	"sat o:bv[8] = x * y" ": T" FAIL_REGEX "exceeds" NO_TRACE
+	"sat <:o>:bv[8] = <:x> * <:y>" ": T" FAIL_REGEX "exceeds" NO_TRACE
 	FLAGS --bv-widening --bv-max-width 12)
 # Spec-file mode gets the flags too (they are applied before the file
 # runs): a one-step run of the guard-free saturating add stores 200, not 44.

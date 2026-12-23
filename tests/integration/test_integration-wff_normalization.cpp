@@ -446,21 +446,22 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		// No spurious always(F) node.
 		CHECK(!tau::get(result).find_top(is_always_F));
 
-		// Both branches must survive as separate always(...) disjuncts:
-		// one carrying the temporal (o1) content, the other the
-		// non-temporal (x) content wrapped in `always` by the
-		// non_temp_clauses accumulation.
+		// Both branches must survive as separate disjuncts: an always(...)
+		// with the temporal (o1) content, and the non-temporal (x) one,
+		// which gets no always of its own (it says the same at every step).
 		trefs disjuncts = get_dnf_wff_clauses<node_t>(result);
-		bool has_temporal_disjunct = false, has_wrapped_non_temporal_disjunct = false;
+		bool has_temporal_disjunct = false, has_non_temporal_disjunct = false;
 		for (tref d : disjuncts) {
-			REQUIRE(is_child<node_t>(d, tau::wff_always));
-			const std::string inner = tau::get(tau::trim2(d)).to_str();
-			if (inner.find("o1") != std::string::npos) has_temporal_disjunct = true;
-			if (inner.find("x") != std::string::npos)
-				has_wrapped_non_temporal_disjunct = true;
+			const std::string text = tau::get(d).to_str();
+			if (text.find("o1") != std::string::npos) {
+				CHECK(is_child<node_t>(d, tau::wff_always));
+				has_temporal_disjunct = true;
+			} else if (text.find("x") != std::string::npos)
+				has_non_temporal_disjunct = true;
 		}
+		CHECK(disjuncts.size() == 2);
 		CHECK(has_temporal_disjunct);
-		CHECK(has_wrapped_non_temporal_disjunct);
+		CHECK(has_non_temporal_disjunct);
 	}
 }
 

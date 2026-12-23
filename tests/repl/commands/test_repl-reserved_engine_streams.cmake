@@ -39,7 +39,7 @@ add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_st
 	"${_res_words}[^\n]*name=o__code3"
 	"o__code3:sbf := out console."
 	"defs"
-	FAIL_REGEX "o__code3:sbf := out|ssert|Segmentation|Aborted" REQUIRES sbf)
+	FAIL_REGEX "\\] o__code3:sbf := out|ssert|Segmentation|Aborted" REQUIRES sbf)
 # the streams of printed values are ordinary streams: declared as written
 add_repl_test(reserved_engine_streams-declare_split_output_accepted
 	"o__split1:sbf := out console. defs" "o__split1:sbf := out console"
@@ -83,7 +83,7 @@ add_repl_test(reserved_engine_streams-self_check_stream_in_constant_accepted
 # writing 0 there at every step and never writing 0 there are disjoint, and
 # the split guard meets a value that constrains the same stream
 add_repl_test(reserved_engine_streams-split_stream_is_one_stream
-	"sat {always o__split1[t]:tau = 0}:tau & {always o__split1[t]:tau != 0}:tau = 0 && {always o__split1[t]:tau = 0}:tau & {always o__split1[t]:tau = 0 && o1[t]:tau = 0}:tau != 0"
+	"sat {always o__split1[t]:tau = 0}:tau & {always o__split1[t]:tau != 0}:tau = 0 && {always o__split1[t]:tau = 0}:tau & {always (o__split1[t]:tau = 0 && o1[t]:tau = 0)}:tau != 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "reserved|%1: F|UNKNOWN|ssert|Segmentation|Aborted" REQUIRES ltlsynt)
 

@@ -37,7 +37,7 @@ endforeach()
 # F. At 12 bits the product of two values fits the table of 2^22 nodes, and
 # cvc5 alone does not finish on it.
 add_repl_test(bv_growing_bits-product_join_12
-	"valid (fex x:bv[12] (x * y:bv[12])) = (fex x:bv[12] (x * y:bv[12] * {2}:bv[12]))"
+	"valid (fex x:bv[12] (x * <:y>:bv[12])) = (fex x:bv[12] (x * <:y>:bv[12] * {2}:bv[12]))"
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: T|limit reached|${_bits_fail}"
 	TIMEOUT 120 REQUIRES bv)
@@ -60,7 +60,7 @@ add_repl_test(bv_growing_bits-memory_limit_left_to_cvc5
 # the bits run until the memory limit, which the command then reports. An
 # UNKNOWN is an internal budget ending the decision and fails the case.
 add_repl_test(bv_growing_bits-left_by_cvc5_stops_only_at_a_limit
-	"sat (fex x (x * y:bv[32])) = 0"
+	"sat (fex x (x * <:y>:bv[32])) = 0"
 	"%1: T[\r\n]|memory limit reached" NO_TRACE
 	FLAGS --memory-limit 300
 	FAIL_REGEX "%1: F|undecided|${_bits_fail}"
@@ -68,7 +68,7 @@ add_repl_test(bv_growing_bits-left_by_cvc5_stops_only_at_a_limit
 # control: the same question at 8 bits fits the bits and answers T under
 # the same limit
 add_repl_test(bv_growing_bits-left_by_cvc5_narrow_control
-	"sat (fex x (x * y:bv[8])) = 0"
+	"sat (fex x (x * <:y>:bv[8])) = 0"
 	"%1: T[\r\n]" NO_TRACE
 	FLAGS --memory-limit 300
 	FAIL_REGEX "%1: F|limit reached|undecided|${_bits_fail}"

@@ -102,7 +102,8 @@ result<tref> lower_bv_readings(tref fm);
  * @p fm has another one of its name that is a `bv[n]`.
  * @param written Receives, for each variable made, the one it stands for.
  * @return The view; @p fm itself, and nothing in @p written, when it has no
- * type `int[n]`.
+ * type `int[n]`, and when it has a call that is not expanded, whose arguments
+ * and type are those of the definition that may still come.
  */
 template <NodeType node>
 tref bv_carrier_view(tref fm, subtree_map<node, tref>& written);

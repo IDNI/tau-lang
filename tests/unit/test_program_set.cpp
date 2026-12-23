@@ -188,7 +188,58 @@ TEST_SUITE("program_set symmetric difference") {
 		CHECK( c.memberships.size() == 3 );
 		CHECK( c.negatives.size() == 3 );
 		CHECK( c.selectors.empty() );
-		CHECK( c.hidden.size() == 6 );
+		// a prediction set holds i1 and the two inputs that tell the
+		// paths of three complements apart
+		CHECK( c.universe_inputs.size() == 2 );
+		CHECK( c.hidden.size() == 3 + 3 * 3 );
+	}
+
+	TEST_CASE("an intersection falls into parts that share no output") {
+		auto parts = [](const expr& e) {
+			return api_detail::program_set_independent_parts<node_t>(e)
+				.size();
+		};
+		auto outside = [](const char* spec) {
+			return expr::complement(set_of(spec)); };
+		const expr a = outside("always o1[t]:sbf = i1[t]:sbf."),
+			b = outside("always o1[t]:sbf = 0."),
+			c = outside("sometimes o2[t]:sbf = i1[t]:sbf."),
+			d = set_of("always o3[t]:sbf = 0.");
+		// they share the input i1 only
+		CHECK( parts(expr::intersection(a, c)) == 2 );
+		CHECK( parts(expr::intersection(expr::intersection(a, c),
+			expr::intersection(b, d))) == 3 );
+		// o1 is written by both
+		CHECK( parts(expr::intersection(a, b)) == 0 );
+		CHECK( parts(a) == 0 );
+		// a union is split into intersections first
+		CHECK( parts(expr::set_union(a, c)) == 0 );
+		// one value of the constant for both
+		CHECK( parts(expr::intersection(
+			set_of("always o1[t]:sbf = <:c>:sbf."),
+			set_of("always o2[t]:sbf = <:c>:sbf."))) == 0 );
+		CHECK( parts(expr::intersection(
+			set_of("always o1[t]:sbf = <:c>:sbf."),
+			set_of("always o2[t]:sbf = <:d>:sbf."))) == 2 );
+	}
+
+	TEST_CASE("an expression is decided with each literal written once") {
+		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf."),
+			b = set_of("always o2[t]:sbf = 0.");
+		// a & (a & b)' is a & b'
+		auto e = program_set_detail::with_fewer_literals<node_t>(
+			expr::intersection(a, expr::complement(
+				expr::intersection(a, b))));
+		REQUIRE( e.has_value() );
+		CHECK( e->op == expr::kind::intersection );
+		CHECK( compiled_or_fail(*e).negatives.size() == 1 );
+		CHECK( !program_set_detail::with_fewer_literals<node_t>(
+			expr::intersection(a, expr::complement(b))).has_value() );
+		// a ^ a is empty
+		e = program_set_detail::with_fewer_literals<node_t>(
+			expr::symmetric_difference(a, a));
+		REQUIRE( e.has_value() );
+		CHECK( tau::get(e->spec).equals_F() );
 	}
 
 	TEST_CASE("the inputs of the universe are inputs, not outputs") {

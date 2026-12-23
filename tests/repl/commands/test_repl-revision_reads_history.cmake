@@ -4,8 +4,8 @@
 # past operators (`O`, `H`, `S`, `T`) read the steps the run played before
 # that step, as its lookbacks do. A past operator of the running
 # specification keeps reading the steps since that specification started.
-# An equation or order comparison that reads a step before step 0, or a
-# sample the run did not keep, is false there; its negation is true. A time
+# Which value a comparison has at a step before step 0, or at a sample the run
+# did not keep, is not said; equal conditions have equal ones there. A time
 # constraint reads the clock of its formula, which for an update counts the
 # step it takes effect at as 0. Every case below runs a data game, whose
 # update is written to `u` at one step and takes effect at the next.
@@ -24,6 +24,28 @@ function(revision_reads_history name spec steps inputs pass)
 	add_multiline_repl_test(revision_reads_history-${name} "${pass}"
 		STDIN "run ${steps} steps ${spec}.\\n${inputs}q\\nq\\n"
 		FAIL_REGEX "${fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# revision_reads_alike(<name> <spec> <inputs before> <update> <inputs after>
+# <condition> <condition>): the run with <update>, whose @C@ is the first
+# condition, and the one where it is the second write the same o2 at steps 2
+# and 3, one value at both.
+function(revision_reads_alike name spec before update after first second)
+	set(_runs "")
+	foreach(_condition "${first}" "${second}")
+		string(REPLACE "@C@" "${_condition}" _update "${update}")
+		string(APPEND _runs
+			"run 4 steps ${spec}.\\n${before}${_update}.\\n${after}")
+	endforeach()
+	set(_same "")
+	foreach(_v 0 1)
+		string(APPEND _same "|o2\\[2\\] := ${_v}\n.*o2\\[3\\] := ${_v}\n.*o2\\[2\\] := ${_v}\n.*o2\\[3\\] := ${_v}")
+	endforeach()
+	string(SUBSTRING "${_same}" 1 -1 _same)
+	add_multiline_repl_test(revision_reads_history-${name} "${_same}"
+		STDIN "${_runs}q\\nq\\n"
+		FAIL_REGEX "no update was performed|Error|not executable"
+		REQUIRES ltlsynt bv)
 endfunction()
 
 set(_u "(G (u[t] = i1[t]))")
@@ -122,16 +144,18 @@ revision_reads_history(lookback_beside_past_over_future
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed|its two bounds differ|no solvable alternative")
 
-# `i2[t-1] = 1` is false at step 0, which reads step -1, and its negation
-# `i2[t-1] != 1` is true there, so `O (i2[t-1] != 1)` holds from step 2 on
-# although i2 is 1 at every step. Read from step 2 alone, it held o2 at 0.
-revision_reads_history(not_equal_before_step_0
-	"${_u} && ${_o1}" 4
-	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+# At step 0 `i2[t-1]` reads step -1, which has no value. Over one bit
+# `i2[t-1] != 1` is `i2[t-1] = 0`, so both have one value there and the runs
+# are the same, also with the negation written as `!` and as an order.
+set(_once_before "G((o2[t]:bv[1] = 1) <-> O(@C@))")
+revision_reads_alike(not_equal_before_step_0 "${_u} && ${_o1}" "F.\\n1\\n"
+	"${_once_before}" "1\\nF.\\n1\\nF.\\n1\\n"
+	"i2[t-1]:bv[1] != 1" "i2[t-1]:bv[1] = 0")
+revision_reads_alike(negation_before_step_0 "${_u} && ${_o1}" "F.\\n1\\n"
+	"${_once_before}" "1\\nF.\\n1\\nF.\\n1\\n"
+	"!(i2[t-1]:bv[1] = 1)" "i2[t-1]:bv[1] < 1")
 
-# the same for an order: `i2[t-1] < 2` is false at step 0, and its negation
+# an order over eight bits: `i2[t-1] < 2` is false at step 0, and its negation
 # `i2[t-1] >= 2` true, although i2 is 0 at every step
 revision_reads_history(order_before_step_0
 	"${_u} && (G (o1[t]:bv[8] = i2[t]:bv[8]))" 4
@@ -149,15 +173,13 @@ revision_reads_history(time_constraint_on_update_clock
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
 
-# i9 is new to the run, which kept no sample of it before step 2: `i9 = 0`
-# is false at steps 0 and 1, and `i9 != 0` true, so `O (i9 != 0)` holds from
-# step 2 on although i9 is 0 at every step. Read from step 2 alone, it held
-# o2 at 0.
-revision_reads_history(stream_new_to_run
-	"${_u} && ${_o1}" 4
-	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+# i9 is new to the run, which kept no sample of it before step 2: `i9 != 0`,
+# over one bit `i9 = 1`, has no value to read at steps 0 and 1, and both
+# spellings give the same run.
+revision_reads_alike(stream_new_to_run "${_u} && ${_o1}" "F.\\n0\\n"
+	"G(((o2[t]:bv[1] = 1) <-> O(@C@)) && (o3[t]:bv[1] = i9[t]:bv[1]))"
+	"0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"i9[t]:bv[1] != 0" "i9[t]:bv[1] = 1")
 
 # A fixed position in an update counts from the step it takes effect at:
 # at step 4, i2[-3] is i2 at step 1, which is 1. The running specification

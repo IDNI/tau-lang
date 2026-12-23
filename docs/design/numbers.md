@@ -125,7 +125,9 @@ takes a written number only (`>>` too).
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
 specification means. It must travel with the specification and not with the command
-line. A typed tree holds its widths and no mode.
+line. A typed tree holds its widths and no mode. A text does not say its mode: one text
+can stand in two modes in one command, so whatever keeps a value by its text has the mode
+and the rounding in the key.
 
 The older option `bv-widening` computes the arithmetic of an atom at a sufficient width
 and cuts the result once. The two do not combine, and `overflow off` is the one to

@@ -33,7 +33,10 @@ def build(R):
     ]
     first = True
     for slug, cmd, comment in frees:
-        F(slug, cmd, comment, why, check=cmd.split(' ', 1)[1], section=sec if first else None)
+        c = F(slug, cmd, comment, why, check=cmd.split(' ', 1)[1], section=sec if first else None)
+        if slug in ('free_point_sat', 'free_point_valid', 'free_point_atomless_sat', 'free_bound_value',
+                    'free_in_fex', 'free_two'):  # a free element; the others are free functions
+            c.extra['regex'] = 'is a free variable|are free variables'
         first = False
 
     sec = 'not supported: a clear message, no verdict'

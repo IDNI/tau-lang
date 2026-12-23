@@ -44,17 +44,19 @@ tauModule().then(tau => {
 		check(tau.get_spec('x ) ( invalid !!!') === null,
 			'get_spec rejects malformed input');
 
-		check(tau.unsat('x = 0 && x = 1') === true,
+		check(tau.unsat('ex x (x = 0 && x = 1)') === true,
 			'unsat(contradiction) === true (verified against native CLI)');
-		check(tau.sat('x = 0 && x = 1') === false,
+		check(tau.sat('ex x (x = 0 && x = 1)') === false,
 			'sat(contradiction) === false (verified against native CLI)');
-		check(tau.valid('x = x') === true,
-			'valid("x = x") === true (verified against native CLI)');
+		check(tau.valid('all x x = x') === true,
+			'valid("all x x = x") === true (verified against native CLI)');
 
-		check(tau.sat('x = 0') === true,
-			'sat("x = 0") === true (native CLI says T; solve() agrees)');
-		check(tau.unsat('x = 0') === false,
-			'unsat("x = 0") === false (x = 0 is satisfiable)');
+		check(tau.sat('ex x x = 0') === true,
+			'sat("ex x x = 0") === true (native CLI says T; solve() agrees)');
+		check(tau.unsat('ex x x = 0') === false,
+			'unsat("ex x x = 0") === false (x = 0 is satisfiable)');
+		check(tau.sat('x = 0') === null,
+			'sat("x = 0") === null (x is a free variable)');
 
 		const norm = tau.normalize_formula('x = 0 || x = 0');
 		check(norm === 'x = 0',

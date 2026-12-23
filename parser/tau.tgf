@@ -737,3 +737,8 @@ rounding_to            => "even":rounding_even | "away":rounding_away
                         | "up":rounding_up | "down":rounding_down
                         | "zero":rounding_zero.
 help_arg               => rounding_sym.
+
+# A Boolean function applied to its arguments (src/second_order/so_link.h). A
+# text spells it like a call of a definition, `f(x)`; the tree holds it as a node
+# of its own below bf_ref, so that nothing takes it for one.
+unreachable            => application.

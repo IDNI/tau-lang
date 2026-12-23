@@ -26,7 +26,7 @@ set(_slow_bv "(((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:b
 # Each command family, under each limit: the answer names the limit, and is
 # never a verdict, an assignment, a step or UNKNOWN.
 set(_cases
-	"sat|sat ${_values}"
+	"sat|sat ex x, y (${_values})"
 	"normalize|n ${_closed}"
 	"solve|solve ${_values}"
 	"realizable|realizable always (${_streams})"
@@ -111,12 +111,12 @@ add_repl_test(global_limits-time_reading
 # The parser reads a whole line before its commands run, and each command
 # counts its share of the reading, in proportion to the length of its text:
 # the limit set on the line bounds the reading of the command after it, and
-# `sat x = 0`, a short text read beside a long one, is answered. The line
+# `sat ex x x = 0`, a short text read beside a long one, is answered. The line
 # is read before its limit is set, and a WebAssembly build reads it past the
 # timeout of the case (8 s here, more than 60 s there).
 if(NOT EMSCRIPTEN)
 	add_repl_test(global_limits-time_reading_shared
-		"set time-limit 1. whatis (${_long}). sat x = 0"
+		"set time-limit 1. whatis (${_long}). sat ex x x = 0"
 		"time limit reached.*%[0-9]+: T" NO_TRACE
 		FAIL_REGEX "node type|UNKNOWN" TIMEOUT 60)
 endif()
@@ -134,7 +134,7 @@ add_repl_test(global_limits-time_reading_type_definition
 	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 30)
 add_repl_test(global_limits-time_reading_without_type_definition
-	"sat x = 0"
+	"sat ex x (x = 0)"
 	"%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 30)
@@ -204,19 +204,19 @@ endif()
 # The session goes on: under the same limit the next command is answered, and
 # a limit reached twice is answered twice
 add_repl_test(global_limits-time_then_answered
-	"set time-limit 2. sat ${_values}. sat x = 0"
+	"set time-limit 2. sat ex x, y (${_values}). sat ex x x = 0"
 	"time limit reached.*%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-time_reached_twice
-	"set time-limit 2. sat ${_values}. sat ${_values}"
+	"set time-limit 2. sat ex x, y (${_values}). sat ex x, y (${_values})"
 	"time limit reached.*time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-memory_then_answered
-	"set memory-limit 16. set time-limit 30. sat ${_values}. sat x = 0"
+	"set memory-limit 16. set time-limit 30. sat ex x, y (${_values}). sat ex x x = 0"
 	"memory limit reached.*%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-memory_reached_twice
-	"set memory-limit 16. set time-limit 30. sat ${_values}. solve ${_values}"
+	"set memory-limit 16. set time-limit 30. sat ex x, y (${_values}). solve ${_values}"
 	"memory limit reached.*memory limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: |UNKNOWN" TIMEOUT 60 REQUIRES bv)
 # the control commands are exempt

@@ -144,8 +144,8 @@ TEST_SUITE("program_set execution") {
 						&& o[2] == sbf_value(in[0])
 						&& o[3] == sbf_value(in[1]); } },
 			// i1 is 1 at step 0, so o1 is 1 then and keeps it
-			{ "{ { (always o1[t]:sbf = o1[t-1]:sbf)"
-			  " && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau }",
+			{ "{ (always o1[t]:sbf = o1[t-1]:sbf)"
+			  " && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau",
 				[&](const strings& o) {
 					return std::ranges::all_of(o,
 						[&](const std::string& v) {

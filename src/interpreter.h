@@ -1917,8 +1917,8 @@ private:
 	/// time_point for an update that looks back @p warm_up steps, are asked
 	/// at: the end of the deepest lookback of both.
 	int_t whole_from_of(const htrefs& ctn, int_t warm_up) const;
-	/// @brief The top-level `sometimes` statements of the running spec,
-	/// each with the step it counts from: the data game's specs when the
+	/// @brief The top-level `sometimes` statements of the running spec, those
+	/// a top-level disjunction offers too, each with the step it counts from: the data game's specs when the
 	/// run plays one, else the parts of original_spec.
 	std::vector<std::pair<tref, int_t>> running_goals() const;
 	/// @brief Keep the records of the running goals only, adding a fresh
@@ -1932,7 +1932,8 @@ private:
 	/// @brief Whether the goal @p st counting from @p start is met.
 	bool goal_fulfilled(tref st, int_t start) const;
 	/// @brief @p alt without its top-level `sometimes` statements that
-	/// are met, counting from @p start.
+	/// are met, counting from @p start, and without the disjunctions one
+	/// of whose `sometimes` statements is.
 	tref drop_fulfilled_goals(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
@@ -2276,6 +2277,14 @@ private:
 		const std::unordered_map<tref, tref>& by_body, tref update,
 		int_t ut, const assignment<node>& values) const;
 
+	/// @brief Whether @p alt, an alternative that holds the update
+	/// @p update, has a program from the values the run played that keeps it
+	/// at every step from time_point on, whatever the inputs. False for one
+	/// that holds for some inputs only.
+	/// @param aw_warm_up As in pointwise_revision.
+	result<bool> alternative_plays_(tref alt, tref update,
+		int_t aw_warm_up) const;
+
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.
 	const far_entry* far_of_(const htrefs& part,
@@ -2402,9 +2411,10 @@ private:
 	/// model into both the clause and the result. A clause whose always
 	/// body names a time constraint and reads, like the clause, no step
 	/// before its own gets that body as written instead of its unbounded
-	/// continuation, beside the frame the continuation asks at its first
-	/// step (clock_read_body): the flags of the continuation read one step
-	/// back, which would start the run a step late.
+	/// continuation, beside what it asks of fixed steps (clock_read_body):
+	/// the flags of the continuation read one step back, which would start
+	/// the run a step late. No continuation is built when a few steps
+	/// decide whether the body can be kept (steps_that_decide).
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
 	/// @param chosen When not null, the constants chosen so far with their
@@ -2615,6 +2625,11 @@ result<bool> has_free_vars(tref fm);
  */
 template <NodeType node>
 std::vector<std::string> spec_free_variables(tref spec);
+
+/// Does @p fm read a stream or have a temporal operator? A quantifier in front
+/// of one is decided only for a type with finitely many values.
+template <NodeType node>
+bool is_over_time(tref fm);
 
 /**
  * @brief Update formula @p f to reflect time point @p t.

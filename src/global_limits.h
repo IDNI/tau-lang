@@ -699,10 +699,14 @@ inline bool limits_cancellable() {
 }
 
 /// Whether anything can stop the command, so that work which does not poll
-/// by itself must look: a limit, or its token. How the command decides
-/// depends on its limits alone (@ref limits_bound), never on whether it can
-/// be cancelled.
-inline bool limits_watched() { return limits_bound() || limits_cancellable(); }
+/// by itself must look: a limit, its token, or its host
+/// (call_limits::interrupted). How the command decides depends on its limits
+/// alone (@ref limits_bound), never on whether it can be cancelled.
+inline bool limits_watched() {
+	const auto& s = limits();
+	return limits_bound() || limits_cancellable()
+		|| (s.depth && s.interrupted);
+}
 
 /**
  * @brief Stops the clock of the command while it waits for its user: the

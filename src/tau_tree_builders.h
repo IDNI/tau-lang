@@ -26,7 +26,9 @@ namespace idni::tau_lang {
  *
  * Every bound variable is renamed to a numeric name: the depth of the
  * deepest quantifier nesting below its binder, plus one. Free variables keep
- * their names.
+ * their names. When one of them has such a number (@p fm is a part of a formula
+ * and a binder around it has that id), all ids are raised above it, so no
+ * binder of @p fm captures it.
  * @param fm Formula.
  * @return The renamed formula; @p fm itself when it has no quantifier.
  */
