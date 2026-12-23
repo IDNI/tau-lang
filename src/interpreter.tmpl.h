@@ -12475,9 +12475,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	trefs streams{ update, given };
 	if (tref written = input_as_written(given)) streams.push_back(written);
 	TAU_TRY(auto opened, open_candidate_streams(streams));
-	const tref revised = spec_partition_fm(spec);
+	const tref revised_spec = spec_partition_fm(spec);
 	LOG_DEBUG << "The update is kept as rules, updated spec: "
-		<< LOG_FM(revised);
+		<< LOG_FM(revised_spec);
 	update_plan plan = make_update_plan(std::move(parts), std::move(spec),
 		std::move(uf), std::move(opened), "");
 	plan.constants = constants_;
@@ -12487,7 +12487,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				plan.kept_far.insert(key);
 	plan.rule_parts = std::move(rule_parts);
 	plan.choice_parts = std::move(choice_parts);
-	plan.spec_str = spec_text_(plan, revised);
+	plan.spec_str = spec_text_(plan, revised_spec);
 	plan.keeps_run = changed.empty();
 	plan.revised = std::move(revised);
 	// A part made of rules is played by them, with no look at later steps. What
