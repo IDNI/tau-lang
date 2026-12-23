@@ -110,10 +110,12 @@ how the club votes, so this limit holds only as long as the club does not vote a
 | `eventually`, `exists` | `sometimes`, `ex` |
 | `x : bool` | `x : bv[1]` |
 
-Three things are accepted and mean something else than they seem to:
+Four things are accepted and mean something else than they seem to:
 
 - `x = 1` for an `x` of more than one bit says that all bits are 1. The number is `{ 1 }`.
 - `sat rules` asks for a program that keeps the rules whatever the inputs do, not for one
   lucky course of events.
+- `sat rules() && a -> b` asks about `(rules() && a) -> b`, which a program can keep by
+  breaking the rules. Write `rules() && (a -> b)`.
 - A word is read letter by letter: `{ trade }:sbf` is `t & r & a & d & e`, the same set as
   `{ rated }:sbf`; Tau warns. After `set charvar off` a word is a name.
