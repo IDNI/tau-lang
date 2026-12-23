@@ -2764,6 +2764,20 @@ add_multiline_repl_test(revision_pointwise-chain_of_outputs
 	STDIN "run 3 steps ${_by_rules_run} && G (${_chain})\\nG (o0[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
 
+# 60 rules whose conditions are ranges, which exclude each other by what they mean and not as
+# they are written: one question tells it, not one for each two of them.
+set(_ranges "o1[t]:bv[16] = o1[t]:bv[16]")
+foreach(_k RANGE 0 59)
+	math(EXPR _low "10 * ${_k}")
+	math(EXPR _high "${_low} + 10")
+	string(APPEND _ranges " && (i2[t]:bv[16] >= {${_low}}:bv[16] && i2[t]:bv[16] < {${_high}}:bv[16]"
+		" -> o1[t]:bv[16] = i3[t]:bv[16] + {${_k}}:bv[16])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-ranges_as_conditions
+	"o1\\[0\\] *:= 8.*o1\\[1\\] *:= 99.*o1\\[2\\] *:= 9"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_ranges})\\nG (i2[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {99}:bv[16])\\n15\\n7\\nF\\n15\\n7\\nF\\n25\\n7\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

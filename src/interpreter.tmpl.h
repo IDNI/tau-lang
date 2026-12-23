@@ -11614,17 +11614,19 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		// asked for where the answer is of use only (reads_choice below)
 		bool agree = it->second.agree && std::ranges::any_of(brought->read,
 			[](const auto& p) { return !p.second.outputs_read.empty(); });
+		output_rules<node> together = running;
 		for (const auto& rule : of.rules) {
 			TAU_TRY(const bool held, rules_ask_already_(running, rule));
 			if (held) continue;
-			for (const auto& older : running.rules) {
-				if (!agree) break;
-				TAU_TRY(agree, brought->agree_(older, rule));
-			}
+			together.rules.push_back(rule);
 			it->second.add(rule);
 			changed.insert(name);
 		}
 		if (!changed.contains(name)) continue;
+		if (agree) {
+			TAU_TRY(agree, brought->all_agree(together,
+				running.rules.size()));
+		}
 		it->second.agree = agree || fresh;
 		if (!it->second.agree) {
 			goes(name, running.outputs_read);

@@ -233,7 +233,9 @@ case only looks as if it had: a rule that reads the earlier values of an output 
 free at some step. What the program chooses there can decide whether a rule of the run
 holds with the update later, and the operator asks for the choice that keeps it. Where
 the rules that read outputs never disagree (`output_rules::agree`) nothing gives way, and
-the rules stay rules.
+the rules stay rules. That is asked once for a whole list (`all_agree`): whether a step can
+be played by the newest rule that speaks and still break one of the list. For each two rules
+it would be 1,770 questions about 60 rules with ranges as conditions.
 
 A run that hands a part to the game has to give one formula for its list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
