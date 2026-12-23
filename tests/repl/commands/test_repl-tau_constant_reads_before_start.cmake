@@ -575,3 +575,30 @@ same_statement_test(first_step_allowed_zero
 	"valid (${_same} & {o3[0]:sbf = 0 && o1[0]:sbf = 0}:tau) = 0" F T)
 same_statement_test(first_step_later_output
 	"valid (${_same} & {o3[0]:sbf = o1[0]:sbf && o5[0]:sbf = 1}:tau) = 0" F T)
+
+# over bv[1], and a look-back rule beside a rule for step 0 in either order
+foreach(_ty "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z]" "" _n "${_ty}")
+	foreach(_k "_holds" "_one_at_0" "_zero_at_0")
+		string(REPLACE ":sbf" ":${_ty}" ${_k}_ "${${_k}}")
+	endforeach()
+	if(_n STREQUAL "bv")
+		same_statement_test(first_step_of_a_meet_bv
+			"valid ({${_holds_}}:tau & {${_one_at_0_}}:tau & {${_zero_at_0_}}:tau) = 0" T F)
+		same_statement_test(first_step_of_one_constant_bv
+			"valid {(${_holds_}) && (${_one_at_0_}) && (${_zero_at_0_})}:tau = 0" T F)
+	endif()
+	set(_starts_0 "{o1[0]:${_ty} = 0}:tau")
+	same_statement_test(first_step_order_${_n}
+		"valid ({${_holds_}}:tau & {${_one_at_0_}}:tau & ${_starts_0}) = 0" T F)
+	same_statement_test(first_step_other_order_${_n}
+		"valid ({${_one_at_0_}}:tau & {${_holds_}}:tau & ${_starts_0}) = 0" T F)
+endforeach()
+
+# As an update given in two parts: from step 1 on o3 keeps the value it starts
+# with, 1. The meet was refused once as each part was started by itself.
+add_multiline_repl_test(tau_constant_reads_before_start-first_step_update_of_two_parts
+	"Updated specification.*o3\\[1\\] := 1.*o3\\[2\\] := 1.*o3\\[3\\] := 1"
+	STDIN "run 4 steps G(u[t] = i1[t] & i2[t]) && G(o1[t]:bv[1] = 1)\\nalways ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])\\nalways (o3[t]:bv[1] = 1 || [t > 0])\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[[1-3]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 60 REQUIRES bv)
