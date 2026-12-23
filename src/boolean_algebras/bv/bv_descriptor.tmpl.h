@@ -156,6 +156,17 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return !is_int_type_family<node_t>(ba_type)
 			&& !is_float_type_family<node_t>(ba_type);
 	}
+	/// The least and the greatest value of `int[n]` and of `float[e,p]`,
+	/// whose ends are others than the bottom and the top; nullptr for
+	/// `bv[n]`. The least number is 10...0. The total order of IEEE 754 goes
+	/// from the NaN of all ones up to the NaN 01...1.
+	static tref order_end(size_t ba_type, bool greatest) {
+		const size_t n = ends_order(ba_type) ? 0 : modular_width(ba_type);
+		if (!n) return nullptr;
+		const bool is_float = is_float_type_family<node_t>(ba_type);
+		return modular_constant(ba_type, (greatest ? "0" : "1")
+			+ std::string(n - 1, greatest || is_float ? '1' : '0'));
+	}
 	/// Whether arithmetic over @p ba_type gives a value of @p ba_type under
 	/// `overflow off` too: a floating-point result is rounded to its type.
 	static bool keeps_type(size_t ba_type) {

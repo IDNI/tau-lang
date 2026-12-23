@@ -6,6 +6,19 @@
 
 include(add_repl_test)
 
+# A term typed alone is kept as the builtin it names, not as a call of a
+# function min that nothing defines: it has a type, and a value.
+add_repl_test(print_atom_types-min_typed_alone
+	"min(x:bv[3], y)"
+	"%1: min\\(x:bv\\[3\\], y\\)[\r\n]" REQUIRES bv)
+add_repl_test(print_atom_types-min_typed_alone_has_a_value
+	"min({1}:bv[3], {2}:bv[3]). n %1"
+	"%[0-9]+: \\{ 1 \\}:bv\\[3\\][\r\n]" REQUIRES bv)
+# A test of floating-point values that is the whole argument of a command.
+add_repl_test(print_atom_types-float_test_alone
+	"nnf signbit(x:float[3,3])"
+	"%1: signbit\\(x:float\\[3,3\\]\\)[\r\n]" REQUIRES bv)
+
 # printed without a type, `x != y && y !< x && x !< y` is satisfiable over
 # tau, where the bv[17] formula is not
 add_repl_test(print_atom_types-order_of_two_variables

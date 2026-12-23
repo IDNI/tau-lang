@@ -3620,7 +3620,9 @@ they can be equal as bits and different as numbers: `{-1}:int[4] < {15}:bv[4]`
 is a type error, and `(int[5])` on both sides compares the numbers. Under
 `overflow off` arithmetic mixes them, see [below](#typed-widths-overflow-off).
 The amount of a shift is a written number or a `bv`, never an `int`:
-`x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused.
+`x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused. The
+amount may have another width than the value, and counts as the number it is:
+by the width of `x` or more, `x << y` is 0 and `x >> y` is 0 or -1.
 
 `solve --min` and `solve --max` give the least and the greatest signed number.
 A specification over `int[n]` streams is decided and run as one over `bv[n]`
@@ -5861,6 +5863,15 @@ a stream reads, and a call expands a tuple argument by the members the
 definition's formal was read with, matched by name, refusing an argument that
 lacks one of them.
 
+A tuple parameter of a definition is one parameter per member, in the order of
+the type: with `type P = {a:sbf, b:sbf}`, `g(x:P) := x.a = 0` is listed as
+`g(x.a:sbf, x.b:sbf) := (x.a:sbf = 0)`, and that text defines the same `g`. So
+`g(x:P)` and `g(x:sbf, y:sbf)` are one definition: the later replaces the
+earlier, with a warning, since what was typed does not show it. In a call the
+tuples must stand where the definition has tuple parameters: with
+`k(x:sbf, y:P) := y.a = x`, the call `k(u:P, v:sbf)` is refused, although it
+has as many members.
+
 ### Tuple-typed streams
 
 A stream may be declared with a tuple type; it then reads and writes all its
@@ -7462,6 +7473,13 @@ syntax for `<repl_memory>`:
 the same)
 * `%<number>`: to retrieve the Tau expression stored at position `<number>`
 * `%-<number>`: to retrieve the Tau expression stored at the latest position minus `<number>`
+
+A stored formula used inside another formula keeps its free variables free: a
+quantifier written around it does not bind them, wherever the position stands.
+With `x:sbf = 1` at `%1`, the `x` of `ex x:sbf (x = 0 && %1)` and of
+`ex x:sbf (%1 && x = 0)` is not the `x` of `%1`, so `n` gives `x:sbf = 1` for
+both. To quantify a variable of a stored formula, write the formula out or
+replace the variable first.
 
 ## **Expression manipulation**
 

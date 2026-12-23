@@ -4463,9 +4463,6 @@ result<subtree_map<node, tref>> api<node>::solve(
 		LOG_TRACE << "solve/fm: " << LOG_FM(fm);
 		TAU_TRY(tref a, formula_to_solve<node>(fm));
 		LOG_DEBUG << "Formula to solve, definitions applied: " << LOG_FM(a);
-		// whether the formula as written has a quantifier (below)
-		const bool quantified = tree<node>::get(a).find_top(
-			is_logical_or_functional_quant<node>) != nullptr;
 		// The functions asked for are solved for as their coefficients.
 		TAU_TRY(auto asked, second_order::open_functions<node>(a));
 		if (!asked.empty() && mode != solver_mode::general)
@@ -4497,19 +4494,17 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// fails the check is not given: that is a defect of the solver
 		// (`code::internal_error`). A check that stops on an error of its
 		// own, such as a limit the user set, gives that error.
-		// The solution is put in for every occurrence of its variables, so
-		// a formula with a quantifier, whose bound variable may share a
-		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
-		// checked. The quantifiers of the bound captures are no such
-		// quantifier: each binds a variable named as its capture, a name
-		// no variable written can have.
-		if (r.has_value() && !quantified
-			&& std::ranges::any_of(r.value(),
+		// The solution is put in for every occurrence of its variables, and
+		// a bound variable may share a solved one's name (`fall b (a | b)`
+		// beside `b = 1`): the bound variables take their canonical names
+		// first, numbers, which no variable written can have.
+		if (r.has_value() && std::ranges::any_of(r.value(),
 			[](const auto& kv) {
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
 		{
-			tref fixed = bind_solve_parameters<node>(a, r.value());
+			tref fixed = bind_solve_parameters<node>(
+				canonize_quantifier_ids<node>(a), r.value());
 			auto held = normalize_non_temp<node>(
 				rewriter::replace<node>(fixed, r.value()));
 			result<subtree_map<node, tref>> out;
@@ -4519,8 +4514,13 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return out.with_error(code::internal_error,
 					messages::solution_failed_its_check);
 			}
-			if (!held.value()
-				|| !tree<node>::get(held.value()).equals_T())
+			// A quantifier that the normalization leaves (over numbers) is
+			// one it does not decide: the solution is then not refuted.
+			const bool open = held.value()
+				&& tree<node>::get(held.value()).find_top(
+					is_logical_or_functional_quant<node>);
+			if (!held.value() || (!open
+				&& !tree<node>::get(held.value()).equals_T()))
 				return out.with_error(code::internal_error,
 					messages::solution_failed_its_check);
 		}

@@ -984,6 +984,51 @@ add_repl_test(definitions-body_calls_a_relation_calling_itself_on_new_arguments
 	"\\[2\\] q\\(x\\)"
 	FAIL_REGEX "Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
 
+# A definition written in a command stands before the session's one of the
+# same head, whatever the types of the two. It was refused when they differ:
+# both were taken for cases of one recurrence, and a function was typed by the
+# session's.
+add_multiline_repl_test(definitions-own_predicate_of_other_types
+	"%1: T[\r\n]"
+	STDIN "h(y:bv[2]) := y = 1.\\nsat h(y:sbf) := y = 0. h(0:sbf).\\nq\\n"
+	FAIL_REGEX "disagree|Error|%1: F" REQUIRES bv)
+add_multiline_repl_test(definitions-own_predicate_of_other_types_leaves_the_stored_one
+	"%1: T.*%2: T[\r\n]"
+	STDIN "h(y:bv[2]) := y = 1.\\nsat h(y:sbf) := y = 0. h(0:sbf).\\nsat h(1:bv[2]).\\nq\\n"
+	FAIL_REGEX "disagree|Error|: F" REQUIRES bv)
+add_multiline_repl_test(definitions-own_function_of_another_type
+	"%1: T[\r\n]"
+	STDIN "f(y:bv[2]):bv[2] := y.\\nsat f(y:sbf):sbf := y'. f(0:sbf) = 1.\\nq\\n"
+	FAIL_REGEX "Incompatible|failed|Error|%1: F" REQUIRES bv)
+# A recurrence of the command gives the call k(v, w) its meaning, the fixed
+# point, and the plain k of the session none.
+add_multiline_repl_test(definitions-own_recurrence_beside_a_plain_definition
+	"%1: T[\r\n]"
+	STDIN "k(y:bv[2], w:bv[2]) := y = w.\\nsat k[0](y:sbf, w:bv[2]) := w = 0. k[n](y:sbf, w:bv[2]) := k[n-1](y, w). k(0:sbf, 0:bv[2]).\\nq\\n"
+	FAIL_REGEX "disagree|Error|%1: F" REQUIRES bv)
+# control: a rule of the command joins the stored rules of its recurrence
+add_multiline_repl_test(definitions-own_step_of_a_stored_recurrence
+	"%1: T.*%2: F[\r\n]"
+	STDIN "k[0](y:sbf) := y = 0.\\nsat k[n](y:sbf) := k[n-1](y). k[3](0:sbf).\\nsat k[n](y:sbf) := k[n-1](y). k[3](1:sbf).\\nq\\n"
+	FAIL_REGEX "disagree|unresolved|Error")
+
+# A stored definition that no longer fits one it calls is reported when it is
+# called, and by no other command. After h is defined again over another
+# type, every command was refused for the sake of g, `sat {1}:sbf = 1` too.
+set(_stale "h(y:bv[2]) := y = 0.\\ng(z:bv[2]) := h(z).\\nh(y:sbf) := y = 0.\\n")
+add_multiline_repl_test(definitions-stale_call_leaves_other_commands
+	"%1: T.*%2: F[\r\n]"
+	STDIN "${_stale}sat {1}:sbf = 1.\\nsat h(1:sbf).\\nq\\n"
+	FAIL_REGEX "disagrees|Error" REQUIRES bv)
+add_multiline_repl_test(definitions-stale_call_is_reported_when_called
+	"the definition g.* calls h.* with an argument of type bv\\[2\\] where the definition h.* takes sbf"
+	STDIN "${_stale}sat g(0:bv[2]).\\nq\\n" NO_FAIL_REGEX REQUIRES bv)
+# control: a definition called only inside a constant of type tau is found
+add_multiline_repl_test(definitions-stored_definition_called_in_a_constant
+	"%1: T[\r\n]"
+	STDIN "c(y:sbf) := y = 0.\\nsat {c(o1[0]:sbf)}:tau = {o1[0]:sbf = 0}:tau.\\nq\\n"
+	FAIL_REGEX "unresolved|closed|Error|%1: F")
+
 # A value read into a tau stream applies the definitions of the session, as
 # the run of the specification does: the input `always rd_z(o1[t])` updates
 # the run as `always o1[t] = 0` does (the control), and o1 is F from the step

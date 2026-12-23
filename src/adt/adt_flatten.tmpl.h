@@ -4,6 +4,7 @@
 #define __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -253,8 +254,9 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		// Only an error when this spec itself declares a type: a printed-
 		// and-reparsed flattened spec has no type_def left (flattening
 		// erases them) and no annotation reaching here either, so its own
-		// stray dotted names must stay k_not_adt, unresolved and untouched,
-		// for flatten(flatten(x)) == flatten(x) to hold even when a
+		// stray dotted names must stay k_not_adt, each the variable of that
+		// name (adt_flatten_fold_uconst_member), for
+		// flatten(flatten(x)) == flatten(x) to hold even when a
 		// session_type_defs entry from an earlier parse keeps the registry
 		// itself non-empty.
 		if (!path_sids.empty() && reg.declares_locally()) {
@@ -559,23 +561,31 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 // temporal normalization) drops the path and takes `o[t].a` for `o[t]`.
 // It names the same flattened member stream again, `o.a[t]` (the head's
 // offset kept, adt_flatten_build_flat_var), so that both forms are one
-// stream, at a fixed time and at a relative one. Any other @p var_node is
-// returned as is.
+// stream, at a fixed time and at a relative one. And the same holds for a
+// plain variable: a formula flattened by an earlier command holds the
+// member `x.a` as one variable of that name, and its text, or any formula
+// that names the member without the tuple's type, reads as `x` with a
+// member_path. Left like that, `%1 && x.a:sbf != 0`, for a stored `x:K = 0`,
+// spoke of two variables and was satisfiable, and a definition typed as it
+// was printed, `p(y.a:sbf, y.b:sbf) := ...`, repeated its parameter `y`. Any
+// other @p var_node is returned as is.
 template <NodeType node>
 tref adt_flatten_fold_uconst_member(tref var_node) {
 	using tau = tree<node>;
 	tref head = tau::get(var_node).first();
 	const bool is_const = tau::get(head).is(tau::uconst_name);
 	const bool is_stream = tau::get(head).is(tau::io_var);
-	if (!is_const && !is_stream) return var_node;
+	if (!is_const && !is_stream && !tau::get(head).is(tau::var_name))
+		return var_node;
 	tref mp = adt_flatten_find_child<node>(var_node, tau::member_path);
 	if (!mp) return var_node;
 	tref typed = adt_flatten_find_child<node>(var_node, tau::typed);
-	std::string name = is_const ? tau::get(head).get_string()
-		: tau::get(tau::get(head).first()).get_string();
+	std::string name = is_stream
+		? tau::get(tau::get(head).first()).get_string()
+		: tau::get(head).get_string();
 	for (tref c : tau::get(mp).get_children())
 		name += "." + tau::get(c).get_string();
-	if (is_stream)
+	if (!is_const)
 		return adt_flatten_build_flat_var<node>(head, name, typed,
 			typed != nullptr);
 	trefs kids{ tau::get(tau::uconst_name, name) };
@@ -727,7 +737,10 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 		TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(bound_var, reg, scopes));
 		switch (res.kind) {
 		case adt_resolution<node>::k_not_adt:
-			member_vars.push_back(bound_var);
+			// folded as its occurrences in the body are
+			// (adt_flatten_rewrite_variable), or it would bind none
+			member_vars.push_back(
+				adt_flatten_fold_uconst_member<node>(bound_var));
 			break;
 		case adt_resolution<node>::k_alias:
 			member_vars.push_back(res.locally_typed
@@ -838,14 +851,29 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 	trefs new_args;
 	bool changed = false;
 	size_t pos = 0;
+	// With a tuple among the arguments, tuples stand exactly where the
+	// definition has tuple parameters. Else the members would be bound
+	// across the parameters: with `k(x:sbf, y:P)`, `k(u:P, v:sbf)` has the
+	// right number of members and gave `u.b` and `v` for `y`. A call with no
+	// tuple in it is the printed form of a call, one argument per member.
+	auto takes_tuples = [&](size_t i, bool is_tuple) {
+		return !pinned || i >= pinned->size()
+			|| (*pinned)[i].empty() != is_tuple;
+	};
+	bool any_tuple = false;
+	tref misplaced = nullptr; // the first argument that does not fit
 	for (tref ra : tau::get(ref_args_node).get_children()) {
 		const size_t i = pos++;
 		tref arg_bf = tau::get(ra).first();
 		tref content = tau::get(arg_bf).first();
+		bool is_tuple = false;
 		if (tau::get(content).is(tau::variable)) {
 			TAU_TRY(adt_resolution<node> res,
 				adt_resolve_var<node>(content, reg, scopes));
-			if (res.kind == adt_resolution<node>::k_partial) {
+			is_tuple = res.kind == adt_resolution<node>::k_partial;
+			any_tuple = any_tuple || is_tuple;
+			if (!misplaced && !takes_tuples(i, is_tuple)) misplaced = arg_bf;
+			if (is_tuple) {
 				changed = true;
 				bool bare = !head_style && res.is_bound;
 				auto push = [&](const typename adt_resolution<node>::member_ref& m) {
@@ -881,10 +909,17 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 				continue;
 			}
 		}
+		if (!misplaced && !takes_tuples(i, is_tuple)) misplaced = arg_bf;
 		TAU_TRY(tref rc, adt_flatten_rewrite<node>(ra, reg, scopes, ctx));
 		changed = changed || (rc != ra);
 		new_args.push_back(rc);
 	}
+	if (any_tuple && misplaced)
+		return r.with_error(code::type_error,
+			"the tuple arguments of a call must stand where its definition "
+			"has tuple parameters",
+			{{label::name, adt_flatten_head_str<node>(sym)},
+			 {label::value, tau::get(misplaced).to_str()}});
 	return r.with_value(std::make_pair(std::move(new_args), changed));
 }
 
@@ -919,14 +954,23 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 
 	// A definition records the members of its tuple formals; a call reads
 	// the record of its callee (io_context::adt_formals).
-	const std::pair<size_t, size_t> callee{ tau::get(sym).get_string_id(),
-		tau::get(ref_args_node).children_size() };
+	const size_t arity = tau::get(ref_args_node).children_size();
+	const std::array<size_t, 3> callee{ tau::get(sym).get_string_id(), arity,
+		offsets_node ? tau::get(offsets_node).children_size() : 0 };
 	const std::vector<std::vector<adt_formal_member<node>>>* pinned = nullptr;
-	if (ctx && !head_style)
-		if (auto it = ctx->adt_formals.find(callee); it != ctx->adt_formals.end())
-			pinned = &it->second;
+	if (ctx && !head_style) {
+		auto it = ctx->adt_formals.find(callee);
+		// a call with no offset is also the fixpoint call of an indexed
+		// definition: the records of one name and arity are neighbours
+		if (it == ctx->adt_formals.end() && !callee[2]) {
+			it = ctx->adt_formals.lower_bound(callee);
+			if (it != ctx->adt_formals.end() && (it->first[0] != callee[0]
+				|| it->first[1] != arity)) it = ctx->adt_formals.end();
+		}
+		if (it != ctx->adt_formals.end()) pinned = &it->second;
+	}
 	std::vector<std::vector<adt_formal_member<node>>> formals(
-		head_style ? callee.second : 0);
+		head_style ? arity : 0);
 	TAU_TRY(auto args_pair, adt_flatten_rewrite_ref_args<node>(ref_args_node,
 		reg, scopes, head_style, ctx, sym, pinned,
 		head_style ? &formals : nullptr));
@@ -1964,8 +2008,8 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// adt_resolve_var's own "no known ADT type in scope" check, gated on
 	// adt_registry::declares_locally, is what keeps that case a no-op and
 	// preserves flatten(flatten(x)) == flatten(x); see its comment there.
-	// A member of a tuple constant printed by an earlier command still
-	// reads as that constant (adt_flatten_fold_uconst_member).
+	// A member of a tuple printed by an earlier command still reads as
+	// that member (adt_flatten_fold_uconst_member).
 	// A spec read apart from the session's type declarations (the text of
 	// a tau constant, parse_tau) has an empty registry, yet it can name a
 	// stream an earlier line declared with a tuple type: that stream's
@@ -2039,8 +2083,10 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			const auto& sym = tau::get(tau::get(head).first());
 			if (!sym.is_string()) continue;
 			tref args = adt_flatten_find_child<node>(head, tau::ref_args);
+			tref offs = adt_flatten_find_child<node>(head, tau::offsets);
 			ctx->adt_formals.erase({ sym.get_string_id(),
-				args ? tau::get(args).children_size() : 0 });
+				args ? tau::get(args).children_size() : 0,
+				offs ? tau::get(offs).children_size() : 0 });
 		}
 	}
 	scopes.push_back(std::move(global));

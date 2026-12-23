@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__IO_CONTEXT_H__
 #define __IDNI__TAU__IO_CONTEXT_H__
 
+#include <array>
 #include <cctype>
 #include <functional>
 #include <set>
@@ -546,12 +547,13 @@ struct io_context {
 	/// `adt_flatten_rewrite_io_def`, src/adt/adt_flatten.tmpl.h).
 	std::map<size_t, adt_stream_layout<node>> adt_streams;
 	/// The members of the tuple-typed formals of the definitions read so
-	/// far, keyed by the definition's symbol dict id and its arity as
-	/// written; one list per formal, empty for a formal that is not a
+	/// far, keyed by the definition's symbol dict id, its arity as written
+	/// and the number of its offsets (`f[n](x)` and `f(x)` are two
+	/// definitions); one list per formal, empty for a formal that is not a
 	/// tuple. A call expands a tuple argument by the members its definition
 	/// was read with, so a later declaration of the type does not change
 	/// which member a formal binds (`adt_flatten_rewrite_ref`).
-	std::map<std::pair<size_t, size_t>,
+	std::map<std::array<size_t, 3>,
 		std::vector<std::vector<adt_formal_member<node>>>> adt_formals;
 	input_streams_remap       input_remaps;    ///< Variable name → input stream.
 	output_streams_remap      output_remaps;   ///< Variable name → output stream.
