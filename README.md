@@ -6685,7 +6685,13 @@ with an empty section left out. Strict and Moore semantics are refused, and so i
 result can be decided with `realizable` or given to `tau gen --aiger`. As in
 SyFCo, a name is read whole, so `Go` and `grantRead` are signals, and an
 operator letter `U`, `R` or `W` that touches a name on one side only, as in
-`aU b` or `a Ub`, is refused with its line and column. A signal
+`aU b` or `a Ub`, is refused with its line and column. TLSF basic asks for
+parentheses around each binary operator. Where they are left out and the
+order of TLSF, in which `U`, `R` and `W` bind weaker than any other operator
+and `->` and `<->` bind alike, groups the formula otherwise than the usual
+order of temporal logic, the file is refused with its line: `i -> o U i` is
+`(i -> o) U i` in TLSF, which no program satisfies, while `i -> (o U i)` has
+one. A signal
 named like a Tau operator or constant, or like the special streams `u` and
 `this`, is refused, naming it, and so is one that starts
 with `G`, `F`, `O` or `H`, or with the word `always`, `sometimes`,

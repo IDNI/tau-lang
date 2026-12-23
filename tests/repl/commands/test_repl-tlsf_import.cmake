@@ -54,6 +54,45 @@ add_raw_repl_test(tlsf_import-signal_name_read_whole
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { reqWrite; } OUTPUTS { grantRead; } GUARANTEE { G (reqWrite -> grantRead); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\\(always \\(\\(reqWrite\\[t\\]:bv\\[1\\] = 1\\) -> \\(grantRead\\[t\\]:bv\\[1\\] = 1\\)\\)\\)"
 	REQUIRES hostfs)
+# ... also after `!` and X, and beside an operator: `!isReady` is no
+# `(!is) R eady`
+function(add_tlsf_formula_test name inputs outputs formula expected)
+	add_raw_repl_test(tlsf_import-${name}
+		"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { ${inputs} } OUTPUTS { ${outputs} } GUARANTEE { ${formula} } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+		"${expected}" ${ARGN} REQUIRES hostfs)
+endfunction()
+add_tlsf_formula_test(name_read_whole_after_not "isReady;" "go;"
+	"G (go -> !isReady);"
+	"\\(always \\(\\(go\\[t\\]:bv\\[1\\] = 1\\) -> \\(! \\(isReady\\[t\\]:bv\\[1\\] = 1\\)\\)\\)\\)")
+add_tlsf_formula_test(name_read_whole_after_next "a;" "hWRITE;"
+	"G (a -> X hWRITE);"
+	"\\(always \\(\\(a\\[t\\]:bv\\[1\\] = 1\\) -> \\(hWRITE\\[t\\+1\\]:bv\\[1\\] = 1\\)\\)\\)")
+add_tlsf_formula_test(name_read_whole_beside_until "isReady;" "aWb;"
+	"isReady U !aWb;"
+	"\\(isReady\\[t\\]:bv\\[1\\] = 1\\) U \\(! \\(aWb\\[t\\]:bv\\[1\\] = 1\\)\\)")
+# A name that ends in such a letter is no glued operator where something else
+# is wrong
+add_tlsf_formula_test(name_before_other_error "a;" "ackR;" "G (ackR ;"
+	"unexpected ';'" NO_FAIL_REGEX)
+# TLSF lets U, R and W bind weaker than any other operator, and -> and <->
+# alike: `i -> o U i` is `(i -> o) U i` there, which no program satisfies,
+# while `i -> (o U i)` has one. Where the two orders differ parentheses are
+# asked for, and with them, or where the orders agree, the file is read
+set(_order "side by side without parentheses, and TLSF groups them otherwise than usual")
+add_tlsf_formula_test(order_imply_until "i;" "o;" "i -> o U i;"
+	"line 2: the operators -> and U stand ${_order}" NO_FAIL_REGEX)
+add_tlsf_formula_test(order_until_and "i;" "o;" "G (i U o && o);"
+	"line 2: the operators && and U stand ${_order}" NO_FAIL_REGEX)
+add_tlsf_formula_test(order_imply_equiv "i;" "o;" "G (i -> o <-> i);"
+	"line 2: the operators <-> and -> stand ${_order}" NO_FAIL_REGEX)
+add_tlsf_formula_test(order_weak_until_until "i;" "o;" "i W o U i;"
+	"line 2: the operators W and U stand ${_order}" NO_FAIL_REGEX)
+add_tlsf_formula_test(order_release_release "i;" "o;" "i R o R i;"
+	"line 2: the operators R and R stand ${_order}" NO_FAIL_REGEX)
+add_tlsf_formula_test(order_with_parentheses "i;" "o;" "(i -> o) U i;"
+	"\\) -> \\(o\\[t\\]:bv\\[1\\] = 1\\)\\) U \\(i\\[t\\]:bv\\[1\\] = 1\\)")
+add_tlsf_formula_test(order_the_same "i;" "o;" "o U i W o; o U i U o; i <-> o -> i;"
+	"U \\(\\(i\\[t\\]:bv\\[1\\] = 1\\) W .*U \\(\\(i\\[t\\]:bv\\[1\\] = 1\\) U .*<-> \\(\\(o\\[0\\]:bv\\[1\\] = 1\\) -> ")
 # An operator letter that touches a name on one side is refused with its
 # line and column: TLSF reads letters and digits side by side as one name,
 # so `aU b` and `a Ub` are no until of a and b. No file is written
