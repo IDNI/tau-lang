@@ -1458,9 +1458,10 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	}
 }
 
-/** @internal @copydoc nso_rr_apply(const rr<node>&) @endinternal */
+// nso_rr_apply(nso_rr), or with @p run nso_rr_apply_to_run(nso_rr): they
+// differ in how the expanded formula is delayed.
 template <NodeType node>
-result<tref> nso_rr_apply(const rr<node>& nso_rr) {
+static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "nso_rr_apply/nso_rr: " << LOG_RR(nso_rr);
@@ -1532,12 +1533,29 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	if (!defer_past_forward_shift && !ltl_finite_reading()
 		&& max_forward_offset<node>(new_main) > 0)
 	{
+		// asked here and not at the parse: every call is expanded, one
+		// of a recurrence too, and has the types of the formula
+		if (run && !ltl_finite_routing()) {
+			TAU_TRY(new_main, keep_rule_steps_for_updates<node>(new_main));
+		}
 		TAU_TRY(new_main, shift_forward_references<node>(new_main));
 	}
 	LOG_DEBUG << "Main formula with every definition expanded: "
 		<< LOG_FM(new_main);
 	LOG_TRACE << "nso_rr_apply/new_main: " << LOG_FM(new_main);
 	return r.with_assert_check_value(new_main);
+}
+
+/** @internal @copydoc nso_rr_apply(const rr<node>&) @endinternal */
+template <NodeType node>
+result<tref> nso_rr_apply(const rr<node>& nso_rr) {
+	return expand_and_delay<node>(nso_rr, false);
+}
+
+/** @internal @copydoc nso_rr_apply_to_run @endinternal */
+template <NodeType node>
+result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr) {
+	return expand_and_delay<node>(nso_rr, true);
 }
 
 } // namespace idni::tau_lang

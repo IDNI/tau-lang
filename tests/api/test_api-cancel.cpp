@@ -220,6 +220,8 @@ TEST_SUITE("the limits of one call") {
 
 	TEST_CASE("a token cancels a question of the bitvector solver") {
 		if (!bounded_calls_available()) return;
+		// i1 has another type in the cases above
+		tau_api::reset_definitions();
 		auto token = std::make_shared<cancel_token>();
 		canceller later(token, 500ms);
 		const auto start = clock_type::now();
@@ -231,7 +233,7 @@ TEST_SUITE("the limits of one call") {
 			MESSAGE("decided before the token was used");
 			return;
 		}
-		CHECK(says(r.report(), cancelled_message));
+		CHECK_MESSAGE(says(r.report(), cancelled_message), text_of(r.report()));
 		CHECK(took < soon);
 	}
 

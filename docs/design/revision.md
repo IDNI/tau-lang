@@ -122,8 +122,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. It falls on an operand
-that holds together with the running specification where there is one: which operand the
+kept as a constant, so that a later step cannot change its mind. Every operand holds
+from the first step of the update, however far back it reads: the common start that a
+decision gives the operands (`delay_always_part`) would ask one of them for the steps
+before the update, where its output has no value, or one of another rule. The choice
+falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. The choice is made from the game of
 the revision, before the values already played are put in, so it can fall on an operand
 that these rule out: the same candidate is then asked with the operands left, and only
@@ -171,6 +174,10 @@ leaves the revision number alone.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
+- A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
+  (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
+  are still open (`pwr_free_where_named`). Read as given at a step before their own, they
+  let the run off a rule by a value it has yet to choose.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 

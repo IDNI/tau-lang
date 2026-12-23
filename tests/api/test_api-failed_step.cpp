@@ -266,12 +266,12 @@ TEST_SUITE("a step that fails is not taken") {
 				REQUIRE(give(c, {}) == expected[t]);
 	}
 
-	// A step that does not go on by itself is an error of the interactive
-	// step(), and it was taken.
+	// A step that does not go on by itself, one that reads no input, is an
+	// error of the interactive step(), and it was taken.
 	TEST_CASE("a step that pauses was taken") {
 		tau_api::reset_definitions();
-		run_t i = built("always o1[t]:bv[8] = i1[t]:bv[8].");
-		auto r = tau_api::step(i, { { { "i1", 0 }, "7" } }, true);
+		run_t i = built("always o1[t]:bv[8] = { 7 }:bv[8].");
+		auto r = tau_api::step(i, {}, true);
 		CHECK(!r.has_value());
 		CHECK(report_has_code(r.report(), code::invalid_state));
 		CHECK(i.time_point == 1);
