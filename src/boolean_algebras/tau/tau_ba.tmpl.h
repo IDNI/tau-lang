@@ -1955,10 +1955,7 @@ void time_conjuncts(tref f, trefs& out) {
 			time_conjuncts<node>(body, out);
 			return;
 		}
-		// Over finite traces an always part starts at its deepest
-		// lookback, and the program may end the trace before: a
-		// conjunct taken out of it would hold from step 0 instead.
-		if (t.child_is(tau::wff_always) && !ltl_finite_routing()
+		if (t.child_is(tau::wff_always)
 			&& tau::get(body).child_is(tau::wff_and))
 		{
 			trefs parts;
@@ -2121,9 +2118,8 @@ struct own_types_scope {
 // - the input at the current step, `i[t]`: a strategy that wins whatever
 //   value the environment gives at each step wins for every value held
 //   over the whole trace. It adds no lookback, so each clause keeps its
-//   start (over finite traces a program may end the trace before a clause
-//   that reads back starts). Outside every temporal operator, where a part
-//   is read at step 0 only (`o1[0] = c`), it is the input at step 0.
+//   start. Outside every temporal operator, where a part is read at step 0
+//   only (`o1[0] = c`), it is the input at step 0.
 // - the input at step 0, `i[0]`: a strategy that wins for every value the
 //   environment gives at step 0 is, restricted to one value, a strategy
 //   for that value. It decides what needs the value fixed over time

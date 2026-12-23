@@ -599,6 +599,53 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// True while the reads of streams stay as written over finite traces, without
+/// the constraints of guard_reads_outside_trace. `solve` and `lgrs` look for
+/// values, and take each read as a variable. A formula parsed without its types
+/// does not show which of its comparisons are negations: it gets the
+/// constraints when its types are inferred.
+inline thread_local bool reads_as_written = false;
+
+/// The extent of reads_as_written.
+struct reads_as_written_scope {
+	bool saved = reads_as_written;
+	reads_as_written_scope() { reads_as_written = true; }
+	~reads_as_written_scope() { reads_as_written = saved; }
+	reads_as_written_scope(const reads_as_written_scope&) = delete;
+	reads_as_written_scope& operator=(const reads_as_written_scope&)
+		= delete;
+};
+
+/// True while a formula is read without its types: no operator in it is written
+/// over the types the engines read (pack_lower_readings) before it has one.
+inline thread_local bool reads_untyped = false;
+
+/// The extent of reads_untyped, where reads_as_written holds too.
+struct reads_untyped_scope {
+	reads_as_written_scope written;
+	bool saved = reads_untyped;
+	reads_untyped_scope() { reads_untyped = true; }
+	~reads_untyped_scope() { reads_untyped = saved; }
+	reads_untyped_scope(const reads_untyped_scope&) = delete;
+	reads_untyped_scope& operator=(const reads_untyped_scope&) = delete;
+};
+
+/// True while the calls of a constant of type tau are expanded, whose bodies are
+/// typed with it afterwards (applied_bodies_typed). Over finite traces an expanded
+/// formula with a term that has no type is constrained there, not before: `a <= b`
+/// is a negation over numbers and none over a Boolean algebra.
+inline thread_local bool bodies_typed_next = false;
+
+/// The extent of bodies_typed_next.
+struct bodies_typed_next_scope {
+	bool saved = bodies_typed_next;
+	explicit bodies_typed_next_scope(bool on) { bodies_typed_next = on; }
+	~bodies_typed_next_scope() { bodies_typed_next = saved; }
+	bodies_typed_next_scope(const bodies_typed_next_scope&) = delete;
+	bodies_typed_next_scope& operator=(const bodies_typed_next_scope&)
+		= delete;
+};
+
 /// The extent in which a constant of type tau is decided, normalized, split or
 /// combined with others. Such a constant is one value, the set of the programs
 /// of its specification, so it is read over the traces `ltl-semantics` names
@@ -608,8 +655,12 @@ inline bool ltl_finite_reading() {
 struct tau_constant_traces_scope {
 	size_t depth = std::exchange(ltl_decision_depth, 0);
 	bool finite = std::exchange(ltl_finite_decision, false);
+	bool written = std::exchange(reads_as_written, false);
+	bool typed_next = std::exchange(bodies_typed_next, false);
 	tau_constant_traces_scope() {}
 	~tau_constant_traces_scope() {
+		bodies_typed_next = typed_next;
+		reads_as_written = written;
 		ltl_decision_depth = depth;
 		ltl_finite_decision = finite;
 	}

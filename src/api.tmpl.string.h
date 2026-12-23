@@ -587,6 +587,7 @@ result<std::map<std::string, std::string>> api<node>::solve(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
+		const reads_as_written_scope values;
 		result<std::map<std::string, std::string>> r;
 		TAU_TRY(tref fm, read_formula_input<node>(formula, true, true, false,
 			true, true));
@@ -609,6 +610,7 @@ result<std::map<std::string, std::string>> api<node>::lgrs(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
+		const reads_as_written_scope values;
 		return get_formula(equation).and_then([](tref eq) {
 			return lgrs(eq).transform(
 				[eq](const subtree_map<node, tref>& sol) {

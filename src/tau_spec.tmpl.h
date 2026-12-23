@@ -263,7 +263,8 @@ result<tref> tau_spec<node>::build() {
 		if (*pinned != fm)
 			spec = rewriter::replace<node>(spec, fm, *pinned);
 	}
-	spec = canonize_quantifier_ids<node>(tau::reget(spec));
+	// what waits for the expansion of its calls is not folded
+	spec = reget_canonized<node>(spec);
 	if (!spec) {
 		errors_.push_back("simplification failed (reget)");
 		return fail("simplification failed (reget)");

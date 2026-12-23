@@ -58,6 +58,10 @@ struct rr {
 
 	rewriter::rules rec_relations; ///< Named rewriting rules.
 	htref main;                    ///< Handle to the main formula.
+	/// The rules are as they were typed, under either trace semantics: no order
+	/// of floating-point values in them is written over the bits
+	/// (refuse_orders_over_bits). No part of the value: no comparison reads it.
+	bool as_typed = false;
 };
 
 /**

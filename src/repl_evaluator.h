@@ -586,6 +586,25 @@ private:
 	/// @return The entry and its 0-based position, or nullopt (with an
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
+	/// @brief The history entry @p n references as a command reads it under
+	/// the trace semantics in force. Over finite traces an entry stored
+	/// under `ltl-semantics infinite` (H_infinite) is the formula as it was
+	/// typed (H_before_shift), read again: the entry itself has its reads
+	/// ahead moved back and has lost its stars, which finite traces tell
+	/// apart. Such an entry that was derived from a formula that reads at
+	/// another step (H_relative) is refused. A solver, for which a read is a
+	/// value (reads_as_written), gets no constraint of a read
+	/// (where_all_reads_exist).
+	/// @param silent Do not print why there is none.
+	history_ref history_read_now(const tt& n, bool silent = false) const;
+	/// @brief Whether the entry at 0-based position @p pos was stored while
+	/// decisions read infinite traces (H_infinite).
+	bool history_infinite(size_t pos) const;
+	/// @brief Whether a command over finite traces refuses the entry at
+	/// 0-based position @p pos (history_read_now): one with H_relative, or
+	/// an order of floating-point values of another step that a command gave
+	/// back written over their bits (guard_reads_outside_trace).
+	bool refused_over_finite(size_t pos) const;
 	/// @brief Append @p value to the history unless the last entry is the
 	/// same, also as typed (history_as_typed) and in H_relative (always
 	/// when @p new_position, as `select` asks), and print the last entry
@@ -614,7 +633,7 @@ private:
 	/// unsat, valid, realizable or unrealizable stored is never refused.
 	bool derived_relative(const tt& command, tref result) const;
 	/// @brief Print the refusal of the history entry @p ref (H_relative)
-	/// in a decision or a run over infinite traces.
+	/// over the traces in force.
 	void refuse_relative_entry(const std::string& ref) const;
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
@@ -712,12 +731,28 @@ private:
 	/// result is used as it is stored only when the start at step 0 reads
 	/// it as the engine does (H_relative).
 	tref history_as_typed(size_t pos) const;
+	/// @brief @p typed, an entry or a command kept as typed
+	/// (get_options::before_shift), as a line reads it under the trace
+	/// semantics in force: over infinite traces with its operators over the
+	/// types the engines read (pack_lower_readings). Over finite ones it is
+	/// @p typed, whose comparisons get their constraints first.
+	tref as_read_now(tref typed) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command
 	/// line is parsed without for a clause with since or trigger
 	/// (defer_past_forward_shift).
 	/// @return The shifted tree, or nullptr with the report printed.
 	tref shift_now(tref fm) const;
+	/// @brief @p typed, a command kept as typed before its reads were
+	/// shifted, read over finite traces.
+	/// @return The tree read, or nullptr with the report printed.
+	tref read_over_finite(tref typed) const;
+	/// @brief The definition rr_defs[@p i] under the trace semantics in
+	/// force: over finite traces as it was typed (rr_defs_typed).
+	tref session_def(size_t i) const;
+	/// @brief Registers every session_def() again, after the trace semantics
+	/// changed.
+	void register_session_defs();
 	/// @brief Infer @p n's BA types and rebuild it through the hooks, so it
 	/// can be matched against a command's result. Returns @p n if
 	/// inference fails.
@@ -748,7 +783,8 @@ private:
 	std::vector<htrefs> H_texts;
 	/// For each history entry stored from a formula typed alone, that
 	/// formula typed and scoped, before its forward references were
-	/// shifted (get_options::before_shift); empty for any other entry. A
+	/// shifted and its operators written over the types the engines read
+	/// (get_options::before_shift); empty for any other entry. A
 	/// decision over infinite traces starts every statement of it at step
 	/// 0 (history_started_at_zero): the entry itself has the reads ahead
 	/// already moved back.
@@ -763,6 +799,9 @@ private:
 	/// step 0 would read the reads ahead the shift moved back in it again,
 	/// and the formula as typed is not kept.
 	std::vector<bool> H_relative;
+	/// For each history entry, whether it was stored while decisions read
+	/// infinite traces.
+	std::vector<bool> H_infinite;
 	/// The texts of the command being evaluated: the command as written,
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
@@ -782,6 +821,9 @@ private:
 	// definitions this session keeps reading afterwards.
 	/// Stored recurrence relations, in definition order.
 	htrefs rr_defs;
+	/// Each of rr_defs as typed, before its reads were shifted: read over
+	/// infinite traces it loses its stars, which finite traces tell apart.
+	htrefs rr_defs_typed;
 	/// The position in rr_defs of each stored head, by its
 	/// definition_head_hash: a new definition compares only with heads of
 	/// its own hash instead of rehashing every stored one. Kept wherever

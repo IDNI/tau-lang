@@ -1081,9 +1081,12 @@ struct
 		// A parsed subformula can get its time binder from a later caller.
 		bool keep_free_time = false;
 		// Receives the typed tree with its bare clauses scoped, before its
-		// forward references are shifted: a REPL history entry keeps it,
-		// for a decision that takes the entry over infinite traces to start
-		// every statement at step 0 (repl_evaluator::get_spec_as_written).
+		// forward references are shifted and its operators written over the
+		// types the engines read (type_inference_options::as_typed): a REPL
+		// history entry keeps it, for a decision that takes the entry over
+		// infinite traces to start every statement at step 0
+		// (repl_evaluator::get_spec_as_written), and for a command that reads
+		// it under the other trace semantics.
 		tref* before_shift = nullptr;
 		// With check_spec_time: the formula is one a decision or a run
 		// takes, and every statement of it starts at step 0

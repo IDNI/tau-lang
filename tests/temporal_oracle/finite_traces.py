@@ -12,7 +12,10 @@ asked from step 0 on. The system ends the trace.
 `sat` asks for a program, as `realizable` does; `valid` speaks of traces, the
 inputs read as outputs (README "Satisfiability"). So every strategy up to N steps
 is tried when a formula reads an input, and every trace otherwise and for `valid`,
-over bv[n], and over sbf with the values 0 and 1 only.
+over bv[n], and over sbf with the values 0 and 1 only. Floating-point values that
+are only compared are the points of an order: the constants of the formula, and as
+many below, between and above them as it has reads. A history entry `%N` and a call of a definition
+are the formula written in their place.
 Nothing here shares code with Tau.
 
   finite_traces.py ask 'sat G(o1[t]:bv[1] = 1)'   the verdict and the steps tried
@@ -337,9 +340,63 @@ class Judge:
 
 BOUND, ZERO = 4, {}
 
+FLOAT = r':\s*(?:f16|f32|f64|f128|float\s*\[\s*\d+\s*,\s*\d+\s*\])'
+def as_order(q):
+    """@p q with its floating-point values as points of an order, bv[n]: with r
+    reads in it, r points below, between and above the constants, enough for a
+    chain of all of them. `flt(x, y)` is the atomic `x < y` on numbers, and
+    `signbit(x)` is `x < 0.0`: only -0.0 and what is below it has the sign."""
+    if not re.search(FLOAT, q): return q
+    if re.search(r'\b(?!flt|signbit)[a-z]\w*\s*\(\s*[io]\d', q): raise Unread('float operation')
+    con = r'\{\s*(-?\d+(?:\.\d+)?)\s*\}\s*' + FLOAT
+    values = {float(x) for x in re.findall(con, q)}
+    if any(str(x) == '-0.0' for x in map(float, re.findall(con, q))): raise Unread('-0.0')
+    if re.search(r'[-+*/%]', re.sub(con + r'|\[[^\]]*\]|->|<->|<-', ' ', q)): raise Unread('float arithmetic')
+    read = r'([io]\w*\s*\[[^\]]*\])'
+    for a, b in re.findall(rf'{read}(?:\s*{FLOAT})?\s*[<>=!]+\s*{read}', q):
+        # `x[t-1] < x[t]` can need a new value at every step
+        if a.split('[')[1] != b.split('[')[1]: raise Unread('a chain over the steps')
+    if 'signbit' in q: values.add(0.0)
+    r = max(1, len(set(re.findall(r'\b[io]\w*\s*\[[^\]]*\](?=\s*' + FLOAT + ')', q))))
+    rank = {x: (r + 1) * i + r for i, x in enumerate(sorted(values))}
+    ty = f':bv[{max(1, ((r + 1) * len(rank) + r - 1).bit_length())}]'
+    q = re.sub(con, lambda m: '{%d}%s' % (rank[float(m[1])], ty), q)
+    q = re.sub(FLOAT, ty, q)
+    q = re.sub(r'\bflt\s*\(([^(),]*),([^(),]*)\)', r'(\1 < \2)', q)
+    return re.sub(r'\bsignbit\s*\(([^(),]*)\)', lambda m: f'({m[1]} < {{{rank[0.0]}}}{ty})', q)
+
+def written_out(q):
+    """The last command of @p q over finite traces, with the history entries it
+    names and the definitions it calls written in their place."""
+    *before, q = [x.strip() for x in re.split(r'\.\s+(?=\S)', q.strip().rstrip('.'))]
+    entries, defs, last = [], {}, 'finite'
+    for x in before:
+        if m := re.fullmatch(r'set ltl-semantics (\w+)', x): last = m[1]
+        elif m := re.fullmatch(r'(\w+)\(([^()]*)\)\s*:=\s*(.*)', x, re.S):
+            defs[m[1]] = [y.split(':')[0].strip() for y in m[2].split(',')], m[3]
+        elif re.match(r'(sat|unsat|valid|(un)?realizable|n|normalize|set|get|run|solve|explicit|rounding|overflow)\b', x):
+            raise Unread('a command before')
+        else: entries.append(x)
+    if last != 'finite': raise Unread('infinite traces')
+    if re.search(r'%(?!\d)', q): raise Unread('history')
+    q = re.sub(r'%(\d+)', lambda m: f'({entries[int(m[1]) - 1]})', q)
+    def call(m):
+        names, body = defs[m[1]]
+        args = [x.strip() for x in m[2].split(',')]
+        if len(args) != len(names): raise Unread('arguments')
+        put = {}
+        for n, a in zip(names, args):
+            if put.setdefault(n, a) != a: raise Unread('no match')
+        body = re.sub(r'\b(\w+)\b(?!\s*\[)', lambda v: put.get(v[1], v[1]), body)
+        return f'({body})'
+    for _ in range(len(defs) + 1):
+        for n in defs: q = re.sub(rf'\b({n})\(([^()]*)\)', call, q)
+    return q
+
 def verdict(q, bound=None):
     """(verdict, the steps tried); Unread when the question is outside."""
     global BOUND
+    q = as_order(written_out(q))
     m = re.match(r'\s*(sat|unsat|valid|realizable|unrealizable)\s+(.*?)\s*\.?\s*$', q, re.S)
     if not m: raise Unread('command')
     p = Parser(m[2])

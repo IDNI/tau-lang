@@ -85,12 +85,19 @@ tref lower_int_extension(tref t, size_t target, bool exact = false);
 /**
  * @brief The typed tree @p fm with every operator over `int[n]` operands
  * whose meaning depends on the reading written over `bv[n]` operands. The
- * result says the same, and is a fixed point.
+ * result says the same, and is a fixed point. Without @p all the orders and
+ * tests stay as they are, and so do the operators over `int[n]`: `min(x, y)`
+ * with the least value for y folds to it, and no longer says that it reads x.
+ * An operator over `float[e,p]` takes the rounding mode in force now.
  * @return @p fm itself when it has no such operator; a type_error for a
  * shift by a signed amount and for `abs` of an unsigned value.
  */
 template <NodeType node>
-result<tref> lower_bv_readings(tref fm);
+result<tref> lower_bv_readings(tref fm, bool all = true);
+
+/// Whether lower_bv_readings rewrites the operator, order or test @p x.
+template <NodeType node>
+bool lowers_bv_reading(tref x);
 
 /**
  * @brief @p fm, lowered, with every variable and constant of a type `int[n]`

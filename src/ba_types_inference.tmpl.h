@@ -2606,13 +2606,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 // The typed tree of the inference @p r with the operators whose meaning
 // depends on how a type reads its bits written over the types the engines
 // read. The typing runs with the hooks off, which build them so. A tree
-// lowered already is left as it is.
+// lowered already is left as it is. Over finite traces a comparison is
+// constrained first (comparisons_over_finite), here or, with
+// type_inference_options::comparisons_wait, by the caller.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
-	auto lowered = pack_lower_readings<node>(r.first);
+	const bool finite = ltl_finite_routing() && !reads_as_written;
+	const bool wait = finite || options.in_parts;
+	auto lowered = pack_lower_readings<node>(r.first, !wait);
+	if (options.as_typed && lowered.has_value()) {
+		*options.as_typed = lowered.value();
+		if (!wait) if (auto typed = pack_lower_readings<node>(r.first, false);
+			typed.has_value()) *options.as_typed = typed.value();
+	}
+	if (finite && !options.in_parts && !options.comparisons_wait
+		&& lowered.has_value())
+	{
+		trace_guards<node> guards;
+		guards.lowered_only = true;
+		lowered = comparisons_over_finite<node>(lowered.value(), guards);
+	}
 	if (lowered.has_value()) return r.first = lowered.value(), r;
 	if (options.diagnostics)
 		options.diagnostics->append(std::move(lowered).report());
@@ -2674,7 +2690,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (!r.first) return nullptr;
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
-		r = lower_inferred<node>(std::move(r), options);
+		type_inference_options here = options;
+		here.in_parts = true;
+		r = lower_inferred<node>(std::move(r), here);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -2797,6 +2815,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	if (global_scope) scope = *global_scope;
 	std::vector<htref> heads;
 	if (definition_heads) heads = *definition_heads;
+	type_inference_options command = options;
+	command.in_parts = true;
 	trefs out;
 	for (tref c : tau::get(n).children()) {
 		if (modes && holds_rounding_directive<node>(c)) {
@@ -2820,7 +2840,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
 			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
-			options);
+			command);
 		if (!line) return { nullptr, {} };
 		const tref typed = tau::get(line).first();
 		out.push_back(typed);
@@ -3219,6 +3239,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto r = infer_ba_types<node>(second_order::as_calls<node>(n),
 			global_scope, definition_heads, options);
 		if (r.first) r.first = second_order::as_applications<node>(r.first);
+		if (r.first && options.as_typed && *options.as_typed)
+			*options.as_typed = second_order::as_applications<node>(
+				*options.as_typed);
 		return r;
 	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,

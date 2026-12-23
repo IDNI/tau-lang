@@ -60,6 +60,12 @@ tref lower_float_atom(const tree<node>& o);
 template <NodeType node>
 tref lower_float_symbol(tref symbol);
 
+/// Whether the formula @p x is an order between the bits of a value of a type
+/// `float[e,p]`, as lower_float_atom builds them for one comparison. The
+/// equalities it builds beside them are atomic like the comparison itself.
+template <NodeType node>
+bool compares_float_bits(tref x);
+
 /// The formula that the term @p t of a type `float[e,p]`, without its
 /// fraction, is a number of the type @p target, `bv[w]` or `int[w]`; nullptr
 /// for other types.

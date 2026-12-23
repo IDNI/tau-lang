@@ -86,6 +86,7 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 			is_spec = true;
 			if (v.term && v.term->get()) main = v.term->get();
 			else if (!v.nso_rr.rec_relations.empty()) {
+				const tau_constant_traces_scope traces;
 				tau_constant_shift_scope constant_shift(true);
 				applied = nso_rr_apply<node>(v.nso_rr);
 			}

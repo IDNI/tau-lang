@@ -111,12 +111,62 @@ holds on each trace.
   written as negations first.
 
 `guard_reads_outside_trace` writes the time constraints into the formula when it is
-parsed, before anything folds or merges comparisons, and again when a definition has
-been expanded (`p(o1[t-1])`). A read that a time constraint beside it covers already is
-left as written, so a formula read twice gets one constraint. An interval `a <= b <= c`
-is two comparisons first: each is asked by its own reads. The value a read has before
-step 0 then decides nothing, and the engines below start every clause at step 0
-(`body_max_lookback` is 0).
+parsed, before anything folds or merges comparisons, or, where it calls a definition,
+when the call has been expanded. An interval `a <= b <= c` is two comparisons first:
+each is asked by its own reads. The value a read has before step 0 then decides
+nothing, and the engines below start every clause at step 0 (`body_max_lookback` is 0).
+
+The constraint has to stand around the comparison *as it was asked*, and several steps
+lose what was asked. So there is one order for all of them: the types are found, the
+calls of definitions expanded, the constraints written, the orders of `int[n]` and
+`float[e,p]` written over the bits, and only then the hooks fold.
+
+- An argument is a read of the comparison it stands in: `p(x) := x = x` in `p(o1[t-1])`
+  asks `o1[t-1] = o1[t-1]`, false at step 0. So a definition, and a formula that calls
+  one, stay as they were typed (`waits_for_expansion`), and where a read of another step
+  is about, the calls are expanded with the hooks off (`expand_and_delay`). Names of
+  their own for the reads in the arguments would not do: the body folds to `T` when it
+  is stored.
+- An order of `float[e,p]` over the bits is several comparisons, some of them negated,
+  and `x >= {0.0}` and `x > {-0.0}` give the same bits. An order of `int[n]` with the
+  least or the largest value folds, and so does `min(x, y)` with the least one for y:
+  the term no longer says that it reads x. So the comparisons are constrained first
+  (`comparisons_over_finite`), and type inference leaves them and the operators of
+  `int[n]` as typed for that (`type_inference_options::comparisons_wait`). The operators
+  of `float[e,p]` in a term it writes at once, in the rounding mode in force where they
+  stand; they fold over constants alone.
+- The fixed point of a recurrence is found by folding round after round. So the
+  comparisons of its body are constrained before it is calculated (`rules_over_finite`).
+  A definition without an index that a body calls with a value of another step is
+  expanded in the body first (`with_definitions_in_bodies_expanded`). A recurrence
+  called with one, or with a function that reads one, is refused: the comparisons its
+  argument stands in are seen only once the rounds are done. To calculate it, a round
+  would carry for each argument whether the step it reads exists. So is one a constant
+  of type tau calls whose body states no types and reads another step by `<=` or `>=`
+  (`untyped_order_of_other_step`): the body is typed only after the calculation, and
+  the constraint depends on the type.
+- `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
+  for them (`reads_as_written`), and `explicit`, which prints the formula as written,
+  takes the types from the inferred one.
+  A definition that states no types brings a body without them into a constant of type
+  `tau`, so there the expanded formula is typed first, then constrained
+  (`bodies_typed_next`).
+
+A constraint is not written where the formula around the comparison says already that
+the step exists (`steps_known`), so a formula read twice has each of them once.
+
+A formula that is kept and read later may be read under the other semantics. So the
+history and the list of definitions keep each formula as typed beside the one that was
+shifted, and read it again when the semantics changed (`history_read_now`,
+`session_def`). As typed means before anything is written over the bits, over infinite
+traces too (`type_inference_options::as_typed`): `x > {127}:int[8]` is `F` over the bits,
+and with a starred read true at step 0. A formula a command gave back, and a definition
+the library read over infinite traces, have their orders over the bits already: such an
+order of floating-point values of another step is refused (`refuse_orders_over_bits`),
+also when a substitution makes it one. `solve` and
+`lgrs` ask no step: they take each formula as typed, and one that has its constraints
+already where every step it reads exists (`where_all_reads_exist`). A time constraint of
+the user is refused there, as no value is asked of it.
 
 A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
 chooses, over finite traces as over infinite ones.

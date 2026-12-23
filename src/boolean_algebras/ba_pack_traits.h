@@ -1513,17 +1513,45 @@ tref pack_cast_guard(tref t, size_t target) {
 /**
  * @brief The typed tree @p fm with the operators whose meaning depends on how
  * a type reads its bits written over the types the engines know
- * (ba_has_lower_readings), by each BA of the pack that has any.
+ * (ba_has_lower_readings), by each BA of the pack that has any. Without
+ * @p all those of its terms alone that read a mode in force.
  */
 template <typename Node>
-result<tref> pack_lower_readings(tref fm) {
+result<tref> pack_lower_readings(tref fm, bool all = true) {
 	result<tref> r{ fm };
 	pack_visit_all<Node>([&]<typename BA>() {
 		if constexpr (ba_has_lower_readings<Node, BA>)
 			if (r.has_value())
-				r = ba_descriptor<BA, Node>::lower_readings(r.value());
+				r = ba_descriptor<BA, Node>::lower_readings(r.value(),
+					all);
 	});
 	return r;
+}
+
+/// @brief Whether pack_lower_readings rewrites the operator, comparison or test
+/// @p x (ba_has_lower_readings).
+template <typename Node>
+bool pack_lowers(tref x) {
+	bool lowers = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			lowers = lowers
+				|| ba_descriptor<BA, Node>::lowers(x);
+	});
+	return lowers;
+}
+
+/// @brief Whether the comparison @p x can be one of several that
+/// pack_lower_readings wrote for one (ba_has_lower_readings).
+template <typename Node>
+bool pack_is_lowered_comparison(tref x) {
+	bool lowered = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			lowered = lowered
+				|| ba_descriptor<BA, Node>::is_lowered_comparison(x);
+	});
+	return lowered;
 }
 
 /**

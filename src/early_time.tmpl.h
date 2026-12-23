@@ -804,15 +804,23 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 // rewritten.
 // game_route: the specification holds an operator of has_game_route_op.
 // guard_only: no statement is shifted, every start is written as a guard.
+// types: the types of the streams by name, for a formula as written.
 template <NodeType node>
 std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
-	bool game_route, bool guard_only = false)
+	bool game_route, bool guard_only = false,
+	const std::map<std::string, size_t>* types = nullptr)
 {
 	using tau = tree<node>;
 	// over finite traces every statement is asked from step 0 on, and each
 	// comparison says itself whether the steps it reads back exist
-	if (ltl_finite_semantics())
-		return { guard_reads_outside_trace<node>(fm, false), {} };
+	if (ltl_finite_semantics()) {
+		trace_guards<node> guards;
+		guards.past_end = false;
+		guards.types = types;
+		auto guarded = guard_reads_outside_trace<node>(fm, guards);
+		if (guarded.has_value()) return { guarded.value(), {} };
+		return { fm, "a comparison can not be read over finite traces" };
+	}
 	plan<node> p;
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
@@ -1351,7 +1359,12 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 	// A constant written without a type has the type inference gives it,
 	// not tau: `{ h(0) }` beside an nlang stream holds no specification.
 	std::set<tref> other, tau_read;
+	std::map<std::string, size_t> types;
 	if (inferred) {
+		for (tref v : tree<node>::get(inferred).select_all(
+			is_child<node, tree<node>::io_var>))
+				types.emplace(get_var_name<node>(v),
+					tree<node>::get(v).get_ba_type());
 		std::set<std::pair<tref, tref>> seen;
 		pair_inferred_constants<node>(spec, inferred, other, tau_read,
 			seen);
@@ -1391,7 +1404,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
 		auto [n, why] = rewrite_main<node>(fm, as_valid,
-			has_game_route_op<node>(fm));
+			has_game_route_op<node>(fm), false, &types);
 		if (!why.empty()) return refused(why);
 		if (n != fm) m[fm] = n;
 	}

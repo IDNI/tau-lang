@@ -336,9 +336,20 @@ tref lower_int_symbol(tref symbol) {
 	}
 }
 
+/** @internal @copydoc lowers_bv_reading @endinternal */
+template <NodeType node>
+bool lowers_bv_reading(tref x) {
+	using tau = tree<node>;
+	const auto& o = tau::get(x);
+	return bv_lowering_detail::is_written_call<node>(o)
+		|| bv_lowering_detail::reads_sign<node>(o)
+		|| (o.is(tau::bf_cast) && o.value.data != cast_lowered)
+		|| reads_float<node>(o);
+}
+
 /** @internal @copydoc lower_bv_readings @endinternal */
 template <NodeType node>
-result<tref> lower_bv_readings(tref fm) {
+result<tref> lower_bv_readings(tref fm, bool all) {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 	using namespace bv_lowering_detail;
@@ -349,8 +360,7 @@ result<tref> lower_bv_readings(tref fm) {
 		return o.is(tau::bf_cast) && o.value.data != cast_lowered; };
 	auto concerns = [&](tref x) {
 		const auto& o = tau::get(x);
-		return is_written_call<node>(o) || reads_sign<node>(o)
-			|| is_marked(o) || reads_float<node>(o)
+		return lowers_bv_reading<node>(x)
 			|| !float_refusal<node>(o).empty()
 			|| (is_shift(o) && o.children_size() == 2
 				&& is_int_type_family<node>(ts::type_of(o.second())));
@@ -401,17 +411,18 @@ result<tref> lower_bv_readings(tref fm) {
 		if (t.is(tau::bf) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
 			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
-			else if (reads_sign<node>(o)) n = lower_int_symbol<node>(n);
-			else if (is_written_call<node>(o) || is_marked(o)) {
+			else if (reads_sign<node>(o)) {
+				if (all) n = lower_int_symbol<node>(n);
+			} else if (is_written_call<node>(o) || is_marked(o)) {
 				trefs ch = o.get_children();
 				tref plain = tau::get_raw(o.value.replace_data(0),
 					ch.data(), ch.size());
 				n = tau::get_raw(t.value, &plain, 1);
 			}
-		} else if (t.is(tau::wff) && t.children_size() == 1
+		} else if (all && t.is(tau::wff) && t.children_size() == 1
 			&& reads_float<node>(t.first_tree()))
 				n = lower_float_atom<node>(t.first_tree());
-		else if (t.is(tau::wff) && t.children_size() == 1
+		else if (all && t.is(tau::wff) && t.children_size() == 1
 			&& reads_sign<node>(t.first_tree()))
 		{
 			const auto& o = t.first_tree();

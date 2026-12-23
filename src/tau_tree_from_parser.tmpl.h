@@ -1413,6 +1413,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		TAU_TRY(transformed,
 			desugar_semantic_operators<node>(transformed));
 
+		// the tree get_options::before_shift receives
+		tref as_typed = nullptr;
 		if (options.infer_ba_types) {
 			// the constants of the text are read while it is typed
 			struct text_scope {
@@ -1423,7 +1425,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			auto inferred = infer_ba_types<node>(transformed,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,
-					.diagnostics = &r.report() });
+					.diagnostics = &r.report(),
+					.comparisons_wait = true,
+					.as_typed = options.before_shift
+						? &as_typed : nullptr });
 			transformed = inferred.first;
 			// If type inference failed: its own error says why; this
 			// one is only for an inference that failed without one
@@ -1516,11 +1521,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// where a command decides or runs it.
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
-		if (fragment) transformed = scope_bare_clauses<node>(transformed);
-		else if (options.history_lookup)
-			transformed = stored_fragments_under_always<node>(
-				transformed);
-		if (options.before_shift) *options.before_shift = transformed;
+		auto scoped = [&](tref fm) {
+			return fragment ? scope_bare_clauses<node>(fm)
+				: options.history_lookup
+					? stored_fragments_under_always<node>(fm) : fm;
+		};
+		transformed = scoped(transformed);
+		if (options.before_shift)
+			*options.before_shift = as_typed && as_typed != before_scope
+				? scoped(unnest_nested_always<node>(as_typed))
+				: transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
@@ -1531,6 +1541,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			std::optional<start_reads_at_zero_scope> zero;
 			if (options.check_spec_time && options.start_at_zero)
 				zero.emplace();
+			// without types `<=` can be a negated comparison or none: the
+			// inference that comes later guards it
+			std::optional<reads_untyped_scope> untyped;
+			if (!options.infer_ba_types) untyped.emplace();
 			TAU_TRY(transformed,
 				shift_forward_references<node>(transformed));
 		}
@@ -1557,6 +1571,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		{
 			const auto& input = tau::get(before_scope);
 			trefs commands = tau::get(transformed).get_children();
+			trefs typed = options.before_shift && as_typed
+				? tau::get(*options.before_shift).get_children() : trefs{};
 			bool changed = false;
 			for (size_t i = 0; i < commands.size(); ++i) {
 				const auto& cmd = input[i];
@@ -1564,15 +1580,21 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					|| !cmd[0].child_is(tau::wff)
 					|| !open_time_fragment<node>(cmd.get())) continue;
 				commands[i] = cmd.get();
+				if (i < typed.size())
+					typed[i] = tau::get(as_typed)[i].get();
 				changed = true;
 			}
 			if (changed) transformed = tau::get(tau::cli, commands);
+			if (changed && !typed.empty())
+				*options.before_shift = tau::get(tau::cli, typed);
 		}
 		// Validate the complete input above, then give a fragment back
 		// without shifting its written positions.
 		if (fragment) transformed = fragment;
 	}
-	if (options.reget_with_hooks) transformed = reget(transformed);
+	const bool waits = waits_for_expansion<node>(transformed);
+	if (options.reget_with_hooks)
+		transformed = reget_read_now<node>(transformed);
 
 #ifdef DEBUG
 	// Check that all term nodes have been typed. NOTE: unqualified
@@ -1612,7 +1634,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// meet to refuse).
 	if (options.infer_ba_types) {
 		std::optional<use_hooks_guard<node>> hooks_off;
-		if (!options.reget_with_hooks) hooks_off.emplace(false);
+		if (!options.reget_with_hooks || waits) hooks_off.emplace(false);
 		transformed = canonize_quantifier_ids<node>(transformed);
 	}
 	LOG_TRACE << "get/transformed: " << LOG_VAL(transformed);

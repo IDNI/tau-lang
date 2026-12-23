@@ -2390,26 +2390,12 @@ result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
 	return r.with_value(false);
 }
 
-// Whether @p n is a term that has no type.
+/** @internal @copydoc is_untyped_term @endinternal */
 template <NodeType node>
 bool is_untyped_term(tref n) {
 	const auto& t = tree<node>::get(n);
 	return t.is(tree<node>::bf) && (!t.get_ba_type()
 		|| is_untyped<node>(t.get_ba_type()));
-}
-
-// Whether @p n compares terms that have no type by an order.
-template <NodeType node>
-bool orders_untyped_terms(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.is(tau::wff) || !t.has_child()) return false;
-	switch (t[0].value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
-	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
-	default: return false;
-	}
 }
 
 // Adds to @p rules, for each call in @p spec of a function without arguments that
@@ -2443,7 +2429,7 @@ void add_definitions_as_called(tref spec, rewriter::rules& rules) {
 				tau::build_bf_eq(body->get(), build_bf_f_type<node>(
 					tau::get(call).get_ba_type())),
 				defs.get_global_scope(), defs.get_definition_heads(),
-				{ .use_defaults = false }).first;
+				{ .use_defaults = false, .comparisons_wait = true }).first;
 			if (!typed) continue;
 			const tref as_called = tau::trim_right_sibling(
 				tau::get(typed)[0].first());
@@ -2460,6 +2446,8 @@ void add_definitions_as_called(tref spec, rewriter::rules& rules) {
 // typed with the command; a constant was typed when it was read, its calls still
 // calls, and `o1[t]` from a body would be another stream than the `o1[t]:tau`
 // beside it. A stream has the type the command gives it, else the default type.
+// Over finite traces the comparisons are constrained now (bodies_typed_next): the
+// type says which of them are negations.
 template <NodeType node>
 result<tref> applied_bodies_typed(tref fm) {
 	using tau = tree<node>;
@@ -2468,7 +2456,13 @@ result<tref> applied_bodies_typed(tref fm) {
 		|| calls_definition<node>(fm)) return r.with_value(fm);
 	auto& defs = definitions<node>::instance();
 	const tref typed = infer_ba_types<node>(fm, defs.get_global_scope(),
-		defs.get_definition_heads(), { .diagnostics = &r.report() }).first;
+		defs.get_definition_heads(), { .diagnostics = &r.report(),
+			.comparisons_wait = true }).first;
+	if (typed && ltl_finite_routing() && !reads_as_written) {
+		TAU_TRY(tref constrained, comparisons_over_finite<node>(typed));
+		return r.with_value(tau::use_hooks ? tau::reget(constrained)
+			: constrained);
+	}
 	if (typed) return r.with_value(typed);
 	if (!r.has_error()) r.error(code::type_error, "a constant of type tau does "
 		"not type with the definitions it calls",
@@ -2512,9 +2506,13 @@ result<tref> apply_defs_to_spec (tref spec) {
 		// which no other classification reaches.
 		auto& registry = definitions<node>::instance();
 		const io_context<node>& ctx = *registry.get_io_context();
-		for (const auto& [head, body] : registry.get_sym_defs())
+		for (const auto& [head, body] : registry.get_sym_defs()) {
+			std::optional<use_hooks_guard<node>> hooks_off;
+			// a comparison is not folded before it is constrained
+			if (ltl_finite_routing()) hooks_off.emplace(false);
 			spec_with_defs.rec_relations.emplace_back(head,
 				tau::geth(resolve_io_vars<node>(ctx, body->get())));
+		}
 		add_definitions_as_called<node>(spec, spec_with_defs.rec_relations);
 		auto applied = r.merge_take(nso_rr_apply<node>(spec_with_defs));
 		if (!applied) {
@@ -2545,7 +2543,10 @@ result<tref> apply_session_defs_to_constant(tref fm) {
 	bool waited = false;
 	{
 		orders_wait_for_types_scope wait(true);
-		TAU_TRY(fm, apply_defs_to_spec<node>(fm));
+		{
+			bodies_typed_next_scope typed_next(true);
+			TAU_TRY(fm, apply_defs_to_spec<node>(fm));
+		}
 		waited = tau::get(fm).find_top(orders_untyped_terms<node>)
 			!= nullptr;
 		TAU_TRY(fm, applied_bodies_typed<node>(fm));
@@ -2583,7 +2584,11 @@ result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
 	// the offset of each call
 	use_hooks_guard<node> hooks_on(true);
 	tau_constant_shift_scope constant_shift(!as_value);
-	TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+	tref applied = nullptr;
+	{
+		bodies_typed_next_scope typed_next(calls);
+		TAU_TRY(applied, nso_rr_apply<node>(nso_rr));
+	}
 	if (calls) {
 		TAU_TRY(applied, apply_session_defs_to_constant<node>(applied));
 	}

@@ -80,7 +80,7 @@ static rr<node> make_rr(const rewriter::rules& rules, tref main) {
  */
 template<NodeType node>
 static result<tref> apply_rule(const rewriter::rule& rule, tref call) {
-	return nso_rr_apply(make_rr<node>({ rule }, call));
+	return expand_calls<node>(make_rr<node>({ rule }, call));
 }
 
 } // namespace idni::tau_lang

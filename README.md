@@ -1078,8 +1078,7 @@ value past the end of the trace makes it false (see
 semantics are those in force when a command takes the formula, not when
 its line is read: a `set ltl-semantics` earlier on the same line applies,
 and a definition is read under the semantics of the command that calls it.
-A formula stored in the history keeps the reading of the line that stored
-it. A formula that calls a
+So is a formula stored in the history as it was typed. A formula that calls a
 definition is read with the call expanded, so the clause and the
 definition move together, and is read as the same formula written in place
 (a call of a recurrence, which has no finite text, as its bodies would be: with
@@ -1281,8 +1280,8 @@ A comparison reads values of the trace. Where one of them lies past the end
 of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
 atomic relation is false there, as with the strong next of LTL on finite
 traces, and a comparison that abbreviates the negation of one is true.
-`x != y` is `!(x = y)` in every type. On a total order (`bv`, `int`, `qlt`) the
-atomic relations are `=` and `<`, and `x > y` is the
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `int`, `float`,
+`qlt`) the atomic relations are `=` and `<`, and `x > y` is the
 converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
 are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
 `!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`, and
@@ -1290,7 +1289,8 @@ are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
 an equation: `x <= y` is `x & y' = 0`, false where a value is
 missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
 are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
-`qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
+`qlt` (a total order). A test of floating-point values, such as `flt(x, y)`
+or `isnan(x)`, is an atomic relation too. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
 the atomic relation true past the end (and its negation false). So does a read
 ahead inside `S`, `T`, `once` or `historically`: `G((o1[t+1] = 1) S (o2[t] = 1))`
 asks `o2[t] = 1` at the last step, where `o1[t+1]` has no value. The direct
@@ -1364,11 +1364,22 @@ is read, not when it is decided. Set `ltl-semantics` before the formula is
 read: with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`), or with `set
 ltl-semantics finite` before the command, also earlier on the same line or
 in the same `-e`, since a REPL command reads its formula when it runs. A
-formula stored in the history keeps the reading it was stored with. A formula
-read under finite semantics and decided over infinite traces keeps its
-meaning there; one read under infinite semantics and decided over finite
-traces keeps the infinite reading of its forward references (they are
-shifted back when it is read, so its last steps are not asked).
+formula stored in the history as it was typed, and the body of a definition,
+are read again under the semantics of the command that uses them. What no
+longer says how it was typed is refused there, and the message asks to type the
+formula again: the result of a command, such as `normalize`, stored under
+`infinite` from a formula that reads ahead or back. A `{ }` constant keeps the
+constraints of the semantics it was read under: write it again after the
+setting has changed. So does a definition given to the library, not to a REPL
+line: register it again.
+
+`solve` and `lgrs` look for values and not for steps: each read of a stream is a
+variable there, and `solve o1[t-1] = 1` answers `o1[t-1] := 1` under both
+semantics.
+
+A call of a recurrence without an index, `r(o1[t-1])`, asks for its fixed point. Over
+finite traces that is refused for a value of another step: write it
+to a stream, `[t > 0] -> o2[t] = o1[t-1]`, and call `r(o2[t])`.
 
 #### Strategy verification
 
@@ -2348,8 +2359,7 @@ whatever their bodies, so each still starts at step 0:
 `(always o1[t] = 0) && o1[0] = 1 && (always ((o2[t+1] = 1) since (o3[t] = 1)))`
 is unsatisfiable.
 
-The
-statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
+The statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `{ A }:tau & { B }:tau` are one set of programs: with
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
@@ -5063,9 +5073,6 @@ constant of a type with infinitely many values is held as one value fixed
 at step 0 on every path. A complement or union of sets over inputs that reads it
 is decided as above, when it is nonempty for every value or by the
 condition of its data game.
-Over finite traces (`ltl-semantics finite`)
-an always part is kept whole, since the program may end the trace before
-it starts.
 
 A formula that reads no stream, no time point and no definition, only
 constants, has one value at every step: `U`, `R`, `S` and `T` of such
