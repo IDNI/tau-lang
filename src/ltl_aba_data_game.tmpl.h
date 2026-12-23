@@ -2616,6 +2616,13 @@ struct code_regions {
 // subgame, any move staying in the subgame; elsewhere the strategies of the
 // subgames solved recursively. The domains of these pieces are disjoint, so
 // their union is one strategy.
+//
+// The question is who wins the play from its start, not every position. Over
+// bv[32] a stream that adds 3 at each step takes a given value from every
+// position, the farthest 2^32 steps away, and an attractor adds one step a
+// pass. So after 8, 16, 32, ... passes of an attractor of the whole game the
+// start is asked for among the positions found so far (settles), and the game
+// ends there when that settles it.
 template <typename R>
 struct data_game_solver {
 	using region = typename R::region;
@@ -2628,17 +2635,33 @@ struct data_game_solver {
 	std::vector<size_t> edges;
 	std::vector<typename R::arena::layer> layers;
 	std::vector<bool> steady;
+	// the initial vertex, and whether the game may end once its start is won
+	size_t init;
+	bool early;
+	// whether it did: the regions solve_all() gives then settle the start,
+	// and say nothing about the other positions
+	bool settled = false;
+	// the positions of the whole game known to be won by the environment and
+	// by the system, before the attractor under way
+	std::vector<region> sure[2];
+	// how often settles() may still look for a smaller set of goals
+	size_t trims = 4;
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
 
-	// `keep_strategy` records the system's strategy.
+	// `keep_strategy` records the system's strategy. With `to_the_start` the
+	// game may end once its start is won, for a caller that asks for nothing
+	// else of the regions.
 	data_game_solver(R& regions, const auto& arena,
 		bool keep_strategy = false,
-		std::optional<std::chrono::steady_clock::time_point> until = {})
+		std::optional<std::chrono::steady_clock::time_point> until = {},
+		bool to_the_start = false)
 		: r(regions), n(arena.v.size()), record(keep_strategy), preds(n),
-		layers(arena.layers), steady(arena.steady), deadline(until)
+		layers(arena.layers), steady(arena.steady), init(arena.init),
+		early(to_the_start && !data_game_test_whole_game), deadline(until)
 	{
+		for (auto& x : sure) x.assign(n, r.bottom());
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
 			owner.push_back(arena.v[i].owner);
@@ -2740,12 +2763,21 @@ struct data_game_solver {
 	// The rounds end with the first one in which no region grows, and
 	// only then: a region grows only by what is not empty, so the regions
 	// grow as sets and cannot cycle, and there are finitely many (see the
-	// top of this file). The limits of the command bound them.
+	// top of this file). The limits of the command bound them. `ask` is
+	// called with the regions after 8, 16, 32, ... passes over the vertices
+	// and ends the rounds when it holds, and `most` passes end them as well.
 	std::vector<region> attractor(int p, std::vector<region> Y,
-		const std::vector<region>& G, moves_t* moves = nullptr)
+		const std::vector<region>& G, moves_t* moves = nullptr,
+		const std::function<bool(const std::vector<region>&, size_t)>& ask
+			= {},
+		size_t most = SIZE_MAX)
 	{
 		std::vector<bool> dirty(n, true);
-		while (!r.failed) {
+		for (size_t pass = 0, next = 8; !r.failed && pass < most; ++pass) {
+			if (ask && pass == next) {
+				if (ask(Y, pass)) break;
+				next *= 2;
+			}
 			bool changed = false;
 			for (size_t i = 0; i < n && !r.failed; ++i) {
 				if (!dirty[i]) continue;
@@ -2793,6 +2825,171 @@ struct data_game_solver {
 		return Y;
 	}
 
+	// The union of `X` and `Y`, vertex by vertex.
+	std::vector<region> join(const std::vector<region>& X,
+		const std::vector<region>& Y)
+	{
+		std::vector<region> out;
+		for (size_t i = 0; i < n; ++i) out.push_back(r.disj(X[i], Y[i]));
+		return out;
+	}
+
+	// Every position of the game after the layers.
+	std::vector<region> everything() {
+		std::vector<region> all(n, r.top());
+		for (size_t i = 0; i < steady.size(); ++i)
+			if (!steady[i]) all[i] = r.bottom();
+		return all;
+	}
+
+	// Whether the system wins from the start when it wins from `sys`, the
+	// regions after the layers, and from no other position; nullopt, failing
+	// the regions, when that is not decided.
+	std::optional<bool> start_won(std::vector<region> sys) {
+		won w{ {}, std::move(sys), no_moves() };
+		auto held_here = enter();
+		held.push_back(&w.sys);
+		if (!layers.empty()) {
+			const bool recorded = std::exchange(record, false);
+			play_layers(w);
+			record = recorded;
+		}
+		if (r.failed) return std::nullopt;
+		const auto won_there = r.reached(w.sys[init]);
+		if (!won_there) r.failed = true;
+		return won_there;
+	}
+
+	// Whether every move of the system from the start through the layers,
+	// and the positions before it, are the same with `sys` as with every
+	// position of the game. They are then the same with any set between the
+	// two, so with all the positions the system wins from.
+	bool same_opening(const std::vector<region>& sys) {
+		won some{ {}, sys, no_moves() },
+			every{ {}, everything(), no_moves() };
+		auto held_here = enter();
+		held.push_back(&some.sys);
+		held.push_back(&every.sys);
+		if (!layers.empty()) {
+			play_layers(some);
+			for (const auto& l : some.layers) held_moves.push_back(&l.moves);
+			play_layers(every);
+			for (const auto& l : every.layers)
+				held_moves.push_back(&l.moves);
+		}
+		if (r.failed) return false;
+		for (size_t l = 0; l < some.layers.size(); ++l) {
+			const auto& x = some.layers[l];
+			const auto& y = every.layers[l];
+			// lists that go round alike are compared once round; others
+			// step by step, when the layer is not long
+			const size_t steps = static_cast<size_t>(layers[l].steps);
+			const bool alike = x.moves.size() == y.moves.size()
+				&& x.from == y.from && x.period == y.period;
+			if (!alike && steps > 1024) return false;
+			for (size_t left = 0;
+				left < (alike ? x.moves.size() : steps); ++left)
+					if (!same(x.moves[x.at(left)], y.moves[y.at(left)]))
+						return false;
+		}
+		return same({ some.sys[init] }, { every.sys[init] });
+	}
+
+	// Whether the start is won by player `p` in the positions `Y` an
+	// attractor of `p` in the subgame `G` of the whole game has found after
+	// `passes` passes. `goal` is what it attracts to: the positions of the
+	// top priority of `G`, which is p's, or null for positions p wins from
+	// anyway. A play that comes back to the goal for ever is won by p, so all
+	// of `Y` is when p can move from each goal into `Y` again; the goals it
+	// cannot do that from are dropped, and `Y` is what reaches the others in
+	// as many passes.
+	// The strategy of a game that ends here is that of the whole game, at
+	// every position the play from the start reaches: the attractor would
+	// have given the positions of `Y` the same moves, no goal is dropped, and
+	// the moves from the goals and those of the opening are the same with `Y`
+	// as with all of `G`, so with the positions the system wins from, which
+	// lie between them. When they are not, the game is solved to its end.
+	bool settles(int p, const std::vector<region>* goal,
+		std::vector<region> Y, const std::vector<region>& G, size_t passes)
+	{
+		if (record && !p) return false;
+		auto held_here = enter();
+		std::vector<region> goals, all, sys;
+		for (const auto* X : { &Y, &goals, &all, &sys }) held.push_back(X);
+		// the system's positions when those of `Y` are p's and no other is
+		// known to be won
+		auto with = [&](const std::vector<region>& won_now) {
+			sys = join(won_now, sure[p]);
+			if (!p) sys = minus(all, sys);
+			return !r.failed;
+		};
+		all = everything();
+		if (!with(Y) || start_won(sys) != (p == 1)) return false;
+		if (goal) goals = *goal;
+		for (bool whole = false; goal && !whole; ) {
+			whole = true;
+			for (size_t i = 0; i < n && !r.failed; ++i) {
+				if (r.empty(goals[i])) continue;
+				const region stay = roomy([&] {
+					return r.conj(goals[i], r.pre(p, i, Y, G)); });
+				if (r.failed || r.empty(r.minus(goals[i], stay))) continue;
+				goals[i] = stay;
+				whole = false;
+			}
+			if (r.failed || (!whole && (record || !trims))) return false;
+			if (whole) break;
+			--trims;
+			Y = attractor(p, goals, G, nullptr, {}, passes);
+			if (r.failed || !with(Y) || start_won(sys) != (p == 1))
+				return false;
+		}
+		if (!record) return !r.failed;
+		// the edges of the system's vertices are those with a list of moves
+		const moves_t plays = no_moves();
+		if (goal) for (size_t i = 0; i < n; ++i) {
+			if (plays[i].empty() || r.empty((*goal)[i])) continue;
+			for (size_t j = 0; j < plays[i].size(); ++j) {
+				const region in = roomy([&] { return r.move(i, j, Y); });
+				if (r.failed || !same({ in }, { r.move(i, j, G) }))
+					return false;
+			}
+		}
+		return same_opening(sys) && !r.failed;
+	}
+
+	// settles(), which leaves the regions as it found them when it gives no
+	// answer: a table it filled, or a question it could not decide, is not
+	// the game's.
+	bool ends_with(int p, const std::vector<region>* goal,
+		const std::vector<region>& Y, const std::vector<region>& G,
+		const moves_t* moves, size_t passes)
+	{
+		auto held_here = enter();
+		for (const auto* X : { &Y, &G }) held.push_back(X);
+		for (const auto& x : sure) held.push_back(&x);
+		if (moves) held_moves.push_back(moves);
+		auto rep = std::exchange(r.rep, {});
+		settled = settles(p, goal, Y, G, passes);
+		if (settled) {
+			LOG_DEBUG << "Data game: the start is won by the "
+				<< (p ? "system" : "environment") << " in the positions "
+				"of " << passes << " passes, the others are not solved";
+			++data_game_early_stops;
+			rep.append(std::move(r.rep));
+		}
+		r.rep = std::move(rep);
+		if (!settled && r.failed) {
+			// what failed here would only fail again
+			early = false;
+			r.failed = false;
+			if constexpr (collects) {
+				collect({}, {}, nullptr);
+				r.ran_out = false;
+			}
+		}
+		return settled;
+	}
+
 	// `X` minus `Y`, vertex by vertex.
 	std::vector<region> minus(const std::vector<region>& X,
 		const std::vector<region>& Y)
@@ -2803,8 +3000,10 @@ struct data_game_solver {
 	}
 
 	// The regions of the subgame `G` won by the environment and by the
-	// system, with the system's strategy when recording.
-	won solve(const std::vector<region>& G) {
+	// system, with the system's strategy when recording. `whole` says that
+	// who wins a position of `G` wins it in the whole game: `G` is all of it
+	// but positions already won.
+	won solve(const std::vector<region>& G, bool whole = false) {
 		auto held_here = enter();
 		held.push_back(&G);
 		const std::vector<region> none(n, r.bottom());
@@ -2819,7 +3018,28 @@ struct data_game_solver {
 		moves_t attracted = no_moves();
 		held.push_back(&U);
 		held_moves.push_back(&attracted);
-		auto A = attractor(p, U, G, record && p ? &attracted : nullptr);
+		using ask_t = std::function<bool(const std::vector<region>&, size_t)>;
+		moves_t* const into_top = record && p ? &attracted : nullptr;
+		auto A = attractor(p, U, G, into_top, whole && early
+			? ask_t([&](const std::vector<region>& Y, size_t passes) {
+				return early && ends_with(p, &U, Y, G, into_top, passes); })
+			: ask_t{});
+		// the moves of the system from the goals, into any position of `G`;
+		// a vertex of the environment has no list of them
+		auto from_goals = [&](moves_t& to) {
+			for (size_t i = 0; i < n; ++i)
+				if (!to[i].empty() && !r.empty(U[i]))
+					for (size_t j = 0; j < to[i].size(); ++j)
+						to[i][j] = r.disj(to[i][j],
+							r.conj(U[i], r.move(i, j, G)));
+		};
+		if (settled) {
+			won out{ none, none, std::move(attracted) };
+			out.sys = p ? join(A, sure[1])
+				: minus(everything(), join(A, sure[0]));
+			if (record) from_goals(out.moves);
+			return out;
+		}
 		auto sub = solve(minus(G, A));
 		if (r.failed) return { none, none, no_moves() };
 		held.push_back(&sub.env);
@@ -2831,21 +3051,36 @@ struct data_game_solver {
 			won all{ none, G, std::move(sub.moves) };
 			if (record) {
 				add_moves(all.moves, attracted);
-				for (size_t i = 0; i < n; ++i)
-					if (owner[i] == 1 && !r.empty(U[i]))
-						for (size_t j = 0; j < edges[i]; ++j)
-							all.moves[i][j] = r.disj(all.moves[i][j],
-								r.conj(U[i], r.move(i, j, G)));
+				from_goals(all.moves);
 			}
 			return all;
 		}
 		moves_t kept = no_moves();
 		held_moves.push_back(&kept);
-		auto B = attractor(1 - p, lost, G,
-			record && !p ? &kept : nullptr);
+		moves_t* const into_lost = record && !p ? &kept : nullptr;
+		auto B = attractor(1 - p, lost, G, into_lost, whole && early
+			? ask_t([&](const std::vector<region>& Y, size_t passes) {
+				return early && ends_with(1 - p, nullptr, Y, G, into_lost,
+					passes); })
+			: ask_t{});
+		if (settled) {
+			won out{ none, none, std::move(sub.moves) };
+			out.sys = !p ? join(B, sure[1])
+				: minus(everything(), join(B, sure[0]));
+			if (into_lost) add_moves(out.moves, kept);
+			return out;
+		}
 		held.push_back(&B);
-		auto rest = solve(minus(G, B));
+		if (whole) sure[1 - p] = join(sure[1 - p], B);
+		auto rest = solve(minus(G, B), whole);
 		if (r.failed) return { none, none, no_moves() };
+		if (settled) {
+			if (record && !p) {
+				add_moves(rest.moves, sub.moves);
+				add_moves(rest.moves, kept);
+			}
+			return rest;
+		}
 		auto& theirs = p ? rest.env : rest.sys;
 		for (size_t i = 0; i < n; ++i) theirs[i] = r.disj(theirs[i], B[i]);
 		if (record && !p) {
@@ -2855,12 +3090,12 @@ struct data_game_solver {
 		return rest;
 	}
 
-	// The solution of the whole game; nullopt when undecided.
+	// The solution of the whole game, or of its start when `settled`; nullopt
+	// when undecided.
 	std::optional<won> solve_all() {
-		std::vector<region> all(n, r.top());
-		for (size_t i = 0; i < steady.size(); ++i)
-			if (!steady[i]) all[i] = r.bottom();
-		auto w = solve(all);
+		const std::vector<region> all = everything();
+		for (const auto& x : sure) held.push_back(&x);
+		auto w = solve(all, true);
 		if (!layers.empty() && !r.failed) play_layers(w);
 		if (r.failed) return std::nullopt;
 		return w;
@@ -5613,6 +5848,8 @@ result<data_game_verdict> solve_data_game_once(
 		if (missing.find(why) == std::string::npos)
 			missing += (missing.empty() ? "" : "; ") + why;
 	};
+	const bool atoms_read_constants = std::ranges::any_of(atoms,
+		[](const auto& a) { return reads_constant<node>(a.first); });
 	// The won game solved again on `regions` with the moves recorded;
 	// nullopt when they do not fit, after saying what stopped them
 	// (`other` when no bound did). The build runs under the limits of the
@@ -5620,7 +5857,8 @@ result<data_game_verdict> solve_data_game_once(
 	// runs out fails the strategy, not the verdict.
 	auto build = [&](auto& regions, auto&& other) {
 		time_budget_handled budget;
-		data_game_solver solver(regions, arena, true, deadline);
+		data_game_solver solver(regions, arena, true, deadline,
+			!atoms_read_constants);
 		auto b = solver.solve_all();
 		std::string why;
 		if (budget.ran_out()) why = time_budget_exhausted();
@@ -5676,7 +5914,8 @@ result<data_game_verdict> solve_data_game_once(
 			// classes and moves are played with the constants' values in
 			// them, a game of its own (ltl_constants_condition)
 			const bool keep_codes = keep && !win.constants;
-			data_game_solver solver(codes, arena, false, deadline);
+			data_game_solver solver(codes, arena, false, deadline,
+				!win.constants);
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
 			if (w && !win.constants) {
@@ -5785,8 +6024,6 @@ result<data_game_verdict> solve_data_game_once(
 	// owner decides them whole, the parts of other groups decided apart
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
-	const bool atoms_read_constants = std::ranges::any_of(atoms,
-		[](const auto& a) { return reads_constant<node>(a.first); });
 	// closed regions decided group by group give no moves
 	const bool one_group = atoms_in_one_closed_group<node>(atoms);
 	for (auto mode : modes) {
@@ -5814,7 +6051,8 @@ result<data_game_verdict> solve_data_game_once(
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
 		if (!moves_only) {
-			data_game_solver solver(regions, arena, false, deadline);
+			data_game_solver solver(regions, arena, false, deadline,
+				!atoms_read_constants);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
 			// an initial region that reads no constant is won for every
