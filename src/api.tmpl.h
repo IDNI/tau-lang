@@ -3681,7 +3681,21 @@ result<std::optional<tref>> api<node>::program_set_values_by_runs(
 		TAU_TRY(auto parts, prepared_parts(expr));
 		if (parts.empty()) return r.with_value(std::nullopt);
 		TAU_TRY(auto w, fixpoint_route_nonempty_for<node>(parts));
-		return r.with_value(w);
+		if (!w) return r.with_value(w);
+		// the past is no constant of the expression: some past will do
+		trefs past;
+		for (const auto& part : parts)
+			for (const trefs* of : { &part.realized, &part.broken })
+				for (tref f : *of)
+					for (tref c : tau::get(f).select_top(
+						is_child<node, tau::uconst_name>))
+						if (is_hidden_prediction_constant_name(
+							tau::get(tau::trim(c)).get_string())
+							&& std::ranges::none_of(past, [&](tref p) {
+								return tau::subtree_equals(p, c); }))
+							past.push_back(c);
+		TAU_TRY(tref values, some_values_before_start<node>(*w, past));
+		return r.with_value(std::optional<tref>(values));
 	});
 }
 
@@ -5213,8 +5227,9 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	}
 	r.append(std::move(kept).report());
 	// The rules as written, for a revision rule by rule: a specification
-	// whose definitions cannot be applied did not get here.
-	if (auto applied = nso_rr_apply<node>(nso_rr); applied.has_value())
+	// whose definitions cannot be applied did not get here. They are applied as
+	// for the program that runs, which reads each rule at the same step.
+	if (auto applied = nso_rr_apply_to_run<node>(nso_rr); applied.has_value())
 		r.value().keep_written_rules(applied.value());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();

@@ -86,7 +86,10 @@ the environment may stop it and ask for the game of `A` from there, which holds 
 search in the core. The environment first chooses which `j` to ask for, and before
 that the system chooses which intersection of a union to show. The constants of the
 expression are the same everywhere in that game, so the values it is won for are the
-values for which the set is not empty.
+values for which the set is not empty. What a stream was before step 0 is such a
+constant too (`past_as_constants`): one past for all the literals, chosen before the
+environment names a complement. It is no constant of the expression, so an answer about
+those asks for some past.
 
 The alternative was to solve the game of `A` first and to search in the positions it
 is won from. That is the same work, but it needs its own driver for every way the

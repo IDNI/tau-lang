@@ -557,13 +557,13 @@ inline size_t set_parts_decided = 0;
 // `<:_w_ps_d_<k>_<x>>` (is_hidden_prediction_constant_name), x read k steps
 // before step 0. No run plays such a step: the value is the program's, chosen
 // once, before the first input, as that of a constant is, and one for all the
-// literals. As it is while the literals float (zero_test_literal): a decision
-// reads the fixed steps themselves, and an update finds there the values the
-// run played.
+// literals. As it is while the literals float (zero_test_literal), unless
+// @p floating_too: the decision of a compiled expression reads the fixed steps
+// themselves, and an update finds there the values the run played.
 template <NodeType node>
-tref past_as_constants(tref fm) {
+tref past_as_constants(tref fm, bool floating_too = false) {
 	using tau = tree<node>;
-	if (!fm || zero_test_literal) return fm;
+	if (!fm || (zero_test_literal && !floating_too)) return fm;
 	subtree_map<node, tref> constants;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0
@@ -1557,6 +1557,11 @@ result<std::vector<program_set_part>> program_set_parts(
 		};
 		collect(collect, x);
 		if (part.realized.empty()) part.realized.push_back(tau::_T());
+		// one past for all the literals, chosen before the environment
+		// names the complement it breaks
+		for (trefs* of : { &part.realized, &part.broken })
+			for (tref& f : *of)
+				f = program_set_detail::past_as_constants<node>(f, true);
 		out.push_back(std::move(part));
 	}
 	return r.with_value(std::move(out));

@@ -284,7 +284,8 @@ result<program_set_compiled<node>> compile_program_set(
  * their literals (fixpoint_route_nonempty): of each, the prepared
  * specifications of its positive literals and those of its complemented ones.
  * compile_program_set joins them to one formula and has to write each start
- * and each negation out for that; here they stay apart.
+ * and each negation out for that; here they stay apart. A read before step 0 is a
+ * hidden uninterpreted constant in them, `<:_w_ps_d_<k>_<x>>`, one for all.
  * @tparam node Tree node type.
  * @param e Expression to split.
  * @param max The most intersections to give (program_set_intersections).
