@@ -6397,9 +6397,25 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
-		out.push_back(tau::build_wff_always(tau::build_wff_imply(
-			zero_after<node>(relative_time_variable<node>(b), K - 1),
-			b)));
+		// A conjunct of a constant that no read leaves open at its first steps
+		// is asked at every step, so it needs no guard: it does not look back,
+		// or has a guard of its own. Behind the one guard of the others a
+		// decision reads each comparison of it as a proposition of its own,
+		// and grows with their number.
+		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
+		auto asked_always = [&](tref m) {
+			for (int_t u = 0; u < K; ++u)
+				if (zero_at<node>(m, u).kind == zero_value::open_v)
+					return false;
+			return true;
+		};
+		trefs later;
+		if (!open_reads_say_nothing)
+			later.push_back(tau::build_wff_imply(after, b));
+		else for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
+			asked_always(m) ? m : tau::build_wff_imply(after, m));
+		out.push_back(tau::build_wff_always(
+			zero_balanced<node>(later, 0, later.size(), false)));
 		return r.with_value(tau::_T());
 	}
 	if (sometimes && b) {

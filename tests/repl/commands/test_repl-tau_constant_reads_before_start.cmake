@@ -716,3 +716,14 @@ foreach(_own "always (o3[t-1]:bv[1] = 1 || (sometimes o4[t]:bv[1] = 0))"
 	same_statement_test(own_start_alone_allowed_${_k}
 		"valid ${_zero_once} & { ${_own} }:tau = 0" F T)
 endforeach()
+
+# Twelve statements of which one looks back: the others need no guard from step 1
+# on. Behind the guard each comparison was a proposition of its own, and the
+# question did not end.
+set(_rules "(always o1[t]:sbf = i1[t]:sbf) && (always ([t > 0] -> o2[t]:sbf = i2[t-1]:sbf)) && (always (i3[t]:sbf = 1 -> o3[t]:sbf = 1)) && (always (o4[t]:sbf = 1 || o4[t]:sbf = 0)) && (always o5[t]:sbf = i2[t]:sbf) && (always o6[t]:sbf = i3[t]:sbf) && (always (i1[t]:sbf = 1 -> o7[t]:sbf = 1)) && (always (o8[t]:sbf = 1 || o8[t]:sbf = 0)) && (always o9[t]:sbf = i3[t]:sbf) && (always o10[t]:sbf = i1[t]:sbf) && (always (i2[t]:sbf = 1 -> o11[t]:sbf = 1)) && (always (o12[t]:sbf = 1 || o12[t]:sbf = 0))")
+same_statement_test(one_of_twelve_looks_back
+	"valid {${_rules} && (always o99[t]:sbf = 0)}:tau <= {${_rules}}:tau" T F)
+same_statement_test(one_of_twelve_looks_back_not
+	"valid {${_rules}}:tau <= {${_rules} && (always o99[t]:sbf = 0)}:tau" F T)
+
+
