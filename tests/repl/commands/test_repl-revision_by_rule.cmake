@@ -25,11 +25,12 @@ add_multiline_repl_test(revision_by_rule-a_program_keeps_its_memory
 	"Where [^\n]*, the new rule takes the place of the rule of o1\\.\r?\nThe rules of u, o2 and o3 hold at every step\\..*o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 0\r?\nu\\[3\\] *:= T.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 0\r?\n.*o1\\[6\\] := 1\r?\n.*o2\\[6\\] := 1"
 	STDIN "${_on}run 7 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nT\\n2\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
-# CONTROL, without the option: the rules give way together at step 3, the build
-# is forgotten, and the second one is allowed while the first runs.
+# CONTROL, by the revision operator, without the option and without updates kept as
+# rules: the rules give way together at step 3, the build is forgotten, and the
+# second one is allowed while the first runs.
 add_multiline_repl_test(revision_by_rule-off_the_rules_give_way_together
 	"o2\\[3\\] := 0\r?\n.*o1\\[4\\] := 1"
-	STDIN "run 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
+	STDIN "set revision-by-rules off\\nrun 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # A second rule after the first: both hold, and the memory with them. At step 4
 # a build is refused by the second one, though none runs.
