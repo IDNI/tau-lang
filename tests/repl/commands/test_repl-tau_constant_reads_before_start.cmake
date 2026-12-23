@@ -285,12 +285,12 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay
 	REQUIRES ltlsynt bv)
 
 # The same template in a run whose other inputs set u to 0: the all-ones
-# input at step 0 and input 4 at step 4, after the template was issued at
-# step 3.
+# input 7 at step 0 (a bare 1 typed for an input is the number one) and input 4
+# at step 4, after the template was issued at step 3.
 set(_before_start_idle "G((i1[t]:bv[3] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[3] = {1}:bv[3] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && (i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
 add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
 	"u\\[0\\] +:= F[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[3\\] +:= always .*u\\[4\\] +:= F[\r\n]"
-	STDIN "run 5 steps ${_before_start_idle} .\\n1\\n2\\n0\\n2\\n4\\nq\\n"
+	STDIN "run 5 steps ${_before_start_idle} .\\n7\\n2\\n0\\n2\\n4\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 240 ENV TAU_LTL_SELF_CHECK_STEPS=0
 	REQUIRES ltlsynt bv)
