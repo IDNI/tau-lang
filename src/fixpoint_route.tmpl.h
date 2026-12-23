@@ -1270,6 +1270,9 @@ result<std::optional<tref>> fixpoint_route_nonempty_for(
 	// values or for none, and its moves are not asked for (winner_on_runs).
 	const bool reads = std::ranges::any_of(g->atoms, [](const auto& a) {
 		return reads_constant<node>(a.first); });
+	if (std::ranges::any_of(g->atoms, [](const auto& a) {
+		return reads_constant_in_block<node>(a.first); }))
+			return left("a value in it reads a constant");
 	auto w = reads ? fr::condition_of<node>(*g, true)
 		: fr::winner_on_runs<node>(*g).and_then([](data_game_verdict v) {
 			return result<std::optional<tref>>{ v
