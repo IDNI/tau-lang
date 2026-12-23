@@ -276,7 +276,7 @@ def listed(h):
 	m = re.search(r'\w+$', q)
 	return m[0] if m else ''
 
-OWN_HELPERS = ('test_Bool_helpers.h', 'test_bool_only_helpers.h', 'test_sbf_only_helpers.h', 'fixture_packs.h')
+OWN_PACK = re.compile(r'^\s*#\s*define\s+bas_pack\s+(?!TAU_PACK_FULL_BAS\b)|"fixture_packs\.h"', re.M)   # test_helpers.h makes node<bas_pack> of it
 OWN_NODE = re.compile(r'\bnode<\s*(?!bas_pack\b|PackBAs\b|BAs\b)[\w:]')
 
 def own_pack_tests(src, tests):
@@ -288,9 +288,9 @@ def own_pack_tests(src, tests):
 			for x in l:
 				if x.endswith(('.h', '.cpp')): text[x] = open(os.path.join(d, x), errors='replace').read()
 	def own(x, seen):
-		if x in seen or x not in text: return x in OWN_HELPERS
+		if x in seen or x not in text: return False
 		seen.add(x)
-		if x in OWN_HELPERS or OWN_NODE.search(re.sub(r'//[^\n]*', '', text[x])): return True
+		if OWN_PACK.search(text[x]) or OWN_NODE.search(re.sub(r'//[^\n]*', '', text[x])): return True
 		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
 	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
 
