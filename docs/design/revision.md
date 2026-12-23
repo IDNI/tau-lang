@@ -138,6 +138,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   `update_lookback_reads_run` in `interpreter.h` says so; with it off, only `o1[-k]`
   would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
   chosen by a variable that has to be changed together with the constant.
+- `always [t = 0] -> o1[t] = o2[t-1]` asks o1 at step s+1. As a specification it is
+  met by every program, since a clause starts at its deepest lookback, so the value
+  of `u` would be T. A value that flows into the update stream and is T only for
+  that reason is kept as its normal form (`asks_before_its_lookback`).
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An

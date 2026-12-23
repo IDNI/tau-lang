@@ -1351,6 +1351,23 @@ foreach(_first "G ([t = 1] -> o2[t]:bv[2] = 0)" "F")
 		REQUIRES bv hostfs)
 endforeach()
 
+# An update that asks something of its first steps only, and looks back, reads the
+# steps of the run: o1 is o2 of the step before at the step it takes effect at, 0,
+# and 1 at the others. As a specification from step 0 it would ask nothing.
+foreach(_type "bv[1]" "sbf")
+	string(REGEX REPLACE "[^a-z]" "" _name "${_type}")
+	add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_${_name}
+		"o1\\[1\\] := 1\n.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n"
+		STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:${_type} = 0) && G (o1[t]:${_type} = 1)\\nF\\nG ([t = 0] -> o1[t]:${_type} = o2[t-1]:${_type})\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+	add_multiline_repl_test(revision_pointwise-update_of_its_first_two_steps_that_looks_back_${_name}
+		"o1\\[1\\] := 1\n.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n"
+		STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:${_type} = 0) && G (o1[t]:${_type} = 1)\\nF\\nG ([t < 2] -> o1[t]:${_type} = o2[t-1]:${_type})\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
 # Two updates that name the same later step: the later one is played there, and the
 # rule is back at the step after it. o2 is 3, but 1 at the named step, where the first
 # update asked 0.
