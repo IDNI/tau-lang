@@ -1583,22 +1583,6 @@ add_repl_test(overflow_cmd-readme_written_cast_takes_other_width
 	"overflow off. n (bv[4]) y:bv[8] = x:bv[4]"
 	"%1: x = \\(bv\\[4\\]\\) y:bv\\[8\\][\r\n]" FAIL_REGEX "Incompatible|Error" REQUIRES bv)
 
-# A result the elimination writes in another way than the input reads back at
-# the widths it is computed at: a difference as a sum on the other side, a
-# written shift as a product.
-add_repl_test(overflow_cmd-moved_difference_reads_back
-	"overflow off. n (int[5]) x:bv[4] = y:bv[4] - z:bv[4]. n (bv[5]) y:bv[4] = z:bv[4]+x:bv[4]"
-	"%1: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n].*%2: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n]"
-	FAIL_REGEX "have widths|Error" REQUIRES bv)
-add_repl_test(overflow_cmd-shift_as_a_product_reads_back
-	"overflow off. n x:bv[8] << {3} = {40}:bv[11]. n (bv[11]) ({ 8 }:bv[11]*x:bv[8]) = { 40 }:bv[11]"
-	"%1: \\(bv\\[11\\]\\) \\(\\{ 8 \\}:bv\\[11\\]\\*x:bv\\[8\\]\\) = \\{ 40 \\}:bv\\[11\\][\r\n].*%2: \\(bv\\[11\\]\\) "
-	FAIL_REGEX "have widths|Error" REQUIRES bv)
-# the constants of a Boolean operator merge below an arithmetic one
-add_repl_test(overflow_cmd-constants_merge_below_a_quotient
-	"n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])" "%1: \\{ 1 \\}:bv\\[3\\][\r\n]"
-	REQUIRES bv)
-
 # min and max with an operand whose width nothing gives: the operator took the
 # type of its left operand and passed as typed, the other operand stayed
 # without one, so sat had no verdict; over int[n] tau ended with an exception
@@ -1635,3 +1619,19 @@ foreach(_c
 		"overflow off. nnf ${_text}" "%1: ${_print}"
 		FAIL_REGEX "Error" REQUIRES bv)
 endforeach()
+
+# A result the elimination writes in another way than the input reads back at
+# the widths it is computed at: a difference as a sum on the other side, a
+# written shift as a product.
+add_repl_test(overflow_cmd-moved_difference_reads_back
+	"overflow off. n (int[5]) x:bv[4] = y:bv[4] - z:bv[4]. n (bv[5]) y:bv[4] = z:bv[4]+x:bv[4]"
+	"%1: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n].*%2: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n]"
+	FAIL_REGEX "have widths|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_as_a_product_reads_back
+	"overflow off. n x:bv[8] << {3} = {40}:bv[11]. n (bv[11]) ({ 8 }:bv[11]*x:bv[8]) = { 40 }:bv[11]"
+	"%1: \\(bv\\[11\\]\\) \\(\\{ 8 \\}:bv\\[11\\]\\*x:bv\\[8\\]\\) = \\{ 40 \\}:bv\\[11\\][\r\n].*%2: \\(bv\\[11\\]\\) "
+	FAIL_REGEX "have widths|Error" REQUIRES bv)
+# the constants of a Boolean operator merge below an arithmetic one
+add_repl_test(overflow_cmd-constants_merge_below_a_quotient
+	"n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])" "%1: \\{ 1 \\}:bv\\[3\\][\r\n]"
+	REQUIRES bv)
