@@ -9219,7 +9219,7 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	// of atom over the same streams and constants, as many times. The
 	// latest such input read is taken. (Taking every input that names one
 	// of its constants let another input's text decide the order of its
-	// values; review 4 of the named values.)
+	// values.)
 	using shape = std::tuple<size_t, std::vector<std::string>,
 		std::vector<std::string>>;
 	auto shapes = [](tref f) {
@@ -13630,6 +13630,8 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 	return true;
 }
 
+// The operator, the list of alternatives and what is open:
+// docs/design/revision.md.
 /** @internal @copydoc interpreter::pointwise_revision @endinternal */
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
@@ -13650,8 +13652,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	LOG_TRACE << "pointwise_revision/aw_warm_up: " << aw_warm_up;
 	// Split any temporally disjunctive alternative into adjacent
 	// alternatives, so each carries a single temporal clause. This
-	// dissolves the old first-clause-only handling of disjunctive specs
-	// (review B3) -- preference among the pieces of a split alternative
+	// dissolves the old first-clause-only handling of disjunctive specs --
+	// preference among the pieces of a split alternative
 	// is arbitrary but fixed. The alternatives are NOT run through the
 	// temporal spec normalizer: an alternative only needs to be viable
 	// for cooperating inputs (step() falls through to the next one
@@ -13770,7 +13772,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 
 		// An update already implied by the running spec is a no-op;
 		// conjoining it anyway re-embeds it verbatim and feeds the
-		// per-update growth (review I3). Only the always parts are
+		// per-update growth. Only the always parts are
 		// read: they imply no more than the whole spec, which keeps
 		// the check sound, while the negated update next to the
 		// spec's sometimes clauses can take the temporal decision
@@ -13948,7 +13950,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			if (!plain_ok && !upd_always) {
 				// Without an always part in the update there
 				// is no weaker always to fall back on; the
-				// accumulated spec is discarded (review B8).
+				// accumulated spec is discarded.
 				TAU_TRY(tref normalized,
 					normalize_with_temp_simp<node>(clause));
 				r.warning("pointwise revision failed; the update "

@@ -527,7 +527,11 @@ template <NodeType node>
 bool disjunction_needs_game(tref fm, tref normalized);
 
 /**
- * @brief Check whether a Tau formula is satisfiable.
+ * @brief Whether some program meets a Tau formula whatever the inputs are:
+ * realizability. The name is older than this meaning.
+ *
+ * The direct fixpoint route is asked first where it reads the formula, then
+ * the Tau fixpoints, then the LTL pipeline.
  *
  * Full-LTL formulas (and Boolean
  * combinations of models the safety pipeline cannot read) go to the

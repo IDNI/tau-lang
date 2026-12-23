@@ -2,22 +2,23 @@
 
 /**
  * @file early_time.h
- * @brief The early-time rule: which stream reads `x[t-k]` a specification
- * asks at a step before k, the warning that names them, and the rewrite
- * that writes today's start of each statement into the formula.
+ * @brief Which stream reads `x[t-k]` a specification asks at a step before
+ * k, and the rewrite behind the command `explicit`, which writes the old
+ * start of each clause, its deepest lookback, into the formula.
  *
- * The rule: every specification starts at
- * t = 0, a time constraint is an absolute position, and a data atom that
- * reads back k steps is false at every step t < k, as a whole (so
- * `x[t-1] != 0` is false at step 0 while `!(x[t-1] = 0)` is true there).
- * The engine does not decide by this rule yet (it starts each clause at its
- * deepest lookback, README "Lookback initialization"); this file only finds
- * the reads the rule makes false and rewrites a specification into one
- * whose meaning is the same under both.
+ * A decision and a run start every statement at step 0, and refuse one that
+ * can depend on a read before it (start_reads_at_zero,
+ * tau_tree_extractors.tmpl.h; the reasons are in docs/design/time.md). Before
+ * that, a clause started at its deepest lookback, and a rule was tried by
+ * which a comparison that reads back k steps is false at every step t < k.
+ * Nothing in this file takes part in a decision: it finds the reads that
+ * such a start leaves open, for `explicit` and for the warning of
+ * early_time_warnings_on, and rewrites a specification into one that means
+ * the same with either start.
  *
  * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
- * to the read, the formula guarantees t >= k, so that the value the rule
- * gives its atom before step k never matters. The analysis computes a
+ * to the read, the formula guarantees t >= k, so that the value its atom
+ * would have before step k never matters. The analysis computes a
  * set of steps top-down (a lower bound L on t in the list below), all
  * steps at the root:
  *
@@ -64,22 +65,20 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Whether the early-time warnings are on: the TEMPORARY development
- * switch, the environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY`.
+ * @brief Whether the early-time warnings are on: a development switch, the
+ * environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY`.
  *
  * When on, the REPL commands that take a specification, a spec file, `tau
  * compile` and the updates of a run warn about each specification with a
- * read the early-time rule makes false (early_time_warning). Off by
- * default and on no option, help text or README table, because the engine
- * does not apply the rule yet: the step that does turns the warnings on
- * for good and deletes this switch. It is not an option of the options
- * repository on purpose: the project allows one obviously temporary
- * internal switch per development branch, and a
- * new option would change the option set that hosts such as the testnet
- * pin. The variable is read once, so nothing writes the switch while it is
+ * read before step 0 that no time constraint covers (early_time_warning).
+ * The switch served the change of the start to step 0. That change is made:
+ * a decision now refuses such a read itself and names it. The warnings still
+ * speak of the rule that was tried and serve no user, so the switch is off by
+ * default and on no option, help text or README table. What still uses it are the tests of
+ * the search for uncovered reads, which `explicit` relies on. The variable is
+ * read once, so nothing writes the switch while it is
  * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
- * value leaves it off with a warning (review c14-03, c16-08: `true` was off
- * silently).
+ * value leaves it off with a warning, so that `true` is not off silently.
  */
 inline bool early_time_warnings_on() {
 	static const bool on = [] {

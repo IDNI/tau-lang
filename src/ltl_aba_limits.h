@@ -642,7 +642,7 @@ struct defer_past_forward_shift_scope {
 /// hooks fold it, and they fold that literal away, so the statement would
 /// start k steps early (`{o2[0] = 0 && always o2[t+1] = 1}` would read
 /// o2[0] = 1). A start the constraints cannot keep (a delayed disjunct beside
-/// a statement, a call, A, E or `-`) is refused.
+/// a statement, or a call) is refused.
 inline thread_local bool tau_constant_shift = false;
 
 /// True while a stream value of type tau is parsed (parse_tau). Its delayed
@@ -739,7 +739,7 @@ struct tau_constant_shift_scope {
 /// refuses it (start_reads_at_zero). Only a formula its command reads over
 /// infinite traces is rewritten, by the trace semantics in force when the
 /// command runs (a `set ltl-semantics` before it on the same line counts):
-/// over finite traces, and with A, E or `-`, the old start stays. A definition
+/// over finite traces the old start stays. A definition
 /// is read where it is called, and a formula the engine builds is not
 /// rewritten. While it is set, the always statements of a formula that
 /// starts at step 0 are delayed as one group, and those of any other formula

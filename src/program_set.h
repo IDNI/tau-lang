@@ -13,6 +13,7 @@
 // constant selector for a union. A symmetric difference is not expanded into
 // those: it is compiled over one constant membership bit per distinct
 // literal, so that its cost is linear in the expression.
+// Why a complement and a union are compiled so: docs/design/tau_algebra.md.
 
 #ifndef __IDNI__TAU__PROGRAM_SET_H__
 #define __IDNI__TAU__PROGRAM_SET_H__
@@ -148,18 +149,6 @@ struct program_set_compiled {
  */
 template <NodeType node>
 result<program_set_expr<node>> program_set_of_term(tref term);
-
-/**
- * @brief The refusal of @p term, a term of type tau or a spec whose main
- * part is one, by a procedure that does not take the set of programs it
- * denotes yet. realizable, unrealizable, ltl, run, explain and the
- * realizability core decide or play it as its compiled expression; the
- * callers left are the sat core, decide_sat, decide_valid and compile.
- * @tparam node Tree node type.
- * @param term The specification or term given to such a procedure.
- */
-template <NodeType node>
-result<void> tau_term_as_specification(tref term);
 
 /**
  * @brief The expression with every complement pushed to a literal.

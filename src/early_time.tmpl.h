@@ -734,7 +734,7 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
 	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
 	// negated sometimes, which a second rewrite would take into the always
-	// part (review c14-05).
+	// part.
 	tref at_k = ctn<node>(tau::ctn_eq, time_var<node>(s), k);
 	if (!pos) return wff_of<node>(tau::wff_always, {
 		wff_of<node>(tau::wff_imply, { at_k, s }) });

@@ -14,7 +14,7 @@
  * Treat the public API, interpreter, and REPL integration as single-threaded
  * unless callers provide their own external serialization.
  *
- * **Status:** Highly unstable — contains bugs, subject to change.
+ * The interface is not stable yet: names and results can still change.
  */
 
 // TODO (LOW) add non string api for execution?

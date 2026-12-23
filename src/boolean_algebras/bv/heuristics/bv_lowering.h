@@ -32,6 +32,8 @@
  * reading matters, so lowering them again changes nothing. The operators
  * added carry the exact mark (`ext`), as those of `overflow off`: they are
  * computed at their own width, whatever mode the tree is used in.
+ *
+ * Why the types and modes of numbers are as they are: docs/design/numbers.md.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_LOWERING_H__

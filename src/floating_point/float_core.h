@@ -28,6 +28,8 @@
  *
  * Reference: IEEE 754-2019; the encoding is that of its section 3.4, and the
  * two formats of a conversion need not be of one width.
+ *
+ * Why the operations are written once and here: docs/design/numbers.md.
  */
 
 #ifndef __IDNI__TAU__FLOATING_POINT__FLOAT_CORE_H__

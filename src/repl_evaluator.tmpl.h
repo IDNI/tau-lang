@@ -485,7 +485,7 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 		fail(started);
 		return nullptr;
 	}
-	// A formula with A, E or `-` keeps the old start: the entry as it is.
+	// No formula to start: the entry as it is.
 	if (!started.value()) return arg;
 	if (started.value() != read) return started.value();
 	// Nothing to rewrite. The entry had its reads ahead moved back when
@@ -3112,10 +3112,10 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	};
 	// An entry a decision or a run over infinite traces refuses
 	// (H_relative) is refused here, before the line is read, where the
-	// command decides or runs it: in a decision or a run, unless the
-	// formula may keep the old start (a semantic operator or a call
-	// written in it, which get_spec_as_written checks once the line is
-	// read), and in a definition or a value a run reads, which take the
+	// command decides or runs it: in a decision or a run, unless a
+	// semantic operator or a call is written in the line, which
+	// get_spec_as_written checks once the line is
+	// read, and in a definition or a value a run reads, which take the
 	// entry as it is stored and that no later decision sees as an entry.
 	const bool infinite = !ltl_finite_routing();
 	const bool kept_apart = infinite && (start != tau::cli
