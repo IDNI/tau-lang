@@ -28,29 +28,30 @@ always (window[t] = 1 -> heat[t] = 1)
 T
 1
 
-# The test protected the rule and not itself. This program keeps what must stay
-# as a value in an output, `ok`: ok stays as it is, an order is written to `u`
-# exactly if it implies ok, and never heat with the window open. In an order,
-# `ok[-1]` is the value ok had at the step when the order was given.
+# The test protected the rule and not itself. In the next program no order comes
+# in alone. What must stay is kept as a value in an output, `ok`: ok stays as it
+# is, what is written to `u` is the order and ok together, and never heat with the
+# window open. In an order, `ok[-1]` is the value ok had at the step when the order
+# was given. `say[t] = 1` means that nothing is asked, as with `T`.
 
 ok : tau := out console
 
-# Steps 0 to 2: the same three orders. None is taken.
-# Step 3: "heat whenever the window is closed", with the three demands. Taken.
-# Step 4: the window is closed, and it heats. "Do not heat then" is said, with
-#         the three demands. Taken: what is not protected can change again.
+# Steps 0 to 2: the same three orders. None fits the demands, none is taken.
+# Step 3: "heat whenever the window is closed". Taken.
+# Step 4: the window is closed, and it heats. "Do not heat then" is said. Taken:
+#         what is not protected can change again.
 # Step 5: it does not heat.
 
-run 6 steps always (ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)) }:tau && (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0))
+run 6 steps always (ok[t] = { always (ok[t] = ok[-1] && (say[t] = 1 ? u[t] = 0 : u[t] = say[t] & ok[-1]) && (window[t] = 1 -> heat[t] = 0)) }:tau && (say[t] = 1 ? u[t] = 0 : u[t] = say[t] & ok[t]) && (window[t] = 1 -> heat[t] = 0))
 always (window[t] = 1 -> heat[t] = 1)
 1
 always u[t] = say[t]
 1
 always (window[t] = 1 -> heat[t] = 1)
 1
-always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 1))
+always (window[t] = 0 -> heat[t] = 1)
 1
-always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 0))
+always (window[t] = 0 -> heat[t] = 0)
 0
 T
 0
