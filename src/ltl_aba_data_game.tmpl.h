@@ -994,22 +994,31 @@ struct formula_regions {
 // onto each other by an automorphism fixing the constants. So a window is
 // coded by one relation per pair of points (a slot of a stream at a step
 // back, or a constant): two variables, `lt` (the first point is below the
-// second) and `eq`; neither set means above. An assignment that is no weak
-// order codes no window; the moves of the game keep to weak orders
-// (code_regions::quantify_step), so the positions that are none form a
-// part of the game no play from a window enters. A region reads the pairs the
-// comparisons relate, and those related through a value that is gone, so a
-// step asks no more of the others.
+// second) and `eq`, read only when `lt` is not set; neither means above. An
+// assignment that is no weak order codes no window; from a window every move
+// leads to a window (quantify_slots), so the positions that are none form a
+// part of the game no play enters.
 //
-// Bit b of stream s at step t-k is variable b * block() + s * (depth + 1) + k:
-// the same bit of every value sits in one layer, so an equality of two values
-// stays small in the BDD, and the steps of one stream sit side by side in it.
+// A comparison ties the streams it reads, and streams tied to a common one
+// form a group. A region is a Boolean combination of conditions that read one
+// group each: the labels are, and neither a step back nor a quantifier over a
+// value of one group brings two groups together. So the variables go group by
+// group, and points of two groups have no relation: what a region tells of n
+// groups then adds up in the BDD. With one layout for all streams "each of n
+// streams changes" remembers in every layer which of them already did, 2^n
+// nodes, and one order of all values is a choice among more than n! orders.
+// Two groups that many conditions read together multiply instead: a region
+// remembers what they read of the first before it reads the second.
+//
+// In a group the same bit of every value sits in one layer (var), so an
+// equality of two values stays small in the BDD, and the steps of one stream
+// sit side by side in it.
 // "Every output keeps its value", o_i[t] = o_i[t-1] for n outputs, then has
 // about 3 n nodes; with all streams of one step before those of the next it has
 // 2^n. The unknown bits of a move are those of step t alone, in the order of the
-// streams, so the values a move takes (pick_move) do not depend on where the
-// steps before stand. The relations follow the bits, ordered by the step of
-// their more recent point first. Reading a
+// streams, so the values a move takes (settle) do not depend on where the steps
+// before stand. The relations follow the bits, those of a group side by side,
+// ordered by the step of their more recent point first. Reading a
 // region of the next step at the current one renames each variable to the
 // same bit, or the same relation, one step closer (shift).
 //
@@ -1063,10 +1072,14 @@ struct code_window {
 		size_t reach = 0;       // the deepest step back it is read at
 		size_t set = SIZE_MAX;  // its group in code_window::sets
 		// the codes of the named points the atoms compare it with
-		// (code_window::named), the least first, and the first of the
-		// streams they compare it with, directly or through others
+		// (code_window::named), the least first
 		std::vector<size_t> literals;
-		size_t tie = 0;
+		// the first stream of its group (see above), and where the bits of
+		// its values are (code_window::var): the first variable of the group,
+		// the variables of one of its layers, its layers, and the place of
+		// the stream in a layer
+		size_t group = 0;
+		uint32_t base = 0, across = 0, layers = 0, column = 0;
 		// whether the stream's values are the codes themselves
 		bool finite() const {
 			return two || !values.empty() || modular || !classes.empty();
@@ -1119,7 +1132,7 @@ struct code_window {
 	// per equality-only type, the points of codes 0, 1, 2, ..., the ones
 	// the atoms name after the first two and in the type's order
 	std::map<size_t, std::vector<htref>> named;
-	size_t depth = 0, max_width = 0;
+	size_t depth = 0;
 	// Whether the bit layers go from the highest bit to the lowest: the sum
 	// of two floating-point values is small only when their exponents, the
 	// high bits, are known before the digits they line up.
@@ -1127,6 +1140,10 @@ struct code_window {
 	// Whether a stream is a bit the game remembers what is asked in
 	bool remembers_bits = false;
 	std::vector<point> points;
+	// per constant point, the groups with a stream compared with it
+	std::map<size_t, std::set<size_t>> met_by;
+	// per code variable, its slot (stream, step back)
+	std::vector<std::pair<size_t, size_t>> slot_of;
 	// the first variable (lt) of the relation of an ordered pair of
 	// points; eq follows it
 	std::map<std::pair<size_t, size_t>, uint32_t> rel;
@@ -1176,22 +1193,27 @@ struct code_window {
 		return !x.finite() && !x.order && named.contains(x.tid);
 	}
 
-	// The variables of one bit layer: one per stream and step back.
-	uint32_t block() const {
-		return (uint32_t)((depth + 1) * streams.size());
+	// Ties the streams `ss`: their groups become one, named by its first
+	// stream.
+	void tie(const std::vector<size_t>& ss) {
+		for (size_t s : ss) {
+			const size_t a = streams[s].group, b = streams[ss[0]].group;
+			for (auto& x : streams)
+				if (x.group == a || x.group == b) x.group = std::min(a, b);
+		}
 	}
 	// The variable of bit b of stream s at step t-k.
 	uint32_t var(size_t s, size_t k, size_t b) const {
-		const size_t layer = highest_first ? max_width - 1 - b : b;
-		return (uint32_t)(layer * block() + s * (depth + 1) + k);
+		const auto& x = streams[s];
+		const size_t layer = highest_first ? x.layers - 1 - b : b;
+		return (uint32_t)(x.base + layer * x.across + x.column + k);
 	}
 	// The stream and the step back of a code bit variable.
 	std::pair<size_t, size_t> slot(uint32_t x) const {
-		const size_t at = x % block();
-		return { at / (depth + 1), at % (depth + 1) };
+		return slot_of[x];
 	}
 	// The number of code bit variables; the relation variables follow.
-	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
+	uint32_t code_vars() const { return (uint32_t)slot_of.size(); }
 	// The first variable of the cells of the sets; they follow the
 	// relations.
 	uint32_t cell_vars() const {
@@ -1209,19 +1231,31 @@ struct code_window {
 	// All variables: the code bits, then `lt` and `eq` per relation, then
 	// the cells, then the conditions.
 	uint32_t vars() const { return cond_var(conditions.size()); }
-	// The number vars() has once layout() has placed the relations, counted
-	// before it on 64 bits: one relation per two slots of one type, and per
-	// slot and constant of its type.
+	// Whether some group relates points p and q: two slots of one group, or
+	// a slot and a constant its group is compared with.
+	bool in_one_group(size_t p, size_t q) const {
+		if (!points[p].slot()) std::swap(p, q);
+		if (p == q || !points[p].slot()) return false;
+		const size_t g = streams[points[p].s].group;
+		if (points[q].slot()) return streams[points[q].s].group == g;
+		auto it = met_by.find(q);
+		return it != met_by.end() && it->second.contains(g);
+	}
+	// The number vars() has once layout() has placed them, counted before it
+	// on 64 bits.
 	uint64_t var_count() const {
-		std::map<size_t, std::pair<uint64_t, uint64_t>> by_type;
-		for (const auto& x : points)
-			++(x.slot() ? by_type[x.tid].first : by_type[x.tid].second);
-		uint64_t relations = 0;
-		for (const auto& [_, n] : by_type)
-			relations += (n.first ? n.first * (n.first - 1) / 2 : 0)
-				+ n.first * n.second;
-		return uint64_t{ max_width } * (depth + 1) * streams.size()
-			+ 2 * relations + cell_count() + conditions.size();
+		std::map<size_t, std::pair<uint64_t, uint64_t>> groups;
+		for (const auto& x : streams) {
+			auto& [layers, across] = groups[x.group];
+			layers = std::max(layers, uint64_t{ x.width });
+			across += depth + 1;
+		}
+		uint64_t n = cell_count() + conditions.size();
+		for (const auto& [_, g] : groups) n += g.first * g.second;
+		for (size_t p = 0; p < points.size(); ++p)
+			for (size_t q = p + 1; q < points.size(); ++q)
+				if (in_one_group(p, q)) n += 2;
+		return n;
 	}
 	// Whether the window codes any order relation.
 	bool has_order() const { return !rel_points.empty(); }
@@ -1242,31 +1276,97 @@ struct code_window {
 			return std::pair{ it->second, true };
 		return std::nullopt;
 	}
+	// How point p compares with point q in `bits`: -1 below, 0 equal, 1
+	// above; 0 too for two points no group relates.
+	int compare(const std::vector<int>& bits, size_t p, size_t q) const {
+		if (auto r = relation(p, q)) {
+			const auto [v, flip] = *r;
+			const int c = bits[v] > 0 ? -1 : bits[v + 1] > 0 ? 0 : 1;
+			return flip ? -c : c;
+		}
+		auto it = fixed.find({ p, q });
+		return it != fixed.end() ? it->second : 0;
+	}
+	// Writes that comparison into `bits`.
+	void compare_as(std::vector<int>& bits, size_t p, size_t q, int c) const {
+		if (auto r = relation(p, q)) {
+			const auto [v, flip] = *r;
+			if (flip) c = -c;
+			bits[v] = c < 0;
+			bits[v + 1] = c == 0;
+		}
+	}
+	// `at`, points compared with each other, in classes of points equal in
+	// `bits`, the lowest first.
+	std::vector<std::vector<size_t>> classes_of(const std::vector<int>& bits,
+		const std::vector<size_t>& at) const
+	{
+		std::vector<std::vector<size_t>> cs;
+		for (size_t p : at) {
+			size_t i = 0;
+			while (i < cs.size() && compare(bits, cs[i][0], p) < 0) ++i;
+			if (i < cs.size() && compare(bits, cs[i][0], p) == 0)
+				cs[i].push_back(p);
+			else cs.insert(cs.begin() + (std::ptrdiff_t)i,
+				std::vector<size_t>{ p });
+		}
+		return cs;
+	}
 
-	// Lays out the relations of `points` after the code bits, and fills
-	// `shift`: a variable of a region over the next step's window renamed
-	// to the variable of the same value as the current step reads it.
+	// Lays out the code bits group by group and the relations of `points`
+	// after them, and fills `shift`: a variable of a region over the next
+	// step's window renamed to the variable of the same value as the current
+	// step reads it.
 	void layout() {
+		slot_of.clear();
+		for (size_t g = 0; g < streams.size(); ++g) {
+			if (streams[g].group != g) continue;
+			std::vector<size_t> members;
+			size_t layers = 0;
+			for (size_t s = g; s < streams.size(); ++s)
+				if (streams[s].group == g) {
+					members.push_back(s);
+					layers = std::max(layers, streams[s].width);
+				}
+			const uint32_t base = code_vars();
+			for (size_t i = 0; i < members.size(); ++i) {
+				auto& x = streams[members[i]];
+				x.base = base;
+				x.across = (uint32_t)(members.size() * (depth + 1));
+				x.layers = (uint32_t)layers;
+				x.column = (uint32_t)(i * (depth + 1));
+			}
+			for (size_t l = 0; l < layers; ++l)
+				for (size_t s : members)
+					for (size_t k = 0; k <= depth; ++k)
+						slot_of.emplace_back(s, k);
+		}
 		// a pair is oriented by (step back, stream) of its points, a slot
 		// before a constant; the key orders the relations so that moving
-		// both points one step changes only the first component
-		using key = std::tuple<size_t, int, size_t, size_t, size_t>;
+		// both points one step changes only the second component. The
+		// relations to one constant sit side by side, the lowest constant
+		// first, as the bits of one layer do
+		using key = std::tuple<size_t, size_t, int, size_t, size_t, size_t>;
 		std::vector<std::pair<key, std::pair<size_t, size_t>>> pairs;
 		auto before = [&](size_t p, size_t q) {
 			const auto& a = points[p];
 			const auto& b = points[q];
 			return std::pair{ a.k, a.s } < std::pair{ b.k, b.s };
 		};
+		// per constant, how many constants are below it
+		std::vector<size_t> below(points.size(), 0);
+		for (const auto& [pq, c] : fixed) if (c < 0) ++below[pq.second];
 		for (size_t p = 0; p < points.size(); ++p)
 			for (size_t q = 0; q < points.size(); ++q) {
 				const auto& a = points[p];
 				const auto& b = points[q];
-				if (p == q || !a.slot() || a.tid != b.tid) continue;
+				if (!a.slot() || !in_one_group(p, q)) continue;
+				const size_t g = streams[a.s].group;
 				if (b.slot()) {
 					if (!before(p, q)) continue;
-					pairs.push_back({ key{ a.k, 1, b.k - a.k, a.s, b.s },
+					pairs.push_back({ key{ g, a.k, 1, b.k - a.k, a.s, b.s },
 						{ p, q } });
-				} else pairs.push_back({ key{ a.k, 0, 0, a.s, q },
+				} else pairs.push_back({ key{ g, a.k, 0, below[q], a.s, q },
 					{ p, q } });
 			}
 		std::sort(pairs.begin(), pairs.end());
@@ -2009,6 +2109,7 @@ std::optional<code_window> make_code_window(
 				s.input = is_input_stream<node>(v);
 				s.two = dq.is_two_element(v);
 				s.tid = find_ba_type<node>(v);
+				s.group = w.streams.size();
 				w.remembers_bits = w.remembers_bits
 					|| is_remembered_bit_name(s.name);
 				w.streams.push_back(s);
@@ -2026,9 +2127,12 @@ std::optional<code_window> make_code_window(
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
-			if (std::all_of(vars.begin(), vars.end(), [&](tref v) {
-				return w.streams[w.index.at(get_var_name<node>(v))].two; }))
-					continue;
+			std::vector<size_t> read;
+			for (tref v : vars)
+				read.push_back(w.index.at(get_var_name<node>(v)));
+			w.tie(read);
+			if (std::ranges::all_of(read, [&](size_t s) {
+				return w.streams[s].two; })) continue;
 			bool equal, flip;
 			if (!code_equality<node>(c, equal, flip)) {
 				for (tref v : vars) {
@@ -2064,19 +2168,18 @@ std::optional<code_window> make_code_window(
 				tau::get(b)[0].get_ba_constant()) < 0; });
 		for (tref p : points) w.named[s.tid].push_back(tau::geth(p));
 	}
-	for (size_t i = 0; i < w.streams.size(); ++i) w.streams[i].tie = i;
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			// the streams and the named points of the comparison
-			std::vector<size_t> tied, points;
+			std::vector<size_t> named, points;
 			for (tref v : tau::get(c).select_top(
 				is_child<node, tau::io_var>))
 			{
 				const size_t i = w.index.at(get_var_name<node>(v));
-				if (w.named.contains(w.streams[i].tid)) tied.push_back(i);
+				if (w.named.contains(w.streams[i].tid)) named.push_back(i);
 			}
-			if (tied.empty()) continue;
-			const size_t tid = w.streams[tied[0]].tid;
+			if (named.empty()) continue;
+			const size_t tid = w.streams[named[0]].tid;
 			for (size_t i = 0; i < 2; ++i) {
 				tref x = tau::get(c)[0].child(i);
 				if (tau::get(x).equals_0()) points.push_back(0);
@@ -2084,10 +2187,7 @@ std::optional<code_window> make_code_window(
 				else if (auto code = w.template named_code<node>(tid, x))
 					points.push_back((size_t)*code);
 			}
-			for (size_t i : tied) {
-				const size_t from = w.streams[i].tie,
-					to = w.streams[tied[0]].tie;
-				for (auto& s : w.streams) if (s.tie == from) s.tie = to;
+			for (size_t i : named) {
 				auto& l = w.streams[i].literals;
 				l.insert(l.end(), points.begin(), points.end());
 			}
@@ -2161,20 +2261,25 @@ std::optional<code_window> make_code_window(
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
-			if (vars.empty() || !w.streams[w.index.at(
-				get_var_name<node>(vars[0]))].order) continue;
-			const size_t tid = w.streams[w.index.at(
-				get_var_name<node>(vars[0]))].tid;
+			if (vars.empty()) continue;
+			const auto& read = w.streams[w.index.at(
+				get_var_name<node>(vars[0]))];
+			if (!read.order) continue;
+			const size_t tid = read.tid;
 			const auto& op = tau::get(c)[0];
 			for (size_t i = 0; i < op.children_size(); ++i) {
 				tref x = op.child(i);
-				if (order_point<node>(w, x) != SIZE_MAX) continue;
-				const auto& b = tau::get(x);
-				if (!b.is(tau::bf) || b.children_size() != 1
-					|| !tau::get(b.first()).is_ba_constant()
-					|| !pack_dense_order_compare<node>(tid, x, x))
-						return fail();
-				w.points.push_back({ SIZE_MAX, 0, tid, tau::geth(x) });
+				size_t p = order_point<node>(w, x);
+				if (p == SIZE_MAX) {
+					const auto& b = tau::get(x);
+					if (!b.is(tau::bf) || b.children_size() != 1
+						|| !tau::get(b.first()).is_ba_constant()
+						|| !pack_dense_order_compare<node>(tid, x, x))
+							return fail();
+					p = w.points.size();
+					w.points.push_back({ SIZE_MAX, 0, tid, tau::geth(x) });
+				}
+				if (!w.points[p].slot()) w.met_by[p].insert(read.group);
 			}
 		}
 	for (size_t p = 0; p < w.points.size(); ++p)
@@ -2243,7 +2348,6 @@ std::optional<code_window> make_code_window(
 		else if (x.values.empty()) x.width = x.two ? 1 : width[x.tid];
 		else for (x.width = 0; (size_t{1} << x.width) < x.values.size();)
 			++x.width;
-		w.max_width = std::max(w.max_width, x.width);
 	}
 	// the index of condition `e`, added when new
 	auto condition = [&](tref e) {
@@ -2355,7 +2459,8 @@ std::optional<code_window> make_code_window(
 	return w;
 }
 
-// Points p and q of `w` in relation r: -1 p below q, 0 equal, 1 above.
+// Points p and q of `w` in relation r: -1 p below q, 0 equal, 1 above. Every
+// value of the two variables is one of the three (code_window::compare).
 inline data_bdd::id order_literal(const code_window& w, data_bdd& bdd,
 	size_t p, size_t q, int r)
 {
@@ -2368,203 +2473,158 @@ inline data_bdd::id order_literal(const code_window& w, data_bdd& bdd,
 	}
 	auto [v, flip] = *rel;
 	if (flip) r = -r;
-	return bdd.conj(bdd.var(v, r == -1), bdd.var(v + 1, r == 0));
+	if (r == -1) return bdd.var(v);
+	return bdd.conj(bdd.var(v, false), bdd.var(v + 1, r == 0));
 }
 
-// Whether points a, b and c relate to each other as in a weak order.
+// What the place of point x beside the points a and b says of these two:
+// a < x <= b and a <= x < b need a < b, x = a and x = b need a = b, and so
+// on. x above both, or below both, says nothing.
 inline data_bdd::id order_triangle(const code_window& w, data_bdd& bdd,
-	size_t a, size_t b, size_t c)
+	size_t a, size_t x, size_t b)
 {
-	// the relations (a, b), (b, c), (a, c) of the 13 weak orders of a, b, c
-	static const auto triples = [] {
-		std::set<std::array<int, 3>> out;
-		auto cmp = [](int x, int y) { return x < y ? -1 : x > y ? 1 : 0; };
-		for (int x = 0; x < 3; ++x)
-			for (int y = 0; y < 3; ++y)
-				for (int z = 0; z < 3; ++z)
-					out.insert({ cmp(x, y), cmp(y, z), cmp(x, z) });
-		return out;
-	}();
-	data_bdd::id some = data_bdd::F;
-	for (const auto& t : triples)
-		some = bdd.disj(some,
-			bdd.conj(order_literal(w, bdd, a, b, t[0]),
-			bdd.conj(order_literal(w, bdd, b, c, t[1]),
-				order_literal(w, bdd, a, c, t[2]))));
-	return some;
-}
-
-// Whether points p and q are related, below, equal or above.
-inline data_bdd::id order_pair(const code_window& w, data_bdd& bdd,
-	size_t p, size_t q)
-{
-	return bdd.disj(order_literal(w, bdd, p, q, -1),
-		bdd.disj(order_literal(w, bdd, p, q, 0),
-			order_literal(w, bdd, p, q, 1)));
-}
-
-// Relations of the points `chosen` to others, for a formula that reads those
-// of the pairs `read`: over other points in a weak order, some relations of
-// this kind agree with those read exactly when some weak order of all points
-// does. The chosen points go one by one, the one related to the fewest
-// others first; each is placed among those it is related to, which are then
-// related to each other. Weak orders that agree on the points they share are
-// parts of one weak order, so no other pair is needed: a condition over all
-// pairs of points that are never compared grows faster than exponentially.
-inline data_bdd::id order_extends(const code_window& w, data_bdd& bdd,
-	const std::set<size_t>& chosen,
-	const std::set<std::pair<size_t, size_t>>& read)
-{
-	std::map<size_t, std::set<size_t>> related;
-	for (auto [p, q] : read) related[p].insert(q), related[q].insert(p);
 	data_bdd::id all = data_bdd::T;
-	for (std::set<size_t> left = chosen; !left.empty(); ) {
-		const size_t x = *std::ranges::min_element(left, {},
-			[&](size_t p) { return related[p].size(); });
-		left.erase(x);
-		const auto others = std::move(related[x]);
-		for (auto i = others.begin(); i != others.end(); ++i) {
-			related[*i].erase(x);
-			all = bdd.conj(all, order_pair(w, bdd, x, *i));
-			for (auto j = std::next(i); j != others.end(); ++j) {
-				all = bdd.conj(all, order_triangle(w, bdd, x, *i, *j));
-				related[*i].insert(*j), related[*j].insert(*i);
-			}
+	for (int l : { -1, 0, 1 })
+		for (int r : { -1, 0, 1 }) {
+			if (l * r < 0) continue;
+			const data_bdd::id placed = bdd.conj(
+				order_literal(w, bdd, a, x, l),
+				order_literal(w, bdd, x, b, r));
+			all = bdd.conj(all, bdd.disj(bdd.neg(placed),
+				order_literal(w, bdd, a, b, l ? l : r)));
 		}
-	}
 	return all;
 }
 
-// What is known of the order of `n` points, with all that follows from it:
-// which are at most, below, and not equal to which. While add() gives true,
-// some weak order agrees with it: points are equal only where they are at
-// most each other, and such points are never known to be apart.
-struct known_order {
-	size_t n;
-	std::vector<bool> le, lt, ne;
-	bool apart = false; // whether `ne` holds any pair
-
-	explicit known_order(size_t points) : n(points), le(n * n, false),
-		lt(n * n, false), ne(n * n, false)
-	{
-		for (size_t i = 0; i < n; ++i) le[i * n + i] = true;
-	}
-
-	// Sets that i is below j (-1), equal to it (0) or above it (1), without
-	// what follows: for points that all have a relation to each other.
-	void place(size_t i, size_t j, int r) {
-		if (r <= 0) le[i * n + j] = true, lt[i * n + j] = r < 0;
-		if (r >= 0) le[j * n + i] = true, lt[j * n + i] = r > 0;
-	}
-
-	// Adds that point i is at most point j, or below it.
-	void at_most(size_t i, size_t j, bool below) {
-		if (below ? lt[i * n + j] : le[i * n + j]) return;
-		for (size_t a = 0; a < n; ++a) {
-			if (!le[a * n + i]) continue;
-			for (size_t b = 0; b < n; ++b) {
-				if (!le[j * n + b]) continue;
-				le[a * n + b] = true;
-				if (below || lt[a * n + i] || lt[j * n + b])
-					lt[a * n + b] = true;
-			}
-		}
-	}
-
-	// Adds that i is below j (`less`), or equal to it, or that this does
-	// not hold. False when no weak order is left.
-	bool add(size_t i, size_t j, bool less, bool holds) {
-		if (less) holds ? at_most(i, j, true) : at_most(j, i, false);
-		else if (holds) at_most(i, j, false), at_most(j, i, false);
-		else ne[i * n + j] = ne[j * n + i] = apart = true;
-		// at most and not equal is below, and this may give more of the kind
-		for (bool more = apart; more; ) {
-			more = false;
-			for (size_t a = 0; a < n; ++a)
-				for (size_t b = 0; b < n; ++b)
-					if (const size_t x = a * n + b;
-						ne[x] && le[x] && !lt[x])
-							at_most(a, b, true), more = true;
-		}
-		for (size_t a = 0; a < n; ++a) if (lt[a * n + a]) return false;
-		return true;
-	}
+// What quantify_slots remembers per slot and quantifier: the variables of the
+// slot's relations, the op code of their quantification, and the one of
+// quantify_slot.
+struct slot_quantifier {
+	std::vector<bool> vars;
+	uint32_t relations = 0, slot = 0;
 };
+using slot_quantifiers = std::map<std::pair<size_t, bool>, slot_quantifier>;
 
-// Completes the unknown bits (-1) of `bits` along a path of `n` to true on
-// which the relations of the points `pts` are a weak order; a relation the
-// path does not read is chosen after it, above before equal before below. A
-// branch ends where it contradicts the order so far. This makes no nodes: a
-// program picks a move at every step, and a condition on the relations
-// written into the table for each would fill it. A search that meets an
-// unknown variable `stop` flags ends there, false, with that variable in
-// `*met`.
-inline bool pick_move(const code_window& w, const data_bdd& bdd,
-	data_bdd::id n, const std::vector<size_t>& pts, std::vector<int>& bits,
-	const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
+// `f` with slot x of an order stream quantified over the values of the order.
+// f reads x through its relations to other points. A choice of these
+// relations is a place of x exactly when every two of the points agree with it
+// (order_triangle): the order is dense and has no endpoints, so whatever lies
+// strictly between the points below x and those above it is a value. The
+// points x is not related to have no say, and no point has to be known to lie
+// in one order with the others.
+//
+// The quantifier passes a variable that is none of x's relations, so below
+// each such branch only the points still read there are asked: with all of
+// them at once "when i, n outputs go up" pays for n points also where i does
+// not hold.
+inline data_bdd::id quantify_slot(const code_window& w, data_bdd& bdd,
+	slot_quantifiers& known, data_bdd::id f, size_t x, bool exists)
 {
-	std::vector<size_t> place(w.points.size(), SIZE_MAX);
-	for (size_t i = 0; i < pts.size(); ++i) place[pts[i]] = i;
-	// the places of the points whose relation variable x is part of
-	auto related = [&](uint32_t x) -> std::optional<std::pair<size_t, size_t>> {
-		if (x < w.code_vars() || x >= w.cell_vars()) return std::nullopt;
-		auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
-		if (place[p] == SIZE_MAX || place[q] == SIZE_MAX) return std::nullopt;
-		return std::pair{ place[p], place[q] };
-	};
-	auto less = [&](uint32_t x) { return (x - w.code_vars()) % 2 == 0; };
-	// the points of one type known before the move are a weak order
-	known_order order(pts.size());
-	for (uint32_t x = w.code_vars(); x < w.cell_vars(); x += 2)
-		if (auto r = related(x); r && bits[x] >= 0)
-			order.place(r->first, r->second,
-				bits[x] > 0 ? -1 : bits[x + 1] > 0 ? 0 : 1);
-	for (const auto& [pq, r] : w.fixed)
-		if (const size_t i = place[pq.first], j = place[pq.second];
-			i != SIZE_MAX && j != SIZE_MAX) order.place(i, j, r);
-	// a node fails for good only under the order it was met with
-	std::set<std::tuple<data_bdd::id, std::vector<bool>, std::vector<bool>,
-		std::vector<bool>>> dead;
-	bool ended = false;
-	std::function<bool(data_bdd::id)> go = [&](data_bdd::id m) {
-		if (m <= data_bdd::T) return m == data_bdd::T;
-		const auto x = bdd.nodes[m];
-		if (bits[x.var] >= 0) return go(bits[x.var] ? x.hi : x.lo);
-		if (dead.contains({ m, order.le, order.lt, order.ne })) return false;
-		if (stop && (*stop)[x.var]) {
-			*met = x.var;
-			ended = true;
-			return false;
-		}
-		poll_limits();
-		const auto r = related(x.var);
-		const known_order before = order;
-		for (int b : { 0, 1 }) {
-			bits[x.var] = b;
-			if ((!r || order.add(r->first, r->second, less(x.var), b))
-				&& go(b ? x.hi : x.lo)) return true;
-			if (ended) return false;
-			order = before;
-		}
-		bits[x.var] = -1;
-		dead.emplace(m, order.le, order.lt, order.ne);
-		return false;
-	};
-	if (!go(n)) return false;
-	for (uint32_t x = w.code_vars(); x < w.cell_vars(); x += 2) {
-		const auto r = related(x);
-		if (!r || (bits[x] >= 0 && bits[x + 1] >= 0)) continue;
-		auto [i, j] = *r;
-		const size_t ij = i * order.n + j, ji = j * order.n + i;
-		if (!order.le[ij]) order.add(j, i, true, true);
-		else if (!order.lt[ij] && !order.le[ji])
-			if (known_order apart = order; !order.add(i, j, false, true))
-				order = std::move(apart), order.add(i, j, true, true);
-		bits[x] = order.lt[ij];
-		bits[x + 1] = order.le[ij] && order.le[ji];
+	using id = data_bdd::id;
+	auto [it, fresh] = known.try_emplace({ x, exists });
+	auto& q = it->second;
+	if (fresh) {
+		q.vars.assign(w.vars(), false);
+		for (size_t i = 0; i < w.rel_points.size(); ++i)
+			if (w.rel_points[i].first == x || w.rel_points[i].second == x) {
+				const size_t v = w.code_vars() + 2 * i;
+				q.vars[v] = q.vars[v + 1] = true;
+			}
+		q.relations = bdd.quantify_op(q.vars, exists);
+		q.slot = bdd.caller_op();
 	}
-	for (auto& b : bits) if (b < 0) b = 0;
-	return true;
+	if (const id* r = bdd.recall(q.slot, f, data_bdd::F)) return *r;
+	// the points a node relates x to, each set kept once
+	using point_set = std::set<size_t>;
+	std::set<point_set> sets;
+	const point_set* none = &*sets.emplace().first;
+	std::unordered_map<id, const point_set*> read;
+	std::function<const point_set*(id)> beside = [&](id n) {
+		if (n <= data_bdd::T) return none;
+		if (auto r = read.find(n); r != read.end()) return r->second;
+		const data_bdd::nd y = bdd.nodes[n];
+		const point_set* lo = beside(y.lo);
+		const point_set* hi = beside(y.hi);
+		if (lo != hi || q.vars[y.var]) {
+			point_set all = *lo;
+			all.insert(hi->begin(), hi->end());
+			if (q.vars[y.var]) {
+				const auto& r = w.rel_points[(y.var - w.code_vars()) / 2];
+				all.insert(r.first == x ? r.second : r.first);
+			}
+			lo = &*sets.insert(std::move(all)).first;
+		}
+		read.emplace(n, lo);
+		return lo;
+	};
+	// `n`, whose top variable is a relation of x
+	auto here = [&](id n) {
+		const point_set& ps = *beside(n);
+		for (auto a = ps.begin(); a != ps.end(); ++a)
+			for (auto b = std::next(a); b != ps.end(); ++b) {
+				const id t = order_triangle(w, bdd, *a, x, *b);
+				n = exists ? bdd.conj(n, t) : bdd.disj(n, bdd.neg(t));
+			}
+		return bdd.quantify_kept(n, q.vars, exists, q.relations);
+	};
+	std::function<id(id)> go = [&](id n) -> id {
+		if (n <= data_bdd::T) return n;
+		if (bdd.full) return data_bdd::F;
+		if (const id* r = bdd.recall(q.slot, n, data_bdd::F)) return *r;
+		if (beside(n)->empty()) return n;
+		const data_bdd::nd y = bdd.nodes[n];
+		id r;
+		if (q.vars[y.var]) r = here(n);
+		else {
+			// what x's place says of two points may read variables before y's
+			const id lo = go(y.lo), hi = go(y.hi);
+			r = y.var < std::min(bdd.nodes[lo].var, bdd.nodes[hi].var)
+				? bdd.mk(y.var, lo, hi)
+				: bdd.ite(bdd.var(y.var), hi, lo);
+		}
+		if (!bdd.full) bdd.remember(q.slot, n, data_bdd::F, r);
+		return r;
+	};
+	const id r = go(f);
+	// also when f does not read x, which go() finds by a walk of f
+	if (!bdd.full) bdd.remember(q.slot, f, data_bdd::F, r);
+	return r;
+}
+
+// `f` with the slots `chosen` picks quantified, one after the other, the one
+// related to the fewest points first and among equals the last: a slot leaves
+// the points it is related to related to each other.
+template <typename Chosen>
+data_bdd::id quantify_slots(const code_window& w, data_bdd& bdd,
+	slot_quantifiers& known, data_bdd::id f, Chosen&& chosen, bool exists)
+{
+	// per point, the points f may relate it to
+	std::map<size_t, std::set<size_t>> related;
+	for (uint32_t v : bdd.support(f)) {
+		// the relation variables only: the conditions on the constants come
+		// after them and read no point
+		if (v < w.code_vars() || v >= w.cell_vars()) continue;
+		const auto [p, q] = w.rel_points[(v - w.code_vars()) / 2];
+		related[p].insert(q);
+		related[q].insert(p);
+	}
+	while (!bdd.full) {
+		size_t x = SIZE_MAX;
+		for (const auto& [p, ps] : related)
+			if (chosen(p) && (x == SIZE_MAX
+				|| ps.size() <= related.at(x).size())) x = p;
+		if (x == SIZE_MAX) break;
+		f = quantify_slot(w, bdd, known, f, x, exists);
+		const std::set<size_t> beside = std::move(related.at(x));
+		related.erase(x);
+		for (size_t p : beside) {
+			auto& ps = related[p];
+			ps.insert(beside.begin(), beside.end());
+			ps.erase(p);
+			ps.erase(x);
+		}
+	}
+	return f;
 }
 
 // Regions as BDDs over the codes of a code_window.
@@ -2648,9 +2708,8 @@ struct code_regions {
 	// them: labels share most of their parts, and a comparison may cost a
 	// normalization per value.
 	subtree_unordered_map<node, region> parts_read;
-	// order_extends() per chosen points and pairs read
-	std::map<std::pair<std::set<size_t>,
-		std::set<std::pair<size_t, size_t>>>, region> extensions;
+	// the slots of order streams quantified so far (quantify_slots)
+	slot_quantifiers slots;
 	// per slot (stream, step back) of a class code with conditions, the
 	// codes whose class the constants let exist (availability)
 	std::map<std::pair<size_t, size_t>, region> available;
@@ -2733,14 +2792,13 @@ struct code_regions {
 	bool wants_collect() const { return bdd.wants_collect(); }
 
 	// Frees the nodes that neither the labels nor the regions `each_root`
-	// marks reach. After a full table the cached order extensions go too,
-	// as they may have been computed while full, and `failed` is cleared:
+	// marks reach. After a full table the kept conditions of the classes go
+	// too, as they may have been computed while full, and `failed` is cleared:
 	// the caller redoes the work that ran out, or fails.
 	template <typename Roots>
 	void collect(Roots&& each_root) {
 		parts_read.clear();
 		if (bdd.full) {
-			extensions.clear();
 			available.clear();
 			set_parts.clear();
 			next_cells.clear();
@@ -2749,7 +2807,6 @@ struct code_regions {
 		moved.clear();
 		bdd.collect([&](auto&& mark) {
 			for (region l : labels) mark(l);
-			for (const auto& [_, c] : extensions) mark(c);
 			for (const auto& [_, c] : available) mark(c);
 			for (const auto& [_, c] : set_parts) mark(c);
 			for (const auto& [_, c] : next_cells) mark(c);
@@ -2783,19 +2840,13 @@ struct code_regions {
 		return x.slot() && x.k == k && w.streams[x.s].input == inputs;
 	}
 
-	// The variables of the chooser's streams at step t-k: their bits and
-	// the relations of their slots.
+	// The bits of the chooser's streams at step t-k.
 	std::vector<bool> step_vars(size_t k, bool inputs) const {
 		std::vector<bool> qs(w.vars(), false);
 		for (size_t s = 0; s < w.streams.size(); ++s)
 			if (w.streams[s].input == inputs)
 				for (size_t b = 0; b < w.streams[s].width; ++b)
 					qs[w.var(s, k, b)] = true;
-		for (size_t i = 0; i < w.rel_points.size(); ++i) {
-			auto [p, q] = w.rel_points[i];
-			if (!chosen(p, k, inputs) && !chosen(q, k, inputs)) continue;
-			qs[w.code_vars() + 2 * i] = qs[w.code_vars() + 2 * i + 1] = true;
-		}
 		const auto st = inputs ? set_cells::inputs : set_cells::outputs;
 		for (const auto& g : w.sets)
 			if (!k && adds_values(g, st))
@@ -2812,11 +2863,9 @@ struct code_regions {
 	}
 
 	// `body` with the chooser's values at step t-k quantified: over the
-	// values, or, for order streams, over the relations that extend the
-	// order of the other points to a weak order. Only the pairs `body`
-	// reads of the chosen slots constrain that extension (order_extends).
-	// A class code with conditions is quantified over the codes whose class
-	// exists:
+	// codes, or, for order streams, over the places of their slots among the
+	// points `body` relates them to (quantify_slots). A class code
+	// with conditions is quantified over the codes whose class exists:
 	// ex code (exists && body), all code (exists -> body). A slot `body`
 	// does not read needs none, since for every value of the constants
 	// some class exists. The sets of a step are quantified over the ways to
@@ -2854,29 +2903,6 @@ struct code_regions {
 					: bdd.disj(bdd.neg(e), body);
 			}
 		}
-		if (w.has_order()) {
-			std::set<size_t> points;
-			std::set<std::pair<size_t, size_t>> pairs;
-			for (uint32_t v : bdd.support(body)) {
-				// the relation variables only: the cells and the conditions
-				// on the constants come after them and read no point
-				if (v < w.code_vars() || v >= w.cell_vars()) continue;
-				auto [p, q] = w.rel_points[(v - w.code_vars()) / 2];
-				const bool here = chosen(p, k, inputs);
-				if (here) points.insert(p);
-				if (chosen(q, k, inputs)) points.insert(q);
-				else if (!here) continue;
-				pairs.emplace(p, q);
-			}
-			if (!points.empty()) {
-				auto [it, fresh] = extensions.try_emplace(
-					{ points, pairs }, data_bdd::F);
-				if (fresh)
-					it->second = order_extends(w, bdd, points, pairs);
-				body = exists ? bdd.conj(body, it->second)
-					: bdd.disj(bdd.neg(it->second), body);
-			}
-		}
 		auto it = step_ops.find({ k, inputs, exists });
 		if (it == step_ops.end()) {
 			std::vector<bool> qs = step_vars(k, inputs);
@@ -2884,8 +2910,11 @@ struct code_regions {
 			it = step_ops.emplace(std::tuple{ k, inputs, exists },
 				std::pair{ std::move(qs), op }).first;
 		}
-		return bdd.quantify_kept(body, it->second.first, exists,
+		body = bdd.quantify_kept(body, it->second.first, exists,
 			it->second.second);
+		if (!w.has_order()) return body;
+		return quantify_slots(w, bdd, slots, body, [&](size_t p) {
+			return chosen(p, k, inputs); }, exists);
 	}
 
 	// `r` with every variable moved by w.shift, as data_bdd::rename_kept. A
@@ -4827,6 +4856,7 @@ struct code_strategy : data_game_strategy<node> {
 
 	code_window w;
 	data_bdd bdd;
+	slot_quantifiers taken_out;
 	std::vector<std::vector<data_bdd::id>> labels, moves;
 	data_bdd::id won_init = data_bdd::F;
 
@@ -5207,38 +5237,145 @@ protected:
 		return r.with_value(std::move(bits));
 	}
 
-	// The points of the order slots of `slots` and those `win` knows: a move
-	// relates these to each other, and no other.
-	std::vector<size_t> points_beside(const window& win,
-		const std::vector<std::tuple<size_t, size_t, tref>>& slots)
+	// Whether `bits` make `n` true; nullopt when it reads an unknown one,
+	// with its variable in `*met`.
+	std::optional<bool> eval(data_bdd::id n, const std::vector<int>& bits,
+		uint32_t* met = nullptr)
 	{
-		std::vector<size_t> at;
-		for (size_t p = 0; p < w.points.size(); ++p) {
-			const auto& x = w.points[p];
-			if ((x.slot() && std::any_of(slots.begin(), slots.end(),
-				[&](const auto& sl) { return std::get<0>(sl) == x.s
-					&& std::get<1>(sl) == x.k; }))
-				|| point_value(p, win)) at.push_back(p);
-		}
-		return at;
-	}
-
-	// nullopt when the BDD reads an unknown bit
-	std::optional<bool> eval(data_bdd::id n, const std::vector<int>& bits) {
 		while (n > data_bdd::T) {
 			const auto& x = bdd.nodes[n];
-			if (bits[x.var] < 0) return std::nullopt;
+			if (bits[x.var] < 0) {
+				if (met) *met = x.var;
+				return std::nullopt;
+			}
 			n = bits[x.var] ? x.hi : x.lo;
 		}
 		return n == data_bdd::T;
 	}
 
-	// pick_move for a move `any` of a step, by the rule of an equality-only type
+	// Gives the unknown bits of `bits` on a path of `n` to true the values it
+	// takes, 0 before 1. A search that meets an unknown variable `stop` flags
+	// ends there, false, with that variable in `*met`.
+	bool pick(data_bdd::id n, std::vector<int>& bits,
+		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
+	{
+		std::set<data_bdd::id> dead;
+		bool ended = false;
+		std::function<bool(data_bdd::id)> go = [&](data_bdd::id m) {
+			if (m <= data_bdd::T) return m == data_bdd::T;
+			if (dead.contains(m)) return false;
+			const auto x = bdd.nodes[m];
+			if (bits[x.var] >= 0) return go(bits[x.var] ? x.hi : x.lo);
+			if (stop && (*stop)[x.var]) {
+				*met = x.var;
+				ended = true;
+				return false;
+			}
+			for (int b : { 0, 1 }) {
+				bits[x.var] = b;
+				if (go(b ? x.hi : x.lo)) return true;
+				if (ended) return false;
+			}
+			bits[x.var] = -1;
+			dead.insert(m);
+			return false;
+		};
+		return go(n);
+	}
+
+	// A slot of an order stream that a move places, and the points it is
+	// placed among: `bits` knows how these compare with each other.
+	struct order_slot {
+		size_t slot;
+		std::vector<size_t> beside;
+	};
+
+	// Places `x` where `f` holds; false when it holds nowhere, or when it
+	// reads an unknown bit, whose variable is then in `*met`. Of several
+	// places the first in the order of the variables, 0 before 1, as pick()
+	// takes them: so above an earlier value rather than at it, and at it
+	// rather than below.
+	bool place_slot(data_bdd::id f, std::vector<int>& bits,
+		const order_slot& x, uint32_t* met)
+	{
+		const auto cs = w.classes_of(bits, x.beside);
+		// the gap below class g (2 g), or class g itself (2 g + 1)
+		std::vector<std::vector<int>> places;
+		for (size_t i = 0; i <= 2 * cs.size(); ++i) {
+			places.push_back(bits);
+			for (size_t c = 0; c < cs.size(); ++c)
+				for (size_t p : cs[c]) w.compare_as(places.back(), x.slot, p,
+					c < i / 2 ? 1 : c == i / 2 && i % 2 ? 0 : -1);
+		}
+		std::ranges::sort(places);
+		for (auto& b : places) {
+			auto holds = eval(f, b, met);
+			if (!holds) return false;
+			if (!*holds) continue;
+			bits = std::move(b);
+			return true;
+		}
+		return false;
+	}
+
+	// Completes the unknown bits of `bits` so that `f` holds; false when no
+	// values do. `mine` are the order slots to place, in that order. They are
+	// taken out of f one at a time, the last one first (quantify_slot), the
+	// bits of what is left are picked, and then each slot is placed: the region
+	// it was taken out of reads the slots before it only, which have their
+	// places, and by the elimination it holds at some place of this one. One
+	// condition that all slots are in order would grow like a factorial with
+	// their number. `choose` picks the bits of what is left, as pick() or
+	// pick_outputs(). A search that meets an unknown variable `stop` flags
+	// ends there, false, with that variable in `*met`.
+	template <typename Choose>
+	bool settle(data_bdd::id f, std::vector<int>& bits,
+		const std::vector<order_slot>& mine, Choose&& choose,
+		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
+	{
+		std::vector<data_bdd::id> regions(mine.size());
+		for (size_t i = mine.size(); i-- > 0;) {
+			regions[i] = f;
+			f = quantify_slot(w, bdd, taken_out, f, mine[i].slot, true);
+		}
+		if (bdd.full || !choose(f, bits)) return false;
+		for (uint32_t v = 0; v < bits.size(); ++v)
+			if (bits[v] < 0 && !(stop && (*stop)[v])) bits[v] = 0;
+		uint32_t unknown = data_bdd::leaf;
+		for (size_t i = 0; i < mine.size(); ++i)
+			if (!place_slot(regions[i], bits, mine[i], met ? met : &unknown))
+				return false;
+		for (auto& b : bits) if (b < 0) b = 0;
+		return true;
+	}
+
+	// The order slots `win` gives no value, the inputs first, each with the
+	// points of its group that have one or come before it. An input nothing
+	// reads may have no value; it needs a place all the same, since taking a
+	// slot out compares all points some branch of the region reads.
+	std::vector<order_slot> open_slots(const window& win) const {
+		std::vector<size_t> known, mine;
+		for (size_t p = 0; p < w.points.size(); ++p)
+			(point_value(p, win) ? known : mine).push_back(p);
+		std::ranges::stable_sort(mine, std::ranges::greater{}, [&](size_t p) {
+			return streams[w.points[p].s].input; });
+		std::vector<order_slot> out;
+		for (size_t x : mine) {
+			order_slot o{ x, {} };
+			for (size_t p : known)
+				if (w.in_one_group(x, p)) o.beside.push_back(p);
+			out.push_back(std::move(o));
+			known.push_back(x);
+		}
+		return out;
+	}
+
+	// pick for a move `any` of a step, by the rule of an equality-only type
 	// for the outputs it lets several points stand at (docs/design/strings.md,
 	// "Which string a program gives"; choose_points does the same without a
 	// game). The outputs are chosen one after the other by their names, the
 	// shorter name first. Beside an output stand the named points and, of the
-	// streams it is tied to (code_window::stream::tie), the inputs of the step
+	// streams it is tied to (code_window::stream::group), the inputs of the step
 	// and the values before it as far back as the atoms read each. An output
 	// takes the first that `any` allows of
 	// - the points not beside it: that of code 0, of code 1, then one that no
@@ -5250,16 +5387,13 @@ protected:
 	// So among streams the choice follows where a value stands and not its
 	// text.
 	// `known` tells of which slots before the step and of which inputs of the
-	// step the player has a value, `played` of which of them a step gave it;
-	// `pts` are the points of the order relations (pick_move).
-	bool pick_outputs(data_bdd::id any, const std::vector<size_t>& pts,
-		std::vector<int>& bits,
+	// step the player has a value, `played` of which of them a step gave it.
+	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,
 		const std::function<bool(size_t, size_t)>& known,
 		const std::function<bool(size_t, size_t)>& played,
 		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
 	{
-		if (w.named.empty())
-			return pick_move(w, bdd, any, pts, bits, stop, met);
+		if (w.named.empty()) return pick(any, bits, stop, met);
 		std::vector<size_t> sorted(streams.size());
 		std::iota(sorted.begin(), sorted.end(), size_t{ 0 });
 		std::ranges::sort(sorted, [&](size_t a, size_t b) {
@@ -5272,14 +5406,14 @@ protected:
 			const auto& x = w.streams[s];
 			std::vector<size_t> beside, held, given;
 			for (const auto& y : w.streams)
-				if (y.tie == x.tie) beside.insert(beside.end(),
+				if (y.group == x.group) beside.insert(beside.end(),
 					y.literals.begin(), y.literals.end());
 			std::ranges::sort(beside);
 			auto add = [&](size_t s2, size_t k) {
 				if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2)
 					|| !known(s2, k)) return;
 				held.push_back(code_of(bits, s2, k));
-				if (w.streams[s2].tie == x.tie && played(s2, k)
+				if (w.streams[s2].group == x.group && played(s2, k)
 					&& k <= w.streams[s2].reach)
 						beside.push_back(held.back());
 			};
@@ -5289,7 +5423,7 @@ protected:
 			std::vector<size_t> copies = beside;
 			for (size_t s2 : chosen) if (w.streams[s2].tid == x.tid) {
 				given.push_back(code_of(bits, s2, 0));
-				if (w.streams[s2].tie == x.tie)
+				if (w.streams[s2].group == x.group)
 					copies.push_back(given.back());
 			}
 			std::vector<size_t> codes;
@@ -5307,7 +5441,7 @@ protected:
 				for (size_t b = 0; b < x.width; ++b)
 					with[w.var(s, 0, b)] = (int)(c >> b & 1);
 				const std::vector<int> set = with;
-				if (pick_move(w, bdd, any, pts, with, stop, met)) {
+				if (pick(any, with, stop, met)) {
 					bits = set;
 					chosen.push_back(s);
 					break;
@@ -5316,7 +5450,7 @@ protected:
 				if (met && *met != data_bdd::leaf) return false;
 			}
 		}
-		return pick_move(w, bdd, any, pts, bits, stop, met);
+		return pick(any, bits, stop, met);
 	}
 
 	// The code of stream `s` at step back `k` in `bits`; an unknown bit
@@ -5377,11 +5511,8 @@ protected:
 						if (w.slot_point(std::get<0>(slots[i2]),
 							std::get<1>(slots[i2])) == p)
 								y = placed[i2];
-					auto rel = w.relation(me, p);
-					if (!y || !rel) continue;
-					auto [v, flip] = *rel;
-					int r = bits[v] > 0 ? -1 : bits[v + 1] > 0 ? 0 : 1;
-					if (flip) r = -r;
+					if (!y || !w.in_one_group(me, p)) continue;
+					const int r = w.compare(bits, me, p);
 					if (r == 0) same = y;
 					else if (r < 0) { if (!hi || cmp(y, hi) < 0) hi = y; }
 					else if (!lo || cmp(y, lo) > 0) lo = y;
@@ -5546,15 +5677,14 @@ protected:
 					streams[s].name, t, streams[s].tid));
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
-		for (const auto& g : w.sets)
-			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
 		auto known = [&](size_t s, size_t k) {
 			return win[s][k] != nullptr; };
 		// what start_from gives was played, by the run before this game
 		auto played = [&](size_t, size_t k) {
 			return (int_t)k <= t || this->before_given.has_value(); };
-		if (bdd.full || !pick_outputs(any, points_beside(win, slots),
-			*bits, known, played))
+		auto choose = [&](data_bdd::id rest, std::vector<int>& b) {
+			return pick_outputs(rest, b, known, played); };
+		if (bdd.full || !settle(any, *bits, open_slots(win), choose))
 			return r.with_error(code::internal_error,
 				"the data game strategy has no move from the history");
 		TAU_TRY(tref d, decode(*bits, win, slots));
@@ -5589,11 +5719,12 @@ protected:
 				if (!win[s][k])
 					slots.emplace_back(s, k,
 						this->before_var(s, k, streams[s].tid));
-		TAU_TRY(auto known, encode(win));
-		if (!known) return r.with_error(code::solver_error,
+		TAU_TRY(auto codes, encode(win));
+		if (!codes) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
-		std::vector<int> bits = std::move(*known);
-		if (!pick_move(w, bdd, won_init, points_beside(win, slots), bits))
+		std::vector<int> bits = std::move(*codes);
+		if (!settle(won_init, bits, open_slots(win), [&](data_bdd::id rest,
+			std::vector<int>& b) { return pick(rest, b); }))
 			return r.with_value(false);
 		values sol;
 		if (!slots.empty()) {
@@ -5619,25 +5750,27 @@ protected:
 // streams read through equalities, renamed canonically (the regions do not
 // tell apart two codes of distinct values, nor the two values of a pair),
 // the bits of a modular stream that a label or a move reads at that step
-// back or deeper, and how the slots of the order streams and the constants
-// compare. A step reads the inputs through atoms: an input read through
-// equalities is compared with 0, 1, the values of its type, the window and
-// the inputs before it; a modular input is read bit by bit, `(x & 2^b) !=
-// 0`, only as far as the step's labels and moves and the next state read
-// its bits; an order input by where it falls among the window's slots, the
-// constants and the order inputs before it (`x < p`, `p < x` or `x = p`,
-// p standing for its class of equal points). The outputs the strategy
-// picks are a cube over the same terms: equalities, `x = c` for a modular
-// output, and for an order output the point it equals, else the points
-// right below and above it. A slot of the window that no label or move
-// reads is left out of the state, and an input read by none of the step's
-// labels and moves nor ever from the window is not read at all. The
-// machine found is minimized, and a state's guards drop the inputs its
-// moves do not depend on. It becomes `view`, a solution over those atoms,
-// read at the absolute step played, with `history` giving the values
-// before step 0; false, and no view, when it exceeds `max_states` or
-// `max_edges`; with `unbounded_view` only the room of the table and the
-// limits of the command end it.
+// back or deeper, and how those slots of the order streams and constants
+// compare whose comparison a later step needs (`compared`). A step reads
+// the inputs through atoms: an input read through equalities is compared
+// with 0, 1, the values of its type, the window and the inputs before it; a
+// modular input is read bit by bit, `(x & 2^b) != 0`, only as far as the
+// step's labels and moves and the next state read its bits; an order input
+// by where it falls among the window's slots, the constants and the order
+// inputs before it that it is compared with (`x < p`, `p < x` or `x = p`, p
+// standing for its class of equal points). The outputs the strategy picks
+// are a cube over the same terms: equalities, `x = c` for a modular output,
+// and for an order output the point it equals, else the points right below
+// and above it, of those it is compared with. A slot of the window that no
+// label or move reads is left out of the state, and an input read by none
+// of the step's labels and moves nor ever from the window is not read at
+// all. The machine found is minimized, and a state's guards drop the inputs
+// its moves do not depend on. An order input that only a later step reads
+// is compared with 0, so that its own step reads it. It becomes `view`, a
+// solution over those atoms, read at the absolute step played, with
+// `history` giving the values before step 0; false, and no view, when it
+// exceeds `max_states` or `max_edges`; with `unbounded_view` only the room
+// of the table and the limits of the command end it.
 template <NodeType node>
 bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
@@ -5668,7 +5801,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		std::vector<std::pair<size_t, size_t>> out;
 		if (x < w.code_vars()) {
 			out.push_back(w.slot(x));
-		} else if (x < w.cond_var(0)) {
+		} else if (x < w.cell_vars()) {
 			// a condition on the constants reads no slot
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
 			for (size_t r : { p, q })
@@ -5745,47 +5878,71 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		const auto& x = w.points[p];
 		return !x.slot() || kept(x.s, x.k);
 	};
-	// how point p compares with point q in `bits`: -1 below, 0 equal, 1
-	// above
-	auto rel_get = [&](const std::vector<int>& bits, size_t p, size_t q) {
-		if (p == q) return 0;
-		if (auto rel = w.relation(p, q)) {
-			auto [v, flip] = *rel;
-			const int r = bits[v] > 0 ? -1 : bits[v + 1] > 0 ? 0 : 1;
-			return flip ? -r : r;
-		}
-		auto it = w.fixed.find({ p, q });
-		return it != w.fixed.end() ? it->second : 0;
-	};
-	auto rel_set = [&](std::vector<int>& bits, size_t p, size_t q, int r) {
-		if (auto rel = w.relation(p, q)) {
-			auto [v, flip] = *rel;
-			if (flip) r = -r;
-			bits[v] = r < 0;
-			bits[v + 1] = r == 0;
-		}
-	};
-	// the points of type `tid` the window keeps
-	auto held_points = [&](size_t tid) {
-		std::vector<size_t> out;
-		for (size_t p = 0; p < w.points.size(); ++p)
-			if (w.points[p].tid == tid && held(p)) out.push_back(p);
-		return out;
-	};
-	// `pts` in classes of points equal in `bits`, the lowest first
-	auto classes = [&](const std::vector<int>& bits,
-		const std::vector<size_t>& pts)
+	// Which points of the order are compared: a label or a move reads how
+	// they compare, or a later step does (w.shift), or a step places a slot
+	// against both and needs their order to know the gaps between them. A
+	// step places the inputs before the outputs, the outputs in the order of
+	// the streams; an input it does not read is placed after those it reads,
+	// so an input may be placed after any other. How any other two points
+	// compare breaks no rule, since the order is dense and without ends: a
+	// slot placed among the points it is compared with lies somewhere among
+	// all others. A state without these comparisons stands for all orders
+	// that differ in them only, whose number grows like a factorial.
+	const size_t P = w.points.size();
+	std::vector<std::vector<bool>> compared(P, std::vector<bool>(P, false));
 	{
-		std::vector<std::vector<size_t>> cs;
-		for (size_t p : pts) {
-			size_t i = 0;
-			while (i < cs.size() && rel_get(bits, cs[i][0], p) < 0) ++i;
-			if (i < cs.size() && rel_get(bits, cs[i][0], p) == 0)
-				cs[i].push_back(p);
-			else cs.insert(cs.begin() + (std::ptrdiff_t)i,
-				std::vector<size_t>{ p });
+		bool grew = true;
+		auto add = [&](size_t p, size_t q) {
+			if (compared[p][q]) return;
+			compared[p][q] = true;
+			compared[q][p] = true;
+			grew = true;
+		};
+		for (size_t i = 0; i < w.rel_points.size(); ++i) {
+			const size_t v = w.code_vars() + 2 * i;
+			if (read[v] || read[v + 1])
+				add(w.rel_points[i].first, w.rel_points[i].second);
 		}
-		return cs;
+		// what is compared with slot `me` and may be placed before it
+		auto placed_against = [&](size_t me, const std::vector<bool>& after) {
+			std::vector<size_t> ps;
+			for (size_t p = 0; p < P; ++p)
+				if (compared[me][p] && !after[p]) ps.push_back(p);
+			for (size_t a = 0; a < ps.size(); ++a)
+				for (size_t b = a + 1; b < ps.size(); ++b)
+					add(ps[a], ps[b]);
+		};
+		while (grew) {
+			grew = false;
+			std::vector<bool> after(P, false);
+			for (size_t s = S; s-- > 0;)
+				if (ordered(s) && !streams[s].input) {
+					after[w.slot_point(s, 0)] = true;
+					placed_against(w.slot_point(s, 0), after);
+				}
+			for (size_t s = 0; s < S; ++s)
+				if (ordered(s) && streams[s].input)
+					placed_against(w.slot_point(s, 0), after);
+			for (size_t i = 0; i < w.rel_points.size(); ++i) {
+				const uint32_t v = w.shift[w.code_vars() + 2 * i];
+				const auto& [p, q] = w.rel_points[i];
+				if (v == data_bdd::leaf || !compared[p][q]) continue;
+				const auto& [p2, q2] = w.rel_points[(v - w.code_vars()) / 2];
+				add(p2, q2);
+			}
+		}
+	}
+	// The points a step places slot `me` among: those the window holds, then
+	// the current slots of the streams `current`, as far as they are compared
+	// with it, and so with each other.
+	auto placed_before = [&](size_t me, const std::vector<bool>& current) {
+		std::vector<size_t> out;
+		for (size_t p = 0; p < P; ++p)
+			if (compared[me][p] && held(p)) out.push_back(p);
+		for (size_t s = 0; s < S; ++s)
+			if (current[s] && ordered(s) && compared[me][w.slot_point(s, 0)])
+				out.push_back(w.slot_point(s, 0));
+		return out;
 	};
 	// Renames the codes of the window's slots 1 .. d canonically, keeps
 	// the bits and relations the steps to come read, and clears every
@@ -5822,7 +5979,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			}
 		for (size_t i = 0; i < w.rel_points.size(); ++i) {
 			auto [p, q] = w.rel_points[i];
-			if (!held(p) || !held(q)) continue;
+			if (!held(p) || !held(q) || !compared[p][q]) continue;
 			const uint32_t v = w.code_vars() + 2 * (uint32_t)i;
 			out[v] = bits[v] > 0;
 			out[v + 1] = bits[v + 1] > 0;
@@ -5922,24 +6079,28 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			return this->names(s, 0, p.first, p.second); });
 		return ps;
 	};
-	// The moves of system vertex u, and the points a step places: the
-	// outputs of order streams, among those the inputs `ins` and the window
-	// know.
+	// The order slots a step that reads the inputs `current` places, each with
+	// the points it is placed among: the inputs it does not read (open_slots),
+	// then the outputs.
+	auto step_slots = [&](std::vector<bool> current) {
+		std::vector<order_slot> out;
+		for (bool input : { true, false })
+			for (size_t s = 0; s < S; ++s) {
+				if (!ordered(s) || streams[s].input != input || current[s])
+					continue;
+				const size_t me = w.slot_point(s, 0);
+				out.push_back({ me, placed_before(me, current) });
+				current[s] = true;
+			}
+		return out;
+	};
+	// The positions some move of system vertex u is taken from.
 	std::map<size_t, data_bdd::id> any_of;
 	auto any_move = [&](size_t u) {
 		auto [it, fresh] = any_of.emplace(u, data_bdd::F);
 		if (fresh)
 			for (auto m : moves[u]) it->second = bdd.disj(it->second, m);
 		return it->second;
-	};
-	auto step_points = [&](const std::vector<size_t>& ins) {
-		std::vector<size_t> at;
-		for (size_t p = 0; p < w.points.size(); ++p) {
-			const auto& x = w.points[p];
-			if (held(p) || (x.k == 0 && (!streams[x.s].input
-				|| std::ranges::contains(ins, x.s)))) at.push_back(p);
-		}
-		return at;
 	};
 
 	struct medge {
@@ -5962,26 +6123,23 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// the start: the codes `from` gives, else inputs 0 before step 0,
 	// outputs and the order of the kept slots as won_init allows
 	std::vector<int> start(V, 0);
-	std::vector<size_t> before;
+	std::vector<order_slot> start_slots;
 	if (from) start = *from;
 	else if (w.has_order()) {
 		// as the moves played without a view start: the inputs 0 (an
 		// order's zero constant), the outputs as won_init allows, over the
 		// relations of the points these values place
 		window win(S, std::vector<tref>(d + 1, nullptr));
-		std::vector<std::tuple<size_t, size_t, tref>> slots;
 		for (size_t s = 0; s < S; ++s)
 			for (size_t k = 1; k <= d; ++k)
-				if (!streams[s].input) slots.emplace_back(s, k,
-					this->before_var(s, k, streams[s].tid));
-				else win[s][k] = input_before_start<node>(
+				if (streams[s].input) win[s][k] = input_before_start<node>(
 					streams[s].tid, ordered(s));
 		auto known = encode(win);
 		const bool have = known.has_value() && known.value();
 		if (have) start = *known.value();
 		rep.append(std::move(known).report());
 		if (!have) return false;
-		before = points_beside(win, slots);
+		start_slots = open_slots(win);
 	} else {
 		for (size_t s = 0; s < S; ++s)
 			if (!streams[s].input)
@@ -5990,7 +6148,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						for (size_t b = 0; b < w.streams[s].width; ++b)
 							start[w.var(s, k, b)] = -1;
 	}
-	if (!pick_move(w, bdd, won_init, before, start)) return false;
+	if (bdd.full || !settle(won_init, start, start_slots, [&](
+		data_bdd::id rest, std::vector<int>& b) { return pick(rest, b); }))
+			return false;
 	// With named codes a state also counts the steps played, up to the
 	// depth of the window, those before `from` among them: what stands for
 	// steps before the first one is no value beside an output (pick_outputs).
@@ -6042,6 +6202,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		}
 		std::vector<size_t> ins;
 		for (size_t s = 0; s < S; ++s) if (need[s]) ins.push_back(s);
+		const std::vector<order_slot> slots = step_slots(need);
 		// the bits of modular inputs, split only as far as the step reads
 		// them
 		std::vector<bool> open(V, false);
@@ -6112,9 +6273,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					return k ? kept(s, k) : (bool)need[s]; };
 				auto played = [&](size_t, size_t k) {
 					return (int)k <= age; };
-				if (!pick_outputs(any, step_points(ins), full, known, played,
-					&open, &split))
-				{
+				auto choose_codes = [&](data_bdd::id rest, std::vector<int>& b) {
+					return pick_outputs(rest, b, known, played, &open,
+						&split); };
+				if (!settle(any, full, slots, choose_codes, &open, &split)) {
+					if (bdd.full) return false;
 					if (split != data_bdd::leaf) return branch();
 					return false;
 				}
@@ -6187,23 +6350,17 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				const size_t tid = streams[s].tid;
 				if (x.order) {
 					// the point it equals, else its neighbours among the
-					// points the window, the inputs and the outputs before
-					// it know
+					// points placed before it that it is compared with
 					const size_t me = w.slot_point(s, 0);
-					std::vector<size_t> known = held_points(tid);
-					for (size_t s2 = 0; s2 < S; ++s2)
-						if (ordered(s2) && streams[s2].tid == tid
-							&& (streams[s2].input ? need[s2] : s2 < s))
-								known.push_back(w.slot_point(s2, 0));
 					size_t same = SIZE_MAX, lo = SIZE_MAX, hi = SIZE_MAX;
-					for (size_t p : known) {
-						const int r = rel_get(full, me, p);
+					for (size_t p : placed_before(me, current)) {
+						const int r = w.compare(full, me, p);
 						if (r == 0) { same = p; break; }
 						if (r > 0) {
-							if (lo == SIZE_MAX || rel_get(full, p, lo) > 0)
+							if (lo == SIZE_MAX || w.compare(full, p, lo) > 0)
 								lo = p;
 						} else if (hi == SIZE_MAX
-							|| rel_get(full, p, hi) < 0) hi = p;
+							|| w.compare(full, p, hi) < 0) hi = p;
 					}
 					if (same != SIZE_MAX)
 						e.out.push_back(point_atom(8, s, same));
@@ -6215,6 +6372,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						if (hi != SIZE_MAX)
 							e.out.push_back(point_atom(6, s, hi));
 					}
+					current[s] = true;
 					continue;
 				}
 				if (!read0[s] && !reach[s]) continue;
@@ -6295,15 +6453,13 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			const auto& x = w.streams[s];
 			if (blasted(s)) return choose(i + 1);
 			if (x.order) {
-				// every place among the points before it: the gap below
-				// class g (even 2g) or class g itself (odd 2g + 1)
-				const size_t tid = streams[s].tid;
+				// every place among the points before it that it is compared
+				// with: the gap below class g (even 2g) or class g itself
+				// (odd 2g + 1)
 				const size_t me = w.slot_point(s, 0);
-				std::vector<size_t> pts = held_points(tid);
-				for (size_t j = 0; j < i; ++j)
-					if (ordered(ins[j]) && streams[ins[j]].tid == tid)
-						pts.push_back(w.slot_point(ins[j], 0));
-				const auto cs = classes(bits, pts);
+				std::vector<bool> current(S, false);
+				for (size_t j = 0; j < i; ++j) current[ins[j]] = true;
+				const auto cs = w.classes_of(bits, placed_before(me, current));
 				const std::vector<int> saved = bits;
 				for (size_t pos = 0; pos <= 2 * cs.size(); ++pos) {
 					const size_t g = pos / 2;
@@ -6311,7 +6467,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					placed[s].clear();
 					for (size_t c = 0; c < cs.size(); ++c)
 						for (size_t p : cs[c])
-							rel_set(bits, me, p, c < g ? 1
+							w.compare_as(bits, me, p, c < g ? 1
 								: on && c == g ? 0 : -1);
 					if (on) placed[s].push_back(point_atom(8, s, cs[g][0]));
 					else {
@@ -6401,20 +6557,6 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	auto& sol = *view;
 	sol.data_game = true;
 	sol.lookback = (int_t)d;
-	sol.atoms = atoms;
-	std::vector<int> ap_of(atoms.size());
-	for (size_t i = 0; i < atoms.size(); ++i)
-		if (atom_input[i]) {
-			ap_of[i] = (int)sol.aut.aps.size();
-			sol.aut.aps.push_back(atoms[i].second);
-			sol.input_props.push_back(atoms[i].second);
-		}
-	for (size_t i = 0; i < atoms.size(); ++i)
-		if (!atom_input[i]) {
-			ap_of[i] = (int)sol.aut.aps.size();
-			sol.aut.aps.push_back(atoms[i].second);
-			sol.output_props.push_back(atoms[i].second);
-		}
 	size_t blocks = 0;
 	for (size_t b : block) blocks = std::max(blocks, b + 1);
 	sol.aut.num_states = blocks;
@@ -6424,9 +6566,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	std::vector<bool> done(blocks, false);
 	using medges = std::vector<typename base::mealy_edge>;
 	std::vector<medges> machine(blocks);
+	std::vector<bool> decided(blocks, false);
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (done[block[q]]) continue;
 		done[block[q]] = true;
+		decided[block[q]] = vs[states[q].first].picks != 0;
 		for (const auto& e : edges[q])
 			machine[block[q]].push_back({ { e.guard.begin(), e.guard.end() },
 				e.out, block[e.dst] });
@@ -6529,6 +6673,57 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			if (agree && (!asked || one_move(merged)))
 				es = std::move(merged);
 		}
+	// A step asks for the inputs its atoms name (reads), and an input a later
+	// step reads is to be read at its own step, also where no atom of the
+	// state names it: an input over an order that no point of the state is
+	// compared with. The edges of such a state are split by the first of these
+	// inputs that is 0, if one is, which names them all with one edge more
+	// for each. Split by every one of them they would double each time.
+	std::vector<size_t> read_back;
+	for (size_t s = 0; s < S; ++s)
+		if (streams[s].input && ordered(s) && read_later(s))
+			read_back.push_back(s);
+	for (size_t q = 0; q < blocks; ++q) {
+		if (decided[q]) continue;
+		std::vector<size_t> unread;
+		for (size_t s : read_back) {
+			bool here = false;
+			for (const auto& e : machine[q]) {
+				for (auto g : e.guard)
+					here = here || reads_input(g.first, s);
+				for (size_t a : e.out)
+					here = here || reads_input(a, s);
+			}
+			if (!here) unread.push_back(atom(true, 9, s, 0, 0, 0));
+		}
+		if (unread.empty()) continue;
+		medges split;
+		for (const auto& e : machine[q])
+			for (size_t i = 0; i <= unread.size(); ++i) {
+				typename base::mealy_edge m = e;
+				for (size_t j = 0; j < i; ++j)
+					m.guard.emplace_back(unread[j], int8_t{ -1 });
+				if (i < unread.size())
+					m.guard.emplace_back(unread[i], int8_t{ 1 });
+				split.push_back(std::move(m));
+			}
+		machine[q] = std::move(split);
+	}
+	if (missing) return false;
+	sol.atoms = atoms;
+	std::vector<int> ap_of(atoms.size());
+	for (size_t i = 0; i < atoms.size(); ++i)
+		if (atom_input[i]) {
+			ap_of[i] = (int)sol.aut.aps.size();
+			sol.aut.aps.push_back(atoms[i].second);
+			sol.input_props.push_back(atoms[i].second);
+		}
+	for (size_t i = 0; i < atoms.size(); ++i)
+		if (!atom_input[i]) {
+			ap_of[i] = (int)sol.aut.aps.size();
+			sol.aut.aps.push_back(atoms[i].second);
+			sol.output_props.push_back(atoms[i].second);
+		}
 	for (size_t q = 0; q < blocks; ++q)
 		for (const auto& e : machine[q]) {
 			std::string label;
@@ -6565,20 +6760,18 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				const size_t me = w.slot_point(s, k);
 				std::vector<size_t> known;
 				for (size_t p = 0; p < w.points.size(); ++p)
-					if (!w.points[p].slot()
-						&& w.points[p].tid == streams[s].tid)
-							known.push_back(p);
-				for (size_t p : met_points)
-					if (w.points[p].tid == streams[s].tid)
+					if (!w.points[p].slot() && w.in_one_group(me, p))
 						known.push_back(p);
+				for (size_t p : met_points)
+					if (w.in_one_group(me, p)) known.push_back(p);
 				size_t same = SIZE_MAX, lo = SIZE_MAX, hi = SIZE_MAX;
 				for (size_t p : known) {
-					const int r = rel_get(start, me, p);
+					const int r = w.compare(start, me, p);
 					if (r == 0) { same = p; break; }
 					if (r > 0) {
-						if (lo == SIZE_MAX || rel_get(start, p, lo) > 0)
+						if (lo == SIZE_MAX || w.compare(start, p, lo) > 0)
 							lo = p;
-					} else if (hi == SIZE_MAX || rel_get(start, p, hi) < 0)
+					} else if (hi == SIZE_MAX || w.compare(start, p, hi) < 0)
 						hi = p;
 				}
 				if (same != SIZE_MAX)
@@ -7223,9 +7416,9 @@ static bool formula_work_shows(const code_window& w) {
 //
 // Turns. Neither the codes nor the formula regions are the faster way for every
 // game, and the slower one can be slower without bound. The codes of a dense
-// order take two variables for each pair of points and are the weak orders of
-// all of them: at 13 points they fill 2^23 nodes in 12 s, where the formula
-// regions take 0.1 s. Counters, water tanks and arbiters take the codes
+// order take two variables for each pair of points and fill any table where a
+// step compares many points with each other, which the formula regions can
+// answer at once. Counters, water tanks and arbiters take the codes
 // milliseconds, and the formula regions minutes or all the memory. No sign read
 // off the formula tells the two apart surely, but nearly every game that suits
 // the codes fits a small table. So before the first table of full size the two

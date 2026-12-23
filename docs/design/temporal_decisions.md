@@ -97,6 +97,57 @@ one step before those of the next they multiply: "each of 20 outputs keeps its v
 step alone (exactly one output is 1, and so it was a step ago) are a little larger side by
 side, by a factor and not by a power.
 
+A comparison ties the streams it reads, and streams that a chain of comparisons ties
+form a *group*. Most programs have many small groups: sixteen registers that each go
+up while their switch is on are sixteen groups. The variables go group by group, and values
+of two groups are never compared. No answer changes by it: every letter is made of
+comparisons, a step back moves each value by one step, and a quantifier over a value of one
+group leaves the conditions on the others as they are, so no comparison between two groups
+is ever needed. It also adds what would multiply. With the bits of all streams
+in common layers, "each of `n` streams changes" has to remember in every layer which of them
+did already: 3834 nodes for six 8-bit streams, against 144 group by group.
+
+A dense order has no codes for its values. A position says how each two of the last
+values and constants of a group compare, and only those comparisons are variables of the
+diagram. The number of ways to order `n` points grows like a factorial (13, 75, 541, 4683
+for 3 to 6 points), so no step may ask for the order of all points together (the counts of
+nodes below are those of a small model of the game with this order of variables):
+
+- A quantifier over the values of a step takes out one value at a time. "There is a value
+  `x`" asks for each two points `a`, `b` that `x` is compared with: if `a < x` and `x < b`
+  then `a < b`, and likewise with equality. A dense order without ends needs no more, since
+  between any two points, below all and above all there is always a value. The value
+  related to the fewest points goes first, as each one taken out relates its neighbours to
+  each other. Four registers of two steps took more than 150 thousand nodes with all orders
+  at once, and take 63 this way. The pairs are asked for only below the branches of the
+  diagram that read them. With all laws between `x` and its neighbours in one
+  condition, one output above eight inputs passes 150 thousand nodes too, against 1940.
+- A move goes the same way back. It takes the outputs out, the last stream first, and keeps
+  each region an output was taken out of. Then it places them in the order of the streams,
+  each at the first place where its region holds: above an earlier value rather than at it,
+  and at it rather than below. To take the least assignment of the diagram and add the
+  laws it breaks until it breaks none finds a move too, but a chain of eight outputs, each
+  below the next, fills the table.
+- The machine of a run keeps in its states only the comparisons a later step needs: those
+  a rule or a move reads, now or after some steps, and those between two points that a new
+  value is placed against, since the step must know the gaps between them. With all
+  comparisons in the state, a few look-backs beside a goal passed the 4096 states a run
+  allows, and the time to find them was lost.
+
+The order in which a step places its values and the comparisons a state keeps belong
+together: a value is placed among points whose order the state knows. Whoever changes one
+of them has to change the other.
+
+Two costs are left. One is a stream compared with many constants: when comparisons tie the
+streams of a group, a region may read every constant for every stream, and its diagram can
+grow exponentially in the number of constants. The other is two streams that no comparison
+reads together but many conditions do. "Bit `k` of `o` is set exactly when bit `k` of `i`
+is", written as one condition for each bit, puts `o` and `i` into two groups, and the diagram
+remembers all of `o` before it reads `i`: 765 nodes for 8 bits and 12285 for 12, against 24
+and 36 with the two side by side. `o = i` ties them and has no such cost. Streams that a
+condition reads together are not put into one group for it: a switch that sixteen registers
+read would make them one group again.
+
 Not every rule belongs in the diagram. A product, a quotient or a remainder of two
 streams grows about threefold with every bit, in any order of the variables: a quotient
 has 55 thousand nodes at 8 bits and 3.6 million at 12. Above 8 bits such a term
@@ -163,8 +214,9 @@ letters that are independent of each other, where it is exact too and much faste
 **Codes and formulas take turns.** A game that both forms of a region can hold is
 tried in turns: codes in a small table, formulas with a small budget of work, then
 both with four times as much, up to the table of full size. Each form is minutes
-slower than the other on some games (orders of many values fill any table, arbiters
-make formulas explode), and the formula does not tell beforehand which it is. The
+slower than the other on some games (an order in which a step compares many values
+with each other fills any table, arbiters make formulas explode), and the formula does
+not tell beforehand which it is. The
 budgets count table nodes and formula sizes, not seconds, so that every machine
 takes the same way, and no answer depends on them: both forms are exact. Games with
 bitvector arithmetic have no such turns: there the work of a formula is done inside

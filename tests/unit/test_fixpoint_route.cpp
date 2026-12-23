@@ -1035,23 +1035,66 @@ TEST_SUITE("fixpoint route: runs") {
 	}
 }
 
+namespace {
+
+// The moves of a strategy over `n` streams of a dense order that comparisons
+// tie to each other, each read at the current step only: point s is stream s.
+struct order_moves : code_strategy<node_t> {
+	using code_strategy<node_t>::order_slot;
+
+	static code_window tied(size_t n) {
+		code_window w;
+		for (size_t s = 0; s < n; ++s) {
+			code_window::stream x;
+			x.name = "o" + std::to_string(s + 1);
+			x.order = true;
+			x.width = 0;
+			x.tid = 1;
+			w.streams.push_back(x);
+			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
+		}
+		w.layout();
+		return w;
+	}
+
+	explicit order_moves(size_t n)
+		: code_strategy<node_t>(tied(n), data_bdd(100000)) {}
+
+	data_bdd::id literal(size_t p, size_t q, int r) {
+		return order_literal(w, bdd, p, q, r);
+	}
+
+	// Places the points from `first` on where `move` holds, each among those
+	// before it.
+	bool place(data_bdd::id move, size_t first, std::vector<int>& bits) {
+		std::vector<order_slot> slots;
+		for (size_t p = first; p < w.points.size(); ++p) {
+			order_slot x{ p, {} };
+			for (size_t q = 0; q < p; ++q) x.beside.push_back(q);
+			slots.push_back(x);
+		}
+		return settle(move, bits, slots,
+			[&](data_bdd::id rest, std::vector<int>& b) {
+				return pick(rest, b); });
+	}
+};
+
+} // namespace
+
 // A move over dense linear order values: outputs 0 to 5 copy inputs 0 to 5
 // and one more output is above them all, asked for many orders of the inputs.
 TEST_SUITE("the relations a move chooses") {
 	TEST_CASE("they are a weak order, and the table keeps its size") {
 		constexpr size_t n = 6, top = 2 * n;
-		code_window w;
-		for (size_t s = 0; s <= top; ++s)
-			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
-		w.layout();
-		data_bdd bdd(100000);
+		order_moves st(top + 1);
+		const code_window& w = st.w;
+		data_bdd& bdd = st.bdd;
 		data_bdd::id move = data_bdd::T;
 		for (size_t s = 0; s < n; ++s)
-			move = bdd.conj(move, bdd.conj(order_literal(w, bdd, s, n + s, 0),
-				order_literal(w, bdd, n + s, top, -1)));
-		std::vector<size_t> all;
-		for (size_t p = 0; p <= top; ++p) all.push_back(p);
-		const size_t nodes = bdd.size();
+			move = bdd.conj(move, bdd.conj(st.literal(s, n + s, 0),
+				st.literal(n + s, top, -1)));
+		// the regions the outputs are taken out of are made once
+		size_t nodes = 0;
 		std::mt19937 any(1);
 		for (int step = 0; step < 200; ++step) {
 			std::vector<int> value;
@@ -1067,7 +1110,7 @@ TEST_SUITE("the relations a move chooses") {
 				bits[2 * i] = below(p, q);
 				bits[2 * i + 1] = value[p] == value[q];
 			}
-			REQUIRE(pick_move(w, bdd, move, all, bits));
+			REQUIRE(st.place(move, n, bits));
 			// the inputs and the move leave one order only
 			bool right = true;
 			for (size_t i = 0; i < w.rel_points.size(); ++i) {
@@ -1076,25 +1119,22 @@ TEST_SUITE("the relations a move chooses") {
 					&& bits[2 * i + 1] == (value[p] == value[q]);
 			}
 			CHECK(right);
+			if (!step) nodes = bdd.size();
 		}
 		CHECK(bdd.size() == nodes);
 	}
 
 	TEST_CASE("no move where the order of the inputs forbids it") {
-		code_window w;
-		for (size_t s = 0; s < 3; ++s)
-			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
-		w.layout();
-		data_bdd bdd(100000);
+		order_moves st(3);
 		// output 2 is at least input 1 and at most input 0, and not input 0
-		const auto move = bdd.conj(bdd.neg(order_literal(w, bdd, 2, 1, -1)),
-			order_literal(w, bdd, 2, 0, -1));
-		auto [v, flip] = *w.relation(0, 1);
+		const auto move = st.bdd.conj(st.bdd.neg(st.literal(2, 1, -1)),
+			st.literal(2, 0, -1));
+		auto [v, flip] = *st.w.relation(0, 1);
 		for (int r : { -1, 0, 1 }) {
-			std::vector<int> bits(w.vars(), -1);
+			std::vector<int> bits(st.w.vars(), -1);
 			bits[v] = (flip ? -r : r) < 0;
 			bits[v + 1] = r == 0;
-			CHECK(pick_move(w, bdd, move, { 0, 1, 2 }, bits) == (r > 0));
+			CHECK(st.place(move, 2, bits) == (r > 0));
 		}
 	}
 }
