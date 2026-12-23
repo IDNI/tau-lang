@@ -525,8 +525,10 @@ struct set_verdict_memo {
 	std::function<void(tref, bool)> store;
 };
 
-// The memo of the decision in progress on this thread, null for a decision
-// whose strategies or reports are read too.
+// The memo of the decision in progress on this thread, null for one that
+// remembers nothing. A decision that has more to say than its verdict, a
+// strategy, a warning or a check, does not use it
+// (api::program_set_realizable).
 inline thread_local const set_verdict_memo* set_verdicts = nullptr;
 
 // The extent of a decision with the memo @p memo, null for none.

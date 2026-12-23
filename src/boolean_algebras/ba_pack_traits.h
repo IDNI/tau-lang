@@ -604,6 +604,25 @@ bool pack_widening_holds_folds(size_t ba_type) {
 }
 
 /**
+ * @brief Whether the owner of any type holds such folds
+ * (@ref pack_widening_holds_folds): a widening is asked for and no pass that
+ * computes at the width of the types is under way.
+ *
+ * Inside such a pass (@ref pack_own_width_scopes) the arithmetic of a formula
+ * wraps, outside it is exact, so a memo of verdicts keeps the two apart by
+ * this.
+ */
+template <typename Node>
+bool pack_any_widening_holds_folds() {
+	bool holds = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_widening_fold_gate<Node, BA>)
+			holds = holds || ba_descriptor<BA, Node>::widening_holds_folds();
+	});
+	return holds;
+}
+
+/**
  * @brief The result of @p f, run with the folds of the type @p ba_type made
  * at the width of the type, also those that wait for the widening pass of
  * its owner.

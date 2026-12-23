@@ -270,6 +270,27 @@ TEST_SUITE("program_set symmetric difference") {
 		const size_t before = program_set_detail::set_parts_decided;
 		CHECK_FALSE( nonempty(e) );
 		CHECK( program_set_detail::set_parts_decided - before >= 1 );
+		// inside a self-check, too, whose verdicts are not checked: none
+		// is taken from the memo and none is left there
+		const size_t left = known.size();
+		const size_t asked = program_set_detail::set_parts_decided;
+		{
+			const self_check_scope checking;
+			program_set_detail::set_verdict_memo_scope scope(&memo);
+			CHECK( nonempty(expr::intersection(part(0), part(6))) );
+		}
+		CHECK( program_set_detail::set_parts_decided - asked == 2 );
+		CHECK( known.size() == left );
+	}
+
+	// The memos of verdicts are emptied when this changes.
+	TEST_CASE("a verdict found without the self-check is not one with it") {
+		const uint64_t unchecked = verdict_budget_fingerprint<node_t>();
+		const size_t steps = std::exchange(ltl_self_check_steps_param,
+			ltl_self_check_steps_param + 4);
+		CHECK( verdict_budget_fingerprint<node_t>() != unchecked );
+		ltl_self_check_steps_param = steps;
+		CHECK( verdict_budget_fingerprint<node_t>() == unchecked );
 	}
 
 	// A program breaks each complement on an input path of its own, so an

@@ -2762,8 +2762,13 @@ programs. Every complement of
 a set over inputs adds one atom per input stream to the formula `ltlsynt`
 decides, and a union adds one, so the game grows with each of them: a union
 of eight complements of a copier already takes `ltlsynt` more than a
-minute. No option changes the meaning of the operations. The former option
-`ba-complement` is an unknown option.
+minute. A verdict on an intersection with several complements, `X &&& -Y &&&
+-Z`, needs no such game: it is nonempty exactly when `X &&& -Y` and `X &&& -Z`
+are, and each is asked alone. A value before step 0 and an uninterpreted
+constant are chosen before any input is read, so an intersection that reads one
+is decided whole, as is one whose program `explain` shows. No option changes
+the meaning of the operations. The former option `ba-complement` is an unknown
+option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
 accept a specification with semantic operators. So do `run`, a

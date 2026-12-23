@@ -107,8 +107,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * (`continuation_schedule_mode`); its non-F value is a condition on the first
  * steps, not a continuation, and no `head` reader ever receives it (the memo
  * of `transform_to_execution` keeps a value a walk answered under `verdict`
- * alone). Where that walk is not proven exact, `verdict` runs the step-by-step
- * computation, whose value is the `head` one and is memoized as such.
+ * alone). Where that walk is not proven exact and the route below gives no
+ * verdict, `verdict` runs the step-by-step computation, whose value is the
+ * `head` one and is memoized as such.
  *
  * `transform_to_execution` asks for a `verdict` the backward walk and then the
  * direct fixpoint route (clause_verdict_without_continuation) before it builds

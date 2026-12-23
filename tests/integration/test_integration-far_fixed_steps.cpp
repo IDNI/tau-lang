@@ -53,9 +53,9 @@ struct walk_hooks {
 	return continuation_schedule_fallback[static_cast<size_t>(why)];
 }
 
-// The three settings every verdict is compared on: off (the step-by-step
-// computation), automatic, and forced on every shape with every stretch of
-// more than one step jumped.
+// The three settings every verdict is compared on: off (without the walk, by
+// the direct fixpoint route or, with route_off, step by step), automatic, and
+// forced on every shape with every stretch of more than one step jumped.
 enum class setting { off, automatic, forced };
 
 struct hooks_for {
@@ -114,6 +114,15 @@ bool is_f(auto& r) {
 
 using period = std::pair<size_t, size_t>;
 
+// The direct fixpoint route is off while one lives.
+struct route_off {
+	bool direct = ltl_fixpoint_route_param;
+	route_off() { ltl_fixpoint_route_param = false; }
+	~route_off() { ltl_fixpoint_route_param = direct; }
+	route_off(const route_off&) = delete;
+	route_off& operator=(const route_off&) = delete;
+};
+
 } // namespace
 
 TEST_SUITE("far fixed steps: closed forms") {
@@ -159,11 +168,7 @@ TEST_SUITE("far fixed steps: closed forms") {
 	// The far cases on the default setting of the walk: decided by it, where
 	// the direct fixpoint route, which is asked first, does not decide them.
 	TEST_CASE("far parity and lookback 3 take the walk") {
-		struct route_off {
-			bool direct = ltl_fixpoint_route_param;
-			route_off() { ltl_fixpoint_route_param = false; }
-			~route_off() { ltl_fixpoint_route_param = direct; }
-		} step_by_step;
+		route_off step_by_step;
 		struct row { const char* spec; bool sat; };
 		const row rows[] = {
 			// The lookback covers the interval up to the guard.
@@ -334,6 +339,9 @@ void check_grid_verdicts(size_t part) {
 			auto sat = is_tau_formula_sat<node_t>(fm);
 			a.sat.push_back(sat.has_value()
 				? int(sat.value()) : -1);
+			// a clause asks the route too: without it, `off` is the
+			// step-by-step computation and `forced` the walk
+			route_off step_by_step;
 			auto v = is_tau_impl<node_t>(tau::_T(),
 				tau::build_wff_neg(fm));
 			a.valid_neg.push_back(v.has_value()
@@ -615,5 +623,33 @@ TEST_SUITE("far fixed steps: jump_stretch") {
 			CHECK( r.lambda == size_t{ 5 } );
 			CHECK( r.at(1000) == int64_t{ (2 + 1000) % 5 } );
 		}
+	}
+}
+
+TEST_SUITE("the way that decides a clause") {
+
+	// How often the route is asked whether o1 is at some step at most the
+	// value of @p before_it one step earlier. It need not be: each caller
+	// names a value that a program can keep below o1 for ever.
+	size_t asked_for(const std::string& before_it) {
+		CAPTURE(before_it);
+		tref fm = spec_or_fail(("sometimes [t > 0] && o1[t]:bv[4] <= "
+			+ before_it + ".").c_str());
+		const size_t before = clause_verdict_route_asked;
+		auto v = is_tau_impl<node_t>(tau::_T(), fm);
+		REQUIRE( v.has_value() );
+		CHECK_FALSE( v.value() );
+		return clause_verdict_route_asked - before;
+	}
+
+	// The direct fixpoint route reads a clause as a decision diagram. That
+	// of a product or a quotient of two values grows exponentially with
+	// their width, and the step-by-step computation closes such a clause in
+	// its first step.
+	TEST_CASE("a product of two values is not asked of the fixpoint route") {
+		CHECK( asked_for("o1[t-1]:bv[4] + o2[t-1]:bv[4]") > size_t{ 0 } );
+		CHECK( asked_for("o1[t-1]:bv[4] * {3}:bv[4]") > size_t{ 0 } );
+		CHECK( asked_for("o1[t-1]:bv[4] * o2[t-1]:bv[4]") == size_t{ 0 } );
+		CHECK( asked_for("o1[t-1]:bv[4] / o2[t-1]:bv[4]") == size_t{ 0 } );
 	}
 }

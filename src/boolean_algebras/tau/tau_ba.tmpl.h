@@ -1554,13 +1554,21 @@ using program_set_detail::floating_literals_scope;
 // by the term; the memo is one of
 // the tree's caches, which a BA option write clears. A term whose constants
 // call a session definition is not memoized: the tree outlives a
-// redefinition and would answer from the old body.
+// redefinition and would answer from the old body. The elimination of
+// quantifiers asks about terms while it computes at the width of the types,
+// where `o1[t] + 1 = 0` has a solution that it has not under `bv-widening`, so
+// what is decided there is kept apart (pack_any_widening_holds_folds).
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> term_is_zero(tref key) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_at_own_width
+		= tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_widened
+		= tree<node>::template create_cache<cache_t>();
+	cache_t& cache = pack_any_widening_holds_folds<node>()
+		? cache_widened : cache_at_own_width;
 	result<bool> r;
 	const bool memoize = !tau_ba_detail::reads_definitions<node>(key);
 	if (memoize)
@@ -1572,20 +1580,34 @@ result<bool> term_is_zero(tref key) {
 	// term with one literal more each time. The memo above has never seen
 	// it, but every part of it except the new one was decided before
 	// (program_set_independent_parts, program_set_single_complements): the
-	// verdicts of the parts are kept too, and as long.
-	static cache_t& parts = tree<node>::template create_cache<cache_t>();
+	// verdicts of the parts are kept too, until a limit that a decision
+	// depends on changes, and apart for the two widths as above.
+	static cache_t& parts_at_own_width
+		= tree<node>::template create_cache<cache_t>();
+	static cache_t& parts_widened
+		= tree<node>::template create_cache<cache_t>();
 	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>();
-		fp != parts_budget) { parts.clear(); parts_budget = fp; }
+		fp != parts_budget)
+	{
+		parts_at_own_width.clear();
+		parts_widened.clear();
+		parts_budget = fp;
+	}
+	static const auto parts_now = []() -> cache_t& {
+		return pack_any_widening_holds_folds<node>()
+			? parts_widened : parts_at_own_width;
+	};
 	const program_set_detail::set_verdict_memo memo{
 		[](tref fm) -> std::optional<bool> {
+			const cache_t& parts = parts_now();
 			auto it = parts.find(fm);
 			if (it == parts.end()) return std::nullopt;
 			return it->second;
 		},
 		[](tref fm, bool nonempty) {
 			pin_decided_key<node>(fm);
-			parts.insert_or_assign(fm, nonempty);
+			parts_now().insert_or_assign(fm, nonempty);
 		} };
 	program_set_detail::set_verdict_memo_scope parts_remembered(
 		memoize ? &memo : nullptr);

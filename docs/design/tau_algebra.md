@@ -139,7 +139,11 @@ decides nothing except in that last case.
 ## What is missing
 
 - Every complement over inputs adds a prediction for each input, and every union a
-  bit, so the games grow. A union of eight complements over `sbf` takes about a minute.
+  bit, so a game that holds several of them grows. The complements of an intersection are
+  asked one by one. They stay together over finite traces, whose end a program chooses
+  once, where `explain` or a strategy export asks for one program of the whole, and in the
+  compiled specification that `run` plays: a union of eight complements over `sbf` takes
+  about a minute there.
 - A compiled set goes to `ltlsynt` and not to the [direct route](fixpoint_route.md).
   Comparing two values that read inputs therefore needs Spot.
 - The splitter and the revision compare specifications by traces, which is quick: when
