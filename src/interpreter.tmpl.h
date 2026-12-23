@@ -5243,7 +5243,8 @@ struct data_game_step_provider : step_provider<node> {
 				// output no solution names: a point of a dense order, whose
 				// typed 0 has no place among the others. No comparison of
 				// the update depends on it (decide_missing_reads_)
-				if (!v && (!known || unread(x.name, at)))
+				if (x.own) v = build_bf_f_type<node>(x.tid);
+				else if (!v && (!known || unread(x.name, at)))
 					v = input_before_start<node>(x.tid,
 						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;
@@ -13236,7 +13237,8 @@ result<typename interpreter<node>::update_plan>
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != played.end()) v = it->second;
 				}
-				if (!v && (!known || unread(x.name, at)))
+				if (x.own) v = build_bf_f_type<node>(x.tid);
+				else if (!v && (!known || unread(x.name, at)))
 					v = input_before_start<node>(x.tid,
 						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;

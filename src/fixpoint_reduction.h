@@ -232,10 +232,12 @@ public:
 	/// caller takes in place of it, made with at most that work. With
 	/// @p on_bits, the game with bits is played before those: on_bits(a, work)
 	/// is as won(a), but plays with at most that work, and where it answers
-	/// the game is a vertex that its winner wins.
+	/// the game is a vertex that its winner wins; with @p follow, that game
+	/// itself when the system wins, and otherwise the game of the expression
+	/// before any other, whatever its size.
 	template <typename Won, typename Other, typename On_bits>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won,
-		Other other, size_t small, On_bits on_bits)
+		Other other, size_t small, On_bits on_bits, bool follow = false)
 	{
 		const int_vector<asked_clause> written = starts_;
 		// the other games of a round take at most a few times its work
@@ -245,11 +247,13 @@ public:
 			if (auto b = game_with_bits(c, work);
 				b && !flags_.empty() && (!a || b->v.size() < a->v.size() / 2))
 					if (const auto wins = on_bits(*b, work)) {
+						if (*wins && follow) return b;
 						reduced_arena out = sinks();
 						out.init = *wins ? reduced_arena::system_wins
 							: reduced_arena::environment_wins;
 						return out;
 					}
+			if (follow && a) return a;
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
 					a ? a->v.size() / 2 : no_limit);

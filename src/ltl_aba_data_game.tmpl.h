@@ -896,6 +896,8 @@ struct code_window {
 	// of two floating-point values is small only when their exponents, the
 	// high bits, are known before the digits they line up.
 	bool highest_first = false;
+	// Whether a stream is a bit the game remembers what is asked in
+	bool remembers_bits = false;
 	std::vector<point> points;
 	// the first variable (lt) of the relation of an ordered pair of
 	// points; eq follows it
@@ -1741,6 +1743,8 @@ std::optional<code_window> make_code_window(
 				s.input = is_input_stream<node>(v);
 				s.two = dq.is_two_element(v);
 				s.tid = find_ba_type<node>(v);
+				w.remembers_bits = w.remembers_bits
+					|| is_remembered_bit_name(s.name);
 				w.streams.push_back(s);
 			}
 			auto& s = w.streams[it->second];
@@ -3835,7 +3839,13 @@ struct data_game_strategy {
 	using value_fn = std::function<tref(const std::string&, size_t, bool,
 		int_t)>;
 
-	struct stream { std::string name; size_t tid = 0; bool input = false; };
+	// `own`: a bit in which the game remembers what is asked
+	// (is_remembered_bit_name), which the strategy keeps to itself
+	struct stream {
+		std::string name;
+		size_t tid = 0;
+		bool input = false, own = false;
+	};
 	struct vertex { int picks = -1; std::vector<size_t> dst; };
 
 	std::vector<stream> streams;
@@ -3902,6 +3912,8 @@ struct data_game_strategy {
 		size_t state = 0; // of the Mealy view
 		// before[s][k-1]: the value of stream s at step -k
 		std::vector<std::vector<htref>> before;
+		// kept[s][k-1]: the value of a stream of its own k steps back
+		std::map<size_t, std::vector<htref>> kept;
 	};
 
 	// Where a play starts: at the initial vertex, from the values start_from
@@ -4014,6 +4026,8 @@ struct data_game_strategy {
 				if (k == 0 && !streams[s].input) continue;
 				if (d && (k ? k > d->back[s] : !d->now[s])) continue;
 				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
+					: streams[s].own ? p.kept[s].size() < k ? nullptr
+						: p.kept[s][k - 1]->get()
 					: get(streams[s].name, streams[s].tid,
 						streams[s].input, time);
 				if (!x) return r.with_error(code::internal_error,
@@ -4039,7 +4053,7 @@ struct data_game_strategy {
 		// each output takes the value of an output a move leaves free
 		if (v[at].picks != 1) {
 			for (size_t s = 0; s < streams.size(); ++s)
-				if (!streams[s].input) out.emplace(
+				if (!streams[s].input && !streams[s].own) out.emplace(
 					build_out_var_at_n<node>(streams[s].name, t,
 						streams[s].tid),
 					free_output_value<node>(streams[s].tid));
@@ -4056,8 +4070,15 @@ struct data_game_strategy {
 			auto it = sol->find(key);
 			tref x = it != sol->end() ? it->second
 				: free_output_value<node>(streams[s].tid);
-			out.emplace(key, x);
 			w[s][0] = x;
+			if (!streams[s].own) {
+				out.emplace(key, x);
+				continue;
+			}
+			auto& kept = p.kept[s];
+			kept.insert(kept.begin(), tau::geth(x));
+			if (kept.size() > depth) kept.pop_back();
+			sol->erase(key);
 		}
 		for (const auto& [key, x] : *sol) out.emplace(key, x);
 		for (size_t j = 0; j < v[at].dst.size(); ++j) {
@@ -6303,7 +6324,8 @@ void describe_strategy(data_game_strategy<node>& st,
 			auto [it, fresh] = st.index.emplace(get_var_name<node>(x),
 				st.streams.size());
 			if (fresh) st.streams.push_back({ it->first,
-				find_ba_type<node>(x), is_input_stream<node>(x) });
+				find_ba_type<node>(x), is_input_stream<node>(x),
+				is_remembered_bit_name(it->first) });
 		}
 	// the equalities of two streams the atoms state, either way round
 	st.named.assign(st.streams.size(), {});
@@ -6744,7 +6766,8 @@ result<data_game_verdict> solve_data_game_once(
 				// but by the room of the table and the limits
 				st->unbounded_view = codes_only;
 				// the view would hold every step of the layers
-				if (arena.layers.empty() && win.sets.empty()) st->build_mealy(
+				if (arena.layers.empty() && win.sets.empty()
+					&& !win.remembers_bits) st->build_mealy(
 					st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;

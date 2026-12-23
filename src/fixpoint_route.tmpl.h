@@ -1023,15 +1023,21 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			by_worst = a.has_value();
 			return a;
 		};
+		// A program plays the bits as hidden outputs; its machine would have
+		// a state for each of their values. An update is planned on the
+		// formula's own game, whose depth is that of the formula.
+		const bool bits = !program
+			|| (!step_vertices && !ltl_revision_planned);
 		// the search reads infinite traces; finite ones have small games
 		auto a = !won || finite ? f.game(*clauses) : f.game(*clauses,
 			[&](const reduced_arena& x) {
 				return won(game_on_formulas<node>(x, l), 0); }, game_of_worst,
-			// a program follows the formula's own game where there is one
-			program ? reduction::no_limit : reduction::small_game,
+			bits ? reduction::small_game : reduction::no_limit,
 			[&](const reduced_arena& x, size_t work) {
-				return program ? std::nullopt
-					: won(game_on_formulas<node>(x, l), work); });
+				return bits ? won(game_on_formulas<node>(x, l), work)
+					: std::nullopt; },
+			// a program follows the formula's own game where there is one
+			program);
 		if (a) {
 			if (step_vertices)
 				a = step_by_step(*a, [] { check_limits(); });

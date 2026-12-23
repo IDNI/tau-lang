@@ -436,14 +436,14 @@ macro(_data_game_sets name spec want other)
 endmacro()
 # what the inputs add is never taken out again
 _data_game_sets(only_added
-	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf | i1[t]:sbf)) && (always sometimes o1[t]:sbf = 0)" F T)
+	"o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf | i1[t]:sbf)) && (always sometimes o1[t]:sbf = 0)" F T)
 # and is taken out when i2 names all of it at a step that adds nothing
 _data_game_sets(added_and_removed
-	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes (i1[t]:sbf = 0 && i2[t]:sbf = 1)) -> (always sometimes o1[t]:sbf = 0))" T F)
+	"o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes (i1[t]:sbf = 0 && i2[t]:sbf = 1)) -> (always sometimes o1[t]:sbf = 0))" T F)
 _data_game_sets(added_and_seldom_removed
-	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf = 1) -> (always sometimes o1[t]:sbf = 0))" T F)
+	"o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf = 1) -> (always sometimes o1[t]:sbf = 0))" T F)
 _data_game_sets(added_and_partly_removed
-	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf != 0) -> (always sometimes o1[t]:sbf = 0))" F T)
+	"o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf != 0) -> (always sometimes o1[t]:sbf = 0))" F T)
 # a nonempty set has a part that is neither empty nor all of it, for ever
 _data_game_sets(split
 	"always (i1[t]:sbf != 0 -> o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0)" T F)
@@ -464,14 +464,14 @@ _data_game_sets(name_not_collected
 	"(always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | {a}:sbf & i1[t]:sbf))) && o1[0]:sbf = 0 && (sometimes o1[t]:sbf = {a}:sbf)" F T)
 # A run changes its sets as the formula says: a, then a | b, then without b,
 # then all but b (o3 says whether b is in).
-add_repl_test(ltl_data_game-sets_run_added_and_removed
-	STDIN "run 5 steps (always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf') && (o3[t]:bv[1] = 1 <-> o1[t]:sbf & {b}:sbf = {b}:sbf))) && (always sometimes o4[t]:bv[1] = 1)\\na\\n0\\nb\\n0\\n0\\nb\\n1\\nb\\nq\\n"
+add_multiline_repl_test(ltl_data_game-sets_run_added_and_removed
 	"o1\\[1\\] := a[\r\n].*o3\\[1\\] := 0.*o3\\[2\\] := 1.*o1\\[3\\] := a b'[\r\n].*o3\\[3\\] := 0.*o1\\[4\\] := b'[\r\n].*o3\\[4\\] := 0"
+	STDIN "run 5 steps o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && (always (o3[t]:bv[1] = 1 <-> o1[t]:sbf & {b}:sbf = {b}:sbf)) && (always sometimes o4[t]:bv[1] = 1)\na\\n0\\nb\\n0\\n0\\nb\\n1\\nb\\nq\\n"
 	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
 # and splits whatever the input gives into two parts, not as the step before
-add_repl_test(ltl_data_game-sets_run_split
-	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
+add_multiline_repl_test(ltl_data_game-sets_run_split
 	"o3\\[0\\] := 1.*o3\\[1\\] := 1.*o3\\[2\\] := 1.*o3\\[3\\] := 0"
+	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
 	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
 # A quantity that only falls or only grows ends its game in one step of the
 # attractor, not in one for each of its values.
