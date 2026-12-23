@@ -80,6 +80,7 @@ function(add_compile_test test_name spec_file)
 	if(_tau_PASS_REGEX)
 		# One pattern: ctest would split it at a `;` (add_repl_test.cmake).
 		string(REPLACE ";" "\\;" _tau_PASS_REGEX "${_tau_PASS_REGEX}")
+		tau_repl_refuse_many_groups("${test_name}" "${_tau_PASS_REGEX}")
 		set_tests_properties("${_test}" PROPERTIES
 			PASS_REGULAR_EXPRESSION "${_tau_PASS_REGEX}")
 	endif()

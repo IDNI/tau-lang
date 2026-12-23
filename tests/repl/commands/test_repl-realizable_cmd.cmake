@@ -1657,8 +1657,8 @@ add_repl_test(realizable_cmd-control_input_and_constant_comparison_is_realizable
 # 2: the solver returns a partial model of c = 0 || d = 0; the values are
 # completed after solving and checked against the condition. Every model
 # is right (c = 0 with d = 0 or 1, or d = 0); the rows follow the values.
-set(_partial_rows "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 1[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := [^\r\n]+[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o2\\[0\\] := 0[\r\n]")
-set(_partial_wrong "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ([^0\r\n]|0[^\r\n])[^\r\n]*[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
+set(_partial_rows "<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:d>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]|<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:d>[:a-z]*\\[?[0-9]*\\]? := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 1[\r\n]|<:c>[:a-z]*\\[?[0-9]*\\]? := [^\r\n]+[\r\n]+<:d>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o2\\[0\\] := 0[\r\n]")
+set(_partial_wrong "<:c>[:a-z]*\\[?[0-9]*\\]? := .*<:c>[:a-z]*\\[?[0-9]*\\]? := |<:d>[:a-z]*\\[?[0-9]*\\]? := .*<:d>[:a-z]*\\[?[0-9]*\\]? := |<:c>[:a-z]*\\[?[0-9]*\\]? := ([^0\r\n]|0[^\r\n])[^\r\n]*[\r\n]+<:d>[:a-z]*\\[?[0-9]*\\]? := 1|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-run_completes_a_partial_model
 	"${_partial_rows}"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf) && G(o2[t]:bv[1] = <:d>:bv[1]) && F(o3[t]:sbf = 1 && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
@@ -1682,9 +1682,9 @@ add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rati
 # condition that some clause is executable, c = 1 || c = 0. Either value
 # is right; the run writes the rows of its value, and prints it once.)
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
+	"<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c>[:a-z]*\\[?[0-9]*\\]? := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c>[:a-z]*\\[?[0-9]*\\]? := .*<:c>[:a-z]*\\[?[0-9]*\\]? := |<:d>[:a-z]*\\[?[0-9]*\\]? := .*<:d>[:a-z]*\\[?[0-9]*\\]? := |<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c>[:a-z]*\\[?[0-9]*\\]? := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
 # Under the least-model rule an sbf value other than 0 that the condition
 # does not force is the least in the canonical order of sbf values over
 # the atoms of the condition (choose_constant_values): of a and b, b, which
@@ -1922,17 +1922,17 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_two
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a>).\\nq\\n"
 	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |<:z>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_three
-	"<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:m>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
+	"<:z>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:a>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:m>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
-	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |<:m>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |<:z>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:a>[:a-z]*\\[?[0-9]*\\]? := .*<:z>[:a-z]*\\[?[0-9]*\\]? := |<:m>[:a-z]*\\[?[0-9]*\\]? := .*<:a>[:a-z]*\\[?[0-9]*\\]? := |<:z>[:a-z]*\\[?[0-9]*\\]? := .*<:z>[:a-z]*\\[?[0-9]*\\]? := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_after_commands
-	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o4\\[0\\] := 0[\r\n].*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:m>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]+o3\\[0\\] := 0[\r\n]"
+	"<:a>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o4\\[0\\] := 0[\r\n].*<:z>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:a>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:m>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]+o3\\[0\\] := 0[\r\n]"
 	STDIN "sat x:sbf = <:m> && y:sbf = <:a>.\\nrun 1 steps G(o4[t]:sbf = <:a>).\\nrun 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
-	FAIL_REGEX "<:m>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:m>(:[a-z]+(\\[[0-9]+\\])?)? := |<:z>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:m>[:a-z]*\\[?[0-9]*\\]? := .*<:m>[:a-z]*\\[?[0-9]*\\]? := |<:z>[:a-z]*\\[?[0-9]*\\]? := .*<:z>[:a-z]*\\[?[0-9]*\\]? := |<:a>[:a-z]*\\[?[0-9]*\\]? := .*<:a>[:a-z]*\\[?[0-9]*\\]? := .*<:a>[:a-z]*\\[?[0-9]*\\]? := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_renamed
-	"<:m>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
+	"<:m>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:z>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:a>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:m> && o2[t]:sbf = <:z> && o3[t]:sbf = <:a>).\\nq\\n"
-	FAIL_REGEX "<:z>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:m>(:[a-z]+(\\[[0-9]+\\])?)? := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |<:m>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:m>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:z>[:a-z]*\\[?[0-9]*\\]? := .*<:m>[:a-z]*\\[?[0-9]*\\]? := |<:a>[:a-z]*\\[?[0-9]*\\]? := .*<:z>[:a-z]*\\[?[0-9]*\\]? := |<:m>[:a-z]*\\[?[0-9]*\\]? := .*<:m>[:a-z]*\\[?[0-9]*\\]? := |rror|Assertion|Segmentation fault|terminate called")
 # (over bitvectors: z, the first written, takes 0, a the least value left,
 # 1; over sbf a would need a value other than 0 with no order, refused)
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game

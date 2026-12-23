@@ -18,6 +18,23 @@ function(tau_repl_refuse_empty_branch test regex)
 	endif()
 endfunction()
 
+# ctest 3.22 reads at most nine groups `(...)` in a regex and drops one that has
+# more: a case without its pass regex always fails, and one without its fail
+# regex passes whatever it prints.
+function(tau_repl_refuse_many_groups test regexes)
+	foreach(_regex IN LISTS regexes)
+		# without escaped characters and bracket expressions, whose `(` opens
+		# no group
+		string(REGEX REPLACE "\\\\.|\\[\\^?\\]?[^]]*\\]" "" _groups "${_regex}")
+		string(REGEX REPLACE "[^(]" "" _groups "${_groups}")
+		string(LENGTH "${_groups}" _count)
+		if(_count GREATER 9)
+			message(FATAL_ERROR "${test}: ${_count} groups, more than the nine "
+				"that ctest reads, in \"${_regex}\"")
+		endif()
+	endforeach()
+endfunction()
+
 # tau_repl_file_env(<VAR=value>...)
 #
 # The environment of every case that the calling file registers after it. The
@@ -41,6 +58,7 @@ function(tau_repl_check_case test regex)
 		# ctest reads the property as a list and passes a case when any
 		# element matches, so a `;` of the message must not split it.
 		string(REPLACE ";" "\\;" regex "${regex}")
+		tau_repl_refuse_many_groups("${test}" "${regex}")
 		set_tests_properties("${test}" PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
 	endif()
 	if(_tau_FAIL_REGEX)
@@ -58,6 +76,7 @@ function(tau_repl_check_case test regex)
 	else()
 		set(_fail "${TAU_REPL_ABNORMAL_END}")
 	endif()
+	tau_repl_refuse_many_groups("${test}" "${_fail}")
 	set_tests_properties("${test}" PROPERTIES FAIL_REGULAR_EXPRESSION "${_fail}")
 	# A TIMEOUT guards the time of an optimized build. An -O0 build runs a
 	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, and
