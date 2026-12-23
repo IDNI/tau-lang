@@ -18283,9 +18283,15 @@ result<bool> interpreter<node>::collect_input_streams(tref dnf,
 		tref var = canonize<node>(var_node);
 		// size_t var_sid = get_var_name_sid<node>(var);
 		// update current input streams by known stream id
-		if (auto it = ctx.inputs.find(var); it != ctx.inputs.end())
+		if (auto it = ctx.inputs.find(var); it != ctx.inputs.end()) {
 			current_inputs[var] = it->second;
-		else {
+			// The declaration of a tuple stream registers its members
+			// without a type (adt_flatten_rewrite_io_def), so one that
+			// an update of the run names first gets its type here: a
+			// step asks for an input, and finds its value in the step
+			// formula, by the variable of the type ctx has for it.
+			ctx.types.emplace(tau::geth(var), type_id);
+		} else {
 			// or default to console input stream
 			LOG_DEBUG << "Input stream with no registered source, read "
 				"from the console: " << LOG_FM(var);
@@ -18339,9 +18345,13 @@ result<bool> interpreter<node>::collect_output_streams(tref dnf,
 		tref var = canonize<node>(var_node);
 		// size_t var_sid = get_var_name_sid<node>(var);
 		// update current output streams by known stream id
-		if (auto it = ctx.outputs.find(var); it != ctx.outputs.end())
+		if (auto it = ctx.outputs.find(var); it != ctx.outputs.end()) {
 			current_outputs[var] = it->second;
-		else {
+			// a member of a tuple may have no type yet, as an input in
+			// collect_input_streams: without it a step would complete
+			// the output with a second variable, of no type and value 0
+			ctx.types.emplace(tau::geth(var), type_id);
+		} else {
 			// or default to console output stream
 			LOG_DEBUG << "Output stream with no registered target, "
 				"written to the console: " << LOG_FM(var);

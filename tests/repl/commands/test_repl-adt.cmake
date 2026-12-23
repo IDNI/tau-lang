@@ -1070,3 +1070,51 @@ add_repl_test(adt-wrong_argument_count_named
 	"h(x:sbf, y:sbf) := x = y. sat h(o1[0]:sbf)"
 	"takes 2 argument\\(s\\), the call gives 1 \\(value="
 	FAIL_REGEX "tuple argument" NO_TRACE)
+
+# A member read at a fixed step beside a member read at step t, under a
+# temporal operator: the decision keeps a copy of the member at the fixed
+# step. The answers are those of the same formulas over two plain bv[1]
+# streams.
+set(_adt_pair "type P = {a: bv[1], b: bv[1]}. o : P := out console.")
+add_repl_test(adt-member_at_a_fixed_step_beside_step_t
+	"${_adt_pair} realizable (G F (o[t].a = o[1].b))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" NO_TRACE
+	REQUIRES bv ltlsynt)
+# o.a is 0 from step 1 on and o[1].b is 1, so they are equal at step 0 at most
+add_repl_test(adt-member_at_a_fixed_step_never_equal_again
+	"${_adt_pair} realizable (G F (o[t].a = o[1].b) && o[1].b = 1 && G ([t >= 1] -> o[t].a = 0))"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" NO_TRACE
+	REQUIRES bv ltlsynt)
+# a member of a member
+add_repl_test(adt-nested_member_at_a_fixed_step_beside_step_t
+	"type Q = {c: bv[1]}. type P = {a: bv[1], q: Q}. o : P := out console. realizable (G F (o[t].a = o[1].q.c) && o[1].q.c = 1 && G ([t >= 1] -> o[t].a = 0))"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" NO_TRACE
+	REQUIRES bv ltlsynt)
+# The run plays it: o.b is 1 at step 1, o.a is 0 until step 1 and then
+# equal to that 1 at some step, at every step from 2 on by the last clause.
+add_repl_test(adt-run_member_at_a_fixed_step_beside_step_t
+	"${_adt_pair} run 3 steps (o[1].b = 1 && G ([t <= 1] -> o[t].a = 0) && F ([t >= 2] && o[t].a = o[1].b) && G ([t >= 2] -> o[t].a = 1))"
+	"o\\[1\\] := { a: \"0\", b: \"1\" }.*o\\[2\\] := { a: \"1\", b: \"[01]\" }"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+	REQUIRES bv ltlsynt)
+
+# An update of a run can be the first to name a member of a declared tuple
+# stream. It holds from the next step on: the tuple input is read and its
+# member copied, and a tuple output is written with the values asked for,
+# beside the members the specification already constrains.
+set(_adt_upd "upd : tau := in console. o1 : bv[1] := out console. type P = {a: bv[1], b: bv[1]}")
+add_multiline_repl_test(adt-update_names_a_tuple_input_first
+	"o1\\[0\\] +:= 0.*o1\\[1\\] +:= 1.*o1\\[2\\] +:= 0"
+	REQUIRES bv
+	STDIN "${_adt_upd}. i : P := in console. run 3 steps G (u[t] = upd[t]) && G (o1[t] = 0).\\nG (o1[t] = i[t].a)\\n{ a: \"1\", b: \"0\" }\\nF\\n{ a: \"0\", b: \"1\" }\\nF\\nq\\n")
+add_multiline_repl_test(adt-update_names_a_tuple_output_first
+	"o\\[1\\] +:= \\{ a: \"1\", b: \"1\" \\}.*o\\[2\\] +:= \\{ a: \"1\", b: \"1\" \\}"
+	REQUIRES bv
+	STDIN "${_adt_upd}. o : P := out console. run 3 steps G (u[t] = upd[t]) && G (o1[t] = 0).\\nG (o[t].a = 1 && o[t].b = 1)\\nF\\nF\\nq\\n")
+add_multiline_repl_test(adt-update_names_another_member_of_a_tuple_output
+	"o\\[1\\] +:= \\{ a: \"0\", b: \"1\" \\}.*o\\[2\\] +:= \\{ a: \"0\", b: \"1\" \\}"
+	REQUIRES bv
+	STDIN "${_adt_upd}. o : P := out console. run 3 steps G (u[t] = upd[t]) && G (o[t].a = 0).\\nG (o[t].b = 1)\\nF\\nF\\nq\\n")
