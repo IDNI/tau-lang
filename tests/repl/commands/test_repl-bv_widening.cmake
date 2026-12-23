@@ -202,6 +202,16 @@ add_repl_test(bv_widening-complement_of_a_fixed_variable_normalized
 add_repl_test(bv_widening-complement_of_a_constant_modular
 	"n {3}:bv[8]' = {255}:bv[8] + {253}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
 
+# ... and a sum with it wraps at the width of the atom however often the
+# formula is normalized: over two bits 1' + 3 is 6 + 3 = 1 modulo 8.
+add_repl_test(bv_widening-sum_with_the_complement_of_a_constant
+	"n all y:bv[2] (({1}:bv[2])' + {3}:bv[2] <= y <-> y != 0). valid all y:bv[2] (({1}:bv[2])' + {3}:bv[2] <= y <-> y != 0)"
+	"%1: T[\r\n].*%2: T[\r\n]" FAIL_REGEX "%[12]: F|Error"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-product_and_the_complement_of_a_constant
+	"n all x:bv[2] (x * {2}:bv[2] + ({3}:bv[2])' > {0}:bv[2] <-> x != {2}:bv[2])"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+
 # n of its own result is that result, also where it moved a summand to the
 # other side or wrote a shift as a product: no width is added again.
 add_repl_test(bv_widening-moved_summand_keeps_its_width
@@ -212,3 +222,16 @@ add_repl_test(bv_widening-shift_as_a_product_keeps_its_width
 	"n (x:bv[8] << {2}:bv[8]) = y:bv[8] + z:bv[8]. n %1"
 	"%1: [^\r\n]*bv\\[10\\].*%1: [^\r\n]*bv\\[10\\]"
 	FAIL_REGEX "bv\\[(1[1-9]|2[0-9])\\]|%2:|Error" FLAGS --bv-widening REQUIRES bv)
+
+# A reduced form puts 0 and 1 in the place of the variables: the complement
+# of 0 is the 1 of the type then. Kept as 0' and 1' the two coefficients of x'
+# reduced to 0, so mnf made x' into 0, `x' = 0` into T, and a run of
+# `o1 !< i1'` read no input and gave 0.
+add_repl_test(bv_widening-reduced_complement
+	"mnf x:bv[2]'" "%1: x:bv\\[2\\]'[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-reduced_complement_of_an_equation
+	"mnf x:bv[2]' = 0" "%1: x:bv\\[2\\]('  *= 0| = 1)[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-bound_by_the_complement_of_an_input
+	"realizable always o1[t]:bv[2] !< i1[t]:bv[2]'" "%1: T[\r\n]"
+	FAIL_REGEX "contradicts itself|%1: F|Error" FLAGS --bv-widening REQUIRES bv)

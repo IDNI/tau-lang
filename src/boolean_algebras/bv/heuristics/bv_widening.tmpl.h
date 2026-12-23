@@ -1248,8 +1248,10 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
  * turning into a literal is the one thing that can grow. The other three
  * matter only in an atom the pass has just elaborated at a width above its
  * own (@p elaborated): otherwise no operator in the atom grows, and none
- * can after a substitution. A side that is a cast already, the truncated
- * side of an assignment among them, has its boundary.
+ * can after a substitution. The complement of a constant is folded by then,
+ * so an elaborated side also gets the cast when its exact value may need more
+ * than `W` bits (`bv_exact_value_bound`). A side that is a cast already, the
+ * truncated side of an assignment among them, has its boundary.
  *
  * @tparam node Tree node type.
  * @param atom A comparison, equation or interval node, as `widen_atom`
@@ -1278,7 +1280,17 @@ result<tref> keep_bv_side_widths(tref atom, bool elaborated) {
 		TAU_TRY(bv_width_dependence found,
 			bv_width_dependence_of<node>(side));
 		if (found.opaque) return r.with_value(atom);
-		if (found.shift || (found.fill && elaborated)) {
+		bool wraps = found.shift || (found.fill && elaborated);
+		// The complement of a constant, taken at W, is a constant of W
+		// bits, and a sum or product with it can pass W: `x + {1}'` over
+		// two bits is x + 6 modulo 8.
+		if (!wraps && elaborated) {
+			TAU_TRY(size_t w, get_bv_width<node>(n.get_ba_type()));
+			TAU_TRY(std::optional<size_t> bound,
+				bv_exact_value_bound<node>(side, w));
+			wraps = !bound || *bound > w;
+		}
+		if (wraps) {
 			size_t type = tau::get(side).get_ba_type();
 			if (type == 0) type = tau::get(side)[0].get_ba_type();
 			if (type == 0 || !is_bv_type_family<node>(type))

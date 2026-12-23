@@ -202,6 +202,12 @@ concept ba_has_widening_fold_gate = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widening_exceeds_type(t) }
 			-> std::convertible_to<bool>; };
 
+/// @brief @p BA lets the folds that wait for its widening pass be made at the
+/// width of their type while an object of `own_width_scope` lives.
+template <typename Node, typename BA>
+concept ba_has_own_width_scope = ba_has_descriptor_v<Node, BA>
+	&& requires() { typename ba_descriptor<BA, Node>::own_width_scope; };
+
 /// @brief @p BA has a switch for its preprocessing pass: `set_preprocessing(b)`.
 template <typename Node, typename BA>
 concept ba_has_set_preprocessing = ba_has_descriptor_v<Node, BA>
