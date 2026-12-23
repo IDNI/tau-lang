@@ -16,7 +16,8 @@
  * one that means the same with either start. No verdict of `sat` or
  * `realizable` uses it. The revision of a run does: it takes from here the
  * steps at which a part of an update is asked (decide_missing_reads_,
- * pwr_free_where_named).
+ * pwr_free_where_named), and the steps of the time constraints it compares to
+ * see that a clause is implied already (pwr_conjunct_implies).
  *
  * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
  * to the read, the formula guarantees t >= k, so that the value its atom
