@@ -46,7 +46,7 @@ add_repl_test(run_cmd-tau_union_with_a_chosen_constant_at_every_step
 # As an update it is in force from step 1 on: o1 is 1 or 2 there, of the four
 # values of its type.
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant_as_an_update
-	"run 2 steps u[0] = ({ o1[t]:bv[2] = <:c>:bv[2] }:tau | { o1[t]:bv[2] = 2 }:tau) && <:c>:bv[2] = 1"
+	"run 2 steps u[0] = ({ o1[t]:bv[2] = <:c>:bv[2] }:tau | { o1[t]:bv[2] = {2} }:tau) && <:c>:bv[2] = {1}"
 	"o1\\[1\\] := [12][\r\n]"
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 add_repl_test(run_cmd-tau_complement_with_a_chosen_constant_as_an_update

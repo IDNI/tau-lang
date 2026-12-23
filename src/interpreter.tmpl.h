@@ -2109,7 +2109,9 @@ static tref tau_constant_with_main(tref b, tref main) {
 				BA(x.nso_rr.rec_relations, main));
 	}, cst);
 	if (!out) return nullptr;
-	return build_bf_ba_constant<node>(*out, tau::get(b).get_ba_type());
+	// the `bf` around a literal of an expression has no type of its own
+	return build_bf_ba_constant<node>(*out,
+		get_ba_type_id<node>(tau_type<node>()));
 }
 
 // The term of the tau constant @p b when its value is an expression over
