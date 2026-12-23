@@ -1075,9 +1075,15 @@ result<bool> check_spec_time(tref spec);
 
 // Adds what classify_parse_error can say of @p text, which did not parse, to
 // the errors of @p r: that a number in a formula is written in braces, say.
+// @p stop is where the parser gave up in @p text (tau_spec::failed_at), npos
+// when that is not known; most hints are about that place, and are left out
+// without it.
 template <NodeType node, typename T>
-void add_parse_hint(result<T>& r, const std::string& text) {
-	if (auto hint = classify_parse_error<node>(text); !hint.empty())
+void add_parse_hint(result<T>& r, const std::string& text,
+	size_t stop = std::string::npos)
+{
+	if (auto hint = classify_parse_error<node>(text, {}, { .offset = stop });
+		!hint.empty())
 		r.error(code::parse_error, "Hint: " + hint);
 }
 
@@ -1094,7 +1100,7 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
-			add_parse_hint<node>(r, src);
+			add_parse_hint<node>(r, src, spec.failed_at());
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}

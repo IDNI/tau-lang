@@ -4642,6 +4642,9 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 			cmd_before_shift_ = bs.size() == commands.size()
 				? bs[i] : nullptr;
 			cmd_text_ = texts.size() == commands.size() ? texts[i] : "";
+			// for a message that is understood beside the text alone
+			const typed_text_scope typed(cmd_text_,
+				&is_declared_stream<node>);
 			cmd_line_ = &line;
 			cmd_begin_ = at && begins.size() == commands.size()
 				? std::optional<size_t>(*at + begins[i]) : std::nullopt;

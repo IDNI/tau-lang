@@ -4934,6 +4934,10 @@ an arbitrary sequence of numbers.
 If `charvar` is disabled, a variable can be any sequence of letters, numbers and `_`,
 must however be started by a letter other than `T` and `F`.
 
+The constants of type `sbf` are read the same way: with `charvar` enabled
+`{ trade }:sbf` is the product `t & r & a & d & e`, the same element as
+`{ rated }:sbf`, and Tau warns about a word of four letters or more there.
+
 With either setting, where a formula can start, a `G`, `H` or `O`
 written right before a letter or a digit is read as that operator whenever
 the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and

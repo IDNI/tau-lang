@@ -49,6 +49,11 @@ const std::vector<std::string>& tau_spec<node>::errors() const {
 }
 
 template <NodeType node>
+size_t tau_spec<node>::failed_at() const {
+	return failed_at_;
+}
+
+template <NodeType node>
 result<tref> tau_spec<node>::get() {
 	// The build records the streams and types it reads in the session as
 	// it goes, before its later checks: a spec it refuses must leave the
@@ -607,6 +612,8 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 	} else {
 		auto error_msg = result.parse_error.to_str(
 				tau_parser::error::info_lvl::INFO_BASIC);
+		last_stop_ = result.parse_error.at_eof() ? input.size()
+			: std::min(result.parse_error.loc, input.size());
 		TAU_LOG_DEBUG << "Part " << part << " failed to parse: "
 			<< error_msg;
 		return { false, error_msg };
@@ -664,6 +671,7 @@ bool tau_spec<node>::parse_part(size_t part) {
 	} else {
 		parsed_[part] = nullptr;
 		if (eof_check(error_msg)) return true; // expect more input
+		const size_t stop = last_stop_; // the next parse has its own
 		// if error other than eof, reparse with previous part to
 		// check if it is actually a continuation
 		if (parse_with_prev_part(part)) return true;
@@ -675,6 +683,9 @@ bool tau_spec<node>::parse_part(size_t part) {
 				current_part_.end(), '\n')));
 		errors_.push_back(first_line
 			? error_at_spec_line(error_msg, first_line) : error_msg);
+		failed_at_ = stop;
+		for (size_t p = 0; p < first_line; ++p)
+			failed_at_ += parts_[p].size() + 1;
 		return false;
 	}
 }

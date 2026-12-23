@@ -10,6 +10,7 @@
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 #include "engine_streams.h"
+#include "parse_error_hint.h" // letters_constant_note
 #include "second_order/so_link.h"
 
 #undef LOG_CHANNEL_NAME
@@ -695,6 +696,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	result<tref> r;
 	// one warning per parse, whatever the number of nlang types written
 	bool nlang_warned = false;
+	// and one for a word in an sbf constant (letters_constant_note)
+	bool letters_warned = false;
 
 	// The history entries spliced in as stored trees (history_lookup), and
 	// the counter of the names that keep a binder apart from them.
@@ -1252,6 +1255,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children()) {
 					DBG(assert(c != nullptr && m_ex(c));)
 					if (m_ref(c)) ch.push_back(m_ref(c));
+				}
+				if (nt == tau_parser::ba_constant && !letters_warned
+					&& pretty_printer_charvar)
+				{
+					if (std::string note = letters_constant_note(
+						ptr.get_terminals()); !note.empty())
+					{
+						letters_warned = true;
+						r.warning(note);
+					}
 				}
 				// a builtin call that stands alone, as an argument of a
 				// command or as the body of a definition: a term or a

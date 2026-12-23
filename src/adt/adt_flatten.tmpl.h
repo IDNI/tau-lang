@@ -13,6 +13,7 @@
 
 #include "adt_flatten.h"
 #include "global_limits.h"
+#include "parse_error_hint.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "adt"
@@ -1879,7 +1880,7 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 	if (!unknown) return r.with_value(true);
 	return r.with_error(code::type_error,
 		"unknown type in stream declaration: declare the type before "
-		"the stream",
+		"the stream" + foreign_type_note(dict(unknown)),
 		{{label::name, dict(unknown)},
 		 {label::value, adt_flatten_describe_var<node>(n)},
 		 {label::expected, node::ba::types_joined()}});
