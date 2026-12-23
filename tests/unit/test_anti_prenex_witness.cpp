@@ -799,6 +799,103 @@ TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 
 } // TEST_SUITE
 
+// THE STEP GUARD (§3): a witness whose value depends on the step goes nowhere
+// its variable may be read at another one.
+TEST_SUITE("anti_prenex/witness-step") {
+
+namespace {
+
+/// The binder, its variable and its body of `ex x (…)`.
+struct scoped {
+	tref whole, x, body;
+	explicit scoped(const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		whole = rr.value().main->get();
+		REQUIRE(is_child_quantifier<node_t>(whole));
+		x = tau::trim_right_sibling(ap::binder_var<node_t>(whole));
+		body = tau::trim_right_sibling(ap::binder_body<node_t>(whole));
+	}
+	bool plain() const {
+		return ap::try_witness<node_t>(x, body).has_value(); }
+	bool deep() const {
+		return ap::try_witness_deep<node_t>(tau_term_bdd<node_t>::ex,
+			x, body).has_value(); }
+	bool cases() const {
+		return ap::try_case_witness<node_t>(x, body).has_value(); }
+	/// Is the binder left by the whole elimination?
+	bool kept() const {
+		return tau::get(ap::anti_prenex<node_t>(whole).value()).find_top(
+			is_child_quantifier<node_t>) != nullptr;
+	}
+};
+
+} // namespace
+
+TEST_CASE("G1: a stream read at a relative time stays out of a predicate call") {
+	// A later `k(y) := G(o1[t] = y)` reads its argument at every step.
+	for (const char* src : {
+		"ex x (x:sbf = o1[t]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = o1[t-1]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = o1[t]:sbf && o2[t]:sbf = 0 && (k(x:sbf) "
+			"|| x:sbf = 0))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(!f.plain());
+		CHECK(!f.deep());
+		CHECK(f.kept());
+	}
+}
+
+TEST_CASE("G2: a reference is no value of one step either") {
+	const scoped f("ex x (x:sbf = c():sbf && k(x:sbf)).");
+	CHECK(!f.plain());
+	CHECK(!f.deep());
+	CHECK(f.kept());
+}
+
+TEST_CASE("G3: a case pin asks the same of every branch") {
+	const scoped f("ex x ((x:sbf = o1[t]:sbf || x:sbf = o2[t]:sbf) "
+		"&& k(x:sbf)).");
+	CHECK(!f.cases());
+	CHECK(f.kept());
+	const scoped g("ex x ((x:sbf = o1[0]:sbf || x:sbf = o2[0]:sbf) "
+		"&& k(x:sbf)).");
+	CHECK(g.cases());
+}
+
+TEST_CASE("G4: what has one value at every step goes everywhere") {
+	for (const char* src : {
+		"ex x (x:sbf = o1[0]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = y:sbf && k(x:sbf)).",
+		"ex x (x:sbf = {a}:sbf && k(x:sbf))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(f.plain());
+		CHECK(f.deep());
+		CHECK(!f.kept());
+	}
+}
+
+TEST_CASE("G5: the same step is no obstacle") {
+	// A comparison, and a function call: its body is a term, read there.
+	for (const char* src : {
+		"ex x (x:sbf = o1[t]:sbf && x:sbf & o2[t]:sbf = 0).",
+		"ex x (x:sbf = o1[t]:sbf && h(x:sbf):sbf = 0).",
+		"ex x (x:sbf = o1[t]:sbf && k(o2[t]:sbf))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(f.plain());
+		CHECK(f.deep());
+		CHECK(!f.kept());
+	}
+}
+
+} // TEST_SUITE
+
 #ifdef TAU_PACK_HAS_BA_QLT
 // A qlt variable is a point, so `x = t` is a pin only for a `t` denoting one
 // point (§3): `∃x (x = {[0,1]})` is F, while substituting the set for `x`

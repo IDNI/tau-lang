@@ -1028,6 +1028,19 @@ TRY_CASE_WITNESS(x, ψ, ctx) → (branches, R) | ⊥:      // ψ a conjunction; 
     // Cost: one linear scan per x, only on the expansion-bound path.
 ```
 
+THE STEP GUARD, at every pin site of a bound variable. A binder's variable has
+one value in the whole of its scope, but a witness may not: a stream read at a
+relative time (`o1[t]`, `o1[t−1]`) names another step below a temporal operator,
+which binds the time anew, and a reference stands for a definition that may read
+one. A witness holding either rewrites no occurrence of `x` below a temporal
+operator, NOR IN THE ARGUMENTS OF A PREDICATE CALL: a call left in the formula
+has no definition yet, and `k(y) := G(o₁[t] = y)` given later reads its argument
+at every step. `∃x.(x = o₁[t] ∧ k(x))` is not `k(o₁[t])`; the pin is refused and
+the binder stays. A function call `h(x) = 0` is no such place, its body being a
+term read at the step of the call, and a witness of constants, variables and
+reads at fixed steps (`o₁[0]`) goes everywhere. The equality propagation needs no
+guard: temporal operators and references are opaque to it.
+
 THE WIDTH GUARD, at every pin site, on an ARITHMETIC pin — one whose witness
 `t` holds an arithmetic operator or a cast, inside a leaf included; every
 other pin passes it. The witness is AFFINE when every operator in it is
