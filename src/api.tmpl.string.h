@@ -1411,11 +1411,15 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 			return given;
 		};
 		TAU_TRY([[maybe_unused]] tref first, read_played());
-		if (auto formula = read_revision<node>(i, psi, &types);
-			!formula.has_value())
 		{
-			r.append(std::move(formula).report());
-			return r;
+			// read for its types alone: which values are missing is asked
+			// below
+			missing_in_update_scope none([](tref, int_t) { return false; });
+			auto formula = read_revision<node>(i, psi, &types);
+			if (!formula.has_value()) {
+				r.append(std::move(formula).report());
+				return r;
+			}
 		}
 		typed_only();
 		TAU_TRY(tref given, read_played());

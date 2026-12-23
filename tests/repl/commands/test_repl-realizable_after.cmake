@@ -93,6 +93,12 @@ add_repl_test(realizable_after-a_value_is_missing
 add_repl_test(realizable_after-a_guard_needs_no_value
 	"realizable G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) after i1[0]:bv[1] = 1"
 	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(realizable_after-a_star_needs_no_value
+	"realizable G (o1[t]:bv[1] = o1[t-1*]:bv[1]) after i1[0]:bv[1] = 1"
+	"%1: T[\r\n]" REQUIRES bv)
+add_after_test(a_star_reads_a_given_value
+	"G (o1[t]:bv[1] = o1[t-1*]:bv[1]) && G ([t = 0] -> o1[t]:bv[1] = 0)"
+	"o1[0]:bv[1] = 1" F)
 add_repl_test(realizable_after-values_only
 	"realizable G (o1[t]:bv[1] = 0) after o1[0]:bv[1] = 1 || i1[0]:bv[1] = 1"
 	"values of streams at fixed steps" NO_FAIL_REGEX REQUIRES bv)

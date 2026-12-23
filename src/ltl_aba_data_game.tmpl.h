@@ -4753,6 +4753,12 @@ protected:
 				}
 				todo.push_back(x.lo), todo.push_back(x.hi);
 			}
+			// a value read further back at a later step is kept until then
+			if (which == anywhere)
+				for (size_t s = 0; s < streams.size(); ++s)
+					for (size_t k = row - 1; k > 1; --k)
+						if (at->second[s * row + k])
+							at->second[s * row + k - 1] = true;
 		}
 		window out = win;
 		for (size_t s = 0; s < out.size(); ++s) if (asks(s))
