@@ -17,6 +17,11 @@ slow = []           # (seconds, name)
 cases = []          # (group, name, note, command, answer or None, regex of a refusal)
 
 
+unknown = [a for a in sys.argv[1:] if a not in ('--check', '--tsv')]
+if unknown['--tsv' in sys.argv:]:
+    sys.exit('gen_suite.py [--check] [--tsv FILE]: writes the suite, or compares it with the one there; also as a table')
+
+
 def case(group, name, note, command, expect=None):
     """expect: checked against the oracle, to see that the example says what its note says."""
     t = time.time()
