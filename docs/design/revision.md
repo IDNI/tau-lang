@@ -161,14 +161,16 @@ of stays. It also makes the grouping harmless: revising two groups that share no
 one gives the same as each by itself, so a clause that joins two groups puts their lists one
 after the other, and how the clauses are worded has no influence.
 
-What a program chooses at a step can still decide whether an older rule fits at a later one,
-when that rule reads the output. The operator does not look for it: a rule is played at each
-step where it fits, and given up where it does not. Only when a program keeps the update
-and every rule for good is it that program that has to run, since then nothing gives way at
-all. `plan_by_rules_` asks this once for an update (`alternative_plays_`), and only when a
-rule that can give way reads, through however many others, an output of which a program that
-keeps everything has a choice at some step (`two_values`). A counter beside a value it must not
-take is none: asked for good, the question would count up to that value. With the answer yes the update goes the way of the alternatives, which looks ahead.
+What a program chooses at a step can still decide whether an older rule fits at a later
+one, when that rule reads the output. The operator does not look for it: a rule is
+played at each step where it fits, and given up where it does not. Only when a program
+keeps the update and every rule for good is it that program that has to run, since then
+nothing gives way at all. `plan_by_rules_` asks this once for an update
+(`alternative_plays_`), and only when a rule that can give way reads, through however
+many others, an output of which a program that keeps everything has a choice at some
+step (`two_values`). A counter beside a value it must not take is none: asked for good,
+the question would count up to that value. With the answer yes the update goes the way
+of the alternatives, which looks ahead.
 
 Two updates of one output that take turns do not make the list longer: A, B, A, B leaves what
 B, A, B does. Longer turns, or two outputs, have no

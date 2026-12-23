@@ -11362,7 +11362,17 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			// a counter is none, whatever it must not reach: with all
 			// of it kept, its value is that of the steps before
 			const auto& of = groups[g->second];
-			TAU_TRY(const bool chosen, satisfiable(of.two_values(name)));
+			// a clause that reads before step 0 asks nothing yet
+			bool chosen = time_point < of.look_back();
+			if (!chosen) {
+				auto two = satisfiable(of.two_values(name));
+				chosen = !two.has_value() || two.value();
+				if (two.has_value()) r.merge(std::move(two));
+				else append_rejected_candidate(r, "whether the "
+					"updates leave an output a choice could "
+					"not be decided", name,
+					std::move(two).report());
+			}
 			reads_choice = reads_choice || chosen;
 			look_at(name, of.outputs_read);
 			continue;

@@ -216,8 +216,9 @@ TEST_SUITE("pretty printer") {
 				sbf_type_id<node_t>())))).to_str();
 		CHECK( back.starts_with("part1(") );
 		CHECK( back.find("o1[t-1]") != std::string::npos );
-		CHECK( back.substr(0, back.find("). ")).find("o1[t")
-			== std::string::npos );
+		const size_t main = back.rfind("). ");
+		REQUIRE( main != std::string::npos );
+		CHECK( back.substr(0, main).find("o1[t") == std::string::npos );
 		CHECK( tau::get(back + ".", opts).value_or(nullptr) != nullptr );
 	}
 }

@@ -97,7 +97,7 @@ struct output_choices {
 		updates.push_back(named(clauses));
 		// Two updates of one output that take turns: A, B, A, B leaves what
 		// B, A, B does, whatever was before.
-		if (const size_t n = updates.size(); outputs.size() == 1 && n > 4
+		if (const size_t n = updates.size(); outputs.size() == 1 && n > 3
 			&& same(updates[n - 4], updates[n - 2])
 			&& same(updates[n - 3], updates[n - 1]))
 				updates.erase(updates.end() - 4);
@@ -332,6 +332,17 @@ struct output_choices {
 			: tau::build_wff_and(asks);
 		return tau::build_wff_and(all, some(others,
 			tau::build_wff_and(put(all, outs, others), differ)));
+	}
+
+	/// @brief How many steps back the updates read.
+	int_t look_back() const {
+		int_t back = 0;
+		for (const htrefs& u : updates)
+			for (const htref& c : u)
+				back = std::max(back, get_max_shift<node>(
+					tau::get(c->get()).select_top(
+						is_child<node, tau::io_var>)));
+		return back;
 	}
 
 	/// @brief Whether @p fm reads a step before the one it is asked at.
