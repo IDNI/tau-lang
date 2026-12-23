@@ -12983,6 +12983,7 @@ result<typename interpreter<node>::update_plan>
 				c.base.clear();
 				c.running.clear();
 				if (update_alone.contains(choice)) update_alone.insert(first);
+				if (written_out.contains(choice)) written_out.insert(first);
 				candidates.insert(candidates.begin()
 					+ static_cast<std::ptrdiff_t>(ci), std::move(c));
 			}

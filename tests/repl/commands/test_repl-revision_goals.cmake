@@ -413,3 +413,30 @@ foreach(_type "bv[1]" "sbf")
 			FAIL_REGEX "o1\\[[3-5]\\] *:= [0F]|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# The update by a union ends: a plan that is refused is asked once more at the values
+# played, and not again and again. o1 alternates from 1 and i2 is 1 1 0 1 0. With the
+# side o1 = i2 it plays 1 0 1 0 from step 1 on, with the other one 0 1 1 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_input "{ G(o1[t]:${_type} = i2[t]:${_type}) }:tau")
+	set(_step "{ G([t = 2] -> o1[t]:${_type} = 1) }:tau")
+	foreach(_order "the_input_first" "the_step_first")
+		set(_union "${_input} | ${_step}")
+		if(_order STREQUAL "the_step_first")
+			set(_union "${_step} | ${_input}")
+		endif()
+		add_multiline_repl_test(revision_goals-a_refused_union_ends_${_order}_${_name}
+			"o1\\[1\\] *:= [1T]\n.*o1\\[2\\] *:= [0F]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [0F]\n|o1\\[1\\] *:= [0F]\n.*o1\\[2\\] *:= [1T]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [0F]\n"
+			STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') && o1[0]:${_type} = 1 && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed"
+			TIMEOUT 60 REQUIRES bv)
+	endforeach()
+endforeach()
+# The same where the run has no value of i1[2], and the rule is a side of the union:
+# every input is 0, and so is o1.
+add_multiline_repl_test(revision_goals-a_refused_union_ends_after_an_input_nothing_read
+	"o1\\[3\\] *:= 0\n.*o1\\[4\\] *:= 0\n.*o1\\[5\\] *:= 0\n"
+	STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\nG([t = 2] -> o2[t]:bv[1] = 1)\\n0\\nG(o1[t]:bv[1] = i2[t]:bv[1])\\n0\\n{ G(o1[t]:bv[1] = i2[t]:bv[1]) }:tau | { G([t = 0] -> o1[t]:bv[1] = 1) }:tau\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-5]\\] *:= 1|could not be decided|Error|Assertion|Aborted|no update was performed"
+	TIMEOUT 60 REQUIRES bv)
