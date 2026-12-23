@@ -3299,7 +3299,6 @@ template <NodeType node>
 static tref solution_coordinate(const solution<node>& s, tref var,
 	solver_mode mode)
 {
-	using tau = tree<node>;
 	if (auto it = s.find(var); it != s.end()) return it->second;
 	const size_t type = find_ba_type<node>(var);
 	return pack_order_end<node>(type, mode != solver_mode::minimum);
