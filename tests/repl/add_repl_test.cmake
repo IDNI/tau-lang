@@ -11,15 +11,9 @@ set(TAU_REPL_CHECK_OPTIONS NO_FAIL_REGEX)
 set(TAU_REPL_CHECK_ONE_VALUE TIMEOUT)
 set(TAU_REPL_CHECK_MULTI_VALUE ENV FAIL_REGEX REQUIRES)
 
-# An unescaped `||`, or a `|` at an end of a regex or of a group, is an empty
-# branch, which matches any output.
 function(tau_repl_refuse_empty_branch test regex)
-	string(REPLACE "\\\\" "" _branches "${regex}")
-	foreach(_escaped "\\|" "\\(" "\\)" "\\[" "\\]")
-		string(REPLACE "${_escaped}" "" _branches "${_branches}")
-	endforeach()
-	string(REGEX REPLACE "\\[[^]]*\\]" "" _branches "${_branches}")
-	if(_branches MATCHES "^\\||\\|$|\\|\\||\\(\\||\\|\\)")
+	tau_repl_has_empty_branch(_empty "${regex}")
+	if(_empty)
 		message(FATAL_ERROR "${test}: empty regex branch in \"${regex}\"")
 	endif()
 endfunction()

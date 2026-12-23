@@ -11,16 +11,25 @@ function(turns_test name formula regex)
 		${ARGN})
 endfunction()
 
-# n inputs in order and an output between each two that rises for ever: the
-# codes hold the orders of 3n - 2 values and fill 2^23 nodes from n = 5 on.
+# n inputs in order and an output between each two that rises for ever: 3n - 2
+# values, whose orders are too many for a table. No step asks for the order of
+# all of them, so the codes decide on the first table. With a first table of 16
+# nodes the codes give up and the formulas decide.
 # The inputs may fall, so the environment wins; when they may not, it loses.
 set(_between_4 "(always (i1[t]:qlt < i2[t]:qlt && i2[t] < i3[t]:qlt && i3[t] < i4[t]:qlt)) -> ((always (i1[t] < o1[t]:qlt && o1[t] < i2[t] && i2[t] < o2[t]:qlt && o2[t] < i3[t] && i3[t] < o3[t]:qlt && o3[t] < i4[t])) && (always sometimes o1[t] > o1[t-1]) && (always sometimes o2[t] > o2[t-1]) && (always sometimes o3[t] > o3[t-1]))")
 set(_between_3_rising "((always (i1[t+1]:qlt < i2[t+1]:qlt && i2[t+1] < i3[t+1]:qlt)) && (always (i1[t+1] >= i1[t] && i2[t+1] >= i2[t] && i3[t+1] >= i3[t]))) -> ((always (i1[t+1] < o1[t+1]:qlt && o1[t+1] < i2[t+1] && i2[t+1] < o2[t+1]:qlt && o2[t+1] < i3[t+1])) && (always sometimes o1[t+1] > o1[t]) && (always sometimes o2[t+1] > o2[t]))")
-set(_gave_up_first "data_game_codes_gave_up:[^\n]*65536")
+turns_test(orders_on_the_first_table "${_between_4}"
+	": F" FAIL_REGEX "rror|data_game_")
+turns_test(orders_won_on_the_first_table "${_between_3_rising}"
+	": T" FAIL_REGEX "rror|data_game_")
+set(_small_first_table "TAU_TEST_DATA_GAME_TURNS=16,262144,4")
+set(_gave_up_first "data_game_codes_gave_up:[^\n]*16")
 turns_test(orders_on_formulas "${_between_4}"
-	"${_gave_up_first}.*data_game_formulas_decided:.*: F")
+	"${_gave_up_first}.*data_game_formulas_decided:.*: F"
+	ENV ${_small_first_table})
 turns_test(orders_won_on_formulas "${_between_3_rising}"
-	"${_gave_up_first}.*data_game_formulas_decided:.*: T")
+	"${_gave_up_first}.*data_game_formulas_decided:.*: T"
+	ENV ${_small_first_table})
 
 # A game its first small table decides has no turn after it.
 turns_test(sbf_on_the_first_table
@@ -61,7 +70,7 @@ small_turns_test(bits_won
 # The turns are the same each time, also later in a session, whatever its memos
 # hold by then.
 add_raw_repl_test(data_game_turns-same_each_time
-	"f() { grep data_game_ | tr -s ' \\t' ' '; }; one=$(${TAU_RUN} -e \"realizable ${_between_4}\" 2>&1 | f); three=$(printf 'realizable %s\\nrealizable %s\\nrealizable %s\\nq\\n' '${_between_4}' '${_between_3_rising}' '${_between_4}' | ${TAU_RUN} -X 2>&1 | f); n=$(echo \"\$one\" | wc -l); [ \"\$(echo \"\$three\" | head -n \$n)\" = \"\$one\" ] && [ \"\$(echo \"\$three\" | tail -n \$n)\" = \"\$one\" ] && [ -n \"\$one\" ] && echo same turns"
+	"f() { grep data_game_ | tr -s ' \\t' ' '; }; one=$(${_small_first_table} ${TAU_RUN} -e \"realizable ${_between_4}\" 2>&1 | f); three=$(printf 'realizable %s\\nrealizable %s\\nrealizable %s\\nq\\n' '${_between_4}' '${_between_3_rising}' '${_between_4}' | ${_small_first_table} ${TAU_RUN} -X 2>&1 | f); n=$(echo \"\$one\" | wc -l); [ \"\$(echo \"\$three\" | head -n \$n)\" = \"\$one\" ] && [ \"\$(echo \"\$three\" | tail -n \$n)\" = \"\$one\" ] && [ -n \"\$one\" ] && echo same turns"
 	"same turns" REQUIRES qlt)
 
 # Without turns the verdict is the same.
@@ -78,7 +87,7 @@ if(NOT CMAKE_HOST_WIN32)
 endif()
 
 # An output that is set to a constant once beside one that copies an input: won.
-# In a table of 64 nodes the codes hold none of them, and the formula regions
+# In a table of 16 nodes the codes hold none of them, and the formula regions
 # answer. (An elimination that reads w = x over qlt as w + x = 0 answers F.)
 foreach(_case
 	"constant_beside_copy|(sometimes o2[t]:qlt = {1}:qlt) && (always o3[t]:qlt = i1[t]:qlt)"
@@ -88,5 +97,5 @@ foreach(_case
 	list(GET _case 0 _name)
 	list(GET _case 1 _formula)
 	turns_test(${_name} "${_formula}" ": T"
-		ENV TAU_TEST_DATA_GAME_MAX_NODES=64)
+		ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
 endforeach()

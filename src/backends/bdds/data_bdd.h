@@ -101,6 +101,8 @@ struct data_bdd {
 	// rename_kept() per renaming, from 4 on (0 to 3 are apply() and neg()).
 	std::map<std::pair<std::vector<bool>, bool>, uint32_t> quantify_ops;
 	std::map<std::vector<uint32_t>, uint32_t> rename_ops;
+	// The memo op codes given to callers (caller_op).
+	uint32_t caller_ops = 0;
 	// For tests: the nodes quantify() and rename() and their kept variants
 	// walked without a remembered result, in every table; with
 	// `keep_walks` false the kept variants remember nothing, as the plain
@@ -327,9 +329,19 @@ struct data_bdd {
 	// The memo op code of `key` in `ops`, a new one for a new key.
 	template <typename Key>
 	uint32_t op_of(std::map<Key, uint32_t>& ops, const Key& key) {
-		const uint32_t next = 4 + (uint32_t)(quantify_ops.size()
-			+ rename_ops.size());
-		return ops.try_emplace(key, next).first->second;
+		return ops.try_emplace(key, next_op()).first->second;
+	}
+	// The first op code no operation has yet.
+	uint32_t next_op() const {
+		return 4 + (uint32_t)(quantify_ops.size() + rename_ops.size())
+			+ caller_ops;
+	}
+	// A memo op code of its own for a caller that remembers the results of an
+	// operation it builds from these (recall, remember).
+	uint32_t caller_op() {
+		const uint32_t op = next_op();
+		++caller_ops;
+		return op;
 	}
 	// The memo op code of quantify_kept() for mask `qs` and quantifier
 	// `exists`, and of rename_kept() for renaming `to`. The lookup reads the

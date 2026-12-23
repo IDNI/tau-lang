@@ -518,7 +518,8 @@ under `ltl-semantics infinite` (a circuit follows a strategy over infinite trace
 The circuit is the strategy of the [direct fixpoint route](#direct-fixpoint-route):
 a latch for each bit of the number of its state and for each earlier value it
 reads, and a gate for each node of the decision diagrams of its functions. Its
-inputs and outputs are the input and output streams by name. For example, the
+inputs and outputs are the input and output streams by name; an output whose
+constraint holds for every value is 0. For example, the
 circuit of `G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])` is one gate:
 
 ```
@@ -1724,7 +1725,9 @@ uninterpreted constants from that strategy, adds 1 to the count
    order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
-   which there are finitely many; a stream of a dense order takes these
+   which there are finitely many; values that no chain of comparisons
+   ties are not compared, so streams of their own add up and do not
+   multiply; a stream of a dense order takes these
    codes even when only equalities read it, since the order has no
    element for the codes of `0` and `1` to stand for), or, whatever its
    type, is read alone at one step back against constants by at most four
@@ -1834,7 +1837,7 @@ On the bits of a bitvector wider than 4 bits, it holds the bits a later step
 reads, a step reads an input bit by bit (`(i1[t] & {4}) != 0`), only as far as
 its move depends on the bits, and an output is a value of its type. On the
 order types of `qlt` values, it holds how the last values and the constants
-compare, a step places an input among them (`i1[t] < o1[t-1]`,
+compare that the specification ties by comparisons, a step places an input among them (`i1[t] < o1[t-1]`,
 `{1}:qlt < i1[t]`, `i1[t] = {0}:qlt`), and an output is the point it equals
 or lies strictly between its neighbours below and above. A machine is built
 only within 4096 states and 65536 edges (a program's strategy, for `tau gen`
@@ -7257,6 +7260,8 @@ define with such a name and as many arguments as the call has is what the call
 means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 As for any name, it may be defined after the definitions that call it, if the
 builtin takes the types they give it; otherwise they are refused until it is.
+A definition that is read again for this keeps the modes it was typed in
+(`overflow`, `rounding`, `charvar`).
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a

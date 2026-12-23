@@ -184,6 +184,14 @@
 
 [Finite traces (LTLf)]
 
+> set ltl-semantics finite
+> sat always o1[t-1] = 1
+= F
+
+> set ltl-semantics finite
+> sat G (o2[t]:tau = { G F o1[t]:sbf = 0 && G F o1[t] != 0 }:tau && o2[t] != 0)
+= F
+
 > sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
 = T
 
@@ -1625,6 +1633,9 @@
 = T
 
 [Streams]
+
+> sat G(o1[t] != o1[t-1*])
+= F
 
 > sat G(o1[t] = o1[t-1*])
 = T

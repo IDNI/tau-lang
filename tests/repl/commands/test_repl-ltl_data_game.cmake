@@ -428,6 +428,44 @@ add_repl_test(ltl_data_game-bv_quotient_chain_unrealizable
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)
 
+# Outputs over qlt that have nothing to do with each other, beside a goal: a
+# step is not to ask how all its values and those of the window are ordered,
+# whose number grows like a factorial. o1 and o2 repeat i1 and i2 two steps
+# later.
+add_multiline_repl_test(ltl_data_game-qlt_copies_two_steps_later_beside_a_goal
+	"o1\\[2\\] := 1[\r\n].*o2\\[2\\] := 2[\r\n].*o1\\[3\\] := 3[\r\n].*o2\\[3\\] := 4[\r\n]"
+	FAIL_REGEX ":= bot|:= top|no strategy|not executable|UNKNOWN"
+	STDIN "run 4 steps G ([t > 1] -> (o1[t]:qlt = i1[t-2]:qlt && o2[t]:qlt = i2[t-2]:qlt)) && G F (o3[t]:qlt > i1[t-1]:qlt).\\n1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\nq\\nq\\n"
+	REQUIRES ltlsynt qlt TIMEOUT 60)
+# i1 is compared with nothing at its own step and with o1 two steps later, so
+# it is still to be read when it comes.
+add_multiline_repl_test(ltl_data_game-qlt_input_read_two_steps_later_only
+	"o1\\[2\\] := 7[\r\n].*o1\\[3\\] := 9[\r\n]"
+	FAIL_REGEX "reads the unknown value|:= bot|:= top|no strategy|UNKNOWN"
+	STDIN "run 4 steps G ([t > 1] -> o1[t]:qlt = i1[t-2]:qlt) && G F (o2[t]:qlt > o2[t-1]:qlt).\\n7\\n9\\n3\\n4\\nq\\nq\\n"
+	REQUIRES ltlsynt qlt TIMEOUT 120)
+# Each output can always go above its earlier value, and o4 can take the last
+# value of o1.
+add_repl_test(ltl_data_game-qlt_rising_outputs_beside_a_goal_realizable
+	"realizable G ([t > 1] -> (o1[t]:qlt > o1[t-2]:qlt && o2[t]:qlt > o2[t-2]:qlt && o3[t]:qlt > o3[t-2]:qlt)) && G F (o4[t]:qlt = o1[t-1]:qlt)."
+	"%1: T"
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN|%1: F" REQUIRES ltlsynt qlt TIMEOUT 60)
+
+# What a state keeps of the order of the last values. No rule compares i1 with
+# i2, but the least value above both depends on which is higher: o1[2] lies
+# above 1 and 100, o1[3] above 300 and 2.
+add_multiline_repl_test(ltl_data_game-qlt_output_above_two_earlier_inputs
+	"o1\\[2\\] := (10[1-9]|1[1-9][0-9]|[2-9][0-9][0-9])[\r\n].*o1\\[3\\] := (30[1-9]|3[1-9][0-9]|[4-9][0-9][0-9])[\r\n]"
+	FAIL_REGEX ":= bot|:= top|no strategy|not executable|UNKNOWN"
+	STDIN "run 4 steps G ([t > 1] -> (o1[t]:qlt > i1[t-2]:qlt && o1[t]:qlt > i2[t-2]:qlt)) && G F (o2[t]:qlt = i1[t-1]:qlt).\\n1\\n100\\n300\\n2\\n3\\n4\\n5\\n6\\nq\\nq\\n"
+	REQUIRES ltlsynt qlt TIMEOUT 120)
+# o1 is the higher one of the last two values of i1: of 5 and 3, of 3 and 4.
+add_multiline_repl_test(ltl_data_game-qlt_higher_of_the_last_two_inputs
+	"o1\\[2\\] := 5[\r\n].*o1\\[3\\] := 4[\r\n]"
+	FAIL_REGEX ":= bot|:= top|no strategy|not executable|UNKNOWN"
+	STDIN "run 4 steps G ([t > 1] -> ((i1[t-1]:qlt < i1[t-2]:qlt -> o1[t]:qlt = i1[t-2]:qlt) && (i1[t-1]:qlt >= i1[t-2]:qlt -> o1[t]:qlt = i1[t-1]:qlt))) && G F (o2[t]:qlt > i1[t-1]:qlt).\\n5\\n3\\n4\\n9\\nq\\nq\\n"
+	REQUIRES ltlsynt qlt TIMEOUT 120)
+
 # Sets that a specification keeps and changes with `|`, `&` and `'` are read
 # through the cells of their Venn diagram.
 macro(_data_game_sets name spec want other)
