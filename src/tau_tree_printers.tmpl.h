@@ -2152,6 +2152,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				//   `max`, `0` or `1` on the right fuse into one token
 				//   (`io1[t]`, `xmin(y, z)'`, `a0`): a space, or `&`
 				//   after `ex` or `all`, which a space makes a binder;
+				// - a member of a tuple on the left ends in a word, not
+				//   in one letter: `x.a` and `y` fuse into the member
+				//   `ay` of x: a space, or `&` before a parenthesis;
 				// - `0` or `1` is no right operand of a conjunction
 				//   without a sign (`x'1`): a space; its complement is
 				//   one (`x'0'` reads back);
@@ -2180,6 +2183,22 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					&& is_to_wrap(get(rp)[0].get_type(), bf_neg);
 				const bool stream = r.child_is(variable) && r[0].has_child()
 					&& r[0][0].is(io_var);
+				// the member name is part of the variable's name, or a
+				// member_path beside it (src/adt/adt_flatten.tmpl.h)
+				const bool after_member = after_name && [&l] {
+					if (!l.child_is(variable) || !l[0].has_child())
+						return false;
+					for (tref c : l[0].children())
+						if (get(c).is(member_path)) return true;
+					const auto& head = l[0][0];
+					const auto& name = head.is(io_var) && head.has_child()
+						? head[0] : head;
+					return (name.is(var_name) || name.is(uconst_name))
+						&& name.get_string().find('.')
+							!= std::string::npos;
+				}();
+				const bool wrapped_next = is_conj_next_wrapped(p[1])
+					|| (after_name && paren_next);
 				// Text that starts a formula and is a prefix word so far
 				// (`G` in `Gx = 0`, `always` spelled by the variables a,
 				// l, w, a, y, s) reads as that prefix operator whatever
@@ -2195,7 +2214,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
 					|| t.child_is(tau::ba_constant)
-					|| bit_alone || (after_name && (stream || bit
+					|| bit_alone || (after_member && !wrapped_next)
+					|| (after_name && (stream || bit
 						|| r.child_is(bf_min) || r.child_is(bf_max)
 						|| r.child_is(bf_float_op)
 						|| r.child_is(bf_ref)))) {
@@ -2209,10 +2229,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					};
 					out(ends("ex") || ends("all") ? "&" : " ");
 				}
-				else if (is_conj_next_wrapped(p[1])
-					|| (after_name && paren_next)) {
-					out("&");
-				}
+				else if (wrapped_next) out("&");
 				last_quant_nt = nul;
 				break;
 			}
