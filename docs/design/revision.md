@@ -326,7 +326,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
-  trace, so it says nothing where two complements meet: each may ask for inputs of its own.
+  trace. Where two complements meet, each may ask for inputs of its own, and "none" is said
+  only when one of them alone, with the operands that are no complement, has the normal form F
+  (`none_by_one_trace`).
   So is a value that asks for something once where a step before can meet it
   (`goal_looks_back`): after o1 = 1, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by
   the first step of the update, and from step 0 no program meets it. The game starts such
