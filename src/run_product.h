@@ -10,9 +10,12 @@
 // or a choice into.
 //
 // The game of A (fixpoint_reduction.h) reads each letter of a word in one way,
-// so it is a deterministic automaton of A, and that of !C is one of !C. A run
-// is therefore searched for in the product of the two, by the system alone,
-// which chooses the inputs as well as the outputs. The environment may stop
+// so it is a deterministic automaton of A. That of C, with who wins turned
+// round, is one of the runs that break C (complement): a specification and its
+// complement are one automaton, so no run is in both or in neither, whatever
+// the preparation of the formula of C made of it. A run is searched for in the
+// product of the two, by the system alone, which chooses the inputs as well as
+// the outputs. The environment may stop
 // the search at every step and ask for the game of A from there: the search
 // wins only through positions A is won from, which is what the core is.
 //
@@ -37,6 +40,36 @@
 #include "fixpoint_reduction.h"
 
 namespace idni::tau_lang {
+
+/// Whether the arena reads a word as an automaton does: a step is one vertex of
+/// the environment with one move, which holds for all inputs, and one of the
+/// system behind it. That its labels leave each letter one move is not looked
+/// at.
+inline bool is_automaton(const reduced_arena& a) {
+	if (!a.layers.empty()) return false;
+	for (size_t x = reduced_arena::environment_wins + 1; x < a.v.size(); ++x)
+		if (!a.v[x].system && (a.v[x].edges.size() != 1
+			|| a.v[x].edges[0].label != 1
+			|| !a.v[a.v[x].edges[0].dst].system)) return false;
+	return true;
+}
+
+/// The automaton of the runs that @p a, an automaton, does not accept. Each
+/// letter has one move, so a run is one path in both, and the largest priority
+/// it meets for ever is odd in one and even in the other.
+inline reduced_arena complement(reduced_arena a) {
+	assert(is_automaton(a));
+	auto other = [](size_t x) {
+		return x <= reduced_arena::environment_wins
+			? reduced_arena::system_wins + reduced_arena::environment_wins - x
+			: x; };
+	for (size_t x = reduced_arena::environment_wins + 1; x < a.v.size(); ++x) {
+		if (!a.v[x].system) ++a.v[x].priority;
+		for (auto& e : a.v[x].edges) e.dst = other(e.dst);
+	}
+	a.init = other(a.init);
+	return a;
+}
 
 /// A game where who moves and what the move chooses are independent: in a
 /// search for a run the system chooses the inputs. A move after the choice of
@@ -78,9 +111,11 @@ public:
 	explicit run_game_maker(L& letters) : l(letters) {}
 
 	/// Adds the programs that realize the specification with the game @p a
-	/// and break those whose negations have the automata @p breaks.
+	/// and for each of the automata @p breaks make some run it accepts, one
+	/// that breaks a complemented specification (complement).
 	void add(const reduced_arena& a, const std::vector<reduced_arena>& breaks)
 	{
+		// the search takes a step of two arenas at once
 		assert(is_automaton(a));
 		assert(std::ranges::all_of(breaks, is_automaton));
 		std::vector<size_t> at(a.v.size());
@@ -111,19 +146,6 @@ private:
 	L& l;
 	run_game g;
 	std::vector<size_t> sets;
-
-	// Whether the arena reads a word as an automaton does: a step is one
-	// vertex of the environment with one move, which holds for all inputs, and
-	// one of the system behind it. The search takes a step of two arenas at
-	// once, and any other shape would give a wrong verdict.
-	static bool is_automaton(const reduced_arena& a) {
-		if (!a.layers.empty()) return false;
-		for (size_t x = lost + 1; x < a.v.size(); ++x)
-			if (!a.v[x].system && (a.v[x].edges.size() != 1
-				|| a.v[x].edges[0].label != 1
-				|| !a.v[a.v[x].edges[0].dst].system)) return false;
-		return true;
-	}
 
 	// The odd and the even priorities a play can meet for ever, over the
 	// vertices on a cycle from @p first on; the sink of the environment does

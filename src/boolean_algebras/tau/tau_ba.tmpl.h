@@ -2393,6 +2393,20 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 	return cells;
 }
 
+// The values of the constants for which @p expr holds a program, by the runs of
+// its literals; nullopt when that way gives none. Another one follows it, so
+// its failure is a rejected candidate in the report of @p r.
+template <typename node, typename T>
+std::optional<tref> values_by_runs(const program_set_expr<node>& expr,
+	result<T>& r)
+{
+	auto w = api<node>::program_set_values_by_runs(expr);
+	if (w.has_value()) return r.merge_take(std::move(w)).value();
+	append_rejected_candidate(r, "the game on the runs of this set of programs "
+		"gave no values of its constants", "", std::move(w).report());
+	return std::nullopt;
+}
+
 // The condition on the constants of the program set @p expr that @p values
 // leaves without a value, under which it has no program: what the routes
 // of tau_zero_condition for a constant of infinitely many values give,
@@ -2415,7 +2429,7 @@ result<std::optional<tref>> empty_for_rigid_constants(
 		expr, program_set_detail::expand_literal<node>));
 	const auto at_values = program_set_with_values<node>(expanded, values);
 	if (program_set_route_param == "runs") {
-		TAU_TRY(auto w, api<node>::program_set_values_by_runs(at_values));
+		const auto w = values_by_runs<node>(at_values, r);
 		if (w) return r.with_value(std::optional<tref>(
 			tau::get(*w).equals_T() ? tau::_F()
 			: tau::get(*w).equals_F() ? tau::_T()
@@ -2801,7 +2815,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		// type but a dense order's.
 		if (program_set_route_param == "runs" && !omcat) {
 			TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
-			TAU_TRY(auto w, api<node>::program_set_values_by_runs(expr));
+			const auto w = tau_ba_detail::values_by_runs<node>(expr, r);
 			if (w) return r.with_value(done(empty_outside(*w)));
 		}
 		if (omcat || input_term) {

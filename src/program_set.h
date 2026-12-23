@@ -281,14 +281,14 @@ result<program_set_compiled<node>> compile_program_set(
 
 /**
  * @brief The intersections whose union is @p e, for a decision on the runs of
- * their literals (fixpoint_route_nonempty): of each, the conjunction of its
- * positive literals and the negations of its complemented ones, every literal
- * at its own start, as compile_program_set writes them, with no stream added.
+ * their literals (fixpoint_route_nonempty): of each, the prepared
+ * specifications of its positive literals and those of its complemented ones.
+ * compile_program_set joins them to one formula and has to write each start
+ * and each negation out for that; here they stay apart.
  * @tparam node Tree node type.
  * @param e Expression to split.
  * @param max The most intersections to give (program_set_intersections).
- * @return The intersections; none when there are more than @p max or when the
- * compilation refuses a literal.
+ * @return The intersections; none when there are more than @p max.
  */
 template <NodeType node>
 result<std::vector<program_set_part>> program_set_parts(

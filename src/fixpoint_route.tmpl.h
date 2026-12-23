@@ -1005,38 +1005,56 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
-// The automata of formulas over the same letters: the game of each, step by
-// step, which reads a word in one way.
+// The automata of specifications over the same letters: the game of each, step
+// by step, which reads a word in one way.
 template <NodeType node>
 class automata {
+	using reduction = fixpoint_reduction<letters<node>>;
+	using clause_expr = typename reduction::clause_expr;
 	letters<node>& l_;
-	std::vector<std::pair<tref, reduced_arena>> made_;
-public:
-	explicit automata(letters<node>& l) : l_(l) {}
+	std::vector<std::pair<trefs, reduced_arena>> made_;
 
-	// The automaton of @p fm; nullopt when the route has none, @p why then
-	// says why.
-	result<std::optional<reduced_arena>> operator()(tref fm, const char*& why) {
-		using tau = tree<node>;
-		result<std::optional<reduced_arena>> r;
-		for (const auto& [of, a] : made_)
-			if (tau::subtree_equals(of, fm)) return r.with_value(a);
+	// The clauses of @p fm as the game of it alone asks them.
+	result<std::optional<clause_expr>> clauses(tref fm, lowering<node>& lower,
+		const char*& why)
+	{
+		result<std::optional<clause_expr>> r;
 		TAU_TRY(tref wide, widened<node>(fm));
 		TAU_TRY(auto ready, readable<node>(wide, 0, 0, false, why));
 		if (!ready.fm) return r.with_value(std::nullopt);
 		if ((why = unplayable<node>(ready.fm, 0, false)))
 			return r.with_value(std::nullopt);
-		fixpoint_reduction<letters<node>> f(l_);
-		lowering<node> lower(l_, f);
 		written_formulas<node> formulas(0, ready.type);
 		typename lowering<node>::reading read(formulas, false);
-		const auto clauses = lower.clauses(ready.fm, ready.warm_up, read);
-		if (!clauses) {
-			why = "a temporal operator under a quantifier";
-			return r.with_value(std::nullopt);
+		auto out = lower.clauses(ready.fm, ready.warm_up, read);
+		if (!out) why = "a temporal operator under a quantifier";
+		return r.with_value(std::move(out));
+	}
+public:
+	explicit automata(letters<node>& l) : l_(l) {}
+
+	// The automaton of the runs that meet each of @p fms; nullopt when the
+	// route has none, @p why then says why. The clauses are joined, not the
+	// formulas: a formula of them all would start its always statements, and
+	// the past operators beside them, at the deepest lookback among all.
+	result<std::optional<reduced_arena>> operator()(const trefs& fms,
+		const char*& why)
+	{
+		result<std::optional<reduced_arena>> r;
+		for (const auto& [of, a] : made_)
+			if (std::ranges::equal(of, fms, [](tref x, tref y) {
+				return tree<node>::subtree_equals(x, y); }))
+					return r.with_value(a);
+		reduction f(l_);
+		lowering<node> lower(l_, f);
+		clause_expr all{ clause_expr::kind::all };
+		for (tref fm : fms) {
+			TAU_TRY(auto c, clauses(fm, lower, why));
+			if (!c) return r.with_value(std::nullopt);
+			all.of.push_back(std::move(*c));
 		}
 		// not a game with the same winner: every run counts
-		auto a = f.game(*clauses);
+		auto a = f.game(all.of.size() == 1 ? all.of[0] : all);
 		if (!a) {
 			why = f.refused();
 			return r.with_value(std::nullopt);
@@ -1052,7 +1070,7 @@ public:
 			}
 			a = step_by_step(*a, [] { check_limits(); });
 		}
-		made_.emplace_back(fm, *a);
+		made_.emplace_back(fms, *a);
 		return r.with_value(std::move(a));
 	}
 };
@@ -1073,9 +1091,9 @@ result<std::optional<game<node>>> game_on_runs(
 		if (!a) return r.with_value(std::nullopt);
 		std::vector<reduced_arena> breaks;
 		for (tref f : part.broken) {
-			TAU_TRY(auto b, automaton(f, why));
+			TAU_TRY(auto b, automaton({ f }, why));
 			if (!b) return r.with_value(std::nullopt);
-			breaks.push_back(std::move(*b));
+			breaks.push_back(complement(std::move(*b)));
 		}
 		make.add(*a, breaks);
 	}
@@ -1103,10 +1121,9 @@ result<data_game_verdict> winner_on_runs(const game<node>& g) {
 
 inline trefs formulas_of(const std::vector<program_set_part>& parts) {
 	trefs out;
-	for (const auto& part : parts) {
-		out.push_back(part.realized);
-		out.insert(out.end(), part.broken.begin(), part.broken.end());
-	}
+	for (const auto& part : parts)
+		for (const trefs* of : { &part.realized, &part.broken })
+			out.insert(out.end(), of->begin(), of->end());
 	return out;
 }
 
@@ -1247,6 +1264,7 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 	namespace fr = fixpoint_route_detail;
 	result<fixpoint_verdict> r;
 	const trefs formulas = fr::formulas_of(parts);
+	if (formulas.empty()) return r.with_value(fixpoint_verdict::not_taken);
 	for (tref f : formulas)
 		LOG_TRACE << "fixpoint_route_nonempty/formulas: " << LOG_FM(f);
 	auto left = [&](const char* why) {
@@ -1264,8 +1282,8 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 	ltl_undecided_checks_scope undecided_checks;
 	auto game = fr::winner_on_runs<node>(*g);
 	if (!game.has_value()) {
-		append_rejected_candidate(r, "the game on the runs of a set of "
-			"programs could not be decided", "", std::move(game).report());
+		fr::reject_game<node>(r, "the game on the runs of a set of programs "
+			"could not be decided", formulas[0], std::move(game).report());
 		return r.with_value(fixpoint_verdict::not_taken);
 	}
 	const data_game_verdict v = game.value();
@@ -1294,7 +1312,9 @@ result<std::optional<tref>> fixpoint_route_nonempty_for(
 	const char* why = fr::runs_not_asked();
 	if (why) return left(why);
 	const fr::infinite_traces_scope infinite;
-	const bool_carrier_scope<node> carrier(fr::formulas_of(parts));
+	const trefs formulas = fr::formulas_of(parts);
+	if (formulas.empty()) return r.with_value(std::nullopt);
+	const bool_carrier_scope<node> carrier(formulas);
 	auto _s = r.open("runs_of_program_sets");
 	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));
 	if (!g) return left(why);
@@ -1313,8 +1333,8 @@ result<std::optional<tref>> fixpoint_route_nonempty_for(
 				: v == data_game_verdict::realizable ? tree<node>::_T()
 				: tree<node>::_F() }; });
 	if (!w.has_value()) {
-		append_rejected_candidate(r, "the game on the runs of a set of "
-			"programs gave no values of its constants", "",
+		fr::reject_game<node>(r, "the game on the runs of a set of programs "
+			"gave no values of its constants", formulas[0],
 			std::move(w).report());
 		return r.with_value(std::nullopt);
 	}
