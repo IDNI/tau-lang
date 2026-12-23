@@ -61,6 +61,52 @@ add_multiline_repl_test(interpreter_paths-disjunction_played_as_game_same_type_c
 	STDIN "run 3 steps G(o3[t]:sbf = 0) && (G(i1[0]:sbf = 0 && o1[t]:sbf = 0) || G(i1[0]:sbf != 0 && o1[t]:sbf = 1)).\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
+# --- a disjunction beside a rule that starts later ----------------------------
+# `G (o1[t+1] = 1)` asks nothing of step 0, so o1[0] is the choice's alone: 0 when
+# i1[0] is 0. From step 1 on o1 is 1. The rules of a specification start together,
+# also where the run normalizes the parts that share no output on their own.
+foreach(_type_name "bv[1];bv" "sbf;sbf")
+	list(GET _type_name 0 _type)
+	list(GET _type_name 1 _name)
+	set(_either "(o1[0]:${_type} = 0 || i1[0]:${_type} = 1)")
+	add_multiline_repl_test(interpreter_paths-choice_beside_a_later_rule_${_name}
+		"o1\\[0\\] := (0|F).*o1\\[1\\] := (1|T).*o1\\[2\\] := (1|T)"
+		STDIN "run 3 steps ${_either} && G (o1[t+1]:${_type} = 1)\\n0\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES ${_name})
+	# o3 copies the input at every step
+	add_multiline_repl_test(interpreter_paths-choice_beside_a_later_rule_and_a_copy_${_name}
+		"o1\\[0\\] := (0|F).*o3\\[0\\] := (0|F).*o1\\[1\\] := (1|T).*o3\\[1\\] := (1|T).*o1\\[2\\] := (1|T).*o3\\[2\\] := (0|F)"
+		STDIN "run 3 steps ${_either} && G (o1[t+1]:${_type} = 1 && o3[t]:${_type} = i1[t]:${_type})\\n0\\n1\\n0\\nq\\nq\\n"
+		FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES ${_name})
+	# two such choices, each a part of its own
+	add_multiline_repl_test(interpreter_paths-two_choices_beside_later_rules_${_name}
+		"o1\\[0\\] := (0|F).*o4\\[0\\] := (0|F).*o1\\[1\\] := (1|T).*o4\\[1\\] := (1|T)"
+		STDIN "run 2 steps ${_either} && G (o1[t+1]:${_type} = 1) && (o4[0]:${_type} = 0 || i1[0]:${_type} = 1) && G (o4[t+1]:${_type} = 1)\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES ${_name})
+	# The start is the rule's. A statement under a disjunction of the text keeps
+	# its own: o3 is 1 from step 0 on.
+	add_multiline_repl_test(interpreter_paths-written_disjunction_beside_a_later_rule_${_name}
+		"o1\\[0\\] := (0|F).*o3\\[0\\] := (1|T).*o1\\[1\\] := (1|T).*o3\\[1\\] := (1|T)"
+		STDIN "run 2 steps ${_either} && G (o1[t+1]:${_type} = 1) && ((G (o3[t]:${_type} = 1 && i1[0]:${_type} = 0)) || (G (o4[t]:${_type} = 1 && i1[0]:${_type} != 0)))\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES ${_name})
+endforeach()
+# two steps ahead: o1[1] is the choice's, o1[2] is 1
+add_multiline_repl_test(interpreter_paths-choice_beside_a_rule_two_steps_later
+	"o1\\[1\\] := 0.*o1\\[2\\] := 1"
+	STDIN "run 3 steps (o1[1]:bv[1] = 0 || i1[0]:bv[1] = 1) && G (o1[t+2]:bv[1] = 1)\\n0\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES bv)
+# In a run that takes updates each rule has its first steps written out. The update
+# is about o1 alone, so the choice of o4 stays: o4[3] is i1[3].
+add_multiline_repl_test(interpreter_paths-update_of_one_of_two_choices
+	"i1\\[3\\].*o1\\[3\\] := 0.*o4\\[3\\] := 1"
+	STDIN "run 4 steps G(u[t]:tau = i2[t]:tau) && (o1[3]:bv[1] = 0 || i1[3]:bv[1] = 1) && (o1[3]:bv[1] = 1 || i1[3]:bv[1] = 0) && G (o1[t+4]:bv[1] = 1) && (o4[3]:bv[1] = 0 || i1[3]:bv[1] = 1) && (o4[3]:bv[1] = 1 || i1[3]:bv[1] = 0) && G (o4[t+4]:bv[1] = 1) && G (o2[t+1]:bv[1] = o2[t]:bv[1])\\nT\\nalways o1[t]:bv[1] = i3[t]:bv[1]\\nT\\n1\\n1\\nT\\n0\\nq\\nq\\n"
+	FAIL_REGEX "unsat|rror|UNKNOWN" REQUIRES bv tau)
+# CONTROL: from step 0 on the rule leaves no such choice
+add_multiline_repl_test(interpreter_paths-choice_beside_a_rule_from_step_0
+	"Tau specification is unsat"
+	STDIN "run 2 steps (o1[0]:bv[1] = 0 || i1[0]:bv[1] = 1) && G (o1[t]:bv[1] = 1)\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] :=|UNKNOWN" REQUIRES bv)
+
 # --- an input the values played leave unread ----------------------------------
 # o2 is 1 at step 0, so the clause holds at step 1 whatever i1[1] is: no step
 # asks for i1. The step 1 of a clause under a time constraint was asked for it,
