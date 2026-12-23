@@ -33,8 +33,11 @@
 
 namespace idni::tau_lang {
 
+// Both defined in interpreter.tmpl.h, after their first use there.
 template <NodeType node>
 static bool pwr_contains_arith_content(tref f);
+template <NodeType node>
+static tref pwr_always_part(tref clause);
 
 /// The first step of each stretch of steps, from @p start on, over which every
 /// time constraint of @p bodies reads alike.
