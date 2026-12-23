@@ -160,9 +160,10 @@ their text and are tried first:
   shorter of the two is given after any update. A text kept on a stream of the program,
   `[t = 0] -> kept[t] = i1[t]` and `[t > 0] -> kept[t] = kept[t-1]`, stays a value for every
   step after the first one of the update;
-- what the steps before the update held, where its first steps are written out one by one. That
-  can happen when the update reads back on a stream the run does not have. Then the texts that
-  the first step reads from `i1[t-1]` and `i2[t-1]` are literals too.
+- what the steps before the update held, where its first steps are written out one by one.
+  That form is tried for a continuation that reads back, when it was refused as it stands or
+  the run has no value of an input it reads. If it is accepted, the texts that the first step
+  reads from `i1[t-1]` and `i2[t-1]` are literals too.
 
 A comparison of two steps named by number is kept in a form that holds at every step, so its
 text stands beside the output from then on. Whoever must not be able to have a text chosen has
