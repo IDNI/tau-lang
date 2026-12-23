@@ -1,0 +1,2775 @@
+[Table of contents]
+
++ run 2 steps G(o1[t]:bv[1] = 1)
+> memory
++ run 1 steps
+> stop
++ run 1 steps
+~ memory: { o1[1]:bv[1] := 1 }
+
+[Python wheels, nightly builds and sources]
+
+> version
+~ Tau Language Framework version
+
++ help sat
+~ checks if a Tau formula is satisfiable
+
++ help examples
+~ i1 : sbf := in console
+
+[Run a spec with the interpreter (tau)]
+
+> sat o1[t] = 0
+~ too open
+
+[Tau specifications]
+
+> n Go1[t] = 0
+= always o1[t]:tau = 0
+
+> sat [t > 2]
+~ too open
+
+> sat o2[t] = 1 && (sometimes o1[t] = 1)
+~ too open
+
+> sat (always o2[t] = 1) && (sometimes o1[t] = 1)
+= T
+
+> sat o1[0] = 1
+= T
+
+> sat <:c> = 0 && (sometimes o1[t] = <:c>)
+= T
+
+> sat H (o1[t] = 0)
+= T
+
+> sat (o1[t] = 1) S (o2[t] = 1)
+= T
+
+> sat (o1[t] = 1) U [t = 0]
+= T
+
++ sat G((o1[t] = 1) U [t = 0])
+= F
+
+> realizable G(o1[t] i1[t] = 0 && (i1[t] != 1 -> o1[t] != 0)) && F o1[t] = i1[t]'
+= T
+
+[Grammar]
+
+> realizable (o1[t] = 1) W (O (F (i1[t] = 1)))
+= T
+
+> realizable G([t > 0] -> ((o1[t] = 1) <-> O (F (i1[t] = 1))))
+= F
+
+> set ltl-semantics finite
+> sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)
+= F
+
+> realizable always ([t > 0] -> o1[t] = i1[t-1]) && o2[0] = 0 && o3[0] = 0 && O((o3[t] = 1) U (o2[t] = 1))
+= F
+
+> realizable G(o1[t+1] = i1[t])
+= T
+
+> n G(o1[t+1] = i1[t])
+= always o1[t]:tau = i1[t-1]:tau
+
+> n (o1[t] = 0) U (o1[t+1] = 1)
+= o1[t-1]:tau = 0 U o1[t]:tau = 1
+
+> n G(o1[t+1] = 1)
+= always o1[t]:tau = 1
+
+> n G((o1[t+1] = 1) S (o2[t] = 1))
+= always (o1[t]:tau = 1 S (o2[t-1]:tau = 1 && [t >= 1]))
+
+> set ltl-semantics finite
+> set ltl-fixpoint-route off
+> realizable G((o1[t+1] = 1) S (o2[t] = 1))
+~ is not supported over finite traces by the LTL pipeline
+
+> n (o1[t+1] = 1) S (o2[t+1] = 1)
+= ([t > 1] || [t < 1] || o1[t]:tau = 1 S (o2[t]:tau = 1 && [t >= 1])) W F
+
+> valid ((o1[t] = 1) S (o2[t] = 1)) <-> always ((o1[t] = 1) S (o2[t] = 1))
+= F
+
++ valid (always ((o1[t] = 1) S (o2[t] = 1))) <-> always ((o1[t] = 1) S (o2[t] = 1))
+= T
+
+[Semantics]
+
+> realizable G(all x:bv[8] (o1[t]:bv[8] = x))
+= F
+
+> realizable all x:bv[8] G(o1[t]:bv[8] = x)
+= F
+
+> realizable all x:bv[1] F(o1[t]:bv[1] = x)
+= T
+
+> realizable F(all x:bv[8] G(o1[t]:bv[8] = x))
+= F
+
+> realizable G(ex y:bv[1] (y = i1[t]:bv[1] && F(o1[t]:bv[1] = y)))
+= T
+
+[Examples]
+
+> realizable F (o1[t] = 0)
+= T
+
+> realizable (o1[t] = 0) U (i1[t] = 1)
+= F
+
++ realizable (o1[t] = 0) W (i1[t] = 1)
+= T
+
+> realizable G (F (o1[t] = i1[t]))
+= T
+
+> realizable (i1[t] != 0) R (o1[t] = 0)
+= T
+
+[Assume-guarantee specifications]
+
+> realizable (((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0))))
+= T
+
+> realizable ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))
+= F
+
+> realizable (((G (F i1[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1))))
+= T
+
+[Compositional synthesis]
+
+> realizable ((G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0))))
+= T
+
+> set ltl-compositional on
+> realizable ((G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0))))
+= T
+
+[Synthesis game semantics]
+
+> realizable G (o1[t] = i1[t])
+= T
+
+> realizable G (i1[t] = 1 -> o1[t] = 1)
+= T
+
+> realizable G (o1[t] = 0) && G (o1[t] = 1)
+= F
+
+> realizable G (o1[t] = i1[t+1])
+= F
+
+[Finite traces (LTLf)]
+
+> sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
+= T
+
+> set ltl-semantics finite
+> sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
+= F
+
+> valid (G(F(o1[t]:bv[1] = 1))) -> (F(G(o1[t]:bv[1] = 1)))
+= F
+
+> set ltl-semantics finite
+> valid (G(F(o1[t]:bv[1] = 1))) -> (F(G(o1[t]:bv[1] = 1)))
+= T
+
+> realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+= F
+
+> set ltl-semantics finite
+> realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+= F
+
+> explain G (o1[t]:bv[1] = i1[t+1]:bv[1])
+~ unrealizable core: always o1[t-1]:bv[1] = i1[t]:bv[1]
+
++ explain G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0)
+~ any inputs: the specification is unsatisfiable
+
++ ltl G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))
+~ REALIZABLE
+
+> realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
+= F
+
+> set ltl-semantics finite
+> realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
+= T
+
+> realizable F([t > 0] && i1[t-1]:bv[1] = 1)
+= F
+
+> set ltl-semantics finite
+> realizable F([t > 0] && i1[t-1]:bv[1] = 1)
+= F
+
+> set ltl-semantics finite
++ run 2 steps G(o1[t]:bv[1] = 1)
+~ so it needs ltl-semantics infinite
+
+[Direct fixpoint route]
+
+> realizable G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))
+= T
+
+> realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))
+= T
+
+> realizable G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1)
+= F
+
+> realizable (G F (o1[t]:sbf = 0)) && (G F (o1[t]:sbf = 1))
+= T
+
+> realizable G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1 && F (i2[t]:bv[1] = 1)))
+= F
+
+> realizable (G ([t = 1000000] <-> o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 1))
+= T
+
+> run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1)
+~ Execution step: 5
+
+[Multi-type LTL formulas]
+
+> realizable (F (o1[t]:tau = 1)) && (F (o2[t]:sbf = 1))
+= T
+
+> realizable (F (o2[t]:sbf = 1)) && (F (o3[t]:bv[8] = 1))
+= T
+
+> realizable (G (o2[t]:sbf = 1)) && (F (o3[t]:bv[8] = 1))
+= T
+
+> realizable (G (o1[t]:tau = 1)) && (F (o3[t]:bv[8] = 1))
+= T
+
+> realizable (G (o1[t]:tau = 1)) && (G (o4[t]:tau = 0))
+= T
+
+> realizable (G (o2[t]:sbf = 1)) && (G (o5[t]:sbf = 0))
+= T
+
+> realizable (G (o1[t]:tau = 1)) && (G (o2[t]:sbf = 1))
+= T
+
+> realizable (G (o1[t]:tau = 1)) && (G (o3[t]:bv[8] = 1))
+= T
+
++ set ltl-alg D
+~ deprecated and has no effect
+
+> set time-limit 1
++ realizable G (o1[t]:bv[64] * o1[t]:bv[64] * o1[t]:bv[64] = i1[t]:bv[64] * i2[t]:bv[64] * i3[t]:bv[64] * i4[t]:bv[64] + {3}:bv[64])
+~ time limit reached
+
++ set ltl-timeout 3
+~ Unknown option
+
++ set ltl-qe-max-vars 3
+~ Unknown option
+
+[Lookback initialization]
+
+> sat (always ([t > 0] -> o1[t] = o1[t-1]))
+= T
+
+> sat (always ([t > 0] -> o1[t] = o1[t-1])) && (always o2[t] = 0) && o2[0] = 1
+= F
+
+> sat always o1[t] = o1[t-1]
+~ the read o1[t-1] at step 0 is a read before step 0
+
+> sat always o1[t+1] = o1[t]
+= T
+
+> sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]
+~ a formula may read at most 16384 steps back
+
+> sat (always o1[t+1] = 1) && (always sometimes o2[t-2] = 0) && o1[2] = 0
+= F
+
+> sat o1[t]:bv[8] = o1[t-1] + {1} && o1[0] = 0
+~ too open
+
+> sat ([t > 0] -> o1[t]:bv[8] = o1[t-1] + {1}) && o1[0] = 0
+~ too open
+
+> sat (always ([t > 0] -> o1[t]:bv[8] = o1[t-1] + {1})) && o1[0] = 0
+= T
+
+> valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0] && o1[t] != o1[t-1]))
+= T
+
+> valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)
+= T
+
+> sat !(always o1[t] = o1[t-1])
+~ the read o1[t-1] at step 0 is a read before step 0
+
+> valid (always o1[t-1] = 0) -> o2[0] = 1
+~ the read o1[t-1] at step 0 is a read before step 0
+
+> realizable (always (i1[t] = 1 -> (sometimes o1[t] = 1))) && (always ([t > 0] -> o2[t] = o1[t-1]))
+= T
+
+> realizable (o1[t-1] = 1) until (o2[t] = 1)
+~ the read o1[t-1] at step 0 is a read before step 0
+
+> realizable ([t > 0] && o1[t-1] = 1) until (o2[t] = 1)
+= T
+
+> sat (always o1[t] = 0) && o1[0] = 1 && (always ((o2[t+1] = 1) since (o3[t] = 1)))
+= F
+
+> sat { always o2[t] = 1 && i1[-1] = 1 }:tau = 0
+= F
+
++ sat always ([t < 0] -> o1[t] = 0)
+= T
+~ this time constraint never holds
+
+[Known LTL limitations]
+
+> realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))
+= T
+
+> realizable G(all x:sbf F(i1[t]:sbf = x))
+~ realizability could not be decided
+
+> realizable ex x:sbf always (o1[t]:sbf = x)
+~ the formula must be scoped by a temporal quantifier
+
++ run 3 steps (o1[t] = 1) W (O (G (i1[t] = 1)))
+~ Execution step: 2
+
+> realizable F(o1[0] = 1 && o1[t] = 0)
+= T
+
+> realizable F(G(o1[0] = 1) && o1[t] = 0)
+= T
+
+> realizable (G(i1[0] = 0 && o1[t] = 0)) || (G(i1[0] != 0 && o1[t] = 1))
+= T
+
+> realizable G([t >= 3] -> (o3[t] = 1 <-> i1[3] = 1)) && F(o2[t] = 1)
+= T
+
+> realizable G(o3[t] = 1 <-> i1[3] = 1) && F(o2[t] = 1)
+= F
+
+> realizable F(o2[t] = 1 && o3[t] = i1[0])
+= T
+
+> sat G(X o1[t] = 1)
+~ X is a free variable
+~ X is not an operator
+
+> sat {always (this[t]:tau = 0)}:tau = 0
+= T
+
+> sat {always (u[t]:tau = 0)}:tau = 0
+= F
+
++ valid { always i1[t]:bv[1] = 0 }:tau = 0
+= T
+
++ valid { sometimes i1[t]:bv[1] != 0 }:tau = 0
+= T
+
++ valid ({ always i1[t]:bv[1] = 0 }:tau | { sometimes i1[t]:bv[1] != 0 }:tau) = 0
+= T
+
++ valid { (always i1[t]:bv[1] = 0) || (sometimes i1[t]:bv[1] != 0) }:tau = 1
+= T
+
++ valid { always i1[t]:bv[1] = 0 }:tau' = 1
+= T
+
++ valid ({ always o1[t]:sbf = 0 }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau') = { always o1[t]:sbf = 0 }:tau
+= T
+
++ valid { always o1[t]:sbf = 0 }:tau & { sometimes o1[t]:sbf != i1[t]:sbf }:tau = 0
+= T
+
+[Program-level combination of specifications]
+
+> valid { always o1[t]:sbf = 0 }:tau & { always o1[t]:sbf = 1 }:tau = 0
+= T
+
+> valid { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
+= F
+
+> valid { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1
+= F
+
+> valid always (i1[t]:sbf = 0 || o1[t]:sbf = 1)
+= F
+
++ valid { sometimes i1[t]:bv[1] = 1 }:tau = 0
+= T
+
++ valid { sometimes i1[t]:bv[1] = 1 }:tau = 1
+= F
+
+> sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
+= T
+
+> realizable { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
+= T
+
++ realizable (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0)
+= T
+
++ sat {{ always o1[t] = 0 }} != 0
+~ was removed: a value `{ A }:tau` is already the set of programs that realize A
+
++ sat { { always o1[t] = 0 }:tau }:tau != 0
+~ was removed: a value `{ A }:tau` is already the set of programs that realize A
+
+> n { { ex x ex y ex z (x & y | z) = 0 }:tau = 0 }:tau
+= 0
+
+> n { { ex x ex y ex z (x & y | z) = 0 } : tau = 0 } : tau
+= 0
+
+> n { ex x ex y ex z (x & y | z) = 0 } : tau
+= 1
+
+> g(x:sbf) := x = 0
+> n { always g(o1[t]:sbf) }:tau
+= { always o1[t]:sbf = 0 }:tau
+
++ sat { always (o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau != 0
+= T
+
+> sat always (o2[t]:sbf = 1 && i1[-1]:sbf = 1)
+~ is before step 0, which no run plays
+
+> realizable -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
+= T
+
+[Semantic operators]
+
+> realizable (o1[0]:sbf = 1 ||| o1[0] = 0) &&& (i1[0]:sbf = 1 <-> o1[0] = 1)
+= F
+
+> realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(F(o1[t] = 1))
+= T
+
++ sat (-(o1[0] = 1)) || (o2[0] = 1)
+~ are allowed only at the top level
+
++ sat !(-(o1[0] = 1))
+~ are allowed only at the top level
+
++ sat G(-(o1[t] = 1))
+~ are allowed only at the top level
+
+> realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(o1[t]:sbf = 0))
+= T
+
+> realizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(i1[t]:sbf = 1 -> o1[t]:sbf = 1))
+= F
+
+> realizable (G(o1[t]:sbf = 1) ||| G(o1[t]:sbf = 0)) &&& G(i1[t]:sbf = 1 <-> o1[t]:sbf = 1)
+= F
+
+> valid (G(o1[t]:sbf = i1[t]:sbf) &&& G(o1[t]:sbf = 0)) ||| (-G(o1[t]:sbf = i1[t]:sbf) &&& -G(o1[t]:sbf = 0))
+= F
+
+> sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
+= F
+
+> realizable -(always o1[t] = 0) &&& -(always o2[t] = 0)
+= T
+
+> realizable -(always ([t > 0] || i1[t]:sbf != 1))
+= T
+
++ set ba-complement on
+~ nknown option
+
+> valid { always o1[t]:sbf = 1 }:tau <= { always o1[t]:sbf = o1[t-1]:sbf }:tau
+= T
+
+[Atomlessness and split streams]
+
+> normalize all y:tau (y = 0 || ex x:tau (x != 0 && x < y))
+= T
+
+> solve x:tau != 0 && x < { always o1[t]:sbf = <:c>:sbf }:tau
+~ solution: { <:c>:sbf := { 0 }:sbf
+~ x := (
+
+> valid { always o1[t]:sbf = 0 }:tau = { always o1[t]:sbf = 0 && always o__split1[t]:tau = 0 }:tau
+= F
+
+> solve x:tau != 0 && x < { always o1[t]:sbf = 0 }:tau
+~ solution: { x := (
+
++ solve x:tau != 0 && x < { always o1[t]:sbf != 0 }:tau
+~ solution: { x := (
+
++ run 4 steps G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
+~ Execution step: 3
+~ o1[3] :=
+
+[Parameters]
+
+> n { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
+= <:c>:sbf = 0
+
+> realizable always (i1[t]:sbf & <:c>:sbf = 0)
+= T
+
+[Satisfiability]
+
+> sat sometimes i1[t] = 1
+= F
+
+> sat sometimes o1[t] = i1[t]
+= T
+
+> sat G(o1[t]:bv[8] = i1[t]:bv[8]) && i1[2]:bv[8] = {30}:bv[8]
+= F
+
+> sat G(o1[t]:bv[8] = o9[t]:bv[8]) && o9[2]:bv[8] = {30}:bv[8]
+= T
+
+> sat always ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])
+= F
+
+> sat o1[0]:bv[8] * {2}:bv[8] = {1}:bv[8]
+= F
+
+> sat (G i1[t] = 1) -> (G o1[t] = 1)
+= T
+
+> sat always i1[t] = 0
+= F
+
+> valid !(always i1[t] = 0)
+= F
+
+> valid sometimes i1[t] = 1
+= F
+
+> valid G (F i1[t] = 1)
+= F
+
+> sat G (F i1[t] = 1)
+= F
+
++ sat (G i1[t] = 1) && (G o1[t] = 1)
+= F
+
+[Boolean functions]
+
+> solve (fex x (x + y:bv[4])) = 0
+~ no solution
+
++ n 1:bv[8] = {255}:bv[8]
+= T
+
+> solve x & y | z = 0
+~ solution: {
+
+> solve x:sbf = $a && $a = 0
+~ x := { 0 }:sbf
+
+[Functions as variables]
+
+> sat ex f all x f(x):sbf = x'
+= T
+
+> valid all f ex g all x, y f(x,y):sbf <= g(x,y)
+= T
+
++ valid all f:sbf[1] all x f(x) = f(1) & x | f(0) & x'
+= T
+
+[What the functions are]
+
+> sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])
+= T
+
+> sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])
+= F
+
+[Types]
+
+> type A = sbf
++ sat ex f:bf[1]<A> f(0) = 0
+= T
+
++ valid all f:bf[1]<sbf> all g:bf[1]<sbf> all x (f | g)(x) = f(x) | g(x)
+= T
+
++ valid all f:bf[1]<sbf> all x (f)(x)' = (f(x))'
+= T
+
++ valid all x:sbf all y:sbf (x)(y) = x & y
+= T
+
++ sat ex f:bf[1]<sbf> f (0) = 0
+~ a function is applied without a space before the parenthesis, as in f(0): with the space it is a product, which is written with & here
+
++ sat ex f:bf[1]<bf[1]<sbf>> f(0) = 0
+= T
+
+[Applying a function]
+
+> valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
+= T
+
+> h() := {x1}:sbf
++ valid all f:sbf[1] (f = h() <-> f = {x1}:sbf)
+= T
+
+> sat ex f:sbf (f(0) | f(1)) = {x2}:sbf
+= T
+
+> sat ex f:sbf f(0) = {x1}:sbf
+= F
+
+> sat ex f:bf[1]<sbf> f(0) = {x1}:sbf
+= T
+
+> n ex f:sbf f(0) = a
+~ Write its number of arguments: f:sbf[n]
+
+[ex and all beside fex and fall]
+
+> valid all f:bf[1]<sbf> (f(0) & f(1) = fall x f(x))
+= T
+
+> valid all f:bf[1]<sbf> ((all x f(x) = 0) <-> (fex x f(x)) = 0)
+= T
+
+[Comparing functions]
+
+> valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f & g' = 0 -> f <= g)
+= T
+
+> valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g -> f & g' = 0)
+= F
+
+[Examples]
+
+> valid all f:bf[2]<sbf> ex g f <= g
+= T
+
+> valid all f:bf[1]<sbf> ex g f < g
+= F
+
+> sat ex f:bf[1]<sbf> all x f(x) != x
+= T
+
+> valid all f:bf[1]<sbf> ex x f(x) = x
+= F
+
+> sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))
+= F
+
+> n ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)
+= a:sbf^b' = 0
+
+> n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)
+= a:sbf^b = 0
+
+[solve]
+
+> solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)
+~ f(x1) := x1'
+
+> solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'
+~ f(x1, x2) := x1 x2'
+
+> solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]
+~ f(x1) := { 2 }:bv[2] x1'
+
+> solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))
+~ no solution
+
+> solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)
+~ f := { p x1' }:sbf
+
++ solve --min ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)
+~ solve takes --min and --max only without functions
+
++ sat ex f always f(o1[t]:sbf) = 1
+~ the quantifier over the function f holds a temporal operator: one function for all time steps is not supported yet. A function chosen at each step is written under the operator, as in always (ex f ...)
+
+[What is not supported]
+
+> sat always ex f:bf[1]<sbf> f(o1[t]) = 1
+= T
+
++ sat ex f:bf[1]<qlt> f(0) = 0
+~ ex and all over functions need a Boolean algebra: :qlt is none
+
++ sat ex f:bv[2] f(0) = 0
+~ f is an element here of type bv[2], but it is applied to arguments: a function is bound by ex or all, with a type as in f:bf[1]<sbf>
+
+[Quantifiers over bitvectors]
+
+> qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0)
+= a:bv[32] c' != 0 && b:bv[32] c' != 0
+
++ sat ex a:bv[8] ex b:bv[8] (a = {4}:bv[8] && b = {4}:bv[8] && (ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)))
+= F
+
+> qelim ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)
+= ex b1:bv[8] bb1' != 0 && ab1 != 0
+
+[0 and 1 in bitvectors]
+
+> n (bv[8]) 1
+~ Incompatible type information
+
+> n (bv[8]) 1:bv[4]
+= { 15 }:bv[8]
+
+> n {255}:bv[8]
+= 1:bv[8]
+
++ valid all x:bv[8] x <= 1
+= T
+
++ valid all x:bv[8] (1 <= x <-> x = {255})
+= T
+
++ valid all x:bv[8] x' = {255}:bv[8] - x
+= T
+
++ valid (bv[8]) 1:bv[4] = {15}:bv[8]
+= T
+
++ valid all x:bv[8] x + 1 = x - {1}
+= T
+
+> run 3 steps G(o1[t]:bv[8] = i1[t]:bv[8])
+< 1
+< { 1 }
+< 255
+~ o1[0] := { 1 }
+~ o1[1] := { 1 }
+~ o1[2] := 255
+
++ run 2 steps G((i1[t]:bv[8] = 1) ? (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))
+< 255
+< 1
+~ o1[0] := { 1 }
+~ o1[1] := 0
+
++ run 4 steps G(o1[t]:bv[24] = i1[t]:bv[24])
+< { 300 }
+< { #x12c }
+< { 300 }:bv[24]
+< #x12c
+~ o1[0] := 300
+~ o1[1] := 300
+~ o1[2] := 300
+~ o1[3] := 300
+
++ run 2 steps G(o1[t]:bv[24] = i1[t]:bv[24])
+< #b101
+< 300:bv[24]
+~ o1[0] := 5
+! o1[1] :=
+
++ run 1 steps G(o1[t]:bv[8] = i1[t]:bv[8])
+< 256
+! o1[0] :=
+
++ sat ex x:bv[24] x = 300
+~ another constant is written in braces with its type
+
+> n (bv[8]) 0
+= 0:bv[8]
+
+> sat ((bv[8]) x:bv[4]) & y:sbf = 0
+~ Incompatible type information
+
+[Signed integers]
+
+> n {-8}:int[4]
+= { -8 }:int[4]
+
++ n {8}:int[4]
+~ the number is out of the range of the integer type
+
++ sat {#b1111}:int[4] = {-1}:int[4]
+= T
+
++ sat ex x:int[4] x = 1
+~ a bare 1 at int[4] would be all ones, the number -1
+
+> sat {-7}:int[4] < {3}:int[4]
+= T
+
+> sat {9}:bv[4] < {3}:bv[4]
+= F
+
+> sat min({-1}:int[8], {1}:int[8]) = {-1}:int[8]
+= T
+
+> sat {-3}:int[4] / {2}:int[4] = {-1}:int[4]
+= T
+
+> sat {-3}:int[4] % {2}:int[4] = {-1}:int[4]
+= T
+
+> sat {-3}:int[4] >> {1} = {-2}:int[4]
+= T
+
+> sat {127}:int[8] + {1}:int[8] = {-128}:int[8]
+= T
+
+> sat {-128}:int[8] / {-1}:int[8] = {-128}:int[8]
+= T
+
+> valid all x:int[8] ex y:int[8] (y > x)
+= F
+
+> realizable always (o1[t]:int[8] > i1[t]:int[8])
+= F
+
+> realizable always (o1[t]:int[8] >= i1[t]:int[8])
+= T
+
+> sat (int[4]) {9}:bv[4] = {-7}:int[4]
+= T
+
+> sat (int[8]) {-7}:int[4] = {-7}:int[8]
+= T
+
+> sat (bv[8]) {-1}:int[4] = {255}:bv[8]
+= T
+
+> sat (int[3]) {7}:int[5] = {-1}:int[3]
+= T
+
+> sat {-1}:int[4] < {15}:bv[4]
+~ A signed and an unsigned value meet through a cast
+
++ sat ex x:int[8] ex y:bv[8] x >> y = 0
+= T
+
++ sat ex x:int[8] ex y:int[8] x >> y = 0
+~ a shift count is a written number or an unsigned value
+
++ solve --min x:int[8] > {-5}
+~ solve read `--` as two semantic negations of its formula; put the formula in parentheses to pass an option: solve --min (x = y)
+
++ run 1 steps G(o1[t]:int[8] = <:c>:int[8]) && <:c> < {-3}
+~ o1[0] := -128
+
+[Floating point]
+
+> sat {0.1}:f32 + {0.2} = {0.3}
+= T
+
+> n {0.1}:f32 + {0.2}
+= { 0.3 }:f32
+
++ n {1e60}:f32
+~ is beyond the largest f32: write {inf}
+
++ sat (int[8]) {300.0}:f32 = {127}:int[8]
+= T
+
++ sat (int[8]) {nan}:f32 = {0}:int[8]
+= T
+
+> overflow off
++ sat (int[8]) {300.0}:f32 = {127}:int[8]
+= F
+
++ valid all x:bv[8] x / {0} = {255}
+= T
+
++ valid all x:bv[8] x % {0} = x
+= T
+
++ valid all x:int[8] (x >= {0} -> x / {0} = {-1}) && (x < {0} -> x / {0} = {1})
+= T
+
++ run 2 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] / i2[t]:bv[24] ) ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 1200
+< 3
+< 7
+< 0
+~ o1[0] := 400
+~ o1[1] := 0
+
+> sat {0.1}:f64 + {0.2} = {0.3}
+= F
+
+> sat {16777216.0}:f32 + {1.0} = {16777216.0}
+= T
+
+> rounding up
+> sat {16777216.0}:f32 + {1.0} = {16777218.0}
+= T
+
+> sat {1.0}:f32 / {0.0} = {inf}
+= T
+
+> sat {0.0}:f32 / {0.0} = {nan}
+= T
+
+> sat {-0.0}:f32 < {0.0}
+= T
+
+> sat flt({-0.0}:f32, {0.0})
+= F
+
+> sat feq({nan}:f32, {nan})
+= F
+
+> sat bits({1.0}:f32) = {#x3f800000}:bv[32]
+= T
+
+> sat (f32) {16777217}:int[32] = {16777216.0}
+= T
+
+> sat (int[8]) {-2.7}:f32 = {-2}:int[8]
+= T
+
+> valid all x:float[4,4] all y:float[4,4] (x + y = y + x)
+= T
+
+> valid all x:float[4,4] (x + {0.0} = x)
+= F
+
+> valid all x:float[4,4] (isfinite(x) -> ex y fgt(y, x))
+= T
+
++ sat {0x1.8p1}:f32 = {3.0}
+= T
+
++ sat {#x3fc00000}:f32 = {1.5}
+= T
+
++ sat {0.0}:f32 = {-0.0}
+= F
+
++ sat {nan}:f32 = {nan}
+= T
+
++ n {1}:f32
+= { 1.0 }:f32
+
++ sat ex x:f32 x = 1
+~ write {1.0} for the number one
+
+[Overflow warnings]
+
+> realizable always (i2[t]:bv[24] != { #x000000 }:bv[24] -> o1[t]:bv[24] = i1[t]:bv[24] / i2[t]:bv[24])
+= T
+~ the divisor is 0
+~ a controller can avoid it
+
+> realizable always o1[t]:bv[24] = i1[t]:bv[24] / i2[t]:bv[24]
+= T
+~ the inputs can force it on every controller
+
++ run 2 steps always ( ( ( i1[t]:bv[24] + i2[t]:bv[24] ) >= i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] + i2[t]:bv[24] ) ) || ( ( i1[t]:bv[24] + i2[t]:bv[24] ) <  i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
+< 16777115
+< 100
+< 16777215
+< 100
+~ o1[0] := 16777215
+~ o1[1] := 16777215
+
++ run 2 steps always ( ( i1[t]:bv[24] <= { #x333333 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * { #x000005 }:bv[24] ) ) || ( i1[t]:bv[24] >  { #x333333 }:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
+< 3355443
+< 3355444
+~ o1[0] := 16777215
+~ o1[1] := 16777215
+
++ run 1 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) =  i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) ) || ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) != i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 4000000
+< 5
+~ o1[0] := 16777215
+
++ run 1 steps always ( ( i1[t]:bv[24] >= i2[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] - i2[t]:bv[24] ) ) || ( i1[t]:bv[24] <  i2[t]:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 100
+< 1000
+~ o1[0] := 0
+
++ run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] + min(i2[t]:bv[24], i1[t]:bv[24]') )
+< 16777215
+< 100
+~ o1[0] := 16777215
+
++ run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] - min(i1[t]:bv[24], i2[t]:bv[24]) )
+< 100
+< 1000
+~ o1[0] := 0
+
++ run 2 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])
+< 100
+< 100
+< -100
+< -100
+~ o1[0] := 127
+~ o1[1] := -128
+
++ sat {1}:bv[2] + {3}:bv[2] = 0
+= T
+
++ valid { overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau = 1
+= T
+
+> overflow off
++ sat {200}:bv[8] + {100}:bv[8] = {300}:bv[9]
+= T
+
+> realizable always o1[t]:bv[24] = i1[t]:bv[24] / i2[t]:bv[24]
+~ overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it (for example
+~ the inputs can force it on every controller (value=i1[t]:bv[24] / i2[t]:bv[24])
+
+> realizable always (i2[t]:bv[24] != { #x000000 }:bv[24] -> o1[t]:bv[24] = i1[t]:bv[24] / i2[t]:bv[24])
+~ overflow: the divisor is 0
+~ a controller can avoid it
+
+[Typed widths: overflow off]
+
+> overflow off
+> n (bv) y:bv[8] = x:bv[4]
+~ Incompatible type information
+
+> overflow off
++ n z:bv[9] = x:bv[8] + y:bv[8]
+= z = x:bv[8]+y:bv[8]
+
+> overflow off
++ n z:bv[8] = {3}:bv[4] * x:bv[4]
+= z = { 3 }:bv[4]*x:bv[4]
+
+> overflow off
++ f(x):bv[8] := x + x
+~ under overflow off a function cannot do arithmetic
+
+> overflow off
+> sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
+= T
+
+> overflow off
+> sat {127}:int[8] + {1}:int[8] = {128}:int[9]
+= T
+
+> overflow off
+> sat {-128}:int[8] / {-1}:int[8] = {128}:int[9]
+= T
+
+> overflow off
+> sat {-8}:int[4] * {-4}:int[3] = {32}:int[7]
+= T
+
+> overflow off
+> sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]
+= T
+
+> overflow off
+> valid all x:int[8] (x + {1}:int[8] > (int[9]) x)
+= T
+
+> overflow off
+> p(a:bv[8], r:bv[16]) := a * a = r
++ sat ex x, y p(x, y)
+= T
+
+> overflow off
++ n x:bv[8] + {3} = y:bv[9]
+~ the width of `{ 3 }` is not determined
+
+> overflow off
++ n 0 + 0
+~ is not determined: write its type
+
+> overflow off
+> sat x:bv[8] + y:bv[8] = z:bv[8]
+~ have widths 9 and 8
+
+> overflow off
++ sat ex x, y, z x:bv[8] + y:bv[8] = z:bv[8]
+~ have widths 9 and 8
+
+> overflow off
+> n x:bv[8] - y:bv[8] = z:bv[8]
+~ have types int[9] and bv[8]
+
+> overflow off
++ n x:bv[8] << y:bv[8] = z:bv[8]
+~ under overflow off only a constant amount is supported for now
+
+> overflow off
++ sat ex x, y (y:bv[8] = 0 && x:bv[8] / y = 0)
+= F
+
+> overflow off
++ sat ex x, y (y:bv[8] = 0 && !(x:bv[8] / y = 0))
+= T
+
+> overflow off
+> n 0 / x:bv[2]
+~ overflow: off
+
+> overflow off
+> sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
+= T
+
+> overflow off
+> sat x:bv[8] + y:bv[8] = z:bv[8]
+~ the sides of `x:bv[8]+y:bv[8] = z:bv[8]` have widths 9 and 8.
+~ to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
+
+[Exact (widened) arithmetic mode]
+
+> sat ex x:bv[4] (x:bv[4] << {4}:bv[4] != {0}:bv[4])
+= F
+
+> set bv-widening on
+> sat ex x:bv[4] (x:bv[4] << {4}:bv[4] != {0}:bv[4])
+= T
+
+> valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8])
+= F
+
+> set bv-widening on
+> valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8])
+= T
+
+> n x:bv[4] << {4}:bv[4] = {0}:bv[4]
+= T
+
+> set bv-widening on
+> n x:bv[4] << {4}:bv[4] = {0}:bv[4]
+= { 16 }:bv[8]*(bv[8]) x:bv[4] = 0
+
+> sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
+= F
+
+> set bv-widening on
+> sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
+= F
+
+> set bv-widening on
+> sat always (o1[t]:bv[4] = i1[t]:bv[4] << {4}:bv[4] && o1[t] != {0}:bv[4])
+= F
+
+> qelim ex x (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+= T
+
+> set bv-widening on
+> qelim ex x (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+= F
+
+> sat ex x:bv[8] (x * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+= T
+
+> set bv-widening on
+> sat ex x:bv[8] (x * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+= F
+
+> solve --bv[8] (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+~ x := { 240 }:bv[8]
+
+> set bv-widening on
+> solve --bv[8] (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8])
+~ no solution
+
+> set bv-widening on
+> n { 16 }:bv[8] * { 16 }:bv[8]
+= { 16 }:bv[8]*{ 16 }:bv[8]
+
+> set bv-widening on
+> n { 1 }:bv[8] + { 1 }:bv[8]
+= { 1 }:bv[8]+{ 1 }:bv[8]
+
+> set bv-widening on
+> n { 16 }:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8]
+= F
+
+> n { 16 }:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8]
+= T
+
+> set bv-widening on
+> n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]
+~ = 0
+
+> n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]
+~ = 0
+
+> set bv-widening on
+> sat ({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] = {255}:bv[8]
+= F
+
+> set bv-widening on
++ sat ex x (x:bv[8] = {0}:bv[8] && ({200}:bv[8] + x) - {201}:bv[8] = {255}:bv[8])
+= F
+
+> set bv-widening on
+> n x:bv[8] + 0
+= x:bv[8]+0
+
+> set bv-widening on
+> n y:bv[2] < x:bv[2] - {3}:bv[2]
+= y < (bv[2]) (x:bv[2]+{ 1 }:bv[2])
+
+> set bv-widening on
+> fn(a:bv[8]) := a * a
+> n fn(x) <= { 200 }:bv[8]
+= (bv[16]) x:bv[8]*(bv[16]) x:bv[8] < { 201 }:bv[16]
+
++ run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := { 128 }
+~ o1[2] := { 48 }
+
+> set bv-widening on
++ run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := { 128 }
+~ o1[2] := { 48 }
+
++ run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := { 128 }
+~ o1[2] := { 48 }
+
+> set bv-widening on
++ run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
+< 16
+< 200
+< 3
+~ o1[0] := { 200 }
+~ o1[1] := { 200 }
+~ o1[2] := { 48 }
+
++ run 2 steps always u[t] = i1[t]
+< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
+< F
+~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
+
+> set bv-widening on
++ run 2 steps always u[t] = i1[t]
+< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
+< F
+~ bv-widening: true
+
++ run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] * {5}:bv[24] ) / {100}:bv[24]
+< 3355444
+~ o1[0] := 0
+
+> set bv-widening on
++ run 1 steps always o1[t]:bv[24] = ( i1[t]:bv[24] * {5}:bv[24] ) / {100}:bv[24]
+< 3355444
+~ o1[0] := { 167772 }
+
++ run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
+< 128
+< 128
+~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
+
+> set bv-widening on
++ run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
+< 128
+< 128
+~ bv-widening: true
+
++ run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
+~ Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
+
+> set bv-widening on
++ run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
+~ bv-widening: true
+
+> sat ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
+= T
+
+> set bv-widening on
+> sat ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
+= F
+
+> set bv-widening on
+> sat ex x ((bv[8]) (x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])
+= T
+
+> set bv-widening on
++ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
+< 200
+< 100
+~ o1[0] := { 200 }
+
++ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
+< 200
+< 100
+~ o1[0] := { 44 }
+
+> set bv-widening on
++ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
+< 16
+< 16
+~ o1[0] := { 200 }
+
++ run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
+< 16
+< 16
+~ o1[0] := 0
+
+> set bv-widening on
+> sat ex x x:bv[64] << {18446744073709551615}:bv[64] != 0
+= T
+
+> sat ex x x:bv[64] << {18446744073709551615}:bv[64] != 0
+= F
+
+> set bv-widening on
++ sat ex x x:bv[40000] * x = {1}:bv[40000]
+~ required width exceeds
+
+> valid all x all y ((x:bv[64]*y:bv[64])/y = x || y = {0}:bv[64])
+= F
+
+[Functions and predicates]
+
+> union(x, y, z) : sbf := x | y | z
++ n union(a, b, a)
+= a:sbf|b
+
+> intersection(x, y, z) :sbf := x & y & z
++ n intersection(a, b, a)
+= a:sbf b
+
+> bf(a, b, x) : tau := ax | bx'
++ n bf(1, 0, y)
+= y
+
+> bottom(x) := x = 0
++ n bottom(y)
+= y = 0
+
+> not_atom(x : tau) := ex y y < x && y != 0
++ valid not_atom(1)
+= T
+
+> chain(x,y,z) := x < y && y < z
++ n chain(a,b,c)
+= b'a = 0 && c'b = 0 && a != b && b != c
+
+> peq(a:sbf, b:sbf) := a = b
+> n peq(x:sbf, 1)
+= x:sbf = 1
+
+> peq(a:sbf, b:sbf) := a = b
+> n peq(x:sbf, 1:bv[4])
+~ disagrees with the argument types of its definition
+
+> rd_z(x) := x = 0
++ sat { rd_z(x) := x = 1. rd_z(1) }:tau != 0
+= T
+
+> p(0) := F
+~ which is not a variable: a definition takes only variables as its arguments
+
+> p({x}:sbf) := T
+~ which is not a variable: a definition takes only variables as its arguments
+
++ f({1}:bv[8]) := {1}:bv[8]
+~ which is not a variable: a definition takes only variables as its arguments
+
+> p(o1[0]) := T
+~ which is not a variable: a definition takes only variables as its arguments
+
+> p(x') := T
+~ which is not a variable: a definition takes only variables as its arguments
+
+> h(x, x) := T
++ h(x, y) := F
+> valid h(0, 0)
+= T
+
+> h(x, x) := T
++ h(x, y) := F
+> valid h(0, 1)
+= F
+
+> h(x, x) := T
++ h(x, y) := F
+> n h(a, b)
+~ which definition rule applies to this call depends on the values of its arguments
+
+> h(x, x) := T
++ h(x, y) := F
+> q(x) := h(x, 0)
+> n q(z)
+~ which definition rule applies to this call depends on the values of its arguments
+
+> n q(x)
+= q(x)
+
+> realizable G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))
+~ unresolved function or predicate symbol: no definition applies to it
+~ q(o1[t]:bv[8])
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
++ n rotate[1](a,b,c)
+= a:sbf|bc
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
+> n rotate(x,y,z):sbf
+= 0:sbf
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
+> n rotate(x,y,z)
+~ the call disagrees with the argument types of its definition
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
++ n (rotate(0,0,1):sbf fallback first) = 1
+= T
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
++ n (rotate(0,0,1):sbf fallback last) = 0
+= T
+
+> rotate[0](x,y,z) : sbf := x & y | z
+> rotate[n](x,y,z) : sbf := rotate[n-1](y,z,x)
+> n rotate(x,y,z):sbf fallback first = 0
+~ the fallback of the fixed point call does not have the type of the call
+
+> f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0
+> f[n](w,x,y,z) := f[n-1](x,y,z,w)
+> h[0](w,x,y,z) := f[0](w,x,y,z)
+> h[n](w,x,y,z) := h[n-1](w,x,y,z) && f[n](w,x,y,z)
+> n h[3](w,x,y,z)
+= y{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau z != 0 && w{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau x != 0
+
+> f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0
+> f[n](w,x,y,z) := f[n-1](x,y,z,w)
+> h[0](w,x,y,z) := f[0](w,x,y,z)
+> h[n](w,x,y,z) := h[n-1](w,x,y,z) && f[n](w,x,y,z)
+> normalize h(x,y,z,w)
+= y{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau z != 0 && w{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau x != 0
+
+> f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0
+> f[n](w,x,y,z) := f[n-1](x,y,z,w)
+> h[0](w,x,y,z) := f[0](w,x,y,z)
+> h[n](w,x,y,z) := h[n-1](w,x,y,z) && f[n](w,x,y,z)
+> normalize h(x,y,z,w) fallback last
+= y{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau z != 0 && w{ always o1[t]:tau = 0 }:tau != 0 && { always o1[t]:tau = 0 }:tau x != 0
+
+> g[0,0](x) := g[0,1](x)
+> n g[0,0](x)
+~ a recurrence relation depends on a future state
+
+> f(x) := r[n](x)
+~ Definition cannot use the relative offset: its head declares no offset to bind it
+
+> f[0](x) := F
+> f[n](x) := g[2](x)
+> n f[1](x)
+~ a recurrence relation depends on a future state
+
+> f[n](x) := f[0](x)
+> n f[1](x)
+~ a relative recurrence rule reads its own fixed index
+
+> g[0, 0](Y) := Y = 0
+> g[n, 0](Y) := g[n-1, 0](Y)
+> normalize g(Y)
+= Y = 0
+
++ f[n](x) := g[n](x)
++ g[n](x) := f[n](x)
+> n f[1](x)
+~ definition expansion oscillates without reaching a normal form
+
+> f[0](x) := T
+> f[1](x) := F
+> f[n](x) := f[n-1](x) || !f[n-2](x)
+> n f(x)
+= T
+
+> f[0](x) := T
+> f[n](x) := f[n-1](x) || u[n](x)
+> n f(x)
+= T
+
+> g[0,m](Y) := Y = 0
+> g[n,m](Y) := !g[m,n-1](Y)
+> f[n](Y) := g[n,n](Y)
+> normalize f(Y)
+= Y = 0
+
+[Known recurrence relation limitations]
+
+> g[n](x):sbf := g[n-1](x)
+> f[0](x):sbf := 0
+> f[n](x):sbf := g[n](0) & g[n](1)'
+> normalize f(y:sbf)
+= g[0](0)g[0](1)'
+
++ sat G(o1[1073741824] = 0)
+~ numeric literal is out of range
+
+[Constants]
+
+> n x:bv = 0
+~ Incomplete type :bv in x:bv = 0. The type needs a parameter.
+
++ n x:bv[0] = 0
+~ a bitvector width is a number from 1 to 65535
+
++ n x:bv[65536] = 0
+~ a bitvector width is a number from 1 to 65535
+
++ n x:sbf[8] = 0
+~ has a type of functions, sbf[8], but no ex or all binds it
+
++ n x:qlt[8] = 0
+~ The parameter is not one the type takes.
+
+> n { (x & y | z) } : sbf
+= { x y | z }:sbf
+
++ sat G(o1[-1] = 0)
+~ is before step 0, which no run plays
+
++ sat G(sensor[t] = 0)
+~ undefined I/O stream sensor: declare its direction first
+
+> n {0x1f}:bv[8]
+= { 31 }:bv[8]
+
+> n {0b00011111}:bv[8]
+= { 31 }:bv[8]
+
+> n {256}:bv[8]
+~ the value does not fit in the width (width=8)
+
+> n { #x1f } : bv[8]
+= { 31 }:bv[8]
+
++ n x:bv[8] = { #b00011111 } : bv[8]
+~ x = { 31 }:bv[8]
+
++ n x:qlt = { 0.45 }:qlt
+~ 9/20
+
++ n x:qlt = { 2e-3 }:qlt
+~ 1/500
+
++ valid { [1/2,+inf) }:qint = { [0.5,+inf) }:qint
+= T
+
+[Streams]
+
+> sat G(o1[t] = o1[t-1*])
+= T
+
++ valid (G(o1[t] = o1[t-1*])) <-> (G([t < 1] || o1[t] = o1[t-1]))
+= T
+
++ sat G(o1[t] = o1[t-1])
+~ is a read before step 0
+
++ sat G(o1[t] = o1[t*])
+~ Syntax Error
+
++ sat G(x1[t] = 0)
+~ undefined I/O stream x1
+
++ sat G(O1[t] = 0)
+~ undefined I/O stream O1
+
++ sat G(q1[t] = 0)
+~ undefined I/O stream q1
+
+> o.a : sbf := out console
+~ an io stream definition takes a plain stream name
+
+> o1 : tau := out console
+~ [1] o1:tau := out console.
+
+> o2 : tau := out file("log.tau")
+~ [1] o2:tau := out file("log.tau").
+
+[Variables and uninterpreted constants]
+
+> n Gx = 0
+= x = 0
+
+> n G1 = 0
+= F
+
++ set charvar off
+> n Goo = 0
+= oo = 0
+
+> n x & G1 = 0
+= (G1)x = 0
+
+> sat x:sbf = 0
+~ x is a free variable: quantify it
+
+> sat ex x x:sbf = 0
+= T
+
+> valid all x x:sbf = 0
+= F
+
+> sat always o1[t]:sbf = <:x>
+= T
+
+> sat always (ex x o1[t]:sbf = x)
+= T
+
+> sat ex x:bv[2] always o1[t]:bv[2] = x
+= T
+
+> sat ex x:sbf always o1[t]:sbf = x
+~ the formula must be scoped by a temporal quantifier
+
+[Uninterpreted constants]
+
+> sat <y:sbf> = {1}:bv[8]
+= T
+
+> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
+= F
+
+> sat <:c>:sbf = 0
++ sat <:c>:bv[1] = 0 && <:c> = 1
+~ 1: T
+~ 2: F
+
+> sat { <:c>:sbf != 0 }:tau = 0
+= T
+
+> sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0
+= F
+
+> sat <:c>:tau = { <:c>:tau = 0 }:tau
+= F
+
++ sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 && <:c>:qlt = {2}:qlt
+= T
+
++ sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 && <:c>:qlt = {1}:qlt
+= F
+
++ sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = {a}:sbf
+= F
+
++ run 2 steps o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
+~ too open
+
++ run 2 steps G(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)
+~ <:c>:sbf := 0
+~ o1[1] :=
+
++ valid (T U (<:c>:qlt = {2}:qlt)) <-> <:c>:qlt = {2}:qlt
+= T
+
+> realizable (G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)
+= F
+
++ run 1 steps (G o1[t]:sbf = 0) && { <:c>:bv[8] != {0}:bv[8] }:tau != 0
+~ <:c>:bv[8] := { 1 }:bv[8]
+
++ run 1 steps (G o1[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != {a}:sbf
+~ <:c>:sbf := { a' }:sbf
+
++ run 1 steps (G o1[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != 1
+~ <:c>:sbf := { x1' }:sbf
+
+[Available types]
+
+> p(x : sbf) := x = 0
+> n p(a)
+~ disagrees with the argument types of its definition
+
+> p(x : sbf) := x = 0
+> n p(a:sbf)
+= a:sbf = 0
+
+> p(x : sbf) := x = 0
+> n p(a) && a = {x}:sbf
+= F
+
++ g[0](x, y) : sbf := x & y
++ g[n](x, y) : sbf := g[n-1](y, x)
+> n g[1](a, b)
+= a:sbf b
+
++ valid { always i1[t]:bv[1] = 0 }:tau' = 1
+= T
+
+[qlt — ω-categorical dense linear order]
+
+> n x:qlt < 1/2
+~ only 0 and 1 are written bare
+
+> n {[0,1)}:qlt = x:qlt
+~ A qlt constant holds one rational
+
++ n {top}:qlt = x:qlt
+~ A qlt constant holds one rational
+
+> n {[0,1)}:qlt = x:qlt
+~ A qlt
+
++ valid {0.45}:qlt = {9/20}:qlt
+= T
+
++ valid {2e-3}:qlt = {1/500}:qlt
+= T
+
++ valid {123456789012345678901234567890}:qlt < {123456789012345678901234567891}:qlt
+= T
+
++ n {1e10001}:qlt = 0
+~ Unable to parse { 1e10001 } as a constant of type qlt
+
+> n x:qlt & y = {0}:qlt
+~ The type :qlt is not a Boolean algebra
+
+> valid all x:qlt (x > {1}:qlt || x <= {1}:qlt)
+= T
+
+> valid ex x:qlt all y:qlt (y <= x)
+= F
+
+> valid all x:qlt ex y:qlt (x < y)
+= T
+
+> valid ex x:qlt (x = {3}:qlt && x = {5}:qlt)
+= F
+
+> valid all x:qlt (({0}:qlt < x && x < {1}:qlt) -> x < {1}:qlt)
+= T
+
++ n ex x (a:qlt < x && x < b)
+= a:qlt < b
+
+> n ex x:qlt (x > y:qlt && x <= {1}:qlt)
+= y < { 1 }:qlt
+
+> solve x:qlt <= {0}:qlt || x >= {1}:qlt
+~ x := { 2 }:qlt
+
+> solve x:qlt = {0}:qlt && x = {1}:qlt
+~ no solution
+
+> solve x:qlt > {9223372036854775807}:qlt
+~ x := { 9223372036854775808 }:qlt
+
+> solve --min ({7/4}:qlt <= x:qlt)
+~ x := { 7/4 }:qlt
+
+> solve --min (x:qlt < {-2}:qlt)
+~ Solutions exist, but there is no least solution
+
+> solve --min ((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))
+~ x := { 0 }:qlt
+~ y := { 1 }:qlt
+
++ solve --min ((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))
+~ x := { 1 }:qlt
+~ y := { 0 }:qlt
+
+> solve --min ({0}:qlt < x:qlt && x <= {1}:qlt && {0}:qlt <= y:qlt && y <= {1}:qlt)
+~ x has no least value
+
+> solve --min (x:qlt <= x)
+~ nothing bounds the variable, so the solutions have no least point
+
+> solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)
+~ x := { 3 }:qlt
+~ <:c>:qlt := { 3 }:qlt
+
+> solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)
+~ <:c> has no least value
+
+> solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))
+~ x := { 0 }:qlt
+~ b := { 0 }:sbf
+
+> solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)
+~ Solutions exist, but there is no greatest solution
+
++ solve --max (x:bv[4] + y:bv[4] = {5}:bv[4])
+~ x := { 15 }:bv[4]
+~ y := { 6 }:bv[4]
+
+> solve --max ((bv[8]) x:bv[4] = y:bv[8])
+~ y := { 15 }:bv[8]
+~ x := { 15 }:bv[4]
+
+> solve --max (b:sbf = b)
+~ b := { 1 }:sbf
+
+> solve b:sbf = b
+~ solution: { }
+
++ run 1 steps always o1[t]:qlt != o2[t]:qlt
+~ o1[0] := 1
+~ o2[0] := 0
+
++ run 1 steps always i1[t]:qlt < {1}:qlt
+~ Tau specification is unsat
+
+> sat {c}:qlt < {0}:qlt
+= T
+
+> valid {c}:qlt < {0}:qlt
+= F
+
+> solve x:qlt > {c}:qlt
+~ x := { 1 }:qlt
+~ <:c>:qlt := { 0 }:qlt
+
+> solve x:qlt = {c}:qlt && x != <:c>:qlt
+~ no solution
+
+> n {c}:qlt = {c}:qlt
+= T
+
+> n ex x:qlt (x = {c}:qlt)
+= T
+
+> n {c}:qlt != {0}:qlt
+= <:c>:qlt != { 0 }:qlt
+
+> n {c}:qlt = {d}:qlt
+= <:c>:qlt = <:d>:qlt
+
+> n ex x:qlt (x > y:qlt && x < {c}:qlt)
+= y < <:c>:qlt
+
+> n {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt
+= T
+
+> n {c}:qlt < {d}:qlt
+= <:c>:qlt < <:d>:qlt
+
++ run 1 steps G (o1[t]:qlt = i1[t]:qlt && <:c>:qlt = {3}:qlt)
+< c
+~ o1[0] := 3
+
++ valid {[0,1/2) | [1,2)}:qint = {[0,0.5) | [1,2)}:qint
+= T
+
++ n {[0,1)}:qint | {[1,2)}:qint
+= { [0, 2) }:qint
+
++ n {5}:qint
+~ qint has no points
+
++ n {1}:qint
+= 1:qint
+
++ n {[-infinity,0)}:qint
+= { [-inf, 0) }:qint
+
++ valid {1 <= x[0]}:hsb = {x[0] < 1}:hsb'
+= T
+
++ n {x[0] <= 1}:hsb
+~ only the open set exists, `x[0] - 1 < 0`
+
++ n {1 < x[0]}:hsb
+~ only the closed set exists, `-x[0] + 1 <= 0`
+
++ n {x[1] <= x[0]}:hsb
+= { -x[0] + x[1] <= 0 }:hsb
+
++ n {x[0]*0.5 + 0.7 < 0}:hsb
+= { x[0] + 1.4 < 0 }:hsb
+
++ n {0.5*x[0] + -0.3*x[1] + 0.7 < 0}:hsb
+= { 5/3*x[0] - x[1] + 7/3 < 0 }:hsb
+
++ n {2*x[0] < x[1] - 1}:hsb
+= { 2*x[0] - x[1] + 1 < 0 }:hsb
+
++ n {(x[0] < 0 & x[1] < 0)}:hsb
+= { (x[1] < 0 & x[0] < 0) }:hsb
+
++ n {((x[0] < 0 & x[1] < 0) | ~(x[2] < 0))}:hsb
+= { (-x[2] <= 0 | ((x[2] < 0 & x[1] < 0) & x[0] < 0)) }:hsb
+
++ n {x[0] + x[1] < x[1] + 3}:hsb
+= { x[0] - 3 < 0 }:hsb
+
++ n {x[0] < x[0]}:hsb
+~ an hsb half-space needs a variable with a nonzero coefficient
+
++ n {1 < 2}:hsb
+~ an hsb half-space needs a variable with a nonzero coefficient
+
++ n {top}:hsb
+= 1:hsb
+
++ n {bot}:hsb
+= 0:hsb
+
+[nlang — Natural Language Boolean Algebra (experimental)]
+
+> get nlang-api-key
+~ nlang-api-key: unset
+
+> n {nothing}:nlang = 0
+~ T
+
+> n {mammals}:nlang = {mammals}:nlang
+~ T
+
++ n { X | (Y & Z) }:sbf
+= { X | Y Z }:sbf
+
++ n {mammals}:nlang = {birds}:nlang
+~ nlang is defunct
+~ the nlang oracle has no API key
+
+[Examples]
+
++ set print-types on
+> n x = y && y = z:sbf
+= y:sbf = z:sbf && x:sbf = z:sbf
+
++ set print-types on
+> n all x:bv[16] x = y
+= F
+
+> n all x x = y
+= F
+
+> n (all x x = y) && x = y:sbf
+~ Incompatible type information in y
+
+> n x = y:sbf && (all x x = y)
+= F
+
+> n all x (all x x = 1:sbf)
+= F
+
+> sat ex x:bv[1] (x = 1 && !(all x (x = 0 || x = 1)))
+= T
+
++ sat ex z:bv[1] (z = 1 && !(all x (x = 0 || x = 1)))
+= T
+
+> sat ex x x = 1 : bv[8]
+= T
+
++ sat ex x x:bv[8] = {1}:bv[16]
+~ Incompatible type information in x
+
+[Aliases]
+
+> type byte = bv[8]
++ valid all x:byte x = x:bv[8]
+= T
+
+> type byte = bv[8]
+> type Point = {a: sbf, b: sbf}
+> type Tagged = {tag: byte}
+> type Line of (Tagged) is {p: Point, q: Point}
+> sat ex l:Line (l.tag = 0 && l.p.a = 0)
+= T
+
+> type byte = bv[8]
+> type Point = {a: sbf, b: sbf}
+> type Tagged = {tag: byte}
+> type Line of (Tagged) is {p: Point, q: Point}
++ n x:Line = 0
+= x.q.a:sbf = 0 && x.tag:bv[8] = 0 && x.p.a:sbf = 0 && x.q.b:sbf = 0 && x.p.b:sbf = 0
+
+> type sbf = bv[8]
+~ a type cannot be declared with the name of a base type
+
+[Tuples]
+
+> type Point = {a: sbf, b: sbf}
+> n x:Point = y:Point
+= x.b:sbf = y.b:sbf && x.a:sbf = y.a:sbf
+
+> type Point = {a: sbf, b: sbf}
+> n (x != 0) && (ex y (x:Point = 0))
+= F
+
+> type Point = {a: sbf, b: sbf}
+> n x:Point = 0 && x:sbf = 0
+~ conflicting type annotations for a variable
+
+> type Point = {a: sbf, b: sbf}
+> type L = {b: Point}
+> sat ex x:L (x.b:Point = 0)
+= T
+
+> type Point = {a: sbf, b: sbf}
+> sat ex x:Point (x.a:qlt = 0)
+~ the annotation of a member differs from its declared type
+
+> type Point = {a: sbf, b: sbf}
++ n <:c>:Point = 0
+= <:c>.a:sbf = 0 && <:c>.b:sbf = 0
+
+> type Point = {a: sbf, b: sbf}
++ solve x:Point = 1
+~ x.b := { 1 }:sbf
+~ x.a := { 1 }:sbf
+
+> type Point = {a: sbf, b: sbf}
+> i : Point := in console
+> o : Point := out console
++ run 2 steps always o[t] = i[t]
+< { a: "1", b: "0" }
+< { "a": "x", "b": "0" }
+~ o[0] := { a: "1", b: "0" }
+
+> type K = {a:bv[1]}
+> n x:K != 0
+= x.a:bv[1] = 1
+
+> type K = {a:bv[1]}
++ n (x.a:bv[1] != 0)
+= x.a:bv[1] = 1
+
+> type K = {a:bv[1]}
++ n x.a:bv[1] != 0
+= x.a:bv[1] = 1
+
+[Inheritance]
+
++ type Tagged = {tag: bv[8]}
+> type E of (Tagged) = bv[8]
+~ a type with parents must be declared with a tuple body
+
+[Errors and re-declaration]
+
+> i:K := in console
+~ unknown type in stream declaration
+
++ f(x:K) := x = 0
+~ no type declaration names it: declare it first
+
++ defs 5
+~ Definition does not exist
+
+> type Byte = bv[8]
++ n x:Byte[16] = 0
+~ a declared type takes no parameter
+
+> type Byte = bv[8]
+> type W = Byte[16]
+~ a declared type takes no parameter
+
++ type Dup = bv[8]
++ type Dup = sbf
+~ redeclared, replacing the earlier definition
+
++ type D = {a: sbf, a: sbf}
+~ duplicate member in type
+
+[Constant time constraints]
+
+> sat always ([t <= 3] && o1[t] = 0)
+= F
+
++ run 5 steps always (([t < 3] -> o1[t] = 0) && ([t >= 3] -> o1[t] = 1))
+~ o1[2] := F
+~ o1[3] := T
+
++ run 5 steps (o1[t] = 0) until (o1[t] = 1 && [t = 3])
+~ o1[2] := F
+~ o1[3] := T
+
+> sat (always ([t = 0] -> o1[t] = 0)) && (sometimes always o1[t] = 1)
+= T
+
++ sat always ([3 >= t] && o1[t] = 0)
+= F
+
++ sat o1[0] = 1 && always o1[t] = o1[t-1]
+~ is a read before step 0
+
++ sat G (o1[t]:tau = i1[t-1]:tau)
+~ is a read before step 0
+
++ sat ex x x = 0
+= T
+
++ qelim ex x (x & y = x && x != 0)
+= y != 0
+
++ subst x & y [x / 1]
+= y
+
++ dnf (x = 0 || y = 0) && z = 0
+= x = 0 && z = 0 || z = 0 && y = 0
+
++ solve x & y = 0 && x != 0
+~ y := { F }:tau
+~ x := { T }:tau
+
++ sat ex x ({1/4}:qlt <= x <= {3/4}:qlt)
+= T
+
++ f(x, y) := x & y'
++ sat always o1[t] = f(i1[t], i2[t])
+= T
+
++ sat ex x (x = {X}:sbf)
+= T
+
++ f(x) := x | x'
++ valid all y f(y) = 1
+= T
+
++ qelim ex x (x & y = x)
+= T
+
++ subst a = 0 && b = 0 [a / c | d]
+= c|d = 0 && b = 0
+
++ nnf !(a = 0 && b = 0 -> c = 0)
+= a = 0 && b = 0 && c != 0
+
++ sat always (i1[t] = 1 -> sometimes o1[t] = 1)
+= T
+
++ valid ex x:qlt x > 1
+= T
+
++ s x & y [y / 1]
+= x
+
+> unrealizable_core always o1[t] = 1
+~ realizable
+
++ unrealizable_core always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && o1[t]:bv[1] = 0)
+~ always o1[t]:bv[1] = 1 always o1[t]:bv[1] = 0
+
++ unrealizable_core (always o1[t]:bv[1] = 1) && o1[0]:bv[1] = 0
+~ always o1[t]:bv[1] = 1 o1[0]:bv[1] = 0
+
+[Reads before step 0 and the explicit command]
+
+> sat always ([t > 0] -> sometimes o1[t-1] = 0)
+= T
+
++ sat G ([s > 0] -> o1[t-1] = 0)
+= T
+
++ G(x) := x = 0
+~ is reserved for a temporal operator
+
+> sat G H ([t > 0] -> o1[t-1] = 0)
+= T
+
+> explicit G o1[t-1] = 0
+~ always o1[t] = 0.
+
+> explicit G o1[t-1] = 0
+~ always o1[t] = 0.
+
+> explicit (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
+~ always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1]).
+
+> explicit p(x) := o1[t-1] = x
+> G o2[t-1] = 0
+~ p(x) := (o1[t-1] = x). always o2[t] = 0.
+
++ p(x) := x = 0
++ explicit G p(o1[t-1])
+~ not rewritten
+
+> sat { o1[t-1] = 0 }:tau != 0
+= T
+
+> sat { G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t = 0] && o1[t] = 1) }:tau != 0
+= F
+
++ sat G H (o1[t-1] = 0)
+~ is a read before step 0
+
+[Pointwise revision details]
+
+> realizable { always o2[t] = 1 && i1[-1] = 1 }:tau
+= T
+
++ sat -(G o1[t-1]:bv[1] = 0)
+= T
+
++ sat (G o1[t-1]:bv[1] = 0) &&& (o2[0]:bv[1] = 1)
+= T
+
++ sat -(G ([t > 0] -> o1[t-1]:bv[1] = 0)) &&& (o1[0]:bv[1] = 0)
+= T
+
++ sat ex f:bf[1]<sbf[1]> f(0) = {x1}
+= T
+
++ sat ex f:bf[1]<sbf[1]> f(0) = {x1}:sbf
+= T
+
++ sat ex f:bf[1]<sbf[1]> f(0) = {x2}:sbf
+= F
+
++ sat x:sbf[8] = 0
+~ has a type of functions, sbf[8], but no ex or all binds it
+
++ n x:qlt[8] = 0
+~ The parameter is not one the type takes
+
++ set output-prefer "o1=1"
++ run 2 steps always (o1[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+~ o1[0] := 1
+~ o1[1] := 1
+
+[Reserved symbols]
+
++ Ok(x) := x = 0
+> n Ok(1)
+= F
+
++ alwaysOn(x) := x = 0
++ n alwaysOn(1)
+= F
+
++ min(x, y) := x
+~ [1] min(x, y) := x.
+
++ neg(x) := x
+~ [1] neg(x) := x.
+
++ sat G(o__warmup[t] = 0)
+~ Stream name uses a reserved internal prefix
+
++ T(x) := x = 0
++ n T(1)
+= F
+
++ type T = sbf
++ n x:T = 0
+= x:sbf = 0
+
++ sat o1[-1] = 0
+~ is before step 0, which no run plays
+
++ sat { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau != 0
+= T
+
+[Basic REPL commands]
+
+> test(n) := (n=0) -> 1
++ = n
+~ test(n) := (n = 0 -> 1 = n).
+
+> f(x) := x
+> g(y) := y
+> defs
+~ [2] g(y) := y.
+
+> sat x = 0.q
+~ ends no command
+
+> sat f(x:P) := x.a = x.b
+> f(y:P)
+~ declare it first, in a command of its own
+
++ type P = {a:sbf, b:sbf}
+> sat f(x:P) := x.a = x.b
+> f(y:P)
+~ y is a free variable
+
+> solve x:bv[8] = 1
+~ x := { 255 }:bv[8]
+
++ sat max({200}:bv[8], {100}:bv[8]) = {200}:bv[8]
+= T
+
++ valid all x:bv[4] all y:bv[8] ((bv) x:bv[4] = y:bv[8] <-> (bv[8]) x:bv[4] = y)
+= T
+
+> normalize x:bv[3] = 1
+> normalize x:bv[8] = 1
+= x:bv[8] = 1
+
+[Memory related commands]
+
+> help nonexistent
+~ stored as a formula or term, not run as the command `help`
+
++ mnf x | y
+= x|y
+
++ cnf x | y & z
+= (x|y)&(x|z)
+
++ nnf (x | y)'
+= x'y'
+
++ dnf (x | y) & z
+= xz|zy
+
+[Expression manipulation]
+
+> s x & y [x / y, y / x]
+= yx
+
++ s x & y [x / y, x / z]
+~ Duplicate match pattern in substitution
+
+> s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]
+~ Substitution rejected: the result is not well-typed
+
+> whatis x:sbf & y
+= x:sbf y
+
++ set ltl-synth-algo "lar.old"
+~ ltl-synth-algo: lar.old
+
+> set ltl-synth-algo lar.old
+~ ltl-synth-algo: lar.old
+
+> set quit true
+~ this option is read only when tau starts
+
++ get quit
+~ quit: false
+
++ enable time-limit
+~ This option takes a count, not a flag
+
++ set nosuch 3
+~ Unknown option
+
++ set time-limit 99999999999999999999999999
+~ The option does not take the value
+
++ set ltl-fixed-step-split-max-bits 17
+~ the value is outside 0..16
+
++ set ltl-max-game-aps 31
+~ the value is outside 0..30
+
++ set bv-defelim-max-atoms 31
+~ the value is outside 0..30
+
++ set qlt-t3-cap 31
+~ the value is outside 0..30
+
+> set bv-max-width 0
++ get bv-max-width
+~ bv-max-width: 65535
+
++ set ba-decision-pins 0
++ get ba-decision-pins
+~ ba-decision-pins: none
+
++ set pwr-semantic on
+~ is deprecated and has no effect
+
++ get
+~ time-limit: 0
+
+> s x:sbf & y:sbf = 0 [x:sbf / z]
+= z:sbf y = 0
+
+> s a + b = c [a / d]
+= d+b = c
+
+> s (a + b = c || x & x = z) [z / w:qlt]
+~ Substitution rejected: the result is not well-typed
+
+> s a | c [a / b] [b / d]
+= d|c
+
+> s a | c [a / b, b / d]
+= b|c
+~ Substitution pattern did not match anything in the input
+
++ s x & y [z / a]
+~ Substitution pattern did not match anything in the input
+
++ i x & y [x & y / a]
+~ Invalid argument
+
+> i x & y [x / y, y / x]
+= yx
+
+[Logical procedures]
+
+> solve --min (x:sbf != 0 && x <= {a}:sbf)
+~ Solutions exist, but no minimum solution was found
+
++ solve --min x = y
+~ put the formula in parentheses to pass an option
+
++ solve --sbf (x = y)
+~ x := { 1 }:sbf
+
++ solve --sbf (x:tau = y)
+~ solve --sbf contradicts x:tau
+
+> lgrs x:sbf != 0
+~ lgrs takes one equation between Boolean terms
+
++ lgrs x:qlt = y:qlt
+~ lgrs solves equations of a Boolean algebra
+
+> solve x:bv[2] = y:bv[2]
+~ x := { 3 }:bv[2]
+
+> lgrs x:bv[2] = y:bv[2]
+~ x := x|y
+
+> solve x:qlt < y:qlt
+~ x := { 0 }:qlt
+
+> sat x:sbf = x
+~ x is a free variable: quantify it
+
++ p(<:c>) := T
+~ cannot be bound as a parameter of a definition
+
++ sat <foo:c>:sbf = 0 && <:c>:sbf = 1
+= T
+
+> lgrs x:sbf = x:sbf
+~ x := x
+
+> lgrs (z:sbf ^ z:sbf) = 1:sbf
+~ no solution
+
+> lgrs x:sbf = 0 && y:sbf = 0
+~ lgrs takes one equation between Boolean terms
+
+[Normal forms]
+
+> onf x x & {1}:bv[2] = 0
+= x{ 1 }:bv[2] = 0
+
++ pnf (ex x x = 0) && (all x x = y)
+= ex b2 all b1 b2 = 0 && b1 = y
+
++ pnf ex x always x = o1[t]
+~ the formula must be scoped by a temporal quantifier
+
+[Specifications in a file]
+
+> flip(x) : sbf := x'
++ realizable (always o1[t]:sbf = flip(i1[t])) && (always (i2[t]:bv[8] > { 100 }:bv[8] ? o2[t]:sbf = 1 : o2[t]:sbf = 0))
+= T
+
+[First specifications]
+
+> i1 : tau := in console
+> o1 : tau := out console
+~ [1] i1:tau := in console.
+~ [2] o1:tau := out console.
+
+> o1 : tau := out file("output.out")
+~ [1] o1:tau := out file("output.out").
+
+> realizable G(o1[t] & i1[t] = 0)
+= T
+
+> realizable G([t > 0] -> (o1[t] & o1[t-1] & i1[t] = 0 || o1[t] = i1[t]))
+= T
+
+> f[0](y) := T
+> f[n](y) := f[n - 1](y)
+> realizable G(o1[t] = 0 && f(i1[t]))
+= T
+
+> g[0](y):sbf := 0
+> g[n](y):sbf := g[n - 1](y)'
++ n g[3](x) = 1
+= T
+
+> g[0](y):sbf := 0
+> g[n](y):sbf := g[n - 1](y)'
++ n g[4](x) = 0
+= T
+
+[Runs of decreasing programs]
+
+> run G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
+< 
+< 
+< q
+~ o1[0] := T
+~ o1[1] := { always o__split1[t]:tau = 0 }:tau'
+~ o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
+
+[A bitvector divided by zero]
+
+> run 3 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] / i2[t]:bv[24] ) ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 1200
+< 3
+< 1200
+< 0
+< 16777215
+< 1
+~ o1[0] := 400
+~ o1[1] := 0
+~ o1[2] := 16777215
+
+[Checked and saturating arithmetic]
+
+> run 2 steps always ( ( ( i1[t]:bv[24] + i2[t]:bv[24] ) >= i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] + i2[t]:bv[24] ) ) || ( ( i1[t]:bv[24] + i2[t]:bv[24] ) <  i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
+< 16777115
+< 100
+< 16777215
+< 100
+~ o1[0] := 16777215
+~ o1[1] := 16777215
+
+> run 2 steps always ( ( i1[t]:bv[24] <= { #x333333 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * { #x000005 }:bv[24] ) ) || ( i1[t]:bv[24] >  { #x333333 }:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) )
+< 3355443
+< 3355444
+~ o1[0] := 16777215
+~ o1[1] := 16777215
+
+> run 3 steps always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) =  i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) ) || ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) != i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 4096
+< 4095
+< 4096
+< 4096
+< 7
+< 0
+~ o1[0] := 16773120
+~ o1[1] := 16777215
+~ o1[2] := 0
+
+> run 2 steps always ( ( i1[t]:bv[24] >= i2[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] - i2[t]:bv[24] ) ) || ( i1[t]:bv[24] <  i2[t]:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) )
+< 100
+< 1000
+< 1000
+< 100
+~ o1[0] := 0
+~ o1[1] := 900
+
+> run 2 steps always o1[t]:bv[24] = ( i1[t]:bv[24] + min(i2[t]:bv[24], i1[t]:bv[24]') )
+< 16777115
+< 100
+< 16777215
+< 100
+~ o1[0] := 16777215
+~ o1[1] := 16777215
+
+> run 2 steps always o1[t]:bv[24] = ( i1[t]:bv[24] - min(i1[t]:bv[24], i2[t]:bv[24]) )
+< 100
+< 1000
+< 1000
+< 100
+~ o1[0] := 0
+~ o1[1] := 900
+
+> run 2 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])
+< 100
+< 100
+< -100
+< -100
+~ o1[0] := 127
+~ o1[1] := -128
+
+[Exact arithmetic with bv-widening]
+
+> run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := 128
+~ o1[2] := 48
+
++ set bv-widening on
+> run 3 steps always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8]
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := 128
+~ o1[2] := 48
+
+> run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
+< 16
+< 200
+< 3
+~ o1[0] := 0
+~ o1[1] := 128
+~ o1[2] := 48
+
++ set bv-widening on
+> run 3 steps always ( ( i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] ) || ( i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) )
+< 16
+< 200
+< 3
+~ o1[0] := 200
+~ o1[1] := 200
+~ o1[2] := 48
+
+> run 2 steps always u[t] = i1[t]
+< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
+< T
+~ u[0] := always o1[t]:bv[8] = 0
+~ o1[1] := 0
+
++ set bv-widening on
+> run 2 steps always u[t] = i1[t]
+< always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])
+< T
+~ u[0] := always o1[t]:bv[8] = { 200 }:bv[8]
+~ o1[1] := 200
+
+> run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
+~ Tau specification is unsat
+
++ set bv-widening on
+> run 2 steps always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8])
+< 128
+< 255
+~ o1[0] := { 1 }
+~ o1[1] := { 1 }
+
+> run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
+~ o1[0] := 240
+
++ set bv-widening on
+> run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
+~ Tau specification is unsat
+
++ set bv-widening on
+> run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
+< 200
+< 100
+~ o1[0] := 200
+
+> run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] + i2[t]:bv[8], { 200 }:bv[8] )
+< 200
+< 100
+~ o1[0] := 44
+
++ set bv-widening on
+> run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
+< 16
+< 16
+~ o1[0] := 200
+
+> run 1 steps always o1[t]:bv[8] = min( i1[t]:bv[8] * i2[t]:bv[8], { 200 }:bv[8] )
+< 16
+< 16
+~ o1[0] := 0
+
+[Time constraints]
+
+> run 5 steps always (([t < 3] -> o1[t] = 0) && ([t >= 3] -> o1[t] = 1))
+~ o1[2] := F
+~ o1[3] := T
+~ o1[4] := T
+
+[Pointwise revision: a minimal example]
+
+> run always u[t] = i1[t]
+< always o1[t] = 1
+< always (o2[t] = 0 && o2[t] = 1)
+< always o1[t] = 0
+< q
+~ u[0] := always o1[t]:tau = 1
+~ Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 1)
+~ o1[1] := T
+~ u[1] := F
+~ (Warning) An update rule was provided on input stream i1 but the update stream u solved to 0; the rule was not applied
+~ o1[2] := T
+~ u[2] := always o1[t]:tau = 0
+~ Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
+
+[Which inputs a run asks for, and in what order]
+
++ zed : bv[4] := in console
++ abe : bv[4] := in console
++ run 1 steps always o1[t]:bv[4] = zed[t] - abe[t]
+< 2
+< 9
+~ abe[0] : bv[4] := 2
+~ zed[0] : bv[4] := 9
+~ o1[0] := 7
+
++ run 2 steps always (o1[t]:bv[4] = i1[t]:bv[4] && ([t > 0] -> o2[t]:bv[4] = i2[t]:bv[4]))
+< 5
+< 6
+< 7
+~ i1[0] : bv[4] := 5
+~ o1[0] := 5
+~ i1[1] : bv[4] := 6
+~ i2[1] : bv[4] := 7
+~ o2[1] := 7
+
++ run 1 steps always (o1[t]:bv[4] = i10[t]:bv[4] && o2[t]:bv[4] = i9[t]:bv[4])
+< 2
+< 3
+~ i10[0] : bv[4] := 2
+~ i9[0] : bv[4] := 3
+~ o2[0] := 3
+
+[Blocks that are not typed]
+
+- i1 : tau := in file("input.in") | reads a file
+- sensor : bv[8] := in file("samples.in") | reads a file
+- (G local_spec1) && (F local_spec2) | a shape, not a formula
+- !, F, G, O, H | the order of precedence
+- all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ) | says what the program knows at a step; streams cannot be bound
+- (x & y | (z ^ 0)) | a term as the grammar writes it
+- solution: { | the answer of the command before it
+- (bv[8]) x:bv[4] = { #x0f } : bv[8] | a formula with a free variable
+- x / 0 | a table of values, typed under "Bitvectors"
+- overflow: the divisor is 0, where the quotient is the maximum of its type, and whether a run of the specification reaches it could not be decided: bitvector time limit reached (bv-solve-timeout, 1 s) (value=...) | comes only from a time limit
+- modular | the runs before it, typed under "Exact arithmetic with bv-widening"
+- (bv[8]) i1[t]:bv[8]' | a part of a formula
+- bv-widening: required width exceeds the widest bitvector type (limit=65535 width=80000) | the answer of the command before it
+- ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall | the order of precedence
+- name "(" [ term ("," term)* ] ")" [":" type] [ "fallback" fp_fallback ] | a rule of the grammar
+- f(x) : tau := ... | a shape, not a definition
+- p(x : tau) := ... | a shape, not a definition
+- overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it (for example ...); the inputs can force it on every controller (value=i1[t]:bv[24] / i2[t]:bv[24]) | typed under "Overflow warnings", where the message has values for the dots
+- { 1/3 }:qlt | constants, typed in formulas under "Constants"
+- { a: "1", b: "0" } | a value at an input prompt
+- u[0] := always o1[t]:tau = 1 | the answer of the run before it
+- always (u[t] = i1[t] && o1[t] = 1) | the specification that the run before it goes on with
