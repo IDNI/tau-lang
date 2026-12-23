@@ -31,7 +31,7 @@ namespace idni::tau_lang {
 
 struct set_cells {
 	using id = data_bdd::id;
-	enum stage : int { kept, inputs, outputs };
+	enum stage : size_t { kept, inputs, outputs };
 
 	// how many values are known at each stage; they are numbered in the order
 	// they become known, the constants first
@@ -55,7 +55,7 @@ struct set_cells {
 	void layout(uint32_t base) {
 		for (auto& x : at) x.clear();
 		for (stage s : { kept, inputs, outputs }) at[s].resize(cells(s));
-		auto place = [&](auto& self, int s, size_t c) -> void {
+		auto place = [&](auto& self, size_t s, size_t c) -> void {
 			const bool same = s && values[s] == values[s - 1];
 			at[s][c] = same ? at[s - 1][c] : base++;
 			if (s == outputs) return;

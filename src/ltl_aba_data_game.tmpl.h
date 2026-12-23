@@ -2969,11 +2969,11 @@ struct code_regions {
 	// goes to the next step, as the stages of the sets do.
 	bool in_stages() const {
 		using chooser = typename arena::chooser;
-		std::vector<int> known(a.v.size(), -1);
+		std::vector<std::optional<size_t>> known(a.v.size());
 		std::vector<size_t> todo;
-		auto reach = [&](size_t x, int stage) {
-			if (known[x] < 0) known[x] = stage, todo.push_back(x);
-			return known[x] == stage;
+		auto reach = [&](size_t x, size_t stage) {
+			if (!known[x]) known[x] = stage, todo.push_back(x);
+			return *known[x] == stage;
 		};
 		bool ok = reach(a.init, set_cells::kept);
 		for (const auto& l : a.layers)
@@ -2981,7 +2981,7 @@ struct code_regions {
 				ok = ok && reach(y, set_cells::kept);
 		while (ok && !todo.empty()) {
 			const auto& x = a.v[todo.back()];
-			int at = known[todo.back()];
+			size_t at = *known[todo.back()];
 			todo.pop_back();
 			if (x.picks != chooser::none
 				&& ++at != (x.picks == chooser::inputs ? set_cells::inputs
@@ -2992,7 +2992,7 @@ struct code_regions {
 				if (to.size() == 1 && to[0].dst == e.dst && !to[0].shift)
 					continue;
 				if (e.shift && at != set_cells::outputs) return false;
-				ok = ok && reach(e.dst, e.shift ? set_cells::kept : at);
+				ok = ok && reach(e.dst, e.shift ? size_t{ set_cells::kept } : at);
 			}
 		}
 		return ok;
