@@ -1967,14 +1967,14 @@ tref expansion_state(tref fm);
 // apply_rules_until_repeat compares the states it reaches) repeats without
 // end, and so does a call at variable indexes, or those variables less
 // numbers, that is on the path but for those indexes, each variable
-// lowered by a number of its own, or by any numbers where no rule can tell
-// (lowered_key), which sets no @p grows,
+// lowered by a number of its own (lowered_key), which sets no @p grows,
 // and so does a call of a relation that calls itself again whatever its
 // arguments, on the path with any arguments (repeat_key), whose cycle
 // sets @p grows as below. A recursion that unrolls statically
 // lowers a constant index at each call, so no call repeats and it ends,
 // however deep. A safety bound far beyond any nesting of a specification
-// holds the walk, past which a call is left as well.
+// holds the walk, past which a call is left as well. Where no rule can tell
+// two indexes apart, variables lowered by any numbers are one (lowered_key).
 //
 // @p grows is set when a call repeats from below an operator other than a
 // negation, a conjunction or a disjunction in an expansion of its cycle

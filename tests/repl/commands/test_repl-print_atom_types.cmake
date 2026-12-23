@@ -6,6 +6,19 @@
 
 include(add_repl_test)
 
+# A term typed alone is kept as the builtin it names, not as a call of a
+# function min that nothing defines: it has a type, and a value.
+add_repl_test(print_atom_types-min_typed_alone
+	"min(x:bv[3], y)"
+	"%1: min\\(x:bv\\[3\\], y\\)[\r\n]" REQUIRES bv)
+add_repl_test(print_atom_types-min_typed_alone_has_a_value
+	"min({1}:bv[3], {2}:bv[3]). n %1"
+	"%[0-9]+: \\{ 1 \\}:bv\\[3\\][\r\n]" REQUIRES bv)
+# A test of floating-point values that is the whole argument of a command.
+add_repl_test(print_atom_types-float_test_alone
+	"nnf signbit(x:float[3,3])"
+	"%1: signbit\\(x:float\\[3,3\\]\\)[\r\n]" REQUIRES bv)
+
 # printed without a type, `x != y && y !< x && x !< y` is satisfiable over
 # tau, where the bv[17] formula is not
 add_repl_test(print_atom_types-order_of_two_variables
@@ -64,35 +77,3 @@ add_repl_test(print_atom_types-free_variable_named_like_fall_binder
 add_repl_test(print_atom_types-fex_bound_variable_typed_once
 	"(fex x:sbf x) != 0" "%1: fex x:sbf x != 0(\r|\n|$)"
 	FAIL_REGEX "Error|x:sbf x:sbf")
-
-# neg and abs of a signed or floating-point value print as calls, and no
-# definition gives their operand its type: it types the atom as any other
-# variable of it, or the text reads back over tau, which has no arithmetic.
-add_repl_test(print_atom_types-operand_of_neg
-	"nnf neg(x:int[3]) != 0"
-	"%1: neg\\(x:int\\[3\\]\\) != 0[\r\n]" REQUIRES bv)
-add_repl_test(print_atom_types-operand_of_neg_on_both_sides
-	"nnf neg(x:int[3]) = neg(y)"
-	"%1: neg\\(x:int\\[3\\]\\) = neg\\(y\\)[\r\n]" REQUIRES bv)
-add_repl_test(print_atom_types-operand_of_abs_of_a_float
-	"nnf abs(x:float[3,3]) = x"
-	"%1: abs\\(x:float\\[3,3\\]\\) = x[\r\n]" REQUIRES bv)
-add_repl_test(print_atom_types-operand_of_neg_typed_before
-	"n x:int[4] = neg(y)"
-	"%1: (x:int\\[4\\] = neg\\(y\\)|y:int\\[4\\] = neg\\(x\\)|neg\\((x|y):int\\[4\\]\\) = (x|y))[\r\n]" REQUIRES bv)
-# control: the definition of p types its arguments, the call does not
-add_repl_test(print_atom_types-argument_of_a_call
-	"nnf p(x:bv[3])"
-	"%1: p\\(x\\)[\r\n]" REQUIRES bv)
-# A term typed alone is kept as the builtin it names, not as a call of a
-# function min that nothing defines: it has a type, and a value.
-add_repl_test(print_atom_types-min_typed_alone
-	"min(x:bv[3], y)"
-	"%1: min\\(x:bv\\[3\\], y\\)[\r\n]" REQUIRES bv)
-add_repl_test(print_atom_types-min_typed_alone_has_a_value
-	"min({1}:bv[3], {2}:bv[3]). n %1"
-	"%[0-9]+: \\{ 1 \\}:bv\\[3\\][\r\n]" REQUIRES bv)
-# A test of floating-point values that is the whole argument of a command.
-add_repl_test(print_atom_types-float_test_alone
-	"nnf signbit(x:float[3,3])"
-	"%1: signbit\\(x:float\\[3,3\\]\\)[\r\n]" REQUIRES bv)

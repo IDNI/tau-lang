@@ -983,44 +983,6 @@ add_repl_test(definitions-body_calls_a_relation_calling_itself_on_new_arguments
 	"\\[2\\] q\\(x\\)"
 	FAIL_REGEX "Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
 
-# A value read into a tau stream applies the definitions of the session, as
-# the run of the specification does: the input `always rd_z(o1[t])` updates
-# the run as `always o1[t] = 0` does (the control), and o1 is F from the step
-# after it. It was refused as an open formula.
-add_multiline_repl_test(definitions-session_definition_in_tau_input
-	"o1\\[0\\] := T.*o1\\[1\\] := F"
-	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways rd_z(o1[t]).\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
-add_multiline_repl_test(definitions-session_definition_in_tau_input-control
-	"o1\\[0\\] := T.*o1\\[1\\] := F"
-	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways o1[t] = 0.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
-
-# The parameters in the head of a definition print their types (tau needs
-# none): printed without them, `p(a, b, c) := a < b && b < c` reads back as
-# a predicate over tau, which another verdict answers.
-add_repl_test(definitions-head_parameters_print_their_types
-	"p(a:bv[1], b, c) := a < b && b < c. defs"
-	"\\[1\\] p\\(a:bv\\[1\\], b:bv\\[1\\], c:bv\\[1\\]\\) := [(]?a < b && b < c[)]?\\."
-	FAIL_REGEX "p\\(a, b, c\\)|Error" NO_TRACE REQUIRES bv)
-# control: a parameter of type tau prints none
-add_repl_test(definitions-tau_head_parameters_print_no_type
-	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
-	FAIL_REGEX "r\\(a:|Error" NO_TRACE)
-
-# A bare numeral other than 0 and 1 as a call's argument, with no bitvector
-# operand beside it to give its type, is refused with how a constant is
-# written.
-add_repl_test(definitions-bare_numeral_argument_hint
-	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2)"
-	"Unexpected '2'.*hint: only 0 and 1 are written bare: another constant is written in braces with its type, as \\{ 2 \\}:bv\\[8\\]"
-	NO_FAIL_REGEX)
-# Digits inside a name are no numeral: no such hint
-add_repl_test(definitions-digits_in_a_name_no_numeral_hint
-	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
-	"Unexpected '2'"
-	FAIL_REGEX "only 0 and 1 are written bare")
-
 # A definition written in a command stands before the session's one of the
 # same head, whatever the types of the two. It was refused when they differ:
 # both were taken for cases of one recurrence, and a function was typed by the
@@ -1065,3 +1027,41 @@ add_multiline_repl_test(definitions-stored_definition_called_in_a_constant
 	"%1: T[\r\n]"
 	STDIN "c(y:sbf) := y = 0.\\nsat {c(o1[0]:sbf)}:tau = {o1[0]:sbf = 0}:tau.\\nq\\n"
 	FAIL_REGEX "unresolved|closed|Error|%1: F")
+
+# A value read into a tau stream applies the definitions of the session, as
+# the run of the specification does: the input `always rd_z(o1[t])` updates
+# the run as `always o1[t] = 0` does (the control), and o1 is F from the step
+# after it. It was refused as an open formula.
+add_multiline_repl_test(definitions-session_definition_in_tau_input
+	"o1\\[0\\] := T.*o1\\[1\\] := F"
+	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways rd_z(o1[t]).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
+add_multiline_repl_test(definitions-session_definition_in_tau_input-control
+	"o1\\[0\\] := T.*o1\\[1\\] := F"
+	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways o1[t] = 0.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
+
+# The parameters in the head of a definition print their types (tau needs
+# none): printed without them, `p(a, b, c) := a < b && b < c` reads back as
+# a predicate over tau, which another verdict answers.
+add_repl_test(definitions-head_parameters_print_their_types
+	"p(a:bv[1], b, c) := a < b && b < c. defs"
+	"\\[1\\] p\\(a:bv\\[1\\], b:bv\\[1\\], c:bv\\[1\\]\\) := [(]?a < b && b < c[)]?\\."
+	FAIL_REGEX "p\\(a, b, c\\)|Error" NO_TRACE REQUIRES bv)
+# control: a parameter of type tau prints none
+add_repl_test(definitions-tau_head_parameters_print_no_type
+	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
+	FAIL_REGEX "r\\(a:|Error" NO_TRACE)
+
+# A bare numeral other than 0 and 1 as a call's argument, with no bitvector
+# operand beside it to give its type, is refused with how a constant is
+# written.
+add_repl_test(definitions-bare_numeral_argument_hint
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2)"
+	"Unexpected '2'.*hint: only 0 and 1 are written bare: another constant is written in braces with its type, as \\{ 2 \\}:bv\\[8\\]"
+	NO_FAIL_REGEX)
+# Digits inside a name are no numeral: no such hint
+add_repl_test(definitions-digits_in_a_name_no_numeral_hint
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
+	"Unexpected '2'"
+	FAIL_REGEX "only 0 and 1 are written bare")

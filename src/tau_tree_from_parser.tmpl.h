@@ -1181,8 +1181,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		post_order<tau_parser::pnode>(ptr.get()).search(transformer);
 		if (r.has_error()) return r;
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
+		if (spliced) m.insert_or_assign(ptr.get(),
+			unmark_entries(m_ref(ptr.get())));
 		transformed = m_ref(ptr.get());
-		if (spliced) transformed = unmark_entries(transformed);
 		if (options.as_written) *options.as_written = transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
 
