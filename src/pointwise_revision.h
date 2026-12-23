@@ -370,6 +370,23 @@ bool pwr_reads_its_step_only(tref body) {
 template <NodeType node>
 tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
 	using tau = tree<node>;
+	// The time variable of a read of the stream of v at its own step, else of
+	// any relative read. Io variables are compared as whole trees, and one built
+	// with a typed time variable would be another output than the `o1[t]` the
+	// other conjuncts read (delay_part).
+	auto time_of = [&](tref v) {
+		tref any = nullptr;
+		for (tref x : tau::get(body).select_top(is_child<node, tau::io_var>)) {
+			if (is_io_initial<node>(x)) continue;
+			const auto& off = tau::get(io_var_node<node>(x))[1][0];
+			tref tv = off.is(tau::shift) || off.is(tau::fwd_shift)
+				? off.first() : off.get();
+			if (get_var_name<node>(x) == get_var_name<node>(v)) return tv;
+			if (!any) any = tv;
+		}
+		return any ? any : build_variable<node>("t",
+			untyped_type_id<node>());
+	};
 	trefs conjuncts;
 	gather_top_conjuncts<node>(body, conjuncts);
 	bool changed = false;
@@ -385,13 +402,8 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
 		}
 		if (!fixed || last < start_time) continue;
 		subtree_map<node, tref> now;
-		for (tref v : reads) if (get_io_time_point<node>(v) == last) {
-			const size_t type = find_ba_type<node>(v);
-			tref name = build_var_name<node>(get_var_name<node>(v));
-			now.emplace(v, tau::trim(tau::get(v).is_output_variable()
-				? build_out_var_at_t<node>(name, type)
-				: build_in_var_at_t<node>(name, type)));
-		}
+		for (tref v : reads) if (get_io_time_point<node>(v) == last)
+			now.emplace(v, io_var_read_at<node>(v, time_of(v)));
 		tref asked = rewriter::replace<node>(c, now);
 		c = build_wff_or<node>(tau::build_wff_ctn_neq(
 			tau::get(tau::ctnvar, relative_time_var<node>(asked)),
@@ -411,10 +423,12 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  * gives way there and keeps the body at every other step. `ex o.` over the
  * relative outputs `o[t]` does not see that a fixed position is one of them
  * at its own step, and `always (body && update)` holds nowhere when one
- * step refutes it. So the steps from @p start_time on are cut where the update
- * names one:
- * - at a step it reads as a fixed position, `ex o.` is read with both bodies
- *   at that step, and the body is asked there where it holds. The later steps
+ * step refutes it. Nor does it where the body names the step, as one an earlier
+ * update asked for: `o1[3] = 1` can hold with an update that no other step of
+ * the body holds with. So the steps from @p start_time on are cut where the
+ * update or the body names one:
+ * - at a step the update reads as a fixed position, `ex o.` is read with both
+ *   bodies at that step, and the body is asked there where it holds. The later steps
  *   the update names are not played yet: their outputs are still to be
  *   chosen, each after the inputs of its step (`o1[2] = o1[1]` refutes no value
  *   of o1[1]);
@@ -423,7 +437,7 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  *   on more than the step is left to the caller, but with @p by_played for
  *   one that reads an output of a step before: the body is asked there
  *   where the values played let it hold with the update.
- * An update that names no step leaves the body as it is.
+ * Where neither names a step from @p start_time on, the body stays as it is.
  * @tparam node Tree node type.
  * @param written A non-temporal formula, the running always body.
  * @param update A non-temporal formula, the always body of the update, with
@@ -482,8 +496,8 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			&& get_io_time_point<node>(v) >= start_time)
 				points.insert(get_io_time_point<node>(v));
 	cut_at_constraints(update);
-	if (points.empty() && cuts.empty()) return r.with_value(written);
 	cut_at_constraints(body);
+	if (points.empty() && cuts.empty()) return r.with_value(written);
 	for (int_t p : points) cut(static_cast<size_t>(p)),
 		cut(static_cast<size_t>(p) + 1);
 	cuts.insert(start_time);
@@ -629,6 +643,72 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
 		build_wff_neg<node>(compat), alpha);
 	// ((∃o. α∧β) → α) ∧ β
 	return r.with_value(build_wff_and<node>(impl, beta));
+}
+
+/**
+ * @brief The operator (semantic_revise_atoms) at every step for the always body
+ * @p written of a running specification and the body @p update.
+ *
+ * It is applied to each group of clauses that share an output or a constant
+ * (parts_by_outputs), of both bodies together, by itself. On the whole bodies
+ * a clause that has no answer beside the update would let the run off the
+ * clauses about other outputs at that step too, although each group has its
+ * own outputs to answer with.
+ * @tparam node Tree node type.
+ * @param written The running body, non-temporal.
+ * @param update The update body, non-temporal.
+ * @param start_time The step the revision takes effect at.
+ * @return The revised body; an error when a normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_revise_bodies(tref written, tref update,
+	const int_t start_time)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	auto operate = [start_time](tref phi, tref psi) -> result<tref> {
+		result<tref> r;
+		TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi, start_time));
+		TAU_TRY(tref chi, semantic_revise_atoms<node>(
+			pwr_fixed_at_their_step<node>(body, start_time), psi));
+		return r.with_value(chi);
+	};
+	auto clauses_of = [](tref body) {
+		trefs out;
+		for (tref c : get_cnf_wff_clauses<node>(body))
+			for (tref guarded : clauses_behind_guard<node>(c))
+				out.push_back(guarded);
+		return out;
+	};
+	auto holds = [](const trefs& cs, tref c) {
+		return std::ranges::any_of(cs, [c](tref x) {
+			return tau::subtree_equals(x, c); });
+	};
+	const trefs of_written = clauses_of(written), of_update = clauses_of(update);
+	trefs clauses = of_written;
+	for (tref c : of_update)
+		if (!holds(of_written, c)) clauses.push_back(c);
+	const auto groups = parts_by_outputs<node>(clauses);
+	if (groups.size() < 2) {
+		TAU_TRY(tref chi, operate(written, update));
+		return r.with_value(chi);
+	}
+	trefs revised;
+	for (const trefs& group : groups) {
+		trefs phi, psi;
+		for (tref c : group) {
+			if (holds(of_written, c)) phi.push_back(c);
+			if (holds(of_update, c)) psi.push_back(c);
+		}
+		if (phi.empty() || psi.empty()) {
+			revised.push_back(build_wff_and<node>(group));
+			continue;
+		}
+		TAU_TRY(tref chi, operate(build_wff_and<node>(phi),
+			build_wff_and<node>(psi)));
+		revised.push_back(chi);
+	}
+	return r.with_value(build_wff_and<node>(revised));
 }
 
 /**
@@ -1022,8 +1102,9 @@ result<tref> pointwise_revision_temporal(
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
 	// The always clauses with a non-temporal body are one body again, on
-	// either side. The operator keeps the running always part at a step
-	// exactly where `ex o. phi && psi` holds, phi its whole body; and_distribute
+	// either side. The operator keeps the running always part at a step exactly
+	// where `ex o. phi && psi` holds, phi all its clauses that are connected by
+	// their outputs (pwr_revise_bodies); and_distribute
 	// split G(a && b) into G a && G b, and keeping each conjunct the update
 	// admits on its own kept a where the update admits a and b, but not both
 	// together, at the same step.
@@ -1078,11 +1159,8 @@ result<tref> pointwise_revision_temporal(
 			&& is_non_temporal_fm<node>(tau::get(sc)[0].first()))
 		{
 			tref u_body = tau::get(update_always)[0].first();
-			TAU_TRY(tref s_body, pwr_free_where_named<node>(
+			TAU_TRY(tref chi, pwr_revise_bodies<node>(
 				tau::get(sc)[0].first(), u_body, start_time));
-			TAU_TRY(tref chi, semantic_revise_atoms<node>(
-				pwr_fixed_at_their_step<node>(s_body, start_time),
-				u_body));
 			revised.push_back(tau::build_wff_always(chi));
 			untouched.push_back(false);
 			continue;

@@ -332,6 +332,35 @@ add_raw_repl_test(fixpoint_route-same_artifact_each_time
 	"d=$(mktemp -d) && mkdir \"$d/a\" \"$d/b\" && for k in a b; do cd \"$d/$k\" && printf '${_deep}.\\n' > s.tau && ${TAU_RUN} gen s.tau -o g; done; cd \"$d\" && ls a/g && diff -r a b && echo same; cd / && rm -rf \"$d\""
 	"main.cpp.*same" REQUIRES hostfs bv)
 
+# Forty outputs that each keep their value, a bank of registers: the game relates
+# each output to itself one step back, forty small conditions. A relation that
+# doubled with each output would not end within the limit. With o0 = 0 each keeps
+# its value, else each is free, so the conjunction has a program; with o7 = 0
+# at step 0 and 1 at step 3, and o0 = 0 between, it has none.
+set(_registers "")
+foreach(_i RANGE 1 40)
+	string(APPEND _registers
+		" && (G ([t > 0] && o0[t]:bv[1] = 0 -> o${_i}[t]:TYPE = o${_i}[t-1]:TYPE))")
+endforeach()
+foreach(_type "bv[1]" "bv[8]" "sbf" "tau")
+	string(REPLACE "TYPE" "${_type}" _bank "${_registers}")
+	string(REGEX REPLACE "[][]" "" _name "${_type}")
+	add_repl_test(fixpoint_route-forty_registers_${_name}
+		"sat (G (o0[t]:bv[1] = 0))${_bank}" ": T[\r\n]"
+		ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+	add_repl_test(fixpoint_route-forty_registers_${_name}_one_changes
+		"sat (G (o0[t]:bv[1] = 0))${_bank} && o7[0]:${_type} = 0 && o7[3]:${_type} = 1"
+		": F[\r\n]" ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+endforeach()
+
+# An input that only the next step reads: the machine a run plays has to remember
+# each bit of it, although no rule reads it at its own step.
+add_raw_repl_test(fixpoint_route-run_remembers_an_input_for_the_next_step
+	"printf '200\\n7\\n129\\n0\\n86\\n1\\n' > kept_input_i1.txt; printf 'i1 : bv[8] := in file(\"kept_input_i1.txt\")\\nrun 6 steps G ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8]) && G (F (o1[t]:bv[8] = {1}:bv[8] || o2[t]:bv[8] = {2}:bv[8]))\\nq\\n' | ${TAU_RUN}; r=$?; rm -f kept_input_i1.txt; exit $r"
+	"o1\\[1\\] := [{]? ?200 ?[}]?\n.*o1\\[2\\] := [{]? ?7 ?[}]?\n.*o1\\[3\\] := [{]? ?129 ?[}]?\n.*o1\\[4\\] := [{]? ?0 ?[}]?\n.*o1\\[5\\] := [{]? ?86 ?[}]?\n"
+	FAIL_REGEX "Error|Assertion|Aborted"
+	REQUIRES bv hostfs)
+
 # A revision asks its formulas at the step of the update, step 1 here, and the
 # time constraints and the fixed steps of the run stay where they are: a step
 # already played is no step where a goal can still be met.
@@ -406,3 +435,24 @@ fixpoint_route_different_outputs(bv3_four_and_complements bv[3] 4 ON F T)
 fixpoint_route_different_outputs(bv2_three bv[2] 3 OFF F T)
 fixpoint_route_different_outputs(sbf_five_and_complements sbf 5 ON T F)
 fixpoint_route_different_outputs(tau_five_and_complements tau 5 ON T F)
+
+# products, quotients and remainders of two streams, wider than the bits that
+# the game takes as codes when their diagram stays small
+foreach(_w 9 12 16)
+	foreach(_op "*" "/" "%")
+		string(REPLACE "*" "product" _name "${_op}")
+		string(REPLACE "/" "quotient" _name "${_name}")
+		string(REPLACE "%" "remainder" _name "${_name}")
+		add_repl_test(fixpoint_route-${_name}_of_two_streams_bv${_w}
+			"realizable G o1[t]:bv[${_w}] = i1[t] ${_op} i2[t]" ": T[\r\n]"
+			ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+	endforeach()
+endforeach()
+# i1 = 0 has no inverse
+add_repl_test(fixpoint_route-no_inverse_of_zero
+	"realizable G o1[t]:bv[16] * i1[t] = {1}:bv[16]" ": F[\r\n]"
+	ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+# 0 % 1 is 0
+add_repl_test(fixpoint_route-remainder_differs_from_the_value
+	"realizable G (o1[t]:bv[16] = i1[t] % i2[t] && o1[t] != i1[t])" ": F[\r\n]"
+	ENV TAU_TIME_LIMIT=60 REQUIRES bv)

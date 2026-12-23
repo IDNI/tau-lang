@@ -285,12 +285,12 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay
 	REQUIRES ltlsynt bv)
 
 # The same template in a run whose other inputs set u to 0: the all-ones
-# input at step 0 and input 4 at step 4, after the template was issued at
-# step 3.
+# input 7 at step 0 (a bare 1 typed for an input is the number one) and input 4
+# at step 4, after the template was issued at step 3.
 set(_before_start_idle "G((i1[t]:bv[3] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[3] = {1}:bv[3] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && (i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
 add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
 	"u\\[0\\] +:= F[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[3\\] +:= always .*u\\[4\\] +:= F[\r\n]"
-	STDIN "run 5 steps ${_before_start_idle} .\\n1\\n2\\n0\\n2\\n4\\nq\\n"
+	STDIN "run 5 steps ${_before_start_idle} .\\n7\\n2\\n0\\n2\\n4\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 240 ENV TAU_LTL_SELF_CHECK_STEPS=0
 	REQUIRES ltlsynt bv)
@@ -499,11 +499,43 @@ same_statement_test(union_rewritten_below "valid ${_a} <= ${_b}" T F)
 same_statement_test(union_rewritten_above "valid ${_b} <= ${_a}" T F)
 same_statement_test(union_distributed_below "valid ${_a} <= ${_c}" T F)
 same_statement_test(union_distributed_above "valid ${_c} <= ${_a}" T F)
+# Three unions against the eight intersections they distribute to: a side that
+# fits as it is comes first, as distributing the other way takes steps without end.
+set(_three "{((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) || (sometimes (o1[t]:bv[1] = o1[t-1]:bv[1]))) && ((always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) || (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1]))) && ((always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1))) || (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1])))}:tau")
+set(_eight "{((always ((((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((always ((((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o5[t]:bv[1] = o5[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o5[t]:bv[1] = o5[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((always ((((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o3[t]:bv[1] = o3[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o3[t]:bv[1] = o3[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((always ((((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o3[t]:bv[1] = o3[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o3[t]:bv[1] = o3[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o5[t]:bv[1] = o5[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o5[t]:bv[1] = o5[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o5[t]:bv[1] = o5[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o5[t]:bv[1] = o5[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o3[t]:bv[1] = o3[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o3[t]:bv[1] = o3[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always ((((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o3[t]:bv[1] = o3[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o3[t]:bv[1] = o3[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (sometimes (((o5[t]:bv[1] = o5[t-1]:bv[1]) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && ((o5[t]:bv[1] = o5[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))))}:tau")
+foreach(_q "${_three} <= ${_eight}" "${_eight} <= ${_three}")
+	string(MD5 _n "${_q}")
+	string(SUBSTRING "${_n}" 0 6 _n)
+	add_repl_test(tau_constant_reads_before_start-same_statement_three_unions_${_n}
+		"valid ${_q}" "%1: T[\r\n]" NO_TRACE
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 15
+		FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]" REQUIRES ltlsynt bv)
+endforeach()
 # without a temporal operator `a || b` is asked at every step as one
 same_statement_test(union_at_every_step
 	"valid {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
 same_statement_test(union_at_every_step_back
 	"valid {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau <= {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau" T F)
+
+# The complement of a constant of two statements is decided statement by
+# statement, `a & {B && C}'` as `(a & {B}') | (a & {C}')`. As one question it
+# did not end.
+set(_a "({always ((o1[t-2]:bv[1] = o2[t-1]:bv[1]) && ((i1[t]:bv[1] = o1[t]:bv[1]) || (o1[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau & {always ((o1[t-2]:bv[1] = 1) || (o1[t]:bv[1] = 0))}:tau)")
+set(_b1 "always ((o2[t]:bv[1] = 0) && ((o1[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o3[t]:bv[1])))")
+set(_b2 "always (((o1[t]:bv[1] = o3[t-2]:bv[1]) && (o1[t-1]:bv[1] = 1)) || (o1[t]:bv[1] = 0))")
+foreach(_q "${_a} = ({${_b1}}:tau & {${_b2}}:tau)" "${_a} <= {(${_b1}) && (${_b2})}:tau")
+	string(MD5 _n "${_q}")
+	string(SUBSTRING "${_n}" 0 6 _n)
+	add_repl_test(tau_constant_reads_before_start-two_statements_${_n}
+		"valid ${_q}" "%1: F[\r\n]" NO_TRACE
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 25
+		FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]" REQUIRES ltlsynt bv)
+endforeach()
+same_statement_test(two_statements_below
+	"valid ({always i1[t]:sbf = o1[t]:sbf}:tau & {always o2[t]:sbf = 0}:tau) <= {(always o2[t]:sbf = 0) && (always o1[t]:sbf = i1[t]:sbf)}:tau" T F)
+same_statement_test(two_statements_one_broken
+	"valid {always o2[t]:sbf = 0}:tau <= {(always o2[t]:sbf = 0) && (always o1[t]:sbf = i1[t]:sbf)}:tau" F T)
+
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
@@ -628,3 +660,102 @@ same_statement_test(first_step_two_back_at_1
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 1]))}:tau != 0" F T)
 same_statement_test(first_step_two_back_allowed
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 0]))}:tau != 0" T F)
+
+# One rule, `c -> (a && b)` where b reads ahead and a looks back, and its parts
+# `c -> a` and `c -> b`. A constant writes what reads ahead one step later, so
+# the parts are asked at another step than the whole.
+set(_c "o1[t]:sbf = 1")
+set(_a "o2[t-1]:sbf = 1")
+set(_b "o3[t+1]:sbf = 1")
+set(_d "o4[t+1]:sbf = 1")
+set(_whole "(always (!(${_c}) || ((${_a}) && (${_b}))))")
+same_statement_test(ahead_in_parts
+	"valid {${_whole}}:tau = {always ((!(${_c}) || ${_a}) && (!(${_c}) || ${_b}))}:tau" T F)
+same_statement_test(ahead_in_two_statements
+	"valid {${_whole}}:tau = {(always (!(${_c}) || ${_a})) && (always (!(${_c}) || ${_b}))}:tau" T F)
+same_statement_test(ahead_one_step_later
+	"valid {${_whole}}:tau = {always ([t > 0] -> (!(o1[t-1]:sbf = 1) || (o2[t-2]:sbf = 1 && o3[t]:sbf = 1)))}:tau" T F)
+# a choice whose two sides both read ahead
+set(_choice "(always (((${_a}) && (${_b})) || ((${_c}) && (${_d}))))")
+set(_choice_parts "(always (((${_a}) || (${_c})) && ((${_a}) || (${_d})) && ((${_b}) || (${_c})) && ((${_b}) || (${_d}))))")
+same_statement_test(ahead_in_a_choice
+	"valid {${_choice}}:tau = {${_choice_parts}}:tau" T F)
+same_statement_test(ahead_in_a_choice_beside_another
+	"valid {${_choice} && (always o5[t]:sbf = o1[t]:sbf)}:tau = {(always o1[t]:sbf = o5[t]:sbf) && ${_choice_parts}}:tau" T F)
+# controls: one part alone asks less, and the same step is another one
+same_statement_test(ahead_a_part_is_less
+	"valid {always (!(${_c}) || ${_a})}:tau <= {${_whole}}:tau" F T)
+same_statement_test(ahead_not_at_once
+	"valid {${_whole}}:tau <= {always (!(${_c}) || o3[t]:sbf = 1)}:tau" F T)
+
+# A constant of three rules and a value of type tau at a fixed step, where that
+# value holds an order comparison or looks back. Whether it is below another was
+# undecided: the rules left once the fixed step is taken out were not found.
+set(_three "(i1[t]:sbf = 1 -> o1[t]:sbf = 1) && (i1[t]:sbf = 0 -> o1[t]:sbf = 0) && o3[t]:sbf = 0")
+set(_k 0)
+foreach(_held "o7[t]:bv[3] >= {4}:bv[3]" "[t > 0] -> o7[t]:sbf = o7[t-1]:sbf")
+	math(EXPR _k "${_k} + 1")
+	set(_holds_value "{ always (${_three} && o8[2]:tau = { always (${_held}) }:tau) }:tau")
+	same_statement_test(three_rules_and_a_value_${_k}
+		"valid ${_holds_value} <= { always o3[t]:sbf = 0 }:tau" T F)
+	same_statement_test(three_rules_and_a_value_not_${_k}
+		"valid ${_holds_value} <= { always o1[t]:sbf = 1 }:tau" F T)
+endforeach()
+
+# A program with a command that saves the program itself: at the step after,
+# with no command and u free, it stopped.
+add_multiline_repl_test(tau_constant_reads_before_start-saves_itself
+	"Execution step: 7.*o3\\[7\\] := always"
+	STDIN "run 8 steps G(i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = this[-1]:tau }:tau) && G(i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && G(i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0) && G(o3[t]:tau = this[t]:tau)\\n7\\n2\\n0\\n0\\n3\\n7\\n0\\n0\\nq\\n"
+	FAIL_REGEX "UNKNOWN|could not be decided|no update was performed|Assertion|Aborted"
+	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES ltlsynt bv)
+
+# A statement that looks back beside others in one meet. The normal form puts
+# the always statements into one, and with a nested operator in it none was
+# asked at step 0. A rule about streams of its own changes nothing beside it.
+set(_back "{ always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau")
+set(_one "{ o2[0]:bv[1] = 1 }:tau")
+set(_zero_once "{ always (O (o2[t]:bv[1] = 0)) }:tau")
+set(_zero_since "{ always ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)) }:tau")
+set(_n 0)
+foreach(_past "${_zero_once}" "${_zero_since}")
+	foreach(_meet "${_back} & ${_past} & ${_one}" "${_past} & ${_one} & ${_back}"
+		"${_one} & ${_back} & ${_past}")
+		math(EXPR _n "${_n} + 1")
+		same_statement_test(own_start_past_${_n} "valid ${_meet} = 0" T F)
+	endforeach()
+endforeach()
+same_statement_test(own_start_past_one_constant
+	"valid { (always o3[t]:bv[1] = o3[t-1]:bv[1]) && (always (O (o2[t]:bv[1] = 0))) && o2[0]:bv[1] = 1 }:tau = 0" T F)
+same_statement_test(own_start_past_allowed
+	"valid ${_back} & ${_zero_once} & { o2[0]:bv[1] = 0 }:tau = 0" F T)
+# `x & y` is below x and below y, also where y looks back under `sometimes`
+set(_x "{ always o1[t]:bv[1] = 0 }:tau")
+set(_y "{ always sometimes o2[t-1]:bv[1] = 1 }:tau")
+same_statement_test(own_start_below_1 "valid ${_x} & ${_y} <= ${_x}" T F)
+same_statement_test(own_start_below_2 "valid ${_y} & ${_x} <= ${_x}" T F)
+same_statement_test(own_start_below_3 "valid ${_x} & ${_y} <= ${_y}" T F)
+same_statement_test(own_start_below_not "valid ${_y} <= ${_x} & ${_y}" F T)
+# statements that read before step 0 themselves start alone at their lookback
+set(_k 0)
+foreach(_own "always (o3[t-1]:bv[1] = 1 || (sometimes o4[t]:bv[1] = 0))"
+	"always (O (o3[t-1]:bv[1] = 0))" "always ((o4[t]:bv[1] = 0) S (o3[t-1]:bv[1] = 0))"
+	"always (o3[t]:bv[1] = o3[t-2]:bv[1] || (sometimes o4[t]:bv[1] = 1))"
+	"(o3[t-1]:bv[1] = 0) until (o4[t]:bv[1] = 1)")
+	math(EXPR _k "${_k} + 1")
+	same_statement_test(own_start_alone_${_k}
+		"valid ${_zero_once} & { ${_own} }:tau & ${_one} = 0" T F)
+	same_statement_test(own_start_alone_allowed_${_k}
+		"valid ${_zero_once} & { ${_own} }:tau = 0" F T)
+endforeach()
+
+# Twelve statements of which one looks back: the others need no guard from step 1
+# on. Behind the guard each comparison was a proposition of its own, and the
+# question did not end.
+set(_rules "(always o1[t]:sbf = i1[t]:sbf) && (always ([t > 0] -> o2[t]:sbf = i2[t-1]:sbf)) && (always (i3[t]:sbf = 1 -> o3[t]:sbf = 1)) && (always (o4[t]:sbf = 1 || o4[t]:sbf = 0)) && (always o5[t]:sbf = i2[t]:sbf) && (always o6[t]:sbf = i3[t]:sbf) && (always (i1[t]:sbf = 1 -> o7[t]:sbf = 1)) && (always (o8[t]:sbf = 1 || o8[t]:sbf = 0)) && (always o9[t]:sbf = i3[t]:sbf) && (always o10[t]:sbf = i1[t]:sbf) && (always (i2[t]:sbf = 1 -> o11[t]:sbf = 1)) && (always (o12[t]:sbf = 1 || o12[t]:sbf = 0))")
+same_statement_test(one_of_twelve_looks_back
+	"valid {${_rules} && (always o99[t]:sbf = 0)}:tau <= {${_rules}}:tau" T F)
+same_statement_test(one_of_twelve_looks_back_not
+	"valid {${_rules}}:tau <= {${_rules} && (always o99[t]:sbf = 0)}:tau" F T)
+
+

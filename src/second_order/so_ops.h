@@ -471,6 +471,114 @@ private:
 	}
 };
 
+/// A formula with a variable of its own for every quantifier. Equal formulas are
+/// one node, so one binder can stand below two others, and `ex x q(x, y)` needs an
+/// x for each of the two y: a rule that takes `ex x` out of its place once per
+/// node is right only after this step. Where all variables around it are the same
+/// one x serves every occurrence, and it stays one node.
+struct binders_apart {
+	binders_apart(ir& g, ops& op) : g(g), op(op) {}
+	ir& g;
+	ops& op;
+	/// The variables that have two binders, or are free as well, and keep their
+	/// name: functions, and what a term that is not read holds.
+	std::set<vid> shared{};
+	/// A new variable and the one it stands for.
+	std::vector<std::pair<vid, vid>> renamed{};
+
+	fid run(fid phi) {
+		const varset& free = g.fv(phi);
+		used = { free.begin(), free.end() };
+		memo.clear();
+		shared.clear();
+		renamed.clear();
+		return rec(phi, {});
+	}
+
+private:
+	/// What a variable is called now, and a number for each time that a binder is
+	/// passed.
+	struct binding { vid now; size_t number; };
+	using scope = std::map<vid, binding>;
+	std::set<vid> used{};
+	size_t passed = 0;
+	std::map<std::pair<fid, std::vector<size_t>>, fid> memo{};
+
+	fid rec(fid phi, const scope& s) {
+		const fnode n = g.f(phi);
+		std::vector<size_t> around;
+		for (vid v : g.fv(phi)) if (auto it = s.find(v); it != s.end())
+			around.push_back(it->second.number);
+		auto key = std::make_pair(phi, std::move(around));
+		if (auto it = memo.find(key); it != memo.end()) return it->second;
+		fid out = phi;
+		switch (n.k) {
+		case fk::eq0: case fk::ne0: {
+			std::map<tid, tid> terms;
+			const tid t = term(n.a, s, terms);
+			out = n.k == fk::eq0 ? g.eq0(t) : g.ne0(t);
+			break;
+		}
+		case fk::conj: case fk::disj: {
+			std::vector<fid> m;
+			for (fid c : n.ch) m.push_back(rec(c, s));
+			out = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
+			break;
+		}
+		case fk::ex: case fk::all: {
+			scope inner = s;
+			std::vector<vid> vs;
+			for (vid v : n.vars) {
+				vid w = v;
+				if (!used.insert(v).second) {
+					if (g.vars[v].fn || op.hidden_in_leaf(n.ch[0], { v }))
+						shared.insert(v);
+					else renamed.push_back({ w = again(v), v });
+				}
+				vs.push_back(w);
+				inner[v] = { w, ++passed };
+			}
+			const fid body = rec(n.ch[0], inner);
+			out = n.k == fk::ex ? g.ex(vs, body) : g.all(vs, body);
+			break;
+		}
+		default: break;
+		}
+		memo.emplace(std::move(key), out);
+		return out;
+	}
+	tid term(tid t, const scope& s, std::map<tid, tid>& done) {
+		if (auto it = done.find(t); it != done.end()) return it->second;
+		const tnode n = g.t(t);
+		auto now = [&](vid v) {
+			auto it = s.find(v);
+			return it == s.end() ? v : it->second.now;
+		};
+		std::vector<tid> ch;
+		for (tid c : n.ch) ch.push_back(term(c, s, done));
+		tid out = t;
+		switch (n.k) {
+		case tk::var: out = g.var(now(n.a)); break;
+		case tk::app: out = g.app(now(n.a), std::move(ch)); break;
+		case tk::neg: out = g.neg(ch[0]); break;
+		case tk::conj: out = g.conj(ch[0], ch[1]); break;
+		case tk::disj: out = g.disj(ch[0], ch[1]); break;
+		case tk::xr: out = g.xr(ch[0], ch[1]); break;
+		default: break;
+		}
+		done.emplace(t, out);
+		return out;
+	}
+	/// Another variable like @p v.
+	vid again(vid v) {
+		const vid w = g.fresh(g.vars[v].name);
+		var_info like = g.vars[v];
+		like.name = g.vars[w].name;
+		g.vars[w] = std::move(like);
+		return w;
+	}
+};
+
 } // namespace idni::tau_lang::second_order
 
 #endif // __IDNI__TAU__SECOND_ORDER__SO_OPS_H__
