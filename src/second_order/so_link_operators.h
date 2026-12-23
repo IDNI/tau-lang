@@ -147,6 +147,11 @@ trefs free_operators(tref n);
 template <NodeType node>
 std::string unknown_operator_algebra(tref v);
 
+/// What the variable or the term @p v stands for when it is made by this pass,
+/// `the argument of the operator h`, or "".
+template <NodeType node>
+std::string operator_part(tref v);
+
 /// Does @p n use an operator at all?
 template <NodeType node>
 bool uses_operators(tref n);

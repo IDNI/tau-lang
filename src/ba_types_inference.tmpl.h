@@ -2067,7 +2067,8 @@ void inference_error_message(
 		return "INVALID";
 	};
 	auto element_of = [](tref element) {
-		return truncate_for_message(TAU_TO_STR(element));
+		const std::string part = second_order::operator_part<node>(element);
+		return part.empty() ? truncate_for_message(TAU_TO_STR(element)) : part;
 	};
 	// The annotation of @p element names the type @p type_name, which is none.
 	auto unknown_type_message = [](const std::string& element,

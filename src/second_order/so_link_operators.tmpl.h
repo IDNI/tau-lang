@@ -95,6 +95,17 @@ std::string unknown_operator_algebra(tref v) {
 		+ h + ":hemi<sbf,sbf>";
 }
 
+template <NodeType node>
+std::string operator_part(tref v) {
+	using tau = tree<node>;
+	if (tau::get(v).is(tau::bf)) v = tau::get(v).first();
+	if (names_value<node>(v)) return "the value of an operator";
+	if (!is_operator_variable<node>(v)) return {};
+	const std::string f = tau::get(v)[0].get_string();
+	return "the " + std::string(f.ends_with(domain_suffix) ? "argument"
+		: "value") + " of the operator " + f.substr(0, f.find('@'));
+}
+
 namespace detail {
 
 /// What both parts of the pass build and read.
@@ -1103,6 +1114,18 @@ struct operator_linker : operator_syntax<node> {
 		}
 		tref arg = rec(c.second());
 		if (in_function) {
+			auto type_of = [&](tref x) {
+				tref type = annotation(tau::get(x).first());
+				return type ? base::type_text(type) : std::string();
+			};
+			for (const auto& [p, y] : pairs)
+				if (const std::string from = type_of(p), to = type_of(y);
+					!from.empty() && !to.empty() && from != to)
+						fail("the operator in " + text(t) + " goes from " + from
+							+ " to " + to + ", and a definition of a term has "
+							"one type: write the operator where it is applied, "
+							"or define a formula, as in J(x:" + from + ", y:"
+							+ to + ") := (y = hemi(...)(x))");
 			trefs args;
 			for (const auto& [p, y] : pairs) args.insert(args.end(), { p, y });
 			args.push_back(arg);
@@ -1150,6 +1173,14 @@ struct operator_linker : operator_syntax<node> {
 			return s == name || s.starts_with(name + "@"); }) != nullptr;
 	}
 
+	/// Refuses the type @p type of what is no operator of a quantifier.
+	void refuse_type(tref type) {
+		if (type && base::is_operator_type(type))
+			fail("the type " + base::type_text(type) + " is for the operators of "
+				"ex and all: a stream, a constant or a definition that is an "
+				"operator is not supported yet");
+	}
+
 	tref rec_term(tref n) {
 		const auto& t = tau::get(n);
 		if (entry* e = applied(n); e) return value_of(n, *e);
@@ -1162,6 +1193,7 @@ struct operator_linker : operator_syntax<node> {
 			if (e && !e->kind.empty()) fail("the operator " + e->name + " stands "
 				"where an element does. An operator is applied, as in " + e->name
 				+ "(x)");
+			else refuse_type(annotation(c.get()));
 			return n;
 		}
 		if (c.is(tau::bf_fall) || c.is(tau::bf_fex)) {
@@ -1259,10 +1291,7 @@ struct operator_linker : operator_syntax<node> {
 			in_function = false;
 			return rebuilt(n, { head, body });
 		}
-		if (t.is(tau::type) && base::is_operator_type(n))
-			fail("the type " + base::type_text(n) + " is for the operators of ex "
-				"and all: a stream, a constant or a definition that is an "
-				"operator is not supported yet");
+		if (t.is(tau::type)) refuse_type(n);
 		trefs ch;
 		const size_t from = values.size();
 		for (tref c : t.children()) {

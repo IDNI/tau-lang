@@ -3660,7 +3660,7 @@ temporal operators. Each of these two is realizable, their conjunction is not:
 
 ```
 always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
-(always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)
+(always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)
 ```
 
 A constant that is followed by a parenthesis is applied only if it has the type of an
@@ -3728,7 +3728,10 @@ choose the operator at each step,
 * constants of type `gh` and `lh`, and constants from or to functions,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
-* an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`.
+* an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
+* an operator from one algebra to another in the definition of a term, which has one
+type. Write it where it is applied, or define a formula:
+`J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`.
 
 What is refused depends on these features alone. When formulas are accepted, so are
 their negation, conjunction and disjunction.

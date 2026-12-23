@@ -215,6 +215,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - A constant applied to a call whose definition reads a stream, or a variable that is no
   parameter. The argument is read before calls are expanded.
 - The converse and the adjoint of a relation.
+- An operator between two algebras in the definition of a term. A definition has one type, that
+  of its parameters and of its value, and `@step` stands in it as a call. The definition of a
+  formula can hold one.
 - The two thresholds are estimates, not measurements.
 
 ## Where it is checked
