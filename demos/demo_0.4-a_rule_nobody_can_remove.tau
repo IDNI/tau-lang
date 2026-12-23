@@ -12,18 +12,18 @@ say    : tau := in console
 # So `(say[t] & {R}:tau) = 0` reads: the order contradicts R. A 0 written to `u`
 # is not taken, so `u[t] = 0` refuses the order.
 #
-# Step 0: "heat always" contradicts R and is not taken.
+# Step 0: "heat with the window open" contradicts R and is not taken.
 # Step 1: "from now on, do whatever is said" does not contradict R. It is
 #         taken, and it replaces the test itself.
-# Step 2: "heat always" is taken now.
+# Step 2: "heat with the window open" is taken now.
 # Step 3: the window is open, and it heats. The rule is gone.
 
 run 4 steps always ((window[t] = 1 -> heat[t] = 0) && ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 0 : u[t] = say[t]))
-always heat[t] = 1
+always (window[t] = 1 -> heat[t] = 1)
 1
 always u[t] = say[t]
 1
-always heat[t] = 1
+always (window[t] = 1 -> heat[t] = 1)
 1
 T
 1
@@ -37,20 +37,20 @@ ok : tau := out console
 
 # Steps 0 to 2: the same three orders. None is taken.
 # Step 3: "heat whenever the window is closed", with the three demands. Taken.
-# Step 4: the window is closed, and it heats. "Do not heat" is said, again with
+# Step 4: the window is closed, and it heats. "Do not heat then" is said, with
 #         the three demands. Taken: what is not protected can change again.
 # Step 5: it does not heat.
 
 run 6 steps always (ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)) }:tau && (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0))
-always heat[t] = 1
+always (window[t] = 1 -> heat[t] = 1)
 1
 always u[t] = say[t]
 1
-always heat[t] = 1
+always (window[t] = 1 -> heat[t] = 1)
 1
 always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 1))
 1
-always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0) && heat[t] = 0)
+always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 0))
 0
 T
 0

@@ -12,24 +12,26 @@ heat   : bv[1] := out console
 
 say : tau := in console
 
-# Step 0: a press heats, and somebody says "the heating stays off".
-# Step 1: the same press does not heat any more; what is said has no program
+# Step 0: a press with the window open does not heat, and somebody says Ana's
+#         rule of part 1: a press heats.
+# Step 1: the same press heats, the newer rule wins. What is said has no program
 #         and is not taken.
-# Step 2: still off, and the old rule is said again.
-# Step 3: a press heats, as at the start.
+# Step 2: nobody presses, and it does not heat: here the old rule still holds.
+#         Ben's rule of part 2 is said.
+# Step 3: a press with the window open does not heat, the newest rule wins.
 
 run 4 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
 1
-always heat[t] = 0
-0
+always (button[t] = 1 -> heat[t] = 1)
+1
 1
 always (heat[t] = 1 && heat[t] = 0)
-0
 1
-always (button[t] = 1 && window[t] = 0 -> heat[t] = 1)
+0
+always (window[t] = 1 -> heat[t] = 0)
 0
 1
 T
-0
+1
 
 quit

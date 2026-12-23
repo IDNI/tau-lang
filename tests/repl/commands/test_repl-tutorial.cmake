@@ -29,9 +29,10 @@ tutorial_demo_test(0.2-memory_and_promises
 	"heat\\[2\\] *:= 1" "wait\\[2\\] *:= 0" "heat\\[3\\] *:= 0" "wait\\[3\\] *:= 0"
 	"${_F}" "${_T}")
 
-# Off by the order of step 0, on again by the order of step 2.
+# The rule said at step 0 heats at step 1 with the window open, the first rule still
+# holds at step 2, and the rule said at step 2 wins at step 3.
 tutorial_demo_test(0.3-rules_that_change
-	"heat\\[0\\] *:= 1" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1")
+	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 1" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0")
 
 # The first program heats at step 3 with the window open. The second one heats at
 # no step with the window open, takes the order of step 3 and then that of step 4.

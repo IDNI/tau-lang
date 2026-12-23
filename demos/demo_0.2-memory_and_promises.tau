@@ -10,14 +10,18 @@ wait   : bv[1] := out console
 # A press while the window is open is lost under the rules of part 3. This
 # program remembers it: `wait` is 1 while a press has not been answered.
 # `wait[t-1]` is the value one step ago. Step 0 has no step before it, so it
-# has a rule of its own.
+# has a rule of its own. Typed alone, the program is stored, and `%1` is it.
 
-run 4 steps always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
+always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
+
+# Each step asks for the inputs that can still make a difference. While a press
+# is waiting, another press changes nothing, so steps 1 and 2 ask for the window
+# only.
+
+run 4 steps %1
 1
 1
-0
 1
-0
 0
 0
 0
@@ -25,10 +29,10 @@ run 4 steps always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0)
 # Is every press answered some day? `sometimes` means now or later. F: the
 # window can stay open for ever.
 
-valid (always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))) -> always (button[t] = 1 -> sometimes heat[t] = 1)
+valid %1 -> always (button[t] = 1 -> sometimes heat[t] = 1)
 
 # And if the window is closed again and again? T.
 
-valid (always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))) && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
+valid %1 && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
 
 quit
