@@ -1,0 +1,225 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// tables::store against the table it stands for. The oracle is the definition:
+// one row for every key, and a bulk function applied to every row at once. It
+// computes s(p) by its own two lines, not by the family's apply.
+
+#include "test_init.h"
+#include "tables/store.h"
+
+#include <bit>
+#include <cstdint>
+#include <map>
+#include <random>
+#include <vector>
+
+using namespace idni::tau_lang::tables;
+
+namespace {
+
+using word = uint8_t;
+
+// The two families, as the oracle computes them.
+word boolean_value(word s0, word s1, word p) {
+	return static_cast<word>((s1 & p) | (s0 & static_cast<word>(~p)));
+}
+word affine_value(word a, word b, word p) {
+	return static_cast<word>(a * p + b);
+}
+
+struct boolean_side {
+	using family = boolean_functions<word>;
+	static family::fn make(word x, word y) { return { x, y }; }
+	static word value(const family::fn& s, word p) {
+		return boolean_value(s.s0, s.s1, p);
+	}
+};
+struct affine_side {
+	using family = affine_maps<word>;
+	static family::fn make(word x, word y) { return { x, y }; }
+	static word value(const family::fn& s, word p) {
+		return affine_value(s.a, s.b, p);
+	}
+};
+
+// A bulk function of the run: now and then a constant ("clear"), and for the
+// affine maps often a small multiplier, so that information is lost.
+template <typename Side>
+typename Side::family::fn random_fn(std::mt19937_64& rng) {
+	const word x = static_cast<word>(rng()), y = static_cast<word>(rng());
+	switch (rng() % 5) {
+	case 0: return Side::make(x, x);
+	case 1: return Side::make(static_cast<word>(rng() % 4), y);
+	default: return Side::make(x, y);
+	}
+}
+
+// One run over the keys 0 .. keys-1 (listed == true: the oracle holds every
+// key) or over 64-bit keys (the oracle holds the keys touched and the default).
+// Returns false at the first difference.
+template <typename Side>
+bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
+	bool copy_each_step)
+{
+	using family = typename Side::family;
+	std::mt19937_64 rng(seed);
+	const word d0 = static_cast<word>(rng());
+	store<uint64_t, word, family> st(d0);
+	std::map<uint64_t, word> oracle;
+	word oracle_default = d0;
+	std::vector<uint64_t> pool;
+	if (listed) for (uint64_t a = 0; a < keys; ++a) oracle[a] = d0;
+	else for (size_t i = 0; i < 24; ++i) pool.push_back(rng());
+	auto pick = [&] {
+		if (listed) return rng() % keys;
+		return rng() % 4 ? pool[rng() % pool.size()] : uint64_t(rng());
+	};
+	auto expected = [&](uint64_t a) {
+		auto it = oracle.find(a);
+		return it == oracle.end() ? oracle_default : it->second;
+	};
+	size_t bulks = 0, eager_work = 0;
+	for (size_t step = 0; step < steps; ++step) {
+		std::vector<uint64_t> named;
+		for (size_t i = 0; i < m; ++i) named.push_back(pick());
+		const auto before = st.counts();
+		const unsigned kind = rng() % 10;
+		// the step reads the rows at the keys it names
+		for (uint64_t a : named) {
+			const size_t applied = st.counts().applications;
+			if (st.get(a) != expected(a)) return false;
+			// the functions since a row was written are covered by at
+			// most 2*log2(E)+2 blocks
+			if (st.counts().applications - applied
+				> 2 * size_t(std::bit_width(st.bulk_steps()))) return false;
+		}
+		if (kind < 5) { // the named rows change, every other key keeps its row
+			for (uint64_t a : named) {
+				const word v = rng() % 3 ? static_cast<word>(rng())
+					: expected(a);
+				st.set(a, v); oracle[a] = v;
+			}
+			const auto after = st.counts();
+			if (after.lookups - before.lookups != m) return false;
+			if (after.writes - before.writes != m) return false;
+			if (after.compositions != before.compositions) return false;
+		} else if (kind < 8) { // every other key gets s(its row)
+			const auto s = random_fn<Side>(rng);
+			eager_work += st.size() + 1;
+			st.bulk(s); ++bulks;
+			for (auto& [a, v] : oracle) v = Side::value(s, v);
+			oracle_default = Side::value(s, oracle_default);
+			for (uint64_t a : named) {
+				const word v = static_cast<word>(rng());
+				st.set(a, v); oracle[a] = v;
+			}
+		}
+		if (st.default_row() != oracle_default) return false;
+		if (copy_each_step && listed) {
+			// a copy answers for every key and leaves the table as it is
+			auto copy = st;
+			for (uint64_t a = 0; a < keys; ++a)
+				if (copy.get(a) != expected(a)) return false;
+			if (st.counts().lookups != copy.counts().lookups - keys)
+				return false;
+		}
+	}
+	// one composition per bulk step at most; never more applications at
+	// the reads than applying every bulk function to every stored row
+	if (st.counts().compositions > bulks) return false;
+	if (st.counts().applications - bulks > eager_work) return false;
+	// the stored keys, without changing the table
+	std::map<uint64_t, word> seen;
+	st.for_each([&](uint64_t a, word v) { seen[a] = v; });
+	for (const auto& [a, v] : seen) if (v != expected(a)) return false;
+	for (const auto& [a, v] : oracle)
+		if (v != oracle_default && !seen.contains(a)) return false;
+	for (const auto& [a, v] : oracle) if (st.get(a) != v) return false;
+	// every stored row is up to date now: no bulk function is kept
+	return st.blocks_kept() == 0;
+}
+
+} // namespace
+
+TEST_SUITE("tables::store") {
+
+	TEST_CASE("rows are those of the table listed key by key: Boolean functions") {
+		for (uint64_t seed = 1; seed <= 200; ++seed) {
+			CHECK( run<boolean_side>(seed, 4, true, 80, 1, seed % 4 == 0) );
+			CHECK( run<boolean_side>(seed + 1000, 16, true, 120, 2, false) );
+			CHECK( run<boolean_side>(seed + 2000, 8, true, 60, 3, seed % 5 == 0) );
+		}
+	}
+
+	TEST_CASE("rows are those of the table listed key by key: a*p + b") {
+		for (uint64_t seed = 1; seed <= 200; ++seed) {
+			CHECK( run<affine_side>(seed, 4, true, 80, 1, seed % 4 == 0) );
+			CHECK( run<affine_side>(seed + 1000, 16, true, 120, 2, false) );
+			CHECK( run<affine_side>(seed + 2000, 8, true, 60, 3, seed % 5 == 0) );
+		}
+	}
+
+	TEST_CASE("keys of 64 bits: the cost does not depend on the number of keys") {
+		for (uint64_t seed = 1; seed <= 60; ++seed) {
+			CHECK( run<boolean_side>(seed, 0, false, 600, 2, false) );
+			CHECK( run<affine_side>(seed, 0, false, 600, 3, false) );
+		}
+	}
+
+	TEST_CASE("a write after a bulk step that loses information") {
+		store<uint64_t, word, boolean_functions<word>> st(0);
+		st.set(1, 0b1111);
+		st.bulk({ 0, 0b0011 });   // every row is masked: p & 0011
+		st.set(2, 0b1100);        // no row r has r & 0011 = 1100
+		CHECK( st.get(1) == 0b0011 );
+		CHECK( st.get(2) == 0b1100 );
+		st.bulk({ 0, 0 });        // clear
+		CHECK( st.size() == 0 );
+		st.set(3, 7);
+		CHECK( st.get(3) == 7 );
+		CHECK( st.get(1) == 0 );
+		CHECK( st.get(2) == 0 );
+	}
+
+	TEST_CASE("a row equal to the default row is not stored") {
+		store<uint64_t, word, affine_maps<word>> st(5);
+		st.set(10, 5);
+		CHECK( st.size() == 0 );
+		st.set(10, 6);
+		CHECK( st.size() == 1 );
+		st.bulk({ 1, 1 });        // p + 1: the default becomes 6, the row 7
+		CHECK( st.default_row() == 6 );
+		st.set(11, 6);
+		CHECK( st.size() == 1 );
+		CHECK( st.get(10) == 7 );
+		st.bulk({ 0, 9 });        // a constant: nothing is left to store
+		CHECK( st.size() == 0 );
+		CHECK( st.get(10) == 9 );
+	}
+
+	TEST_CASE("the bulk functions are kept only while a stored row is behind") {
+		store<uint64_t, word, boolean_functions<word>> st(0);
+		for (int i = 0; i < 100; ++i) st.bulk({ 0, 0xff }); // no row stored
+		CHECK( st.blocks_kept() == 0 );
+		st.set(1, 0xf0);
+		for (int i = 0; i < 100; ++i) st.bulk({ 0x01, 0xfe }); // p ^ 1
+		CHECK( st.blocks_kept() > 0 );
+		const size_t applied = st.counts().applications;
+		CHECK( st.get(1) == 0xf0 );
+		CHECK( st.counts().applications - applied <= 2 * 7 + 2 );
+		CHECK( st.blocks_kept() == 0 );
+	}
+
+	TEST_CASE("a copy shares nothing with the original") {
+		store<uint64_t, word, affine_maps<word>> st(0);
+		st.set(1, 10);
+		auto copy = st;
+		copy.set(1, 20);
+		copy.bulk({ 2, 0 });
+		st.bulk({ 1, 3 });
+		CHECK( st.get(1) == 13 );
+		CHECK( copy.get(1) == 40 );
+		CHECK( st.get(2) == 3 );
+		CHECK( copy.get(2) == 0 );
+	}
+}

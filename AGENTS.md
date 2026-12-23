@@ -499,6 +499,7 @@ same commit.**
 | type `tau`, sets of programs | [`tau_algebra.md`](docs/design/tau_algebra.md) | `src/boolean_algebras/tau`, `src/program_set.*` |
 | revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
+| tables: a function that changes from step to step | [`tables.md`](docs/design/tables.md) | `src/tables` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |

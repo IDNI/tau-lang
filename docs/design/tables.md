@@ -1,0 +1,98 @@
+# Tables that change from step to step
+
+Code: [`src/tables/`](../../src/tables). So far this is the store alone, which
+nothing in the engine uses yet; a stream of functions is still refused when a
+specification is read.
+
+## What it does
+
+A *table* of arity k over a Boolean algebra B is a Boolean function
+`B^k -> B`. It is fixed by its 2^k coefficients, one **row** for each **key**
+(a tuple of k values 0 or 1). A stream whose value at each step is such a
+function is, by its meaning, 2^k ordinary streams.
+
+A step of a specification over a table usually names a few keys and says one
+thing about all the others:
+
+```
+bal[t](from[t]) = bal[t-1](from[t]) - amount[t]              a row is read and written
+all a (a != from[t] -> bal[t](a) = bal[t-1](a))              every other key keeps its row
+all a  votes[t](a) = votes[t-1](a) & gone[t]'                every row gets s(its row)
+```
+
+`tables::store` holds a table so that such a step costs the keys it names and
+not the 2^k keys there are:
+
+| the step | the store | cost |
+|---|---|---|
+| reads or writes the row of a named key | `get`, `set` | one operation of a hash map |
+| every other key keeps its row | nothing | none |
+| every other key gets `s(its row)` | `bulk(s)` | one application of `s`; one composition on average |
+
+## How it is put together
+
+- A default row and a map from the keys whose row differs from it. The default
+  row stands for every key that is not stored, so a table that is 0 almost
+  everywhere takes the room of its other rows.
+- A bulk step is applied to the default row at once and to no stored row. Each
+  stored row carries the number of bulk steps that had happened when it was
+  written, its **stamp**. `get` applies the functions that came after the
+  stamp and stores the row with the current stamp.
+- The functions come from a **family** closed under composition
+  (`boolean_functions`: `s(p) = s1 & p | s0 & p'` by its two coefficients;
+  `affine_maps`: `a*p + b` modulo 2^w). They are kept as a tree of partial
+  compositions. Block (L, i) is the composition of the functions
+  `i*2^L .. (i+1)*2^L - 1`, built when the last of them arrives. The functions
+  after any stamp are then covered by at most `2*log2(E) + 2` blocks, E being
+  their number.
+- A block that ends at or before the oldest stamp among the stored rows is
+  dropped. A constant function ("clear") makes every row the new default row:
+  the map and all blocks are dropped.
+
+## What else was considered
+
+**One pending function for the whole table**, the row of a key being `f` of
+what is stored for it. A bulk step would then only replace `f` by `s . f`. It
+fails at the first write after a function that loses information: to write
+the value `v` one must store some `r` with `f(r) = v`, and after "clear"
+(`f` constant 0) there is none for `v != 0`. The same happens after a mask
+`p & c`. It is right exactly when every bulk function has an inverse (`p + c`;
+`a*p + b` with odd `a`), where `f^-1(v)` is stored. The stamp works for every
+family, so the special case was not added.
+
+**Applying a bulk function to every stored row at once.** Correct, and one
+operation per stored row at each bulk step. With stamps a row costs something
+only when it is read again, and never more in total than this method.
+
+**A balanced tree or a list of the functions without composition.** A list
+makes a read cost the number of bulk steps since the row was written. It is
+what a family that is not closed under composition would need; none is in use.
+
+## What has to stay true
+
+- The row of a key not stored is the default row, and the default row is
+  current after every bulk step.
+- The value of a stored row `(r, e)` after E bulk steps is
+  `s_E . ... . s_(e+1) (r)`. Reading replaces the pair by (that value, E) and
+  changes no value.
+- Every block that starts at or after the oldest stamp among the stored rows
+  is kept. `bulk` may skip a function, and `trim` may drop a block, only when
+  no stored row is older than it.
+- A copy of a store shares nothing with the original: the interpreter copies a
+  running specification, and a step of one copy must not change the other.
+
+## What is missing
+
+- The pass that rewrites a specification over table streams into one over
+  scalars, and the step provider that runs it on a store.
+- A representation that is never changed in place (a trie over the key bits):
+  a copy is then one pointer, an earlier table is an old root, and equal
+  tables have equal hashes. The map of this store is copied whole.
+- Rows of several tables that are solved together, and the join and meet of
+  all rows kept current.
+
+## Tests
+
+`tests/unit/test_tables_store.cpp` compares the store with the table listed key
+by key, every bulk function applied to every row at once, on keys listed
+(4 to 16) and on keys of 64 bits, and counts the operations.
