@@ -62,3 +62,13 @@ add_multiline_repl_test(revision_by_rule-definitions_are_applied
 	"o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n"
 	STDIN "${_on}ever(x:sbf, y:sbf) := x | y\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = ever(o2[t-1]:sbf, o1[t]:sbf)))\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 1)\\n0\\nF\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES sbf)
+
+# A counter from 1 on: 1 2 3 0 1 ... The update asks 1 after a 3, where the
+# counter would write 0. At every other step the counter goes on from what was
+# played: 1 2 3 1 2 3 1 2.
+set(_counter "run 8 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && o1[0]:bv[2] = {1}:bv[2]")
+set(_one_after_three "G([t > 0] -> (o1[t-1]:bv[2] = {3}:bv[2] -> o1[t]:bv[2] = {1}:bv[2]))")
+add_multiline_repl_test(revision_by_rule-a_counter_goes_on_after_an_exception
+	"o1\\[2\\] := 3\r?\n.*o1\\[3\\] := { 1 }\r?\n.*o1\\[4\\] := 2\r?\n.*o1\\[5\\] := 3\r?\n.*o1\\[6\\] := { 1 }\r?\n.*o1\\[7\\] := 2"
+	STDIN "${_on}i1:tau := in console\\n${_counter}\\nT\\n${_one_after_three}\\nT\\nT\\nT\\nT\\nT\\nT\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
