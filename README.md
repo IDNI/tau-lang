@@ -6333,8 +6333,13 @@ What a step before the update reads:
   free, whether the run has `i5` or not, and `(o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)` takes no `o2 = 1`
   played before the update as its witness. A past operator reads the steps the run played, also beside
   a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
-- an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
-  clause that reads one is not asked at that step.
+- an input at a step the run did not read it, and a step older than those the run keeps, have no
+  value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
+  names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
+  clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
+  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,
+  let the run keep at least as many steps as the update looks back, before the steps are played:
+  `set revision-history-steps 40`, or 0 for every step.
 
 Each alternative of a part the revision builds is asked at the first steps with its clauses at each
 step up to the end of its deepest lookback, together with its executable form at that step, so
@@ -6400,10 +6405,15 @@ steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t]
 written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
 `G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
 comparison that reads a step before step 0, or a value the run did not keep (the input of a
-step whose strategy did not ask for it, or a stream new to the run), is false there, and its
-negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
-`i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
-and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
+step whose strategy did not ask for it, or a stream new to the run), is taken as false in these
+steps, and its negation as true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]`
+as false, and `i2[t-1] != 1` as true, as are `<=` and `>=` on bit vectors and rationals, which negate
+`>` and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). So two spellings of one
+condition can give different answers there: over `bv[2]`, `i2[t-1] != {1}` and
+`i2[t-1] = 0 || i2[t-1] = {2} || i2[t-1] = {3}` differ at step 0. Do not rely on it, and cover such a
+read with a guard inside the past operator, `O([t > 0] && i2[t-1]:bv[2] != {1})` or
+`H([t > 0] -> i2[t-1]:bv[2] = {1})`; the guard counts from the first step of the update, so it leaves
+out the steps played before the update too. A time constraint reads
 the clock of its formula: an update's clock counts the step it takes effect at as 0, so
 `[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
 states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
@@ -6556,7 +6566,7 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
-|     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
+|     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
@@ -7026,8 +7036,9 @@ printed characters. 0 (off) by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
-that reads an older step, or whose past operators need one, performs no
-update; the past operators of the running specification are carried with the
+that names an older step by a fixed position, or whose past operators need one,
+performs no update, and one that looks back further than this is not kept at its
+first steps, so keep at least as many steps as an update looks back; the past operators of the running specification are carried with the
 run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 

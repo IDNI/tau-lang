@@ -99,7 +99,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
-  update that reads further back is refused and says so. Past operators of the
+  update that names an older step, `o1[-40]`, is refused and says so (what a lookback
+  such as `o1[t-40]` does is under "What is missing"). Past operators of the
   running specification are carried along as values and need no old steps, except
   those over a future operator.
 
@@ -151,8 +152,14 @@ leaves the revision number alone.
 
 ## What is missing
 
-- A body is kept or dropped whole. With `o1 = 1 && o2 = o1` running, the update
-  `o1 = 0` also frees `o2`, although `o2 = o1` would still fit.
+- A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
+  `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
+- A lookback in an update that reaches a step the run no longer keeps, or an input the
+  run did not read, is not refused: the update is applied, and its clause is not kept at
+  the steps that read such a value.
+- In a past operator of an update, a comparison that reads a value the run does not have
+  is taken as false, and a negated one as true, so equivalent spellings can differ. It
+  should be refused when the update depends on it, as everywhere else.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
   forgets the others, so an update cannot fall back to them.
 - The two ways above do not always keep the same amount: the game compares whole
