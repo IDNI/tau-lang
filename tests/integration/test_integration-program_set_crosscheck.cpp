@@ -45,16 +45,16 @@
 //  - an atom `f = 0` is the conjunction of !m<e> over the e with f(e) = 1,
 //    `f != 0` its negation;
 //  - warm-up: every top-level conjunct of the compiled formula (a clause)
-//    starts at its deepest visible lag k as a whole, under k nexts, the
-//    way the skeleton starts a clause; a lag on a hidden stream gives no
-//    warm-up (body_max_lookback); a clause that holds an atom at a fixed step
-//    starts at step 0, its other atoms are guarded up to their lag; a time
-//    constraint `[t > k]` counts
-//    absolute steps, the proposition s<k+1> ("step >= k+1", driven by the
-//    system).
-// The route declines (and the comparison skips) a formula with a
-// binary temporal operator, a quantifier, an atom that reads a fixed step
-// beside the current one, a constant other than 0 and 1, or more than 2 lagged
+//    starts at its deepest visible lag k as a whole, under k nexts (the
+//    skeleton starts each side of a top-level `||` by itself, which is the
+//    same here, since the compiler writes the first steps out); a lag on a
+//    hidden stream gives no warm-up (body_max_lookback); a clause that
+//    holds an atom at a fixed step starts at step 0, its other atoms are
+//    guarded up to their lag; a time constraint `[t > k]` counts absolute
+//    steps, the proposition s<k+1> ("step >= k+1", driven by the system).
+// The route declines (and the comparison skips) a formula with a binary
+// temporal operator other than W, a quantifier, an atom that reads a fixed
+// step beside the current one, a constant other than 0 and 1, or more than 2 lagged
 // coordinates or 7 coordinates in all: the synthesized automaton has to
 // remember the pattern over the lagged coordinates, 2^(2^lagged) states,
 // and 3 lagged coordinates already take minutes. The random corpus stays
@@ -156,7 +156,8 @@ struct type_game {
 	struct stream_read { std::string stream; int_t lag; int_t step; };
 
 	// The read a variable stands for, nullopt for one that is no stream and
-	// no value of the past.
+	// no value of the past. The `t` of `o1[t]` is a variable below that of the
+	// stream, so the reads of an equation are its topmost variables.
 	static std::optional<stream_read> read_of(tref v) {
 		if (is_child<node_t, tau::io_var>(v)) {
 			const std::string& name = get_var_name<node_t>(v);
@@ -189,7 +190,7 @@ struct type_game {
 	static std::optional<int_t> step_of(tref n) {
 		int_t step = no_step;
 		bool current = false;
-		for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+		for (tref v : tau::get(n).select_top(is<node_t, tau::variable>)) {
 			const auto x = read_of(v);
 			if (!x) continue;
 			if (x->step == no_step) current = true;
@@ -219,7 +220,7 @@ struct type_game {
 			const auto step = step_of(n);
 			if (!step) return decline("a fixed step beside the current one: "
 				+ tau::get(n).to_str());
-			for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+			for (tref v : tau::get(n).select_top(is<node_t, tau::variable>)) {
 				const auto x = read_of(v);
 				if (!x) return decline("a variable that is no stream: "
 					+ tau::get(v).to_str());
@@ -448,9 +449,10 @@ struct type_game {
 			if (s) s = nexts((size_t) clause_lookback(c), *s);
 			return s;
 		}
-		// The guard of a complemented literal follows the inputs from the
-		// deepest lag on, and no constraint covers the steps before: it
-		// starts there, and what it guards at step 0.
+		// A guard of hidden streams, that of a union's selector, starts at
+		// the deepest lag, and what it guards at step 0. (The guard of a
+		// complemented literal that looks back reads more lagged
+		// coordinates than the budget has.)
 		std::string guard;
 		if (clause_lookback(c) > 0 && has_program_set_stream<node_t>(c)) {
 			const auto& t = tau::get(c)[0];
@@ -606,7 +608,10 @@ struct type_game {
 		if (!assumptions.empty())
 			goal = "(G(" + join(assumptions, " & ") + ") -> " + goal + ")";
 		parts.push_back(goal);
-		auto v = synthesize(join(parts, " & "), ins, outs, 30, {});
+		// the default construction takes over a minute on one of the corpus
+		synthesis_options opts;
+		opts.algo = "ds";
+		auto v = synthesize(join(parts, " & "), ins, outs, 30, opts);
 		if (!v.has_value()) {
 			decline("ltlsynt gave no verdict: " + first_error(v.report()));
 			return std::nullopt;
@@ -913,10 +918,8 @@ TEST_SUITE("program_set complete-type cross-check") {
 		// The verdict of these is held against the expected one alone.
 		// Two complements meet through an input that tells their paths
 		// apart, and the compiled form of T8, T9 and T10 holds it at several
-		// lags: 4 lagged coordinates, over the route's budget of 2. That of
-		// R1 and R1' names the first input and output, since each statement
-		// is asked at step 0 as written, and the route reads no fixed step.
-		const std::set<std::string> declined{ "T8", "T9", "T10", "R1", "R1'" };
+		// lags: 4 lagged coordinates, over the route's budget of 2.
+		const std::set<std::string> declined{ "T8", "T9", "T10" };
 		tally tl;
 		for (const auto& c : cases) {
 			INFO( "case: " << c.name );

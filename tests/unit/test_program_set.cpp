@@ -295,7 +295,9 @@ TEST_SUITE("program_set symmetric difference") {
 
 	// A program breaks each complement on an input path of its own, so an
 	// intersection is nonempty when it is with each complement alone.
-	TEST_CASE("complements that share an output are decided one by one") {
+	TEST_CASE("complements that share an output are decided one by one"
+		* doctest::skip(!ltlsynt_available()))
+	{
 		auto outside = [](const char* spec) {
 			return expr::complement(set_of(spec)); };
 		auto split = [](const expr& e) {
