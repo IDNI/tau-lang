@@ -14047,6 +14047,9 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	// the scopes of update(): plan_update decides under them
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	hidden_streams_scope<node> hidden_streams(ctx);
 	// Dry-run update(): plan_update leaves the interpreter, its io context
 	// included, unchanged (open_candidate_streams writes only into the
