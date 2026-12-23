@@ -154,7 +154,10 @@ A statement that asks nothing any more, as one about steps that are over, is lef
 the rules are read, and conditions are compared at the steps that are still to come.
 
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
-says nothing new leaves the revision number alone and the list as long as it was. A rule
+says nothing new leaves the revision number alone and the list as long as it was. The
+question about the whole list grows faster than the list (40 ms with 160 undecided
+conditions, 200 ms with 320), so the newest rule that says another thing is asked about
+first: mostly the update differs there, and nothing more is asked. A rule
 that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
 it that is still in the list gives the value, and else the output is free.
 

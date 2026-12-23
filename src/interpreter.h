@@ -2224,8 +2224,11 @@ private:
 	/// stays a case, and one that reads a step before step 0 asks nothing.
 	/// @param values What the conditions read; none for the formula of all
 	/// the rules at @p t.
+	/// @param cases Takes the rules that can speak at the step, newest first,
+	/// each as its condition and what it says there.
 	result<tref> rules_at_step_(const output_rules<node>& of, int_t t,
-		const assignment<node>* values);
+		const assignment<node>* values,
+		std::vector<std::pair<tref, tref>>* cases = nullptr);
 	/// @brief Whether the rules @p of already give the output of @p rule its
 	/// value wherever @p rule speaks, at every step from time_point on and
 	/// after every past.
