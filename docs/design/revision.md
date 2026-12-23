@@ -124,6 +124,14 @@ that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` besi
 so an update must do the same to both. A later update of `o3` therefore leaves the rule of
 `o5` as it is, with the counter it was written about.
 
+A statement about fixed steps is asked at the last of them (`fixed_steps_as_lookback`):
+`o1[4] = i1[2]` is `[t = 4] -> o1[t] = i1[t-2]`. Steps that are played are read from the run. So an
+exception for one step is one more rule, and an initial value is over once it is played.
+
+An update that gives an output a value at every step leaves nothing of what ran for it. A
+part that went the way of the alternatives is dropped then, when the update does so for
+every output the part names, and the outputs are kept as rules from there on.
+
 A statement that asks nothing any more, as one about steps that are over, is left out when
 the rules are read, and conditions are compared at the steps that are still to come.
 

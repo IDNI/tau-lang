@@ -1941,3 +1941,26 @@ add_multiline_repl_test(revision_pointwise-forty_choices_in_a_row
 	"o5\\[39\\] *:= (\\{ )?1[12].*o5\\[40\\] *:= (\\{ )?1[34]"
 	STDIN "${_updates}F\\n3\\nq\\nq\\n"
 	FAIL_REGEX "\\([0-9][0-9][0-9][0-9][0-9]+ chars\\)|${_by_rules_bad}" REQUIRES bv)
+
+# An exception for one step of a counter that starts at a fixed value: the counter goes on
+# from it. The exception that reads takes the input of the step before.
+add_multiline_repl_test(revision_pointwise-exception_of_a_counter
+	"o1\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?2.*o1\\[3\\] *:= (\\{ )?7.*o1\\[4\\] *:= (\\{ )?8.*o1\\[5\\] *:= (\\{ )?9"
+	STDIN "run 6 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4]\\no1[2]:bv[4] = {7}:bv[4]\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-exception_that_reads
+	"o1\\[2\\] *:= (\\{ )?7.*o1\\[3\\] *:= (\\{ )?7.*o1\\[4\\] *:= (\\{ )?9"
+	STDIN "run 5 steps ${_by_rules_run} && G (o1[t]:bv[4] = i2[t]:bv[4])\\no1[2]:bv[4] = i2[1]:bv[4]\\n5\\nF\\n6\\nF\\n7\\nF\\n8\\nF\\n9\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# 20 exceptions of one counter, one at every other step: step 2n+1 has the value 100+n, and the
+# step after it one more.
+set(_exceptions "run 41 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + {1}:bv[8]) && o1[0]:bv[8] = {0}:bv[8]\\n")
+foreach(_n RANGE 0 19)
+	math(EXPR _value "${_n} + 100")
+	string(APPEND _exceptions "o1[0]:bv[8] = {${_value}}:bv[8]\\nF\\n")
+endforeach()
+add_multiline_repl_test(revision_pointwise-twenty_exceptions_in_a_row
+	"o1\\[1\\] *:= (\\{ )?100.*o1\\[2\\] *:= (\\{ )?101.*o1\\[39\\] *:= (\\{ )?119.*o1\\[40\\] *:= (\\{ )?120"
+	STDIN "${_exceptions}F\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)

@@ -69,7 +69,23 @@ struct output_choices {
 					outputs.push_back(tau::geth(
 						tau::get(tau::bf, v)));
 			}
-		updates.push_back(clauses);
+		// one tree for each output: a clause can name the step by another
+		// variable
+		trefs from, to;
+		for (const htref& c : clauses)
+			for (tref v : tau::get(c->get()).select_top(
+				is_child<node, tau::io_var>))
+					for (const htref& o : outputs)
+						if (io_var_direction<node>(tau::trim(v)) == 2
+							&& get_io_var_shift<node>(v) == 0
+							&& name_of(o->get()) == get_var_name<node>(v))
+						{
+							from.push_back(tau::get(tau::bf, v));
+							to.push_back(o->get());
+						}
+		auto& added = updates.emplace_back();
+		for (const htref& c : clauses)
+			added.push_back(tau::geth(put(c->get(), from, to)));
 		return true;
 	}
 

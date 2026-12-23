@@ -6291,8 +6291,11 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
    `r2` says: not 0, and what `r1` asks unless nothing meets both. An update that gives every output of
    the choice its value at every step ends it.
 
+   A statement about fixed steps, such as `o1[2] = 3` or `o1[2] = i1[1]`, is a rule for that step:
+   `o1` is 3 there, and what ran before gives the other steps their values.
+
    The steps below revise everything else: an update or a part that has `F` statements, asks something
-   of the inputs alone, names a fixed step or an uninterpreted constant, or has streams of type `tau`;
+   of the inputs alone, names an uninterpreted constant, or has streams of type `tau`;
    and rules that read the earlier values of an output that is free at some step, since what the
    program chooses there can decide whether a rule is kept. The option `revision-by-rules` turns all
    of this off.

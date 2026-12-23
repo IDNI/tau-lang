@@ -10387,14 +10387,89 @@ bool nests_always_or_sometimes(tref fm) {
 	return false;
 }
 
-// Whether @p fm is a conjunction of always statements that nest no temporal
-// operator.
+// Whether the statement @p c, under no temporal operator, reads streams at fixed
+// steps only, as `o1[2] = 3` does.
+template <NodeType node>
+static bool is_fact_of_steps(tref c) {
+	using tau = tree<node>;
+	if (goal_body_nests_temporal<node>(c)
+		|| tau::get(c).find_top(is<node, tau::constraint>)) return false;
+	const trefs reads = tau::get(c).select_top(is_child<node, tau::io_var>);
+	return !reads.empty() && std::ranges::all_of(reads, is_io_initial<node>);
+}
+
+// Whether @p fm is made of always statements that nest no temporal operator, and
+// of facts about fixed steps. Only such an update can be made of rules
+// (plan_by_rules_): a goal is left to the revision operator.
 template <NodeType node>
 static bool is_always_only(tref fm) {
 	using tau = tree<node>;
 	return std::ranges::all_of(get_cnf_wff_clauses<node>(fm), [](tref c) {
 		return tau::get(c).child_is(tau::wff_always)
-			&& !goal_body_nests_temporal<node>(tau::trim2(c)); });
+			? !goal_body_nests_temporal<node>(tau::trim2(c))
+			: is_fact_of_steps<node>(c); });
+}
+
+// @p fm (is_always_only), asked from step @p from on, as always statements that name
+// no fixed step where that can be said: `o1[4] = i1[2]` as `[t != 4] || o1[t] = i1[t-2]`,
+// the same statement, asked at the last step it names. @p played gives the value of a
+// stream at a step before @p from, or nullptr. A conjunct that reads a step without
+// a value, or a later fixed step beside a relative one, stays as it is.
+template <NodeType node>
+static tref fixed_steps_as_lookback(tref fm, const int_t from,
+	const auto& played)
+{
+	using tau = tree<node>;
+	trefs statements, conjuncts;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	for (tref st : statements)
+		::idni::tau_lang::gather_top_conjuncts<node>(
+			tau::get(st).child_is(tau::wff_always) ? tau::trim2(st) : st,
+			conjuncts);
+	// the time variable of the reads beside it, as streams are compared as trees
+	tref tv = nullptr;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		tv = off.is(tau::shift) || off.is(tau::fwd_shift)
+			? off.first() : off.get();
+		break;
+	}
+	if (!tv) tv = build_variable<node>("t", untyped_type_id<node>());
+	for (tref& c : conjuncts) {
+		subtree_map<node, tref> values;
+		bool missing = false;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			if (!is_io_initial<node>(v)
+				|| get_io_time_point<node>(v) >= from) continue;
+			if (tref x = played(v)) values.emplace(tau::get(tau::bf, v), x);
+			else missing = true;
+		}
+		if (missing) continue;
+		if (!values.empty()) {
+			use_hooks_guard<node> hooks_on(true);
+			c = tau::reget(rewriter::replace<node>(c, values));
+		}
+		if (!is_fact_of_steps<node>(c)) continue;
+		int_t last = 0;
+		const trefs reads = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		for (tref v : reads)
+			last = std::max(last, get_io_time_point<node>(v));
+		subtree_map<node, tref> back;
+		for (tref v : reads) {
+			const int_t k = last - get_io_time_point<node>(v);
+			back.emplace(v, io_var_read_at<node>(v, k == 0 ? tv
+				: tau::get(tau::shift, tv, tau::get_num(
+					static_cast<uint64_t>(k)))));
+		}
+		c = build_wff_or<node>(tau::build_wff_ctn_neq(
+			tau::get(tau::ctnvar, get_var_name<node>(tv)),
+			tau::get_num(static_cast<uint64_t>(last))),
+			rewriter::replace<node>(c, back));
+	}
+	return tau::build_wff_always(conjuncts.size() == 1 ? conjuncts.front()
+		: build_wff_and<node>(conjuncts));
 }
 
 /** @internal @copydoc interpreter::rules_of_ @endinternal */
@@ -10819,11 +10894,25 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		return is_reserved_stream_name(name)
 			|| is_program_set_stream(name); };
 	using reader = output_rules_reader<node>;
+	// What a specification asks from here on as always statements that name no
+	// fixed step, where that can be said; nullptr when it has a goal.
+	auto from_here = [&](tref fm) -> tref {
+		if (!is_always_only<node>(fm)) return nullptr;
+		return fixed_steps_as_lookback<node>(fm, time_point,
+			[&](tref v) -> tref {
+				if (auto it = memory.find(tau::get(tau::bf, v));
+					it != memory.end()) return it->second;
+				return history_.value(get_var_name<node>(v),
+					tau::get(v).get_ba_type(),
+					tau::get(v).is_input_variable(),
+					get_io_time_point<node>(v));
+			});
+	};
 	// The rules of a specification of always statements; nullopt when it is
 	// not made of rules.
 	auto read = [&](tref fm) -> result<std::optional<reader>> {
 		result<std::optional<reader>> r;
-		if (!is_always_only<node>(fm)) return r.with_value(std::nullopt);
+		if (!fm) return r.with_value(std::nullopt);
 		const trefs bodies = always_bodies_of<node>(fm);
 		if (bodies.empty()) return r.with_value(std::nullopt);
 		reader rules(satisfiable, reserved);
@@ -10834,7 +10923,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	};
 	if (original_spec.size() != ubt_ctn.size())
 		return other_way("the parts are not those of the continuations");
-	TAU_TRY(auto brought, read(update));
+	const tref asked = from_here(update);
+	TAU_TRY(auto brought, read(asked));
 	if (!brought) return other_way("it is not made of rules");
 	if (brought->read.empty() && brought->choices.empty())
 		return other_way("it speaks of no output");
@@ -10847,7 +10937,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	std::vector<std::vector<std::string>> in_place(original_spec.size());
 	std::vector<bool> taken(original_spec.size(), false);
 	// what the first steps of the rules read before the update
-	htrefs read_anew{ tau::geth(update) };
+	htrefs read_anew{ tau::geth(asked) };
 	for (size_t i = 0; i < original_spec.size(); ++i) {
 		if (const auto* of = rules_of_(ubt_ctn[i])) {
 			const std::string name = get_var_name<node>(
@@ -10876,9 +10966,38 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					&& brought->speaks_of(get_var_name<node>(n));
 			}) != nullptr; });
 		if (!named) continue;
+		// whatever the part asks is over where the update gives each output
+		// it names a value at every step
+		std::set<std::string> outputs_named;
+		bool over = true;
+		for (const htref& alt : alts) {
+			over = over && is_always_only<node>(alt->get());
+			for (tref v : tau::get(alt->get()).select_top(
+				is_child<node, tau::io_var>))
+				if (io_var_direction<node>(tau::trim(v)) == 2)
+					outputs_named.insert(get_var_name<node>(v));
+		}
+		over = over && std::ranges::all_of(outputs_named,
+			[&](const std::string& name) {
+				auto it = brought->read.find(name);
+				return it != brought->read.end()
+					&& it->second.never_free; });
+		if (over) {
+			taken[i] = true;
+			for (const std::string& name : outputs_named) {
+				auto [it, fresh] = now.try_emplace(name);
+				if (!fresh) return other_way("two parts speak of one "
+					"output");
+				it->second.stream = brought->read.at(name).stream;
+				it->second.agree = true;
+				in_place[i].push_back(name);
+			}
+			continue;
+		}
 		if (alts.size() != 1) return other_way("a part it speaks of has "
 			"several alternatives");
-		TAU_TRY(auto runs, read(alts.front()->get()));
+		const tref runs_from_here = from_here(alts.front()->get());
+		TAU_TRY(auto runs, read(runs_from_here));
 		if (!runs) return other_way("a part it speaks of is not made of "
 			"rules");
 		// one that starts later than the step to come, as a rule that reads
@@ -10887,7 +11006,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			&& steps.whole_from > time_point) return other_way("a part it "
 				"speaks of has not started");
 		taken[i] = true;
-		read_anew.push_back(alts.front());
+		read_anew.push_back(tau::geth(runs_from_here));
 		for (auto& [name, of] : runs->read) {
 			in_place[i].push_back(name);
 			if (!now.emplace(name, std::move(of)).second)
@@ -11041,7 +11160,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// The values the first steps read before the update: a rule that reads one
 	// the run does not have is asked for every such value, which the revision
 	// operator does.
-	const int_t back = always_lookback_of_clause<node>(update);
+	const int_t back = always_lookback_of_clause<node>(asked);
 	int_t reach = back;
 	for (const htref& fm : read_anew) reach = std::max(reach,
 		always_lookback_of_clause<node>(fm->get()));
