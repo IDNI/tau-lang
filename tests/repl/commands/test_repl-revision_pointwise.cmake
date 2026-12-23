@@ -1408,6 +1408,45 @@ foreach(_type "bv[1]" "sbf")
 		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+# The same behind a name: a definition of the session, and one of the update itself.
+set(_short_body "G ([t = 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])")
+set(_short_run "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 1)")
+set(_short_values "o1\\[1\\] := 1\n.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n")
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_called
+	"${_short_values}"
+	STDIN "p() := ${_short_body}.\\n${_short_run}\\nF\\np()\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_defined_in_it
+	"${_short_values}"
+	STDIN "${_short_run}\\nF\\np() := ${_short_body}. p()\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+# in both operands of a union
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_in_a_union
+	"${_short_values}"
+	STDIN "${_short_run}\\nF\\n{ ${_short_body} }:tau | { ${_short_body} && G (o7[t]:bv[1] = 1) }:tau\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+# `once` in the body of a definition that an operand of a union calls: i2 was 1 at
+# step 0 only, which the update, from step 1 on, reads in the run.
+add_multiline_repl_test(revision_pointwise-update_whose_operand_calls_once
+	"Updated specification.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n"
+	STDIN "p() := G (once (i2[t]:bv[1] = 1) && o5[t]:bv[1] = 1).\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = i2[t]:bv[1])\\n{ p() }:tau | { p() && G (o7[t]:bv[1] = 1) }:tau\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|solved to 0|no update was performed|Assertion|Aborted" REQUIRES bv)
+# Two complements in one update: o1 is 1 for ever for some inputs, and 0 for ever for
+# others, which o1 = i2 does. No one trace is both, so "both at once" says nothing about
+# the update being empty: o7, which asks that, is 0. Read with the run, for a `once` or
+# for an ask of its first step only, it was taken for empty.
+foreach(_beside
+	"once|G (o3[t]:bv[1] = 1 || once (i2[t]:bv[1] = 1))"
+	"its_first_step|G ([t = 0] -> o3[t]:bv[1] = o6[t-1]:bv[1])")
+	string(FIND "${_beside}" "|" _at)
+	string(SUBSTRING "${_beside}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_beside}" ${_at} -1 _literal)
+	add_multiline_repl_test(revision_pointwise-update_with_two_complements_beside_${_name}
+		"o7\\[0\\] := 0\n.*o7\\[1\\] := 1\n"
+		STDIN "run 2 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n{ F (o1[t]:bv[1] = 0) }:tau' & { F (o1[t]:bv[1] = 1) }:tau' & { ${_literal} }:tau\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
 
 # Two updates that name the same later step: the later one is played there, and the
 # rule is back at the step after it. o2 is 3, but 1 at the named step, where the first
