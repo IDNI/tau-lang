@@ -127,6 +127,10 @@ specifications with function quantifiers still form a Boolean algebra as values
 of type `tau`. A limit on the size of the coefficients once broke this: a formula
 could be accepted alone and refused in a conjunction.
 
+**A function is asked for with `ex` or `all`.** A free function variable is refused:
+`sat f(0) = 0` would mean "some f" and `valid f(0) = 0` "every f", and the text says
+neither.
+
 **`f < g` means less at every argument.** `f <= g` is `all x f(x) <= g(x)`, and
 `<` is read the same way, so it says more than `f <= g && f != g`. Functions with
 bitvector values are compared as unsigned numbers, as single values are.

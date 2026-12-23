@@ -40,15 +40,16 @@ text ─ parse ─ types ─ start at step 0 ─ definitions
 ```
 
 The split that comes back everywhere: *time* is finite and handled as a game, *data* may
-be infinite and is handled by removing quantifiers. A quantifier over data can always be
-removed in the algebras Tau has, and that is why the questions are decidable.
+be infinite and is handled by removing quantifiers. Every closed question about data has an
+answer that can be computed in the algebras Tau has (all but `nlang`), and that is why the
+temporal questions are decidable too.
 
 ## Decisions that hold everywhere
 
 **An answer is meant to be yes, no, a program, an error of the user, or a limit the user
 set.** The README names the few questions that still end undecided. An "unknown" that
-comes from a bound of Tau's own is a bug, wherever one appears.
-Bounds inside the engine choose a method, never an answer.
+comes from a bound of Tau's own is a bug, wherever one appears. Bounds inside the engine
+choose a method, never an answer.
 
 **What is supported is closed under `!`, `&&` and `||`.** A specification is an element of
 an algebra, so its complement and its union with another one must be decidable too. A

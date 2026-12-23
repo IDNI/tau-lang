@@ -64,8 +64,9 @@ that names them, and those types are kept for the process. A decision (`sat`,
 accepted later.
 
 **The bounds are the user's: time and memory.** No hidden bound ends a decision. One that
-turned into "unknown" would make the answer depend on the engine's version. Limits can be given per call, with a token that another thread can
-cancel. A call that is cancelled ends as one that reached a limit does.
+turned into "unknown" would make the answer depend on the engine's version. Limits can be
+given per call, with a token that another thread can cancel. A call that is cancelled ends
+as one that reached a limit does.
 
 **A limit is thrown; everything else is returned.** It can be found inside a
 callback of the solver or deep in a tree walk, where a returned error would have to
@@ -101,8 +102,8 @@ answers come from a language model outside.
   `clone()`; it is pure so that none can forget it. One that keeps a state between steps
   must also override `place()`, and that the compiler does not ask for: without it a
   failed step leaves the strategy moved.
-- A step works in place and is put back on failure. So nothing may be written to the
-  outside before the step is decided.
+- A step works in place and is put back on failure. What it wrote to a stream before that
+  stays written, and a step that is taken again writes it again.
 - An entry of `api` that does work opens a budget (`with_budget`). One that answers a
   question about a text, and a build that can fail, also open a `definitions_scope`. A
   caller that uses the functions below `api` has to do both itself (`tau_lang_api.h`).

@@ -138,7 +138,8 @@ on and the user may.
   there, or one question answers another.
 - The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
   uninterpreted constants, one value of the constant serves the whole play.
-- `realizable` and `run` must agree. Both take their game from the same place.
+- `realizable` and `run` must agree: what is realizable has a program to run. The
+  exceptions are named in the README.
 
 ## What is missing
 
