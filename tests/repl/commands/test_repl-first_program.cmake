@@ -196,3 +196,20 @@ add_raw_repl_test(first_program-file_runs_named_rules
 	"d=$(mktemp -d) && printf 'ask : bv[1] := in console.\\nsay : bv[1] := out console.\\nechoed() := [t > 0] -> say[t] = ask[t-1].\\nalways (echoed() && ([t = 0] -> say[t] = 0)).\\n' > $d/s.tau && printf '1\\n0\\n1\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
 	"say\\[0\\] *:= 0.*say\\[1\\] *:= ({ )?1.*say\\[2\\] *:= 0"
 	FAIL_REGEX "not supported|Assertion|Segmentation fault" REQUIRES hostfs bv)
+
+# ── what a run says about the values it read ───────────────────────────────
+
+# Values from a pipe go to the inputs in the order of their names, not in that
+# of the declarations: each is shown after the stream that took it, on a line
+# of its own, also the one that does not fit.
+if(NOT EMSCRIPTEN)
+	set(_pay_file "pay : bv[4] := in console.\\nask : bv[1] := in console.\\nok : bv[4] := out console.\\nalways (ask[t] = 1 ? ok[t] = pay[t] : ok[t] = { 0 }).\\n")
+	add_raw_repl_test(first_program-piped_values_are_shown
+		"d=$(mktemp -d) && printf '${_pay_file}' > $d/s.tau && printf '1\\n5\\n0\\n6\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+		"ask\\[0\\] := 1\npay\\[0\\] := 5\nok\\[0\\] *:= 5\n.*ask\\[1\\] := 0\npay\\[1\\] := 6\nok\\[1\\] *:= 0\n"
+		FAIL_REGEX "Assertion|Segmentation fault" REQUIRES hostfs bv)
+	add_raw_repl_test(first_program-piped_value_that_does_not_fit_is_shown
+		"d=$(mktemp -d) && printf '${_pay_file}' > $d/s.tau && printf '5\\n1\\n' | ${TAU_RUN} --quit $d/s.tau 2>&1; rm -rf $d"
+		"ask\\[0\\] := 5\n.*the value does not fit in the width"
+		FAIL_REGEX "pay\\[0\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
+endif()

@@ -195,7 +195,8 @@ struct console_prompt_input_stream : public console_input_stream {
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	using console_input_stream::get;
 	/** @brief Print `name[time_point] := `, then read a line; an empty read
-	 *  also ends the prompt line. */
+	 *  also ends the prompt line, and a line that no terminal shows is
+	 *  printed after the prompt. */
 	virtual std::optional<std::string> get(size_t time_point) override;
 private:
 	std::string name;

@@ -107,6 +107,12 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	// the dangling prompt line (the newline the user's own ENTER, or the
 	// tape's own missing line, never supplied) before anything else prints.
 	if (!result.has_value() || result->empty()) std::cout << "\n";
+	// Only a terminal shows what is typed. A value from a pipe or a file is
+	// written after its prompt, as the REPL does: without it the lines of a
+	// step run together, `ask[0] := pay[0] := ok[0] := 5`, and a value that
+	// went to another stream than its writer meant cannot be seen. It is
+	// flushed, since an error about the value goes to the standard error.
+	else if (!term::is_tty()) std::cout << *result << std::endl;
 
 	LOG_TRACE << "get/result: " << result.value_or(std::string());
 	return result;
