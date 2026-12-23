@@ -833,7 +833,8 @@ is refused as too open, before anything is decided, run or generated: write
 the `G` that was meant, as in `G(o1[t] = 0)`. A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
-`o1[0] = 1` need no temporal operator, and a definition whose body reads a
+`o1[0] = 1` need no temporal operator, nor does a part that reads no stream
+(`x = 0 && (sometimes o1[t] = x)`), and a definition whose body reads a
 stream at a relative step is accepted where it is called under one.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
@@ -3903,11 +3904,11 @@ of one family.
 
 A result (`n`, `qelim`, `dnf`, a history entry) prints so that it reads back
 under `overflow off` to the same widths: the casts the rule adds are left
-out, `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]`, a constant operand prints at the
+out, `(bv[9]) z:bv[8] = x:bv[8]+y:bv[8]`, a constant operand prints at the
 width that gives its operator its width when its value fits there,
-`x:bv[4]*{ 3 }:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
+`{ 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
 computes at another width than its text gives prints under a cast to its
-own width, `(bv[9]) ({ 300 }:bv[9]+y:bv[8])`. `n` of that text returns it
+own width, `z = (bv[9]) (y:bv[8]+{ 300 }:bv[9])`. `n` of that text returns it
 unchanged.
 
 A function is a Boolean function: one type for its result and all its
@@ -4055,7 +4056,7 @@ valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8]).
 n x:bv[4] << {4}:bv[4] = {0}:bv[4]
 
   modular                        ->  T
-  widened (--bv-widening)        ->  (bv[8]) x:bv[4]<<{ 4 }:bv[8] = 0
+  widened (--bv-widening)        ->  { 16 }:bv[8]*(bv[8]) x:bv[4] = 0
 ```
 
 Neither answer is wrong; they answer different questions. The modular
@@ -4136,7 +4137,7 @@ form are worth knowing:
 * Definitions are expanded first and widened afterwards, so a call whose
   body carries the arithmetic is widened like inline arithmetic: with
   `fn(a:bv[8]) := a * a.`, `n fn(x) <= { 200 }:bv[8]` prints
-  `{ 200 }:bv[16] !< (bv[16]) x:bv[8]*(bv[16]) x:bv[8]`. A call that is *not* expanded
+  `(bv[16]) x:bv[8]*(bv[16]) x:bv[8] < { 201 }:bv[16]`. A call that is *not* expanded
   is an opaque subterm and leaves its atom modular, see below.
 
 **Execution.** The interpreter normalizes the current specification at
@@ -4927,7 +4928,7 @@ streams, and
 for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
 streams and is nonempty for some values only gets its condition too: over
-a type with finitely many values (`bool`, a bitvector narrower than 64
+a type with finitely many values (a bitvector narrower than 64
 bits while `bv-widening` is off) the part with streams is decided at each
 value; over `qlt`, at one value of each order type the constant takes over
 the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
@@ -6613,8 +6614,7 @@ the command asking it gives none and reports the limit,
 sets no limit), `--bv-widening` (exact, widened bitvector arithmetic
 instead of modular wraparound, off by default) and the retired
 `--bv-max-width` (no effect: widening computes up to the widest bitvector
-type, `bv[65535]`); bv blasts only when both `--preprocessing`/`-B`
-and `--bv-blasting` are on. Each option `--bv-<option>` reads
+type, `bv[65535]`). Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
 `--bv-case-split-max-growth`,
@@ -7518,8 +7518,8 @@ A selection is an expression like any other, so every command works on it,
 and `substitute` puts a result back. With `x = 0 && ex y (y = 0 && x = 1)` at
 `%1` (printed with its bound variable named `b1`), `select 5 %1` stores the
 quantified part at `%2`, `qelim %` stores
-`x' = 0` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
-original by it: `x = 0 && x' = 0`.
+`x = 1` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
+original by it: `x = 0 && x = 1`.
 
 ## **Specification execution**
 

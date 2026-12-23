@@ -910,9 +910,12 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
 		<< " over the variable order " << LOG_VAL(vars);
-	TAU_TRY(auto assigned,
-		assign_and_reduce<node>(fm, vars, i, resolved, is_var, 0,
-			false));
+	// The cofactors are values of the type of fm: the complement of 0 is its
+	// 1, also while the widening of bitvectors holds folds. Left as `0'` and
+	// `1'`, the two coefficients of `x'` reduced to 0.
+	TAU_TRY(auto assigned, pack_at_own_width<node>(find_ba_type<node>(fm),
+		[&] { return assign_and_reduce<node>(fm, vars, i, resolved,
+			is_var, 0, false); }));
 	// The paths of each coefficient, without the ones resolved away
 	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
 	for (auto& [coeff, paths] : resolved)

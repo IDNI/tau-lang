@@ -248,6 +248,85 @@ bool off_arith_type(size_t type) {
 	return type && !is_untyped<node>(type) && pack_type_has_arith_ops<node>(type);
 }
 
+/**
+ * @brief @p answer, what an elimination or normalization gave about @p fm,
+ * with its arithmetic marked exact when @p fm holds a node marked exact;
+ * @p answer itself otherwise.
+ *
+ * The engines build their arithmetic anew (`x + y = z` as `z = y + x`, a
+ * written shift as a product) without the marks of the width rule: left so,
+ * the answer prints as arithmetic of `overflow on`, which `overflow off`
+ * reads as another formula or refuses, and cannot be used there. An operator
+ * of the answer computes at the width of its type, which is what the mark
+ * says of it. Marked, it prints so that `overflow off` reads it back at that
+ * value (under a cast to its width where its operands give another, see the
+ * printer), and the answer is used as its tree. A cast that widens an operand
+ * of an operator, and one of a quotient, remainder or right shift, is marked
+ * too: the rule builds both again, so the text leaves them out where it can.
+ */
+template <NodeType node>
+tref off_marked_as(tref fm, tref answer) {
+	using tau = tree<node>;
+	if (!fm || !answer || !off_is_exact<node>(fm)) return answer;
+	auto is_op = [](const tau& t) {
+		return off_detail::is_arith_nt(t.get_type(), tau::bf_add,
+			tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
+			tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max)
+			&& off_arith_type<node>(t.get_ba_type());
+	};
+	auto built = [](node v, const trefs& ch, bool mark) {
+		return tau::get_raw(mark ? node(v.nt, v.data, v.term, v.ba_type, 1)
+			: v, ch.data(), ch.size());
+	};
+	// the width of the term @p b (a bf), 0 when it is no arithmetic term
+	auto width = [](tref b) -> size_t {
+		const size_t type = find_ba_type<node>(b);
+		return off_arith_type<node>(type)
+			? off_width<node>(type).value_or(0) : 0;
+	};
+	// the term under the cast that the term @p b is, nullptr for no cast
+	// between arithmetic types
+	auto under_cast = [&width](tref b) -> tref {
+		const auto& t = tau::get(b);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_cast)
+			|| !t[0].has_child()) return nullptr;
+		const tref o = t[0].first();
+		return width(b) && width(o) ? o : nullptr;
+	};
+	auto mark_cast = [&built](tref b) {
+		const auto& t = tau::get(b);
+		return built(t.value, { built(t[0].value, t[0].get_children(),
+			true) }, false);
+	};
+	subtree_map<node, tref> changes;
+	auto f = [&](tref x) {
+		const auto& t = tau::get(x);
+		const bool op = is_op(t);
+		trefs ch;
+		bool changed = op && !t.value.ext;
+		for (tref c : t.children()) {
+			auto it = changes.find(c);
+			tref n = it == changes.end() ? c : it->second;
+			if (op) if (const tref o = under_cast(n);
+				o && width(o) <= width(n)) n = mark_cast(n);
+			changed = changed || n != c;
+			ch.push_back(n);
+		}
+		tref n = changed ? built(t.value, ch, op) : x;
+		if (const tref o = under_cast(n)) {
+			const auto& cut = tau::get(o);
+			if (cut.child_is(tau::bf_div) || cut.child_is(tau::bf_mod)
+				|| cut.child_is(tau::bf_shr))
+					n = mark_cast(n), changed = true;
+		}
+		if (changed) changes.insert_or_assign(x, n);
+		return true;
+	};
+	post_order<node>(answer).search(f);
+	auto it = changes.find(answer);
+	return it == changes.end() ? answer : it->second;
+}
+
 /// True when the history entry @p t is used as its tree in a formula, in
 /// both modes: it holds a node marked exact (an operator or cast typed
 /// under `overflow off`), also inside its tau constants, which its printed

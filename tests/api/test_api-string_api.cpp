@@ -1809,16 +1809,21 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("step reads a bare bv 1 as the number one and writes values "
 		"that read back")
 	{
-		auto echo = [](const std::string& spec, const std::string& v) {
-			auto maybe_i = tau_api::get_interpreter(spec);
+		// a width of its own for each pair of streams: the first use of a
+		// stream gives it its type for the session
+		auto echo = [](const std::string& width, const std::string& v) {
+			const std::string in = "ibv_echo" + width,
+				out = "obv_echo" + width, type = ":bv[" + width + "]";
+			auto maybe_i = tau_api::get_interpreter("G(" + out + "[t]" + type
+				+ " = " + in + "[t]" + type + ").");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
-			inputs[stream_at{ "ibv_echo", 0 }] = v;
+			inputs[stream_at{ in, 0 }] = v;
 			auto r = tau_api::step(maybe_i.value(), inputs);
 			REQUIRE( r.has_value() );
-			return r.value()[stream_at{ "obv_echo", 0 }];
+			return r.value()[stream_at{ out, 0 }];
 		};
-		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
+		const std::string bv4 = "4";
 		CHECK( echo(bv4, "1") == "{ 1 }" );
 		CHECK( echo(bv4, echo(bv4, "1")) == "{ 1 }" );
 		CHECK( echo(bv4, "{1}") == "{ 1 }" );
@@ -1829,8 +1834,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		CHECK( echo(bv4, "5") == "5" );
 		CHECK( echo(bv4, "0") == "0" );
 		// a wide stream: a bare 1 is one, all ones is its number
-		const std::string bv24 =
-			"G(obv_echo[t]:bv[24] = ibv_echo[t]:bv[24]).";
+		const std::string bv24 = "24";
 		CHECK( echo(bv24, "1") == "{ 1 }" );
 		CHECK( echo(bv24, echo(bv24, "1")) == "{ 1 }" );
 		CHECK( echo(bv24, "16777215") == "16777215" );

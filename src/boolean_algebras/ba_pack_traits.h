@@ -550,6 +550,32 @@ bool pack_widening_holds_folds(size_t ba_type) {
 }
 
 /**
+ * @brief The result of @p f, run with the folds of the type @p ba_type made
+ * at the width of the type, also those that wait for the widening pass of
+ * its owner.
+ *
+ * For a computation inside the algebra of @p ba_type, whose elements have
+ * that width: the cofactors of a Boolean term put 0 and 1 in the place of a
+ * variable, and `0'` is the 1 of the algebra there. Run as it is when the
+ * owner declares no `own_width_scope`.
+ */
+template <typename Node, typename F>
+auto pack_at_own_width(size_t ba_type, F&& f) -> decltype(f()) {
+	std::optional<decltype(f())> out;
+	pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_own_width_scope<Node, BA>) {
+				typename ba_descriptor<BA, Node>::own_width_scope scope;
+				out.emplace(f());
+				return true;
+			}
+			return std::nullopt;
+		});
+	if (!out) out.emplace(f());
+	return std::move(*out);
+}
+
+/**
  * @brief Whether the owner of @p ba_type holds a fold that is exact only when
  * the term @p term fits its type, because @p term needs more bits than its
  * type until the widening pass runs.

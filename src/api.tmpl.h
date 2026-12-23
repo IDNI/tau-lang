@@ -2286,7 +2286,28 @@ void type_then_fold(result<tref>& r) {
 		return t.is(tau::variable) && (t.get_ba_type() == 0
 			|| t.get_ba_type() == untyped_type_id<node>());
 	})) { r = typed; return; }
-	r = tau::reget(typed);
+	// The hooks keep the constants of a Boolean combination apart. One of
+	// constants alone (`{1}:bv[2] & {2}:bv[2]'`) becomes its value, so that
+	// the comparison it stands in folds; the rest stays as substituted.
+	auto value_of_constants = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()
+			|| is_tau_type<node>(t.get_ba_type())
+			|| (!t.child_is(tau::bf_and) && !t.child_is(tau::bf_or)
+				&& !t.child_is(tau::bf_xor) && !t.child_is(tau::bf_neg))
+			|| t.find_top([](tref m) {
+				const auto& c = tau::get(m);
+				return !c.is(tau::bf) && !c.is(tau::ba_constant)
+					&& !c.is(tau::bf_and) && !c.is(tau::bf_or)
+					&& !c.is(tau::bf_xor) && !c.is(tau::bf_neg)
+					&& !c.is(tau::bf_t) && !c.is(tau::bf_f);
+			})) return n;
+		return fuse_constants<node>(n);
+	};
+	const tref folded = tau::reget(typed);
+	const tref valued = pre_order<node>(folded)
+		.apply_unique(value_of_constants);
+	r = valued == folded ? folded : tau::reget(valued);
 }
 
 template <NodeType node>
@@ -2499,7 +2520,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 		}
 		TAU_TRY(tref o, tau_lang::onf<node>(a, var));
 		if (!o) r.error(code::internal_error, "ONF conversion failed");
-		else    r = o;
+		else    r = fuse_constants<node>(o);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2655,15 +2676,16 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		}
 		// Anti-prenexing substitutes and inverts arithmetic as it is
 		// written, so an atom must be widened first when widening is on;
-		// widening reads only a bare constant, so complements go into the
-		// constants first.
+		// widening reads a constant as one, so the constants are merged
+		// first.
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
 		TAU_TRY(auto simplified, simplify(widened));
 		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
 			[](tref asked) {
 				return anti_prenexing::anti_prenex<node>(asked); }));
-		r = a;
+		a = decide_closed_functional_parts<node>(a);
+		r = off_marked_as<node>(simplified, a);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2684,14 +2706,16 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		// The elimination substitutes and inverts arithmetic as it is
 		// written, so the atoms are widened first when widening is on, as
-		// the normalizer widens what it decides; widening reads only a bare
-		// constant, so complements go into the constants first.
+		// the normalizer widens what it decides; widening reads a constant
+		// as one, so the constants are merged first.
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
 		TAU_TRY(auto applied, simplify(expanded));
 		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
 			[](tref asked) {
 				return anti_prenexing::anti_prenex<node>(asked); }));
+		e = decide_closed_functional_parts<node>(e);
+		e = off_marked_as<node>(applied, e);
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));

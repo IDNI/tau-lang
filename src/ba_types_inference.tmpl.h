@@ -25,6 +25,10 @@
 
 namespace idni::tau_lang {
 
+// Declared here as well: this header is read ahead of the normal-form
+// headers that define it.
+template <NodeType node> tref fuse_constants(tref fm);
+
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
 // pack does not own.
@@ -3648,10 +3652,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				if (zero) continue;
 				// the hooks fold the constant operators and the
-				// comparison; a condition they leave open is taken
+				// comparison, once the constants of the Boolean ones
+				// are merged; a condition they leave open is taken
 				// as one that can be false
 				use_hooks_guard<node> hooks_on(true);
-				const auto& v = tau::get(tau::reget(g));
+				const auto& v = tau::get(tau::reget(
+					fuse_constants<node>(tau::reget(g))));
 				if (v.equals_F()) zero = true;
 				else if (!v.equals_T()) open = true;
 			}
