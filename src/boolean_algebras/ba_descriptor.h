@@ -610,7 +610,8 @@ concept ba_has_type_tree_for = ba_has_descriptor_v<Node, BA>
  * @brief @p BA answers to more family names than `type_name`, its values
  * read differently under each: `other_type_names`, an array of names,
  * `family_name(t)`, the name the type tree @p t is written with,
- * `family_type_tree(name, p)`, the type tree of a name and a parameter,
+ * `family_type_tree(name, p)`, the type tree of a name and a parameter (also
+ * of a name with numbers inside, `float[8,8]`, that the array cannot list),
  * `type_id_like(ba_type, p)`, the type of parameter @p p in the family of
  * @p ba_type, and `signed_type_id(p)` and `unsigned_type_id(p)`, the types
  * of parameter @p p that read their bits as signed and as unsigned numbers.

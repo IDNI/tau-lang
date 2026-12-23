@@ -121,15 +121,23 @@ add_raw_repl_test(gen_verb-program_includes_no_engine
 # a table-playing artifact keeps an output's file binding (here and below the
 # reads back are guarded, as every statement starts at step 0)
 add_raw_repl_test(gen_verb-output_file_binding
-	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:sbf = 0)) && (sometimes ([t > 0] && !(o2[t-1]:sbf = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
-	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:sbf = 0)) && (sometimes ([t > 0] && !(o2[t-1]:sbf = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep '{ \"o2\"' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"[{] \"o2\", [0-9]+, \"o2.out\" [}]" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # a declared stream's type replays like the same type inferred
 add_raw_repl_test(gen_verb-declared_bv_stream_is_replayable
 	"d=$(mktemp -d) && printf 'o2:bv[8] := out console.\\n(always ([t > 0] -> o1[t-1]:bv[8] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[8] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
 	"generated:" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
 add_raw_repl_test(gen_verb-declared_bv_file_stream_is_replayable
-	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:bv[1] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[1] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
-	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
+	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:bv[1] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[1] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep '{ \"o2\"' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"[{] \"o2\", [0-9]+, \"o2.out\" [}]" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
+
+# so does a float format, with a short name (f16) or without one
+foreach(_format 5,11 8,8)
+	string(REPLACE "," "_" _format_id "${_format}")
+	add_raw_repl_test(gen_verb-float_${_format_id}_is_replayable
+		"d=$(mktemp -d) && printf '(always (o1[t]:bv[1] = 1 <-> i1[t]:float[${_format}] > {0.5}:float[${_format}])) && (sometimes o2[t]:bv[1] = 1).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep -c 'program::run_table(' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+		"generated:.*[\r\n]1[\r\n]" FAIL_REGEX "not replayable" REQUIRES hostfs bv)
+endforeach()
 
 # The time of `tau gen` counts from when it starts to read the spec, and the
 # reading stops at the limit: a producer that sends nothing for 10 s gets

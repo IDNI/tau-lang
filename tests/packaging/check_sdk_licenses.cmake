@@ -63,10 +63,12 @@ if(WITH_CVC5)
 endif()
 
 # A box with headers carries the amalgamated tau.h, which the build generates
-# into its own folder and which the main.cpp of every artifact includes.
+# into its own folder, and program_main.h, the one header of tau that the
+# main.cpp of every artifact includes.
 get_filename_component(_box "${_lic}" DIRECTORY)
 set(_no_header FALSE)
-if(WITH_HEADERS AND NOT EXISTS "${_box}/include/tau.h")
+if(WITH_HEADERS AND NOT (EXISTS "${_box}/include/tau.h"
+		AND EXISTS "${_box}/include/program_main.h"))
 	set(_no_header TRUE)
 endif()
 
@@ -76,6 +78,7 @@ if(_missing)
 	message(FATAL_ERROR "check_sdk_licenses: missing under ${_lic}: ${_missing}")
 endif()
 if(_no_header)
-	message(FATAL_ERROR "check_sdk_licenses: the box has no include/tau.h")
+	message(FATAL_ERROR "check_sdk_licenses: the box has no include/tau.h "
+		"or no include/program_main.h")
 endif()
 message(STATUS "check_sdk_licenses: ok")

@@ -52,6 +52,11 @@ add_compile_same_test(compile_types-float_arithmetic
 add_compile_same_test(compile_types-float_sometimes
 	"(always (o1[t]:bv[1] = 1 <-> i1[t]:float[5,11] > {0.0}:float[5,11])) && (sometimes o2[t]:bv[1] = 1)."
 	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 1")
+# a format without a short name; its program is the machine as well
+set(_bfloat_spec "(always (o1[t]:bv[1] = 1 <-> i1[t]:float[8,8] > {0.5}:float[8,8])) && (sometimes o2[t]:bv[1] = 1).")
+add_compile_same_test(compile_types-float_format_sometimes
+	"${_bfloat_spec}"
+	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0")
 
 # qlt
 add_compile_same_test(compile_types-qlt_echo

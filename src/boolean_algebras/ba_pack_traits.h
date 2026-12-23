@@ -1755,14 +1755,16 @@ tref pack_type_tree(const std::string& family,
 		if constexpr (ba_has_descriptor_v<Node, BA>) {
 			if (out) return;
 			if constexpr (ba_has_other_families<Node, BA>)
-				for (std::string_view name
-					: ba_descriptor<BA, Node>::other_type_names)
-						if (family == name && param)
-				{
-					out = ba_descriptor<BA, Node>
-						::family_type_tree(family, *param);
-					return;
-				}
+				if (param && family != ba_descriptor<BA, Node>::type_name)
+			{
+				// Asked by writing the type back, since a name may
+				// hold numbers (`float[8,8]`) and no list has them all.
+				tref t = ba_descriptor<BA, Node>
+					::family_type_tree(family, *param);
+				if (ba_descriptor<BA, Node>::family_name(t) == family)
+					out = t;
+				return;
+			}
 			if (family != ba_descriptor<BA, Node>::type_name) return;
 			if constexpr (ba_has_type_tree_for<Node, BA>)
 				out = param

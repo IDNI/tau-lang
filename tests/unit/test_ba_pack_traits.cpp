@@ -727,6 +727,20 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			== ba_types<node_t>::id(pack_type_tree<node_t>("int", 9)));
 		CHECK(pack_type_of_reading<node_t>(iid, false, 8) == bid);
 		CHECK(pack_type_of_reading<node_t>(bid, true, 8) == iid);
+		// float[e,p]: a format with a short name and one without
+		for (const char* name : { "f16", "float[8,8]" }) {
+			CAPTURE(name);
+			tref f = pack_type_tree<node_t>(name, 16);
+			REQUIRE(f != nullptr);
+			auto p = pack_type_family_param<node_t>(f);
+			REQUIRE(p.has_value());
+			CHECK(p->first == name);
+			CHECK(p->second == std::optional<unsigned short>(16));
+		}
+		CHECK(pack_type_tree<node_t>("f16", 16)
+			!= pack_type_tree<node_t>("float[8,8]", 16));
+		CHECK(pack_type_tree<node_t>("float[8,300]", 16) == nullptr);
+		CHECK(pack_type_tree<node_t>("float", 16) == nullptr);
 #endif
 	}
 	TEST_CASE("pack_type_tree refuses a parameter for an unparameterised family") {
