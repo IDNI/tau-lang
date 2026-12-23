@@ -5753,6 +5753,15 @@ a stream reads, and a call expands a tuple argument by the members the
 definition's formal was read with, matched by name, refusing an argument that
 lacks one of them.
 
+A tuple parameter of a definition is one parameter per member, in the order of
+the type: with `type P = {a:sbf, b:sbf}`, `g(x:P) := x.a = 0` is listed as
+`g(x.a:sbf, x.b:sbf) := (x.a:sbf = 0)`, and that text defines the same `g`. So
+`g(x:P)` and `g(x:sbf, y:sbf)` are one definition: the later replaces the
+earlier, with a warning, since what was typed does not show it. In a call the
+tuples must stand where the definition has tuple parameters: with
+`k(x:sbf, y:P) := y.a = x`, the call `k(u:P, v:sbf)` is refused, although it
+has as many members.
+
 ### Tuple-typed streams
 
 A stream may be declared with a tuple type; it then reads and writes all its

@@ -153,6 +153,32 @@ tref untyped_definition_head(tref head) {
 }
 
 /**
+ * @brief The number of parameters the definition head @p head was written
+ * with. A tuple parameter `x:P` became one parameter per member, named by
+ * its path (`x.a`, `x.b`; adt_flatten), so neighbours that are members of
+ * one variable count as one. Two heads of one definition can differ in it:
+ * `g(x:P)`, P of two members of sbf, and `g(x:sbf, y:sbf)`.
+ */
+template <NodeType node>
+size_t written_parameters(tref head) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	size_t n = 0;
+	std::string last; // the tuple the parameter before is a member of
+	for (tref v : (tt(definition_head_ref<node>(head)) | tau::ref_args
+		|| tau::ref_arg || tau::bf || tau::variable || tau::var_name).values())
+	{
+		const std::string name = tau::get(v).get_string();
+		const size_t dot = name.find('.');
+		const std::string root = dot == std::string::npos
+			? std::string() : name.substr(0, dot);
+		if (root.empty() || root != last) ++n;
+		last = root;
+	}
+	return n;
+}
+
+/**
  * @brief Registry of function/predicate definitions and I/O stream bindings.
  *
  * Singleton (access via `instance()`). Stores ordered head–body rule pairs,

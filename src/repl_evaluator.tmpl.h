@@ -2574,9 +2574,9 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		~formals_restore() {
 			if (stored) return;
 			std::erase_if(io.adt_formals, [this](const auto& e) {
-				return e.first.first == sym; });
+				return e.first[0] == sym; });
 			for (const auto& e : before)
-				if (e.first.first == sym) io.adt_formals.insert(e);
+				if (e.first[0] == sym) io.adt_formals.insert(e);
 		}
 	} formals_guard{ *definitions<node>::instance().get_io_context(),
 		adt_formals_before_, [&]() -> size_t {
@@ -2691,6 +2691,18 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		// calls the definition is the same tree under the new body: a
 		// result kept for it would answer from the old one.
 		if (rr_defs[idx]->get() != def) tau::clear_caches();
+		// `g(x:sbf, y:sbf)` and `g(x:P)`, P of two members of sbf, are
+		// one head once a tuple is split into its members. The later
+		// replaces the earlier, as of any two definitions of one head,
+		// but that is not seen in what was typed, so it is said.
+		const tref old_head = tau::get(rr_defs[idx]->get())[0].get();
+		if (written_parameters<node>(old_head)
+			!= written_parameters<node>(t[0].get()))
+				print_warning("this definition replaces one of another "
+					"number of parameters: a tuple parameter is one "
+					"parameter per member",
+					{{label::value, truncate_for_message(
+						tau::get(old_head).to_str())}});
 		rr_defs[idx] = tau::geth(def);
 	}
 	formals_guard.stored = true;
