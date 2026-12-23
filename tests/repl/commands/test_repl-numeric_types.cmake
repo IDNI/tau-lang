@@ -22,6 +22,37 @@ add_repl_test(numeric_types-shift_by_a_narrower_amount
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 
+# The value shifted has the type of its atom, wherever that is written: at the
+# other side, in another atom, or in the head of a definition. The amount was
+# taken for a part of the atom there, and the formula refused.
+add_repl_test(numeric_types-shift_typed_by_the_other_side
+	"valid all z:int[8] (z = {5} >> {1}:bv[8] <-> z = {2}:int[8]). sat ex z:int[8] ex y:bv[4] (z = {-7} >> y && y > {9} && z = {-1}). sat ex z:int[8] ex y:bv[4] (z = {-7} >> y && y > {9} && z = 0). sat ex x:int[8] ex z:int[8] (z = z & ({-3} >> {1}:bv[8]) && z = {2} && x = x)"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible" REQUIRES bv)
+add_repl_test(numeric_types-shift_typed_by_another_atom
+	"sat ex w:int[8] ex z (z = w && z >> {3}:bv[8] = z && z != 0). sat ex w:int[8] ex z (z = w && z >> {3}:bv[8] = z && z != 0 && z != {-1})"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible" REQUIRES bv)
+add_repl_test(numeric_types-shift_typed_by_the_head
+	"g(z:int[8]) := z = {5} >> {1}:bv[8]. sat g({2}:int[8]). sat g({3}:int[8])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible" REQUIRES bv)
+# One name bound twice, with two types: the first binding typed the second, so
+# that the conjunction was refused in one order and T in the other.
+add_repl_test(numeric_types-shift_of_a_name_bound_twice
+	"sat (ex x:bv[8] x = {1}:bv[8]) && (ex x:int[8] x >> {1}:bv[8] = {-2}:int[8]). sat (ex x:int[8] x >> {1}:bv[8] = {-2}:int[8]) && (ex x:bv[8] x = {1}:bv[8]). sat ex x:bv[8] (x = {1} && (ex x:int[8] x >> {1}:bv[8] = {-2}:int[8]))"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible" REQUIRES bv)
+# Controls: an amount that is signed, and one of another width beside a bv, are
+# refused as before.
+add_repl_test(numeric_types-control-signed_amount_refused
+	"sat ex z:int[8] z = {5} >> z"
+	"a shift count is a written number or an unsigned value"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion" REQUIRES bv)
+add_repl_test(numeric_types-control-amount_of_a_bv_has_its_width
+	"sat ex z:bv[8] z = {5} >> {1}:bv[4]" "Incompatible type information"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion" REQUIRES bv)
+
 # A variable no part of the formula bounds takes the end of the order, not
 # the bottom or the top of the bits (0 and -1, or a NaN).
 add_repl_test(numeric_types-minimum_of_an_unbounded_variable

@@ -3,6 +3,8 @@
 #ifndef __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
 #define __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
 
+#include <algorithm>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -3431,102 +3433,176 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
+// The types that the text gives before the inference, by the rules it follows
+// itself (README "Type inference"): the terms of an atom have one type, and so
+// has a variable under its binder. Two steps read them: the width of `bits(x)`
+// is that of x, and whether the amount of a shift is a number of its own
+// depends on the type of the value shifted. Both may be written elsewhere, at
+// the other side of the atom (`z:int[8] = {5} >> y:bv[8]`) or in another atom,
+// and one name may be bound twice with two types.
+//
+// Terms that have one type share a class. What stands under a cast, the amount
+// of a shift and each argument of a call are classes of their own. A class
+// holds the first usable type the text gives it; when it gives two, the
+// inference refuses the formula, whatever is read here.
+template <NodeType node>
+struct written_types {
+	using tau = tree<node>;
+	// edit(x, children, s, i) is the replacement of the cast or shift @p x,
+	// whose children are rewritten already: s is the class of x, i that of
+	// the operand of the cast or of the amount. It returns x to keep it.
+	using edit_t = std::function<tref(tref, trefs&, size_t, size_t)>;
+
+	written_types(tref n, type_scoped_resolver<node>& resolver)
+		: n(n), session(resolver.current_types())
+	{ walk(n, fresh(), nullptr); }
+
+	// The type of the class @p c, 0 when the text gives none.
+	size_t type_of(size_t c) { return types[root(c)]; }
+
+	// The formula with every cast and every shift replaced by @p edit.
+	tref rewritten(const edit_t& edit) {
+		next = 0;
+		return walk(n, fresh(), &edit);
+	}
+
+private:
+	tref n;
+	// The names the resolver holds before the inference begins. A copy:
+	// asked for a name it does not hold (type_id_of), it would enter the
+	// name in the outermost scope, and what a name first met under a
+	// quantifier is typed by depends on the scope it is entered in.
+	const subtree_map<node, size_t> session;
+	std::vector<size_t> parents, types; // by class, joined ones by the root
+	// The classes the walk begins, in its order, which is the same in the
+	// walk that reads the types and in the one that rewrites.
+	std::vector<size_t> begun;
+	size_t next = 0;
+	std::map<tref, std::vector<size_t>> bound; // by key, innermost last
+	std::map<tref, size_t> unbound;
+
+	size_t new_class() {
+		parents.push_back(parents.size()), types.push_back(0);
+		return parents.size() - 1;
+	}
+	size_t fresh() {
+		if (next == begun.size()) begun.push_back(new_class());
+		return begun[next++];
+	}
+	size_t root(size_t c) {
+		while (parents[c] != c) c = parents[c] = parents[parents[c]];
+		return c;
+	}
+	void give(size_t c, size_t type) {
+		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
+			return;
+		if (size_t& known = types[root(c)]; !known) known = type;
+	}
+	void join(size_t a, size_t b) {
+		a = root(a), b = root(b);
+		if (a == b) return;
+		if (a > b) std::swap(a, b);
+		parents[b] = a;
+		if (!types[a]) types[a] = types[b];
+	}
+	void bind(tref key) { bound[key].push_back(fresh()); }
+	void unbind(tref key) { bound[key].pop_back(); }
+
+	size_t class_of(tref var) {
+		tref key = canonize<node>(var);
+		if (auto it = bound.find(key);
+			it != bound.end() && !it->second.empty())
+				return it->second.back();
+		auto [it, first] = unbound.try_emplace(key, 0);
+		if (first) {
+			it->second = new_class();
+			if (auto known = session.find(key); known != session.end())
+				give(it->second, known->second);
+		}
+		return it->second;
+	}
+
+	// @p x, a part of the class @p s, rewritten by @p edit; without one its
+	// types are read and x is returned.
+	tref walk(tref x, size_t s, const edit_t* edit) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::offset)) return x;
+		if (t.is(tau::variable)) {
+			if (edit) return x;
+			const size_t c = class_of(x);
+			give(c, get_effective_ba_type<node>(x));
+			join(c, s);
+			return x;
+		}
+		const bool cast = t.is(tau::bf_cast);
+		const bool shift = (t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			&& t.children_size() == 2;
+		if (cast || t.is(tau::ba_constant) || t.is(tau::bf_t)
+			|| t.is(tau::bf_f))
+		{
+			if (!edit) give(s, get_effective_ba_type<node>(x));
+			if (!cast) return x;
+		}
+		trefs ch = t.get_children();
+		std::vector<tref> keys;
+		if (is_logical_or_functional_quant<node>(x)) {
+			if (tref key = binder_key<node>(t.first()); key)
+				keys.push_back(key);
+		} else if (t.is(tau::rec_relation))
+			// a definition binds the variables of its head
+			for (tref v : tau::get(t.first()).select_all(
+				is<node, tau::variable>))
+					if (tref key = binder_key<node>(v); key
+						&& std::ranges::find(keys, key) == keys.end())
+							keys.push_back(key);
+		for (tref key : keys) bind(key);
+		// a formula and a definition begin a class: the terms of one atom
+		// are beside each other under one formula
+		size_t inner = s;
+		if (cast || t.is(tau::wff) || t.is(tau::rec_relation))
+			inner = fresh();
+		if (t.is(tau::rec_relation) && !edit)
+			give(inner, get_effective_ba_type<node>(t.first()));
+		bool changed = false;
+		for (size_t i = 0; i < ch.size(); ++i) {
+			if (t.is(tau::ref_args) || (shift && i == 1)) inner = fresh();
+			if (tref r = walk(ch[i], inner, edit); r != ch[i])
+				ch[i] = r, changed = true;
+		}
+		for (tref key : keys) unbind(key);
+		tref r = changed ? tau::get_raw(t.value, ch.data(), ch.size()) : x;
+		return edit && (cast || shift) ? (*edit)(r, ch, s, inner) : r;
+	}
+};
+
 // `bits(x)` is a cast to `bv` of as many bits as x has, and the text gives no
 // number: only the type of x does. In an atom the other side may give it as
 // well, but `frombits(bits(x))` and `(f32) (bits(x))` have no other side, so
 // the width is written here, before the inference, wherever the type of x is
-// known: from an annotation of the same variable in its scope, or from
-// @p resolver. A `bits(x)` whose x has no known type is left for the atom.
+// known (written_types). A `bits(x)` whose x has no known type is left for the
+// atom.
 template <NodeType node>
 tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 	using tau = tree<node>;
-	auto usable = [](size_t ty) {
-		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty); };
 	auto open_bits = [](tref x) {
 		const auto& t = tau::get(x);
 		return t.is(tau::bf_cast) && t.value.data == cast_bits
 			&& pack_ends_order<node>(t.get_ba_type())
 			&& type_needs_param<node>(t.get_ba_type()); };
 	if (!n || !tau::get(n).find_top(open_bits)) return n;
-	// the type written at an occurrence of the variable @p key that no binder
-	// inside @p x binds, 0 for none
-	auto annotated = [&](auto&& self, tref x, tref key) -> size_t {
+	written_types<node> types(n, resolver);
+	return types.rewritten([&](tref x, trefs& ch, size_t, size_t inner) {
+		if (!open_bits(x)) return x;
 		const auto& t = tau::get(x);
-		if (t.is(tau::offset)) return 0;
-		if (t.is(tau::variable)) {
-			const size_t ty = get_effective_ba_type<node>(x);
-			return usable(ty) && canonize<node>(x) == key ? ty : 0;
-		}
-		if (is_logical_or_functional_quant<node>(x)
-			&& binder_key<node>(t.first()) == key) return 0;
-		for (tref c : t.children())
-			if (const size_t ty = self(self, c, key); ty) return ty;
-		return 0;
-	};
-	// the types of the variables bound around the node visited, and those of
-	// the free ones once they are asked for
-	std::map<tref, size_t> env;
-	auto type_of = [&](tref v) -> size_t {
-		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
-			return ty;
-		tref key = canonize<node>(v);
-		if (auto it = env.find(key); it != env.end()) return it->second;
-		size_t ty = annotated(annotated, n, key);
-		if (!ty) ty = resolver.type_id_of(key);
-		return env[key] = usable(ty) ? ty : 0;
-	};
-	// the type of a term as its first leaf of a known type gives it
-	auto term_type = [&](auto&& self, tref x) -> size_t {
-		const auto& t = tau::get(x);
-		if (t.is(tau::offset) || t.is(tau::bf_ref)) return 0;
-		if (t.is(tau::variable)) return type_of(x);
-		if (t.is(tau::bf_cast) || t.is(tau::ba_constant)
-			|| t.is(tau::bf_t) || t.is(tau::bf_f))
-		{
-			const size_t ty = get_effective_ba_type<node>(x);
-			return usable(ty) ? ty : 0;
-		}
-		for (tref c : t.children())
-			if (const size_t ty = self(self, c); ty) return ty;
-		return 0;
-	};
-	auto written = [&](auto&& self, tref x) -> tref {
-		const auto& t = tau::get(x);
-		if (!t.find_top(open_bits)) return x;
-		tref key = is_logical_or_functional_quant<node>(x)
-			? binder_key<node>(t.first()) : nullptr;
-		std::optional<size_t> outer;
-		if (key) {
-			if (auto it = env.find(key); it != env.end()) outer = it->second;
-			size_t ty = get_effective_ba_type<node>(t.first());
-			for (size_t i = 1; !usable(ty) && i < t.children_size(); ++i)
-				ty = annotated(annotated, t.child(i), key);
-			env[key] = usable(ty) ? ty : 0;
-		}
-		trefs ch = t.get_children();
-		bool changed = false;
-		for (tref& c : ch)
-			if (tref r = self(self, c); r != c) c = r, changed = true;
-		size_t type = t.get_ba_type();
-		if (open_bits(x)) {
-			const size_t own = term_type(term_type, ch[0]);
-			const auto w = static_cast<unsigned short>(
-				own && !pack_ends_order<node>(own)
-					? pack_modular_width<node>(own) : 0);
-			if (w)
-				if (auto sized = pack_type_with_width<node>(
-						t.get_ba_type(), w); sized)
-					type = *sized, changed = true;
-		}
-		if (key) {
-			if (outer) env[key] = *outer;
-			else env.erase(key);
-		}
-		if (!changed) return x;
-		return tau::get_raw(type == t.get_ba_type() ? t.value
-			: t.value.ba_retype(type), ch.data(), ch.size());
-	};
-	return written(written, n);
+		const size_t own = types.type_of(inner);
+		const auto w = static_cast<unsigned short>(
+			own && !pack_ends_order<node>(own)
+				? pack_modular_width<node>(own) : 0);
+		if (!w) return x;
+		auto sized = pack_type_with_width<node>(t.get_ba_type(), w);
+		return !sized ? x : tau::get_raw(t.value.ba_retype(*sized),
+			ch.data(), ch.size());
+	});
 }
 
 // The amount of a shift is a number of its own: a written one, or a value
@@ -3540,56 +3616,23 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 // all bits out. And a written amount that this type does not hold as a number
 // (`x:int[3] >> {4}`) is spelled by its bits. A signed amount is left as it
 // is, for lower_readings to refuse. @p n is changed in shifts of signed
-// values only.
+// values only; the type of the value is the one of its atom (written_types).
 template <NodeType node>
 tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
 	using tau = tree<node>;
-	auto usable = [](size_t ty) {
-		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty); };
 	auto is_signed = [](size_t ty) { return !pack_ends_order<node>(ty); };
 	auto is_shift = [](tref x) {
 		const auto& t = tau::get(x);
 		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
 			&& t.children_size() == 2 && t.get_ba_type() == 0; };
 	if (!n || !tau::get(n).find_top(is_shift)) return n;
-	// the types the text gives the variables, by their inference key
-	subtree_map<node, size_t> known;
-	for (tref v : tau::get(n).select_all(is<node, tau::variable>))
-		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
-			known.emplace(canonize<node>(v), ty);
-	// the type of a term as its first typed leaf gives it, 0 for none: a cast
-	// gives its own, a call and the amount of a shift none
-	auto leaf_type = [&](tref term) -> size_t {
-		std::vector<tref> todo{ term };
-		while (!todo.empty()) {
-			const auto& t = tau::get(todo.back());
-			todo.pop_back();
-			if (t.is(tau::offset) || t.is(tau::bf_ref)) continue;
-			if (t.is(tau::bf_cast) || t.is(tau::variable)
-				|| t.is(tau::ba_constant) || t.is(tau::bf_t)
-				|| t.is(tau::bf_f))
-			{
-				size_t ty = get_effective_ba_type<node>(t.get());
-				if (!usable(ty) && t.is(tau::variable)) {
-					tref key = canonize<node>(t.get());
-					if (auto it = known.find(key); it != known.end())
-						ty = it->second;
-					else ty = resolver.type_id_of(key);
-				}
-				if (usable(ty)) return ty;
-				continue;
-			}
-			const size_t k = is_shift(t.get()) ? 1 : t.children_size();
-			for (size_t i = k; i-- > 0; ) todo.push_back(t.child(i));
-		}
-		return 0;
-	};
-	// the amount @p k beside a value of the signed type @p ty
-	auto apart = [&](tref k, size_t ty) -> tref {
+	// the amount @p k of the type @p own, 0 for none, beside a value of the
+	// signed type @p ty
+	auto apart = [&](tref k, size_t own, size_t ty) -> tref {
 		const auto& b = tau::get(k);
 		if (!b.is(tau::bf) || b.children_size() != 1) return k;
 		const auto& c = b.first_tree();
-		if (const size_t own = leaf_type(k); own) {
+		if (own) {
 			if (is_signed(own)
 				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
 					return k;
@@ -3625,24 +3668,15 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
 		tref spelled = tau::get(c.value, trefs{ tau::get(tau::source, hex) });
 		return tau::get(tau::bf, spelled);
 	};
-	subtree_map<node, tref> changes;
-	auto f = [&](tref x) {
-		trefs ch = tau::get(x).get_children();
-		bool changed = false;
-		for (tref& c : ch) if (auto it = changes.find(c);
-			it != changes.end()) c = it->second, changed = true;
-		if (is_shift(x))
-			if (const size_t ty = leaf_type(tau::get(x).first());
-				ty && is_signed(ty))
-				if (tref k = apart(ch[1], ty); k != ch[1])
-					ch[1] = k, changed = true;
-		if (changed) changes.insert_or_assign(x, tau::get_raw(
-			tau::get(x).value, ch.data(), ch.size()));
-		return true;
-	};
-	post_order<node>(n).search(f);
-	auto it = changes.find(n);
-	return it == changes.end() ? n : it->second;
+	written_types<node> types(n, resolver);
+	return types.rewritten([&](tref x, trefs& ch, size_t s, size_t amount) {
+		const size_t ty = is_shift(x) ? types.type_of(s) : 0;
+		if (!ty || !is_signed(ty)) return x;
+		tref k = apart(ch[1], types.type_of(amount), ty);
+		if (k == ch[1]) return x;
+		ch[1] = k;
+		return tau::get_raw(tau::get(x).value, ch.data(), ch.size());
+	});
 }
 
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
@@ -3673,8 +3707,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// name of its own; the result and the messages carry the written names.
 	std::map<size_t, size_t> written;
 	n = functional_binders_apart<node>(n, written);
-	n = typed_tops_as_constants<node>(n);
 	n = bits_widths_written<node>(n, resolver);
+	n = typed_tops_as_constants<node>(n);
 	// (under `overflow off` an amount is a written number, read as one)
 	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
 	auto restored = [&written](tref r) {
