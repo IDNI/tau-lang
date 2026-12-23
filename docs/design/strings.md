@@ -137,10 +137,11 @@ specification has. The two can give different strings, both allowed by the speci
 
 - Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
   formula does, and then a copy is given that the formula alone would not have forced.
-- More stands beside an output in a game: an input that only a later step needs and that the
-  game asks for now, and what fills a place that has no value yet, a step before the first
-  one, a stream that an update brings, a step named by its number (`i1[2]`) that is still to
-  come. So `#x00` may be made up where a run without a game makes up `""`.
+- More stands beside an output in a game: an input that only a later step needs and that
+  the game asks for now, and what fills a place that has no value yet, a step before the
+  first one, a stream that an update brings, an input that no step has read, a step named
+  by its number (`i1[2]`) that is still to come. So `#x00` may be made up where a run
+  without a game makes up `""`.
 - A table of moves, which a compiled game is and most runs of a game use, keeps only the
   earlier values that the moves read. From the third made-up string on it may pass over
   fewer strings than a game played step by step.
@@ -151,12 +152,21 @@ specification has. The two can give different strings, both allowed by the speci
 - Where the strings have no codes in the game, it is played on formulas, and the first move
   the solver finds is taken. Then a compared string may be copied that no move forces.
 
-**An accepted update writes what a step named by its number held into the specification.**
-From then on that text is a literal, and literals go by their text: in
-`always (o1[t] = i1[0] || o1[t] = i2[0])` the shorter of the two is given after any update.
-Where the author of a text must not be able to have it chosen, keep it on a stream of the
-program instead, `[t = 0] -> kept[t] = i1[t]` and `[t > 0] -> kept[t] = kept[t-1]`: a value
-one step back stays a value.
+**After an accepted update another string can be given**, again one that is allowed. The update
+writes texts of the run into the specification, and there they are literals, which go by
+their text and are tried first:
+
+- what a step named by its number held. In `always (o1[t] = i1[0] || o1[t] = i2[0])` the
+  shorter of the two is given after any update. A text kept on a stream of the program,
+  `[t = 0] -> kept[t] = i1[t]` and `[t > 0] -> kept[t] = kept[t-1]`, stays a value for every
+  step after the first one of the update;
+- what the steps before the update held, where its first steps are written out one by one. That
+  can happen when the update reads back on a stream the run does not have. Then the texts that
+  the first step reads from `i1[t-1]` and `i2[t-1]` are literals too.
+
+A comparison of two steps named by number is kept in a form that holds at every step, so its
+text stands beside the output from then on. Whoever must not be able to have a text chosen has
+to be excluded by the specification, not by the order of this page.
 
 The shorter string first keeps what is made up short: there are 256 strings of one byte before
 the first of two. The alphabetical order would give `""`, `#x00`, `#x0000`, `#x000000` and so
@@ -206,8 +216,8 @@ in the specification.
   `src/tau_brace_body.h`, whose `quoted_text_end` also tells the end of a statement from a
   dot in a string. All of them take a quoted text that a pair of braces begins with
   as one piece, so that a brace in it is text, and every other quote as a character: a
-  constant of another type may hold a single one, `{ 5" pipe }:nlang`, and if quotes were
-  paired everywhere, two such constants on one line would be read as one.
+  constant of another type may hold a single one, `{ 5" pipe }:nlang`, though not begin with
+  it, and if quotes were paired everywhere, two such constants on one line would be read as one.
 - Expected answers come from `tests/string_oracle`, which enumerates: a formula with c
   literals and at most q quantifiers inside one another, its open names counted with them,
   has the same truth over c + q strings as over all. For runs it takes programs whose
