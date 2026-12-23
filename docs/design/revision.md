@@ -205,13 +205,23 @@ The age counts where a later update ties outputs that were apart: after `o1 = 1`
 `o2 = 0`, one for each output, `o1 = o2` plays `0, 0`, since `o2 = 0` is newer than `o1 = 1`. The clauses of
 one update are one, however they are worded. An update that says the same as an older one takes
 its place at the top: the older one could only be kept where the newer is, so it leaves, and
-updates that take turns do not make a list longer. One that asks nothing new is noted as said
-again.
+updates that take turns do not make a list longer.
 
-Two ages are not known, and then what comes out can lie outside `R`, only where a later update ties
-outputs that were apart. An update that asks nothing new, but in other words than the rule that
-says it, does not renew that rule: adding it would make the list longer with every such update. And
-a part that the revision operator made of several updates counts as said by the last of them.
+What an update says again in the same words is as new as the update (`renew_ages_`), also where the
+update goes the way of the alternatives and the operator leaves the part as it was. If it is one
+clause of an older update, that clause stands in an entry of its own as well
+(`output_choices::again`): the rest of the older update is as old as before. A part that is played by
+its text has no list yet. Its age is kept beside it (`part_age`), with what was said again since, and
+is read when an update revises the part.
+
+Two ages are not known, and then what comes out can lie outside `R` where a later update ties outputs
+that were apart. What an update says again in other words does not renew the rule that says it:
+adding it would make the list longer with every such update. And a part that the revision operator
+made counts as said by the update that made it, with the older rules it holds.
+
+It can lie outside `R` without a tie too, after a program was found that keeps every rule for good
+(below). The operator makes that part, and its second alternative is the update alone. The update
+after it can bring the run there, and the rules that the update never contradicted are lost.
 
 Outputs that no clause ties together at the step are asked apart (`keep_older_`), so how many have to
 change is a question about a few. The answers are the same as for all at once: a smallest set of

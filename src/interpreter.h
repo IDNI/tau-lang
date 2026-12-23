@@ -921,6 +921,20 @@ struct run_revision {
 	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
 	/// revision the data game plays.
 	std::vector<part_steps> part_steps_;
+	/// How old what a part asks is (output_rule::said_at).
+	struct part_age {
+		/// the number of the update that made the part, 0 for the first
+		/// specification
+		int_t said_at = 0;
+		/// what later updates said again in the same words, each with the
+		/// number of the last one: the clause of a rule, or clauses of a
+		/// choice
+		std::vector<std::pair<htrefs, int_t>> said_again = {};
+	};
+	/// Per part of ubt_ctn, set by update(); none before the first one. A part
+	/// that rules or choices play (rule_parts_, choice_parts_) has the numbers
+	/// in them.
+	std::vector<part_age> part_ages_;
 	/// The continuations of ubt_ctn that play an alternative the transform
 	/// refuted, one that holds for some inputs only, by its always body
 	/// (compute_part_continuations), each with the disjunction of the
@@ -1259,6 +1273,8 @@ private:
 	using run_revision<node>::revision_reads_from_;
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
+	using typename run_revision<node>::part_age;
+	using run_revision<node>::part_ages_;
 	using run_revision<node>::body_played_;
 	using run_revision<node>::own_step_ctns_;
 	using run_revision<node>::written_rules_;
@@ -2277,6 +2293,10 @@ private:
 		rules_registry rule_parts;
 		/// The parts of ubt_ctn the plan made of choices (choice_parts_).
 		choices_registry choice_parts;
+		/// The ages of the parts played by their text that the plan keeps and
+		/// the update says something of again, by their place in the run
+		/// (renew_ages_).
+		std::map<size_t, part_age> said_again;
 		/// The rules of the revised run as they were written
 		/// (written_rules_); empty for a plan of the data game.
 		std::vector<pwr_written_rules> written_rules;
@@ -2325,6 +2345,16 @@ private:
 	/// choice can decide whether a rule that ran is kept.
 	result<std::optional<update_plan>> plan_by_rules_(tref update,
 		tref given);
+	/// @brief The rules and the choices that the always statements @p fm, on the
+	/// clock of the run, are made of.
+	/// @return nullopt where they are not, and for a null @p fm.
+	result<std::optional<output_rules_reader<node>>> read_rules_(tref fm)
+		const;
+	/// @brief Makes what @p plan keeps of the run and its update says again in
+	/// the same words as new as the update (output_rule::said_at).
+	/// @param said What the update asks at every step.
+	result<void> renew_ages_(const output_rules_reader<node>& said,
+		update_plan& plan) const;
 	/// @brief The rules of the part with the continuations @p part, if a
 	/// revision made it of rules.
 	const output_rules<node>* rules_of_(const htrefs& part) const;
