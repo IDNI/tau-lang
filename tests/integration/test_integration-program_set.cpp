@@ -20,6 +20,9 @@ namespace {
 std::optional<bool> by_runs(tref t) {
 	auto expr = program_set_of_term<node_t>(t);
 	REQUIRE( expr.has_value() );
+	// The term is a value: it reads a step before step 0 as its past, as
+	// program_set_realizable(tref) does. A run is refused such a step.
+	program_set_detail::floating_literals_scope floating;
 	auto r = api<node_t>::program_set_by_runs(expr.value());
 	REQUIRE_MESSAGE( r.has_value(), report_text_of(r) );
 	return r.value();

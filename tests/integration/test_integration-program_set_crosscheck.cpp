@@ -107,6 +107,8 @@ std::optional<bool> by_compiler(const char* term, std::string& why) {
 	if (!r.has_value()) { why = first_error(r.report()); return std::nullopt; }
 	auto expr = program_set_of_term<node_t>(t);
 	REQUIRE( expr.has_value() );
+	// a value, as program_set_realizable(tref) reads it
+	program_set_detail::floating_literals_scope floating;
 	auto runs = api<node_t>::program_set_by_runs(expr.value());
 	REQUIRE_MESSAGE( runs.has_value(), first_error(runs.report()) );
 	if (runs.value()) CHECK_MESSAGE( *runs.value() == r.value(), term );
