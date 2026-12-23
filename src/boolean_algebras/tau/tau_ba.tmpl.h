@@ -3967,7 +3967,10 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x, bool join_always) {
 //
 // A literal of several statements is read as the intersection of them when
 // @p apart is set. A term is read so when one literal holds several and one
-// reads a value before step 0 (@p several, @p open).
+// reads a value before step 0 (@p several, @p open). With @p by_text the
+// statements of the literals are the atoms, two with the same text one, and no
+// literal is made of them: enough to see that `{ A && B } & { A }'` is 0, whose
+// first literal the intersection of `{ A }` and `{ B }` is written as.
 template <typename... BAs>
 struct term_function {
 	using node = typename tau_ba<BAs...>::node;
@@ -3983,8 +3986,35 @@ struct term_function {
 	// what holds of the literals: `x' | y` for each x below a y
 	data_bdd::id related = data_bdd::T;
 	bool apart = false, several = false, open = false;
+	bool by_text = false;
+	subtree_unordered_map<node, uint32_t> texts; // statement -> atom
+
+	// The intersection of the statements of @p e, a literal, each `always` of
+	// a conjunction one for each conjunct. A literal whose steps count from an
+	// update, or that has no statements to read, is an atom of its own.
+	part literal_by_text(tref t, const std::optional<tau_ba<BAs...>>& e) {
+		auto atom_of = [&](tref x) {
+			return texts.emplace(x, (uint32_t)texts.size()).first->second; };
+		trefs of;
+		if (e && !e->run_update && !e->written_relative)
+			of = statements_of_literal(*e, false);
+		if (of.empty()) of.push_back(t);
+		use_hooks_guard<node> hooks_off(false);
+		part p{ data_bdd::T, 1 };
+		for (tref m : of) {
+			trefs bodies;
+			if (tau::get(m).child_is(tau::wff_always)) bodies
+				= get_cnf_wff_clauses<node>(tau::get(m)[0].first());
+			if (bodies.size() < 2) p.f = s.bdd.conj(p.f,
+				s.bdd.var(atom_of(m)));
+			else for (tref b : bodies) p.f = s.bdd.conj(p.f,
+				s.bdd.var(atom_of(tau::build_wff_always(b))));
+		}
+		return p;
+	}
 
 	part literal(tref t, const std::optional<tau_ba<BAs...>>& e) {
+		if (by_text) return literal_by_text(t, e);
 		const trefs of = e ? statements_of_literal(*e) : trefs{};
 		if (of.size() > 1) several = true, open = open
 			|| !start_at_step_zero<node>(element_main(*e)).has_value();
@@ -4183,6 +4213,16 @@ tref term_with_fewer_literals(tref t) {
 		const auto one = bdd.conj(bdd.neg(p.f), fn.related);
 		if (!bdd.full && zero == data_bdd::F) p.f = data_bdd::F;
 		else if (!bdd.full && one == data_bdd::F) p.f = data_bdd::T;
+	}
+	// 0 or 1 by the statements the literals share
+	if (!fn.unread && !fn.open && fn.literals.size() > 1
+		&& p.f != data_bdd::F && p.f != data_bdd::T)
+	{
+		term_function<BAs...> shared;
+		shared.by_text = true;
+		const auto q = shared.read(t);
+		if (!shared.unread && !shared.s.bdd.full
+			&& (q.f == data_bdd::F || q.f == data_bdd::T)) p.f = q.f;
 	}
 	tref fewer = t;
 	if (!fn.unread && (p.occurrences > fn.literals.size()
