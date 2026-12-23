@@ -4764,8 +4764,8 @@ result<std::optional<solution<node>>> choose_points(tref fm, int part,
 				given.push_back(v);
 				if (tied) copies.push_back(v);
 			}
-		auto among = [](const trefs& points, tref x) {
-			return std::ranges::any_of(points, [&](tref y) {
+		auto among = [](const trefs& those, tref x) {
+			return std::ranges::any_of(those, [&](tref y) {
 				return tau::subtree_equals(x, y); }); };
 		// the points not beside it to try, in their order
 		trefs tried, taken = p.held;
