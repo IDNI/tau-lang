@@ -613,3 +613,12 @@ add_repl_test(solver_paths-solution_checked_beside_arithmetic
 	"solve x = {o1[0]:bv[1] = 0}:tau && (ex z:bv[8] z * z = y:bv[8] && y != 0)"
 	"x := \\{ always o1\\[0\\]:bv\\[1\\] = 0 \\}:tau"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|does not satisfy" NO_TRACE REQUIRES bv)
+# lgrs too: this constant is 0, since no program sets its input, so x = 0 is
+# the solution, and there was none.
+add_repl_test(solver_paths-lgrs_over_a_constant_that_is_zero
+	"lgrs x | {i1[0]:bv[1] = 1}:tau = 0" "solution: \\{[^}]*x := "
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
+add_repl_test(solver_paths-control-lgrs_over_a_constant_that_is_not_zero
+	"lgrs x | {o1[0]:bv[1] = 1}:tau = 0" "no solution"
+	FAIL_REGEX "x := " NO_TRACE REQUIRES bv)
+
