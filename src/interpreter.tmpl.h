@@ -6742,12 +6742,17 @@ static bool goal_body_nests_temporal(tref body);
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
 // such a constraint guards is gone with it, a fixed step the run never read
 // among it. A body that holds a past operator, which reads the steps before,
-// stays, and so does one that would become F.
+// stays, and so does one that would become F. So does a disjunction of always
+// statements, the alternatives of a rule: where the last one asks nothing any
+// more, `(G a) || T` would be T, and the rule a gone.
 template <NodeType node>
 static tref with_constraints_decided_from(tref fm, const int_t from) {
 	using tau = tree<node>;
 	subtree_map<node, tref> bodies;
-	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	for (tref aw : statements) {
+		if (!tau::get(aw).child_is(tau::wff_always)) continue;
 		tref body = tau::trim2(aw);
 		if (tau::get(body).find_top([](tref n) {
 			return is_child<node>(n, tau::wff_since)
@@ -6773,7 +6778,10 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 		if (!tau::get(decided).equals_F())
 			bodies.emplace(aw, tau::build_wff_always(decided));
 	}
-	return bodies.empty() ? fm : rewriter::replace<node>(fm, bodies);
+	if (bodies.empty()) return fm;
+	for (tref& st : statements)
+		if (auto it = bodies.find(st); it != bodies.end()) st = it->second;
+	return build_wff_and<node>(statements);
 }
 
 // @p fm, a running specification about to be revised at step @p from, with each

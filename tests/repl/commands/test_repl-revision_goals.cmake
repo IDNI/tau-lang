@@ -372,3 +372,13 @@ foreach(_case "a_complement|{ G(o1[t]:bv[1] = i2[t]:bv[1]') }:tau'"
 		STDIN "run 5 steps G(u[t] = i1[t]) && ${_copy_before} && G(o9[t]:bv[1] = i2[t]:bv[1])\\n${_first}\\n1\\no1[0]:bv[1] = 1\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[[1-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# Two updates in a row, each about its own first step and another output. The first is
+# over at step 2, and the rule, which looks back, goes on from there.
+foreach(_type bv[1] sbf)
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-a_rule_outlives_the_step_of_the_update_before_${_name}
+		"o1\\[1\\] *:= [0F]\n.*o1\\[2\\] *:= [1T]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = i2[t-1]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\nG([t = 0] -> o1[t]:${_type} = 0)\\n1\\nG([t = 0] -> o2[t]:${_type} = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
