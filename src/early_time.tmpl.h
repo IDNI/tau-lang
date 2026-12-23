@@ -1272,7 +1272,7 @@ auto in_definitions(const std::set<tref>& skip) {
 // and a future operator under a past one. A definition that no call
 // reaches is kept as written, and so is what it holds.
 template <NodeType node>
-std::string refusal_of(tref spec) {
+std::string early_refusal_of(tref spec) {
 	using tau = tree<node>;
 	const std::set<tref> uncalled = uncalled_definitions<node>(spec);
 	const auto skipped = in_definitions<node>(uncalled);
@@ -1417,7 +1417,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 		return refused("explicit does not rewrite a formula with "
 			"definition calls (" + early_time_str<node>(c) + "): expand "
 			"them by hand, or write the formula without them");
-	if (auto why = refusal_of<node>(spec); !why.empty())
+	if (auto why = early_refusal_of<node>(spec); !why.empty())
 		return refused(why);
 	// The operands of a semantic operator are specifications of their
 	// own, each started on its own (walk): the rewrite of the formula
@@ -1446,7 +1446,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 		return tree<node>::get(n).is(tree<node>::rec_relation); };
 	tref out = m.empty() ? spec
 		: tree<node>::get(spec).replace_until(m, is_def);
-	// a definition that no call reaches reads nothing (refusal_of): its
+	// a definition that no call reaches reads nothing (early_refusal_of): its
 	// reads are kept as written
 	if (auto left = uncovered_reads<node>(out,
 		uncalled_definitions<node>(out)); !left.empty())
