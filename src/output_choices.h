@@ -166,7 +166,9 @@ struct output_choices {
 
 	/**
 	 * @brief The updates as definitions, one or two for each, each speaking of
-	 * the one before: text that grows by what an update says.
+	 * the one before: text that grows by what an update says. A value of an
+	 * earlier step is an argument, since a definition that reads one cannot be
+	 * read back.
 	 * @param[in,out] n The number of the last definition written.
 	 * @param[out] last The call of the last one with the outputs of the step.
 	 */
@@ -184,15 +186,43 @@ struct output_choices {
 			outs.push_back(o->get());
 		}
 		// the names of the values compared with, none that of an output
-		auto fresh = [&](std::string letter) {
+		auto fresh = [&](std::string letter, size_t count) {
 			while (std::ranges::any_of(names, [&](const std::string& s) {
 				return s.starts_with(letter); })) letter += letter[0];
 			std::vector<std::string> vs;
-			for (size_t i = 0; i < m; ++i)
+			for (size_t i = 0; i < count; ++i)
 				vs.push_back(letter + std::to_string(i + 1));
 			return vs;
 		};
-		const auto xs = fresh("x"), ys = fresh("y"), zs = fresh("z");
+		const auto xs = fresh("x", m), ys = fresh("y", m),
+			zs = fresh("z", m);
+		// the values of earlier steps, in the order the updates name them
+		trefs earlier;
+		for (const htrefs& u : updates)
+			for (const htref& c : u)
+				for (tref v : tau::get(c->get()).select_top(
+					is_child<node, tau::io_var>))
+				{
+					if (is_io_initial<node>(v)
+						|| get_io_var_shift<node>(v) == 0) continue;
+					const tref read = tau::get(tau::bf, v);
+					if (std::ranges::none_of(earlier, [&](tref e) {
+						return tau::subtree_equals(e, read); }))
+							earlier.push_back(read);
+				}
+		const auto ps = fresh("p", earlier.size());
+		trefs from = outs, earlier_as;
+		std::string parameters, passed, values;
+		for (size_t i = 0; i < earlier.size(); ++i) {
+			const size_t type = tau::get(earlier[i]).get_ba_type();
+			TAU_TRY(std::string type_name, get_ba_type_name<node>(type));
+			parameters += ", " + ps[i] + type_name;
+			passed += ", " + ps[i];
+			values += ", " + TAU_TO_STR(earlier[i]);
+			from.push_back(earlier[i]);
+			earlier_as.push_back(tau::get(tau::bf,
+				build_variable<node>(ps[i], type)));
+		}
 		auto list = [](const std::vector<std::string>& vs,
 			const std::vector<std::string>& ts)
 		{
@@ -204,21 +234,22 @@ struct output_choices {
 		};
 		auto call = [&](const std::string& name,
 			const std::vector<std::string>& vs) {
-				return name + "(" + list(vs, {}) + ")"; };
+				return name + "(" + list(vs, {}) + passed + ")"; };
 		std::string text, before;
 		for (const htrefs& u : updates) {
 			const tref asks = all_of(u);
 			const std::vector<size_t> about = spoken(asks, outs);
 			if (about.empty()) continue;
 			const std::string k = std::to_string(++n), rule = "r" + k,
-				head = "(" + list(names, types) + ") := ";
+				head = "(" + list(names, types) + parameters + ") := ";
 			auto said = [&](const std::vector<std::string>& vs) {
 				trefs to;
 				for (size_t i = 0; i < m; ++i)
 					to.push_back(tau::get(tau::bf,
 						build_variable<node>(vs[i],
 							tau::get(outs[i]).get_ba_type())));
-				return "(" + TAU_TO_STR(put(asks, outs, to)) + ")";
+				to.insert(to.end(), earlier_as.begin(), earlier_as.end());
+				return "(" + TAU_TO_STR(put(asks, from, to)) + ")";
 			};
 			if (before.empty())
 				text += rule + head + said(names) + ". ";
@@ -263,7 +294,8 @@ struct output_choices {
 		}
 		std::vector<std::string> now;
 		for (const htref& o : outputs) now.push_back(TAU_TO_STR(o->get()));
-		last = before.empty() ? "T" : call(before, now);
+		last = before.empty() ? "T"
+			: before + "(" + list(now, {}) + values + ")";
 		return r.with_value(std::move(text));
 	}
 
