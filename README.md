@@ -8958,9 +8958,9 @@ list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
-for a spec with no conflict. A decision, and a build that fails, leave the
-stream types of the process as they were; a spec that is built types its
-streams for the ones after it. `reset_definitions()` drops the definitions,
+for a spec with no conflict. A decision and a build leave the stream types of
+the process as they were: the streams of an interpreter and their types are its
+own. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a

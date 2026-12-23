@@ -815,8 +815,9 @@ struct api {
 	///         nullptr or the definition is refused.
 	static result<size_t> add_definition(tref head, tref body);
 	/// Drop every registered definition, stream declaration and stream
-	/// type. Stream types are process-global and the first spec that
-	/// types a stream pins it, so a host compiling specs that type the
+	/// type. A decision on text and an interpreter built from text leave
+	/// no stream type behind; a formula read on its own and an interpreter
+	/// built from a tree or a tau_spec do, so a host that then types the
 	/// same stream differently (o5:bv[16], then o5:bv[24]) must reset in
 	/// between. Interpreters already built keep their own I/O context.
 	static void reset_definitions();
@@ -1531,9 +1532,11 @@ struct api {
 	/// structured error on parse failure, normalization failure, if
 	/// the normalized formula has free variables, or if the specification
 	/// cannot be compiled (code::solver_error). A time constraint that
-	/// never holds once its clause applies adds a warning. On success the
-	/// remaps of the options (none here) are written into the global
-	/// io_context; a failed call leaves it unchanged. Every overload
+	/// never holds once its clause applies adds a warning. The streams of
+	/// the specification, their types and the remaps of the options are the
+	/// interpreter's own: the global io_context stays as it was. The
+	/// overloads for a tree and a tau_spec write them there on success, and
+	/// leave it unchanged when they fail. Every overload
 	/// applies the registered definitions (get_definition) the
 	/// specification calls, keeping its own for a head it defines, and
 	/// the interpreter keeps the registered definitions as they are now:
@@ -1541,8 +1544,8 @@ struct api {
 	/// given to update() or can_extend().
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec);
-	/// Construct an interpreter with explicit I/O stream remapping,
-	/// written into the global io_context on success.
+	/// Construct an interpreter with explicit I/O stream remapping, which
+	/// holds for this interpreter alone.
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec,
 		interpreter_options& options);

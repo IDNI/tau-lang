@@ -205,9 +205,9 @@ TEST_SUITE("Tau API - string") {
 		tau_api::reset_definitions();
 	}
 
-	// Neither does a build that fails. One that succeeds types its streams
-	// for the later ones, until reset_definitions.
-	TEST_CASE("a failed build leaves no stream type behind") {
+	// Neither does a build, whether it fails or not: the types of a run are
+	// its own.
+	TEST_CASE("a build leaves no stream type behind") {
 		tau_api::reset_definitions();
 		CHECK(!tau_api::get_interpreter("always ofail[t]:sbf = 0 "
 			"&& always ofail[t]:sbf = 1.").has_value());
@@ -215,7 +215,7 @@ TEST_SUITE("Tau API - string") {
 			"always ofail[t]:sbf = ifail[t+1]:sbf.").has_value());
 		CHECK(tau_api::get_interpreter(
 			"always ofail[t]:tau = ofail[t]:tau.").has_value());
-		CHECK(!tau_api::get_interpreter(
+		CHECK(tau_api::get_interpreter(
 			"always ofail[t]:sbf = 0.").has_value());
 		tau_api::reset_definitions();
 	}
@@ -520,7 +520,11 @@ TEST_SUITE("Tau API - string - execution") {
 
 	TEST_CASE("reset_definitions lets a stream be retyped") {
 		tau_api::reset_definitions();
-		auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
+		// a build from a tau_spec types its streams for later ones, where
+		// one from text leaves the session as it was
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("G(o7[t]:sbf = i7[t]:sbf)."));
+		auto first = tau_api::get_interpreter(spec);
 		REQUIRE(first.has_value());
 		CHECK(!tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());
