@@ -649,7 +649,7 @@ private:
 	/// @param as_written As in tau_spec::keep_as_written.
 	/// @param failure When given, receives the report of a failure, which
 	/// is then not printed.
-	/// @param run The formula is one a run may take, started at step 0
+	/// @param run The formula is the one a run takes, started at step 0
 	/// (nso_rr_apply_to_run).
 	/// @return The applied formula or term, or nullptr (with the report
 	/// printed, or in @p failure) when the spec does not build.
@@ -689,7 +689,9 @@ private:
 	/// history entry or a call it takes is the formula it
 	/// stands for, and over infinite traces every statement of it starts
 	/// at step 0 (start_at_step_zero), as a formula written there does.
-	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
+	/// @param run The command is `run`, over infinite traces (get_applied()).
+	tref get_spec_as_written(tref arg, bool start_at_zero = false,
+		bool run = false) const;
 	/// @brief The history entry @p arg, a formula, with every statement
 	/// started at step 0 when a command that decides it over infinite
 	/// traces takes it (get_spec_as_written): the formula it was read from

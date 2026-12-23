@@ -115,6 +115,16 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   registered definition, which is delayed before its calls are expanded, for a
   specification with a quantifier over a temporal operator, and where a statement that
   nests operators or stands under `||` reads ahead itself, `always F` aside.
+- The rules inside one `always` are split first, `always (a && b)` into two statements,
+  and also below a condition, a choice, a negation or an `all`
+  (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
+  0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
+  over several rules. Two rules under `ex`, or in a disjunction whose two sides both
+  read ahead, stay one rule and share its delay.
+- The start can be written over a formula that was started already, when a call or a
+  stored formula is asked only later. So what the first start writes must cover its own
+  reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
+  although its value does not depend on it.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
