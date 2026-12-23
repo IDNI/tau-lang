@@ -109,12 +109,14 @@ struct ba_descriptor<qint, node<PackBAs...>>
 	}
 
 	/// @brief @p x as the text a generated program holds: its literal, which
-	/// is exact at any size and which no option changes.
+	/// no option changes. None for a longer one than every stack can read: a
+	/// character of it takes a level of the parse tree.
 	static result<std::optional<std::string>> codegen_constant_text(
 		const qint& x)
 	{
-		return result<std::optional<std::string>>(
-			std::optional<std::string>(x.to_string()));
+		std::optional<std::string> text = x.to_string();
+		if (text->size() > parse_tree_min_max_depth / 2) text.reset();
+		return result<std::optional<std::string>>(std::move(text));
 	}
 
 	/// @brief The element codegen_constant_text wrote.

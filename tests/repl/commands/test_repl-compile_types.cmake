@@ -170,19 +170,33 @@ add_compile_same_test(compile_types-files_sometimes
 # A value that is none of the type, and an input that ends within a step.
 add_compile_same_test(compile_types-malformed_input
 	"always o1[t]:bv[8] = i1[t]:bv[8]."
-	INPUT "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING)
+	INPUT "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING
+	ERROR "failed to parse the input value")
 add_compile_same_test(compile_types-malformed_input_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
-	INPUT "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE)
+	INPUT "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
+	ERROR "failed to parse the input value")
 add_compile_same_test(compile_types-input_ends_within_a_step
 	"(always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "1~0~1" EXPECT "o1[0] := 1~o2[0] := 0" KIND TABLE)
-# Read on a stack as large as the one of run: 2000 levels of nesting are twice
-# what 8 MiB hold. The number of negations is even.
+# A file that is missing: a table opens its streams itself.
+add_compile_same_test(compile_types-missing_file
+	"i1:bv[8] := in file(\"missing.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
+	KIND SOLVING ERROR "failed to open file (name=missing.in)")
+add_compile_same_test(compile_types-missing_file_sometimes
+	"i1:bv[1] := in file(\"missing.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
+	KIND TABLE ERROR "failed to open file (name=missing.in)")
+# The value of i1 is that of o1, and at a step without it o2 is left open.
+add_compile_same_test(compile_types-parts_of_two_outputs_sometimes
+	"(always (o1[t]:bv[1] = i1[t]:bv[1] && (i1[t]:bv[1] = 0 || o2[t]:bv[1] = 1))) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "1~0~1" EXPECT "o1[0] := 1~o2[0] := 1~o1[1] := 0~o1[2] := 1~o2[2] := 1"
+	KIND TABLE)
+# Read on a stack as large as the one of run: a stack of 8 MiB holds about 2600
+# of these levels. The number of negations is even.
 if(NOT WIN32)
-	string(REPEAT "!(" 2000 _open)
-	string(REPEAT ")" 2000 _close)
+	string(REPEAT "!(" 3000 _open)
+	string(REPEAT ")" 3000 _close)
 	add_compile_same_test(compile_types-nested_deeply
 		"always ${_open}o1[t]:bv[1] = 1${_close}."
-		EXPECT "o1[0] := 1~o1[1] := 1~o1[2] := 1")
+		EXPECT "o1[0] := 1~o1[1] := 1~o1[2] := 1" KIND SOLVING)
 endif()

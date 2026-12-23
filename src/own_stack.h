@@ -11,8 +11,8 @@
 #include <cstddef>
 #include <functional>
 
-// Windows links its own stack size (cmake/tau-common.cmake), wasm sets
-// STACK_SIZE.
+// Windows links its own stack size (cmake/tau-common.cmake, and for a
+// generated program cmake/tau-artifact-CMakeLists.txt.in), wasm sets STACK_SIZE.
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #define TAU_HAS_OWN_STACK
 #include <pthread.h>

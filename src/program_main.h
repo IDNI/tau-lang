@@ -139,11 +139,12 @@ struct table {
 	bool from_start = false;
 };
 
-/// @brief Plays @p t as `run` plays its strategy; main returns its value.
+/// @brief Plays @p t as `run` plays its strategy and ends the process with the
+/// exit code of `run`, or with 2 when the program does not fit the library.
 int run_table(int argc, char** argv, const settings& s, const table& t);
 
-/// @brief Runs the specification of @p s as `run` does, solving each step;
-/// main returns its value.
+/// @brief Runs the specification of @p s as `run` does, solving each step, and
+/// ends the process as @ref run_table does.
 int run_spec(int argc, char** argv, const settings& s);
 
 // ── Terms ────────────────────────────────────────────────────────────────────

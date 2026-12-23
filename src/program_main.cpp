@@ -12,7 +12,6 @@
 #include "program_main.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -50,6 +49,16 @@ namespace {
 // Where a report goes of which the user is shown the warnings only.
 idni::diagnostics::sinks warnings_only() {
 	return { .error = {}, .warning = &std::cerr, .info = {} };
+}
+
+// Flushes and leaves without running static destructors: the static state of
+// the pack (caches, pools, the leaked cvc5 term manager) has no safe order of
+// destruction across units, and a program that buffers its output must not lose
+// it, or its exit code, to a crash there.
+[[noreturn]] void leave(int code) {
+	std::cout.flush();
+	std::fflush(nullptr);
+	std::_Exit(code);
 }
 
 // The part of a program around its run: its options before, its report after.
@@ -97,51 +106,57 @@ public:
 		if (repo.get<bool>("version"))
 			return std::cout << full_version << "\n", 0;
 		if (repo.get<bool>("license")) return std::cout << license, 0;
-		quit_on_idle = repo.get<bool>("quit");
-		print_benchmarks_ = repo.get<bool>("benchmarks");
-		// The warnings of a step print at the step; the benchmarks keep
-		// the timings of every step for the report printed at the end.
-		if (print_benchmarks_)
-			step_report = [this](report&& step) {
-				step.print_pending(warnings_only());
-				steps_.append(std::move(step));
-			};
+		quit_on_idle_ = repo.get<bool>("quit");
+		benchmarks_ = repo.get<bool>("benchmarks");
 		return std::nullopt;
 	}
 
-	// Runs @p i, prints what the run reports and leaves the process.
-	[[noreturn]] void run(const std::function<result<bool>()>& i) {
-		const auto from = std::chrono::steady_clock::now();
-		auto run_r = i();
-		if (!run_r.has_value()) run_r.print_pending(std::cerr);
-		// plain text: the global colors would corrupt a piped stream
-		if (print_benchmarks_) {
+	// Runs the interpreter that @p make builds and prints what `run` prints
+	// around it (run_tau_spec in main.cpp): the warnings of the setup before
+	// the first step, and with --benchmarks the report of all of it at the
+	// end. Returns the exit code, that of `run`.
+	int play(const std::function<result<interpreter<node_t>>()>& make) {
+		report rep;
+		auto root = rep.open_if(benchmarks_, "run");
+		const auto finish = [&](int code) {
+			// print() rejects a report with open scopes
+			root.close();
+			if (!benchmarks_) return code;
+			// plain text: the global colors would corrupt a piped stream
 			const bool was_enabled = idni::TC.enabled;
 			idni::TC.disable();
-			steps_.print(std::cerr);
-			run_r.report().print(std::cerr);
+			rep.print(std::cerr);
 			idni::TC.set(was_enabled);
-			std::cerr << "run: "
-				<< std::chrono::duration<double, std::milli>(
-					std::chrono::steady_clock::now() - from).count()
-				<< " ms\n";
+			return code;
+		};
+		auto made = make();
+		if (!made.has_value()) {
+			made.print_pending(std::cerr);
+			rep.append(std::move(made).report());
+			return finish(1);
 		}
-		const bool ok = run_r.has_value() && run_r.value();
-		// Flush and leave without running static destructors: the static
-		// state of the pack (caches, pools, the leaked cvc5 term manager)
-		// has no safe order of destruction across units, and a program
-		// that buffers its output must not lose it to a crash there.
-		std::cout.flush();
-		std::fflush(nullptr);
-		std::_Exit(ok ? 0 : 1);
+		auto& interp = made.value();
+		made.report().print(warnings_only());
+		rep.append(std::move(made).report());
+		// The warnings of a step print at the step; the benchmarks keep
+		// the timings of every step for the report printed at the end.
+		std::function<void(report&&)> step_report;
+		if (benchmarks_) step_report = [&rep](report&& step) {
+			step.print_pending(warnings_only());
+			rep.append(std::move(step));
+		};
+		auto ran = api<node_t>::run(interp, quit_on_idle_, step_report);
+		if (!ran.has_value()) ran.print_pending(std::cerr);
+		const bool ok = ran.has_value() && ran.value();
+		rep.append(std::move(ran).report());
+		if (ok && quit_on_idle_) TAU_LOG_INFO
+			<< "No more inputs provided. Terminating.";
+		return finish(ok ? 0 : 1);
 	}
 
-	bool quit_on_idle = false;
-	std::function<void(report&&)> step_report;
-
 private:
-	bool print_benchmarks_ = false;
-	report steps_;
+	bool quit_on_idle_ = false;
+	bool benchmarks_ = false;
 };
 
 // Registers the types of the generating process in the order of their ids, so
@@ -315,42 +330,29 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 		std::move(start));
 	// the inputs a step reads are told by the atoms the strategy may consult
 	const trefs live = provider->live_probe_atoms();
-	auto interp = interpreter<node_t>::make_table_interpreter(ctx,
-		std::move(provider), t.lookback, t.highest_initial_pos, live);
-	if (!interp.has_value()) {
-		interp.report().print(std::cerr);
-		std::cerr << "interpreter initialization failed\n";
-		return 2;
-	}
-	d.run([&] {
-		return interp->run_loop(0, d.quit_on_idle, {}, d.step_report);
+	return d.play([&] {
+		return interpreter<node_t>::make_table_interpreter(ctx,
+			std::move(provider), t.lookback, t.highest_initial_pos,
+			live);
 	});
 }
 
 int solve_spec(int argc, char** argv, const settings& s) {
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
-	auto interp = api<node_t>::get_interpreter(std::string(s.spec));
-	if (!interp.has_value()) {
-		interp.print_pending(std::cerr);
-		return 1;
-	}
-	// the warnings `run` prints before it starts
-	interp.report().print(warnings_only());
-	d.run([&] {
-		return api<node_t>::run(interp.value(), d.quit_on_idle,
-			d.step_report);
+	return d.play([&] {
+		return api<node_t>::get_interpreter(std::string(s.spec));
 	});
 }
 
 } // namespace
 
 int run_table(int argc, char** argv, const settings& s, const table& t) {
-	return on_own_stack([&] { return play_table(argc, argv, s, t); });
+	leave(on_own_stack([&] { return play_table(argc, argv, s, t); }));
 }
 
 int run_spec(int argc, char** argv, const settings& s) {
-	return on_own_stack([&] { return solve_spec(argc, argv, s); });
+	leave(on_own_stack([&] { return solve_spec(argc, argv, s); }));
 }
 
 tref constant(const char* family, int param, const char* text) {
@@ -360,7 +362,7 @@ tref constant(const char* family, int param, const char* text) {
 	// library is of another version, and no term can be built.
 	std::cerr << "this program and the tau library it is linked with do not "
 		"write constants alike: " << text << " of type " << family << "\n";
-	std::exit(2);
+	leave(2);
 }
 
 tref build_true() { return tree<node_t>::_T(); }

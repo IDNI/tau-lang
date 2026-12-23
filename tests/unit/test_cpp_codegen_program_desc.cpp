@@ -1593,6 +1593,14 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			CHECK_FALSE(ba_descriptor<qint, node_t>::codegen_constant(
 				qint_type<node_t>(), text).has_value());
 		}
+		// a literal of 6000 digits is longer than every stack can read
+		auto small = ba_descriptor<qint, node_t>::parse("[0, 1e-6000)",
+			nullptr);
+		REQUIRE(small.has_value());
+		auto none = ba_descriptor<qint, node_t>::codegen_constant_text(
+			std::get<qint>(small.value().first));
+		REQUIRE(none.has_value());
+		CHECK_FALSE(none.value().has_value());
 	}
 #endif // TAU_PACK_HAS_BA_QINT
 

@@ -44,3 +44,11 @@ target_link_libraries(${TAU_ARTIFACT_EXE_NAME} PRIVATE TAU::TAU)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE -fno-lto)
 endif()
+# The stack of the tau executable: it bounds how deep a specification the
+# program reads may nest, and the default of Windows is 1 MiB.
+if(MSVC)
+	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE "/STACK:16777216")
+elseif(EMSCRIPTEN)
+	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE
+		"SHELL:-s STACK_SIZE=16777216")
+endif()

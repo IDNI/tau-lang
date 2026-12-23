@@ -33,7 +33,7 @@ add_compile_test(compile_verb-run_prints_no_report
 add_compile_test(compile_verb-benchmarks_print_the_report
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/ltl_lookback_under_eventuality.tau"
 	ARGS "-DRUN_ARGS=--benchmarks"
-		"-DEXPECT_STDERR=produce_step_solution:.*run: [0-9.]+ ms"
+		"-DEXPECT_STDERR=run: +[0-9.]+ .*produce_step_solution:"
 	REQUIRES hostfs)
 
 # --cxx names the compiler the nested cmake configure uses: an unusable

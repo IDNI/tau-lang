@@ -1,16 +1,17 @@
 # `tau compile` against `tau <spec.tau>`, over the same input: the program of a
 # spec and the interpreter ask for the same inputs, print the same outputs in
-# the same order, write the same file and end with the same exit code, and the
-# program prints each line of EXPECT.
+# the same order at the same steps and the same errors, write the same file and
+# end with the same exit code, and the program prints each line of EXPECT.
 # Usage: cmake -DTAU=<tau> -DSPEC=<specification> -DTMP=<scratch>
 #               -DEXE_SUFFIX=<.exe|> [-DINPUT=<line~line...>] [-DEXPECT=<line~line...>]
-#               [-DDATA=<line~line...>] [-DKIND=TABLE|SOLVING]
+#               [-DDATA=<line~line...>] [-DKIND=TABLE|SOLVING] [-DERROR=<text>]
 #               -P check_compile_same.cmake
 # INPUT holds the values the console streams read, in the order run asks for
 # them; a spec without inputs runs three steps. DATA is the content of the file
 # data.in, which the spec may read; what it writes to data.out is compared.
 # KIND is the program expected: the table of a machine, or one that solves each
-# step. A `~` parts the lines, since CMake's `;` and an interval's bracket both
+# step. ERROR is a part of the error that ends the run; without it the run ends
+# with 0. A `~` parts the lines, since CMake's `;` and an interval's bracket both
 # mean something in a list.
 if(NOT TAU OR NOT SPEC OR NOT TMP)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DSPEC=<specification> "
@@ -63,9 +64,10 @@ function(matches_of raw regex out_var)
 	list(JOIN _lines "\n" _lines)
 	set(${out_var} "${_lines}\n" PARENT_SCOPE)
 endfunction()
-# every line that names a stream and a step, whatever the stream is called: a
-# prompt, an output after it, and one that should not be shown at all
-set(_step_lines "[^\n]*<[0-9]+> +:=[^\n]*")
+# the line that starts a step, and every line that names a stream and a step,
+# whatever the stream is called: a prompt, an output after it, and one that
+# should not be shown at all
+set(_step_lines "Execution step: [0-9]+|[^\n]*<[0-9]+> +:=[^\n]*")
 # an output, which may stand after a prompt on its line
 set(_outputs "[ou][A-Za-z0-9_.]*<[0-9]+> +:= [^\n]*")
 
@@ -83,16 +85,28 @@ macro(run_over_input who)
 	endif()
 endmacro()
 run_over_input(program "${_exe}")
-run_over_input(run "${TAU}" "${TMP}/spec.tau")
+# a program prints its timings only when asked
+run_over_input(run "${TAU}" --benchmarks false "${TMP}/spec.tau")
 
 # a result that is no number is a timeout or a signal
 if(NOT _program STREQUAL _run OR NOT _program_rc STREQUAL _run_rc
 		OR NOT _program_file STREQUAL _run_file
-		OR NOT _program_rc MATCHES "^[0-9]+$"
-		OR "${_program}${_program_file}" STREQUAL "\n")
+		OR NOT _program_err STREQUAL _run_err
+		OR NOT _program_rc MATCHES "^[0-9]+$")
 	message("program (exit ${_program_rc}):\n${_program}${_program_file}${_program_err}")
 	message("run (exit ${_run_rc}):\n${_run}${_run_file}${_run_err}")
-	message(FATAL_ERROR "FAIL: the program and run differ or print no output")
+	message(FATAL_ERROR "FAIL: the program and run differ")
+endif()
+if(DEFINED ERROR AND NOT ERROR STREQUAL "")
+	string(FIND "${_program_err}" "${ERROR}" _at)
+	if(_at EQUAL -1 OR _program_rc STREQUAL "0")
+		message("program (exit ${_program_rc}):\n${_program}${_program_err}")
+		message(FATAL_ERROR "FAIL: the program does not end with: ${ERROR}")
+	endif()
+elseif(NOT _program_rc STREQUAL "0"
+		OR NOT "${_program}${_program_file}" MATCHES ":=")
+	message("program (exit ${_program_rc}):\n${_program}${_program_err}")
+	message(FATAL_ERROR "FAIL: the program fails or prints no output")
 endif()
 if(DEFINED EXPECT AND NOT EXPECT STREQUAL "")
 	matches_of("${_program_out}" "${_outputs}" _program_outputs)

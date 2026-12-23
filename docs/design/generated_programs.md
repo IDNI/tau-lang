@@ -80,8 +80,11 @@ text could read back as another tree of the same set.
 
 - A generated program and `run` ask for the same inputs, print the same outputs and end
   with the same exit code. Code 2 is the program's own: it does not fit the library.
-- Both run on the same stack (`own_stack.h`), since the stack bounds how deeply nested a
-  specification can be read.
+- Both run on the same stack (`own_stack.h`, and on Windows the size the link gives), since
+  the stack bounds how deeply nested a specification can be read.
+- Both build their program from the same normal form (`normalizer_keeping_parts`). Two
+  normal forms of a specification are equivalent, but what it leaves open could be played
+  in two ways.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the
@@ -91,7 +94,10 @@ text could read back as another tree of the same set.
 
 ## What is missing
 
-- qint, hsb and nlang write no constants, so a specification with one of them in an atom is
-  solved at each step.
+- hsb, tau and nlang write no constants, and qint none whose literal is thousands of
+  characters long, so a specification with one of them in an atom is solved at each step.
+- The variables of sbf get their order from the first constant that names them. A later
+  constant that suits another order can take many more nodes in the program than in the
+  process that wrote it.
 - A step runs through the interpreter also where every type fits a machine word and the
   step could be a few instructions.

@@ -82,7 +82,7 @@ inline constexpr size_t parse_tree_max_depth_cap = size_t{ 1 } << 31;
  *
  * On Linux the main thread's stack is sized by its RLIMIT_STACK (glibc
  * reports the gap below it when that is unlimited), and a thread's by the
- * size it was made with: the CLI reads on a thread of 1 GiB (main.cpp).
+ * size it was made with: the CLI reads on a thread of 1 GiB (own_stack.h).
  */
 inline std::uintptr_t this_thread_stack_low_end() {
 #if !defined(TAU_PARSE_TREE_DEPTH_STACK_BOUNDS)
