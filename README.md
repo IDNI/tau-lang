@@ -6376,8 +6376,8 @@ the part and plays at the steps where none of them has a solution. With
 
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`). Not yet so
-  where a time constraint holds only at steps below the lookback: the update
-  `always ([t = 1] -> o2[t]:bv[1] = o3[t-2]:bv[1])` performs no update, without a message. Write
+  for an update that holds only rules whose time constraint ends below their lookback:
+  `always ([t = 1] -> o2[t]:bv[1] = o3[t-2]:bv[1])` alone performs no update, without a message. Write
   `[t >= 1]`, or the steps themselves: `o2[1]:bv[1] = o3[-1]:bv[1]`;
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
   have, input or output. An update that can depend on a comparison that reads one is refused, as a
@@ -6403,8 +6403,9 @@ What a step before the update reads:
   names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
   clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
   `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. With an input
-  in place of the output `o9` it is worse: at the first 40 steps of the update no rule of the
-  specification is kept, every output is 0, and the run takes no update. To avoid both,
+  in place of the output `o9` it is worse, also under a time constraint: at the first 40 steps of the
+  update no rule of the specification is kept, the outputs take values that do not depend on the
+  rules (0 in `bv`), and the run takes no update. To avoid both,
   let the run keep at least as many steps as the update looks back, before the steps are played:
   `set revision-history-steps 40`, or 0 for every step.
 

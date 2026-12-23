@@ -26,9 +26,10 @@ What --text compares:
 
 - every line of a fenced block, unless it is bash, sh, powershell or python: a
   command is typed by an entry, an answer stands in the entry of the command
-  above it (or is an `@` line of any entry), and the values given to a run are
-  those of the entry, in their order. The rules of the grammar, remarks and the
-  lines a run prints about itself are passed over. A block may be named under
+  above it, whole or in part and in any order (or is an `@` line of any entry),
+  and the values given to a run are those of the entry, in their order. A block
+  that holds a rule of the grammar (`name => ...`), remarks and the lines a run
+  prints about itself are passed over. A block may be named under
   `- first line of the block | why it is not typed`, and is then not compared;
 - a row of a table with an example and a cell that starts with `T` or `F` or is
   REALIZABLE or UNREALIZABLE, and a line of a block with `T` or `F` behind the
