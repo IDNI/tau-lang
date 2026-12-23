@@ -479,6 +479,7 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 		return nullptr;
 	}
 	if (!tau::get(read).is(tau::wff)) return arg;
+	const decided_by_negation_scope negated(validity_asked);
 	auto started = start_at_step_zero<node>(read);
 	if (!started.has_value()) {
 		fail(started);
@@ -1572,10 +1573,13 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	H_before_shift.clear();
 	H_relative.clear();
 	rr_defs.clear();
+	rr_texts_.clear();
 	rr_def_index.clear();
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
+	earlier_stream_types_.clear();
+	told_stream_types_.clear();
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
 	opt.rounding = float_core::rounding::even;
@@ -1844,6 +1848,188 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	print_benchmarks(rep);
 }
 
+/** @internal @copydoc repl_evaluator::console_input_type @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<tref> repl_evaluator<BAs...>::console_input_type(
+	const std::string& name) const
+{
+	if (running) for (const auto& [var, stream] : running->interp.inputs) {
+		if (!find_repl_pending_input<node>(stream)) continue;
+		if (const adt_stream_layout<node>* layout =
+			find_adt_stream_for_member<node>(running->interp.ctx, var);
+			layout)
+		{
+			if (dict(layout->root_name_sid) == name) return nullptr;
+		} else if (get_var_name<node>(var) == name)
+			return get_ba_type_tree<node>(
+				running->interp.ctx.type_of(var));
+	}
+	return std::nullopt;
+}
+
+// The update of @p text, `preview` and an update; nullopt for any other text.
+inline std::optional<std::string> previewed_update(const std::string& text) {
+	static constexpr std::string_view word = "preview", blank = " \t\r\n";
+	const size_t at = text.find_first_not_of(blank);
+	if (at == std::string::npos || text.compare(at, word.size(), word) != 0)
+		return std::nullopt;
+	const size_t end = at + word.size(),
+		rest = text.find_first_not_of(blank, end);
+	if (rest == std::string::npos || rest == end) return std::nullopt;
+	return text.substr(rest);
+}
+
+/** @internal @copydoc repl_evaluator::request_for @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::pending_request
+	repl_evaluator<BAs...>::request_for(tref var,
+		const std::shared_ptr<repl_pending_input_stream>& stream,
+		size_t step)
+{
+	std::stringstream lbl;
+	std::string name = get_var_name<node>(var);
+	tref type_tree = nullptr;
+	if (const adt_stream_layout<node>* layout =
+		find_adt_stream_for_member<node>(
+			running->interp.ctx, var); layout)
+	{
+		// One physical stream/prompt for the WHOLE tuple
+		// literal -- label with the stream's own root name,
+		// not this member's dotted name, plus a wire-shaped
+		// hint of what to type.
+		// type_tree stays null: a tuple literal isn't a single
+		// BA type, so stream_value_incomplete (below) skips
+		// its type-specific incomplete-value checks for it.
+		name = dict(layout->root_name_sid);
+		lbl << name << "[" << step
+			<< "] := " << adt_wire_hint<node>(*layout) << " ";
+	} else {
+		size_t tid = running->interp.ctx.type_of(var);
+		auto tn = get_ba_type_name<node>(tid);
+		std::string type_name;
+		if (tn.has_value())
+			type_name = tn.value();
+		else if (tn.has_error()) {
+			out.flush();
+			tn.report().print(err);
+		}
+		if (!type_name.empty() && type_name.front() == ':')
+			type_name.erase(0, 1);
+		lbl << name << "[" << step << "] : "
+			<< type_name << " := ";
+		type_tree = get_ba_type_tree<node>(tid);
+	}
+	return { pending_request::stream_value, lbl.str(), stream, name, step,
+		type_tree };
+}
+
+/** @internal @copydoc repl_evaluator::take_value @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::take_value(const pending_request& req,
+	const std::string& value)
+{
+	if (running && running->values_at != req.time_point) {
+		running->values.clear();
+		running->values_at = req.time_point;
+	}
+	// the literal of a tuple is no value of one member
+	if (running && req.type_tree) running->values[req.name] = value;
+	req.stream->set(value);
+}
+
+/** @internal @copydoc repl_evaluator::print_preview @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::print_preview(
+	const typename api<node>::update_preview& told) const
+{
+	if (told.update.status == update_status::refused) {
+		out << "The update would be refused";
+		if (told.update.reason)
+			out << ": " << update_refusal_name(*told.update.reason);
+		out << ".\n";
+		return;
+	}
+	if (told.update.status == update_status::unchanged) {
+		out << "The running specification says this already.\n";
+		return;
+	}
+	out << "The update would be taken.\n";
+	const char* heading = nullptr;
+	for (const auto& l : told.lost) {
+		const char* kind = l.held ? "No longer holds as a whole:\n"
+			: "Has given up steps before, and would give up more:\n";
+		if (kind != heading) out << (heading = kind);
+		out << "  " << l.statement << "\n    ";
+		if (l.where.empty()) out << "a run need not keep it any more\n";
+		else if (l.where == "T") out << "at any step\n";
+		else out << "where " << l.where << "\n";
+	}
+	out << (told.lost.empty() ? "Every statement given so far stays.\n"
+		: "Every other statement stays.\n");
+}
+
+/** @internal @copydoc repl_evaluator::continue_preview @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::continue_preview() {
+	const held_preview& held = *running->preview;
+	auto answered = [&] {
+		pending = held.asked;
+		running->preview.reset();
+		reprompt();
+	};
+	// The update would take effect after this step: a copy of the run takes
+	// the step without it, and is asked then.
+	auto copy = tau_api::clone(running->interp);
+	if (!copy.has_value()) return fail(copy), answered();
+	auto inputs = running->values;
+	inputs[held.asked.name] = "F";
+	auto step = tau_api::take_step(copy.value(), inputs);
+	if (!step.has_value()) {
+		// The step itself asks again for a value it cannot take
+		// (continue_running); another preview asks for all of them.
+		fail(step);
+		running->values.clear();
+		return answered();
+	}
+	if (!step.value().missing.empty()) {
+		const stream_at& need = step.value().missing.front();
+		for (auto& [var, stream] : running->interp.inputs) {
+			if (get_var_name<node>(var) != need.name
+				|| find_adt_stream_for_member<node>(
+					running->interp.ctx, var)) continue;
+			auto rp = find_repl_pending_input<node>(stream);
+			if (!rp) continue;
+			pending_request asked = request_for(var, rp, need.time_point);
+			if (auto given = running->named.take(asked.name,
+				asked.time_point))
+			{
+				out << asked.label << *given << "\n";
+				take_value(asked, *given);
+				return continue_preview();
+			}
+			pending = std::move(asked);
+			reprompt();
+			return;
+		}
+		// a row of a file, or a member of a tuple, is read by the step alone
+		out << "Step " << need.time_point << " reads " << need.name
+			<< ", whose value is not known yet: the answer is for the update "
+			"taking effect at this step.\n";
+	}
+	auto told = tau_api::preview(copy.value(), held.update);
+	if (!told.has_value()) fail(told);
+	else {
+		print_warnings(told.report());
+		print_preview(told.value());
+	}
+	answered();
+}
+
 // Drives a `run` session's step loop, suspending via `pending` (instead of
 // blocking) when it needs input; the next eval() call resumes it.
 /** @internal @copydoc repl_evaluator::continue_running @endinternal */
@@ -1919,46 +2105,27 @@ void repl_evaluator<BAs...>::continue_running(
 			// member's leaf() reuse the SAME successful read once one
 			// member consumes the pending value, instead of re-querying
 			// the physical stream and re-flagging it awaiting.
+			bool given_by_name = false;
 			for (auto& [var, stream] : running->interp.inputs) {
 				auto rp = find_repl_pending_input<node>(stream);
 				if (!rp || !rp->awaiting()) continue;
-				size_t tp = rp->awaiting_time_point();
-				std::stringstream lbl;
-				tref type_tree = nullptr;
-				if (const adt_stream_layout<node>* layout =
-					find_adt_stream_for_member<node>(
-						running->interp.ctx, var); layout)
+				pending_request asked = request_for(var, rp,
+					rp->awaiting_time_point());
+				if (auto given = running->named.take(asked.name,
+					asked.time_point))
 				{
-					// One physical stream/prompt for the WHOLE tuple
-					// literal -- label with the stream's own root name,
-					// not this member's dotted name, plus a wire-shaped
-					// hint of what to type.
-					// type_tree stays null: a tuple literal isn't a single
-					// BA type, so stream_value_incomplete (below) skips
-					// its type-specific incomplete-value checks for it.
-					lbl << dict(layout->root_name_sid) << "[" << tp
-						<< "] := " << adt_wire_hint<node>(*layout) << " ";
-				} else {
-					size_t tid = running->interp.ctx.type_of(var);
-					auto tn = get_ba_type_name<node>(tid);
-					std::string type_name;
-					if (tn.has_value())
-						type_name = tn.value();
-					else if (tn.has_error()) {
-						out.flush();
-						tn.report().print(err);
-					}
-					if (!type_name.empty() && type_name.front() == ':')
-						type_name.erase(0, 1);
-					lbl << get_var_name<node>(var) << "[" << tp << "] : "
-						<< type_name << " := ";
-					type_tree = get_ba_type_tree<node>(tid);
+					out << asked.label << *given << "\n";
+					take_value(asked, *given);
+					// a value it does not take is asked for again
+					retry = std::move(asked);
+					first = given_by_name = true;
+					break;
 				}
-				pending = { pending_request::stream_value, lbl.str(),
-					rp, tp, type_tree };
+				pending = std::move(asked);
 				reprompt();
 				return; // suspend: wait for the answer
 			}
+			if (given_by_name) continue;
 			// A read that failed on a stream reading a file: no prompt can
 			// ask a file again, and asking the console value again would
 			// read the file's next row in its place.
@@ -1986,6 +2153,20 @@ void repl_evaluator<BAs...>::continue_running(
 				if (opt.print_benchmarks) st.print(err);
 				else st.report().print(idni::diagnostics::sinks{
 					.error = &err, .warning = &err, .info = {} });
+				// the value that failed is an earlier one when a preview
+				// asked for the values of the step
+				const std::string& failed =
+					running->interp.failed_read_stream;
+				if (!failed.empty() && failed != retry->name)
+					for (auto& [var, stream] : running->interp.inputs)
+						if (get_var_name<node>(var) == failed)
+							if (auto rp = find_repl_pending_input<node>(
+								stream))
+							{
+								retry = request_for(var, rp,
+									retry->time_point);
+								break;
+							}
 				// somebody who types a command here has not noticed that
 				// the run still reads values
 				if (!running->exit_told || command_head_of(answer_).argument)
@@ -2050,6 +2231,11 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::stream_value_incomplete(
 	const std::string& src, tref type_tree) const
 {
+	// no line follows: the value is what there is (eval_whole)
+	if (whole_input_) return false;
+	if (type_tree && is_tau_type<node>(type_tree))
+		if (auto update = previewed_update(src))
+			return stream_value_incomplete(*update, type_tree);
 	// The BA owning the type answers for its own literals. Also covers a
 	// tuple-typed (ADT) stream's prompt, whose type_tree is null
 	// (continue_running leaves it null: see its own comment) -- a wire
@@ -2345,7 +2531,8 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	std::vector<written_type> written;
 	std::string option;
 	if (!cmd_text_.empty()) {
-		limited_reading text(cmd_text_);
+		const std::string marked = names_marked(cmd_text_);
+		limited_reading text(marked);
 		tau_parser::result parsed = parse_tau_text(text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		if (parsed.found)
@@ -2579,7 +2766,13 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			only = kind != tau::sat_cmd;
 		}
 	}
-	tref value = get_spec_as_written(arg, true);
+	tref value = [&] {
+		// a stored formula, and the calls applied here, are read as the
+		// negation valid decides reads them
+		std::optional<validity_asked_scope> asked;
+		if (kind == tau::valid_cmd) asked.emplace();
+		return get_spec_as_written(arg, true);
+	}();
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
@@ -2834,6 +3027,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			idx = it->second;
 	if (idx == rr_defs.size()) {
 		rr_defs.push_back(tau::geth(def));
+		rr_texts_.push_back(cmd_text_);
 		// hashed as a stored head is read back, so equal heads meet
 		rr_def_index.emplace(definition_head_hash<node>(
 			tau::get(def)[0].get()), idx);
@@ -2855,6 +3049,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 					{{label::value, truncate_for_message(
 						tau::get(old_head).to_str())}});
 		rr_defs[idx] = tau::geth(def);
+		rr_texts_[idx] = cmd_text_;
 	}
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] "
@@ -2864,6 +3059,32 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	htref head = rrt | tt::first | tt::handle;
 	htref body = rrt | tt::second | tt::handle;
 	if (head) definitions<node>::instance().add(head, body);
+	read_again_for(idx);
+}
+
+/** @internal @copydoc repl_evaluator::read_again_for @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::read_again_for(size_t defined) {
+	const tref head = unwrap_to_ref<node>(
+		tau::get(rr_defs[defined]->get())[0].get());
+	if (!head) return;
+	const auto sig = get_rr_sig<node>(head);
+	const std::string name = rr_dict_name(sig.name);
+	// a call of any other name was left as a call, which finds the definition
+	if (!needs_definition_first(name)) return;
+	bool changed = false;
+	for (size_t i = 0; i < rr_defs.size(); ++i) {
+		if (i == defined || !definition_calls(rr_texts_[i], name,
+			sig.arg_arity)) continue;
+		auto again = tau_api::get_definition(rr_texts_[i]);
+		if (again.has_value() && again.value()) {
+			rr_defs[i] = tau::geth(again.value());
+			changed = true;
+		} else out << "[" << i + 1 << "] was typed before " << name
+			<< " and does not call it: define it again\n";
+	}
+	if (changed) tau::clear_caches();
 }
 
 /** @internal @copydoc repl_evaluator::def_list_cmd @endinternal */
@@ -3024,6 +3245,36 @@ inline void collect_cli_command_spans(tref n,
 		return;
 	}
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
+}
+
+/// The question of the command `realizable U after H` or `unrealizable U after
+/// H` in the parse tree @p n of @p text.
+inline std::optional<after_question> after_question_of(tref n,
+	const std::string& text)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return std::nullopt;
+	if (t.get_nt() != tau_parser::after_cmd) {
+		for (tref c : t.get_children())
+			if (auto q = after_question_of(c, text)) return q;
+		return std::nullopt;
+	}
+	after_question q;
+	std::vector<std::string> args;
+	for (tref c : t.get_children()) {
+		const auto& ct = tau_parser::tree::get(c);
+		if (!ct.is_nt() || ct.get_nt() == tau_parser::realizable_sym) continue;
+		if (ct.get_nt() == tau_parser::unrealizable_sym) {
+			q.negated = true;
+			continue;
+		}
+		const auto loc = ct.get_location();
+		if (loc[0] > loc[1] || loc[1] > text.size()) return std::nullopt;
+		args.push_back(text.substr(loc[0], loc[1] - loc[0]));
+	}
+	if (args.size() != 2) return std::nullopt;
+	q.formula = std::move(args[0]), q.played = std::move(args[1]);
+	return q;
 }
 
 /// The parse-tree nodes of the commands of @p n, in order.
@@ -3221,7 +3472,8 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	const auto loc = tau_parser::tree::get(text_of).get_location();
 	const std::string inner = src.substr(loc[0], loc[1] - loc[0]);
 	if (inner.find('%') == std::string::npos) return;
-	limited_reading text(inner);
+	const std::string marked = names_marked(inner);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .dynamic_ctx = &names });
 	if (!parsed.found) return; // the constant's parser reports it
@@ -3236,13 +3488,23 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
 }
 
+/** @internal @copydoc repl_evaluator::names_marked @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+	auto& defs = definitions<node>::instance();
+	return with_names_marked<node>(text, defs.get_io_context(),
+		defs.get_definition_heads());
+}
+
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const std::string& src, size_t start)
 {
-	limited_reading text(src);
+	const std::string marked = names_marked(src);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
@@ -3581,7 +3843,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		explicit planned_scope(bool on) { arith_planned_run = on; }
 		~planned_scope() { arith_planned_run = saved; }
 	} planned(run_mode_.has_value());
-	limited_reading text(filt, deadline_due(reading_deadline_));
+	const std::string marked = names_marked(filt);
+	limited_reading text(marked, deadline_due(reading_deadline_));
 	tau_parser::result result = parse_tau_text(text,
 		{ .start = tau::cli, .dynamic_ctx = &names });
 	// a line read past the time limit runs none of its commands
@@ -3593,8 +3856,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r;
 	}
 	if (!result.found) {
-		auto msg = result.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
+		auto msg = unmarked(result.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
 		// a command that ends too early waits for its next line, unless
 		// no line follows
 		if (whole_input_ || !result.parse_error.at_eof())
@@ -4227,15 +4490,18 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::unsat(v); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[this](tref v) {
+			if (after_) return tau_api::realizable_after(after_->formula,
+				after_->played);
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
 		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
-			auto r = tau_api::realizable(v);
-			tau_api::add_overflow_warnings(v, r);
+		[this](tref v) {
+			auto r = after_ ? tau_api::realizable_after(after_->formula,
+				after_->played) : tau_api::realizable(v);
+			if (!after_) tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();
 			return r;
 		}, true); break;
@@ -4488,6 +4754,61 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
+		// Such a line begins a value of its own, also below a value that is
+		// not finished. That one is read as it stands, refused and asked
+		// again: missing a bracket, it would take every line after it, and
+		// those can come from others.
+		const std::string answered = std::exchange(answered_, {});
+		if (!run_abort_ && !answered.empty() && src.starts_with(answered)) {
+			auto r = eval(src.substr(answered.size()));
+			if (r.has_value() && r.value() == 2)
+				answered_ = answered + answered_;
+			return r;
+		}
+		if (const size_t end = run_abort_ ? std::string::npos
+			: src.rfind('\n'); end != std::string::npos)
+		{
+			const std::string last = src.substr(end + 1);
+			if (auto line = read_named_input_line(last);
+				line && console_input_type(line->stream))
+			{
+				auto r = eval_whole(src.substr(0, end));
+				if (!pending || !r.has_value() || r.value() != 0)
+					return r;
+				r = eval(last);
+				// the next line comes with all the text so far
+				if (r.has_value() && r.value() == 2)
+					answered_ = src.substr(0, end + 1);
+				return r;
+			}
+		}
+		// A line that names an input of the run and a step is the value of
+		// that read, whatever is asked for now: a script then gives each
+		// step its values without knowing which of them the step reads.
+		if (auto line = run_abort_ ? std::nullopt
+			: read_named_input_line(src))
+				if (auto type = console_input_type(line->stream)) {
+			if (pending->kind == pending_request::stream_value
+				&& pending->name == line->stream
+				&& pending->time_point == line->step)
+					return eval(line->value);
+			if (stream_value_incomplete(line->value, *type))
+				return idni::diagnostics::result<int>(2);
+			if (*type && is_tau_type<node>(*type)
+				&& line->value.find('%') != std::string::npos)
+			{
+				// read now, as an answer is (below)
+				auto value = expand_formula_history_refs(line->value,
+					tau::spec);
+				expanded_history_refs_.clear();
+				if (value) line->value = std::move(*value);
+			}
+			running->named.keep(std::move(*line));
+			if (pending->kind == pending_request::continue_or_quit)
+				return eval("");
+			reprompt();
+			return idni::diagnostics::result<int>(0);
+		}
 		// q or quit, with spaces around it and the period that ends a
 		// command
 		const bool quit_answer = [&src] {
@@ -4547,11 +4868,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			// holds, as in a command: read raw, `%1` reached the run as
 			// a formula no constant check could see into. One that
 			// names no entry is reported and the value asked again.
-			std::optional<std::string> value = src;
-			if (req.type_tree && is_tau_type<node>(req.type_tree)
-				&& src.find('%') != std::string::npos)
-			{
-				value = expand_formula_history_refs(src, tau::spec);
+			const bool reads_updates = req.type_tree
+				&& is_tau_type<node>(req.type_tree);
+			const auto update = reads_updates ? previewed_update(src)
+				: std::nullopt;
+			std::optional<std::string> value = update.value_or(src);
+			if (reads_updates && src.find('%') != std::string::npos) {
+				value = expand_formula_history_refs(*value, tau::spec);
 				// the entries the value names are the value's: no command
 				// reads them as the texts it came from
 				expanded_history_refs_.clear();
@@ -4565,13 +4888,20 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				reprompt();
 				return idni::diagnostics::result<int>(0);
 			}
-			req.stream->set(*value);
-			answer_ = src;
+			// a preview given while another waits takes its place
+			if (running && update) {
+				if (running->values_at != req.time_point) {
+					running->values.clear();
+					running->values_at = req.time_point;
+				}
+				running->preview = held_preview{ *value, req };
+			} else take_value(req, *value), answer_ = src;
 		}
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
-			if (req.kind == pending_request::stream_value)
+			if (running && running->preview) continue_preview();
+			else if (req.kind == pending_request::stream_value)
 				continue_running(req);
 			else continue_running();
 			if (take_bdd_node_table_exhausted<node>()) {
@@ -4626,6 +4956,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				std::min(time_limit_param, time_limit_max))))
 		: std::nullopt;
 	const std::string& filt = src;
+	const std::string marked = names_marked(filt);
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
 	// A command that is refused, when it is read, typed or run, or that
@@ -4634,7 +4965,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
-		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		filt_text.emplace(marked, deadline_due(reading_deadline_));
 		auto parsed = parse_tau_text(*filt_text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		// a line read past the limit is answered by make_cli, whose
@@ -4735,12 +5066,39 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	return idni::diagnostics::result<int>(quit);
 }
 
+/** @internal @copydoc repl_evaluator::question_after_steps @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<after_question> repl_evaluator<BAs...>::question_after_steps(
+	const std::string& src)
+{
+	if (src.find("after") == std::string::npos) return std::nullopt;
+	const std::string marked = names_marked(src);
+	limited_reading text(marked, deadline_due(reading_deadline_));
+	auto parsed = parse_tau_text(text,
+		{ .start = tau::cli, .dynamic_ctx = &names });
+	if (!parsed.found || text.stopped()) return std::nullopt;
+	const std::optional<tref> t = shaped_tree_within_depth<tau_parser>(parsed,
+		parse_tree_max_depth());
+	return t ? after_question_of(*t, src) : std::nullopt;
+}
+
 /** @internal @copydoc repl_evaluator::run_commands @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::run_commands(const std::string& src,
+int repl_evaluator<BAs...>::run_commands(const std::string& given,
 	const std::string& line, std::optional<size_t> at)
 {
+	// The formula of `realizable U after H` starts after the steps H names, and
+	// a line is read as starting at step 0: the command is run as a question
+	// about T that is answered from the two texts (after_).
+	std::string src = given;
+	struct after_scope {
+		std::optional<after_question>& asked;
+		~after_scope() { asked.reset(); }
+	} after_ends{ after_ };
+	after_ = question_after_steps(given);
+	if (after_) src = after_->negated ? "unrealizable T" : "realizable T";
 	// The parser reads the whole line before any of its commands runs:
 	// each command counts its share of the reading in its time limit
 	// (reading_share), with its share of what eval() read before.
@@ -4802,6 +5160,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 					add_stream_names((cmd | tt::only_child).value(),
 						before.kept);
 		}
+		note_streams_read_as_default(cli, src, before.kept);
 		// the sum of the lengths, once for the line, not once per command
 		const long double total = reading_total(lengths, commands.size());
 		for (size_t i = 0; i < commands.size(); ++i) {
@@ -4893,6 +5252,85 @@ const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
 	slot.first = d;
 	slot.second.assign(names.begin(), names.end());
 	return slot.second;
+}
+
+/// The first place of the stream @p name in the text @p src, with its index,
+/// as in `o1[t-1]`; empty when the text writes a type for the stream
+/// somewhere (`o1[0]:sbf`) or does not name it.
+inline std::string stream_written_without_type(const std::string& src,
+	const std::string& name)
+{
+	auto word = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	auto space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0; };
+	std::string first;
+	for (size_t at = src.find(name); at != std::string::npos;
+		at = src.find(name, at + 1))
+	{
+		size_t end = at + name.size();
+		if ((at && word(src[at - 1]))
+			|| (end < src.size() && word(src[end]))) continue;
+		if (end < src.size() && src[end] == '[') {
+			end = src.find(']', end);
+			if (end == std::string::npos) break;
+			++end;
+		}
+		size_t next = end;
+		while (next < src.size() && space(src[next])) ++next;
+		if (next < src.size() && src[next] == ':'
+			&& (next + 1 == src.size() || src[next + 1] != '='))
+				return {};
+		if (first.empty()) first = src.substr(at, end - at);
+	}
+	return first;
+}
+
+/** @internal @copydoc repl_evaluator::note_streams_read_as_default @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
+	const std::string& src, const std::set<std::string>& kept)
+{
+	if (!cli) return;
+	std::map<std::string, size_t> types;
+	auto collect = [&](tref v) {
+		const auto& t = tau::get(v);
+		if (t.is(tau::variable) && is_io_var<node>(v) && t.get_ba_type()
+			&& !is_untyped<node>(t.get_ba_type()))
+				types.emplace(get_var_name<node>(v), t.get_ba_type());
+		return true;
+	};
+	pre_order<node>(cli).visit(collect);
+	if (types.empty()) return;
+	std::set<std::string> session = kept;
+	for (const auto* defs : { &io_defs, &rr_defs })
+		for (const htref& d : *defs)
+			for (const auto& n : stored_stream_names(d)) session.insert(n);
+	const size_t standard = default_type_id<node>();
+	for (const auto& [name, type] : types) {
+		if (is_reserved_stream_name(name) || session.contains(name)
+			|| session.contains(name.substr(0, name.find('.')))) continue;
+		if (type != standard) {
+			earlier_stream_types_[name] = type;
+			continue;
+		}
+		const auto had = earlier_stream_types_.find(name);
+		if (had == earlier_stream_types_.end()
+			|| told_stream_types_.contains(name)) continue;
+		const std::string written = stream_written_without_type(src, name);
+		if (written.empty()) continue;
+		auto name_of = [](size_t id) {
+			std::string s = ba_types<node>::name_or_invalid(id);
+			if (!s.empty() && s.front() == ':') s.erase(0, 1);
+			return s;
+		};
+		const std::string was = name_of(had->second);
+		told_stream_types_.insert(name);
+		print_warning(name + " is read as " + name_of(standard)
+			+ " here; in an earlier command it was " + was + " (declare it "
+			"once, or write " + written + ":" + was + ")");
+	}
 }
 
 /** @internal @copydoc repl_evaluator::forget_inferred_stream_types @endinternal */
@@ -5286,6 +5724,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "the run, unless the type of the stream reads the word as a value (an sbf\n"
 		<< "variable). at `continue? [Enter]/[q]` an empty line runs the next step\n"
 		<< "and `q` ends the run.\n"
+		<< "\n"
+		<< "at the prompt of an input of type tau, `preview <tau>` tells what the update\n"
+		<< "would break if it were given there: the statements given so far that would no\n"
+		<< "longer hold, and where. The other inputs of the step are asked for first, then\n"
+		<< "the prompt comes back; the run stays as it is.\n"
 		<< "\n";
 		break;
 	case tau::stop_sym: out
@@ -5463,7 +5906,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  realizable <tau>             checks the given tau formula for realizability\n"
 		<< "  realizable <term>            checks whether the set of programs of a term of type tau is nonempty, as E != 0: {S}:tau is the set of\n"
 		<< "                               programs of S, ' its complement, & the intersection, | the union\n"
-		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n";
+		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n"
+		<< "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
+		<< "                               values are given, as in realizable G (o1[t] = o1[t-1]) after o1[0] = 1\n";
 		break;
 	case tau::unrealizable_sym: out
 		<< "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"

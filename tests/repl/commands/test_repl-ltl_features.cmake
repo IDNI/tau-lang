@@ -349,17 +349,17 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_b
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_bare_past_unsat
 	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(historically o2[t-1]:bv[1] = 0) && q({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=[1-9][0-9]* .*(unsat|nrealizable|o2\\[t-1\\]:bv\\[1\\] at step 0 is a read before step 0)"
-	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # The future operator comes in by a call too: expanded, the formula has one,
 # and every statement starts at step 0, where the since asks o3[0] = 1: unsat
 # by the rule, whatever the always statement o2[t-1] reads at step 0 (before,
 # the always part started at step 1 with o2[t-1], where o3[1] = 1 witnessed
 # the since; the read back is written under `always` as a bare one is refused
-# as too open). Refused for now, as above; never sat.
+# as too open). The refusal of that read is accepted too; never sat.
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_definitions
 	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\nr(x) := sometimes (o4[t]:bv[1] = x).\\n(always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=[1-9][0-9]* .*(unsat|nrealizable|o2\\[t-1\\]:bv\\[1\\] at step 0 is a read before step 0)"
-	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # A definition that does not read ahead, whose F is the only future operator,
 # called beside a since that reads ahead: expanded, the call is the
 # `sometimes` it brings in, not `always sometimes`. o5 records that o4 was
@@ -373,7 +373,7 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_d
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_future_definition_beside_since
 	"d=$(mktemp -d) && printf 'r(x) := sometimes (o4[t]:bv[1] = x).\\n((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && r({1}:bv[1]) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=[1-9][0-9]* .*o5\\[t-1\\]:bv\\[1\\] at step 0 is a read before step 0"
-	FAIL_REGEX "o4\\[0\\] := |unsat|nrealizable|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+	FAIL_REGEX "not supported|o4\\[0\\] := |unsat|nrealizable|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # A definition whose body reads ahead in one conjunct and has a since in
 # another, called in the one always statement of the formula, is read as the
 # formula written in place: o1 copies the input of the step before.
@@ -478,7 +478,7 @@ add_repl_test(ltl_features-forward_reference_since_beside_future_in_place
 	"%1: F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 	"p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1). r(x) := sometimes (o4[t]:bv[1] = x). sat (always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0)"
-	"%1: F(\r|\n|$)" FAIL_REGEX "not supported|%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+	"%1: F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 # o4 is 1 at most once (o5 records it): sometimes, not always sometimes.
 # Written in place it reads o5[t-1] at step 0 as in the spec file above: the
 # rule decides nothing, refused (before, sat from step 1; the conjuncts that
@@ -566,28 +566,54 @@ add_repl_test(ltl_features-explain_unsatisfiable_core_of_the_game
 	"unrealizable core:.*environment counter-strategy:\nany inputs: the specification is unsatisfiable"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|p[0-9]+ := |UNKNOWN"
 	REQUIRES ltlsynt bv TIMEOUT 60)
-# A core the data game decides over an input has no counter-strategy: the
-# game builds the system's strategy only, and the one ltlsynt gave for the
-# abstraction before it is no strategy on the data. The safety pipeline's
-# fixpoints build none either. Each says so. A counter-strategy shown is a
-# line of its own; the report key "no environment counter-strategy:" is not.
-add_repl_test(ltl_features-explain_data_game_core
+# A core over data has the counter-strategy of the environment on the data:
+# to win `G F o1 > i1` or `G o1 > i1` it keeps i1 at 7, and `G o1 < i1` at 0.
+# Its machine names the comparisons it reads, and each input it picks.
+function(explain_data_core name spec picks)
+	add_repl_test(ltl_features-explain_${name} "explain ${spec}"
+		"unrealizable core:.*\nenvironment counter-strategy:\n.*p[0-9]+ := ${picks}\n.*HOA: v1\n.*--END--"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|any inputs|UNKNOWN"
+		REQUIRES bv TIMEOUT 60)
+endfunction()
+explain_data_core(data_game_core "G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
+	"[^\n]*i1\\[t")
+explain_data_core(safety_core "G (o1[t]:bv[3] > i1[t]:bv[3])"
+	"[^\n]*i1\\[t")
+# Tau sat reads inputs universally, so its F on a spec over an input is no
+# unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
+explain_data_core(safety_core_not_unsatisfiable
+	"always (o1[t]:bv[3] < i1[t]:bv[3])" "[^\n]*i1\\[t")
+# Over finite traces the environment sees whether the trace goes on. It keeps
+# i1 at 7 there too: at the last step no o1 is above it.
+add_repl_test(ltl_features-explain_data_core_over_finite_traces
+	"set ltl-semantics finite. explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
+	"unrealizable core:.*\nenvironment counter-strategy:\n.*p[0-9]+ := [^\n]*i1\\[t[^\n]*\n.*HOA: v1\n.*--END--"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|any inputs|UNKNOWN"
+	NO_TRACE REQUIRES bv TIMEOUT 60)
+# A read past the last step makes its comparison false: no o1 makes i1 follow it.
+add_repl_test(ltl_features-explain_read_ahead_over_finite_traces
+	"set ltl-semantics finite. explain F (o1[t]:bv[1] = i1[t+1]:bv[1])"
+	"unrealizable core:.*\nenvironment counter-strategy:\n.*HOA: v1\n.*--END--"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|any inputs|UNKNOWN"
+	NO_TRACE REQUIRES bv TIMEOUT 60)
+# A program over finite traces says where the trace ends, with its hidden
+# output o__ltl_alive.
+add_repl_test(ltl_features-export_strategy_over_finite_traces
+	"set ltl-semantics finite. set ltl-export-strategy hoa. realizable F (o1[t]:bv[1] = i1[t]:bv[1])"
+	"=== STRATEGY HOA ===\nHOA: v1\n.*tau-atom: [^\n]*o__ltl_alive\\[t\\]"
+	NO_FAIL_REGEX NO_TRACE REQUIRES bv TIMEOUT 60)
+# With the direct fixpoint route off, the data game and the safety pipeline
+# build no strategy of the environment, and each says so.
+add_repl_test(ltl_features-explain_data_game_core_of_the_pipeline
 	"explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
 	"unrealizable core:.*no counter-strategy: the verdict rests on the data game"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
-	REQUIRES ltlsynt bv TIMEOUT 60)
-add_repl_test(ltl_features-explain_safety_core
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv TIMEOUT 60)
+add_repl_test(ltl_features-explain_safety_core_of_the_pipeline
 	"explain G (o1[t]:bv[3] > i1[t]:bv[3])"
 	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
-	REQUIRES bv TIMEOUT 60)
-# Tau sat reads inputs universally, so its F on a spec over an input is no
-# unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
-add_repl_test(ltl_features-explain_safety_core_not_unsatisfiable
-	"explain always (o1[t]:bv[3] < i1[t]:bv[3])"
-	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
-	REQUIRES bv TIMEOUT 60)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES bv TIMEOUT 60)
 
 # a bound that one decision's strategy exceeds keeps that verdict, and the
 # next one's
@@ -680,7 +706,7 @@ add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spellin
 add_repl_test(ltl_features-hybrid_takes_only_the_shared_comparison_out
 	"ltl G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0 || o6[t]:bv[1] = 0 || o7[t]:bv[1] = 0 || o8[t]:bv[1] = 0 || o9[t]:bv[1] = 0 || o10[t]:bv[1] = 0 || o11[t]:bv[1] = 0 || o12[t]:bv[1] = 0 || o13[t]:bv[1] = 0 || o14[t]:bv[1] = 0 || o15[t]:bv[1] = 0 || o16[t]:bv[1] = 0 || o17[t]:bv[1] = 0 || o18[t]:bv[1] = 0 || o19[t]:bv[1] = 0 || o20[t]:bv[1] = 0 || o21[t]:bv[1] = 0 || o22[t]:bv[1] = 0 || o23[t]:bv[1] = 0 || o24[t]:bv[1] = 0 || o25[t]:bv[1] = 0 || o26[t]:bv[1] = 0 || o27[t]:bv[1] = 0 || o28[t]:bv[1] = 0 || o29[t]:bv[1] = 0 || o30[t]:bv[1] = 0 || o31[t]:bv[1] = 0 || o32[t]:bv[1] = 0 || o33[t]:bv[1] = 0 || o34[t]:bv[1] = 0 || o35[t]:bv[1] = 0 || o36[t]:bv[1] = 0 || o37[t]:bv[1] = 0 || o38[t]:bv[1] = 0 || o39[t]:bv[1] = 0 || o40[t]:bv[1] = 0 || o41[t]:bv[1] = 0 || o42[t]:bv[1] = 0 || o43[t]:bv[1] = 0 || o44[t]:bv[1] = 0 || o45[t]:bv[1] = 0 || o46[t]:bv[1] = 0 || o47[t]:bv[1] = 0 || o48[t]:bv[1] = 0 || o49[t]:bv[1] = 0 || o50[t]:bv[1] = 0 || o51[t]:bv[1] = 0 || o52[t]:bv[1] = 0 || o53[t]:bv[1] = 0 || o54[t]:bv[1] = 0 || o55[t]:bv[1] = 0 || o56[t]:bv[1] = 0 || o57[t]:bv[1] = 0 || o58[t]:bv[1] = 0 || o59[t]:bv[1] = 0 || o60[t]:bv[1] = 0 || o61[t]:bv[1] = 0 || o62[t]:bv[1] = 0 || o63[t]:bv[1] = 0 || o64[t]:bv[1] = 0 || o65[t]:bv[1] = 0 || o66[t]:bv[1] = 0 || o67[t]:bv[1] = 0 || o68[t]:bv[1] = 0 || o69[t]:bv[1] = 0 || o70[t]:bv[1] = 0 || o71[t]:bv[1] = 0 || o72[t]:bv[1] = 0 || o73[t]:bv[1] = 0 || o74[t]:bv[1] = 0 || o75[t]:bv[1] = 0 || o76[t]:bv[1] = 0 || o77[t]:bv[1] = 0 || o78[t]:bv[1] = 0 || o79[t]:bv[1] = 0 || o80[t]:bv[1] = 0 || o81[t]:bv[1] = 0 || o82[t]:bv[1] = 0 || o83[t]:bv[1] = 0 || o84[t]:bv[1] = 0 || o85[t]:bv[1] = 0 || o86[t]:bv[1] = 0 || o87[t]:bv[1] = 0 || o88[t]:bv[1] = 0 || o89[t]:bv[1] = 0 || o90[t]:bv[1] = 0 || o91[t]:bv[1] = 0 || o92[t]:bv[1] = 0 || o93[t]:bv[1] = 0 || o94[t]:bv[1] = 0 || o95[t]:bv[1] = 0 || o96[t]:bv[1] = 0 || o97[t]:bv[1] = 0 || o98[t]:bv[1] = 0 || o99[t]:bv[1] = 0 || o100[t]:bv[1] = 0) && G(F(o1[t]:bv[1] = 1))"
 	"Data subformulas [(]2[)]:[^~]*REALIZABLE" FAIL_REGEX "UNREALIZABLE|UNKNOWN|Error"
-	FLAGS --bv-widening false REQUIRES ltlsynt TIMEOUT 60)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off FLAGS --bv-widening false REQUIRES ltlsynt TIMEOUT 60)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
 # proposition stands for: the skeleton has one proposition per stream and
@@ -692,7 +718,8 @@ set(_i1 "i1[t]:bv[1]")
 set(_both_values "G(${_o1} = 1 -> F(${_o1} = 0)) && G(${_o1} = 0 -> F(${_o1} = 1)) && G(${_o2} = 1 -> F(${_o2} = 0)) && G(${_o2} = 0 -> F(${_o2} = 1))")
 add_repl_test(ltl_features-one_proposition_per_class_of_atoms
 	"ltl G(${_o1} = 1 -> F(${_o1} = 0)) && G(${_o1} = 0 -> F(${_o1} = 1))"
-	"Data (atoms|subformulas) \\(1\\)" FAIL_REGEX "ABA-infeasible" REQUIRES ltlsynt bv)
+	"Data (atoms|subformulas) \\(1\\)" FAIL_REGEX "ABA-infeasible"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 add_raw_repl_test(ltl_features-one_proposition_per_class_runs_both_values
 	"printf 'run 8 steps ${_both_values}.\\nq\\n' | ${TAU_RUN} --color=false -S error | awk '/ := /{ v[substr($1, 1, index($1, \"[\") - 1) $3] = 1 } END { if (v[\"o10\"] && v[\"o11\"] && v[\"o20\"] && v[\"o21\"]) print \"both values of each output\" }'"
 	"both values of each output" NO_FAIL_REGEX REQUIRES ltlsynt bv)

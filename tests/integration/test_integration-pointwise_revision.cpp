@@ -615,6 +615,36 @@ TEST_CASE("pwr/history: a value the budget kept from being carried") {
 	CHECK_FALSE( fold.dropped );
 }
 
+// In an update a comparison that reads a sample the run does not have is
+// unknown (fold_run_history::guess_fn), and the reading names it. The run has
+// i2 at step 1 alone: 1 there settles `O (i2 = 1)`, and 0 leaves it to step
+// 0. A truth guessed for the comparison is read as its value there.
+TEST_CASE("pwr/history: a comparison without a value is unknown") {
+	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
+	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
+	REQUIRE( one );
+	REQUIRE( zero );
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	auto read = [&](tref at_1, std::optional<bool> guess) {
+		return fold_run_history<node_t>(0, 2, [=](tref, int_t pos) -> tref {
+				return pos == 1 ? tau::trim(at_1) : nullptr; }, 0, {},
+			[=](tref, int_t) { return guess; });
+	};
+	auto settled = read(one, std::nullopt);
+	CHECK( settled(fm) );
+	auto open = read(zero, std::nullopt);
+	CHECK_FALSE( open(fm) );
+	REQUIRE( open.missing_read );
+	CHECK( get_var_name<node_t>(open.missing_read) == "i2" );
+	CHECK( open.missing_step == 0 );
+	CHECK_FALSE( open.dropped );
+	auto yes = read(zero, true), no = read(zero, false);
+	tref if_yes = yes(fm), if_no = no(fm);
+	REQUIRE( if_yes );
+	REQUIRE( if_no );
+	CHECK( if_yes != if_no );
+}
+
 // Such a value does not stick: the steps since it are read from it, and one
 // that decides the operator whatever it was decides the reading. The carry
 // is of step 0 and i2 has no sample at step 1, where `i2 != 0` holds (its
@@ -946,6 +976,80 @@ TEST_CASE("pwr/clock: time constraints move onto another clock") {
 				: ctn_holds_at<node_t>(cs.front(), g)) == held );
 		}
 	}
+}
+
+// Two texts are compared from the step of the update on and after every past
+// (compared_after_every_past), on a clock of their own: a constraint that is over
+// by then is what it is from there on, a fixed step to come keeps its distance to
+// the update, one that was played is a value of its own, and a switch chooses the
+// step both are asked from.
+TEST_CASE("pwr/compared: from the step of the update on, after every past") {
+	auto realizable = [](tref fm) {
+		auto r = is_tau_formula_sat<node_t>(fm);
+		REQUIRE( r.has_value() );
+		return r.value();
+	};
+	// whether a says already what b asks from step @p from on
+	auto says_already = [](const char* a, const char* b, int_t from) {
+		const auto [rules, asked, past] =
+			compared_after_every_past<node_t>(
+				spec_or_fail(a), spec_or_fail(b), from);
+		auto r = is_tau_impl<node_t>(
+			past ? tau::build_wff_and(rules, past) : rules, asked);
+		REQUIRE( r.has_value() );
+		return r.value();
+	};
+	const char* one = "always o1[t]:sbf = 1.";
+	const char* keeps = "always o1[t]:sbf = o1[t-1]:sbf.";
+
+	// nothing holds this from step 0 on
+	const char* late = "always (o1[t]:sbf = 0 && [t >= 3]).";
+	CHECK_FALSE( realizable(spec_or_fail(late)) );
+	CHECK_FALSE( says_already(late, one, 5) );
+	CHECK( says_already(late, "always o1[t]:sbf = 0.", 5) );
+
+	// the past: along every trace of 1 the value stays, after one of 0 not
+	CHECK_FALSE( says_already(one, keeps, 5) );
+	CHECK_FALSE( says_already(one,
+		"always ([t < 7] || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already(one,
+		"always (o1[t]:sbf = 1 || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already(keeps,
+		"always ([t < 7] || o1[t]:sbf = o1[t-1]:sbf).", 5) );
+	CHECK( says_already("always o1[t-1]:sbf = 1.", one, 5) );
+
+	// fixed steps: to come, and played
+	CHECK( says_already(one, "always o1[7]:sbf = 1.", 5) );
+	CHECK_FALSE( says_already("always o1[7]:sbf = 1.", one, 5) );
+	// the first step itself
+	CHECK( says_already(one, "always o1[5]:sbf = 1.", 5) );
+	CHECK_FALSE( says_already(one, "always o1[5]:sbf = 0.", 5) );
+	CHECK( says_already("always ([t < 5] || o1[t]:sbf = 1).", one, 5) );
+	CHECK_FALSE( says_already("always ([t < 6] || o1[t]:sbf = 1).", one, 5) );
+	// a run younger than the steps that are read
+	const char* every_second =
+		"always ([t < 2] || o1[t]:sbf = o1[t-2]:sbf).";
+	CHECK( says_already(every_second, every_second, 1) );
+	CHECK_FALSE( says_already(every_second, "always (o1[1]:sbf = 1 && "
+		"([t < 2] || o1[t]:sbf = o1[t-2]:sbf)).", 1) );
+	CHECK_FALSE( says_already(every_second, "always (([t != 1] || "
+		"o1[t]:sbf = 1) && ([t < 2] || o1[t]:sbf = o1[t-2]:sbf)).", 1) );
+	// a step before the clock was played: whatever it was, o1 is 0 from here on
+	CHECK_FALSE( says_already(
+		"always (o1[t]:sbf = 0 && o1[2]:sbf = 1).", one, 5) );
+	const tref fixed = spec_or_fail("always (o1[t]:sbf = 0 && o1[2]:sbf = 1 "
+		"&& o1[5]:sbf = 0 && o1[7]:sbf = 0).");
+	CHECK_FALSE( realizable(fixed) );
+	const auto moved = compared_after_every_past<node_t>(fixed,
+		spec_or_fail(one), 5);
+	CHECK( realizable(tau::build_wff_and(moved.a, moved.past)) );
+
+	// where neither looks back or names a step nothing is moved
+	const tref a = spec_or_fail(one);
+	const auto same = compared_after_every_past<node_t>(a, a, 5);
+	CHECK( same.a == a );
+	CHECK( same.b == a );
+	CHECK( same.past == nullptr );
 }
 
 }

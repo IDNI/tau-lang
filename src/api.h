@@ -281,6 +281,13 @@ struct api {
 	 */
 	static void set_time_limit(size_t seconds);
 	/**
+	 * @brief The time an update of a run may take, in seconds; 0 sets none,
+	 * the default (`update_time_limit_param`, global_limits.h). One that
+	 * takes longer is refused (`update_refusal::failed`), and the step it
+	 * came with is taken. Values above a year clamp.
+	 */
+	static void set_update_time_limit(size_t seconds);
+	/**
 	 * @brief The memory limit of a command, in MB; 0 sets none, the
 	 * default (`memory_limit_param`, global_limits.h). It bounds what
 	 * the command adds to the memory of the process, the interned tree
@@ -533,6 +540,8 @@ struct api {
 	static double get_gc_growth_factor();
 	/// The time limit of a command in seconds (default 0 = none).
 	static size_t get_time_limit();
+	/// Seconds an update of a run may take (`update-time-limit`).
+	static size_t get_update_time_limit();
 	/// The memory limit of a command in MB (default 0 = none).
 	static size_t get_memory_limit();
 	/// The effective updated-spec size warning threshold
@@ -1148,6 +1157,22 @@ struct api {
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
 	/**
+	 * @brief Whether @p spec has a program that starts after the steps
+	 * whose values @p played gives.
+	 *
+	 * @p played is a conjunction of equations of a stream at a fixed step
+	 * with a value, `i1[0] = 1 && o1[0] = 0`. The last step it names is the
+	 * last one played, and @p spec is read as an update that takes effect at
+	 * the next one: `o1[t-1]` and `o1[-1]` read the played values, and
+	 * `[t = 0]` is its own first step. A stream takes the type either text
+	 * gives it.
+	 * @return The verdict, or an error where @p played is another formula or
+	 * gives two values to one step, or where @p spec can depend on a value it
+	 * does not give (code::invalid_argument).
+	 */
+	static result<bool> realizable_after(const std::string& spec,
+		const std::string& played);
+	/**
 	 * @brief realizable() of @p spec, without its check of the user's
 	 * input (run_accepts): for a specification Tau built from an input
 	 * already checked, such as the core unsat_core found or the bit
@@ -1264,8 +1289,10 @@ struct api {
 	 * (api_detail::program_set_output_groups): nonempty when the
 	 * complement breaks on one group and every other group is nonempty.
 	 * One with several complements is nonempty when it is with each of
-	 * them alone, and is decided so, unless what a program holds before it
-	 * reads an input joins them or a strategy is asked for
+	 * them alone, and is decided so. It is decided whole over finite
+	 * traces, where a strategy is asked for, and where a literal reads a
+	 * step before 0, an uninterpreted constant or `this`, calls a
+	 * definition or holds a constant of type tau
 	 * (api_detail::program_set_single_complements).
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
@@ -1738,6 +1765,41 @@ struct api {
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
+	/// A statement an update would take something from, in words.
+	struct lost_statement {
+		/// The statement, as the first specification or an update gave it.
+		std::string statement;
+		/// The step it holds from.
+		size_t since;
+		/// Whether it holds as a whole today. Otherwise an earlier update
+		/// has taken some of its steps, and this one would take more.
+		bool held;
+		/// The condition on inputs and earlier steps under which a run could
+		/// break it, and cannot today; T for any step. Empty where a goal is
+		/// involved, which no single step breaks.
+		std::string where;
+	};
+	/// What an update would do.
+	struct update_preview {
+		/// What update() would answer.
+		update_result update;
+		/// The statements it would take something from, those that hold as a
+		/// whole today first.
+		std::vector<lost_statement> lost;
+	};
+	/**
+	 * @brief What the update @p psi would break: what update() would answer,
+	 * and the statements given so far that would no longer hold at each step
+	 * where they hold today. Nothing changes in @p i; last_update() is as
+	 * after can_extend().
+	 *
+	 * The answer costs a question for each statement about an output the
+	 * update touches. A statement given twice is listed once.
+	 * @return The answer, or an error as can_extend() gives one.
+	 */
+	static result<update_preview> preview(interpreter<node>& i,
+		const std::string& psi);
+
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
@@ -1888,6 +1950,13 @@ private:
 	/// applied.
 	static bool has_free_revision(const interpreter<node>& i,
 		const std::string& psi, result<bool>& r);
+	/// What @p ask answers of the update @p given of @p i, read as update()
+	/// reads it; @p refused for one its text already refuses. @p types gives
+	/// streams of the update a type.
+	template <typename T>
+	static result<T> ask_of_revision(interpreter<node>& i,
+		const std::string& given, const T& refused, const auto& ask,
+		subtree_map<node, size_t>* types = nullptr);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

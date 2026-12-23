@@ -22,13 +22,16 @@ namespace {
 struct run_hooks {
 	continuation_schedule_setting mode;
 	int_t min_run, inject;
-	bool inject_fail;
+	bool inject_fail, own_step;
 	explicit run_hooks(continuation_schedule_setting m, int_t giveup = -1,
 		bool fail = false)
 		: mode(continuation_run_mode), min_run(continuation_run_min_run),
 		  inject(continuation_run_inject_giveup),
-		  inject_fail(continuation_run_inject_demote_fail)
+		  inject_fail(continuation_run_inject_demote_fail),
+		  own_step(own_step_bodies)
 	{
+		// a part asked at each step alone takes neither executable
+		own_step_bodies = false;
 		continuation_run_mode = m;
 		continuation_run_min_run = 0;
 		continuation_run_inject_giveup = giveup;
@@ -44,6 +47,7 @@ struct run_hooks {
 		continuation_run_min_run = min_run;
 		continuation_run_inject_giveup = inject;
 		continuation_run_inject_demote_fail = inject_fail;
+		own_step_bodies = own_step;
 	}
 	run_hooks(const run_hooks&) = delete;
 	run_hooks& operator=(const run_hooks&) = delete;
@@ -415,10 +419,11 @@ TEST_SUITE("far fixed steps: the run side") {
 		auto pinned = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
 			"= o1[0]:bv[1] && o2[40]:bv[1] = 1)."), 0, 0);
 		CHECK( pinned.executable == nullptr );
-		auto input = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
-			"= i1[t-1]:bv[1] && o1[40]:bv[1] = 0)."), 0, 0);
-		CHECK( input.executable == nullptr );
-		CHECK( fallbacks(continuation_run_fallback_reason::inputs) == 1 );
+		// the input at 39 can be 1: refuted, which the step-by-step build
+		// says
+		auto refuted = build_far_run<node_t>(always_of("always ([t > 0] -> "
+			"(o1[t]:bv[1] = i1[t-1]:bv[1] && o1[40]:bv[1] = 0))."), 0, 0);
+		CHECK( refuted.executable == nullptr );
 		auto sum = build_far_run<node_t>(always_of("always (o1[t]:bv[8] = "
 			"o1[t-1]:bv[8] + 1 && o1[40]:bv[8] = 0)."), 0, 0);
 		CHECK( sum.executable == nullptr );
@@ -487,6 +492,86 @@ TEST_SUITE("far fixed steps: the run side") {
 				run_hooks h(continuation_schedule_setting::force, k);
 				agree(idx, off, run_of(spec, 8));
 				CHECK( continuation_run_demoted == 1 );
+			}
+		}
+	}
+
+	// A part that reads an input: the run plays what the specification
+	// fixes, asks for an input at the steps something reads it and at no
+	// other, and does the same when a give-up is injected at a step.
+	TEST_CASE("a part that reads an input beside a far guard") {
+		using tau_api = api<node_t>;
+		using values = std::map<std::string, std::vector<int>>;
+		struct subject {
+			const char* spec;
+			size_t first_asked;
+			// whether the values of a run up to step t keep the spec at t
+			bool (*kept)(const values&, size_t t);
+		};
+		const subject subjects[] = {
+			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).", 8,
+				[](const values& v, size_t t) {
+					return t <= 8 || v.at("o1")[t] == v.at("i1")[t - 1];
+				} },
+			{ "always ([t > 8] -> o1[t]:bv[1] = "
+				"(o1[t-1]:bv[1] | i1[t]:bv[1])).", 9,
+				[](const values& v, size_t t) {
+					return t <= 8 || v.at("o1")[t]
+						== (v.at("o1")[t - 1] | v.at("i1")[t]);
+				} },
+			{ "always (([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | "
+				"i1[t]:bv[1])) && ([t > 8] -> o1[t]:bv[1] = "
+				"o2[t-1]:bv[1])).", 1,
+				[](const values& v, size_t t) {
+					return (t == 0 || v.at("o2")[t]
+							== (v.at("o2")[t - 1] | v.at("i1")[t]))
+						&& (t <= 8 || v.at("o1")[t]
+							== v.at("o2")[t - 1]);
+				} },
+		};
+		auto check_run = [](const subject& s) {
+			tau_api::reset_definitions();
+			auto made = tau_api::get_interpreter(s.spec);
+			REQUIRE( made.has_value() );
+			auto& i = made.value();
+			values v;
+			for (size_t t = 0; t < 14; ++t) {
+				CAPTURE(t);
+				// 0 up to step 6, then 1 0 1 1 0 1 1
+				const int given = t > 6 && t % 3 != 2;
+				v["i1"].push_back(given);
+				auto asked = tau_api::get_inputs_for_step(i);
+				REQUIRE( asked.has_value() );
+				CHECK( !asked.value().empty() == (t >= s.first_asked) );
+				std::map<std::string, std::string> in;
+				if (!asked.value().empty())
+					in["i1"] = std::to_string(given);
+				auto done = tau_api::take_step(i, in);
+				REQUIRE( done.has_value() );
+				for (const char* o : { "o1", "o2" }) v[o].push_back(0);
+				for (const auto& [at, value] : done.value().outputs)
+					if (v.contains(at.name))
+						v[at.name][t] = value.text != "0";
+				CHECK( s.kept(v, t) );
+			}
+		};
+		for (const subject& s : subjects) {
+			CAPTURE(s.spec);
+			{
+				run_hooks h(continuation_schedule_setting::off);
+				check_run(s);
+			}
+			{
+				run_hooks h(continuation_schedule_setting::force);
+				check_run(s);
+				CHECK( continuation_run_engaged > 0 );
+				CHECK( continuation_run_served > 0 );
+				CHECK( continuation_run_demoted == 0 );
+			}
+			for (int k : { 0, 4, 9 }) {
+				CAPTURE(k);
+				run_hooks h(continuation_schedule_setting::force, k);
+				check_run(s);
 			}
 		}
 	}
@@ -657,5 +742,176 @@ TEST_SUITE("far fixed steps: the run side") {
 		CHECK( force_done == off_done );
 		CHECK( force_msgs == off_msgs );
 		CHECK( force == off );
+	}
+}
+
+// A part with a solution at every step whatever was played before it is
+// asked at each step alone (own_step_body): it plays what the step-by-step
+// executable plays, and any other part keeps an executable that looks ahead.
+struct own_step_hooks {
+	continuation_schedule_setting mode = continuation_run_mode;
+	bool on = own_step_bodies;
+	int_t reach = own_step_min_reach;
+	explicit own_step_hooks(bool own) {
+		continuation_run_mode = continuation_schedule_setting::off;
+		own_step_bodies = own;
+		own_step_min_reach = 1;
+		own_step_built = 0;
+	}
+	~own_step_hooks() {
+		continuation_run_mode = mode;
+		own_step_bodies = on;
+		own_step_min_reach = reach;
+	}
+	own_step_hooks(const own_step_hooks&) = delete;
+	own_step_hooks& operator=(const own_step_hooks&) = delete;
+};
+
+TEST_SUITE("a part asked at each step alone") {
+
+	// o9 is 0, 1, 0, 1, ... from its value at step 0
+	const std::string toggles = "o9[0]:bv[1] = 0 && "
+		"(always ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]')) && ";
+
+	TEST_CASE("it plays what the step-by-step executable plays") {
+		for (const std::string& rest : {
+			// a guard at, past and far past the look back
+			std::string("(always ([t > 0] -> o3[t]:bv[1] = o9[t-1]:bv[1]))"),
+			std::string("(always ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1]))"),
+			std::string("(always ([t > 7] -> o3[t]:bv[1] = o9[t-2]:bv[1]))"),
+			// both sides of a guard, and one step
+			std::string("(always ([t > 3] ? o3[t]:bv[1] = o9[t-3]:bv[1]"
+				" : o3[t]:bv[1] = 1))"),
+			std::string("(always ([t = 6] -> o3[t]:bv[1] = o9[t-1]:bv[1]))"
+				" && (always ([t != 6] -> o3[t]:bv[1] = 1))"),
+			// first steps written out, in runs and with gaps
+			std::string("o3[0]:bv[1] = 1 && o3[1]:bv[1] = 1 && "
+				"o3[2]:bv[1] = 0 && o3[3]:bv[1] = 1 && "
+				"(always ([t > 3] -> o3[t]:bv[1] = o3[t-4]:bv[1]))") })
+		{
+			const std::string spec = toggles + rest + ".";
+			CAPTURE( spec );
+			std::vector<std::string> ahead, alone;
+			{
+				own_step_hooks h(false);
+				ahead = run_of(spec.c_str(), 14);
+				CHECK( own_step_built == 0 );
+			}
+			{
+				own_step_hooks h(true);
+				alone = run_of(spec.c_str(), 14);
+				CHECK( own_step_built > 0 );
+			}
+			CHECK( alone == ahead );
+		}
+	}
+
+	// o1 is constant and 1 from step 6 on, so it is 1 from step 0 on: step 0
+	// has to know. A read of an earlier step alone, which step t cannot
+	// change, is asked where o1 is chosen.
+	TEST_CASE("a choice a later step depends on is looked ahead") {
+		for (const char* spec : {
+			"always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && "
+				"always ([t > 5] -> o1[t]:bv[1] = 1).",
+			"always (o2[t]:bv[1] = 0) && "
+				"always ([t > 4] -> o1[t-1]:bv[1] = 1)." })
+		{
+			CAPTURE( spec );
+			std::vector<std::string> ahead, asked;
+			{
+				own_step_hooks h(false);
+				ahead = run_of(spec, 9);
+			}
+			{
+				own_step_hooks h(true);
+				asked = run_of(spec, 9);
+			}
+			CHECK( asked == ahead );
+			auto o1 = by_stream(asked)["o1"];
+			for (int_t t = 4; t < 9; ++t) CHECK( o1[t] == "1" );
+		}
+	}
+
+	// after reset the first steps are asked as in the first run
+	TEST_CASE("a reset plays the same run again") {
+		own_step_hooks h(true);
+		io_context<node_t> ctx;
+		auto built = interpreter<node_t>::make_interpreter(spec_or_fail(
+			(toggles + "(always ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1]))."
+				).c_str()), ctx);
+		REQUIRE( built.has_value() );
+		CHECK( own_step_built > 0 );
+		auto& i = built.value();
+		for (int pass = 0; pass < 2; ++pass) {
+			CAPTURE( pass );
+			if (pass) REQUIRE( i.reset().has_value() );
+			for (int_t t = 0; t < 9; ++t) {
+				CAPTURE( t );
+				auto s = i.step();
+				REQUIRE( s.has_value() );
+				REQUIRE( s.value().first.has_value() );
+				for (const auto& [var, value] : *s.value().first) {
+					const std::string v = tau::get(var).to_str();
+					const std::string x = tau::get(value).to_str();
+					if (v.starts_with("o9"))
+						CHECK( x == std::to_string(t % 2) );
+					else if (t > 4) CHECK( x == std::to_string((t - 5) % 2) );
+				}
+			}
+		}
+	}
+
+	// The statement starts at its look back, step 4, which the text does not
+	// say, and the update comes before.
+	TEST_CASE("an update before a part starts leaves it its start") {
+		const char* spec = "always (o9[t]:bv[1] = 1 && "
+			"o3[t]:bv[1] = o9[t-4]:bv[1]).";
+		const char* psi = "always ([t > 0] -> "
+			"o5[t]:bv[1] = o5[t-1]:bv[1]').";
+		std::vector<std::string> ahead, alone, ahead_msgs, alone_msgs;
+		bool ahead_done = false, alone_done = false;
+		{
+			own_step_hooks h(false);
+			ahead = run_with_update(spec, 2, psi, 8, ahead_msgs,
+				ahead_done);
+		}
+		{
+			own_step_hooks h(true);
+			alone = run_with_update(spec, 2, psi, 8, alone_msgs,
+				alone_done);
+			CHECK( own_step_built > 0 );
+		}
+		CHECK( alone_done == ahead_done );
+		CHECK( by_stream(alone)["o3"] == by_stream(ahead)["o3"] );
+		CHECK( by_stream(alone)["o9"] == by_stream(ahead)["o9"] );
+	}
+
+	TEST_CASE("an update plays what its step-by-step executable plays") {
+		const std::string spec = toggles
+			+ "(always ([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])).";
+		for (const char* psi : {
+			"always ([t > 4] -> o5[t]:bv[1] = o9[t-5]:bv[1]).",
+			"always (o5[t]:bv[1] = o9[t-4]:bv[1]).",
+			"always ([t > 1] -> o3[t]:bv[1] = o9[t-1]:bv[1]).",
+			"always ([t < 3] -> o3[t]:bv[1] = 1)." })
+		{
+			CAPTURE( psi );
+			std::vector<std::string> ahead, alone, ahead_msgs, alone_msgs;
+			bool ahead_done = false, alone_done = false;
+			{
+				own_step_hooks h(false);
+				ahead = run_with_update(spec.c_str(), 7, psi, 10,
+					ahead_msgs, ahead_done);
+			}
+			{
+				own_step_hooks h(true);
+				alone = run_with_update(spec.c_str(), 7, psi, 10,
+					alone_msgs, alone_done);
+				CHECK( own_step_built > 1 );
+			}
+			CHECK( ahead_done );
+			CHECK( alone_done );
+			CHECK( alone == ahead );
+		}
 	}
 }

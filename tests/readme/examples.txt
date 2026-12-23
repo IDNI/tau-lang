@@ -234,6 +234,11 @@
 
 [Direct fixpoint route]
 
+> explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))
+~ HOA: v1
+> explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1)
+~ HOA: v1
+
 > realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:bv[1] = 1)) -> (G F (o2[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
 = T
 
@@ -303,6 +308,10 @@
 ~ Unknown option
 
 [Lookback initialization]
+
+> p(x) := o1[t-1] = x
+> sat (G ([t > 0] -> p(0))) && o1[0] = 1
+= F
 
 > sat (always ([t > 0] -> o1[t] = o1[t-1]))
 = T
@@ -845,7 +854,7 @@
 = F
 
 > qelim ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)
-= ex b1:bv[8] bb1' != 0 && ab1 != 0
+= b:bv[8] != 0 && (a|b)&(a|b-{ 1 }:bv[8]) != 0 && a:bv[8] != 0
 
 [0 and 1 in bitvectors]
 
@@ -909,7 +918,7 @@
 ! o1[0] :=
 
 + sat ex x:bv[24] x = 300
-~ another constant is written in braces with its type
+= T
 
 > n (bv[8]) 0
 = 0:bv[8]
@@ -1761,7 +1770,7 @@
 [qlt — ω-categorical dense linear order]
 
 > n x:qlt < 1/2
-~ only 0 and 1 are written bare
+= x:qlt < 1/2
 
 > n {[0,1)}:qlt = x:qlt
 ~ A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
@@ -2268,6 +2277,17 @@
 
 [Pointwise revision details]
 
++ i0:tau := in console
++ run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[t]:bv[1])
+< preview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+< 1
+< F
+~ The update would be taken.
+~ No longer holds as a whole:
+~ always o1[t]:bv[1] = 0
+~ where i1[t]:bv[1] = 1
+~ Every other statement stays.
+
 > realizable { always o2[t] = 1 && i1[-1] = 1 }:tau
 = T
 
@@ -2473,6 +2493,12 @@
 = yx
 
 [Logical procedures]
+
+> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {2}:bv[4]
+= F
+
+> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
+= T
 
 > solve --min (x:sbf != 0 && x <= {a}:sbf)
 ~ Solutions exist, but no minimum solution was found
@@ -2788,6 +2814,7 @@
 ~ u[4] := F
 
 # the condition may be written in the other order
++ set revision-by-rules off
 + run 3 steps u[t] = i1[t] && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
 < always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)
 < 0
@@ -3808,6 +3835,9 @@
 @ { large birds }:nlang
 
 - i1 : tau := in file("input.in") | reads a file
+- i0[1] : tau := preview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) | a prompt of a run, typed under "Pointwise revision details"
+- aag 3 2 0 1 1 | the file that `tau gen --aiger` writes
+- r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2]) | a specification a run prints
 - (G local_spec1) && (F local_spec2) | a shape, not a formula
 - !, F, G, O, H | the order of precedence
 - all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ) | says what the program knows at a step; streams cannot be bound

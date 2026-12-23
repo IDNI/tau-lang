@@ -634,6 +634,36 @@ TEST_CASE("P5: 2b declines a type of points, which has no union") {
 #endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("P10: a closed block over one bit is one term") {
+	using ap::fast_paths_detail::one_bit_truth;
+	auto truth = [](const char* sample) {
+		fixture f = make(sample);
+		const auto t = one_bit_truth<node_t>(f.clause, f.P, f.c);
+		if (t) {
+			const tref r = ap::push_block<node_t>(f.clause, f.P, f.c);
+			CHECK((*t ? tau::get(r).equals_T() : tau::get(r).equals_F()));
+		}
+		return t;
+	};
+	// x = y ∨ x = z ∨ y = z holds of some bits, and its three opposites of
+	// none, though any two of them do.
+	CHECK(truth("ex x ex y ex z ((x:bv[1] ^ y:bv[1]) = 0 "
+		"&& ((x:bv[1] ^ z:bv[1]) = 0 || (y:bv[1] ^ z:bv[1]') = 0)).")
+			== std::optional<bool>(true));
+	CHECK(truth("ex x ex y ex z ((x:bv[1] ^ y:bv[1]') = 0 "
+		"&& (x:bv[1] ^ z:bv[1]') = 0 && (y:bv[1] ^ z:bv[1]') = 0).")
+			== std::optional<bool>(false));
+	CHECK(truth("ex x ex y (((x:bv[1] = 0 && y:bv[1] = 0) "
+		"|| (x:bv[1]' = 0 && y:bv[1]' = 0)) && (x:bv[1] ^ y:bv[1]') = 0).")
+			== std::optional<bool>(false));
+	// A parameter, more than one bit, and an algebra with more elements:
+	// x = 0 ∨ x' = 0 is no x x' = 0 there.
+	CHECK(!truth("ex x ((x:bv[1] = 0 || a:bv[1] = 0) && x:bv[1]' = 0)."));
+	CHECK(!truth("ex x ((x:bv[2] = { 0 }:bv[2] || x:bv[2]' = { 0 }:bv[2]) "
+		"&& (x:bv[2] ^ { 1 }:bv[2]) = { 0 }:bv[2])."));
+	CHECK(!truth("ex x ((x:sbf = 0 || x:sbf' = 0) && x:sbf = 0)."));
+}
+
 TEST_CASE("P4: the projected disjuncts are the block") {
 	fixture f = make("ex x ex y ex w ("
 		"(x:bv[2] & a:bv[2] = { 0 }:bv[2] || x:bv[2]' & y:bv[2] = { 0 }:bv[2]) "

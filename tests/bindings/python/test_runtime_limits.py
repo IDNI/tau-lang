@@ -14,7 +14,7 @@ import tau_loader as tau
 HAS_BV = any(n.startswith("bv-") for n in tau.option_names())
 
 COUNT_SETTERS = (
-	"set_time_limit", "set_memory_limit",
+	"set_time_limit", "set_update_time_limit", "set_memory_limit",
 	"set_block_max_splits", "set_block_max_rounds", "set_cqe_max_clauses",
 	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_def_passes",
 	"set_max_enum_steps",

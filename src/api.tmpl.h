@@ -19,6 +19,7 @@
 #include "tau_tree_builders.h"
 #include "tau_options.h"
 #include "anti_prenex/anti_prenex.h"
+#include "anti_prenex/eliminate/competing.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -85,9 +86,15 @@ result<tref> get_update(interpreter<node>& i, const assignment<node>& output) {
 		t != 0 && t == get_ba_type_id<node>(tau_type<node>()))
 	{
 		auto it = output.find(update_stream);
-		if (it != output.end()
-			&& !is_update_value_zero<node>(it->second))
-			return i.update_specification(it->second);
+		if (it != output.end() && it->second
+			&& !tree<node>::get(it->second).equals_0()
+			&& !tree<node>::get(it->second).equals_F())
+			return work_on_update(i, limits_state::clock::now(),
+				[&]() -> result<tref> {
+				if (is_update_value_zero<node>(it->second))
+					return result<tref>{}.with_value(nullptr);
+				return i.update_specification(it->second);
+			});
 	}
 	return r.with_value(nullptr);
 }
@@ -143,11 +150,11 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	// The general grammar and its guards stay on: parse_tau_text turns
-	// them off for one parse only (parser/tau.tgf)
+	// The general grammar and its guards are configured: parse_tau_text
+	// turns them off for a text that cannot need them (parser/tau.tgf)
 	std::set<std::string> guards{ charvar ? "charvar" : "var",
 		"has_call", "has_index", "nosep", "loosedot", "general" };
-	tau_parser::instance().get_grammar().set_enabled_productions(guards);
+	tau_guards::configure(guards);
 	pack_set_charvar<node>(charvar);
 	pretty_printer_charvar = charvar;
 }
@@ -271,6 +278,11 @@ void api<node>::set_gc_growth_factor(double f) {
 template <NodeType node>
 void api<node>::set_time_limit(size_t seconds) {
 	time_limit_param = std::min(seconds, time_limit_max);
+}
+
+template <NodeType node>
+void api<node>::set_update_time_limit(size_t seconds) {
+	update_time_limit_param = std::min(seconds, time_limit_max);
 }
 
 template <NodeType node>
@@ -528,6 +540,9 @@ template <NodeType node>
 size_t api<node>::get_time_limit() { return time_limit_param; }
 
 template <NodeType node>
+size_t api<node>::get_update_time_limit() { return update_time_limit_param; }
+
+template <NodeType node>
 size_t api<node>::get_memory_limit() { return memory_limit_param; }
 
 template <NodeType node>
@@ -671,6 +686,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_rewrite_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
 		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
+		{ "update_time_limit", &a::set_update_time_limit,
+			&a::get_update_time_limit },
 		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "revision_history_steps", &a::set_revision_history_steps,
@@ -973,17 +990,20 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // every statement at step 0 (get_options::start_at_zero). With
 // @p asks_functions, @p input is an argument of solve. With
 // @p as_specification the text may have several statements, read as their
-// conjunction, and definitions of its own.
+// conjunction, and definitions of its own. The streams have the types that
+// @p types gives them, where it has one, and the types found are added to it.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
 	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
-	bool asks_functions = false, bool as_specification = false)
+	bool asks_functions = false, bool as_specification = false,
+	subtree_map<node, size_t>* types = nullptr)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
 		auto opts = get_options<node>(as_specification
 			? tau::spec : tau::wff, simplified);
+		opts.global_scope = types;
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
@@ -1093,7 +1113,7 @@ template <NodeType node>
 result<bool> check_spec_time(tref spec);
 
 // Adds what classify_parse_error can say of @p text, which did not parse, to
-// the errors of @p r: that a number in a formula is written in braces, say.
+// the errors of @p r: that `and` is written `&&`, say.
 // @p stop is where the parser gave up in @p text (tau_spec::failed_at), npos
 // when that is not known; most hints are about that place, and are left out
 // without it.
@@ -2765,6 +2785,11 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 				decide_closed_functional_parts<node>(e));
 		}
 		TAU_TRY(e, pack_pin_atom_widths<node>(e));
+		// This is the answer, no step reads it further: a quantifier kept
+		// only for competing inequations over a bitvector type leaves by
+		// a count of bits. After the widths are pinned, so that its
+		// subtraction, which never wraps where it matters, is not widened.
+		e = anti_prenexing::count_competing<node>(e);
 		// A quantifier the elimination could not remove stays in the
 		// result, which is still equivalent to the input; without a word
 		// the result reads as quantifier-free when it is not. Each kept
@@ -3772,7 +3797,7 @@ result<bool> api<node>::program_set_realizable(
 	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 		// A literal written more than once can cancel, and each time it is
 		// written it adds clauses and hidden streams to the game: the set
 		// is decided written with fewer, once every literal as given has
@@ -4588,6 +4613,17 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 	});
 }
 
+// Whether a statement of @p fm, a formula or a spec root, reads another step.
+// One that reads ahead is delayed, and only a read back of its clause says that
+// it starts later (pin_written_warm_ups).
+template <NodeType node>
+bool statement_reads_other_step(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top(is_temporal_quantifier<node>)
+		&& (get_deepest_lookback<node>(fm) > 0
+			|| tau::get(fm).find_top(is<node, tau::fwd_shift>));
+}
+
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
 	return with_budget<node>([&] {
@@ -4648,7 +4684,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 		const tref written = fm;
 		// Validity decides the negation: its clauses keep the warm-ups
 		// they are written with, read under that negation.
-		TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
+		{
+			// the calls applied here read ahead under the negation
+			const validity_asked_scope asked;
+			TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
+		}
 		// valid() and valid_spec() are both public: the shape check sits
 		// here so neither can hand a term to formula negation or to a
 		// backend that expects a Boolean (issue #132: `valid x:bv[1]`
@@ -4670,7 +4710,15 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// is "some trace satisfies". This keeps valid φ implying sat φ, which
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
-		if (sat_has_ltl_operators<node>(fm)) {
+		// A formula with a statement that reads another step is decided so as
+		// well. The normal form below is one of φ, not of ¬φ, and can lose the
+		// start of a statement that reads ahead: `always (a || b)` and
+		// `always (a || !b)`, with a about the next step and b about this one,
+		// are joined to `always a`, and the read of b, which said that a is
+		// asked from step 1 on, is gone. Over finite traces every clause keeps
+		// the older start.
+		if (sat_has_ltl_operators<node>(fm) || (!ltl_finite_semantics()
+			&& statement_reads_other_step<node>(fm))) {
 			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
@@ -4682,6 +4730,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 				result<tref> r;
 				tref main = f;
 				if (tau::get(f).is(tau::spec)) {
+					const validity_asked_scope asked;
 					TAU_TRY(main, apply_all_defs(f));
 					if (!main || !tau::get(main).is(tau::wff))
 						return r.with_assert_check_error(

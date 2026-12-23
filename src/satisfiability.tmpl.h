@@ -2274,7 +2274,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 // Far fixed steps, the run side (far_run, build_far_run).
 //
 // For a part whose always body is plain (no other temporal operator, no
-// arithmetic, cast, reference or quantifier, no input, no constant), whose
+// arithmetic, cast, reference or quantifier, no constant), whose
 // relation reads no fixed position, and whose run of the step-by-step
 // computation reaches a far fixed step, the executable is built as
 //   X = U && Init && Fx && AND_{s <= u < run_end} U@u
@@ -2469,10 +2469,9 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
 	};
 	if (!clause || !tau::get(clause).child_is(tau::wff_always)) return none;
 	const tref fm = tau::trim2(clause);
-	// a plain body, read as x[t], x[t-k] or x[k], outputs only
+	// a plain body, read as x[t], x[t-k] or x[k]
 	if (!far_plain_body<node>(fm)) return fallback(why::qe_fragment);
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (tau::get(v).is_input_variable()) return fallback(why::inputs);
 		const size_t ty = tau::get(v).get_ba_type();
 		if (pack_type_is_non_aba_omcat<node>(ty)
 			|| pack_type_is_dense_order<node>(ty))
@@ -2607,6 +2606,7 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
 		std::set<std::string> tried;
 		for (tref v : pc_io) {
 			if (!is_io_initial<node>(v) || get_io_time_point<node>(v) != ss
+				|| tau::get(v).is_input_variable()
 				|| !tried.insert(get_var_name<node>(v)).second) continue;
 			if (auto d = far_determined<node>(psi_c, v, ss); d && *d) {
 				hip_ok = true;
@@ -4002,8 +4002,8 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 		return (t.is(tau::bf_mul) || t.is(tau::bf_div) || t.is(tau::bf_mod))
 			&& varies(t[0]) && varies(t[1]);
 	})) return std::nullopt;
-	// A revision plays its own game without a warm-up. A constant decided
-	// inside it is a question of its own, asked from its lookback on as the
+	// A revision plays its own game without a warm-up. A clause asked about
+	// beside it is not that game: it is asked from its lookback on, as the
 	// step-by-step computation asks it.
 	const struct own_warm_up {
 		const bool saved = std::exchange(ltl_skeleton_without_warm_up, false);
@@ -5299,10 +5299,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// must not return the first query's answer. Drop the entries whenever
 	// the budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
-	{
+	const uint64_t asked_budget = verdict_budget_fingerprint<node>();
+	if (asked_budget != cache_budget) {
 		cache.clear();
-		cache_budget = fp;
+		cache_budget = asked_budget;
 	}
 	if (!output) {
 		if (auto it = cache.find(cache_key); it != cache.end())
@@ -5311,7 +5311,11 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
-		cache.emplace(cache_key, value);
+		// A constant of type tau asked about meanwhile sets the game of a
+		// revision aside (tau_ba_detail::own_question_scope): the memo is
+		// that question's then, and this verdict is none of its.
+		if (cache_budget == asked_budget)
+			cache.emplace(cache_key, value);
 #endif // TAU_CACHE
 		r = value;
 	};
@@ -5333,7 +5337,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// formula, and the data game plays it, without ltlsynt
 	// (fixpoint_route.h).
 	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
-		start_time, clause_aw_warm_up));
+		start_time, clause_aw_warm_up, output));
 	if (fv != fixpoint_verdict::not_taken) {
 		const bool value = fv == fixpoint_verdict::realizable;
 		LOG_DEBUG << "Decided by the direct fixpoint route: "

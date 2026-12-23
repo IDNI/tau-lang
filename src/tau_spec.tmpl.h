@@ -588,7 +588,12 @@ template <NodeType node>
 std::pair<bool, std::string> tau_spec<node>::parse_(
 	const std::string& input, size_t part)
 {
-	limited_reading text(input, command_limits_due());
+	// what one part declares or defines has its name in the parts after it
+	auto& defs = definitions<node>::instance();
+	const std::string marked = with_names_marked<node>(input,
+		defs.get_io_context(), defs.get_definition_heads(), names_before_);
+	names_before_.add(input);
+	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text,
 		{ .start = tau_parser::spec_multiline, .dynamic_ctx = &names_ });
 	answer_stopped_reading(text);
@@ -611,8 +616,8 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 		}
 		return { true, "" };
 	} else {
-		auto error_msg = result.parse_error.to_str(
-				tau_parser::error::info_lvl::INFO_BASIC);
+		auto error_msg = unmarked(result.parse_error.to_str(
+				tau_parser::error::info_lvl::INFO_BASIC));
 		last_stop_ = result.parse_error.at_eof() ? input.size()
 			: std::min(result.parse_error.loc, input.size());
 		TAU_LOG_DEBUG << "Part " << part << " failed to parse: "
@@ -805,6 +810,7 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	// The directive that sets the mode in force where the text starts.
 	auto mode_directive = [&](const mode_track& m) -> tref {
 		const std::string& src = m.initial;
+		tau_guards::use_configured();
 		auto parsed = tau_parser::instance().parse(src.c_str(),
 			src.size(), { .start = tau_parser::spec_multiline,
 				.dynamic_ctx = &names_ });

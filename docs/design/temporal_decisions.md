@@ -45,17 +45,17 @@ values of type `tau`; `api::realizable` goes from route 1 to the pipeline of rou
 Route 2 is asked last wherever only a verdict is wanted, also for one clause of a
 normalized formula: a check of validity, an implication, a constant of type `tau`
 (`clause_verdict_without_continuation`). It goes through the values one step at a time.
-`valid F ([t > 0] && o1[t]:bv[16] <= o1[t-1]:bv[16])` says that a stream of 16 bits
-cannot grow for ever. Route 2 takes a step for each of the 65536 values, and each step
-normalizes a formula and proves an implication. Route 1 goes over the values too, but
-its step is a few operations on a decision diagram: a second for all of them. From 18
-bits on that is too long as well. A product or a quotient of two values stays with route
-2 there: its diagram grows exponentially with the width, and the solver behind route 2
-often closes such a clause in one step. In one case a part of route 2 comes first: a fixed step more
-than 32 steps away. It walks backward from the last fixed step and jumps the steps
-between two of them, where route 1 has a position for each. What comes after the last
-fixed step is a search through the values again, so it gets a few steps there and then
-leaves the clause to route 1.
+Nothing but 0 is below `{G ([t > 0] -> o1[t]:bv[16] > o1[t-1]:bv[16])}:tau`, for a
+stream of 16 bits cannot grow for ever. Route 2 takes a step for each of the 65536
+values, and each step normalizes a formula and proves an implication. Route 1 goes over
+the values too, but its step is a few operations on a decision diagram: a second for all
+of them. From 18 bits on that is too long as well. A product or a quotient of two values
+stays with route 2 there: its diagram grows exponentially with the width, and the solver
+behind route 2 often closes such a clause in one step. In one case a part of route 2
+comes first: a fixed step more than 32 steps away. It walks backward from the last fixed
+step and jumps the steps between two of them, where route 1 has a position for each. What
+comes after the last fixed step is a search through the values again, so it gets a few
+steps there and then leaves the clause to route 1.
 
 `run` of a specification made of plain `always` statements needs no game: there is
 no goal that could be put off, so each step takes any values from which the rest
@@ -75,7 +75,7 @@ with Zielonka's algorithm for parity games. One step back is
 which is two quantifiers over data, and Tau's own elimination removes them. A
 region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
-through equalities), else a formula. When the formulas leave a game open, codes are
+through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
 Codes for values read only through equalities need a type with enough values for all
@@ -159,6 +159,27 @@ answer.
 
 ## Why it is done this way
 
+**Sets are played through the cells of their Venn diagram.** `o1[t] = o1[t-1] | i1[t]`
+over `sbf` compares terms, not values, so equality patterns do not describe it. But
+every such comparison says that some cells of the Venn diagram of the values are empty
+or not. In an atomless algebra a new value can split each nonempty cell into any
+nonempty parts, so one bit for each cell tells exactly which moves there are, and no
+quantifier over the algebra has to be eliminated (`src/set_cells.h`). The cells double
+with each value a step reads together, so this holds for at most 8 values at first and
+16 when the codes are built again. Beyond that the regions are formulas as before.
+A run plays the same cells: it finds which cells of the values it has are empty, picks
+the parts the outputs take, and builds outputs with those parts. Two cases stay on
+formulas: a program that is generated, which needs a finite machine, and values of type
+`tau`, which are played as the specification names them and not as another value with
+the same cells.
+
+**A quantity that can only fall is won at once** (option `ltl-falling-quantity`, off by
+default until its answers have been compared with those of the rounds on many counters). With `o1[t] < o1[t-1]` over 32 bits an
+attractor grows by one value at each round, 2^32 rounds in all. So it also asks for a
+set of positions where the player can make every step either enter the region won so
+far or stay in the set with a smaller value of one stream (or always with a larger
+one). No play stays there for ever, so the whole set is won in one step.
+
 **One formula, one game: a formula is not taken apart into clauses.** Realizability
 does not distribute over `||`:
 
@@ -189,6 +210,29 @@ against the data and corrected in rounds. When that failed, the answer was often
 runs only where it leaves a game open. One case keeps the abstraction in front:
 letters that are independent of each other, where it is exact too and much faster
 (a conjunction of `n` requests and answers took minutes from `n = 7` on).
+
+**Codes and formulas take turns.** A game that both forms of a region can hold is
+tried in turns: codes in a small table, formulas with a small budget of work, then
+both with four times as much, up to the table of full size. Each form is minutes
+slower than the other on some games (an order in which a step compares many values
+with each other fills any table, arbiters make formulas explode), and the formula does
+not tell beforehand which it is. The
+budgets count table nodes and formula sizes, not seconds, so that every machine
+takes the same way, and no answer depends on them: both forms are exact. Games with
+bitvector arithmetic have no such turns: there the work of a formula is done inside
+a solver, where it cannot be counted. The price is paid by a game that needs a large
+table: the smaller tables before it are begun anew each time, and with the formulas'
+turns between them cost about as much again (a delay of ten steps that the
+environment wins: 8 s in place of 4 s).
+
+**A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
+and "another one", and which it is, or whether two are equal, is a question about all runs of a
+specification. The window of a run that takes updates holds the updates themselves (`u[t-1]`,
+`u[t-2]`) as soon as anything looks back, although the game compares none of them. Two updates of
+eight inputs with look-backs took more than a minute and two gigabytes to compare, and what they
+are was never used. So a value of type `tau` that no function of the vertex reads is not coded
+(`values_read`). The verdict cannot change: the regions are exact for every assignment of codes, so
+one that does not read a slot is right whatever stands in it.
 
 **Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
 formula and its constants there are only finitely many sets that formulas can

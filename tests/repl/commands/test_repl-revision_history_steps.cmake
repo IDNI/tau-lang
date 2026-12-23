@@ -74,6 +74,36 @@ revision_history_steps(default_beyond "" 34 33
 revision_history_steps(default_unlimited "set revision-history-steps 0\\n" 34 33
 	"${_kept}2 \\}" "no update was performed")
 
+# A relative read further back than the steps kept, `o1[t-5]` with 3 kept, in
+# an update written at step 6: at steps 7 and 8 it reads steps 2 and 3, which
+# are gone, so the update is refused as one with a fixed step is, and the
+# warning says from which step on the read can be asked. It was accepted, with
+# a value nothing gave at step 8. Guarded so, it reads o1[4] = 4 at step 9.
+# With 3 back, or with every step kept, nothing is missing; nor is it when the
+# running specification itself looks as far back.
+function(revision_history_relative name prefix also update pass fail)
+	add_multiline_repl_test(revision_history_steps-relative_${name} "${pass}"
+		STDIN "${prefix}run 11 steps ${_spec}${also}.\\nF.\\nF.\\nF.\\nF.\\nF.\\n${update}.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "${fail}|Error" REQUIRES bv)
+endfunction()
+set(_keep_3 "set revision-history-steps 3\\n")
+set(_five_back "G(o2[t]:bv[8] = o1[t-5]:bv[8])")
+revision_history_relative(beyond "${_keep_3}" "" "${_five_back}"
+	"the update reads step 2, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*as in \\[t > 1\\] -> [^\n]*no update was performed.*Execution step: 10"
+	"Updated specification|o2\\[[0-9]+\\] :=")
+revision_history_relative(guarded "${_keep_3}" ""
+	"G([t > 1] -> o2[t]:bv[8] = o1[t-5]:bv[8])"
+	"o2\\[9\\] := 4\n.*o2\\[10\\] := 5" "no update was performed")
+revision_history_relative(within "${_keep_3}" ""
+	"G(o2[t]:bv[8] = o1[t-3]:bv[8])"
+	"o2\\[7\\] := 4\n.*o2\\[8\\] := 5" "no update was performed")
+revision_history_relative(unlimited "set revision-history-steps 0\\n" ""
+	"${_five_back}" "o2\\[7\\] := 2\n.*o2\\[8\\] := 3"
+	"no update was performed")
+revision_history_relative(kept_for_the_running_spec "${_keep_3}"
+	" && (G ([t > 4] -> o3[t]:bv[8] = o1[t-5]:bv[8]))" "${_five_back}"
+	"o2\\[7\\] := 2\n.*o2\\[8\\] := 3" "no update was performed")
+
 # A value the run does not have, whatever the steps it keeps, is named: the
 # stream and the step, not a generic memory access. o9 is no stream of the
 # run, so the update written at step 2, effective at step 3, reads o9 at step
@@ -147,3 +177,94 @@ add_multiline_repl_test(revision_history_steps-installed_once_carried
 	STDIN "set revision-history-steps 2\\nrun 10 steps ${_u} && ${_o1}.\\nF.\\n0\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\n0\\nG(o5[t]:bv[1] = 0).\\n0\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|revision reads step|Error"
 	REQUIRES ltlsynt bv)
+
+# A lookback reads the steps the run keeps, and no others. With 3 steps kept, the
+# update written at step 6 takes effect at step 7: `o1[t-3]` is o1[4] = 4 there.
+# `o1[t-4]` is o1[3], which the run no longer has, so no update is performed, unless
+# a time constraint leaves that step out.
+function(revision_history_looks_back name prefix update pass fail)
+	set(_inputs "")
+	foreach(_i RANGE 2 6)
+		string(APPEND _inputs "F.\\n")
+	endforeach()
+	add_multiline_repl_test(revision_history_steps-looks_back_${name} "${pass}"
+		STDIN "${prefix}run 10 steps ${_spec}.\\n${_inputs}${update}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "${fail}|Error" REQUIRES bv)
+endfunction()
+set(_three "set revision-history-steps 3\\n")
+revision_history_looks_back(within "${_three}"
+	"G (o2[t]:bv[8] = o1[t-3]:bv[8])"
+	"o2\\[7\\] := 4\n.*o2\\[8\\] := 5\n.*o2\\[9\\] := 6\n" "no update was performed")
+revision_history_looks_back(beyond "${_three}"
+	"G (o2[t]:bv[8] = o1[t-4]:bv[8])"
+	"the update reads step 3, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*no update was performed.*o1\\[9\\] := 9"
+	"Updated specification|o2\\[")
+revision_history_looks_back(beyond_guarded "${_three}"
+	"G ([t >= 1] -> o2[t]:bv[8] = o1[t-4]:bv[8])"
+	"o2\\[8\\] := 4\n.*o2\\[9\\] := 5\n" "no update was performed")
+revision_history_looks_back(beyond_unlimited "set revision-history-steps 0\\n"
+	"G (o2[t]:bv[8] = o1[t-4]:bv[8])"
+	"o2\\[7\\] := 3\n.*o2\\[8\\] := 4\n.*o2\\[9\\] := 5\n" "no update was performed")
+
+# The running specification looks back 3 steps itself, so the run has those values
+# though it keeps 1 step: o4 = 1 0 1 1 0 0 0 0, and o5 is o4 of 3 steps before.
+add_multiline_repl_test(revision_history_steps-looks_back_as_far_as_the_run
+	"o5\\[5\\] := 1\n.*o5\\[6\\] := 1\n.*o5\\[7\\] := 0\n"
+	STDIN "set revision-history-steps 1\\nrun 8 steps G (u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:bv[1]) && G ([t > 2] -> o3[t]:bv[1] = o4[t-3]:bv[1])\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nG (o5[t]:bv[1] = o4[t-3]:bv[1])\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|Error" REQUIRES bv)
+
+# A program that takes an order only if it is below o7, which holds itself, this test
+# and "o5 is 0 where i2 is 1". The first order says all that and reads o5 three steps
+# back, with 1 step kept. Taken, it left all of it out at the next step, and the second
+# order, o5 = i2, got in: o5 was 1 at step 4 with i2 = 1.
+set(_o7_keeps "o7[t]:tau = o7[-1]:tau && (i1[t]:tau <= o7[-1]:tau ? u[t]:tau = i1[t]:tau : u[t]:tau = 0) && (i2[t]:bv[1] = 1 -> o5[t]:bv[1] = 0)")
+set(_first_order "always (o7[t]:tau = o7[-1]:tau && o5[t]:bv[1] = 0 && u[t]:tau <= i1[t]:tau && ((i1[t]:tau <= o7[-1]:tau && u[t]:tau = i1[t]:tau && o6[t]:bv[1] = o5[t-3]:bv[1]) || (!(i1[t]:tau <= o7[-1]:tau) && u[t]:tau = 0 && o6[t]:bv[1] != o5[t-3]:bv[1])))")
+add_multiline_repl_test(revision_history_steps-kept_rule_holds_after_a_forgotten_step
+	"no update was performed.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n"
+	STDIN "set revision-history-steps 1\\nrun 6 steps G (o7[t]:tau = { always (${_o7_keeps}) }:tau) && G (i1[t]:tau <= o7[t]:tau ? u[t]:tau = i1[t]:tau : u[t]:tau = 0) && G (i2[t]:bv[1] = 1 ? o5[t]:bv[1] = 0 : o5[t]:bv[1] = 1)\\nF\\n0\\nF\\n0\\n${_first_order}\\n0\\nalways (o5[t]:bv[1] = i2[t]:bv[1] && u[t]:tau = i1[t]:tau)\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[45]\\] := 1|Error" REQUIRES bv)
+
+# A past operator reads the kept steps first. o1 is 5 at step 5, so the once below holds
+# from step 6 on, whatever o1 was at step 3, which the run no longer has at step 7. With
+# 6 in place of 5 at a step still to come it depends on it, and no update is performed.
+revision_history_looks_back(settled_by_a_kept_step "${_three}"
+	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {5}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
+	"o2\\[7\\] := 7\n.*o2\\[8\\] := 8\n.*o2\\[9\\] := 9\n" "no update was performed")
+revision_history_looks_back(not_settled_by_a_kept_step "${_three}"
+	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {60}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
+	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
+
+# A stream has no value before the update that brought it. o9 is there from step 3 on,
+# and the update that takes effect at step 4 reads it at step 1. Its whole clause was left
+# out at the steps before step 6, o6 = 1 with it, without a message.
+set(_o9_from_3 "run 7 steps G (u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:bv[1])\\nF\\n1\\nF\\n1\\nG (o9[t]:bv[1] = 1)\\n1\\n")
+set(_then_f "\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n")
+set(_reads_o9 "(o6[t]:bv[1] = 1 && o3[t]:bv[1] = 1 && o9[t-3]:bv[1] = 1) || (o6[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o9[t-3]:bv[1] != 1)")
+add_multiline_repl_test(revision_history_steps-before_the_run_had_the_stream
+	"reads a step that does not exist[^\n]*no update was performed"
+	STDIN "${_o9_from_3}G (${_reads_o9})${_then_f}"
+	FAIL_REGEX "o6\\[|Error" REQUIRES bv)
+add_multiline_repl_test(revision_history_steps-from_the_step_the_run_had_the_stream
+	"o6\\[6\\] := 1\n"
+	STDIN "${_o9_from_3}G ([t >= 2] -> (${_reads_o9}))${_then_f}"
+	FAIL_REGEX "no update was performed|o6\\[6\\] := 0|Error" REQUIRES bv)
+
+# A stream that an update took out of the run and a later one brings back has the values
+# the run played before. i2 is 1 at step 1, no rule reads it at the steps 2 and 3, and o3
+# is i2 five steps ago from step 6 on, or it is not.
+foreach(_reads "=|1" "!=|0")
+	string(REPLACE "|" ";" _reads "${_reads}")
+	list(GET _reads 0 _op)
+	list(GET _reads 1 _o3)
+	add_multiline_repl_test(revision_history_steps-stream_that_came_back_${_o3}
+		"o3\\[6\\] := ${_o3}\n"
+		STDIN "run 9 steps G (u[t]:tau = i1[t]:tau) && G (o8[t]:bv[1] = i2[t]:bv[1])\\nF\\n1\\n{ G (o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 0 && o9[t]:bv[1] = 1) }:tau\\n1\\nF\\nG (o7[t]:bv[1] = i2[t]:bv[1])\\nF\\n0\\nG (([t = 0] || [t > 2]) -> o3[t]:bv[1] ${_op} i2[t-5]:bv[1])\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error" REQUIRES bv ltlsynt)
+endforeach()
+
+# A past operator that the values played settle leaves an update that reads a step the
+# run no longer keeps, as the same update without it does.
+revision_history_looks_back(beside_a_settled_past_operator "${_three}"
+	"G (o2[t]:bv[8] = o1[t-4]:bv[8] && O (o1[-1]:bv[8] = {6}:bv[8]))"
+	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
+

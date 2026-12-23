@@ -289,7 +289,9 @@ struct tau_ba {
 	 * @brief Whether the element is an update the run carries: the value,
 	 * read at a step of a run, of a stream whose values flow into the
 	 * update stream `u`, with a formula that reads the steps before the
-	 * one it is read at through a past operator (interpreter::step).
+	 * one it is read at through a past operator, that asks something
+	 * only at steps its lookback reaches before its start, or that asks
+	 * for something once that a step before can meet (interpreter::step).
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
 	 * (interpreter::read_history). So inside a run (run_update_scope)
@@ -381,6 +383,22 @@ bool operator!=(const tau_ba<BAs...>& other, const bool& b);
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const bool& b, const tau_ba<BAs...>& other);
+
+/**
+ * @brief The element the closed term @p term over tau constants denotes, its
+ * operators read as the operations of type tau, with the marks of @p x
+ * (tau_ba::run_update, tau_ba::written_relative).
+ *
+ * @tparam BAs Variadic template parameters.
+ * @param x The element @p term stands for, as the term of @p x with another
+ * value of a constant in its literals.
+ * @param term The term.
+ * @return The element, or the report of a term that is none over constants of
+ * type tau.
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term);
 
 /**
  * @brief Splits the given tau_ba based on splitter type.

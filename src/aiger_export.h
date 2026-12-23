@@ -2,6 +2,9 @@
 
 // AIGER export of an LTL specification over bv[1] streams.
 //
+// The circuit is that of the strategy the direct fixpoint route plays
+// (machine_circuit.h). Where the route gives none, ltlsynt does, as follows.
+//
 // The skeleton of the LTL pipeline is written over atom propositions, two
 // of which can stand for one bit (`o1[t] = 1`, `o1[t] = 0`), and over
 // atoms that read the past. Here each atom becomes a Boolean formula over
@@ -23,7 +26,9 @@
 #define __IDNI__TAU__AIGER_EXPORT_H__
 
 #include <charconv>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <regex>
@@ -32,6 +37,8 @@
 #include <string>
 #include <system_error>
 #include <vector>
+
+#include "machine_circuit.h"
 
 namespace idni::tau_lang {
 
@@ -343,21 +350,12 @@ inline std::string replace_propositions(const std::string& skel,
 	return out;
 }
 
-// The skeleton of a formula over the bits of its streams, with the names
-// ltlsynt reads and the streams a controller drives.
-struct bit_game {
-	std::string formula;
-	std::vector<std::string> ins, outs;
-	/// the output streams, the outputs a controller keeps
-	std::set<std::string> streams;
-	/// the proposition of each stream (bits::props)
-	std::map<std::string, std::string> props;
-};
-
+// An error unless @p fm is a specification a circuit can follow, as far as its
+// streams, its constants and the traces it is read over tell.
 template <NodeType node>
-result<bit_game> bit_game_of(tref fm) {
+result<void> takes_circuit(tref fm) {
 	using tau = tree<node>;
-	result<bit_game> r;
+	result<void> r;
 	if (ltl_finite_semantics())
 		return r.with_error(code::unsupported_operation,
 			"a circuit follows a strategy over infinite traces, so it "
@@ -373,6 +371,198 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, get_var_name<node>(v)},
 				 {label::type_name, tname}});
 	}
+	return r.with_value();
+}
+
+// Writes @p n, a term or a comparison of a machine of the data game over bits,
+// at the end of @p out as a formula over the bits @p bit_of names; false for
+// one of another shape.
+template <NodeType node>
+result<bool> bit_formula(tref n, const std::function<size_t(tref)>& bit_of,
+	hoa_label::expr& out)
+{
+	using tau = tree<node>;
+	using hoa_label::kind;
+	result<bool> r;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return r.with_value(false);
+	auto add = [&out](kind k, size_t ap, size_t lhs, size_t rhs) {
+		out.nodes.push_back({ k, ap, lhs, rhs });
+		return out.nodes.size() - 1;
+	};
+	std::vector<size_t> of;
+	const auto op = t[0].get_type();
+	const bool two = op == tau::bf_and || op == tau::bf_eq
+		|| op == tau::bf_neq || op == tau::wff_and;
+	if (two || op == tau::bf_neg || op == tau::wff_neg) {
+		if (t[0].children_size() != (two ? 2 : 1))
+			return r.with_value(false);
+		for (size_t i = 0; i < t[0].children_size(); ++i) {
+			TAU_TRY(const bool known, bit_formula<node>(t[0].child(i),
+				bit_of, out));
+			if (!known) return r.with_value(false);
+			of.push_back(out.nodes.size() - 1);
+		}
+	}
+	switch (op) {
+	case tau::variable:
+		if (!tau::get(t.first()).child_is(tau::io_var))
+			return r.with_value(false);
+		add(kind::ap, bit_of(t.first()), 0, 0);
+		break;
+	case tau::bf_t: case tau::wff_t: add(kind::tt, 0, 0, 0); break;
+	case tau::bf_f: case tau::wff_f: add(kind::ff, 0, 0, 0); break;
+	case tau::ba_constant: {
+		TAU_TRY(const bool zero, decide_zero(t));
+		if (!zero) {
+			TAU_TRY(const bool one, decide_one(t));
+			if (!one) return r.with_value(false);
+		}
+		add(zero ? kind::ff : kind::tt, 0, 0, 0);
+		break;
+	}
+	case tau::bf_neg: case tau::wff_neg: add(kind::neg, 0, of[0], 0); break;
+	case tau::bf_and: case tau::wff_and:
+		add(kind::conj, 0, of[0], of[1]);
+		break;
+	case tau::bf_eq: case tau::bf_neq: {
+		// differ: one of them holds, and not both
+		const size_t some = add(kind::disj, 0, of[0], of[1]);
+		const size_t both = add(kind::conj, 0, of[0], of[1]);
+		const size_t open = add(kind::neg, 0, both, 0);
+		const size_t differ = add(kind::conj, 0, some, open);
+		if (op == tau::bf_eq) add(kind::neg, 0, differ, 0);
+		break;
+	}
+	default: return r.with_value(false);
+	}
+	return r.with_value(true);
+}
+
+// The strategy @p sol of the data game as a machine over the bits of its
+// streams and those of @p fm, by name; nullopt when it is none.
+template <NodeType node>
+result<std::optional<bit_machine>> machine_over_bits(
+	const ltl_aba_solution<node>& sol, tref fm)
+{
+	using tau = tree<node>;
+	result<std::optional<bit_machine>> r;
+	const auto none = [&] { return r.with_value(std::nullopt); };
+	std::set<std::string> inputs, outputs;
+	auto streams_of = [&](tref f) -> result<bool> {
+		result<bool> r;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+			TAU_TRY(auto tname, get_ba_type_name<node>(
+				find_ba_type<node>(v)));
+			if (tname != ":bv[1]") return r.with_value(false);
+			(tau::get(v).is_input_variable() ? inputs : outputs).insert(
+				get_var_name<node>(v));
+		}
+		return r.with_value(true);
+	};
+	TAU_TRY(bool of_bits, streams_of(fm));
+	for (const auto& [atom, _] : sol.atoms) {
+		if (!of_bits) return none();
+		TAU_TRY(of_bits, streams_of(atom));
+	}
+	if (!of_bits) return none();
+	bit_machine m;
+	m.inputs.assign(inputs.begin(), inputs.end());
+	m.outputs.assign(outputs.begin(), outputs.end());
+	auto stream = [&](tref v) {
+		const std::string& name = get_var_name<node>(v);
+		const bool in = tau::get(v).is_input_variable();
+		const auto& names = in ? m.inputs : m.outputs;
+		return static_cast<size_t>(std::ranges::lower_bound(names, name)
+			- names.begin()) + (in ? 0 : m.inputs.size());
+	};
+	std::map<bit_machine::bit, size_t> index;
+	std::map<std::string, size_t> proposition;
+	for (const auto& [atom, prop] : sol.atoms) {
+		if (tau::get(atom).find_top([](tref n) {
+			return is_child<node, tau::io_var>(n) && is_io_initial<node>(n);
+		})) return none();
+		hoa_label::expr e;
+		TAU_TRY(const bool known, bit_formula<node>(atom, [&](tref v) {
+			const bit_machine::bit x{ stream(v),
+				static_cast<size_t>(get_io_var_shift<node>(v)) };
+			auto [it, fresh] = index.emplace(x, m.bits.size());
+			if (fresh) m.bits.push_back(x);
+			return it->second;
+		}, e));
+		if (!known) return none();
+		proposition.emplace(prop, m.propositions.size());
+		m.propositions.push_back(std::move(e));
+	}
+	// a value before step 0 is the one the formula given for it holds for
+	for (tref h : sol.history) {
+		std::optional<bit_machine::bit> read;
+		size_t reads = 0;
+		hoa_label::expr e;
+		TAU_TRY(const bool known, bit_formula<node>(h, [&](tref v) {
+			++reads;
+			if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+				read = bit_machine::bit{ stream(v), static_cast<size_t>(
+					-static_cast<int64_t>(get_io_time_point<node>(v))) };
+			return size_t{ 0 };
+		}, e));
+		if (!known || !read || reads != 1) return none();
+		const auto holds = [&](bool x) {
+			return hoa_label::eval(e, [x](size_t) { return x; }); };
+		if (holds(true) == holds(false)) return none();
+		m.before[*read] = holds(true);
+	}
+	// the propositions of a label are numbered by the automaton
+	std::vector<hoa_label::expr> numbered;
+	for (const auto& ap : sol.aut.aps) {
+		const auto it = proposition.find(ap);
+		if (it == proposition.end()) return none();
+		numbered.push_back(m.propositions[it->second]);
+	}
+	m.propositions = std::move(numbered);
+	m.initial = sol.aut.initial_state;
+	for (const auto& edges : sol.aut.edges) {
+		auto& to = m.states.emplace_back();
+		for (const auto& e : edges) {
+			auto l = hoa_label::read(e.guard_label);
+			if (!l) return none();
+			to.push_back({ std::move(*l), e.dst });
+		}
+	}
+	return r.with_value(std::move(m));
+}
+
+// The strategy with a machine that the direct fixpoint route gives for @p fm,
+// read as the game of `run` reads it (ltl_to_safety_formula_full); nullptr
+// where the route gives none, and an error when it finds @p fm unrealizable.
+template <NodeType node>
+result<std::shared_ptr<ltl_aba_solution<node>>> route_machine(tref fm) {
+	result<std::shared_ptr<ltl_aba_solution<node>>> r;
+	// a circuit has no input that chooses the constants
+	if (tree<node>::get(fm).find_top(is_uconst<node>))
+		return r.with_value(nullptr);
+	std::shared_ptr<data_game_strategy<node>> strategy;
+	TAU_TRY(const fixpoint_verdict v, fixpoint_route_strategy<node>(
+		inputs_before_start_as_outputs<node>(
+			flatten_always_conjuncts<node>(fm)), strategy, true));
+	if (v == fixpoint_verdict::unrealizable) return r.with_error(code::unsat,
+		"the specification is unrealizable: there is no circuit");
+	return r.with_value(strategy ? strategy->view : nullptr);
+}
+
+// The skeleton of a formula over the bits of its streams, with the names
+// ltlsynt reads and the streams a controller drives.
+struct bit_game {
+	std::string formula;
+	std::vector<std::string> ins, outs;
+	/// the proposition of each stream (bits::props)
+	std::map<std::string, std::string> props;
+};
+
+template <NodeType node>
+result<bit_game> bit_game_of(tref fm) {
+	using tau = tree<node>;
+	result<bit_game> r;
 	// fm is the formula `realizable` decides (api::bit_spec), read as
 	// is_ltl_aba_realizable reads it: at step 0, with no implicit always,
 	// so a formula with past operators only holds at its first step, as
@@ -441,7 +631,6 @@ result<bit_game> bit_game_of(tref fm) {
 		const std::string name = get_var_name<node>(v);
 		if (!tau::get(v).is_input_variable()) {
 			outset.insert(b.prop(name));
-			g.streams.insert(name);
 		} else if (!b.inputs.contains(name))
 			g.ins.push_back(b.prop(name)), b.inputs.insert(name);
 	}
@@ -554,7 +743,7 @@ inline result<aig> parse_aig(const std::string& aag) {
 		-> result<aig>
 	{
 		return r.with_error(code::solver_error,
-			"the AIGER circuit of ltlsynt cannot be played: " + why,
+			"the AIGER circuit cannot be played: " + why,
 			{{label::value, truncate_for_message(line)}});
 	};
 	std::istringstream in(aag);
@@ -715,7 +904,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		for (const auto& entry : named)
 			if (entry.second > 1) return r.with_error(
 				code::solver_error,
-				"the AIGER circuit of ltlsynt names the output "
+				"the AIGER circuit names the output "
 				+ entry.first + " more than once; nothing is written");
 		for (const auto& entry : types) {
 			const std::string& name = entry.first;
@@ -723,7 +912,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 			if (!name.empty() && name.front() == '_') continue;
 			if (!written.contains(name)) return r.with_error(
 				code::solver_error,
-				"the AIGER circuit of ltlsynt gives no value to the "
+				"the AIGER circuit gives no value to the "
 				"output " + name + "; nothing is written");
 		}
 	}
@@ -749,7 +938,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		auto outs_c = c.step(bit, state_c);
 		auto outs_w = w.step(bit, state_w);
 		if (!outs_c || !outs_w) return r.with_error(code::solver_error,
-			"the AIGER circuit of ltlsynt cannot be played: a gate reads "
+			"the AIGER circuit cannot be played: a gate reads "
 			"itself");
 		for (size_t j = 0; j < c.outputs.size(); ++j)
 			if (!in_streams.contains(c.output_names[j]))
@@ -783,7 +972,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		} else lo = mid;
 	}
 	return r.with_error(code::solver_error,
-		"the AIGER circuit of ltlsynt violates the specification at step "
+		"the AIGER circuit violates the specification at step "
 		+ std::to_string(hi - 1) + "; nothing is written",
 		{{label::value, truncate_for_message(TAU_TO_STR(clause))}});
 }
@@ -812,23 +1001,36 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 template <NodeType node>
 result<std::string> aiger_of(tref fm, tref written) {
 	using namespace aiger_detail;
+	using tau = tree<node>;
 	result<std::string> r;
-	TAU_TRY(auto g, bit_game_of<node>(fm));
-	TAU_TRY(auto circuit, synthesize_aiger(g.formula, g.ins, g.outs,
-		0, ltlsynt_options()));
-	TAU_TRY(bool agreed, same_verdict<node>(written, circuit.has_value()));
-	(void)agreed;
+	TAU_TRY_VOID(takes_circuit<node>(fm));
+	std::optional<std::string> circuit;
 	std::map<std::string, std::string> stream_of;
-	for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
+	TAU_TRY(const auto machine, route_machine<node>(fm));
+	if (machine) {
+		TAU_TRY(const auto over_bits, machine_over_bits<node>(*machine, fm));
+		if (over_bits) circuit = machine_circuit(*over_bits);
+	}
+	if (!circuit) {
+		TAU_TRY(auto g, bit_game_of<node>(fm));
+		TAU_TRY(circuit, synthesize_aiger(g.formula, g.ins, g.outs,
+			0, ltlsynt_options()));
+		TAU_TRY(bool agreed, same_verdict<node>(written,
+			circuit.has_value()));
+		(void)agreed;
+		for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
+	}
 	// The outputs are the streams of the specification: an internal stream
 	// of the prepared formula (the warm-up of a clause that keeps its later
 	// start) stays a signal of the circuit, not an output of it.
 	std::set<std::string> outputs;
-	for (const auto& name : g.streams)
-		if (!is_reserved_stream_name(name)) outputs.insert(name);
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (const std::string& name = get_var_name<node>(v);
+			!tau::get(v).is_input_variable()
+			&& !is_reserved_stream_name(name)) outputs.insert(name);
 	TAU_TRY(auto kept, keep_outputs(*circuit, outputs, stream_of));
-	// The circuit written, played on the self-check's traces: ltlsynt
-	// verified a circuit of the bit game, which is not this text.
+	// The circuit written, played on the self-check's traces: a strategy, or
+	// the circuit ltlsynt verified, is not this text.
 	TAU_TRY(bool keeps, circuit_keeps_spec<node>(kept, *circuit, stream_of,
 		fm));
 	(void)keeps;
@@ -836,8 +1038,9 @@ result<std::string> aiger_of(tref fm, tref written) {
 }
 
 /**
- * @brief The Mealy machine ltlsynt synthesizes and verifies for the bit
- * game of @p fm, written as @p written (see aiger_of), as a solution whose
+ * @brief The machine of the strategy the direct fixpoint route plays for
+ * @p fm, else the Mealy machine ltlsynt synthesizes and verifies for its bit
+ * game, written as @p written (see aiger_of), as a solution whose
  * atoms are the streams:
  * `x[t] = 1` for each stream x, whose proposition is the one of x in the
  * game (x's name, unless ltlsynt does not take it, see bits::props).
@@ -854,6 +1057,9 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm, tref written) {
 	using tau = tree<node>;
 	using namespace aiger_detail;
 	result<ltl_aba_solution<node>> r;
+	TAU_TRY_VOID(takes_circuit<node>(fm));
+	TAU_TRY(const auto machine, route_machine<node>(fm));
+	if (machine) return r.with_value(*machine);
 	TAU_TRY(auto g, bit_game_of<node>(fm));
 	auto opts = ltlsynt_options();
 	opts.verify = true;

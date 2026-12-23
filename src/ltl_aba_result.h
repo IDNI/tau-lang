@@ -51,6 +51,12 @@ struct hoa_automaton {
  */
 result<hoa_automaton> parse_hoa(const std::string& hoa_text);
 
+/**
+ * @brief The machine @p aut in Graphviz dot. A comment names the propositions
+ * its labels number.
+ */
+std::string mealy_dot(const hoa_automaton& aut);
+
 /** @brief Defined in ltl_aba_normalization.tmpl.h; incomplete is enough here. */
 template <NodeType node>
 struct ltl_aba_solution;

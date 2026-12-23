@@ -100,6 +100,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(std::hash<std::string>{}(ltl_safety_route_param));
 	mix(ltl_fixpoint_route_param ? 1 : 0);
+	mix(ltl_falling_quantity_param ? 1 : 0);
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	// a verdict found without the check stands for no checked one
@@ -443,23 +444,28 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
  * @brief The realizability of @p fm by the direct fixpoint route
  * (fixpoint_route.h), or `not_taken` when the route does not answer: the
  * reduction refuses @p fm, @p fm asked from a later step than 0 reads a step
- * before that one, one of its streams is neither an input nor an output, the
- * data game fails or leaves the game undecided, or an output of ltlsynt is
- * asked for (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the
- * report of a game that failed is kept as a rejected candidate. Where the pipeline
- * decides the parts of @p fm first (ltl_parts_first), each part has a game of
- * its own, and the route answers only when it has one for every part.
+ * before that one, one of its streams is neither an input nor an output, or the
+ * data game fails or leaves the game undecided. The LTL(ABA) pipeline then
+ * decides; the report of a game that failed is kept as a rejected candidate.
+ * The route tells the strategy of the winner too when it is asked for: the
+ * winning strategy (strategy_export_asked), or the one of the environment
+ * against @p fm (counter_strategy_asked). Parts of @p fm that share no output
+ * have a game each (ltl_played_parts), with a strategy told beside the verdict
+ * only where a run plays them so (ltl_parts_first), and the route answers only
+ * when it has one for every part.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
  * @param start_time The step the formula is asked from. Its time constraints
  * and fixed steps count from step 0 all the same.
  * @param warm_up Steps after @p start_time from which the always statements
  * among the top-level conjuncts are asked, when they read less far back.
+ * @param output Whether the verdict is one the user asked for, which tells
+ * the strategies asked for beside it (`ltl-export-strategy`, `ltl-witness`).
  * @return The verdict, or `not_taken`.
  */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time, int_t warm_up = 0);
+	int_t start_time, int_t warm_up = 0, bool output = true);
 
 /// One intersection of literals of type tau (program_set_parts): the programs
 /// that realize each specification of `realized` and none of `broken`. Each is
@@ -515,6 +521,18 @@ template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	std::shared_ptr<data_game_strategy<node>>& strategy,
 	bool needs_machine = false);
+
+/**
+ * @brief Print the game of the direct fixpoint route for @p fm asked from
+ * step 0 and the machine of its winning strategy, one after the other for the
+ * parts of @p fm that play a game each.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param out Stream receiving the trace; nothing when the value is false.
+ * @return Whether the route decides @p fm.
+ */
+template <NodeType node>
+result<bool> fixpoint_route_trace(tref fm, std::ostream& out);
 
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
@@ -574,7 +592,9 @@ result<tref> ltl_data_game_constants_condition(tref fm);
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 
 /**
- * @brief Print a human-readable trace of the LTL(ABA) translation pipeline.
+ * @brief Print a human-readable trace of the decision of a formula: the game of
+ * the direct fixpoint route and its strategy (fixpoint_route_trace), and where
+ * the route does not decide it the LTL(ABA) translation pipeline.
  *
  * The value is true if realizable, false if unrealizable; an error means
  * the verdict is undecided (backend failure or timeout) -- the caller must check
@@ -685,8 +705,8 @@ trefs ltl_output_groups(tref fm);
 
 /**
  * @brief The parts of ltl_output_groups as a run plays them, each by a
- * strategy of its own: a part without a game operator or without an output
- * joins the first of the others.
+ * strategy of its own: a part without an output joins the first of the others,
+ * and so does one without a game operator unless it reads points of an order.
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when fewer than two are played.
@@ -696,8 +716,8 @@ trefs ltl_played_parts(tref fm);
 
 /**
  * @brief Whether the parts of @p fm that share no output go before the whole
- * formula: with ltl-compositional, or when it reads more than
- * ltl_split_verdict_above stream positions (streams at steps).
+ * formula: with ltl-compositional, when it reads points of an order, or when it
+ * reads more than ltl_split_verdict_above stream positions (streams at steps).
  */
 template <NodeType node>
 bool ltl_parts_first(tref fm);

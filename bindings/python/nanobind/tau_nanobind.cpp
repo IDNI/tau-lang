@@ -433,6 +433,12 @@ struct py_value {
 	}
 };
 
+// What an update would do.
+struct py_preview {
+	py_update update;
+	std::vector<tau_api::lost_statement> lost;
+};
+
 // What interpreter.step() did.
 struct py_step {
 	std::map<std::string, py_value> outputs;
@@ -658,6 +664,10 @@ NB_MODULE(tau, m) {
 		{ "set_time_limit", &tau_api::set_time_limit,
 			"Seconds one call may take (--time-limit); past them it "
 			"answers that its time limit is reached. 0 = none." },
+		{ "set_update_time_limit", &tau_api::set_update_time_limit,
+			"Seconds an update of a run may take (--update-time-limit); "
+			"one that takes longer is refused, and the run goes on. "
+			"0 = none." },
 		{ "set_memory_limit", &tau_api::set_memory_limit,
 			"Megabytes one call may add to what tau holds, the "
 			"processes it runs counted whole (--memory-limit); past "
@@ -1097,6 +1107,25 @@ NB_MODULE(tau, m) {
 		.def_ro("update", &py_step::update,
 			"What became of the update the step carried.");
 
+	nb::class_<tau_api::lost_statement>(m, "lost_statement",
+		"A statement an update would take something from.")
+		.def_ro("statement", &tau_api::lost_statement::statement)
+		.def_ro("since", &tau_api::lost_statement::since,
+			"The step it holds from.")
+		.def_ro("held", &tau_api::lost_statement::held,
+			"Whether it holds as a whole today; if not, an earlier update "
+			"has taken some of its steps.")
+		.def_ro("where", &tau_api::lost_statement::where,
+			"The condition under which it could be broken after the update "
+			"and cannot today; 'T' for any step, '' where a goal is "
+			"involved.");
+	nb::class_<py_preview>(m, "update_preview",
+		"What interpreter.update() would do.")
+		.def_ro("update", &py_preview::update,
+			"What would become of the update.")
+		.def_ro("lost", &py_preview::lost,
+			"The statements it would take something from.");
+
 	// Interpreter options
 	auto opts_class = nb::class_<interpreter_options>(
 						m, "interpreter_options");
@@ -1370,6 +1399,22 @@ NB_MODULE(tau, m) {
 			"Returns a result carrying the verdict and the report; "
 			"last_update says what update() would do, and why it would "
 			"refuse.")
+		.def("preview",
+			[](py_interpreter& self, const std::string& psi_str,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::preview(i, psi_str).transform(
+							[](auto&& told) {
+								return py_preview{
+									py_update(told.update),
+									std::move(told.lost) }; });
+					});
+			}, "psi"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+			"What update() would do with this update, without applying it: "
+			"what would become of it, and the statements given so far "
+			"that it would take something from.")
 		.def("admissible_outputs",
 			[assignment_to_dict](py_interpreter& self, size_t max_results,
 				const py_limits* limits)
@@ -1466,6 +1511,18 @@ NB_MODULE(tau, m) {
 			return engine_call(limits,
 				[&] { return tau_api::unrealizable(spec); });
 		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Negation of realizable." TAU_VERDICT_DOC);
+	m.def("realizable_after", [](const std::string& spec,
+			const std::string& played, const py_limits* limits)
+		{
+			raise_if_init_failed();
+			return engine_call(limits,
+				[&] { return tau_api::realizable_after(spec, played); });
+		}, "spec"_a, "played"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+		"Is the spec realizable from the step after those whose values "
+		"`played` gives, as in \"i1[0] = 1 && o1[0] = 0\"? The spec is read "
+		"as an update that takes effect there: its o1[t-1] and o1[-1] read "
+		"the given values. An error when it can depend on a value that is "
+		"not given." TAU_VERDICT_DOC);
 	// The historical name of realizable.
 	m.def("is_realizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();

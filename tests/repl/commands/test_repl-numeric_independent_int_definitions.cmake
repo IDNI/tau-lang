@@ -47,13 +47,13 @@ add_repl_test(numeric_int_definitions-function_of_a_function
 # A call stays as it is until its definition comes, and then has the value.
 add_repl_test(numeric_int_definitions-call_equation
 	"n h(x:int[4]) = 0"
-	"%1: h[(]x(:int[[]4[]])?[)] = 0" REQUIRES bv)
+	"%1: h[(]x:int[[]4[]][)] = 0" REQUIRES bv)
 add_repl_test(numeric_int_definitions-call_normal
 	"nnf h(x:int[4]) = 0"
-	"%1: h[(]x(:int[[]4[]])?[)] = 0" REQUIRES bv)
+	"%1: h[(]x:int[[]4[]][)] = 0" REQUIRES bv)
 add_repl_test(numeric_int_definitions-call_sum
 	"n h(x:int[4] + y) = 0"
-	"%1: h[(]x(:int[[]4[]])?[+]y[)] = 0" REQUIRES bv)
+	"%1: h[(]x:int[[]4[]][+]y[)] = 0" REQUIRES bv)
 add_repl_test(numeric_int_definitions-call_then_definition
 	"n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1"
 	"%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]" REQUIRES bv)

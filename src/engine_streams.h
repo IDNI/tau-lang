@@ -34,7 +34,9 @@
  *   the value a stream had k steps before step 0, `<:_w_ps_d_<k>_<x>>`);
  * - `o__ltl_alive` (finite traces, ltl_aba_limits.h), and the data game's
  *   `o__code`, `o__code<n>`, `o__class` and `o__dg_before...`
- *   (ltl_aba_data_game.tmpl.h).
+ *   (ltl_aba_data_game.tmpl.h), and the bits `o__bit<n>` in which a game of
+ *   the direct fixpoint route remembers what is asked
+ *   (fixpoint_route.tmpl.h).
  * A user stream of a hidden name would be read by Tau as its own (a
  * universe input the run feeds itself, a selector shared with a compile).
  * The parse refuses a text that names one (tree::get,
@@ -67,7 +69,7 @@ namespace idni::tau_lang {
 inline constexpr std::string_view engine_stream_name_refused =
 	"Stream name uses a reserved internal prefix: Tau names the hidden "
 	"streams it adds itself so (w_ps..., o__ltl_alive, o__code<n>, "
-	"o__class, o__dg_before...); rename the stream";
+	"o__class, o__dg_before..., o__bit<n>); rename the stream";
 
 /// Whether @p name is @p prefix followed by one or more digits.
 inline bool is_numbered_stream_name(std::string_view name,
@@ -112,12 +114,18 @@ inline bool is_engine_printed_stream_name(std::string_view name) {
 		|| is_numbered_stream_name(name, "o__chk");
 }
 
+/// Whether @p name is a bit in which a game of the direct fixpoint route
+/// remembers what is asked.
+inline bool is_remembered_bit_name(std::string_view name) {
+	return is_numbered_stream_name(name, "o__bit");
+}
+
 /// Whether @p name is a hidden stream Tau makes for itself (the file
 /// comment), the hidden streams of a compiled value of type tau included.
 inline bool is_engine_hidden_stream_name(std::string_view name) {
 	return name == "o__ltl_alive"
 		|| name == "o__code" || is_numbered_stream_name(name, "o__code")
-		|| name == "o__class"
+		|| name == "o__class" || is_remembered_bit_name(name)
 		|| (name.size() > 12 && name.starts_with("o__dg_before"))
 		|| is_program_set_stream_name(name);
 }

@@ -13,6 +13,9 @@ const option_set tau_core_option_set{ {
 	{ "time-limit", "limits", std::size_t{ time_limit_param },
 		"seconds a command may take; past them it answers that its time "
 		"limit is reached (0 = none)" },
+	{ "update-time-limit", "limits", std::size_t{ update_time_limit_param },
+		"seconds an update of a run may take; one that takes longer is "
+		"refused, and the run goes on (0 = none)" },
 	{ "memory-limit", "limits", std::size_t{ memory_limit_param },
 		"megabytes a command may add to what tau holds, the processes "
 		"it runs counted whole; past them it answers that its memory "
@@ -178,6 +181,10 @@ const option_set tau_core_option_set{ {
 		"one specification with hidden streams, by a game on the runs of its "
 		"specifications, or by both, a difference being an error: streams, "
 		"runs or both" },
+	{ "ltl-falling-quantity", "ltl", bool{ ltl_falling_quantity_param },
+		"end the game of a quantity that only falls or only grows in "
+		"one step instead of one for each of its values "
+		"(off by default)" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
@@ -207,6 +214,10 @@ const option_set tau_core_option_set{ {
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
 		"reads an older step performs no update (0 = every step)" },
+	{ "revision-by-rules", "run", true,
+		"keep updates that look at no later step in order and revise one "
+		"by the next at each step (off: the revision operator writes "
+		"their alternatives out)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
 		"bound the synthesis caches and the verdict memos keyed on a "
 		"start time, FIFO eviction (0 = unbounded)" },

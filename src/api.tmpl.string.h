@@ -515,8 +515,12 @@ template <NodeType node>
 result<bool> api<node>::valid(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::premise).and_then(
+		auto read = [&expr] {
+			const validity_asked_scope asked;
+			return parse_as_written(expr, true,
+				tau::facts_place::premise);
+		}();
+		return std::move(read).and_then(
 			[](tref e) { return valid(e); });
 	});
 }
@@ -525,8 +529,12 @@ template <NodeType node>
 result<bool> api<node>::valid_spec(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::premise).and_then(
+		auto read = [&expr] {
+			const validity_asked_scope asked;
+			return parse_as_written(expr, true,
+				tau::facts_place::premise);
+		}();
+		return std::move(read).and_then(
 			[](tref e) { return valid_spec(e); });
 	});
 }
@@ -690,7 +698,9 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// a hidden stream or a hidden choice of a compiled union or
 	// complement is reported as interpreter::current_spec reports it, as
 	// written: never a hidden name.
-	if (i.spec_reads_hidden()) return i.current_spec();
+	// So is one that keeps updates as choices: their definitions.
+	if (i.spec_reads_hidden() || i.spec_has_choices())
+		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(fm);
@@ -740,7 +750,8 @@ const update_result& api<node>::last_update(const interpreter<node>& i) {
 }
 
 // Whether a statement of @p rule constrains input streams alone: no program
-// chooses them, so none keeps the rule.
+// chooses them, so none keeps the rule. An output counts at whatever step it is
+// read: `o5[t] = i7[t+1]` is delayed to `o5[t-1] = i7[t]`, which speaks of o5.
 template <NodeType node>
 bool constrains_inputs_alone(tref rule) {
 	using tau = tree<node>;
@@ -750,7 +761,9 @@ bool constrains_inputs_alone(tref rule) {
 		return !tau::get(c).equals_T()
 			&& tau::get(c).find_top(is_child<node, tau::io_var>)
 			&& !tau::get(c).find_top(is_uconst<node>)
-			&& select_output_vars<node>(c).empty();
+			&& !tau::get(c).find_top([](tref n) {
+				return is_child<node, tau::io_var>(n)
+					&& tau::get(n).is_output_variable(); });
 	};
 	for (tref s : statements) {
 		trefs parts;
@@ -828,10 +841,14 @@ inline std::string without_end(std::string text) {
 // error first, as their contract says, or the refusal of a time t outside
 // every temporal operator, with the reason in api::last_update.
 // @p psi has no '.' at its end here (without_end).
+// @p types gives streams of @p psi a type, as read_formula_input takes it.
 template <NodeType node>
-result<tref> read_revision(interpreter<node>& i, const std::string& psi) {
+result<tref> read_revision(interpreter<node>& i, const std::string& psi,
+	subtree_map<node, size_t>* types = nullptr)
+{
 	i.last_update = update_result::nothing(i.spec_revision());
-	auto read = read_formula_input<node>(psi, true, false, true, false);
+	auto read = read_formula_input<node>(psi, true, false, true, false, false,
+		false, types);
 	if (read.has_value()) return read;
 	// no formula: several statements, or definitions before one
 	const bool statements = report_has_code(read.report(),
@@ -839,7 +856,7 @@ result<tref> read_revision(interpreter<node>& i, const std::string& psi) {
 			false, false, false, true).has_value();
 	if (statements) {
 		read = read_formula_input<node>(psi, true, false, true, false,
-			false, true);
+			false, true, types);
 		if (read.has_value()) return read;
 	}
 	i.last_update = update_result::refused(i.spec_revision(),
@@ -900,48 +917,70 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. step()'s own
 	// value is the outputs map: the verdict of the update is in
 	// api::last_update, and its report is merged in here.
+	const auto began = limits_state::clock::now();
 	auto update_r = get_update<node>(i, output.value());
-	// a value of u that does not compile into one specification stops
-	// the run with its error, as the interpreter's own loop does
+	// An update can come from anybody who gives the run an input. One that
+	// is not decided, for whatever reason, is refused with its errors as
+	// warnings: the step is taken, and the run goes on under its rules.
+	auto refuse_undecided = [&](report&& why) {
+		demote_errors(why);
+		r.append(std::move(why));
+		r.warning("the update was not decided and is refused; the running "
+			"specification stays");
+		i.last_update = update_result::refused(i.spec_revision(),
+			update_refusal::failed);
+	};
 	if (!update_r.has_value()) {
-		r.merge(std::move(update_r));
-		return r;
+		refuse_undecided(std::move(update_r).report());
+		return r.with_assert_check_value(std::move(outputs));
 	}
 	tref update = update_r.value();
+	r.append(std::move(update_r).report());
 	// An update with a time t outside every temporal operator is too
 	// open, as update() refuses it: it is not performed, the step is taken
-	// and the refusal is a warning beside its outputs. Any other error
-	// stops the run.
+	// and the refusal is a warning beside its outputs.
 	auto refused = update
-		? update_time_refusal<node>(i, i.current_spec_fm())
+		? work_on_update(i, began, [&] {
+			return update_time_refusal<node>(i, i.current_spec_fm()); })
 		: result<bool>{};
 	if (update && refused.has_error()) {
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::open_time);
 		demote_errors_with_code(refused.report(), code::invalid_argument);
-		r.merge(std::move(refused));
-		if (r.has_error()) return r;
+		if (refused.report().has_error())
+			refuse_undecided(std::move(refused).report());
+		else r.append(std::move(refused).report());
 	}
 	else if (update) {
 		auto written = implicit_always_update_warnings<node>(i,
 			i.current_spec_fm());
-		auto updated = i.update(update);
+		auto updated = work_on_update(i, began, [&] {
+			return i.update(update); });
 		// An update that gives a stream of the run another type is
 		// declined, as an input of another type is: the step is taken, its
 		// outputs are returned, and the type error is a warning beside them.
 		demote_errors_with_code(updated.report(), code::type_error);
-		r.merge(std::move(updated));
 		for (const auto& w : written) TAU_LOG_WARNING << w;
-		// An update that failed (a file of its streams cannot be opened,
-		// say) stops the run with its error, as the interpreter's own
-		// loop does: the run does not go on under the old specification.
-		if (r.has_error()) return r;
-		complete_refusal<node>(i, update);
+		// An update that was accepted and whose file cannot be opened
+		// stops the run with its error, as the interpreter's own loop
+		// does: the run does not go on under the old specification. Any
+		// other failure is a refusal.
+		if (updated.report().has_error()
+			&& !report_has_code(updated.report(), code::io_error))
+				refuse_undecided(std::move(updated).report());
+		else {
+			r.merge(std::move(updated));
+			if (r.has_error()) return r;
+			complete_refusal<node>(i, update);
+		}
 	}
 	else {
 		if (tref rule = i.rule_not_carried())
 			i.last_update = update_result::refused(i.spec_revision(),
 				refusal_of<node>(nullptr, rule));
+		else if (i.refused_rule)
+			i.last_update = update_result::refused(i.spec_revision(),
+				*i.refused_rule);
 		warn_if_update_dropped<node>(i, output.value());
 	}
 
@@ -1292,11 +1331,13 @@ result<tref> revision_with_definitions(const interpreter<node>& i,
 }
 
 template <NodeType node>
-result<bool> api<node>::can_extend(interpreter<node>& i,
-	const std::string& given)
+template <typename T>
+result<T> api<node>::ask_of_revision(interpreter<node>& i,
+	const std::string& given, const T& refused, const auto& ask,
+	subtree_map<node, size_t>* types)
 {
 	return with_budget<node>([&] {
-		result<bool> r;
+		result<T> r;
 		const std::string psi = without_end(given);
 		definitions_scope<node> session;
 		run_session_scope<node> of_run(i.ctx);
@@ -1306,19 +1347,181 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as
 		// update() reads it: not from step 0.
-		TAU_TRY(tref formula, read_revision<node>(i, psi));
-		if (has_free_revision(i, psi, r)) {
+		TAU_TRY(tref formula, read_revision<node>(i, psi, types));
+		result<bool> variables;
+		const bool open = has_free_revision(i, psi, variables);
+		r.append(std::move(variables).report());
+		if (open) {
 			i.last_update = update_result::refused(i.spec_revision(),
 				update_refusal::free_variable);
-			return r.with_assert_check_value(false);
+			return r.with_assert_check_value(refused);
 		}
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
-		auto verdict = r.merge_take(i.can_extend(formula));
-		if (!verdict) return r;
+		auto answer = r.merge_take(ask(formula));
+		if (!answer) return r;
 		complete_refusal<node>(i, formula);
-		return r.with_assert_check_value(*verdict);
+		return r.with_assert_check_value(std::move(*answer));
+	});
+}
+
+template <NodeType node>
+result<bool> api<node>::can_extend(interpreter<node>& i,
+	const std::string& given)
+{
+	return ask_of_revision<bool>(i, given, false,
+		[&](tref formula) { return i.can_extend(formula); });
+}
+
+template <NodeType node>
+result<typename api<node>::update_preview> api<node>::preview(
+	interpreter<node>& i, const std::string& given)
+{
+	auto told = ask_of_revision<update_preview>(i, given, {},
+		[&](tref formula) {
+			result<update_preview> r;
+			TAU_TRY(auto found, i.preview(formula));
+			update_preview told;
+			print_read_back_types_scope read_back;
+			auto text = [](tref fm) { return hidden_free_text<node>(fm); };
+			for (const auto& l : found.lost)
+				told.lost.push_back({ text(l.given.written->get()),
+					static_cast<size_t>(l.given.step), l.held,
+					l.where ? text(l.where->get()) : std::string() });
+			return r.with_value(std::move(told));
+		});
+	// the reason of a refusal is complete only now
+	if (told.has_value()) told.value().update = i.last_update;
+	return told;
+}
+
+// The values @p played gives, a conjunction of equations of a stream at a fixed
+// step with a value, and the step after the last one it names.
+template <NodeType node>
+result<std::pair<assignment<node>, int_t>> played_values(tref played) {
+	using tau = tree<node>;
+	result<std::pair<assignment<node>, int_t>> r;
+	std::pair<assignment<node>, int_t> found{ {}, 0 };
+	auto wrong = [&](tref c, const std::string& why) {
+		return r.with_error(code::invalid_argument, why,
+			{{label::value, truncate_for_message(TAU_TO_STR(c))}}); };
+	trefs clauses;
+	gather_top_conjuncts<node>(played, clauses);
+	for (tref c : clauses) {
+		if (tau::get(c).equals_T()) continue;
+		static const std::string form = "what was played is given as values of "
+			"streams at fixed steps, as in i1[0] = 1 && o1[0] = 0";
+		if (tau::get(c).equals_F()) return wrong(c, "what was played cannot "
+			"be: no values make it true");
+		if (!tau::get(c).child_is(tau::bf_eq)) return wrong(c, form);
+		tref v = tau::get(c)[0].first(), value = tau::get(c)[0].second();
+		auto stream = [](tref x) { return is_child<node, tau::io_var>(
+			tau::trim(tau::get(x).child_is(tau::bf_neg)
+				? tau::trim2(x) : x)); };
+		if (!stream(v)) std::swap(v, value);
+		if (!stream(v) || tau::get(value).find_top([](tref n) {
+			return tau::get(n).is(tau::variable)
+				|| tau::get(n).is(tau::ref); })) return wrong(c, form);
+		if (tau::get(v).child_is(tau::bf_neg)) {
+			v = tau::trim2(v);
+			value = tau::build_bf_neg(tau::trim_right_sibling(value));
+		}
+		v = tau::trim_right_sibling(v);
+		value = tau::trim_right_sibling(value);
+		const tref var = tau::trim(v);
+		if (!is_io_initial<node>(var) || get_io_time_point<node>(var) < 0)
+			return wrong(c, form);
+		auto [at, fresh] = found.first.emplace(v, value);
+		if (!fresh && !tau::subtree_equals(at->second, value))
+			return wrong(c, "what was played gives a stream two values at "
+				"one step");
+		found.second = std::max(found.second,
+			get_io_time_point<node>(var) + 1);
+	}
+	return r.with_value(std::move(found));
+}
+
+template <NodeType node>
+result<bool> api<node>::realizable_after(const std::string& spec,
+	const std::string& played)
+{
+	return with_budget<node>([&] {
+		result<bool> r;
+		const std::string psi = without_end(spec), past = without_end(played);
+		definitions_scope<node> session;
+		auto& defs = definitions<node>::instance();
+		// either text can give a stream its type, so the values are read
+		// again once the formula was
+		subtree_map<node, size_t> types = *defs.get_global_scope();
+		auto typed_only = [&]() {
+			std::erase_if(types, [](const auto& x) { return !x.second; }); };
+		TAU_TRY(auto i, get_interpreter("always T."));
+		auto read_played = [&]() {
+			auto given = read_formula_input<node>(past, true, false, false,
+				false, false, false, &types);
+			typed_only();
+			return given;
+		};
+		TAU_TRY([[maybe_unused]] tref first, read_played());
+		{
+			// read for its types alone: which values are missing is asked
+			// below
+			missing_in_update_scope none([](tref, int_t) { return false; });
+			auto formula = read_revision<node>(i, psi, &types);
+			if (!formula.has_value()) {
+				r.append(std::move(formula).report());
+				return r;
+			}
+		}
+		typed_only();
+		TAU_TRY(tref given, read_played());
+		// a stream neither text types has the type an update gives it
+		tref typed = infer_ba_types<node>(given, &types,
+			defs.get_definition_heads(),
+			{ .diagnostics = &r.report() }).first;
+		if (!typed) {
+			if (!r.has_error()) r.error(code::type_error,
+				"what was played could not be typed",
+				{{label::value, truncate_for_message(past)}});
+			return r;
+		}
+		TAU_TRY(auto values, played_values<node>(typed));
+		// a run that asks nothing, after these steps
+		i.begin_after(values.first, values.second);
+		auto taken = ask_of_revision<bool>(i, psi, false,
+			[&](tref formula) { return i.can_extend(formula); }, &types);
+		if (!taken.has_value()) {
+			r.append(std::move(taken).report());
+			return r;
+		}
+		if (taken.value()) {
+			r.append(std::move(taken).report());
+			return r.with_value(true);
+		}
+		switch (i.last_update.reason.value_or(update_refusal::unrealizable)) {
+		case update_refusal::unsat: case update_refusal::restricts_inputs:
+		case update_refusal::unrealizable:
+			// the warnings speak of an update that was not performed
+			return r.with_value(false);
+		case update_refusal::free_variable:
+			return r.with_error(code::invalid_argument, "the formula has a "
+				"free variable", {{label::value,
+					truncate_for_message(psi)}});
+		case update_refusal::history:
+			return r.with_error(code::invalid_argument, "the formula can "
+				"depend on a step before its first one whose value was not "
+				"given. Give the value after `after`, guard the read, as in "
+				"[t > 0] -> ..., where t = 0 is the first step of the "
+				"formula, or star it, as in x[t-1*], which makes its "
+				"comparison true there",
+				{{label::value, truncate_for_message(psi)}});
+		default:
+			r.append(std::move(taken).report());
+			return r.with_error(code::solver_error, "whether the formula has "
+				"a program after these steps was not decided",
+				{{label::value, truncate_for_message(psi)}});
+		}
 	});
 }
 

@@ -541,6 +541,39 @@ template <typename Node>
 using pack_own_width_scopes
 	= pack_own_width_scopes_of<Node, typename Node::bas_tuple>;
 
+/// @internal The scope `outside_own_width_scope` of @p BA, or nothing.
+/// @endinternal
+template <typename Node, typename BA>
+struct pack_outside_own_width_scope_of { using type = std::monostate; };
+/// @copydoc pack_outside_own_width_scope_of
+template <typename Node, typename BA>
+requires ba_has_outside_own_width_scope<Node, BA>
+struct pack_outside_own_width_scope_of<Node, BA> {
+	using type = typename ba_descriptor<BA, Node>::outside_own_width_scope;
+};
+/// @internal The scopes of the BAs of a tuple. @endinternal
+template <typename Node, typename BAs>
+struct pack_outside_own_width_scopes_of;
+/// @copydoc pack_outside_own_width_scopes_of
+template <typename Node, typename... BAs>
+struct pack_outside_own_width_scopes_of<Node, std::tuple<BAs...>> {
+	/// one scope for each BA
+	std::tuple<typename pack_outside_own_width_scope_of<Node, BAs>::type...>
+		scopes;
+};
+/**
+ * @brief While one lives, formulas are computed as if no
+ * @ref pack_own_width_scopes did.
+ *
+ * For a formula that is a question of its own and not a part of the one whose
+ * atoms were widened, such as the specification in a constant of type tau
+ * that the elimination of quantifiers compares with 0: nothing has widened
+ * its atoms yet.
+ */
+template <typename Node>
+using pack_outside_own_width_scopes
+	= pack_outside_own_width_scopes_of<Node, typename Node::bas_tuple>;
+
 // See pack_preprocess_one for why the BA-naming lambda sits in its own
 // function template.
 /// @internal Runs @p BA's `pin_atom_widths` on the value of @p out; an error in
@@ -601,25 +634,6 @@ bool pack_widening_holds_folds(size_t ba_type) {
 				return ba_descriptor<BA, Node>::widening_holds_folds();
 			return std::nullopt;
 		}).value_or(false);
-}
-
-/**
- * @brief Whether the owner of any type holds such folds
- * (@ref pack_widening_holds_folds): a widening is asked for and no pass that
- * computes at the width of the types is under way.
- *
- * Inside such a pass (@ref pack_own_width_scopes) the arithmetic of a formula
- * wraps, outside it is exact, so a memo of verdicts keeps the two apart by
- * this.
- */
-template <typename Node>
-bool pack_any_widening_holds_folds() {
-	bool holds = false;
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_widening_fold_gate<Node, BA>)
-			holds = holds || ba_descriptor<BA, Node>::widening_holds_folds();
-	});
-	return holds;
 }
 
 /**
@@ -1513,6 +1527,20 @@ std::string pack_bare_one_refusal(size_t ba_type) {
 }
 
 /**
+ * @brief The warning for a bare `1` written at the type @p ba_type where a
+ * number is meant (ba_has_bare_one_note), empty where there is none.
+ */
+template <typename Node>
+std::string pack_bare_one_note(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::string> {
+			if constexpr (ba_has_bare_one_note<Node, BA>)
+				return ba_descriptor<BA, Node>::bare_one_note(ba_type);
+			else return std::nullopt;
+		}).value_or(std::string());
+}
+
+/**
  * @brief Whether the bottom and the top of the type @p ba_type are the ends
  * of its order `<` (ba_has_ends_order), as they are unless its owner says
  * otherwise.
@@ -1857,7 +1885,7 @@ result<std::optional<std::string>> pack_codegen_constant_text(
 
 /**
  * @brief The constant of the type @p type_tree that @ref
- * pack_codegen_constant_text wrote as @p text; nullopt when the type's owner
+ * pack_codegen_constant_text wrote as @p text; nullopt when the plugin of the type
  * writes none, or not this text.
  */
 template <typename Node>

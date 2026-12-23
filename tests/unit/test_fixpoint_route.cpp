@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <random>
 #include <utility>
 
 using namespace idni::tau_lang;
@@ -51,7 +52,21 @@ fixpoint_verdict verdict(const char* spec, int_t start_time = 0,
 bool wins(const char* spec, int_t start_time = 0, int_t warm_up = 0) {
 	const fixpoint_verdict v = verdict(spec, start_time, warm_up);
 	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
-	return v == fixpoint_verdict::realizable;
+	const bool won = v == fixpoint_verdict::realizable;
+	// exactly one of the system and the environment wins
+	if (start_time == 0 && warm_up == 0) {
+		namespace fr = fixpoint_route_detail;
+		const tref fm = prepared(spec);
+		const tref opposite = ltl_finite_routing()
+			? fr::environment_specification_over_finite_traces<node_t>(fm)
+			: fr::environment_specification<node_t>(fm);
+		const fr::infinite_traces_scope infinite;
+		const auto other = fr::play<node_t>(opposite, 0, 0, nullptr, false);
+		REQUIRE(other.has_value());
+		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
+			: fixpoint_verdict::realizable), spec);
+	}
+	return won;
 }
 
 // The verdict of the strategy of @p spec, which goes to @p strategy.
@@ -176,6 +191,55 @@ TEST_SUITE("fixpoint route: verdicts") {
 		CHECK(wins("(o1[t]:sbf = 0) weak_until (i1[t]:sbf = 1)."));
 		CHECK(wins("(o1[t]:sbf = 1) release (o2[t]:sbf = i1[t]:sbf)."));
 		CHECK(!wins("(o1[t]:sbf = 1) release (i1[t]:sbf = 0)."));
+	}
+
+	// one value of a stream may be the worst, or the best, in all of its
+	// comparisons
+	TEST_CASE_FIXTURE(own_session, "a stream one value decides") {
+		CHECK(wins("always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1)."));
+		CHECK(wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always (i1[t] != 0 -> sometimes o1[t] = 0))."));
+		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes always"
+			" o1[t]:sbf = 1)) && (always (i1[t] != 0 -> sometimes"
+			" o1[t] = 0))."));
+		// no input is 1 and 0 at once
+		CHECK(wins("always ((i1[t]:sbf = 1 -> o1[t]:sbf = 1)"
+			" && (i1[t] = 0 -> o1[t] = 0))."));
+		CHECK(!wins("(always o1[t]:sbf = 1) && (sometimes o1[t] = 0)."));
+		// an input compared both ways
+		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (i1[t] = 1 && o1[t]:sbf = 1))."));
+		CHECK(!wins("(always sometimes i1[t]:sbf = 1) && (always"
+			" (i1[t] = 1 -> sometimes o1[t]:sbf = 1))."));
+		// an input compared with an output
+		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always o1[t] = i1[t]')."));
+	}
+
+	// what is asked from step 1 on is not asked at step 0
+	TEST_CASE_FIXTURE(own_session, "a decided read keeps its first step") {
+		CHECK(wins("o1[0]:sbf = 1 && (always ([t > 0] ->"
+			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
+		CHECK(wins("(always ([t > 0] -> (i1[t-1]:sbf = 1 ->"
+			" o1[t]:sbf = 0))) && o1[0] = 1 && (always sometimes"
+			" o2[t]:sbf = 1)."));
+		CHECK(!wins("o1[1]:sbf = 1 && (always ([t > 0] ->"
+			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
+	}
+
+	// a game has no vertex or edge for each set of requests or goals
+	TEST_CASE_FIXTURE(own_session, "many requests and goals") {
+		std::string requests, goals;
+		for (int k = 1; k <= 8; ++k) {
+			const std::string n = std::to_string(k), join = k > 1 ? " && " : "";
+			requests += join + "(always (i" + n + "[t]:sbf = 1 -> sometimes"
+				" o1[t]:sbf = 1))";
+			goals += join + "(always sometimes o" + n + "[t]:sbf = 1)"
+				" && (always sometimes o" + n + "[t] = 0)";
+		}
+		CHECK(wins((requests + ".").c_str()));
+		CHECK(!wins((requests + " && (sometimes always o1[t] = 0).").c_str()));
+		CHECK(wins((goals + ".").c_str()));
 	}
 
 	TEST_CASE_FIXTURE(own_session, "an until that holds from some step on") {
@@ -643,6 +707,25 @@ TEST_SUITE("fixpoint route: strategies") {
 		CHECK(strategy->view != nullptr);
 	}
 
+	// The environment reads the outputs of the steps before, and each clause
+	// starts where it does in the specification: a read of the output before
+	// step 0 would let it win `G ([t > 0] -> o1[t-1] = 1)`.
+	TEST_CASE_FIXTURE(own_session, "the specification of the environment") {
+		CHECK(wins("G ([t > 0] -> o1[t-1]:bv[1] = 1)."));
+		CHECK(wins("(o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1))."));
+		CHECK(wins("G ([t > 1] -> o1[t]:bv[1] = i1[t-2]:bv[1])."));
+		CHECK(!wins("G (o1[t]:bv[1] = i1[t+1]:bv[1])."));
+		CHECK(!wins("F (o1[t]:bv[3] > i1[t]:bv[3])."));
+		CHECK(!wins("(o1[0]:bv[1] = 1) <-> (F (i1[t+1]:bv[1] = 1))."));
+		CHECK(wins("(i1[0]:bv[1] = 1) <-> (F (o1[t]:bv[1] = 1))."));
+		CHECK(!wins("G (H (i1[t]:bv[1] = 0))."));
+		CHECK(wins("G ((o1[t]:bv[1] = 1) <-> (O (i1[t]:bv[1] = 1)))."));
+		CHECK(!wins("G ([t > 0] -> ((o1[t]:bv[1] = 1)"
+			" <-> (O (F (i1[t]:bv[1] = 1)))))."));
+		CHECK(!wins("(o1[3]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
+		CHECK(wins("(o1[4]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
+	}
+
 	// `run` takes these as written, not in the normal form of their Boolean
 	// structure
 	TEST_CASE_FIXTURE(own_session, "the formulas a run takes as written") {
@@ -718,11 +801,13 @@ TEST_SUITE("fixpoint route: values of the constants") {
 
 TEST_SUITE("fixpoint route: ltlsynt beside it") {
 
-	// n pairs `if i_k recurs, o_k recurs`, one output at a time: each in turn
+	// n pairs `if i_k recurs, o_k recurs`, one output at a time: each in turn.
+	// The route keeps every pair: an input of type tau is not played at the
+	// value that is the worst for the system (values_played).
 	std::string fairness_pairs(int n) {
 		std::string s;
 		for (int k = 1; k <= n; ++k) {
-			const std::string i = "i" + std::to_string(k) + "[t]:bv[1] = 1",
+			const std::string i = "i" + std::to_string(k) + "[t]:tau = 1",
 				o = "o" + std::to_string(k) + "[t]:bv[1] = 1";
 			s += (k > 1 ? " && " : "") + ("((always sometimes " + i)
 				+ ") -> (always sometimes " + o + "))";
@@ -730,6 +815,14 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 				+ std::to_string(m) + "[t]:bv[1] = 1))";
 		}
 		return s;
+	}
+	// the same where one of the outputs is to stop: lost, by all pairs together
+	std::string lost_pairs(int n) {
+		std::string s = fairness_pairs(n) + " && (";
+		for (int k = 1; k <= n; ++k) s += (k > 1 ? " || " : "")
+			+ ("(sometimes always !(o" + std::to_string(k))
+			+ "[t]:bv[1] = 1))";
+		return s + ")";
 	}
 	// n requests answered later, one at a time; the first is never answered
 	// while it stands
@@ -758,18 +851,23 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 		return v;
 	}
 
-	// the games of these are large, and ltlsynt has them at once
+	// The games of these are large, and ltlsynt has them at once. The game of
+	// the environment is as large, and none that ltlsynt is asked for: `wins`
+	// would play it.
 	TEST_CASE_FIXTURE(own_session, "ltlsynt is the first one through"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const size_t before = by_ltlsynt();
-		CHECK(wins(fairness_pairs(6).c_str()));
+		CHECK(verdict(fairness_pairs(8).c_str())
+			== fixpoint_verdict::realizable);
 		CHECK(by_ltlsynt() == before + 1);
-		CHECK(!wins(lost_requests(8).c_str()));
+		CHECK(verdict(lost_pairs(8).c_str())
+			== fixpoint_verdict::unrealizable);
 		CHECK(by_ltlsynt() == before + 2);
 		// a part of its own beside a small one
-		CHECK(wins((fairness_pairs(6)
-			+ " && (always sometimes o9[t]:sbf = i9[t]:sbf)").c_str()));
+		CHECK(verdict((fairness_pairs(8)
+			+ " && (always sometimes o9[t]:sbf = i9[t]:sbf)").c_str())
+			== fixpoint_verdict::realizable);
 		CHECK(by_ltlsynt() == before + 3);
 	}
 
@@ -778,6 +876,7 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 			CAPTURE(work);
 			const size_t saved = std::exchange(ltl_route_verdict_work, work);
 			CHECK(wins(fairness_pairs(3).c_str()));
+			CHECK(!wins(lost_pairs(2).c_str()));
 			CHECK(!wins(lost_requests(2).c_str()));
 			CHECK(wins("(always sometimes o1[t]:sbf = 0)"
 				" && (always sometimes o1[t]:sbf = 1)"));
@@ -855,6 +954,19 @@ TEST_SUITE("fixpoint route: runs") {
 		CHECK(met);
 	}
 
+	// a program that answers each request by itself has a state for each set
+	// of them
+	TEST_CASE_FIXTURE(own_session, "one output for many requests") {
+		std::string s = "(always sometimes o1[t]:tau = 0)";
+		for (int k = 1; k <= 8; ++k)
+			s += " && (always (i" + std::to_string(k) + "[t]:sbf = 1 ->"
+				" sometimes o1[t] = 1))";
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		CHECK(strategy_of((s + ".").c_str(), strategy)
+			== fixpoint_verdict::realizable);
+		CHECK(strategy);
+	}
+
 	// the guarantee holds up to the step that breaks the assumption
 	TEST_CASE_FIXTURE(own_session, "an assumption the inputs break") {
 		auto o1 = run_o1("(always i1[t]:tau = 1) -> (always"
@@ -920,5 +1032,109 @@ TEST_SUITE("fixpoint route: runs") {
 				"F", "F", "F", "F", "F", "F" }, 10);
 		CHECK(holds_from(o1, 4, "F"));
 		CHECK(holds_from(o1, 4, "T"));
+	}
+}
+
+namespace {
+
+// The moves of a strategy over `n` streams of a dense order that comparisons
+// tie to each other, each read at the current step only: point s is stream s.
+struct order_moves : code_strategy<node_t> {
+	using code_strategy<node_t>::order_slot;
+
+	static code_window tied(size_t n) {
+		code_window w;
+		for (size_t s = 0; s < n; ++s) {
+			code_window::stream x;
+			x.name = "o" + std::to_string(s + 1);
+			x.order = true;
+			x.width = 0;
+			x.tid = 1;
+			w.streams.push_back(x);
+			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
+		}
+		w.layout();
+		return w;
+	}
+
+	explicit order_moves(size_t n)
+		: code_strategy<node_t>(tied(n), data_bdd(100000)) {}
+
+	data_bdd::id literal(size_t p, size_t q, int r) {
+		return order_literal(w, bdd, p, q, r);
+	}
+
+	// Places the points from `first` on where `move` holds, each among those
+	// before it.
+	bool place(data_bdd::id move, size_t first, std::vector<int>& bits) {
+		std::vector<order_slot> slots;
+		for (size_t p = first; p < w.points.size(); ++p) {
+			order_slot x{ p, {} };
+			for (size_t q = 0; q < p; ++q) x.beside.push_back(q);
+			slots.push_back(x);
+		}
+		return settle(move, bits, slots,
+			[&](data_bdd::id rest, std::vector<int>& b) {
+				return pick(rest, b); });
+	}
+};
+
+} // namespace
+
+// A move over dense linear order values: outputs 0 to 5 copy inputs 0 to 5
+// and one more output is above them all, asked for many orders of the inputs.
+TEST_SUITE("the relations a move chooses") {
+	TEST_CASE("they are a weak order, and the table keeps its size") {
+		constexpr size_t n = 6, top = 2 * n;
+		order_moves st(top + 1);
+		const code_window& w = st.w;
+		data_bdd& bdd = st.bdd;
+		data_bdd::id move = data_bdd::T;
+		for (size_t s = 0; s < n; ++s)
+			move = bdd.conj(move, bdd.conj(st.literal(s, n + s, 0),
+				st.literal(n + s, top, -1)));
+		// the regions the outputs are taken out of are made once
+		size_t nodes = 0;
+		std::mt19937 any(1);
+		for (int step = 0; step < 200; ++step) {
+			std::vector<int> value;
+			for (size_t s = 0; s < n; ++s) value.push_back((int)(any() % 5));
+			for (size_t s = 0; s < n; ++s) value.push_back(value[s]);
+			value.push_back(5);
+			// how p compares with q, and what `bits` says of it
+			auto below = [&](size_t p, size_t q) { return value[p] < value[q]; };
+			std::vector<int> bits(w.vars(), -1);
+			for (size_t i = 0; i < w.rel_points.size(); ++i) {
+				auto [p, q] = w.rel_points[i];
+				if (p >= n || q >= n) continue;
+				bits[2 * i] = below(p, q);
+				bits[2 * i + 1] = value[p] == value[q];
+			}
+			REQUIRE(st.place(move, n, bits));
+			// the inputs and the move leave one order only
+			bool right = true;
+			for (size_t i = 0; i < w.rel_points.size(); ++i) {
+				auto [p, q] = w.rel_points[i];
+				right = right && bits[2 * i] == below(p, q)
+					&& bits[2 * i + 1] == (value[p] == value[q]);
+			}
+			CHECK(right);
+			if (!step) nodes = bdd.size();
+		}
+		CHECK(bdd.size() == nodes);
+	}
+
+	TEST_CASE("no move where the order of the inputs forbids it") {
+		order_moves st(3);
+		// output 2 is at least input 1 and at most input 0, and not input 0
+		const auto move = st.bdd.conj(st.bdd.neg(st.literal(2, 1, -1)),
+			st.literal(2, 0, -1));
+		auto [v, flip] = *st.w.relation(0, 1);
+		for (int r : { -1, 0, 1 }) {
+			std::vector<int> bits(st.w.vars(), -1);
+			bits[v] = (flip ? -r : r) < 0;
+			bits[v + 1] = r == 0;
+			CHECK(st.place(move, 2, bits) == (r > 0));
+		}
 	}
 }

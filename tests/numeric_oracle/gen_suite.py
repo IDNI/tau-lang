@@ -391,6 +391,17 @@ def g_read_back(g):
             g.add('normal_form_%s_%02d' % ('off' if off else 'on', i + 1),
                   '%s%s. n %s. overflow on. valid %%1 <-> %%' % (head, s, s),
                   '%[0-9]+: T[\\r\\n][^%]*$')
+    g.note('A normal form writes the operators, not the circuit they are computed by.')
+    circuit = '%1:[^\\n]*(>>[{] [0-9]+ [}]:bv|[\\\\^][(]|bv\\\\[)'
+    for slug, c, r in (
+            ('quotient', 'x:int[4] / y = 0', 'x(:int\\[4\\])?/y(:int\\[4\\])? = 0'),
+            ('quotient_by_a_number', 'x:int[4] / {3} = y', '/[{] 3 [}]'), ('remainder', 'x:int[4] % y = z', 'x(:int\\[4\\])?%y'),
+            ('magnitude', 'abs(x:int[4]) = y', 'max[(]'), ('extension', '(int[6]) x:int[4] = z', '[(]int\\[6\\][)] x:int\\[4\\]'),
+            ('shift', 'x:int[4] >> {1} = y', 'x(:int\\[4\\])?>>[{] 1 [}]'), ('least_of_a_quotient', 'min(x:int[4] / y, z) < 0', 'min[(]'),
+            ('quotient_of_a_greatest', 'max(x:int[4], y) / z = 0', 'max[(]')):
+        g.out.append('add_repl_test(numeric_%s-writes_%s\n\t"n %s"\n\t"%%1: [^\\n]*%s"\n\tFAIL_REGEX "%s" REQUIRES bv)'
+                     % (g.name, slug, c, quote(r), circuit))
+        g.n += 1
     g.note('The common shapes print as they are written.')
     for slug, c, r in (
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
@@ -402,10 +413,12 @@ def g_read_back(g):
             ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
             ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
              '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
+            ('opposite_beside_no_type', 'nnf neg(x:int[4]) < 0', 'neg[(]x:int\\[4\\][)] < 0'),
+            # the operand as written, or widened as it is computed: both read back
             ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]',
-             '[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)] = z'),
+             '(neg[(]x:int\\[3\\][)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)]) = z'),
             ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
-             'max[(][(]?x:int\\[3\\][)]?, [(]?[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)][)]?[)] = z')):
+             'max[(][(]?x:int\\[3\\][)]?, [(]?(neg[(]x(:int\\[3\\])?[)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
 
 
@@ -433,8 +446,8 @@ def g_int_definitions(g):
     g.add('function_of_a_function', 'g(w:%s) := abs(w). h(w:%s) := g(w) / {2}. sat h({-9}:%s) = {4}:%s. sat h({-9}:%s) = {-5}:%s' % ((n,) * 6),
           '%[0-9]+: T[\\r\\n][^%]*%[0-9]+: F')
     g.note('A call stays as it is until its definition comes, and then has the value.')
-    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'),
-                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x(:int[[]4[]])?[+]y[)] = 0')):
+    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'),
+                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x:int[[]4[]][+]y[)] = 0')):
         g.add('call_' + slug, cmd, '%1: ' + want)
     g.add('call_then_definition', 'n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1', '%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]')
 
@@ -869,6 +882,9 @@ def g_int_eventually(g):
         for slug, inc, v in (('may_stay', '(i1[t]:%s & {3}:%s) + {0}:%s', False),):
             g.add('input_%s%d_%s' % (t[0], t[1], slug), 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (%s))) && '
                   '(F (o1[t]:%s > {6}:%s))' % (n, n, n, n, inc % (n, n, n), n, n), '%%1: %s' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
+        # it grows by 1 to 4 a step, so 7 steps are past 6 and far from the largest number
+        g.add('input_%s%d_must_grow' % t, 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (i1[t]:%s & {3}:%s) + {1}:%s)) '
+              '&& (F (o1[t]:%s > {6}:%s))' % ((n,) * 9), '%1: T', ' REQUIRES ltlsynt')
 
 
 def g_float_eventually(g):
@@ -915,6 +931,21 @@ def g_float_eventually(g):
         i += 1
         g.add('orbit_%02d' % i, 'realizable ' + spec(f, first, op, c, goal),
               '%%1: %s[\\r\\n]' % ('T' if goal in path else 'F'), ' REQUIRES ltlsynt')
+    g.note('The formats that programs use: the value is a few steps from the start.')
+    for f, first, op, c, k in ((Fmt(8, 24), '2', '*', '0.5', 4), (Fmt(8, 24), '1', '+', '0.1', 5), (Fmt(8, 24), '1', '/', '3', 3),
+                               (Fmt(11, 53), '2', '*', '0.5', 3), (Fmt(11, 53), '0.5', '+', '0.1', 3), (Fmt(11, 53), '9', '/', '3', 3)):
+        a, b = (f.round(FO.Fraction(x), 'RNE') for x in (first, c))
+        path = orbit(f, a, op, b, k)[:k + 1]
+        slug = 'f%d_%s' % (f.n, {'+': 'plus', '*': 'times', '/': 'divided'}[op])
+        s = spec(f, a, op, b, path[k])
+        g.add('reached_' + slug, 'realizable ' + s, '%1: T[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+        t = FO.tname(f)
+        g.add('avoided_' + slug, 'realizable ' + s[:s.rindex(' && (F')] + ' && (G (o1[t]:%s != %s))' % (t, FO.literal(f, path[k])),
+              '%1: F[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(f, v))) for j, v in enumerate(path))
+        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
+                     ' REQUIRES bv ltlsynt TIMEOUT 120)' % (g.name, slug, quote(want), k + 1, quote(s), '\\n' * k))
+        g.n += 1
     g.note('A rule of two values, the other one an input or an output: the answers by trying every value of the\n'
            'format, the last one also at more bits, where the same argument holds.')
     f = Fmt(4, 4)

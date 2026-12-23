@@ -299,8 +299,9 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 				grounded.push_back(rewriter::replace<node>(
 					grounded_t, *mem));
 			}
+			// a preference for the value before (`prev`) has none at step 0
 			TAU_TRY(auto ws_r, solve_step_outputs<node>(tau::build_wff_and(grounded),
-				(int_t)time_point, found_, ledger_, *mem, 0));
+				(int_t)time_point, found_, ledger_, memory, 0));
 			ws = std::move(ws_r);
 			if (!ws) return r.with_assert_check_error(code::internal_error,
 				"no values satisfy the outputs of the strategy edge");

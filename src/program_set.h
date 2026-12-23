@@ -270,6 +270,8 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * @param one_start True for the update of a run: every statement of an
  * update holds from its first step, however far back it reads, so no
  * literal is delayed. Delayed, it would ask for the steps before the update.
+ * Nor is one started at a step 0 of its own, where a read of the step before
+ * says nothing: it reads the step the run played.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
@@ -300,6 +302,21 @@ result<std::vector<program_set_part>> program_set_parts(
 /// definitions).
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
+	const program_set_expr<node>& e);
+
+/**
+ * @brief @p e over the inputs its own literals read alone, to decide whether
+ * the set is empty; a program of it that is to be played has the interface
+ * of the session (compile_program_set).
+ *
+ * The inputs no literal reads change no answer. With k > 1 complements in one
+ * intersection the compilation adds inputs of the universe (`w_ps_u<j>`). A
+ * complement predicts every input it
+ * is compiled over, so a declared stream that nothing reads would add a
+ * comparison of its width to the question.
+ */
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set_to_decide(
 	const program_set_expr<node>& e);
 
 /**

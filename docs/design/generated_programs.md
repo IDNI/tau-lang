@@ -25,8 +25,9 @@ There are two programs:
   each step.
 - `run_table` holds the finite machine of the strategy, when `run` plays one of at most
   `compile-max-table-edges` edges: states, edges, the atoms the edges test and the
-  values they give. The program decides nothing again and needs no `ltlsynt`. An output
-  that a step has to solve for is still solved at the step.
+  values they give. The program decides nothing again and needs no `ltlsynt`. It holds
+  the values of the outputs when every atom of the machine leaves its output one value
+  (`o1[t] = 5`); otherwise each step solves its atoms, as `run` does.
 
 `compile_spec` chooses the second wherever it applies, and falls back to the first.
 
@@ -91,6 +92,20 @@ text could read back as another tree of the same set.
   gave one no value, because no part of the specification reads it, the program solves each
   step. When `run` builds no program and the table is that of the deciding game,
   `gen` names the chosen values in a warning and the program does not show them.
+- A step solves the atoms `run` solves, all together and in the same order. Each choice they
+  leave open can depend on all of them, on `output-prefer` and on what was chosen before:
+  `o1[t] != i1[t]` alone and beside `o2[t] & {12} = {4}` gave two values of o1. So a program
+  that holds the values of some outputs and solves for the others is not the run.
+- A specification that names the input `this` reads itself, and only the solving program has
+  the specification.
+- A program with the machine `run` plays opens the streams `run` opens, also one no atom of
+  the machine reads: its file has to be there, its name widens the prompts, and the members
+  of a tuple are printed as one.
+- A value of type tau is read in a session that has read the specification. Its text can
+  name a stream the table does not play: one of another direction than its name says
+  (`i7:bv[1] := out console.`), one whose constraint normalization dropped, a member of a
+  tuple. `{always i7[t] = 0}` is 0 for an input `i7` and not for an output. So a table with
+  an input of type tau reads the specification at its start, and no other table does.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

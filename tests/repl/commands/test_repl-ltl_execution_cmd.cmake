@@ -250,7 +250,7 @@ add_repl_test(ltl_execution-qlt_auto_trace_names_default_atoms
 	REQUIRES qlt ltlsynt)
 add_repl_test(ltl_execution-qlt_trace_skeleton
 	"ltl (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt)))"
-	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: [^\n]*p0.*[\r\n]REALIZABLE"
+	"Data atoms \\(2\\):.*\nGame: .*--\\[[^\n]*p0.*[\r\n]REALIZABLE"
 	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES qlt ltlsynt)
 # A lookback gives the formula a step guard; every statement starts at step

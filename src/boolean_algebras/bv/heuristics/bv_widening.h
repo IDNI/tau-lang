@@ -47,6 +47,7 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_WIDENING_H__
 
 #include <cstddef>
+#include <utility>
 
 #include "tau_tree.h"
 #include "ba_types.h"
@@ -95,6 +96,21 @@ struct bv_widening_pass_scope {
 	~bv_widening_pass_scope() { --bv_widening_pass_depth; }
 	bv_widening_pass_scope(const bv_widening_pass_scope&) = delete;
 	bv_widening_pass_scope& operator=(const bv_widening_pass_scope&) = delete;
+};
+
+/// @brief Sets the widening passes under way aside while a formula is
+/// computed that is not part of the one they rebuild: it is widened by a pass
+/// of its own. They go on when the scope ends.
+struct bv_outside_widening_pass_scope {
+	/// The passes under way.
+	const size_t passes = std::exchange(bv_widening_pass_depth, 0);
+	bv_outside_widening_pass_scope() = default;
+	/// Return into the passes.
+	~bv_outside_widening_pass_scope() { bv_widening_pass_depth = passes; }
+	bv_outside_widening_pass_scope(
+		const bv_outside_widening_pass_scope&) = delete;
+	bv_outside_widening_pass_scope& operator=(
+		const bv_outside_widening_pass_scope&) = delete;
 };
 
 /**

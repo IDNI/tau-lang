@@ -461,20 +461,30 @@ TEST_SUITE("program_set lookback of one literal") {
 			" && (always (o1[t]:sbf = 1 || [t > 0]))"
 			" && (always (o1[t]:sbf = 0 || [t > 0])) }:tau") == F );
 	}
-	// An always with a temporal body that reads back starts no later than
-	// the statements beside it: the first literal below asks the first output
-	// to be 1 at step 0, the third one 0.
-	PS_CASE("K10'' a temporal always beside a lookback keeps step 0") {
+	// A statement that looks back leaves the start of those beside it: the
+	// first statement of the first literal looks nowhere back and asks the
+	// first output to be 1 at step 0, against the third literal's 0 (F).
+	PS_CASE("K10'' a temporal always that looks back leaves the start beside it") {
 		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
 			" && (always sometimes o2[t-1]:sbf = 1) }:tau"
 			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
 			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == F );
 	}
-	// Control: the temporal statement asks nothing of the first output.
-	PS_CASE("K10'' control: without the step-0 demand of the third literal") {
-		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
-			" && (always sometimes o2[t-1]:sbf = 1) }:tau"
-			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == T );
+	// The law behind it: { P && Q } is { P } & { Q }, so it lies in each of
+	// them, also where Q looks back below a temporal operator.
+	PS_CASE("K10'' the set of two statements lies in the set of each") {
+		const std::string p = "(always (o1[t]:sbf = 1 || [t > 0]))";
+		const std::string q = "(always sometimes o2[t-1]:sbf = 1)";
+		const std::string both = "{ " + p + " && " + q + " }:tau";
+		const std::string sp = "{ " + p + " }:tau", sq = "{ " + q + " }:tau";
+		CHECK( nonempty((both + " & " + sp + "'").c_str()) == F );
+		CHECK( nonempty((both + " & " + sq + "'").c_str()) == F );
+		CHECK( nonempty((sp + " & " + sq + " & " + both + "'").c_str()) == F );
+		// controls: P alone is larger, and without the third literal of
+		// K10'' the set has a program
+		CHECK( nonempty((sp + " & " + both + "'").c_str()) == T );
+		CHECK( nonempty((both + " & { always o1[t]:sbf = o1[t-1]:sbf }:tau")
+			.c_str()) == T );
 	}
 	// Without the temporal statement the literal starts at step 0 and keeps
 	// its demand there, so the three demands at step 0 clash (K10).

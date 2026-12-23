@@ -51,17 +51,14 @@ tt get_rec_relation(const char* sample) {
 static tref full_parse(const std::string& text, tau::get_options opts) {
 	tau_dynamic_context names;
 	opts.parse.dynamic_ctx = &names;
-	auto& parser = tau_parser::instance();
-	auto& grammar = parser.get_grammar();
-	const auto original = grammar.opt().enabled_guards;
+	auto guards = tau_guards::configured();
 	if (opts.parse.start == tau::cli) {
-		auto guards = original;
 		guards.erase("loosedot");
 		guards.insert("strictdot");
-		grammar.set_enabled_productions(guards);
 	}
-	auto parsed = parser.parse(text.c_str(), text.size(), opts.parse);
-	if (opts.parse.start == tau::cli) grammar.set_enabled_productions(original);
+	tau_guards::use(guards);
+	auto parsed = tau_parser::instance().parse(text.c_str(), text.size(),
+		opts.parse);
 	REQUIRE(parsed.found);
 	tref written = nullptr;
 	opts.as_written = &written;
@@ -71,8 +68,7 @@ static tref full_parse(const std::string& text, tau::get_options opts) {
 
 TEST_SUITE("command grammar") {
 	TEST_CASE("declarations and option commands keep their full parse") {
-		auto& grammar = tau_parser::instance().get_grammar();
-		const auto guards = grammar.opt().enabled_guards;
+		const auto guards = tau_guards::configured();
 		for (std::string src : { "type A = sbf.", " type B is A",
 			"type Tuple = {a:sbf,b:sbf}", "get time-limit.",
 			"set time-limit 2", "set gc-growth-factor 1.5",
@@ -85,13 +81,101 @@ TEST_SUITE("command grammar") {
 				.reget_with_hooks = false, .as_written = &written };
 			REQUIRE(tau::get(src, opts).has_value());
 			REQUIRE(written);
-			CHECK(grammar.opt().enabled_guards == guards);
+			CHECK(tau_guards::configured() == guards);
 			std::istringstream input(src);
 			opts.as_written = &expected;
 			REQUIRE(tau::get(input, opts).has_value());
 			CHECK(written == expected);
 			CHECK(written == full_parse(src, opts));
 		}
+	}
+}
+
+TEST_SUITE("guards of the grammar") {
+	static tref written_as(const std::string& src, size_t start) {
+		tref written = nullptr;
+		tau::get_options opts{ .parse = { .start = start },
+			.infer_ba_types = false, .flatten_adts = false,
+			.reget_with_hooks = false, .as_written = &written };
+		REQUIRE(tau::get(src, opts).has_value());
+		REQUIRE(written);
+		return written;
+	}
+
+	TEST_CASE("lines of one kind keep the guards of the first one") {
+		const auto configured = tau_guards::configured();
+		written_as("sat x = 0", tau::cli);
+		const auto line = tau_guards::in_force();
+		CHECK(line.contains("strictdot"));
+		CHECK_FALSE(line.contains("loosedot"));
+		written_as("sat y = 0 && x = 1", tau::cli);
+		CHECK(tau_guards::in_force() == line);
+		CHECK(tau_guards::configured() == configured);
+		tau_guards::use_configured();
+		CHECK(tau_guards::in_force() == configured);
+		CHECK(tau_guards::configured() == configured);
+	}
+
+	// The guards that a text needs do not depend on the text before it.
+	TEST_CASE("a text reads the same after a text of another kind") {
+		const std::string word(80, 'x');
+		std::string chain = "sat x = 0";
+		for (int i = 0; i < 33; ++i) chain += " && x = 0";
+		const std::vector<std::pair<std::string, size_t>> texts{
+			{ "sat x = 0. sat y = 0", tau::cli },
+			// read with loosedot only
+			{ "f(x) := x.g(y) := y.f(z)", tau::spec },
+			{ "set time-limit 2", tau::cli },
+			{ "x = 0.", tau::spec },
+			{ "sat " + word + " = 0", tau::cli },
+			{ chain, tau::cli },
+			{ "f(" + word + ") = o1[t].", tau::spec },
+			{ "f(x) = 0", tau::cli } };
+		std::vector<tref> alone;
+		for (const auto& [src, start] : texts) {
+			CAPTURE(src);
+			tau_guards::use_configured();
+			alone.push_back(written_as(src, start));
+		}
+		for (size_t i = 0; i != texts.size(); ++i)
+			for (size_t j = 0; j != texts.size(); ++j) {
+				CAPTURE(texts[i].first);
+				CAPTURE(texts[j].first);
+				written_as(texts[i].first, texts[i].second);
+				CHECK(written_as(texts[j].first, texts[j].second)
+					== alone[j]);
+			}
+	}
+
+	TEST_CASE("a file reads the same after a line") {
+		auto file = tau_test_tmp("from_parser") / "guards.tau";
+		{
+			std::ofstream os(file);
+			// read with loosedot only
+			os << "f(x) := x.g(y) := y.f(z)";
+		}
+		written_as("sat x = 0", tau::cli);
+		CHECK(tau::get_from_file(file.string(), tau::get_options{
+			.infer_ba_types = false, .reget_with_hooks = false })
+				.has_value());
+	}
+
+	TEST_CASE("the configured guards hold after a line") {
+		const auto before = tau_guards::configured();
+		written_as("sat x = 0", tau::cli);
+		auto guards = before;
+		guards.erase("charvar");
+		guards.insert("var");
+		tau_guards::configure(guards);
+		CHECK(tau_guards::configured() == guards);
+		written_as("sat abc = 0", tau::cli);
+		CHECK(tau_guards::in_force().contains("var"));
+		CHECK(tau_guards::configured() == guards);
+		tau_guards::configure(before);
+		CHECK(tau_guards::in_force() == before);
+		written_as("sat x = 0", tau::cli);
+		tau_guards::configure(tau_guards::configured());
+		CHECK(tau_guards::in_force() == before);
 	}
 }
 
@@ -177,8 +261,7 @@ TEST_SUITE("long chains") {
 
 	// Compare the list grammar with the full grammar before any rewrites.
 	TEST_CASE("list operands group to the right and keep their scopes") {
-		auto& grammar = tau_parser::instance().get_grammar();
-		const auto guards = grammar.opt().enabled_guards;
+		const auto guards = tau_guards::configured();
 		for (std::string operand : { "x = 0", "(ex x x = 0)", "x | y = z",
 			"x", "!(x = 0)", "Gx = 0" }) {
 			CAPTURE(operand);
@@ -192,7 +275,7 @@ TEST_SUITE("long chains") {
 				.reget_with_hooks = false, .as_written = &written };
 			REQUIRE(tau::get(src, opts).has_value());
 			REQUIRE(written);
-			CHECK(grammar.opt().enabled_guards == guards);
+			CHECK(tau_guards::configured() == guards);
 			CHECK(written == full_parse(src, opts));
 		}
 	}
@@ -714,6 +797,7 @@ TEST_SUITE("tree::get from a stream, a file and a parse result") {
 
 	TEST_CASE("a parse result and its shaped tree") {
 		const std::string src = "x = 0.";
+		tau_guards::use_configured();
 		auto presult = tau_parser::instance().parse(src.c_str(), src.size());
 		REQUIRE( presult.found );
 		auto r = tau::get(presult, tau::get_options{});

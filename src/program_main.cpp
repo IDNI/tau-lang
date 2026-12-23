@@ -276,6 +276,19 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
 	if (!replay_types(t.types)) return 2;
+	auto ctx = streams_of(t);
+	// The text of a value of type tau can name any stream of the
+	// specification: `run` reads it in the session that read the
+	// specification, which gives each its direction, type and members. The
+	// streams the table does not play are neither asked for nor printed.
+	if (std::ranges::any_of(t.input_streams, [](const stream& in) {
+		return is_tau_type<node_t>(in.type); }))
+	{
+		auto read = api<node_t>::get_spec_as_written(s.spec);
+		if (!read.has_value()) return read.print_pending(std::cerr), 2;
+		for (const auto& [var, type] : definitions<node_t>::instance()
+			.get_io_context()->types) ctx.types.emplace(var, type);
+	}
 	// the carrier the strategy was read with, for the provider and the
 	// interpreter built below
 	bool_carrier_scope<node_t> carrier(t.bool_carrier);
@@ -329,7 +342,6 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	std::optional<table_step_provider<node_t>::from_start> start;
 	if (t.from_start) start = table_step_provider<node_t>::from_start{
 		std::move(terms.history), t.lookback };
-	const auto ctx = streams_of(t);
 	auto provider = std::make_shared<table_step_provider<node_t>>(
 		std::move(strat), std::move(input_atoms),
 		std::vector<std::string>(t.flag_outputs.begin(),

@@ -114,6 +114,18 @@ input does this, the output must do that" must not turn into `T` because some te
 called it true. "The same element" is decided by the two trees being one, not by a
 decision that they are equal.
 
+An update with a past operator has no decision inside a run at all: whether it has a
+program depends on the steps before it, which the run knows and the element does not
+(`run_update`). So has one that a step before can meet, `F (o1[t] != o1[t-1])`: from
+step 0 fewer steps can meet it, and with `G (o1[t] = 0)` it would be 0. One that has no
+program after any run, or every program, is 0 or 1 as any other element. An `always`
+needs no such care. Asked from step 0 it asks less, so where it has no program there it
+has none after the steps of any run. Two of them are the same when they have the same normal form
+(`same_update_as_written`). That is needed at each step: `u[t] = i1[t]` compares the
+text that was typed with the value the step committed for `u`, its normal form. Where
+the two counted as different, an output the rules leave open got no value, since every
+value broke `u[t] = i1[t]`, and the run ended.
+
 **Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
 program has no value at a step. Under `always` or a quantifier the question "which
 program?" has no one answer, so it is refused with a message. The top of a constant's

@@ -104,10 +104,10 @@ add_repl_test(decision_cost-complements_of_a_free_constant
 	"valid { {c}:qlt < {0}:qlt }:tau' & { {c}:qlt >= {0}:qlt }:tau' = 0" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 
-# Seven sets that no program has to be in. As one game the
-# seven ran out of 2 GB of memory.
-add_repl_test(decision_cost-seven_complements
-	"valid {always o2[t]:tau = 1}:tau' & {always o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 1}:tau' & {always o1[t]:sbf = 1}:tau' & {sometimes o1[t]:sbf = 1}:tau' & {always (o1[t]:sbf = 0 && o2[t]:tau = 0)}:tau' = 0"
+# Ten sets that no program has to be in. As one game the
+# ten had no answer after 20 seconds and 584 MB.
+add_repl_test(decision_cost-ten_complements
+	"valid {always o2[t]:tau = 1}:tau' & {always o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 1}:tau' & {always o1[t]:sbf = 1}:tau' & {sometimes o1[t]:sbf = 1}:tau' & {always (o1[t]:sbf = 0 && o2[t]:tau = 0)}:tau' & {always o3[t]:sbf = 1}:tau' & {sometimes o3[t]:sbf = 1}:tau' & {always (o1[t]:sbf = 0 && o3[t]:sbf = 0)}:tau' = 0"
 	": F" FAIL_REGEX "${_cost_fail}|out of memory" TIMEOUT 20
 	FLAGS --memory-limit 1000)
 

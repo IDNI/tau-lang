@@ -633,8 +633,8 @@ TEST_SUITE("the way that decides a clause") {
 	// names a value that a program can keep below o1 for ever.
 	size_t asked_for(const std::string& before_it) {
 		CAPTURE(before_it);
-		tref fm = spec_or_fail(("sometimes [t > 0] && o1[t]:bv[4] <= "
-			+ before_it + ".").c_str());
+		tref fm = spec_or_fail(("sometimes ([t > 0] && o1[t]:bv[4] <= "
+			+ before_it + ").").c_str());
 		const size_t before = clause_verdict_route_asked;
 		auto v = is_tau_impl<node_t>(tau::_T(), fm);
 		REQUIRE( v.has_value() );

@@ -31,7 +31,7 @@ function check(cond, label) {
 // The count setters and the value each is restored to afterwards: the
 // shipped default, or 0 (unlimited / off) where that is the default.
 const COUNT_SETTERS = {
-	set_time_limit: 0, set_memory_limit: 0,
+	set_time_limit: 0, set_update_time_limit: 0, set_memory_limit: 0,
 	set_block_max_splits: 0, set_block_max_rounds: 0, set_cqe_max_clauses: 0,
 	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_def_passes: 0,
 	set_max_enum_steps: 0, set_max_probe_steps: 0,

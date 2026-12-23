@@ -8,34 +8,32 @@
 # not `G(G(o2[t] = o1[t]))`. Every pass that substitutes a witness (the
 # bitvector definitional elimination, the substitution of a witness in
 # anti-prenexing and in its clauses, the unique zero of a Boole split, the
-# pin of a qlt order) declines such a witness; the quantifier then stays.
-# A quantifier binds one value for its whole scope, so one over a bitvector
-# is then the conjunction (`all`) or disjunction (`ex`) of its instances, one
-# per value, where each read stays at its step; one over another type stays,
-# and a verdict is the right one or UNKNOWN.
+# pin of a qlt order) declines such a witness. Where the inner `G` asks the
+# value of a stream (`G(o2[t] = x)`), that stream keeps it: the formula is
+# `G(o1[t] = o2[t] && G(o2[t+1] = o2[t]))`, for every type. A quantifier binds
+# one value for its whole scope, so any other over a bitvector
+# is the conjunction (`all`) or disjunction (`ex`) of its instances, one
+# per value, where each read stays at its step; one over another type stays.
 #
 
 include(add_repl_test)
 include(tau_repl_pack)
 
-# The inner `always` keeps reading the bound variable, never o1[t]: the
-# quantifier is the disjunction of its instances, each with a value in place
-# of x.
+# Under the inner `always` o2 keeps its own value, and o1[t] is not read there.
 add_repl_test(quantifier_under_temporal-bv_witness_stays_off_inner_always
 	"normalize G(ex x:bv[2] (o1[t]:bv[2] = x && G(o2[t]:bv[2] = x)))"
-	"%1: always [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = "
+	"%1: always \\([^\r\n]*o2\\[t\\]:bv\\[2\\] = o2\\[t-1\\]:bv\\[2\\]"
 	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:bv\\[2\\] = o[12]\\[t\\]|ex b1" "Error")
-# The same with the definitional elimination and the case split off: the
-# substitution of a witness in anti-prenexing declines it too.
+# The same with the definitional elimination and the case split off.
 add_repl_test(quantifier_under_temporal-bv_witness_without_definitional_elimination
 	"normalize G(ex x:bv[2] (o1[t]:bv[2] = x && G(o2[t]:bv[2] = x)))"
-	"%1: always [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = [^\r\n]*always o2\\[t\\]:bv\\[2\\] = "
+	"%1: always \\([^\r\n]*o2\\[t\\]:bv\\[2\\] = o2\\[t-1\\]:bv\\[2\\]"
 	FLAGS --bv-definitional-elimination false --bv-case-split false
 	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:bv\\[2\\] = o[12]\\[t\\]|ex b1" "Error")
 add_repl_test(quantifier_under_temporal-sbf_witness_stays_off_inner_always
 	"normalize G(ex x:sbf (o1[t]:sbf = x && G(o2[t]:sbf = x)))"
-	"%1: always \\(ex b1 o1\\[t\\]:sbf = b1 && always o2\\[t\\]:sbf = b1\\)"
-	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:sbf = o[12]\\[t\\]" "Error")
+	"%1: always \\([^\r\n]*o2\\[t\\]:sbf = o2\\[t-1\\]:sbf"
+	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:sbf = o[12]\\[t\\]|ex b1" "Error")
 # A lookback is a read at a relative time as well.
 add_repl_test(quantifier_under_temporal-lookback_witness_stays_off_inner_sometimes
 	"normalize G(ex x:bv[2] (o1[t]:bv[2] = x && o2[t-1]:bv[2] = x && F(o3[t]:bv[2] = x)))"
@@ -49,17 +47,17 @@ add_repl_test(quantifier_under_temporal-sole_lookback_witness_stays_off_inner_so
 # The unique zero of `x ^ o1[t] = 0` is o1[t]: the Boole split keeps the atom.
 add_repl_test(quantifier_under_temporal-unique_zero_stays_off_inner_always
 	"normalize G(ex x:sbf ((x ^ o1[t]:sbf = 0 || o3[t]:sbf = 0) && G(o2[t]:sbf = x)))"
-	"%1: always \\("
-	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:sbf = o[12]\\[t\\]" "Error")
+	"%1: always \\([^\r\n]*o2\\[t\\]:sbf = o2\\[t-1\\]:sbf"
+	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:sbf = o[12]\\[t\\]|ex b1" "Error")
 # `o1[t] <= x <= o1[t]` pins the qlt point x to o1[t].
 add_repl_test(quantifier_under_temporal-qlt_pin_stays_off_inner_always
 	"normalize G(ex x:qlt (o1[t]:qlt <= x && x <= o1[t]:qlt && G(o2[t]:qlt = x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:qlt = o[12]\\[t\\]" "Error")
+	"%1: always \\([^\r\n]*o2\\[t\\]:qlt = o2\\[t-1\\]:qlt"
+	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:qlt = o[12]\\[t\\]|ex b1" "Error")
 add_repl_test(quantifier_under_temporal-qlt_witness_stays_off_inner_always
 	"normalize G(ex x:qlt (o1[t]:qlt = x && G(o2[t]:qlt = x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:qlt = o[12]\\[t\\]" "Error")
+	"%1: always \\([^\r\n]*o2\\[t\\]:qlt = o2\\[t-1\\]:qlt"
+	NO_TRACE FAIL_REGEX "always o[12]\\[t\\]:qlt = o[12]\\[t\\]|ex b1" "Error")
 
 # o2 keeps the value o1 has at each step from that step on, so o1 is
 # constant and cannot be both 0 and 1.
@@ -81,14 +79,14 @@ add_repl_test(quantifier_under_temporal-bv_later_value_sat_not_false
 # o1 keeps its value from each step on, so it is constant.
 add_repl_test(quantifier_under_temporal-sbf_constant_stream_sat_not_true
 	"sat G(ex x:sbf (o1[t]:sbf = x && G(o1[t]:sbf = x))) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"could not be decided|not decided yet|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	"%[0-9]+: F[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|not decided yet|UNKNOWN" "Error" TIMEOUT 120)
 # With o3 never 0, x is o1[t] and o2 keeps it from each step on: o1 is
 # constant.
 add_repl_test(quantifier_under_temporal-unique_zero_sat_not_true
 	"sat G(ex x:sbf ((x ^ o1[t]:sbf = 0 || o3[t]:sbf = 0) && G(o2[t]:sbf = x))) && G(o3[t]:sbf != 0) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"could not be decided|not decided yet|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	"%[0-9]+: F[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|not decided yet|UNKNOWN" "Error" TIMEOUT 120)
 
 # Controls. Without a temporal operator in the scope the witness is still
 # substituted.
@@ -163,13 +161,11 @@ add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control_
 
 # A reference is no stable term: its definition may come later as a read at
 # the current step (`k() := o1[t]`), so the witness k() is not carried under
-# the inner G. It was, and the normal form was
-# `always always o2[t]:bv[1] = k() && ...`, which with that definition is
-# satisfiable while the formula is not (review of #272).
+# the inner F.
 add_repl_test(quantifier_under_temporal-reference_witness_stays_off_inner_always
-	"normalize G(ex x:bv[1] (k():bv[1] = x && G(o2[t]:bv[1] = x))) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] != 0)"
-	"%1: always [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]* && F o1\\[t\\]:bv\\[1\\] = 0 && F o1\\[t\\]:bv\\[1\\] (!= 0|= 1)[\r\n]"
-	NO_TRACE FAIL_REGEX "always always o2\\[t\\]:bv\\[1\\] = k\\(\\)|ex b1" "Error")
+	"normalize G(ex x:bv[1] (k():bv[1] = x && F(o2[t]:bv[1] = x)))"
+	"%1: always [^\r\n]*F o2\\[t\\]:bv\\[1\\]'? = [^\r\n]*F o2\\[t\\]:bv\\[1\\]'? = "
+	NO_TRACE FAIL_REGEX "F o2\\[t\\]:bv\\[1\\]'? = k\\(\\)|F k|ex b1" "Error")
 
 # A variable inside a predicate call is under the body of that predicate,
 # which a later definition may give a temporal operator: with
@@ -188,15 +184,13 @@ add_repl_test(quantifier_under_temporal-lookback_witness_stays_out_of_predicate_
 	NO_TRACE FAIL_REGEX "k\\(o1\\[t-1\\]" "Error")
 # The normal form stored before the definition, used after it: o1 is
 # constant, so it is not 0 and then 1. `\0451` is the history reference
-# `%1` (the payload goes through printf). The call written out puts the
-# variable of `ex` over sbf under always, which the LTL skeleton has no
-# proposition for: the answer is F, or no verdict, never T.
+# `%1` (the payload goes through printf).
 add_multiline_repl_test(quantifier_under_temporal-call_defined_later_sat_not_true
-	"(%2: F[\r\n]|UNKNOWN: |not decided yet: a quantifier around this temporal operator)"
+	"%2: F[\r\n]"
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"
 	"k(y:sbf) := G(o1[t]:sbf = y)"
 	"sat \\0451 && o1[0]:sbf = 0 && o1[1]:sbf = 1"
-	FAIL_REGEX "%2: T" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	FAIL_REGEX "%2: T|could not be decided|UNKNOWN" "Error" TIMEOUT 120)
 # Control: a function body is a term, read at the step of the call, so the
 # witness goes into a function call.
 add_repl_test(quantifier_under_temporal-control_witness_into_function_call
@@ -314,3 +308,79 @@ add_repl_test(quantifier_under_temporal-wide_expansion_reaches_a_user_limit
 	FLAGS --time-limit 2 --memory-limit 300
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|could not be decided|not decided yet|must be scoped|UNKNOWN|Aborted|core dumped"
 	TIMEOUT 120)
+
+#
+# A value that the formula names, for types with infinitely many values. The
+# answers are worked out from the meaning: one value for the whole scope.
+#
+function(value_test name command answer)
+	string(REPLACE "T" "F" _other "${answer}")
+	if (_other STREQUAL answer)
+		set(_other T)
+	endif()
+	add_repl_test(quantifier_under_temporal-value_${name} "${command}"
+		"%[0-9]+: ${answer}[\r\n]" NO_TRACE FAIL_REGEX
+		"%[0-9]+: ${_other}[\r\n]|could not be decided|must be scoped|UNKNOWN|Error"
+		TIMEOUT 60 ${ARGN})
+endfunction()
+
+# o1 keeps its value from each step on: it is constant.
+set(_kept "always (ex x:sbf x = o1[t]:sbf && G(o1[t]:sbf = x))")
+value_test(kept_not_two_values
+	"sat ${_kept} && o1[0]:sbf = 0 && o1[1]:sbf = 1" F)
+value_test(kept_one_value "sat ${_kept} && o1[0]:sbf = 0 && o1[1]:sbf = 0" T)
+# The value of the whole formula, chosen once: a constant stream. A program
+# makes its output one, and no program makes the input one.
+value_test(constant_output "realizable ex x:sbf G(o1[t]:sbf = x)" T)
+value_test(constant_output_not_two_values
+	"sat (ex x:sbf G(o1[t]:sbf = x)) && o1[0]:sbf = 0 && o1[1]:sbf = 1" F)
+value_test(constant_input "realizable ex x:sbf G(i1[t]:sbf = x)" F)
+value_test(output_never_constant "realizable all x:sbf F(o1[t]:sbf != x)" T)
+# A constant input can be copied from each step on.
+value_test(input_kept "realizable G(ex x:sbf (x = i1[t]:sbf && G(o1[t]:sbf = x)))" F)
+value_test(constant_input_kept
+	"realizable (G(i1[t+1]:sbf = i1[t]:sbf)) -> (G(ex x:sbf (x = i1[t]:sbf && G(o1[t]:sbf = x))))" T)
+# The dual: whatever o1 is, it is something else later.
+value_test(always_changes "realizable G(all x:sbf (x != o1[t]:sbf || F(o1[t]:sbf != x)))" T)
+value_test(always_changes_not_settled
+	"sat (G(all x:sbf (x != o1[t]:sbf || F(o1[t]:sbf != x)))) && F(G(o1[t+1]:sbf = o1[t]:sbf))" F)
+# Two streams that keep one value are equal, and two different values make
+# two different streams.
+value_test(shared "sat (ex x:sbf (G(o1[t]:sbf = x) && G(o2[t]:sbf = x))) && F(o1[t]:sbf != o2[t]:sbf)" F)
+value_test(two_values
+	"sat G(ex x:sbf ex y:sbf (x != y && G(o1[t]:sbf = x) && G(o2[t]:sbf = y)))" T)
+value_test(two_values_not_equal
+	"sat (G(ex x:sbf ex y:sbf (x != y && G(o1[t]:sbf = x) && G(o2[t]:sbf = y)))) && G(o1[t]:sbf = o2[t]:sbf)" F)
+# The complement names the value too: o2 is always o1', never o1.
+value_test(complement
+	"sat (G(ex x:sbf (x' = o1[t]:sbf && G(o2[t]:sbf = x)))) && F(o1[t]:sbf = o2[t]:sbf)" F)
+# The rest of the G reads the value where the stream has it.
+value_test(rest_reads_the_value
+	"sat (ex x:sbf G(o1[t]:sbf = x && o2[t]:sbf = x')) && F(o2[t]:sbf = 0) && F(o1[t]:sbf = 0)" F)
+# A term that does not change goes under every operator.
+value_test(first_step_under_sometimes
+	"sat (G(ex x:sbf (x = o1[0]:sbf && F(o2[t]:sbf = x)))) && G(o2[t]:sbf = 0) && o1[0]:sbf = 1" F)
+# The value ends no stretch, so the quantifier goes under the until.
+value_test(all_left_of_until "realizable all x:sbf ((o1[t]:sbf = x) U (o2[t]:sbf = 0))" T)
+value_test(all_left_of_until_never_over
+	"realizable (all x:sbf ((o1[t]:sbf = x) U (o2[t]:sbf = 0))) && o2[0]:sbf = 1" F)
+value_test(ex_right_of_until
+	"realizable (ex x:sbf ((o1[t]:sbf = 0) U (o2[t]:sbf = x && o3[t]:sbf = x))) && G(o2[t]:sbf != o3[t]:sbf)" F)
+# 2^64 values are not listed when the formula names the one.
+value_test(wide "sat (G(ex x:bv[64] (x = o1[t]:bv[64] && G(o1[t]:bv[64] = x)))) && F(o1[t]:bv[64] = {0}:bv[64]) && F(o1[t]:bv[64] = {1}:bv[64])" F
+	REQUIRES bv)
+# Over finite traces nothing is asked after the last step.
+value_test(finite_constant
+	"sat ${_kept} && F(o1[t]:sbf = 0)" T FLAGS --ltl-semantics finite)
+value_test(finite_not_two_values
+	"sat ${_kept} && (F(o1[t]:sbf = 0)) && F(o1[t]:sbf != 0)" F
+	FLAGS --ltl-semantics finite)
+# A trace on which every o3[t+1] is neither 0 nor 1 has one step.
+value_test(finite_one_step_is_constant
+	"sat (all x:sbf F(o1[t]:sbf != x)) && G(o3[t+1]:bv[1] != 0) && G(o3[t+1]:bv[1] != 1)" F
+	FLAGS --ltl-semantics finite REQUIRES bv)
+# run plays the kept value.
+add_repl_test(quantifier_under_temporal-value_runs
+	"run 3 steps (ex x:sbf G(o1[t]:sbf = x)) && o1[0]:sbf = 1"
+	"o1\\[2\\] := 1" NO_TRACE
+	FAIL_REGEX "o1\\[[012]\\] := 0|could not be decided|must be scoped|Error" TIMEOUT 60)
