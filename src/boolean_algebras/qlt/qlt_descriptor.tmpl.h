@@ -59,10 +59,10 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 	bool maximum, size_t type_id);
 
 template <NodeType node>
-static std::optional<std::string> qlt_codegen_witness(tref var, tref conj);
+static std::optional<tref> qlt_codegen_witness(tref var, tref conj);
 
-template <NodeType node>
-static result<std::optional<std::string>> qlt_codegen_constant_expr(tref cst);
+inline std::optional<std::string> qlt_codegen_constant_text(const qlt& x);
+inline std::optional<qlt> qlt_codegen_constant(const std::string& text);
 
 template <NodeType node>
 static std::optional<int> qlt_singleton_cmp(
@@ -420,17 +420,27 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return qlt_test_point_residual<node_t>(var, body);
 	}
 
-	/** @brief A rational witness for @p var satisfying @p conj, spelled for
-	 * generated C++; nullopt when the elimination determines no interval or
-	 * no piece of it holds a rational one. */
-	static std::optional<std::string> codegen_witness(tref var, tref conj) {
+	/** @brief A point satisfying @p conj as the value of @p var; nullopt
+	 * when the elimination determines no interval or no piece of it holds a
+	 * rational point. */
+	static std::optional<tref> codegen_witness(tref var, tref conj) {
 		return qlt_codegen_witness<node_t>(var, conj);
 	}
 
-	/** @brief @p cst's own rational, spelled for generated C++; nullopt when
-	 * @p cst is not a finite point. */
-	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
-		return qlt_codegen_constant_expr<node_t>(cst);
+	/** @brief @p x as the text a generated program holds; nullopt when it
+	 * is not a finite point. */
+	static result<std::optional<std::string>> codegen_constant_text(
+		const qlt& x)
+	{
+		return result<std::optional<std::string>>(
+			qlt_codegen_constant_text(x));
+	}
+
+	/** @brief The point codegen_constant_text wrote. */
+	static std::optional<qlt> codegen_constant(tref,
+		const std::string& text)
+	{
+		return qlt_codegen_constant(text);
 	}
 
 	/**

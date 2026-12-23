@@ -1,10 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// codegen_constant_expr contract: sbf rebuilds a ground BDD constant from its
-// own DNF as a self-contained C++ expression, never round-tripping it through
-// sbf's own parser at artifact startup. Variable identity is carried by name
-// (var_dict(std::string("X"))), never by the numeric BDD id this process
-// happened to assign -- the artifact's own BDD tables start empty.
+// codegen_constant_text contract: a generated program holds an sbf constant as
+// the nodes of its BDD, whose variables go by name, since the BDD tables of
+// the program start empty.
 
 #include "test_init.h"
 #include "test_codegen_helpers.h"
@@ -25,114 +23,60 @@ sbf_ba parse_sbf_value(const std::string& src) {
 	return std::get<sbf_ba>(parsed->first);
 }
 
-// The bare (non-bf-wrapped) ba_constant node codegen_constant_expr expects,
-// exactly what build_atom_term_expr hands it after tau::trim.
-tref sbf_constant_tref(const sbf_ba& v) {
-	return tree<node_t>::get_ba_constant(
-		typename tree<node_t>::constant(v), sbf_type<node_t>());
-}
-
-// The spelling of @p cst; building it must not fail.
-std::optional<std::string> constant_expr(tref cst) {
-	auto e = sbf_codegen_constant_expr<node_t>(cst);
-	REQUIRE(e.has_value());
-	return e.value();
+// The text of the element @p src names, checked to read back as it.
+std::string text_of(const char* src) {
+	return constant_text(tree<node_t>::get_ba_constant(
+		typename tree<node_t>::constant(parse_sbf_value(src)),
+		sbf_type<node_t>()));
 }
 
 } // namespace
 
 TEST_SUITE("sbf_codegen") {
 
-	TEST_CASE("codegen_constant_expr: the constants 1 and 0 spell htrue/hfalse") {
-		auto et = constant_expr(
-			sbf_constant_tref(parse_sbf_value("1")));
-		REQUIRE(et.has_value());
-		CHECK(has(*et, "bdd_handle<::idni::tau_lang::Bool>::htrue"));
-
-		auto ef = constant_expr(
-			sbf_constant_tref(parse_sbf_value("0")));
-		REQUIRE(ef.has_value());
-		CHECK(has(*ef, "bdd_handle<::idni::tau_lang::Bool>::hfalse"));
+	TEST_CASE("codegen_constant_text: 1, 0 and a variable") {
+		CHECK(text_of("1") == "T");
+		CHECK(text_of("0") == "F");
+		CHECK(text_of("X") == "X T F");
+		CHECK(text_of("X'") == "X F T");
 	}
 
-	TEST_CASE("codegen_constant_expr: a single variable interns its name, not a numeric id") {
-		auto ex = constant_expr(
-			sbf_constant_tref(parse_sbf_value("X")));
-		REQUIRE(ex.has_value());
-		CHECK(has(*ex, "var_dict(std::string(\"X\"))"));
-		CHECK(has(*ex, "bit(true,"));
-		CHECK_FALSE(has(*ex, "bit(false,"));
+	TEST_CASE("codegen_constant_text: the elements read back as they were") {
+		const char* srcs[] = { "X & Y", "X | Y", "X ^ Y", "(X & Y) | Z'",
+			"z' | x b (1'^(a b) | 0+c | a) ^ d | d^e&1" };
+		for (const char* src : srcs) {
+			CAPTURE(src);
+			// the same element, and each time the same text
+			CHECK(text_of(src) == text_of(src));
+		}
+		CHECK(text_of("X & Y") != text_of("X | Y"));
 	}
 
-	TEST_CASE("codegen_constant_expr: negation flips the literal's sign, not its name") {
-		auto e = constant_expr(
-			sbf_constant_tref(parse_sbf_value("X'")));
-		REQUIRE(e.has_value());
-		CHECK(has(*e, "var_dict(std::string(\"X\"))"));
-		CHECK(has(*e, "bit(false,"));
-	}
-
-	TEST_CASE("codegen_constant_expr: a conjunction is one clause over both literals") {
-		auto e = constant_expr(
-			sbf_constant_tref(parse_sbf_value("X & Y")));
-		REQUIRE(e.has_value());
-		CHECK(has(*e, "var_dict(std::string(\"X\"))"));
-		CHECK(has(*e, "var_dict(std::string(\"Y\"))"));
-		CHECK(has(*e, " & "));
-		CHECK_FALSE(has(*e, " | "));
-	}
-
-	TEST_CASE("codegen_constant_expr: an xor-shaped constant emits two clauses") {
-		auto e = constant_expr(
-			sbf_constant_tref(parse_sbf_value("X ^ Y")));
-		REQUIRE(e.has_value());
-		CHECK(has(*e, " | "));
-		CHECK(has(*e, "bit(true,"));
-		CHECK(has(*e, "bit(false,"));
-	}
-
-	// Clause/literal order is sorted by variable name rather than by the
-	// numeric BDD id var_dict happened to assign during this parse -- the
-	// same logical constant always emits the same text.
-	TEST_CASE("codegen_constant_expr: the emitted expression is deterministic") {
-		const char* src = "z' | x b (1'^(a b) | 0+c | a) ^ d | d^e&1";
-		auto e1 = constant_expr(
-			sbf_constant_tref(parse_sbf_value(src)));
-		auto e2 = constant_expr(
-			sbf_constant_tref(parse_sbf_value(src)));
-		REQUIRE(e1.has_value());
-		REQUIRE(e2.has_value());
-		CHECK(*e1 == *e2);
-	}
-
-	// The parity of n variables has 2^(n-1) DNF clauses and 2n BDD nodes:
-	// it is spelled as its node table.
-	TEST_CASE("codegen_constant_expr: a 20-variable parity spells its BDD's nodes") {
+	// The parity of n variables has 2^(n-1) clauses and at most 2n nodes.
+	TEST_CASE("codegen_constant_text: a 20-variable parity is as long as its BDD") {
 		std::string src = "a1";
 		for (int k = 2; k <= 20; ++k) src += " ^ a" + std::to_string(k);
-		auto e = constant_expr(
-			sbf_constant_tref(parse_sbf_value(src)));
-		REQUIRE(e.has_value());
-		CHECK(e->size() < 100000);
-		CHECK(has(*e, "n.push_back("));
-		CHECK(has(*e, "var_dict(std::string(\"a20\"))"));
+		CHECK(text_of(src.c_str()).size() < 1000);
 	}
 
 	// bit() takes any id, so a BDD can hold a variable var_dict has no name
-	// for; the spelling goes by name and cannot be built.
-	TEST_CASE("codegen_constant_expr: a variable without a name is an error") {
-		const sbf_ba unnamed = bdd_handle<Bool>::bit(true, 4000);
-		auto e = sbf_codegen_constant_expr<node_t>(
-			sbf_constant_tref(unnamed));
-		CHECK(e.has_error());
+	// for; the text goes by name and cannot be written.
+	TEST_CASE("codegen_constant_text: a variable without a name is an error") {
+		CHECK(sbf_codegen_constant_text(
+			bdd_handle<Bool>::bit(true, 4000)).has_error());
 	}
 
-	// The bug this closes: an sbf atom's ground constant reached
-	// build_atom_term_expr and was refused ("atom constant's owning BA type
-	// ':sbf' declined codegen_constant_expr"), even though the atom itself
-	// correctly classifies as witness_template (sbf owns no codegen_witness).
-	// Reproduces tests/codegen_specs/sbf_temporal.tau's atom shape directly
-	// against the atoms table, without a full artifact build.
+	TEST_CASE("codegen_constant: a text that is no element is refused") {
+		// nothing, half a node, a node that is not there yet, no cofactor
+		for (const char* t : { "", "X", "X T", "X 0 F", "X T F Y 1 F",
+			"X T -1", "X T F1" })
+		{
+			CAPTURE(t);
+			CHECK_FALSE(sbf_codegen_constant(t).has_value());
+		}
+	}
+
+	// The atom shape of tests/codegen_specs/sbf_temporal.tau.
 	TEST_CASE("build_program_desc: an sbf ground-equality atom's constant "
 	          "emits rather than throwing"
 		* doctest::skip(!ltlsynt_available())) {
@@ -148,8 +92,7 @@ TEST_SUITE("sbf_codegen") {
 		REQUIRE(d->outputs.size() == 1);
 		CHECK(d->outputs[0].kind == field_kind::witness_template);
 		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_bf_eq<"));
-		CHECK(has(e, "var_dict(std::string(\"X\"))"));
-		CHECK(has(e, "var_dict(std::string(\"Y\"))"));
+		CHECK(has(e, "build_bf_eq("));
+		CHECK(has(e, constant_call("sbf", -1, text_of("X & Y"))));
 	}
 }

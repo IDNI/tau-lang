@@ -140,9 +140,7 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		CHECK_FALSE(has(s, "bool o_p"));
 		CHECK_FALSE(has(s, "double o1"));
 		// The factory expression is baked in, and the assignment reads it back.
-		CHECK(has(s, "qlt_rational("));
-		CHECK(has(s, "ba_constants<"));
-		CHECK(has(s, "ba_descriptor<"));
+		CHECK(has(s, "program::constant(\"qlt\", -1, \""));
 		CHECK(has(s, "o.o1 ="));
 		// State machine structure still present.
 		CHECK(has(s, "outputs step("));

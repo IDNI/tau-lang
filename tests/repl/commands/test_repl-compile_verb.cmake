@@ -257,11 +257,11 @@ add_raw_repl_test(compile_verb-gen_view_ignores_retired_bounds
 # says why. The control (the default bound) carries the table and says
 # nothing of the kind.
 add_raw_repl_test(compile_verb-gen_view_above_table_edges_warns
-	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} --compile-max-table-edges 0 gen \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} --compile-max-table-edges 0 gen \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"compile-max-table-edges is 0, so the program follows `run`.*SOLVING"
 	REQUIRES hostfs ltlsynt bv)
 add_raw_repl_test(compile_verb-gen_view_within_table_edges_is_silent
-	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
 	"TABLE" FAIL_REGEX "compile-max-table-edges|follows `run`"
 	REQUIRES hostfs ltlsynt bv)
 add_raw_repl_test(compile_verb-gen_view_default_bounds
@@ -429,7 +429,7 @@ add_compile_machine_test(compile_verb-machine_liveness
 # checked against `realizable` on the spec as written, so the table is
 # written, with the self-check on, instead of a fallback to solving.
 add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_start
-	"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} --ltl-self-check-steps 8 gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} --ltl-self-check-steps 8 gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && ! grep -q program::run_spec \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
 	"\nTABLE\n" FAIL_REGEX "contradicts itself|reserved internal prefix"
 	REQUIRES hostfs bv ltlsynt)
 
@@ -438,22 +438,22 @@ add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_star
 # step, with a warning that says why. (Two atoms of one stream: the data
 # game plays it, not an ltlsynt strategy over an exact abstraction.)
 add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
-	"d=$(mktemp -d) && printf '(sometimes o1[t]:qint = { [1,2) }:qint) && (sometimes o1[t]:qint = { [3,4) }:qint).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf '(sometimes o1[t]:qint = { [1,2) }:qint) && (sometimes o1[t]:qint = { [3,4) }:qint).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"has no table the program can carry.*SOLVING"
 	REQUIRES hostfs qint ltlsynt)
 
 # `tau gen --machine` writes the table main, not the solving one,
 add_raw_repl_test(compile_verb-machine_gen_table
-	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && ! grep -q program::run_spec \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
 	"TABLE" REQUIRES hostfs bv ltlsynt)
 # a spec outside the bit fragment follows `run`, with the reason,
 add_raw_repl_test(compile_verb-machine_falls_back
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = i1[t]:bv[2])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = i1[t]:bv[2])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"has no bit machine to play.*takes bv\\[1\\] streams only.*SOLVING"
 	REQUIRES hostfs bv ltlsynt)
 # a machine above compile-max-table-edges also follows `run`,
 add_raw_repl_test(compile_verb-machine_above_table_edges
-	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"more edges than compile-max-table-edges \\(value=[0-9]+\\).*SOLVING"
 	ENV TAU_COMPILE_MAX_TABLE_EDGES=1 REQUIRES hostfs bv ltlsynt)
 # and an unrealizable spec gets no program.

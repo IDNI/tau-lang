@@ -111,11 +111,11 @@ add_raw_repl_test(gen_verb-undefined_predicate_refused
 	"d=$(mktemp -d) && printf 'G (i1[t]:bv[1] = 1 -> F q(o1[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
 	"unresolved function or predicate symbol: no definition applies to it \\(value=q\\("
 	FAIL_REGEX "exit=0|main.cpp|generated:|skeleton" REQUIRES hostfs)
-# The SDK an artifact links decides whether its main.cpp extern-declares the
-# artifact pack, so the guard is in the emitted text.
-add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted
-	"d=$(mktemp -d) && ${TAU_RUN} gen \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" -o \"$d/g\" > /dev/null && grep -A2 '^#ifdef TAU_CODEGEN_ARTIFACT_PREINST' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
-	"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n#include \"artifact_pack_extern.h\"\n#endif"
+# A generated program is data for the library: were a header of the engine
+# included, the C++ compiler would compile the engine again for each program.
+add_raw_repl_test(gen_verb-program_includes_no_engine
+	"d=$(mktemp -d) && ${TAU_RUN} gen \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" -o \"$d/g\" > /dev/null && echo includes: $(grep '#include' \"$d/g/main.cpp\") end; r=$?; rm -rf \"$d\"; exit $r"
+	"includes: #include \"program_main.h\" end"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 
 # a table-playing artifact keeps an output's file binding (here and below the

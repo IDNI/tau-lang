@@ -401,19 +401,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		e.witness_template_negated = { true };
 		e.witness_template_is_counter = { true, false };
 		d.edges[0].push_back(e);
+		d.atoms = { { "p0", "make_p0()" }, { "p1", "make_p1()" } };
 		std::ostringstream os;
 		compile_detail::emit_main(d, os);
 		const std::string s = os.str();
-		CHECK(has(s, "ba_types_detail::make_syntactic_type_tree"
-			"<node_t>(\"probe_type\")"));
-		CHECK(has(s, "ba_types<node_t>::id(tt) != 7"));
-		CHECK(has(s, "vector<int_t> step_guard_ks{2, 5};"));
-		CHECK(has(s, "strat.num_inputs = 2;"));
-		CHECK(has(s, "strat.edges[0].push_back({{1}, 0});"));
-		CHECK(!has(s, "strat.edges[1]"));
-		CHECK(has(s, "templates[0].push_back({tree<node_t>::build_wff_neg("
-			"atoms.at(\"p0\")), atoms.at(\"p1\")});"));
-		CHECK(has(s, "template_is_counter[0].push_back({true, false});"));
+		CHECK(has(s, "{ program::ba_type::syntactic, \"probe_type\", -1, 7 }"));
+		CHECK(has(s, "step_guards[] = {\n\t2,\n\t5,\n};"));
+		CHECK(has(s, "t.atom(\"p0\", make_p0());\n\tt.atom(\"p1\", make_p1());"));
+		// from 0 to 0, the guards 1 and free, no value, the negation of
+		// atom 0 at the counter's step and atom 1
+		CHECK(has(s, "edges[] = {\n\t0, 0,  1, 0,  0,  2, 3, 4,\n};"));
 	}
 
 	// A witness goes to the output its edge names, also when two outputs
@@ -429,8 +426,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		d.edges[0].push_back(e);
 		std::ostringstream os;
 		compile_detail::emit_main(d, os);
-		CHECK(has(os.str(), "edge_witnesses[0].push_back("
-			"{{\"o.a\", make_a()}, {\"o_a\", make_b()}});"));
+		const std::string s = os.str();
+		CHECK(has(s, "t.value(\"o.a\", make_a());\n"
+			"\tt.value(\"o_a\", make_b());"));
+		CHECK(has(s, "edges[] = {\n\t0, 0,   2, 0, 1,  0,\n};"));
 	}
 
 	// ── (a) build_program_desc_prop + emit_program ──────────────────────────
@@ -588,7 +587,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(d->history.size() == data->view->history.size());
 		std::ostringstream os;
 		compile_detail::emit_main(*d, os);
-		CHECK(has(os.str(), "table_step_provider<node_t>::from_start"));
+		CHECK(has(os.str(), "t.from_start = true;"));
 	}
 
 	// ── a strategy whose atoms read earlier outputs ───────────────────────
@@ -613,7 +612,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			CHECK(d->data_game);
 			std::ostringstream os;
 			compile_detail::emit_main(*d, os);
-			CHECK(has(os.str(), "table_step_provider<node_t>::from_start"));
+			CHECK(has(os.str(), "t.from_start = true;"));
 			// the standalone class has no values before step 0
 			std::ostringstream cls;
 			CHECK_FALSE(emit_program(*d, cls).has_value());
@@ -675,7 +674,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
 			"|| i1[t]:bv[1] = 1)))", "dg_no_view");
 		data_game_mealy_max_states = saved;
-		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK(has(m, "t.from_start = true;"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
@@ -687,7 +686,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))",
 			"safety_pipeline");
 		CHECK(has(m, "api<node_t>::get_interpreter"));
-		CHECK_FALSE(has(m, "codegen::strategy strat;"));
+		CHECK_FALSE(has(m, "program::run_table("));
 	}
 
 	TEST_CASE("compile_spec: the data game's Mealy view is carried as a table") {
@@ -695,7 +694,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) "
 			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
 			"|| i1[t]:bv[1] = 1)))", "dg_view");
-		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK(has(m, "t.from_start = true;"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
@@ -706,7 +705,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"(always (i1[t]:bv[8] > {100}:bv[8] -> o1[t]:bv[8] = {7}:bv[8])) "
 			"&& (sometimes (i1[t]:bv[8] > {100}:bv[8] "
 			"|| o1[t]:bv[8] = {200}:bv[8]))", "dg_view_bits");
-		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK(has(m, "t.from_start = true;"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
@@ -717,7 +716,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"((i1[t]:qlt <= i1[t+1]:qlt && i1[t]:qlt > o1[t]:qlt)) "
 			"U ((o1[t+1]:qlt != i1[t+1]:qlt && o1[t]:qlt != i1[t]:qlt))",
 			"dg_view_order");
-		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK(has(m, "t.from_start = true;"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
@@ -728,7 +727,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		const std::string m = emitted_main(
 			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau))) "
 			"&& (F ([t > 0] && o2[t-1]:tau = 0))", "warm_up_lookback");
-		REQUIRE(has(m, "table_step_provider<node_t>::from_start"));
+		REQUIRE(has(m, "t.from_start = true;"));
 		CHECK(has(m, "std::move(provider), 2, "));
 	}
 
@@ -737,10 +736,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	TEST_CASE("compile_spec: a table opens the Boolean carrier of its strategy") {
 		const std::string m = emitted_main(
 			"G (F (o1[t]:sbf = 1)) && G (F (o1[t]:sbf = 0))", "sbf_flags");
-		REQUIRE(has(m, "codegen::strategy strat;"));
-		CHECK(has(m, "bool_carrier_scope<node_t> carrier((size_t)"
+		REQUIRE(has(m, "program::run_table("));
+		CHECK(has(m, "t.bool_carrier = "
 			+ std::to_string(get_ba_type_id<node_t>(sbf_type<node_t>()))
-			+ ");"));
+			+ ";"));
 	}
 
 	// A tuple-typed stream is one stream of tuples, as in run: the layout
@@ -751,11 +750,14 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"o:Point := out console. (sometimes ([t > 0] && o[t].a = i[t-1].a)) "
 			"&& (sometimes ([t > 0] && (i[t-1].b = i[t].b || i[t-1].b = 1)))",
 			"tuple_streams");
-		REQUIRE(has(m, "codegen::strategy strat;"));
-		CHECK(has(m, "l.root_name_sid = dict(\"i\");"));
-		CHECK(has(m, "l.root_name_sid = dict(\"o\");"));
-		CHECK(has(m, "build_canonized_io_var<node_t>(\"o.b\")"));
-		CHECK_FALSE(has(m, "ctx.add_output_console(\"o.b\""));
+		REQUIRE(has(m, "program::run_table("));
+		const std::string bit = std::to_string(get_ba_type_id<node_t>(
+			bv_type<node_t>(1)));
+		CHECK(has(m, "{ \"i\", \"Point\", true, nullptr, "));
+		CHECK(has(m, "{ \"o\", \"Point\", false, nullptr, "));
+		CHECK(has(m, ", \"o.b\", " + bit + " }"));
+		CHECK(has(m, "{ \"o.a\", " + bit + ", nullptr }"));
+		CHECK_FALSE(has(m, "{ \"o.b\", " + bit + ", nullptr }"));
 	}
 
 	// An output atom that also reads its own last value has no constant
@@ -781,7 +783,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		auto w = pack_codegen_witness<node_t>(
 			tau::get(fv[0]).get_ba_type(), fv[0], atom);
 		REQUIRE(w.has_value());
-		CHECK(has(*w, "make_bitvector_value(8, \"0\", 10)"));
+		CHECK(constant_text(*w) == "0");
 	}
 
 	// ── (b') untyped io var reaching codegen is a hard error ─────────────
@@ -1473,7 +1475,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// ── (h) program_desc::atoms (atom_desc) emission ──────────────────────
 
 	// ground_expr reconstructs a single-variable equality atom via build_bf_eq
-	// and the literal's own codegen_constant_expr rendering (qlt_rational(1LL, 2LL),
+	// and the literal's own codegen_constant_text rendering (qlt_rational(1LL, 2LL),
 	// not a re-parsed string).
 	TEST_CASE("build_program_desc: atom_desc captures a ground-equality atom "
 	          "over a real BA type" * doctest::skip(!ltlsynt_available())) {
@@ -1483,9 +1485,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
 		CHECK(d->atoms[0].prop == sol->atoms[0].second);
-		CHECK(has(d->atoms[0].ground_expr, "build_bf_eq<"));
-		CHECK(has(d->atoms[0].ground_expr, "build_out_var_at_t<"));
-		CHECK(has(d->atoms[0].ground_expr, "qlt_rational(1LL, 2LL)"));
+		CHECK(has(d->atoms[0].ground_expr, "build_bf_eq("));
+		CHECK(has(d->atoms[0].ground_expr, "build_out_var_at_t("));
+		CHECK(has(d->atoms[0].ground_expr, constant_call("qlt", -1, "1/2")));
 
 		std::ostringstream os;
 		emit_program(*d, os);
@@ -1519,10 +1521,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
 		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_bf_eq<"));
-		CHECK(has(e, "build_out_var_at_t_minus<"));
+		CHECK(has(e, "build_bf_eq("));
+		CHECK(has(e, "build_out_var_at_t_minus("));
 		CHECK(has(e, "\"o1\""));
-		CHECK(has(e, "build_out_var_at_t<"));
+		CHECK(has(e, "build_out_var_at_t("));
 		CHECK(has(e, "\"o2\""));
 		size_t tmpl_fields = 0;
 		for (auto& f : d->outputs)
@@ -1546,8 +1548,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
 		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_bf_neg<"));
-		CHECK(has(e, "build_out_var_at_t<"));
+		CHECK(has(e, "build_bf_neg("));
+		CHECK(has(e, "build_out_var_at_t("));
 		CHECK(has(e, "\"o1\""));
 		CHECK(has(e, "\"o2\""));
 	}
@@ -1569,9 +1571,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
 		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_out_var_at_t<"));
+		CHECK(has(e, "build_out_var_at_t("));
 		CHECK(has(e, "\"o\""));
-		CHECK(has(e, "make_bitvector_value(8, \"5\", 10)"));
+		CHECK(has(e, constant_call("bv", 8, "5")));
 	}
 
 	// Owner-without-capability refusal: qint's output classifies as a
@@ -1580,7 +1582,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// silently-dropped atom. Goes through build_atom_term_expr's non-carrier
 	// refusal, naming qint, not the carrier's is_one/is_zero marker.
 	TEST_CASE("build_program_desc: a data atom over a BA without "
-	          "codegen_constant_expr is a hard emission error") {
+	          "codegen_constant_text is a hard emission error") {
 		tref fm = parse_wff_or_fail("o1[t]:qint = {[0, 1)}:qint");
 		REQUIRE(fm != nullptr);
 		auto r = solve_ltl_aba<node_t>(fm);
@@ -1596,7 +1598,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			if (n.tag != code::unsupported_operation) continue;
 			if (d.report().str(n.key) ==
 				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
+				"codegen_constant_text; atom emission does not support "
 				"this shape")
 				found_summary = true;
 			if (auto tn = node_attr_text(d.report(), n, tau_lang::label::type_name)) {
@@ -1612,10 +1614,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// bf_t/bf_f marker on construction once is_one()/is_zero(), so get_raw
 	// bypasses that fold to hand build_program_desc a standing ba_constant.
 	// tau is not the pack's bool carrier and declares no
-	// codegen_constant_expr, so this must be refused outright, never
+	// codegen_constant_text, so this must be refused outright, never
 	// falling back to the carrier's bf_t/bf_f marker.
 	TEST_CASE("build_program_desc: a tau-typed ba_constant declining "
-	          "codegen_constant_expr is refused, not emitted as a marker") {
+	          "codegen_constant_text is refused, not emitted as a marker") {
 		size_t tau_tid = ba_types<node_t>::id(tau_type<node_t>());
 		tref io = build_in_var_at_t<node_t>(
 			build_var_name<node_t>("i1"), tau_tid, "t");
@@ -1646,7 +1648,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			if (n.tag != code::unsupported_operation) continue;
 			if (d.report().str(n.key) ==
 				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
+				"codegen_constant_text; atom emission does not support "
 				"this shape")
 				found_summary = true;
 			if (auto tn = node_attr_text(d.report(), n, tau_lang::label::type_name)) {
@@ -1660,7 +1662,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	// Same hand-built shape, over the pack's actual bool carrier (bv[1]):
 	// the non-carrier gate above must not catch this one. bv answers
-	// codegen_constant_expr for every value it owns, so this reaches the
+	// codegen_constant_text for every value it owns, so this reaches the
 	// success path, not the is_one/is_zero marker fallback.
 	TEST_CASE("build_program_desc: a bool-carrier ba_constant still emits, "
 	          "not refused by the non-carrier gate") {
@@ -1688,7 +1690,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		auto d = build_program_desc<node_t>(sol, "carrier_const_ok");
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
-		CHECK(has(d->atoms[0].ground_expr, "make_bitvector_value(1, \"1\", 10)"));
+		CHECK(has(d->atoms[0].ground_expr, constant_call("bv", 1, "1")));
 	}
 
 	// The same input, over an automaton that carries no AP for it: its
@@ -1743,9 +1745,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			[](auto& a) { return has(a.ground_expr, "\"i1\""); });
 		REQUIRE(it != d->atoms.end());
 		const std::string& e = it->ground_expr;
-		CHECK((has(e, "build_bf_eq<") || has(e, "build_bf_neq<")));
-		CHECK(has(e, "build_in_var_at_t<"));
-		CHECK((has(e, "build_bf_t_type<") || has(e, "build_bf_f_type<")));
+		CHECK((has(e, "build_bf_eq(") || has(e, "build_bf_neq(")));
+		CHECK(has(e, "build_in_var_at_t("));
+		CHECK((has(e, "build_bf_t_type(") || has(e, "build_bf_f_type(")));
 	}
 
 	// build_program_desc's own precondition, not classify_output_field's
@@ -1945,11 +1947,12 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		std::ostringstream os;
 		compile_detail::emit_main(*d, os);
 		std::string s = os.str();
-		CHECK(has(s, "ctx.add_input_file(\"i1\", "));
-		CHECK(has(s, "\"" + stream_file + "\")"));
-		CHECK(has(s, "ctx.add_output_console(\"o1\", "));
-		CHECK_FALSE(has(s, "add_input_console(\"i1\""));
-		CHECK_FALSE(has(s, "add_output_file(\"o1\""));
+		CHECK(has(s, "{ \"i1\", "
+			+ std::to_string(d->input_streams[0].ba_type)
+			+ ", \"" + stream_file + "\" }"));
+		CHECK(has(s, "{ \"o1\", "
+			+ std::to_string(d->output_streams[0].ba_type)
+			+ ", nullptr }"));
 	}
 
 	// No stream_ctx given (build_program_desc's default): every stream stays

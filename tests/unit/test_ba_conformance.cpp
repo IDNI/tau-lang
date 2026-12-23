@@ -109,6 +109,28 @@ void check_literals_and_predicates() {
 	CHECK(sz.str().size() > 0);
 }
 
+// A constant a generated program holds as text is the same constant there.
+template <typename BA>
+void check_codegen_constants() {
+	if constexpr (ba_has_codegen_constant<node_t, BA>) {
+		using desc = ba_descriptor<BA, node_t>;
+		tref type = desc::type_tree();
+		for (const std::string& src
+			: { desc::literal_one(type), desc::literal_zero(type) })
+		{
+			CAPTURE(src);
+			auto x = parsed_literal<BA>(src, type);
+			REQUIRE(x.has_value());
+			auto text = desc::codegen_constant_text(x.value());
+			REQUIRE(text.has_value());
+			REQUIRE(text.value().has_value());
+			auto read = desc::codegen_constant(type, *text.value());
+			REQUIRE(read.has_value());
+			CHECK(*read == x.value());
+		}
+	}
+}
+
 // The laws below compare values, and comparison is where an algebra backed by
 // an external oracle leaves the process -- so an algebra declaring uses_oracle
 // sits them out.
@@ -503,6 +525,7 @@ void check_ba() {
 		check_literals_and_predicates<BA>();
 		check_classification<BA>();
 		check_constant_builders<BA>();
+		check_codegen_constants<BA>();
 		check_modular_bits<BA>();
 		check_domain_elements<BA>();
 		check_rendering<BA>();

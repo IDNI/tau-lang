@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// codegen_witness contract: bv's witness is a self-contained tref expression
-// built from the real bv constant, never a bool flag (the value would be lost).
+// codegen_witness contract: bv's witness is the constant itself, never a bool
+// flag (the value would be lost).
 
 #include "test_init.h"
 #include "test_codegen_helpers.h"
@@ -9,6 +9,7 @@
 #include "ltl_aba.h"
 #include "tau_compile.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -28,16 +29,6 @@ const std::filesystem::path& suite_scratch_dir() {
 	return dir;
 }
 
-// Whether the witness expression @p w builds an 8-bit value among @p values.
-bool has_witness_value(const std::string& w,
-	const std::vector<const char*>& values)
-{
-	for (const char* v : values)
-		if (has(w, std::string("make_bitvector_value(8, \"") + v + "\", 10)"))
-			return true;
-	return false;
-}
-
 // Sets bv_widening for the enclosing scope and restores it on exit.
 struct bv_widening_scope {
 	bool prev;
@@ -49,22 +40,29 @@ struct bv_widening_scope {
 
 TEST_SUITE("bv_codegen") {
 
-	TEST_CASE("codegen_constant_expr: a constant spells its value at the width of its type") {
-		tref cst = tree<node_t>::get_ba_constant(
-			typename tree<node_t>::constant(make_bitvector_value(8, 5)),
-			bv_type<node_t>(8));
-		auto e = bv_codegen_constant_expr<node_t>(cst);
-		REQUIRE(e.has_value());
-		REQUIRE(e.value().has_value());
-		CHECK(has(*e.value(), "make_bitvector_value(8, \"5\""));
+	TEST_CASE("codegen_constant_text: a constant is its bits, in every family") {
+		for (const char* family : { "bv", "int" }) {
+			CAPTURE(family);
+			tref type = pack_type_tree<node_t>(family, 8);
+			REQUIRE(type != nullptr);
+			CHECK(constant_text(tree<node_t>::get_ba_constant(
+				typename tree<node_t>::constant(
+					make_bitvector_value(8, 251)), type)) == "251");
+		}
+	}
+
+	TEST_CASE("codegen_constant: a text that is no number is refused") {
+		for (const char* text : { "", "x", "-1", "1 2" }) {
+			CAPTURE(text);
+			CHECK_FALSE(bv_codegen_constant<node_t>(
+				bv_type<node_t>(8), text).has_value());
+		}
 	}
 
 	// The width comes from the type, and sbf's type has none.
-	TEST_CASE("codegen_constant_expr: a type without a width is an error") {
-		tref cst = tree<node_t>::get_ba_constant(
-			typename tree<node_t>::constant(make_bitvector_value(8, 5)),
-			sbf_type<node_t>());
-		CHECK(bv_codegen_constant_expr<node_t>(cst).has_error());
+	TEST_CASE("codegen_constant: a type without a width is refused") {
+		CHECK_FALSE(bv_codegen_constant<node_t>(
+			sbf_type<node_t>(), "5").has_value());
 	}
 
 	TEST_CASE("G(o1:bv[8] = 1): emits tref o1 with a bv factory expression, not a bool flag"
@@ -80,9 +78,7 @@ TEST_SUITE("bv_codegen") {
 		CHECK(has(s, "tref o1"));
 		CHECK_FALSE(has(s, "bool p0"));
 		CHECK_FALSE(has(s, "bool o1"));
-		CHECK(has(s, "make_bitvector_value"));
-		CHECK(has(s, "ba_constants<"));
-		CHECK(has(s, "ba_descriptor<"));
+		CHECK(has(s, constant_call("bv", 8, "1")));
 		CHECK(has(s, "o.o1 ="));
 	}
 
@@ -97,7 +93,7 @@ TEST_SUITE("bv_codegen") {
 		emit_program(*d, os);
 		std::string s = os.str();
 		CHECK(has(s, "tref o1"));
-		CHECK(has(s, "make_bitvector_value(8, \"1\""));
+		CHECK(has(s, constant_call("bv", 8, "1")));
 	}
 
 	// The constant of `o1 op c = d` is no witness of o1: the witness is the
@@ -116,8 +112,10 @@ TEST_SUITE("bv_codegen") {
 			REQUIRE(fv.size() == 1);
 			auto w = bv_codegen_witness<node_t>(fv[0], atom);
 			REQUIRE(w.has_value());
-			CAPTURE(*w);
-			CHECK(has_witness_value(*w, values));
+			const std::string text = constant_text(*w);
+			CAPTURE(text);
+			CHECK(std::ranges::any_of(values, [&](const char* v) {
+				return text == v; }));
 		}
 	}
 
@@ -132,8 +130,8 @@ TEST_SUITE("bv_codegen") {
 		REQUIRE(fv.size() == 1);
 		auto w = bv_codegen_witness<node_t>(fv[0], fm);
 		REQUIRE(w.has_value());
-		CAPTURE(*w);
-		CHECK(has(*w, "make_bitvector_value(8, \""));
+		// no value of eight bits is 101 to 155 and more than 155
+		CHECK(std::stoi(constant_text(*w)) > 155);
 	}
 
 	// The emitted program writes the solution of the edge's atom.
@@ -147,7 +145,7 @@ TEST_SUITE("bv_codegen") {
 		emit_program(*d, os);
 		std::string s = os.str();
 		CAPTURE(s);
-		CHECK(has(s, "make_bitvector_value(8, \"4\""));
+		CHECK(has(s, constant_call("bv", 8, "4")));
 	}
 
 	TEST_CASE("G(o1:bv[8] = 1): compile_spec builds and runs, printed witness matches the interpreter") {

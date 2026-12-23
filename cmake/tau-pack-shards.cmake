@@ -1,8 +1,8 @@
 # The layered build of the pack's template instantiations (-DTAU_PACK_SHARDS=N;
 # by default 16 where the list below fits the build, else 0).
 #
-# Without it (N = 0), src/instantiate_pack.cpp and
-# src/instantiate_artifact_pack.cpp instantiate the pack's classes, and with
+# Without it (N = 0), src/instantiate_pack.cpp and src/program_main.cpp
+# instantiate the pack's classes, and with
 # them the whole closure of function templates below (tree, normalizer,
 # satisfiability, solver, ...), each in one translation unit. The CLI's
 # main.cpp and every shard of TAU_test_pack instantiate that same closure
@@ -16,7 +16,7 @@
 # monolithic object, each declaring the others' entries extern
 # (src/instantiate_pack_shard.h). main.cpp, the test pack and the test suites
 # declare all of them extern (src/pack_extern.h). The shards replace
-# instantiate_pack.cpp and instantiate_artifact_pack.cpp in libTAU.
+# instantiate_pack.cpp in libTAU.
 #
 # The list holds the spellings one compiler gives one pack, so the layered
 # build needs clang on 64-bit Linux, an optimized build type, in which alone it

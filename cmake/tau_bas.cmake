@@ -416,17 +416,6 @@ function(tau_generate_pack_header)
 	endif()
 	set(TAU_PACK_HAS_TAU_CPP "${TAU_PACK_HAS_TAU_CPP}" PARENT_SCOPE)
 
-	# libTAU.a pre-instantiates the artifact pack only when TAU_ARTIFACT_PREINST
-	# is on; an SDK built without it emits today's artifact.
-	if(TAU_ARTIFACT_PREINST)
-		set(TAU_CODEGEN_ARTIFACT_PREINST_DEFINE
-			"#define TAU_CODEGEN_ARTIFACT_PREINST 1")
-	else()
-		set(TAU_CODEGEN_ARTIFACT_PREINST_DEFINE "")
-	endif()
-	set(TAU_CODEGEN_ARTIFACT_PREINST_DEFINE
-		"${TAU_CODEGEN_ARTIFACT_PREINST_DEFINE}" PARENT_SCOPE)
-
 	# The carrier order reaches the fold as one macro rather than through
 	# tau_pack.h: ba_pack_traits.h cannot include the generated header, which
 	# includes tau_tree.h and so the traits themselves.

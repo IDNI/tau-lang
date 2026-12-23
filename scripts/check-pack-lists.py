@@ -149,7 +149,7 @@ class Index:
             if f in seen: continue
             seen.add(f)
             b = os.path.basename(f)
-            if b.startswith(("instantiate_", "extern_template_", "pack_extern", "artifact_pack_extern")):
+            if b.startswith(("instantiate_", "extern_template_", "pack_extern")):
                 continue
             self._scan(f, root)
 
@@ -241,7 +241,7 @@ def check_mirror(root):
     core = os.path.join(root, "src/pack_core.def")
     if os.path.exists(core):
         used = set(re.findall(r"^\s*(TAU_PACK_\w+)\s*\(", strip_comments(read(core)), re.M))
-        for f in ("src/extern_template_test_pack.h", "src/instantiate_pack.cpp", "src/artifact_pack_extern.h"):
+        for f in ("src/extern_template_test_pack.h", "src/instantiate_pack.cpp", "src/program_main.cpp"):
             p = os.path.join(root, f)
             if not os.path.exists(p): continue
             t = read(p)

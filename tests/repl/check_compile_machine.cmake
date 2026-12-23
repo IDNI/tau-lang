@@ -50,8 +50,7 @@ if(NOT _rc STREQUAL "0" OR NOT EXISTS "${_exe}")
 	message(FATAL_ERROR "compile failed")
 endif()
 file(READ "${TMP}/spec.tau.build/main.cpp" _main)
-if(NOT _main MATCHES "table_step_provider<node_t>>\\(" OR _main MATCHES
-		"get_interpreter")
+if(NOT _main MATCHES "program::run_table\\(")
 	message(FATAL_ERROR "FAIL: the program is not the table of the machine")
 endif()
 

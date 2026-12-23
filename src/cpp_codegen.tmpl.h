@@ -29,6 +29,7 @@
 
 #include "dict.h"
 #include "io_context.h"
+#include "utility/escapes.h"
 
 namespace idni::tau_lang {
 
@@ -419,6 +420,51 @@ result<std::vector<ba_type_entry>> snapshot_ba_type_registry() {
 	return r.with_assert_check_value(std::move(table));
 }
 
+// The start of a call of the builder @p fn of program_main.h.
+inline std::string program_call(const std::string& fn) {
+	return "::idni::tau_lang::program::" + fn + "(";
+}
+
+// The constant that program::constant(@p family, @p param, @p text) builds;
+// nullptr when the pack has no such type or its owner did not write @p text.
+template <NodeType node>
+tref read_codegen_constant(const std::string& family, int param,
+	const std::string& text)
+{
+	tref type = param < 0 ? pack_type_tree<node>(family)
+		: pack_type_tree<node>(family, static_cast<unsigned short>(param));
+	if (!type) return nullptr;
+	auto c = pack_codegen_constant<node>(type, text);
+	if (!c) return nullptr;
+	return build_bf_ba_constant<node>(*c, get_ba_type_id<node>(type));
+}
+
+// The trimmed constant @p cst as a C++ expression of type tref; nullopt when
+// its owner writes no text for it. The program reads the text with the same
+// function as the check here, so a text that says another constant is an
+// error of the generator and never a wrong value of the program.
+template <NodeType node>
+result<std::optional<std::string>> build_constant_expr(tref cst) {
+	using tau = tree<node>;
+	result<std::optional<std::string>> r;
+	const auto& t = tau::get(cst);
+	TAU_TRY(std::optional<std::string> text,
+		pack_codegen_constant_text<node>(t.get_ba_constant()));
+	if (!text) return r.with_value(std::nullopt);
+	TAU_TRY(tref type, t.get_ba_type_tree());
+	auto family = pack_type_family_param<node>(type);
+	if (!family) return r.with_value(std::nullopt);
+	const int param = family->second ? *family->second : -1;
+	tref read = read_codegen_constant<node>(family->first, param, *text);
+	if (!read || tau::trim(read) != cst)
+		return r.with_error(code::internal_error,
+			"the text of a constant in a generated program does not "
+			"read back as the constant", {{label::value, *text}});
+	return r.with_value(program_call("constant") + "\"" + family->first
+		+ "\", " + std::to_string(param) + ", \""
+		+ idni::escapes::encode(*text, idni::escapes::c_like) + "\")");
+}
+
 // Reconstruct one ABA-comparison operand (a ground BA constant, a bare bf_t/
 // bf_f literal, a plain variable reference, or a bf complement or binary bf
 // operator over such operands) as a self-contained C++ expression of type
@@ -435,34 +481,32 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 	if (tau::get(trimmed).is_ba_constant()) {
 		size_t bt = tau::get(trimmed).get_ba_type();
 		TAU_TRY(std::optional<std::string> e,
-			pack_codegen_constant_expr<node>(bt, trimmed));
+			build_constant_expr<node>(trimmed));
 		if (e) return r.with_value(*e);
 		// is_one/is_zero are mandatory descriptor members (unlike
-		// codegen_constant_expr), so a carrier-typed constant that is
-		// trivially one or zero has a BA-agnostic C++ spelling -- a truth
-		// bit rendered as a marker -- even when the carrier spells nothing
-		// else. Any other BA type's constant must be rebuilt for real: a
+		// codegen_constant_text), so a carrier-typed constant that is
+		// trivially one or zero is a truth bit rendered as a marker, even
+		// when the carrier writes nothing else. Any other BA type's
+		// constant must be rebuilt for real: a
 		// marker there would misrepresent it, so its owner declining
-		// codegen_constant_expr is a hard error, not a fallback.
+		// codegen_constant_text is a hard error, not a fallback.
 		if (bt == ba_types<node>::id(bool_carrier_type<node>())) {
 			const auto& cst = tau::get(trimmed).get_ba_constant();
 			TAU_TRY(auto one, node::ba::is_one(cst));
 			if (one) return r.with_value(
-				"::idni::tau_lang::build_bf_t_type<"
-				"::idni::tau_lang::tau_pack::node_t>(" + std::to_string(bt) + ")");
+				program_call("build_bf_t_type") + std::to_string(bt) + ")");
 			TAU_TRY(auto zero, node::ba::is_zero(cst));
 			if (zero) return r.with_value(
-				"::idni::tau_lang::build_bf_f_type<"
-				"::idni::tau_lang::tau_pack::node_t>(" + std::to_string(bt) + ")");
+				program_call("build_bf_f_type") + std::to_string(bt) + ")");
 			return r.with_error(code::unsupported_operation,
-				"atom constant's owning BA declined codegen_constant_expr "
+				"atom constant's owning BA declined codegen_constant_text "
 				"for a feasible edge");
 		}
 		{
 			TAU_TRY(std::string bt_name, ba_types<node>::name(bt));
 			return r.with_error(code::unsupported_operation,
 				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
+				"codegen_constant_text; atom emission does not support "
 				"this shape",
 				{{label::type_name, bt_name}});
 		}
@@ -476,8 +520,7 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 			"support this shape");
 		const char* fn = tau::get(trimmed).is(tau::bf_t)
 			? "build_bf_t_type" : "build_bf_f_type";
-		return r.with_value(std::string("::idni::tau_lang::") + fn
-			+ "<::idni::tau_lang::tau_pack::node_t>(" + std::to_string(bt) + ")");
+		return r.with_value(program_call(fn) + std::to_string(bt) + ")");
 	}
 	// A BA-level complement over an otherwise-plain operand (e.g. the tau BA's
 	// own `x'`) is not itself a ground constant or a variable reference, but
@@ -487,15 +530,13 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 	if (tau::get(trimmed).is(tau::bf_neg)) {
 		tref inner = tau::get(trimmed).child(0);
 		TAU_TRY(auto inner_expr, build_atom_term_expr<node>(inner, sibling_type));
-		return r.with_value("::idni::tau_lang::build_bf_neg<::idni::tau_lang::tau_pack::"
-			"node_t>(" + inner_expr + ")");
+		return r.with_value(program_call("build_bf_neg") + inner_expr + ")");
 	}
 	// A cast is rebuilt at its type; its operand has a type of its own.
 	if (tau::get(trimmed).is(tau::bf_cast)) {
 		TAU_TRY(auto operand_expr, build_atom_term_expr<node>(
 			tau::get(trimmed).first(), 0));
-		return r.with_value("::idni::tau_lang::build_bf_cast<"
-			"::idni::tau_lang::tau_pack::node_t>(" + operand_expr + ", "
+		return r.with_value(program_call("build_bf_cast") + operand_expr + ", "
 			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
 	}
 	// A floating-point operation is rebuilt with its data, which say all its
@@ -506,8 +547,7 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 			TAU_TRY(auto operand_expr, build_atom_term_expr<node>(c, 0));
 			operands += (operands.empty() ? "" : ", ") + operand_expr;
 		}
-		return r.with_value("::idni::tau_lang::build_bf_float_op<"
-			"::idni::tau_lang::tau_pack::node_t>("
+		return r.with_value(program_call("build_bf_float_op")
 			+ std::to_string(uint64_t{ tau::get(trimmed).value.data })
 			+ "ull, { " + operands + " }, "
 			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
@@ -536,8 +576,7 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 			tref rhs = tau::get(trimmed).second();
 			TAU_TRY(auto lhs_expr, build_atom_term_expr<node>(lhs, sibling_type));
 			TAU_TRY(auto rhs_expr, build_atom_term_expr<node>(rhs, sibling_type));
-			return r.with_value(std::string("::idni::tau_lang::") + fn
-				+ "<::idni::tau_lang::tau_pack::node_t>("
+			return r.with_value(program_call(fn)
 				+ lhs_expr + ", " + rhs_expr + ")");
 		}
 	}
@@ -550,23 +589,16 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 	size_t dir = io_var_direction<node>(io_node);
 	size_t type_id = tau::get(trimmed).get_ba_type();
 	const std::string& name = get_var_name<node>(trimmed);
-	const char* fn = dir == 1 ? "build_in_var" : "build_out_var";
+	const std::string fn = dir == 1 ? "build_in_var" : "build_out_var";
 	std::ostringstream ss;
-	ss << "::idni::tau_lang::" << fn;
-	if (is_io_initial<node>(trimmed)) {
-		ss << "_at_n<::idni::tau_lang::tau_pack::node_t>(\"" << name
-		   << "\", " << get_io_time_point<node>(trimmed) << ", "
+	if (is_io_initial<node>(trimmed))
+		ss << program_call(fn + "_at_n") << "\"" << name << "\", "
+		   << get_io_time_point<node>(trimmed) << ", " << type_id << ")";
+	else if (is_io_shift<node>(trimmed))
+		ss << program_call(fn + "_at_t_minus") << "\"" << name << "\", "
+		   << get_io_shift<node>(trimmed) << ", " << type_id << ")";
+	else ss << program_call(fn + "_at_t") << "\"" << name << "\", "
 		   << type_id << ")";
-	} else if (is_io_shift<node>(trimmed)) {
-		ss << "_at_t_minus<::idni::tau_lang::tau_pack::node_t>(\"" << name
-		   << "\", " << get_io_shift<node>(trimmed) << ", " << type_id
-		   << ", \"t\")";
-	} else {
-		ss << "_at_t<::idni::tau_lang::tau_pack::node_t>("
-		      "::idni::tau_lang::build_var_name<"
-		      "::idni::tau_lang::tau_pack::node_t>(\"" << name << "\"), "
-		   << type_id << ", \"t\")";
-	}
 	return r.with_value(ss.str());
 }
 
@@ -584,22 +616,14 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 			"support this shape");
 	auto nt = t[0].value.nt;
 	// a data subformula: its Boolean structure over the comparisons
-	auto node_t = [](const char* f) {
-		return std::string("::idni::tau_lang::") + f
-			+ "<::idni::tau_lang::tau_pack::node_t>(";
-	};
 	switch (nt) {
-	case tau::wff_t:
-		return r.with_value("::idni::tau_lang::tree<"
-			"::idni::tau_lang::tau_pack::node_t>::_T()");
-	case tau::wff_f:
-		return r.with_value("::idni::tau_lang::tree<"
-			"::idni::tau_lang::tau_pack::node_t>::_F()");
+	case tau::wff_t: return r.with_value(program_call("build_true") + ")");
+	case tau::wff_f: return r.with_value(program_call("build_false") + ")");
 	case tau::wff_parenthesis:
 		return build_atom_ground_expr<node>(t[0].first());
 	case tau::wff_neg: {
 		TAU_TRY(auto x, build_atom_ground_expr<node>(t[0].first()));
-		return r.with_value(node_t("build_wff_neg") + x + ")");
+		return r.with_value(program_call("build_wff_neg") + x + ")");
 	}
 	case tau::wff_and:
 	case tau::wff_or: {
@@ -607,7 +631,7 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 		TAU_TRY(auto acc, build_atom_ground_expr<node>(t[0].child(0)));
 		for (size_t i = 1; i < t[0].children_size(); ++i) {
 			TAU_TRY(auto x, build_atom_ground_expr<node>(t[0].child(i)));
-			acc = node_t(f) + acc + ", " + x + ")";
+			acc = program_call(f) + acc + ", " + x + ")";
 		}
 		return r.with_value(acc);
 	}
@@ -618,7 +642,7 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 			right ? t[0].second() : t[0].first()));
 		TAU_TRY(auto b, build_atom_ground_expr<node>(
 			right ? t[0].first() : t[0].second()));
-		return r.with_value(node_t("build_wff_or") + node_t("build_wff_neg")
+		return r.with_value(program_call("build_wff_or") + program_call("build_wff_neg")
 			+ a + "), " + b + ")");
 	}
 	default: break;
@@ -642,8 +666,7 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 	size_t rhs_type = tau::get(tau::trim(rhs_term)).get_ba_type();
 	TAU_TRY(auto lhs, build_atom_term_expr<node>(lhs_term, rhs_type));
 	TAU_TRY(auto rhs, build_atom_term_expr<node>(rhs_term, lhs_type));
-	return r.with_value(std::string("::idni::tau_lang::") + fn
-		+ "<::idni::tau_lang::tau_pack::node_t>(" + lhs + ", " + rhs + ")");
+	return r.with_value(program_call(fn) + lhs + ", " + rhs + ")");
 }
 
 // Returns {lookback, highest_initial_pos}: max relative shift among the
@@ -1176,6 +1199,25 @@ result<program_desc> build_program_desc(
 		edge_desc ed;
 		ed.dst = dst;
 		ed.guard = std::move(guard);
+		// Gives the output @p var the constant @p w on this edge; false
+		// with an error, @p refused when its BA has none, else.
+		auto add_witness = [&](const std::string& var,
+			std::optional<tref> w, const char* refused) -> bool
+		{
+			std::optional<std::string> expr;
+			if (w) {
+				auto e = er.merge_take(build_constant_expr<node>(*w));
+				if (!e) return false;
+				expr = std::move(*e);
+			}
+			if (!expr) {
+				er.error(code::unsupported_operation, refused,
+					{{label::name, var}});
+				return false;
+			}
+			ed.witness_ctors.emplace_back(var, std::move(*expr));
+			return true;
+		};
 
 		// A negative-signed literal enters the conjunction negated,
 		// so the witness the BA picks still satisfies the cube.
@@ -1225,15 +1267,10 @@ result<program_desc> build_program_desc(
 					: signed_atom;
 			}
 
-			auto w = pack_codegen_witness<node>(
-				ba_type, io_ref, full_conj);
-			if (!w) {
-				return er.with_error(code::unsupported_operation,
-					"the output is owned by a data BA that declined to "
-					"supply a codegen witness for a feasible edge",
-					{{label::name, var}});
-			}
-			ed.witness_ctors.emplace_back(var, *w);
+			if (!add_witness(var, pack_codegen_witness<node>(
+				ba_type, io_ref, full_conj), "the output is owned "
+					"by a data BA that declined to supply a codegen "
+					"witness for a feasible edge")) return er;
 		}
 
 		// A Mealy label may leave an output's atom out of the cube (a
@@ -1250,14 +1287,9 @@ result<program_desc> build_program_desc(
 			auto w = pack_codegen_witness<node>(ba_type, io_ref, zero_eq);
 			if (!w) w = pack_codegen_witness<node>(
 				ba_type, io_ref, tau::_T());
-			if (!w) {
-				return er.with_error(code::unsupported_operation,
-					"the output is owned by a data BA that declined to "
-					"supply a default codegen witness for an edge that "
-					"leaves it free",
-					{{label::name, var}});
-			}
-			ed.witness_ctors.emplace_back(var, *w);
+			if (!add_witness(var, w, "the output is owned by a data BA "
+				"that declined to supply a default codegen witness for "
+				"an edge that leaves it free")) return er;
 		}
 
 		d.edges[s].push_back(std::move(ed));
@@ -1378,13 +1410,8 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	if (!d.needs_tau_link) out << "#include <vector>\n";
 	if (!has_witness) out << "#include <utility>\n#include <string>\n";
 	if (d.needs_tau_link) {
-		// tref + ba_constants<node_t> + ba_descriptor<...> for the witness factory expressions baked into step().
-		out << "#include \"tau_pack.h\"\n";
-		// node::ba::* used by a BA descriptor, only forward-declared by tau_pack.h's tau_tree.h.
-		out << "#include \"base_ba_dispatcher.h\"\n";
-		// operator|/&/^ on the constant variant, used building a witness's own type_tree().
-		out << "#include \"boolean_algebras/variant_ba.h\"\n";
-		out << "#include \"ba_constants.h\"\n";
+		// tref and the builders of the terms baked into step()
+		out << "#include \"program_main.h\"\n";
 		out << "using tref = ::idni::tref;\n";
 	}
 	out << "\n";

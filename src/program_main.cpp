@@ -1,0 +1,422 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The code of every generated program (program_main.h), over the pack of this
+// library. A program that calls run_table or run_spec links this unit; the tau
+// executable does not refer to it.
+
+// tau.h first, and what a layered build instantiates elsewhere declared extern
+#include "pack_pch.h"
+#include "cpp_codegen.h"
+#include "cli_options.h"
+#include "program_main.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#ifndef TAU_PACK_LAYERED
+// instantiated in instantiate_pack.cpp
+namespace idni::tau_lang {
+#define TAU_PACK_FN(ret, name, args) \
+	extern template ret name<tau_pack::node_t> args;
+#define TAU_PACK_CLASS(name) \
+	extern template struct name<tau_pack::node_t>;
+#define TAU_PACK_TAU_BA() \
+	extern template struct tau_ba<TAU_PACK_BASE_BAS>;
+#include "pack_core.def"
+#undef TAU_PACK_FN
+#undef TAU_PACK_CLASS
+#undef TAU_PACK_TAU_BA
+} // namespace idni::tau_lang
+#endif
+
+namespace idni::tau_lang::program {
+
+using node_t = tau_pack::node_t;
+
+namespace {
+
+// The part of a program around its run: its options before, its report after.
+class driver {
+public:
+	// Reads the options. Returns the exit code when the program ends here:
+	// an option that only prints something, or a bad one.
+	std::optional<int> start(int argc, char** argv, const settings& s) {
+		auto& repo = idni::options();
+		auto init = tau_init<node_t>();
+		init.print_pending();
+		if (!init.has_value()) return 1;
+		auto declared = declare_program_options(repo,
+			tau_artifact_option_set, tau_artifact_surfaces);
+		declared.print_pending();
+		if (!declared.has_value()) return 1;
+		// the repository keeps a reference to it; the hook runs on each
+		// write, so parse_args() sets the filter
+		static auto severity = boost::log::trivial::info;
+		auto bound = repo.bind("severity", severity, severity_codec{},
+			[] { logging::set_filter(severity); });
+		// before the environment and the arguments, which stay free to
+		// change them
+		for (const auto& o : s.options)
+			bound.merge(repo.set_text(o.name, o.value));
+		if (!s.charvar) api<node_t>::set_charvar(false);
+		bound.print_pending();
+		if (bound.has_error()) return 1;
+		auto env = repo.load_env("TAU_");
+		env.print_pending();
+		if (!env.has_value()) return 1;
+		auto parsed = repo.parse_args(argc, argv, artifact_args_config);
+		parsed.print_pending();
+		if (!parsed.has_value()) return 1;
+		if (!parsed.value().inputs.empty()) {
+			std::cerr << "program takes no input file: "
+				<< parsed.value().inputs.front() << "\n";
+			return 1;
+		}
+		if (repo.get<bool>("print-spec")) return std::puts(s.spec), 0;
+		if (repo.get<bool>("help")) {
+			(void) repo.reset_option("help");
+			return repo.help(std::cout), 0;
+		}
+		if (repo.get<bool>("version"))
+			return std::cout << full_version << "\n", 0;
+		if (repo.get<bool>("license")) return std::cout << license, 0;
+		quit_on_idle = repo.get<bool>("quit");
+		print_benchmarks_ = repo.get<bool>("benchmarks");
+		// The warnings of a step print at the step; the benchmarks keep
+		// the timings of every step for the report printed at the end.
+		if (print_benchmarks_)
+			step_report = [this](report&& step) {
+				step.print_pending(std::cerr);
+				steps_.append(std::move(step));
+			};
+		return std::nullopt;
+	}
+
+	// Runs @p i, prints what the run reports and leaves the process.
+	[[noreturn]] void run(const std::function<result<bool>()>& i) {
+		const auto from = std::chrono::steady_clock::now();
+		auto run_r = i();
+		run_r.print_pending(std::cerr);
+		// plain text: the global colors would corrupt a piped stream
+		if (print_benchmarks_) {
+			const bool was_enabled = idni::TC.enabled;
+			idni::TC.disable();
+			steps_.print(std::cerr);
+			run_r.report().print(std::cerr);
+			idni::TC.set(was_enabled);
+			std::cerr << "run: "
+				<< std::chrono::duration<double, std::milli>(
+					std::chrono::steady_clock::now() - from).count()
+				<< " ms\n";
+		}
+		const bool ok = run_r.has_value() && run_r.value();
+		// Flush and leave without running static destructors: the static
+		// state of the pack (caches, pools, the leaked cvc5 term manager)
+		// has no safe order of destruction across units, and a program
+		// that buffers its output must not lose it to a crash there.
+		std::cout.flush();
+		std::fflush(nullptr);
+		std::_Exit(ok ? 0 : 1);
+	}
+
+	bool quit_on_idle = false;
+	std::function<void(report&&)> step_report;
+
+private:
+	bool print_benchmarks_ = false;
+	report steps_;
+};
+
+// Registers the types of the generating process in the order of their ids, so
+// that every id in the program names the same type here. A type the static
+// initialization registered already keeps its id, which is checked.
+bool replay_types(const list<ba_type>& types) {
+	for (const auto& t : types) {
+		tref tree = nullptr;
+		const std::string_view name = t.name;
+		switch (t.kind) {
+		case ba_type::reserved:
+			tree = name == "untyped" ? untyped_type<node_t>()
+				: name == "tau" ? tau_type<node_t>()
+				: name == "nat" ? nat_type<node_t>() : nullptr;
+			break;
+		case ba_type::family:
+			tree = t.param < 0 ? pack_type_tree<node_t>(t.name)
+				: pack_type_tree<node_t>(t.name,
+					static_cast<unsigned short>(t.param));
+			break;
+		case ba_type::syntactic:
+			tree = ba_types_detail::make_syntactic_type_tree<node_t>(
+				t.name);
+			break;
+		}
+		if (tree && ba_types<node_t>::id(tree) == t.id) continue;
+		std::cerr << "the types of this program are not those of the tau "
+			"library it is linked with: " << t.name;
+		if (t.param >= 0) std::cerr << "[" << t.param << "]";
+		std::cerr << " (expected id " << t.id << ")\n";
+		return false;
+	}
+	return true;
+}
+
+// The streams of @p t. A hidden stream is solved like any other but never
+// printed nor asked for: the warm-up of a clause (pin_written_warm_ups) and
+// the streams of a set of programs (program_set.h), whose inputs the program
+// feeds itself, as `run` does (universe_input_stream).
+io_context<node_t> streams_of(const table& t) {
+	io_context<node_t> ctx;
+	for (const auto& s : t.input_streams) {
+		if (is_program_set_stream(s.name)) ctx.add_input(s.name, s.type,
+			std::make_shared<universe_input_stream>());
+		else if (s.file) ctx.add_input_file(s.name, s.type, s.file);
+		else ctx.add_input_console(s.name, s.type);
+	}
+	for (const auto& s : t.output_streams) {
+		if (std::string_view(s.name) == "o__warmup"
+			|| is_program_set_stream(s.name))
+				ctx.add_output(s.name, s.type,
+					std::make_shared<vector_output_stream>());
+		else if (s.file) ctx.add_output_file(s.name, s.type, s.file);
+		else ctx.add_output_console(s.name, s.type);
+	}
+	// The layout names every member and groups the members registered above.
+	// A member no atom reads and `run` writes no stream for stays
+	// unregistered, so its tuple is not written either, as in `run`.
+	for (const auto& s : t.tuple_streams) {
+		adt_stream_layout<node_t> l;
+		l.root_name_sid = dict(s.root);
+		l.type_sid = dict(s.type);
+		l.is_input = s.is_input;
+		l.stream_id = s.file ? dict(s.file) : 0;
+		for (const auto& m : s.members) {
+			std::vector<size_t> path;
+			for (const char* p : m.path) path.push_back(dict(p));
+			l.components.push_back({ std::move(path),
+				tree<node_t>::geth(build_canonized_io_var<node_t>(m.name)),
+				get_ba_type_tree<node_t>(m.type) });
+		}
+		ctx.adt_streams[l.root_name_sid] = std::move(l);
+	}
+	return ctx;
+}
+
+struct term_content {
+	std::vector<std::pair<std::string, tref>> atoms, values;
+	trefs history;
+};
+
+} // namespace
+
+// The one way into a term_table's content, whose type the header leaves out.
+struct term_table_access {
+	static term_table over(term_content& c) { return term_table(&c); }
+	static term_content& of(term_table& t) {
+		return *static_cast<term_content*>(t.content_);
+	}
+};
+
+void term_table::atom(const char* prop, tref formula) {
+	term_table_access::of(*this).atoms.emplace_back(prop, formula);
+}
+
+void term_table::value(const char* name, tref constant) {
+	term_table_access::of(*this).values.emplace_back(name, constant);
+}
+
+void term_table::history(tref formula) {
+	term_table_access::of(*this).history.push_back(formula);
+}
+
+int run_table(int argc, char** argv, const settings& s, const table& t) {
+	using tau = tree<node_t>;
+	driver d;
+	if (auto code = d.start(argc, argv, s)) return *code;
+	if (!replay_types(t.types)) return 2;
+	// the carrier the strategy was read with, for the provider and the
+	// interpreter built below
+	bool_carrier_scope<node_t> carrier(t.bool_carrier);
+
+	term_content terms;
+	term_table filled = term_table_access::over(terms);
+	t.terms(filled);
+
+	codegen::strategy strat;
+	strat.num_states = t.states;
+	strat.initial_state = t.initial_state;
+	strat.num_inputs = t.inputs.size + t.step_guards.size;
+	strat.edges.resize(t.states);
+	std::vector<std::vector<trefs>> templates(t.states);
+	std::vector<std::vector<std::vector<bool>>> is_counter(t.states);
+	std::vector<std::vector<std::vector<std::pair<std::string, tref>>>>
+		witnesses(t.states);
+	const size_t guard_size = strat.num_inputs + t.flag_outputs.size;
+	for (const std::int32_t* at = t.edges.begin(); at != t.edges.end(); ) {
+		const size_t from = static_cast<size_t>(*at++);
+		codegen::edge e;
+		e.dst = static_cast<size_t>(*at++);
+		for (size_t k = 0; k < guard_size; ++k)
+			e.guard.push_back(static_cast<std::int8_t>(*at++));
+		strat.edges[from].push_back(std::move(e));
+		auto& w = witnesses[from].emplace_back();
+		for (std::int32_t n = *at++; n > 0; --n)
+			w.push_back(terms.values[static_cast<size_t>(*at++)]);
+		auto& solved = templates[from].emplace_back();
+		auto& counter = is_counter[from].emplace_back();
+		for (std::int32_t n = *at++; n > 0; --n, ++at) {
+			tref atom = terms.atoms[static_cast<size_t>(*at / 4)].second;
+			solved.push_back(*at & 1 ? tau::build_wff_neg(atom) : atom);
+			counter.push_back((*at & 2) != 0);
+		}
+	}
+
+	std::vector<std::pair<std::string, tref>> input_atoms;
+	for (const char* prop : t.inputs)
+		for (const auto& a : terms.atoms)
+			if (a.first == prop) { input_atoms.push_back(a); break; }
+
+	std::optional<table_step_provider<node_t>::from_start> start;
+	if (t.from_start) start = table_step_provider<node_t>::from_start{
+		std::move(terms.history), t.lookback };
+	const auto ctx = streams_of(t);
+	auto provider = std::make_shared<table_step_provider<node_t>>(
+		std::move(strat), std::move(input_atoms),
+		std::vector<std::string>(t.flag_outputs.begin(),
+			t.flag_outputs.end()),
+		std::move(witnesses), std::move(templates), std::move(is_counter),
+		std::vector<int_t>(t.step_guards.begin(), t.step_guards.end()),
+		std::move(start));
+	// the inputs a step reads are told by the atoms the strategy may consult
+	const trefs live = provider->live_probe_atoms();
+	auto interp = interpreter<node_t>::make_table_interpreter(ctx,
+		std::move(provider), t.lookback, t.highest_initial_pos, live);
+	if (!interp.has_value()) {
+		interp.report().print(std::cerr);
+		std::cerr << "interpreter initialization failed\n";
+		return 2;
+	}
+	d.run([&] {
+		return interp->run_loop(0, d.quit_on_idle, {}, d.step_report);
+	});
+}
+
+int run_spec(int argc, char** argv, const settings& s) {
+	driver d;
+	if (auto code = d.start(argc, argv, s)) return *code;
+	auto interp = api<node_t>::get_interpreter(std::string(s.spec));
+	if (!interp.has_value()) {
+		interp.print(std::cerr);
+		return 2;
+	}
+	// the warnings `run` prints before it starts
+	interp.report().print(idni::diagnostics::sinks{
+		.error = {}, .warning = &std::cerr, .info = {} });
+	d.run([&] {
+		return api<node_t>::run(interp.value(), d.quit_on_idle,
+			d.step_report);
+	});
+}
+
+tref constant(const char* family, int param, const char* text) {
+	if (tref c = codegen_detail::read_codegen_constant<node_t>(
+		family, param, text)) return c;
+	// The generator read the text back itself (build_constant_expr): the
+	// library is of another version, and no term can be built.
+	std::cerr << "this program and the tau library it is linked with do not "
+		"write constants alike: " << text << " of type " << family << "\n";
+	std::exit(2);
+}
+
+tref build_true() { return tree<node_t>::_T(); }
+tref build_false() { return tree<node_t>::_F(); }
+
+#define TAU_PROGRAM_UNARY(name) \
+	tref name(tref x) { return tau_lang::name<node_t>(x); }
+#define TAU_PROGRAM_BINARY(name) \
+	tref name(tref l, tref r) { return tau_lang::name<node_t>(l, r); }
+
+TAU_PROGRAM_UNARY(build_wff_neg)
+TAU_PROGRAM_BINARY(build_wff_and)
+TAU_PROGRAM_BINARY(build_wff_or)
+TAU_PROGRAM_BINARY(build_bf_eq)
+TAU_PROGRAM_BINARY(build_bf_neq)
+TAU_PROGRAM_BINARY(build_bf_lt)
+TAU_PROGRAM_BINARY(build_bf_nlt)
+TAU_PROGRAM_BINARY(build_bf_lteq)
+TAU_PROGRAM_BINARY(build_bf_nlteq)
+TAU_PROGRAM_BINARY(build_bf_gt)
+TAU_PROGRAM_BINARY(build_bf_ngt)
+TAU_PROGRAM_BINARY(build_bf_gteq)
+TAU_PROGRAM_BINARY(build_bf_ngteq)
+TAU_PROGRAM_UNARY(build_bf_neg)
+TAU_PROGRAM_BINARY(build_bf_and)
+TAU_PROGRAM_BINARY(build_bf_or)
+TAU_PROGRAM_BINARY(build_bf_xor)
+TAU_PROGRAM_BINARY(build_bf_nand)
+TAU_PROGRAM_BINARY(build_bf_nor)
+TAU_PROGRAM_BINARY(build_bf_xnor)
+TAU_PROGRAM_BINARY(build_bf_shl)
+TAU_PROGRAM_BINARY(build_bf_shr)
+TAU_PROGRAM_BINARY(build_bf_add)
+TAU_PROGRAM_BINARY(build_bf_sub)
+TAU_PROGRAM_BINARY(build_bf_mul)
+TAU_PROGRAM_BINARY(build_bf_div)
+TAU_PROGRAM_BINARY(build_bf_mod)
+TAU_PROGRAM_BINARY(build_bf_min)
+TAU_PROGRAM_BINARY(build_bf_max)
+
+#undef TAU_PROGRAM_UNARY
+#undef TAU_PROGRAM_BINARY
+
+tref build_bf_t_type(std::size_t type) {
+	return tau_lang::build_bf_t_type<node_t>(type);
+}
+tref build_bf_f_type(std::size_t type) {
+	return tau_lang::build_bf_f_type<node_t>(type);
+}
+tref build_bf_cast(tref x, std::size_t type) {
+	return tau_lang::build_bf_cast<node_t>(x, type);
+}
+tref build_bf_float_op(std::uint64_t data, std::initializer_list<tref> xs,
+	std::size_t type)
+{
+	return tau_lang::build_bf_float_op<node_t>(data, trefs(xs), type);
+}
+
+tref build_in_var_at_n(const char* name, int step, std::size_t type) {
+	return tau_lang::build_in_var_at_n<node_t>(std::string(name), step, type);
+}
+tref build_in_var_at_t(const char* name, std::size_t type) {
+	return tau_lang::build_in_var_at_t<node_t>(
+		build_var_name<node_t>(std::string(name)), type, "t");
+}
+tref build_in_var_at_t_minus(const char* name, std::size_t shift,
+	std::size_t type)
+{
+	return tau_lang::build_in_var_at_t_minus<node_t>(std::string(name), shift,
+		type, "t");
+}
+tref build_out_var_at_n(const char* name, int step, std::size_t type) {
+	return tau_lang::build_out_var_at_n<node_t>(std::string(name), step,
+		type);
+}
+tref build_out_var_at_t(const char* name, std::size_t type) {
+	return tau_lang::build_out_var_at_t<node_t>(
+		build_var_name<node_t>(std::string(name)), type, "t");
+}
+tref build_out_var_at_t_minus(const char* name, std::size_t shift,
+	std::size_t type)
+{
+	return tau_lang::build_out_var_at_t_minus<node_t>(std::string(name),
+		shift, type, "t");
+}
+
+} // namespace idni::tau_lang::program

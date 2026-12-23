@@ -1,5 +1,5 @@
 // The tau_pack::node_t template instantiations every full-pack consumer
-// needs -- both the test suite and an emitted artifact's main.cpp -- kept in
+// needs -- both the test suite and program_main.cpp -- kept in
 // one list so instantiate_pack.cpp's definitions and each consumer's extern
 // template declarations cannot drift apart into an undefined-symbol link
 // error.

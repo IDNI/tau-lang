@@ -1,8 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // Body of the shards of a layered build (-DTAU_PACK_SHARDS=N,
-// cmake/tau-pack-shards.cmake), which replace instantiate_pack.cpp and
-// instantiate_artifact_pack.cpp in libTAU. cmake writes N translation units,
+// cmake/tau-pack-shards.cmake), which replace instantiate_pack.cpp in libTAU. cmake writes N translation units,
 // each defining TAU_PACK_IS_<id> as `~, 1` for its share of the entries of
 // src/pack_instances.def and then including this header: it declares every
 // other shard's entries extern (src/pack_extern.h), so the shared template

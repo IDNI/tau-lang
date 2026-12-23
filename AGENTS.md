@@ -216,7 +216,6 @@ Key CMake options (forwarded from anywhere on the command line):
 - `-DTAU_BUILD_EXECUTABLE=ON` — build the `tau` CLI (already ON in `*-tau`/`*-all` presets)
 - `-DTAU_PACK_SHARDS=N` — instantiate the pack's templates once, in N balanced translation units of libTAU, and declare them extern everywhere else (main.cpp, the test pack, the suites), instead of in `instantiate_pack.cpp` and again in every unit that uses them (`0`: off; default 16 where the list fits, else 0). Clang on 64-bit Linux with the default pack only; the list is `src/pack_instances.def`, the functions of 1 KB of code and more. When a listed function is renamed or removed, or its parameters change, the build stops at its line: correct the line or delete it, since a function without a line is compiled where it is used; `scripts/mark-test-pack-owners.py <build>` deletes every such line at once, as after a merge. Regenerate the list now and then, so that new large functions are on it, with `scripts/gen-pack-instances.py <build>` from any release build whose library is built (`cmake/tau-pack-shards.cmake`; `llvm-cxxfilt` 17 or newer). The engine over the two fixture packs of `tests/fixture_packs.h` is compiled once from the same list
 - `-DTAU_TEST_PCH=OFF`, `-DTAU_PACK_PCH=OFF` — compile without the precompiled header of the C++ suites (`tests/test_pch.h`) and of the library's shards (`src/pack_pch.h`). Both are cached by ccache (`cmake/tau-pch.cmake`)
-- `-DTAU_ARTIFACT_PREINST=ON` — pre-instantiate the artifact pack in libTAU.a for faster `tau compile` (defaults to `TAU_BUILD_EXECUTABLE`, sticky once set)
 - `-DTAU_BUILD_STATIC_LIBRARY=ON` — install the tau SDK (libTAU.a, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>`. The `*-packages-*` presets set it. Outside WebAssembly it also turns `TAU_BUILD_PIC` on, so the archive links into a shared library (a C ABI for ctypes, a Python extension)
 - `-DTAU_LOG_CHANNELS=ON` — enable debug/trace logging
 - `-DTAU_REQUIRE_LTLSYNT=ON` — register a test that fails when `ltlsynt` cannot run, so a build without it does not pass with the LTL suites skipped. The macOS and Windows CI jobs set it, where the store package can be the only Spot
@@ -500,6 +499,7 @@ same commit.**
 | revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
+| generated programs | [`generated_programs.md`](docs/design/generated_programs.md) | `src/program_main.*`, `src/tau_compile.*`, `src/cpp_codegen.*` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
 
@@ -737,7 +737,7 @@ strategy to safety formula), `ltl_self_check.h` (a run that checks a verdict).
 
 ### Code generation, revision and bindings
 
-- `cpp_codegen.h` / `cpp_codegen.tmpl.h`, `codegen_strategy.h` and the per-BA `<id>_codegen.tmpl.h` files — emit a synthesized strategy as a C++ class. A program with 0/1 outputs only is self-contained; one that computes values of an algebra links the SDK. `tau_compile.*` writes and builds the artifact (C++23).
+- `cpp_codegen.h` / `cpp_codegen.tmpl.h`, `codegen_strategy.h` and the per-BA `<id>_codegen.tmpl.h` files — emit a synthesized strategy as a C++ class. A program with 0/1 outputs only is self-contained; one that computes values of an algebra links the SDK. `tau_compile.*` writes and builds the artifact (C++23), whose `main.cpp` is data for `program_main.*`, the part of the library that runs it; `program_main.h` includes no other header of tau.
 - `pointwise_revision.h` — revision of nested temporal formulas; the revision of a run is in `interpreter.tmpl.h` (`plan_update`, `pointwise_revision`, `plan_data_game_update`). `preferences.h` — an order of preferences on outputs.
 - `parse_error_hint.h` — actionable hints for parse errors.
 - `bindings/python/` — the nanobind module (`-DTAU_BUILD_BINDING_PYTHON_NANOBIND=ON`) and the ctypes C ABI (`-DTAU_BUILD_BINDING_PYTHON_CTYPE=ON`); the local `-arm64-all` presets cross build it too, taking the aarch64 venv `$TAU_SHARED_PREFIX/py314-aarch64` (`./dev dep-python-venv -DTAU_PYTHON_ARCH=aarch64`) when it exists, else the aarch64 Python of the multiarch layout (`cmake/toolchains/aarch64-linux-gnu.cmake`), which must be the binding's version too, and running its tests under qemu. CI builds and tests arm64 natively on an arm64 runner and uses no qemu.

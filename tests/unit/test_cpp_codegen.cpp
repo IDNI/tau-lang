@@ -390,10 +390,10 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 	TEST_CASE("each order comparison is rebuilt with its own builder") {
 		for (auto [src, fn] : std::initializer_list<
 			std::pair<const char*, const char*>>{
-			{ "o1[t]:bv[8] > i1[t]:bv[8]",   "build_bf_gt<" },
-			{ "o1[t]:bv[8] !> i1[t]:bv[8]",  "build_bf_ngt<" },
-			{ "o1[t]:bv[8] >= i1[t]:bv[8]",  "build_bf_gteq<" },
-			{ "o1[t]:bv[8] !>= i1[t]:bv[8]", "build_bf_ngteq<" } })
+			{ "o1[t]:bv[8] > i1[t]:bv[8]",   "build_bf_gt(" },
+			{ "o1[t]:bv[8] !> i1[t]:bv[8]",  "build_bf_ngt(" },
+			{ "o1[t]:bv[8] >= i1[t]:bv[8]",  "build_bf_gteq(" },
+			{ "o1[t]:bv[8] !>= i1[t]:bv[8]", "build_bf_ngteq(" } })
 		{
 			INFO(std::string(src));
 			tref atom = parse_wff_or_fail(src);
@@ -420,7 +420,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 			REQUIRE(e.has_value());
 			INFO(e.value());
-			CHECK(has(e.value(), "build_bf_cast<"));
+			CHECK(has(e.value(), "build_bf_cast("));
 			CHECK(has(e.value(), "\"o1\""));
 			CHECK(has(e.value(), "\"i1\""));
 		}
@@ -437,7 +437,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 			REQUIRE(e.has_value());
 			INFO(e.value());
-			CHECK(has(e.value(), "build_bf_float_op<"));
+			CHECK(has(e.value(), "build_bf_float_op("));
 			CHECK(has(e.value(), "\"o1\""));
 			CHECK(has(e.value(), "\"i1\""));
 		}
@@ -446,15 +446,15 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 	TEST_CASE("each binary operator of an operand is rebuilt with its own builder") {
 		for (auto [src, fn] : std::initializer_list<
 			std::pair<const char*, const char*>>{
-			{ "o1[t]:bv[8] ^ i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_xor<" },
-			{ "o1[t]:bv[8] << i1[t]:bv[8] = o2[t]:bv[8]", "build_bf_shl<" },
-			{ "o1[t]:bv[8] >> i1[t]:bv[8] = o2[t]:bv[8]", "build_bf_shr<" },
-			{ "o1[t]:bv[8] - i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_sub<" },
-			{ "o1[t]:bv[8] * i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mul<" },
-			{ "o1[t]:bv[8] / i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_div<" },
-			{ "o1[t]:bv[8] % i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mod<" },
-			{ "min(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_min<" },
-			{ "max(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_max<" } })
+			{ "o1[t]:bv[8] ^ i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_xor(" },
+			{ "o1[t]:bv[8] << i1[t]:bv[8] = o2[t]:bv[8]", "build_bf_shl(" },
+			{ "o1[t]:bv[8] >> i1[t]:bv[8] = o2[t]:bv[8]", "build_bf_shr(" },
+			{ "o1[t]:bv[8] - i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_sub(" },
+			{ "o1[t]:bv[8] * i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mul(" },
+			{ "o1[t]:bv[8] / i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_div(" },
+			{ "o1[t]:bv[8] % i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mod(" },
+			{ "min(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_min(" },
+			{ "max(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_max(" } })
 		{
 			INFO(std::string(src));
 			tref atom = parse_wff_or_fail(src);
@@ -463,7 +463,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			REQUIRE(e.has_value());
 			INFO(e.value());
 			CHECK(has(e.value(), fn));
-			CHECK(has(e.value(), "build_bf_eq<"));
+			CHECK(has(e.value(), "build_bf_eq("));
 			CHECK(has(e.value(), "\"o2\""));
 		}
 	}
@@ -481,7 +481,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 		REQUIRE(atom != nullptr);
 		auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 		REQUIRE(e.has_value());
-		CHECK(has(e.value(), "::_T()"));
+		CHECK(has(e.value(), "::build_true()"));
 	}
 
 	TEST_CASE("a data subformula is rebuilt over its comparisons") {
@@ -491,8 +491,8 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 		auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 		REQUIRE(e.has_value());
 		INFO(e.value());
-		CHECK(has(e.value(), "build_wff_and<"));
-		CHECK(has(e.value(), "build_wff_neg<"));
+		CHECK(has(e.value(), "build_wff_and("));
+		CHECK(has(e.value(), "build_wff_neg("));
 		CHECK(has(e.value(), "\"o2\""));
 	}
 

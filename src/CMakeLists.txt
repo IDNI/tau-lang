@@ -89,6 +89,8 @@ set(TAU_SOURCES
 	ltl_strategy_minimize.cpp
 	ltl_synth_game.cpp
 	tau_options.cpp
+	# what every generated program runs (program_main.h)
+	program_main.cpp
 )
 
 # The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
@@ -186,7 +188,8 @@ if(TAU_PACK_LAYERED AND TAU_PACK_PCH)
 		"${CMAKE_CURRENT_SOURCE_DIR}/pack_pch.h")
 	tau_pch_cacheable(${TAU_STATIC_LIB_NAME})
 	set(_tau_no_pch ${TAU_SOURCES})
-	list(REMOVE_ITEM _tau_no_pch ${TAU_PACK_INSTANTIATION_SOURCES} tau_options.cpp)
+	list(REMOVE_ITEM _tau_no_pch ${TAU_PACK_INSTANTIATION_SOURCES} tau_options.cpp
+		program_main.cpp)
 	set_source_files_properties(${_tau_no_pch}
 		PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
@@ -199,18 +202,11 @@ if(NOT TAU_BUILD_STATIC_LIBRARY)
 	exclude(${TAU_STATIC_LIB_NAME})
 endif()
 
-# `tau compile` links this library as the emitted artifact's tau_prebuilt, so
-# it pre-instantiates the artifact pack templates (src/artifact_pack.def) the
-# artifact's main.cpp extern-declares, when TAU_ARTIFACT_PREINST is on. A layered build's shards
-# instantiate them already (src/pack_instances.def).
-if(TAU_ARTIFACT_PREINST AND NOT TAU_PACK_LAYERED)
-	target_sources(${TAU_STATIC_LIB_NAME} PRIVATE instantiate_artifact_pack.cpp)
-	if(MSVC)
-		# /GL+LTCG rejects this TU (LNK1377 on tau_ba::tau_ba). It
-		# instantiates the whole artifact pack; keep it out of LTCG.
-		set_source_files_properties(instantiate_artifact_pack.cpp
-			PROPERTIES COMPILE_OPTIONS "/GL-")
-	endif()
+if(MSVC)
+	# /GL+LTCG rejects a unit that instantiates the interpreter (LNK1377 on
+	# tau_ba::tau_ba); keep it out of LTCG.
+	set_source_files_properties(program_main.cpp
+		PROPERTIES COMPILE_OPTIONS "/GL-")
 endif()
 
 # The exported target carries what an artifact needs to compile against the
@@ -222,10 +218,6 @@ target_compile_definitions(${TAU_STATIC_LIB_NAME} INTERFACE
 	${TAU_RESOLVED_COMPILE_DEFINITIONS}
 	TAU_PARSER_NO_TGF
 	"TAU_PACK_BOOL_CARRIERS=\"${TAU_PACK_BOOL_CARRIERS_RESOLVED}\"")
-if(TAU_ARTIFACT_PREINST)
-	target_compile_definitions(${TAU_STATIC_LIB_NAME} INTERFACE
-		TAU_CODEGEN_ARTIFACT_PREINST)
-endif()
 if(CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
 	# An artifact must not compile NDEBUG into headers the archive compiled
 	# with asserts live.
@@ -426,8 +418,7 @@ if(TAU_BUILD_STATIC_LIBRARY)
 	endif()
 
 	# Public headers: the whole src/ tree, minus the test-only doctest header,
-	# with the .def lists the headers include (artifact_pack_extern.h reads
-	# pack_core.def).
+	# with the .def lists the headers include.
 	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library"

@@ -446,8 +446,8 @@ own: write `run A && B`.
 A spec becomes a standalone program in two steps. `tau gen` (also spelled `tau
 codegen`) parses the spec, prepares its execution exactly as the interpreter
 does, and writes a small CMake project next to the spec (`<spec.tau>.build/`): one
-`main.cpp` that drives the strategy through the same run loop `tau <spec>`
-uses, plus a `CMakeLists.txt` that links the tau SDK and a `CMakePresets.json`
+`main.cpp` that holds the spec, or the machine of its strategy, for the run loop
+`tau <spec>` uses, which is in the tau library, plus a `CMakeLists.txt` that links the tau SDK and a `CMakePresets.json`
 with one preset per platform (with the `platforms.json` and the
 `cmake/toolchains/` files those presets read). `tau compile` runs `gen` and
 then configures and builds that project with the SDK script, and copies the
@@ -8173,8 +8173,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * **`nlang` in WebAssembly**: an HTTP transport for the `nlang` oracle in the
   WebAssembly build, which leaves `nlang` out because curl has no wasm port.
 * **Compile times**: extend the explicit template instantiations of
-  `src/instantiate_pack.cpp` and `src/instantiate_artifact_pack.cpp` to more of
-  the heavy pipeline templates.
+  `src/instantiate_pack.cpp` to more of the heavy pipeline templates.
 
 # **Submitting issues**
 

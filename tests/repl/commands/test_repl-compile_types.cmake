@@ -1,0 +1,125 @@
+# `tau compile` over every type and the constructs of the language: the program
+# prints what the interpreter prints over the same input. The EXPECT lines are
+# the values the specification itself fixes, worked out from its meaning.
+# nlang is left out, since its values come from an oracle over the network.
+
+include(add_compile_test)
+
+# bv, int, float
+add_compile_same_test(compile_types-bv_echo
+	"always o1[t]:bv[8] = i1[t]:bv[8]."
+	INPUT "5~250~7" EXPECT "o1[0] := 5~o1[1] := 250~o1[2] := 7")
+add_compile_same_test(compile_types-bv_constant
+	"always o1[t]:bv[8] = {42}:bv[8]."
+	EXPECT "o1[0] := 42~o1[1] := 42~o1[2] := 42")
+# modulo 256
+add_compile_same_test(compile_types-bv_arithmetic
+	"always o1[t]:bv[8] = i1[t]:bv[8] + {10}:bv[8]."
+	INPUT "5~250~7" EXPECT "o1[0] := 15~o1[1] := 4~o1[2] := 17")
+add_compile_same_test(compile_types-bv_choice
+	"always (o1[t]:bv[8] > i1[t]:bv[8] || i1[t]:bv[8] = {255}:bv[8])."
+	INPUT "5~250~7")
+add_compile_same_test(compile_types-bv_lookback
+	"always (([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8]) && ([t = 0] -> o1[t]:bv[8] = i1[t]:bv[8]))."
+	INPUT "5~250~7" EXPECT "o1[0] := 5~o1[1] := 255~o1[2] := 6")
+add_compile_same_test(compile_types-bv_positions
+	"o1[0]:bv[8] = {7}:bv[8] && o1[1]:bv[8] = {2}:bv[8] && o1[2]:bv[8] = {3}:bv[8]."
+	EXPECT "o1[0] := 7~o1[1] := 2~o1[2] := 3")
+add_compile_same_test(compile_types-bv_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+add_compile_same_test(compile_types-bv_response
+	"always ((i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 0 -> F (o1[t]:bv[1] = 0)))."
+	INPUT "0~1~0")
+add_compile_same_test(compile_types-bv_past
+	"always (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1))."
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 1")
+add_compile_same_test(compile_types-bv_constant_chosen
+	"always (o1[t]:bv[8] = <:c>:bv[8] && <:c>:bv[8] > {250}:bv[8]).")
+# x + x is every even number
+add_compile_same_test(compile_types-bv_quantifier
+	"always ((ex x x:bv[8] + x = i1[t]:bv[8]) <-> o1[t]:bv[1] = 1)."
+	INPUT "5~250~7" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+add_compile_same_test(compile_types-int_arithmetic
+	"always o1[t]:int[8] = i1[t]:int[8] - {1}:int[8]."
+	INPUT "-5~100~7" EXPECT "o1[0] := -6~o1[1] := 99~o1[2] := 6")
+add_compile_same_test(compile_types-int_sometimes
+	"(always (o1[t]:bv[1] = 1 <-> i1[t]:int[8] < {-1}:int[8])) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "-5~100~7" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 0")
+add_compile_same_test(compile_types-float_arithmetic
+	"always o1[t]:float[5,11] = i1[t]:float[5,11] + {1.0}:float[5,11]."
+	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 2.5~o1[1] := -1.0~o1[2] := 1.25")
+add_compile_same_test(compile_types-float_sometimes
+	"(always (o1[t]:bv[1] = 1 <-> i1[t]:float[5,11] > {0.0}:float[5,11])) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "1.5~-2.0~0.25" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := 1")
+
+# qlt
+add_compile_same_test(compile_types-qlt_echo
+	"always o1[t]:qlt = i1[t]:qlt."
+	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3")
+add_compile_same_test(compile_types-qlt_between
+	"always (o1[t]:qlt > {1/3}:qlt && o1[t]:qlt < {1/2}:qlt).")
+add_compile_same_test(compile_types-qlt_growing
+	"always (([t > 0] -> o1[t]:qlt > o1[t-1]:qlt) && o1[t]:qlt > i1[t]:qlt)."
+	INPUT "1~1/2~-3")
+add_compile_same_test(compile_types-qlt_sometimes
+	"(always o1[t]:qlt = i1[t]:qlt) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt = {7}:qlt))."
+	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3")
+
+# sbf, qint, hsb, tau
+add_compile_same_test(compile_types-sbf_operations
+	"always o1[t]:sbf = i1[t]:sbf' | {Z}:sbf."
+	INPUT "Z~1~0" EXPECT "o1[0] := 1~o1[1] := Z~o1[2] := 1")
+add_compile_same_test(compile_types-sbf_constant
+	"always o1[t]:sbf = {X & Y'}:sbf."
+	EXPECT "o1[0] := X Y'~o1[1] := X Y'~o1[2] := X Y'")
+add_compile_same_test(compile_types-sbf_sometimes
+	"(always o1[t]:sbf = i1[t]:sbf) && (sometimes o2[t]:sbf = {X}:sbf)."
+	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X")
+add_compile_same_test(compile_types-qint_echo
+	"always o1[t]:qint = i1[t]:qint."
+	INPUT "[0,1)~[2,3)~[0,5)"
+	EXPECT "o1[0] := [0, 1)~o1[1] := [2, 3)~o1[2] := [0, 5)")
+add_compile_same_test(compile_types-qint_sometimes
+	"(always o1[t]:qint = i1[t]:qint) && (sometimes o2[t]:qint = {[0, 1)}:qint)."
+	INPUT "[0,1)~[2,3)~[0,5)"
+	EXPECT "o1[0] := [0, 1)~o1[1] := [2, 3)~o1[2] := [0, 5)")
+add_compile_same_test(compile_types-hsb_echo
+	"always o1[t]:hsb = i1[t]:hsb."
+	INPUT "x[0] < 0~x[1] < 0~top"
+	EXPECT "o1[0] := x[0] < 0~o1[1] := x[1] < 0~o1[2] := top")
+add_compile_same_test(compile_types-hsb_constant
+	"always o1[t]:hsb = {x[0] < 0}:hsb."
+	EXPECT "o1[0] := x[0] < 0~o1[1] := x[0] < 0~o1[2] := x[0] < 0")
+add_compile_same_test(compile_types-tau_echo
+	"always o1[t]:tau = i1[t]:tau."
+	INPUT "{o2[t]:sbf = 0.}~{T.}")
+add_compile_same_test(compile_types-tau_constant
+	"always o1[t]:tau = {always o2[t]:sbf = 0}:tau.")
+# the rule read at step 0 holds from step 1 on
+add_compile_same_test(compile_types-tau_update
+	"always (u[t]:tau = i1[t]:tau && o2[t]:sbf = 0)."
+	INPUT "{always o3[t]:sbf = 1.}~{T.}~{T.}"
+	EXPECT "o2[0] := 0~o3[1] := 1~o3[2] := 1")
+
+# functions, definitions, tuples, two types at once
+# f(1) = 1 makes f(x) at least x, so f(x) = 0 only for x = 0
+add_compile_same_test(compile_types-function_quantifier
+	"always ((ex f f(i1[t]:sbf) = 0 && f(1) = 1) <-> o1[t]:sbf = 1)."
+	INPUT "X~0~1" EXPECT "o1[1] := 1")
+add_compile_same_test(compile_types-function_definition
+	"g(x:bv[8]) := x + {1}:bv[8]. always o1[t]:bv[8] = g(i1[t]:bv[8])."
+	INPUT "5~250~7" EXPECT "o1[0] := 6~o1[1] := 251~o1[2] := 8")
+add_compile_same_test(compile_types-predicate_definition
+	"p(x:bv[8]) := x > {100}:bv[8]. always (o1[t]:bv[1] = 1 <-> p(i1[t]:bv[8]))."
+	INPUT "5~250~7" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
+add_compile_same_test(compile_types-tuple
+	"type P = {a: bv[8], b: bv[8]}. i:P := in console. o:P := out console. always (o[t].a = i[t].b && o[t].b = i[t].a)."
+	INPUT "{ a: \"7\", b: \"2\" }~{ a: \"3\", b: \"4\" }"
+	EXPECT "o[0] := { a: \"2\", b: \"7\" }~o[1] := { a: \"4\", b: \"3\" }")
+add_compile_same_test(compile_types-two_types
+	"(always o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8]) && (always o2[t]:qlt > i2[t]:qlt)."
+	INPUT "5~1~250~1/2~7~-3" EXPECT "o1[0] := 6~o1[1] := 251~o1[2] := 8")
+add_compile_same_test(compile_types-two_types_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0")
