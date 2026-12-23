@@ -67,8 +67,8 @@ sat F refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1
 sat F refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
 # refused at step 0 (no value of the read decides it; the rule gives T): sat T refused | h(x):=[t=0]. F h(o2[t-1])
 sat F refused | h(x):=F || T. !h(0)
-sat F refused | h(x):=all y:tau y=x. G h(y)
-sat T refused | p(x:sbf):=x=0. x!=0 && p(0:sbf)
+sat F refused | h(x):=all y:tau y=x. G (ex y h(y))
+sat T refused | p(x:sbf):=x=0. ex x (x!=0 && p(0:sbf))
 sat F refused | keep(x:bv[1]):=T. G (keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1)
 sat T refused | h(x):=F. h(x):=T. G h(0)
 # refused at step 0 (a value of the read decides it): sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])
@@ -86,7 +86,7 @@ sat T refused | h(x):=F. h(x):=T. G h(0)
 # then go unread.
 sat T refused | { o1[t-1] = 0 }:tau != 0
 sat T refused | { { o1[t-1] = 0 }:tau != 0. }:tau != 0
-sat F | ({ G o1[t] = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
-sat F | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. G q(0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
+sat F refused | ({ G o1[t] = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
+sat F refused | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. G q(0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
 sat F | ({ G o1[t] = 0 }:tau & { f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
 sat F | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0

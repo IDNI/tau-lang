@@ -70,3 +70,24 @@ add_repl_test(def_rule_order-control_many_definitions_redefine_one_head
 add_repl_test(def_rule_order-control_many_definitions_redefined_head_is_false
 	"${_many_definitions}d300(y) := F. n d300(0)" "%1: F[\r\n]"
 	NO_TRACE TIMEOUT 120 FAIL_REGEX "%1: T|UNKNOWN|[Aa]ssertion|terminate called")
+
+# A recurrence called on a bound variable: the quantifier of its body never
+# takes that variable for its own. The body says that some a is x and is 1, so
+# p(x) is x = 1, which holds for one x and not for all; p[1](x) says the same.
+set(_is_one "p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x) && ex a:sbf (a = x && a = 1).")
+add_repl_test(def_recurrence_bound_argument-not_every_element_is_one
+	"${_is_one} valid all x:sbf p(x)" "%1: F[\r\n]")
+add_repl_test(def_recurrence_bound_argument-zero_is_not_one
+	"${_is_one} sat ex x:sbf (x = 0 && p(x))" "%1: F[\r\n]")
+add_repl_test(def_recurrence_bound_argument-one_is_one
+	"${_is_one} sat ex x:sbf (x = 1 && p(x))" "%1: T[\r\n]")
+add_repl_test(def_recurrence_bound_argument-two_quantifiers
+	"p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x) && ex a:sbf ex b:sbf (a = x && (b a) = 1). valid all x:sbf p(x)"
+	"%1: F[\r\n]")
+# every x has an element other than itself
+add_repl_test(def_recurrence_bound_argument-another_element
+	"p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](x) || ex a:sbf (a != x). valid all x:sbf p(x)"
+	"%1: T[\r\n]")
+add_repl_test(def_recurrence_bound_argument-bv
+	"p[0](x:bv[2]) := x = x. p[n](x:bv[2]) := p[n-1](x) && ex a:bv[2] (a = x && a = {1}:bv[2]). valid all x:bv[2] p(x)"
+	"%1: F[\r\n]")

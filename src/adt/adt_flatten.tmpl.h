@@ -739,6 +739,16 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 				res.head, res.flat_name, res.base_type, true));
 			break;
 		case adt_resolution<node>::k_partial:
+			// `f(0)` in its scope is no call of a definition named f
+			if (tau::get(body).find_top([&res](tref x) {
+				const auto& c = tau::get(x);
+				return c.is(tau::bf_ref) && c.has_child()
+					&& c[0].is(tau::ref) && c[0][0].is(tau::sym)
+					&& c[0][0].get_string()
+						== adt_flatten_head_str<node>(res.head); }))
+				return r.with_error(code::type_error,
+					"a variable of a tuple type is applied to arguments",
+					{{label::name, adt_flatten_head_str<node>(res.head)}});
 			for (auto& m : res.members)
 				member_vars.push_back(adt_flatten_build_flat_var<node>(
 					res.head, m.name, m.base_type, true));
@@ -1832,8 +1842,9 @@ result<bool> adt_flatten_check_io_def_head(tref n) {
 
 // Returns an error report when a parsed io stream def's annotation names a
 // type that is neither a base type of the configured pack nor declared (by
-// this spec, in any order, or earlier in the session, @p reg), as for a
-// variable's annotation (resolve_scope_type) and a cast. A stream keeps the
+// this spec, in any order, or earlier in the session, @p reg), or a declared
+// one that is an alias of such a type or a tuple with a member of it, as for
+// a variable's annotation (resolve_scope_type) and a cast. A stream keeps the
 // type it was first given for the rest of a REPL session, so an opaque name
 // would stay its type even after a later line declares that name, while
 // each reread of the stored def resolves the declared type: the two would
@@ -1847,18 +1858,73 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
 	if (!typed_node) return r.with_value(true);
 	size_t tname = tt(typed_node) | tau::type | tt::data;
-	if (reg.defines(tname) || pack_owns_ba_type_name<node>(dict(tname)))
-		return r.with_value(true);
+	// a type of functions, `bf`, is refused with its reason (so_link.h)
+	auto known = [](size_t name) { return dict(name) == "bf"
+		|| pack_owns_ba_type_name<node>(dict(name)); };
+	size_t unknown = 0;
+	if (!reg.defines(tname)) {
+		if (!known(tname)) unknown = tname;
+	} else {
+		// a declared type may name one that is not, as an alias of it or
+		// as a member (adt_registry::build passes the name on)
+		auto check = [&](tref base) {
+			tref type = tau::get(base).find_top(is<node, tau::type>);
+			const size_t name = type ? tt(type) | tt::data : 0;
+			if (!unknown && name && !known(name)) unknown = name;
+		};
+		if (reg.is_alias(tname)) check(reg.alias_target(tname));
+		else if (reg.is_tuple(tname))
+			for (const auto& m : reg.members(tname)) check(m.base_type);
+	}
+	if (!unknown) return r.with_value(true);
 	return r.with_error(code::type_error,
 		"unknown type in stream declaration: declare the type before "
 		"the stream",
-		{{label::name, dict(tname)},
+		{{label::name, dict(unknown)},
 		 {label::value, adt_flatten_describe_var<node>(n)},
 		 {label::expected, node::ba::types_joined()}});
 }
 
 // -----------------------------------------------------------------------------
 // Top-level entry point.
+
+// The declared types inside the types of functions, `bf[2]<A>`: an alias is
+// replaced by its base type; a tuple type is no Boolean algebra whose elements
+// a function takes one by one.
+template <NodeType node>
+result<tref> adt_flatten_function_types(tref spec,
+	const adt_registry<node>& reg)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	auto resolve = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::type) || t.get_string() != "bf") return n;
+		trefs ch;
+		bool changed = false;
+		for (tref c : t.children()) {
+			const auto& inner = tau::get(c);
+			if (!inner.is(tau::type) || !reg.defines(inner.get_string_id())) {
+				ch.push_back(c);
+				continue;
+			}
+			if (!reg.is_alias(inner.get_string_id())) {
+				if (!r.has_error()) r.error(code::type_error, "a function "
+					"takes and gives elements of a Boolean algebra, not "
+					"tuples: write one argument, or one function, for each "
+					"member", {{label::name, inner.get_string()}});
+				return n;
+			}
+			ch.push_back(tau::trim_right_sibling(tau::get(
+				reg.alias_target(inner.get_string_id())).first()));
+			changed = true;
+		}
+		return changed ? tau::get(t.value, ch) : n;
+	};
+	tref out = post_order<node>(spec).apply_unique(resolve);
+	if (r.has_error()) return r;
+	return r.with_value(out);
+}
 
 /** @internal @copydoc adt_flatten @endinternal */
 template <NodeType node>
@@ -1926,6 +1992,8 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 				"a declared type takes no parameter",
 				{{label::name, dict(tname)}});
 	}
+
+	TAU_TRY(spec, adt_flatten_function_types<node>(spec, reg));
 
 	adt_scope_stack scopes;
 	std::map<adt_scope_key, adt_scope_entry> global;

@@ -53,22 +53,51 @@ TEST_SUITE("Tau API - string") {
 	// Fixed by routing through get_formula_or_term(), like the
 	// neighbouring string overloads (substitute, dnf, cnf, nnf, ...).
 	TEST_CASE_FIXTURE(api_fixture, "sat/unsat/realizable/unrealizable/valid on well-formed input") {
-		CHECK(tau_api::sat("x = 0").value());
+		CHECK(tau_api::sat("ex x x = 0").value());
 		CHECK(tau_api::realizable("<:x> = 0").value());
-		CHECK(!tau_api::unsat("x = 0").value());
+		CHECK(!tau_api::unsat("ex x x = 0").value());
 		CHECK(!tau_api::unrealizable("<:x> = 0").value());
 
 		// a genuine contradiction
-		CHECK(!tau_api::sat("x = 0 && x != 0").value());
-		CHECK(tau_api::unsat("x = 0 && x != 0").value());
+		CHECK(!tau_api::sat("ex x (x = 0 && x != 0)").value());
+		CHECK(tau_api::unsat("ex x (x = 0 && x != 0)").value());
 		CHECK(!tau_api::realizable("<:x> = 0 && <:x> != 0").value());
 		CHECK(tau_api::unrealizable("<:x> = 0 && <:x> != 0").value());
 
 		// a tautology
-		CHECK(tau_api::valid("x = x").value());
-		CHECK(tau_api::valid_spec("x = x").value());
-		CHECK(!tau_api::valid("x = 0").value());
-		CHECK(!tau_api::valid_spec("x = 0").value());
+		CHECK(tau_api::valid("all x x = x").value());
+		CHECK(tau_api::valid_spec("all x x = x").value());
+		CHECK(!tau_api::valid("all x x = 0").value());
+		CHECK(!tau_api::valid_spec("all x x = 0").value());
+	}
+
+	// A decision takes no free variable: it is named, with what to write
+	// instead, also where simplification would drop it. solve solves for it.
+	TEST_CASE_FIXTURE(api_fixture, "a free variable is refused by every decision") {
+		auto refuses = [](const auto& r, const std::string& names) {
+			CHECK( !r.has_value() );
+			CHECK( report_has_code(r.report(), code::invalid_argument) );
+			std::ostringstream os;
+			os << r.report();
+			CAPTURE( os.str() );
+			CHECK( os.str().find(names) != std::string::npos );
+			CHECK( os.str().find("quantify") != std::string::npos );
+		};
+		for (const char* fm : { "x = 0", "x = x", "x = 0.",
+			"always o1[t] = x", "ex y y = x" })
+		{
+			CAPTURE( fm );
+			refuses(tau_api::sat(fm), "x is a free variable");
+			refuses(tau_api::unsat(fm), "x is a free variable");
+			refuses(tau_api::valid(fm), "x is a free variable");
+			refuses(tau_api::valid_spec(fm), "x is a free variable");
+		}
+		refuses(tau_api::sat("x = 0 && y = 1"), "x, y are free variables");
+		refuses(tau_api::unsat_core("x = 0 && x = 1.", false),
+			"x is a free variable");
+		CHECK( tau_api::sat("<:x> = 0").value() );
+		CHECK( !tau_api::valid("<:x> = 0").value() );
+		CHECK( tau_api::solve("x = 0").has_value() );
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -217,7 +246,7 @@ TEST_SUITE("Tau API - string") {
 		CHECK(!tau_api::unsat(sat_spec).value());
 		CHECK(tau_api::realizable(sat_spec).value());
 		CHECK(!tau_api::valid(sat_spec).value());
-		CHECK(tau_api::sat("x = 0.").value());
+		CHECK(tau_api::sat("ex x x = 0.").value());
 	}
 
 	// The warnings a print of @p rep shows.
@@ -235,8 +264,8 @@ TEST_SUITE("Tau API - string") {
 	TEST_CASE_FIXTURE(api_fixture, "a specification is decided without a "
 		"warning about its '.'")
 	{
-		auto bare = tau_api::sat("x = 0");
-		auto spec = tau_api::sat("x = 0.");
+		auto bare = tau_api::sat("ex x x = 0");
+		auto spec = tau_api::sat("ex x x = 0.");
 		REQUIRE(bare.has_value());
 		REQUIRE(spec.has_value());
 		CHECK(spec.value() == bare.value());
@@ -274,17 +303,17 @@ TEST_SUITE("Tau API - string") {
 	// regression to "0"/"1" fails loudly -- the malformed-input tests
 	// above never exercised this positive case.
 	// The functions `ex` binds at the front are asked for, as under the solve
-	// command, and their values are terms in x1, x2, ...
+	// command; each is given with its arguments x1, x2, ... and its value in them
 	TEST_CASE_FIXTURE(api_fixture, "solve gives functions") {
 		using solution = std::map<std::string, std::string>;
 		auto f = tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)");
 		REQUIRE(f.has_value());
-		CHECK(f.value() == solution{ { "f", "x1'" } });
+		CHECK(f.value() == solution{ { "f(x1)", "x1'" } });
 
 		auto h = tau_api::solve("ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> "
 			"h(g) = g'");
 		REQUIRE(h.has_value());
-		CHECK(h.value() == solution{ { "h", "x1'" } });
+		CHECK(h.value() == solution{ { "h(x1, x2)", "x1'" } });
 
 		CHECK(!tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))")
 			.has_value());
@@ -1809,16 +1838,21 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("step reads a bare bv 1 as the number one and writes values "
 		"that read back")
 	{
-		auto echo = [](const std::string& spec, const std::string& v) {
-			auto maybe_i = tau_api::get_interpreter(spec);
+		// a width of its own for each pair of streams: the first use of a
+		// stream gives it its type for the session
+		auto echo = [](const std::string& width, const std::string& v) {
+			const std::string in = "ibv_echo" + width,
+				out = "obv_echo" + width, type = ":bv[" + width + "]";
+			auto maybe_i = tau_api::get_interpreter("G(" + out + "[t]" + type
+				+ " = " + in + "[t]" + type + ").");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
-			inputs[stream_at{ "ibv_echo", 0 }] = v;
+			inputs[stream_at{ in, 0 }] = v;
 			auto r = tau_api::step(maybe_i.value(), inputs);
 			REQUIRE( r.has_value() );
-			return r.value()[stream_at{ "obv_echo", 0 }];
+			return r.value()[stream_at{ out, 0 }];
 		};
-		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
+		const std::string bv4 = "4";
 		CHECK( echo(bv4, "1") == "{ 1 }" );
 		CHECK( echo(bv4, echo(bv4, "1")) == "{ 1 }" );
 		CHECK( echo(bv4, "{1}") == "{ 1 }" );
@@ -1829,8 +1863,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		CHECK( echo(bv4, "5") == "5" );
 		CHECK( echo(bv4, "0") == "0" );
 		// a wide stream: a bare 1 is one, all ones is its number
-		const std::string bv24 =
-			"G(obv_echo[t]:bv[24] = ibv_echo[t]:bv[24]).";
+		const std::string bv24 = "24";
 		CHECK( echo(bv24, "1") == "{ 1 }" );
 		CHECK( echo(bv24, echo(bv24, "1")) == "{ 1 }" );
 		CHECK( echo(bv24, "16777215") == "16777215" );
@@ -2051,17 +2084,17 @@ TEST_SUITE("Tau API - witness stability (#89)") {
 TEST_SUITE("Tau API - string - sat/valid decide plain formulas") {
 
 	TEST_CASE_FIXTURE(api_fixture, "SAT-1: sat and unsat decide") {
-		CHECK( tau_api::sat("x = 0 || x != 0").value() );
-		CHECK( !tau_api::sat("x = 0 && x != 0").value() );
-		CHECK( tau_api::unsat("x = 0 && x != 0").value() );
+		CHECK( tau_api::sat("ex x (x = 0 || x != 0)").value() );
+		CHECK( !tau_api::sat("ex x (x = 0 && x != 0)").value() );
+		CHECK( tau_api::unsat("ex x (x = 0 && x != 0)").value() );
 		CHECK( tau_api::sat("ex x:bv[8] x = {0}:bv[8]").value() );
 		CHECK( tau_api::sat("ex x:bv[8] (x = {0}:bv[8] && x / x = {255}:bv[8])").value() );
 		CHECK( !tau_api::sat("ex x:bv[8] (x = {0}:bv[8] && x / x = {1}:bv[8])").value() );
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "SAT-1: valid decides, quantified bv included") {
-		CHECK( tau_api::valid("x = 0 || x != 0").value() );
-		CHECK( !tau_api::valid("x = 0").value() );
+		CHECK( tau_api::valid("all x (x = 0 || x != 0)").value() );
+		CHECK( !tau_api::valid("all x x = 0").value() );
 		CHECK( tau_api::valid("all x:bv[8] (x != {0}:bv[8] -> x / x = {1}:bv[8])").value() );
 		CHECK( !tau_api::valid("all x:bv[8] x / x = {1}:bv[8]").value() );
 	}

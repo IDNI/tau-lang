@@ -22,7 +22,7 @@ add_repl_test(reset_cmd-frees_nodes "x = 0 && y = 0. reset" "[0-9]+ tree nodes f
 
 # the engine answers the same after a reset
 add_repl_test(reset_cmd-sat_after_reset
-	"sat x = 0 && x != 0. reset. sat x = 0 && x != 0" "F.*cleared.*F")
+	"sat ex x (x = 0 && x != 0). reset. sat ex x (x = 0 && x != 0)" "F.*cleared.*F")
 
 # reset stops a run in progress
 add_repl_test(reset_cmd-stops_run

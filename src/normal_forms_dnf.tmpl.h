@@ -900,6 +900,13 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 			|| tau::get(n).child_is(tau::bf_fex);
 	};
 	auto vars = t.select_top(is_var);
+	// A function applied in fm is no element: f(0) has no value at f = 0.
+	// Such an application is a literal of the coefficients.
+	if (second_order::has_application<node>(fm))
+		std::erase_if(vars, [fm](tref v) {
+			return tau::get(v).child_is(tau::variable)
+				&& second_order::application_of<node>(fm,
+					tau::get(v).first()); });
 	std::sort(vars.begin(), vars.end(), lex_var_comp<node>);
 
 	std::vector<int_t> i(vars.size()); // Record assignments of vars
@@ -910,9 +917,12 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
 		<< " over the variable order " << LOG_VAL(vars);
-	TAU_TRY(auto assigned,
-		assign_and_reduce<node>(fm, vars, i, resolved, is_var, 0,
-			false));
+	// The cofactors are values of the type of fm: the complement of 0 is its
+	// 1, also while the widening of bitvectors holds folds. Left as `0'` and
+	// `1'`, the two coefficients of `x'` reduced to 0.
+	TAU_TRY(auto assigned, pack_at_own_width<node>(find_ba_type<node>(fm),
+		[&] { return assign_and_reduce<node>(fm, vars, i, resolved,
+			is_var, 0, false); }));
 	// The paths of each coefficient, without the ones resolved away
 	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
 	for (auto& [coeff, paths] : resolved)

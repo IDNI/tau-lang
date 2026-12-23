@@ -147,9 +147,19 @@ add_repl_test(so_indep_rulings-error_sbf_two_counts_valid
 	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# sbf applied with a stream in its scope; refused with a message that suggests sbf[n] or bf[n]<sbf>
+# sbf applied to a stream; answer by proof: o1[t] = 1 and f = {x1} at every step
 add_repl_test(so_indep_rulings-sbf_applied_stream
 	"sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))"
+	": T" NO_TRACE TIMEOUT 60)
+
+# sbf applied, its value a stream; answer by proof: f(0) has no letter x1, whatever f is
+add_repl_test(so_indep_rulings-sbf_applied_stream_letter
+	"sat always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))"
+	": F" NO_TRACE TIMEOUT 60)
+
+# sbf applied beside a read of an earlier step; refused with a message that suggests sbf[n] or bf[n]<sbf>
+add_repl_test(so_indep_rulings-sbf_applied_stream_back
+	"sat always (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0)))"
 	"sbf\\[" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 

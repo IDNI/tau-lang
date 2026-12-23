@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <set>
 
 #include "tau_tree.h"
 
@@ -14,7 +15,24 @@
 
 namespace idni::tau_lang {
 
+/// Whether @p s is a bound variable's name: purely numeric
+/// (canonize_quantifier_ids gives it); every other variable carries its source
+/// name.
+inline bool is_bound_var_name(const std::string& s) {
+	if (s.empty()) return false;
+	for (const char c : s)
+		if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+	return true;
+}
 
+/// The id of the bound variable named @p s, or nullopt when @p s is not a
+/// bound variable's name. An id too big for int_t saturates to the int_t
+/// maximum.
+inline std::optional<int_t> bound_var_id(const std::string& s) {
+	if (!is_bound_var_name(s)) return std::nullopt;
+	return parse_whole_integer<int_t>(s).value_or(
+		std::numeric_limits<int_t>::max());
+}
 
 /** @internal @copydoc canonize_quantifier_ids @endinternal */
 template<NodeType node>
@@ -22,8 +40,9 @@ tref canonize_quantifier_ids(tref fm) {
 	using tau = tree<node>;
 	LOG_TRACE << "canonize_quantifier_ids/fm: " << LOG_FM(fm);
 	// The quantifier id is the maximal quantifier depth below the current
-	// quantifier + 1. Going down fm, replace found bound variables with
-	// corresponding quantifier id variable
+	// quantifier + 1, raised where a free variable has that number (below).
+	// Going down fm, replace found bound variables with corresponding
+	// quantifier id variable
 	// Formula binders (wff_all/wff_ex) and functional quantifiers
 	// (bf_fall/bf_fex) share ONE id space and ONE depth count, so an outer
 	// binder's id is strictly greater than the id of any binder below it,
@@ -44,6 +63,19 @@ tref canonize_quantifier_ids(tref fm) {
 	pre_order<node>(fm).visit_unique(all, all, measure);
 	// No binder: nothing to rename, and no need to walk the terms.
 	if (fm == nullptr || height.find(fm)->second == 0) return fm;
+	// The number of a free variable is the id of a binder around fm, which
+	// is a part of a formula then: the ids start above each such number
+	// they would reach, or a binder here would capture that variable.
+	const size_t tallest = height.find(fm)->second;
+	std::set<size_t> free_ids;
+	for (tref v : get_free_vars<node>(fm))
+		if (auto id = bound_var_id(get_var_name<node>(v)))
+			free_ids.insert(static_cast<size_t>(*id));
+	size_t below = 0;
+	for (size_t id : free_ids) {
+		if (id > below + tallest) break;
+		below = std::max(below, id);
+	}
 	// Next update variables using the information from var_to_id
 	subtree_map<node, std::vector<size_t>> var_to_id;
 	subtree_map<node, tref> old_name;
@@ -63,7 +95,7 @@ tref canonize_quantifier_ids(tref fm) {
 	auto update_var = [&](tref n) {
 		if (is_logical_or_functional_quant<node>(n)) {
 			DBG(assert(height.contains(n));)
-			const size_t id = height.find(n)->second;
+			const size_t id = below + height.find(n)->second;
 			if (auto it = var_to_id.find(tau::trim(n)); it != var_to_id.end()) {
 				it->second.push_back(id);
 			} else var_to_id.emplace(tau::trim(n), std::vector{ id });
@@ -305,25 +337,6 @@ tref build_wff_conditional(tref x, tref y, tref z) {
 	// anti-prenex case witness can read (anti_prenex.md §3, TRY_CASE_WITNESS).
 	return build_wff_or<node>(build_wff_and<node>(x, y),
 		build_wff_and<node>(build_wff_neg<node>(x), z));
-}
-
-/// Whether @p s is a bound variable's name: purely numeric
-/// (canonize_quantifier_ids gives it the quantifier depth below its binder
-/// plus one); every other variable carries its source name.
-inline bool is_bound_var_name(const std::string& s) {
-	if (s.empty()) return false;
-	for (const char c : s)
-		if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-	return true;
-}
-
-/// The id of the bound variable named @p s, or nullopt when @p s is not a
-/// bound variable's name. An id too big for int_t saturates to the int_t
-/// maximum.
-inline std::optional<int_t> bound_var_id(const std::string& s) {
-	if (!is_bound_var_name(s)) return std::nullopt;
-	return parse_whole_integer<int_t>(s).value_or(
-		std::numeric_limits<int_t>::max());
 }
 
 // Largest purely numeric variable name in fm, bound or free (0 when there is

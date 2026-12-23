@@ -30,17 +30,17 @@ endfunction()
 
 set(_diagonal "h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F.")
 
-symbolic_call_refused(repeated_parameter "${_diagonal} valid h(a:sbf, b:sbf)")
+symbolic_call_refused(repeated_parameter "${_diagonal} valid all a, b h(a:sbf, b:sbf)")
 symbolic_call_refused(repeated_parameter_bound
 	"${_diagonal} valid all a:sbf h(a:sbf, 0:sbf)")
 symbolic_call_refused(repeated_parameter_stream_argument
 	"${_diagonal} valid G h(i1[t]:sbf, 0:sbf)")
 symbolic_call_refused(through_definition
-	"${_diagonal} q(x:sbf) := h(x, 0:sbf). valid q(z:sbf)")
+	"${_diagonal} q(x:sbf) := h(x, 0:sbf). valid all z q(z:sbf)")
 # The refusal prints once: the folded reading, which decides when the
 # reading as written fails, refuses the call too.
 add_raw_repl_test(definition_symbolic_call-refusal_printed_once
-	"${TAU_RUN} -c false -B false -e 'h(x, x) := T. h(x, y) := F. valid h(a, b)' 2>&1 | grep -c 'which definition rule applies'; echo end"
+	"${TAU_RUN} -c false -B false -e 'h(x, x) := T. h(x, y) := F. valid all a, b h(a, b)' 2>&1 | grep -c 'which definition rule applies'; echo end"
 	"^1\nend" NO_FAIL_REGEX)
 # A definition whose body calls such a head with a variable of the body is
 # refused whatever its arguments: one round of the rewriting, or a fixpoint,
@@ -52,12 +52,12 @@ symbolic_call_refused(body_binder_definition_last
 # Controls: constant arguments choose as before, and so does an argument
 # that reaches only parameter positions.
 symbolic_call_test(repeated_parameter_same_argument
-	"${_diagonal} valid h(a:sbf, a:sbf)" T)
+	"${_diagonal} valid all a h(a:sbf, a:sbf)" T)
 symbolic_call_test(repeated_parameter_constants_equal
 	"${_diagonal} valid h(0:sbf, 0:sbf)" T)
 symbolic_call_test(repeated_parameter_constants_differ
 	"${_diagonal} valid h(0:sbf, 1:sbf)" F)
-symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid q(z:sbf) <-> z:sbf = 0" T)
+symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid all z (q(z:sbf) <-> z:sbf = 0)" T)
 
 # A head holding a constant is refused where it is defined, with the
 # condition form to write instead: such a head would define the predicate
@@ -65,6 +65,6 @@ symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid q(z:sbf) <-> z:sbf =
 # stops only its own command: p(0) := F is not stored, so the catch-all
 # alone answers the call after it, which is valid.
 add_repl_test(definition_symbolic_call-constant_head_refused
-	"p(0:sbf) := F. p(k:sbf) := T. valid p(z:sbf)"
+	"p(0:sbf) := F. p(k:sbf) := T. valid all z p(z:sbf)"
 	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: T[\r\n]"
 	NO_TRACE FLAGS -c false -B false FAIL_REGEX "%[0-9]+: F|depends on the|%2: ")

@@ -10,93 +10,93 @@ include(add_repl_test)
 
 # A constant outside the range of its type.
 add_repl_test(numeric_int_errors-below_1
-	"sat x:int[1] = {-2}:int[1]"
+	"sat <:x>:int[1] = {-2}:int[1]"
 	"failed for its type[^\n]*:int\\[1\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_1
-	"sat x:int[1] = {1}:int[1]"
+	"sat <:x>:int[1] = {1}:int[1]"
 	"failed for its type[^\n]*:int\\[1\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_2
-	"sat x:int[2] = {-3}:int[2]"
+	"sat <:x>:int[2] = {-3}:int[2]"
 	"failed for its type[^\n]*:int\\[2\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_2
-	"sat x:int[2] = {2}:int[2]"
+	"sat <:x>:int[2] = {2}:int[2]"
 	"failed for its type[^\n]*:int\\[2\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_3
-	"sat x:int[3] = {-5}:int[3]"
+	"sat <:x>:int[3] = {-5}:int[3]"
 	"failed for its type[^\n]*:int\\[3\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_3
-	"sat x:int[3] = {4}:int[3]"
+	"sat <:x>:int[3] = {4}:int[3]"
 	"failed for its type[^\n]*:int\\[3\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_4
-	"sat x:int[4] = {-9}:int[4]"
+	"sat <:x>:int[4] = {-9}:int[4]"
 	"failed for its type[^\n]*:int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_4
-	"sat x:int[4] = {8}:int[4]"
+	"sat <:x>:int[4] = {8}:int[4]"
 	"failed for its type[^\n]*:int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_8
-	"sat x:int[8] = {-129}:int[8]"
+	"sat <:x>:int[8] = {-129}:int[8]"
 	"failed for its type[^\n]*:int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_8
-	"sat x:int[8] = {128}:int[8]"
+	"sat <:x>:int[8] = {128}:int[8]"
 	"failed for its type[^\n]*:int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_32
-	"sat x:int[32] = {-2147483649}:int[32]"
+	"sat <:x>:int[32] = {-2147483649}:int[32]"
 	"failed for its type[^\n]*:int\\[32\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_32
-	"sat x:int[32] = {2147483648}:int[32]"
+	"sat <:x>:int[32] = {2147483648}:int[32]"
 	"failed for its type[^\n]*:int\\[32\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_64
-	"sat x:int[64] = {-9223372036854775809}:int[64]"
+	"sat <:x>:int[64] = {-9223372036854775809}:int[64]"
 	"failed for its type[^\n]*:int\\[64\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_64
-	"sat x:int[64] = {9223372036854775808}:int[64]"
+	"sat <:x>:int[64] = {9223372036854775808}:int[64]"
 	"failed for its type[^\n]*:int\\[64\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-fraction
-	"sat x:int[8] = {1.5}:int[8]"
+	"sat <:x>:int[8] = {1.5}:int[8]"
 	"failed for its type[^\n]*:int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-too_many_bits
-	"sat x:int[4] = {#b11111}:int[4]"
+	"sat <:x>:int[4] = {#b11111}:int[4]"
 	"failed for its type[^\n]*:int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-minus_bits
-	"sat x:int[4] = {-#b1}:int[4]"
+	"sat <:x>:int[4] = {-#b1}:int[4]"
 	"failed for its type[^\n]*:int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-minus_at_bv
-	"sat x:bv[4] = {-1}:bv[4]"
+	"sat <:x>:bv[4] = {-1}:bv[4]"
 	"failed for its type[^\n]*:bv\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # A bare 1 would be all ones, the number -1.
 add_repl_test(numeric_int_errors-bare_one_1
-	"sat x:int[8] + 1 = {4}:int[8]"
+	"sat <:x>:int[8] + 1 = {4}:int[8]"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_2
-	"sat x:int[8] = 1"
+	"sat <:x>:int[8] = 1"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_3
-	"sat 1 = x:int[8]"
+	"sat 1 = <:x>:int[8]"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_4
-	"sat x:int[8] < 1"
+	"sat <:x>:int[8] < 1"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_5
@@ -104,7 +104,7 @@ add_repl_test(numeric_int_errors-bare_one_5
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_6
-	"sat (x:int[8] & 1) = 0"
+	"sat (<:x>:int[8] & 1) = 0"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_7
@@ -112,7 +112,7 @@ add_repl_test(numeric_int_errors-bare_one_7
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-bare_one_8
-	"overflow off. sat x:int[8] = 1"
+	"overflow off. sat <:x>:int[8] = 1"
 	"bare 1 at int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
@@ -122,45 +122,45 @@ add_repl_test(numeric_int_errors-two_types_1
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_2
-	"sat x:int[4] & y:bv[4] = 0"
+	"sat <:x>:int[4] & <:y>:bv[4] = 0"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_3
-	"sat x:int[4] = y:bv[4]"
+	"sat <:x>:int[4] = <:y>:bv[4]"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_4
-	"sat min(x:int[4], y:bv[4]) = 0"
+	"sat min(<:x>:int[4], <:y>:bv[4]) = 0"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_5
-	"overflow on. sat x:int[4] + y:bv[4] = 0"
+	"overflow on. sat <:x>:int[4] + <:y>:bv[4] = 0"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_6
-	"sat x:bv[4] <= y:int[4] <= z:bv[4]"
+	"sat <:x>:bv[4] <= <:y>:int[4] <= <:z>:bv[4]"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_7
-	"overflow off. sat x:int[4] < y:bv[4]"
+	"overflow off. sat <:x>:int[4] < <:y>:bv[4]"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_8
-	"overflow off. sat x:int[4] | y:bv[4] = 0"
+	"overflow off. sat <:x>:int[4] | <:y>:bv[4] = 0"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_types_9
-	"overflow off. sat min(x:int[4], y:bv[4]) = 0"
+	"overflow off. sat min(<:x>:int[4], <:y>:bv[4]) = 0"
 	"int\\[4\\][^\n]*bv\\[4\\]|bv\\[4\\][^\n]*int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-two_widths
-	"sat x:int[4] = y:int[5]"
+	"sat <:x>:int[4] = <:y>:int[5]"
 	"int\\[4\\][^\n]*int\\[5\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # Under overflow off a width changes only at a written cast.
 add_repl_test(numeric_int_errors-off_difference
-	"overflow off. sat x:bv[8] - y:bv[8] = z:bv[8]"
+	"overflow off. sat <:x>:bv[8] - <:y>:bv[8] = <:z>:bv[8]"
 	"int\\[9\\] and bv\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-off_sum
@@ -172,27 +172,27 @@ add_repl_test(numeric_int_errors-off_recurrence
 	"widths 8 and 9"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-off_shift_by_a_variable
-	"overflow off. sat x:int[8] << y:bv[8] = 0"
+	"overflow off. sat <:x>:int[8] << <:y>:bv[8] = 0"
 	"only a constant amount is supported"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # A shift count is a written number or an unsigned value.
 add_repl_test(numeric_int_errors-signed_count_right
-	"sat x:int[8] >> y:int[8] = 0"
+	"sat <:x>:int[8] >> <:y>:int[8] = 0"
 	"shift count"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-signed_count_left
-	"sat x:int[8] << y:int[8] = 0"
+	"sat <:x>:int[8] << <:y>:int[8] = 0"
 	"shift count"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-signed_count_bv
-	"sat x:bv[8] << y:int[8] = 0"
+	"sat <:x>:bv[8] << <:y>:int[8] = 0"
 	"shift count|int\\[8\\][^\n]*bv\\[8\\]|bv\\[8\\][^\n]*int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # The rest: abs of an unsigned value, an untyped operand, a width no type has.
 add_repl_test(numeric_int_errors-abs_unsigned
-	"sat abs(x:bv[8]) = 0"
+	"sat abs(<:x>:bv[8]) = 0"
 	"abs"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-neg_untyped
@@ -200,22 +200,22 @@ add_repl_test(numeric_int_errors-neg_untyped
 	"type|determined"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-neg_sbf
-	"sat neg(x:sbf) = 0"
+	"sat neg(<:x>:sbf) = 0"
 	"arithmetic"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-width_0
-	"sat x:int[0] = 0"
+	"sat <:x>:int[0] = 0"
 	"width is a number from 1 to 65535"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-width_65536
-	"sat x:int[65536] = 0"
+	"sat <:x>:int[65536] = 0"
 	"width is a number from 1 to 65535"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # The accepted neighbours of the refusals.
 add_repl_test(numeric_int_errors-accepted
-	"sat x:int[8] + {1}:int[8] = {4}:int[8]. sat x:int[8] + {1} = {4}. sat (int[5]) {-1}:int[4] < (int[5]) {15}:bv[4]. sat (bv[4]) {-1}:int[4] < {15}:bv[4]. sat x:int[8] >> y:bv[8] = {-3}:int[8]"
+	"sat <:x>:int[8] + {1}:int[8] = {4}:int[8]. sat <:x>:int[8] + {1} = {4}. sat (int[5]) {-1}:int[4] < (int[5]) {15}:bv[4]. sat (bv[4]) {-1}:int[4] < {15}:bv[4]. sat <:x>:int[8] >> <:y>:bv[8] = {-3}:int[8]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_errors-accepted_off
-	"overflow off. sat x:bv[8] - y:bv[8] = (int[9]) z:bv[8]. sat (int[8]) (x:int[8] + {1}:int[8]) = {-128}:int[8]"
+	"overflow off. sat <:x>:bv[8] - <:y>:bv[8] = (int[9]) <:z>:bv[8]. sat (int[8]) (<:x>:int[8] + {1}:int[8]) = {-128}:int[8]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)

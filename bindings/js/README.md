@@ -19,7 +19,7 @@ bindings; every function loads the wasm module once and then runs in it.
 const tauModule = require('@idni/tau-lang');
 
 tauModule().then((tau) => {
-	console.log(tau.sat('x = 0 && x = 1'));        // false
+	console.log(tau.sat('ex x (x = 0 && x = 1)')); // false
 	console.log(tau.normalize_formula('x = 0 || x = 0')); // "x = 0"
 });
 ```
@@ -30,11 +30,12 @@ ES modules use the default export as the same factory:
 import init from '@idni/tau-lang/tau.esm.mjs';
 
 const tau = await init();
-console.log(tau.valid('x = x')); // true
+console.log(tau.valid('all x x = x')); // true
 ```
 
 `sat`, `unsat` and `valid` give `true` or `false` for a decided question and
-`null` for one with no verdict (an UNKNOWN, a refused input, a spent budget),
+`null` for one with no verdict (an UNKNOWN, a refused input such as a formula
+with a free variable, a spent budget),
 with the reason in `get_last_error()`.
 
 `solve(formula, mode)` takes the mode word `general`, `maximum` or `minimum`.

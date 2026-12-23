@@ -34,7 +34,7 @@ const std::vector<std::string> xor_terms = {
 	"(x ^ y) & (x ^ y')",
 };
 
-// `valid (t) = (nf)`, where nf is the normal form of t.
+// `valid all x, .. (t) = (nf)`, where nf is the normal form of t.
 void check_equivalent(const std::string& t, bool cnf) {
 	CAPTURE(t);
 	CAPTURE(cnf);
@@ -45,7 +45,8 @@ void check_equivalent(const std::string& t, bool cnf) {
 	REQUIRE(nf_r.has_value());
 	std::string nf = tau_api::to_str(nf_r.value());
 	CAPTURE(nf);
-	auto eq_r = tau_api::valid("(" + t + ") = (" + nf + ")");
+	auto eq_r = tau_api::valid(close_formula(
+		"(" + t + ") = (" + nf + ")", true));
 	REQUIRE(eq_r.has_value());
 	CHECK(eq_r.value());
 }

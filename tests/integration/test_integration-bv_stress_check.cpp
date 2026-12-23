@@ -151,7 +151,9 @@ std::string build_folded_expr(rng_t& rng, const strings& exprs) {
 	return acc;
 }
 
-/// @brief Rewrite a random subset of `iN[t]` references into `iN[t-k]`.
+/// @brief Rewrite a random subset of `iN[t]` references into `iN[t-k]`. A rule
+/// holds from the step it is fed at, and one that reads a step before step 0 is
+/// refused, so the rule asks nothing before step @p max_lookback.
 std::string apply_lookback(rng_t& rng, const std::string& rule,
 	size_t max_lookback)
 {
@@ -173,7 +175,12 @@ std::string apply_lookback(rng_t& rng, const std::string& rule,
 		last = static_cast<size_t>(m.position() + m.length());
 	}
 	out.append(rule, last, std::string::npos);
-	return out;
+	static const std::string head = "always (", tail = ").";
+	REQUIRE( out.starts_with(head) );
+	REQUIRE( out.ends_with(tail) );
+	return head + " [t >= " + std::to_string(max_lookback) + "] -> ("
+		+ out.substr(head.size(), out.size() - head.size() - tail.size())
+		+ ") " + tail;
 }
 
 /// Number of rule templates the load tester cycles through.

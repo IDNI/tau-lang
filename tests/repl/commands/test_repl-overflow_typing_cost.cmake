@@ -22,16 +22,16 @@ function(typing_cost_conjunction out n)
 		if(NOT _spec STREQUAL "")
 			string(APPEND _spec " && ")
 		endif()
-		string(APPEND _spec "x${_i}:bv[8] + {1}:bv[8] = {${_v}}:bv[9]")
+		string(APPEND _spec "<:x${_i}>:bv[8] + {1}:bv[8] = {${_v}}:bv[9]")
 	endforeach()
 	set(${out} "${_spec}" PARENT_SCOPE)
 endfunction()
 
 # A sum of <n> terms of width 8 is <n> + 7 bits wide; it is 0 for all zeros.
 function(typing_cost_sum out n)
-	set(_spec "y1:bv[8]")
+	set(_spec "<:y1>:bv[8]")
 	foreach(_i RANGE 2 ${n})
-		string(APPEND _spec " + y${_i}:bv[8]")
+		string(APPEND _spec " + <:y${_i}>:bv[8]")
 	endforeach()
 	math(EXPR _w "${n} + 7")
 	set(${out} "${_spec} = {0}:bv[${_w}]" PARENT_SCOPE)
@@ -53,12 +53,12 @@ add_repl_test(overflow_typing_cost-long_sum
 
 # Controls: the small cases keep their answers.
 add_repl_test(overflow_typing_cost-control_sat
-	"overflow off. sat x:bv[8] + {1}:bv[8] = {3}:bv[9] && x = {2}:bv[8]"
+	"overflow off. sat <:x>:bv[8] + {1}:bv[8] = {3}:bv[9] && <:x> = {2}:bv[8]"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: F|limit reached|rror"
 	REQUIRES bv)
 add_repl_test(overflow_typing_cost-control_unsat
-	"overflow off. sat x:bv[8] + {1}:bv[8] = {3}:bv[9] && x = {5}:bv[8]"
+	"overflow off. sat <:x>:bv[8] + {1}:bv[8] = {3}:bv[9] && <:x> = {5}:bv[8]"
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: T|limit reached|rror"
 	REQUIRES bv)

@@ -348,7 +348,7 @@ add_repl_test(so_indep_types-error_wrong_algebra
 # an element of bv[2] is no function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_applied
 	"sat ex x:bv[2] (x(0) = 0)"
-	"unresolved function or predicate symbol" NO_TRACE TIMEOUT 60
+	"x is an element here of type bv.2., but it is applied to arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # h over bf[1]<bv[1]> applied to a function over bv[2]; the meaning is a type error (one type and one arity per function variable, no mixed types)

@@ -1087,7 +1087,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		refused(tau_api::valid(spec));
 		// a spec without a temporal operator: valid normalizes it
 		refused(tau_api::valid(defs
-			+ "rd_one(y" + type + ") || rd_undefined(y" + type + ")."));
+			+ "all y (rd_one(y" + type + ") || rd_undefined(y" + type
+			+ "))."));
 		refused(tau_api::realizable(spec));
 		refused(tau_api::unrealizable(spec));
 		refused(tau_api::get_interpreter(spec));

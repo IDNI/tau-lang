@@ -6532,13 +6532,14 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 		CHECK(report_has_code(asked.report(), code::warning));
 		CHECK(lines() == 4);
 
-		// an exit that says nothing of acceptance sets is no give-up: no
-		// second call
+		// an exit that says nothing of acceptance sets is no give-up: the
+		// same construction is asked once more, without the decomposition,
+		// and no other one
 		std::ofstream(quiet).close();
 		auto failed = synthesize("F(p0)", {}, {"p0"}, 0);
 		CHECK(!failed.has_value());
 		CHECK(report_has_code(failed.report(), code::internal_error));
-		CHECK(lines() == 5);
+		CHECK(lines() == 6);
 
 		std::remove(quiet.c_str());
 		std::remove(calls.c_str());

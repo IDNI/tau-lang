@@ -346,6 +346,32 @@ add_repl_test(ltl_temporal-past_clock_beside_read_ahead
 add_repl_test(ltl_temporal-past_read_now_simplifies_away
 	"sat (H ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
 	REQUIRES ltlsynt bv)
+# A since or a trigger that reads ahead beside an always statement: both start
+# at step 0, whatever each of them reads. The since below asks o3[0] = 1, and
+# the always statement o3[0] = 0.
+foreach(_case
+	"since|sat (G (o3[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))|F"
+	"since_other_stream|sat (G (o1[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 1|F"
+	"since_met|sat (G (o1[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 0|T"
+	"trigger|sat (G (o3[t]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 1) T (o3[t]:bv[1] = 0))|F"
+	"trigger_met|sat (G (o3[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) T (o3[t]:bv[1] = 0))|T"
+	"once|sat (G (o3[t]:bv[1] = 0)) && (O (o3[t]:bv[1] = 1 && o2[t+1]:bv[1] = 1))|F"
+	"sometimes|sat (F (o1[t]:bv[1] = 1)) && (G (o1[t]:bv[1] = 0)) && (O (o3[t]:bv[1] = 1 && o3[t+1]:bv[1] = 0))|F"
+	"further_ahead|sat (G (o1[t+2]:bv[1] = o1[t])) && (O (o3[t+1]:bv[1] = 1)) && o3[1]:bv[1] = 0|F"
+	"no_always|sat (O (o3[t+1]:bv[1] = 1)) && ((o2[t+2]:bv[1] = 1) S (o2[t]:bv[1] = 1)) && o3[1]:bv[1] = 0|F"
+	"negated|sat (G (o3[t]:bv[1] = 0)) && !((o2[t+1]:bv[1] = 1) T (o3[t]:bv[1] = 0))|F"
+	"realizable|realizable (G (o1[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 1|F"
+)
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _command)
+	list(GET _parts 2 _verdict)
+	add_repl_test(ltl_temporal-past_ahead_beside_always_${_name}
+		"${_command}" "%1: ${_verdict}[\r\n]" REQUIRES bv)
+endforeach()
+add_repl_test(ltl_temporal-past_ahead_beside_always_run
+	"run 2 steps (G (o1[t]:bv[1] = 0)) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 1"
+	"not executable: it is unrealizable" FAIL_REGEX "o1\\[0\\] := " REQUIRES bv)
 # A time beside it, under no temporal operator, is still refused.
 add_repl_test(ltl_temporal-past_only_ahead_beside_open_time
 	"sat (O (o1[t+1]:bv[1] = 1)) || o2[t+1]:bv[1] = 1" "Specification is too open"

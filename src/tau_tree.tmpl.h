@@ -385,31 +385,37 @@ rewriter::rules registered_definitions_called(tref fm,
 	const rewriter::rules& registered);
 
 /**
- * @brief The names of the uninterpreted constants that `sat`, `unsat` and
- * `valid` read the free variables @p names in place of, in the order of
- * @p names: `:x` for x (written `<:x>`), or `:x_1`, `:x_2`, ... when the
- * formulas @p fms already have <:x>. A chosen name is no constant of
- * @p fms, and no two of @p names get the same one. A function of the
- * names in @p fms alone, so that a warning can name what the check reads.
- */
-template <NodeType node>
-std::vector<std::string> free_variable_constants(const trefs& fms,
-	const std::vector<std::string>& names);
-
-/**
- * @brief The error of a specification command whose formula has the free
- * variables @p names (not empty): it names each one and says how to write it
- * instead.
+ * @brief The error of a command whose formula has the free variables @p names
+ * (not empty), a specification command or, with @p formula, `sat`, `unsat` or
+ * `valid`: it names each one and says how to write it instead. With
+ * @p over_time the formula has a temporal operator or a stream: a quantifier
+ * in front of one is decided only for a type with finitely many values.
  */
 inline std::string spec_free_variables_message(
-	const std::vector<std::string>& names)
+	const std::vector<std::string>& names, bool formula = false,
+	bool over_time = false)
 {
 	std::string list, uconsts;
 	for (const auto& n : names) {
 		if (!list.empty()) list += ", ", uconsts += ", ";
 		list += n, uconsts += "<:" + n + ">";
 	}
-	std::string m = names.size() == 1
+	const bool one = names.size() == 1;
+	std::string m = formula && over_time
+		? list + (one ? " is a free variable: write " : " are free variables: write ")
+			+ uconsts + (one ? " for an uninterpreted constant, which has one "
+				"value for the whole trace, or quantify it"
+				: " for uninterpreted constants, which have one value for the "
+				"whole trace, or quantify them")
+			+ " inside the temporal operator, as in `always (ex " + list
+			+ " ...)`."
+		: formula
+		? list + (one ? " is a free variable: quantify it, as in `ex "
+				: " are free variables: quantify them, as in `ex ")
+			+ list + " ...` or `all " + list + " ...`, or write " + uconsts
+			+ (one ? " for an uninterpreted constant."
+				: " for uninterpreted constants.")
+		: one
 		? list + " is a free variable. A specification cannot have one: "
 			"write " + uconsts + " for an uninterpreted constant, or "
 			"bind " + list + " with a quantifier."
@@ -424,6 +430,23 @@ inline std::string spec_free_variables_message(
 			"at the next step is a forward index such as o1[t+1].";
 		else if (n == "Y") m += " Y is not an operator: the value of a "
 			"stream at the previous step is a lookback such as o1[t-1].";
+	// `bot:qint` without braces is the product of the variables b, o and t
+	// (one variable `bot` without charvar), not the least element, which is
+	// written `{bot}:qint`: say so when the names spell one of the words
+	const std::set<std::string> given(names.begin(), names.end());
+	auto spells = [&given](std::string_view w) {
+		if (given.contains(std::string(w))) return true;
+		for (char c : w)
+			if (!given.contains(std::string(1, c))) return false;
+		return true;
+	};
+	for (std::string_view w : { "bottom", "bot", "top" })
+		if (spells(w)) {
+			m += " `" + std::string(w) + "` written without braces is read "
+				"as variables: the least and the greatest element are "
+				"written {bot}:T and {top}:T.";
+			break;
+		}
 	return m;
 }
 
@@ -612,6 +635,23 @@ result<tref> shift_forward_references(tref fm);
  */
 template <NodeType node>
 result<tref> start_at_step_zero(tref fm);
+
+/**
+ * @brief The formula @p fm of a constant of type tau as a decision reads it:
+ * started at step 0 (start_at_step_zero), as the same formula is as a
+ * specification.
+ *
+ * A decision starts each clause at the deepest lookback of its statements, so
+ * `always o3[t] = 1` beside `always ([t > 0] -> o1[t] = o1[t-1])` would be
+ * asked from step 1 on, and `{ A && B }:tau` would hold more programs than
+ * `{ A }:tau & { B }:tau`. A conjunct of an `always`, or a disjunct of a
+ * `sometimes`, that reads a step before step 0 which no constraint covers says
+ * nothing at that step. A formula of a shape the start does not decide with such
+ * a read is returned as it is, and so is every formula read over finite traces:
+ * they keep the older start (README "Lookback initialization").
+ */
+template <NodeType node>
+tref constant_at_step_zero(tref fm);
 
 } // namespace idni::tau_lang
 
@@ -1241,6 +1281,7 @@ template <NodeType node>
 bool tree<node>::is_term_nt(size_t nt, size_t parent_nt) {
 	switch (nt) {
 		case ref: return parent_nt == bf_ref;
+		case application: return true;
 		default: return is_term_nt(nt);
 	}
 }

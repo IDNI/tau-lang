@@ -355,43 +355,4 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 		"decided with `sat { always !χ }:tau' != 0`");
 }
 
-/** @internal @copydoc api::add_free_variable_warning @endinternal */
-template <NodeType node>
-void api<node>::add_free_variable_warning(const free_variable_reading& read,
-	result<bool>& r, bool universal)
-{
-	if (read.empty()) return;
-	std::string list, uconsts;
-	for (const auto& [name, constant] : read) {
-		if (!list.empty()) list += ", ", uconsts += ", ";
-		list += name, uconsts += "<" + constant + ">";
-	}
-	// `bot:qint` without braces is the product of the variables b, o and t
-	// (one variable `bot` without charvar), not the least element, which is
-	// written `{bot}:qint`: say so when the names spell one of the words
-	std::set<std::string> names;
-	for (const auto& [name, constant] : read) names.insert(name);
-	auto spells = [&](std::string_view w) {
-		if (names.contains(std::string(w))) return true;
-		for (char c : w)
-			if (!names.contains(std::string(1, c))) return false;
-		return true;
-	};
-	std::string hint;
-	for (std::string_view w : { "bottom", "bot", "top" })
-		if (spells(w)) {
-			hint = std::string("; `") + std::string(w) + "` written "
-				"without braces is read as variables: the least and "
-				"the greatest element are written {bot}:T and {top}:T";
-			break;
-		}
-	r.warning((read.size() == 1
-			? "the free variable " + list + " is read as the "
-				"uninterpreted constant " + uconsts
-			: "the free variables " + list + " are read as the "
-				"uninterpreted constants " + uconsts)
-		+ ", " + (universal ? "universally" : "existentially")
-		+ " quantified from the outside" + hint);
-}
-
 } // namespace idni::tau_lang
