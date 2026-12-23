@@ -4874,7 +4874,13 @@ input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream
-whose file has ended. A run refuses an output on the file of an input. For example,
+whose file has ended. A run refuses an output on the file of an input.
+
+The console inputs a step reads are asked one after the other in the order of their
+names, compared character by character (`A`, `b`, `i10`, `i2`), not in the order of
+their declarations, and an input the step does not read is not asked. So values that
+come from a pipe stand in that order, with none for such an input; the run prints each
+after the name and the step of the stream that took it. For example,
 ```
 i1 : tau := in console
 ```
