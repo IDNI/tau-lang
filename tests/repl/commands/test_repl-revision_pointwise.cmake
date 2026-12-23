@@ -2010,6 +2010,10 @@ add_multiline_repl_test(revision_pointwise-definitions_that_look_back
 	"r1\\(o1:bv\\[2\\], p1:bv\\[2\\]\\) := .*always r2\\(o1\\[t\\]:bv\\[2\\], i2\\[t-1\\]:bv\\[2\\]\\)"
 	STDIN "i0:tau := in console\\nrun 3 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o1[t]:bv[2] = i2[t-1]:bv[2])\\nF\\n1\\nG (o1[t]:bv[2] != 0)\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-definitions_beside_a_counter
+	"r1\\(o1:bv\\[2\\], p1:bv\\[2\\]\\) := .*always r2\\(o1\\[t\\]:bv\\[2\\], i2\\[t\\]:bv\\[2\\]\\)"
+	STDIN "i0:tau := in console\\nrun 2 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2]) && G ([t > 0] -> o3[t]:bv[2] = o3[t-1]:bv[2] + {1}:bv[2])\\nG (o1[t]:bv[2] != 0)\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 add_multiline_repl_test(revision_pointwise-definitions_with_arguments_read_back
 	"o1\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= 2"
 	STDIN "run 4 steps r1(o1:bv[2], p1:bv[2]) := (o1:bv[2] = p1:bv[2]). r2(o1:bv[2], p1:bv[2]) := (o1:bv[2] != 0) && (r1(o1, p1) || !(ex y1:bv[2] (r1(y1, p1) && (y1:bv[2] != 0)))). always ([t > 0] -> r2(o1[t]:bv[2], i2[t-1]:bv[2]))\\n{1}\\n0\\n2\\n{1}\\nq\\nq\\n"

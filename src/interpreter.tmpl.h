@@ -10675,6 +10675,9 @@ std::string interpreter<node>::text_with_choices_(
 {
 	std::string definitions, calls;
 	size_t n = 0;
+	const bool back = std::ranges::any_of(spec, [](const auto& part) {
+		return std::ranges::any_of(part.first, [](const htref& alt) {
+			return output_choices<node>::looks_back(alt->get()); }); });
 	std::vector<std::pair<htrefs, htref>> others;
 	for (size_t i = 0; i < spec.size(); ++i) {
 		const output_choices<node>* of = nullptr;
@@ -10684,7 +10687,7 @@ std::string interpreter<node>::text_with_choices_(
 			else of = choices_of_(ubt[i]);
 		}
 		std::string last;
-		auto text = of ? of->definitions(n, last) : result<std::string>{};
+		auto text = of ? of->definitions(n, last, back) : result<std::string>{};
 		if (!of || !text.has_value()) {
 			others.push_back(spec[i]);
 			continue;

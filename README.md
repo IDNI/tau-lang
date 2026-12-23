@@ -6295,8 +6295,10 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
    r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2])
    ```
 
-   `r2` says: not 0, and what `r1` asks unless nothing meets both. A value of an earlier step is an argument:
-   `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)` is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. An update that gives every output of
+   `r2` says: not 0, and what `r1` asks unless nothing meets both. Where the
+   specification reads an earlier step, each value read is an argument: `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)`
+   is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. There a definition with a time constraint is printed, but
+   refused as input (see [Lookback initialization](#lookback-initialization)). An update that gives every output of
    the choice its value at every step ends it.
 
    A statement about fixed steps, such as `o1[2] = 3` or `o1[2] = i1[1]`, is a rule for that step:

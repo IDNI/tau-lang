@@ -177,9 +177,9 @@ The part has one formula here too (`output_choices::written_out`), for `this`, t
 an update of another form. It names what was allowed before twice for each update. As a tree
 that is shared and has a bounded number of nodes for each update; as text it would double,
 so the text is written as definitions that speak of each other
-(`output_choices::definitions`), which read back. A definition whose body reads an earlier step does
-not, so such a value is an argument. A choice with a time constraint and a look-back is
-printed the same way and is refused as input. The specification of a run is printed by
+(`output_choices::definitions`), which read back. Beside a read of an earlier step a definition that
+reads a stream by itself does not, so there each value read is an argument, in both kinds of
+text. One that holds a time constraint is still refused as input there. The specification of a run is printed by
 `text_with_choices_`. Any other text that contains the formula, such as a message or a
 value of `this` (`tree::to_str`), writes the parts that occur more than once as definitions
 as soon as the formula written out would have more than 200,000 nodes.

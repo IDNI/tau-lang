@@ -464,7 +464,8 @@ std::ostream& tree<node>::print_tree(std::ostream& os, size_t s) const {
 // The text of the formula @p fm in two parts, to be read one after the other:
 // definitions, and @p fm itself over them. The definitions are the statements
 // that occur in it more than once, each over its variables: `part1(arg1:bv[1]) :=
-// (...). ... `. It reads back as @p fm. A formula is a tree whose equal parts are
+// (...). ... `. It reads back as @p fm, unless @p fm reads earlier steps and a
+// definition holds a time constraint. A formula is a tree whose equal parts are
 // one, and written out in place they can double its text with every level.
 template <NodeType node>
 std::pair<std::string, std::string> shared_to_str(tref fm) {
@@ -503,6 +504,12 @@ std::pair<std::string, std::string> shared_to_str(tref fm) {
 	auto key = [](tref v) { return std::pair{ get_var_name<node>(v),
 		tau::get(v).get_ba_type() }; };
 	std::set<std::string> taken;
+	// Beside a read of an earlier step a definition cannot read a stream by
+	// itself: its value is an argument there.
+	auto is_stream = [](tref n) {
+		return is_child<node, tau::io_var>(n) && !is_io_initial<node>(n); };
+	const bool back = tau::get(fm).find_top([&](tref n) {
+		return is_stream(n) && get_io_var_shift<node>(n) != 0; }) != nullptr;
 	subtree_map<node, tref> named;
 	std::stringstream ss;
 	for (tref n : order) {
@@ -518,6 +525,11 @@ std::pair<std::string, std::string> shared_to_str(tref fm) {
 		// the step a stream is read at stays as it is: `o1[t]` in a definition
 		// is the stream at the step it is called at
 		const bool stream = t.child_is(tau::io_var);
+		if (stream && back && is_stream(n)) {
+			std::stringstream text;
+			t.print(text);
+			vars.emplace(std::pair{ text.str(), t.get_ba_type() }, n);
+		}
 		for (tref with_next : t.children()) {
 			const tref c = alone(with_next);
 			// a count past this says no more, and must not run over
