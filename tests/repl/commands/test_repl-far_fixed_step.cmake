@@ -80,8 +80,8 @@ far_run(read_back_input
 	"2 steps G([t > 100000] -> o1[t]:bv[1] = i1[t-1]:bv[1])"
 	"o1\\[1\\] := " REQUIRES bv)
 far_run(read_back_state_and_input
-	"2 steps G([t > 100000] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf))"
-	"o1\\[1\\] := ")
+	"2 steps G([t > 100000] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1]))"
+	"o1\\[1\\] := " REQUIRES bv)
 
 # o1 alternates from o1[0] = 0, so it is 1 at every odd step: the spec is
 # unsat for an odd fixed step and sat for an even one. A shortened gap would

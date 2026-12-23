@@ -3030,7 +3030,8 @@ steps that the walk found, not a program.
 `run` builds such a part quickly too when the part is an `always` body with no
 stream of type `tau` (not even `this`), no uninterpreted constant, no
 arithmetic, cast or quantifier, and no fixed position read by its relation
-(`o1[t] = o1[0]`).
+(`o1[t] = o1[0]`), and the specification has a stream of a finite type, such as a
+bitvector: one over `sbf` alone is still built step by step.
 Each step of the run then solves a formula of the size of the part's window
 with the same solutions as the step-by-step program under the values played,
 so memory, the steps the run pauses at and the inputs it reads are the same;
