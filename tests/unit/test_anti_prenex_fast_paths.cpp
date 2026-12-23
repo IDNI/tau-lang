@@ -499,10 +499,10 @@ TEST_CASE("P1: a chain keeps the choices of its open variable alone") {
 		"&& (d e = 0 || d' e' z = 0)).");
 	REQUIRE(f.P.size() == 5);
 	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 32);
-	const std::vector<trefs> es =
-		ap::project_positives<node_t>(f.clause, f.P, f.c);
-	CHECK(es.size() <= 2);
-	for (const trefs& E : es) for (tref t : E)
+	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
+	REQUIRE(es.has_value());
+	CHECK(es->size() <= 2);
+	for (const trefs& E : *es) for (tref t : E)
 		CHECK(!ap::fv_meets<node_t>(t, f.P));
 }
 
@@ -512,14 +512,53 @@ TEST_CASE("P2: a disjunct another one lies below is implied and goes") {
 	fixture f = make("ex a ex b ex c "
 		"((a = 0 || (a | b) = 0) && (c | (a b)) = 0).");
 	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 2);
-	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).size() == 1);
+	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
+	REQUIRE(es.has_value());
+	CHECK(es->size() == 1);
 }
 
 TEST_CASE("P3: a union with no zero is dropped, and none left is F") {
 	// `a = 0 ∧ a = 1` in every pair.
 	fixture f = make("ex a ex b ((a = 0 || (a | b) = 0) "
 		"&& (a' = 0 || (a' | b) = 0)).");
-	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).empty());
+	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
+	REQUIRE(es.has_value());
+	CHECK(es->empty());
+}
+
+TEST_CASE("P6: a product nested below a disjunction is pruned as it is built") {
+	// `Q`, four clauses over three variables, stands below a disjunction in
+	// each of four conjuncts: 82⁴ products, of which few are not implied.
+	const std::string Q = "((d = 0 || (d ^ e) = 0 || g = 0) "
+		"&& (d' = 0 || (d ^ e) = 0 || g = 0) "
+		"&& (d' = 0 || g' = 0 || (d ^ e) = 0) "
+		"&& (g' = 0 || d = 0 || (d ^ e) = 0))";
+	fixture f = make(("ex a ex b ex d ex e ex g ((a = 0 && b' = 0) || ("
+		"(a = 0 || " + Q + ") && (a' = 0 || " + Q + ") "
+		"&& (b' = 0 || " + Q + ") && (b = 0 || a = 0 || " + Q
+		+ "))).").c_str());
+	REQUIRE(f.P.size() == 5);
+	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
+	REQUIRE(es.has_value());
+	CHECK(es->size() <= 8);
+	CHECK(tau::get(ap::push_block<node_t>(f.clause, f.P, f.c)).equals_T());
+}
+
+TEST_CASE("P7: a list no pruning keeps short is left to the ladder") {
+	// Nine pairs of independent equations below a disjunction: 2⁹ unions,
+	// none implied by another.
+	std::string quantified = "ex z ex w ", pairs;
+	for (size_t i = 0; i < 9; ++i) {
+		const std::string a = "a" + std::to_string(i),
+			b = "b" + std::to_string(i);
+		quantified += "ex " + a + " ex " + b + " ";
+		pairs += (i ? " && (" : "(") + a + " = 0 || " + b + " = 0)";
+	}
+	fixture f = make((quantified + "((z = 0 || (" + pairs
+		+ ")) && ((z w) = 0 || (z w') = 0)).").c_str());
+	CHECK(!ap::project_positives<node_t>(f.clause, f.P, f.c).has_value());
+	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	CHECK(tau::get(ap::push_block<node_t>(f.clause, f.P, f.c)).equals_T());
 }
 
 #ifdef TAU_PACK_HAS_BA_QLT

@@ -2485,33 +2485,46 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // BA having more elements: those go by the type table (§7), the
         // common choice asks for a BA row, and 2b asks here. 2a stays: with
         // one literal a clause it is ∃ over ∨, any type.
-        S ← PROJECT_POSITIVES(φ, X, ctx)  // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
+        S ← PROJECT_POSITIVES(φ, X, ctx) ; if S = ⊥: return ⊥
+                                          // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
                                           //   each Eⱼ one t = 0 per value type
         return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)
     return ⊥
 
-PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k]:
-    // SQUEEZE_POSITIVES without the cross product: the conjuncts one after
-    // another, in EXPAND's order, into a LIVE SET of partial unions. Over a
-    // Boolean algebra
+PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k] | ⊥:
+    // SQUEEZE_POSITIVES without the cross product. A list of partial unions
+    // is a LIVE SET, pruned wherever two lists meet: equal unions once, one
+    // whose node test says nonzero dropped (g = 0 is F), and over a Boolean
+    // algebra g dropped when another h ≤ g is there: g = 0 implies h = 0,
+    // through every later union and ∀ₓ, both monotone.
+    // At a top-level ∧ the conjuncts come one after another, in EXPAND's
+    // order, and
     //     ∀ₓ(h ∪ g) = ∀ₓh ∪ g                    for x ∉ FV(g)
     // so a variable is quantified as soon as no conjunct to come holds it,
-    // and what is left tells fewer choices apart. h ≤ g makes g = 0 imply
-    // h = 0, through every later union and ∀ₓ, both monotone: g's disjunct
-    // is implied and goes. A chain of m conjuncts of k disjuncts keeps the
-    // few choices its one open variable tells apart, not kᵐ.
-    if φ is no conjunction: return SQUEEZE_POSITIVES(φ)
+    // and what is left tells fewer choices apart: a chain of m conjuncts of k
+    // disjuncts keeps the few choices its one open variable tells apart, not
+    // kᵐ. BELOW a disjunction nothing can be quantified, but the pruning is
+    // the same; without it a clause set nested one level down multiplies out
+    // before anything looks at it (five variables over one bit: 10⁷ unions,
+    // of which 2 are not implied by another).
+    // ⊥ when a list stays longer than 256: not 2b's block, the ladder's other
+    // steps take it case by case.
+    if φ = φ₁ ∨ … ∨ φₙ:                    // ∃X distributes over ∨
+        return the live set of PROJECT_POSITIVES(φᵢ, X, ctx), all i
+    if φ is an equation: return its one union
     L ← { 0 }                                            // one union per type
     for C in the conjuncts of φ, by the prio of the innermost variable:
-        L ← { h ∪ E : h ∈ L, E ∈ SQUEEZE_POSITIVES(C) }, equal ones once
-        if types(X) is a Boolean algebra's and not ctx.keep_functional:
-            for x ∈ X held by C and by no later conjunct:
-                h ← ∀ₓh for h ∈ L                        // COF's p; an unusable
-                                                         //   record leaves x
-        drop h when its node test says nonzero           // h = 0 is F
-        if types(X) is a Boolean algebra's and |L| ≤ ctx.subsume_max:
-            drop g when some other h ∈ L has h ≤ g
+        L ← the live set of { ∀ₓ…(h ∪ E) : h ∈ L, E ∈ UNIONS(C) }, x… the
+            variables of X held by C and by no later conjunct, where types(X)
+            is a Boolean algebra's and not ctx.keep_functional
+                                             // COF's p; an unusable record
+                                             //   leaves x to the leaf method
     return L
+
+UNIONS(n) → [g₁..g_k] | ⊥:                   // each junction once
+    an equation: its term; ∨: the live set of its members' lists together;
+    ∧: the live set of the unions of one element from each member's list,
+    taken member by member
 
 DISTRIBUTE_TO_ATOMS(φ, X, ctx, P):
     // Rebuild φ's ∧/∨ skeleton, replacing each X-touching LITERAL l — atom plus
