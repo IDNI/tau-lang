@@ -2130,6 +2130,20 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		return name.substr(0, path) + "[" + step + "]" + name.substr(path);
 	};
 
+	// the name of the copy of x[k]. A name holds no '.', so for a member of a
+	// tuple the places of its dots stand before the name: the copies of o.b
+	// and of a stream o_b are two streams
+	auto hold_name = [](std::string name, int_t k) {
+		std::string dots;
+		for (size_t at = name.find('.'); at != std::string::npos;
+				at = name.find('.', at)) {
+			dots += "m" + std::to_string(at);
+			name[at] = '_';
+		}
+		return "o__ltl_ctr_hold" + dots + "_" + name + "_"
+			+ std::to_string(k) + "__";
+	};
+
 	// the width of a bitvector type ":bv[w]", 0 for any other type
 	auto bv_width = [](const std::string& type) -> int_t {
 		if (!type.starts_with(":bv[") || type.back() != ']') return 0;
@@ -2235,8 +2249,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				// are games of their own, played side by side on one memory
 				// (composite_step_provider), so two copies of one name have
 				// to hold one value.
-				held h{ name, type_of(v), "o__ltl_ctr_hold_" + name + "_"
-					+ std::to_string(k) + "__", k, v, nullptr };
+				held h{ name, type_of(v), hold_name(name, k), k, v,
+					nullptr };
 				TAU_TRY(h.var, variable(h.hold + "[t]" + h.type));
 				holds.emplace(key, std::move(h));
 			}

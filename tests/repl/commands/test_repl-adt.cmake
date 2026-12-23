@@ -1227,6 +1227,12 @@ add_repl_test(adt-nested_member_at_a_fixed_step_beside_step_t
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" NO_TRACE
 	REQUIRES bv ltlsynt)
+# o.b and o_b are two streams, and so are the copies of their step 1
+add_repl_test(adt-member_and_a_stream_named_alike_at_a_fixed_step
+	"${_adt_pair} o_b : bv[1] := out console. realizable (G F (o[t].a = o[1].b) && G F (o[t].a = o_b[1]) && o[1].b = 1 && o_b[1] = 0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" NO_TRACE
+	REQUIRES bv ltlsynt)
 # The run plays it: o.b is 1 at step 1, o.a is 0 until step 1 and then
 # equal to that 1 at some step, at every step from 2 on by the last clause.
 add_repl_test(adt-run_member_at_a_fixed_step_beside_step_t
