@@ -75,6 +75,9 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 	void skip_row(size_t time_point, size_t refusal, bool read) override {
 		inner->skip_row(time_point, refusal, read);
 	}
+	void rows_begin_at(size_t time_point) override {
+		inner->rows_begin_at(time_point);
+	}
 };
 
 struct adt_shared_physical_output_stream : serialized_constant_output_stream {
@@ -984,18 +987,9 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 {
 	result<bool> r;
 	if (!written || !normalized) return r.with_value(true);
-	// The tree as written carries the directions its names give (`o5` an
-	// output); a stream its declaration makes an input (`o5 := in
-	// console`) is an input of the run, and no output it prints. The
-	// directions are those of the streams of this run, as the normalized
-	// specification has them.
-	{
-		// marking a stream rebuilds the atom that holds it, and the hooks
-		// would fold one that holds for every value (o1 <= 1), its stream
-		// with it: the very ones looked for here
-		use_hooks_guard<node> hooks_off(false);
-		written = resolve_io_vars<node>(ctx, written);
-	}
+	// A stream its declaration makes an input (`o5 := in console`) is an
+	// input of the run, and no output it prints: the directions are those
+	// of the streams of this run, as the normalized specification has them.
 	auto is_out_var = [](tref n) {
 		const tau& tn = tau::get(n);
 		return tn.is(tau::variable)
@@ -1010,9 +1004,8 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 	// selected stays closed). A stream inside a constant (`{ ... }`) is
 	// no stream of this run.
 	subtree_map<node, size_t> dropped;
-	for (tref var_node : tau::get(written).select_all_until(is_out_var,
-		is<node, tau::ba_constant>))
-	{
+	for (tref var_node : streams_as_written<node>(ctx, written)) {
+		if (!is_out_var(var_node)) continue;
 		tref var = canonize<node>(var_node);
 		if (still_named.contains(var) || outputs.contains(var)
 			|| dropped.contains(var)) continue;
@@ -1031,15 +1024,172 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 		dropped.emplace(var, it->second);
 	}
 	if (dropped.empty()) return r.with_value(true);
+	// The members of a tuple share one writer, which writes a tuple only
+	// when it was built with all of them: one that gets a member here is
+	// built again with the members the run already has.
+	for (auto& [_, layout] : ctx.adt_streams) {
+		if (layout.is_input || std::ranges::none_of(layout.components,
+			[&](const auto& c) {
+				return dropped.contains(c.io_var->get());
+			})) continue;
+		for (const auto& c : layout.components)
+			if (outputs.contains(c.io_var->get()))
+				dropped.emplace(c.io_var->get(), layout.stream_id);
+	}
 	output_streams<node> added;
 	subtree_map<node, size_t> added_sources;
 	TAU_TRY([[maybe_unused]] bool built, build_outputs(dropped, outputs,
 		output_stream_sources, added, added_sources));
 	TAU_TRY([[maybe_unused]] bool opened, open_deferred_outputs(added));
-	for (auto& [var, stream] : added) outputs.emplace(var, stream);
+	for (auto& [var, stream] : added)
+		outputs.insert_or_assign(var, stream);
 	for (auto& [var, sid] : added_sources)
-		output_stream_sources.emplace(var, sid);
+		output_stream_sources.insert_or_assign(var, sid);
 	return r.with_value(true);
+}
+
+// The first step from @p from on at which @p fm reads the input stream @p name,
+// whatever the values of the streams are: step 2 for i1 in
+// `G ([t >= 3] -> (i1[t-1] = 1 -> o1[t] = i2[t]))` and step 3 for i2. Nothing when no
+// step from there on reads it. A formula under a temporal operator is asked
+// from the first step the statement around it asks the operator at, and under
+// a past operator from @p from on. Between two of its breaks, where a time
+// constraint changes or a lookback first reaches step 0, a formula names the
+// same reads at every step, so its first step there stands for the others.
+template <NodeType node>
+static std::optional<int_t> first_step_read(tref fm, const std::string& name,
+	const int_t from)
+{
+	using tau = tree<node>;
+	using early_time_detail::is_past_op;
+	std::optional<int_t> first;
+	// what is left of a formula at a step: its value where the time
+	// constraints decide it, else the reads and temporal operators in it
+	struct left { std::optional<bool> value; trefs names; };
+	auto decided = [](const bool value) { return left{ value, {} }; };
+	auto joined = [](left a, left b) {
+		a.value.reset();
+		a.names.insert(a.names.end(), b.names.begin(), b.names.end());
+		return a;
+	};
+	auto negated = [](left a) {
+		if (a.value) a.value = !*a.value;
+		return a;
+	};
+	auto either = [&](left a, left b) {
+		if (a.value) return *a.value ? a : b;
+		if (b.value) return *b.value ? b : a;
+		return joined(std::move(a), std::move(b));
+	};
+	auto both = [&](left a, left b) {
+		return negated(either(negated(std::move(a)),
+			negated(std::move(b))));
+	};
+	auto at_step = [&](auto&& self, tref n, const int_t u) -> left {
+		const auto& w = tau::get(n);
+		if (w.equals_T() || w.equals_F()) return decided(w.equals_T());
+		const auto& op = w[0];
+		auto arg = [&](size_t i) { return self(self, op.child(i), u); };
+		if (is_temporal_quantifier<node>(w.first())
+			|| is_past_op<node>(op)) return { {}, { w.first() } };
+		switch (op.get_type()) {
+		case tau::constraint:
+			return decided(ctn_holds_at<node>(w.first(), u));
+		case tau::wff_neg: return negated(arg(0));
+		case tau::wff_and: return both(arg(0), arg(1));
+		case tau::wff_or: return either(arg(0), arg(1));
+		case tau::wff_imply: return either(negated(arg(0)), arg(1));
+		case tau::wff_rimply: return either(arg(0), negated(arg(1)));
+		case tau::wff_equiv: case tau::wff_xor: {
+			left a = arg(0), b = arg(1);
+			if (a.value && b.value) return decided(
+				(*a.value == *b.value) == op.is(tau::wff_equiv));
+			return joined(std::move(a), std::move(b));
+		}
+		case tau::wff_conditional: {
+			left c = arg(0);
+			if (c.value) return arg(*c.value ? 1 : 2);
+			return joined(std::move(c), joined(arg(1), arg(2)));
+		}
+		case tau::wff_all: case tau::wff_ex:
+			return arg(op.children_size() - 1);
+		default: break;
+		}
+		left reads;
+		for (tref v : w.select_top(is_child<node, tau::io_var>)) {
+			// false where it reads a step before step 0
+			// (decide_reads_before_zero)
+			if (!is_io_initial<node>(v) && get_io_var_shift<node>(v) > u)
+				return decided(false);
+			if (get_var_name<node>(v) == name) reads.names.push_back(v);
+		}
+		return reads;
+	};
+	// @p body asked at each step from @p start on, at @p start alone with @p once
+	auto ask = [&](auto&& self, tref body, const int_t start, const bool once)
+		-> void
+	{
+		std::set<int_t> breaks{ start };
+		auto add = [&](const int_t u) { if (u > start) breaks.insert(u); };
+		if (!once) {
+			auto temporal = [](tref n) {
+				return is_temporal_quantifier<node>(n)
+					|| is_past_op<node>(tau::get(n)); };
+			for (tref c : tau::get(body).select_top_until(
+				is<node, tau::constraint>, temporal))
+			{
+				const auto& rel = tau::get(c)[0];
+				const int_t k = get_payload_int<node>(
+					rel[0].is(tau::num) ? rel[0] : rel[1]);
+				add(k), add(k + 1);
+			}
+			for (tref v : tau::get(body).select_top_until(
+				is_child<node, tau::io_var>, temporal))
+					if (!is_io_initial<node>(v))
+						add(get_io_var_shift<node>(v));
+		}
+		// an operator asked from a step on is asked at the later ones too
+		std::set<tref> asked;
+		for (auto b = breaks.begin(); b != breaks.end(); ++b) {
+			const auto next = std::next(b);
+			for (tref n : at_step(at_step, body, *b).names) {
+				if (!is_child<node>(n, tau::io_var)) {
+					if (!asked.insert(n).second) continue;
+					const auto& op = tau::get(n);
+					for (size_t i = 0; i < op.children_size(); ++i)
+						self(self, op.child(i),
+							is_past_op<node>(op) ? from : *b, false);
+					continue;
+				}
+				const bool fixed = is_io_initial<node>(n);
+				const int_t shift = fixed ? 0 : get_io_var_shift<node>(n);
+				const int_t read = fixed ? get_io_time_point<node>(n)
+					: std::max(*b - shift, from);
+				// the steps up to the next break read no further
+				if (read < from || (!fixed && read > *b - shift
+					&& (once || (next != breaks.end()
+						&& read >= *next - shift)))) continue;
+				first = first ? std::min(*first, read) : read;
+			}
+		}
+	};
+	ask(ask, fm, from, true);
+	return first;
+}
+
+/** @internal @copydoc interpreter::begin_input_rows @endinternal */
+template<NodeType node>
+void interpreter<node>::begin_input_rows(tref fm, const int_t from) {
+	if (!fm) return;
+	// the members of a tuple share a stream, whose first call sets its rows
+	std::vector<std::pair<int_t, serialized_constant_input_stream*>> begins;
+	for (const auto& [v, stream] : inputs)
+		if (auto first = first_step_read<node>(fm, get_var_name<node>(v),
+			from)) begins.emplace_back(*first, stream.get());
+	std::ranges::stable_sort(begins, {}, [](const auto& b) {
+		return b.first; });
+	for (const auto& [first, stream] : begins)
+		stream->rows_begin_at(stream_pos(first));
 }
 
 /** @internal @copydoc interpreter::rebuild_outputs @endinternal */
@@ -17188,6 +17338,15 @@ result<bool> interpreter<node>::update(tref update) {
 	for (const std::string& name : stream_names_())
 		if (!had.contains(name))
 			stream_since_.insert_or_assign(name, (int_t)time_point);
+	// the rows of a file the update is the first to read
+	{
+		// moved onto the clock of the run, as plan_update moves it
+		const tref moved = shift_time_constraints<node>(update, time_point,
+			true);
+		begin_input_rows(shift_const_io_vars_in_fm<node>(moved,
+			tau::get(moved).select_top(is_child<node, tau::io_var>),
+			time_point), time_point);
+	}
 	output_stream_sources = std::move(plan->output_sources);
 	input_stream_sources = std::move(plan->input_sources);
 	// The systems for solver need to be recomputed at beginning of next step
@@ -21683,6 +21842,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
 		interpreter<node>::make_interpreter(form, ctx));
+	intrprtr.begin_input_rows(form, 0);
 	auto ran = r.merge_take(intrprtr.run_loop(steps, false, {},
 		[&r](report&& step) { r.append(std::move(step)); }));
 	if (!ran || !*ran) {

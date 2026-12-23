@@ -389,7 +389,8 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 	// this step was read then, and the next row belongs to the next step
 	if (delivered && delivered_time_point == time_point) return delivered;
 	const size_t row = time_point + skipped_rows;
-	if (!next_row) next_row = row;
+	// a read before the step the rows were said to begin at begins them
+	if (!next_row || (first_row && *next_row > row)) next_row = row;
 	while (*next_row < row) {
 		const size_t at = *next_row;
 		auto skipped = get();
@@ -410,7 +411,9 @@ inline void file_input_stream::skip_row(size_t time_point, size_t refusal,
 {
 	if (last_skip == std::pair(time_point, refusal)) return;
 	last_skip = { time_point, refusal };
-	if (!next_row && !read) return;
+	// rows that begin at a later step have none for this one
+	if (!read && (!next_row
+		|| (first_row && *next_row > time_point + skipped_rows))) return;
 	// the row of the step, read already or not
 	if (!delivered || delivered_time_point != time_point)
 		if (!next_row || *next_row <= time_point + skipped_rows) {
@@ -421,6 +424,10 @@ inline void file_input_stream::skip_row(size_t time_point, size_t refusal,
 		}
 	delivered.reset();
 	++skipped_rows;
+}
+
+inline void file_input_stream::rows_begin_at(size_t time_point) {
+	if (!next_row) next_row = time_point;
 }
 
 // -- file_output_stream --
@@ -1372,6 +1379,11 @@ std::optional<std::string> adt_member_input_stream<node>::get() {
 template <NodeType node>
 void adt_member_input_stream<node>::reject(size_t time_point) {
 	reader->reject(time_point);
+}
+
+template <NodeType node>
+void adt_member_input_stream<node>::rows_begin_at(size_t time_point) {
+	reader->rows_begin_at(time_point);
 }
 
 // -----------------------------------------------------------------------------
