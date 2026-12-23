@@ -808,6 +808,24 @@ TEST_SUITE("shift_forward_references") {
 		// the always statement of each would share one start
 		CHECK( tau::get(fm).find_top(
 			is_child<node_t, tau::wff_always>) == nullptr );
+		// under a connective, and one that reads nothing ahead
+		for (const char* text : {
+			"(G (o1[t] = 0)) && ((o2[t+1] = 1) T (o3[t] = 1)).",
+			"(G (o1[t] = 0)) && ((O (o3[t] = 1 && o2[t+1] = 1)) || "
+				"(F (o4[t] = 1))).",
+			"(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
+				"(O (o3[t] = 1 && o2[t+1] = 1))).",
+			"(G (o1[t] = 0)) && !((o2[t+1] = 1) S (o3[t] = 1))." })
+		{
+			CAPTURE( text );
+			fm = shifted(text);
+			CHECK( terms_typed(fm) );
+			CHECK( lookback(fm, "o1") == 0 );
+			CHECK( lookback(fm, "o2") == 0 );
+			CHECK( lookback(fm, "o3") == 1 );
+		}
+		fm = shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).");
+		CHECK( lookback(fm, "o3") == 0 );
 	}
 
 	TEST_CASE("shift_forward_references: a delayed read keeps the type written on it") {

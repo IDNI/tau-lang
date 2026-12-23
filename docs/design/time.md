@@ -85,6 +85,15 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
 - `G F B` and `F G B` stay as they are.
+- Reads ahead are moved back by delaying the statement that holds them
+  (`shift_forward_references`). All `always` statements share one start, so they are
+  delayed by one amount, the furthest read ahead among them. A since or a trigger
+  outside every statement is asked at step 0 only. One that reads ahead becomes
+  `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a clause that
+  starts by itself. Written as an `always` it would join the others, and its read of
+  `t`, `t-1` once delayed, would take step 0 from each of them. A new rewriting that
+  yields an `always` statement has to be a clause of its own too, or be counted in
+  the shared delay.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
