@@ -1,0 +1,19 @@
+# The boss says yes to a purchase, and we pay: once for a yes, and in the end.
+yes : bv[1] := in console
+pay : bv[1] := out console
+# our own book: a yes that is not paid yet
+owed : bv[1] := out console
+
+unpaid() := yes[t] = 1 || ([t > 0] && owed[t-1] = 1)
+book() := always (owed[t] = 1 <-> unpaid() && pay[t] = 0)
+honest() := always (pay[t] = 1 -> unpaid())
+prompt() := always (owed[t] = 1 -> sometimes pay[t] = 1)
+rules() := book() && honest() && prompt()
+
+realizable rules()
+# nobody is paid without a yes
+valid rules() -> (always (pay[t] = 1 -> once yes[t] = 1))
+# every yes is paid in the end
+valid rules() -> (always (yes[t] = 1 -> sometimes pay[t] = 1))
+# at least one payment comes: no, since nobody has to say yes
+valid rules() -> (sometimes pay[t] = 1)

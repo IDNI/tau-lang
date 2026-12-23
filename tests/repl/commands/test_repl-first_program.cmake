@@ -213,3 +213,28 @@ if(NOT EMSCRIPTEN)
 		"ask\\[0\\] := 5\n.*the value does not fit in the width"
 		FAIL_REGEX "pay\\[0\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
 endif()
+
+# ── the examples of docs/first_hour.md ─────────────────────────────────────
+
+set(_first_hour "${CMAKE_SOURCE_DIR}/examples/first_hour")
+set(_example_fail "not supported|Syntax Error|Incompatible|Assertion|Segmentation fault")
+# Whoever gets in at 3 is a guard only once role 3 is spoken of. The door
+# stays shut for staff at 3, opens for staff at 9 and for a guard at 3.
+add_raw_repl_test(first_program-example_door
+	"${TAU_RUN} -b false < \"${_first_hour}/door.repl\""
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n].*open\\[0\\] := 0.*open\\[1\\] := ({ )?1.*open\\[2\\] := ({ )?1"
+	FAIL_REGEX "${_example_fail}" SPEC "${_first_hour}/door.repl" REQUIRES bv hostfs)
+# 200 + 156 is 100 over 8 bits, and is not once the sum has its own width
+add_raw_repl_test(first_program-example_budget
+	"${TAU_RUN} -b false < \"${_first_hour}/budget.repl\""
+	"%1: F[\r\n].*overflow: off.*%2: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "${_example_fail}" SPEC "${_first_hour}/budget.repl" REQUIRES bv hostfs)
+add_raw_repl_test(first_program-example_purchase
+	"${TAU_RUN} -b false < \"${_first_hour}/purchase.repl\""
+	"%1: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "${_example_fail}" SPEC "${_first_hour}/purchase.repl" REQUIRES bv hostfs)
+# 40 passes, 90 is over the limit, 20 has no majority, 30 passes
+add_raw_repl_test(first_program-example_club
+	"${TAU_RUN} -b false < \"${_first_hour}/club.repl\""
+	"fee\\[0\\] := ({ )?10.*fee\\[1\\] := ({ )?40.*fee\\[2\\] := ({ )?40.*fee\\[3\\] := ({ )?40.*Updated specification[^\n]*{ 30 }"
+	FAIL_REGEX "${_example_fail}" SPEC "${_first_hour}/club.repl" REQUIRES bv hostfs)

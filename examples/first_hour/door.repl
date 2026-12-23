@@ -1,0 +1,34 @@
+# Who may open the door, and when.
+# role: 0 visitor, 1 staff, 2 guard. hour: 0 to 23.
+role : bv[2] := in console
+hour : bv[5] := in console
+wants : bv[1] := in console
+open : bv[1] := out console
+
+# one name for each rule, and one for all of them
+polite() := always (open[t] = 1 -> wants[t] = 1)
+visitors() := always (role[t] = 0 -> open[t] = 0)
+staff() := always (role[t] = { 1 } -> (open[t] = 1 <-> wants[t] = 1 && hour[t] >= { 8 } && hour[t] < { 18 }))
+guards() := always (role[t] = { 2 } && wants[t] = 1 -> open[t] = 1)
+rules() := polite() && visitors() && staff() && guards()
+
+# can a program keep the rules, whoever comes?
+realizable rules()
+# whoever gets in at 3 at night is a guard: does that follow?
+valid rules() -> (always (open[t] = 1 && hour[t] = { 3 } -> role[t] = { 2 }))
+# no: two bits hold a fourth role, 3, and no rule speaks of it
+visitors() := always (role[t] = 0 || role[t] = { 3 } -> open[t] = 0)
+valid rules() -> (always (open[t] = 1 && hour[t] = { 3 } -> role[t] = { 2 }))
+
+# let it decide: the inputs of a step are asked in alphabetical order
+run rules()
+3
+1
+1
+9
+1
+1
+3
+2
+1
+q
