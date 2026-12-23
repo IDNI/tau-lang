@@ -506,12 +506,45 @@ struct formula_regions {
 	// uninterpreted constants: the condition on them under which the steps
 	// before step 0 reach it, a formula over the constants alone.
 	tref won_for = nullptr;
+	// The regions count their own work for a turn (solve_data_game_once):
+	// the size of each formula given to an elimination or an emptiness
+	// check, and of each result, a shared part once for each place it stands
+	// in, as the disjunctive forms the eliminations work on write it. It is
+	// counted once per formula, so a turn that goes on where the last one
+	// ended does not pay again, and it reads neither a clock nor a memo of
+	// the session: the same game counts the same work everywhere. Past
+	// `most` the regions fail with `over` set. The check comes before an
+	// elimination, never inside one, so one elimination runs to its end; a
+	// formula that would exceed the budget by its size alone is not begun.
+	//
+	// The work counted so far, the most of it, and whether that ended the
+	// regions; without a bound nothing is counted.
+	size_t work = 0, most = SIZE_MAX;
+	bool over = false;
+	std::set<tref> checked; // by empty(), and counted
 
 	// `closed`: the type whose closed formulas decide the regions (see
 	// above); nullopt to normalize every region instead.
 	explicit formula_regions(const arena& ar,
 		std::optional<size_t> closed = std::nullopt)
 		: a(ar), closed_type(closed) {}
+
+	// Counts `f`; false, failing the regions, past `most`.
+	bool charge(tref f) {
+		if (most == SIZE_MAX) return true;
+		for (trefs todo{ f }; !todo.empty() && work <= most; ++work) {
+			tref x = todo.back();
+			todo.pop_back();
+			for (tref c : tau::get(x).children()) todo.push_back(c);
+		}
+		if (work > most) failed = over = true;
+		return !over;
+	}
+	// Goes on after a turn, or begins the first one, with the bound `bound`.
+	void resume(size_t bound) {
+		most = bound;
+		failed = over = false;
+	}
 
 	// `f` with its quantifiers eliminated, cached in `normal`; `f` itself
 	// with `closed_type`. `F` once the regions failed, and `F`, failing
@@ -523,12 +556,13 @@ struct formula_regions {
 		if (t.equals_T() || t.equals_F()) return f;
 		if (auto it = normal.find(f); it != normal.end()) return it->second;
 		if (closed_type) return f;
+		if (!charge(f)) return tau::_F();
 		tref n = dq.eliminate(f);
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
 		if (!n) { failed = true; return tau::_F(); }
 		normal.emplace(f, n);
-		return n;
+		return charge(n) ? n : tau::_F();
 	}
 
 	// `var`, a stream read at the current step, bound in `body` under a
@@ -598,6 +632,8 @@ struct formula_regions {
 			return !*sat;
 		}
 		if (qlt_order_conj_unsat<node>(f)) return true;
+		if (most != SIZE_MAX && checked.insert(f).second && !charge(f))
+			return true;
 		// an undecided check is no emptiness: the game fails instead
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
@@ -1848,9 +1884,14 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 // with no route to fall back to, and when the formula regions leave the
 // game undecided otherwise. A full memo is emptied, which costs
 // recomputation only.
+// A turn of the codes (solve_data_game_once) also bounds how often its table is
+// collected, 0 for no bound: from the second time on at least an eighth of
+// the table was made anew in between, so a turn makes a bounded number of nodes
+// and does not go round in a table that is just large enough.
 struct data_game_bdd_size {
 	size_t nodes, memo;
 	bool memory_bound, memory_capped;
+	size_t collections = 0;
 };
 inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
@@ -2680,6 +2721,8 @@ struct data_game_solver {
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
+	// data_game_bdd_size::collections
+	size_t most_collections = 0;
 
 	// `keep_strategy` records the system's strategy. With `to_the_start` the
 	// game may end once its start is won, for a caller that asks for nothing
@@ -2764,6 +2807,9 @@ struct data_game_solver {
 			all(G);
 			if (moves) all_moves(*moves);
 		});
+		if constexpr (collects)
+			if (most_collections && r.bdd.collections > most_collections)
+				r.failed = true;
 	}
 
 	// Empty moves for every edge of every system vertex when recording.
@@ -5727,6 +5773,21 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 		rep);
 }
 
+// Whether the work of the formula regions of a game over `w` shows in the
+// formulas (formula_regions::charge). An elimination over a dense order, an
+// atomless algebra or a two-element type only rewrites formulas. Not so over a
+// type with arithmetic, whose questions go to a bitvector solver, over tau,
+// where an emptiness check is a realizability decision, and over a type whose
+// oracle answers from outside: there a small formula can take for ever, so the
+// formula regions get no turn before the codes had all of theirs.
+template <NodeType node>
+static bool formula_work_shows(const code_window& w) {
+	return std::ranges::all_of(w.streams, [](const auto& s) {
+		return s.two || (!pack_type_has_arith_ops<node>(s.tid)
+			&& !is_tau_type<node>(s.tid)
+			&& !pack_type_output_always_satisfiable<node>(s.tid)); });
+}
+
 // Decides the realizability of `skeleton` over `atoms` on the data; over
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there. The strategy is built after the
@@ -5758,6 +5819,37 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // reach a limit. A caller with a cheaper route of its own to try after the
 // formula regions unsets `codes_again`, tries that route, and builds the
 // codes again last, with `codes_only`.
+//
+// Turns. Neither the codes nor the formula regions are the faster way for every
+// game, and the slower one can be slower without bound. The codes of a dense
+// order take two variables for each pair of points and are the weak orders of
+// all of them: at 13 points they fill 2^23 nodes in 12 s, where the formula
+// regions take 0.1 s. Counters, water tanks and arbiters take the codes
+// milliseconds, and the formula regions minutes or all the memory. No sign read
+// off the formula tells the two apart surely, but nearly every game that suits
+// the codes fits a small table. So before the first table of full size the two
+// take turns (data_game_turns): the codes with a small table, then the formula
+// regions with a small budget of work, then both with `growth` times as much,
+// until the table would have its full size; from there on all goes as said
+// above. The codes begin each turn anew, the formula regions go on where they
+// ended. When each turn is four times the one before, those before the last sum
+// to a third of it, so a game costs a small multiple of its faster way, unless
+// one single elimination is long, which no budget ends.
+// - No verdict depends on the turns: both ways are exact, a turn that ends
+//   without a verdict decides nothing, and after the last one the same work is
+//   done as without turns.
+// - The order is the same on every machine: the budgets count nodes of a table
+//   of the game's own and sizes of formulas (formula_regions), never time or
+//   memory, nor whether a memo of the session had an answer.
+// - A turn does not end by an exception out of the normalizer. The memos of the
+//   session would have to be emptied then, as after a limit, for the work of an
+//   interrupted elimination may sit in any of them.
+// - There are no turns where the work of the formula regions does not show
+//   (formula_work_shows), nor for a caller that asks for the strategy: a run plays
+//   what the way that decided gives it, and is to play the same as before.
+// A caller that asks for the codes alone, with the formula regions to come in
+// a call of their own (`formulas` and `codes_only` unset), gets the first turn
+// of the codes only, for a game that has turns: the next call begins with it.
 template <NodeType node>
 result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -5949,6 +6041,7 @@ result<data_game_verdict> solve_data_game_once(
 			const bool keep_codes = keep && !win.constants;
 			data_game_solver solver(codes, arena, false, deadline,
 				!win.constants);
+			solver.most_collections = size.collections;
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
 			if (w && !win.constants) {
@@ -6046,11 +6139,60 @@ result<data_game_verdict> solve_data_game_once(
 	// whether the codes built again may decide what the first codes left
 	// open: the first window declined, or a bound gave its codes up
 	bool again = !window;
+	// Counts a solve that ended, for the benchmarks: which way it went, whether
+	// it decided, and the nodes its table could have (0 without a bound) or the
+	// work its formulas took (0 when none is counted). Nothing is said of a
+	// game its first solve decides, as most are.
+	bool only_solve = true;
+	auto count_solve = [&](bool by_codes, size_t amount) {
+		if (!wins || !only_solve) r.report().count(by_codes
+			? wins ? "data_game_codes_decided" : "data_game_codes_gave_up"
+			: wins ? "data_game_formulas_decided"
+				: "data_game_formulas_gave_up", amount);
+		only_solve = false;
+	};
+	// One turn of the formula regions, up to `bound` of work in all; whether
+	// they may have another one. Regions that failed for another reason would
+	// fail again: what they say comes from the formula regions after the codes,
+	// which meet the same.
+	auto formulas_turn = [&](formula_regions<node>& regions, size_t bound) {
+		time_budget_handled budget;
+		regions.resume(bound);
+		data_game_solver solver(regions, arena, false, deadline, true);
+		if (auto w = solver.solve_all();
+			w && regions.charge(w->sys[arena.init]))
+				wins = regions.reached(w->sys[arena.init]);
+		if (budget.ran_out()) wins.reset();
+		count_solve(false, regions.work);
+		if (wins) drops.append(std::move(regions.rep));
+		return !wins && regions.over;
+	};
 	if (window) {
 		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
-		const codes_end end = on_codes(*window, size, !codes_only);
-		again = end.bounded;
-		codes_capped_out = size.memory_capped && end.full;
+		std::optional<codes_end> end;
+		if (!keep && !codes_only && !data_game_test_max_nodes
+			&& !atoms_read_constants && formula_work_shows<node>(*window))
+		{
+			formula_regions<node> regions(arena);
+			auto turn = data_game_turns;
+			for (bool more = true; more && turn.nodes < size.nodes; ) {
+				end = on_codes(*window, { turn.nodes, size.memo, false,
+					false, data_game_turn_collections }, true);
+				count_solve(true, turn.nodes);
+				// codes given up for another reason give up in any table
+				if (wins || !end->full || !formulas) break;
+				end.reset();
+				more = formulas_turn(regions, turn.work);
+				if (wins) break;
+				turn.nodes *= turn.growth, turn.work *= turn.growth;
+			}
+		}
+		if (!wins && !end) {
+			end = on_codes(*window, size, !codes_only);
+			count_solve(true, size.nodes);
+		}
+		again = end && end->bounded;
+		codes_capped_out = size.memory_capped && end && end->full;
 	}
 	// codes the first table cannot hold leave the game to the formulas, and
 	// those with quantifiers the normalizer leaves standing to a type whose
@@ -6110,6 +6252,7 @@ result<data_game_verdict> solve_data_game_once(
 					*constants_condition = tau::geth(cond);
 			}
 			if (loss_only && !closed_moves && wins && *wins) wins.reset();
+			count_solve(false, 0);
 		}
 		// the build reads the eliminations of the verdict's regions back,
 		// or the closed regions as they are
@@ -6168,7 +6311,9 @@ result<data_game_verdict> solve_data_game_once(
 				"the bounds of the first table";
 			// what stopped the strategy of the first codes stops none now
 			missing.clear();
-			(void) on_codes(*win, data_game_bdd_caps(false), false);
+			const data_game_bdd_size size = data_game_bdd_caps(false);
+			(void) on_codes(*win, size, false);
+			count_solve(true, size.nodes);
 		}
 	}
 	// A game won with no strategy, its moves past the bounds of the first
