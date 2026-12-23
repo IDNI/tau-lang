@@ -5181,10 +5181,12 @@ struct data_game_step_provider : step_provider<node> {
 				}
 				// a stream the run never had has no value before the
 				// revision; it takes 0 there, as value_of gives an
-				// output no solution names. No comparison of the update
-				// depends on it (decide_missing_reads_)
+				// output no solution names: a point of a dense order, whose
+				// typed 0 has no place among the others. No comparison of
+				// the update depends on it (decide_missing_reads_)
 				if (!v && (!known || unread(x.name, at)))
-					v = build_bf_f_type<node>(x.tid);
+					v = input_before_start<node>(x.tid,
+						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
 			}
@@ -12923,7 +12925,8 @@ result<typename interpreter<node>::update_plan>
 					if (it != played.end()) v = it->second;
 				}
 				if (!v && (!known || unread(x.name, at)))
-					v = build_bf_f_type<node>(x.tid);
+					v = input_before_start<node>(x.tid,
+						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
 			}

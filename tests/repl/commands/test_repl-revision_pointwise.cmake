@@ -1212,3 +1212,19 @@ rule_beside_one_ahead(two_steps bv
 	"G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\n"
 	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o7\\[4\\] := 0\n"
 	"o5\\[[0-4]\\] := 0")
+
+# --- a complement beside a rule over a dense order ---------------------------
+# A complement adds a stream that predicts i5, of the type of i5. It has no value
+# before the update; the game was given the typed 0 there, which is no point of
+# the order, could not place it, and the run ended after step 0.
+foreach(_case "always|G (o5[t]:bv[1] = 1)" "one_step|o5[0]:bv[1] = 1"
+	"over_the_order|G (o5[t]:qlt = {1}:qlt)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_pointwise-complement_beside_an_order_${_name}
+		"o1\\[0\\] := 5\n.*o1\\[1\\] := 7\n.*o1\\[2\\] := 3\n"
+		STDIN "run 3 steps G (([t = 0] -> u[t] = { ${_update} }:tau') && ([t > 0] -> u[t] = 0)) && G (o1[t]:qlt = i5[t]:qlt)\\n{5}\\n{7}\\n{3}\\nq\\nq\\n"
+		FAIL_REGEX "Error|cannot decide|no update was performed|Assertion|Aborted"
+		REQUIRES qlt)
+endforeach()
