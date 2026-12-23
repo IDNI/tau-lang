@@ -3094,3 +3094,10 @@ add_multiline_repl_test(revision_pointwise-older_statement_kept_beside_value_of_
 	STDIN "run 5 steps ${_u_takes} && G (o2[t]:bv[2] = i2[t]:bv[2]) && G (o3[t]:bv[2] = o2[t]:bv[2])\\nG (o2[t]:bv[2] = i1[t]:bv[2])\\n0\\nG (o3[t]:bv[2] = o2[t]:bv[2])\\n3\\n3\\nF\\n0\\n1\\nF\\n1\\n2\\nF\\n3\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+
+# A program that never plays 1 in o3 keeps both, though no rule but the old one of o1 names o3.
+# An update of o3 ends that.
+add_multiline_repl_test(revision_pointwise-kept_for_good_by_an_output_without_a_rule
+	"o1\\[1\\] *:= 0.*o1\\[2\\] *:= 0.*o3\\[2\\] *:= 1.*o1\\[3\\] *:= 0.*o3\\[3\\] *:= 1"
+	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o3[t-1]:bv[1])\\nG (o1[t]:bv[1] = 0)\\nG (o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)

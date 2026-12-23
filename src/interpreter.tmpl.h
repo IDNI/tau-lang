@@ -12897,8 +12897,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		auto kept = [&]() -> result<bool> {
 			result<bool> r;
 			TAU_TRY(tref body, normalize_non_temp<node>(asks->get()));
-			return alternative_plays_(build_wff_always<node>(body), asked,
-				always_lookback_of_clause<node>(asked), &kept_form);
+			TAU_TRY(const bool plays, alternative_plays_(
+				build_wff_always<node>(body), asked,
+				always_lookback_of_clause<node>(asked), &kept_form));
+			return r.with_value(plays);
 		}();
 		if (!kept.has_value()) {
 			append_rejected_candidate(r, "whether a program keeps the update "
@@ -12917,6 +12919,21 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			kept_names = std::move(together);
 			kept_rules = tau::geth(build_wff_always<node>(asks->get()));
 			read_anew.push_back(kept_rules);
+			// an output that only a rule which has left named is the part's
+			// too, with no rule of its own
+			for (tref v : tau::get(kept_rules->get()).select_top(
+				is_child<node, tau::io_var>))
+			{
+				const std::string& name = get_var_name<node>(v);
+				if (tau::get(v).is_input_variable()
+					|| kept_names.contains(name)
+					|| now.contains(name) || in_group.contains(name))
+						continue;
+				auto& of = now[name];
+				of.stream = tau::geth(tau::trim2(v));
+				of.agree = true;
+				kept_names.insert(name);
+			}
 			// nothing gives way there
 			std::erase_if(revised, [&](const auto& part) {
 				return std::ranges::any_of(part.first,
