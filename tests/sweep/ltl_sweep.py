@@ -7,6 +7,7 @@ equivalence of each printed normal form. Past operators reach Spot as testers.
 A formula that reads t outside every temporal operator is refused as too open
 (README "Tau specifications"): the G its bare conjuncts mean goes through them
 in its place, and a formula that no such G scopes is no specification.
+A formula of past operators alone speaks of step 0, for Tau as for Spot.
 The modes n1p and n2p (the latter with a temporal operator) read the fixed
 steps o1[0] and i1[1] too, alone and in o1[t] = i1[1]: a fixed step is one
 value of the trace, so Spot reads each case of its value at the outermost
@@ -129,13 +130,12 @@ def conjuncts(f):
 
 
 def invariant_reading(f):
-    """f with the G it means written out: without a future operator, or
-    beside another conjunct, a clause with no future operator is an
-    `always`. tau refuses f itself when such a clause reads t (README
-    "Tau specifications")."""
-    cs = conjuncts(f)
-    if not has(f, FUTURE) or len(cs) > 1:
-        cs = [c if has(c, FUTURE) else ['G', c] for c in cs]
+    """f with the G it means written out: a conjunct that reads t outside
+    every temporal operator, and has no future one, is an `always`. tau
+    refuses f itself when it has such a conjunct (README "Tau
+    specifications"). A conjunct under a past operator speaks of step 0,
+    as in LTL, and stays as it is."""
+    cs = [c if scoped(c) or has(c, FUTURE) else ['G', c] for c in conjuncts(f)]
     r = cs[0]
     for c in cs[1:]:
         r = ['&&', r, c]
