@@ -3546,8 +3546,9 @@ nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
 Every other number needs no braces: `x + 5`, `255:bv[8]` and `10` are
 `x + {5}`, `{255}:bv[8]` and `{10}`. **Only the number one does**: `x + 2` adds two and
 `x + 1` adds `2^n - 1`, so write `x + {1}`, and read a bare `1` in a printed
-formula as "all ones". A number takes its type from what stands beside it, as a
-constant in braces does, and is refused where nothing gives one: `n x = 5` asks for
+formula as "all ones". A number takes its type from what stands beside it, or as the
+argument of a call from the parameter, `f(2)` with `f(x:bv[8]) := x < 5`, as a constant
+in braces does, and is refused where nothing gives one: `n x = 5` asks for
 `5:bv[8]` or `x:bv[8]`. A product with a number needs its sign: `x y` is `x & y`, but
 `x 5` and `5x` are syntax errors, write `x & 5`, and `x5` is a variable. The
 saturating idioms below rely on the top: `i1'` is `2^w - 1 - i1` because the

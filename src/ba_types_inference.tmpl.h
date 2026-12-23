@@ -1417,6 +1417,97 @@ const std::vector<size_t>* find_definition_parameters(
 	return nullptr;
 }
 
+// Whether a parameter of the type @p type types an argument that has no type
+// itself: not one that is untyped, tau or a family without its parameter.
+template <NodeType node>
+bool types_its_argument(size_t type) {
+	return type && !is_untyped<node>(type) && !is_tau_type<node>(type)
+		&& !type_needs_param<node>(type);
+}
+
+// Whether the argument @p arg of a call is made of constants whose text no type
+// has read, `{2}` or `{2} + {1}`: one at least, and no variable, call, cast or
+// constant with a type.
+template <NodeType node>
+bool is_untyped_constant_argument(tref arg) {
+	using tau = tree<node>;
+	bool holds_one = false;
+	const tref other = tau::get(arg).find_top([&](tref x) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::variable) || t.is(tau::ref) || t.is(tau::capture)
+			|| t.is(tau::bf_cast) || t.is(tau::application)) return true;
+		const bool constant = t.is(tau::ba_constant);
+		if (!constant && !t.is(tau::bf_t) && !t.is(tau::bf_f)) return false;
+		if (constant) holds_one = true;
+		const size_t own = get_effective_ba_type<node>(x);
+		return (constant && t.data() != 0) || (own && !is_untyped<node>(own));
+	});
+	return !other && holds_one;
+}
+
+// The arguments of the predicate call @p call that take the type of their
+// parameters, @p params, and that inference leaves alone until the call is typed
+// (type_constant_arguments): typed on their own they would be of the default type.
+template <NodeType node>
+std::unordered_set<tref> constant_arguments(tref call,
+	const std::vector<size_t>& params)
+{
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	std::unordered_set<tref> found;
+	if (tref args = tt(call) | tau::ref_args | tt::ref; args) {
+		const trefs ch = tau::get(args).get_children();
+		for (size_t i = 0; i < ch.size() && i < params.size(); ++i)
+			if (types_its_argument<node>(params[i])
+				&& is_untyped_constant_argument<node>(ch[i]))
+					found.insert(ch[i]);
+	}
+	return found;
+}
+
+// The predicate call @p ref, @p written as it is written, with each of its
+// constant_arguments typed as the parameter at its position: f(2) is f(2:bv[8])
+// where f takes a bv[8]. One text at two positions is one node and may take two
+// types, so they are typed here, for the call, and not where they stand. At a
+// position whose parameter has no type to give, such a text is of the default type.
+template <NodeType node>
+std::variant<tref, inference_error, parse_error> type_constant_arguments(
+	type_scoped_resolver<node>& resolver, tref ref, tref written,
+	const std::vector<size_t>& params, const type_inference_options& options)
+{
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	const auto left = constant_arguments<node>(written, params);
+	if (left.empty()) return ref;
+	tref args = tt(ref) | tau::ref_args | tt::ref;
+	const trefs wa = tau::get(tt(written) | tau::ref_args | tt::ref)
+		.get_children();
+	if (!args) return ref;
+	trefs ch = tau::get(args).get_children();
+	if (ch.size() != wa.size()) return ref;
+	for (size_t i = 0; i < ch.size(); ++i) {
+		if (!left.contains(wa[i])) continue;
+		const size_t type = i < params.size()
+			&& types_its_argument<node>(params[i]) ? params[i]
+			: options.default_type.value_or(default_type_id<node>());
+		subtree_map<node, size_t> types;
+		for (tref c : tau::get(wa[i]).select_all(is<node>({
+			tau::ba_constant, tau::bf_t, tau::bf_f })))
+				types.insert_or_assign(canonize<node>(c), type);
+		// a scope of its own, as an argument has
+		resolver.open();
+		auto typed = update<node>(resolver, wa[i], std::set<size_t>{
+			tau::ba_constant, tau::bf_t, tau::bf_f }, types, options);
+		(void) resolver.close();
+		if (!std::holds_alternative<tref>(typed)) return typed;
+		ch[i] = std::get<tref>(typed);
+	}
+	tref new_args = tau::get_raw(tau::get(args).value, ch.data(), ch.size());
+	trefs rch = tau::get(ref).get_children();
+	for (auto& c : rch) if (c == args) c = new_args;
+	return tau::get_raw(tau::get(ref).value, rch.data(), rch.size());
+}
+
 // The predicate call @p ref with each argument written as a bare 0 or 1
 // typed as the definition's parameter at its position (@p params). Such an
 // argument holds nothing typed, so the scope of its own that inference
@@ -1448,8 +1539,7 @@ tref type_bare_call_arguments(tref ref, tref written,
 	bool changed = false;
 	for (size_t i = 0; i < ch.size() && i < params.size(); ++i) {
 		const size_t type = params[i];
-		if (!type || is_untyped<node>(type) || is_tau_type<node>(type)
-			|| type_needs_param<node>(type)) continue;
+		if (!types_its_argument<node>(type)) continue;
 		// ref_arg > bf > bf_t | bf_f, none of them typed as written
 		const auto& a = wa[i];
 		if (a.children_size() != 1 || !a[0].is(tau::bf)
@@ -3768,15 +3858,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						get_function_signature<node>(h),
 						off_head_params<node>(h));
 	}
-	// The predicate call @p call (@p written as written) with its bare 0
-	// and 1 arguments typed as their parameters, when its definition is
-	// known.
-	auto type_bare_arguments = [&](tref call, tref written) {
-		if (options.off_state) return call;
-		const auto* params = find_definition_parameters<node>(
-			predicate_params, written);
-		return params ? type_bare_call_arguments<node>(call, written,
-			*params) : call;
+	// The arguments that the calls entered and not left yet keep for
+	// type_bare_arguments. Of a text at several calls the last one says.
+	std::unordered_set<tref> left_arguments;
+	auto leave_constant_arguments = [&](tref call) {
+		if (options.off_state) return;
+		if (tref args = tt(call) | tau::ref_args | tt::ref; args)
+			for (tref a : tau::get(args).children()) left_arguments.erase(a);
+		if (const auto* params = find_definition_parameters<node>(
+			predicate_params, call); params)
+				left_arguments.merge(constant_arguments<node>(call, *params));
 	};
 
 	subtree_map<node, tref> transformed;
@@ -3796,6 +3887,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The top level terms whose scope is open, innermost last: the bf case
 	// of enter_node opens one and that of leave_node closes it.
 	trefs open_terms;
+	// The predicate call @p call (@p written as written) with its bare 0
+	// and 1 arguments and those of constants without a type typed as their
+	// parameters, when its definition is known.
+	auto type_bare_arguments = [&](tref call, tref written)
+		-> std::variant<tref, inference_error, parse_error>
+	{
+		if (options.off_state) return call;
+		const auto* params = find_definition_parameters<node>(
+			predicate_params, written);
+		if (!params) return call;
+		auto typed = type_constant_arguments<node>(resolver, call, written,
+			*params, options);
+		if (auto c = std::get_if<tref>(&typed); c)
+			return type_bare_call_arguments<node>(*c, written, *params);
+		return typed;
+	};
 	// The arguments of applications of functions: unlike those of a call they
 	// have the type of the term around them and are typed with it.
 	std::unordered_set<tref> application_args;
@@ -4396,6 +4503,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					// Otherwise, we have a predicate relation. We create a new scope
 					// with all the variables in the header.
 					open<node>(resolver, arguments_map);
+					leave_constant_arguments(n);
 					LOG_DEBUG << "Predicate call with fallback, scope opened "
 						"for its arguments: " << LOG_FM(n);
 					break;
@@ -4413,11 +4521,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				// Anyway, we continue the traversal so that we can treat
-				// the ref_args as above.
+				// the ref_args as above, but for those the call types.
+				leave_constant_arguments(n);
 				break;
 			}
 			case tau::ref_arg:
 				if (application_args.contains(n)) break;
+				if (left_arguments.contains(n)) { skip = true; break; }
 				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
@@ -4667,7 +4777,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						const bool functional = is_functional_fallback<node>(new_n)
 							|| is_functional_ref<node>(new_n,
 								available_function_symbols);
-						if (!functional) new_n = type_bare_arguments(new_n, n);
+						if (!functional) {
+							auto typed = type_bare_arguments(new_n, n);
+							if (take_error(error, typed)) break;
+							new_n = std::get<tref>(typed);
+						}
 						auto updated = functional
 							? (off ? off_update_functional_fallback(new_n)
 								: update_functional_fallback<node>(resolver, new_n, options))
@@ -4682,7 +4796,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					auto new_n = update_default<node>(n, transformed);
 					const bool functional = is_functional_ref<node>(new_n,
 						available_function_symbols);
-					if (!functional) new_n = type_bare_arguments(new_n, n);
+					if (!functional) {
+						auto typed = type_bare_arguments(new_n, n);
+						if (take_error(error, typed)) break;
+						new_n = std::get<tref>(typed);
+					}
 					auto updated = functional
 						? (off ? off_update_functional_ref(new_n)
 							: update_functional_ref<node>(resolver, new_n, options))
@@ -4697,7 +4815,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					&& tau::get(parent).first() != n
 					&& !is_functional_relation<node>(parent,
 						available_function_symbols))
-					new_n = type_bare_arguments(new_n, n);
+				{
+					auto typed = type_bare_arguments(new_n, n);
+					if (take_error(error, typed)) break;
+					new_n = std::get<tref>(typed);
+				}
 				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 				if (!take_update(n, updated)) break;
 				break;
