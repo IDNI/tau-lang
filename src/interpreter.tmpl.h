@@ -16157,6 +16157,9 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	// as in update(): the two answer alike
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	hidden_streams_scope<node> hidden_streams(ctx);
 	// Dry-run update(): plan_update leaves the interpreter, its io context
 	// included, unchanged (open_candidate_streams writes only into the
@@ -16182,6 +16185,9 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 template <NodeType node>
 result<update_preview<node>> interpreter<node>::preview(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	// as in update(): the two answer alike
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	hidden_streams_scope<node> hidden_streams(ctx);
 	result<update_preview<node>> r;
 	last_update = update_result::nothing(spec_revision_);
@@ -16257,7 +16263,8 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_update_(
 	// as plan_update reads it, which has accepted it
 	auto typed = typed_in_the_run_(update);
 	if (typed.has_value()) update = typed.value();
-	update = decide_missing_reads_(update).first;
+	if (tref read = decide_missing_reads_(update,
+		!holds_past_operator<node>(update)).first) update = read;
 	update = shift_time_constraints<node>(update, time_point, true);
 	const trefs reads = tau::get(update).select_top(
 		is_child<node, tau::io_var>);
