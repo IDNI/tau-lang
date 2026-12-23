@@ -205,6 +205,10 @@ template <typename... BAs>
 static tref expanded_main(const tau_ba<BAs...>& x);
 
 template <typename... BAs>
+static trefs statements_of_literal(const tau_ba<BAs...>& x,
+	bool join_always = true);
+
+template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
@@ -1698,20 +1702,77 @@ bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
 
 namespace tau_ba_detail {
 
+// Adds to @p parts the elements whose intersection the term @p t is: the
+// operands of an intersection, and over infinite traces the statements of a
+// literal, as `{ A && B }` is `{ A } & { B }`. One element when it is neither.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> intersection_parts(tref t, std::vector<tau_ba<BAs...>>& parts)
+{
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	result<void> r;
+	if (tau::get(t).child_is(tau::bf_and)) {
+		for (tref c : tau::get(t)[0].get_children())
+			TAU_TRY_VOID(intersection_parts<BAs...>(c, parts));
+		return r;
+	}
+	TAU_TRY(auto v, value_of_term<BAs...>(t));
+	const trefs statements = statements_of_literal(v, false);
+	if (statements.size() < 2) parts.push_back(std::move(v));
+	else for (tref m : statements)
+		parts.push_back(tau_ba<BAs...>(tau::geth(m)));
+	return r;
+}
+
 // Adds to @p sides the elements whose union the expression @p x is, none when
 // it is no union. A symmetric difference is `(a & b') | (a' & b)`, and under a
-// complement `(a & b)'` is `a' | b'` and `(a ^ b)'` is `a' ^ b`. An
-// intersection is not taken apart: a program can leave two sets on different
-// inputs, which no single trace shows.
+// complement `(a & b)'` is `a' | b'` and `(a ^ b)'` is `a' ^ b`. So is an
+// intersection with the complement of one, `a & (b & c)'`, which is `(a & b')
+// | (a & c')`: each has one statement to break, where the whole can ask for
+// a game over all of them. They come shortest first, as one that is not empty
+// ends the question. Any other intersection is not taken apart: a program can
+// leave two sets on different inputs, which no single trace shows.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<void> union_sides(const tau_ba<BAs...>& x,
 	std::vector<tau_ba<BAs...>>& sides)
 {
-	using tau = tree<typename tau_ba<BAs...>::node>;
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
 	result<void> r;
 	tref t = element_term_tree(x);
 	if (!t || !tau::get(t).has_child()) return r;
+	if (tau::get(t).child_is(tau::bf_and)) {
+		// the first complement of an intersection beside the other operands
+		trefs operands = get_cnf_bf_clauses<node>(t);
+		for (size_t i = 0; i < operands.size(); ++i) {
+			if (!tau::get(operands[i]).child_is(tau::bf_neg)) continue;
+			std::vector<tau_ba<BAs...>> parts;
+			TAU_TRY_VOID(intersection_parts<BAs...>(
+				tau::get(operands[i])[0].first(), parts));
+			if (parts.size() < 2) continue;
+			// (elements are not assignable: their order is sorted)
+			std::vector<std::pair<size_t, size_t>> order;
+			for (size_t k = 0; k < parts.size(); ++k)
+				order.emplace_back(tau::get(element_main(parts[k]))
+					.select_all([](tref) { return true; })
+					.size(), k);
+			std::ranges::sort(order);
+			for (const auto& next : order) {
+				std::optional<tau_ba<BAs...>> side(
+					~parts[next.second]);
+				for (size_t k = 0; k < operands.size(); ++k) {
+					if (k == i) continue;
+					TAU_TRY(auto o, value_of_term<BAs...>(
+						operands[k]));
+					side.emplace(o & *side);
+				}
+				sides.push_back(std::move(*side));
+			}
+			return r;
+		}
+		return r;
+	}
 	const bool out = tau::get(t).child_is(tau::bf_neg);
 	const auto& e = out ? tau::get(tau::get(t)[0].first())[0] : tau::get(t)[0];
 	const bool either = e.is(out ? tau::bf_and : tau::bf_or);
@@ -3754,12 +3815,13 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 }
 
 // The statements over infinite traces a literal is the intersection of, as `{ A
-// && B }` is `{ A } & { B }` and `G (a && b)` is `G a && G b`: one `always` of
-// all the plain conjuncts of its `always` statements (is_plain_body), an
-// `always` of each other conjunct, as one with a time constraint, and each
-// other statement. None when it is read as it is.
+// && B }` is `{ A } & { B }`: as its formula writes them, or for a comparison
+// (@p join_always), as `G (a && b)` is `G a && G b`, one `always` of all the
+// plain conjuncts of its `always` statements (is_plain_body), an `always` of
+// each other conjunct, as one with a time constraint, and each other
+// statement. None when it is read as it is.
 template <typename... BAs>
-static trefs statements_of_literal(const tau_ba<BAs...>& x) {
+static trefs statements_of_literal(const tau_ba<BAs...>& x, bool join_always) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	tref m = element_main(x);
@@ -3770,7 +3832,8 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x) {
 	tref always = nullptr;
 	for (tref c : get_cnf_wff_clauses<node>(m)) {
 		const bool globally = tau::get(c).child_is(tau::wff_always);
-		if (!globally && tau::get(c).find_top(is_temporal_quantifier<node>))
+		if (!join_always || (!globally
+			&& tau::get(c).find_top(is_temporal_quantifier<node>)))
 		{
 			statements.push_back(c);
 			continue;

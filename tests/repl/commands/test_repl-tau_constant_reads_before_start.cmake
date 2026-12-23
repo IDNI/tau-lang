@@ -516,6 +516,26 @@ same_statement_test(union_at_every_step
 	"valid {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
 same_statement_test(union_at_every_step_back
 	"valid {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau <= {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau" T F)
+
+# The complement of a constant of two statements is decided statement by
+# statement, `a & {B && C}'` as `(a & {B}') | (a & {C}')`. As one question it
+# did not end.
+set(_a "({always ((o1[t-2]:bv[1] = o2[t-1]:bv[1]) && ((i1[t]:bv[1] = o1[t]:bv[1]) || (o1[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau & {always ((o1[t-2]:bv[1] = 1) || (o1[t]:bv[1] = 0))}:tau)")
+set(_b1 "always ((o2[t]:bv[1] = 0) && ((o1[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o3[t]:bv[1])))")
+set(_b2 "always (((o1[t]:bv[1] = o3[t-2]:bv[1]) && (o1[t-1]:bv[1] = 1)) || (o1[t]:bv[1] = 0))")
+foreach(_q "${_a} = ({${_b1}}:tau & {${_b2}}:tau)" "${_a} <= {(${_b1}) && (${_b2})}:tau")
+	string(MD5 _n "${_q}")
+	string(SUBSTRING "${_n}" 0 6 _n)
+	add_repl_test(tau_constant_reads_before_start-two_statements_${_n}
+		"valid ${_q}" "%1: F[\r\n]" NO_TRACE
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 25
+		FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]" REQUIRES ltlsynt bv)
+endforeach()
+same_statement_test(two_statements_below
+	"valid ({always i1[t]:sbf = o1[t]:sbf}:tau & {always o2[t]:sbf = 0}:tau) <= {(always o2[t]:sbf = 0) && (always o1[t]:sbf = i1[t]:sbf)}:tau" T F)
+same_statement_test(two_statements_one_broken
+	"valid {always o2[t]:sbf = 0}:tau <= {(always o2[t]:sbf = 0) && (always o1[t]:sbf = i1[t]:sbf)}:tau" F T)
+
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
