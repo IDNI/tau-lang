@@ -329,8 +329,8 @@ def include_order(files, pack_header):
 	return order, shared, includable
 
 def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
-	"""compiles the functions of found over whole headers, one object for each kind, into the archive, and leaves their
-	names for the units of the next build. What they call in turn comes with them, since no body is missing there."""
+	"""compiles the functions of found over whole headers, one object for each kind, into the archive; the units of the
+	next build hold them. What they call in turn comes with them, since no body is missing there."""
 	whole = out + '/whole'; headers(whole + '/src', True)
 	for q in os.listdir(src):
 		if q.endswith('.def'):   # without the lines for inner packs: a function they declare extern would not come with its caller
@@ -344,7 +344,7 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		if w[i] not in (c['file'], '-MD'): r.append(w[i].replace(out + '/include', whole + '/include').replace(out + '/src', whole + '/src'))
 		i += 1
 	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
-	runs = []
+	add_inner(a.out + '/inner_found.txt', found); objects = []   # noted first: a build that is interrupted here has them in their units the next time
 	for k in sorted({k for _, k in found}):
 		names = {n: {k} for n, x in found if x == k}; at = {}
 		for p, i in moved:
@@ -354,9 +354,10 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		for p in files:
 			if p in at: o += context(p, at[p], insts(names))
 		unit = f'{whole}/split_found_{k}'; write(unit + '.cpp', '\n'.join(o) + '\n')
-		runs.append((unit + '.o', subprocess.Popen([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory'])))
-	if any([p.wait() for _, p in runs]): sys.exit('split-headers: the instances above do not compile')
-	subprocess.run([a.ar, 'rs', a.finish, *(o for o, _ in runs)], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
+		# one after the other: the build does not count these compiles among its jobs, and each takes 2 to 3 GB
+		e = subprocess.run([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory']).returncode; objects.append(unit + '.o')
+		if e: sys.exit(f'split-headers: {unit}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
+	subprocess.run([a.ar, 'rs', a.finish, *objects], check=True, stderr=subprocess.DEVNULL)
 	left = missing([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
 
