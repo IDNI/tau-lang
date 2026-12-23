@@ -197,8 +197,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   quantifier over an operator it would be a bound variable in the arguments of that operator, and
   a formula that is accepted would be refused.
 - A name that this pass makes holds a character that no text can hold, and it carries its type.
-  The operator in the fact about a constant is named so as well: a definition of the text may be
-  called `r`.
+  The operator in the fact about a constant is the exception: a side of `&&&` and `|||` is printed
+  and read again, so that operator is called `h1`, or the first `h2`, `h3`, ... that the command
+  does not hold as a variable or a definition.
 - The two switches of size (`written`, `before_columns`) choose between forms that say the same.
 
 ## What is missing
