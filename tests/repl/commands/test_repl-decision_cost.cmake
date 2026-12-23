@@ -1,9 +1,9 @@
 #
 # Questions whose answer is short to see and whose decision must not follow
 # the values of the streams, the steps of the run or the pairs of the values
-# compared. While a decision did so, most of them took from ten seconds to
-# minutes, ran out of memory or did not end. TIMEOUT guards the time of an
-# optimized build.
+# compared. While a decision did so, some of them ran past 20 seconds, out of
+# memory or without an end; the others guard the answer. TIMEOUT guards the time
+# of an optimized build.
 #
 
 include(add_repl_test)
@@ -96,6 +96,15 @@ add_repl_test(decision_cost-seven_complements
 	"valid {always o2[t]:tau = 1}:tau' & {always o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 1}:tau' & {always o1[t]:sbf = 1}:tau' & {sometimes o1[t]:sbf = 1}:tau' & {always (o1[t]:sbf = 0 && o2[t]:tau = 0)}:tau' = 0"
 	": F" FAIL_REGEX "${_cost_fail}|out of memory" TIMEOUT 20
 	FLAGS --memory-limit 1000)
+
+# Whatever o1 was before step 0, a stream of ones that ever differs from its
+# value before does so at step 0 or nowhere. Where a read back at step 0 is a
+# value of the past, no program is outside both sets, though each alone can be
+# left: with a past of 0 the first, with one of 1 the second. Where such a read
+# says nothing, the first alone cannot be left.
+add_repl_test(decision_cost-complements_that_share_the_past
+	"valid {always o1[t]:bv[1] = 1}:tau & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau' & {sometimes o1[t]:bv[1] != o1[t-1]:bv[1]}:tau' = 0"
+	": T" FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 
 # A value compared with the one 80 steps before. The game holds 81 values, and
 # whether a type has so many different ones is read off its size.
