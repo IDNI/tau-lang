@@ -12,7 +12,7 @@ A value is a string of bytes, and `=` and `!=` are the only things to ask of it.
 ```
 sat { "yes" }:str != { "no" }:str                         T
 valid ex x:str (x != <:a>:str && x != <:b>:str)            T     there is always another string
-solve x:str != y:str                                       x := "", y := #x00
+solve x:str != y:str                                       x := { "" }:str, y := { #x00 }:str
 realizable always o1[t]:str != i1[t]:str                  T
 realizable always o1[t]:str = i1[t+1]:str                  F     nobody knows the next input
 ```
@@ -30,23 +30,28 @@ quantifier elimination, and over the literals of one specification it is
 and which are equal. So every question Tau asks stays decidable, and `realizable` too,
 with strings kept from step to step.
 
-**One operation more and that is lost.** With concatenation, with a function that fills a
-template and gives a string back, or with "is longer than" or "begins with" between two
-strings, whether a program exists is undecidable already for one step of lookback.
+**Most operations that build or measure strings lose that.** With concatenation, with a
+function that fills a template and gives a string back, or with "is longer than" or "begins
+with" between two strings, whether a program exists is undecidable already for one step of
+lookback. A test
+against a fixed text, "begins with `a`", would lose nothing, since it only cuts the strings
+into finitely many parts. It is a test like those of the next paragraph and goes the same way.
 
 **So what looks inside a string stays outside and hands in the answer.** Whether a reply is
 a number, which language a text is in, whether a signature fits: an ordinary function
 computes it and gives it to the specification on an input of type `bv[1]`. The
 specification decides with that bit, and what is proved holds whatever the function says.
-For the same reason a prompt is a record, the name of a template and the strings that fill
+For the reason above a prompt is a record, the name of a template and the strings that fill
 it, and the host puts them together.
 
 **It follows that a text cannot give orders.** A program over `str` meets a string only by
 asking whether it equals another one. Replace the strings of a run by others with the same
 equalities among them and with the literals, and the program does the same, up to the
-strings it makes up itself (below), which have to differ from those it holds. Nothing that
-stands in a reply can change what happens next, except by being equal to a string the
-specification names or the program holds.
+strings it makes up itself (below). Nothing that stands in a reply can change what happens
+next, except by being equal to a string the specification names, the program holds, or the
+program would make up: then it makes up the next one. That is said of the program. A
+language model that is given a reply inside its next prompt does read it, so what a reply
+does there is between the template and the model.
 
 ## What a value is
 
@@ -79,23 +84,37 @@ the second where it may. At each step the outputs get their strings one after th
 name, a shorter name first. **Beside an output** stand the strings that the comparisons of
 the specification tie it to, directly or through other streams: the literals, the inputs
 the step asks for, and what those streams held as many steps back as the specification reads
-them. A constant `<:c>` counts as the literal it was given as its value.
+them. The literals stand there at every step, also where a condition such as `[t > 0]`
+switches the comparison off: `always ([t > 0] -> o1[t] != { "" })` begins with `#x00`. A
+constant `<:c>` counts as the literal that is its value; a run chooses that value before its
+first step when nobody gave one. Another output of the same step does not stand there: it is
+in the way only where the specification forbids the two to agree.
 
 1. **It makes a string up, if one that does not stand beside the output is allowed**: the
    first of the empty string, `#x00`, `#x01` and so on, a shorter string before a longer one,
    strings of one length by their bytes. So `always ([t > 0] -> o1[t] != o1[t-1])` runs as
    `""`, `#x00`, `""`, and `always o1[t] != o2[t]` gives `o1` the empty string and `o2`
    `#x00`. From the third on it also passes over the strings that the specification names, or
-   the program still holds, without comparing them with this output.
+   the program still holds, without comparing them with this output. The first two are given
+   even if an unrelated stream holds them.
 2. **Else it gives a copy, the first that is allowed**: of a literal, the least first; of an
    input of the step; of an earlier value, the latest first for each stream; of an output of
    the step that has its string already. Streams of one kind go by name.
 
-**A copy goes by its place and never by what it says.** For
+**Among streams a copy goes by its place, not by its text.** For
 `always (o1[t] = i1[t] || o1[t] = i2[t])` the program takes `i1`, also when `i2` is shorter or
 empty. If it took the least of the two, whoever writes a reply could have it chosen by making
-it short. Only literals go by their text: those the author of the program wrote and, after an
-update, the ones it writes (below).
+it short.
+
+**A string is allowed or not whatever place it was found at**, so an input has one way to be
+chosen before its turn: to equal a string that stands earlier in the order. If the same
+specification compares `i1[t]` with `{ "yes" }`, that literal stands beside `o1` and is tried
+first; it is allowed as soon as `i2` says `yes`, and `o1` is `yes` although `i1` says `no`.
+The writer of `i2` gets no text through that the specification did not allow from `i2`. Where
+one of the two must win, the specification has to say so; a choice it leaves open is nothing
+to rely on. Literals stand first because they are the author's: `always (o1[t] = { "none" }
+|| o1[t] = i1[t])` gives `none`, and not a text from outside that nothing asks for. Among
+themselves they go by their text, also those that an update writes (below).
 
 **A text from outside gets into an output only as such a copy.** The first two strings that
 are made up are the same in every program, and the later ones pass over what the program
@@ -105,9 +124,10 @@ has nothing to do with.
 An output does not avoid the other outputs of its step unless the specification says so:
 `always (o1[t] != i1[t] && o2[t] != i1[t])` gives both the same string. The comparisons are
 those of the specification as Tau keeps it, simplified: after `o1[t] = { "a" }` the condition
-`o2[t] != o1[t]` is kept as `o2[t] != { "a" }`. And once a game is decided, as after the step
-that fulfils `sometimes o1[t] = { "a" }`, nothing stands beside an output any more, and it is
-the empty string.
+`o2[t] != o1[t]` is kept as `o2[t] != { "a" }`. And once nothing is left to ask, as after the
+step that fulfils `sometimes o1[t] = { "a" }` when no other statement stands beside it, nothing
+stands beside an output any more, and it is the empty string. When a goal such as `sometimes` is
+met is the game's choice; the rule only says with which string.
 
 The rule stands in the code twice, because a specification of `always` statements runs
 without a game, and so does the program compiled from it: `choose_points` in
@@ -138,8 +158,9 @@ Where the author of a text must not be able to have it chosen, keep it on a stre
 program instead, `[t = 0] -> kept[t] = i1[t]` and `[t > 0] -> kept[t] = kept[t-1]`: a value
 one step back stays a value.
 
-In this order every string has finitely many below it, so a least one outside a finite set
-always exists; in the alphabetical order it need not. The choice reads the values present
+The shorter string first keeps what is made up short: there are 256 strings of one byte before
+the first of two. The alphabetical order would give `""`, `#x00`, `#x0000`, `#x000000` and so
+on, one byte longer for each string that is held. The choice reads the values present
 and nothing else, no table of strings met so far, so a clone and a restored checkpoint
 choose the same. A string that is made up is **not a secret**: anybody can compute it.
 
@@ -167,12 +188,14 @@ in the specification.
   n + m codes are enough, so the bits grow with the logarithm of both and not with the
   length of a string.
 - **A constant without a value** (`<:c>:str`) is tried at each string the formula names and
-  at one it does not name. All the strings it does not name give the same answer.
+  at one it does not name. All the strings it does not name give the same answer. Several
+  constants get their values one after the other, and the values given count as named: so
+  `<:c> != <:d>` has an answer.
 
 ## What must stay true
 
 - Two strings that no constant of a formula names must be interchangeable everywhere. Any
-  step that looks at the bytes of a value to decide something, other than which string is
+  step that looks at the bytes of such a value to decide something, other than which string is
   made up, breaks it.
 - A place that asks a type for its order must ask whether there is one
   (`pack_type_is_equality_only`). `str` has a `witness_order` only so that choices do not
@@ -196,7 +219,8 @@ in the specification.
 
 ## Known gaps
 
-- A constant without a value compared with a stream that is also compared with another
-  stream has no code in the game; the general regions decide such a program or answer that
-  they cannot.
+- Where a constant without a value is compared with a stream in a game, no stream of the type
+  has a code if one of them is also compared with another stream or with an earlier value:
+  `always (o1[t] != <:c> && ([t > 0] -> o1[t] != o1[t-1]))` beside a goal. The general regions
+  decide such a program or answer that they cannot.
 - Quantifiers over functions of strings are refused.

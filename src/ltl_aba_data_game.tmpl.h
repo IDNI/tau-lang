@@ -4088,7 +4088,8 @@ protected:
 	// - the named points, the least first, the inputs of the step, the values
 	//   before it, the latest first for each stream, the outputs chosen
 	//   before, each by name.
-	// So the choice follows where a value stands and never what it is.
+	// So among streams the choice follows where a value stands and not its
+	// text.
 	// `known` tells of which slots before the step and of which inputs of the
 	// step the player has a value, `played` of which of them a step gave it.
 	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,
