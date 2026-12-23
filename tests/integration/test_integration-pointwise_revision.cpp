@@ -948,4 +948,52 @@ TEST_CASE("pwr/clock: time constraints move onto another clock") {
 	}
 }
 
+// Two texts are compared from the step of the update on (compared_from_step),
+// on a clock of their own: a constraint that is over by then is what it is from
+// there on, a fixed step to come keeps its distance to the update, and one that
+// was played is a value of its own that says nothing of a step to come.
+TEST_CASE("pwr/clock: rules are compared from the step of the update on") {
+	auto realizable = [](tref fm) {
+		auto r = is_tau_formula_sat<node_t>(fm);
+		REQUIRE( r.has_value() );
+		return r.value();
+	};
+	const tref other = spec_or_fail("always o1[t]:sbf = 1.");
+	// nothing holds this from step 0 on
+	const tref late = spec_or_fail("always (o1[t]:sbf = 0 && [t >= 3]).");
+	CHECK_FALSE( realizable(late) );
+	const auto [rule, asked] = compared_from_step<node_t>(late, other, 5);
+	CHECK( realizable(rule) );
+	CHECK_FALSE( realizable(tau::build_wff_and(rule, asked)) );
+	CHECK( tau::get(rule).find_top(is<node_t, tau::constraint>) == nullptr );
+
+	const tref fixed = spec_or_fail("always (o1[t]:sbf = 0 && o1[2]:sbf = 1 "
+		"&& o1[5]:sbf = 0 && o1[7]:sbf = 0).");
+	CHECK_FALSE( realizable(fixed) );
+	const auto [moved, _] = compared_from_step<node_t>(fixed, other, 5);
+	CHECK( realizable(moved) );
+	std::set<int_t> steps;
+	size_t played = 0;
+	for (tref v : tau::get(moved).select_top(is_child<node_t, tau::io_var>)) {
+		if (!is_io_initial<node_t>(v)) continue;
+		if (get_var_name<node_t>(v) == "o1")
+			steps.insert(get_io_time_point<node_t>(v));
+		else played++;
+	}
+	CHECK( steps == std::set<int_t>{ 0, 2 } );
+	CHECK( played == 1 );
+
+	// a rule that looks back one step has that step before the update
+	const tref back = spec_or_fail("always ([t <= 4] || o1[t]:sbf = "
+		"o1[t-1]:sbf).");
+	const auto [kept, says] = compared_from_step<node_t>(back, other, 4);
+	CHECK( realizable(tau::build_wff_and(kept, says)) );
+	CHECK( says != other );
+
+	// where neither names a step the start makes no difference
+	const auto [a, b] = compared_from_step<node_t>(other, other, 5);
+	CHECK( a == other );
+	CHECK( b == other );
+}
+
 }
