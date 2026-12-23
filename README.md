@@ -5354,13 +5354,16 @@ The constants of type `sbf` are read the same way: with `charvar` enabled
 `{ rated }:sbf`, and Tau warns about a word of four letters or more there.
 
 With either setting, where a formula can start, a `G`, `H` or `O`
-written right before a letter or a digit is read as that operator whenever
+written right before a letter, or before a single `0` or `1`, is read as that operator whenever
 the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
 `G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
-disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Inside a term the same text is read as variables
+disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Any other number right behind the
+letter belongs to the name: `G2 = x` speaks of the variable `G2`, and `G 2 = x` is `G (2 = x)`.
+Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
-`x & Goo = 0` the variable `Goo` with it disabled. So start a variable of
-more than one character with a lower-case letter.
+`x & Goo = 0` the variable `Goo` with it disabled. A name that a quantifier of the text binds is
+that variable everywhere in it: `ex G1 G1 = 0`, and `ex Goo Goo = 0` with `charvar` disabled.
+Else start a variable of more than one character with a lower-case letter.
 
 A variable (or stream variable) of a tuple type may additionally be followed
 by a member path, as in `l.tag` or `s.line.p.a` — see
@@ -5378,8 +5381,10 @@ quantifier, or write `<:x>` for an uninterpreted constant. In a formula over tim
 `<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
 In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
-and `all x sometimes ...`, one value for all steps, are decided only for a type with
-finitely many values, such as `bv[2]`.
+and `all x sometimes ...`, one value for all steps, are decided for a type with
+finitely many values, such as `bv[2]`, and for any type where the formula names the
+value: in `ex x (x != 0 && always o1[t] = x)` it is the value of `o1`, which keeps it
+from step 0 on.
 
 | Command | Answer |
 |---|---|
@@ -5389,7 +5394,9 @@ finitely many values, such as `bv[2]`.
 | `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
 | `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
 | `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
-| `sat ex x:sbf always o1[t]:sbf = x` | an error: write `<:x>` for `x` |
+| `sat ex x:sbf always o1[t]:sbf = x` | `T`, the formula names the value: it is `o1[0]` |
+| `sat ex x:sbf (x != 0 && always o1[t]:sbf = x)` | `T` |
+| `sat ex x:sbf always (o1[t]:sbf = x \| i1[t]:sbf)` | an error: write `<:x>` for `x` |
 
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
@@ -8980,9 +8987,9 @@ list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
-for a spec with no conflict. A decision, and a build that fails, leave the
-stream types of the process as they were; a spec that is built types its
-streams for the ones after it. `reset_definitions()` drops the definitions,
+for a spec with no conflict. A decision and a build leave the stream types of
+the process as they were: the streams of an interpreter and their types are its
+own. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a
