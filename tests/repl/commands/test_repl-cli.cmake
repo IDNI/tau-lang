@@ -272,10 +272,9 @@ add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
 
 # A blank row is the end of an input file only when no value follows it; a
 # CRLF file's rows end in "\r" on every platform.
-# The blank row is no value: the step reads the row after it.
-add_raw_repl_test(cli-input_file_blank_row_before_a_value_is_skipped
+add_raw_repl_test(cli-input_file_blank_row_before_a_value_fails
 	"printf '1\\n\\n3\\n' > cli_blank.txt && printf 'i2 : bv[8] := in file(\"cli_blank.txt\").\\nrun 3 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank.txt; echo rc=$r"
-	"blank row before a value[^~]*o2\\[1\\] := 3[^~]*rc=0" FAIL_REGEX "o2\\[2\\] := " REQUIRES hostfs bv)
+	"blank row before a value[^~]*rc=1" FAIL_REGEX "o2\\[1\\] := " REQUIRES hostfs bv)
 add_raw_repl_test(cli-input_file_trailing_blank_rows_end_the_input
 	"printf '1\\n2\\n\\n \\n' > cli_blank2.txt && printf 'i2 : bv[8] := in file(\"cli_blank2.txt\").\\nrun 4 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank2.txt; echo rc=$r"
 	"o2\\[1\\] := 2[^~]*rc=0" FAIL_REGEX "blank row|o2\\[2\\] := " REQUIRES hostfs bv)

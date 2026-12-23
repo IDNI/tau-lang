@@ -176,7 +176,8 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	prompt();
 	auto& named = stdin_named_lines();
 	std::optional<std::string> result = named.take(name, time_point);
-	if (result) std::cout << *result << "\n";
+	const bool given_before = result.has_value();
+	if (given_before) std::cout << *result << "\n";
 	else while (true) {
 		result = this->get();
 		auto line = result ? named.read(*result) : std::nullopt;
@@ -192,14 +193,17 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	// the dangling prompt line (the newline the user's own ENTER, or the
 	// tape's own missing line, never supplied) before anything else prints.
 	if (!result.has_value() || result->empty()) std::cout << "\n";
-	// Only a terminal shows what is typed. A value from a pipe or a file is
-	// written after its prompt, as the REPL does: without it the lines of a
-	// step run together, `ask[0] := pay[0] := ok[0] := 5`, and a value that
-	// went to another stream than its writer meant cannot be seen. It is
-	// flushed, since an error about the value goes to the standard error.
-	else if (!term::is_tty()) std::cout << *result << std::endl;
-
-	else delivered = std::make_pair(time_point, *result);
+	else {
+		delivered = std::make_pair(time_point, *result);
+		// Only a terminal shows what is typed. A value from a pipe or a
+		// file is written after its prompt, as the REPL does: without it
+		// the lines of a step run together, `ask[0] := pay[0] := ok[0] := 5`,
+		// and a value that went to another stream than its writer meant
+		// cannot be seen. It is flushed, since an error about the value
+		// goes to the standard error.
+		if (!given_before && !term::is_tty())
+			std::cout << *result << std::endl;
+	}
 
 	LOG_TRACE << "get/result: " << result.value_or(std::string());
 	return result;
@@ -388,10 +392,10 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 	// value, and the REPL enters the step again once it has one: the row of
 	// this step was read then, and the next row belongs to the next step
 	if (delivered && delivered_time_point == time_point) return delivered;
-	const size_t row = time_point + skipped_rows;
 	// a read before the step the rows were said to begin at begins them
-	if (!next_row || (first_row && *next_row > row)) next_row = row;
-	while (*next_row < row) {
+	if (!next_row || (first_row && *next_row > time_point))
+		next_row = time_point;
+	while (*next_row < time_point) {
 		const size_t at = *next_row;
 		auto skipped = get();
 		// the row of a step that did not read it need not hold a value
@@ -404,26 +408,6 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 		delivered_time_point = time_point;
 	}
 	return line;
-}
-
-inline void file_input_stream::skip_row(size_t time_point, size_t refusal,
-	bool read)
-{
-	if (last_skip == std::pair(time_point, refusal)) return;
-	last_skip = { time_point, refusal };
-	// no row belongs to the step: its rows begin later, or at its first read
-	if (!read && (!next_row || (first_row && *next_row > time_point))) return;
-	// the row of the step, read already or not
-	if (!delivered || delivered_time_point != time_point)
-		if (!next_row || first_row
-			|| *next_row <= time_point + skipped_rows) {
-			report before = take_pending_report();
-			(void) get(time_point);
-			(void) take_pending_report();
-			note_pending_report(std::move(before));
-		}
-	delivered.reset();
-	++skipped_rows;
 }
 
 inline void file_input_stream::rows_begin_at(size_t time_point) {
@@ -1319,20 +1303,6 @@ result<std::string> adt_tuple_reader<node>::leaf(size_t time_point,
 			{{label::path, adt_path_str(path)},
 			 {label::time_point, time_point}});
 	return r.with_value(it->second);
-}
-
-template <NodeType node>
-void adt_tuple_reader<node>::skip_row(size_t time_point, size_t refusal,
-	bool read)
-{
-	if (memo_time_point && *memo_time_point == time_point) {
-		memo_time_point.reset();
-		memo_raw_line.clear();
-		memo_leaves.clear();
-		memo_ok = false;
-		memo_report = report{};
-	}
-	physical->skip_row(time_point, refusal, read);
 }
 
 template <NodeType node>

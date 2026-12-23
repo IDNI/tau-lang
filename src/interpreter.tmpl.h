@@ -71,10 +71,6 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 	}
 	void reject(size_t time_point) override { inner->reject(time_point); }
 	bool asks_again() const override { return inner->asks_again(); }
-	bool has_rows() const override { return inner->has_rows(); }
-	void skip_row(size_t time_point, size_t refusal, bool read) override {
-		inner->skip_row(time_point, refusal, read);
-	}
 	void rows_begin_at(size_t time_point) override {
 		inner->rows_begin_at(time_point);
 	}
@@ -250,69 +246,6 @@ template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
 	const trefs& in_vars, int_t time_step)
 {
-	result<std::pair<std::optional<assignment<node>>, bool>> r;
-	// A row of a file cannot be asked for again, and the run may be read from
-	// the files of many: one bad row must not end it for the others. On a
-	// stream of type tau it is no command, and counts as 0. A value of any
-	// other type is not made up: the step does not take place on the rows it
-	// was given, in no file, and is played on the next ones, so that the rows
-	// of one step stay together.
-	std::set<std::string> no_command;
-	for (size_t refusal = 0;; ++refusal) {
-		auto got = read_values(in_vars, time_step, no_command);
-		if (got.has_value()) {
-			auto read_all = std::move(got.value());
-			r.append(std::move(got).report());
-			return r.with_assert_check_value(std::move(read_all));
-		}
-		const std::string name = failed_read_stream;
-		auto stream = std::ranges::find_if(inputs, [&](const auto& in) {
-			return get_var_name<node>(in.first) == name; });
-		const auto failed_with = [&](code c) {
-			return report_has_code(got.report(), c); };
-		if (name.empty() || stream == inputs.end()
-			|| !stream->second->has_rows()
-			|| failed_with(code::io_error)
-			|| failed_with(code::invalid_input_stream)
-			|| failed_with(code::missing_type_information))
-		{
-			r.merge(std::move(got));
-			return r;
-		}
-		const bool wrong_type = failed_with(code::type_error);
-		report why = std::move(got).report();
-		demote_errors(why);
-		r.append(std::move(why));
-		if (is_tau_type<node>(ctx.type_of(stream->first))) {
-			r.warning("the row of the input file is refused: it is no "
-				"command, and the step reads 0 on the stream",
-				{{label::name, name},
-				 {label::time_point, time_step}});
-			no_command.insert(name);
-			refused_rule = wrong_type ? update_refusal::type
-				: update_refusal::parse;
-			continue;
-		}
-		r.warning("the row of the input file is refused: the rows of this "
-			"step are skipped in every input file, and the step reads the "
-			"next ones", {{label::name, name},
-			 {label::time_point, time_step}});
-		for (auto& [var, in] : inputs) if (in->has_rows())
-			in->skip_row(stream_pos(time_step), refusal,
-				std::ranges::any_of(in_vars, [&](tref v) {
-					return get_var_name<node>(v)
-						== get_var_name<node>(var); }));
-		no_command.clear();
-		refused_rule.reset();
-	}
-}
-
-/** @internal @copydoc interpreter::read_values @endinternal */
-template <NodeType node>
-result<std::pair<std::optional<assignment<node>>, bool>>
-	interpreter<node>::read_values(const trefs& in_vars, int_t time_step,
-		const std::set<std::string>& no_command)
-{
 	using read_result = std::pair<std::optional<assignment<node>>, bool>;
 	result<read_result> r;
 
@@ -345,11 +278,6 @@ result<std::pair<std::optional<assignment<node>>, bool>>
 			return r.with_assert_check_error(code::invalid_input_stream,
 				"failed to find the input stream for the stream",
 				{{label::name, get_var_name<node>(var)}});
-		}
-		// a refused row on a stream of type tau (read)
-		if (no_command.contains(failed_read_stream)) {
-			value[var] = tau::_0(ctx.type_of(vn));
-			continue;
 		}
 		// Query with the parameter, not the member: a lookback pre-read
 		// with time_step != time_point must read its own step.
@@ -7353,7 +7281,6 @@ interpreter<node>::step()
 	}
 	input_ended = false;
 	failed_read_stream.clear();
-	refused_rule.reset();
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
 	if (auto reads = provider_->read_set(step_inputs)) {

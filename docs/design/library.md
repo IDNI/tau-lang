@@ -47,6 +47,11 @@ value again.
 **A missing input is named, never filled in.** A default would make a wrong input look
 like a right one.
 
+**A refused input ends the run only when it is a row of a file.** Each row of a file belongs
+to one step, so skipping it would leave that step without its value, and a script that feeds
+the file has to notice a mistake: the run ends with the error and exit code 1. On the console
+and through the library, where many can feed one run, the input is refused and the run goes on.
+
 **An update has a result**: `none`, `applied`, `unchanged`, `refused` with a reason. A host
 had to read `u = F` and guess. `unchanged` is said only when it was proved.
 
