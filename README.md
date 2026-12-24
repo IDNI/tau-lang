@@ -5111,9 +5111,13 @@ values, such as `g[n,m](x) := g[n,m-1](x)` read at `g[n,n](x)`, runs until one
 of them is reached.
 
 Two steps of a predicate repeat when they are equal at every time point of every
-trace, however they are written. With `r[0](x:sbf) := o1[t]:sbf = x` and
-`r[n](x:sbf) := once r[n-1](x)` the fixpoint is `once (o1[t] = x)`, the value from step 1
-on, and with `r[0]() := [t < 2]` and `r[n]() := r[n-1]() || [t < 2]` it is `[t < 2]`.
+trace, however they are written. Equal at time 0 is not enough:
+`(o1[0]:sbf = 1) && G ([t > 0] -> o1[t]:sbf = 1)` and `G (o1[t]:sbf = 1)` say the same there
+and differ at a later time point, where only the first still asks for `o1[0] = 1`, so a
+recurrence that alternates between the two enters a loop. With
+`r[0](x:sbf) := o1[t]:sbf = x` and `r[n](x:sbf) := once r[n-1](x)` the fixpoint is
+`once (o1[t] = x)`, the value from step 1 on, and with `r[0]() := [t < 2]` and
+`r[n]() := r[n-1]() || [t < 2]` it is `[t < 2]`.
 Steps with a temporal operator or a time constraint are compared over the traces with a
 bounded amount of work, which is counted, not timed, so that the answer is the same on
 every machine. A rule that looks further at each step, such as

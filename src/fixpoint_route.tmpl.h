@@ -2499,7 +2499,6 @@ bool fixpoint_route_plays(tref fm) {
 /** @internal @copydoc fixpoint_route_verdict_within @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
-	using tau = tree<node>;
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_verdict_within/fm: " << LOG_FM(fm);
 	namespace fr = fixpoint_route_detail;
@@ -2509,8 +2508,7 @@ result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
 	// A formula region is asked of the algebra whole, which no count ends, so a game
 	// where that can take long is played on codes alone, which a full table ends. Where
 	// a value is too wide for a code there is no answer.
-	const bool formulas
-		= !tau::get(fm).find_top(is_long_operation<node>);
+	const bool formulas = long_operations<node>(fm).empty();
 	// The reduction gives no work, which is no bound, for a game it takes to be
 	// quickly played.
 	auto won = [&](const fr::game<node>& g, size_t most) {

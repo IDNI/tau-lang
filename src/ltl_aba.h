@@ -474,7 +474,7 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
  * on every machine and under every load.
  *
  * One question to an algebra is not counted. Where it can take long
- * (is_long_operation) the game is played on codes alone, whose table is counted, and
+ * (long_operations) the game is played on codes alone, whose table is counted, and
  * where a value is too wide for a code the answer is `not_taken`.
  * @tparam node Tree node type.
  * @param fm The formula, as written.

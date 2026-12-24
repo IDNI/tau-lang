@@ -604,6 +604,24 @@ round_test(loop_of_a_counter_and_a_product
 round_test(loop_of_a_counter_and_a_quotient
 	"r[0]() := G (${_counts} && ${_shared} = {5}:bv[32]). r[1]() := G (${_counts} && ${_shared} = {6}:bv[32]). r[n]() := r[n-2]()"
 	F F "sat r()")
+# each stream of the product can keep its value while the counter goes on
+set(_of_streams "i1[t]:bv[32] * o2[t]:bv[32]")
+round_test(loop_of_a_counter_and_a_product_of_streams
+	"r[0]() := G (${_counts} && ${_of_streams} = {10}:bv[32]). r[1]() := G (${_counts} && ${_of_streams} = {11}:bv[32]). r[n]() := r[n-2]()"
+	FT FT "sat r()" "sat r() fallback T")
+# quotients of one stream each, that one comparison adds
+set(_added "o2[t]:bv[32] / {7}:bv[32] + o2[t+1*]:bv[32] / {7}:bv[32]")
+round_test(loop_of_a_counter_and_two_quotients
+	"r[0]() := G (${_counts} && ${_added} = {5}:bv[32]). r[1]() := G (${_counts} && ${_added} = {6}:bv[32]). r[2]() := G (${_counts} && ${_added} = {7}:bv[32]). r[n]() := r[n-3]()"
+	F F "sat r()")
+# one quotient against another is quick, and tells the rounds apart where o1 = 0, o2 = 1
+foreach(_bits 16 32)
+	set(_goes_on "o1[t+1*]:bv[${_bits}] = o1[t]:bv[${_bits}] + {1}:bv[${_bits}]")
+	set(_sevenths "o2[t]:bv[${_bits}] / {7}:bv[${_bits}] = o1[t]:bv[${_bits}] / {7}:bv[${_bits}]")
+	round_test(loop_of_a_counter_and_a_quotient_against_another_${_bits}
+		"r[0]() := G (${_goes_on} && ${_sevenths}). r[1]() := G (${_goes_on} && o2[t]:bv[${_bits}] = o1[t]:bv[${_bits}]). r[n]() := r[n-2]()"
+		FT FT "sat r()" "sat r() fallback T")
+endforeach()
 round_test(cycle_of_sixteen_with_a_counter
 	"r[0](x:bv[4]) := G (o1[t+1*]:bv[4] = o1[t]:bv[4] + {1}:bv[4] && o2[t]:bv[4] = x). r[n](x:bv[4]) := r[n-1](x + {1}:bv[4])"
 	TF TF
@@ -629,6 +647,105 @@ round_test(one_back_from_the_last_step
 round_test(argument_that_stands_still
 	"q[0](y:sbf) := T. q[n](y:sbf) := once (o1[0]:sbf = y && once (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x')"
 	F F "sat F ex z:sbf r(z)")
+
+# Rounds that `sat` answers F, each alone, since the input can break them, and that differ:
+# whether a round has a trace is asked with the inputs as free as the outputs.
+round_test(loop_of_rounds_an_input_breaks
+	"r[0]() := G (i1[t]:sbf = 0). r[1]() := G (i1[t]:sbf = 1). r[n]() := r[n-2]()"
+	FFTF FFTF "sat r[0]()" "sat r[1]()" "sat r() fallback T" "sat r()")
+round_test(loop_of_rounds_an_input_breaks_with_outputs
+	"r[0]() := G (i1[t]:sbf & o1[t]:sbf = 1). r[1]() := G (i1[t]:sbf & o1[t]:sbf = 1 && ${_o2}). r[n]() := r[n-2]()"
+	TF TF "sat r() fallback T" "sat r()")
+# one round, once with its next step written out; a plain read past the end is false
+round_test(one_with_the_next_step_written_out
+	"r[0]() := G (o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1 && o1[t+1]:sbf = 1). r[n]() := r[n-2]()"
+	T F "sat r()")
+round_test(one_counter_over_two_steps
+	"r[0]() := G (${_counts}). r[1]() := G (${_counts} && o1[t+2*]:bv[32] = o1[t]:bv[32] + {2}:bv[32]). r[n]() := r[n-2]()"
+	T T "sat r()")
+# equal at step 0 and not at a later one, where the first still asks for o1[0] = 1
+round_test(equal_at_step_0_only
+	"r[0]() := (o1[0]:sbf = 1) && G ([t > 0] -> o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1). r[n]() := r[n-2]()"
+	TF TF "sat r() fallback T" "sat r()")
+
+# Loops of rounds `always p`, p with a product or a quotient that varies, found by a random
+# search. The answers are worked out without the program: each value of a counter comes up, so
+# a round is false where p has no solution at one of them, and two rounds of which one can
+# go on differ where p differs at a step.
+#
+# loop_case(<verdict> <algebra> <p with @ for its number> <numbers> [COUNTS] [FINITE]
+# [FALLBACK_T] [BESIDE] [OR_UNDECIDED]): one round for each number, in a loop. COUNTS puts a
+# counter o1 into each round, BESIDE a statement about another stream. With OR_UNDECIDED the
+# question can be refused with the reason, and must not get the other verdict.
+set(_loop 0)
+function(loop_case verdict type p numbers)
+	math(EXPR _loop "${_loop} + 1")
+	set(_loop "${_loop}" PARENT_SCOPE)
+	set(_sem infinite)
+	if("FINITE" IN_LIST ARGN)
+		set(_sem finite)
+	endif()
+	if("COUNTS" IN_LIST ARGN)
+		set(p "o1[t+1] = o1[t] + {1} && ${p}")
+	endif()
+	# each read and each numeral with its type
+	string(REGEX REPLACE "([io][0-9]\\[t[^]]*\\]|{[0-9@]+})" "\\1:${type}" p "${p}")
+	set(_beside "")
+	if("BESIDE" IN_LIST ARGN)
+		set(_beside " && G (o4[t]:sbf = 0)")
+	endif()
+	set(_cmd "set ltl-semantics ${_sem}")
+	set(_n 0)
+	string(REPLACE "," ";" numbers "${numbers}")
+	foreach(_number IN LISTS numbers)
+		string(REPLACE "@" "${_number}" _p "${p}")
+		string(APPEND _cmd ". r[${_n}]() := G (${_p})${_beside}")
+		math(EXPR _n "${_n} + 1")
+	endforeach()
+	string(APPEND _cmd ". r[n]() := r[n-${_n}](). sat r()")
+	if("FALLBACK_T" IN_LIST ARGN)
+		string(APPEND _cmd " fallback T")
+	endif()
+	set(_answer "%1: ${verdict}[\r\n]")
+	set(_wrong "could not be decided")
+	if("OR_UNDECIDED" IN_LIST ARGN)
+		string(REPLACE "${verdict}" "" _other "TF")
+		set(_answer "${_answer}|could not be decided")
+		set(_wrong "%1: ${_other}[\r\n]")
+	endif()
+	add_repl_test(ltl_finite_kept_reads-round_loop_found_${_loop} "${_cmd}"
+		"${_answer}" FAIL_REGEX "${_wrong}" REQUIRES ltlsynt bv)
+endfunction()
+# two of the rounds differ: a stream below the operation keeps its value
+loop_case(F bv[32] "i1[t] * o2[t] = {@}" 10,11 COUNTS)
+loop_case(T bv[32] "i1[t] * o2[t] <= {@}" 5,6 COUNTS BESIDE FALLBACK_T)
+loop_case(T bv[32] "o3[t] * i1[t] = {@}" 1,7 COUNTS FALLBACK_T)
+loop_case(T bv[32] "o3[t] * o2[t] < {@}" 3,8,9 COUNTS FALLBACK_T)
+loop_case(F bv[32] "i1[t] * o2[t] = {@}" 7,11 COUNTS)
+loop_case(T bv[16] "o2[t] * o3[t] <= {@}" 2,11 COUNTS FALLBACK_T)
+loop_case(F bv[16] "o2[t] * i1[t] = {@}" 2,4 COUNTS)
+# or it is 0, since the other one counts
+loop_case(T bv[32] "o1[t] * o3[t] <= {@}" 5,1 COUNTS FALLBACK_T)
+loop_case(F bv[16] "i1[t] * o1[t] <= {@}" 11,2 COUNTS)
+# it would have to make up for the counter
+loop_case(F bv[32] "(o1[t] + o2[t+1]) / {10} = {@}" 7,2,10 COUNTS OR_UNDECIDED)
+loop_case(F bv[32] "(o1[t] + i1[t]) / {7} < {@}" 9,8 COUNTS OR_UNDECIDED)
+loop_case(F bv[32] "(o1[t] + o2[t]) / {7} = {@}" 3,7 COUNTS BESIDE OR_UNDECIDED)
+# every round is false, so they are one, whatever the fallback
+loop_case(F bv[32] "o2[t] * {5} < {@} + o1[t]" 8,4 COUNTS OR_UNDECIDED)
+loop_case(F bv[16] "o3[t] * o1[t] = {@} + o1[t]" 7,9 COUNTS FALLBACK_T OR_UNDECIDED)
+loop_case(F bv[16] "o2[t+1] / {7} + o1[t] / {7} <= {@}" 7,4,10 COUNTS FALLBACK_T OR_UNDECIDED)
+loop_case(F bv[16] "o1[t] * {3} < {@} + i1[t]" 4,10 COUNTS OR_UNDECIDED)
+loop_case(F bv[16] "(o2[t+1] + o3[t]) / {10} = {@} + o1[t]" 9,5 COUNTS OR_UNDECIDED)
+loop_case(F bv[32] "o2[t] / {7} + o1[t] / {7} = {@}" 5,10,11 COUNTS BESIDE OR_UNDECIDED)
+loop_case(F bv[16] "i1[t] * o1[t] = {@} + o1[t]" 1,9 COUNTS FALLBACK_T OR_UNDECIDED)
+loop_case(F bv[32] "o1[t] / {7} + o2[t+1] / {7} < {@}" 9,10,5 COUNTS BESIDE FALLBACK_T OR_UNDECIDED)
+loop_case(F bv[16] "o1[t] * o2[t] = {@} + o1[t]" 8,7 COUNTS OR_UNDECIDED)
+loop_case(F bv[16] "o1[t] / {7} + o2[t+1] / {7} <= {@}" 8,4,3 COUNTS FALLBACK_T OR_UNDECIDED)
+loop_case(F bv[32] "o3[t] / {7} + o1[t] / {7} = {@}" 6,1 COUNTS OR_UNDECIDED)
+# over finite traces at the last step, where `<=` has no next value to read
+loop_case(F bv[32] "(o2[t] + o2[t+1*]) / {7} <= {@} + o2[t]" 7,8 FINITE OR_UNDECIDED)
+loop_case(F bv[32] "(o2[t+1*] + o2[t]) / {7} <= {@} + o2[t+1*]" 6,5,3 FINITE BESIDE OR_UNDECIDED)
 
 # Recurrences of a random search that the rule "equal where they are the same text" left
 # undecided, with the answer of a search over all short traces.

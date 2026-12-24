@@ -246,15 +246,28 @@ more.
 
 What is counted are the steps of the reduction, the entries of the table of the codes and
 the sizes of the formulas in the formula regions, but not the time of one question to the
-algebra. Some operations make one such question take minutes (`is_long_operation`): a
-product or a shift by what is no constant (`o1[t-1] * o1[t] = 5` beside `= 6` over 12 bits
-and more), and a quotient of a term with two variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over
-24 bits). Games with one of them are played on the codes alone, whose table is counted
-whole, and above 16 bits, where a value has no code, there is none: such rounds are one of
-the five cases above, or undecided. `goes_on_alone` asks no quantifier over such an
-operation either: the next value there is the one two steps before it. For the other games of
-arithmetic the formula regions stay: of 70 with sums and orders over 8 and 16 bits a third
-were decided there only, and with the bound none took more than four seconds.
+algebra. Some operations make one such question take minutes (`long_operations`): a product,
+a quotient, a remainder or a shift by what is no constant (`o1[t-1] * o1[t]`, once 5 and
+once 6, over 12 bits and more), what floating point needs, a quotient of what reads two
+variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the quotients of one comparison
+that are joined there to more and read two variables together (`o1[t] / {7} + o1[t+1] / {7}`,
+out of memory over 32). In comparisons of their own the same quotients are quick, and so is
+one of them against another. Games with one of these are played on the codes alone, whose
+table is counted whole, and above 16 bits, where a value has no code, there is none: such
+rounds are one of the five cases above, or undecided.
+
+`goes_on_alone` asks no quantifier over such an operation either. It tries two next values:
+0, as in `o1[t] * o3[t] <= 5` where o1 counts; and the one before it where the stream is
+read at one step only, as in `i1[t] * o2[t] = 10` beside a counter, else the one two steps
+before it. Of 20 loops of rounds with such an operation that the game leaves undecided, the
+two values tell nine apart. In the others all rounds are false (8), or the
+next value has to make up for the counter, as in `(o1[t] + o2[t]) / {7} = {3}`. That a round
+has no trace at all is not asked as a question of its own: with the same bound it was
+settled for one loop of 19.
+
+For the other games of arithmetic the formula regions stay: of 70 with sums and orders over
+8 and 16 bits a third were decided there only, and with the bound none took more than four
+seconds.
 
 A loop has a value only where that is sure:
 the fallback where two of its rounds surely differ, `first` and `last` where no pair of

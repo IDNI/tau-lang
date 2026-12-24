@@ -2141,24 +2141,47 @@ result<bool> repeated_steps_tell_apart(tref v, tref w, size_t period, bool ends)
 	return r.with_value(false);
 }
 
-// Whether one question to an algebra about @p n can take long: a product of two terms
-// that vary, a quotient by one that varies or of one with two variables, a remainder or a
-// shift by one that varies, and what floating point needs.
+// The terms of @p fm with which one question to an algebra can take long: a product of two
+// terms that vary, a quotient by one that varies or of one with two variables, a
+// remainder or a shift by one that varies, the quotients of one comparison where they are
+// joined to more and read two variables or more together, and what floating point needs.
 template <NodeType node>
-bool is_long_operation(tref n) {
+trefs long_operations(tref fm) {
 	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	auto variables = [](tref term) {
+	auto variables = [](const trefs& terms) {
 		subtree_set<node> seen;
-		for (tref x : tau::get(term).select_top(is<node, tau::variable>))
-			seen.insert(x);
+		for (tref term : terms)
+			for (tref x : tau::get(term).select_top(is<node, tau::variable>))
+				seen.insert(x);
 		return seen.size();
 	};
-	if (t.is(tau::bf_mul)) return variables(t.first()) && variables(t.second());
-	if (t.is(tau::bf_div)) return variables(t.second()) || variables(t.first()) > 1;
-	if (t.is(tau::bf_mod) || t.is(tau::bf_shl) || t.is(tau::bf_shr))
-		return variables(t.second()) != 0;
-	return t.is(tau::bf_float_op);
+	auto varies = [&](tref term) { return variables(trefs{ term }) != 0; };
+	trefs found = tau::get(fm).select_top([&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf_mul)) return varies(t.first()) && varies(t.second());
+		if (t.is(tau::bf_div)) return varies(t.second())
+			|| variables(trefs{ t.first() }) > 1;
+		if (t.is(tau::bf_mod) || t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			return varies(t.second());
+		return t.is(tau::bf_float_op);
+	});
+	for (tref c : tau::get(fm).select_top(is_read_comparison<node>)) {
+		const trefs quotients = tau::get(c).select_top(is<node, tau::bf_div>);
+		// one quotient against another, `o1[t] / {7} = o2[t] / {7}`, is quick
+		const trefs sides = tau::get(c)[0].get_children();
+		auto is_side = [&sides](tref q) {
+			return std::ranges::any_of(sides, [q](tref side) {
+				while (tau::get(side).child_is(tau::bf_parenthesis))
+					side = tau::get(side)[0].first();
+				const auto& s = tau::get(side);
+				return s.has_child() && tau::subtree_equals(s.first(), q);
+			});
+		};
+		if (variables(quotients) > 1
+			&& !std::ranges::all_of(quotients, is_side))
+				found.insert(found.end(), quotients.begin(), quotients.end());
+	}
+	return found;
 }
 
 // Whether an infinite trace holds `always p` and not `always q`, shown by two facts: p
@@ -2173,8 +2196,13 @@ bool is_long_operation(tref n) {
 // `o1[t] = 0 && o1[t+1] = 0` are one below `always`.
 //
 // The next step has one new value for each stream, at one step after the latest that p
-// reads. It is any value that fits, or the one two steps before it where p has it below an
-// operation that a quantifier over it makes long (is_long_operation).
+// reads. It is any value that fits. Where p has the stream below an operation that a
+// quantifier over it makes long (long_operations), two values are tried in place of the
+// quantifier: 0, as in `o1[t] * o3[t] <= 5` where o1 counts; and the value before it if p
+// reads the stream at one step only, else the one two steps before it, as in
+// `i1[t] * o2[t] = 10` beside a counter. 0 comes first: the question with it is the
+// shorter one. Which values are tried has no say in whether "true" is right: each is a way
+// to go on.
 template <NodeType node>
 result<bool> goes_on_alone(tref p, tref q) {
 	using tau = tree<node>;
@@ -2185,9 +2213,11 @@ result<bool> goes_on_alone(tref p, tref q) {
 		return quantifiers_over_time_detail::steps_ahead<node>(x); };
 	const trefs reads = tau::get(p).select_top(moves);
 	std::map<std::string, int_t> latest;
+	std::set<std::string> at_more_steps;
 	for (tref x : reads) {
 		const auto [it, is_new] = latest.emplace(get_var_name<node>(x),
 			step_of(x));
+		if (it->second != step_of(x)) at_more_steps.insert(it->first);
 		if (!is_new) it->second = std::max(it->second, step_of(x));
 	}
 	for (tref x : tau::get(q).select_top(moves))
@@ -2198,7 +2228,7 @@ result<bool> goes_on_alone(tref p, tref q) {
 		are_nso_equivalent<node>(tau::build_wff_and(p, q), p));
 	if (within) return r.with_value(false);
 	std::set<std::string> repeated;
-	for (tref n : tau::get(p).select_top(is_long_operation<node>))
+	for (tref n : long_operations<node>(p))
 		for (tref x : tau::get(n).select_top(moves))
 			if (const auto name = get_var_name<node>(x);
 				step_of(x) == latest.at(name)) repeated.insert(name);
@@ -2209,24 +2239,38 @@ result<bool> goes_on_alone(tref p, tref q) {
 		if (!one) one = build_variable<node>(tau::get(x).get_ba_type());
 		return one;
 	};
-	subtree_map<node, tref> now, next;
-	trefs chosen;
-	for (tref x : reads) {
-		const auto name = get_var_name<node>(x);
-		const int_t step = step_of(x);
-		const bool is_new = step == latest.at(name);
-		const bool repeats = is_new && repeated.contains(name);
-		now.emplace(x, value(x, step));
-		const tref then = value(x, repeats ? step - 1 : step + 1);
-		next.emplace(x, then);
-		if (is_new && !repeats
-			&& std::ranges::find(chosen, then) == chosen.end())
-				chosen.push_back(then);
-	}
+	subtree_map<node, tref> now;
+	for (tref x : reads) now.emplace(x, value(x, step_of(x)));
 	const tref here = rewriter::replace<node>(p, now);
-	tref after = rewriter::replace<node>(p, next);
-	for (tref x : chosen) after = tau::build_wff_ex(x, after);
-	return are_nso_equivalent<node>(tau::build_wff_and(here, after), here);
+	for (const bool zero : { true, false }) {
+		if (zero && repeated.empty()) continue;
+		subtree_map<node, tref> next;
+		trefs chosen;
+		// p at this step, and that the values tried are 0. (No read of this step is
+		// one of them, so there is always such a value.)
+		tref known = here;
+		for (tref x : reads) {
+			const auto name = get_var_name<node>(x);
+			const int_t step = step_of(x);
+			const bool is_new = step == latest.at(name);
+			const bool repeats = is_new && repeated.contains(name);
+			const tref then = value(x, !repeats || zero ? step + 1
+				: at_more_steps.contains(name) ? step - 1 : step);
+			next.emplace(x, then);
+			if (!is_new || (repeats && !zero)
+				|| std::ranges::find(chosen, then) != chosen.end())
+					continue;
+			if (!repeats) chosen.push_back(then);
+			else known = tau::build_wff_and(known, tau::build_bf_eq_0(
+				tau::get_typed(tau::bf, then, tau::get(x).get_ba_type())));
+		}
+		tref after = rewriter::replace<node>(p, next);
+		for (tref x : chosen) after = tau::build_wff_ex(x, after);
+		auto goes_on = are_nso_equivalent<node>(
+			tau::build_wff_and(known, after), known);
+		if (goes_on.has_value() && goes_on.value()) return r.with_value(true);
+	}
+	return r.with_value(false);
 }
 
 // Whether two values @p v and @p w of a recurrence are the same formula: equal
