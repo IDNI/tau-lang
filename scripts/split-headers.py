@@ -496,7 +496,7 @@ def main():
 			elif i in chosen: o += emit(i, e)
 		return [x + ' {' for x in outer.get(p, ())] + o + ['}'] * len(outer.get(p, ()))
 	where = {id(e[1]): (p, i) for p, ev in files.items() for i, e in enumerate(ev) if e[0] == 'f'}
-	kind = lambda f: (f.cls + '::' if f.cls else '') + f.name
+	kind = lambda f: (f.cls + '::' if f.cls else '') + (f.name + '()' if f.name == 'operator' else f.name)   # as inner_function writes it
 	def insts(kinds):
 		"the explicit instantiations of a moved function for the inner kinds, and for the pack itself where it is asked for"
 		def put(i, e):
@@ -540,7 +540,7 @@ def main():
 	# units: who was in a unit stays there; a new function joins the one before it
 	q = out + '/plan.json'; old = json.load(open(q)) if os.path.exists(q) else {}; old = old if old.get('n') == [a.units, a.rest] else {}
 	key = lambda p, f: f'{p}|{f.cls}|{f.plain[:300]}'; plan, last = {}, 0; M = [(p, f) for p, f in F if id(f) in mv]
-	def weight(f): return len(f.body) * (1 + len(inner.get((f.cls + '::' if f.cls else '') + f.name, ())))
+	def weight(f): return len(f.body) * (1 + len(inner.get(kind(f), ())))
 	if old:
 		for p, f in M: last = plan[key(p, f)] = old['plan'].get(key(p, f), last)
 	else:
