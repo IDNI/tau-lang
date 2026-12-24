@@ -4742,8 +4742,13 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// are joined to `always a`, and the read of b, which said that a is
 		// asked from step 1 on, is gone. Over finite traces every clause is
 		// asked from step 0 on, so none has such a start to lose.
+		// So is one with the values of an operator that is a constant. That
+		// some operator has them is a premise of φ, a conjunction of up to
+		// 2^n - 1 implications for n arguments: ¬φ has them as conjuncts,
+		// where the normal form of φ writes their negation out.
 		if (sat_has_ltl_operators<node>(fm) || (!ltl_finite_semantics()
-			&& statement_reads_other_step<node>(fm))) {
+			&& statement_reads_other_step<node>(fm))
+			|| second_order::holds_operator_value<node>(fm)) {
 			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a

@@ -136,6 +136,12 @@ operators_answer(examples-per_type F
 # the same over sbf
 operators_answer(examples-per_type_sbf T
 	"sat ex h:hom<sbf,sbf> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)")
+# a quantifier over what occurs nowhere says nothing
+operators_answer(examples-unused_variable T
+	"sat ex h:hemi<sbf,sbf> all x:sbf h({p}:sbf) = {q}:sbf")
+# some hom does not map p to 0
+operators_answer(examples-unused_variable_not F
+	"valid all h:hom<sbf,sbf> all x:sbf ex y:sbf h({p}:sbf) = 0")
 # fex over an argument
 operators_answer(examples-quantified_term T
 	"valid all h:hemi<sbf,sbf> all a, b h(a | b) = (h(a) | h(b))")
@@ -228,7 +234,7 @@ operators_answer(written-product_space T
 	"valid all x:sbf <:c>:sbf (x) = <:c> & x")
 # an element before a parenthesis is a factor, as before there were operators
 operators_answer(written-product_twice T
-	"valid all x:sbf all y:sbf <:c>:sbf(x)(y) = <:c> & x & y")
+	"valid all x:sbf all y:sbf <:c>:sbf (x)(y) = <:c> & x & y")
 # and an operator beside it is applied
 operators_answer(written-product_beside T
 	"valid <:c>:sbf(<:r>:hemi<sbf,sbf>({p}:sbf)) = <:c> & <:r>({p}:sbf)")
@@ -310,6 +316,12 @@ operators_answer(gh-swap_not F
 # x1 and x1' in place of x1 and x2
 operators_answer(gh-written T
 	"valid ({x1}:sbf, {x1'}:sbf):gh({x1 | x2}:sbf) = 1")
+# p and q are no arguments, so a gh keeps them, and p | q is not 1
+operators_answer(gh-written_other_letters F
+	"valid ({p}:sbf, {p'}:sbf):gh({p | q}:sbf) = 1")
+# as it does any function without arguments
+operators_answer(gh-written_keeps T
+	"valid ({p}:sbf, {p'}:sbf):gh({p | q}:sbf) = {p | q}:sbf")
 # the letters after the last one replaced stay
 operators_answer(gh-letters_stay T
 	"valid ({x1'}:sbf):gh({x1 & x2}:sbf) = {x1' & x2}:sbf")
@@ -456,10 +468,10 @@ operators_answer(readme-shared_low T
 	"realizable always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)")
 # with a relation that is empty every output does it
 operators_answer(readme-shared_out T
-	"realizable (always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)")
+	"realizable (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)")
 # the value of the union is the union of both values, so the output has to stay 0
 operators_answer(readme-shared_both F
-	"realizable (always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)) && (always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)")
+	"realizable (always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)) && (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)")
 
 # --- steps
 
@@ -512,7 +524,7 @@ operators_refused(refusals-unknown_algebra "the algebra of the values of the ope
 operators_refused(refusals-unknown_algebras "of the operator h is not known"
 	"sat ex h:hemi h(0) = 0")
 # an argument of another algebra
-operators_refused(refusals-two_algebras ".rror"
+operators_refused(refusals-two_algebras "the argument of the operator h, expected"
 	"sat ex h:hemi<bv[2],sbf> h({p}:sbf) = 0" REQUIRES bv)
 # an operator has one argument
 operators_refused(refusals-two_arguments "takes one argument"
@@ -554,11 +566,20 @@ operators_refused(refusals-other_arity "not one of 1 argument"
 operators_refused(refusals-no_bits "not known to be of type sbf"
 	"sat ex h:hemi<sbf[1],sbf> h({p}:sbf) = 0")
 # an operator on operators
-operators_refused(refusals-operators_of_operators ".rror"
+operators_refused(refusals-operators_of_operators "maps operators"
 	"sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0")
-# numbers with a sign are no Boolean algebra
-operators_refused(refusals-no_algebra "Boolean"
+# the values of int[4] are numbers
+operators_refused(refusals-no_algebra "Boolean algebras, and the values of int"
 	"sat ex h:hemi<int[4],sbf> h(0) = 0" REQUIRES bv)
+# and those of float[3,3]
+operators_refused(refusals-no_algebra_float "Boolean algebras, and the values of float"
+	"sat ex h:hemi<sbf,float[3,3]> h(0) = 0" REQUIRES bv)
+# also for a constant
+operators_refused(refusals-no_algebra_constant "Boolean algebras, and the values of int"
+	"sat <:r>:hemi<int[2],sbf>({1}:int[2]) = {p}:sbf" REQUIRES bv)
+# and where the type is that of the argument
+operators_refused(refusals-no_algebra_inferred "Boolean algebras: :int.4."
+	"sat ex h:hemi ex x:int[4] h(x) = {p}:sbf" REQUIRES bv)
 # g below a, h below c, and g not below h: x is bound by all in an argument of both
 operators_refused(refusals-axiom_and_bounds "is applied to an argument with the variable x"
 	"sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))")
@@ -582,9 +603,9 @@ operators_answer(names-one_text_two_scopes_all F
 	"valid all h:hemi<sbf,sbf> ((all y:sbf (y & {a}:sbf' = 0 -> all x:sbf (x & y' = 0 -> h(x) = 0))) || (all y:sbf (y & {a}:sbf = 0 -> all x:sbf (x & y' = 0 -> h(x) = 0))))")
 # a definition called r beside a constant operator: the argument is 0
 operators_answer(names-definition_r F
-	"r(x) := 0. sat <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 1")
+	"r(x:sbf) := 0. sat <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 1")
 operators_answer(names-definition_r_valid T
-	"r(x) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0")
+	"r(x:sbf) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0")
 # bv[1] has two elements, and a hom keeps disjoint ones disjoint
 operators_answer(names-range_of_constant F
 	"sat <:h>:hom<bv[2],bv[1]>({#b01}:bv[2]) != 0 && <:h>:hom<bv[2],bv[1]>({#b10}:bv[2]) != 0" REQUIRES bv)
@@ -602,9 +623,21 @@ operators_answer(names-function_hides_definition T
 # a definition of a written operator inside the argument of one that all binds
 operators_answer(names-definition_in_argument T
 	"J(x) := hemi({p}:sbf -> {p}:sbf)(x). valid all h:hemi<sbf,sbf> h(J({a}:sbf)) = h({p}:sbf)")
-# a definition of a table between two algebras
-operators_answer(names-definition_two_algebras T
-	"J(x) := hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x). sat J({#b01}:bv[2]) = {a}:sbf && J({#b11}:bv[2]) != {a}:sbf" REQUIRES bv)
+
+# --- refusals
+
+# a term that is defined has one type, that of its arguments
+operators_refused(refusals-definition_two_algebras "goes from bv.2. to sbf"
+	"J(x) := hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x). sat J({#b01}:bv[2]) = {a}:sbf" REQUIRES bv)
+
+# --- names
+
+# a formula that is defined can say it: #b01 goes to a
+operators_answer(names-definition_formula T
+	"J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). valid J({#b01}:bv[2], {a}:sbf)" REQUIRES bv)
+# and #b11 to a | b, which is not a
+operators_answer(names-definition_formula_both F
+	"J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). sat J({#b11}:bv[2], {a}:sbf)" REQUIRES bv)
 # an operator that is not applied to the variable of fex: the join of x & J over all x is J
 operators_answer(names-fex_beside T
 	"valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf")
@@ -908,35 +941,35 @@ operators_answer(constant-16 T
 # --- by_values
 
 operators_answer(by_values-01 T
-	"H(x) := hemi({p}:sbf -> ({q}:sbf | {q}:sbf), {q}:sbf -> ({q}:sbf | {q}:sbf))(x). sat ex a:sbf ex b:sbf (H(b) = 0 || 0 = 0)")
+	"K(x) := hemi({p}:sbf -> ({q}:sbf | {q}:sbf), {q}:sbf -> ({q}:sbf | {q}:sbf))(x). sat ex a:sbf ex b:sbf (K(b) = 0 || 0 = 0)")
 operators_answer(by_values-02 F
-	"H(x) := hemi({p}:sbf -> ({q}:sbf & {q}:sbf), {p}:sbf' -> {p}:sbf)(x). valid all a:sbf ex b:sbf (H(H(b)) = H(b) && (a' ^ H(b)) = H(a))")
+	"K(x) := hemi({p}:sbf -> ({q}:sbf & {q}:sbf), {p}:sbf' -> {p}:sbf)(x). valid all a:sbf ex b:sbf (K(K(b)) = K(b) && (a' ^ K(b)) = K(a))")
 operators_answer(by_values-03 F
 	"valid ex a:sbf (a != 1 && hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> ({p}:sbf | {p}:sbf))(hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> ({p}:sbf | {p}:sbf))({q}:sbf)) = 0)")
 operators_answer(by_values-04 T
-	"H(x) := hemi({p}:sbf -> ({q}:sbf ^ {p}:sbf), {q}:sbf -> ({q}:sbf ^ {p}:sbf))(x). sat ex a:sbf ex b:sbf (H(H(b)) != 1 <-> (H(a) | a) != (b & b))")
+	"K(x) := hemi({p}:sbf -> ({q}:sbf ^ {p}:sbf), {q}:sbf -> ({q}:sbf ^ {p}:sbf))(x). sat ex a:sbf ex b:sbf (K(K(b)) != 1 <-> (K(a) | a) != (b & b))")
 operators_answer(by_values-05 T
 	"valid all a:sbf ({q}:sbf != 1 -> (hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))({q}:sbf) | hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))({q}:sbf)) != 0)")
 operators_answer(by_values-06 T
 	"valid ex a:sbf ({q}:sbf != 0 && hemi({p}:sbf -> {q}:sbf)(a') != (a & a))")
 operators_answer(by_values-07 F
-	"H(x) := hemi({p}:sbf -> 0)(x). sat ex a:sbf all b:sbf (((b | a) ^ H(b)) != 0 -> b = 1)")
+	"K(x) := hemi({p}:sbf -> 0)(x). sat ex a:sbf all b:sbf (((b | a) ^ K(b)) != 0 -> b = 1)")
 operators_answer(by_values-08 F
-	"H(x) := hemi({p}:sbf -> {p}:sbf)(x). sat all a:sbf all b:sbf (a != H(b) <-> H(H(b)) = 1)")
+	"K(x) := hemi({p}:sbf -> {p}:sbf)(x). sat all a:sbf all b:sbf (a != K(b) <-> K(K(b)) = 1)")
 operators_answer(by_values-09 F
-	"H(x) := hemi({p}:sbf -> (1 | {p}:sbf), {q}:sbf -> {p}:sbf)(x). valid ex a:sbf all b:sbf (H(H(b)) = 0 || H(b') != 1)")
+	"K(x) := hemi({p}:sbf -> (1 | {p}:sbf), {q}:sbf -> {p}:sbf)(x). valid ex a:sbf all b:sbf (K(K(b)) = 0 || K(b') != 1)")
 operators_answer(by_values-10 F
-	"H(x) := hemi({p}:sbf -> ({p}:sbf | {q}:sbf), {q}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid all a:sbf all b:sbf (H(b) = 1 || ((b & b) | (a & b)) = a)")
+	"K(x) := hemi({p}:sbf -> ({p}:sbf | {q}:sbf), {q}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid all a:sbf all b:sbf (K(b) = 1 || ((b & b) | (a & b)) = a)")
 operators_answer(by_values-11 T
 	"valid ex a:sbf (1 != 0 && hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf), {q}:sbf -> {q}:sbf)(({q}:sbf & a)) = 0)")
 operators_answer(by_values-12 F
-	"H(x) := hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid ex a:sbf all b:sbf (H(H(a)) != 1 && H((a & b)) != 0)")
+	"K(x) := hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid ex a:sbf all b:sbf (K(K(a)) != 1 && K((a & b)) != 0)")
 operators_answer(by_values-13 T
 	"valid ex a:sbf (hemi({p}:sbf -> {q}:sbf', {q}:sbf -> {p}:sbf)(a) = 1 <-> hemi({p}:sbf -> {q}:sbf', {q}:sbf -> {p}:sbf)({q}:sbf)' = {q}:sbf)")
 operators_answer(by_values-14 F
-	"H(x) := hemi({p}:sbf -> ({q}:sbf & {q}:sbf), {q}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid all a:sbf all b:sbf ((H(b) | H(a)) = 1 && b = 1)")
+	"K(x) := hemi({p}:sbf -> ({q}:sbf & {q}:sbf), {q}:sbf -> ({p}:sbf ^ {q}:sbf))(x). valid all a:sbf all b:sbf ((K(b) | K(a)) = 1 && b = 1)")
 operators_answer(by_values-15 T
-	"H(x) := hemi({p}:sbf -> {p}:sbf')(x). sat ex a:sbf ex b:sbf (((a & a) & (a ^ a)) != H(b) || b' = 1)")
+	"K(x) := hemi({p}:sbf -> {p}:sbf')(x). sat ex a:sbf ex b:sbf (((a & a) & (a ^ a)) != K(b) || b' = 1)")
 operators_answer(by_values-16 T
 	"valid ex a:sbf (hemi({p}:sbf -> ({q}:sbf | {q}:sbf))(hemi({p}:sbf -> ({q}:sbf | {q}:sbf))({q}:sbf)) = 1 -> (a ^ a)' = a)")
 
@@ -1206,6 +1239,10 @@ operators_answer(tau-examples_two_operators F
 	"valid all g:hemi<tau,tau> all h:hemi<tau,tau> all a g(h(a)) = h(g(a))")
 operators_answer(tau-examples_per_type_sbf T
 	"sat ex h:hom<tau,tau> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)")
+operators_answer(tau-examples_unused_variable T
+	"sat ex h:hemi<tau,tau> all x:tau h(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau)")
+operators_answer(tau-examples_unused_variable_not F
+	"valid all h:hom<tau,tau> all x:tau ex y:tau h(({o1[0]:sbf = 0}:tau)) = 0")
 operators_answer(tau-examples_quantified_term T
 	"valid all h:hemi<tau,tau> all a, b h(a | b) = (h(a) | h(b))")
 operators_answer(tau-constants_values T
@@ -1232,8 +1269,6 @@ operators_answer(tau-constants_beside_bound T
 	"valid ex h:hemi<tau,tau> h(({o1[0]:sbf = 0}:tau)) = <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau))")
 operators_answer(tau-written_product_space T
 	"valid all x:tau <:c>:tau (x) = <:c> & x")
-operators_answer(tau-gh_written T
-	"valid (({o1[0]:sbf = 0}:tau), ({o1[0]:sbf = 0}:tau')):gh(({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau)) = 1")
 operators_answer(tau-axioms_above_identity T
 	"sat ex r:hemi<tau,tau> ((all x:tau (x & r(x)' = 0)) && r(({o1[0]:sbf = 0}:tau)) = ({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau))")
 operators_answer(tau-axioms_below T
@@ -1242,8 +1277,18 @@ operators_answer(tau-axioms_both_ways F
 	"sat ex g:hemi<tau,tau> ex h:hemi<tau,tau> ((all x:tau (g(x) & h(x)' = 0)) && (all x:tau (h(x) & g(x)' = 0)) && g(({o1[0]:sbf = 0}:tau)) != h(({o1[0]:sbf = 0}:tau)))")
 operators_answer(tau-readme_values_of_a_union F
 	"sat ex r:hemi<tau,tau> (r(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau) && r(({o1[0]:sbf = 0}:tau')) = ({o3[0]:sbf = 0}:tau) && r(1) = 1)")
+operators_answer(tau-readme_unknown_relation F
+	"sat <:boss>:hemi<tau,tau>(<:sales> | <:support>) != <:boss>(<:sales>) | <:boss>(<:support>)")
+operators_answer(tau-readme_class T
+	"sat <:a>:tau <= <:r>:hemi<tau,tau>(<:b>:tau) && <:a> & <:b> = 0 && <:a> != 0")
+operators_answer(tau-readme_class_not F
+	"sat <:a>:tau <= <:r>:hemi<tau,tau>(<:b>:tau) && <:a> & <:r>(<:b>) = 0 && <:a> != 0")
 operators_answer(tau-readme_constant_hom T
 	"valid <:r>:hom<tau,tau>(<:a>:tau & <:b>:tau) = <:r>(<:a>) & <:r>(<:b>)")
+operators_answer(tau-readme_complement T
+	"sat ex h:hom<tau,tau> ex x h(x) = x'")
+operators_answer(tau-readme_larger T
+	"valid all h:hemi<tau,tau> all x all y (x <= y -> h(x) <= h(y))")
 operators_answer(tau-readme_above F
 	"sat ex r:hemi<tau,tau> ((all x:tau x <= r(x)) && r(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau))")
 operators_answer(tau-names_one_text_two_scopes T
@@ -1351,6 +1396,12 @@ operators_answer(tau-from_sbf T
 # a hom gives p' the complement of P, and Q is another element
 operators_answer(tau-from_sbf_hom F
 	"sat ex h:hom<sbf,tau> (h({p}:sbf) = {o1[0]:sbf = 0}:tau && h({p'}:sbf) = {o2[0]:sbf = 0}:tau)")
+# P and Q hold no argument x1 or x2, so a gh keeps them, and not every program is in one of them
+operators_answer(tau-gh_keeps F
+	"valid ({o1[0]:sbf = 0}:tau, ({o1[0]:sbf = 0}:tau)'):gh({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau) = 1")
+# their union stays as it is
+operators_answer(tau-gh_keeps_them T
+	"valid ({o1[0]:sbf = 0}:tau, ({o1[0]:sbf = 0}:tau)'):gh({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau) = ({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau)")
 # the input 0 forces the output 0
 operators_answer(tau-step_zero F
 	"realizable always (ex h:hemi<tau,tau> (h(i1[t]:tau) = o1[t]:tau && o1[t] != 0))")
@@ -1393,3 +1444,9 @@ operators_answer(tau-constant_one_or_other F
 # it is 0 or it is not
 operators_answer(tau-constant_complement T
 	"valid (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) ||| -(<:r>:hemi<sbf,sbf>({p}:sbf) = 0)")
+# the same beside a definition with the name of the operator that is looked for
+operators_answer(tau-constant_beside_h1 F
+	"h1(x:sbf) := x. sat (<:r>:hemi<sbf,sbf>(h1({p}:sbf)) = 0) &&& (<:r>(h1({p}:sbf)) = 1)")
+# every hemi has the value 0 at 0
+operators_answer(tau-constant_zero F
+	"sat (<:r>:hemi<sbf,sbf>(0) = 0) &&& (<:r>(0) != 0)")

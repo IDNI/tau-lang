@@ -187,6 +187,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   one that is asked to be valid. A command says which by its name. A specification file and a text
   given to the library say it by `get_options::operator_facts`; without it a constant operator is
   refused, since the caller could still do either.
+- `valid φ` with the values of a constant operator is decided as "no model of ¬φ"
+  (`holds_operator_value` in `api::decide_valid`). What is known of the values is a premise of φ:
+  up to 2^n - 1 implications for n arguments of an `xhemi`. They are conjuncts of ¬φ, and the
+  normal form of φ would write their negation out: with five arguments 37 s against 0.3 s.
 - What is known of a constant stands beside the `always` of a specification. An application reads
   no step of its own, so that conjunct needs no temporal operator (`timeless_calls`).
 - Values that occur twice get one name. Two names would allow two values.
@@ -200,6 +204,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   The operator in the fact about a constant is the exception: a side of `&&&` and `|||` is printed
   and read again, so that operator is called `h1`, or the first `h2`, `h3`, ... that the command
   does not hold as a variable or a definition.
+- A refusal calls an operator and a variable by the names that were written. The tree has numbers
+  in their place, so the names of the text read last are kept beside it and found by the order of
+  the quantifiers (`names_as_written`). A formula that has changed since is described with the
+  numbers, `b4`, as it prints. Nothing else may read these names.
 - The two switches of size (`written`, `before_columns`) choose between forms that say the same.
 
 ## What is missing
@@ -215,6 +223,11 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - A constant applied to a call whose definition reads a stream, or a variable that is no
   parameter. The argument is read before calls are expanded.
 - The converse and the adjoint of a relation.
+- The product `<:c>:sbf(x)(y)` without a space: the type reads as `s` and `bf` as a function. It
+  is refused, and `<:c>:sbf (x)(y)` and `<:c>(x)(y)` are read as products.
+- An operator between two algebras in the definition of a term. A definition has one type, that
+  of its parameters and of its value, and `@step` stands in it as a call. The definition of a
+  formula can hold one.
 - The two thresholds are estimates, not measurements.
 
 ## Where it is checked
@@ -226,6 +239,7 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   reads the text of a command, enumerates over finite algebras and looks at sets of types over
   atomless ones. `gen_suite.py` writes `test_repl-operators_independent.cmake` with it, random
   sentences included.
+- A command with a written `gh` is not carried to `tau` as below: x1 and x2 are arguments in it.
 - The group `tau` of that suite carries commands over `sbf` to `tau`. Both are countable and
   atomless, so they are isomorphic and the answer is the same. Letters become specifications that
   programs meet in every combination, as `{ o1[0]:sbf = 0 }:tau` and `{ o2[0]:sbf = 0 }:tau`. The

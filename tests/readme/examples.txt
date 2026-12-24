@@ -810,10 +810,10 @@
 > realizable always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
 = T
 
-> realizable (always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)
+> realizable (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)
 = T
 
-+ realizable (always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)) && (always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)
++ realizable (always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)) && (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)
 = F
 
 > valid hemi({p}:sbf -> {a}:sbf, {q}:sbf -> {b}:sbf)({p & q'}:sbf) = {a}:sbf
@@ -855,6 +855,17 @@
 
 > sat ex r:hemi<sbf,sbf> ((all x:sbf x <= r(x)) && r({p}:sbf) = {q}:sbf)
 = F
+
+> J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))
++ valid J({#b01}:bv[2], {a}:sbf) && J({#b10}:bv[2], 0)
+= T
+
++ J(x) := hemi({#b01}:bv[2] -> {a}:sbf)(x)
++ valid J({#b01}:bv[2]) = {a}:sbf
+~ goes from bv[2] to sbf, and a definition of a term has one type
+
++ sat ex h:hemi<int[4],sbf> h(0) = 0
+~ the values of int in the type of the operator h are numbers: take bv[n] for their bits
 
 [Quantifiers over bitvectors]
 

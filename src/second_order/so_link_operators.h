@@ -134,6 +134,10 @@ bool is_operator_atom(tref n);
 template <NodeType node>
 bool has_operator(tref n);
 
+/// Does @p n hold the value of an operator that is a constant, `<:r(..)>`?
+template <NodeType node>
+bool holds_operator_value(tref n);
+
 /// Is @p n a call of one of the reserved names above?
 template <NodeType node>
 bool is_operator_call(tref n);
@@ -146,6 +150,28 @@ trefs free_operators(tref n);
 /// The error for such a variable whose algebra is not known.
 template <NodeType node>
 std::string unknown_operator_algebra(tref v);
+
+/// What the variable or the term @p v stands for when it is made by this pass,
+/// `the argument of the operator h`, or "".
+template <NodeType node>
+std::string operator_part(tref v);
+
+/// The variables bound in the text read last, in its order: the name each has in
+/// the tree, a number, and the one that was written. Empty when the text applies
+/// no operator. They serve what is said about an operator, nothing else.
+inline thread_local std::vector<std::pair<std::string, std::string>>
+	written_binders;
+
+/// Keeps the names of the text @p written, whose bound variables are numbered in
+/// @p numbered.
+template <NodeType node>
+void keep_written_names(tref written, tref numbered);
+
+/// The names written for the variables bound in @p n, by the numbers they have
+/// there: those that are the same wherever the binders of @p n stand in the text
+/// read last, and none when they stand nowhere in it.
+template <NodeType node>
+std::map<std::string, std::string> names_as_written(tref n);
 
 /// Does @p n use an operator at all?
 template <NodeType node>

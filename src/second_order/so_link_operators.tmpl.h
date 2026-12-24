@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <tuple>
 
 #include "so_link_terms.h"
@@ -59,6 +60,16 @@ bool has_operator(tref n) {
 }
 
 template <NodeType node>
+bool holds_operator_value(tref n) {
+	using tau = tree<node>;
+	return n && tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::uconst_name)
+			&& t.get_string().find('(') != std::string::npos;
+	}) != nullptr;
+}
+
+template <NodeType node>
 trefs free_operators(tref n) {
 	using tau = tree<node>;
 	auto name = [](tref x) -> std::string {
@@ -93,6 +104,17 @@ std::string unknown_operator_algebra(tref v) {
 			? "arguments" : "values")
 		+ " of the operator " + h + " is not known: write both, as in "
 		+ h + ":hemi<sbf,sbf>";
+}
+
+template <NodeType node>
+std::string operator_part(tref v) {
+	using tau = tree<node>;
+	if (tau::get(v).is(tau::bf)) v = tau::get(v).first();
+	if (names_value<node>(v)) return "the value of an operator";
+	if (!is_operator_variable<node>(v)) return {};
+	const std::string f = tau::get(v)[0].get_string();
+	return "the " + std::string(f.ends_with(domain_suffix) ? "argument"
+		: "value") + " of the operator " + f.substr(0, f.find('@'));
 }
 
 namespace detail {
@@ -173,6 +195,12 @@ struct operator_syntax {
 		s.functions = kind == "bf" || s.bits;
 		if (is_operator_type(type)) fail("the operator " + name + " maps "
 			"operators, which is not supported yet");
+		for (tref a : { type, inner }) if (a)
+			if (const std::string of = tau::get(a).get_string();
+				of == "int" || of == "float")
+					fail("an operator is a map between Boolean algebras, and "
+						"the values of " + of + " in the type of the operator "
+						+ name + " are numbers: take bv[n] for their bits");
 		if (!s.functions) { s.n = 0; return s; }
 		if (!s.n) fail("the type of the operator " + name + " says a function "
 			"without its number of arguments: write it, as in bf[1]<sbf>");
@@ -1097,6 +1125,18 @@ struct operator_linker : operator_syntax<node> {
 		}
 		tref arg = rec(c.second());
 		if (in_function) {
+			auto type_of = [&](tref x) {
+				tref type = annotation(tau::get(x).first());
+				return type ? base::type_text(type) : std::string();
+			};
+			for (const auto& [p, y] : pairs)
+				if (const std::string from = type_of(p), to = type_of(y);
+					!from.empty() && !to.empty() && from != to)
+						fail("the operator in " + text(t) + " goes from " + from
+							+ " to " + to + ", and a definition of a term has "
+							"one type: write the operator where it is applied, "
+							"or define a formula, as in J(x:" + from + ", y:"
+							+ to + ") := (y = hemi(...)(x))");
 			trefs args;
 			for (const auto& [p, y] : pairs) args.insert(args.end(), { p, y });
 			args.push_back(arg);
@@ -1144,6 +1184,14 @@ struct operator_linker : operator_syntax<node> {
 			return s == name || s.starts_with(name + "@"); }) != nullptr;
 	}
 
+	/// Refuses the type @p type of what is no operator of a quantifier.
+	void refuse_type(tref type) {
+		if (type && base::is_operator_type(type))
+			fail("the type " + base::type_text(type) + " is for the operators of "
+				"ex and all: a stream, a constant or a definition that is an "
+				"operator is not supported yet");
+	}
+
 	tref rec_term(tref n) {
 		const auto& t = tau::get(n);
 		if (entry* e = applied(n); e) return value_of(n, *e);
@@ -1156,6 +1204,7 @@ struct operator_linker : operator_syntax<node> {
 			if (e && !e->kind.empty()) fail("the operator " + e->name + " stands "
 				"where an element does. An operator is applied, as in " + e->name
 				+ "(x)");
+			else refuse_type(annotation(c.get()));
 			return n;
 		}
 		if (c.is(tau::bf_fall) || c.is(tau::bf_fex)) {
@@ -1253,10 +1302,7 @@ struct operator_linker : operator_syntax<node> {
 			in_function = false;
 			return rebuilt(n, { head, body });
 		}
-		if (t.is(tau::type) && base::is_operator_type(n))
-			fail("the type " + base::type_text(n) + " is for the operators of ex "
-				"and all: a stream, a constant or a definition that is an "
-				"operator is not supported yet");
+		if (t.is(tau::type)) refuse_type(n);
 		trefs ch;
 		const size_t from = values.size();
 		for (tref c : t.children()) {
@@ -1271,6 +1317,63 @@ struct operator_linker : operator_syntax<node> {
 };
 
 } // namespace detail
+
+namespace detail {
+
+/// The names of the variables bound in @p n in the order of the text, and no more
+/// than @p most and one of them.
+template <NodeType node>
+std::vector<std::string> bound_names(tref n, size_t most) {
+	using tau = tree<node>;
+	std::vector<std::string> out;
+	subtree_unordered_set<node> plain; // without a binder
+	std::function<void(tref)> read = [&](tref x) {
+		x = tau::trim_right_sibling(x);
+		if (out.size() > most || plain.contains(x)) return;
+		const size_t from = out.size();
+		if (is_logical_or_functional_quant<node>(x))
+			out.push_back(get_var_name<node>(tau::get(x).first()));
+		for (tref c : tau::get(x).children()) read(c);
+		if (out.size() == from) plain.insert(x);
+	};
+	read(n);
+	return out;
+}
+
+} // namespace detail
+
+template <NodeType node>
+void keep_written_names(tref written, tref numbered) {
+	written_binders.clear();
+	if (!written || !numbered || !has_operator<node>(numbered)) return;
+	const size_t all = std::numeric_limits<size_t>::max() - 1;
+	const auto names = detail::bound_names<node>(written, all),
+		numbers = detail::bound_names<node>(numbered, all);
+	if (names.size() != numbers.size()) return;
+	for (size_t i = 0; i < names.size(); ++i)
+		written_binders.push_back({ numbers[i], names[i] });
+}
+
+template <NodeType node>
+std::map<std::string, std::string> names_as_written(tref n) {
+	std::map<std::string, std::string> out;
+	const auto& all = written_binders;
+	const auto part = detail::bound_names<node>(n, all.size());
+	if (part.empty() || part.size() > all.size()) return out;
+	std::set<std::string> several;
+	for (size_t i = 0; i + part.size() <= all.size(); ++i) {
+		size_t k = 0;
+		while (k < part.size() && all[i + k].first == part[k]) ++k;
+		if (k < part.size()) continue;
+		for (k = 0; k < part.size(); ++k) {
+			const std::string& name = all[i + k].second;
+			if (auto [it, fresh] = out.emplace(part[k], name);
+				!fresh && it->second != name) several.insert(part[k]);
+		}
+	}
+	for (const std::string& s : several) out.erase(s);
+	return out;
+}
 
 template <NodeType node>
 bool uses_operators(tref n) {

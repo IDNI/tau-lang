@@ -141,7 +141,8 @@ struct operator_translation {
 			if (!h || !r) continue;
 			for (tref v : { h, r })
 				if (const size_t type = tau::get(v).get_ba_type();
-					!is_algebra(type)) return type;
+					!is_algebra(type) || !pack_ends_order<node>(type))
+						return type;
 			const std::string kind = tau::get(tau::get(a)[0].first())[0]
 				.get_string();
 			r = tau::trim_right_sibling(r);
@@ -161,7 +162,8 @@ struct operator_translation {
 		// a part of an operator is named after it
 		if (const size_t i = name.find('@'); i && i != std::string::npos)
 			name.resize(i);
-		return name;
+		// a number is printed so
+		return is_bound_var_name(name) ? "b" + name : name;
 	}
 	vid id_of(tref v) {
 		v = tau::trim_right_sibling(v);
@@ -415,7 +417,8 @@ struct operator_translation {
 };
 
 /// @p n with every bound variable whose name another binder or a free variable
-/// has renamed; @p written gets the names that the new ones stand for.
+/// has renamed; @p written has the names that the text gave to some and gets those
+/// that the new ones stand for.
 template <NodeType node>
 tref binders_apart(tref n, size_t& names,
 	std::map<std::string, std::string>& written)
@@ -482,13 +485,14 @@ template <NodeType node>
 result<tref> eliminate_operators_in(tref n, size_t& names) {
 	using tau = tree<node>;
 	result<tref> r;
-	std::map<std::string, std::string> written;
+	std::map<std::string, std::string> written = names_as_written<node>(n);
 	n = binders_apart<node>(tau::trim_right_sibling(n), names, written);
 	operator_translation<node> tr(names, written);
 	if (auto type = tr.read_operators(n); type) {
 		r.error(code::type_error, "an operator is a map between Boolean "
-			"algebras: " + ba_types<node>::name_or_invalid(*type)
-			+ " is none");
+			"algebras: " + ba_types<node>::name_or_invalid(*type) + " is "
+			+ (operator_translation<node>::is_algebra(*type)
+				? "a type of numbers, take bv[n] for their bits" : "none"));
 		return r;
 	}
 	operator_eliminator e(tr.g, tr.C);
