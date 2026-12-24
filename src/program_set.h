@@ -320,6 +320,38 @@ result<program_set_compiled<node>> compile_program_set_to_decide(
 	const program_set_expr<node>& e);
 
 /**
+ * @brief Whether ltlsynt is what decides @p compiled, the compiled specification of
+ * a set of programs.
+ *
+ * The first steps of a literal that looks back are written out, with reads of the
+ * steps before step 0 (constant_at_step_zero). The direct fixpoint route has no game
+ * for such a read (fixpoint_route_detail::unplayable), and beside the hidden streams
+ * of a complement over inputs or of a union no other way decides the formula. ltlsynt
+ * gets a counter of the steps and a held copy of each value read at a fixed one, and
+ * did not end for two literals with a look-back of 2 and one input. The runs of the
+ * literals decide the same question (program_set_parts): each literal has a game of
+ * its own there, and what it reads before step 0 is a constant.
+ *
+ * A set over no input has no hidden stream, and is left to the search for one trace:
+ * for six unions of two statements that took 10 s, and the game on the runs more
+ * than 15.
+ * @tparam node Tree node type.
+ * @param compiled The formula of a compilation (program_set_compiled::formula).
+ */
+template <NodeType node>
+bool program_set_left_to_ltlsynt(tref compiled);
+
+/**
+ * @brief Whether the runs of the literals of @p e are asked before its compiled
+ * specification: by `program-set-route runs` always, by `streams` where only ltlsynt
+ * could decide that specification (program_set_left_to_ltlsynt).
+ * @tparam node Tree node type.
+ * @param e Expression to decide.
+ */
+template <NodeType node>
+bool program_set_runs_first(const program_set_expr<node>& e);
+
+/**
  * @brief The input streams @p ctx declares, as (name, type) in the order of
  * its map: the inputs of the interface of a program, which a program-set
  * expression is decided over whether a literal reads them or not (a

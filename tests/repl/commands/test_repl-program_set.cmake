@@ -1292,6 +1292,9 @@ add_repl_test(program_set-literals_that_share_a_constant
 #   choice      A = {copy, or always 0}, B = the union {copy} | {always 0}: F.
 #               At i1 = 0 a program of A plays 0 and waits; it copies or stays
 #               at 0 by the step at which i1 is 1 first, so it is in neither.
+#   looks_back  A = {copy i1 or keep o1}, B = {keep o1}: F, a program of A copies
+#               an input that changes.
+#   looks_back_inside  the other way round: T.
 if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 	set(_set_copy "{ G(o1[t]:bv[1] = i1[t]:bv[1]) }:tau")
 	set(_set_zero "{ G(o1[t]:bv[1] = 0) }:tau")
@@ -1305,7 +1308,9 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 		"goal|F|{ F(o1[t]:bv[1] = i1[t]:bv[1]) }:tau & ${_set_copy}'"
 		"goal_inside|T|${_set_copy} & { F(o1[t]:bv[1] = i1[t]:bv[1]) }:tau'"
 		"this|F|{ G(o1[t]:tau = this[t]:tau) }:tau & { G(o1[t]:tau = 0) }:tau'"
-		"choice|F|{ G(o1[t]:bv[1] = i1[t]:bv[1]) || G(o1[t]:bv[1] = 0) }:tau & (${_set_copy} | ${_set_zero})'")
+		"choice|F|{ G(o1[t]:bv[1] = i1[t]:bv[1]) || G(o1[t]:bv[1] = 0) }:tau & (${_set_copy} | ${_set_zero})'"
+		"looks_back|F|{ G(o1[t]:bv[1] = i1[t]:bv[1] || o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau & { G(o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau'"
+		"looks_back_inside|T|{ G(o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau & { G(o1[t]:bv[1] = i1[t]:bv[1] || o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau'")
 		string(REGEX MATCH "^([a-z_0-9]+)[|]([TF])[|](.*)$" _ "${_case}")
 		set(_name "${CMAKE_MATCH_1}")
 		set(_answer "${CMAKE_MATCH_2}")

@@ -3754,26 +3754,30 @@ result<std::optional<tref>> api<node>::program_set_values_by_runs(
 namespace api_detail {
 
 /// Decides whether the set @p expr holds a program by the way
-/// `program-set-route` names; @p by_streams decides its compiled
-/// specification.
-template <NodeType node, typename ByStreams>
+/// `program-set-route` names, by its compiled specification @p compiled or by
+/// the runs of its literals. By `streams` too the runs come first where the
+/// specification would go to ltlsynt (program_set_left_to_ltlsynt).
+template <NodeType node>
 result<bool> decide_program_set(const program_set_expr<node>& expr,
-	const ByStreams& by_streams)
+	tref compiled)
 {
-	const bool runs = program_set_route_param == "runs",
-		both = program_set_route_param == "both";
+	const bool both = program_set_route_param == "both",
+		runs = !both && (program_set_route_param == "runs"
+			|| program_set_left_to_ltlsynt<node>(compiled));
+	auto by_streams = [&] {
+		return api<node>::decide_realizable(compiled); };
 	if (!runs && !both) return by_streams();
 	result<bool> r;
-	// the literals may hold sets of programs of their own, which each way
-	// decides by itself
+	// the literals may hold sets of programs of their own, which each of both
+	// ways decides by itself
 	struct route_scope {
-		std::string saved;
-		explicit route_scope(const char* way)
-			: saved(std::exchange(program_set_route_param, way)) {}
+		std::string saved = program_set_route_param;
+		explicit route_scope(bool set, const char* way) {
+			if (set) program_set_route_param = way; }
 		~route_scope() { program_set_route_param = std::move(saved); }
 	};
 	auto by_runs = [&] {
-		const route_scope way("runs");
+		const route_scope way(both, "runs");
 		return api<node>::program_set_by_runs(expr);
 	}();
 	if (by_runs.has_value() && by_runs.value() && runs) {
@@ -3782,7 +3786,7 @@ result<bool> decide_program_set(const program_set_expr<node>& expr,
 		return r.with_assert_check_value(nonempty);
 	}
 	auto streams = [&] {
-		const route_scope way(both ? "streams" : "runs");
+		const route_scope way(both, "streams");
 		return by_streams();
 	}();
 	if (!by_runs.has_value()) {
@@ -3887,8 +3891,8 @@ result<bool> api<node>::program_set_realizable(
 			if (memo) if (auto known = memo->find(c->formula))
 				return pr.with_assert_check_value(*known);
 			++program_set_detail::set_parts_decided;
-			auto v = pr.merge_take(api_detail::decide_program_set<node>(part,
-				[&] { return decide_realizable(c->formula); }));
+			auto v = pr.merge_take(api_detail::decide_program_set<node>(
+				part, c->formula));
 			if (!v) return pr;
 			if (memo) memo->store(c->formula, *v);
 			return pr.with_assert_check_value(*v);
@@ -4205,7 +4209,7 @@ result<bool> api<node>::program_set_realizable(
 		// is Tau's, not the user's: its hidden streams bear the reserved
 		// prefix w_ps, which `run` refuses from the user.
 		auto v = r.merge_take(api_detail::decide_program_set<node>(expr,
-			[&] { return decide_realizable(compiled.formula); }));
+			compiled.formula));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});

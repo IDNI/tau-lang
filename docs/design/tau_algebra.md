@@ -288,13 +288,16 @@ decides nothing except in that last case.
   once, where `explain` or a strategy export asks for one program of the whole, and in the
   compiled specification that `run` plays: a union of eight complements over `sbf` takes
   about a minute there.
-- A compiled set goes to `ltlsynt` and not to the [direct route](fixpoint_route.md).
-  Comparing two values that read inputs therefore needs Spot, unless
-  `program-set-route` is `runs`. That way gives a verdict and no program: a run,
+- The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step
+  before step 0, as the first steps of a value that looks back do, written out in one
+  formula. That one went to `ltlsynt`, which did not end for two values with a look-back
+  of 2 and one input. The game on the runs has the values of the past as constants and is
+  asked first there, also with `program-set-route streams`
+  (`api_detail::decide_program_set`). It gives a verdict and no program: a run,
   `explain` and `tau gen` compile the set, and the check of a verdict on a run
   (`ltl-self-check-steps`) has nothing to run. It leaves finite traces, a fixed step beside
   a moving one, and a set of more than `program-set-max-disjuncts` intersections to
-  the compiled specification.
+  the compiled specification, and so to `ltlsynt` where a value looks back.
 - The splitter and the revision compare specifications by traces, which is quick: when
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and

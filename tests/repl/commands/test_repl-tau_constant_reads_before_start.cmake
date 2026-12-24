@@ -612,6 +612,38 @@ foreach(_q "${_a} = ({${_b1}}:tau & {${_b2}}:tau)" "${_a} <= {(${_b1}) && (${_b2
 		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 25
 		FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]" REQUIRES ltlsynt bv)
 endforeach()
+# The same loss with one statement in each value. The first steps of a value that
+# looks back read steps before step 0. In one formula they went to ltlsynt, which did
+# not end for a look-back of 2; the runs of the two values decide. The program that
+# keeps o1 = o2 = 1 is in the first value and not in the second.
+# look_back_test(<name> <first> <second>)
+function(look_back_test name first second)
+	foreach(_case "below|F|valid ${first} <= ${second}"
+		"equal|F|valid ${first} = ${second}"
+		"unequal|T|valid ${first} != ${second}"
+		"outside|T|sat (${first} & ${second}') != 0")
+		string(REGEX MATCH "^([a-z]+)[|]([TF])[|](.*)$" _ "${_case}")
+		set(_verdict "${CMAKE_MATCH_2}")
+		string(REPLACE "${_verdict}" "" _wrong "TF")
+		add_repl_test(tau_constant_reads_before_start-look_back_${name}_${CMAKE_MATCH_1}
+			"${CMAKE_MATCH_3}" "%1: ${_verdict}[\r\n]" NO_TRACE
+			ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 25
+			FAIL_REGEX "${_before_start_fail}|%1: ${_wrong}[\r\n]" REQUIRES bv)
+	endforeach()
+endfunction()
+set(_copies_1 "(i1[t]:bv[1] = o1[t]:bv[1])")
+set(_copies_2 "(i1[t]:bv[1] = o1[t]:bv[1]) || (i2[t]:bv[1] = o2[t]:bv[1])")
+foreach(_back 1 2 3)
+	foreach(_inputs 1 2)
+		look_back_test(${_back}_inputs_${_inputs}
+			"{always ((o1[t-${_back}]:bv[1] = o2[t-1]:bv[1]) && (${_copies_${_inputs}} || (o1[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau"
+			"{${_b1}}:tau")
+	endforeach()
+endforeach()
+# with an uninterpreted constant of infinitely many values: some or all of them
+look_back_test(2_constant
+	"{always ((o1[t-2]:sbf = o2[t-1]:sbf) && ((i1[t]:sbf = o1[t]:sbf) || (o1[t-1]:sbf = o2[t-1]:sbf)))}:tau"
+	"{always ((o2[t]:sbf = <:c>:sbf) && ((o1[t]:sbf = 0) || (o1[t-1]:sbf = o3[t]:sbf)))}:tau")
 same_statement_test(two_statements_below
 	"valid ({always i1[t]:sbf = o1[t]:sbf}:tau & {always o2[t]:sbf = 0}:tau) <= {(always o2[t]:sbf = 0) && (always o1[t]:sbf = i1[t]:sbf)}:tau" T F)
 same_statement_test(two_statements_one_broken

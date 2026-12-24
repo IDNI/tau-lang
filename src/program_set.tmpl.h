@@ -1622,6 +1622,28 @@ result<program_set_compiled<node>> compile_program_set_to_decide(
 		std::vector<std::pair<std::string, size_t>>{});
 }
 
+/** @internal @copydoc program_set_left_to_ltlsynt @endinternal */
+template <NodeType node>
+bool program_set_left_to_ltlsynt(tref compiled) {
+	using tau = tree<node>;
+	return has_program_set_stream<node>(compiled)
+		&& std::ranges::any_of(tau::get(compiled).select_top(
+			is_child<node, tau::io_var>), [](tref v) {
+				return is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) < 0; });
+}
+
+/** @internal @copydoc program_set_runs_first @endinternal */
+template <NodeType node>
+bool program_set_runs_first(const program_set_expr<node>& e) {
+	if (program_set_route_param == "runs") return true;
+	if (program_set_route_param == "both") return false;
+	// a refused literal is refused where the set is decided
+	const auto compiled = compile_program_set_to_decide<node>(e);
+	return compiled.has_value()
+		&& program_set_left_to_ltlsynt<node>(compiled.value().formula);
+}
+
 /** @internal @copydoc program_set_declared_inputs @endinternal */
 template <NodeType node>
 std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(

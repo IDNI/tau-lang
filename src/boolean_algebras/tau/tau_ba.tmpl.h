@@ -2877,7 +2877,7 @@ result<std::optional<tref>> empty_for_rigid_constants(
 	TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
 		expr, program_set_detail::expand_literal<node>));
 	const auto at_values = program_set_with_values<node>(expanded, values);
-	if (program_set_route_param == "runs") {
+	if (program_set_runs_first<node>(at_values)) {
 		const auto w = values_by_runs<node>(at_values, r);
 		if (w) return r.with_value(std::optional<tref>(
 			tau::get(*w).equals_T() ? tau::_F()
@@ -3269,11 +3269,13 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		// One game on the runs of the literals gives the values R holds a
 		// program for, each constant one value throughout, whatever its
 		// type but a dense order's.
-		if (program_set_route_param == "runs" && !omcat) {
+		if ((program_set_route_param == "runs" || input_term) && !omcat) {
 			TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
 			const literal_stream_types_scope<node> own_types(expr);
-			const auto w = tau_ba_detail::values_by_runs<node>(expr, r);
-			if (w) return r.with_value(done(empty_outside(*w)));
+			if (program_set_runs_first<node>(expr)) {
+				const auto w = tau_ba_detail::values_by_runs<node>(expr, r);
+				if (w) return r.with_value(done(empty_outside(*w)));
+			}
 		}
 		if (omcat || input_term) {
 			auto cond = by_values(omcat);
