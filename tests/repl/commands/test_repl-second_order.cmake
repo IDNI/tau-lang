@@ -393,21 +393,21 @@ add_repl_test(second_order-mnf_text
 	"ex b1:bf.1.<sbf> b1\\(0\\) = 0" NO_TRACE)
 # a term is split by its elements, f(x) = f(1) x | f(0) x', and never by f
 add_repl_test(second_order-mnf_element
-	"mnf all f:bf[1]<sbf> (f(x:sbf) & f(0) = 0). sat all x:sbf (%)" ": F"
+	"mnf all f:bf[1]<sbf> (f(<:x>:sbf) & f(0) = 0). sat %" ": F"
 	NO_TRACE)
 # f(0) = x and f(1) = 0 will do
 add_repl_test(second_order-mnf_element_true
-	"mnf ex f:bf[1]<sbf> (f(x:sbf) & y:sbf | f(0)' & x = 0). valid all x:sbf, y:sbf (%)"
+	"mnf ex f:bf[1]<sbf> (f(<:x>:sbf) & <:y>:sbf | f(0)' & <:x> = 0). valid %"
 	": T" NO_TRACE)
 add_repl_test(second_order-mnf_number
 	"mnf ex f:sbf[1] (f(0) = 0 && f(1) = 1). valid %" ": T" NO_TRACE)
 add_repl_test(second_order-mnf_letters
 	"mnf ex f:sbf f(0) = {x1}:sbf. sat %" ": F" NO_TRACE)
 add_repl_test(second_order-onf
-	"onf x ex f:bf[1]<sbf> (f(x:sbf) = 0 && f(1) = 1). sat ex x:sbf (%)" ": T"
+	"onf x ex f:bf[1]<sbf> (f(x:sbf) = 0 && f(1) = 1). s % [x:sbf / <:x>:sbf]. sat %" ": T"
 	NO_TRACE)
 add_repl_test(second_order-onf_false
-	"onf x all f:bf[1]<sbf> f(x:sbf) = 0. sat ex x:sbf (%)" ": F" NO_TRACE)
+	"onf x all f:bf[1]<sbf> f(x:sbf) = 0. s % [x:sbf / <:x>:sbf]. sat %" ": F" NO_TRACE)
 add_repl_test(second_order-onf_text
 	"onf x ex f:bf[1]<sbf> (f(x:sbf) = 0 && f(1) = 1)"
 	"ex b1:bf.1.<sbf> .*b1\\(0\\) ?x' = 0" NO_TRACE)

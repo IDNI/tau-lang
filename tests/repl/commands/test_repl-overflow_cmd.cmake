@@ -803,7 +803,7 @@ add_repl_test(overflow_cmd-review6_history_off_used_off_at_the_cap
 	"set bv-max-width 3. overflow off. n <:x>:bv[2]+<:y>:bv[2]=<:z>:bv[3]. sat (%1) && <:z>={6}:bv[3]"
 	"%2: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_history_no_arithmetic_both_modes
-	"n x:bv[2] = y:bv[2]. overflow off. sat ex x, y ((%1) && x = {1}:bv[2] && y = {1}:bv[2])"
+	"n <:x>:bv[2] = <:y>:bv[2]. overflow off. sat (%1) && <:x> = {1}:bv[2] && <:y> = {1}:bv[2]"
 	"%2: T[\r\n]" REQUIRES bv)
 # finishing the partial fixes
 if(NOT CMAKE_HOST_WIN32)

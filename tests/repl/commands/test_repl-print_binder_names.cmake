@@ -15,7 +15,7 @@ add_repl_test(print_binder_names-two_binders_past_the_int_bound
 	"all x ex y (b2147483646 = 0 || x != y)"
 	"%1: all b2147483647 ex b2147483648 b2147483646 = 0 [|][|] b2147483647 != b2147483648")
 add_repl_test(print_binder_names-history_reads_it
-	"ex x x != b2147483647. valid all b2147483647 ((%1) <-> (ex x x != b2147483647))" "%2: T")
+	"ex x x != b2147483647. n (%1) <-> (ex x x != b2147483647)" "%2: T")
 add_repl_test(print_binder_names-qelim_past_a_free_name
 	"qelim ex x:bv[1] x<b2147483647"
 	"%1: ex b2147483648(:bv\\[1\\])? b2147483648 < b2147483647")
