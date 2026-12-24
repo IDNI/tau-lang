@@ -3729,6 +3729,8 @@ choose the operator at each step,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
+* an operator in a term that stands alone, as in `n hemi({p}:sbf -> {q}:sbf)({a}:sbf)`:
+ask a formula, as in `solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x`,
 * an operator from one algebra to another in the definition of a term, which has one
 type. Write it where it is applied, or define a formula:
 `J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`.

@@ -234,7 +234,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   is refused, and `<:c>:sbf (x)(y)` and `<:c>(x)(y)` are read as products.
 - An operator between two algebras in the definition of a term. A definition has one type, that
   of its parameters and of its value, and `@step` stands in it as a call. The definition of a
-  formula can hold one.
+  formula can hold one. A body that is one call, `K(z) := J(hemi(..)(z))`, holds `@step` too:
+  the types say later whether J is a term or a formula.
+- A term that stands alone, as in `n hemi(..)(x)`. A value is bound in a formula.
 - The two thresholds are estimates, not measurements.
 
 ## Where it is checked

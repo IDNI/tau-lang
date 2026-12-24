@@ -312,6 +312,19 @@ by_reason(N, 'definition_formula', 'a formula that is defined can say it: #b01 g
           f'J(x:bv[2], y:sbf) := (y = {TABLE}). valid J({{#b01}}:bv[2], {{a}}:sbf)', 'T')
 by_reason(N, 'definition_formula_both', 'and #b11 to a | b, which is not a',
           f'J(x:bv[2], y:sbf) := (y = {TABLE}). sat J({{#b11}}:bv[2], {{a}}:sbf)', 'F')
+TO_Q, TO_P = 'hemi({p}:sbf -> {q}:sbf)', 'hemi({a}:sbf -> {p}:sbf)'
+by_reason(N, 'definition_one_call', 'a definition that is one call of another formula: a goes to p, and p to q',
+          f'J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). valid K({{q}}:sbf)', 'T')
+by_reason(N, 'definition_one_call_not', 'and not to p',
+          f'J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). sat K({{p}}:sbf)', 'F')
+by_reason(N, 'definition_one_call_term', 'the same with terms: p & p is not 0 and goes to q',
+          f'J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). valid K({{p}}:sbf) = {{q}}:sbf', 'T')
+by_reason(N, 'definition_one_call_term_not', "p & p' is 0, which goes to 0",
+          f"J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). sat K({{p'}}:sbf) != 0", 'F')
+refused('term_alone', 'the name of a value is bound in a formula, and a term alone has none',
+        f'n {TO_Q}({{a}}:sbf)', 'in a term outside all formulas')
+refused('overflow_off_width', 'a value has no name that can be written: with overflow off the shift is wider than the value',
+        'overflow off. valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])', 'the value of an operator =')
 by_reason(N, 'fex_beside', 'an operator that is not applied to the variable of fex: the join of x & J over all x is J',
           'valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf', 'T')
 # Several texts typed as one: the values of their operators have types of their own. y, x and o1 are of type tau,
@@ -323,6 +336,9 @@ by_reason(N, 'history_all', 'not every y is 0 or 1', f'{ONE}. sat %1 && {ALL}', 
 by_reason(N, 'history_all_written', 'the same with the formula in the place of %1', f'sat ({ONE}) && {ALL}', 'F')
 by_reason(N, 'history_valid', 'the premise is true', f'{ONE}. valid %1 -> {ALL}', 'F')
 by_reason(N, 'history_ex', 'some x is neither', f'{ONE}. sat %1 && ex x (hemi({{p}}:sbf -> x)({{p}}:sbf) = x && x != 0 && x != 1)', 'T')
+by_reason(N, 'history_other_order', 'the same with %1 behind', f'{ONE}. sat {ALL} && %1', 'F')
+by_reason(N, 'history_overflow_off', 'the types are found in several rounds then', f'overflow off. {ONE}. sat %1 && {ALL}', 'F')
+by_reason(N, 'history_finite', 'and over finite traces', f'set ltl-semantics finite. {ONE}. sat %1 && {ALL}', 'F')
 by_reason(N, 'history_twice', 'a formula beside itself', f'{ONE}. sat %1 && %1 && !{ALL}', 'T')
 by_reason(N, 'history_two', 'two formulas with values of two types', f'{ONE}. ex h:hemi<sbf,sbf> h({{p}}:sbf) = {{q}}:sbf. sat %1 && %2', 'T')
 by_reason(N, 'braces_value', 'o1 can start with an element that is neither, and the constant is 1', f'sat {START} && ({{{ONE}}}:tau = 1)', 'T')

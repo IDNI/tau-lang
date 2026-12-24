@@ -1341,7 +1341,10 @@ struct operator_linker : operator_syntax<node> {
 	tref rec_in(tref n) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) return quantifier(n);
-		if (t.is(tau::rec_relation) && tau::get(t.second()).is(tau::bf)) {
+		// a body that is one call is a term or a formula: which, the types say
+		if (t.is(tau::rec_relation) && (tau::get(t.second()).is(tau::bf)
+			|| tau::get(t.second()).is(tau::ref)))
+		{
 			if (t[0].find_top(is<node, tau::offsets>) && applies(t.second()))
 				fail("an operator in the definition of a recurrence is not "
 					"supported yet, in " + text(n));

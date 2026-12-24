@@ -638,6 +638,30 @@ operators_answer(names-definition_formula T
 # and #b11 to a | b, which is not a
 operators_answer(names-definition_formula_both F
 	"J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). sat J({#b11}:bv[2], {a}:sbf)" REQUIRES bv)
+# a definition that is one call of another formula: a goes to p, and p to q
+operators_answer(names-definition_one_call T
+	"J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). valid K({q}:sbf)")
+# and not to p
+operators_answer(names-definition_one_call_not F
+	"J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). sat K({p}:sbf)")
+# the same with terms: p & p is not 0 and goes to q
+operators_answer(names-definition_one_call_term T
+	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). valid K({p}:sbf) = {q}:sbf")
+# p & p' is 0, which goes to 0
+operators_answer(names-definition_one_call_term_not F
+	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). sat K({p'}:sbf) != 0")
+
+# --- refusals
+
+# the name of a value is bound in a formula, and a term alone has none
+operators_refused(refusals-term_alone "in a term outside all formulas"
+	"n hemi({p}:sbf -> {q}:sbf)({a}:sbf)")
+# a value has no name that can be written: with overflow off the shift is wider than the value
+operators_refused(refusals-overflow_off_width "the value of an operator ="
+	"overflow off. valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])" REQUIRES bv)
+
+# --- names
+
 # an operator that is not applied to the variable of fex: the join of x & J over all x is J
 operators_answer(names-fex_beside T
 	"valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf")
@@ -653,6 +677,15 @@ operators_answer(names-history_valid F
 # some x is neither
 operators_answer(names-history_ex T
 	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && ex x (hemi({p}:sbf -> x)({p}:sbf) = x && x != 0 && x != 1)" REQUIRES bv)
+# the same with %1 behind
+operators_answer(names-history_other_order F
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1))) && %1" REQUIRES bv)
+# the types are found in several rounds then
+operators_answer(names-history_overflow_off F
+	"overflow off. ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# and over finite traces
+operators_answer(names-history_finite F
+	"set ltl-semantics finite. ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
 # a formula beside itself
 operators_answer(names-history_twice T
 	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && %1 && !(all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
