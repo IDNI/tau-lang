@@ -297,21 +297,39 @@ float_division_treated_as_partial_inside_fex
 
 # A deciding command checks free variables even in an atom that will fold.
 float_nan_test_hides_a_free_variable
-	open
 	right refused
 	> sat !feq(x:f16, {nan})
 
 # All bit patterns are allowed. All ones is the first in float total order.
 float_nan_test_drops_the_variable_of_the_least_solution
-	open
 	right text x := .*#b1111111111111111
 	> solve --min (!feq(x:f16, {nan}))
 
 # Every value of o1 is allowed. A run still owes one value at step zero.
 float_nan_test_drops_the_output_of_a_run
-	open
 	right text o1\[0\] := .
 	> run 1 steps always !feq(o1[t]:f16, {nan})
+
+# An order that always holds, or never, asks for its variables all the same.
+float_order_with_itself_hides_a_free_variable
+	right refused
+	> sat x:f16 <= x
+
+float_order_below_the_first_hides_a_free_variable
+	right refused
+	> sat x:f16 < {#xffff}
+
+float_comparison_with_nan_on_the_left_hides_a_free_variable
+	right refused
+	> sat fle({nan}, x:f16)
+
+float_order_with_itself_drops_the_output_of_a_run
+	right text o1\[0\] := .
+	> run 1 steps always o1[t]:f16 <= o1[t]
+
+float_order_with_itself_drops_the_variable_of_the_least_solution
+	right text x := .
+	> solve --min (x:f16 <= x)
 
 # A variable renamed in an elimination is renamed in all conditions at once.
 # `x & z != 0` became `x' & z != 0`, which stood there still waiting for its

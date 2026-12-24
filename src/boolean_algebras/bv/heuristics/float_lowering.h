@@ -47,7 +47,8 @@ bool reads_float(const tree<node>& o);
 
 /**
  * @brief The `wff` for the comparison or the test @p o over operands of one
- * type `float[e,p]`, over their bits.
+ * type `float[e,p]`, over their bits. It folds with the hooks on, and then the
+ * variables of one that holds for every value or for none are gone.
  */
 template <NodeType node>
 tref lower_float_atom(const tree<node>& o);

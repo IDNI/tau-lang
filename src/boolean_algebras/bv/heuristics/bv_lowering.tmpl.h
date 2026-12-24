@@ -423,17 +423,38 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		return changed ? tau::get_raw(tau::get(x).value, ch.data(),
 			ch.size()) : x;
 	};
-	// A comparison that holds for every value, `x <= {127}` over int[8], or
-	// for none, folds to T or F as it is built. Its variables would be gone
-	// before anyone reads the formula: `solve --max` would give x no value
-	// and `sat` would not refuse it as free. An atom over bv folds later, in the
-	// normal form, and so does this one: it is built once more without
-	// folding, which compares two numbers still.
-	auto compared = [](size_t nt, tref l, tref r) -> tref {
-		tref c = lower_int_comparison<node>(nt, l, r);
-		if (!tau::get(c).equals_T() && !tau::get(c).equals_F()) return c;
-		use_hooks_guard<node> hooks_off(false);
-		return lower_int_comparison<node>(nt, l, r);
+	// A comparison that holds for every value, `x <= {127}` over int[8] or
+	// `!feq(x, {nan})`, or for none, folds as it is built, and so can a part of
+	// it. Its variables would be gone before anyone reads the formula: `solve
+	// --max` would give x no value, a run no output, and `sat` would not refuse x as
+	// free. An atom over bv folds later, in the normal form, and so does this one:
+	// where a variable or a call of @p written is lost, it is built once more
+	// without folding. (Two numbers are compared all the same.) The first time
+	// it folds as the caller does, and in any case with @p folds: the formula of
+	// a float comparison is long.
+	auto with_its_names = [](const trefs& written, bool folds,
+		const auto& build) -> tref
+	{
+		auto is_name = [](tref n) {
+			return tau::get(n).is(tau::variable) || tau::get(n).is(tau::ref); };
+		tref c = nullptr;
+		{
+			use_hooks_guard<node> hooks(folds || tau::use_hooks);
+			c = build();
+		}
+		const trefs kept = tau::get(c).select_all(is_name);
+		for (tref t : written) for (tref n : tau::get(t).select_all(is_name))
+			if (std::ranges::none_of(kept, [n](tref k) {
+				return tau::subtree_equals(k, n); }))
+			{
+				use_hooks_guard<node> hooks_off(false);
+				return build();
+			}
+		return c;
+	};
+	auto compared = [&with_its_names](size_t nt, tref l, tref r) {
+		return with_its_names({ l, r }, false, [&] {
+			return lower_int_comparison<node>(nt, l, r); });
 	};
 	// The same for a term that is one number whatever its variables are, as
 	// `{0} % w` is, or `min(w, {-128})` over int[8]: with `{0} % w = 0` read
@@ -462,7 +483,8 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 			}
 		} else if (all && t.is(tau::wff) && t.children_size() == 1
 			&& reads_float<node>(t.first_tree()))
-				n = lower_float_atom<node>(t.first_tree());
+				n = with_its_names(t.first_tree().get_children(), true, [&] {
+					return lower_float_atom<node>(t.first_tree()); });
 		else if (all && t.is(tau::wff) && t.children_size() == 1
 			&& reads_sign<node>(t.first_tree()))
 		{

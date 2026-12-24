@@ -250,11 +250,18 @@ template <NodeType node>
 tref lower_float_atom(const tree<node>& o) {
 	using tau = tree<node>;
 	using namespace float_lowering_detail;
+	using ts = bv_lowering_detail::terms<node>;
+	const bool as_called = tau::use_hooks;
 	use_hooks_guard<node> hooks_on(true);
 	const builder<node> b(*float_format<node>(operand_type<node>(o)));
 	trefs x;
 	for (tref c : o.children())
 		x.push_back(b.bits(tau::trim_right_sibling(c)));
+	// A formula read as written keeps a comparison that is always true, and the
+	// streams and variables in it (lower_int_comparison). Numbers are compared.
+	use_hooks_guard<node> hooks_as_called(as_called
+		|| std::ranges::all_of(x, [](tref t) {
+			return ts::value(t).has_value(); }));
 	switch (o.value.nt) {
 	case tau::bf_lt: case tau::bf_ngteq: return b.before(x[0], x[1]);
 	case tau::bf_nlt: case tau::bf_gteq: return b.no(b.before(x[0], x[1]));
@@ -617,6 +624,7 @@ struct float_raiser {
 		// a comparison is of one or two values that are no constants
 		if (!open || open > 2) return nullptr;
 		const std::string shape = canonical(x);
+		use_hooks_guard<node> hooks_on(true); // x is folded
 		auto is_x = [&](const tau& o) {
 			return canonical(lower_float_atom<node>(o)) == shape; };
 		// the tests of one value
