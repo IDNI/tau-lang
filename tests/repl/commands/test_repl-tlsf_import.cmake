@@ -176,10 +176,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 endif()
 
 # `||`, `true` and `false` become Tau's ||, T and F; g = 1 meets the
-# guarantee whatever r is
+# guarantee whatever r is, and so does g = !r
 add_raw_repl_test(tlsf_import-or_true_false
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G (r || g); true; !false; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" -o \"$d/s.tau\" && cat \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
-	"\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) \\|\\| \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)\\) && T && \\(! F\\)\n.*\naag 1 1 0 1 0\n2\n1\n"
+	"\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) \\|\\| \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)\\) && T && \\(! F\\)\n.*\naag 1 1 0 1 0\n2\n[13]\n"
 	REQUIRES hostfs bv ltlsynt)
 
 # an output path that is empty is refused: nothing goes to the default

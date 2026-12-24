@@ -118,10 +118,10 @@ endfunction()
 add_aiger_circuit_test(neq_of_or_and_complement
 	"G(o1[t]:bv[1] != (i1[t]:bv[1] & i2[t]:bv[1]) | i1[t]:bv[1]'\\'')"
 	"\naag 3 2 0 1 1\n2\n4\n6\n6 (2 5|5 2)\n")
-# o1 > i1 & i2 unless i1 = 1: o1 = 1 serves every input.
+# o1 > i1 & i2 unless i1 = 1: o1 = 1 serves every input, and so does o1 = !i1.
 add_aiger_circuit_test(gt_of_and
 	"G(o1[t]:bv[1] > (i1[t]:bv[1] & i2[t]:bv[1]) || i1[t]:bv[1] = 1)"
-	"\naag 2 2 0 1 0\n2\n4\n1\n")
+	"\naag 2 2 0 1 0\n2\n4\n[13]\n")
 # A stream may be named true or false, which Spot's formula language reads
 # as constants: the export lost the input and wrote a constant output, and
 # an output so named failed. Each name is a proposition of its own now.
@@ -134,9 +134,10 @@ add_aiger_circuit_test(input_named_false
 add_aiger_circuit_test(output_named_true
 	"lamp : bv[1] := in console.\\ntrue : bv[1] := out console.\\nG(true[t]:bv[1] = lamp[t]:bv[1])"
 	"\naag 1 1 0 1 0\n2\n2\ni0 lamp\no0 true\n")
+# o1 = 1, or o1 = i1
 add_aiger_circuit_test(gteq
 	"G(o1[t]:bv[1] >= i1[t]:bv[1])"
-	"\naag 1 1 0 1 0\n2\n1\n")
+	"\naag 1 1 0 1 0\n2\n[12]\n")
 add_aiger_circuit_test(lteq
 	"G(o1[t]:bv[1] <= i1[t]:bv[1])"
 	"\naag 1 1 0 1 0\n2\n0\n")
