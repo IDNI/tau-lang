@@ -799,10 +799,13 @@ predicate_named_neg_of_a_tuple_that_fails
 	> neg(p:P) := p.a = 0
 	> sat ex p:P (neg(p) && p.a = 1)
 
-# neg stands for a formula and for a number in one line.
+# neg stands for a formula and for a number in one line, so nothing is stored, and a
+# definition typed later gives it no answer.
 neg_with_two_meanings_in_one_line_is_refused
 	right refused
-	> sat neg({0}:int[8]) && neg({3}:int[8]) = {-3}:int[8]
+	> neg({0}:int[8]) && neg({3}:int[8]) = {-3}:int[8]
+	> neg(x:int[8]) := x = {0}:int[8]
+	> sat %1
 
 # A product is distributed for all numbers, so both rounds say o1[1] = o1[0] + 1.
 two_rounds_that_differ_by_a_law_of_products

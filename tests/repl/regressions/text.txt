@@ -141,7 +141,7 @@ substitution_of_two_zeros_of_two_types
 times_are_not_printed_for_a_rule_nothing_meets
 	right text unsat
 	right no [0-9] ?(µs|ms)
-	> run 3 steps always (u[t]:tau = 0 && u[t]:tau != 0)
+	> run 3 steps always (u[t]:tau = 0 && this[t]:tau != 0)
 
 # With long names ab is one free variable, and stays one inside the constant.
 result_with_a_long_name_inside_a_constant

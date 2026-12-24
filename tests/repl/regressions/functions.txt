@@ -130,10 +130,10 @@ join_of_all_sums_is_not_every_value
 	right F
 	> valid all x:bv[2] ((fex y:bv[2] (x + y)) = x)
 
-# The join of all y & x is x.
-join_as_an_operand_of_a_sum
+# The largest y & (x + 1) is x + 1 itself.
+join_over_the_parts_of_a_sum
 	right T
-	> valid all x:bv[2] ((fex y:bv[2] (y & x)) + 1 = x + 1)
+	> valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)
 
 # The constant function {p}.
 function_with_a_given_value_exists

@@ -564,3 +564,16 @@ explicit_form_of_the_complement_of_a_rule
 explicit_form_of_a_rule_that_looks_back
 	right text always o1\[t\]:bv\[1\] = 0
 	> explicit G o1[t-1]:bv[1] = 0
+
+# As core_over_finite_traces_names_only_what_was_written.
+explanation_over_finite_traces_names_only_what_was_written
+	open
+	right text i9\[t ?\+ ?1\]
+	right no o__|w_|\n_[ef]
+	> set ltl-semantics finite
+	> explain (F (o9[t]:qint <= 0:qint)) && (F (i9[t+1]:qint > i9[t]:qint))
+
+# If i1 is 0 again and again, o1 = 1 at these steps; if not, i1 is 1 from some step on.
+strategy_for_the_steps_where_the_input_is_0
+	right text \nREALIZABLE
+	> ltl G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 0) || F G (i1[t]:bv[1] = 1)

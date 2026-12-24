@@ -2642,3 +2642,70 @@ update_with_another_written_width_is_refused_on_reading
 	> G(o1[t]:bv[16] = {3}:bv[16])
 	> F
 	> F
+
+# The update asks something of o1 alone, so o2 keeps its rule: i1 is 1 from step 1 on.
+update_of_one_output_leaves_the_rule_of_the_one_it_reads
+	right o2 x 1 1 1
+	right o1 0 1 1 1
+	input i1 0 1 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 4 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = 0) && G (i1[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+	> G ((o2[t-1]:bv[1] = 0 || i1[t]:bv[1] = 1) -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The same without a look at o2.
+update_of_one_output_leaves_the_rule_of_another
+	right o2 x 1 1 1
+	right o1 0 1 1 1
+	input i1 0 1 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 4 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = 0) && G (i1[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+	> G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The third update asks only that the two differ, from step 3 on.
+rule_that_ties_two_outputs_after_a_goal_for_each
+	right no no update was performed
+	right text o1\[4\] := 0.*o2\[4\] := 1|o1\[4\] := 1.*o2\[4\] := 0
+	right text o1\[6\] := 0.*o2\[6\] := 1|o1\[6\] := 1.*o2\[6\] := 0
+	> i1:tau := in console
+	> run 8 steps G (u[t] = i1[t]) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> F (o1[t]:bv[1] = 1)
+	> F (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] != o2[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The same without the goals.
+rule_that_ties_two_outputs
+	right no no update was performed
+	right text o1\[2\] := 0.*o2\[2\] := 1|o1\[2\] := 1.*o2\[2\] := 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] != o2[t]:bv[1])
+	> F
+	> F
+
+# <:r> is the identity on 0 and 1, so the part about it always holds. The update asks
+# o1 = 0 where i3 is 1 and nothing new where it is 0, and nothing of o9.
+update_beside_a_constant_function_read_at_two_places
+	right o9 0 1 0 1 1
+	right o1 1 0 1 0 0
+	input i3 0 1 0 1 1
+	> i1:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 5 steps G (u[t] = i1[t] && o9[t]:bv[1] = i3[t]:bv[1] && (<:r>:hom<bv[1],bv[1]>(0) != i3[t]:bv[1] || <:r>:hom<bv[1],bv[1]>(i3[t]:bv[1]) != 1) && o1[t]:bv[1] = 1)
+	> always (o2[t]:bv[1] | i3[t]:bv[1]) != o1[t]:bv[1]
+	> F
+	> F
+	> F
+	> F
