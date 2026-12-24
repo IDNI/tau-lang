@@ -313,23 +313,32 @@ inline data_game_turn_sizes data_game_turns = [] {
  */
 inline size_t ltl_max_observations_param = 0;
 
-/// The bounds of the Mealy view a data-game strategy is played through when
-/// a `run` plays it (`code_strategy::build_mealy`); past either the moves
-/// are played directly, which gives the same plays. A program's strategy
-/// (`tau gen` / `tau compile`) has no moves to fall back to and no such
-/// bound: its view ends only at the room of the node table and the limits of
-/// the command.
-/// Not an option; the tests lower it to play the moves directly.
+/// The bounds of the Mealy view of a data-game strategy
+/// (`code_strategy::build_mealy`): a machine to show or to write out, with one
+/// move for each case. A run chooses among the moves of the strategy, so the
+/// command `run` makes no view (@ref no_mealy_view). The view of a program
+/// (`tau gen` / `tau compile`) has no such bound: it ends only at the room of
+/// the node table and the limits of the command.
+/// Not an option.
 inline size_t data_game_mealy_states = 4096;
 /// @copydoc data_game_mealy_states
 inline size_t data_game_mealy_edges = size_t{1} << 16;
+
+/// While it lives, a strategy that is no program's gets no Mealy view.
+struct no_mealy_view {
+	size_t saved = data_game_mealy_states;
+	no_mealy_view() { data_game_mealy_states = 0; }
+	~no_mealy_view() { data_game_mealy_states = saved; }
+	no_mealy_view(const no_mealy_view&) = delete;
+	no_mealy_view& operator=(const no_mealy_view&) = delete;
+};
 
 /**
  * @brief Retired: the options `--ltl-mealy-max-states` and
  * `--ltl-mealy-max-edges` (REPL `set ltl-mealy-max-states`,
  * `api::set_ltl_mealy_max_states`, and the same for the edges) have no
- * effect. The view of a program's strategy is not bounded, and the view a
- * run plays through keeps its internal bounds (@ref data_game_mealy_states,
+ * effect. The view of a program's strategy is not bounded, and any other keeps
+ * its internal bounds (@ref data_game_mealy_states,
  * @ref data_game_mealy_edges). Default 0.
  */
 inline size_t data_game_mealy_max_states = 0;

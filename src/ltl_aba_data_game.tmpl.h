@@ -4699,6 +4699,9 @@ struct data_game_strategy {
 	};
 	std::shared_ptr<ltl_aba_solution<node>> view;
 	std::vector<std::vector<mealy_edge>> machine;
+	// The strategy is the machine of the view itself: vertex q, where a step
+	// starts, is its state q (strategy_of_machine).
+	bool vertex_is_state = false;
 
 	virtual ~data_game_strategy() = default;
 
@@ -4723,7 +4726,8 @@ struct data_game_strategy {
 	// by the Mealy view, when there is one and not @p by_moves: the view has one
 	// move for each case, so a play with wishes chooses among the moves.
 	place opening(bool by_moves = false) const {
-		return { init, 0, before_given.has_value(), view && !by_moves
+		return { init, 0, before_given.has_value(),
+			!by_moves && !machine.empty()
 				? std::optional(view->aut.initial_state) : std::nullopt,
 			before_given.value_or(std::vector<std::vector<htref>>{}), {} };
 	}
@@ -4769,7 +4773,7 @@ struct data_game_strategy {
 
 	// The state of the Mealy view at `p`, when the strategy plays one.
 	std::optional<size_t> state(const place& p) const {
-		return p.state;
+		return vertex_is_state ? std::optional(p.at) : p.state;
 	}
 
 	// The names of the input streams whose values at the step after `p` are
@@ -6257,6 +6261,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
 {
 	using tau = tree<node>;
+	if (!max_states) return false;
 	// The view's nodes take at most half the room left (all of it for a
 	// program's strategy, which has no moves to fall back to), and a table
 	// the view fills is usable again afterwards: the moves are then played
@@ -7711,6 +7716,8 @@ result<std::shared_ptr<data_game_strategy<node>>> strategy_of_machine(
 	}
 	st->init = edges.empty() ? 0 : sol.aut.initial_state;
 	st->won_init = any;
+	st->view = std::make_shared<ltl_aba_solution<node>>(sol);
+	st->vertex_is_state = true;
 	return r.with_value(std::move(st));
 }
 
@@ -8162,9 +8169,8 @@ result<data_game_verdict> solve_data_game_once(
 				describe_layers(*st, arena, *b,
 					[](data_bdd::id m) { return m; });
 				st->won_init = b->sys[arena.init];
-				// without a Mealy view the moves are played directly; a
-				// program has no moves to play, so its view is not bounded
-				// but by the room of the table and the limits
+				// a program is written out from its view, which is not
+				// bounded but by the room of the table and the limits
 				st->unbounded_view = codes_only;
 				// the view would hold every step of the layers
 				if (arena.layers.empty() && win.sets.empty()
