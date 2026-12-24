@@ -317,7 +317,11 @@ on and the user may.
     once. It is counted and never timed, so the answer does not depend on the machine:
     the data game counts its own (`data_game_work_scope`), and `ltlsynt`, which counts
     none and can take exponential time over its first automaton, is not asked a formula
-    of more than 8192 characters or 32 propositions (`ltlsynt_question_scope`).
+    of more than 32 propositions or 256 different parts (`ltlsynt_question_scope`). The
+    parts are counted (`ltl_formula_parts`) and not the characters: a rule written twice
+    makes the text half as long again and adds no part, or one or two. Another normal
+    form can still have a few parts more, so near the bound one writing can be refused
+    where another is answered; none is answered otherwise.
   - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
