@@ -1867,18 +1867,23 @@ bool occurs_free(tref var, tref n) {
 // The negation of @p fm. That of a temporal operator is its dual over the negated
 // operands, on every trace, a finite one too: `!F a` is `G !a`, and `!(a U b)` is
 // `!a R !b`. So a rule that looks for an operator finds it under a negation.
-// `once` and `historically` are the since and the trigger they are parsed as.
+// `once a` is parsed as `T since a` and `historically a` as `!(T since !a)`, whose
+// negation here is `F trigger a` whether a hook folds `!T` or not.
 template <NodeType node>
 tref negation_of(tref fm) {
 	using tau = tree<node>;
 	const tau& t = tau::get(fm);
 	if (!t.has_child() || !is_child_temporal_quantifier<node>(fm))
 		return tau::build_wff_neg(fm);
+	auto no = [](tref n) {
+		const tau& x = tau::get(n);
+		return x.equals_T() ? tau::_F() : x.equals_F() ? tau::_T()
+			: tau::build_wff_neg(n); };
 	const auto& op = t[0];
-	const tref a = tau::build_wff_neg(op.first());
+	const tref a = no(op.first());
 	if (op.is(tau::wff_always)) return tau::build_wff_sometimes(a);
 	if (op.is(tau::wff_sometimes)) return tau::build_wff_always(a);
-	const tref b = tau::build_wff_neg(op.second());
+	const tref b = no(op.second());
 	if (op.is(tau::wff_until)) return tau::build_wff_release(a, b);
 	if (op.is(tau::wff_release)) return tau::build_wff_until(a, b);
 	if (op.is(tau::wff_weak_until))
@@ -2061,8 +2066,8 @@ bool can_miss_a_step(tref s, bool weak) {
 	}) != nullptr;
 }
 
-// The scope of `historically`, with @p some of `once`, when @p fm is one: the
-// parser writes them `F trigger a` and `T since a`. nullptr otherwise.
+// The scope of `historically`, with @p some of `once`, when @p fm is one, as
+// `F trigger a` or `T since a` (negation_of). nullptr otherwise.
 template <NodeType node>
 tref past_scope(tref fm, bool some) {
 	using tau = tree<node>;
@@ -2549,11 +2554,13 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 			// the one asked at some step for `ex`
 			const bool left = all == (head == tau::wff_until
 				|| head == tau::wff_weak_until || head == tau::wff_since);
-			if (occurs_free<node>(var, left ? second : first)) return q;
-			return tau::get(tau::wff, tau::get(static_cast<
-				typename node::type>(head),
-				left ? push(nt, var, first) : first,
-				left ? second : push(nt, var, second)));
+			// otherwise a `once` or a `historically` can still name the
+			// value (below)
+			if (!occurs_free<node>(var, left ? second : first))
+				return tau::get(tau::wff, tau::get(static_cast<
+					typename node::type>(head),
+					left ? push(nt, var, first) : first,
+					left ? second : push(nt, var, second)));
 		}
 		if (head != tau::wff_and && head != tau::wff_or) {
 			tref known = without_known_value<node>(all, var, { body },
