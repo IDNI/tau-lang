@@ -435,6 +435,31 @@ add_multiline_repl_test(quantifier_under_temporal-beside_in_a_definition
 	"p() := ex v:bv[1] (v != 0 && (G o1[t]:bv[1] = v))"
 	"realizable p()"
 	FAIL_REGEX "${_call_error}" TIMEOUT 60 REQUIRES bv)
+# A value read at the current step is not put into a predicate call: the definition
+# may read it at other steps. `r(x)` asks the value of o3 at every later step, and
+# the second `G` names x there, so an input that changes breaks it.
+set(_r "r(x:sbf) := G(o3[t]:sbf = x)")
+set(_from_input "ex x:sbf (x = i1[t]:sbf && r(x) && G(o2[t]:sbf = 0))")
+add_multiline_repl_test(quantifier_under_temporal-value_into_a_predicate_call
+	"%[0-9]+: F[\r\n]" "${_r}" "realizable G(${_from_input})"
+	FAIL_REGEX "%[0-9]+: T|Error" TIMEOUT 60)
+add_multiline_repl_test(quantifier_under_temporal-value_into_a_predicate_call_all
+	"%[0-9]+: F[\r\n]" "${_r}"
+	"realizable G(all x:sbf (x != i1[t]:sbf || r(x) || F(i2[t]:sbf != 0)))"
+	FAIL_REGEX "%[0-9]+: T|Error" TIMEOUT 60)
+add_multiline_repl_test(quantifier_under_temporal-value_into_a_predicate_call_kept
+	"%[0-9]+: T[\r\n]" "${_r}"
+	"realizable G(ex x:sbf (x = o1[t]:sbf && r(x) && G(o2[t]:sbf = 0)))"
+	FAIL_REGEX "%[0-9]+: F|Error" TIMEOUT 60)
+# The same where the call is not defined yet when its formula is stored.
+add_multiline_repl_test(quantifier_under_temporal-value_into_a_later_predicate_call
+	"%[0-9]+: F[\r\n]" "normalize G(${_from_input})" "${_r}" "realizable %1"
+	FAIL_REGEX "%[0-9]+: T[\r\n]|Error" TIMEOUT 60)
+# A definition that reads the current step only keeps its answers.
+add_multiline_repl_test(quantifier_under_temporal-value_into_a_call_of_this_step
+	"%[0-9]+: T[\r\n]" "none(x:sbf) := x = 0"
+	"realizable G(ex x:sbf (x = o1[t]:sbf && none(x) && G(o2[t]:sbf = 0)))"
+	FAIL_REGEX "%[0-9]+: F|Error" TIMEOUT 60)
 # A normal form can come to stand under a G, so no step is written into it, also
 # where a command on the same line decides the same formula.
 set(_beside "ex x:bv[1] (x != 0 && G(o1[t]:bv[1] = x))")

@@ -1965,9 +1965,8 @@ template <NodeType node>
 bool leaves_the_step(tref n) {
 	using tau = tree<node>;
 	const tau& t = tau::get(n);
-	return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
-		|| t.is(tau::wff_historically)
-		|| (t.is(tau::wff) && t.child_is(tau::ref));
+	return may_read_other_steps<node>(n) || t.is(tau::wff_once)
+		|| t.is(tau::wff_historically);
 }
 
 // Whether the term @p s can take the place of @p var in @p scope: it does not
@@ -2071,7 +2070,7 @@ tref kept_value(tref scope, tref var, bool some, bool keep, trefs& rest) {
 				return t.is(tau::wff_since) || t.is(tau::wff_trigger)
 					|| t.is(tau::wff_once)
 					|| t.is(tau::wff_historically)
-					|| (t.is(tau::wff) && t.child_is(tau::ref)); });
+					|| t.is(tau::wff_ref); });
 		})) return v;
 	}
 	return nullptr;
