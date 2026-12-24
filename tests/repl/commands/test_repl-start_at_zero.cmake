@@ -623,19 +623,26 @@ add_repl_test(start_at_zero-call_argument_no_read_back
 # before, not started at step 0 by the pass, also when the line is read
 # under infinite traces: its forward reads are not rewritten, so each is
 # asked at every step and is false past the end of the trace. An entry of
-# the history keeps the reading it was stored with, its forward reads
-# shifted back. Either way no finite trace meets this one: a trace of one
-# step has no o3[1], and on a longer one G o2 = 0 and G F o2 = 1 meet at
-# the last step (the T once expected came from a trace of one step on
-# which every statement was skipped, o3[1] = 1 too).
+# the history is answered as if it were typed there, with the same note,
+# though it is printed with its forward reads shifted back. No finite trace
+# meets this one: a trace of one step has no o3[1], and on a longer one
+# G o2 = 0 and G F o2 = 1 meet at the last step (the T once expected came
+# from a trace of one step on which every statement was skipped, o3[1] = 1
+# too).
 add_repl_test(start_at_zero-finite_set_on_the_same_line_keeps_grouping
 	"set ltl-semantics finite. sat (G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1"
 	"o1\\[t\\+1\\] is asked at every step here.*%[0-9]+: F[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-finite_history_keeps_grouping
 	"(G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1. set ltl-semantics finite. sat %1"
+	"o1\\[t\\+1\\] is asked at every step here.*%2: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: T|not supported|rror" REQUIRES ltlsynt)
+# On a trace of one step there is no next value, so F o1[t+1] = 0 fails there,
+# from the history as when it is typed.
+add_repl_test(start_at_zero-finite_history_reads_ahead_as_typed
+	"F o1[t+1] = 0. set ltl-semantics finite. sat %1 && G([t = 0])"
 	"%2: F[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: T|o1\\[t\\+1\\] is asked at every step|not supported|rror" REQUIRES ltlsynt)
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: T|not supported|rror" REQUIRES ltlsynt)
 # A run under finite traces is left as it is too: the pass does not refuse
 # its read before step 0, and the run itself is refused, since a run
 # follows infinite traces only.

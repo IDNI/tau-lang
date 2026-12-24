@@ -64,17 +64,20 @@ add_repl_test(path_simplification_under_temporal-realizable_input
 # `ex x ((x = o1[t] || o2[t] = 0) && F(x != o1[t]))` splits on x = o1[t],
 # which also occurs under F, where o1[t] names a later step. The branch where
 # the pivot is false keeps that F conjunct; replacing the atom under F as
-# well made it T, and the normal form was `always o2[t]:sbf = 0`. The case
-# pins that branch, the one with `o2[t] = 0`, and no more: in the other
-# branch the unique zero of the pivot still puts o1[t] in place of x under F
-# and loses it, which the witness check of
-# test_repl-quantifier_under_temporal.cmake stops. The verdict of the
-# formula with `G(o2[t] != 0)` beside it needs both, and is tested once both
-# are merged.
+# well made it T, and the normal form was `always o2[t]:sbf = 0`. The normal
+# form needs no quantifier: where o2 is not 0 the witness is o1 at that step,
+# and F asks that o1 changes later; a step back, that is o1[t] != o1[t-1].
 add_repl_test(path_simplification_under_temporal-boole_split_keeps_eventually
 	"normalize G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))"
-	"%1: always [^\r\n]*ex b1 [^\r\n]*F b1 != o1\\[t\\]:sbf"
+	"%1: always \\(o2\\[t-1\\]:sbf = 0 \\|\\| F o1\\[t\\]:sbf != o1\\[t-1\\]:sbf\\)[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: always o2\\[t\\]:sbf = 0[\r\n]" "Error")
+# It says the same as the question, and the normal form without F does not.
+add_repl_test(path_simplification_under_temporal-boole_split_means_a_later_change
+	"valid (G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))) <-> (G(o2[t]:sbf = 0 || F(o1[t+1]:sbf != o1[t]:sbf)))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "Error" REQUIRES ltlsynt)
+add_repl_test(path_simplification_under_temporal-boole_split_means_more_than_a_zero
+	"valid (G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))) <-> (G(o2[t]:sbf = 0))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
 
 # Controls: what holds at every step may be replaced. The normal form need not
 # do so below a temporal operator, but it means the same.
