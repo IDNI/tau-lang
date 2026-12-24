@@ -2528,3 +2528,117 @@ update_value_1_after_a_union_of_which_neither_side_fits
 	> F
 	> F
 	> F
+
+# No update is typed: 0 is the value of a step without one.
+step_without_an_update_prints_no_warning
+	right o1 0 0 0
+	right no not applied
+	> i1:tau := in console
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# t = 0 of the update is step 1, so o1 = 1 begins at step 3.
+update_with_a_clock_and_a_goal_that_fit_says_nothing_wrong
+	open
+	right o1 0 0 0 1 1
+	right no reduces to false
+	right no no alternative
+	> i1:tau := in console
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)
+	> (always ([t > 1] -> o1[t]:sbf = 1)) && (sometimes o1[t]:sbf = 0)
+	> F
+	> F
+	> F
+	> F
+
+# Nothing is new in the specification.
+update_that_repeats_the_rule_is_not_called_an_update
+	open
+	right o1 0 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)
+	> G(o1[t]:sbf = 0)
+	> F
+	> F
+
+# With the update or without it, the rule of o1 goes on.
+update_that_is_not_decided_leaves_the_run_going
+	open
+	right text o1\[2\] := 1
+	> i1:tau := in console
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
+	> G(all x:sbf F(o3[t]:sbf = x))
+	> F
+	> F
+
+# The second goal begins at step 2, whatever o2 was at step 1. A run may meet it
+# later than asked here; this one meets it at once.
+goal_asked_for_twice_is_met_after_the_second_time
+	right text o2\[[2-5]\] := (\{ )?17( \}|\n)
+	> i0:tau := in console
+	> run 6 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
+	> F (o2[t]:bv[8] = {17}:bv[8])
+	> F (o2[t]:bv[8] = {17}:bv[8])
+	> F
+	> F
+	> F
+	> F
+
+# The specification written back as it is changes nothing.
+run_that_writes_itself_back_at_some_steps
+	right o1 1 1 1 1 1
+	input i1 0 2 2 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps G(o1[t]:bv[1] = 1) && G(i1[t]:bv[2] = {2}:bv[2] ? u[t] = this[t] : u[t] = 0)
+
+# Beside goals the README does not say which rule gives way, so only the goal of o8
+# is asked.
+tie_of_two_outputs_shows_no_hidden_name
+	right no o__|w_|\n_[ef]
+	right text o8\[[3-6]\] := 1
+	> i1:tau := in console
+	> run 7 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 0) && F (o9[t]:bv[1] = 1)
+	> G (o3[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# The goal of o1 is no reason to show a stream that nobody wrote. A run may meet it
+# later than asked here; this one meets it at once.
+goal_against_a_rule_shows_no_hidden_name
+	right no o__|w_|\n_[ef]
+	right text o1\[[1-4]\] := 1
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t]) && G (o1[t]:bv[1] = 0)
+	> F (o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# o1 is bv[8] in the run, so the input is no update and is asked for again, as with
+# the width written at the stream.
+update_with_another_width_is_refused_on_reading
+	open
+	right o1 0 0
+	right text still reading values
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t] = {3}:bv[16])
+	> F
+	> F
+
+update_with_another_written_width_is_refused_on_reading
+	right o1 0 0
+	right text still reading values
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t]:bv[16] = {3}:bv[16])
+	> F
+	> F

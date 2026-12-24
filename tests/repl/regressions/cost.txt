@@ -570,3 +570,92 @@ sixteen_differences_in_one_equation
 	slow
 	right T
 	> realizable always ((o1[t]:sbf ^ i1[t]:sbf) | (o2[t]:sbf ^ i2[t]:sbf) | (o3[t]:sbf ^ i3[t]:sbf) | (o4[t]:sbf ^ i4[t]:sbf) | (o5[t]:sbf ^ i5[t]:sbf) | (o6[t]:sbf ^ i6[t]:sbf) | (o7[t]:sbf ^ i7[t]:sbf) | (o8[t]:sbf ^ i8[t]:sbf) | (o9[t]:sbf ^ i9[t]:sbf) | (o10[t]:sbf ^ i10[t]:sbf) | (o11[t]:sbf ^ i11[t]:sbf) | (o12[t]:sbf ^ i12[t]:sbf) | (o13[t]:sbf ^ i13[t]:sbf) | (o14[t]:sbf ^ i14[t]:sbf) | (o15[t]:sbf ^ i15[t]:sbf) | (o16[t]:sbf ^ i16[t]:sbf)) = 0
+
+# Every output is computed from the past and the inputs, so a program exists.
+thirteen_requests_joined_by_one_output
+	open
+	slow
+	right T
+	flags --time-limit 50
+	> no0 : bv[1] := out console
+	> a0 : bv[1] := in console
+	> b0 : bv[1] := in console
+	> c0 : bv[1] := in console
+	> no1 : bv[1] := out console
+	> a1 : bv[1] := in console
+	> b1 : bv[1] := in console
+	> c1 : bv[1] := in console
+	> no2 : bv[1] := out console
+	> a2 : bv[1] := in console
+	> b2 : bv[1] := in console
+	> c2 : bv[1] := in console
+	> no3 : bv[1] := out console
+	> a3 : bv[1] := in console
+	> b3 : bv[1] := in console
+	> c3 : bv[1] := in console
+	> no4 : bv[1] := out console
+	> a4 : bv[1] := in console
+	> b4 : bv[1] := in console
+	> c4 : bv[1] := in console
+	> no5 : bv[1] := out console
+	> a5 : bv[1] := in console
+	> b5 : bv[1] := in console
+	> c5 : bv[1] := in console
+	> no6 : bv[1] := out console
+	> a6 : bv[1] := in console
+	> b6 : bv[1] := in console
+	> c6 : bv[1] := in console
+	> no7 : bv[1] := out console
+	> a7 : bv[1] := in console
+	> b7 : bv[1] := in console
+	> c7 : bv[1] := in console
+	> no8 : bv[1] := out console
+	> a8 : bv[1] := in console
+	> b8 : bv[1] := in console
+	> c8 : bv[1] := in console
+	> no9 : bv[1] := out console
+	> a9 : bv[1] := in console
+	> b9 : bv[1] := in console
+	> c9 : bv[1] := in console
+	> no10 : bv[1] := out console
+	> a10 : bv[1] := in console
+	> b10 : bv[1] := in console
+	> c10 : bv[1] := in console
+	> no11 : bv[1] := out console
+	> a11 : bv[1] := in console
+	> b11 : bv[1] := in console
+	> c11 : bv[1] := in console
+	> no12 : bv[1] := out console
+	> a12 : bv[1] := in console
+	> b12 : bv[1] := in console
+	> c12 : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t] = 1 <-> (a0[t] = 1 && !((b0[t] = 0) S (c0[t] = 1 && b0[t] = 0))))) && (always (no1[t] = 1 <-> (a1[t] = 1 && !((b1[t] = 0) S (c1[t] = 1 && b1[t] = 0))))) && (always (no2[t] = 1 <-> (a2[t] = 1 && !((b2[t] = 0) S (c2[t] = 1 && b2[t] = 0))))) && (always (no3[t] = 1 <-> (a3[t] = 1 && !((b3[t] = 0) S (c3[t] = 1 && b3[t] = 0))))) && (always (no4[t] = 1 <-> (a4[t] = 1 && !((b4[t] = 0) S (c4[t] = 1 && b4[t] = 0))))) && (always (no5[t] = 1 <-> (a5[t] = 1 && !((b5[t] = 0) S (c5[t] = 1 && b5[t] = 0))))) && (always (no6[t] = 1 <-> (a6[t] = 1 && !((b6[t] = 0) S (c6[t] = 1 && b6[t] = 0))))) && (always (no7[t] = 1 <-> (a7[t] = 1 && !((b7[t] = 0) S (c7[t] = 1 && b7[t] = 0))))) && (always (no8[t] = 1 <-> (a8[t] = 1 && !((b8[t] = 0) S (c8[t] = 1 && b8[t] = 0))))) && (always (no9[t] = 1 <-> (a9[t] = 1 && !((b9[t] = 0) S (c9[t] = 1 && b9[t] = 0))))) && (always (no10[t] = 1 <-> (a10[t] = 1 && !((b10[t] = 0) S (c10[t] = 1 && b10[t] = 0))))) && (always (no11[t] = 1 <-> (a11[t] = 1 && !((b11[t] = 0) S (c11[t] = 1 && b11[t] = 0))))) && (always (no12[t] = 1 <-> (a12[t] = 1 && !((b12[t] = 0) S (c12[t] = 1 && b12[t] = 0))))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0 && no9[t] = 0 && no10[t] = 0 && no11[t] = 0 && no12[t] = 0)))
+
+# x1 = y1 can be met, and eleven equations stay: each variable stands there a few
+# times, not hundreds of times.
+quantifier_over_one_of_twelve_differences_leaves_a_short_text
+	right text %1: [^\n]*x12
+	right no %1: [^\n]*ex[ ]
+	right no y7[^\n]*y7[^\n]*y7[^\n]*y7[^\n]*y7
+	> qelim ex x1:sbf (((x1:sbf ^ y1:sbf) | (x2:sbf ^ y2:sbf) | (x3:sbf ^ y3:sbf) | (x4:sbf ^ y4:sbf) | (x5:sbf ^ y5:sbf) | (x6:sbf ^ y6:sbf) | (x7:sbf ^ y7:sbf) | (x8:sbf ^ y8:sbf) | (x9:sbf ^ y9:sbf) | (x10:sbf ^ y10:sbf) | (x11:sbf ^ y11:sbf) | (x12:sbf ^ y12:sbf)) = 0)
+
+# (z & a) = b for eight pairs: b <= a, and the pairs agree where they meet.
+quantifier_over_eight_equations_leaves_a_short_text
+	open
+	right text %1: [^\n]*b8
+	right no %1: [^\n]*ex[ ]
+	right no b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2
+	> qelim ex z:sbf ((z & a1:sbf) = b1:sbf && (z & a2:sbf) = b2:sbf && (z & a3:sbf) = b3:sbf && (z & a4:sbf) = b4:sbf && (z & a5:sbf) = b5:sbf && (z & a6:sbf) = b6:sbf && (z & a7:sbf) = b7:sbf && (z & a8:sbf) = b8:sbf)
+
+# A program exists; the limit may come first, but not after the 60 s of a question.
+goal_and_a_step_far_away_end_with_the_limit
+	right no %1: F
+	flags --time-limit 10
+	> sat G(o1[t]:sbf = 0) && F(o2[t]:sbf = 1) && o2[1073741000]:sbf = 1
+
+# o1 = i1; the check of 10000 steps reads each step a fixed number of times.
+self_check_of_an_always_under_since_ends
+	right T
+	flags --ltl-self-check-steps 10000
+	> realizable G((G(o1[t]:bv[1] = i1[t]:bv[1])) S ([t = 0]))

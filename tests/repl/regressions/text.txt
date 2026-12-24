@@ -122,3 +122,48 @@ difference_written_in_two_ways_is_one_equation
 	open
 	right T
 	> n (c:sbf != d) <-> ((c ^ d) != 0)
+
+# The member of a constant is written <:c>.a.
+member_of_a_constant_prints_as_it_is_typed
+	right text %1: <:c>\.a
+	right text %2: <:c>\.a
+	right no Syntax
+	> type K = {a:sbf}
+	> n (<:c>:K = 0)
+	> n <:c>.a:sbf = 1
+
+substitution_of_two_zeros_of_two_types
+	right T
+	right no rror
+	> s (x:sbf = 0 && y:bv[1] = 0) [x/{0}:sbf, y/{0}:bv[1]]
+
+# The clocks of the program's parts are off.
+times_are_not_printed_for_a_rule_nothing_meets
+	right text unsat
+	right no [0-9] ?(µs|ms)
+	> run 3 steps always (u[t]:tau = 0 && u[t]:tau != 0)
+
+# With long names ab is one free variable, and stays one inside the constant.
+result_with_a_long_name_inside_a_constant
+	open
+	right refused
+	right text must be closed
+	> set charvar off
+	> ex a:sbf ex b:sbf (ab = 0 && a = 1 && b = 1)
+	> set charvar on
+	> sat { %1 }:tau != 0
+
+# x has the bit that y lacks.
+solution_of_two_inequalities_over_one_bit
+	right text x := \{? ?1
+	right text y := \{? ?0
+	right text z := \{? ?1
+	> solve x:bv[1] & y:bv[1]' != 0 && z:bv[1] != 0
+
+# What is printed can be typed again; nothing is decided, so nobody is asked for a
+# meaning.
+language_atom_with_parentheses_prints_as_it_was_typed
+	right text %1: \{ ?it \(really\) rains ?\}:nlang = 0
+	right text %2: \{ ?\(it \\\(really\\\) rains\) and \(it is cold\) ?\}:nlang = 0
+	> {it (really) rains}:nlang = 0
+	> { (it \(really\) rains) and (it is cold) }:nlang = 0

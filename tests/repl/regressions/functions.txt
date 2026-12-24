@@ -119,3 +119,36 @@ quantifier_over_the_argument_of_a_free_function_is_gone
 	right no %1: [^\n]*(ex|fex) [a-z]
 	right text %1: [^\n]*g\(0
 	> qelim ex b:sbf (g(b):sbf = a)
+
+# x + y takes every value, so the join is 3, and x = 3 is it.
+join_of_all_sums_is_the_top
+	right T
+	> valid ex x:bv[2] ((fex y:bv[2] (x + y)) = x)
+
+# x = 0 is not 3.
+join_of_all_sums_is_not_every_value
+	right F
+	> valid all x:bv[2] ((fex y:bv[2] (x + y)) = x)
+
+# The join of all y & x is x.
+join_as_an_operand_of_a_sum
+	right T
+	> valid all x:bv[2] ((fex y:bv[2] (y & x)) + 1 = x + 1)
+
+# The constant function {p}.
+function_with_a_given_value_exists
+	right text %1: T
+	> qelim ex f:sbf f(0) = {p}:sbf
+
+# f(0) is one element, and {p} is not {p}'.
+function_with_two_values_at_one_place
+	right text %1: F
+	> qelim ex f:sbf (f(0) = {p}:sbf && f(0) = {p}:sbf')
+
+# o1 = 1 and f the identity.
+self_check_of_a_quantified_function_raises_no_alarm
+	open
+	right T
+	right no contradicts itself
+	flags --ltl-self-check-steps 64
+	> sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))

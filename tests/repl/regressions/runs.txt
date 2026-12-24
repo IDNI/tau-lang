@@ -644,3 +644,101 @@ register_from_some_step_on_that_reads_a_file
 	input i1 0 2 3 0 2
 	> i1:bv[2] := in file("i1")
 	> run 5 steps (sometimes (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t]))) && o1[0] = 0
+
+# The join of all x + o1 is 15 and never 0.
+run_of_a_join_that_is_never_0
+	right no o1\[0\] :=
+	right text unsat
+	> run 1 steps always ((fex x:bv[4] (x + o1[t]:bv[4])) = 0)
+
+# o1[2] = i1[1], and step 1 is the first that reads i1; nothing asks for o1[0], o1[1].
+release_of_nothing_that_reads_ahead_plays_the_input_one_step_later
+	right o1 x x 0 1 1 0
+	input i1 0 1 1 0 1
+	> i1:sbf := in file("i1")
+	> run 6 steps ((F) R (o1[t+2] = i1[t+1]))
+
+# F R a is `always a`.
+always_that_reads_ahead_plays_the_input_one_step_later
+	right o1 x x 0 1 1 0
+	input i1 0 1 1 0 1
+	> i1:sbf := in file("i1")
+	> run 6 steps always (o1[t+2] = i1[t+1])
+
+# The input i1 is 0 at step 0, so step 1 asks o1 = 1; i1 is 1 at steps 1 and 2, so
+# steps 2 and 3 copy i2, whose first row is that of step 1.
+run_of_a_constant_reads_the_rows_as_without_braces
+	open
+	right o1 x 1 1 0
+	input i1 0 1 1 0
+	input i2 0 1 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 4 steps { always ([t >= 1] -> (i1[t-1]:bv[1] = 0 ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = i2[t]:bv[1])) }:tau
+
+# As run_of_a_constant_reads_the_rows_as_without_braces.
+condition_on_the_step_before_reads_the_rows
+	right o1 x 1 1 0
+	input i1 0 1 1 0
+	input i2 0 1 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 4 steps always ([t >= 1] -> (i1[t-1]:bv[1] = 0 ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = i2[t]:bv[1]))
+
+# As quantified_value_beside_a_goal_in_an_equivalence.
+run_of_a_quantified_value_beside_a_goal
+	open
+	right ends
+	right text o1\[1\] :=
+	> run 2 steps always (ex x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))
+
+# One value x for all steps: o1 keeps it, and o2 takes it once.
+run_of_one_value_for_all_steps
+	open
+	slow
+	right ends
+	right text o1\[2\] := [{0-9]
+	flags --time-limit 20
+	> run 3 steps ex x:bv[4] ((always o1[t]:bv[4] = x) && (sometimes o2[t]:bv[4] = x))
+
+# The rule inside the constant is a value of o1 and binds nothing: o2 is 1.
+rule_inside_a_value_does_not_bind_the_run
+	right o2 1 1
+	> run 2 steps G(o1[t]:tau = { always o2[t]:sbf = 0 }:tau) && G(o2[t]:sbf = 1)
+
+# x is o1 at step 0, which is 1, and o1 keeps it.
+run_of_a_quantifier_over_an_always
+	right o1 1 1
+	right no stack underflow
+	> run 2 steps (G (ex x:sbf G (o1[t]:sbf = x))) && o1[0]:sbf = 1
+
+# o2 is 0 1 0 1, so step 2 is the first that reads i1, and step 4 the next.
+file_read_when_an_output_that_the_rules_fix_says_so
+	open
+	right o1 x 0 3 0 2
+	input i1 3 1 2 1
+	> i1:bv[2] := in file("i1")
+	> run 5 steps o2[0]:bv[1] = 0 && (always o2[t+1]:bv[1] = o2[t]:bv[1]') && (always (o2[t]:bv[1] = 1 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1]:bv[2] = 0))
+
+# As file_read_when_an_output_that_the_rules_fix_says_so, with a clock.
+file_read_when_a_clock_says_so
+	right o1 x 0 3 0 2
+	input i1 3 1 2 1
+	> i1:bv[2] := in file("i1")
+	> run 5 steps always (([t = 1] || [t = 3]) ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1]:bv[2] = 0)
+
+# i2 matters at step 2, i1 on the left of `S` from step 3 on: 1 1 0.
+left_side_of_since_beside_a_past_operator_with_a_clock
+	right o1 0 0 1 1 1 0
+	input i1 1 1 0 0 0 0
+	input i2 1 1 1 1 1 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 6 steps always (o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) S ((once ([t >= 2] && i2[t]:bv[1] = 1)) && [t = 2])))
+
+# The same without `once`.
+left_side_of_since_beside_a_clock
+	right o1 0 0 1 1 1 0
+	input i1 1 1 0 0 0 0
+	> i1:bv[1] := in file("i1")
+	> run 6 steps always (o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) S [t = 2]))

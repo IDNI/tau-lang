@@ -161,3 +161,8 @@ constant_typed_without_wrap_around_keeps_its_meaning
 	> q(x) := x = { (bv[3]) ({3}:bv[2] + {1}:bv[2]) = {4}:bv[3] }
 	> overflow on
 	> sat q(1)
+
+# The algebra has no atoms: what is not 0 has a proper part.
+half_space_has_a_proper_part
+	right T
+	> sat all x:hsb (x = 0 || (ex y:hsb ((y & x) != 0 && (y' & x) != 0)))

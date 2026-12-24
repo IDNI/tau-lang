@@ -476,3 +476,12 @@ complements_after_a_command_with_another_input
 constant_inside_a_literal_of_type_tau
 	right F
 	> sat { always o1[t]:tau = { always o2[t]:sbf = 0 }:tau }:tau = 0
+
+# A term of type tau stands for the programs of its rule.
+value_as_a_specification_that_a_program_meets
+	right T
+	> realizable { always o1[t]:bv[1] = 1 }:tau
+
+value_as_a_specification_that_no_program_meets
+	right F
+	> realizable { always i1[t]:bv[1] = 1 }:tau

@@ -601,3 +601,269 @@ output_with_a_capital_declared_behind_its_use
 	right text Hot\[1\] := 1
 	right no \not\[
 	> run 2 steps G Hot[t]:sbf = 1. Hot:sbf := out console
+
+# Not every element of sbf is 0; the inner x has a type of its own.
+two_quantifiers_with_one_name_and_two_types
+	right text %1: F
+	> normalize ex x:tau (x = 0 && (all x:sbf (x = 0)))
+
+two_quantifiers_with_one_name_and_two_types_sat
+	right T
+	> sat ex x:tau (x = 0 && (ex x:sbf (x != 0)))
+
+# p without an index is a variable, whatever the stream p is.
+variable_named_like_a_tuple_stream
+	right T
+	> type P = {a:sbf}
+	> p:P := in console
+	> sat ex p:sbf ex q:sbf p | q = 1
+
+variable_named_like_a_tuple_stream_is_solved
+	right text p := (\{ ?)?1
+	> type P = {a:sbf}
+	> p:P := in console
+	> solve p:sbf = 1
+
+variable_with_a_tuple_type_and_a_plain_type_is_refused
+	right refused
+	> type Point = {a:sbf}
+	> sat ex x:Point (x = 0 && x:sbf != 0)
+
+# The second line makes p an output and keeps its type.
+tuple_stream_declared_again_as_an_output
+	right text p\[0\] := \{ ?a: "0"
+	right text p\.a:[a-z]+ := out console
+	right no p\.a:[a-z]+ := in console
+	> type Point = {a:sbf}
+	> p:Point := in console
+	> p := out console
+	> defs
+	> run 1 steps p[0] = 0
+
+# f takes a value of P, and y is one of Q.
+argument_of_another_tuple_type_is_refused
+	right refused
+	> type P = {a:sbf, b:sbf}
+	> type Q = {c:sbf, d:sbf}
+	> f(x:P) := (x.a = 0 && x.b = 1)
+	> sat ex y:Q (f(y) && y.c = 0)
+
+argument_of_the_tuple_type
+	right T
+	> type P = {a:sbf, b:sbf}
+	> f(x:P) := (x.a = 0 && x.b = 1)
+	> sat ex y:P f(y)
+
+# f(y) asks y.b = 1.
+argument_of_the_tuple_type_that_contradicts
+	right F
+	> type P = {a:sbf, b:sbf}
+	> f(x:P) := (x.a = 0 && x.b = 1)
+	> sat ex y:P (f(y) && y.b = 0)
+
+# B is A, and A is bv[8].
+name_of_a_name_is_the_same_type
+	right T
+	> type A = bv[8]
+	> type B = A
+	> valid all x:A (x:B = x)
+
+zero_written_with_a_type_name
+	right T
+	> type A = bv[8]
+	> valid 0:A = 0:bv[8]
+
+member_with_its_tuple_type_written
+	right T
+	> type K = {a:sbf}
+	> type L = {b:K}
+	> sat ex x:L (x.b:K = 0)
+
+member_with_another_type_is_refused
+	right refused
+	> type K = {a:sbf}
+	> sat ex x:K (x.a:bv[2] = 0)
+
+# In the command foo asks x = 0, inside every constant of it too: foo(0) holds.
+definition_of_the_command_reaches_a_constant_inside_a_constant
+	open
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(0:sbf) }:tau != 0) }:tau != 0
+
+# foo(0) is 0 = 1 and fails, so the set is empty.
+definition_of_the_session_reaches_a_constant_inside_a_constant
+	right F
+	> foo(x:sbf) := x = 1
+	> sat { G (o4[t]:sbf = 1 && { G foo(0:sbf) }:tau != 0) }:tau != 0
+
+# h(0) holds, a program with o1 = 1 exists, so the set is not 0.
+definition_with_a_constant_that_calls_another
+	open
+	right F
+	> h(x:tau) := x = 0
+	> k(x:tau) := x = { G (o1[t]:sbf = 1 && h(0:tau)) }:tau
+	> sat k(0:tau)
+
+# h(1) fails, so no program is in the set.
+definition_with_an_empty_constant_that_calls_another
+	open
+	right T
+	> h(x:tau) := x = 0
+	> k(x:tau) := x = { G (o1[t]:sbf = 1 && h(1:tau)) }:tau
+	> sat k(0:tau)
+
+# As definition_with_a_constant_that_calls_another.
+recurrence_with_a_constant_that_calls_the_round_before
+	open
+	right F
+	> g[0](x:tau) := x = 0
+	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> sat g[1](0:tau)
+
+# neg is bound here: some function takes 3 to 5.
+quantified_function_named_neg_with_long_names
+	open
+	right T
+	> set charvar off
+	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
+
+# The second question is asked of the session, where foo(0) is 0 = 1: a() is empty.
+question_after_one_with_its_own_definition
+	right T
+	> foo(x:sbf) := x = 1
+	> a():tau := { G (o1[t]:sbf = 1 && foo(0:sbf)) }:tau
+	> sat foo(x:sbf) := x = 0. a() != 0
+	> sat a() = 0
+
+# In the last question foo(0) is 0 = 0, so a program with o1 = 1 exists.
+question_with_its_own_definition_after_another
+	open
+	right T
+	> foo(x:sbf) := x = 1
+	> a():tau := { G (o1[t]:sbf = 1 && foo(0:sbf)) }:tau
+	> sat a() = 0
+	> sat foo(x:sbf) := x = 0. a() != 0
+
+# neg is x + 3 in the question, and f calls it: 2 + 3.
+stored_function_calls_the_neg_of_the_question
+	open
+	right T
+	> f(x:bv[8]):bv[8] := neg(x)
+	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
+
+# The same with a name that is not one of Tau's.
+stored_function_calls_the_function_of_the_question
+	right T
+	> g(x:bv[8]):bv[8] := x
+	> f(x:bv[8]):bv[8] := g(x)
+	> sat g(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
+
+# As stored_function_calls_the_neg_of_the_question, inside a constant.
+stored_function_calls_the_neg_of_a_constant
+	open
+	right T
+	> f(x:bv[8]):bv[8] := neg(x)
+	> sat { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0
+
+# The last definition typed is meant: 1 = 0 fails.
+definition_typed_again_after_a_recurrence_of_its_name
+	open
+	right F
+	> h(x:sbf) := x = 0
+	> h[0](x:sbf) := x = 1
+	> h[n](x:sbf) := h[n-1](x)
+	> h(x:sbf) := x = 0
+	> sat h(1:sbf)
+
+# foo is defined on the second line and holds of 0 only: o1 = 0 is a program.
+constant_that_calls_a_predicate_defined_later
+	open
+	right F
+	> { always foo(o1[t]:sbf) }:tau = 0
+	> foo(x:sbf) := x = 0
+	> sat %1
+
+# p with p.a = 0 exists.
+predicate_named_neg_of_a_tuple
+	open
+	right T
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> sat ex p:P neg(p)
+
+predicate_named_neg_of_a_tuple_that_fails
+	open
+	right F
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> sat ex p:P (neg(p) && p.a = 1)
+
+# neg stands for a formula and for a number in one line.
+neg_with_two_meanings_in_one_line_is_refused
+	right refused
+	> sat neg({0}:int[8]) && neg({3}:int[8]) = {-3}:int[8]
+
+# A product is distributed for all numbers, so both rounds say o1[1] = o1[0] + 1.
+two_rounds_that_differ_by_a_law_of_products
+	open
+	slow
+	right T
+	flags --time-limit 20
+	> r[0]() := o1[1]:bv[32] = o1[0]:bv[32] + {1}:bv[32] && o1[0]:bv[32] * (o2[0]:bv[32] + o4[0]:bv[32]) = o1[0]:bv[32] * o2[0]:bv[32] + o1[0]:bv[32] * o4[0]:bv[32]
+	> r[1]() := o1[1]:bv[32] = o1[0]:bv[32] + {1}:bv[32] && o1[1]:bv[32] * (o2[0]:bv[32] + o4[0]:bv[32]) = o1[1]:bv[32] * o2[0]:bv[32] + o1[1]:bv[32] * o4[0]:bv[32]
+	> r[n]() := r[n-2]()
+	> sat r() fallback F
+
+# As two_rounds_that_differ_by_a_law_of_products, over words of four bits.
+two_short_rounds_that_differ_by_a_law_of_products
+	right T
+	> r[0]() := o1[1]:bv[4] = o1[0]:bv[4] + {1}:bv[4] && o1[0]:bv[4] * (o2[0]:bv[4] + o4[0]:bv[4]) = o1[0]:bv[4] * o2[0]:bv[4] + o1[0]:bv[4] * o4[0]:bv[4]
+	> r[1]() := o1[1]:bv[4] = o1[0]:bv[4] + {1}:bv[4] && o1[1]:bv[4] * (o2[0]:bv[4] + o4[0]:bv[4]) = o1[1]:bv[4] * o2[0]:bv[4] + o1[1]:bv[4] * o4[0]:bv[4]
+	> r[n]() := r[n-2]()
+	> sat r() fallback F
+
+# A counter takes more than one value, 3 * o1 = 8 has one solution: each round is F.
+two_rounds_of_a_counter_beside_a_product_that_both_fail
+	right F
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {8}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {5}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+# The quotient is 0 for seven values, and 1 for seven others, so each round is F.
+two_rounds_of_a_counter_beside_a_quotient_that_both_fail
+	slow
+	right F
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {0}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {1}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+# The last step has no next one, so both rounds fail on every finite trace.
+two_rounds_of_products_ahead_over_finite_traces
+	open
+	right F
+	> set ltl-semantics finite
+	> r[0]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {6}:bv[16])
+	> r[1]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {10}:bv[16])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+two_rounds_of_values_ahead_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> r[0]() := G (o1[t+1]:sbf = 0)
+	> r[1]() := G (o1[t+1]:sbf = 1)
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+# foo(0) is 0 = 0, and 0 has the type of the parameter.
+bare_zero_in_a_call_inside_a_constant
+	open
+	right T
+	> sat foo(x:sbf) := x = 0. { G (o1[t]:sbf = 1 && foo(0)) }:tau != 0
+
+bare_zero_in_a_call_beside_a_constant
+	right T
+	> sat foo(x:sbf) := x = 0. foo(0) && { G (o1[t]:sbf = 1) }:tau != 0
