@@ -1,0 +1,279 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// What gives way when a rule is updated by a rule (src/revision_rule.h), beside
+// the same worked out with numbers, step by step, from the words at the head of
+// that file. A place is the values of all outputs, as the last step left them.
+
+#include "test_init.h"
+
+#include <algorithm>
+#include <functional>
+#include <optional>
+#include <random>
+#include <set>
+#include <tuple>
+#include <vector>
+
+#include "finite_regions.h"
+#include "revision_rule.h"
+
+using namespace idni::tau_lang;
+
+namespace {
+
+using region = finite_regions::region;
+using rule = revision_rule<finite_regions>;
+using group = std::set<size_t>;
+
+// The values of `outputs` outputs, `values` each, with `inputs` inputs.
+struct table {
+	size_t outputs, values, inputs, places = 1;
+	finite_regions r;
+
+	table(size_t k, size_t v, size_t i) : outputs(k), values(v), inputs(i),
+		places(power(v, k)), r(places, i) { r.sizes.assign(k, v); }
+	static size_t power(size_t v, size_t k) {
+		return k ? v * power(v, k - 1) : 1; }
+	size_t at(size_t p, size_t x, size_t y) const {
+		return (p * inputs + x) * places + y; }
+	size_t value(size_t p, size_t k) const {
+		return p / power(values, outputs - 1 - k) % values; }
+	bool same(size_t p, size_t q, const group& g) const {
+		return std::ranges::all_of(g, [&](size_t k) {
+			return value(p, k) == value(q, k); });
+	}
+	size_t apart(size_t p, size_t q, const group& g) const {
+		return static_cast<size_t>(std::ranges::count_if(g, [&](size_t k) {
+			return value(p, k) != value(q, k); }));
+	}
+	group all() const {
+		group g;
+		for (size_t k = 0; k < outputs; ++k) g.insert(k);
+		return g;
+	}
+
+	// The places from which `f` can be kept for ever.
+	std::vector<bool> kept(const region& f) const {
+		std::vector<bool> w(places, true);
+		for (bool again = true; again; ) {
+			again = false;
+			for (size_t p = 0; p < places; ++p) if (w[p])
+				for (size_t x = 0; x < inputs; ++x) {
+					bool some = false;
+					for (size_t y = 0; y < places; ++y)
+						some = some || (w[y] && f[at(p, x, y)]);
+					if (!some) w[p] = false, again = true;
+				}
+		}
+		return w;
+	}
+
+	// Whether the steps between the places `w` part into those of `g` and those
+	// of the other outputs: a step of each, for one input, make one together.
+	bool apart(const region& f, const std::vector<bool>& w, const group& g) const {
+		group others = all();
+		for (size_t k : g) others.erase(k);
+		std::vector<std::tuple<size_t, size_t, size_t>> steps;
+		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x)
+			for (size_t y = 0; y < places; ++y)
+				if (w[p] && w[y] && f[at(p, x, y)]) steps.emplace_back(p, x, y);
+		auto with = [&](size_t a, size_t b) {
+			size_t c = 0;
+			for (size_t k = 0; k < outputs; ++k)
+				c = c * values + value(g.contains(k) ? a : b, k);
+			return c;
+		};
+		for (const auto& [p, x, y] : steps) for (const auto& [q, z, u] : steps)
+			if (x == z && !(w[with(p, q)] && w[with(y, u)]
+				&& f[at(with(p, q), x, with(y, u))])) return false;
+		return true;
+	}
+
+	// The finest groups: of all sets that part the steps, for each output the
+	// smallest that holds it.
+	std::set<group> groups(const region& f, const std::vector<bool>& w) const {
+		std::set<group> out;
+		for (size_t k = 0; k < outputs; ++k) {
+			group least = all();
+			for (size_t m = 0; m < size_t{ 1 } << outputs; ++m) {
+				group g;
+				for (size_t j = 0; j < outputs; ++j) if (m >> j & 1) g.insert(j);
+				if (g.contains(k) && g.size() < least.size() && apart(f, w, g))
+					least = g;
+			}
+			out.insert(least);
+		}
+		return out;
+	}
+
+	// The steps that stay of `by` where it updates `older`, all outputs together.
+	region stay(const region& older, const region& by) const {
+		const group g = all();
+		const auto fits = kept(older), can = kept(by);
+		auto allowed = [&](size_t p, size_t x, size_t y) {
+			return fits[y] && older[at(p, x, y)]; };
+		auto step = [&](size_t p, size_t x, size_t y) {
+			return can[p] && can[y] && by[at(p, x, y)]; };
+		const size_t none = places * inputs * outputs * 2;
+		std::vector<size_t> now(r.n()), ever(r.n(), 0);
+		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x) {
+			size_t nearest = none;
+			for (size_t q = 0; q < places; ++q) for (size_t y = 0; y < places; ++y)
+				if (allowed(q, x, y)) nearest = std::min(nearest, apart(p, q, g));
+			for (size_t y = 0; y < places; ++y) {
+				size_t n = none;
+				for (size_t q = 0; q < places; ++q) if (apart(p, q, g) == nearest)
+					for (size_t z = 0; z < places; ++z)
+						if (allowed(q, x, z)) n = std::min(n, apart(y, z, g));
+				now[at(p, x, y)] = n;
+			}
+		}
+		for (bool again = true; again; ) {
+			again = false;
+			std::vector<size_t> next = ever;
+			for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x)
+				for (size_t y = 0; y < places; ++y) if (step(p, x, y)) {
+					size_t worst = 0;
+					for (size_t z = 0; z < inputs; ++z) {
+						size_t best = none;
+						for (size_t u = 0; u < places; ++u)
+							if (step(y, z, u)) best = std::min(best, ever[at(y, z, u)]);
+						worst = std::max(worst, best);
+					}
+					next[at(p, x, y)] = std::min(none, now[at(p, x, y)] + worst);
+				}
+			if (next != ever) ever = next, again = true;
+		}
+		region out(r.n(), false);
+		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x) {
+			bool keeps = false;
+			for (size_t y = 0; y < places; ++y)
+				keeps = keeps || (step(p, x, y) && allowed(p, x, y));
+			auto in = [&](size_t y) {
+				return step(p, x, y) && (!keeps || allowed(p, x, y)); };
+			size_t least = none, fewest = none;
+			for (size_t y = 0; y < places; ++y) if (in(y))
+				least = std::min(least, ever[at(p, x, y)]),
+				fewest = std::min(fewest, now[at(p, x, y)]);
+			for (size_t y = 0; y < places; ++y) out[at(p, x, y)] = in(y)
+				&& (least < none ? ever[at(p, x, y)] == least
+					: now[at(p, x, y)] == fewest);
+		}
+		return out;
+	}
+};
+
+// Some conditions, each that one of a few values is, or is not, what it says.
+region any_rule(const table& t, std::mt19937& rng, size_t most) {
+	region f(t.r.n(), true);
+	for (size_t c = 1 + rng() % most; c--; ) {
+		region one(t.r.n(), false);
+		for (size_t l = 1 + rng() % 3; l--; ) {
+			const size_t of = rng() % 5, k = rng() % t.outputs,
+				v = rng() % (of ? t.values : t.inputs);
+			const bool is = rng() % 2;
+			one = t.r.disj(one, t.r.where([&](size_t p, size_t x, size_t y) {
+				return ((of == 0 ? x : t.value(of < 3 ? y : p, k)) == v) == is; }));
+		}
+		f = t.r.conj(f, one);
+	}
+	return f;
+}
+
+bool any(const std::vector<bool>& w) { return std::ranges::contains(w, true); }
+
+} // namespace
+
+TEST_SUITE("a rule updated by a rule") {
+
+	TEST_CASE("the steps that stay") {
+		std::mt19937 rng(1);
+		size_t asked = 0, forced = 0;
+		for (int round = 0; round < 1200; ++round) {
+			table t(1 + rng() % 2, 2 + rng() % 2, 2);
+			const region older = any_rule(t, rng, 4), by = any_rule(t, rng, 3);
+			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
+			const region right = t.stay(older, by);
+			CHECK(rule(t.r).revised(older, by) == right);
+			++asked, forced += !t.r.empty(t.r.minus(right, older));
+		}
+		CHECK(asked > 500);
+		CHECK(forced > 200);
+	}
+
+	TEST_CASE("the parts, and what they ask together") {
+		std::mt19937 rng(2);
+		size_t several = 0;
+		for (int round = 0; round < 600; ++round) {
+			table t(2 + rng() % 2, 2, 2);
+			const region f = any_rule(t, rng, 5);
+			const auto w = t.kept(f);
+			if (!any(w)) continue;
+			auto r = t.r;
+			const auto parts = rule(r).parts(f);
+			const auto groups = t.groups(f, w);
+			region all = r.top();
+			for (const auto& p : parts) {
+				CHECK(groups.contains(p.outputs));
+				all = r.conj(all, p.asks);
+			}
+			several += parts.size() > 1;
+			// also from a place that broke the part, while the others are kept
+			for (const auto& p : parts) {
+				group others = t.all();
+				for (size_t k : p.outputs) others.erase(k);
+				region asks = r.bottom();
+				for (size_t a = 0; a < r.n(); ++a) {
+					const auto [q, x, z] = r.steps[a];
+					if (!f[a] || !w[z]) continue;
+					bool beside = false;
+					for (size_t c = 0; c < t.places; ++c)
+						beside = beside || (w[c] && t.same(c, q, others));
+					if (beside) asks = r.disj(asks, r.where(
+						[&](size_t b, size_t i, size_t y) { return i == x
+							&& t.same(b, q, p.outputs)
+							&& t.same(y, z, p.outputs); }));
+				}
+				CHECK(p.asks == asks);
+			}
+			// from every place where it can be kept
+			for (size_t s = 0; s < r.n(); ++s) if (w[r.steps[s].from])
+				CHECK(all[s] == (f[s] && w[r.steps[s].to]));
+		}
+		CHECK(several > 50);
+	}
+
+	// o1 was 0 a step ago, and o1 or o2 is 1: so o1 is always 0 and o2 always 1
+	TEST_CASE("a rule about the step before says something about this one") {
+		table t(2, 2, 1);
+		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
+		const region older = t.r.where([&](size_t p, size_t, size_t y) {
+			return !o(p, 0) && (o(y, 0) || o(y, 1)); }),
+			by = t.r.where([&](size_t, size_t, size_t y) { return !o(y, 1); });
+		rule of(t.r);
+		const auto parts = of.parts(older);
+		REQUIRE(parts.size() == 2);
+		const auto now = of.revised(parts, of.parts(by));
+		REQUIRE(now.size() == 2);
+		// o1 = 0 has nothing to do with the update of o2
+		CHECK(now[0].outputs == group{ 0 });
+		CHECK(now[0].asks == parts[0].asks);
+		CHECK(now[1].asks == by);
+	}
+
+	TEST_CASE("what an update does not touch stays, a tie is revised together") {
+		table t(3, 2, 1);
+		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
+		rule of(t.r);
+		const auto older = of.parts(t.r.where([&](size_t, size_t, size_t y) {
+			return o(y, 0) && o(y, 1) == o(y, 2); }));
+		REQUIRE(older.size() == 2);
+		// o1 and o2 are not both 1: one of them, or o2 with o3, gives way
+		const auto now = of.revised(older, of.parts(t.r.where(
+			[&](size_t, size_t, size_t y) { return !(o(y, 0) && o(y, 1)); })));
+		region both = t.r.top();
+		for (const auto& p : now) both = t.r.conj(both, p.asks);
+		CHECK(both == t.r.where([&](size_t, size_t, size_t y) {
+			return o(y, 0) && !o(y, 1) && !o(y, 2); }));
+	}
+}
