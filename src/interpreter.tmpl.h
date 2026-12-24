@@ -13047,6 +13047,104 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	return r.with_value(std::optional<update_plan>(std::move(plan)));
 }
 
+/** @internal @copydoc interpreter::plan_rules_beside_goals_ @endinternal */
+template <NodeType node>
+result<std::optional<typename interpreter<node>::update_plan>>
+	interpreter<node>::plan_rules_beside_goals_(tref& update, tref given)
+{
+	result<std::optional<update_plan>> r;
+	size_t paths = 0;
+	for ([[maybe_unused]] tref c : expression_paths<node>(update))
+		if (++paths > 1) return r.with_value(std::nullopt);
+	union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
+	const auto pieces = create_spec_partition(update, uf);
+	uf.merge(output_partition);
+	trefs rules, goals;
+	bool revises_choice = false;
+	for (const auto& [piece, about] : pieces) {
+		auto shares_with = [&](const htref& other) {
+			return about && other && uf.connected(about->get(), other->get());
+		};
+		const bool has_goal = !is_always_only<node>(piece->get());
+		if (!about || has_goal || std::ranges::any_of(pieces,
+			[&](const auto& other) {
+				return !is_always_only<node>(other.first->get())
+					&& shares_with(other.second); }))
+		{
+			goals.push_back(piece->get());
+			continue;
+		}
+		rules.push_back(piece->get());
+		for (size_t i = 0; i < ubt_ctn.size()
+			&& i < original_spec.size(); ++i)
+				revises_choice = revises_choice
+					|| (choices_of_(ubt_ctn[i])
+						&& shares_with(original_spec[i].second));
+	}
+	if (!revises_choice || goals.empty()) return r.with_value(std::nullopt);
+	TAU_TRY(auto plan, plan_by_rules_(
+		unsqueeze_always(build_wff_and<node>(rules)), given));
+	// what says nothing new is left to the revision of the whole update
+	if (!plan || plan->keeps_run) return r.with_value(std::nullopt);
+	update = unsqueeze_always(build_wff_and<node>(goals));
+	LOG_DEBUG << "The rules of the update are kept as rules, its goals go on "
+		"alone: " << LOG_FM(update);
+	return r.with_value(std::move(plan));
+}
+
+/** @internal @copydoc interpreter::put_together_ @endinternal */
+template <NodeType node>
+void interpreter<node>::put_together_(update_plan&& rules, update_plan& plan) {
+	std::set<size_t> stay;
+	for (const htrefs& part : rules.ubt_ctn)
+		if (const auto k = running_part_of(part)) stay.insert(*k);
+	std::vector<htrefs> parts;
+	std::vector<std::pair<htrefs, htref>> spec;
+	std::set<std::string> names;
+	auto speaks_of = [&](const std::pair<htrefs, htref>& part) {
+		for (const htref& alt : part.first)
+			names.merge(output_names_of<node>(alt->get())); };
+	for (size_t i = 0; i < plan.ubt_ctn.size(); ++i) {
+		const auto k = running_part_of(plan.ubt_ctn[i]);
+		if (k && !stay.contains(*k)) {
+			speaks_of(plan.spec[i]);
+			continue;
+		}
+		parts.push_back(std::move(plan.ubt_ctn[i]));
+		spec.push_back(std::move(plan.spec[i]));
+	}
+	for (size_t i = 0; i < rules.ubt_ctn.size(); ++i) {
+		if (running_part_of(rules.ubt_ctn[i])) continue;
+		speaks_of(rules.spec[i]);
+		parts.push_back(std::move(rules.ubt_ctn[i]));
+		spec.push_back(std::move(rules.spec[i]));
+	}
+	plan.ubt_ctn = std::move(parts);
+	plan.spec = std::move(spec);
+	plan.partition.merge(rules.partition);
+	plan.rule_parts.merge(rules.rule_parts);
+	plan.choice_parts.merge(rules.choice_parts);
+	plan.kept_parts.merge(rules.kept_parts);
+	plan.said_again.merge(rules.said_again);
+	for (auto& [read, value] : rules.values_before)
+		if (std::ranges::none_of(plan.values_before, [&](const auto& v) {
+			return tree<node>::subtree_equals(v.first->get(), read->get());
+		})) plan.values_before.emplace_back(read, value);
+	plan.revised.insert(plan.revised.begin(),
+		std::make_move_iterator(rules.revised.begin()),
+		std::make_move_iterator(rules.revised.end()));
+	// as for an update that is made of rules (plan_by_rules_)
+	plan.by_parts = plan.keeps_run = false;
+	for (pwr_written_rules& w : plan.written_rules)
+		if (std::erase_if(w.rules, [&](const htref& rule) {
+			return std::ranges::any_of(output_names_of<node>(rule->get()),
+				[&](const std::string& n) { return names.contains(n); });
+		})) w.as_one.clear();
+	std::erase_if(plan.written_rules, [](const auto& w) {
+		return w.rules.empty() && w.others.empty(); });
+	plan.spec_str = spec_text_(plan, spec_partition_fm(plan.spec));
+}
+
 /** @internal @copydoc interpreter::typed_in_the_run_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::typed_in_the_run_(tref update) {
@@ -13284,6 +13382,17 @@ result<typename interpreter<node>::update_plan>
 		r.append(std::move(by_game).report());
 		if (!by_game.has_value()) return r;
 		return r.with_assert_check_value(std::move(by_game.value()));
+	}
+
+	// The text of a choice says which answers its rules leave, not the rules.
+	// The revision operator below could keep none of them where the update
+	// rules those answers out.
+	std::optional<update_plan> rules_beside;
+	if (revision_by_rules && !revision_by_rule && !choice_parts_.empty()
+		&& !is_always_only<node>(shifted_update))
+	{
+		TAU_TRY(rules_beside, plan_rules_beside_goals_(shifted_update,
+			update_as_given));
 	}
 
 	// The constant time positions in original_spec need to be replaced by
@@ -13984,6 +14093,7 @@ result<typename interpreter<node>::update_plan>
 				TAU_TRY_VOID(renew_ages_(*said, plan));
 			}
 		}
+		if (rules_beside) put_together_(std::move(*rules_beside), plan);
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline

@@ -330,6 +330,14 @@ short as the function in force, but finding it asks for every value of the input
 step does not need. And a whole group that gives way: cheaper by the search for the outputs
 to change, but then `o4` is lost in the README's example.
 
+An update with a goal is not of this form as a whole. Its `always` statements that share no part of
+the run with a goal revise the choices by themselves (`plan_rules_beside_goals_`), and the rest of the
+update goes the way of the alternatives; the two plans are about different parts and are put
+together (`put_together_`). The formula of a choice could not take the place of its rules there: it
+says which answers they leave. With `o1 = 2` and then `o1 = o2` the one answer is `2, 2`, so an
+update of `o2` to 1 rules it out as a whole, and `o1` would be left without a rule. A choice that
+a goal of the update speaks of is still revised by its formula.
+
 What does not have this form goes the way of the alternatives, inside the same run. One
 case only looks as if it had: a rule that reads the earlier values of an output that is
 free at some step. What the program chooses there can decide whether a rule of the run

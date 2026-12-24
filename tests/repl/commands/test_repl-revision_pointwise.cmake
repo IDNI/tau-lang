@@ -3280,3 +3280,49 @@ add_multiline_repl_test(revision_pointwise-update_against_the_value_a_rule_gave_
 	"o1\\[3\\] *:= 1.*o1\\[4\\] *:= 1.*o1\\[5\\] *:= 1"
 	STDIN "run 6 steps ${_by_rules_run} && G (o1[t+1]:bv[1] = o2[t]:bv[1])\\nF\\nF\\nG (o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# An update with a goal about an output of its own keeps of the older rules what it keeps without
+# the goal: outputs that a choice joins go on by the rules, not by the answers these left. No value
+# asked for is 0, which an output without a rule plays. `~` stands for the step and the type.
+function(goal_beside_a_choice name expected program)
+	string(JOIN "\\n" _updates ${ARGN})
+	foreach(_goal IN ITEMS "" " && F (o4~ = {5}:bv[3])")
+		set(_test "revision_pointwise-goal_beside_a_choice_${name}")
+		if(_goal STREQUAL "")
+			string(APPEND _test "_without_the_goal")
+		endif()
+		string(REPLACE "@" "${_goal}" _input "${_u_takes} && G (o4~ = {3}:bv[3]) && ${program}\\n${_updates}")
+		string(REPLACE "~" "[t]:bv[3]" _input "${_input}")
+		add_multiline_repl_test(${_test} "${expected}"
+			STDIN "run 6 steps ${_input}\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+			REQUIRES bv)
+	endforeach()
+endfunction()
+set(_tie "G (o1~ = {2}:bv[3])" "G (o1~ = o2~)")
+goal_beside_a_choice(that_ties_two
+	"o1\\[4\\] := [{ ]*1.*o2\\[4\\] := [{ ]*1.*o1\\[5\\] := [{ ]*1.*o2\\[5\\] := [{ ]*1"
+	"G (o2~ = {1}:bv[3])" ${_tie} "G (o2~ = {1}:bv[3])@")
+goal_beside_a_choice(that_ties_two_to_a_new_value
+	"o1\\[4\\] := 4.*o2\\[4\\] := 4.*o1\\[5\\] := 4.*o2\\[5\\] := 4"
+	"G (o2~ = {1}:bv[3])" ${_tie} "G (o2~ = {4}:bv[3])@")
+goal_beside_a_choice(that_ties_three
+	"o1\\[4\\] := 5.*o2\\[4\\] := 5.*o3\\[4\\] := 5.*o1\\[5\\] := 5.*o2\\[5\\] := 5.*o3\\[5\\] := 5"
+	"G (o3~ = {1}:bv[3])" "G (o1~ = {2}:bv[3])" "G (o1~ = o2~ && o2~ = o3~)" "G (o3~ = {5}:bv[3])@")
+goal_beside_a_choice(of_one_or_the_other
+	"o1\\[4\\] := [{ ]*[134567].*o2\\[4\\] := 4.*o1\\[5\\] := [{ ]*[134567].*o2\\[5\\] := 4"
+	"G (o2~ = {3}:bv[3])" "G (o1~ = {2}:bv[3] || o2~ = {4}:bv[3])" "G (o1~ != {2}:bv[3])@")
+# the update joins a third output, with a rule of its own, to the two
+goal_beside_a_choice(that_the_update_widens
+	"o1\\[4\\] := 2.*o2\\[4\\] := 2.*o3\\[4\\] := 2.*o1\\[5\\] := 2.*o2\\[5\\] := 2.*o3\\[5\\] := 2"
+	"G (o2~ = {1}:bv[3]) && G (o3~ = {6}:bv[3])" ${_tie} "G (o1~ = o3~)@")
+# and the update after it finds the rules as well
+goal_beside_a_choice(and_the_next_update
+	"o1\\[5\\] := 6.*o2\\[5\\] := 6"
+	"G (o2~ = {1}:bv[3])" ${_tie} "G (o2~ = {4}:bv[3])@" "G (o2~ = {6}:bv[3])")
+# The goal is met: the rules beside it take nothing from it.
+string(REPLACE "~" "[t]:bv[3]" _updates "${_u_takes} && G (o4~ = {3}:bv[3]) && G (o2~ = {1}:bv[3])\\nG (o1~ = {2}:bv[3])\\nG (o1~ = o2~)\\nG (o2~ = {4}:bv[3]) && F (o4~ = {5}:bv[3])")
+add_multiline_repl_test(revision_pointwise-goal_beside_a_choice_is_met
+	"o4\\[[345]\\] := 5" STDIN "run 6 steps ${_updates}\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)

@@ -2402,6 +2402,17 @@ private:
 	/// choice can decide whether a rule that ran is kept.
 	result<std::optional<update_plan>> plan_by_rules_(tref update,
 		tref given);
+	/// @brief plan_by_rules_ for the always statements of @p update that share no
+	/// part with a goal of it, where they revise a choice.
+	/// @param[in,out] update The update prepared at time_point; what the plan
+	/// does leaves it.
+	/// @return The plan, or nullopt where @p update stays as it is.
+	result<std::optional<update_plan>> plan_rules_beside_goals_(tref& update,
+		tref given);
+	/// @brief Puts the parts that @p rules (plan_rules_beside_goals_) made in the
+	/// place of the running ones that @p plan, about the rest of the same
+	/// update, left as they were.
+	void put_together_(update_plan&& rules, update_plan& plan);
 	/// @brief The rules and the choices that the always statements @p fm, on the
 	/// clock of the run, are made of.
 	/// @return nullopt where they are not, and for a null @p fm.
