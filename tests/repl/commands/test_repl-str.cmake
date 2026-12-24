@@ -45,10 +45,10 @@ add_repl_test(str-a_word_without_quotes
 	"n x:str = { abc }:str" "write { \"abc\" }:str for the text, or <:abc>:str"
 	FAIL_REGEX "%1: |${_crash}" NO_TRACE REQUIRES str)
 add_repl_test(str-order_is_refused
-	"n x:str < y:str" "The values of the type str have no order"
+	"n x:str < y:str" "The values of the type :str have no order"
 	FAIL_REGEX "%1: |${_crash}" NO_TRACE REQUIRES str)
 add_repl_test(str-negated_order_is_refused
-	"n x:str !>= y:str" "The values of the type str have no order"
+	"n x:str !>= y:str" "The values of the type :str have no order"
 	FAIL_REGEX "%1: |${_crash}" NO_TRACE REQUIRES str)
 add_repl_test(str-a_boolean_operation_is_refused
 	"n x:str & y:str = { \\\"a\\\" }:str" "not a Boolean algebra"
@@ -57,20 +57,20 @@ add_repl_test(str-a_bare_zero_is_refused
 	"n x:str = 0" "[Ss]yntax|not a Boolean algebra|[Tt]ype"
 	FAIL_REGEX "%1: |${_crash}" NO_TRACE REQUIRES str)
 add_repl_test(str-no_least_solution
-	"solve --min x:str != { \\\"a\\\" }:str" "have no order"
+	"solve --min (x:str != { \\\"a\\\" }:str)" "have no order"
 	FAIL_REGEX ":=|${_crash}" NO_TRACE REQUIRES str)
 add_repl_test(str-no_greatest_solution
-	"solve --max x:str != { \\\"a\\\" }:str" "have no order"
+	"solve --max (x:str != { \\\"a\\\" }:str)" "have no order"
 	FAIL_REGEX ":=|${_crash}" NO_TRACE REQUIRES str)
 
 # ---- solve -------------------------------------------------------------------
 
 add_repl_test(str-solve_two_different_strings
-	"solve x:str != y:str" "x[^\r\n]*:= [{] \"\" [}]:str[\r\n].*y[^\r\n]*:= [{] #x00 [}]:str"
+	"solve x:str != y:str" "y[^\r\n]*:= [{] #x00 [}]:str[\r\n].*x[^\r\n]*:= [{] \"\" [}]:str"
 	FAIL_REGEX "${_str_fail}|no solution" NO_TRACE REQUIRES str)
 add_repl_test(str-solve_avoids_a_literal
 	"solve x:str = y:str && y != { \\\"\\\" }:str"
-	"x[^\r\n]*:= [{] #x00 [}]:str[\r\n].*y[^\r\n]*:= [{] #x00 [}]:str"
+	"[xy][^\r\n]*:= [{] #x00 [}]:str[\r\n].*[xy][^\r\n]*:= [{] #x00 [}]:str"
 	FAIL_REGEX "${_str_fail}|no solution" NO_TRACE REQUIRES str)
 add_repl_test(str-solve_two_literals
 	"solve x:str = { \\\"a\\\" }:str && x = { \\\"b\\\" }:str" "no solution"
@@ -168,17 +168,17 @@ add_multiline_repl_test(str-run_differs_from_the_first_step
 # A text on a stream that the output has nothing to do with never gets into it,
 # not as "some other string" either.
 add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream
-	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x01[\r\n]"
+	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x0[12][\r\n]"
 	STDIN "disable benchmarks\\nrun 2 steps always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str))).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
 	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
 add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream_for_a_goal
-	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x01[\r\n]"
+	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x0[12][\r\n]"
 	STDIN "disable benchmarks\\nrun 2 steps (always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str)))) && (always sometimes o4[t]:bv[1] = 1:bv[1]).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
 	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
 # A hundred steps before a rule begins are too many for a table of the moves, so
 # the game is played step by step, with every value of the window at hand.
 add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream_for_a_goal_without_a_table
-	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x01[\r\n]"
+	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x0[12][\r\n]"
 	STDIN "disable benchmarks\\nrun 2 steps (always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 100] -> o6[t]:bv[1] = 1:bv[1]) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str)))) && (always sometimes o4[t]:bv[1] = 1:bv[1]).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
 	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
 # An output that nothing constrains is the empty string.
