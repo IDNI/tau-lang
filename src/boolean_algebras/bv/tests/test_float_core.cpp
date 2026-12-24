@@ -17,6 +17,7 @@
 #include <string_view>
 
 #include "floating_point/float_core.h"
+#include "boolean_algebras/bv/float/float_text.h"
 #include "boolean_algebras/bv/float/float_words.h"
 #include "float_core_tables.h"
 
@@ -155,6 +156,22 @@ TEST_SUITE("float core on numbers") {
 			CHECK( nums::digits(got)
 				== nums::digits(of_hex(to.width(), t.result)) );
 		}
+	}
+
+	TEST_CASE("an exponent moves the point back over as many digits as are written") {
+		const fmt f16{ 5, 11 };
+		auto read = [&](const std::string& s) {
+			const auto r = fc::read_float(s, f16);
+			REQUIRE( r.value );
+			return nums::digits(*r.value);
+		};
+		const std::string one = read("1.0");
+		CHECK( read("0." + std::string(1000000, '0') + "1e1000001") == one );
+		CHECK( read("0x0." + std::string(250000, '0') + "1p1000004")
+			== one );
+		// an exponent past every number of digits
+		CHECK( read("1e-99999999999999999999") == read("0.0") );
+		CHECK_FALSE( fc::read_float("1e99999999999999999999", f16).value );
 	}
 
 	TEST_CASE("the formats that are types") {

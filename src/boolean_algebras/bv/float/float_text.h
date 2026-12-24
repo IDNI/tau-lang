@@ -89,7 +89,8 @@ inline numbers::word rounded(const format& f, bool s, const big_int& num,
 
 inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
-/// The exponent written @p s, `[+-]digits`, held within a million.
+/// The exponent written @p s, `[+-]digits`, held within 10^17: the digits written
+/// before it move the value back by no more than their number, which is far less.
 inline std::optional<long long> exponent(std::string_view s) {
 	bool neg = false;
 	if (!s.empty() && (s[0] == '-' || s[0] == '+'))
@@ -98,7 +99,7 @@ inline std::optional<long long> exponent(std::string_view s) {
 	long long v = 0;
 	for (char c : s) {
 		if (!is_digit(c)) return std::nullopt;
-		v = std::min<long long>(10 * v + (c - '0'), 1000000);
+		v = std::min(10 * v + (c - '0'), 100'000'000'000'000'000LL);
 	}
 	return neg ? -v : v;
 }
@@ -223,17 +224,28 @@ inline std::string print_float(const numbers::word& x, const format& f) {
 		< (ten > 0 ? den * power10(ten) : den)) --ten;
 	const numbers::word positive = c.magnitude(x);
 	for (long long k = 1; ; ++k) {
-		// the decimal of k digits nearest to |x|, ties to even
+		// The decimals that read back as |x| are an interval around it, so if one of
+		// k digits is among them, the last one below |x| or the first above it is.
+		// Both are asked, the nearer one first, of two as near the even one: at a
+		// power of two the interval reaches half as far down as up, and the nearer
+		// one can lie outside it while the other lies inside.
 		const long long shift = k - 1 - ten;
 		const big_int n = shift > 0 ? num * power10(shift) : num;
 		const big_int d = shift < 0 ? den * power10(-shift) : den;
-		big_int q = n / d;
+		const big_int below = n / d, above = below + big_int(1);
 		const big_int twice = (n % d) * big_int(2);
-		if (d < twice || (d == twice && q.is_odd())) q += big_int(1);
-		bool exact = false;
-		const auto back = shift > 0 ? rounded(f, false, q, power10(shift), exact)
-			: rounded(f, false, q * power10(-shift), big_int(1), exact);
-		if (!(back == positive)) continue;
+		const bool up = d < twice || (d == twice && below.is_odd());
+		auto reads_back = [&](const big_int& q) {
+			bool exact = false;
+			return (shift > 0 ? rounded(f, false, q, power10(shift), exact)
+				: rounded(f, false, q * power10(-shift), big_int(1), exact))
+					== positive;
+		};
+		const big_int& nearer = up ? above : below;
+		const big_int& other = up ? below : above;
+		const bool is_nearer = reads_back(nearer);
+		if (!is_nearer && !reads_back(other)) continue;
+		const big_int& q = is_nearer ? nearer : other;
 		std::string digits = q.to_string();
 		// a carry may have given one digit more
 		const long long at = ten + static_cast<long long>(digits.size()) - k;
