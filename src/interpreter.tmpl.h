@@ -3762,6 +3762,10 @@ result<interpreter<node>>
 	// fixed steps into obligations the synthesized strategy meets, which
 	// is how `realizable` decides the spec.
 	const tref spec_as_given = spec;
+	// A specification without a goal is played by the game that decides it, as
+	// one with a goal is. So nothing below takes it apart into steps.
+	const bool rules_by_game = !realizability_has_game_operators<node>(spec)
+		&& !witness_ltl_route && !block_route;
 	bool counter_route = false;
 	// A spec whose disjuncts the safety pipeline below would pick before
 	// the inputs are known goes to the LTL pipeline too
@@ -3818,7 +3822,7 @@ result<interpreter<node>>
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
 	// types.  Normalize each G formula independently then combine.
 	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
-		&& !block_route)
+		&& !block_route && !rules_by_game)
 	{
 		auto get_g_body = [](tref c) -> tref {
 			const auto& ct = tree<node>::get(c);
@@ -3888,7 +3892,7 @@ result<interpreter<node>>
 	// handle: ltl_to_safety_formula_full below applies its own LTL-specific
 	// transform, so the general normalizer must not touch spec first.
 	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
-		&& !block_route)
+		&& !block_route && !rules_by_game)
 	{
 		TAU_TRY(tref nr, normalizer_keeping_parts<node>(spec));
 		spec = nr;
@@ -3912,7 +3916,7 @@ post_normalization:
 	std::optional<ltl_aba_solution<node>> ltl_sol;
 	std::vector<std::string> since_aux_anchor;
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
-		|| counter_route || disjunction_route || block_route)
+		|| counter_route || disjunction_route || block_route || rules_by_game)
 	{
 		// A specification with a part that no road decides has no strategy
 		// of its own. With each such part false it is a specification that
@@ -4115,7 +4119,7 @@ post_normalization:
 				std::shared_ptr<data_game_strategy<node>> part_strategy;
 				bool part_unrealizable = false;
 				auto got = ltl_to_safety_formula_full<node>(part,
-					&part_strategy, false, &part_unrealizable);
+					&part_strategy, rules_by_game, &part_unrealizable);
 				const bool made = got.has_value() && part_strategy;
 				part_reports.push_back(std::move(got).report());
 				if (!made) {
@@ -4167,7 +4171,8 @@ post_normalization:
 		}
 		auto full = by_game ? std::move(*by_game)
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
-				counter_route || disjunction_route || block_route,
+				counter_route || disjunction_route || block_route
+					|| rules_by_game,
 				&unrealizable);
 		// The whole spec gives no strategy: the parts are tried second, as
 		// the verdict tries them, and play when each gives one. The whole
@@ -4232,7 +4237,8 @@ post_normalization:
 		}
 		// unrealizable, undecided or not encodable as a safety formula;
 		// `realizable` tells which
-		if (!safety_spec && (counter_route || disjunction_route)) {
+		if (!safety_spec
+			&& (counter_route || disjunction_route || rules_by_game)) {
 			// This route decides the spec as given: shown unrealizable,
 			// it is refuted, whatever the safety pipeline left undecided.
 			fold_failures(unrealizable, { &safety_failures });
