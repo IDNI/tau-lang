@@ -471,6 +471,16 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 				std::optional<bool>{});
 		return sat_status_or_error(form);
 	}
+	/**
+	 * @brief decide_closed within a little counted work: a small table for
+	 * the bits, then bv_quick_units of cvc5; nullopt past them.
+	 */
+	static result<std::optional<bool>> decide_closed_quick(tref form) {
+		if (!can_solve(form))
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form, closed_decision::quick);
+	}
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.
 	static constexpr bool decides_closed_across_types = true;

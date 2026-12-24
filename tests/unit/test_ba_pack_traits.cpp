@@ -458,6 +458,9 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 				.value_or(std::nullopt) == plain);
 			CHECK(ba_descriptor<bv, node_t>::decide_closed_linear(f)
 				.value_or(std::nullopt) == plain);
+			// so does the quick one, where it answers
+			CHECK(pack_decide_closed<node_t>(bv8, f, closed_decision::quick)
+				.value_or(std::nullopt).value_or(*plain) == plain);
 			return plain;
 		};
 		CHECK(both("all x:bv[8] ex y:bv[8] x + y = {5}:bv[8]")
@@ -468,6 +471,14 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			== std::optional<bool>{ true });
 		CHECK(both("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
 			== std::optional<bool>{ false });
+		// a step whose table of bits is large
+		tref apart = tau::get("all x:bv[32] ex y:bv[32] ex z:bv[32] ex w:bv[32] "
+			"y != x && z != y && w != z && w > x && y < z || x > {9}:bv[32]",
+			opts).value_or(nullptr);
+		REQUIRE(apart != nullptr);
+		CHECK(pack_type_decides_closed_quickly<node_t>(bv8));
+		CHECK(pack_decide_closed<node_t>(bv8, apart, closed_decision::quick)
+			.value_or(std::nullopt) == std::optional<bool>{ true });
 #ifdef TAU_PACK_HAS_BA_SBF
 		// A formula that is not bv's is no question of bv's.
 		tref sbf_f = tau::get("all x:sbf ex y:sbf x = y", opts)

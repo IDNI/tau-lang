@@ -906,3 +906,50 @@ nearest_to_0_that_reaches_a_goal
 value_of_type_tau_that_does_not_grow
 	right no o1\[(8|9)\] := [^\n][^\n]*o5[^\n]*o5[^\n]*o5[^\n]*o5
 	> run 10 steps (always ([t > 0] -> o1[t]:tau = ((o1[t-1]:tau | { always o5[t]:sbf = 0 }:tau) & { always o6[t]:sbf = 0 }:tau)))
+
+# At each step ten different numbers: 0 to 9, in the order of the names. The memory
+# is less than what a table of all their values takes.
+ten_outputs_that_all_differ
+	right o1 0 0
+	right o10 1 1
+	right o2 2 2
+	right o9 9 9
+	> set memory-limit 500
+	> run 2 steps G (o1[t]:bv[8] != o2[t]:bv[8] && o1[t]:bv[8] != o3[t]:bv[8] && o1[t]:bv[8] != o4[t]:bv[8] && o1[t]:bv[8] != o5[t]:bv[8] && o1[t]:bv[8] != o6[t]:bv[8] && o1[t]:bv[8] != o7[t]:bv[8] && o1[t]:bv[8] != o8[t]:bv[8] && o1[t]:bv[8] != o9[t]:bv[8] && o1[t]:bv[8] != o10[t]:bv[8] && o2[t]:bv[8] != o3[t]:bv[8] && o2[t]:bv[8] != o4[t]:bv[8] && o2[t]:bv[8] != o5[t]:bv[8] && o2[t]:bv[8] != o6[t]:bv[8] && o2[t]:bv[8] != o7[t]:bv[8] && o2[t]:bv[8] != o8[t]:bv[8] && o2[t]:bv[8] != o9[t]:bv[8] && o2[t]:bv[8] != o10[t]:bv[8] && o3[t]:bv[8] != o4[t]:bv[8] && o3[t]:bv[8] != o5[t]:bv[8] && o3[t]:bv[8] != o6[t]:bv[8] && o3[t]:bv[8] != o7[t]:bv[8] && o3[t]:bv[8] != o8[t]:bv[8] && o3[t]:bv[8] != o9[t]:bv[8] && o3[t]:bv[8] != o10[t]:bv[8] && o4[t]:bv[8] != o5[t]:bv[8] && o4[t]:bv[8] != o6[t]:bv[8] && o4[t]:bv[8] != o7[t]:bv[8] && o4[t]:bv[8] != o8[t]:bv[8] && o4[t]:bv[8] != o9[t]:bv[8] && o4[t]:bv[8] != o10[t]:bv[8] && o5[t]:bv[8] != o6[t]:bv[8] && o5[t]:bv[8] != o7[t]:bv[8] && o5[t]:bv[8] != o8[t]:bv[8] && o5[t]:bv[8] != o9[t]:bv[8] && o5[t]:bv[8] != o10[t]:bv[8] && o6[t]:bv[8] != o7[t]:bv[8] && o6[t]:bv[8] != o8[t]:bv[8] && o6[t]:bv[8] != o9[t]:bv[8] && o6[t]:bv[8] != o10[t]:bv[8] && o7[t]:bv[8] != o8[t]:bv[8] && o7[t]:bv[8] != o9[t]:bv[8] && o7[t]:bv[8] != o10[t]:bv[8] && o8[t]:bv[8] != o9[t]:bv[8] && o8[t]:bv[8] != o10[t]:bv[8] && o9[t]:bv[8] != o10[t]:bv[8])
+
+# Sixteen numbers in a ring, each other than the next. o16 stands between o15 = 1 and
+# o1 = 0.
+outputs_that_differ_in_a_ring
+	right o1 0 0
+	right o11 1 1
+	right o16 2 2
+	right o9 2 2
+	> set memory-limit 500
+	> run 2 steps G (o1[t]:bv[8] != o2[t]:bv[8] && o2[t]:bv[8] != o3[t]:bv[8] && o3[t]:bv[8] != o4[t]:bv[8] && o4[t]:bv[8] != o5[t]:bv[8] && o5[t]:bv[8] != o6[t]:bv[8] && o6[t]:bv[8] != o7[t]:bv[8] && o7[t]:bv[8] != o8[t]:bv[8] && o8[t]:bv[8] != o9[t]:bv[8] && o9[t]:bv[8] != o10[t]:bv[8] && o10[t]:bv[8] != o11[t]:bv[8] && o11[t]:bv[8] != o12[t]:bv[8] && o12[t]:bv[8] != o13[t]:bv[8] && o13[t]:bv[8] != o14[t]:bv[8] && o14[t]:bv[8] != o15[t]:bv[8] && o15[t]:bv[8] != o16[t]:bv[8] && o16[t]:bv[8] != o1[t]:bv[8])
+
+# At step 0 every condition holds, so twelve numbers lie above o13 = 0. At step 1 the
+# only one is that of o1 against o2, as i2 is 9.
+chain_under_conditions_of_inputs
+	right o1 12 1
+	right o2 11 0
+	right o12 1 0
+	right o13 0 0
+	input i1 200 0
+	input i2 200 9
+	> set memory-limit 500
+	> i1:bv[16] := in file("i1")
+	> i2:bv[16] := in file("i2")
+	> run 2 steps G ((i2[t]:bv[16] > {7}:bv[16] -> o1[t]:bv[16] > o2[t]:bv[16]) && (i1[t]:bv[16] > {14}:bv[16] -> o2[t]:bv[16] > o3[t]:bv[16]) && (i2[t]:bv[16] > {21}:bv[16] -> o3[t]:bv[16] > o4[t]:bv[16]) && (i1[t]:bv[16] > {28}:bv[16] -> o4[t]:bv[16] > o5[t]:bv[16]) && (i2[t]:bv[16] > {35}:bv[16] -> o5[t]:bv[16] > o6[t]:bv[16]) && (i1[t]:bv[16] > {42}:bv[16] -> o6[t]:bv[16] > o7[t]:bv[16]) && (i2[t]:bv[16] > {49}:bv[16] -> o7[t]:bv[16] > o8[t]:bv[16]) && (i1[t]:bv[16] > {56}:bv[16] -> o8[t]:bv[16] > o9[t]:bv[16]) && (i2[t]:bv[16] > {63}:bv[16] -> o9[t]:bv[16] > o10[t]:bv[16]) && (i1[t]:bv[16] > {70}:bv[16] -> o10[t]:bv[16] > o11[t]:bv[16]) && (i2[t]:bv[16] > {77}:bv[16] -> o11[t]:bv[16] > o12[t]:bv[16]) && (i1[t]:bv[16] > {84}:bv[16] -> o12[t]:bv[16] > o13[t]:bv[16]))
+
+# Thirty switches: i1 names the one that goes on, i2 the one that goes off. Step 0 has
+# no rule.
+thirty_switches_that_remember
+	right o3 0 1 1 0
+	right o7 0 0 1 1
+	right o30 0 0 0 0
+	input i1 0 3 7 0
+	input i2 0 0 0 3
+	> set memory-limit 500
+	> i1:bv[5] := in file("i1")
+	> i2:bv[5] := in file("i2")
+	> run 4 steps G ([t > 0] -> ((o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i2[t]:bv[5] != {1}:bv[5] || i1[t]:bv[5] = {1}:bv[5])) && (o2[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 1 && i2[t]:bv[5] != {2}:bv[5] || i1[t]:bv[5] = {2}:bv[5])) && (o3[t]:bv[1] = 1 <-> (o3[t-1]:bv[1] = 1 && i2[t]:bv[5] != {3}:bv[5] || i1[t]:bv[5] = {3}:bv[5])) && (o4[t]:bv[1] = 1 <-> (o4[t-1]:bv[1] = 1 && i2[t]:bv[5] != {4}:bv[5] || i1[t]:bv[5] = {4}:bv[5])) && (o5[t]:bv[1] = 1 <-> (o5[t-1]:bv[1] = 1 && i2[t]:bv[5] != {5}:bv[5] || i1[t]:bv[5] = {5}:bv[5])) && (o6[t]:bv[1] = 1 <-> (o6[t-1]:bv[1] = 1 && i2[t]:bv[5] != {6}:bv[5] || i1[t]:bv[5] = {6}:bv[5])) && (o7[t]:bv[1] = 1 <-> (o7[t-1]:bv[1] = 1 && i2[t]:bv[5] != {7}:bv[5] || i1[t]:bv[5] = {7}:bv[5])) && (o8[t]:bv[1] = 1 <-> (o8[t-1]:bv[1] = 1 && i2[t]:bv[5] != {8}:bv[5] || i1[t]:bv[5] = {8}:bv[5])) && (o9[t]:bv[1] = 1 <-> (o9[t-1]:bv[1] = 1 && i2[t]:bv[5] != {9}:bv[5] || i1[t]:bv[5] = {9}:bv[5])) && (o10[t]:bv[1] = 1 <-> (o10[t-1]:bv[1] = 1 && i2[t]:bv[5] != {10}:bv[5] || i1[t]:bv[5] = {10}:bv[5])) && (o11[t]:bv[1] = 1 <-> (o11[t-1]:bv[1] = 1 && i2[t]:bv[5] != {11}:bv[5] || i1[t]:bv[5] = {11}:bv[5])) && (o12[t]:bv[1] = 1 <-> (o12[t-1]:bv[1] = 1 && i2[t]:bv[5] != {12}:bv[5] || i1[t]:bv[5] = {12}:bv[5])) && (o13[t]:bv[1] = 1 <-> (o13[t-1]:bv[1] = 1 && i2[t]:bv[5] != {13}:bv[5] || i1[t]:bv[5] = {13}:bv[5])) && (o14[t]:bv[1] = 1 <-> (o14[t-1]:bv[1] = 1 && i2[t]:bv[5] != {14}:bv[5] || i1[t]:bv[5] = {14}:bv[5])) && (o15[t]:bv[1] = 1 <-> (o15[t-1]:bv[1] = 1 && i2[t]:bv[5] != {15}:bv[5] || i1[t]:bv[5] = {15}:bv[5])) && (o16[t]:bv[1] = 1 <-> (o16[t-1]:bv[1] = 1 && i2[t]:bv[5] != {16}:bv[5] || i1[t]:bv[5] = {16}:bv[5])) && (o17[t]:bv[1] = 1 <-> (o17[t-1]:bv[1] = 1 && i2[t]:bv[5] != {17}:bv[5] || i1[t]:bv[5] = {17}:bv[5])) && (o18[t]:bv[1] = 1 <-> (o18[t-1]:bv[1] = 1 && i2[t]:bv[5] != {18}:bv[5] || i1[t]:bv[5] = {18}:bv[5])) && (o19[t]:bv[1] = 1 <-> (o19[t-1]:bv[1] = 1 && i2[t]:bv[5] != {19}:bv[5] || i1[t]:bv[5] = {19}:bv[5])) && (o20[t]:bv[1] = 1 <-> (o20[t-1]:bv[1] = 1 && i2[t]:bv[5] != {20}:bv[5] || i1[t]:bv[5] = {20}:bv[5])) && (o21[t]:bv[1] = 1 <-> (o21[t-1]:bv[1] = 1 && i2[t]:bv[5] != {21}:bv[5] || i1[t]:bv[5] = {21}:bv[5])) && (o22[t]:bv[1] = 1 <-> (o22[t-1]:bv[1] = 1 && i2[t]:bv[5] != {22}:bv[5] || i1[t]:bv[5] = {22}:bv[5])) && (o23[t]:bv[1] = 1 <-> (o23[t-1]:bv[1] = 1 && i2[t]:bv[5] != {23}:bv[5] || i1[t]:bv[5] = {23}:bv[5])) && (o24[t]:bv[1] = 1 <-> (o24[t-1]:bv[1] = 1 && i2[t]:bv[5] != {24}:bv[5] || i1[t]:bv[5] = {24}:bv[5])) && (o25[t]:bv[1] = 1 <-> (o25[t-1]:bv[1] = 1 && i2[t]:bv[5] != {25}:bv[5] || i1[t]:bv[5] = {25}:bv[5])) && (o26[t]:bv[1] = 1 <-> (o26[t-1]:bv[1] = 1 && i2[t]:bv[5] != {26}:bv[5] || i1[t]:bv[5] = {26}:bv[5])) && (o27[t]:bv[1] = 1 <-> (o27[t-1]:bv[1] = 1 && i2[t]:bv[5] != {27}:bv[5] || i1[t]:bv[5] = {27}:bv[5])) && (o28[t]:bv[1] = 1 <-> (o28[t-1]:bv[1] = 1 && i2[t]:bv[5] != {28}:bv[5] || i1[t]:bv[5] = {28}:bv[5])) && (o29[t]:bv[1] = 1 <-> (o29[t-1]:bv[1] = 1 && i2[t]:bv[5] != {29}:bv[5] || i1[t]:bv[5] = {29}:bv[5])) && (o30[t]:bv[1] = 1 <-> (o30[t-1]:bv[1] = 1 && i2[t]:bv[5] != {30}:bv[5] || i1[t]:bv[5] = {30}:bv[5]))))

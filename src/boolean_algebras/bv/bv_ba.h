@@ -127,6 +127,11 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// (bv_decide_what_cvc5_left).
 inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
+/// The work cvc5 may do for a question of the quick decision
+/// (closed_decision::quick), in the units of its own option `rlimit`, which
+/// count steps of the search and no time. 2^18 of them take up to a second.
+inline constexpr size_t bv_quick_units = size_t{1} << 18;
+
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. A formula holding fex or fall is taken
@@ -194,7 +199,9 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
  * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
  * two unbounded strategies agree on unsat). Callers treat a definite answer
- * as truth, so a bounded run here would silently corrupt results.
+ * as truth, so a bounded run here would silently corrupt results. The quick
+ * decision (`closed_decision::quick`) has such a limit and reads a `sat` of a
+ * formula with quantifiers as no answer.
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --

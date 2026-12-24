@@ -255,6 +255,8 @@ inline bool data_game_test_no_formulas = [] {
 struct data_game_turn_sizes { size_t nodes, work, growth; };
 /// What a turn of the codes may collect its table (data_game_bdd_size).
 inline constexpr size_t data_game_turn_collections = 8;
+/// What a turn of the regions that keep their quantifiers may ask.
+inline constexpr size_t data_game_quick_questions = 32;
 /**
  * @brief The turns, and a hook of the tests and of measurements for them.
  *

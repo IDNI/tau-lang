@@ -588,6 +588,10 @@ struct formula_regions {
 	// the closed regions known to hold no position, or some
 	std::map<tref, bool> no_position;
 	std::optional<size_t> closed_type;
+	// With `closed_type`, how many questions may still be asked in a turn, each
+	// of them quick (closed_decision::quick); without a value all are asked to
+	// their end.
+	std::optional<size_t> quick_left;
 	// The nodes the largest term of an edge may have with the values put in,
 	// each use of a shared term counted: a value read twice doubles with each
 	// pass. Past it the next value is bound.
@@ -641,6 +645,10 @@ struct formula_regions {
 		most = bound;
 		failed = over = false;
 	}
+	void unbounded() {
+		resume(SIZE_MAX);
+		quick_left.reset();
+	}
 
 	// `f` with its quantifiers eliminated, cached in `normal`; `f` itself
 	// with `closed_type`. `F` once the regions failed, and `F`, failing
@@ -687,7 +695,10 @@ struct formula_regions {
 		if (one_closed_group<node>(q, &g)
 			&& (!g || *g == closed_group_of<node>(*closed_type)))
 		{
-			auto v = pack_decide_closed<node>(*closed_type, q);
+			if (quick_left && !*quick_left) return std::nullopt;
+			if (quick_left) --*quick_left;
+			auto v = pack_decide_closed<node>(*closed_type, q, quick_left
+				? closed_decision::quick : closed_decision::plain);
 			if (v.has_value()) return v.value();
 			rep.append(std::move(v).report());
 			return std::nullopt;
@@ -7896,9 +7907,15 @@ static bool formula_work_shows(const code_window& w) {
 // - A turn does not end by an exception out of the normalizer. The memos of the
 //   session would have to be emptied then, as after a limit, for the work of an
 //   interrupted elimination may sit in any of them.
-// - There are no turns where the work of the formula regions does not show
-//   (formula_work_shows), nor for a caller that asks for the strategy: a run plays
-//   what the way that decided gives it, and is to play the same as before.
+// - Where the work of the formula regions does not show (formula_work_shows), and
+//   the owner of the type decides closed questions quickly, as bv does, the turn
+//   goes to the regions that keep their quantifiers, with a bound on the number
+//   of questions and on the work of each. They get one: another would ask the
+//   same. It is enough for a step that can be answered whatever came before,
+//   as ten outputs that all differ, whose codes fill any table.
+// - A caller that asks for the strategy has turns as well. The rule for the values
+//   of a run chooses among all winning moves, and both ways give those. A win
+//   of a small table that does not hold its moves is no end of the turns.
 // A caller that asks for the codes alone, with the formula regions to come in
 // a call of their own (`formulas` and `codes_only` unset), gets the first turn
 // of the codes only, for a game that has turns: the next call begins with it.
@@ -8215,40 +8232,139 @@ result<data_game_verdict> solve_data_game_once(
 				: "data_game_formulas_gave_up", amount);
 		only_solve = false;
 	};
-	// One turn of the formula regions, up to `bound` of work in all; whether
-	// they may have another one. Regions that failed for another reason would
-	// fail again: what they say comes from the formula regions after the codes,
-	// which meet the same.
-	auto formulas_turn = [&](formula_regions<node>& regions, size_t bound) {
-		time_budget_handled budget;
-		regions.resume(bound);
-		data_game_solver solver(regions, arena, false, deadline, true);
-		if (auto w = solver.solve_all();
-			w && regions.charge(w->sys[arena.init].asked))
+	// Regions that keep quantifiers give moves to play only where their
+	// algebra gives models of their questions (closed_regions_give_moves), and
+	// not where they are decided group by group. Elsewhere, for a caller that
+	// needs the strategy, only the environment's win there decides the game, as
+	// it decides the verdict of a caller that asks for no strategy.
+	// Regions that hold constants rigid are won for the values of a
+	// condition, as class codes that read constants are: such a game
+	// has no strategy until the values are chosen.
+	const bool one_group = atoms_in_one_closed_group<node>(atoms);
+	auto moves_on = [&](size_t closed_type) {
+		return !atoms_read_constants && one_group
+			&& closed_regions_give_moves<node>(closed_type); };
+	// The game played on `regions`: it sets `wins` when they decide it, and
+	// the strategy of a won game when one is asked for and its moves are read
+	// there. With `moves_only` the game is won already and played for its
+	// strategy alone.
+	auto on_formulas = [&](formula_regions<node>& regions, bool moves_only) {
+		const auto mode = regions.closed_type;
+		const bool rigid = mode && atoms_read_constants;
+		const bool closed_moves = mode && moves_on(*mode);
+		const bool loss_only = mode && !rigid && keep && needs_strategy;
+		if (!moves_only) {
+			data_game_solver solver(regions, arena, false, deadline,
+				!atoms_read_constants);
+			auto w = solver.solve_all();
+			if (w && regions.charge(w->sys[arena.init].asked))
 				wins = regions.reached(w->sys[arena.init]);
-		if (budget.ran_out()) wins.reset();
-		count_solve(false, regions.work);
-		if (wins) drops.append(std::move(regions.rep));
-		return !wins && regions.over;
+			// quick questions settle what every value of the constants wins
+			if (regions.quick_left && regions.won_for)
+				regions.won_for = nullptr, wins.reset();
+			// an initial region that reads no constant is won for every
+			// value or for none
+			if (rigid && w && (regions.won_for || wins)) {
+				tref cond = regions.won_for ? regions.won_for
+					: *wins ? tau::_T() : tau::_F();
+				// the quantifiers of the steps before step 0 are
+				// eliminated where the normalizer can, as on class codes;
+				// those it leaves stand
+				if (!tau::get(cond).equals_T()
+					&& !tau::get(cond).equals_F())
+				{
+					auto n = normalize_non_temp<node>(cond);
+					if (n.has_value() && n.value()) cond = n.value();
+					drops.append(std::move(n).report());
+				}
+				LOG_DEBUG << "Data game on regions that keep their "
+					"quantifiers and hold the constants rigid: won "
+					"exactly for " << LOG_FM(cond);
+				if (constants_condition)
+					*constants_condition = tau::geth(cond);
+			}
+			if (loss_only && !closed_moves && wins && *wins) wins.reset();
+			count_solve(false, regions.work);
+		}
+		if (!keep || !wins || !*wins) return;
+		// so a game won there has no strategy, whatever stopped the codes
+		// and the regions before
+		if (mode && !closed_moves) {
+			if (!rigid) note_missing("the game was won on regions that keep "
+				"their quantifiers, which give no moves to play");
+			return;
+		}
+		// The verdict stands, so its bound on the work does not stop the
+		// moves. The build reads the eliminations of the verdict's regions
+		// back, or the closed regions as they are.
+		regions.unbounded();
+		auto b = build(regions, [&] { return mode
+			? "the moves could not be read on the regions that "
+				"keep their quantifiers"
+			: "the moves could not be read on the formula regions"; });
+		// a win on closed regions with no moves to play is no win for a
+		// caller that needs them; a verdict given before stands
+		if (!b) {
+			if (loss_only && !moves_only) wins.reset();
+			return;
+		}
+		// closed regions are played online, each move a model of
+		// its closed question
+		std::shared_ptr<formula_strategy<node>> st = closed_moves
+			? std::shared_ptr<formula_strategy<node>>(std::make_shared<
+				closed_formula_strategy<node>>(*mode))
+			: std::make_shared<formula_strategy<node>>();
+		describe_strategy<node>(*st, arena, atoms);
+		for (size_t i = 0; i < arena.v.size(); ++i) {
+			st->labels.emplace_back();
+			for (const auto& e : arena.v[i].edges)
+				st->labels.back().push_back(tau::geth(e.label));
+			st->moves.emplace_back();
+			for (const auto& m : b->moves[i])
+				st->moves.back().push_back(tau::geth(m.shown));
+		}
+		describe_layers(*st, arena, *b,
+			[](const auto& m) { return tau::geth(m.shown); });
+		st->won_init = tau::geth(b->sys[arena.init].shown);
+		*strategy = st;
+		have_strategy = true;
 	};
 	if (window) {
 		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
 		std::optional<codes_end> end;
-		if (!keep && !codes_only && !data_game_test_max_nodes
-			&& !data_game_most_work
-			&& !atoms_read_constants && formula_work_shows<node>(*window))
+		// a win of a small table that has no room for its moves
+		std::optional<bool> known;
+		const bool shows = formula_work_shows<node>(*window);
+		const auto closed = !shows && formulas && one_group
+			? closed_decision_type<node>(atoms) : std::nullopt;
+		if (!codes_only && (formulas || !keep) && !data_game_test_max_nodes
+			&& !data_game_most_work && (shows ? !atoms_read_constants
+				: closed && pack_type_decides_closed_quickly<node>(
+					*closed)))
 		{
-			formula_regions<node> regions(arena);
+			formula_regions<node> regions(arena, closed);
 			auto turn = data_game_turns;
 			for (bool more = true; more && turn.nodes < size.nodes; ) {
 				end = on_codes(*window, { turn.nodes, size.memo, false,
 					false, data_game_turn_collections }, true);
 				count_solve(true, turn.nodes);
+				if (keep && wins && *wins && !have_strategy && !constants_won)
+					std::swap(known, wins), end->full = true;
 				// codes given up for another reason give up in any table
 				if (wins || !end->full || !formulas) break;
 				end.reset();
-				more = formulas_turn(regions, turn.work);
+				time_budget_handled budget;
+				if (closed) regions.quick_left = data_game_quick_questions;
+				regions.resume(turn.work);
+				on_formulas(regions, false);
+				if (budget.ran_out()) wins.reset();
+				if (wins) drops.append(std::move(regions.rep));
 				if (wins) break;
+				// Regions that failed for another reason than their work
+				// would fail again: what they say comes from the formula
+				// regions after the codes, which meet the same. Quick
+				// questions get one turn, as another would ask the same.
+				more = regions.over && !closed;
 				turn.nodes *= turn.growth, turn.work *= turn.growth;
 			}
 		}
@@ -8256,6 +8372,7 @@ result<data_game_verdict> solve_data_game_once(
 			end = on_codes(*window, size, !codes_only);
 			count_solve(true, size.nodes);
 		}
+		if (!wins) wins = known;
 		again = end && end->bounded;
 		codes_capped_out = size.memory_capped && end && end->full;
 	}
@@ -8264,8 +8381,6 @@ result<data_game_verdict> solve_data_game_once(
 	// owner decides them whole, the parts of other groups decided apart
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
-	// closed regions decided group by group give no moves
-	const bool one_group = atoms_in_one_closed_group<node>(atoms);
 	for (auto mode : modes) {
 		// a quick game (data_game_work_scope) keeps to its bound here too, and
 		// regions that keep their quantifiers count no work
@@ -8290,91 +8405,12 @@ result<data_game_verdict> solve_data_game_once(
 				break;
 			}
 		}
-		// Regions that keep quantifiers give moves to play only where their
-		// algebra gives models of their questions (closed_regions_give_moves);
-		// elsewhere, for a caller that needs the strategy, only the
-		// environment's win there decides the game, as it decides the
-		// verdict of a caller that asks for no strategy.
-		// Regions that hold constants rigid are won for the values of a
-		// condition, as class codes that read constants are: such a game
-		// has no strategy until the values are chosen.
-		const bool rigid = mode && atoms_read_constants;
-		const bool closed_moves = mode && !rigid && one_group
-			&& closed_regions_give_moves<node>(*mode);
-		if (moves_only && mode && !closed_moves) break;
-		const bool loss_only = mode && !rigid && keep && needs_strategy;
+		if (moves_only && mode && !moves_on(*mode)) break;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
 		if (data_game_most_work) regions.resume(data_game_most_work);
-		if (!moves_only) {
-			data_game_solver solver(regions, arena, false, deadline,
-				!atoms_read_constants);
-			auto w = solver.solve_all();
-			if (w) wins = regions.reached(w->sys[arena.init]);
-			// an initial region that reads no constant is won for every
-			// value or for none
-			if (rigid && w && (regions.won_for || wins)) {
-				tref cond = regions.won_for ? regions.won_for
-					: *wins ? tau::_T() : tau::_F();
-				// the quantifiers of the steps before step 0 are
-				// eliminated where the normalizer can, as on class codes;
-				// those it leaves stand
-				if (!tau::get(cond).equals_T()
-					&& !tau::get(cond).equals_F())
-				{
-					auto n = normalize_non_temp<node>(cond);
-					if (n.has_value() && n.value()) cond = n.value();
-					drops.append(std::move(n).report());
-				}
-				LOG_DEBUG << "Data game on regions that keep their "
-					"quantifiers and hold the constants rigid: won "
-					"exactly for " << LOG_FM(cond);
-				if (constants_condition)
-					*constants_condition = tau::geth(cond);
-			}
-			if (loss_only && !closed_moves && wins && *wins) wins.reset();
-			count_solve(false, 0);
-		}
-		// the build reads the eliminations of the verdict's regions back,
-		// or the closed regions as they are
-		auto b = keep && wins && *wins && (!mode || closed_moves)
-			? build(regions, [&] { return mode
-				? "the moves could not be read on the regions that "
-					"keep their quantifiers"
-				: "the moves could not be read on the formula regions"; })
-			: std::nullopt;
-		// a win on closed regions with no moves to play is no win for a
-		// caller that needs them; a verdict given before stands
-		if (loss_only && closed_moves && !moves_only && wins && *wins && !b)
-			wins.reset();
-		// so a game won there has no strategy, whatever stopped the codes
-		// and the regions before
-		if (keep && mode && !rigid && !closed_moves && wins && *wins)
-			note_missing("the game was won on regions that keep their "
-				"quantifiers, which give no moves to play");
-		if (b) {
-			// closed regions are played online, each move a model of
-			// its closed question
-			std::shared_ptr<formula_strategy<node>> st = closed_moves
-				? std::shared_ptr<formula_strategy<node>>(std::make_shared<
-					closed_formula_strategy<node>>(*mode))
-				: std::make_shared<formula_strategy<node>>();
-			describe_strategy<node>(*st, arena, atoms);
-			for (size_t i = 0; i < arena.v.size(); ++i) {
-				st->labels.emplace_back();
-				for (const auto& e : arena.v[i].edges)
-					st->labels.back().push_back(tau::geth(e.label));
-				st->moves.emplace_back();
-				for (const auto& m : b->moves[i])
-					st->moves.back().push_back(tau::geth(m.shown));
-			}
-			describe_layers(*st, arena, *b,
-				[](const auto& m) { return tau::geth(m.shown); });
-			st->won_init = tau::geth(b->sys[arena.init].shown);
-			*strategy = st;
-			have_strategy = true;
-		}
+		on_formulas(regions, moves_only);
 		drops.append(std::move(regions.rep));
 	}
 	// The game is still open, after the formula regions or with none to
