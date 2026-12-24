@@ -147,6 +147,7 @@ public:
 			rep.append(std::move(step));
 		};
 		auto ran = api<node_t>::run(interp, quit_on_idle_, step_report);
+		prepare_for_print(ran.report());
 		if (!ran.has_value()) ran.print_pending(std::cerr);
 		const bool ok = ran.has_value() && ran.value();
 		rep.append(std::move(ran).report());
@@ -276,18 +277,17 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
 	if (!replay_types(t.types)) return 2;
-	auto ctx = streams_of(t);
+	const auto ctx = streams_of(t);
 	// The text of a value of type tau can name any stream of the
-	// specification: `run` reads it in the session that read the
-	// specification, which gives each its direction, type and members. The
-	// streams the table does not play are neither asked for nor printed.
+	// specification: `run` reads it by the streams of the session that read
+	// the specification, which gives each its direction, type and members.
+	std::optional<io_context<node_t>> named;
 	if (std::ranges::any_of(t.input_streams, [](const stream& in) {
 		return is_tau_type<node_t>(in.type); }))
 	{
 		auto read = api<node_t>::get_spec_as_written(s.spec);
 		if (!read.has_value()) return read.print_pending(std::cerr), 2;
-		for (const auto& [var, type] : definitions<node_t>::instance()
-			.get_io_context()->types) ctx.types.emplace(var, type);
+		named = *definitions<node_t>::instance().get_io_context();
 	}
 	// the carrier the strategy was read with, for the provider and the
 	// interpreter built below
@@ -351,10 +351,26 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 		std::move(start));
 	// the inputs a step reads are told by the atoms the strategy may consult
 	const trefs live = provider->live_probe_atoms();
-	return d.play([&] {
-		return interpreter<node_t>::make_table_interpreter(ctx,
+	return d.play([&]() -> result<interpreter<node_t>> {
+		result<interpreter<node_t>> r;
+		for (const char* w : t.warnings) r.warning(w);
+		TAU_TRY(auto made, interpreter<node_t>::make_table_interpreter(ctx,
 			std::move(provider), t.lookback, t.highest_initial_pos,
-			live, terms.constants);
+			live, terms.constants));
+		// A step reads its values by the streams of the run alone
+		// (run_session_scope), so the run knows all of them. It has opened
+		// its own by now: the others are neither asked for nor printed.
+		if (named) {
+			auto add = [](auto& to, const auto& from) {
+				to.insert(from.begin(), from.end()); };
+			add(made.ctx.types, named->types);
+			add(made.ctx.inputs, named->inputs);
+			add(made.ctx.outputs, named->outputs);
+			add(made.ctx.declared, named->declared);
+			add(made.ctx.adt_streams, named->adt_streams);
+			add(made.ctx.adt_formals, named->adt_formals);
+		}
+		return r.with_value(std::move(made));
 	});
 }
 

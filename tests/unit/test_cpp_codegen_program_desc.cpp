@@ -432,6 +432,21 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "edges[] = {\n\t0, 0,   2, 0, 1,  0,\n};"));
 	}
 
+	// What `run` says before its first step, as strings of C++.
+	TEST_CASE("emit_main writes the warnings the program gives") {
+		program_desc d;
+		d.num_states = 1;
+		d.edges.resize(1);
+		std::ostringstream os;
+		compile_detail::emit_main(d, os, { "write \"1\"", "and {1}" });
+		CHECK(has(os.str(),
+			"warnings[] = {\n\t\"write \\\"1\\\"\",\n\t\"and {1}\",\n};"));
+		CHECK(has(os.str(), "\tt.warnings = warnings;\n"));
+		std::ostringstream none;
+		compile_detail::emit_main(d, none);
+		CHECK_FALSE(has(none.str(), "warnings"));
+	}
+
 	// ── (a) build_program_desc_prop + emit_program ──────────────────────────
 
 	TEST_CASE("build_program_desc_prop: structural shape") {

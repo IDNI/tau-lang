@@ -105,7 +105,15 @@ text could read back as another tree of the same set.
   name a stream the table does not play: one of another direction than its name says
   (`i7:bv[1] := out console.`), one whose constraint normalization dropped, a member of a
   tuple. `{always i7[t] = 0}` is 0 for an input `i7` and not for an output. So a table with
-  an input of type tau reads the specification at its start, and no other table does.
+  an input of type tau reads the specification at its start, and no other table does. A step
+  reads by the streams of its run alone (`run_session_scope`), so the run of the table gets
+  all of them, after it has opened its own.
+- A program says about the specification what `run` says before its first step. The solving
+  program reads the specification and says it; a table has the lines from the generator
+  (`table::warnings`), which reads the specification as `run` does.
+- `run` asks nobody whether to go on before the last fixed step the specification names. The
+  atoms of a machine read the step played and name none, so the generator gives the table
+  that step.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

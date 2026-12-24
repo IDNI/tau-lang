@@ -149,6 +149,14 @@ add_compile_same_test(compile_types-tau_dropped_stream_sometimes
 add_compile_same_test(compile_types-tau_tuple_member_sometimes
 	"type P = {a: bv[8], b: sbf}. o:P := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always o[t].a = 1)) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "{always o[t].b = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
+# and streams no rule names: an input only by its declaration, which no program
+# can keep at 0, and a tuple
+add_compile_same_test(compile_types-tau_declared_input_sometimes
+	"o7:bv[1] := in console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1)) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "{always o7[t] = 0.}~T" EXPECT "o2[0] := 1~o2[1] := 0" KIND TABLE)
+add_compile_same_test(compile_types-tau_declared_tuple_sometimes
+	"type P = {a: bv[8], b: sbf}. q:P := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1)) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "{always q[t].b = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
 
 # the input this is the specification, which a table does not have. A program
 # that never makes o3 1 does not meet it, so it is not 1.
@@ -262,6 +270,15 @@ add_compile_same_test(compile_types-malformed_row_sometimes
 	"i1:bv[1] := in file(\"data.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
 	DATA "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
 	ERROR "failed to parse the input value")
+# What run says about the specification a table says as well, in the same order.
+add_compile_same_test(compile_types-warnings_sometimes
+	"(always ([t < 0] -> o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[8] = 1)."
+	KIND TABLE SAYS "this time constraint never holds")
+# Nobody is asked whether to go on before the last fixed step of the
+# specification, here step 3; the value at step 1 is the only one.
+add_compile_same_test(compile_types-fixed_steps_sometimes
+	"(sometimes o1[t]:bv[1] = 1) && o2[3]:bv[1] = i1[1]:bv[1]."
+	INPUT "1" EXPECT "o2[3] := 1" KIND TABLE)
 # An input that ends within a step.
 add_compile_same_test(compile_types-input_ends_within_a_step
 	"(always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."

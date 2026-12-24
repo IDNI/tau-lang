@@ -493,7 +493,8 @@ tau compile spec.tau -o sim
 ./sim
 ```
 
-The program prints its errors and warnings on stderr. Unlike `tau`, it prints
+The program prints its errors and warnings on stderr, those of `run` about the
+specification among them, each time it starts. Unlike `tau`, it prints
 its benchmarks (the timed report of the run) only with `-b` / `--benchmarks`.
 It takes the `-h`, `-v`, `-l`, `-S` and `-q` options of `tau`, `--print-spec`,
 which prints the Tau specification it was compiled from, and every core and

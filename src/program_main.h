@@ -140,6 +140,9 @@ struct table {
 	int lookback = 0, highest_initial_pos = 0;
 	/// a strategy of the data game, whose atoms are read at the step played
 	bool from_start = false;
+	/// what `run` says about the specification before its first step: a table
+	/// is not read from it, so the program has the words of the generator
+	list<const char*> warnings;
 };
 
 /// @brief Plays @p t as `run` plays its strategy and ends the process with the

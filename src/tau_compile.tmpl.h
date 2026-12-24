@@ -476,8 +476,11 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 	f << "\treturn s;\n}\n\n";
 }
 
-// Writes to f the program of a strategy: the data program::run_table plays.
-inline void emit_main(const program_desc& d, std::ostream& f) {
+// Writes to f the program of a strategy: the data program::run_table plays,
+// with the @p warnings it gives before its first step.
+inline void emit_main(const program_desc& d, std::ostream& f,
+	const std::vector<std::string>& warnings = {})
+{
 	emit_main_head(d, f);
 	auto number = [](auto n) { return std::to_string(n); };
 	auto file = [](const std::string& name) {
@@ -589,6 +592,10 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 	}
 	emit_array(f, "program::tuple_stream", "tuple_streams", tuples);
 
+	std::vector<std::string> said;
+	for (const auto& w : warnings) said.push_back(quoted(w));
+	emit_array(f, "char* const", "warnings", said);
+
 	f << "\nint main(int argc, char** argv) {\n"
 		"\tprogram::table t;\n"
 		"\tt.terms = terms;\n"
@@ -603,6 +610,7 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 	set("inputs", inputs), set("step_guards", step_guards);
 	set("flag_outputs", flags), set("input_streams", input_streams);
 	set("output_streams", output_streams), set("tuple_streams", tuples);
+	set("warnings", said);
 	f << "\tt.lookback = " << d.lookback << ";\n"
 		"\tt.highest_initial_pos = " << d.highest_initial_pos << ";\n";
 	if (d.data_game) f << "\tt.from_start = true;\n";
@@ -615,6 +623,19 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 	emit_main_head(d, f);
 	f << "int main(int argc, char** argv) {\n"
 		"\treturn program::run_spec(argc, argv, spec());\n}\n";
+}
+
+// Adds to @p said the lines a print of the warnings of @p rep writes, from its
+// node @p from on, each line once.
+inline void add_warnings(std::vector<std::string>& said, const report& rep,
+	size_t from = 0)
+{
+	for (size_t i = from; i < rep.nodes().size(); ++i)
+		if (const auto& n = rep.nodes()[i];
+			!n.printed && diag::is_warning(n.tag))
+				if (std::string line = rep.format_message(i);
+					std::ranges::find(said, line) == said.end())
+						said.push_back(std::move(line));
 }
 
 // The bit machine of spec_src (bit_machine_of) a table program plays, or an
@@ -1072,24 +1093,36 @@ result<codegen_result> gen_spec(
 	using tau_api = api<Node>;
 	// the early-time rule (early_time.h), while its warnings are
 	// switched on: a read the rule makes false
+	std::string early;
 	if (early_time_warnings_on()) {
 		tau_spec<Node> checked;
 		if (checked.parse(spec_src) && checked.get().has_value())
-			if (auto w = early_time_warning<Node>(checked.as_written());
-				!w.empty()) r.warning(w);
+			early = early_time_warning<Node>(checked.as_written());
+		if (!early.empty()) r.warning(early);
 	}
+	// What `run` says before its first step, in its order (get_interpreter).
+	// A program with a table does not read the spec, and says it from here.
+	std::vector<std::string> warnings;
+	const size_t first_warning = r.report().nodes().size();
 	const typed_text_scope typed(spec_src, &is_declared_stream<Node>);
-	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
+	auto read = tau_api::get_spec_as_written(spec_src);
+	if (!read.has_value()) {
+		r.merge(std::move(read));
+		return r;
+	}
+	tref spec_tree = read.value();
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
 	// A main part of type tau is the set of programs it denotes: the
 	// program plays its compiled specification, as `run` plays it
 	// (make_interpreter, verdict_machine), its hidden streams solved and
 	// never printed, its universe inputs fed by the program itself.
-	// the warnings `run` gives about the spec as written (get_interpreter)
+	// the warnings `run` gives about the spec as written (get_interpreter),
+	// and after them those of the reading
 	warn_dead_time_constraints<Node>(spec_tree, r);
 	warn_next_operator_names<Node>(spec_tree, r);
 	warn_implicit_always<Node>(spec_tree, r);
+	r.append(std::move(read).report());
 	// As written, as `run` checks it (get_interpreter): a free variable,
 	// and a stream that bears a name Tau keeps for its own streams.
 	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
@@ -1121,6 +1154,7 @@ result<codegen_result> gen_spec(
 	TAU_TRY(bool has_free, has_free_vars<Node>(fm));
 	if (has_free) return r.with_error(code::invalid_argument,
 		"the specification contains free variables");
+	compile_detail::add_warnings(warnings, r.report(), first_warning);
 
 	// 2. Follow what `run` executes: make_interpreter chooses it, so a
 	// program and a run of the spec make the same moves. When the run
@@ -1162,6 +1196,7 @@ result<codegen_result> gen_spec(
 				*definitions<Node>::instance().get_io_context()));
 		if (run_r.has_value()) {
 			const auto& run = run_r.value();
+			compile_detail::add_warnings(warnings, run_r.report());
 			for (const auto& [var, _] : run.outputs)
 				if (!interpreter<Node>::is_excluded_output(var))
 					run_outputs.emplace_back(get_var_name<Node>(var),
@@ -1349,6 +1384,12 @@ result<codegen_result> gen_spec(
 		const auto& ctx = *definitions<Node>::instance().get_io_context();
 		complete(d.output_streams, run_outputs, ctx.outputs);
 		complete(d.input_streams, run_inputs, ctx.inputs);
+		// `run` asks nobody whether to go on before the last fixed step the
+		// spec names (compute_lookback_and_initial). A machine names none:
+		// its atoms read the step played.
+		d.highest_initial_pos = std::max(d.highest_initial_pos,
+			static_cast<int>(get_max_initial<Node>(tree<Node>::get(fm)
+				.select_top(is_child<Node, tree<Node>::io_var>))));
 	}
 
 	// Every flag output field must key its stream on a single variable --
@@ -1377,8 +1418,9 @@ result<codegen_result> gen_spec(
 		std::ofstream f(bdir / "main.cpp");
 		if (!f) return r.with_error(code::io_error,
 			verb + ": cannot write main.cpp in " + bdir.string());
+		if (!early.empty()) warnings.push_back(early);
 		if (solves_each_step) compile_detail::emit_solving_main(d, f);
-		else compile_detail::emit_main(d, f);
+		else compile_detail::emit_main(d, f, warnings);
 		f.close();
 		if (!f) return r.with_error(code::io_error,
 			verb + ": cannot write main.cpp in " + bdir.string());
