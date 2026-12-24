@@ -195,6 +195,50 @@ float_printer_misses_the_shorter_decimal_above_a_power_of_two
 	right text 0[.]01563
 	> n {0.015625}:f16
 
+# Around a power of two the decimals that read back as it reach half as far down
+# as up. So the nearest decimal of some length can miss it while the first one
+# above has the same length and reads back. The digits below are those of
+# shortest_decimal in tests/numeric_oracle/float_oracle.py.
+float_printer_misses_the_shorter_decimal_of_f32_2_to_the_minus_96
+	open
+	right text [{] 1[.]2621775e-29 [}]:f32
+	> n {#x0f800000}:f32
+
+float_printer_misses_the_shorter_decimal_of_f32_2_to_the_87
+	open
+	right text [{] 1[.]5474251e26 [}]:f32
+	> n {#x6b000000}:f32
+
+float_printer_misses_the_shorter_decimal_of_f32_2_to_the_90
+	open
+	right text [{] 1[.]2379401e27 [}]:f32
+	> n {#x6c800000}:f32
+
+float_printer_misses_the_shorter_decimal_of_f64_2_to_the_minus_24
+	open
+	right text [{] 5[.]960464477539063e-8 [}]:f64
+	> n {#x3e70000000000000}:f64
+
+float_printer_misses_the_shorter_decimal_of_f64_2_to_the_minus_44
+	open
+	right text [{] 5[.]684341886080802e-14 [}]:f64
+	> n {#x3d30000000000000}:f64
+
+float_printer_misses_the_shorter_decimal_of_f64_2_to_the_122
+	open
+	right text [{] 5[.]316911983139664e36 [}]:f64
+	> n {#x4790000000000000}:f64
+
+float_printer_misses_the_shorter_decimal_of_f64_2_to_the_minus_140
+	open
+	right text [{] 7[.]174648137343064e-43 [}]:f64
+	> n {#x3730000000000000}:f64
+
+# Those decimals read as the powers of two.
+shorter_decimal_of_a_power_of_two_reads_back
+	right T
+	> sat {0.01563}:f16 = {#x2400} && {1.2621775e-29}:f32 = {#x0f800000} && {1.5474251e26}:f32 = {#x6b000000} && {1.2379401e27}:f32 = {#x6c800000} && {5.960464477539063e-8}:f64 = {#x3e70000000000000} && {5.684341886080802e-14}:f64 = {#x3d30000000000000} && {5.316911983139664e36}:f64 = {#x4790000000000000} && {7.174648137343064e-43}:f64 = {#x3730000000000000}
+
 # Widening applies to bv. The signed sum 7 + 1 still wraps to -8.
 widening_changes_signed_equality
 	open

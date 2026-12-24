@@ -124,7 +124,13 @@ def closed(f, mode, prefix, g):
 
 def shortest_decimal(f, x):
     """The shortest decimal that rounds (to nearest, ties to even) to the pattern x, as it is printed; None
-    for a NaN other than the canonical one, which prints as its bits."""
+    for a NaN other than the canonical one, which prints as its bits.
+
+    The decimals that round to x are an interval around its value v. So if one of k digits is among them, the
+    one next to v on its side is too: the last below v and the first above it are all there is to try. Both are
+    needed: at a power of two the interval reaches half as far down as up, so the nearer of the two can lie
+    outside and the other one inside. Where both round to x the nearer one is printed, and of two at the same
+    distance the one with the even last digit."""
     if f.is_nan(x):
         return 'nan' if x == f.qnan else None
     if f.is_inf(x):
@@ -133,9 +139,11 @@ def shortest_decimal(f, x):
         return '-0.0' if f.sign(x) else '0.0'
     v = f.value(x)
     for k in range(1, 60):
-        d = decimal.Context(prec=k, rounding=decimal.ROUND_HALF_EVEN).divide(
+        nearest, below, above = (decimal.Context(prec=k, rounding=way).divide(
             decimal.Decimal(v.numerator), decimal.Decimal(v.denominator))
-        if f.round(Fraction(d), RNE) == x:
+            for way in (decimal.ROUND_HALF_EVEN, decimal.ROUND_FLOOR, decimal.ROUND_CEILING))
+        d = next((d for d in (nearest, below, above) if f.round(Fraction(d), RNE) == x), None)
+        if d is not None:
             sign, ds, ten = d.as_tuple()            # normalize() would round to 28 digits
             while len(ds) > 1 and ds[-1] == 0:
                 ds, ten = ds[:-1], ten + 1
