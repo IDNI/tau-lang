@@ -49,9 +49,14 @@
  *                     it is for functions of one type, (f)(g). With a space,
  *                     `f (0)` is refused.
  *
- * In `solve ex f phi` the functions bound at the front are what is asked for:
- * they stay free, a mark beside phi names each (asked_prefix), and solve prints
- * one value for each.
+ * In `solve phi` a name that phi applies and nothing binds is a FREE FUNCTION,
+ * one of the unknowns, as a free variable that is not applied is a free element.
+ * So is a free name written with a type of functions, `f:bf[1]<sbf>(0)`, or
+ * compared with a function. It has the types and the arity that `ex f` in front
+ * would give it, a mark beside phi names it (asked_prefix), and solve prints a
+ * value for it. What `ex` or `all` binds is no unknown, function or element. A
+ * name that has a definition is called and never solved for, whatever number of
+ * arguments the definition takes: `f(x)` has one meaning in a session.
  *
  *   f:sbf             applied to k arguments, the letters x1 .. xk of f are
  *                     replaced by them; any other letter stays in the value
@@ -123,14 +128,21 @@ template <NodeType node>
 trefs free_functions(tref n);
 
 /// The error for a function @p v whose algebra neither the formula nor an
-/// annotation says.
+/// annotation says; @p n holds its applications, which say how many arguments
+/// the example in the message has.
 template <NodeType node>
-std::string unknown_algebra(tref v);
+std::string unknown_algebra(tref v, tref n);
 
 /// The error for an application in @p n of a function over a type that is no
 /// Boolean algebra, or "" when there is none.
 template <NodeType node>
 std::string no_boolean_algebra(tref n);
+
+/// The error for a function in @p n, whose types are inferred: one that nothing
+/// binds and whose algebra is still open (unknown_algebra), or one over a type
+/// that is no Boolean algebra. "" when there is none.
+template <NodeType node>
+std::string function_error(tref n);
 
 /// An application of the variable @p v in @p n, or nullptr.
 template <NodeType node>
@@ -164,9 +176,11 @@ tref plain_products(tref n);
 
 /// The pass described above; @p n comes back as it is when it uses no
 /// function. An error names the function and what is wrong with its use. With
-/// @p asked, @p n is an argument of solve.
+/// @p asked, @p n is an argument of solve; @p heads are the heads of the
+/// definitions that are known, whose names are no free functions.
 template <NodeType node>
-result<tref> link_functions(tref n, bool asked = false);
+result<tref> link_functions(tref n, bool asked = false,
+	const std::vector<htref>* heads = nullptr);
 
 } // namespace idni::tau_lang::second_order
 

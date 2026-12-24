@@ -2,8 +2,8 @@
 # Checks a value that `solve` prints for a function by substituting it back.
 #
 # Usage: check_witness.sh <tau command> <formula> <body> <functions>
-#   <formula>    ex f:T ... body, given to `solve`
-#   <body>       the formula after its leading function binders
+#   <formula>    given to `solve`: the body, with the types of its functions
+#   <body>       the formula alone, in which the functions are free
 #   <functions>  "name:arity:type ...", e.g. "f:1:bv[2] g:2:bv[2]"
 #
 # Runs `solve <formula>`, reads the line `name := value` of each function,

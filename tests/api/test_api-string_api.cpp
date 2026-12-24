@@ -295,6 +295,87 @@ TEST_SUITE("Tau API - string") {
 	}
 
 
+	// The free functions are asked for, as under the solve command; each is given
+	// with its arguments x1, x2, ... and its value in them. The names are used
+	// nowhere else: one with a definition, also from another test, is called and
+	// not solved for. A type before the arguments needs a name of one letter
+	// and digits.
+	TEST_CASE_FIXTURE(api_fixture, "solve gives functions") {
+		using solution = std::map<std::string, std::string>;
+		auto f = tau_api::solve("all x:sbf sv_f(x) = x'");
+		REQUIRE(f.has_value());
+		CHECK(f.value() == solution{ { "sv_f(x1)", "x1'" } });
+
+		auto h = tau_api::solve("all g:bf[1]<sbf> "
+			"h7:bf[1]<bf[1]<sbf>>(g) = g'");
+		REQUIRE(h.has_value());
+		CHECK(h.value() == solution{ { "h7(x1, x2)", "x1'" } });
+
+		CHECK(tau_api::solve("f7:bf[1]<sbf>(0) = 1 && f7(1) = 0")
+			.has_value());
+		CHECK(!tau_api::solve("f7:bf[1]<sbf>(0) = 1 && (all x f7(x) = 0)")
+			.has_value());
+	}
+	TEST_CASE_FIXTURE(api_fixture, "solve gives functions beside elements") {
+		using solution = std::map<std::string, std::string>;
+		auto both = tau_api::solve("(all x:sbf sv_f(x) = x') && y = sv_f(0)");
+		REQUIRE(both.has_value());
+		CHECK(both.value().size() == 2);
+		CHECK(both.value().contains("y"));
+		CHECK(both.value().at("sv_f(x1)") == "x1'");
+		// what a quantifier binds is no unknown
+		auto bound = tau_api::solve(
+			"ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))");
+		REQUIRE(bound.has_value());
+		CHECK(bound.value().size() == 1);
+		CHECK(bound.value().contains("y"));
+		auto none = tau_api::solve("ex f:bf[1]<sbf> f(0) = 1");
+		REQUIRE(none.has_value());
+		CHECK(none.value() == solution{});
+	}
+	// no default algebra: the error says what to write
+	TEST_CASE_FIXTURE(api_fixture, "solve refuses a function of no known algebra") {
+		auto f = tau_api::solve("sv_f(0) = 1");
+		REQUIRE(!f.has_value());
+		std::ostringstream os;
+		f.report().print(os);
+		CHECK(os.str().find("the algebra of the function sv_f is not known")
+			!= std::string::npos);
+	}
+	// a definition is called, and what it calls without a definition is free
+	TEST_CASE_FIXTURE(api_fixture, "solve gives functions beside definitions") {
+		using solution = std::map<std::string, std::string>;
+		REQUIRE(tau_api::get_function_def("sv_dh(x:sbf) := x'").has_value());
+		REQUIRE(tau_api::get_predicate_def("sv_dq(x:sbf) := sv_f(x) = x'")
+			.has_value());
+		auto f = tau_api::solve("all x:sbf sv_f(x) = sv_dh(x)");
+		REQUIRE(f.has_value());
+		CHECK(f.value() == solution{ { "sv_f(x1)", "x1'" } });
+		CHECK(!tau_api::solve("sv_dh(0) = 0").has_value());
+		auto q = tau_api::solve("all x:sbf sv_dq(x)");
+		REQUIRE(q.has_value());
+		CHECK(q.value() == solution{ { "sv_f(x1)", "x1'" } });
+	}
+	// a formula read for no solve still has the function as a call
+	TEST_CASE_FIXTURE(api_fixture, "solve gives functions of a formula read before") {
+		auto fm = tau_api::get_formula("all x:sbf sv_f(x) = x'");
+		REQUIRE(fm.has_value());
+		auto f = tau_api::solve(fm.value());
+		REQUIRE(f.has_value());
+		REQUIRE(f.value().size() == 1);
+		CHECK(tau_api::to_str(f.value().begin()->first).find("sv_f(x1)") == 0);
+		// the default type of a capture beside it is none of the function
+		auto open = tau_api::get_formula("sv_f(0) = $a");
+		REQUIRE(open.has_value());
+		CHECK(!tau_api::solve(open.value()).has_value());
+		// but sat refuses it, and names both ways out
+		auto s = tau_api::sat("sv_f(0) = 1:sbf");
+		REQUIRE(!s.has_value());
+		std::ostringstream os;
+		s.report().print(os);
+		CHECK(os.str().find("with ex sv_f or all sv_f under charvar off")
+			!= std::string::npos);
+	}
 	// api<node>::solve(const string&) rendered every solved
 	// value with the generic bf-constant spelling ("0"/"1"), unlike the
 	// REPL's solve/lgrs commands (print_solver_cmd_solution ->
@@ -302,22 +383,6 @@ TEST_SUITE("Tau API - string") {
 	// (tau's is "F"/"T"). Pin the actual formatted text here so a
 	// regression to "0"/"1" fails loudly -- the malformed-input tests
 	// above never exercised this positive case.
-	// The functions `ex` binds at the front are asked for, as under the solve
-	// command; each is given with its arguments x1, x2, ... and its value in them
-	TEST_CASE_FIXTURE(api_fixture, "solve gives functions") {
-		using solution = std::map<std::string, std::string>;
-		auto f = tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)");
-		REQUIRE(f.has_value());
-		CHECK(f.value() == solution{ { "f(x1)", "x1'" } });
-
-		auto h = tau_api::solve("ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> "
-			"h(g) = g'");
-		REQUIRE(h.has_value());
-		CHECK(h.value() == solution{ { "h(x1, x2)", "x1'" } });
-
-		CHECK(!tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))")
-			.has_value());
-	}
 	TEST_CASE_FIXTURE(api_fixture, "solve/lgrs render the declared type's own literal") {
 		auto zero = tau_api::solve("x = 0", solver_mode::general);
 		REQUIRE(zero.has_value());

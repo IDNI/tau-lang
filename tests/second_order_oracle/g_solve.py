@@ -1,7 +1,8 @@
-"""(h) `solve` with function variables.  For a satisfiable sentence the test
-substitutes the printed functions back (check_witness.sh) and asks Tau
-whether the formula then holds; the form of the printed value is not
-compared.  For an unsatisfiable one, `solve` must say there is no solution."""
+"""(h) `solve` with free functions, those of the front block of a sentence
+here.  For a satisfiable sentence the test substitutes the printed functions
+back (check_witness.sh) and asks Tau whether the formula then holds; the form
+of the printed value is not compared.  For an unsatisfiable one, `solve` must
+say there is no solution."""
 
 import g_cegar
 import tauparse as P

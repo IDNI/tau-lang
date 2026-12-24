@@ -423,6 +423,8 @@ private:
 	void lgrs_cmd(const tt& n);
 	/// @brief The argument of the `solve` or `lgrs` command @p n: its last
 	/// child, after the options.
+	/// For `solve` with its free functions read as such, also those of a history
+	/// entry and of the definitions it calls (read_free_functions).
 	/// @param as_written The argument as written (get_spec_as_written), not
 	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.

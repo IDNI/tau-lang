@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <limits>
+#include <set>
 
 #include "so_link_terms.h"
 
@@ -90,19 +92,30 @@ tref application_of(tref n, tref v) {
 	});
 }
 
+namespace detail {
+
+/// An application in @p n of a function with the name of the variable @p v, or
+/// nullptr: before the types are inferred only the binder has its annotation.
 template <NodeType node>
-std::string function_type(tref v, tref body) {
+tref application_by_name(tref n, tref v) {
 	using tau = tree<node>;
 	auto name = [](tref x) {
 		const auto& t = tau::get(x);
 		return t.has_child() ? t.first() : nullptr;
 	};
-	// before the types are inferred only the binder has its annotation
-	tref a = tau::get(body).find_top([&](tref x) {
+	return tau::get(n).find_top([&](tref x) {
 		if (!is_application<node>(x)) return false;
 		tref f = applied_variable<node>(x);
 		return f && name(f) && tau::subtree_equals(name(f), name(v));
 	});
+}
+
+} // namespace detail
+
+template <NodeType node>
+std::string function_type(tref v, tref body) {
+	using tau = tree<node>;
+	tref a = detail::application_by_name<node>(body, v);
 	if (!a) return "";
 	const std::string& kind = tau::get(a)[0].get_string();
 	if (kind == apply_letters) return "sbf";
@@ -149,13 +162,22 @@ trefs free_functions(tref n) {
 }
 
 template <NodeType node>
-std::string unknown_algebra(tref v) {
+std::string unknown_algebra(tref v, tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(v);
 	const std::string f = t.has_child() && t[0].is(tau::var_name)
 		? t[0].get_string() : t.to_str();
-	return "the algebra of the function " + f + " is not known: write it, as in "
-		+ f + ":bf[1]<sbf>";
+	tref a = n ? detail::application_by_name<node>(n, v) : nullptr;
+	const size_t k = a ? call_arguments<node>(a).size() - 1 : 1;
+	// the type after the call can be written for any number of arguments, and
+	// where no quantifier binds f
+	std::string xs = "x1";
+	for (size_t i = 2; i <= k && k <= 3; ++i) xs += ", x" + std::to_string(i);
+	if (k > 3) xs += ", .., x" + std::to_string(k);
+	return "the algebra of the function " + f + " is not known: write it after "
+		"an application, as in " + f + "(" + xs + "):sbf, or where ex or all "
+		"binds " + f + ", as in ex " + f + ":bf[" + std::to_string(k)
+		+ "]<sbf>";
 }
 
 template <NodeType node>
@@ -193,8 +215,19 @@ std::string no_boolean_algebra(tref n) {
 		name = ba_types<node>::name_or_invalid(type);
 		return true;
 	});
-	return name.empty() ? name : "ex and all over functions need a Boolean "
-		"algebra: " + name + " is none";
+	return name.empty() ? name : "solve, ex and all over functions need a "
+		"Boolean algebra: " + name + " is none";
+}
+
+template <NodeType node>
+std::string function_error(tref n) {
+	using tau = tree<node>;
+	if (tref call = tau::get(n).find_top([](tref x) {
+		if (!is_application<node>(x)) return false;
+		tref f = applied_variable<node>(x);
+		return f && tau::get(f).get_ba_type() == untyped_type_id<node>(); }))
+			return unknown_algebra<node>(applied_variable<node>(call), n);
+	return no_boolean_algebra<node>(n);
 }
 
 namespace detail {
@@ -217,7 +250,8 @@ struct linker {
 		bool annotated = false;// an element with a type of its own
 		tref type = nullptr;   // the type written where it is bound
 		tref base = nullptr;   // of a function: its algebra, when written
-		tref typed = nullptr;  // the type of a function solve is asked for
+		bool asked = false;    // free in the argument of solve
+		tref typed = nullptr;  // its type on each application, when it is known
 	};
 	std::vector<entry> scope;
 	// what the atoms say about names bound without a type: binder -> dims
@@ -227,6 +261,20 @@ struct linker {
 	bool changed = false;
 	std::optional<std::string> error;
 	size_t binders = 0, tuples = 0;
+
+	/// A free name that an argument of solve uses as a function.
+	struct asked_name {
+		std::string name;
+		size_t binder = 0;   // counts down, apart from those of the quantifiers
+		tref type = nullptr; // the type written on a use of it
+	};
+	// one list for each argument of solve in the text. What an atom says of a
+	// name is known in the next reading only, so they are kept (link_functions)
+	std::vector<std::vector<asked_name>> asked_names;
+	size_t arguments = 0, next_asked = std::numeric_limits<size_t>::max();
+	std::vector<asked_name>* asks = nullptr; // in an argument of solve
+	tref option = nullptr;                   // the type that its option names
+	std::set<std::string> defined; // the names that have a definition here
 
 	void fail(const std::string& what) { if (!error) error = what; }
 
@@ -340,7 +388,11 @@ struct linker {
 			if (same) says_algebra();
 		} else same = !e.fn || (e.letters
 			&& tau::get(type).get_string() == "sbf");
-		if (!same) fail(e.name + " is bound " + (e.type ? "with the type "
+		if (!same && e.asked) fail(e.name + " is written with the type "
+			+ type_text(type) + ", but " + (e.type ? "also with the type "
+				+ type_text(e.type) : "is a function of type "
+				+ shape(e.dims)));
+		else if (!same) fail(e.name + " is bound " + (e.type ? "with the type "
 				+ type_text(e.type) : e.fn ? "as a function of type "
 				+ shape(e.dims) : "without a type")
 			+ ", but is written with the type " + type_text(type)
@@ -427,7 +479,8 @@ struct linker {
 		e.fn = true;
 		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;
-		if (tau::get(body).find_top(is_temporal_quantifier<node>))
+		// solve refuses a temporal operator itself, with functions or without
+		if (!e.asked && tau::get(body).find_top(is_temporal_quantifier<node>))
 			fail("the quantifier over the function " + e.name + " holds a "
 				"temporal operator: one function for all time steps is not "
 				"supported yet. A function chosen at each step is written "
@@ -663,8 +716,8 @@ struct linker {
 		if (!e || e->fn) return;
 		fail(e->name + " is an element here" + (e->type ? " of type "
 			+ type_text(e->type) : "") + ", but it is applied to arguments: a "
-			"function is bound by ex or all, with a type as in "
-			+ e->name + ":bf[1]<sbf>");
+			"function " + (e->asked ? "has" : "is bound by ex or all, with")
+			+ " a type as in " + e->name + ":bf[1]<sbf>");
 	}
 	/// The arguments of a function over sbf[n] are elements of it, which are
 	/// functions with the values 0 and 1 at the arguments 0 and 1.
@@ -741,11 +794,13 @@ struct linker {
 		const entry* e = name.empty() ? nullptr : lookup(name);
 		if (tref type = annotation(v); e && type) check_use(*e, type);
 		else if (type && is_function_type(type)) {
-			fail(text(v) + " has a type of functions, " + type_text(type)
+			if (asks && !name.empty()) fail(has_definition(name));
+			else fail(text(v) + " has a type of functions, " + type_text(type)
 				+ (name.empty() ? ", which is for the variables of ex and all"
 					: ", but no ex or all binds it: write ex " + name + ":"
 						+ type_text(type) + " or all " + name + ":"
-						+ type_text(type) + " in front"));
+						+ type_text(type) + " in front; only solve takes a "
+						"free function"));
 			return t;
 		}
 		if (e && e->letters && d.empty()) {
@@ -783,6 +838,11 @@ struct linker {
 			return t;
 		}
 		if (e) { if (found.try_emplace(e->binder, d).second) changed = true; }
+		else if (asks && defined.contains(name)) fail(has_definition(name));
+		else if (asks) {
+			if (found.try_emplace(ask(name, nullptr).binder, d).second)
+				changed = true;
+		}
 		else if (found_free.try_emplace(name, d).second) changed = true;
 		return t;
 	}
@@ -842,7 +902,35 @@ struct linker {
 			scope.pop_back();
 			return rebuilt(n, { v, body });
 		}
-		if (t.is(tau::application)) return n; // linked before: a history entry
+		if (t.is(tau::application)) {
+			// linked before, as in a history entry. A call in its arguments may
+			// still be one of a free function, now that solve asks
+			if (!asks) return n;
+			trefs ch;
+			for (tref c : t.children()) {
+				if (!tau::get(c).is(tau::ref_args)) { ch.push_back(c); continue; }
+				trefs args;
+				for (tref a : tau::get(c).children())
+					args.push_back(args.empty() ? a : rec(a)); // the function
+				ch.push_back(rebuilt(c, args));
+			}
+			return rebuilt(n, ch);
+		}
+		if (t.is(tau::cli)) {
+			// the commands of a line run in turn: solve knows the definitions
+			// that stand before it
+			trefs ch;
+			for (tref c : t.children()) {
+				ch.push_back(rec(c));
+				const auto& command = tau::get(c);
+				if (command.find_top(is<node, tau::reset_cmd>)) defined.clear();
+				else if (tref d = command.find_top(is<node, tau::def_rr_cmd>); d)
+					if (tref rel = tau::get(d).find_top(
+						is<node, tau::rec_relation>); rel)
+							define(tau::get(rel).first());
+			}
+			return rebuilt(n, ch);
+		}
 		if (t.is(tau::rec_relation)) {
 			// a parameter is an element
 			const size_t outside = scope.size();
@@ -862,10 +950,13 @@ struct linker {
 			return rebuilt(n, ch);
 		}
 		if (t.is(tau::solve_cmd)) {
-			const size_t outside = scope.size();
+			tref options = t.find_top(is<node, tau::solve_options>);
+			option = options ? tau::get(options).find_top(is<node, tau::type>)
+				: nullptr;
 			trefs ch;
-			for (tref c : t.children()) ch.push_back(asked(c));
-			scope.resize(outside);
+			for (tref c : t.children())
+				ch.push_back(tau::get(c).is(tau::wff) ? asked(c) : rec(c));
+			option = nullptr;
 			return rebuilt(n, ch);
 		}
 		// `type F = bf[1]<sbf>` names a type of functions
@@ -880,28 +971,120 @@ struct linker {
 		return rebuilt(n, ch);
 	}
 
-	/// The argument of solve: the functions `ex` binds at its front are what
-	/// is asked for, so they stay free, under the names written.
-	tref asked(tref n) {
-		const size_t outside = scope.size();
-		while (is_child<node>(n, tau::wff_ex)) {
-			const auto& q = tau::get(n)[0];
-			entry e;
-			e.name = name_of(q.first());
-			if (e.name.empty()) break;
-			e.binder = ++binders;
-			tref v = enter(q.first(), q.second(), e);
-			if (!e.fn) { --binders; break; }
-			for (tref c : tau::get(v).children())
-				if (tau::get(c).is(tau::typed)) e.typed = c;
-			scope.push_back(std::move(e));
-			n = q.second();
+	/// The definition with the head @p head is known from here on.
+	void define(tref head) {
+		tref ref = tau::get(head).find_top(is<node, tau::ref>);
+		if (ref && tau::get(ref).child_is(tau::sym))
+			defined.insert(tau::get(ref)[0].get_string());
+	}
+	static std::string has_definition(const std::string& name) {
+		return name + " has a definition, so it is called, as in " + name
+			+ "(0), and not solved for: give the function to solve for another "
+			"name";
+	}
+	/// The free function @p name of the argument of solve; @p type is a type
+	/// written on a use of it, or nullptr. The first one counts, and the others
+	/// are compared with it (check_use).
+	asked_name& ask(const std::string& name, tref type) {
+		for (asked_name& a : *asks) if (a.name == name) {
+			if (!a.type) a.type = type;
+			return a;
 		}
+		asks->push_back({ name, next_asked--, type });
+		return asks->back();
+	}
+	/// Asks for the names that @p n applies, or writes with a type of functions,
+	/// and that no quantifier of n binds.
+	void ask_free(tref n) {
+		std::vector<std::string> bound;
+		// the first type on a free variable: `f:sbf = a && f(0) = 1` applies
+		// the element f
+		std::map<std::string, tref> written;
+		std::function<void(tref)> read = [&](tref x) {
+			const auto& t = tau::get(x);
+			auto is_free = [&](const std::string& name) {
+				return !name.empty() && !defined.contains(name)
+					&& std::ranges::find(bound, name) == bound.end(); };
+			if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fex)
+				|| t.is(tau::bf_fall))
+			{
+				bound.push_back(name_of(t.first()));
+				read(t.second());
+				bound.pop_back();
+				return;
+			}
+			if (t.is(tau::variable)) {
+				tref type = annotation(x);
+				if (const std::string name = name_of(x); type && is_free(name)) {
+					written.try_emplace(name, type);
+					if (is_function_type(type)) ask(name, type);
+				}
+				return;
+			}
+			if (t.is(tau::bf_ref) && is_plain_call(t.first())) {
+				const std::string& name = tau::get(t.first())[0].get_string();
+				if (name[0] != '@' && is_free(name)) ask(name, nullptr);
+			}
+			for (tref c : t.children()) read(c);
+		};
+		read(n);
+		for (asked_name& a : *asks) if (!a.type)
+			if (auto it = written.find(a.name); it != written.end())
+				a.type = it->second;
+	}
+	/// The free function @p a of the argument @p n of solve in the scope of n.
+	entry asked_entry(const asked_name& a, tref n) {
+		entry e;
+		e.name = a.name;
+		e.binder = a.binder;
+		e.asked = true;
+		// n can apply it already, when this call comes from a definition
+		if (tref before = tau::get(n).find_top([&a](tref x) {
+			if (!is_application<node>(x)) return false;
+			tref f = applied_variable<node>(x);
+			return f && name_of(f) == a.name; }))
+		{
+			std::optional<size_t> k;
+			calls(n, a.name, k);
+			const size_t dims = call_arguments<node>(before).size() - 1;
+			if (k && *k != dims) fail(a.name + " is applied to "
+				+ std::to_string(dims) + " and to " + std::to_string(*k)
+				+ " arguments");
+			e.fn = true;
+			e.dims = { dims };
+			e.apply = tau::get(before)[0].get_string();
+			if (e.apply.starts_with(asked_prefix))
+				e.apply.erase(0, std::string(asked_prefix).size());
+			e.letters = e.apply == apply_letters;
+			e.bits = e.apply == apply_sbf;
+			const size_t type = tau::get(applied_variable<node>(before))
+				.get_ba_type();
+			if (type && type != untyped_type_id<node>())
+				e.typed = ba_types<node>::type_tree_or_null(type);
+			return e;
+		}
+		trefs ch{ tau::build_var_name(a.name) };
+		if (a.type) ch.push_back(tau::get(tau::typed, a.type));
+		tref v = enter(tau::get(tau::variable, ch), n, e);
+		for (tref c : tau::get(v).children())
+			if (tau::get(c).is(tau::typed)) e.typed = c;
+		// `solve --sbf (f(0) = 1)`: the option types what the text leaves open
+		if (e.fn && !e.typed && option) e.typed = tau::get(tau::typed, option);
+		return e;
+	}
+	/// The argument @p n of solve: its free functions are asked for as its free
+	/// elements are, under the names written.
+	tref asked(tref n) {
+		if (asked_names.size() == arguments) asked_names.emplace_back();
+		asks = &asked_names[arguments++];
+		ask_free(n);
+		const size_t outside = scope.size();
+		for (const asked_name& a : *asks) scope.push_back(asked_entry(a, n));
 		const size_t inside = scope.size();
 		tref out = rec(n);
 		for (size_t i = outside; i < inside; ++i) {
-			const entry e = scope[i];
-			if (e.open || lookup(e.name) != &scope[i]) continue; // shadowed
+			const entry& e = scope[i];
+			if (!e.fn || e.open) continue; // there is an error
 			trefs args(points(e.dims) + 1,
 				tau::get(tau::bf, tau::get(tau::bf_f)));
 			args[0] = function_term(e);
@@ -910,20 +1093,24 @@ struct linker {
 					apply(asked_prefix + e.apply, args),
 					tau::get(tau::bf, tau::get(tau::bf_f))))));
 		}
+		scope.resize(outside);
+		asks = nullptr;
 		return out;
 	}
 
 	/// Does @p n use a function at all? Cheap, for the formulas that do not.
-	static bool concerns(tref n) {
-		bool call = false, quant = false;
+	/// A call can be one of a function below a quantifier and in solve.
+	static bool concerns(tref n, bool asked) {
+		bool call = false, place = asked;
 		return tau::get(n).find_top([&](tref x) {
 			const auto& t = tau::get(x);
 			if (t.is(tau::type)) return t.get_string() == "bf"
 				|| (t.get_string() == "sbf" && has_parameter(x));
 			if (operator_term<node>::read(x)) return true;
 			if (t.is(tau::bf_ref)) call = true;
-			else if (t.is(tau::wff_ex) || t.is(tau::wff_all)) quant = true;
-			return call && quant;
+			else if (t.is(tau::wff_ex) || t.is(tau::wff_all)
+				|| t.is(tau::solve_cmd)) place = true;
+			return call && place;
 		}) != nullptr;
 	}
 };
@@ -931,11 +1118,18 @@ struct linker {
 } // namespace detail
 
 template <NodeType node>
-result<tref> link_functions(tref n, bool asked) {
+result<tref> link_functions(tref n, bool asked,
+	const std::vector<htref>* heads)
+{
+	using tau = tree<node>;
 	using linker = detail::linker<node>;
 	result<tref> r;
-	if (!n || !linker::concerns(n)) return r.with_value(n);
+	if (!n || !linker::concerns(n, asked)) return r.with_value(n);
+	asked = asked && tau::get(n).is(tau::wff);
 	linker l;
+	if (heads && (asked || tau::get(n).find_top(is<node, tau::solve_cmd>)))
+		for (const htref& h : *heads) l.define(h->get());
+	const std::set<std::string> defined = l.defined;
 	tref out = n;
 	// a name without a type can turn out to be a function by an atom, which
 	// then says the same of another name: read again until nothing is new
@@ -943,7 +1137,8 @@ result<tref> link_functions(tref n, bool asked) {
 		l.changed = false;
 		l.error.reset();
 		l.scope.clear();
-		l.binders = l.tuples = 0;
+		l.binders = l.tuples = l.arguments = 0;
+		l.defined = defined;
 		out = asked ? l.asked(n) : l.rec(n);
 	} while (l.changed);
 	if (l.error) {
@@ -952,7 +1147,8 @@ result<tref> link_functions(tref n, bool asked) {
 	}
 	if (!l.found_free.empty()) {
 		r.error(code::type_error, l.found_free.begin()->first + " is compared "
-			"with a function but is not bound by ex or all");
+			"with a function but is not bound by ex or all; only solve takes a "
+			"free function");
 		return r;
 	}
 	return r.with_value(out);

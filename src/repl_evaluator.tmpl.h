@@ -2540,7 +2540,29 @@ tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const 
 		arg = tau::get(arg).right_sibling();
 	// each read of a stream is a variable, with a value to find
 	const reads_as_written_scope values;
-	return as_written ? get_spec_as_written(arg) : get_any(arg);
+	if (as_written) return get_spec_as_written(arg);
+	if ((n | tt::nt) != tau::solve_cmd) return get_any(arg);
+	// The free functions of an entry of the history, which was read for no
+	// solve, and of the definitions that are called. They are read here, before
+	// get_any gives what is untyped the default type of an element.
+	std::optional<size_t> type;
+	tref read = arg;
+	if (tau::get(arg).is(tau::history)) {
+		auto entry = history_read_now(tt(arg), true);
+		if (!entry) return get_any(arg); // reports it
+		if (!history_usable(entry.value().second, tau::get(arg).to_str()))
+			return nullptr;
+		read = entry.value().first->get();
+	}
+	else if (tref t = get_solver_cmd_type<node>(n.value()); t)
+		if (const size_t id = get_ba_type_id<node>(t);
+			pack_owns_ba_type<node>(id)) type = id;
+	auto functions = read_free_functions<node>(read, type);
+	if (!functions.has_value()) {
+		fail(functions);
+		return nullptr;
+	}
+	return get_any(functions.value() == read ? arg : functions.value());
 }
 
 /** @internal @copydoc repl_evaluator::reject_term_argument @endinternal */
@@ -5696,7 +5718,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  unrealizable            check if a Tau specification is unrealizable\n"
 		<< "  unrealizable_core       print a minimal unrealizable set of a specification's conjuncts\n"
 		<< "  explain                 explain why a Tau specification is unrealizable\n"
-		<< "  solve                   compute a satisfying assignment for the free variables in a Tau formula\n"
+		<< "  solve                   compute a satisfying assignment for the free variables and functions in a Tau formula\n"
 		<< "  lgrs                    compute a LGRS for a given equation\n"
 		<< "\n"
 
@@ -5973,6 +5995,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< node::ba::types_joined() << ")\n"
 		<< "\n"
 		<< "every value of the assignment is a constant (lgrs gives the reproductive solution)\n"
+		<< "a name that is applied and has no definition is a function to solve for, with a\n"
+		<< "value in its arguments x1, x2, ...: solve all x:sbf f(x) = x' gives f(x1) := x1'\n"
 		<< "with an option, put the formula in parentheses: solve --min (x = y)\n"
 		<< "\n";
 		break;

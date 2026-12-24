@@ -134,9 +134,19 @@ specifications with function quantifiers still form a Boolean algebra as values
 of type `tau`. A limit on the size of the coefficients once broke this: a formula
 could be accepted alone and refused in a conjunction.
 
-**A function is asked for with `ex` or `all`.** A free function variable is refused:
-`sat f(0) = 0` would mean "some f" and `valid f(0) = 0` "every f", and the text says
-neither.
+**A free function is an unknown, and only `solve` takes unknowns.** `solve` gives values
+to what is free, so `solve f(0):sbf = 0` gives an f, and `solve ex f:bf[1]<sbf> f(0) = 0`
+has nothing to give, as `solve ex x x = 0` has not. Everywhere else a free function
+is refused, as a free element is: `sat f(0) = 0` would mean "some f" and
+`valid f(0) = 0` "every f", and the text says neither.
+
+**A name with a definition is called, never solved for.** This holds for any number of
+arguments, so that `f(x)` has one meaning in a session. A call with the wrong number
+stays the error it is in every other command, and does not turn into an unknown.
+
+**A free function has no default algebra.** An element that nothing types is of type
+`tau`. A function would then be answered over an algebra that nobody named, and `f(0) = 1`
+has an answer in each of them. The message says what to write.
 
 **`f < g` means less at every argument.** `f <= g` is `all x f(x) <= g(x)`, and
 `<` is read the same way, so it says more than `f <= g && f != g`. Functions with
@@ -168,6 +178,12 @@ variables, streams) and accepted in closed formulas and in `solve`.
 - Functions are recognized after declared types are resolved and before types are
   inferred. What a name means is settled by the quantifier that binds it: a call of a
   bound name is an application or an error, never a call of a definition.
+- The argument of `solve` is read as if a quantifier for each of its free functions
+  stood in front, which binds the name and is not written. A mark in the formula keeps
+  each of them asked for when the formula simplifies to one without it.
+- A formula of the history and the body of a definition were read for no `solve`, so a
+  free function is still a call there. `read_free_functions` applies the definitions
+  and reads the formula again, before anything gets a default type.
 - `f = h()` for a definition `h` is read at the arguments only when `h` is expanded
   (`resolve_values`), so that it means what `f = {...}` means with the value written.
 - `solve` puts the functions it found back into the formula as written, reports an
