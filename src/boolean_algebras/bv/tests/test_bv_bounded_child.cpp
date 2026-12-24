@@ -6,8 +6,6 @@
 #include "boolean_algebras/bv/bv_ba.h"
 #include "bounded_child.h"
 
-#include <filesystem>
-#include <fstream>
 #include <thread>
 
 namespace {
@@ -77,25 +75,6 @@ std::vector<std::pair<cvc5::Term, bool>> questions() {
 } // namespace
 
 TEST_SUITE("bounded child") {
-
-	// Bit-blasting a product of two open values is factoring: a nonlinear
-	// question is bounded with binders or without, a linear one is not.
-	TEST_CASE("a question is bounded when it is nonlinear") {
-		auto& tm = cvc5_term_manager;
-		using K = cvc5::Kind;
-		cvc5::Term x = tm.mkConst(bv_sort(48), "x");
-		cvc5::Term y = tm.mkConst(bv_sort(48), "y");
-		cvc5::Term product = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_MULT, { x, y }), bv_value(48, 77) });
-		CHECK(bv_needs_bound(product));
-		cvc5::Term scaled = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_MULT, { x, bv_value(48, 3) }),
-			bv_value(48, 77) });
-		CHECK_FALSE(bv_needs_bound(scaled));
-		cvc5::Term sum = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_ADD, { x, y }), bv_value(48, 77) });
-		CHECK_FALSE(bv_needs_bound(sum));
-	}
 
 	TEST_CASE("a cvc5 term built again from its text is the same term") {
 		for (const auto& [q, alternating] : questions()) {
@@ -188,68 +167,6 @@ TEST_SUITE("bounded child") {
 			CHECK( static_cast<bv_sat_status>(out.value)
 				== in_process(q, alternating) );
 		}
-	}
-
-	// The answer of a child is one byte, so the model of a question
-	// solved there (bv_model) comes back in a file of the parent: one
-	// value per free constant, in the order bv_free_constants gives,
-	// which the text of the question keeps.
-	TEST_CASE("a model is solved in a new process of this program") {
-		REQUIRE( bounded_children_available() );
-		auto& tm = cvc5_term_manager;
-		using K = cvc5::Kind;
-		cvc5::Term x = tm.mkConst(bv_sort(8), "x");
-		cvc5::Term y = tm.mkConst(bv_sort(8), "y");
-		auto between = [&](const cvc5::Term& v, uint64_t hi) {
-			return tm.mkTerm(K::AND, {
-				tm.mkTerm(K::BITVECTOR_UGT, { v, bv_value(8, 1) }),
-				tm.mkTerm(K::BITVECTOR_ULT, { v, bv_value(8, hi) }) });
-		};
-		// factors of 143 below hi: 11 and 13 below 16, none below 11
-		auto factors = [&](uint64_t hi) {
-			return tm.mkTerm(K::AND, {
-				tm.mkTerm(K::EQUAL, {
-					tm.mkTerm(K::BITVECTOR_MULT, { x, y }),
-					bv_value(8, 143) }),
-				between(x, hi), between(y, hi) });
-		};
-		auto file = idni::fs::temp_file::create("tau_test_bv_model", "");
-		REQUIRE( file.has_value() );
-		const std::string& path = file.value().path();
-		cvc5::Term sat = factors(16);
-		auto constants = bv_free_constants(sat);
-		REQUIRE( constants.size() == 2 );
-		auto text = cvc5_term_to_text(sat);
-		REQUIRE( text.has_value() );
-		auto back = cvc5_term_from_text(*text);
-		REQUIRE( back.has_value() );
-		auto rebuilt = bv_free_constants(*back);
-		REQUIRE( rebuilt.size() == constants.size() );
-		for (size_t i = 0; i < rebuilt.size(); ++i)
-			CHECK( rebuilt[i].getSymbol() == constants[i].getSymbol() );
-		auto request = bv_model_request(sat, false, path);
-		REQUIRE( request.has_value() );
-		auto out = run_bounded_child("bv-model", *request, 60'000);
-		REQUIRE( out.status == bounded_outcome::done );
-		CHECK( static_cast<bv_sat_status>(out.value) == bv_sat_status::sat );
-		std::ifstream in(std::filesystem::path(idni::fs::to_path(path)),
-			std::ios::binary);
-		std::string first, second;
-		REQUIRE( static_cast<bool>(std::getline(in, first)) );
-		REQUIRE( static_cast<bool>(std::getline(in, second)) );
-		REQUIRE( first.size() == 8 );
-		REQUIRE( second.size() == 8 );
-		CHECK( std::stoul(first, nullptr, 2) * std::stoul(second, nullptr, 2)
-			== 143 );
-		// control: a question with no model gives unsat and no values
-		auto none = bv_model_request(factors(11), false, path);
-		REQUIRE( none.has_value() );
-		auto refuted = run_bounded_child("bv-model", *none, 60'000);
-		REQUIRE( refuted.status == bounded_outcome::done );
-		CHECK( static_cast<bv_sat_status>(refuted.value)
-			== bv_sat_status::unsat );
-		CHECK( !bv_model_child("0 0 0\n1\n").has_value() );
-		CHECK( !bv_model_child("99 0 1\nf\n1\n").has_value() );
 	}
 
 	TEST_CASE("a child reads its request whole") {

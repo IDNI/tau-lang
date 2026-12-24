@@ -155,10 +155,10 @@ TEST_SUITE("cvc5_solve simple") {
 		CHECK( !report_has_code(s.report(), code::unsat) );
 	}
 
-	// Under a limit of the command the model is searched in a child process
-	// that the limit ends, and handed back from there: no cvc5 search runs
-	// unbounded in this process after the child decided.
-	TEST_CASE("under a command limit the model comes from the child") {
+	// Under a limit of the command the search for a model runs in slices of
+	// cvc5's own time limit (bv_check_sat_in_slices), and finds what it finds
+	// without one.
+	TEST_CASE("under a command limit a model is found and none is made up") {
 		// restored also when a REQUIRE below leaves the case
 		struct time_limit_set {
 			size_t saved = std::exchange(time_limit_param, 3600);
@@ -176,7 +176,7 @@ TEST_SUITE("cvc5_solve simple") {
 		REQUIRE( unsat );
 		{
 			limits_scope command;
-			REQUIRE( bv_limited_by_command() );
+			REQUIRE( limits_bound() );
 			auto found = solve_bv<node_t>(sat);
 			REQUIRE( found.has_value() );
 			REQUIRE( found.value().has_value() );

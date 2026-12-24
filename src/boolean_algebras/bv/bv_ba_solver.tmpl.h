@@ -10,8 +10,6 @@
 #include "boolean_algebras/bv/float/float_terms.h"
 #include "bounded_child.h"
 
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -769,49 +767,6 @@ bool has_alternating_quantifiers(tref form) {
 	return false;
 }
 
-/**
- * @brief Whether cvc5 may not return on @p t: it holds a product, quotient
- * or remainder of two values neither of which is a constant.
- *
- * The bounded child route took only such a question: bit-blasting the
- * product of two open 48-bit values is factoring. cvc5 decides linear
- * arithmetic, under quantifiers by its invertibility conditions, in finite
- * (if not always short) time. A check now runs in the process under cvc5's
- * own time limit (bv_check_sat), whatever the question.
- * @param t Translated cvc5 term of the question.
- * @return `true` iff @p t is nonlinear.
- */
-inline bool bv_needs_bound(const cvc5::Term& t) {
-	std::unordered_set<uint64_t> seen;
-	std::vector<cvc5::Term> stack{ t };
-	while (!stack.empty()) {
-		cvc5::Term x = stack.back(); stack.pop_back();
-		if (!seen.insert(x.getId()).second) continue;
-		const auto k = x.getKind();
-		if (k == cvc5::Kind::BITVECTOR_MULT
-			|| k == cvc5::Kind::BITVECTOR_UDIV
-			|| k == cvc5::Kind::BITVECTOR_UREM)
-		{
-			size_t open = 0;
-			for (size_t i = 0; i < x.getNumChildren(); ++i)
-				if (!x[i].isBitVectorValue()) ++open;
-			if (open > 1) return true;
-		}
-		// a quantifier in the condition of a selection, which is how
-		// fex and fall translate (one per bit), is not linear arithmetic
-		// under quantifiers: nothing bounds cvc5's instantiation on it,
-		// so such a question is bounded as a quantified nonlinear one
-		if (k == cvc5::Kind::ITE) {
-			const auto c = x[0].getKind();
-			if (c == cvc5::Kind::FORALL || c == cvc5::Kind::EXISTS)
-				return true;
-		}
-		for (size_t i = 0; i < x.getNumChildren(); ++i)
-			stack.push_back(x[i]);
-	}
-	return false;
-}
-
 /// The error that answers a command whose bitvector question passed the
 /// time limit the user set (`bv_solve_timeout`): it names that limit.
 inline std::string bv_solve_timeout_message() {
@@ -892,14 +847,6 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 
 inline const bool bv_check_sat_child_registered =
 	(register_bounded_child("bv-check-sat", &bv_check_sat_child), true);
-
-/// Whether a limit bounds the command (global_limits.h) and a child can
-/// run. A check in the process ends by the command's deadline too
-/// (bv_check_sat).
-inline bool bv_limited_by_command() {
-	return limits_bound()
-		&& (bounded_calls_available() || bounded_children_available());
-}
 
 /**
  * @brief The verdict of a bitvector question from @p out, what the bounded
@@ -1688,114 +1635,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 }
 
 /**
- * @brief The free constants of @p t, each once, in the order a depth-first
- * walk from the left first meets them.
- *
- * The walk reads only the structure of @p t, which cvc5_term_to_text keeps,
- * so a position here names the same constant in a process that built @p t
- * again from its text: that is how a bounded child tells which value is
- * whose (bv_model_child).
- * @param t The term.
- * @return The constants.
- */
-inline std::vector<cvc5::Term> bv_free_constants(const cvc5::Term& t) {
-	std::unordered_set<uint64_t> seen;
-	std::vector<cvc5::Term> found, stack{ t };
-	while (!stack.empty()) {
-		cvc5::Term x = stack.back(); stack.pop_back();
-		if (!seen.insert(x.getId()).second) continue;
-		if (x.getKind() == cvc5::Kind::CONSTANT) found.push_back(x);
-		for (size_t i = x.getNumChildren(); i-- > 0;)
-			stack.push_back(x[i]);
-	}
-	return found;
-}
-
-/**
- * @brief Solves @p question on a fresh solver set up for models and, when
- * it is sat, writes the value of each of @p vars to the file at @p path, in
- * binary, one per line.
- *
- * The work of a bounded child that looks for a model: the answer of a child
- * is one byte, so the model crosses to the parent in the file.
- * @param question The cvc5 term.
- * @param alternating Whether the quantification alternates (the
- * alternation gate of `config_cvc5_solver`).
- * @param vars The terms whose values are written.
- * @param path The UTF-8 path of the file the parent made for the values.
- * @return The verdict as a `bv_sat_status` byte; nullopt when the values
- * could not be written.
- */
-inline std::optional<uint8_t> bv_model_to_file(const cvc5::Term& question,
-	bool alternating, const std::vector<cvc5::Term>& vars,
-	const std::string& path)
-{
-	cvc5_solver solver;
-	config_cvc5_solver(solver, false, alternating);
-	solver.assertFormula(question);
-	auto r = solver.checkSat();
-	if (!r.isSat()) return static_cast<uint8_t>(r.isUnknown()
-		? bv_sat_status::unknown : bv_sat_status::unsat);
-	std::string text;
-	for (const auto& v : vars)
-		text += solver.getValue(v).getBitVectorValue(2) + '\n';
-	if (!fs::write(fs::to_path(path), text).has_value())
-		return std::nullopt;
-	return static_cast<uint8_t>(bv_sat_status::sat);
-}
-
-/**
- * @brief The request of a bounded child that solves @p question for the
- * values of its free constants (bv_free_constants), as bv_model_to_file
- * does.
- * @param question The cvc5 term.
- * @param alternating As for bv_model_to_file.
- * @param path The file the child writes the values to.
- * @return The request, or nullopt when @p question has no text.
- */
-inline std::optional<std::string> bv_model_request(const cvc5::Term& question,
-	bool alternating, const std::string& path)
-{
-	auto text = cvc5_term_to_text(question);
-	if (!text) return std::nullopt;
-	// the length goes first, so the path may hold any byte
-	return std::to_string(static_cast<int>(cvc5_options))
-		+ (alternating ? " 1 " : " 0 ") + std::to_string(path.size())
-		+ '\n' + path + '\n' + *text;
-}
-
-/**
- * @brief The job of a bounded child: solves the question of a
- * bv_model_request for its model.
- * @param request The request.
- * @return As bv_model_to_file, or nullopt when @p request is not a valid
- * request.
- */
-inline std::optional<uint8_t> bv_model_child(const std::string& request) {
-	std::istringstream in(request);
-	int options = -1, alternating = -1;
-	size_t length = 0;
-	if (!(in >> options >> alternating >> length) || options < 0
-		|| options > static_cast<int>(cvc5_option_set::combined_best)
-		|| (alternating != 0 && alternating != 1)
-		|| length == 0 || length > request.size())
-		return std::nullopt;
-	in.get();
-	std::string path(length, '\0');
-	if (!in.read(path.data(), static_cast<std::streamsize>(length)))
-		return std::nullopt;
-	auto question = cvc5_term_from_text(std::string(
-		std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
-	if (!question) return std::nullopt;
-	cvc5_options = static_cast<cvc5_option_set>(options);
-	return bv_model_to_file(*question, alternating == 1,
-		bv_free_constants(*question), path);
-}
-
-inline const bool bv_model_child_registered =
-	(register_bounded_child("bv-model", &bv_model_child), true);
-
-/**
  * @internal
  * @brief The model of @p expr, one value per entry of @p free_vars.
  *
@@ -1826,10 +1665,9 @@ inline const bool bv_model_child_registered =
  * constants read off one path of its BDD to the true leaf, which satisfy
  * it with its bound variables quantified as written (the proof is at
  * cvc5_bitblast_sat). A variable of @p free_vars the translated formula
- * does not hold has no bearing on it and takes 0, as in the bounded child
- * of bv_model. Domain: what the bits take (widths up to
- * bv_bitblast_max_width, the node budget and the growing tables of
- * bv_decide_on_growing_bits, the product width, the question's deadline).
+ * does not hold has no bearing on it and takes 0. Domain: what the bits take
+ * (widths up to bv_bitblast_max_width, the node budget and the growing tables
+ * of bv_decide_on_growing_bits, the product width, the question's deadline).
  * Fallback: a decline leaves the question to cvc5 (bv_model) unchanged.
  * @param status Set to sat or unsat when the bits decide.
  * @param late Set when the bits stopped at the question's deadline: as in
