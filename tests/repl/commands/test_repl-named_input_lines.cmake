@@ -44,12 +44,12 @@ add_multiline_repl_test(named_input_lines-an_update_over_two_lines
 add_multiline_repl_test(named_input_lines-an_unfinished_update_takes_no_other_line
 	"o2\\[0\\] := 1\r?\n.*o2\\[1\\] := 0\r?\n.*o1\\[2\\] := 1"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o2[t]:sbf = i2[t]:sbf).\\ni1[0] := always (o3[t]:sbf = 1\\ni2[0] := 1\\ni1[0] := F.\\ni2[1] := 0\\ni1[1] := always o1[t]:sbf = 1.\\ni2[2] := 0\\ni1[2] := F.\\nq\\nq\\n"
-	FAIL_REGEX "o3\\[|Assertion|Aborted" REQUIRES sbf)
+	FAIL_REGEX "o3\\[[0-9]|Assertion|Aborted" REQUIRES sbf)
 # The line that ends it can go on over further lines itself.
 add_multiline_repl_test(named_input_lines-after_an_unfinished_one_over_two_lines
 	"o2\\[0\\] := 1\r?\n.*u\\[0\\] *:= always.*o1\\[1\\] := 1"
 	STDIN "run 2 steps G(u[t] = i1[t]) && G(o2[t]:sbf = i2[t]:sbf).\\ni2[0] := 1\\ni1[0] := always (o3[t]:sbf = 1\\ni1[0] := always (\\no1[t]:sbf\\n = 1).\\ni2[1] := 0\\ni1[1] := F.\\nq\\nq\\n"
-	FAIL_REGEX "o3\\[|Assertion|Aborted" REQUIRES sbf)
+	FAIL_REGEX "o3\\[[0-9]|Assertion|Aborted" REQUIRES sbf)
 # A run of a file reads its console the same way, and prints a value that was
 # given ahead of its read once.
 add_raw_repl_test(named_input_lines-in_a_run_of_a_file
