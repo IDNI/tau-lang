@@ -608,3 +608,13 @@ add_repl_test(second_order-type_of_a_free_function_is_printed
 add_repl_test(second_order-type_of_a_free_function_over_bv_is_printed
 	"n f:bf[2]<bv[2]> = 0" "no ex or all binds it: write ex f:bf.2.<bv.2.> or" NO_TRACE
 	FAIL_REGEX "Segmentation fault")
+# Two equations of a path that contradict each other leave it without a solution; the next
+# equation of the path is not joined to them. The program ended there.
+add_repl_test(second_order-solve_one_function_applied_to_the_other
+	"solve ex f:sbf[1] ex g:sbf[1] (f(g(0)) = 0 && f(g(1)) = 1)"
+	"f\\(x1\\) := x1'?[\r\n ]+g\\(x1\\) := x1'?" NO_TRACE
+	FAIL_REGEX "Segmentation fault|dumped core|no solution|rror")
+add_repl_test(second_order-solve_one_function_undoes_the_other
+	"solve ex f:sbf[1] ex g:sbf[1] (all x:sbf f(g(x)) = x)"
+	"f\\(x1\\) := x1'?[\r\n ]+g\\(x1\\) := x1'?" NO_TRACE
+	FAIL_REGEX "Segmentation fault|dumped core|no solution|rror")

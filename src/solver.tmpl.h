@@ -3144,6 +3144,11 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 				system.first = build_bf_eq_0<node>(
 					(tau::get(l) | tau::get(r)).get());
 			}
+			// Two that contradict each other, as `x = 0` and `x' = 0`,
+			// join to F: no solution, and no left side for the next
+			// equation.
+			if (tau::get(system.first.value()).equals_F())
+				return r.with_value(std::nullopt);
 		}
 		else system.second.insert(eq);
 	}
@@ -4484,6 +4489,10 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						auto& squeezed = squeezed_by_width[find_ba_type<node>(raw_eq)];
 						if (!squeezed.has_value()) {
 							squeezed = conj;
+						} else if (tau::get(squeezed.value()).equals_F()) {
+							// two that contradict each other have
+							// joined to F, which has no zero below
+							continue;
 						} else {
 							tref l = tt(squeezed.value()) | tau::bf_eq | tau::bf | tt::ref;
 							tref r_bf = tt(conj)           | tau::bf_eq | tau::bf | tt::ref;
