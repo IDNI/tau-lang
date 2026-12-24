@@ -1,0 +1,122 @@
+# Quantified functions and operators between algebras.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# b2 + b1 ranges over both bits, and their join is 1, not 0.
+sum_over_a_quantified_term_is_undecided_no_longer
+	right F
+	> sat ex b2:bv[1] fex b1:bv[1] (b2 + b1) = 0
+
+# The join of all x + b is 15.
+closed_quantified_term_is_worked_out
+	right text %1: F
+	> normalize ex b:bv[4] (fex x:bv[4] (x + b:bv[4])) = 0
+
+# f ranges over all functions, so g(0) has to be 0.
+solve_for_a_function_beside_an_inner_function
+	right text g\(x1\) := .
+	right ends
+	> solve all f:sbf[1] (f(0) = 0 || g(0) = 0) && (g:sbf[1] = g)
+
+function_of_ten_arguments
+	slow
+	right T
+	> sat ex f:sbf[10] (f(0,0,0,0,0,0,0,0,0,0) = 1 && f(1,0,0,0,0,0,0,0,0,0) = 0)
+
+# Every f is a solution, and one of them is shown.
+solve_of_a_statement_true_for_every_function
+	right text f\(x1\) := .
+	right ends
+	> solve (f:sbf[1] = f) && f(0) = f(0)
+
+# f(0) = x1 at x1 = 1 and at x1 = 0 asks for coefficients that depend on x1.
+unused_quantifier_before_a_function_valid
+	right F
+	> valid ex f:sbf ex z:sbf f(0) = {x1}:sbf
+
+# The coefficients of f are 0 and 1, the value x1 is neither.
+unused_quantifier_before_a_function_sat
+	right F
+	> sat ex f:sbf[1] ex z:sbf f(0) = {x1}:sbf
+
+unused_quantifier_before_a_function_all
+	right T
+	> valid all f:sbf all z:sbf f(0) != {x1}:sbf
+
+constant_function_value_that_is_a_letter
+	right F
+	> valid ex f:sbf f(0) = {x1}:sbf
+
+# `f:bf[1]<sbf>(0)` applies a function that nothing declares.
+application_to_a_type_in_a_formula
+	right refused
+	> sat f:bf[1]<sbf>(0) = 1 && f(1) = 0
+
+function_over_a_finite_algebra_of_functions
+	right T
+	> valid all f:bf[2]<sbf[1]> (f(0,0) = f(0,0))
+
+# At the last step o1[t+1] is not there, and the statement is false.
+operator_reads_ahead_over_finite_traces
+	open
+	right F
+	> set ltl-semantics finite
+	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
+	> sat always J(o1[t+1]:sbf) = {p}:sbf
+
+# Not equal is true where the step is not there.
+operator_reads_ahead_over_finite_traces_unequal
+	open
+	right T
+	> set ltl-semantics finite
+	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
+	> sat always J(o1[t+1]:sbf) != {p}:sbf
+
+# At step 0 o1[t-1] is not there.
+operator_reads_back_over_finite_traces
+	open
+	right F
+	> set ltl-semantics finite
+	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
+	> sat always J(o1[t-1]:sbf) = {p}:sbf
+
+quantified_operator_reads_ahead_over_finite_traces
+	open
+	right F
+	> set ltl-semantics finite
+	> sat always (ex h:hemi<sbf,sbf> h(o1[t+1]:sbf) = 0)
+
+# A trace with t < 5 at every step has no step 5.
+operator_at_a_step_after_the_end_of_a_trace
+	open
+	right F
+	> set ltl-semantics finite
+	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
+	> sat (O (J(o1[5]:sbf) = {p}:sbf)) && always [t < 5]
+
+reads_ahead_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat always o1[t+1]:sbf = {p}:sbf
+
+operator_reads_ahead_over_infinite_traces
+	right T
+	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
+	> sat always J(o1[t+1]:sbf) = {p}:sbf
+
+# x lies between z and y'.
+element_between_two_others
+	right T
+	> valid all y:sbf all z:sbf ((ex x:sbf ((x & y) = 0 && (x' & z) = 0)) <-> (y & z) = 0)
+
+# The join of all values of f under all functions is a function of the argument.
+join_over_a_variable_of_a_function_type
+	open
+	right T
+	> sat ex y:sbf y = (fex f:bf[1]<sbf> f(0))
+
+# b is one of two values where the algebra is split, so g(0) and g(1) decide.
+quantifier_over_the_argument_of_a_free_function_is_gone
+	open
+	right no %1: [^\n]*(ex|fex) [a-z]
+	right text %1: [^\n]*g\(0
+	> qelim ex b:sbf (g(b):sbf = a)

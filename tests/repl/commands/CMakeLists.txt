@@ -307,6 +307,9 @@ include(test_repl-demos.cmake)
 include(test_repl-tutorial.cmake)
 include(test_repl-bdd_capacity.cmake)
 
+# one case for each fault that was found (../regressions)
+include(test_repl-regression.cmake)
+
 if(TAU_BUILD_CODEGEN_TESTS)
 	# `tau compile` verb
 	include(test_repl-compile_verb.cmake)

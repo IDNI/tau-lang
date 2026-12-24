@@ -1,0 +1,433 @@
+# Statements about time: where a statement starts, reads ahead and back, goals,
+# finite traces.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# o1 cannot be 0 infinitely often and not 0 infinitely often on a trace that
+# ends: its last step decides.
+value_that_is_0_over_finite_traces_too
+	flags --ltl-semantics finite
+	right F
+	> sat G (o2[t]:tau = { G F o1[t]:bv[1] = 0 && G F o1[t]:bv[1] != 0 }:tau && o2[t]:tau != 0)
+
+# o1[1] cannot be 1 and 0.
+two_rules_that_read_ahead_contradict_each_other
+	right T
+	> valid !((always o1[t+1]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0))
+
+# If the rule holds then o2[1] = 1.
+negated_rule_that_reads_ahead_at_a_fixed_step
+	right T
+	> valid !(always (o1[t]:bv[1] = 1 && o2[t+1]:bv[1] = 1)) || o2[1]:bv[1] = 1
+
+# Together they say o1 = 0 from step 1 on and nothing of o1[0].
+two_rules_that_cover_the_cases_leave_step_0_free
+	right F
+	> valid ((always (o1[t+1]:bv[1] = 0 || o2[t]:bv[1] = 0)) && (always (o1[t+1]:bv[1] = 0 || o2[t]:bv[1] = 1))) -> o1[0]:bv[1] = 0
+
+# The rule says o1[t+1] = 0, so o1 = 1 0 0 0 ... is a run with o1[0] = 1.
+negated_rule_that_simplifies_leaves_step_0_free
+	right F
+	> valid (o1[0]:bv[1] = 1) -> !(always (o1[t+1]:bv[1] ^ o1[t]:bv[1]) = o1[t]:bv[1])
+
+# x = 1 and o1 = 0 1 1 1 ...: the rule under ex says nothing of o1[0].
+quantified_rule_ahead_beside_one_two_steps_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+1]:bv[1] = x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+quantified_rule_ahead_beside_one_two_steps_ahead_sat
+	right T
+	> sat (ex x:bv[1] always o1[t+1]:bv[1] = x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+quantified_rule_ahead_beside_a_goal_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+1]:bv[1] = x) && (always sometimes o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# x = 0, and o1[1] is free.
+quantified_rule_two_ahead_beside_one_three_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+2]:bv[1] = x) && (always o3[t+3]:bv[1] = 0) && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 0
+
+two_quantified_rules_that_read_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+1]:bv[1] = x) && (ex y:bv[1] always o2[t+2]:bv[1] = y) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# x = 1 and o1 = 1 0 0 0 ...
+quantified_inequality_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+1]:bv[1] != x) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+
+quantified_inequality_ahead_beside_one_two_ahead
+	right T
+	> realizable (ex x:bv[1] always o1[t+1]:bv[1] != x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+
+negated_all_ahead_beside_one_two_ahead
+	right T
+	> realizable !(all x:bv[1] sometimes o1[t+1]:bv[1] != x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+
+# x = 0.
+goal_and_rule_ahead_under_one_quantifier
+	right T
+	> realizable (ex x:bv[1] ((always o1[t+1]:bv[1] = x) && sometimes o2[t]:bv[1] = x)) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+
+# x = 1: o1 is 1 from step 1 on. x = 0: o2 is 0.
+rule_ahead_under_all_beside_a_goal
+	right T
+	> realizable (all x:bv[1] ((always o1[t+1]:bv[1] = x) || (sometimes o2[t]:bv[1] = x))) && (always o3[t+2]:bv[1] = 0) && (always o2[t]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# o3 is 0 at every step.
+two_quantified_rules_ahead_against_a_plain_rule
+	right F
+	> realizable (ex x always o1[t+1]:bv[1] = x) && (ex y always o2[t+2]:bv[1] = y) && (always o3[t]:bv[1] = 0) && o3[1]:bv[1] = 1
+
+# o1[1] and o1[2] are the same x.
+quantified_rule_ahead_keeps_the_value_after_step_0
+	right F
+	> realizable (ex x always o1[t+1]:bv[1] = x) && (always o3[t+2]:bv[1] = 0) && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 1
+
+# x = 1 is the value of o1 from step 1 on, so o2[0] = 1.
+quantified_value_in_a_premise_that_reads_ahead
+	right F
+	> sat (all x ((always o1[t+1]:bv[1] = x) -> o2[0]:bv[1] = x)) && (always o1[t+1]:bv[1] = 1) && o2[0]:bv[1] = 0
+
+# x[t-1*] is not there at step 0, and `!=` is the negation of `=`, which holds
+# there.
+starred_read_before_the_start_is_not_unequal
+	right F
+	> sat o1[0]:bv[1] = 0 && (G ([t = 0] -> o2[t-1*]:bv[1] != 0))
+
+interval_with_a_starred_read_under_all
+	right F
+	> sat (all x:bv[2] (x = {1}:bv[2] -> G (x <= o1[t]:bv[2] <= o2[t-1*]:bv[2]))) && o1[0]:bv[2] = 0
+
+# At step 1 the first rule speaks of o1[0], against the second.
+float_test_with_a_starred_read
+	right F
+	> sat G(signbit(o1[t-1*]:f16)) && G(!signbit(o1[t]:f16))
+
+negated_float_test_with_a_starred_read
+	right F
+	> sat G([t = 0] -> !signbit(o1[t-1*]:f16))
+
+negated_float_order_with_a_starred_read
+	right F
+	> sat G([t = 0] -> !flt(o1[t-1*]:f16, {1.0}:f16))
+
+# From 2 on it plays 3 4 5, and 5 comes at the third step.
+realizable_after_played_values_that_leave_no_way
+	right F
+	> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {2}:bv[4]
+
+# From 5 on it plays 6 7 8.
+realizable_after_played_values_that_leave_a_way
+	right T
+	> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
+
+time_constraint_up_to_step_200
+	right T
+	> sat G ([t <= 200] -> o1[t]:bv[8] = 1)
+
+# A number of three bits cannot decrease for ever.
+decreasing_number_that_is_never_0
+	right F
+	> realizable G (o1[t]:bv[3] != 0 && ([t > 0] -> o1[t]:bv[3] < o1[t-1]:bv[3]))
+
+# o1 is constant from step 0 on, against 0 then 1.
+value_kept_by_an_inner_always_sbf
+	right F
+	> sat always (ex b1:sbf b1 = o1[t] && G(o1[t] = b1)) && o1[0] = 0 && o1[1] = 1
+
+time_constraint_that_starts_late_is_run
+	right ends
+	> run 2 steps G([t > 10] -> o1[t]:bv[1] = 1)
+
+# The input decides whether G i1 = 1 ever begins, after o1[0] was played.
+equivalence_with_an_until_that_the_input_can_break
+	right F
+	> realizable (o1[0]:bv[1] = o0[0]:bv[1]) <-> ((o1[t]:bv[1] = 1) U (G (i1[t]:bv[1] = 1)))
+
+# o1 changes at every step, and the two steps differ by an odd number.
+alternation_at_steps_100000_and_200001
+	right T
+	> sat (always o1[t+1]:bv[1] = o1[t]:bv[1]') && o1[100000]:bv[1] = 1 && o1[200001]:bv[1] = 0
+
+one_value_for_all_steps_of_four_bits
+	right T
+	> sat ex x:bv[4] G (x = o1[t])
+
+# o1 = 1 for ever is outside the set.
+complement_of_a_goal_and_a_look_back
+	right T
+	> realizable -((F(o1[t]:sbf = 0)) && O(o2[t-1]:sbf = 1))
+
+# The three alternatives are all there are.
+valid_with_an_operand_about_step_0
+	right T
+	> valid (sometimes [t = 0]) && (always ([t > 0] -> (o3[t]:bv[1] = 0 || o3[t-1]:bv[1] = 0 || (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 1))))
+
+# Each statement reads the same steps.
+goal_that_reads_ahead_and_the_same_goal_later
+	right T
+	> valid ((G o2[t]:bv[1] = 0) && (G F o1[t+1]:bv[1] = 1)) <-> ((G ([t < 1] || o2[t-1]:bv[1] = 0)) && (G ([t < 1] || F o1[t]:bv[1] = 1)))
+
+# The input of step t + 1 is not known at step t.
+output_that_follows_the_next_input
+	right F
+	> realizable always o5[t]:bv[1] = i7[t+1]:bv[1]
+
+# o1 is 0 at every step, step 0 among them.
+rule_beside_a_condition_that_reads_ahead
+	right T
+	> valid ((G o1[t]:bv[1] = 0) && ((F o2[t]:bv[1] = 1) -> (O o3[t+1]:bv[1] = 1))) -> o1[0]:bv[1] = 0
+
+rule_beside_a_constant_look_back_implies_itself
+	right T
+	> valid ((G(o1[t]:sbf = 0)) && (G([t > 0] -> o2[t-1]:sbf = 1))) -> (G(o1[t]:sbf = 0))
+
+rule_beside_a_constant_look_back_against_step_0
+	right F
+	> sat (G(o1[t]:sbf = 0)) && (G([t > 0] -> o2[t-1]:sbf = 1)) && o1[0]:sbf = 1
+
+# o1 = 0 at every step in both.
+rule_beside_two_alternatives_against_a_goal
+	right F
+	> sat ((G(o1[t]:sbf = 0)) && ((G([t > 0] -> o2[t-1]:sbf = 1)) || (G(o3[t]:sbf = 1 && o1[t]:sbf = 1)))) && (F(o1[t]:sbf != 0))
+
+# x = a.
+element_that_meets_another
+	right T
+	> valid all a:sbf ((ex x:sbf (x & a) != 0) <-> a != 0)
+
+# i2[t-1] is read at step 0, and its value would decide.
+once_of_an_input_before_the_start_sat
+	right refused
+	right text i2\[t-1\]
+	> sat G((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1))
+
+once_of_an_input_before_the_start_run
+	right refused
+	right text i2\[t-1\]
+	input i2 1 1
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1))
+
+# o1 = 1 at every step meets it.
+goal_under_a_comparison_with_the_step_before
+	right T
+	> realizable G([t >= 1] -> ((i1[t]:bv[2] = i1[t-1]:bv[2]) -> F(o1[t]:bv[1] = 1)))
+
+# A constant stream is a model.
+always_eventually_a_look_back_of_20000_steps
+	open
+	right T
+	> sat always sometimes o1[t]:bv[1] = o1[t-20000]:bv[1]
+
+# o2 = 0 makes the premise false.
+implication_whose_premise_the_program_breaks
+	right T
+	> realizable (G (i1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) -> ((G o2[t]:bv[1] = 1) && (F !(o1[t]:bv[1] = 1)) && (G i1[t]:bv[1] = 1))
+
+# At step 0 only o3[0] = 1 can satisfy the first.
+two_since_that_read_ahead
+	right F
+	> realizable ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && ((o2[t+2]:bv[1] = 1) S (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)
+
+# Both sides are false: o1[0] = 0, and o1 = 1 from step 1 on.
+equivalence_of_an_always_and_a_goal_ahead
+	right T
+	> realizable ((always o1[t]:bv[1] = 1) <-> (sometimes o1[t+1]:bv[1] = 0)) && o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))
+
+# o1 = 1 0 0 0 ...
+fixed_step_and_a_rule_ahead_under_an_implication
+	right T
+	> realizable (always i1[0]:bv[1] = 1) -> ((always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0))
+
+# o1 = x 1 0 0 0 ...
+fixed_step_1_and_a_rule_two_ahead_under_an_implication
+	right T
+	> realizable (i1[0]:sbf = 1) -> ((always o1[1]:sbf = 1) && (always o1[t+2]:sbf = 0))
+
+three_rules_under_an_or_one_looks_back
+	right T
+	> realizable (i1[0]:bv[1] = 1) || ((always o1[t+1]:bv[1] = 0) && (always o1[0]:bv[1] = 1) && (always o2[t+1]:bv[1] = o2[t]:bv[1]))
+
+three_rules_under_an_or_two_read_ahead
+	right T
+	> realizable (i1[0]:bv[1] = 1) || ((always o1[t+1]:bv[1] = 0) && (always o2[t+1]:bv[1] = 0) && (always (o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1)))
+
+two_rules_under_an_or_exchanged
+	right T
+	> realizable (i1[0]:bv[1] = 1) || ((always o1[t+1]:bv[1] = 0) && (always o1[0]:bv[1] = 1))
+
+two_rules_under_an_or_sat
+	right T
+	> sat (i1[0]:bv[1] = 1) || ((always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0))
+
+# There is always a greater fraction.
+five_growing_fractions
+	right T
+	> realizable (G ([t > 0] -> o1[t]:qlt > o1[t-1]:qlt)) && (G ([t > 0] -> o2[t]:qlt > o2[t-1]:qlt)) && (G ([t > 0] -> o3[t]:qlt > o3[t-1]:qlt)) && (G ([t > 0] -> o4[t]:qlt > o4[t-1]:qlt)) && (G ([t > 0] -> o5[t]:qlt > o5[t-1]:qlt))
+
+starred_read_ahead_on_a_trace_of_one_step
+	flags --ltl-semantics finite
+	right T
+	> realizable G (o1[t]:bv[1] = i1[t+1*]:bv[1])
+
+# "Once" at step 0 is the statement itself: o2[0] is 0.
+once_an_always_beside_a_rule_that_reads_ahead
+	open
+	right F
+	> realizable (O (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = 0)
+
+# At step 0 the until needs o3 = 1 or o2 = 1.
+once_an_until_beside_a_rule_that_reads_ahead
+	open
+	right F
+	> realizable (O ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = 0)
+
+# "So far" at step 0 speaks of step 0 alone: o2 = 1 0 0 0 ...
+so_far_an_until_beside_rules_that_read_ahead
+	open
+	right T
+	> realizable (H ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))) && o2[0]:bv[1] = 1 && (always (o2[t+1]:bv[1] = 0 && o3[t+1]:bv[1] = 0))
+
+# w lies above y.
+fraction_above_another
+	right T
+	> sat ex y:qlt ex w:qlt all z:qlt (z <= y || w > y)
+
+# Both sides are false: o1 = 0 1 1 1 ...
+equivalence_of_an_always_and_a_goal_ahead_sbf
+	right T
+	> realizable ((always o1[t]:sbf = 1) <-> (sometimes o1[t+1]:sbf = 0)) && o1[0]:sbf = 0 && (always ([t > 0] -> o1[t]:sbf = 1))
+
+two_implications_between_an_always_and_a_goal_ahead
+	right T
+	> realizable ((always o1[t]:bv[1] = 1) -> (sometimes o1[t+1]:bv[1] = 0)) && ((sometimes o1[t+1]:bv[1] = 0) -> (always o1[t]:bv[1] = 1)) && o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))
+
+equivalence_of_an_always_and_a_goal_from_step_1
+	right T
+	> realizable ((always o1[t]:bv[1] = 1) <-> (sometimes ([t > 0] && o1[t]:bv[1] = 0))) && o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))
+
+# The trace may end at step 0, and there the comparison is false.
+goal_of_a_missing_step_over_finite_traces
+	flags --ltl-semantics finite
+	right F
+	> valid F(o1[t-1]:sbf = o1[t-1]:sbf)
+
+rule_about_a_fixed_step_holds_at_step_0_over_finite_traces
+	flags --ltl-semantics finite
+	right F
+	> sat (G (o2[0]:sbf = 0)) && o2[0]:sbf = 1
+
+no_step_breaks_a_rule_about_a_fixed_step_over_finite_traces
+	flags --ltl-semantics finite
+	right F
+	> sat (!F !(o1[t]:sbf = 0 && o2[0]:sbf = 0)) && o2[0]:sbf = 1
+
+no_step_breaks_a_rule_about_a_fixed_step
+	right F
+	> sat (!F !(o1[t-1]:sbf = 0 && o2[0]:sbf = 0)) && o2[0]:sbf = 1
+
+read_2000_steps_ahead
+	right T
+	> sat always o1[t+2000]:bv[1] = o1[t]:bv[1]
+
+# The time constraint holds at step 0, and it is not why the answer is F.
+time_constraint_that_holds_is_not_said_to_never_hold
+	right F
+	right no never holds
+	> sat (G ([t < 1] || o1[t-1]:sbf = 0)) && o1[0]:sbf = 1
+
+# At the last step o1[t+1] is not there, and "so far" asks that step too.
+so_far_beside_a_missing_step_over_finite_traces
+	open
+	flags --ltl-semantics finite
+	right F
+	> sat G (historically (o1[t-1*]:bv[1] = o1[t+1]:bv[1]))
+
+# n = 3 and o1 = 3 at every step.
+bound_for_all_steps_of_four_bits
+	slow
+	open
+	right T
+	> sat ex n:bv[4] always (o1[t]:bv[4] <= n && o1[t] >= {3}:bv[4])
+
+output_above_the_next_input
+	right F
+	> realizable G (o1[t]:qlt > i1[t+1]:qlt)
+
+# o2 = 1 at step 0 begins the since, and from step 1 on i1[1] is known.
+since_with_a_later_fixed_input_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))
+
+quantifier_kept_as_written_beside_a_read_ahead_is_normalized
+	open
+	right ends
+	right no decided
+	> whatis ex x:sbf (G(o1[t]:sbf = x && o3[t+1]:sbf = 1))
+	> n %1
+
+# [t < 0] never holds, so both sides are true for one x, but o1 is 0 and then 1.
+stored_equivalence_with_a_quantifier_and_an_empty_condition
+	open
+	right F
+	> ((ex x:sbf (G(o1[t]:sbf = x))) <-> (G([t < 0] -> o2[0]:sbf = 0))) && o2[0]:sbf = 1 && o1[0]:sbf = 0 && o1[1]:sbf = 1
+	> sat %1
+
+# o1[1] cannot be 0 and 1, whatever the quantifier says.
+contradiction_beside_a_quantifier_over_a_goal
+	right F
+	> sat (all x:sbf always (o2[t]:sbf = 0 || sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && (always o1[t+1]:sbf = 1)
+
+# Each value leaves fifteen others for o1.
+output_that_never_takes_one_value_of_four_bits
+	slow
+	open
+	right T
+	> sat ex x:bv[4] always o1[t]:bv[4] != x
+
+# o1 = o2 = 0 at every step.
+constant_output_of_four_bits_that_another_one_meets
+	slow
+	open
+	right T
+	> sat ex x:bv[4] ((always o1[t]:bv[4] = x) && (sometimes o2[t]:bv[4] = x))
+
+# With x = 0 both outputs count the steps.
+value_of_eight_bits_in_a_sum_and_a_rule_ahead
+	slow
+	open
+	right T
+	> sat ex x:bv[8] always (o1[t]:bv[8] + x = o2[t]:bv[8] && o1[t+1]:bv[8] = x + {1}:bv[8])
+
+# o2 = 0 at every step.
+rule_that_decides_a_goal_under_all_by_itself
+	right T
+	> sat (all x:sbf always (o2[t]:sbf = 0 || sometimes o1[t]:sbf = x)) && (always o2[t]:sbf = 0)
+
+# o2 = 0 at every step.
+rule_beside_a_goal_under_all_in_one_always
+	right T
+	> sat always ((o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x)) && o2[t]:sbf = 0)
+
+alternation_at_steps_100000_and_200001_inside_the_always
+	slow
+	open
+	right T
+	> realizable G(o1[0]:bv[1] = 0 && ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[100000]:bv[1] = 0 && o1[200001]:bv[1] = 1)
+
+# o1 = x = 1 at every step.
+normal_form_of_a_quantifier_over_time_can_be_asked
+	open
+	right T
+	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
+	> sat %
+
+# o1 takes both values.
+normal_form_of_all_over_a_goal_can_be_asked
+	open
+	right T
+	> n all x:bv[1] sometimes o1[t]:bv[1] != x
+	> sat %

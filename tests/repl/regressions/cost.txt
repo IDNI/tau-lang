@@ -1,0 +1,576 @@
+# Questions that once took all the time or all the memory: the answer must come
+# within the time limit.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Only the newest rule holds, so the specification stays short.
+rule_replaced_fourteen_times
+	right o5 x 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+	input i12 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+	> i1:tau := in console
+	> i12:bv[16] := in file("i12")
+	> run 15 steps always u[t] = i1[t]
+	> always (i12[t]:bv[16] = {2}:bv[16] ? o5[t]:bv[24] = {2}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {3}:bv[16] ? o5[t]:bv[24] = {3}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {4}:bv[16] ? o5[t]:bv[24] = {4}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {5}:bv[16] ? o5[t]:bv[24] = {5}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {6}:bv[16] ? o5[t]:bv[24] = {6}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {7}:bv[16] ? o5[t]:bv[24] = {7}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {8}:bv[16] ? o5[t]:bv[24] = {8}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {9}:bv[16] ? o5[t]:bv[24] = {9}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {10}:bv[16] ? o5[t]:bv[24] = {10}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {11}:bv[16] ? o5[t]:bv[24] = {11}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {12}:bv[16] ? o5[t]:bv[24] = {12}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {13}:bv[16] ? o5[t]:bv[24] = {13}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {14}:bv[16] ? o5[t]:bv[24] = {14}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {15}:bv[16] ? o5[t]:bv[24] = {15}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+	> always (i12[t]:bv[16] = {16}:bv[16] ? o5[t]:bv[24] = {16}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
+
+# o1 may lie above o2.
+valid_of_two_falling_chains_of_fractions
+	right F
+	> valid (always ([t > 2] -> (o1[t]:qlt < o1[t-1]:qlt && o1[t-1]:qlt < o1[t-2]:qlt && o1[t-2]:qlt < o1[t-3]:qlt && o2[t]:qlt < o2[t-1]:qlt && o2[t-1]:qlt < o2[t-2]:qlt && o2[t-2]:qlt < o2[t-3]:qlt))) -> (always ([t > 2] -> o1[t]:qlt < o2[t-3]:qlt))
+
+distributed_form_below_or_of_two_statements_three_times
+	flags --ltl-self-check-steps 0
+	right T
+	> valid {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) && (always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) && (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1]))) || ((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) && (always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) && (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1])))}:tau <= {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) || (sometimes (o1[t]:bv[1] = o1[t-1]:bv[1]))) && ((always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) || (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1]))) && ((always ((o5[t-1]:bv[1] = 1) || (o6[t]:bv[1] = 1))) || (sometimes (o5[t]:bv[1] = o5[t-1]:bv[1])))}:tau
+
+or_of_two_statements_twice_below_its_distributed_form
+	slow
+	flags --ltl-self-check-steps 0
+	right T
+	> valid {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) || (sometimes (o1[t]:bv[1] = o1[t-1]:bv[1]))) && ((always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) || (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])))}:tau <= {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])))}:tau
+
+distributed_form_below_or_of_two_statements_twice
+	flags --ltl-self-check-steps 0
+	right T
+	> valid {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])))}:tau <= {((always ((o1[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1))) || (sometimes (o1[t]:bv[1] = o1[t-1]:bv[1]))) && ((always ((o3[t-1]:bv[1] = 1) || (o4[t]:bv[1] = 1))) || (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])))}:tau
+
+# The goals ask o1 to leave each number once.
+nine_goals_of_fractions_beside_an_or
+	slow
+	right text REALIZABLE
+	right no UNREALIZABLE
+	> ltl (F(o1[t]:qlt != {1}:qlt)) && (F(o1[t]:qlt != {2}:qlt)) && (F(o1[t]:qlt != {3}:qlt)) && (F(o1[t]:qlt != {4}:qlt)) && (F(o1[t]:qlt != {5}:qlt)) && (F(o1[t]:qlt != {6}:qlt)) && (F(o1[t]:qlt != {7}:qlt)) && (F(o1[t]:qlt != {8}:qlt)) && (F(o1[t]:qlt != {9}:qlt)) && ((G(o1[t]:qlt > {10}:qlt)) || (F(o1[t]:qlt > i1[t]:qlt)))
+
+# x2 makes the sum 0.
+alternating_sum_of_twenty_variables
+	right T
+	> normalize all x1:bv[8] ex x2:bv[8] ex x3:bv[8] ex x4:bv[8] ex x5:bv[8] ex x6:bv[8] ex x7:bv[8] ex x8:bv[8] ex x9:bv[8] ex x10:bv[8] ex x11:bv[8] ex x12:bv[8] ex x13:bv[8] ex x14:bv[8] ex x15:bv[8] ex x16:bv[8] ex x17:bv[8] ex x18:bv[8] ex x19:bv[8] ex x20:bv[8] (x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17 + x18 + x19 + x20 = {0}:bv[8])
+
+# The left value has every statement of the right one.
+order_of_values_of_many_statements
+	right T
+	> valid { (always o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 0) && (always o3[t]:bv[1] = 0) && (always o4[t]:bv[1] = 0) && (always o5[t]:bv[1] = 0) && (always o6[t]:bv[1] = 0) && (always o7[t]:bv[1] = 0) && (always o8[t]:bv[1] = 0) && (always o9[t]:bv[1] = 0) && (always o10[t]:bv[1] = 0) && (always o11[t]:bv[1] = 0) && (always ([t > 0] -> o12[t]:bv[1] = o12[t-1]:bv[1])) }:tau <= { always o1[t]:bv[1] = 0 }:tau
+
+many_outputs_that_keep_their_value
+	right T
+	> sat (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])) && (G ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])) && (G ([t > 0] -> o4[t]:bv[1] = o4[t-1]:bv[1])) && (G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])) && (G ([t > 0] -> o6[t]:bv[1] = o6[t-1]:bv[1])) && (G ([t > 0] -> o7[t]:bv[1] = o7[t-1]:bv[1])) && (G ([t > 0] -> o8[t]:bv[1] = o8[t-1]:bv[1])) && (G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])) && (G ([t > 0] -> o10[t]:bv[1] = o10[t-1]:bv[1])) && (G ([t > 0] -> o11[t]:bv[1] = o11[t-1]:bv[1])) && (G ([t > 0] -> o12[t]:bv[1] = o12[t-1]:bv[1]))
+
+hundred_quantifiers_in_a_row
+	slow
+	right T
+	> sat ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf ex x9:sbf ex x10:sbf ex x11:sbf ex x12:sbf ex x13:sbf ex x14:sbf ex x15:sbf ex x16:sbf ex x17:sbf ex x18:sbf ex x19:sbf ex x20:sbf ex x21:sbf ex x22:sbf ex x23:sbf ex x24:sbf ex x25:sbf ex x26:sbf ex x27:sbf ex x28:sbf ex x29:sbf ex x30:sbf ex x31:sbf ex x32:sbf ex x33:sbf ex x34:sbf ex x35:sbf ex x36:sbf ex x37:sbf ex x38:sbf ex x39:sbf ex x40:sbf ex x41:sbf ex x42:sbf ex x43:sbf ex x44:sbf ex x45:sbf ex x46:sbf ex x47:sbf ex x48:sbf ex x49:sbf ex x50:sbf ex x51:sbf ex x52:sbf ex x53:sbf ex x54:sbf ex x55:sbf ex x56:sbf ex x57:sbf ex x58:sbf ex x59:sbf ex x60:sbf ex x61:sbf ex x62:sbf ex x63:sbf ex x64:sbf ex x65:sbf ex x66:sbf ex x67:sbf ex x68:sbf ex x69:sbf ex x70:sbf ex x71:sbf ex x72:sbf ex x73:sbf ex x74:sbf ex x75:sbf ex x76:sbf ex x77:sbf ex x78:sbf ex x79:sbf ex x80:sbf ex x81:sbf ex x82:sbf ex x83:sbf ex x84:sbf ex x85:sbf ex x86:sbf ex x87:sbf ex x88:sbf ex x89:sbf ex x90:sbf ex x91:sbf ex x92:sbf ex x93:sbf ex x94:sbf ex x95:sbf ex x96:sbf ex x97:sbf ex x98:sbf ex x99:sbf ex x100:sbf (x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0 && x5 = 0 && x6 = 0 && x7 = 0 && x8 = 0 && x9 = 0 && x10 = 0 && x11 = 0 && x12 = 0 && x13 = 0 && x14 = 0 && x15 = 0 && x16 = 0 && x17 = 0 && x18 = 0 && x19 = 0 && x20 = 0 && x21 = 0 && x22 = 0 && x23 = 0 && x24 = 0 && x25 = 0 && x26 = 0 && x27 = 0 && x28 = 0 && x29 = 0 && x30 = 0 && x31 = 0 && x32 = 0 && x33 = 0 && x34 = 0 && x35 = 0 && x36 = 0 && x37 = 0 && x38 = 0 && x39 = 0 && x40 = 0 && x41 = 0 && x42 = 0 && x43 = 0 && x44 = 0 && x45 = 0 && x46 = 0 && x47 = 0 && x48 = 0 && x49 = 0 && x50 = 0 && x51 = 0 && x52 = 0 && x53 = 0 && x54 = 0 && x55 = 0 && x56 = 0 && x57 = 0 && x58 = 0 && x59 = 0 && x60 = 0 && x61 = 0 && x62 = 0 && x63 = 0 && x64 = 0 && x65 = 0 && x66 = 0 && x67 = 0 && x68 = 0 && x69 = 0 && x70 = 0 && x71 = 0 && x72 = 0 && x73 = 0 && x74 = 0 && x75 = 0 && x76 = 0 && x77 = 0 && x78 = 0 && x79 = 0 && x80 = 0 && x81 = 0 && x82 = 0 && x83 = 0 && x84 = 0 && x85 = 0 && x86 = 0 && x87 = 0 && x88 = 0 && x89 = 0 && x90 = 0 && x91 = 0 && x92 = 0 && x93 = 0 && x94 = 0 && x95 = 0 && x96 = 0 && x97 = 0 && x98 = 0 && x99 = 0 && x100 = 0)
+
+hundred_implications_in_a_row
+	right T
+	> sat T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T -> T
+
+two_hundred_quantifiers_in_a_row
+	slow
+	right T
+	> sat ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf ex x9:sbf ex x10:sbf ex x11:sbf ex x12:sbf ex x13:sbf ex x14:sbf ex x15:sbf ex x16:sbf ex x17:sbf ex x18:sbf ex x19:sbf ex x20:sbf ex x21:sbf ex x22:sbf ex x23:sbf ex x24:sbf ex x25:sbf ex x26:sbf ex x27:sbf ex x28:sbf ex x29:sbf ex x30:sbf ex x31:sbf ex x32:sbf ex x33:sbf ex x34:sbf ex x35:sbf ex x36:sbf ex x37:sbf ex x38:sbf ex x39:sbf ex x40:sbf ex x41:sbf ex x42:sbf ex x43:sbf ex x44:sbf ex x45:sbf ex x46:sbf ex x47:sbf ex x48:sbf ex x49:sbf ex x50:sbf ex x51:sbf ex x52:sbf ex x53:sbf ex x54:sbf ex x55:sbf ex x56:sbf ex x57:sbf ex x58:sbf ex x59:sbf ex x60:sbf ex x61:sbf ex x62:sbf ex x63:sbf ex x64:sbf ex x65:sbf ex x66:sbf ex x67:sbf ex x68:sbf ex x69:sbf ex x70:sbf ex x71:sbf ex x72:sbf ex x73:sbf ex x74:sbf ex x75:sbf ex x76:sbf ex x77:sbf ex x78:sbf ex x79:sbf ex x80:sbf ex x81:sbf ex x82:sbf ex x83:sbf ex x84:sbf ex x85:sbf ex x86:sbf ex x87:sbf ex x88:sbf ex x89:sbf ex x90:sbf ex x91:sbf ex x92:sbf ex x93:sbf ex x94:sbf ex x95:sbf ex x96:sbf ex x97:sbf ex x98:sbf ex x99:sbf ex x100:sbf ex x101:sbf ex x102:sbf ex x103:sbf ex x104:sbf ex x105:sbf ex x106:sbf ex x107:sbf ex x108:sbf ex x109:sbf ex x110:sbf ex x111:sbf ex x112:sbf ex x113:sbf ex x114:sbf ex x115:sbf ex x116:sbf ex x117:sbf ex x118:sbf ex x119:sbf ex x120:sbf ex x121:sbf ex x122:sbf ex x123:sbf ex x124:sbf ex x125:sbf ex x126:sbf ex x127:sbf ex x128:sbf ex x129:sbf ex x130:sbf ex x131:sbf ex x132:sbf ex x133:sbf ex x134:sbf ex x135:sbf ex x136:sbf ex x137:sbf ex x138:sbf ex x139:sbf ex x140:sbf ex x141:sbf ex x142:sbf ex x143:sbf ex x144:sbf ex x145:sbf ex x146:sbf ex x147:sbf ex x148:sbf ex x149:sbf ex x150:sbf ex x151:sbf ex x152:sbf ex x153:sbf ex x154:sbf ex x155:sbf ex x156:sbf ex x157:sbf ex x158:sbf ex x159:sbf ex x160:sbf ex x161:sbf ex x162:sbf ex x163:sbf ex x164:sbf ex x165:sbf ex x166:sbf ex x167:sbf ex x168:sbf ex x169:sbf ex x170:sbf ex x171:sbf ex x172:sbf ex x173:sbf ex x174:sbf ex x175:sbf ex x176:sbf ex x177:sbf ex x178:sbf ex x179:sbf ex x180:sbf ex x181:sbf ex x182:sbf ex x183:sbf ex x184:sbf ex x185:sbf ex x186:sbf ex x187:sbf ex x188:sbf ex x189:sbf ex x190:sbf ex x191:sbf ex x192:sbf ex x193:sbf ex x194:sbf ex x195:sbf ex x196:sbf ex x197:sbf ex x198:sbf ex x199:sbf ex x200:sbf (x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0 && x5 = 0 && x6 = 0 && x7 = 0 && x8 = 0 && x9 = 0 && x10 = 0 && x11 = 0 && x12 = 0 && x13 = 0 && x14 = 0 && x15 = 0 && x16 = 0 && x17 = 0 && x18 = 0 && x19 = 0 && x20 = 0 && x21 = 0 && x22 = 0 && x23 = 0 && x24 = 0 && x25 = 0 && x26 = 0 && x27 = 0 && x28 = 0 && x29 = 0 && x30 = 0 && x31 = 0 && x32 = 0 && x33 = 0 && x34 = 0 && x35 = 0 && x36 = 0 && x37 = 0 && x38 = 0 && x39 = 0 && x40 = 0 && x41 = 0 && x42 = 0 && x43 = 0 && x44 = 0 && x45 = 0 && x46 = 0 && x47 = 0 && x48 = 0 && x49 = 0 && x50 = 0 && x51 = 0 && x52 = 0 && x53 = 0 && x54 = 0 && x55 = 0 && x56 = 0 && x57 = 0 && x58 = 0 && x59 = 0 && x60 = 0 && x61 = 0 && x62 = 0 && x63 = 0 && x64 = 0 && x65 = 0 && x66 = 0 && x67 = 0 && x68 = 0 && x69 = 0 && x70 = 0 && x71 = 0 && x72 = 0 && x73 = 0 && x74 = 0 && x75 = 0 && x76 = 0 && x77 = 0 && x78 = 0 && x79 = 0 && x80 = 0 && x81 = 0 && x82 = 0 && x83 = 0 && x84 = 0 && x85 = 0 && x86 = 0 && x87 = 0 && x88 = 0 && x89 = 0 && x90 = 0 && x91 = 0 && x92 = 0 && x93 = 0 && x94 = 0 && x95 = 0 && x96 = 0 && x97 = 0 && x98 = 0 && x99 = 0 && x100 = 0 && x101 = 0 && x102 = 0 && x103 = 0 && x104 = 0 && x105 = 0 && x106 = 0 && x107 = 0 && x108 = 0 && x109 = 0 && x110 = 0 && x111 = 0 && x112 = 0 && x113 = 0 && x114 = 0 && x115 = 0 && x116 = 0 && x117 = 0 && x118 = 0 && x119 = 0 && x120 = 0 && x121 = 0 && x122 = 0 && x123 = 0 && x124 = 0 && x125 = 0 && x126 = 0 && x127 = 0 && x128 = 0 && x129 = 0 && x130 = 0 && x131 = 0 && x132 = 0 && x133 = 0 && x134 = 0 && x135 = 0 && x136 = 0 && x137 = 0 && x138 = 0 && x139 = 0 && x140 = 0 && x141 = 0 && x142 = 0 && x143 = 0 && x144 = 0 && x145 = 0 && x146 = 0 && x147 = 0 && x148 = 0 && x149 = 0 && x150 = 0 && x151 = 0 && x152 = 0 && x153 = 0 && x154 = 0 && x155 = 0 && x156 = 0 && x157 = 0 && x158 = 0 && x159 = 0 && x160 = 0 && x161 = 0 && x162 = 0 && x163 = 0 && x164 = 0 && x165 = 0 && x166 = 0 && x167 = 0 && x168 = 0 && x169 = 0 && x170 = 0 && x171 = 0 && x172 = 0 && x173 = 0 && x174 = 0 && x175 = 0 && x176 = 0 && x177 = 0 && x178 = 0 && x179 = 0 && x180 = 0 && x181 = 0 && x182 = 0 && x183 = 0 && x184 = 0 && x185 = 0 && x186 = 0 && x187 = 0 && x188 = 0 && x189 = 0 && x190 = 0 && x191 = 0 && x192 = 0 && x193 = 0 && x194 = 0 && x195 = 0 && x196 = 0 && x197 = 0 && x198 = 0 && x199 = 0 && x200 = 0)
+
+# Every output is defined.
+six_rules_joined_by_one_output
+	right T
+	> no0 : bv[1] := out console
+	> a0 : bv[1] := in console
+	> b0 : bv[1] := in console
+	> no1 : bv[1] := out console
+	> a1 : bv[1] := in console
+	> b1 : bv[1] := in console
+	> no2 : bv[1] := out console
+	> a2 : bv[1] := in console
+	> b2 : bv[1] := in console
+	> no3 : bv[1] := out console
+	> a3 : bv[1] := in console
+	> b3 : bv[1] := in console
+	> no4 : bv[1] := out console
+	> a4 : bv[1] := in console
+	> b4 : bv[1] := in console
+	> no5 : bv[1] := out console
+	> a5 : bv[1] := in console
+	> b5 : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t] = 1 <-> (a0[t] = 1 && b0[t] = 0))) && (always (no1[t] = 1 <-> (a1[t] = 1 && b1[t] = 0))) && (always (no2[t] = 1 <-> (a2[t] = 1 && b2[t] = 0))) && (always (no3[t] = 1 <-> (a3[t] = 1 && b3[t] = 0))) && (always (no4[t] = 1 <-> (a4[t] = 1 && b4[t] = 0))) && (always (no5[t] = 1 <-> (a5[t] = 1 && b5[t] = 0))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0)))
+
+# Every output is defined.
+nine_rules_joined_by_one_output
+	right T
+	> no0 : bv[1] := out console
+	> a0 : bv[1] := in console
+	> b0 : bv[1] := in console
+	> no1 : bv[1] := out console
+	> a1 : bv[1] := in console
+	> b1 : bv[1] := in console
+	> no2 : bv[1] := out console
+	> a2 : bv[1] := in console
+	> b2 : bv[1] := in console
+	> no3 : bv[1] := out console
+	> a3 : bv[1] := in console
+	> b3 : bv[1] := in console
+	> no4 : bv[1] := out console
+	> a4 : bv[1] := in console
+	> b4 : bv[1] := in console
+	> no5 : bv[1] := out console
+	> a5 : bv[1] := in console
+	> b5 : bv[1] := in console
+	> no6 : bv[1] := out console
+	> a6 : bv[1] := in console
+	> b6 : bv[1] := in console
+	> no7 : bv[1] := out console
+	> a7 : bv[1] := in console
+	> b7 : bv[1] := in console
+	> no8 : bv[1] := out console
+	> a8 : bv[1] := in console
+	> b8 : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t] = 1 <-> (a0[t] = 1 && b0[t] = 0))) && (always (no1[t] = 1 <-> (a1[t] = 1 && b1[t] = 0))) && (always (no2[t] = 1 <-> (a2[t] = 1 && b2[t] = 0))) && (always (no3[t] = 1 <-> (a3[t] = 1 && b3[t] = 0))) && (always (no4[t] = 1 <-> (a4[t] = 1 && b4[t] = 0))) && (always (no5[t] = 1 <-> (a5[t] = 1 && b5[t] = 0))) && (always (no6[t] = 1 <-> (a6[t] = 1 && b6[t] = 0))) && (always (no7[t] = 1 <-> (a7[t] = 1 && b7[t] = 0))) && (always (no8[t] = 1 <-> (a8[t] = 1 && b8[t] = 0))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0)))
+
+# Every output is defined.
+eleven_rules_joined_by_one_output
+	right T
+	> no0 : bv[1] := out console
+	> a0 : bv[1] := in console
+	> b0 : bv[1] := in console
+	> no1 : bv[1] := out console
+	> a1 : bv[1] := in console
+	> b1 : bv[1] := in console
+	> no2 : bv[1] := out console
+	> a2 : bv[1] := in console
+	> b2 : bv[1] := in console
+	> no3 : bv[1] := out console
+	> a3 : bv[1] := in console
+	> b3 : bv[1] := in console
+	> no4 : bv[1] := out console
+	> a4 : bv[1] := in console
+	> b4 : bv[1] := in console
+	> no5 : bv[1] := out console
+	> a5 : bv[1] := in console
+	> b5 : bv[1] := in console
+	> no6 : bv[1] := out console
+	> a6 : bv[1] := in console
+	> b6 : bv[1] := in console
+	> no7 : bv[1] := out console
+	> a7 : bv[1] := in console
+	> b7 : bv[1] := in console
+	> no8 : bv[1] := out console
+	> a8 : bv[1] := in console
+	> b8 : bv[1] := in console
+	> no9 : bv[1] := out console
+	> a9 : bv[1] := in console
+	> b9 : bv[1] := in console
+	> no10 : bv[1] := out console
+	> a10 : bv[1] := in console
+	> b10 : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t] = 1 <-> (a0[t] = 1 && b0[t] = 0))) && (always (no1[t] = 1 <-> (a1[t] = 1 && b1[t] = 0))) && (always (no2[t] = 1 <-> (a2[t] = 1 && b2[t] = 0))) && (always (no3[t] = 1 <-> (a3[t] = 1 && b3[t] = 0))) && (always (no4[t] = 1 <-> (a4[t] = 1 && b4[t] = 0))) && (always (no5[t] = 1 <-> (a5[t] = 1 && b5[t] = 0))) && (always (no6[t] = 1 <-> (a6[t] = 1 && b6[t] = 0))) && (always (no7[t] = 1 <-> (a7[t] = 1 && b7[t] = 0))) && (always (no8[t] = 1 <-> (a8[t] = 1 && b8[t] = 0))) && (always (no9[t] = 1 <-> (a9[t] = 1 && b9[t] = 0))) && (always (no10[t] = 1 <-> (a10[t] = 1 && b10[t] = 0))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0 && no9[t] = 0 && no10[t] = 0)))
+
+# Every output is defined.
+six_rules_of_a_book_joined_by_one_output
+	right T
+	> no0 : bv[1] := out console
+	> build : bv[1] := in console
+	> combined : bv[1] := in console
+	> no1 : bv[1] := out console
+	> engine : bv[1] := in console
+	> running : bv[1] := in console
+	> no2 : bv[1] := out console
+	> round : bv[1] := in console
+	> merged : bv[1] := in console
+	> gate : bv[1] := in console
+	> no3 : bv[1] := out console
+	> publish : bv[1] := in console
+	> commit : bv[1] := in console
+	> scan : bv[1] := in console
+	> no4 : bv[1] := out console
+	> stop : bv[1] := in console
+	> idle : bv[1] := in console
+	> answered : bv[1] := in console
+	> asked : bv[1] := in console
+	> no5 : bv[1] := out console
+	> written : bv[1] := in console
+	> changed : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t]=1 <-> (build[t]=1 && combined[t]=0))) && (always (no1[t]=1 <-> (engine[t]=1 && running[t]=1 && combined[t]=0))) && (always (no2[t]=1 <-> (round[t]=1 && !((merged[t]=0) S (gate[t]=1 && merged[t]=0))))) && (always (no3[t]=1 <-> (publish[t]=1 && !((commit[t]=0) S (scan[t]=1 && commit[t]=0))))) && (always (no4[t]=1 <-> (stop[t]=1 && idle[t]=1 && ((answered[t]=0) S (asked[t]=1 && answered[t]=0))))) && (always (no5[t]=1 <-> (stop[t]=1 && ((written[t]=0) S (changed[t]=1 && written[t]=0))))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0)))
+
+# Every output is defined.
+nine_rules_of_a_book_joined_by_one_output
+	right T
+	> no0 : bv[1] := out console
+	> build : bv[1] := in console
+	> combined : bv[1] := in console
+	> no1 : bv[1] := out console
+	> engine : bv[1] := in console
+	> running : bv[1] := in console
+	> no2 : bv[1] := out console
+	> round : bv[1] := in console
+	> merged : bv[1] := in console
+	> gate : bv[1] := in console
+	> no3 : bv[1] := out console
+	> publish : bv[1] := in console
+	> commit : bv[1] := in console
+	> scan : bv[1] := in console
+	> no4 : bv[1] := out console
+	> stop : bv[1] := in console
+	> idle : bv[1] := in console
+	> answered : bv[1] := in console
+	> asked : bv[1] := in console
+	> no5 : bv[1] := out console
+	> written : bv[1] := in console
+	> changed : bv[1] := in console
+	> no6 : bv[1] := out console
+	> rc : bv[1] := in console
+	> started : bv[1] := in console
+	> no7 : bv[1] := out console
+	> used : bv[8] := in console
+	> line : bv[8] := in console
+	> no8 : bv[1] := out console
+	> helper : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t]=1 <-> (build[t]=1 && combined[t]=0))) && (always (no1[t]=1 <-> (engine[t]=1 && running[t]=1 && combined[t]=0))) && (always (no2[t]=1 <-> (round[t]=1 && !((merged[t]=0) S (gate[t]=1 && merged[t]=0))))) && (always (no3[t]=1 <-> (publish[t]=1 && !((commit[t]=0) S (scan[t]=1 && commit[t]=0))))) && (always (no4[t]=1 <-> (stop[t]=1 && idle[t]=1 && ((answered[t]=0) S (asked[t]=1 && answered[t]=0))))) && (always (no5[t]=1 <-> (stop[t]=1 && ((written[t]=0) S (changed[t]=1 && written[t]=0))))) && (always (no6[t]=1 <-> (stop[t]=1 && ((rc[t]=0) S (started[t]=1 && rc[t]=0))))) && (always (no7[t]=1 <-> (stop[t]=1 && used[t]:bv[8] < line[t]:bv[8]))) && (always (no8[t]=1 <-> (helper[t]=1 && used[t]:bv[8] >= {95}:bv[8]))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0)))
+
+# Every output is defined.
+eleven_rules_of_a_book_joined_by_one_output
+	slow
+	right T
+	> no0 : bv[1] := out console
+	> build : bv[1] := in console
+	> combined : bv[1] := in console
+	> no1 : bv[1] := out console
+	> engine : bv[1] := in console
+	> running : bv[1] := in console
+	> no2 : bv[1] := out console
+	> round : bv[1] := in console
+	> merged : bv[1] := in console
+	> gate : bv[1] := in console
+	> no3 : bv[1] := out console
+	> publish : bv[1] := in console
+	> commit : bv[1] := in console
+	> scan : bv[1] := in console
+	> no4 : bv[1] := out console
+	> stop : bv[1] := in console
+	> idle : bv[1] := in console
+	> answered : bv[1] := in console
+	> asked : bv[1] := in console
+	> no5 : bv[1] := out console
+	> written : bv[1] := in console
+	> changed : bv[1] := in console
+	> no6 : bv[1] := out console
+	> rc : bv[1] := in console
+	> started : bv[1] := in console
+	> no7 : bv[1] := out console
+	> used : bv[8] := in console
+	> line : bv[8] := in console
+	> no8 : bv[1] := out console
+	> helper : bv[1] := in console
+	> no9 : bv[1] := out console
+	> push : bv[1] := in console
+	> yes : bv[1] := in console
+	> m : bv[1] := out console
+	> no10 : bv[1] := out console
+	> n : bv[2] := out console
+	> ended : bv[1] := in console
+	> allow : bv[1] := out console
+	> realizable (always (no0[t]=1 <-> (build[t]=1 && combined[t]=0))) && (always (no1[t]=1 <-> (engine[t]=1 && running[t]=1 && combined[t]=0))) && (always (no2[t]=1 <-> (round[t]=1 && !((merged[t]=0) S (gate[t]=1 && merged[t]=0))))) && (always (no3[t]=1 <-> (publish[t]=1 && !((commit[t]=0) S (scan[t]=1 && commit[t]=0))))) && (always (no4[t]=1 <-> (stop[t]=1 && idle[t]=1 && ((answered[t]=0) S (asked[t]=1 && answered[t]=0))))) && (always (no5[t]=1 <-> (stop[t]=1 && ((written[t]=0) S (changed[t]=1 && written[t]=0))))) && (always (no6[t]=1 <-> (stop[t]=1 && ((rc[t]=0) S (started[t]=1 && rc[t]=0))))) && (always (no7[t]=1 <-> (stop[t]=1 && used[t]:bv[8] < line[t]:bv[8]))) && (always (no8[t]=1 <-> (helper[t]=1 && used[t]:bv[8] >= {95}:bv[8]))) && (always (([t = 0] -> ((no9[t]=1 <-> (push[t]=1 && yes[t]=0)) && (m[t]=1 <-> (yes[t]=1 && push[t]=0)))) && ([t > 0] -> ((no9[t]=1 <-> (push[t]=1 && yes[t]=0 && m[t-1]=0)) && (m[t]=1 <-> ((yes[t]=1 || m[t-1]=1) && push[t]=0)))))) && (always (([t = 0] -> (no10[t]=0 && (helper[t]=1 -> n[t]={1}:bv[2]) && (helper[t]=0 -> n[t]={0}:bv[2]))) && ([t > 0] -> ((no10[t]=1 <-> (helper[t]=1 && n[t-1]={2}:bv[2])) && ((helper[t]=1 && no10[t]=0) -> n[t]=n[t-1]+{1}:bv[2]) && ((helper[t]=1 && no10[t]=1) -> n[t]=n[t-1]) && ((helper[t]=0 && ended[t]=1 && n[t-1]!={0}:bv[2]) -> n[t]=n[t-1]-{1}:bv[2]) && ((helper[t]=0 && (ended[t]=0 || n[t-1]={0}:bv[2])) -> n[t]=n[t-1]))))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0 && no9[t] = 0 && no10[t] = 0)))
+
+# Every output is defined.
+fifteen_outputs_defined_by_equivalences
+	right T
+	> q0 : bv[1] := in console
+	> d0 : bv[1] := out console
+	> n0 : bv[1] := out console
+	> k0 : bv[1] := out console
+	> q1 : bv[1] := in console
+	> d1 : bv[1] := out console
+	> n1 : bv[1] := out console
+	> k1 : bv[1] := out console
+	> q2 : bv[1] := in console
+	> d2 : bv[1] := out console
+	> n2 : bv[1] := out console
+	> k2 : bv[1] := out console
+	> q3 : bv[1] := in console
+	> d3 : bv[1] := out console
+	> n3 : bv[1] := out console
+	> k3 : bv[1] := out console
+	> q4 : bv[1] := in console
+	> d4 : bv[1] := out console
+	> n4 : bv[1] := out console
+	> k4 : bv[1] := out console
+	> realizable (always (d0[t] = 1 <-> q0[t] = 1)) && (always (n0[t] = 1 <-> (d0[t] = 1 && k0[t] = 0))) && (always (k0[t] = 1 <-> [t > 0] && d0[t-1] = 1)) && (always (d1[t] = 1 <-> q1[t] = 1)) && (always (n1[t] = 1 <-> (d1[t] = 1 && k1[t] = 0))) && (always (k1[t] = 1 <-> [t > 0] && d1[t-1] = 1)) && (always (d2[t] = 1 <-> q2[t] = 1)) && (always (n2[t] = 1 <-> (d2[t] = 1 && k2[t] = 0))) && (always (k2[t] = 1 <-> [t > 0] && d2[t-1] = 1)) && (always (d3[t] = 1 <-> q3[t] = 1)) && (always (n3[t] = 1 <-> (d3[t] = 1 && k3[t] = 0))) && (always (k3[t] = 1 <-> [t > 0] && d3[t-1] = 1)) && (always (d4[t] = 1 <-> q4[t] = 1)) && (always (n4[t] = 1 <-> (d4[t] = 1 && k4[t] = 0))) && (always (k4[t] = 1 <-> [t > 0] && d4[t-1] = 1))
+
+# Every output is defined.
+hundred_twenty_outputs_defined_by_equivalences
+	open
+	slow
+	right T
+	> q0 : bv[1] := in console
+	> d0 : bv[1] := out console
+	> n0 : bv[1] := out console
+	> k0 : bv[1] := out console
+	> q1 : bv[1] := in console
+	> d1 : bv[1] := out console
+	> n1 : bv[1] := out console
+	> k1 : bv[1] := out console
+	> q2 : bv[1] := in console
+	> d2 : bv[1] := out console
+	> n2 : bv[1] := out console
+	> k2 : bv[1] := out console
+	> q3 : bv[1] := in console
+	> d3 : bv[1] := out console
+	> n3 : bv[1] := out console
+	> k3 : bv[1] := out console
+	> q4 : bv[1] := in console
+	> d4 : bv[1] := out console
+	> n4 : bv[1] := out console
+	> k4 : bv[1] := out console
+	> q5 : bv[1] := in console
+	> d5 : bv[1] := out console
+	> n5 : bv[1] := out console
+	> k5 : bv[1] := out console
+	> q6 : bv[1] := in console
+	> d6 : bv[1] := out console
+	> n6 : bv[1] := out console
+	> k6 : bv[1] := out console
+	> q7 : bv[1] := in console
+	> d7 : bv[1] := out console
+	> n7 : bv[1] := out console
+	> k7 : bv[1] := out console
+	> q8 : bv[1] := in console
+	> d8 : bv[1] := out console
+	> n8 : bv[1] := out console
+	> k8 : bv[1] := out console
+	> q9 : bv[1] := in console
+	> d9 : bv[1] := out console
+	> n9 : bv[1] := out console
+	> k9 : bv[1] := out console
+	> q10 : bv[1] := in console
+	> d10 : bv[1] := out console
+	> n10 : bv[1] := out console
+	> k10 : bv[1] := out console
+	> q11 : bv[1] := in console
+	> d11 : bv[1] := out console
+	> n11 : bv[1] := out console
+	> k11 : bv[1] := out console
+	> q12 : bv[1] := in console
+	> d12 : bv[1] := out console
+	> n12 : bv[1] := out console
+	> k12 : bv[1] := out console
+	> q13 : bv[1] := in console
+	> d13 : bv[1] := out console
+	> n13 : bv[1] := out console
+	> k13 : bv[1] := out console
+	> q14 : bv[1] := in console
+	> d14 : bv[1] := out console
+	> n14 : bv[1] := out console
+	> k14 : bv[1] := out console
+	> q15 : bv[1] := in console
+	> d15 : bv[1] := out console
+	> n15 : bv[1] := out console
+	> k15 : bv[1] := out console
+	> q16 : bv[1] := in console
+	> d16 : bv[1] := out console
+	> n16 : bv[1] := out console
+	> k16 : bv[1] := out console
+	> q17 : bv[1] := in console
+	> d17 : bv[1] := out console
+	> n17 : bv[1] := out console
+	> k17 : bv[1] := out console
+	> q18 : bv[1] := in console
+	> d18 : bv[1] := out console
+	> n18 : bv[1] := out console
+	> k18 : bv[1] := out console
+	> q19 : bv[1] := in console
+	> d19 : bv[1] := out console
+	> n19 : bv[1] := out console
+	> k19 : bv[1] := out console
+	> q20 : bv[1] := in console
+	> d20 : bv[1] := out console
+	> n20 : bv[1] := out console
+	> k20 : bv[1] := out console
+	> q21 : bv[1] := in console
+	> d21 : bv[1] := out console
+	> n21 : bv[1] := out console
+	> k21 : bv[1] := out console
+	> q22 : bv[1] := in console
+	> d22 : bv[1] := out console
+	> n22 : bv[1] := out console
+	> k22 : bv[1] := out console
+	> q23 : bv[1] := in console
+	> d23 : bv[1] := out console
+	> n23 : bv[1] := out console
+	> k23 : bv[1] := out console
+	> q24 : bv[1] := in console
+	> d24 : bv[1] := out console
+	> n24 : bv[1] := out console
+	> k24 : bv[1] := out console
+	> q25 : bv[1] := in console
+	> d25 : bv[1] := out console
+	> n25 : bv[1] := out console
+	> k25 : bv[1] := out console
+	> q26 : bv[1] := in console
+	> d26 : bv[1] := out console
+	> n26 : bv[1] := out console
+	> k26 : bv[1] := out console
+	> q27 : bv[1] := in console
+	> d27 : bv[1] := out console
+	> n27 : bv[1] := out console
+	> k27 : bv[1] := out console
+	> q28 : bv[1] := in console
+	> d28 : bv[1] := out console
+	> n28 : bv[1] := out console
+	> k28 : bv[1] := out console
+	> q29 : bv[1] := in console
+	> d29 : bv[1] := out console
+	> n29 : bv[1] := out console
+	> k29 : bv[1] := out console
+	> q30 : bv[1] := in console
+	> d30 : bv[1] := out console
+	> n30 : bv[1] := out console
+	> k30 : bv[1] := out console
+	> q31 : bv[1] := in console
+	> d31 : bv[1] := out console
+	> n31 : bv[1] := out console
+	> k31 : bv[1] := out console
+	> q32 : bv[1] := in console
+	> d32 : bv[1] := out console
+	> n32 : bv[1] := out console
+	> k32 : bv[1] := out console
+	> q33 : bv[1] := in console
+	> d33 : bv[1] := out console
+	> n33 : bv[1] := out console
+	> k33 : bv[1] := out console
+	> q34 : bv[1] := in console
+	> d34 : bv[1] := out console
+	> n34 : bv[1] := out console
+	> k34 : bv[1] := out console
+	> q35 : bv[1] := in console
+	> d35 : bv[1] := out console
+	> n35 : bv[1] := out console
+	> k35 : bv[1] := out console
+	> q36 : bv[1] := in console
+	> d36 : bv[1] := out console
+	> n36 : bv[1] := out console
+	> k36 : bv[1] := out console
+	> q37 : bv[1] := in console
+	> d37 : bv[1] := out console
+	> n37 : bv[1] := out console
+	> k37 : bv[1] := out console
+	> q38 : bv[1] := in console
+	> d38 : bv[1] := out console
+	> n38 : bv[1] := out console
+	> k38 : bv[1] := out console
+	> q39 : bv[1] := in console
+	> d39 : bv[1] := out console
+	> n39 : bv[1] := out console
+	> k39 : bv[1] := out console
+	> realizable (always (d0[t] = 1 <-> q0[t] = 1)) && (always (n0[t] = 1 <-> (d0[t] = 1 && k0[t] = 0))) && (always (k0[t] = 1 <-> [t > 0] && d0[t-1] = 1)) && (always (d1[t] = 1 <-> q1[t] = 1)) && (always (n1[t] = 1 <-> (d1[t] = 1 && k1[t] = 0))) && (always (k1[t] = 1 <-> [t > 0] && d1[t-1] = 1)) && (always (d2[t] = 1 <-> q2[t] = 1)) && (always (n2[t] = 1 <-> (d2[t] = 1 && k2[t] = 0))) && (always (k2[t] = 1 <-> [t > 0] && d2[t-1] = 1)) && (always (d3[t] = 1 <-> q3[t] = 1)) && (always (n3[t] = 1 <-> (d3[t] = 1 && k3[t] = 0))) && (always (k3[t] = 1 <-> [t > 0] && d3[t-1] = 1)) && (always (d4[t] = 1 <-> q4[t] = 1)) && (always (n4[t] = 1 <-> (d4[t] = 1 && k4[t] = 0))) && (always (k4[t] = 1 <-> [t > 0] && d4[t-1] = 1)) && (always (d5[t] = 1 <-> q5[t] = 1)) && (always (n5[t] = 1 <-> (d5[t] = 1 && k5[t] = 0))) && (always (k5[t] = 1 <-> [t > 0] && d5[t-1] = 1)) && (always (d6[t] = 1 <-> q6[t] = 1)) && (always (n6[t] = 1 <-> (d6[t] = 1 && k6[t] = 0))) && (always (k6[t] = 1 <-> [t > 0] && d6[t-1] = 1)) && (always (d7[t] = 1 <-> q7[t] = 1)) && (always (n7[t] = 1 <-> (d7[t] = 1 && k7[t] = 0))) && (always (k7[t] = 1 <-> [t > 0] && d7[t-1] = 1)) && (always (d8[t] = 1 <-> q8[t] = 1)) && (always (n8[t] = 1 <-> (d8[t] = 1 && k8[t] = 0))) && (always (k8[t] = 1 <-> [t > 0] && d8[t-1] = 1)) && (always (d9[t] = 1 <-> q9[t] = 1)) && (always (n9[t] = 1 <-> (d9[t] = 1 && k9[t] = 0))) && (always (k9[t] = 1 <-> [t > 0] && d9[t-1] = 1)) && (always (d10[t] = 1 <-> q10[t] = 1)) && (always (n10[t] = 1 <-> (d10[t] = 1 && k10[t] = 0))) && (always (k10[t] = 1 <-> [t > 0] && d10[t-1] = 1)) && (always (d11[t] = 1 <-> q11[t] = 1)) && (always (n11[t] = 1 <-> (d11[t] = 1 && k11[t] = 0))) && (always (k11[t] = 1 <-> [t > 0] && d11[t-1] = 1)) && (always (d12[t] = 1 <-> q12[t] = 1)) && (always (n12[t] = 1 <-> (d12[t] = 1 && k12[t] = 0))) && (always (k12[t] = 1 <-> [t > 0] && d12[t-1] = 1)) && (always (d13[t] = 1 <-> q13[t] = 1)) && (always (n13[t] = 1 <-> (d13[t] = 1 && k13[t] = 0))) && (always (k13[t] = 1 <-> [t > 0] && d13[t-1] = 1)) && (always (d14[t] = 1 <-> q14[t] = 1)) && (always (n14[t] = 1 <-> (d14[t] = 1 && k14[t] = 0))) && (always (k14[t] = 1 <-> [t > 0] && d14[t-1] = 1)) && (always (d15[t] = 1 <-> q15[t] = 1)) && (always (n15[t] = 1 <-> (d15[t] = 1 && k15[t] = 0))) && (always (k15[t] = 1 <-> [t > 0] && d15[t-1] = 1)) && (always (d16[t] = 1 <-> q16[t] = 1)) && (always (n16[t] = 1 <-> (d16[t] = 1 && k16[t] = 0))) && (always (k16[t] = 1 <-> [t > 0] && d16[t-1] = 1)) && (always (d17[t] = 1 <-> q17[t] = 1)) && (always (n17[t] = 1 <-> (d17[t] = 1 && k17[t] = 0))) && (always (k17[t] = 1 <-> [t > 0] && d17[t-1] = 1)) && (always (d18[t] = 1 <-> q18[t] = 1)) && (always (n18[t] = 1 <-> (d18[t] = 1 && k18[t] = 0))) && (always (k18[t] = 1 <-> [t > 0] && d18[t-1] = 1)) && (always (d19[t] = 1 <-> q19[t] = 1)) && (always (n19[t] = 1 <-> (d19[t] = 1 && k19[t] = 0))) && (always (k19[t] = 1 <-> [t > 0] && d19[t-1] = 1)) && (always (d20[t] = 1 <-> q20[t] = 1)) && (always (n20[t] = 1 <-> (d20[t] = 1 && k20[t] = 0))) && (always (k20[t] = 1 <-> [t > 0] && d20[t-1] = 1)) && (always (d21[t] = 1 <-> q21[t] = 1)) && (always (n21[t] = 1 <-> (d21[t] = 1 && k21[t] = 0))) && (always (k21[t] = 1 <-> [t > 0] && d21[t-1] = 1)) && (always (d22[t] = 1 <-> q22[t] = 1)) && (always (n22[t] = 1 <-> (d22[t] = 1 && k22[t] = 0))) && (always (k22[t] = 1 <-> [t > 0] && d22[t-1] = 1)) && (always (d23[t] = 1 <-> q23[t] = 1)) && (always (n23[t] = 1 <-> (d23[t] = 1 && k23[t] = 0))) && (always (k23[t] = 1 <-> [t > 0] && d23[t-1] = 1)) && (always (d24[t] = 1 <-> q24[t] = 1)) && (always (n24[t] = 1 <-> (d24[t] = 1 && k24[t] = 0))) && (always (k24[t] = 1 <-> [t > 0] && d24[t-1] = 1)) && (always (d25[t] = 1 <-> q25[t] = 1)) && (always (n25[t] = 1 <-> (d25[t] = 1 && k25[t] = 0))) && (always (k25[t] = 1 <-> [t > 0] && d25[t-1] = 1)) && (always (d26[t] = 1 <-> q26[t] = 1)) && (always (n26[t] = 1 <-> (d26[t] = 1 && k26[t] = 0))) && (always (k26[t] = 1 <-> [t > 0] && d26[t-1] = 1)) && (always (d27[t] = 1 <-> q27[t] = 1)) && (always (n27[t] = 1 <-> (d27[t] = 1 && k27[t] = 0))) && (always (k27[t] = 1 <-> [t > 0] && d27[t-1] = 1)) && (always (d28[t] = 1 <-> q28[t] = 1)) && (always (n28[t] = 1 <-> (d28[t] = 1 && k28[t] = 0))) && (always (k28[t] = 1 <-> [t > 0] && d28[t-1] = 1)) && (always (d29[t] = 1 <-> q29[t] = 1)) && (always (n29[t] = 1 <-> (d29[t] = 1 && k29[t] = 0))) && (always (k29[t] = 1 <-> [t > 0] && d29[t-1] = 1)) && (always (d30[t] = 1 <-> q30[t] = 1)) && (always (n30[t] = 1 <-> (d30[t] = 1 && k30[t] = 0))) && (always (k30[t] = 1 <-> [t > 0] && d30[t-1] = 1)) && (always (d31[t] = 1 <-> q31[t] = 1)) && (always (n31[t] = 1 <-> (d31[t] = 1 && k31[t] = 0))) && (always (k31[t] = 1 <-> [t > 0] && d31[t-1] = 1)) && (always (d32[t] = 1 <-> q32[t] = 1)) && (always (n32[t] = 1 <-> (d32[t] = 1 && k32[t] = 0))) && (always (k32[t] = 1 <-> [t > 0] && d32[t-1] = 1)) && (always (d33[t] = 1 <-> q33[t] = 1)) && (always (n33[t] = 1 <-> (d33[t] = 1 && k33[t] = 0))) && (always (k33[t] = 1 <-> [t > 0] && d33[t-1] = 1)) && (always (d34[t] = 1 <-> q34[t] = 1)) && (always (n34[t] = 1 <-> (d34[t] = 1 && k34[t] = 0))) && (always (k34[t] = 1 <-> [t > 0] && d34[t-1] = 1)) && (always (d35[t] = 1 <-> q35[t] = 1)) && (always (n35[t] = 1 <-> (d35[t] = 1 && k35[t] = 0))) && (always (k35[t] = 1 <-> [t > 0] && d35[t-1] = 1)) && (always (d36[t] = 1 <-> q36[t] = 1)) && (always (n36[t] = 1 <-> (d36[t] = 1 && k36[t] = 0))) && (always (k36[t] = 1 <-> [t > 0] && d36[t-1] = 1)) && (always (d37[t] = 1 <-> q37[t] = 1)) && (always (n37[t] = 1 <-> (d37[t] = 1 && k37[t] = 0))) && (always (k37[t] = 1 <-> [t > 0] && d37[t-1] = 1)) && (always (d38[t] = 1 <-> q38[t] = 1)) && (always (n38[t] = 1 <-> (d38[t] = 1 && k38[t] = 0))) && (always (k38[t] = 1 <-> [t > 0] && d38[t-1] = 1)) && (always (d39[t] = 1 <-> q39[t] = 1)) && (always (n39[t] = 1 <-> (d39[t] = 1 && k39[t] = 0))) && (always (k39[t] = 1 <-> [t > 0] && d39[t-1] = 1))
+
+# Every output is defined.
+words_of_19_bits_defined_by_cases
+	right T
+	> q:bv[19] := in console
+	> b:bv[1] := out console
+	> keep:bv[19] := out console
+	> turn:bv[19] := out console
+	> realizable (always (b[t]:bv[1] = 1 <-> keep[t]:bv[19] = 0)) && (always ([t > 0] -> keep[t]:bv[19] = turn[t-1]:bv[19])) && (always (keep[t]:bv[19] = 0 -> turn[t]:bv[19] = q[t])) && (always (keep[t]:bv[19] != 0 -> turn[t]:bv[19] = keep[t]:bv[19]))
+
+chain_of_16_words_of_128_bits
+	right T
+	> sat ex x0:bv[128] ex x1:bv[128] ex x2:bv[128] ex x3:bv[128] ex x4:bv[128] ex x5:bv[128] ex x6:bv[128] ex x7:bv[128] ex x8:bv[128] ex x9:bv[128] ex x10:bv[128] ex x11:bv[128] ex x12:bv[128] ex x13:bv[128] ex x14:bv[128] ex x15:bv[128] ((x0 ^ x1) = {1}:bv[128] && (x1 ^ x2) = {2}:bv[128] && (x2 ^ x3) = {3}:bv[128] && (x3 ^ x4) = {4}:bv[128] && (x4 ^ x5) = {5}:bv[128] && (x5 ^ x6) = {6}:bv[128] && (x6 ^ x7) = {7}:bv[128] && (x7 ^ x8) = {8}:bv[128] && (x8 ^ x9) = {9}:bv[128] && (x9 ^ x10) = {10}:bv[128] && (x10 ^ x11) = {11}:bv[128] && (x11 ^ x12) = {12}:bv[128] && (x12 ^ x13) = {13}:bv[128] && (x13 ^ x14) = {14}:bv[128] && (x14 ^ x15) = {15}:bv[128] && (x0 & x15) = 0)
+
+# 2^127 - 1 is prime, so the answer is F, unless the limit of one second comes
+# first.
+product_that_is_a_prime_of_127_bits_ends_in_time
+	flags --normalize-timeout 1
+	right text normalize-timeout, 1 s|: F\n
+	> sat F (o1[t]:bv[128] * o2[t]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && o1[t]:bv[128] >> {64}:bv[128] = 0 && o2[t]:bv[128] >> {64}:bv[128] = 0)
+
+# 77 * 1 * 1 * 1 * 1, unless the limit of one second comes first.
+product_over_five_steps_keeps_its_time_limit
+	open
+	slow
+	flags --normalize-timeout 1
+	right text normalize-timeout, 1 s|: T\n
+	> sat F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {77}:bv[8])
+
+hundred_alternatives_are_normalized
+	right ends
+	> normalize (x0:sbf = 0 && y0:sbf != 0) || (x1:sbf = 0 && y1:sbf != 0) || (x2:sbf = 0 && y2:sbf != 0) || (x3:sbf = 0 && y3:sbf != 0) || (x4:sbf = 0 && y4:sbf != 0) || (x5:sbf = 0 && y5:sbf != 0) || (x6:sbf = 0 && y6:sbf != 0) || (x7:sbf = 0 && y7:sbf != 0) || (x8:sbf = 0 && y8:sbf != 0) || (x9:sbf = 0 && y9:sbf != 0) || (x10:sbf = 0 && y10:sbf != 0) || (x11:sbf = 0 && y11:sbf != 0) || (x12:sbf = 0 && y12:sbf != 0) || (x13:sbf = 0 && y13:sbf != 0) || (x14:sbf = 0 && y14:sbf != 0) || (x15:sbf = 0 && y15:sbf != 0) || (x16:sbf = 0 && y16:sbf != 0) || (x17:sbf = 0 && y17:sbf != 0) || (x18:sbf = 0 && y18:sbf != 0) || (x19:sbf = 0 && y19:sbf != 0) || (x20:sbf = 0 && y20:sbf != 0) || (x21:sbf = 0 && y21:sbf != 0) || (x22:sbf = 0 && y22:sbf != 0) || (x23:sbf = 0 && y23:sbf != 0) || (x24:sbf = 0 && y24:sbf != 0) || (x25:sbf = 0 && y25:sbf != 0) || (x26:sbf = 0 && y26:sbf != 0) || (x27:sbf = 0 && y27:sbf != 0) || (x28:sbf = 0 && y28:sbf != 0) || (x29:sbf = 0 && y29:sbf != 0) || (x30:sbf = 0 && y30:sbf != 0) || (x31:sbf = 0 && y31:sbf != 0) || (x32:sbf = 0 && y32:sbf != 0) || (x33:sbf = 0 && y33:sbf != 0) || (x34:sbf = 0 && y34:sbf != 0) || (x35:sbf = 0 && y35:sbf != 0) || (x36:sbf = 0 && y36:sbf != 0) || (x37:sbf = 0 && y37:sbf != 0) || (x38:sbf = 0 && y38:sbf != 0) || (x39:sbf = 0 && y39:sbf != 0) || (x40:sbf = 0 && y40:sbf != 0) || (x41:sbf = 0 && y41:sbf != 0) || (x42:sbf = 0 && y42:sbf != 0) || (x43:sbf = 0 && y43:sbf != 0) || (x44:sbf = 0 && y44:sbf != 0) || (x45:sbf = 0 && y45:sbf != 0) || (x46:sbf = 0 && y46:sbf != 0) || (x47:sbf = 0 && y47:sbf != 0) || (x48:sbf = 0 && y48:sbf != 0) || (x49:sbf = 0 && y49:sbf != 0) || (x50:sbf = 0 && y50:sbf != 0) || (x51:sbf = 0 && y51:sbf != 0) || (x52:sbf = 0 && y52:sbf != 0) || (x53:sbf = 0 && y53:sbf != 0) || (x54:sbf = 0 && y54:sbf != 0) || (x55:sbf = 0 && y55:sbf != 0) || (x56:sbf = 0 && y56:sbf != 0) || (x57:sbf = 0 && y57:sbf != 0) || (x58:sbf = 0 && y58:sbf != 0) || (x59:sbf = 0 && y59:sbf != 0) || (x60:sbf = 0 && y60:sbf != 0) || (x61:sbf = 0 && y61:sbf != 0) || (x62:sbf = 0 && y62:sbf != 0) || (x63:sbf = 0 && y63:sbf != 0) || (x64:sbf = 0 && y64:sbf != 0) || (x65:sbf = 0 && y65:sbf != 0) || (x66:sbf = 0 && y66:sbf != 0) || (x67:sbf = 0 && y67:sbf != 0) || (x68:sbf = 0 && y68:sbf != 0) || (x69:sbf = 0 && y69:sbf != 0) || (x70:sbf = 0 && y70:sbf != 0) || (x71:sbf = 0 && y71:sbf != 0) || (x72:sbf = 0 && y72:sbf != 0) || (x73:sbf = 0 && y73:sbf != 0) || (x74:sbf = 0 && y74:sbf != 0) || (x75:sbf = 0 && y75:sbf != 0) || (x76:sbf = 0 && y76:sbf != 0) || (x77:sbf = 0 && y77:sbf != 0) || (x78:sbf = 0 && y78:sbf != 0) || (x79:sbf = 0 && y79:sbf != 0) || (x80:sbf = 0 && y80:sbf != 0) || (x81:sbf = 0 && y81:sbf != 0) || (x82:sbf = 0 && y82:sbf != 0) || (x83:sbf = 0 && y83:sbf != 0) || (x84:sbf = 0 && y84:sbf != 0) || (x85:sbf = 0 && y85:sbf != 0) || (x86:sbf = 0 && y86:sbf != 0) || (x87:sbf = 0 && y87:sbf != 0) || (x88:sbf = 0 && y88:sbf != 0) || (x89:sbf = 0 && y89:sbf != 0) || (x90:sbf = 0 && y90:sbf != 0) || (x91:sbf = 0 && y91:sbf != 0) || (x92:sbf = 0 && y92:sbf != 0) || (x93:sbf = 0 && y93:sbf != 0) || (x94:sbf = 0 && y94:sbf != 0) || (x95:sbf = 0 && y95:sbf != 0) || (x96:sbf = 0 && y96:sbf != 0) || (x97:sbf = 0 && y97:sbf != 0) || (x98:sbf = 0 && y98:sbf != 0) || (x99:sbf = 0 && y99:sbf != 0)
+
+chain_of_ten_sums
+	right T
+	> sat ex x0:bv[8] ex x1:bv[8] ex x2:bv[8] ex x3:bv[8] ex x4:bv[8] ex x5:bv[8] ex x6:bv[8] ex x7:bv[8] ex x8:bv[8] ex x9:bv[8] (x0 + {1} = x1 && x1 + {1} = x2 && x2 + {1} = x3 && x3 + {1} = x4 && x4 + {1} = x5 && x5 + {1} = x6 && x6 + {1} = x7 && x7 + {1} = x8 && x8 + {1} = x9 && x0 = {5})
+
+three_hundred_alternatives_are_normalized
+	right ends
+	> normalize (x0:sbf = 0 && y0:sbf != 0) || (x1:sbf = 0 && y1:sbf != 0) || (x2:sbf = 0 && y2:sbf != 0) || (x3:sbf = 0 && y3:sbf != 0) || (x4:sbf = 0 && y4:sbf != 0) || (x5:sbf = 0 && y5:sbf != 0) || (x6:sbf = 0 && y6:sbf != 0) || (x7:sbf = 0 && y7:sbf != 0) || (x8:sbf = 0 && y8:sbf != 0) || (x9:sbf = 0 && y9:sbf != 0) || (x10:sbf = 0 && y10:sbf != 0) || (x11:sbf = 0 && y11:sbf != 0) || (x12:sbf = 0 && y12:sbf != 0) || (x13:sbf = 0 && y13:sbf != 0) || (x14:sbf = 0 && y14:sbf != 0) || (x15:sbf = 0 && y15:sbf != 0) || (x16:sbf = 0 && y16:sbf != 0) || (x17:sbf = 0 && y17:sbf != 0) || (x18:sbf = 0 && y18:sbf != 0) || (x19:sbf = 0 && y19:sbf != 0) || (x20:sbf = 0 && y20:sbf != 0) || (x21:sbf = 0 && y21:sbf != 0) || (x22:sbf = 0 && y22:sbf != 0) || (x23:sbf = 0 && y23:sbf != 0) || (x24:sbf = 0 && y24:sbf != 0) || (x25:sbf = 0 && y25:sbf != 0) || (x26:sbf = 0 && y26:sbf != 0) || (x27:sbf = 0 && y27:sbf != 0) || (x28:sbf = 0 && y28:sbf != 0) || (x29:sbf = 0 && y29:sbf != 0) || (x30:sbf = 0 && y30:sbf != 0) || (x31:sbf = 0 && y31:sbf != 0) || (x32:sbf = 0 && y32:sbf != 0) || (x33:sbf = 0 && y33:sbf != 0) || (x34:sbf = 0 && y34:sbf != 0) || (x35:sbf = 0 && y35:sbf != 0) || (x36:sbf = 0 && y36:sbf != 0) || (x37:sbf = 0 && y37:sbf != 0) || (x38:sbf = 0 && y38:sbf != 0) || (x39:sbf = 0 && y39:sbf != 0) || (x40:sbf = 0 && y40:sbf != 0) || (x41:sbf = 0 && y41:sbf != 0) || (x42:sbf = 0 && y42:sbf != 0) || (x43:sbf = 0 && y43:sbf != 0) || (x44:sbf = 0 && y44:sbf != 0) || (x45:sbf = 0 && y45:sbf != 0) || (x46:sbf = 0 && y46:sbf != 0) || (x47:sbf = 0 && y47:sbf != 0) || (x48:sbf = 0 && y48:sbf != 0) || (x49:sbf = 0 && y49:sbf != 0) || (x50:sbf = 0 && y50:sbf != 0) || (x51:sbf = 0 && y51:sbf != 0) || (x52:sbf = 0 && y52:sbf != 0) || (x53:sbf = 0 && y53:sbf != 0) || (x54:sbf = 0 && y54:sbf != 0) || (x55:sbf = 0 && y55:sbf != 0) || (x56:sbf = 0 && y56:sbf != 0) || (x57:sbf = 0 && y57:sbf != 0) || (x58:sbf = 0 && y58:sbf != 0) || (x59:sbf = 0 && y59:sbf != 0) || (x60:sbf = 0 && y60:sbf != 0) || (x61:sbf = 0 && y61:sbf != 0) || (x62:sbf = 0 && y62:sbf != 0) || (x63:sbf = 0 && y63:sbf != 0) || (x64:sbf = 0 && y64:sbf != 0) || (x65:sbf = 0 && y65:sbf != 0) || (x66:sbf = 0 && y66:sbf != 0) || (x67:sbf = 0 && y67:sbf != 0) || (x68:sbf = 0 && y68:sbf != 0) || (x69:sbf = 0 && y69:sbf != 0) || (x70:sbf = 0 && y70:sbf != 0) || (x71:sbf = 0 && y71:sbf != 0) || (x72:sbf = 0 && y72:sbf != 0) || (x73:sbf = 0 && y73:sbf != 0) || (x74:sbf = 0 && y74:sbf != 0) || (x75:sbf = 0 && y75:sbf != 0) || (x76:sbf = 0 && y76:sbf != 0) || (x77:sbf = 0 && y77:sbf != 0) || (x78:sbf = 0 && y78:sbf != 0) || (x79:sbf = 0 && y79:sbf != 0) || (x80:sbf = 0 && y80:sbf != 0) || (x81:sbf = 0 && y81:sbf != 0) || (x82:sbf = 0 && y82:sbf != 0) || (x83:sbf = 0 && y83:sbf != 0) || (x84:sbf = 0 && y84:sbf != 0) || (x85:sbf = 0 && y85:sbf != 0) || (x86:sbf = 0 && y86:sbf != 0) || (x87:sbf = 0 && y87:sbf != 0) || (x88:sbf = 0 && y88:sbf != 0) || (x89:sbf = 0 && y89:sbf != 0) || (x90:sbf = 0 && y90:sbf != 0) || (x91:sbf = 0 && y91:sbf != 0) || (x92:sbf = 0 && y92:sbf != 0) || (x93:sbf = 0 && y93:sbf != 0) || (x94:sbf = 0 && y94:sbf != 0) || (x95:sbf = 0 && y95:sbf != 0) || (x96:sbf = 0 && y96:sbf != 0) || (x97:sbf = 0 && y97:sbf != 0) || (x98:sbf = 0 && y98:sbf != 0) || (x99:sbf = 0 && y99:sbf != 0) || (x100:sbf = 0 && y100:sbf != 0) || (x101:sbf = 0 && y101:sbf != 0) || (x102:sbf = 0 && y102:sbf != 0) || (x103:sbf = 0 && y103:sbf != 0) || (x104:sbf = 0 && y104:sbf != 0) || (x105:sbf = 0 && y105:sbf != 0) || (x106:sbf = 0 && y106:sbf != 0) || (x107:sbf = 0 && y107:sbf != 0) || (x108:sbf = 0 && y108:sbf != 0) || (x109:sbf = 0 && y109:sbf != 0) || (x110:sbf = 0 && y110:sbf != 0) || (x111:sbf = 0 && y111:sbf != 0) || (x112:sbf = 0 && y112:sbf != 0) || (x113:sbf = 0 && y113:sbf != 0) || (x114:sbf = 0 && y114:sbf != 0) || (x115:sbf = 0 && y115:sbf != 0) || (x116:sbf = 0 && y116:sbf != 0) || (x117:sbf = 0 && y117:sbf != 0) || (x118:sbf = 0 && y118:sbf != 0) || (x119:sbf = 0 && y119:sbf != 0) || (x120:sbf = 0 && y120:sbf != 0) || (x121:sbf = 0 && y121:sbf != 0) || (x122:sbf = 0 && y122:sbf != 0) || (x123:sbf = 0 && y123:sbf != 0) || (x124:sbf = 0 && y124:sbf != 0) || (x125:sbf = 0 && y125:sbf != 0) || (x126:sbf = 0 && y126:sbf != 0) || (x127:sbf = 0 && y127:sbf != 0) || (x128:sbf = 0 && y128:sbf != 0) || (x129:sbf = 0 && y129:sbf != 0) || (x130:sbf = 0 && y130:sbf != 0) || (x131:sbf = 0 && y131:sbf != 0) || (x132:sbf = 0 && y132:sbf != 0) || (x133:sbf = 0 && y133:sbf != 0) || (x134:sbf = 0 && y134:sbf != 0) || (x135:sbf = 0 && y135:sbf != 0) || (x136:sbf = 0 && y136:sbf != 0) || (x137:sbf = 0 && y137:sbf != 0) || (x138:sbf = 0 && y138:sbf != 0) || (x139:sbf = 0 && y139:sbf != 0) || (x140:sbf = 0 && y140:sbf != 0) || (x141:sbf = 0 && y141:sbf != 0) || (x142:sbf = 0 && y142:sbf != 0) || (x143:sbf = 0 && y143:sbf != 0) || (x144:sbf = 0 && y144:sbf != 0) || (x145:sbf = 0 && y145:sbf != 0) || (x146:sbf = 0 && y146:sbf != 0) || (x147:sbf = 0 && y147:sbf != 0) || (x148:sbf = 0 && y148:sbf != 0) || (x149:sbf = 0 && y149:sbf != 0) || (x150:sbf = 0 && y150:sbf != 0) || (x151:sbf = 0 && y151:sbf != 0) || (x152:sbf = 0 && y152:sbf != 0) || (x153:sbf = 0 && y153:sbf != 0) || (x154:sbf = 0 && y154:sbf != 0) || (x155:sbf = 0 && y155:sbf != 0) || (x156:sbf = 0 && y156:sbf != 0) || (x157:sbf = 0 && y157:sbf != 0) || (x158:sbf = 0 && y158:sbf != 0) || (x159:sbf = 0 && y159:sbf != 0) || (x160:sbf = 0 && y160:sbf != 0) || (x161:sbf = 0 && y161:sbf != 0) || (x162:sbf = 0 && y162:sbf != 0) || (x163:sbf = 0 && y163:sbf != 0) || (x164:sbf = 0 && y164:sbf != 0) || (x165:sbf = 0 && y165:sbf != 0) || (x166:sbf = 0 && y166:sbf != 0) || (x167:sbf = 0 && y167:sbf != 0) || (x168:sbf = 0 && y168:sbf != 0) || (x169:sbf = 0 && y169:sbf != 0) || (x170:sbf = 0 && y170:sbf != 0) || (x171:sbf = 0 && y171:sbf != 0) || (x172:sbf = 0 && y172:sbf != 0) || (x173:sbf = 0 && y173:sbf != 0) || (x174:sbf = 0 && y174:sbf != 0) || (x175:sbf = 0 && y175:sbf != 0) || (x176:sbf = 0 && y176:sbf != 0) || (x177:sbf = 0 && y177:sbf != 0) || (x178:sbf = 0 && y178:sbf != 0) || (x179:sbf = 0 && y179:sbf != 0) || (x180:sbf = 0 && y180:sbf != 0) || (x181:sbf = 0 && y181:sbf != 0) || (x182:sbf = 0 && y182:sbf != 0) || (x183:sbf = 0 && y183:sbf != 0) || (x184:sbf = 0 && y184:sbf != 0) || (x185:sbf = 0 && y185:sbf != 0) || (x186:sbf = 0 && y186:sbf != 0) || (x187:sbf = 0 && y187:sbf != 0) || (x188:sbf = 0 && y188:sbf != 0) || (x189:sbf = 0 && y189:sbf != 0) || (x190:sbf = 0 && y190:sbf != 0) || (x191:sbf = 0 && y191:sbf != 0) || (x192:sbf = 0 && y192:sbf != 0) || (x193:sbf = 0 && y193:sbf != 0) || (x194:sbf = 0 && y194:sbf != 0) || (x195:sbf = 0 && y195:sbf != 0) || (x196:sbf = 0 && y196:sbf != 0) || (x197:sbf = 0 && y197:sbf != 0) || (x198:sbf = 0 && y198:sbf != 0) || (x199:sbf = 0 && y199:sbf != 0) || (x200:sbf = 0 && y200:sbf != 0) || (x201:sbf = 0 && y201:sbf != 0) || (x202:sbf = 0 && y202:sbf != 0) || (x203:sbf = 0 && y203:sbf != 0) || (x204:sbf = 0 && y204:sbf != 0) || (x205:sbf = 0 && y205:sbf != 0) || (x206:sbf = 0 && y206:sbf != 0) || (x207:sbf = 0 && y207:sbf != 0) || (x208:sbf = 0 && y208:sbf != 0) || (x209:sbf = 0 && y209:sbf != 0) || (x210:sbf = 0 && y210:sbf != 0) || (x211:sbf = 0 && y211:sbf != 0) || (x212:sbf = 0 && y212:sbf != 0) || (x213:sbf = 0 && y213:sbf != 0) || (x214:sbf = 0 && y214:sbf != 0) || (x215:sbf = 0 && y215:sbf != 0) || (x216:sbf = 0 && y216:sbf != 0) || (x217:sbf = 0 && y217:sbf != 0) || (x218:sbf = 0 && y218:sbf != 0) || (x219:sbf = 0 && y219:sbf != 0) || (x220:sbf = 0 && y220:sbf != 0) || (x221:sbf = 0 && y221:sbf != 0) || (x222:sbf = 0 && y222:sbf != 0) || (x223:sbf = 0 && y223:sbf != 0) || (x224:sbf = 0 && y224:sbf != 0) || (x225:sbf = 0 && y225:sbf != 0) || (x226:sbf = 0 && y226:sbf != 0) || (x227:sbf = 0 && y227:sbf != 0) || (x228:sbf = 0 && y228:sbf != 0) || (x229:sbf = 0 && y229:sbf != 0) || (x230:sbf = 0 && y230:sbf != 0) || (x231:sbf = 0 && y231:sbf != 0) || (x232:sbf = 0 && y232:sbf != 0) || (x233:sbf = 0 && y233:sbf != 0) || (x234:sbf = 0 && y234:sbf != 0) || (x235:sbf = 0 && y235:sbf != 0) || (x236:sbf = 0 && y236:sbf != 0) || (x237:sbf = 0 && y237:sbf != 0) || (x238:sbf = 0 && y238:sbf != 0) || (x239:sbf = 0 && y239:sbf != 0) || (x240:sbf = 0 && y240:sbf != 0) || (x241:sbf = 0 && y241:sbf != 0) || (x242:sbf = 0 && y242:sbf != 0) || (x243:sbf = 0 && y243:sbf != 0) || (x244:sbf = 0 && y244:sbf != 0) || (x245:sbf = 0 && y245:sbf != 0) || (x246:sbf = 0 && y246:sbf != 0) || (x247:sbf = 0 && y247:sbf != 0) || (x248:sbf = 0 && y248:sbf != 0) || (x249:sbf = 0 && y249:sbf != 0) || (x250:sbf = 0 && y250:sbf != 0) || (x251:sbf = 0 && y251:sbf != 0) || (x252:sbf = 0 && y252:sbf != 0) || (x253:sbf = 0 && y253:sbf != 0) || (x254:sbf = 0 && y254:sbf != 0) || (x255:sbf = 0 && y255:sbf != 0) || (x256:sbf = 0 && y256:sbf != 0) || (x257:sbf = 0 && y257:sbf != 0) || (x258:sbf = 0 && y258:sbf != 0) || (x259:sbf = 0 && y259:sbf != 0) || (x260:sbf = 0 && y260:sbf != 0) || (x261:sbf = 0 && y261:sbf != 0) || (x262:sbf = 0 && y262:sbf != 0) || (x263:sbf = 0 && y263:sbf != 0) || (x264:sbf = 0 && y264:sbf != 0) || (x265:sbf = 0 && y265:sbf != 0) || (x266:sbf = 0 && y266:sbf != 0) || (x267:sbf = 0 && y267:sbf != 0) || (x268:sbf = 0 && y268:sbf != 0) || (x269:sbf = 0 && y269:sbf != 0) || (x270:sbf = 0 && y270:sbf != 0) || (x271:sbf = 0 && y271:sbf != 0) || (x272:sbf = 0 && y272:sbf != 0) || (x273:sbf = 0 && y273:sbf != 0) || (x274:sbf = 0 && y274:sbf != 0) || (x275:sbf = 0 && y275:sbf != 0) || (x276:sbf = 0 && y276:sbf != 0) || (x277:sbf = 0 && y277:sbf != 0) || (x278:sbf = 0 && y278:sbf != 0) || (x279:sbf = 0 && y279:sbf != 0) || (x280:sbf = 0 && y280:sbf != 0) || (x281:sbf = 0 && y281:sbf != 0) || (x282:sbf = 0 && y282:sbf != 0) || (x283:sbf = 0 && y283:sbf != 0) || (x284:sbf = 0 && y284:sbf != 0) || (x285:sbf = 0 && y285:sbf != 0) || (x286:sbf = 0 && y286:sbf != 0) || (x287:sbf = 0 && y287:sbf != 0) || (x288:sbf = 0 && y288:sbf != 0) || (x289:sbf = 0 && y289:sbf != 0) || (x290:sbf = 0 && y290:sbf != 0) || (x291:sbf = 0 && y291:sbf != 0) || (x292:sbf = 0 && y292:sbf != 0) || (x293:sbf = 0 && y293:sbf != 0) || (x294:sbf = 0 && y294:sbf != 0) || (x295:sbf = 0 && y295:sbf != 0) || (x296:sbf = 0 && y296:sbf != 0) || (x297:sbf = 0 && y297:sbf != 0) || (x298:sbf = 0 && y298:sbf != 0) || (x299:sbf = 0 && y299:sbf != 0)
+
+chain_of_thirty_sums
+	right T
+	> sat ex x0:bv[8] ex x1:bv[8] ex x2:bv[8] ex x3:bv[8] ex x4:bv[8] ex x5:bv[8] ex x6:bv[8] ex x7:bv[8] ex x8:bv[8] ex x9:bv[8] ex x10:bv[8] ex x11:bv[8] ex x12:bv[8] ex x13:bv[8] ex x14:bv[8] ex x15:bv[8] ex x16:bv[8] ex x17:bv[8] ex x18:bv[8] ex x19:bv[8] ex x20:bv[8] ex x21:bv[8] ex x22:bv[8] ex x23:bv[8] ex x24:bv[8] ex x25:bv[8] ex x26:bv[8] ex x27:bv[8] ex x28:bv[8] ex x29:bv[8] (x0 + {1} = x1 && x1 + {1} = x2 && x2 + {1} = x3 && x3 + {1} = x4 && x4 + {1} = x5 && x5 + {1} = x6 && x6 + {1} = x7 && x7 + {1} = x8 && x8 + {1} = x9 && x9 + {1} = x10 && x10 + {1} = x11 && x11 + {1} = x12 && x12 + {1} = x13 && x13 + {1} = x14 && x14 + {1} = x15 && x15 + {1} = x16 && x16 + {1} = x17 && x17 + {1} = x18 && x18 + {1} = x19 && x19 + {1} = x20 && x20 + {1} = x21 && x21 + {1} = x22 && x22 + {1} = x23 && x23 + {1} = x24 && x24 + {1} = x25 && x25 + {1} = x26 && x26 + {1} = x27 && x27 + {1} = x28 && x28 + {1} = x29 && x0 = {5})
+
+eight_choices_for_one_element
+	right ends
+	> n ex x:sbf (((x & a0:sbf) = 0 || (x' & b0:sbf) = 0) && ((x & a1:sbf) = 0 || (x' & b1:sbf) = 0) && ((x & a2:sbf) = 0 || (x' & b2:sbf) = 0) && ((x & a3:sbf) = 0 || (x' & b3:sbf) = 0) && ((x & a4:sbf) = 0 || (x' & b4:sbf) = 0) && ((x & a5:sbf) = 0 || (x' & b5:sbf) = 0) && ((x & a6:sbf) = 0 || (x' & b6:sbf) = 0) && ((x & a7:sbf) = 0 || (x' & b7:sbf) = 0))
+
+twelve_choices_for_one_element
+	right ends
+	> n ex x:sbf (((x & a0:sbf) = 0 || (x' & b0:sbf) = 0) && ((x & a1:sbf) = 0 || (x' & b1:sbf) = 0) && ((x & a2:sbf) = 0 || (x' & b2:sbf) = 0) && ((x & a3:sbf) = 0 || (x' & b3:sbf) = 0) && ((x & a4:sbf) = 0 || (x' & b4:sbf) = 0) && ((x & a5:sbf) = 0 || (x' & b5:sbf) = 0) && ((x & a6:sbf) = 0 || (x' & b6:sbf) = 0) && ((x & a7:sbf) = 0 || (x' & b7:sbf) = 0) && ((x & a8:sbf) = 0 || (x' & b8:sbf) = 0) && ((x & a9:sbf) = 0 || (x' & b9:sbf) = 0) && ((x & a10:sbf) = 0 || (x' & b10:sbf) = 0) && ((x & a11:sbf) = 0 || (x' & b11:sbf) = 0))
+
+sixteen_choices_for_one_element
+	right ends
+	> n ex x:sbf (((x & a0:sbf) = 0 || (x' & b0:sbf) = 0) && ((x & a1:sbf) = 0 || (x' & b1:sbf) = 0) && ((x & a2:sbf) = 0 || (x' & b2:sbf) = 0) && ((x & a3:sbf) = 0 || (x' & b3:sbf) = 0) && ((x & a4:sbf) = 0 || (x' & b4:sbf) = 0) && ((x & a5:sbf) = 0 || (x' & b5:sbf) = 0) && ((x & a6:sbf) = 0 || (x' & b6:sbf) = 0) && ((x & a7:sbf) = 0 || (x' & b7:sbf) = 0) && ((x & a8:sbf) = 0 || (x' & b8:sbf) = 0) && ((x & a9:sbf) = 0 || (x' & b9:sbf) = 0) && ((x & a10:sbf) = 0 || (x' & b10:sbf) = 0) && ((x & a11:sbf) = 0 || (x' & b11:sbf) = 0) && ((x & a12:sbf) = 0 || (x' & b12:sbf) = 0) && ((x & a13:sbf) = 0 || (x' & b13:sbf) = 0) && ((x & a14:sbf) = 0 || (x' & b14:sbf) = 0) && ((x & a15:sbf) = 0 || (x' & b15:sbf) = 0))
+
+statement_of_four_hundred_parts
+	slow
+	right T
+	> sat T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T && T
+
+eighty_facts_about_step_0
+	right T
+	> sat o1[0]:sbf = 0 && o2[0]:sbf = 0 && o3[0]:sbf = 0 && o4[0]:sbf = 0 && o5[0]:sbf = 0 && o6[0]:sbf = 0 && o7[0]:sbf = 0 && o8[0]:sbf = 0 && o9[0]:sbf = 0 && o10[0]:sbf = 0 && o11[0]:sbf = 0 && o12[0]:sbf = 0 && o13[0]:sbf = 0 && o14[0]:sbf = 0 && o15[0]:sbf = 0 && o16[0]:sbf = 0 && o17[0]:sbf = 0 && o18[0]:sbf = 0 && o19[0]:sbf = 0 && o20[0]:sbf = 0 && o21[0]:sbf = 0 && o22[0]:sbf = 0 && o23[0]:sbf = 0 && o24[0]:sbf = 0 && o25[0]:sbf = 0 && o26[0]:sbf = 0 && o27[0]:sbf = 0 && o28[0]:sbf = 0 && o29[0]:sbf = 0 && o30[0]:sbf = 0 && o31[0]:sbf = 0 && o32[0]:sbf = 0 && o33[0]:sbf = 0 && o34[0]:sbf = 0 && o35[0]:sbf = 0 && o36[0]:sbf = 0 && o37[0]:sbf = 0 && o38[0]:sbf = 0 && o39[0]:sbf = 0 && o40[0]:sbf = 0 && o41[0]:sbf = 0 && o42[0]:sbf = 0 && o43[0]:sbf = 0 && o44[0]:sbf = 0 && o45[0]:sbf = 0 && o46[0]:sbf = 0 && o47[0]:sbf = 0 && o48[0]:sbf = 0 && o49[0]:sbf = 0 && o50[0]:sbf = 0 && o51[0]:sbf = 0 && o52[0]:sbf = 0 && o53[0]:sbf = 0 && o54[0]:sbf = 0 && o55[0]:sbf = 0 && o56[0]:sbf = 0 && o57[0]:sbf = 0 && o58[0]:sbf = 0 && o59[0]:sbf = 0 && o60[0]:sbf = 0 && o61[0]:sbf = 0 && o62[0]:sbf = 0 && o63[0]:sbf = 0 && o64[0]:sbf = 0 && o65[0]:sbf = 0 && o66[0]:sbf = 0 && o67[0]:sbf = 0 && o68[0]:sbf = 0 && o69[0]:sbf = 0 && o70[0]:sbf = 0 && o71[0]:sbf = 0 && o72[0]:sbf = 0 && o73[0]:sbf = 0 && o74[0]:sbf = 0 && o75[0]:sbf = 0 && o76[0]:sbf = 0 && o77[0]:sbf = 0 && o78[0]:sbf = 0 && o79[0]:sbf = 0 && o80[0]:sbf = 0
+
+definition_that_calls_a_changing_recurrence_is_stored
+	right T
+	> fa[n](x) := !fa[n-1](x')
+	> fb[n](x) := fa[n](x)
+	> sat T
+
+# The input takes the value of o1 at some step.
+input_value_that_is_avoided_from_its_step_on
+	slow
+	right F
+	> realizable G(ex x:bv[2] (x = i1[t]:bv[2] && G(o1[t]:bv[2] != x)))
+
+# The rule about 7 gives 8, and the one about 40 gives 41.
+forty_plain_rules_about_one_output
+	right o1 8 41
+	input i1 7 40
+	> i1:bv[16] := in file("i1")
+	> run 2 steps (always (i1[t]:bv[16] = {1}:bv[16] -> o1[t]:bv[16] = {2}:bv[16])) && (always (i1[t]:bv[16] = {2}:bv[16] -> o1[t]:bv[16] = {3}:bv[16])) && (always (i1[t]:bv[16] = {3}:bv[16] -> o1[t]:bv[16] = {4}:bv[16])) && (always (i1[t]:bv[16] = {4}:bv[16] -> o1[t]:bv[16] = {5}:bv[16])) && (always (i1[t]:bv[16] = {5}:bv[16] -> o1[t]:bv[16] = {6}:bv[16])) && (always (i1[t]:bv[16] = {6}:bv[16] -> o1[t]:bv[16] = {7}:bv[16])) && (always (i1[t]:bv[16] = {7}:bv[16] -> o1[t]:bv[16] = {8}:bv[16])) && (always (i1[t]:bv[16] = {8}:bv[16] -> o1[t]:bv[16] = {9}:bv[16])) && (always (i1[t]:bv[16] = {9}:bv[16] -> o1[t]:bv[16] = {10}:bv[16])) && (always (i1[t]:bv[16] = {10}:bv[16] -> o1[t]:bv[16] = {11}:bv[16])) && (always (i1[t]:bv[16] = {11}:bv[16] -> o1[t]:bv[16] = {12}:bv[16])) && (always (i1[t]:bv[16] = {12}:bv[16] -> o1[t]:bv[16] = {13}:bv[16])) && (always (i1[t]:bv[16] = {13}:bv[16] -> o1[t]:bv[16] = {14}:bv[16])) && (always (i1[t]:bv[16] = {14}:bv[16] -> o1[t]:bv[16] = {15}:bv[16])) && (always (i1[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {16}:bv[16])) && (always (i1[t]:bv[16] = {16}:bv[16] -> o1[t]:bv[16] = {17}:bv[16])) && (always (i1[t]:bv[16] = {17}:bv[16] -> o1[t]:bv[16] = {18}:bv[16])) && (always (i1[t]:bv[16] = {18}:bv[16] -> o1[t]:bv[16] = {19}:bv[16])) && (always (i1[t]:bv[16] = {19}:bv[16] -> o1[t]:bv[16] = {20}:bv[16])) && (always (i1[t]:bv[16] = {20}:bv[16] -> o1[t]:bv[16] = {21}:bv[16])) && (always (i1[t]:bv[16] = {21}:bv[16] -> o1[t]:bv[16] = {22}:bv[16])) && (always (i1[t]:bv[16] = {22}:bv[16] -> o1[t]:bv[16] = {23}:bv[16])) && (always (i1[t]:bv[16] = {23}:bv[16] -> o1[t]:bv[16] = {24}:bv[16])) && (always (i1[t]:bv[16] = {24}:bv[16] -> o1[t]:bv[16] = {25}:bv[16])) && (always (i1[t]:bv[16] = {25}:bv[16] -> o1[t]:bv[16] = {26}:bv[16])) && (always (i1[t]:bv[16] = {26}:bv[16] -> o1[t]:bv[16] = {27}:bv[16])) && (always (i1[t]:bv[16] = {27}:bv[16] -> o1[t]:bv[16] = {28}:bv[16])) && (always (i1[t]:bv[16] = {28}:bv[16] -> o1[t]:bv[16] = {29}:bv[16])) && (always (i1[t]:bv[16] = {29}:bv[16] -> o1[t]:bv[16] = {30}:bv[16])) && (always (i1[t]:bv[16] = {30}:bv[16] -> o1[t]:bv[16] = {31}:bv[16])) && (always (i1[t]:bv[16] = {31}:bv[16] -> o1[t]:bv[16] = {32}:bv[16])) && (always (i1[t]:bv[16] = {32}:bv[16] -> o1[t]:bv[16] = {33}:bv[16])) && (always (i1[t]:bv[16] = {33}:bv[16] -> o1[t]:bv[16] = {34}:bv[16])) && (always (i1[t]:bv[16] = {34}:bv[16] -> o1[t]:bv[16] = {35}:bv[16])) && (always (i1[t]:bv[16] = {35}:bv[16] -> o1[t]:bv[16] = {36}:bv[16])) && (always (i1[t]:bv[16] = {36}:bv[16] -> o1[t]:bv[16] = {37}:bv[16])) && (always (i1[t]:bv[16] = {37}:bv[16] -> o1[t]:bv[16] = {38}:bv[16])) && (always (i1[t]:bv[16] = {38}:bv[16] -> o1[t]:bv[16] = {39}:bv[16])) && (always (i1[t]:bv[16] = {39}:bv[16] -> o1[t]:bv[16] = {40}:bv[16])) && (always (i1[t]:bv[16] = {40}:bv[16] -> o1[t]:bv[16] = {41}:bv[16]))
+
+# With o1 = 0 at every step the comparisons hold at every step.
+look_back_of_48_steps_beside_a_time_constraint
+	slow
+	open
+	right F
+	> valid F ([t > 47] && !(o1[t]:bv[1] = o1[t-48]:bv[1] && (o1[t-24]:bv[1] & o1[t]:bv[1]) = 0))
+
+# o1 = i1, ..., o16 = i16.
+sixteen_differences_in_one_equation
+	slow
+	open
+	right T
+	> realizable always ((o1[t]:sbf ^ i1[t]:sbf) | (o2[t]:sbf ^ i2[t]:sbf) | (o3[t]:sbf ^ i3[t]:sbf) | (o4[t]:sbf ^ i4[t]:sbf) | (o5[t]:sbf ^ i5[t]:sbf) | (o6[t]:sbf ^ i6[t]:sbf) | (o7[t]:sbf ^ i7[t]:sbf) | (o8[t]:sbf ^ i8[t]:sbf) | (o9[t]:sbf ^ i9[t]:sbf) | (o10[t]:sbf ^ i10[t]:sbf) | (o11[t]:sbf ^ i11[t]:sbf) | (o12[t]:sbf ^ i12[t]:sbf) | (o13[t]:sbf ^ i13[t]:sbf) | (o14[t]:sbf ^ i14[t]:sbf) | (o15[t]:sbf ^ i15[t]:sbf) | (o16[t]:sbf ^ i16[t]:sbf)) = 0

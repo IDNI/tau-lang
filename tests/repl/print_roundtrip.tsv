@@ -21,6 +21,9 @@
 # formula with a temporal operator, or sat of a tautology, which the bound
 # of sat does not decide). The texts echo prints for a forward read hold
 # the anchor x[t-1] = x[t-1], such a read.
+# known ahead-start: a statement that reads ahead begins later than step 0,
+# and its printed text, delayed, speaks of step 0 too: read back it is another
+# statement.
 # known undefined-call: n reorders the operands of a formula that calls a
 # function with no definition. No verdict is given on such a call, so valid
 # cannot compare the two texts; it answers only where they are the same.
@@ -251,3 +254,19 @@ ok	w		p(1:bv[4])
 ok	w		p(h(x:bv[4]))
 ok	w		ex x p(x:sbf)
 ok	b		h(x:sbf)
+# a comparison of signed numbers without its sum
+ok	w		x:int[8] + { 100 }:int[8] < 0
+ok	w		abs(x:int[3]) >= 0
+ok	w		neg(x:int[4]) < 0
+# the type of the argument of an unknown call
+ok	w		h(x:int[4]) = 0
+ok	w		h(x:bv[8]) = 0
+# the widths of a sum without wrap-around
+ok	w	overflow off.	x:bv[2] + y:bv[2] = { 3 }:bv[3]
+# a result that is one variable
+ok	b		x:sbf | x
+# a variable whose name begins with an operator
+ok	w		G2:bv[8] = x
+# the start of a statement that reads ahead
+known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv n:sat dnf:equiv dnf:sat	w		(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)
+known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv dnf:equiv	w		sometimes o2[t+1]:bv[1] = 0

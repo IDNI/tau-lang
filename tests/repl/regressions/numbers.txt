@@ -1,0 +1,163 @@
+# Bit vectors, integers, intervals and fractions.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# o1[2] = 1 is o8[1], so o8 has to be 1 at step 1.
+value_needed_one_step_later_with_widening
+	right o1 0 x 1
+	right o8 x 1
+	> set bv-widening on
+	> run 3 steps o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t] = o8[t-1]:bv[1])) && o1[2] = 1
+
+solution_of_equal_variables_with_widening
+	right text x := \{ 2 \}
+	right text y := \{ 2 \}
+	> set bv-widening on
+	> solve x:bv[2] = y:bv[2] && y = {2}:bv[2]
+
+# o1 = 1.
+product_with_the_input_that_is_not_0
+	right T
+	> realizable G(o1[t]:bv[10] * i1[t]:bv[10] = o2[t]:bv[10] && o2[t]:bv[10] != 0 || i1[t]:bv[10] = 0)
+
+# o1 = 1.
+quotient_that_is_the_input
+	right T
+	> realizable G(i1[t]:bv[8] / o1[t]:bv[8] = i1[t]:bv[8])
+
+# o1 = 3 is odd, so the product is 0 only for the input 0.
+product_with_the_input_beside_a_goal
+	right T
+	> realizable G(o1[t]:bv[9] * i1[t]:bv[9] = o2[t]:bv[9]) && (sometimes o2[t]:bv[9] != 0 || always i1[t]:bv[9] = 0) && G F o1[t]:bv[9] = {3}:bv[9]
+
+# o2 is 1 & 1 = 1, not 0.
+equation_that_uses_the_one_before_it
+	right F
+	> sat always (o2[t]:bv[1] = i3[t]:bv[1] & i2[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1] ^ o2[t]:bv[1]) && i2[0]:bv[1] = 1 && i3[0]:bv[1] = 1 && o2[0]:bv[1] = 0
+
+# 4 + 1 = 5.
+exact_sum_with_a_stream
+	right T
+	> overflow off
+	> sat always (o1[t]:bv[8] + {1}:bv[8] = {5}:bv[9])
+
+# 200 + 100 = 300 without wrap-around.
+exact_sum_of_two_numbers
+	right T
+	> overflow off
+	> valid {200}:bv[8] + {100}:bv[8] = {300}:bv[9]
+
+# -4 is its own absolute value in three bits.
+absolute_value_of_every_signed_number
+	right T
+	> valid all x:int[3] (abs(x) >= 0 || x = {-4}:int[3])
+
+# The quotient is known when the inputs are.
+quotient_of_two_inputs_of_16_bits
+	right T
+	> realizable G o1[t]:bv[16] = i1[t]:bv[16] / i2[t]:bv[16]
+
+# y = w = 1.
+greatest_interval_under_all
+	right T
+	> sat ex y:qint ex w:qint all z:qint (z <= y || (y & (z | w)) != 0)
+
+greatest_interval_under_all_negated
+	right F
+	> valid !(ex y:qint ex w:qint all z:qint (z <= y || (y & (z | w)) != 0))
+
+# y = 1.
+greatest_interval_for_every_other_one
+	right T
+	> valid all w:qint (w = 0 || ex y:qint all z:qint (z <= y || (y & (z | w)) != 0))
+
+# w cannot be disjoint from [0,1) and meet it.
+interval_that_meets_and_does_not_meet
+	right F
+	> sat ex w:qint ((w & {[0,1)}:qint) = 0 && ex y:qint (w != {[9,10)}:qint && ex z:qint ((z & w & {[0,1)}:qint) != 0 && z < y)))
+
+# x = z - y.
+order_of_a_difference
+	right T
+	> valid all y:bv[8] all z:bv[8] ((ex x:bv[8] (x + y = z && x < {10}:bv[8])) <-> z - y < {10}:bv[8])
+
+# x = z - y.
+odd_difference
+	right T
+	> valid all y:bv[8] all z:bv[8] ((ex x:bv[8] (x + y = z && (x & {1}:bv[8]) = {1}:bv[8])) <-> ((z - y) & {1}:bv[8]) = {1}:bv[8])
+
+# w = x.
+point_that_is_one_of_two_values
+	right T
+	> n ex w:qlt (w = x || (w != 0 && z = {3}:qlt))
+
+# No endless run of three-bit values keeps the first rule.
+product_of_two_steps_against_an_order
+	flags --bv-solve-timeout 10
+	right F
+	> realizable (G ([t > 1] -> (o1[t-2]:bv[3] < (o1[t-2]:bv[3] - o1[t]:bv[3])))) && (F ([t > 1] && ((o1[t]:bv[3] <= (o1[t-1]:bv[3] * o1[t-1]:bv[3])) && (({3}:bv[3] * o1[t-2]:bv[3]) != o1[t]:bv[3]))))
+
+# Whatever the solved form of the equations looks like, it says the same.
+two_equations_the_second_with_xor
+	right T
+	> n (o2[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o3[0]:bv[1] = i2[0]:bv[1] ^ o2[0]:bv[1])
+	> valid %1 <-> (o2[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o3[0]:bv[1] = i2[0]:bv[1] ^ o2[0]:bv[1])
+
+two_equations_with_xor_inputs_exchanged
+	right T
+	> n (o2[0]:bv[1] = i2[0]:bv[1] & i3[0]:bv[1] && o3[0]:bv[1] = i3[0]:bv[1] ^ o2[0]:bv[1])
+	> valid %1 <-> (o2[0]:bv[1] = i2[0]:bv[1] & i3[0]:bv[1] && o3[0]:bv[1] = i3[0]:bv[1] ^ o2[0]:bv[1])
+
+two_equations_with_xor_first_output
+	right T
+	> n (o1[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o3[0]:bv[1] = i2[0]:bv[1] ^ o1[0]:bv[1])
+	> valid %1 <-> (o1[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o3[0]:bv[1] = i2[0]:bv[1] ^ o1[0]:bv[1])
+
+two_equations_with_xor_outputs_exchanged
+	right T
+	> n (o3[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o2[0]:bv[1] = i2[0]:bv[1] ^ o3[0]:bv[1])
+	> valid %1 <-> (o3[0]:bv[1] = i3[0]:bv[1] & i2[0]:bv[1] && o2[0]:bv[1] = i2[0]:bv[1] ^ o3[0]:bv[1])
+
+two_equations_with_xor_other_names
+	right T
+	> n (o5[0]:bv[1] = i1[0]:bv[1] & i4[0]:bv[1] && o2[0]:bv[1] = i4[0]:bv[1] ^ o5[0]:bv[1])
+	> valid %1 <-> (o5[0]:bv[1] = i1[0]:bv[1] & i4[0]:bv[1] && o2[0]:bv[1] = i4[0]:bv[1] ^ o5[0]:bv[1])
+
+two_equations_the_second_with_xor_of_four_bits
+	right T
+	> n (o2[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o3[0]:bv[4] = i2[0]:bv[4] ^ o2[0]:bv[4])
+	> valid %1 <-> (o2[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o3[0]:bv[4] = i2[0]:bv[4] ^ o2[0]:bv[4])
+
+two_equations_with_xor_inputs_exchanged_of_four_bits
+	right T
+	> n (o2[0]:bv[4] = i2[0]:bv[4] & i3[0]:bv[4] && o3[0]:bv[4] = i3[0]:bv[4] ^ o2[0]:bv[4])
+	> valid %1 <-> (o2[0]:bv[4] = i2[0]:bv[4] & i3[0]:bv[4] && o3[0]:bv[4] = i3[0]:bv[4] ^ o2[0]:bv[4])
+
+two_equations_with_xor_first_output_of_four_bits
+	right T
+	> n (o1[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o3[0]:bv[4] = i2[0]:bv[4] ^ o1[0]:bv[4])
+	> valid %1 <-> (o1[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o3[0]:bv[4] = i2[0]:bv[4] ^ o1[0]:bv[4])
+
+two_equations_with_xor_outputs_exchanged_of_four_bits
+	right T
+	> n (o3[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o2[0]:bv[4] = i2[0]:bv[4] ^ o3[0]:bv[4])
+	> valid %1 <-> (o3[0]:bv[4] = i3[0]:bv[4] & i2[0]:bv[4] && o2[0]:bv[4] = i2[0]:bv[4] ^ o3[0]:bv[4])
+
+two_equations_with_xor_other_names_of_four_bits
+	right T
+	> n (o5[0]:bv[4] = i1[0]:bv[4] & i4[0]:bv[4] && o2[0]:bv[4] = i4[0]:bv[4] ^ o5[0]:bv[4])
+	> valid %1 <-> (o5[0]:bv[4] = i1[0]:bv[4] & i4[0]:bv[4] && o2[0]:bv[4] = i4[0]:bv[4] ^ o5[0]:bv[4])
+
+# The least x with x | A = 1 is the complement of A.
+least_solution_of_a_union_of_values
+	right text x := .
+	right ends
+	> solve --min (x | {always o1[t]:sbf = 0}:tau = 1)
+
+# Typed under "overflow off", the sum of the constant is 4, not 0.
+constant_typed_without_wrap_around_keeps_its_meaning
+	open
+	right T
+	> overflow off
+	> q(x) := x = { (bv[3]) ({3}:bv[2] + {1}:bv[2]) = {4}:bv[3] }
+	> overflow on
+	> sat q(1)

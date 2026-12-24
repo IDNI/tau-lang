@@ -275,6 +275,17 @@ it. Five exist: `tests/second_order_oracle/` (functions, by enumeration),
 writes a family of `test_repl-*_independent_*.cmake` files; change the
 generator, not the files.
 
+A repair is finished only with a test that fails without it. A fault that can be
+typed goes as a question into `tests/repl/regressions/<topic>.txt`, under a name
+that says what went wrong and a comment that says why the answer is right; a case
+in the suite of the feature does as well. The right answer comes from the README
+or from the meaning, never from what Tau prints. A fault that is found and not
+cured yet goes there at once, marked `open`: its case
+`test_repl-regression-<name>` passes while the answer is wrong and fails on the
+day it is right, and the cure takes the mark out.
+`cmake -DTAU=<tau> -P tests/repl/check_regressions.cmake` asks all questions of
+any program, without a build, and says how many it gets right.
+
 Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
 
 `tests/CMakeLists.txt` keeps a `TAU_SKIP_TESTS` cache list of C++ suites that are not built by default because REPL tests cover the same ground; pass `-DTAU_SKIP_TESTS=` (empty) to build and run them too.
