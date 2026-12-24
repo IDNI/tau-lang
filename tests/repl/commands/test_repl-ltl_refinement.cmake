@@ -206,12 +206,13 @@ add_repl_test(ltl_refinement-qlt_two_bounds_sat
 	"sat ex x ex y ex z (x:qlt < y:qlt && x < z:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
 
-# `ltl-export-strategy dot` draws the machine with no Spot to be found, and
+# `ltl-export-strategy dot` draws the machine of the direct fixpoint route,
+# which is on here, with no Spot to be found, and
 # its legend names what each proposition compares; a strategy file that cannot
 # be written, or not flushed, is a warning that keeps the verdict.
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_spot
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
+		"TAU_LTL_FIXPOINT_ROUTE=on TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
 		"=== STRATEGY DOT ===\ndigraph mealy [{]\n.* 0=p0: [io]1\\[t\\]"
 		FAIL_REGEX "STRATEGY HOA|Error|Aborted|core dumped")
 	add_repl_test(ltl_refinement-export_strategy_file_flush_failure

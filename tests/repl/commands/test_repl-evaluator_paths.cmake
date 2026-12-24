@@ -215,7 +215,7 @@ add_raw_repl_test(evaluator_paths-sat_full_ltl_without_verdict
 	"${_exit2}"
 	FAIL_REGEX "%[0-9]+: [TF]|${_exit2_fail}" REQUIRES shstub)
 add_raw_repl_test(evaluator_paths-ltl_full_ltl_without_verdict
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"ltl (o1[t] = 1) U (o1[t] = 0)\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"ltl (o1[t] = 1) U (o1[t] = 0)\""
 	"${_exit2}"
 	FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|${_exit2_fail}"
 	REQUIRES shstub)
