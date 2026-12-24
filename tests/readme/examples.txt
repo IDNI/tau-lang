@@ -2897,13 +2897,13 @@
 
 # the condition may be written in the other order
 + set revision-by-rules off
-+ run 3 steps u[t] = i1[t] && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
++ run 3 steps always (u[t] = i1[t]) && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
 < always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)
 < 0
 < q
 < q
 ~ the old rules of o1 and o2 give way to the new one: o2 is free there.
-@ Where i2[t] != 0 && i3[t] = 1, the old rules of o1 and o2 give way to the new one: o2 is free there.
+@ Where i3[t] = 1 && i2[t] != 0, the old rules of o1 and o2 give way to the new one: o2 is free there.
 
 [Which inputs a run asks for, and in what order]
 
