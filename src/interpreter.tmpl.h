@@ -2939,6 +2939,39 @@ static int_t always_lookback_of_clause(tref clause) {
 	return get_max_shift<node>(io_vars);
 }
 
+// The look back at which a run of @p clause starts, as its always part is
+// written: what its executable forms cannot always tell.
+//
+// Every statement starts at step 0 (README "Lookback initialization"). A run
+// holds `always B` with its reads ahead moved back, so step 0 of the text is
+// step k for the deepest read back k of B. The executable forms can read less
+// far back: they are asked with the later steps eliminated, and that takes
+// `(o1 | o3) = 0` apart, or two equations together, after which a rule beside
+// them can say nothing new. Without the rule `o1[t+1] = 0 || o4[t] = 1`,
+//	always ((o1[t+1] = 0 || o4[t] = 1) && o5[t+2] = 0 && (o1[t+1] | o3[t+1]) = 0)
+// reads one step back instead of two, and a run that took its start from there
+// would ask o1[0] = 0 as well. pin_written_warm_ups marks what the normal form
+// of the text loses, before there is an executable form.
+//
+// 0, so that the forms alone tell, in a run with the stream `u`: its first steps
+// are written out (delay_alone_for_updates), and an update before a later start
+// would be taken beside rules that are not asked yet. A lag on a program-set
+// stream starts nothing later.
+template <NodeType node>
+static int_t written_start(tref clause) {
+	using tau = tree<node>;
+	int_t start = 0;
+	for (tref v : tau::get(clause).select_top(is_child<node, tau::io_var>))
+		if (get_var_name<node>(v) == "u") return 0;
+	for (tref aw : tau::get(clause).select_top(
+		is_child<node, tau::wff_always>))
+		for (tref v : tau::get(aw).select_top(
+			is_child<node, tau::io_var>))
+			if (!is_program_set_stream(get_var_name<node>(v)))
+				start = std::max(start, get_io_var_shift<node>(v));
+	return start;
+}
+
 // The start time from which to read the uninterpreted constants of the
 // executable form, with io variables @p io_vars, of a part of a clause whose
 // always part reads @p aw_warm_up steps back: the executable is first asked
@@ -3460,6 +3493,16 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	i.own_step_ctns_ = std::move(own_ctns);
 	i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 	i.constants_ = std::move(clause_constants);
+	// A strategy plays from step 0, and so does the formula that says it.
+	if (!ltl_sol) if (const int_t start = written_start<node>(clause);
+		start > i.lookback)
+	{
+		LOG_DEBUG << "The executable forms read " << i.lookback
+			<< " steps back and the always part " << start
+			<< ", where the run starts";
+		i.least_lookback = start;
+		i.compute_lookback_and_initial();
+	}
 
 	// Cache the LTL synthesis solution (if any) for downstream
 	// introspection of the Mealy strategy. Empty for pure-safety /
@@ -9648,7 +9691,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 		io_vars.insert(io_vars.end(),
 			current_io_vars.begin(), current_io_vars.end());
 	}
-	lookback = get_max_shift<node>(io_vars);
+	lookback = std::max(least_lookback, get_max_shift<node>(io_vars));
 	if (provider_) lookback = std::max(lookback, provider_->lookback());
 	formula_time_point = run_reach(time_point, lookback);
 	highest_initial_pos = get_max_initial<node>(io_vars);
@@ -17871,6 +17914,8 @@ result<bool> interpreter<node>::update(tref update) {
 	// The cached step spec belongs to the previous specification.
 	step_spec_time_point_ = -1;
 	step_spec_cut_.clear();
+	// From here on each part keeps the step it is asked from (part_steps_).
+	if (!plan->keeps_run) least_lookback = 0;
 	// A stream the run never had takes 0 at the steps before the revision,
 	// a value no comparison of the update depends on (decide_missing_reads_).
 	// A fixed step of the revised specification before it reads that
@@ -20814,6 +20859,7 @@ result<void> interpreter<node>::reset() {
 				cached_solution_stale_ = false;
 				since_aux_anchor_ = std::move(state.since_aux_anchor_);
 				provider_ = std::make_shared<solve_step_provider<node>>();
+				least_lookback = state.least_lookback;
 				compute_lookback_and_initial();
 				return r.with_value();
 			}

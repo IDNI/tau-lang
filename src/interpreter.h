@@ -1002,6 +1002,11 @@ struct run_revision {
 	int_t first_steps_until_ = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
 	int_t lookback = 0;
+	/// The least value of @c lookback. It is the look back of the text, set
+	/// where the executable forms read less far back and the run would start
+	/// too early (written_start), otherwise 0. An update that changes the run
+	/// sets it to 0, also for a reset that follows.
+	int_t least_lookback = 0;
 	/// Inputs the spec names at a fixed time position, by name and time.
 	std::set<std::pair<std::string, int_t>> fixed_inputs_;
 	/// Input streams a quote that can reach u reads before the step an
@@ -1316,6 +1321,7 @@ private:
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::first_steps_until_;
 	using run_revision<node>::lookback;
+	using run_revision<node>::least_lookback;
 	using run_revision<node>::fixed_inputs_;
 	using run_revision<node>::quoted_inputs_;
 	using run_revision<node>::constants_;
