@@ -896,3 +896,16 @@ valid_plain_read_ahead_beside_a_starred_one_back
 	flags --ltl-semantics finite
 	right F
 	> valid once (o1[t-1*]:bv[1] = o1[t+1]:bv[1])
+
+# On a trace of one step o1[1] is missing: `<= 0` is the negation of `> 0`, and true. Over one
+# bit `<= 0` is `= 0` where there is a value.
+order_at_a_missing_step_beside_a_read_ahead_after_a_normal_form
+	flags --ltl-semantics finite
+	right T
+	> n (G [t = 0]) && G (historically ((o1[1]:bv[1] <= 0) && (o2[t+1*]:bv[1] = 1)))
+	> sat %
+
+order_at_a_missing_step_beside_a_read_ahead_as_typed
+	flags --ltl-semantics finite
+	right T
+	> sat (G [t = 0]) && G (historically ((o1[1]:bv[1] <= 0) && (o2[t+1*]:bv[1] = 1)))

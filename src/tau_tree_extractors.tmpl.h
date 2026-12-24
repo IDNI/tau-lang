@@ -8899,8 +8899,9 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 		}
-		if (defer_past_forward_shift && past_reads_ahead<node>(fm))
-			return r.with_value(fm);
+		// Now, and not when the command runs: until then a hook can write
+		// `x <= 0` over one bit as `x = 0`, which is another comparison where
+		// x is missing.
 		if (!reads_as_written)
 			warn_reads_outside_trace<node>(fm, r, true, true);
 		trace_guards<node> guards;
