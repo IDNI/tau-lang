@@ -2318,6 +2318,19 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 	return post_order<node>(fm).apply_unique(step, visit);
 }
 
+// Whether @p n is a data quantifier that stays around a temporal operator: its
+// variable has too many values to write out, and it does not move under the operator,
+// as in `all x F (o1[t] = x)`. The always/sometimes unrolling would take the statement
+// inside for one of the formula and lose the quantifier, so such a formula needs the
+// game, which refuses it or answers where the answer does not hang on it.
+template <NodeType node>
+bool is_quantifier_kept_over_time(tref n) {
+	auto infinite = [](tref q) { return is_quantifier_over_time<node>(q)
+		&& !is_finite_quantifier_over_time<node>(q); };
+	return infinite(n) && tree<node>::get(
+		commute_quantifiers_over_time<node>(n)).find_top(infinite);
+}
+
 template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr);
 template <NodeType node>

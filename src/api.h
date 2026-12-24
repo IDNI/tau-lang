@@ -1638,7 +1638,9 @@ struct api {
 	 * has to rebuild an interpreter can read this instead of scraping the
 	 * "Updated specification" log line. Not the `u` output stream, which
 	 * carries the incoming revision rather than the merged result. A
-	 * fixed step the run has played carries the value played there.
+	 * fixed step the run has played carries the value played there. For a
+	 * run that plays a formula which implies its specification, as beside a
+	 * quantifier that is not decided, it is the specification.
 	 */
 	static std::string current_spec(const interpreter<node>& i);
 

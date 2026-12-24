@@ -1707,6 +1707,261 @@ static result<bool> decide_ltl_aba_realizable_by_cases(tref fm,
 	return r.with_value(*exact);
 }
 
+// The different comparisons of the formula @p n that read the value of a quantifier
+// across a temporal operator (with_undecided_parts_as), added to @p found. @p across
+// are the variables whose quantifier stands above a temporal operator above @p n,
+// @p here the others bound around it.
+template <NodeType node>
+static void gather_undecided_parts(tref n, trefs across, trefs here,
+	subtree_map<node, bool>& found)
+{
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	const auto& t = tau::get(n);
+	if (std::ranges::none_of(across, [n](tref v) {
+			return occurs_free<node>(v, n); })
+		&& !t.find_top(is_temporal_quantifier<node>)) return;
+	if (is_atomic_fm<node>(n)) {
+		found.emplace(n, true);
+		return;
+	}
+	if (is_child_quantifier<node>(n)) {
+		const tref var = t[0].first();
+		for (trefs* vars : { &across, &here })
+			std::erase_if(*vars, [var](tref v) {
+				return tau::subtree_equals(v, var); });
+		here.push_back(var);
+	} else if (is_child_temporal_quantifier<node>(n)) {
+		across.insert(across.end(), here.begin(), here.end());
+		here.clear();
+	}
+	for (tref c : t[0].get_children()) if (tau::get(c).is(tau::wff))
+		gather_undecided_parts<node>(c, across, here, found);
+}
+template <NodeType node>
+static size_t undecided_parts(tref fm) {
+	auto apart = eliminate_quantifiers_over_time<node>(fm);
+	subtree_map<node, bool> found;
+	if (apart.has_value()) gather_undecided_parts<node>(apart.value(), {}, {},
+		found);
+	return found.size();
+}
+
+// @p fm with each part that no road decides replaced by @p value, in the normal form
+// a run makes its program from: with true a formula that @p fm implies, with false
+// one that implies @p fm. nullptr when there is no such part, when one stands where it
+// cannot be replaced, and when there are no fewer than in the question this one is
+// asked for (undecided_parts_below): a quantifier alone is no part, as in
+// `ex x ((o1[t] = x) <-> F (o3[t] = 0))`, where nothing would be replaced and the
+// same formula be asked again without an end.
+//
+// A part is a comparison that reads the value of a quantifier across a temporal
+// operator, as `o1[t] = x` in `all x F (o1[t] = x)`: one value for the whole trace,
+// of a type with too many to write out, which no proposition stands for. That is
+// read off the form of @p fm, never off a limit that was met. What does not read the
+// value leaves the quantifier before (eliminate_quantifiers_over_time), and a
+// quantifier whose parts are replaced reads its value at one step, where it is
+// eliminated as any other.
+//
+// With the negations moved to the comparisons, @p fm is monotone in each part, at
+// every step and for every value of the variables around it: the temporal operators
+// and the quantifiers are. So F of the first formula is F of @p fm, T of the second
+// is T, and a program of the second is one of @p fm.
+//
+// The two lose that a part and its negation do not hold together. Where there is no
+// input the question is whether some trace meets @p fm, and on that trace the
+// quantifier has a value at each step: an output of its own with this value stands
+// beside the first formula, one for the quantifier and its negation. Never with an
+// input: the value can depend on inputs still to come, so a program would have to
+// foretell it as an output, and would know them too early from an input.
+//
+// A replaced comparison leaves `x = x`, or its negation, on its deepest read, so that
+// each statement keeps the step it is asked from (pin_written_warm_ups). A part below
+// a past operator, whose operands start each for itself, is not replaced. A program
+// that reads the update stream or its own text plays @p fm, not a formula that
+// implies it: an update revises what was written.
+template <NodeType node>
+static tref with_undecided_parts_as(tref fm, bool value) {
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
+	{
+		auto apart = eliminate_quantifiers_over_time<node>(fm);
+		if (!apart.has_value()) return nullptr;
+		fm = apart.value();
+	}
+	if (!tau::get(fm).find_top(over_time)
+		|| tau::get(fm).find_top(is<node, tau::ref>)) return nullptr;
+	if (const size_t parts = undecided_parts<node>(fm);
+		!parts || parts >= undecided_parts_below) return nullptr;
+	if (!value && tau::get(fm).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n)
+			&& (get_var_name<node>(n) == "u"
+				|| get_var_name<node>(n) == "this"); })) return nullptr;
+	const bool finite = ltl_finite_routing();
+	const bool one_trace = value && !atom_has_any_input<node>(fm);
+	const bool_carrier_scope<node> carrier(fm);
+	const size_t carrier_type =
+		get_ba_type_id<node>(bool_carrier_type<node>());
+	auto comparison = [&](tref n) -> tref {
+		tref deepest = nullptr;
+		// over finite traces every statement is asked from step 0
+		if (!finite) for (tref v : tau::get(n).select_top(
+			is_child<node, tau::io_var>))
+				if (!is_io_initial<node>(v) && (!deepest
+					|| get_io_var_shift<node>(v)
+						> get_io_var_shift<node>(deepest))) deepest = v;
+		if (!deepest) return value ? tau::_T() : tau::_F();
+		const tref x = tau::get(tau::bf, deepest);
+		const tref same = tau::build_bf_eq(x, x);
+		return value ? same : tau::build_wff_neg(same);
+	};
+	// The value of the quantifier @p q, or of its negation, as an output: at
+	// the step it is asked at, or at step 0 outside every temporal operator.
+	// `ex x a` is `!(all x !a)`, so both have one output, and so have two texts
+	// of one comparison: `a != b` is read as `!(a = b)`, `a > b` as `b < a`,
+	// and `b = a` as `a = b`.
+	auto sides_in_order = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::bf_eq)) return n;
+		const tref a = t[0].first(), b = t[0].second();
+		return tau::subtree_less(b, a) ? tau::build_bf_eq(b, a) : n;
+	};
+	subtree_map<node, size_t> asked_later, asked_once;
+	auto as_output = [&](tref q, bool neg, bool timed) {
+		const auto& op = tau::get(q)[0];
+		const bool ex = op.is(tau::wff_ex);
+		const tref scope = pre_order<node>(order_atoms_to_literals<node>(
+				unequal_to_not_equal<node>(op.second())))
+			.apply_unique(sides_in_order, while_is_formula<node>);
+		tref key = tau::build_wff_all(op.first(),
+			zero_nnf<node>(scope, ex), false);
+		{
+			use_hooks_guard<node> hooks_on(true);
+			key = tau::reget(key);
+		}
+		auto& known = timed ? asked_later : asked_once;
+		const size_t i = known.emplace(key, known.size()).first->second;
+		const std::string name = (timed ? "o__ltl_spart_" : "o__ltl_spart_0_")
+			+ std::to_string(i);
+		const tref v = timed ? build_out_var_at_t<node>(
+				build_var_name<node>(name), carrier_type,
+				relative_time_variable<node>(q))
+			: build_out_var_at_n<node>(name, 0, carrier_type);
+		const tref holds = tau::build_bf_eq_0(v);
+		return neg != ex ? tau::build_wff_neg(holds) : holds;
+	};
+	bool possible = true;
+	auto reads_any = [](tref n, const trefs& vars) {
+		return std::ranges::any_of(vars, [n](tref v) {
+			return occurs_free<node>(v, n); });
+	};
+	// @p n, or its negation with @p neg, with its parts replaced. @p across are
+	// the variables whose quantifier stands above a temporal operator above
+	// @p n, @p here the others bound around it.
+	std::function<tref(tref, bool, const trefs&, const trefs&, bool)> put =
+		[&](tref n, bool neg, const trefs& across, const trefs& here,
+			bool timed) -> tref
+	{
+		const auto& t = tau::get(n);
+		if (!reads_any(n, across) && !t.find_top(over_time)
+			&& (here.empty()
+				|| !t.find_top(is_temporal_quantifier<node>)))
+			return !neg ? n : finite ? tau::build_wff_neg(n)
+				: negated_nnf<node>(n);
+		const auto& op = t[0];
+		auto at = [&](size_t i, bool no) {
+			return put(op.child(i), no, across, here, timed); };
+		auto later = [&](size_t i, bool no) {
+			trefs all = across;
+			all.insert(all.end(), here.begin(), here.end());
+			return put(op.child(i), no, all, {}, true);
+		};
+		switch (op.get_type()) {
+		case tau::wff_parenthesis: return at(0, neg);
+		case tau::wff_neg: return at(0, !neg);
+		case tau::wff_and:
+		case tau::wff_or: {
+			trefs ch;
+			for (size_t i = 0; i < op.children_size(); ++i)
+				ch.push_back(at(i, neg));
+			return op.is(tau::wff_or) != neg ? tau::build_wff_or(ch)
+				: tau::build_wff_and(ch);
+		}
+		case tau::wff_imply: {
+			const tref a = at(0, !neg), b = at(1, neg);
+			return neg ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
+		case tau::wff_equiv:
+		case tau::wff_xor: {
+			// (a && b) || (!a && !b), or (a && !b) || (!a && b)
+			const bool apart = neg != op.is(tau::wff_xor);
+			return tau::build_wff_or(
+				tau::build_wff_and(at(0, false), at(1, apart)),
+				tau::build_wff_and(at(0, true), at(1, !apart)));
+		}
+		case tau::wff_conditional:
+			return tau::build_wff_or(
+				tau::build_wff_and(at(0, false), at(1, neg)),
+				tau::build_wff_and(at(0, true), at(2, neg)));
+		case tau::wff_always:
+		case tau::wff_sometimes: {
+			const tref a = later(0, neg);
+			return op.is(tau::wff_always) != neg
+				? tau::build_wff_always(a) : tau::build_wff_sometimes(a);
+		}
+		case tau::wff_until:
+		case tau::wff_release:
+		case tau::wff_weak_until: {
+			// the duals of zero_nnf, which hold over infinite traces
+			if (neg && finite) break;
+			const tref a = later(0, neg), b = later(1, neg);
+			if (op.is(tau::wff_weak_until)) return neg
+				? tau::build_wff_until(b, tau::build_wff_and(a, b))
+				: tau::build_wff_weak_until(a, b);
+			return op.is(tau::wff_until) != neg
+				? tau::build_wff_until(a, b)
+				: tau::build_wff_release(a, b);
+		}
+		case tau::wff_all:
+		case tau::wff_ex: {
+			const tref var = op.first();
+			trefs further = across, bound = here;
+			std::erase_if(further, [var](tref v) {
+				return tau::subtree_equals(v, var); });
+			bound.push_back(var);
+			const tref in = put(op.second(), neg, further, bound, timed);
+			const tref q = op.is(tau::wff_all) != neg
+				? tau::build_wff_all(var, in, false)
+				: tau::build_wff_ex(var, in, false);
+			return one_trace && over_time(n) && across.empty()
+					&& here.empty()
+				? tau::build_wff_and(as_output(n, neg, timed), q) : q;
+		}
+		default: break;
+		}
+		if (is_atomic_fm<node>(n)) return comparison(n);
+		possible = false;
+		return n;
+	};
+	tref out = nullptr;
+	{
+		// a hook would fold what keeps the start of a statement
+		use_hooks_guard<node> hooks_off(false);
+		out = put(fm, false, {}, {}, false);
+	}
+	if (!possible) return nullptr;
+	auto pinned = pin_written_warm_ups<node>(out);
+	if (!pinned.has_value()) return nullptr;
+	auto normal = normalizer_keeping_parts<node>(
+		tau::reget(pinned.value()), true);
+	if (!normal.has_value()) return nullptr;
+	LOG_DEBUG << "With the undecided parts " << LOG_VAL(value) << ": "
+		<< LOG_FM(normal.value());
+	return normal.value();
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // The strategies the decision gets from ltlsynt are exported once its
 // verdict is REALIZABLE (strategy_export_scope): on an UNREALIZABLE or
@@ -1721,6 +1976,52 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	ltl_witness_attempt witness;
 	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,
 		output);
+	// Refused for a part that no road decides, the formula is answered where the
+	// answer does not hang on that part: F when it has no program with the part
+	// true, T when it has one with the part false (with_undecided_parts_as).
+	// Between the two the refusal stands. A step after the first is asked of a
+	// run, which plays a formula and not one that implies it.
+	if (!verdict.has_value() && start_time == 0
+		&& report_has_code(verdict.report(), code::unsupported_operation)
+		&& time_budget_exhausted().empty())
+	{
+		auto asked = [&](bool value) -> std::optional<result<bool>> {
+			const tref bound = with_undecided_parts_as<node>(fm, value);
+			if (!bound) return std::nullopt;
+			// Without these questions the refusal is given at once, so they
+			// get a bounded work, counted and not timed: the answer is the
+			// same on every machine.
+			const ltlsynt_question_scope small(ltlsynt_side_question);
+			const data_game_work_scope quick(size_t{1} << 20);
+			const undecided_parts_scope fewer(undecided_parts<node>(fm));
+			ltl_witness_suppressed_scope quiet(true);
+			return decide_ltl_aba_realizable_by_cases<node>(bound,
+				start_time, false);
+		};
+		{
+			// a strategy found with the parts true is none of fm
+			strategy_export_scope apart;
+			auto weaker = asked(true);
+			if (weaker && weaker->has_value() && !weaker->value()) {
+				verdict = std::move(*weaker);
+				report_env_counter_strategy(verdict.report(), false,
+					"the verdict rests on what the formula asks beside "
+					"a quantifier around a temporal operator");
+			}
+		}
+		if (!verdict.has_value())
+			if (auto stronger = asked(false); stronger
+				&& stronger->has_value() && stronger->value())
+					verdict = std::move(*stronger);
+	}
+	// An attempt that met such a part and lost to the one that gives the verdict
+	// (append_rejected_candidate) is no word on the verdict: it is not printed.
+	if (verdict.has_value()) {
+		const report& rep = verdict.report();
+		for (const auto& n : rep.nodes())
+			if (rep.str(n.key) == messages::quantifier_around_time)
+				n.printed = true;
+	}
 	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
 	witness.close(verdict.report(), verdict.has_value() && !verdict.value(),
 		!verdict.has_value(), output);

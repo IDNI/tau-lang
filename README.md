@@ -2551,6 +2551,18 @@ it then has no effect.
   meaning (under an `always` it may pick a fresh value at each step), but
   no procedure decides it yet, and the report stands in for a verdict
   until one is added, so that no wrong answer is given meanwhile.
+  The formula around such a quantifier is answered where the answer does not
+  hang on it. With `all x:sbf sometimes o1[t] = x` in it, a formula that has no
+  program even if this held at every step is `F`, as beside
+  `(always o1[t+1] = 0) && o1[3] = 1`, and one that has a program even if it
+  held at none is `T`, as `always (o2[t] = 0 || (all x:sbf sometimes o1[t] = x))`
+  is: `run` plays `o2 = 0`. A specification with the update stream `u` or with
+  `this` gets no `T` this way, as an update revises what was written, and the API
+  refuses to update a run that plays such an answer. This is for
+  a quantifier under a temporal operator, or one that can be moved there, as
+  `all x:sbf always ...` can. Outside every temporal operator, as in
+  `(all x:sbf sometimes o1[t] = x) && ...`, it is refused whatever stands beside
+  it, and so is a formula with a read back that writes it out for step 0.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at

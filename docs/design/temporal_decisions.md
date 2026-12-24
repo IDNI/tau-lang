@@ -288,6 +288,56 @@ on and the user may.
   ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its
   literal already stands under the negation.
 
+- **A part no route decides.** `all x F (o1[t] = x)` asks one value of the whole
+  trace, and with infinitely many values no proposition stands for it. Around it the
+  answer is given where it does not hang on it (`with_undecided_parts_as`). With the
+  negations moved to the comparisons a formula is monotone in each comparison, at every
+  step and for every value of the variables around it. So the comparison `o1[t] = x`
+  is put to true, and what has no program then has none; and to false, and a program
+  found then is one of the formula, which `run` plays. Between the two the question is
+  refused, as before.
+  - *What is replaced is as small as it can be.* What does not read x leaves the
+    quantifier first, finitely many values are written out, and only a comparison that
+    reads x across a temporal operator is put to a value. The quantifier around it is
+    then one over a single step.
+  - *It is a property of the form.* A limit of time or memory that was met makes no
+    part undecided, or the answer would depend on the machine. A refusal for another
+    reason stays the answer.
+  - *A part and its negation* are two comparisons here, so `P && !P` would be refused.
+    Without inputs the question is whether one trace meets the formula, and there the
+    truth of a quantifier is an output of its own beside its comparisons. With an
+    input it must not be: P can depend on inputs still to come. As an output the
+    program would have to foretell it, and `P <-> D`, with a D about the inputs that
+    means the same, would come out F; as an input the program would know it too early,
+    and an F could come out T.
+  - *The start of a statement stays.* A comparison put to true or false leaves
+    `x = x`, or its negation, on its deepest read, so the statement is asked from the
+    step it was asked from.
+  - *The two questions have a bounded work*, as without them the refusal is given at
+    once. It is counted and never timed, so the answer does not depend on the machine:
+    the data game counts its own (`data_game_work_scope`), and `ltlsynt`, which counts
+    none and can take exponential time over its first automaton, is not asked a formula
+    of more than 32 propositions or 256 different parts (`ltlsynt_question_scope`). The
+    parts are counted (`ltl_formula_size`) and not the characters: a rule written twice
+    makes the text half as long again and adds no part, or one or two. Another normal
+    form can still have a few parts more, so near the bound one writing can be refused
+    where another is answered; none is answered otherwise.
+  - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
+    of `all x F (x = o1[t])`. The quantifier is read with its negations at the
+    comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
+  - *Outside every temporal operator* the quantifier is refused when the text is read
+    (`missing_temp_quants`), before a decision could answer. The start at step 0 of a
+    formula with a read back writes such a part too. A constant in a file is read while
+    its definitions are still calls, `{all x p(x)}`, so there the decision meets the
+    quantifier: it goes to the game (`is_quantifier_kept_over_time`), which refuses it,
+    or answers as above. The road over paths (`transform_to_execution`) has no reading of
+    a quantifier around a temporal operator and refuses it, whoever asks.
+  - *An update* revises what was written, so a specification with `u`, or one that
+    reads itself, is not played by a formula that implies it. Through the API any run
+    can be updated: one that plays such a formula refuses, since the revision works on
+    the clauses of the played formula, which no longer hold what the written one asks
+    beside them.
+
 ## What is missing
 
 - Route 3 always plays from step 0. A decision that starts later (a revision) and

@@ -83,11 +83,14 @@ namespace tau_ba_detail {
 //   those of the constant were not.
 // - The game of a revision without a warm-up (ltl_skeleton_without_warm_up),
 //   which goes on from the values played. A constant is asked from its start.
+// - The number of undecided parts a formula may have (undecided_parts_below).
 template <typename node>
 struct own_question_scope {
 	pack_outside_own_width_scopes<node> widths;
 	const bool without_warm_up
 		= std::exchange(ltl_skeleton_without_warm_up, false);
+	const undecided_parts_scope any_parts{
+		std::numeric_limits<size_t>::max() };
 	own_question_scope() {}
 	~own_question_scope() {
 		ltl_skeleton_without_warm_up = without_warm_up; }

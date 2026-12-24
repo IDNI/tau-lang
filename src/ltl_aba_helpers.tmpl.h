@@ -156,7 +156,8 @@ bool sat_has_ltl_operators(tref fm) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		size_t nt = t[0].value.get_nt();
-		if (sat_needs_ltl_pipeline(nt)) return true;
+		if (sat_needs_ltl_pipeline(nt)
+			|| is_quantifier_kept_over_time<node>(n)) return true;
 		// A nested sometimes, or an always with any temporal operator
 		// inside its body, is beyond the safety pipeline's clause
 		// simplifier. Route it like U, R, W, S and T.
@@ -187,7 +188,8 @@ bool realizability_has_game_operators(tref fm) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		auto nt = t[0].value.get_nt();
-		if (realizability_needs_game(nt)) return true;
+		if (realizability_needs_game(nt)
+			|| is_quantifier_kept_over_time<node>(n)) return true;
 		return nt == tau::wff_always
 		    && always_body_nests<node>(t[0].first());
 	});

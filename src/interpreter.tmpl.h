@@ -3977,6 +3977,33 @@ post_normalization:
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
 		|| counter_route || disjunction_route || block_route)
 	{
+		// A specification with a part that no road decides has no strategy
+		// of its own. With each such part false it is a specification that
+		// implies it, whose program is one of it, and the program `realizable`
+		// answers T for (with_undecided_parts_as). Every output the
+		// specification names stays an output of the run.
+		if (!witness_ltl_route && !block_route)
+			if (const tref played =
+				with_undecided_parts_as<node>(spec, false); played)
+		{
+			// Bounded as the question of `realizable` is
+			// (is_ltl_aba_realizable). The data game may do more work: it
+			// makes the program and not the verdict alone.
+			auto i = [&] {
+				const ltlsynt_question_scope small(ltlsynt_side_question);
+				const data_game_work_scope quick(size_t{1} << 25);
+				const undecided_parts_scope fewer(
+					undecided_parts<node>(spec));
+				return make_interpreter(played, given);
+			}();
+			if (i.has_value()) {
+				LOG_DEBUG << "The run plays the specification with its "
+					"undecided parts false: " << LOG_FM(played);
+				auto kept = i.value().keep_written_outputs(spec, played);
+				i.value().written_spec_ = tau::geth(spec_as_given);
+				if (kept.has_value()) return i;
+			}
+		}
 		// An uninterpreted constant is one value for the whole run, chosen
 		// once, before the first input, as `realizable` decides it (README
 		// "Variables and uninterpreted constants"). The run chooses the
@@ -13128,6 +13155,16 @@ result<typename interpreter<node>::update_plan>
 {
 	result<update_plan> r;
 	LOG_TRACE << "plan_update/update: " << LOG_FM(update);
+	// Revised, the played formula would lose what it implies: beside `always
+	// (o2[t] = 0 || (all x F (o1[t] = x)))`, played as `always o2[t] = 0`, an
+	// update to `always o2[t] = 1` leaves `all x F (o1[t] = x)` to be met.
+	if (written_spec_)
+		return r.with_error(code::unsupported_operation, "this run takes no "
+			"update: its specification holds a quantifier around a temporal "
+			"operator that is not decided, and the run plays a formula that "
+			"implies the specification, so an update would revise that formula "
+			"and lose what was written. Make a run of the revised "
+			"specification instead");
 	// A revised specification has no free variable either: the update is
 	// rejected, as one no candidate accepts.
 	if (auto names = spec_free_variables<node>(update); !names.empty()) {
@@ -19786,6 +19823,34 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 	return nullptr;
 }
 
+// @p fm with each start that a marker keeps (pin_written_warm_ups) said by a time
+// constraint: the marker is a stream of Tau, which no text may name.
+template <NodeType node>
+static tref with_starts_written(tref fm) {
+	using tau = tree<node>;
+	subtree_map<node, tref> said;
+	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>))
+	{
+		tref shown = without_warm_up_marker<node>(s, 0);
+		if (shown == s) continue;
+		if (tau::get(s).child_is(tau::wff_always)) {
+			int_t start = 0;
+			for (tref v : tau::get(s).select_top(
+				is_child<node, tau::io_var>))
+					if (get_var_name<node>(v) == "o__warmup"
+						&& !is_io_initial<node>(v))
+							start = std::max<int_t>(start,
+								get_io_var_shift<node>(v));
+			shown = tau::build_wff_always(tau::build_wff_or(
+				tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+					tau::get_num(static_cast<size_t>(start))),
+				tau::trim2(shown)));
+		}
+		said.emplace(s, shown);
+	}
+	return said.empty() ? fm : rewriter::replace<node>(fm, said);
+}
+
 /** @internal @copydoc interpreter::current_spec_fm @endinternal */
 template <NodeType node>
 tref interpreter<node>::current_spec_fm() const {
@@ -19813,6 +19878,12 @@ std::string interpreter<node>::current_spec() const {
 	// compiled union or complement (its last choices as constants again)
 	// shows as `this` shows it (spec_as_shown): as written, or why it has
 	// no exact written form; never a hidden name.
+	if (written_spec_) {
+		const tref given = with_played_values(
+			with_starts_written<node>(written_spec_->get()));
+		print_read_back_types_scope read_back;
+		return TAU_TO_STR(given);
+	}
 	if (original_spec.empty()) {
 		if (tref fm = provider_spec_fm<node>(provider_)) {
 			if (reads_hidden<node>(with_choices_written(fm)))

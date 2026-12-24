@@ -4087,6 +4087,13 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					"always/sometimes unrolling",
 					{{ label::value, truncate_for_message(
 						TAU_TO_STR(t)) }});
+		// Nor does a statement below a data quantifier stand for itself.
+		if (tref q = tau::get(fm).find_top(
+			is_quantifier_kept_over_time<node>))
+				return r.with_error(code::unsupported_operation,
+					messages::quantifier_around_time,
+					{{ label::value, truncate_for_message(
+						TAU_TO_STR(q)) }});
 	}
 	fm = scope_bare_conjuncts_of_clause<node>(fm);
 #ifdef TAU_CACHE
