@@ -1968,7 +1968,10 @@ foreach(_case
 	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
 	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
 	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
-	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F")
+	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F"
+	# the input's own p(x) has the call without an index
+	"own_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = 0. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"own_with_the_constant_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = <:c>:sbf. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _def)

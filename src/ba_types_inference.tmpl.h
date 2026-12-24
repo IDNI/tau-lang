@@ -2693,8 +2693,9 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	calls_in(n);
 	if (todo.empty()) return true;
 	// A rule of the line replaces the stored rule of the same head only,
-	// as definitions::add will (types left out): a stored rule of another
-	// head of its symbol stays in force.
+	// as definitions::add will (types left out), and a recurrence those
+	// without an index of its name: a stored rule of another head of its
+	// symbol stays in force.
 	auto untyped = [](tref h) {
 		// apply_unique takes its callback as an lvalue
 		auto untype = [](tref x) { return tau::untype(x); };
@@ -2717,6 +2718,7 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 		if (!s) continue;
 		tref key = nullptr;
 		if (std::ranges::any_of(on_line, [&](const auto& l) {
+			if (takes_calls_of(l.first, *s)) return true;
 			if (l.first != *s) return false;
 			if (!key) key = untyped(rule.first->get());
 			return same_definition_head<node>(l.second, key);
@@ -3007,7 +3009,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// out), as it does when the calls are resolved: typed by the
 		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` would be refused in a
 		// session that has an f over bv[2]. A head without a type takes
-		// the known type, as one typed as a line of its own does.
+		// the known type, as one typed as a line of its own does. A
+		// recurrence of @p n has the calls without an index before a known
+		// definition (takes_calls_of).
 		auto is_type = [](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::typed) || (t.get_ba_type() != 0
@@ -3031,14 +3035,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		std::vector<std::pair<rr_sig, tref>> own;
 		for (tref rel : tau::get(n).select_all(
 			is<node, tau::rec_relation>))
-			if (tref h = unwrap_to_ref<node>(tau::get(rel).first());
-				h && tau::get(tau::get(rel).first()).find_top(is_type))
-					own.emplace_back(get_rr_sig<node>(h),
-						without_types(h));
+			if (tref h = unwrap_to_ref<node>(tau::get(rel).first()); h)
+				own.emplace_back(get_rr_sig<node>(h),
+					tau::get(tau::get(rel).first()).find_top(is_type)
+						? without_types(h) : nullptr);
 		auto defined_here = [&](tref head, const rr_sig& sig) {
 			tref key = nullptr;
 			return std::ranges::any_of(own, [&](const auto& o) {
-				if (o.first != sig) return false;
+				if (takes_calls_of(o.first, sig)) return true;
+				if (!o.second || o.first != sig) return false;
 				if (!key) key = without_types(head);
 				return same_definition_head<node>(o.second, key);
 			});

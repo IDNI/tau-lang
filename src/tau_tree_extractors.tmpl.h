@@ -511,8 +511,8 @@ std::pair<tref, tref> definition_with_non_parameter_head(tref root) {
 // definitions, this one included (validate_rr_call_types_in). The typed
 // parse checks a call to a function of the same offset arity only; this
 // checks an offset-free (fixed-point) call to an indexed family and a call
-// to a predicate too. A registered rule of the same head is left out, as
-// definitions::add replaces it. Only the new definition is checked: a
+// to a predicate too. A registered rule that the new one takes the place of is
+// left out (definition_places). Only the new definition is checked: a
 // disagreement among the registered rules alone, or a registered rule that
 // calls the new one with other types, is reported when the rules are used
 // (get_nso_rr), as before. Returns true, or the type_error of the check
@@ -534,9 +534,12 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	// Only a registered head of the hash of the new one can be of its
 	// head: the others are kept without being untyped and compared.
 	const size_t hash = definition_head_hash<node>(head);
+	const rr_sig new_sig = get_rr_sig<node>(head);
 	rewriter::rules rules;
 	for (const auto& rule : registered)
-		if (definition_head_hash<node>(rule.first->get()) != hash
+		if (takes_calls_of(new_sig, get_rr_sig<node>(rule.first->get())))
+			continue;
+		else if (definition_head_hash<node>(rule.first->get()) != hash
 			|| !same_definition_head<node>(
 				untyped_definition_head<node>(
 					rule.first->get()), key))
@@ -3144,66 +3147,10 @@ bool calls_recur_growing(const rr<node>& nso_rr) {
 	return grows;
 }
 
-// Each head untyped, kept so that a head is untyped once however often it
-// is looked up (definition_of_head).
-template <NodeType node>
-using untyped_heads = subtree_unordered_map<node, tref>;
-
-// @p head untyped as definitions::add and def_rr_cmd untype a head
-// (untyped_definition_head), from @p untyped when it was untyped before
-template <NodeType node>
-static tref untyped_head(tref head, untyped_heads<node>& untyped) {
-	if (auto it = untyped.find(head); it != untyped.end())
-		return it->second;
-	const tref key = untyped_definition_head<node>(head);
-	untyped.emplace(head, key);
-	return key;
-}
-
-// The index in @p rules of the rule whose head is @p head, up to its types
-// and the names of its parameters, as definitions::add and the REPL's
-// definition command (def_rr_cmd) find the definition a new one replaces:
-// the heads untyped (each once, kept in @p untyped), then compared
-// (same_definition_head). rules.size() when there is none. Heads of
-// another definition_head_hash are different heads, so only the heads of
-// the hash of @p head are untyped and compared.
-template <NodeType node>
-static size_t definition_of_head(const rewriter::rules& rules, tref head,
-	untyped_heads<node>& untyped)
-{
-	const size_t hash = definition_head_hash<node>(head);
-	tref key = nullptr;
-	for (size_t i = 0; i < rules.size(); ++i) {
-		const tref other = rules[i].first->get();
-		if (definition_head_hash<node>(other) != hash) continue;
-		if (!key) key = untyped_head<node>(head, untyped);
-		if (same_definition_head<node>(
-			untyped_head<node>(other, untyped), key))
-				return i;
-	}
-	return rules.size();
-}
-
-// @p rule put among @p rules as a later definition of a head is put: in
-// place of the rule of the same head (definition_of_head, the heads untyped
-// kept in @p untyped), else after them. So definitions::add registers a
-// definition, and tau_spec::get joins a command's own definitions to the
-// session's (add_session_defs): the command's own definition of a head
-// wins.
-template <NodeType node>
-static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
-	untyped_heads<node>& untyped)
-{
-	const size_t at = definition_of_head<node>(rules, rule.first->get(),
-		untyped);
-	if (at == rules.size()) rules.push_back(rule);
-	else rules[at] = rule;
-}
-
 // For each command of @p commands, the definitions in force when it runs,
 // before its own: those registered when fm is read, then, in a REPL line
 // (@p line), those of each definition command before it, put in as
-// def_rr_cmd puts them (put_definition), none from before a `reset` of the
+// def_rr_cmd puts them (placed_definitions), none from before a `reset` of the
 // line, which empties the registry. A definition written inside another
 // command is local to it (local_rules_guard) and is not among them.
 //
@@ -3216,33 +3163,29 @@ static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
 // set when such a definition command has a command after it, which the
 // caller then checks under both readings.
 template <NodeType node>
-std::vector<rewriter::rules> definitions_in_force(
+std::vector<placed_definitions<node>> definitions_in_force(
 	const trefs& commands, bool line, bool refused, bool& replaces)
 {
 	using tau = tree<node>;
 	replaces = false;
-	std::vector<rewriter::rules> in_force;
-	rewriter::rules now = definitions<node>::instance().get_sym_defs();
-	untyped_heads<node> untyped;
+	std::vector<placed_definitions<node>> in_force;
+	placed_definitions<node> now = definitions<node>::instance().placed();
 	for (size_t i = 0; i < commands.size(); ++i) {
 		in_force.push_back(now);
 		if (!line) continue;
 		const auto& c = tau::get(commands[i]);
 		if (c.child_is(tau::reset_cmd)) {
-			now.clear();
+			now = {};
 			continue;
 		}
 		if (!c.child_is(tau::def_rr_cmd)) continue;
 		for (tref d : c.select_all(is<node, tau::rec_relation>))
 			for (const auto& rule : get_rec_relations<node>(d)) {
-				const size_t at = definition_of_head<node>(now,
-					rule.first->get(), untyped);
-				if (at == now.size()) {
-					now.push_back(rule);
-					continue;
-				}
+				std::optional<placed_definitions<node>> before;
+				if (refused) before = now;
+				if (!now.put(rule)) continue;
 				if (i + 1 < commands.size()) replaces = true;
-				if (!refused) now[at] = rule;
+				if (refused) now = std::move(*before);
 			}
 	}
 	return in_force;
@@ -3259,7 +3202,7 @@ std::vector<rewriter::rules> definitions_in_force(
 // there. A command, or a specification read whole, runs with the
 // definitions in force when it runs (definitions_in_force, under the
 // reading @p refused, @p replaces set as there), and with its own
-// definitions joined to them as tau_spec joins them (put_definition): a
+// definitions joined to them as tau_spec joins them (placed_definitions): a
 // specification's own definition of a head wins over the session's, and a
 // formula of it knows all of them. A definition written inside a command is
 // local to that command.
@@ -3328,7 +3271,7 @@ tref expand_calls_for_check(tref fm, bool& differ,
 	if (defs.size() != stated.size()) return nullptr;
 	// the definitions in force when each command runs, before its own
 	bool replacing = false;
-	const std::vector<rewriter::rules> session = definitions_in_force<node>(
+	const auto session = definitions_in_force<node>(
 		commands, line, refused, replacing);
 	if (replaces) *replaces = replacing;
 	const auto registered = definitions<node>::instance().get_sym_defs();
@@ -3353,16 +3296,14 @@ tref expand_calls_for_check(tref fm, bool& differ,
 	// first `at` definitions of fm: those in force when it runs, with the
 	// command's own among the first `at` put in as tau_spec puts them,
 	// none named in `left_out`
-	untyped_heads<node> untyped;
 	auto known_at = [&](size_t at, size_t command,
 		const std::set<size_t>& left_out) -> rewriter::rules
 	{
-		rewriter::rules all = session[command];
+		placed_definitions<node> all = session[command];
 		for (size_t j = 0; j < at; ++j)
-			if (command_of[j] == command)
-				put_definition<node>(all, defs[j], untyped);
+			if (command_of[j] == command) all.put(defs[j]);
 		rewriter::rules known;
-		for (const auto& rule : all)
+		for (const auto& rule : all.rules)
 			if (auto name = name_of(rule);
 				!name || !left_out.contains(*name))
 					known.push_back(rule);
@@ -4322,10 +4263,8 @@ static tref with_definitions_in_force(tref s, const rewriter::rules& in_force)
 	if (!main) return s;
 	trefs defs;
 	if (spec) defs = tt(s) | tau::definitions || tt::children || tt::refs;
-	for (const auto& [head, body] : called)
-		defs.push_back(tau::get(tau::rec_relation, head->get(),
-			body->get()));
-	return tau::get(tau::spec, tau::get(tau::definitions, defs),
+	return tau::get(tau::spec, tau::get(tau::definitions,
+		with_called_definitions<node>(std::move(defs), called)),
 		tau::get(tau::main, main));
 }
 
@@ -4369,7 +4308,7 @@ result<bool> check_spec_time_written_out(tref fm,
 	// the definitions in force with each definition command run, and
 	// whether one may be refused, which is read so too
 	bool replaces = false;
-	const std::vector<rewriter::rules> run = definitions_in_force<node>(
+	const auto run = definitions_in_force<node>(
 		commands, true, false, replaces);
 	for (const bool refused : { false, true }) {
 		if (refused && !replaces) break;
@@ -4378,7 +4317,7 @@ result<bool> check_spec_time_written_out(tref fm,
 			false, refused);
 		const trefs parts = written ? tau::get(written).get_children()
 			: commands;
-		const std::vector<rewriter::rules> in_force = refused
+		const auto in_force = refused
 			? definitions_in_force<node>(commands, true, true, unused)
 			: run;
 		for (size_t i = 0; i < commands.size() && i < parts.size(); ++i) {
@@ -4395,7 +4334,7 @@ result<bool> check_spec_time_written_out(tref fm,
 			{
 				TAU_TRY([[maybe_unused]] bool bound,
 					check(with_definitions_in_force<node>(spec,
-						in_force[i])));
+						in_force[i].rules)));
 			}
 		}
 	}
@@ -8157,7 +8096,7 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 
 // The definitions @p fm calls (called_definitions), among those it is read
 // with: the registered ones, with its own and then those of @p stated put in
-// as tau_spec puts them (put_definition), so that a specification's own
+// as tau_spec puts them (placed_definitions), so that a specification's own
 // definition of a head wins over the session's.
 template <NodeType node>
 static call_definitions<node> definitions_read_by_calls(tref fm,
@@ -8165,18 +8104,14 @@ static call_definitions<node> definitions_read_by_calls(tref fm,
 {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	rewriter::rules rules = definitions<node>::instance().get_sym_defs();
-	untyped_heads<node> untyped;
-	auto put = [&](tref head, tref body) {
-		put_definition<node>(rules,
-			{ tau::geth(head), tau::geth(body) }, untyped);
-	};
+	placed_definitions<node> known = definitions<node>::instance().placed();
 	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
 		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
-			put(h, tau::get(d).second());
-	for (const auto& [head, body] : stated) put(head, body);
+			known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
+	for (const auto& [head, body] : stated)
+		known.put({ tau::geth(head), tau::geth(body) });
 	call_definitions<node> all;
-	for (const auto& [head, body] : rules)
+	for (const auto& [head, body] : known.rules)
 		if (tref h = unwrap_to_ref<node>(head->get()); h)
 			all.emplace_back(h, body->get());
 	return called_definitions<node>(fm, all);

@@ -5129,6 +5129,10 @@ name "(" [ term ("," term)* ] ")" [":" type] [ "fallback" fp_fallback ]
 ```
 hence, omitting the `index`. For example, using the recurrence relation `h` from above,
 we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,z,w)`.
+A definition without an index can have the name and the number of arguments of a
+recurrence. The one stated later then has the calls without an index: `h(x) := ...` after
+`h[0](x)` and `h[n](x)` takes them from the recurrence, which keeps the calls with an index,
+and a rule of the recurrence stated after `h(x)` removes `h(x)`, with a warning in the REPL.
 A relation with a type takes it on the call: after the `rotate` rules above,
 `rotate(x,y,z):sbf` is a fixpoint call, while `rotate(x,y,z)` is refused with "the
 call disagrees with the argument types of its definition".

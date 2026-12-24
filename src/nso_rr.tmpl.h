@@ -336,8 +336,10 @@ struct expansion_rules {
 			const rr_sig sig = get_rr_sig<node>(h);
 			by_call[sig].push_back(i);
 			// A call without an index of a relation that has one asks for
-			// its fixed point. Of relations of one name that differ in the
-			// number of their indexes the one with the fewest is meant.
+			// its fixed point, unless a definition without an index stands
+			// beside it, which was stated later (definition_places). Of
+			// relations of one name that differ in the number of their
+			// indexes the one with the fewest is meant.
 			if (sig.offset_arity == 0) continue;
 			rr_sig call = sig;
 			call.offset_arity = 0;
@@ -345,6 +347,8 @@ struct expansion_rules {
 			if (!fresh && sig.offset_arity < it->second.offset_arity)
 				it->second = sig;
 		}
+		std::erase_if(fixed_points, [this](const auto& f) {
+			return by_call.contains(f.first); });
 	}
 
 	// The rules that may take @p n: those of its name, number of indexes and

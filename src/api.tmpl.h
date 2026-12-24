@@ -2111,10 +2111,11 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 					// the application's own report, apart from r
 					result<tref> r;
 					TAU_TRY(auto nso_rr, get_nso_rr(e));
-					for (const auto& [head, body] : given)
-						nso_rr.rec_relations.emplace_back(head,
-							tau::geth(resolve_io_vars<node>(
-								ctx, body->get())));
+					rewriter::rules classified = given;
+					for (auto& [_, body] : classified) body = tau::geth(
+						resolve_io_vars<node>(ctx, body->get()));
+					add_given_definitions<node>(nso_rr.rec_relations,
+						classified);
 					rules = nso_rr.rec_relations;
 					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
 					return r.with_assert_check_value(applied);
@@ -2182,8 +2183,7 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 					// the application's own report, apart from r
 					result<tref> r;
 					TAU_TRY(auto nso_rr, get_nso_rr(e));
-					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-						defs.begin(), defs.end());
+					add_given_definitions<node>(nso_rr.rec_relations, defs);
 					rules = nso_rr.rec_relations;
 					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
 					return r.with_assert_check_value(applied);
@@ -4214,9 +4214,8 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 			if (tau::get(simplified).find_top(is<node, tau::ref>)) {
 				TAU_TRY(auto own, get_nso_rr(spec_root));
 				rewriter::rules rules = own.rec_relations;
-				const auto& defs =
-					definitions<node>::instance().get_sym_defs();
-				rules.insert(rules.end(), defs.begin(), defs.end());
+				add_given_definitions<node>(rules,
+					definitions<node>::instance().get_sym_defs());
 				TAU_TRY(simplified, refuse_unresolved_calls<node>(
 					simplified, rules));
 			}
@@ -5435,9 +5434,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			!called.empty())
 		{
 			tau_spec<node> with_called = spec;
-			for (const auto& [head, body] : called)
-				with_called.add(tau::get(tau::rec_relation,
-					head->get(), body->get()));
+			add_called_definitions<node>(with_called, built, called);
 			TAU_TRY(built, with_called.get());
 		}
 		TAU_TRY(auto nso_rr, get_nso_rr(built));
@@ -5680,9 +5677,8 @@ tref join_registered_definitions(tref fm, const rewriter::rules& registered)
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	trefs defs;
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
-	for (const auto& [head, body] : called)
-		defs.push_back(tau::get(tau::rec_relation, head->get(), body->get()));
-	return tau::get(tau::spec, tau::get(tau::definitions, defs),
+	return tau::get(tau::spec, tau::get(tau::definitions,
+		with_called_definitions<node>(std::move(defs), called)),
 		tau::get(tau::main, main));
 }
 

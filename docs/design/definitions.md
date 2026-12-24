@@ -24,6 +24,13 @@ and each has one place in the code that answers it:
 
 ## Which rule takes a call
 
+**With an index or without.** A definition `h(x)` and a recurrence `h[0](x)`, `h[n](x)` can both
+be stated. The one stated later has the calls without an index. `definition_places` keeps
+this in every list of definitions, that of the session, of a text and of a REPL line: a rule
+`h[n](x)` takes the definitions `h(x)` before it out. So a list that holds both forms was
+stated in the other order, and whoever reads it needs no order: `h(x)` has these calls,
+whatever its types. The definitions of the session count as stated before those of a text.
+
 The most specific rule whose head has the name and the types of the call, at an index from
 which its body can be built, and whose repeated parameters stand at equal arguments.
 `rule_of` tells it from the call and the set of rules alone. It answers
@@ -103,6 +110,9 @@ repeat says is told before any value is chosen:
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
 - Indexes need not fall. Whatever needs an end of the calls asks `index_relation` for it.
+- Every list of definitions is made by `definition_places`. One that joins those of the
+  session to those of a text is made by `add_given_definitions`, `with_called_definitions`
+  or `add_called_definitions`.
 - A new way to tell two arguments apart belongs into `arguments_equal`, and "not decided"
   must stay without an answer there.
 

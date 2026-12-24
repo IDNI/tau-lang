@@ -762,13 +762,11 @@ bool constant_may_call(tref n) {
 	}) != nullptr;
 }
 
-// The definitions of the session, @p stored, that the command @p fm, a
-// formula, a term or a specification, is read with.
-// - None that the command gives itself: one of the same head, whatever its
-//   types, and a plain `k(x)` when the command gives a recurrence `k[n](x)`,
-//   whose fixed point `k(x)` then is. The command's own is the nearer one;
-//   both kept would be two cases of one recurrence, refused when their types
-//   differ.
+// The definitions of the session, @p stored in @p places, that the command
+// @p fm, a formula, a term or a specification, is read with.
+// - None that one of the command's own takes the place of
+//   (definition_places): both kept would be two cases of one recurrence,
+//   refused when their types differ.
 // - None that the command does not call, directly or through another
 //   definition: the types of all that are joined are checked together, so
 //   one that no longer fits a definition it calls (`g(z:bv[2]) := h(z)`,
@@ -777,54 +775,35 @@ bool constant_may_call(tref n) {
 // When a constant of type tau may call a definition, which one is not looked
 // for: all are given but the ones of the first kind.
 template <NodeType node>
-std::vector<htref> definitions_read_with(const std::vector<htref>& stored,
-	tref fm)
+std::vector<htref> definitions_read_with(std::vector<htref> stored,
+	definition_places<node> places, tref fm)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (!fm || stored.empty()) return stored;
 	const tref root = tau::get(fm).is(tau::start)
 		&& tau::get(fm).child_is(tau::spec) ? tau::get(fm).first() : fm;
-	struct own_head { rr_sig sig; size_t hash; htref key; };
-	std::vector<own_head> own;
+	// the command's own stand among them as nullptr
 	if (tau::get(root).is(tau::spec))
 		for (tref d : tt(root) | tau::definitions || tt::children
-			|| tt::refs)
-		{
-			if (!tau::get(d).is(tau::rec_relation)) continue;
-			const tref head = tau::get(d).first();
-			if (tref ref = unwrap_to_ref<node>(head); ref)
-				own.push_back({ get_rr_sig<node>(ref),
-					definition_head_hash<node>(head),
-					tau::geth(untyped_definition_head<node>(head)) });
-		}
-	std::vector<htref> in_force;
-	call_definitions<node> defs; // the heads and the whole of those in force
+			|| tt::refs) if (tau::get(d).is(tau::rec_relation))
+				places.put_at(stored, places.put(
+					untyped_definition_head<node>(tau::get(d).first())),
+					htref());
+	std::erase(stored, nullptr);
+	call_definitions<node> defs; // the heads and the whole of them
 	for (const htref& hd : stored) {
-		const tref head = tau::get(hd->get()).first();
-		const tref ref = unwrap_to_ref<node>(head);
+		const tref ref = unwrap_to_ref<node>(tau::get(hd->get()).first());
 		if (!ref) return stored;
-		const rr_sig sig = get_rr_sig<node>(ref);
-		const size_t hash = definition_head_hash<node>(head);
-		tref key = nullptr;
-		if (std::ranges::any_of(own, [&](const own_head& o) {
-			if (!(o.sig == sig)) return sig.offset_arity == 0
-				&& o.sig.name == sig.name
-				&& o.sig.arg_arity == sig.arg_arity;
-			if (o.hash != hash) return false;
-			if (!key) key = untyped_definition_head<node>(head);
-			return same_definition_head<node>(o.key->get(), key);
-		})) continue;
-		in_force.push_back(hd);
 		defs.emplace_back(ref, hd->get());
 	}
 	auto called = definitions_reached<node>(calls_in<node>(root), defs);
 	if (constant_may_call<node>(root) || std::ranges::any_of(called,
 		[&](size_t i) { return constant_may_call<node>(defs[i].second); }))
-			return in_force;
+			return stored;
 	std::ranges::sort(called);
 	std::vector<htref> read;
-	for (size_t i : called) read.push_back(in_force[i]);
+	for (size_t i : called) read.push_back(stored[i]);
 	return read;
 }
 
@@ -846,7 +825,8 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	// called or not: a value the run reads may call it.
 	if (gate) for (const htref& hd : defs)
 		if (reject_unsupported_spec(hd->get())) return false;
-	for (const htref& hd : definitions_read_with<node>(defs, main))
+	for (const htref& hd : definitions_read_with<node>(defs, rr_def_places,
+		main))
 		spec.add(hd->get());
 	// After the session's relations: tau_spec::get keeps the later of two
 	// definitions of a head, and the command's own is the nearer one.
@@ -1703,7 +1683,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	rr_defs.clear();
 	rr_texts_.clear();
 	rr_defs_typed.clear();
-	rr_def_index.clear();
+	rr_def_places = {};
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
@@ -3205,42 +3185,36 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		fail(checked);
 		return;
 	}
-	// A definition of a head already defined replaces it in place, as
+	// A definition of a head already defined replaces it in place, and a
+	// recurrence the definitions without an index of its name, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
 	// kept old rule would still be applied. The heads are compared up to
 	// their types, as the registry and validate_new_definition do: the
 	// registry holds one rule per head, so a list that kept both
 	// `p(x:bv[8])` and `p(x:bv[16])` would give every later spec cases
 	// that disagree on their argument types.
-	const tref new_head = untyped_definition_head<node>(t[0].get());
-	// only a definition whose head has the hash of the new one can match
-	const size_t new_hash = definition_head_hash<node>(t[0].get());
-	// the first stored head that matches, as a scan in order would find
-	size_t idx = rr_defs.size();
-	const auto range = rr_def_index.equal_range(new_hash);
-	for (auto it = range.first; it != range.second; ++it)
-		if (it->second < idx && same_definition_head<node>(
-				untyped_definition_head<node>(
-					tau::get(rr_defs[it->second]->get())[0].get()),
-				new_head))
-			idx = it->second;
+	auto place = rr_def_places.put(untyped_definition_head<node>(t[0].get()));
+	const size_t idx = place.at;
 	tref typed = cmd_before_shift_ ? tt(cmd_before_shift_) | tau::def_rr_cmd
 		| tau::rec_relation | tt::ref : nullptr;
 	if (!typed) typed = def;
 	const typed_definition text{ cmd_text_, arith_overflow_off,
 		rounding_mode, opt.charvar };
-	if (idx == rr_defs.size()) {
-		rr_defs.push_back(tau::geth(def));
-		rr_texts_.push_back(text);
-		rr_defs_typed.push_back(tau::geth(typed));
-		// hashed as a stored head is read back, so equal heads meet
-		rr_def_index.emplace(definition_head_hash<node>(
-			tau::get(def)[0].get()), idx);
-	} else {
-		// The tree caches are keyed on formulas, and a tau constant that
-		// calls the definition is the same tree under the new body: a
-		// result kept for it would answer from the old one.
-		if (rr_defs[idx]->get() != def) tau::clear_caches();
+	for (size_t i : place.out)
+		print_warning("this recurrence replaces a definition without an "
+			"index: a call without an index asks for its fixed point",
+			{{label::value, truncate_for_message(
+				tau::get(rr_defs[i]->get())[0].to_str())}});
+	definition_places<node>::take_out(rr_defs, place);
+	definition_places<node>::take_out(rr_texts_, place);
+	definition_places<node>::take_out(rr_defs_typed, place);
+	// The tree caches are keyed on formulas, and a tau constant that
+	// calls the definition is the same tree under the new body: a
+	// result kept for it would answer from the old one.
+	if (!place.out.empty() || (idx < rr_defs.size()
+		&& rr_defs[idx]->get() != def)) tau::clear_caches();
+	place.out.clear();
+	if (idx < rr_defs.size()) {
 		// `g(x:sbf, y:sbf)` and `g(x:P)`, P of two members of sbf, are
 		// one head once a tuple is split into its members. The later
 		// replaces the earlier, as of any two definitions of one head,
@@ -3253,10 +3227,10 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 					"parameter per member",
 					{{label::value, truncate_for_message(
 						tau::get(old_head).to_str())}});
-		rr_defs[idx] = tau::geth(def);
-		rr_texts_[idx] = text;
-		rr_defs_typed[idx] = tau::geth(typed);
 	}
+	definition_places<node>::put_at(rr_defs, place, tau::geth(def));
+	definition_places<node>::put_at(rr_texts_, place, text);
+	definition_places<node>::put_at(rr_defs_typed, place, tau::geth(typed));
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] "
 		<< definition_text<node>(rr_defs[idx]->get()) << "\n";
@@ -3294,7 +3268,11 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 			~charvar_scope() {
 				if (now != typed) tau_api::set_charvar(now); }
 		} keep_charvar(opt.charvar, typed.charvar);
+		// only read again: it takes the place of no other definition
+		auto& defs = definitions<node>::instance();
+		auto rules = defs.save_rules();
 		auto again = tau_api::get_definition(typed.text);
+		defs.restore_rules(std::move(rules));
 		if (again.has_value() && again.value()) {
 			rr_defs[i] = tau::geth(again.value());
 			// and as typed, for the other trace semantics (session_def)
@@ -3304,12 +3282,9 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 			const auto read = tau::get(typed.text, options);
 			rr_defs_typed[i] = tau::geth(read.has_value() && before_shift
 				? before_shift : again.value());
-			if (ltl_finite_routing()) {
-				tt def(session_def(i));
-				definitions<node>::instance().add(
-					def | tt::first | tt::handle,
-					def | tt::second | tt::handle);
-			}
+			tt def(session_def(i));
+			defs.add(def | tt::first | tt::handle,
+				def | tt::second | tt::handle, false);
 			changed = true;
 		} else out << "[" << i + 1 << "] was typed before " << name
 			<< " and does not call it: define it again\n";

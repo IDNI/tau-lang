@@ -57,6 +57,13 @@ inline bool defines_call(const rr_sig& head, const rr_sig& call) {
 			|| call.offset_arity == 0);
 }
 
+/// @brief Whether a recurrence of the head @p a takes the calls of a definition of the
+/// head @p b stated before it: after `h[n](x)` the call `h(x)` asks for its fixed point.
+inline bool takes_calls_of(const rr_sig& a, const rr_sig& b) {
+	return a.offset_arity && !b.offset_arity
+		&& a.name == b.name && a.arg_arity == b.arg_arity;
+}
+
 /// @brief Whether a definition of one of @p heads applies to a call of @p call.
 inline bool defines_call(const std::vector<rr_sig>& heads, const rr_sig& call) {
 	return std::ranges::any_of(heads, [&call](const rr_sig& head) {
