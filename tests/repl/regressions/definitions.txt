@@ -1281,8 +1281,10 @@ fixed_point_of_a_rule_that_calls_a_later_number
 	> f[0](x:sbf) := T. f[n](x:sbf) := g[2](x). g[n](x:sbf) := F
 	> normalize f(0)
 
-# g[n,0] is !g[n-1,0] by way of g[n,1]: F, T, F, ...
+# g[n,0] is !g[n-1,0] by way of g[n,1]. The loop begins at g[1,0], F, and the
+# value before it comes back is T. The search begins at the largest number written.
 loop_through_a_later_second_index
+	open
 	right T
 	> g[0,1](x:sbf) := T. g[n,1](x:sbf) := g[n-1,0](x). g[n,0](x:sbf) := !g[n,1](x)
 	> normalize g(0) fallback last
@@ -1296,6 +1298,84 @@ circle_through_a_later_second_index_at_a_fixed_point
 	right refused
 	> g[n,0](x:sbf) := g[n,1](x). g[n,1](x:sbf) := g[n,0](x)
 	> normalize g(0)
+
+# g(0) asks g[i,0], which is T at every i. The circle is at g[1,1].
+fixed_point_beside_a_circle_it_does_not_reach
+	open
+	right T
+	> g[0,0](x:sbf) := T. g[n,0](x:sbf) := g[n-1,0](x). g[n,m](x:sbf) := g[m,n](x)
+	> normalize g(0)
+
+fixed_point_that_calls_beside_a_circle
+	open
+	right T
+	> g[1,0](x:sbf) := T. g[n,m](x:sbf) := g[m,n](x)
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[1,0](x)
+	> normalize f(0)
+
+# Every f[i](3) is T: the argument comes to 0.
+fixed_point_of_a_rule_that_calls_its_own_index_until_its_argument_ends
+	open
+	right T
+	> f[n](x:bv[8]) := x = {0} || f[n](x - {1})
+	> normalize f({3}:bv[8])
+
+# f[n,n] is one case of f[n,m].
+index_written_twice_before_two_indexes
+	open
+	right T
+	> f[n,m](x:sbf) := F. f[n,n](x:sbf) := T
+	> normalize f[2,2](0)
+
+index_written_twice_before_two_indexes_at_numbers_that_differ
+	right F
+	> f[n,n](x:sbf) := T. f[n,m](x:sbf) := F
+	> normalize f[2,3](0)
+
+# No a is both 0 and 1.
+parameter_repeated_three_times_at_arguments_that_are_never_all_equal
+	open
+	right T
+	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
+	> valid all a !h(a:sbf, 0, 1)
+
+# k[n](0) is g[n](1, 1), which is 1.
+repeated_parameter_at_an_argument_that_moves_with_the_step
+	open
+	right T
+	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# Of a recurrence and a definition of one name, a call without an index means the
+# one that was defined last.
+definition_after_a_recurrence_of_its_name
+	open
+	right T
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x
+	> valid all x:sbf h(x) = x
+
+definition_after_a_recurrence_of_its_name_in_a_body
+	open
+	right T
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x. b(x:sbf) := h(x)
+	> valid all x:sbf b(x) = x
+
+recurrence_after_a_definition_of_its_name
+	right F
+	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x)
+	> valid all x:sbf h(x) = x
+
+recurrence_after_a_definition_of_its_name_in_a_body
+	right F
+	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). b(x:sbf) := h(x)
+	> valid all x:sbf b(x) = x
+
+# h[1](x) is x' whatever h(x) is.
+numbered_call_of_a_recurrence_before_a_definition_of_its_name
+	right F
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x
+	> valid all x:sbf h[1](x) = x
 
 # g[2,0] calls g[2,1], a later index, which has a rule.
 later_second_index_after_the_same_variable
