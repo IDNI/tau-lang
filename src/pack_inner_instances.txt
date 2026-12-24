@@ -149,10 +149,6 @@ implicit_always_warning bv_Bool
 implicit_always_warning bv_sbf
 implicit_always_warning sbf_Bool
 incidence Bool
-input_specifications_of_registered Bool
-input_specifications_of_registered bv_Bool
-input_specifications_of_registered bv_sbf
-input_specifications_of_registered sbf_Bool
 io_context::update_types Bool
 io_context::update_types bv_Bool
 io_context::update_types bv_sbf
