@@ -5536,7 +5536,8 @@ protected:
 		auto drop = [&]() { r.append(std::move(rep)); rep.clear(); };
 		std::vector<int> bits(w.vars(), -1);
 		std::map<size_t, std::vector<std::pair<tref, size_t>>> seen;
-		for (size_t k = 0; k < win[0].size(); ++k)
+		// a game that names no stream has no values
+		for (size_t k = 0; !win.empty() && k < win[0].size(); ++k)
 			for (size_t s = 0; s < streams.size(); ++s) {
 				tref x = win[s][k];
 				if (!x) continue;
