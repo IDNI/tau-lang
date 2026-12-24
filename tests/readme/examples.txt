@@ -2073,7 +2073,7 @@
 > run always (o1[t]:str = i1[t]:str)
 < "hello"
 < q
-~ i1[0] := "hello"
+~ i1[0] : str := "hello"
 ~ o1[0] := "hello"
 
 [nlang — Natural Language Boolean Algebra (experimental)]
