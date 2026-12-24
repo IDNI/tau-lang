@@ -8635,9 +8635,13 @@ value is a solution. Any other formula is refused, since `lgrs` takes one
 equation between Boolean terms (not `x:sbf = 0 && y:sbf = 0`, nor a
 disequation), and so is an equation of a type that is not a Boolean algebra,
 such as `qlt`. The cofactor method used by `lgrs` requires fixed
-coefficients. When a value in the equation still depends on an unknown,
+coefficients. When a value in the equation reads an unknown of the equation, as in
+`<:c>:tau = { G o1[t] = 0 && <:c>:tau = 0 }:tau`,
 `lgrs` first checks whether the equation is unsatisfiable. If so, it
 reports no solution. Otherwise it refuses the dependent coefficient.
+A name that only a value reads is part of a coefficient: `lgrs x:tau = { G o1[t]:sbf = <:c>:sbf }:tau`
+gives that value for `x`, whatever `<:c>` is. Where only some values of such a name leave a
+solution, the equation is refused.
 Use `solve` to ask for a particular solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See

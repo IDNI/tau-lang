@@ -410,15 +410,31 @@ result<solution<node>> lgrs(equality eq) {
 
 	LOG_TRACE << "lgrs/eq: " << LOG_FM(eq);
 	// The cofactors of a Boolean polynomial must have fixed coefficients.
-	// A decision can still prove that there is no solution.
-	if (!parameters_in_values<node>(eq).empty()) {
-		TAU_TRY(tref closed, normalize_existential_closure<node>(eq));
-		if (tau::get(closed).equals_F())
-			return r.with_error(code::unsat, messages::no_solution_found);
-		return r.with_error(code::unsupported_operation,
-			"lgrs needs fixed coefficients. A value in this equation "
-			"depends on an uninterpreted constant. Use solve to find "
-			"a particular solution");
+	// A value that reads an unknown of the equation is none: there a
+	// decision can still prove that there is no solution. One that reads
+	// other names is a coefficient at each interpretation of them, and the
+	// general solution holds at each, if there is a solution at each.
+	if (const auto inside = parameters_in_values<node>(eq); !inside.empty()) {
+		const trefs unknowns = get_free_vars<node>(eq);
+		if (std::ranges::any_of(inside, [&](tref p) {
+			return subtree_vec_contains<node>(unknowns, tau::trim(p)); }))
+		{
+			TAU_TRY(tref closed, normalize_existential_closure<node>(eq));
+			if (tau::get(closed).equals_F()) return r.with_error(
+				code::unsat, messages::no_solution_found);
+			return r.with_error(code::unsupported_operation,
+				"lgrs needs fixed coefficients. A value in this equation "
+				"reads one of its unknowns. Use solve to find a "
+				"particular solution");
+		}
+		TAU_TRY(tref solvable, normalize_non_temp<node>(
+			tau::build_wff_ex_many(unknowns, eq)));
+		if (tau::get(solvable).equals_F()) return r.with_error(
+			code::unsat, messages::no_solution_found);
+		if (!tau::get(solvable).equals_T()) return r.with_error(
+			code::unsupported_operation, "whether this equation has a "
+			"solution depends on an uninterpreted constant inside a "
+			"value. Use solve to find a particular solution");
 	}
 
 	TAU_TRY(auto s, find_solution<node>(eq));
