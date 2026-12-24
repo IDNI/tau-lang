@@ -318,15 +318,15 @@ by_reason(N, 'fex_beside', 'an operator that is not applied to the variable of f
 # which has elements other than 0 and 1; bv[1], the type of the value in the other text, has none.
 ONE = 'ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]'
 ALL = '(all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))'
-OUT = '(hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1)'
+START = '(hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1)'
 by_reason(N, 'history_all', 'not every y is 0 or 1', f'{ONE}. sat %1 && {ALL}', 'F')
 by_reason(N, 'history_all_written', 'the same with the formula in the place of %1', f'sat ({ONE}) && {ALL}', 'F')
 by_reason(N, 'history_valid', 'the premise is true', f'{ONE}. valid %1 -> {ALL}', 'F')
 by_reason(N, 'history_ex', 'some x is neither', f'{ONE}. sat %1 && ex x (hemi({{p}}:sbf -> x)({{p}}:sbf) = x && x != 0 && x != 1)', 'T')
 by_reason(N, 'history_twice', 'a formula beside itself', f'{ONE}. sat %1 && %1 && !{ALL}', 'T')
 by_reason(N, 'history_two', 'two formulas with values of two types', f'{ONE}. ex h:hemi<sbf,sbf> h({{p}}:sbf) = {{q}}:sbf. sat %1 && %2', 'T')
-by_reason(N, 'braces_value', 'o1 can start with an element that is neither, and the constant is 1', f'sat {OUT} && ({{{ONE}}}:tau = 1)', 'T')
-by_reason(N, 'braces_value_not', 'so not every run is without one', f'valid ({{{ONE}}}:tau = 1) -> !{OUT}', 'F')
+by_reason(N, 'braces_value', 'o1 can start with an element that is neither, and the constant is 1', f'sat {START} && ({{{ONE}}}:tau = 1)', 'T')
+by_reason(N, 'braces_value_not', 'so not every run is without one', f'valid ({{{ONE}}}:tau = 1) -> !{START}', 'F')
 by_reason(N, 'braces_two_types', 'a value of type bv[2], and one of type sbf in the braces',
           'sat (ex h:hemi<sbf,bv[2]> h({p}:sbf) = {#b01}:bv[2]) && {ex g:hemi<sbf,sbf> g({p}:sbf) = {q}:sbf}:tau = 1', 'T')
 by_reason(N, 'definitions_finite', 'over finite traces a definition keeps the names of its text',
