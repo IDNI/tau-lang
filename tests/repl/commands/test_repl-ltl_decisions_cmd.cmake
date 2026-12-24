@@ -51,6 +51,24 @@ endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
 	"realizable G (all x:sbf F (o1[t]:sbf = x))" "${_no_prop}"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
+# A part of the scope that does not read the variable is true or false for all
+# its values, under every connective.
+set(_no_verdict "UNKNOWN|not decided yet|could not be decided|Aborted|core dumped")
+add_repl_test(ltl_decisions-quantifier_beside_a_part_without_its_variable
+	"sat always (ex x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-universal_quantifier_beside_a_part_without_its_variable
+	"sat always (all x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-quantifier_beside_a_part_that_holds
+	"sat (always (ex x:sbf ((o1[t]:sbf = x && x != 0) <-> (sometimes o3[t]:sbf = 0)))) && (always (o1[t]:sbf = 0 && o3[t]:sbf = 0))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-quantifier_beside_a_part_that_fails
+	"sat (always (ex x:sbf ((o1[t]:sbf = x && x != 0) <-> (sometimes o3[t]:sbf = 0)))) && (always (o1[t]:sbf = 0 && o3[t]:sbf = 1))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-quantifier_beside_a_part_in_one_operand
+	"sat always (all x:sbf ((i1[t]:sbf = x || o1[t]:sbf = x) -> (x = 1 && (always o3[t]:sbf = 0))))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
 # A quantifier over a bitvector, of finitely many values, is decided: `all x
 # G` moves under the G, and one output cannot equal every value.
 add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided

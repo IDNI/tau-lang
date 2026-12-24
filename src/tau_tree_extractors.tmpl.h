@@ -2229,6 +2229,50 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 	return nullptr;
 }
 
+// Whether the operands of @p fm are formulas read at the step of @p fm.
+template <NodeType node>
+bool is_connective(tref fm) {
+	using tau = tree<node>;
+	const tau& t = tau::get(fm);
+	if (!t.is(tau::wff) || !t.has_child()) return false;
+	switch (t[0].value.nt) {
+	case tau::wff_parenthesis: case tau::wff_neg: case tau::wff_and:
+	case tau::wff_or: case tau::wff_xor: case tau::wff_equiv:
+	case tau::wff_imply: case tau::wff_rimply: case tau::wff_conditional:
+		return true;
+	default: return false;
+	}
+}
+
+// An outermost part of @p fm under connectives alone that holds a temporal operator
+// and does not read @p var: it has one truth value for all values of @p var.
+// nullptr when there is none.
+template <NodeType node>
+tref part_without(tref var, tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_temporal_quantifier<node>)) return nullptr;
+	if (!occurs_free<node>(var, fm)) return fm;
+	if (!is_connective<node>(fm)) return nullptr;
+	for (tref o : tau::get(fm)[0].children())
+		if (const tref part = part_without<node>(var, o)) return part;
+	return nullptr;
+}
+
+// @p fm with @p value for @p part where it stands under connectives alone. Under a
+// temporal operator @p part is read at other steps, and stays.
+template <NodeType node>
+tref with_part(tref fm, tref part, tref value) {
+	using tau = tree<node>;
+	if (tau::subtree_equals(fm, part)) return value;
+	if (!is_connective<node>(fm)) return fm;
+	const auto nt = tau::get(fm)[0].value.nt;
+	trefs ops;
+	for (tref o : tau::get(fm)[0].children()) ops.push_back(o);
+	for (tref& o : ops) o = with_part<node>(o, part, value);
+	return tau::get(tau::wff, tau::get(
+		static_cast<typename node::type>(nt), ops));
+}
+
 } // namespace quantifiers_over_time_detail
 
 /** @internal @copydoc is_quantifier_over_time @endinternal */
@@ -2289,6 +2333,20 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 		tref q = all ? tau::build_wff_all(var, body, false)
 			: tau::build_wff_ex(var, body, false);
 		if (!is_quantifier_over_time<node>(q)) return q;
+		// Nothing moves. A part p without the variable is true or false for all
+		// its values: `Q x φ(p)` is `p && Q x φ(T) || !p && Q x φ(F)`. A type
+		// of finitely many values is listed instead (eliminate_quantifiers_over_time).
+		auto by_cases = [&](tref kept) -> tref {
+			if (is_finite_quantifier_over_time<node>(kept)) return kept;
+			const tref p = part_without<node>(var, body);
+			if (!p) return kept;
+			const tref yes = push(nt, var,
+				with_part<node>(body, p, tau::_T()));
+			const tref no = push(nt, var,
+				with_part<node>(body, p, tau::_F()));
+			return tau::build_wff_or(tau::build_wff_and(p, yes),
+				tau::build_wff_and(tau::build_wff_neg(p), no));
+		};
 		if (head == tau::wff_neg) return tau::build_wff_neg(
 			push(all ? tau::wff_ex : tau::wff_all, var, first));
 		if (head == tau::wff_imply) return push(nt, var, tau::build_wff_or(
@@ -2316,7 +2374,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 		if (head != tau::wff_and && head != tau::wff_or) {
 			tref known = without_known_value<node>(all, var, { body },
 				keep);
-			return known ? known : q;
+			return known ? known : by_cases(q);
 		}
 		const size_t c = head;
 		auto join = [c](const trefs& ops) {
@@ -2339,7 +2397,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 			ind.push_back(known);
 			return join(ind);
 		}
-		if (ind.empty()) return q;
+		if (ind.empty()) return by_cases(q);
 		trefs out{ push(nt, var, join(dep)) };
 		out.insert(out.end(), ind.begin(), ind.end());
 		return join(out);

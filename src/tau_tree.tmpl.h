@@ -547,6 +547,11 @@ bool is_finite_quantifier_over_time(tref n);
  * that x is v now and that v keeps its value (`G (v[t+1*] = v[t] && φ)` with v
  * for x). `all` is the dual. Only the pass that reads a formula first keeps
  * values, as the start of a statement and the end of a trace are settled there.
+ * A part of the scope that holds a temporal operator, does not read x and stands
+ * under Boolean connectives alone has one truth value for all x, so the
+ * quantifier is decided for both, as in `ex x (o1[t] = x <-> F φ)`; not over a
+ * type of finitely many values, which are listed.
+ *
  * A quantifier that none of this removes stays. One whose scope has no temporal
  * operator left is left to quantifier elimination. @p fm itself when nothing moves.
  */

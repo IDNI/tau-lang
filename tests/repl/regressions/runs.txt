@@ -686,7 +686,6 @@ condition_on_the_step_before_reads_the_rows
 
 # As quantified_value_beside_a_goal_in_an_equivalence.
 run_of_a_quantified_value_beside_a_goal
-	open
 	right ends
 	right text o1\[1\] :=
 	> run 2 steps always (ex x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))

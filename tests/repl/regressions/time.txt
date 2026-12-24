@@ -502,7 +502,6 @@ core_over_finite_traces_names_only_what_was_written
 
 # At every step some x is o1 and some x is not, whatever o3 does later.
 quantified_value_beside_a_goal_in_an_equivalence
-	open
 	right T
 	> sat always (ex x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))
 
@@ -520,14 +519,12 @@ since_beside_an_input_that_alternates
 
 # A constant o1 and o2 = o1.
 premise_of_two_values_over_finite_traces
-	open
 	right T
 	> set ltl-semantics finite
 	> sat always (all x:sbf ((o1[1]:sbf = x || o1[t]:sbf = x) -> (o2[t]:sbf = x)))
 
 # x may be the value of i1, so i1 would have to be 1.
 premise_of_an_input_value_that_has_to_be_1
-	open
 	right F
 	> sat always (all x:sbf ((i1[t]:sbf = x || o1[t]:sbf = x) -> (x = 1 && (always (o3[t]:sbf = 0)))))
 
@@ -538,7 +535,6 @@ premise_of_an_output_value_that_has_to_be_1
 
 # Two steps with o1 = 1 at the second and o3 = 0.
 starred_read_in_a_premise_under_sometimes_over_finite_traces
-	open
 	right T
 	> set ltl-semantics finite
 	> sat sometimes (all x:sbf ((o1[t+1*]:sbf = x) -> (x = 1 && (always (o3[t]:sbf = 0)))))

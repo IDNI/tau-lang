@@ -2542,7 +2542,9 @@ it then has no effect.
   [Realizability algorithm](#realizability-algorithm)):
   `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
   `o1[t] = i1[t]` meets it. One with a temporal operator in its scope is
-  moved under that operator, replaced by the value the formula names, or
+  moved under that operator, replaced by the value the formula names, decided
+  for both truth values of a part that does not read its variable (as in
+  `G(ex x:sbf (o1[t]:sbf = x <-> F(o3[t]:sbf = 0)))`), or
   expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
