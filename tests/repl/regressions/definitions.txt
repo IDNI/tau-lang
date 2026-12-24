@@ -1027,3 +1027,66 @@ fixed_point_at_an_argument_that_moves_that_settles
 	> g[n](x:sbf) := g[n-1](x) || F (x != 0)
 	> p[n]() := g[n](o1[t]:sbf)
 	> valid p()
+
+# The stream comes in by a complement, by a definition, by the parameter of the caller.
+fixed_point_at_a_complement_that_moves
+	right F
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n](y:sbf) := g[n](y')
+	> valid p(o1[t]:sbf)
+
+fixed_point_at_a_call_that_moves
+	right F
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> k():sbf := o1[t]:sbf
+	> p[n]() := g[n](k())
+	> valid p()
+
+fixed_point_at_a_parameter_that_gets_a_call_that_moves
+	right F
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> k():sbf := o1[t]:sbf
+	> p[n](y:sbf) := g[n](y)
+	> valid p(k())
+
+# These arguments keep their value, and every step is T.
+fixed_point_at_every_value
+	right T
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := all y:sbf g[n](y)
+	> valid p()
+
+fixed_point_at_a_constant_value
+	right T
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := g[n](<:c>:sbf)
+	> valid p()
+
+# No argument moves here: h() reads the stream, and stands in step 1 as a call whose value is not
+# put in before the step is normalized.
+fixed_point_beside_a_fixed_point_that_reads_a_stream
+	open
+	right F
+	> h[0]() := o3[t]:sbf = 0
+	> h[n]() := h[n-1]()
+	> g[0]() := T
+	> g[1]() := (G h()) || (G !h())
+	> g[2]() := T
+	> g[n]() := g[n-3]()
+	> p[n]() := g[n]()
+	> valid p()
