@@ -57,7 +57,6 @@ function_over_a_finite_algebra_of_functions
 
 # At the last step o1[t+1] is not there, and the statement is false.
 operator_reads_ahead_over_finite_traces
-	open
 	right F
 	> set ltl-semantics finite
 	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
@@ -65,7 +64,6 @@ operator_reads_ahead_over_finite_traces
 
 # Not equal is true where the step is not there.
 operator_reads_ahead_over_finite_traces_unequal
-	open
 	right T
 	> set ltl-semantics finite
 	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
@@ -73,25 +71,73 @@ operator_reads_ahead_over_finite_traces_unequal
 
 # At step 0 o1[t-1] is not there.
 operator_reads_back_over_finite_traces
-	open
 	right F
 	> set ltl-semantics finite
 	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
 	> sat always J(o1[t-1]:sbf) = {p}:sbf
 
 quantified_operator_reads_ahead_over_finite_traces
-	open
 	right F
 	> set ltl-semantics finite
 	> sat always (ex h:hemi<sbf,sbf> h(o1[t+1]:sbf) = 0)
 
 # A trace with t < 5 at every step has no step 5.
 operator_at_a_step_after_the_end_of_a_trace
-	open
 	right F
 	> set ltl-semantics finite
 	> J(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x)
 	> sat (O (J(o1[5]:sbf) = {p}:sbf)) && always [t < 5]
+
+# Every comparison that reads the next step is false at the last one, so the
+# sentence is false there, whatever h is.
+operator_written_in_place_reads_ahead_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat always hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf) = 1
+
+operator_applied_twice_reads_ahead_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat always (ex h:hemi<sbf,sbf> h(h(o1[t+1]:sbf)) = 0)
+
+quantified_operator_reads_back_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat always (ex h:hemi<sbf,sbf> h(o1[t-1]:sbf) = 0)
+
+quantified_operator_in_an_interval_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat always (ex h:hom<sbf,sbf> 0 <= h(o1[t+1]:sbf) <= 1)
+
+quantified_operator_at_a_step_after_the_end_of_a_trace
+	right F
+	> set ltl-semantics finite
+	> sat F (ex h:hemi<sbf,sbf> h(o1[3]:sbf) = 0) && always [t < 3]
+
+# p(o1[t+1]) is o1[t+1] = o1[t+1], false at the last step, and so is p of a value
+# at o1[t+1].
+value_of_an_operator_given_to_a_predicate_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> p(x:sbf) := x = x
+	> sat always (ex h:hemi<sbf,sbf> p(h(o1[t+1]:sbf)))
+
+# A trace of one step: there `!=` is true, and with a star `=` is.
+quantified_operator_unequal_at_the_last_step
+	right T
+	> set ltl-semantics finite
+	> sat always (all h:hemi<sbf,sbf> h(o1[t+1]:sbf) != 0)
+
+quantified_operator_with_a_starred_read_at_the_last_step
+	right T
+	> set ltl-semantics finite
+	> sat always (all h:hemi<sbf,sbf> h(o1[t+1*]:sbf) = 1)
+
+# At step 0 the starred read makes the comparison true, and later o1 is 1.
+operator_on_a_starred_read_back_over_infinite_traces
+	right T
+	> sat always (hemi(1:sbf -> 1:sbf)(o1[t-1*]:sbf) = 1 && o1[t] = 1)
 
 reads_ahead_over_finite_traces
 	right F

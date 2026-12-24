@@ -1358,7 +1358,9 @@ an equation: `x <= y` is `x & y' = 0`, false where a value is
 missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
 are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
 `qlt` (a total order). A test of floating-point values, such as `flt(x, y)`
-or `isnan(x)`, is an atomic relation too. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
+or `isnan(x)`, is an atomic relation too. What a function or an operator is applied
+to counts as read by the comparison it stands in: `h(i1[t+1]) = 0` is false at the
+last step for every `h`. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
 the atomic relation true past the end (and its negation false). So does a read
 ahead inside `S`, `T`, `once` or `historically`: `G((o1[t+1] = 1) S (o2[t] = 1))`
 asks `o2[t] = 1` at the last step, where `o1[t+1]` has no value. The direct

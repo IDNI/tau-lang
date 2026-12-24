@@ -1925,6 +1925,16 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			seen.insert(new_main);
 		}
 	}
+	// An operator takes the reads in its argument out of the comparison that it
+	// stands in. Over finite traces they decide the comparison where a step does
+	// not exist, so its constraint is written first.
+	if (finite && tau::get(new_main).find_top(
+		second_order::is_operator_call<node>))
+	{
+		trace_guards<node> guards;
+		guards.with_calls = true; // the calls are those of the operators
+		TAU_TRY(new_main, guard_reads_outside_trace<node>(new_main, guards));
+	}
 	// before anything reads the formula: a route that meets a call gives up
 	TAU_TRY(new_main, second_order::define_steps<node>(new_main));
 	TAU_TRY(new_main, second_order::eliminate_operators<node>(new_main));

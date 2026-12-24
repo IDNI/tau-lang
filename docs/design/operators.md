@@ -53,6 +53,13 @@ applies to.
 around the smallest formula that uses it. There is exactly one such value, so `ex` is
 right under a negation, too.
 
+What t reads was read by the comparison `h(t)` stood in, and a comparison is decided by its
+reads where a step does not exist: over finite traces, and where a starred read falls before
+step 0. So the conjunction that says what `@vN` names carries the mark of a condition
+(`condition_of_comparison`), and whoever decides comparisons by their reads counts those behind
+a name with the ones beside it (`comparison_reads`). The constraints are written before
+`eliminate_operators` runs: after it no comparison says what it was asked about.
+
 The type of `@vN` can be told by the formula around its quantifier, so the type inference
 opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
 But the inference also reads several texts as one tree: `%1` and the formula it stands in, a

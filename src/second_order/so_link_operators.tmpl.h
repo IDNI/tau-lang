@@ -1273,9 +1273,14 @@ struct operator_linker : operator_syntax<node> {
 		}
 		values.resize(from);
 		values.insert(values.end(), stay.begin(), stay.end());
+		// The conjunction carries the mark of condition_of_comparison: what
+		// says reads is read by the comparisons in w that use the name, which
+		// decides them where a step does not exist (comparison_reads).
+		const node both(tau::wff_and);
+		const node marked(both.nt, both.data, both.term, both.ba_type, 1);
 		for (size_t i = here.size(); i-- > 0; )
 			w = make(tau::wff_ex, here[i].v,
-				make(tau::wff_and, here[i].says, w));
+				tau::get(tau::wff, tau::get(marked, here[i].says, w)));
 		return w;
 	}
 	tref with_all_values(tref w, size_t from) {

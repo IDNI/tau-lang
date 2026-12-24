@@ -522,6 +522,13 @@ result<tref> eliminate_operators(tref phi) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!has_operator<node>(phi)) return r.with_value(phi);
+	// `F [t >= k]`, step k exists, stands beside a comparison that reads step k
+	// over finite traces (guard_reads_outside_trace). It holds no variable, so it
+	// is a part like any other that is not read.
+	auto over_time = [](tref n) {
+		const auto& t = tau::get(n);
+		return is_temporal_quantifier<node>(n) && !(t.is(tau::wff_sometimes)
+			&& tau::get(t.first()).child_is(tau::constraint)); };
 	size_t names = detail::last_name<node>(phi);
 	subtree_unordered_map<node, tref> memo;
 	std::function<tref(tref)> rec = [&](tref n) -> tref {
@@ -530,7 +537,7 @@ result<tref> eliminate_operators(tref phi) {
 		if (auto it = memo.find(n); it != memo.end()) return it->second;
 		tref out = n;
 		if (is_child_quantifier<node>(n) && has_operator<node>(n)
-			&& !t.find_top(is_temporal_quantifier<node>))
+			&& !t.find_top(over_time))
 		{
 			auto e = detail::eliminate_operators_in<node>(n, names);
 			if (e.has_value()) out = e.value();
