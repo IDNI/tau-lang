@@ -25,6 +25,16 @@ add_repl_test(run_written_output-constraint_beside_a_tautology
 	"run 2 steps G (o1[t]:bv[1] <= 1 && o2[t]:bv[1] = 1)."
 	"o2\\[0\\] := 1.*o2\\[1\\] := 1"
 	REQUIRES bv)
+# The labels of a step share one column, whichever output the normalization
+# drops: the longer name stood at its own width, and the other one at its own.
+add_repl_test(run_written_output-label_of_a_tautology_in_the_column
+	"run 1 steps G (o1[t]:bv[1] <= 1 && o10[t]:bv[1] = 1)."
+	"o1\\[0\\]  := 0[\r\n]+o10\\[0\\] := 1"
+	FAIL_REGEX "Error" REQUIRES bv)
+add_repl_test(run_written_output-label_beside_a_longer_tautology
+	"run 1 steps G (o1[t]:bv[1] = 1 && o10[t]:bv[1] <= 1)."
+	"o1\\[0\\]  := 1[\r\n]+o10\\[0\\] := 0"
+	FAIL_REGEX "Error" REQUIRES bv)
 # A signed bound is written over unsigned numbers when it is typed, and the
 # output it names stays: 3 is the largest value of int[3], -4 the least.
 add_repl_test(run_written_output-signed_upper_bound_keeps_the_output

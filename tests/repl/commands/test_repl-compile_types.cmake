@@ -274,6 +274,9 @@ add_compile_same_test(compile_types-malformed_row_sometimes
 add_compile_same_test(compile_types-warnings_sometimes
 	"(always ([t < 0] -> o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[8] = 1)."
 	KIND TABLE SAYS "this time constraint never holds")
+add_compile_same_test(compile_types-warnings_of_a_part_at_step_0_sometimes
+	"(H (o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[8] = 1)."
+	KIND TABLE SAYS "a part with no future temporal operator")
 # Nobody is asked whether to go on before the last fixed step of the
 # specification, here step 3; the value at step 1 is the only one.
 add_compile_same_test(compile_types-fixed_steps_sometimes

@@ -946,10 +946,9 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 	subtree_map<node, size_t> still_named;
 	for (tref v : tau::get(normalized).select_all(is_out_var))
 		still_named.emplace(canonize<node>(v), 0);
-	// Only the streams the normalization dropped: the others keep the
-	// streams make_interpreter opened for them (a stream of a clause not
-	// selected stays closed). A stream inside a constant (`{ ... }`) is
-	// no stream of this run.
+	// Only the streams the normalization dropped: a stream of a clause not
+	// selected stays closed. A stream inside a constant (`{ ... }`) is no
+	// stream of this run.
 	subtree_map<node, size_t> dropped;
 	for (tref var_node : streams_as_written<node>(ctx, written)) {
 		if (!is_out_var(var_node)) continue;
@@ -971,28 +970,13 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 		dropped.emplace(var, it->second);
 	}
 	if (dropped.empty()) return r.with_value(true);
-	// The members of a tuple share one writer, which writes a tuple only
-	// when it was built with all of them: one that gets a member here is
-	// built again with the members the run already has.
-	for (auto& [_, layout] : ctx.adt_streams) {
-		if (layout.is_input || std::ranges::none_of(layout.components,
-			[&](const auto& c) {
-				return dropped.contains(c.io_var->get());
-			})) continue;
-		for (const auto& c : layout.components)
-			if (outputs.contains(c.io_var->get()))
-				dropped.emplace(c.io_var->get(), layout.stream_id);
-	}
-	output_streams<node> added;
-	subtree_map<node, size_t> added_sources;
-	TAU_TRY([[maybe_unused]] bool built, build_outputs(dropped, outputs,
-		output_stream_sources, added, added_sources));
-	TAU_TRY([[maybe_unused]] bool opened, open_deferred_outputs(added));
-	for (auto& [var, stream] : added)
-		outputs.insert_or_assign(var, stream);
-	for (auto& [var, sid] : added_sources)
-		output_stream_sources.insert_or_assign(var, sid);
-	return r.with_value(true);
+	// The outputs are built again all together, since they are written
+	// together: the labels on the console share one width, and the writer of
+	// a tuple writes it only when it was built with all of its members. An
+	// open file, and a stream the caller gave, stays (build_outputs).
+	subtree_map<node, size_t> all = std::move(dropped), ins;
+	keep_run_streams(all, ins);
+	return rebuild_outputs(all);
 }
 
 /** @internal @copydoc interpreter::rebuild_outputs @endinternal */

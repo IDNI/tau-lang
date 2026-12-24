@@ -245,6 +245,13 @@ add_repl_test(implicit_always_warning-repl_definition_calling_sometimes_is_scope
 add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes_is_scoped
 	"d=$(mktemp -d) && printf 'p() := F (o1[t]:sbf = 1).\\no1 : sbf := out console.\\nr() := p() && G ([t >= 1] -> o1[t]:sbf = 0).\\nr().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs ltlsynt)
+# The run of a file gives the warning once, also beside a part with a future
+# operator, where building the specification gave it a second time.
+add_raw_repl_test(implicit_always_warning-spec_file_is_warned_of_once
+	"d=$(mktemp -d) && printf '(H (o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[1] = 1).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"no future temporal operator[^~]*o1\\[0\\] := 1"
+	FAIL_REGEX "no future temporal operator[^~]*no future temporal operator"
+	REQUIRES hostfs ltlsynt bv)
 # A recursion that unrolls statically is written out to its end, however
 # deep: each call lowers its constant index.
 add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
