@@ -56,6 +56,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -603,6 +604,25 @@ inline bool handling_sat_solver_out_of_memory() noexcept {
 #endif
 }
 
+/// Thrown by @ref check_limits when the work is not needed any more, since
+/// the question it is for has its answer another way (question_answered_scope).
+struct question_answered {};
+
+/// Whether the question the work of this thread is for has its answer another
+/// way, nullptr when no other way is asked.
+inline thread_local const std::function<bool()>* answered_another_way = nullptr;
+
+/// Sets answered_another_way for its lifetime.
+struct question_answered_scope {
+	const std::function<bool()>* outer = answered_another_way;
+	explicit question_answered_scope(const std::function<bool()>& asked) {
+		answered_another_way = &asked; }
+	~question_answered_scope() { answered_another_way = outer; }
+	question_answered_scope(const question_answered_scope&) = delete;
+	question_answered_scope& operator=(const question_answered_scope&)
+		= delete;
+};
+
 /// Checks both limits of the command now; throws @ref limit_reached when
 /// one is reached, and again at every check of the command after it.
 /// Outside a command it does nothing, and so while an exception unwinds the
@@ -610,7 +630,10 @@ inline bool handling_sat_solver_out_of_memory() noexcept {
 /// memory is measured at most every 20 ms.
 inline void check_limits() {
 	auto& s = limits();
-	if (!s.depth || std::uncaught_exceptions()) return;
+	if (std::uncaught_exceptions()) return;
+	if (answered_another_way && (*answered_another_way)())
+		throw question_answered{};
+	if (!s.depth) return;
 	if (s.reached != limit_kind::none) throw limit_reached{ s.reached };
 	if ((s.cancel && s.cancel->is_cancelled())
 		|| (s.interrupted && s.interrupted()))

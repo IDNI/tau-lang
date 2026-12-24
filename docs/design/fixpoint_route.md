@@ -382,6 +382,17 @@ the game decides. The parts are asked one by one: F where one part is F, also be
 the algebra leaves undecided, and T only where all are T. They have ten seconds
 together and one second each at least, after which the game is made as well.
 
+**A finite trace is ended where that wins.** Over finite traces the system ends the trace
+when it likes, and most formulas are won in the first steps. The game of a formula that
+reads an input at step 3 follows a copy of it all the same, over `sbf` with a region for
+every way the values can lie, and `sat G (o1[t] != i2[3] || ... || i1[t] = o2[t])` took nine
+seconds. So where a short try of the game gives no winner, the game of the formula on a
+trace of one step, of two and of three is played, each with a counted work. A win there is a win, a
+loss says nothing. Then the pipeline is asked, whose automaton has fewer positions and shows
+many a loss at once. The game goes on while ltlsynt runs, and whichever is through first
+has the same winner as the other (`work_beside_tools`, `question_answered`). Where the
+pipeline has no answer, the game goes on alone.
+
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
 game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
 window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps

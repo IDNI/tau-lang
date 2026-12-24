@@ -56,6 +56,25 @@ struct spawn_options {
 	std::function<bool(const std::function<bool()>&)> meanwhile;
 };
 
+/// The work of the caller while a tool runs that is started without one of its own
+/// (spawn_options::meanwhile), nullptr for none. It is unset while it works, so a
+/// tool that it starts itself has none.
+inline thread_local const std::function<bool(const std::function<bool()>&)>*
+	work_beside_tools = nullptr;
+
+/// Sets work_beside_tools for its lifetime.
+struct work_beside_tools_scope {
+	const std::function<bool(const std::function<bool()>&)>* outer
+		= work_beside_tools;
+	explicit work_beside_tools_scope(
+		const std::function<bool(const std::function<bool()>&)>& work) {
+			work_beside_tools = &work; }
+	~work_beside_tools_scope() { work_beside_tools = outer; }
+	work_beside_tools_scope(const work_beside_tools_scope&) = delete;
+	work_beside_tools_scope& operator=(const work_beside_tools_scope&)
+		= delete;
+};
+
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the
 /// outcome right here -- the raw exit code never leaves this function.
 /// `exit_ok` names which exit codes count as success for the tool being

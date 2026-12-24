@@ -138,6 +138,21 @@ inline result<std::string> spawn_not_needed(result<std::string>&& r,
 		"its answer is not needed any more", {{label::name, name}});
 }
 
+// The work of the caller while the child runs, its own (spawn_options::meanwhile) or that
+// of the question that started it (work_beside_tools); true when the child's answer is
+// not needed any more.
+inline bool worked_meanwhile(const spawn_options& opts,
+	const std::function<bool()>& ended)
+{
+	if (opts.meanwhile) return opts.meanwhile(ended);
+	struct unset {
+		const std::function<bool(const std::function<bool()>&)>* work
+			= std::exchange(work_beside_tools, nullptr);
+		~unset() { work_beside_tools = work; }
+	} beside;
+	return beside.work && (*beside.work)(ended);
+}
+
 // ── spawn_capture ────────────────────────────────────────────────────────
 
 #if defined(__EMSCRIPTEN__)
@@ -449,7 +464,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	bool unneeded = false;
 	try {
 		// a pipe whose writers are gone cannot be looked into
-		if (opts.meanwhile && opts.meanwhile([&] {
+		if (worked_meanwhile(opts, [&] {
 			DWORD ready = 0;
 			return !PeekNamedPipe(rd, nullptr, 0, nullptr, &ready, nullptr)
 				|| ready > 0; }))
@@ -903,7 +918,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::array<char, 4096> buf;
 	bool unneeded = false;
 	try {
-		if (opts.meanwhile && opts.meanwhile([&] {
+		if (worked_meanwhile(opts, [&] {
 			pollfd p{ pipefd[0], POLLIN, 0 };
 			return ::poll(&p, 1, 0) > 0; }))
 		{

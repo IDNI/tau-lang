@@ -1884,6 +1884,10 @@ std::optional<bool> decided_by_one_step(tref fm, R& r) {
 	return won;
 }
 
+// The work of the question whether a finite trace is ended in its first steps, as
+// fixpoint_route_verdict_within counts it.
+inline constexpr size_t ended_trace_work = size_t{ 1 } << 14;
+
 // The report of a game of @p fm that failed, as a rejected candidate: the
 // pipeline answers, and says itself what it finds missing.
 template <NodeType node, typename T>
@@ -1977,6 +1981,82 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	}
 	std::optional<report> undecided;
 	std::optional<bool> by_ltlsynt;
+	// Over finite traces the system ends the trace, and most formulas are won in its
+	// first steps, while the game of one that reads an input at step 3 follows a copy
+	// of it from step 0 on. Others are lost, which the automaton of ltlsynt shows with
+	// fewer positions than the game here has. So where a short try gives no winner,
+	// two questions are asked beside the game. The first is the game of the formula on
+	// a trace of one, two or three steps: a win there is one of the formula, a loss says
+	// nothing. The second is the LTL pipeline with a bounded question. The game goes on
+	// while ltlsynt runs, and both ways have one winner. The work is counted
+	// and not timed: a clock chooses no answer.
+	const bool finite_verdict = ltl_finite_routing() && !strategy && !needs_machine
+		&& !played && start_time == 0 && warm_up == 0
+		&& !ltlsynt_outputs_asked() && ltl_fixpoint_route_param;
+	std::optional<bool> beside_game;
+	const size_t decision_depth = ltl_decision_depth;
+	const bool finite_decision = ltl_finite_decision;
+	// what the questions read, also where they are asked inside the making of the game
+	struct as_asked {
+		size_t depth;
+		bool decision, route;
+		~as_asked() { ltl_decision_depth = depth;
+			ltl_finite_decision = decision;
+			ltl_fixpoint_route_param = route; }
+	};
+	auto asked_as = [](size_t depth, bool decision, bool route) {
+		return as_asked{ std::exchange(ltl_decision_depth, depth),
+			std::exchange(ltl_finite_decision, decision),
+			std::exchange(ltl_fixpoint_route_param, route) }; };
+	bool ended_asked = !finite_verdict, pipeline_asked = !finite_verdict;
+	auto ended_at_once = [&]() -> bool {
+		if (std::exchange(ended_asked, true)) return false;
+		using tau = tree<node>;
+		const auto reading = asked_as(decision_depth, finite_decision, true);
+		for (uint64_t last = 0; last < 3; ++last) {
+			const use_hooks_guard<node> as_written(false);
+			const auto v = fixpoint_route_verdict_within<node>(
+				tau::build_wff_and(fm, tau::build_wff_always(
+					tau::build_wff_ctn_lteq(
+						tau::get(tau::ctnvar, "t"),
+						tau::get_num(last)))), ended_trace_work);
+			if (!v.has_value() || v.value() != fixpoint_verdict::realizable)
+				continue;
+			count_ltl_route("a trace ended in its first steps");
+			beside_game = true;
+			return true;
+		}
+		return false;
+	};
+	// the decision that `ltl-fixpoint-route off` makes, with @p meanwhile beside it
+	auto by_pipeline = [&](const std::function<
+		bool(const std::function<bool()>&)>& meanwhile) -> bool
+	{
+		if (pipeline_asked) return false;
+		// the game goes on as it stood
+		const size_t depth = ltl_decision_depth;
+		const bool decision = ltl_finite_decision;
+		const auto reading = asked_as(decision_depth, finite_decision, false);
+		const ltlsynt_question_scope small(ltlsynt_side_question);
+		const data_game_work_scope quick(size_t{ 1 } << 20);
+		const strategy_export_scope apart;
+		const ltl_witness_suppressed_scope quiet(true);
+		bool through = false;
+		const std::function<bool(const std::function<bool()>&)> work =
+			[&](const std::function<bool()>& ended) {
+				const auto game_reading = asked_as(depth, decision, true);
+				const use_hooks_guard<node> hooks(true);
+				return through = through || meanwhile(ended); };
+		const work_beside_tools_scope beside(work);
+		auto v = decide_ltl_aba_realizable<node>(fm, 0, false);
+		// ended for the work beside it, it has said nothing yet
+		if (through) return false;
+		pipeline_asked = true;
+		if (!v.has_value()) return false;
+		count_ltl_route("ltlsynt beside the direct fixpoints");
+		beside_game = v.value();
+		return true;
+	};
 	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
 	// A machine is read off the first codes alone: the formula regions give
 	// none, and codes without bounds can take minutes where the strategy of
@@ -1989,7 +2069,9 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 		// A program comes from the game alone, so that it is the same each
 		// time it is made. An output asked for beside the verdict is told
 		// here too, not by ltlsynt, which reads fm over infinite traces.
-		strategy || needs_machine || start_time > 0 || warm_up > 0
+		finite_verdict ? [&](const rest_of_game& rest) {
+				return ended_at_once() || by_pipeline(rest); }
+			: strategy || needs_machine || start_time > 0 || warm_up > 0
 			|| ltl_finite_routing() || ltlsynt_outputs_asked()
 			? std::function<bool(const rest_of_game&)>{}
 			: [&](const rest_of_game& rest) {
@@ -2001,6 +2083,27 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 		r.report().count("ltlsynt_calls", (size_t) 1);
 		count_ltl_route("ltlsynt beside the direct fixpoints");
 		return r.with_value(*by_ltlsynt ? fixpoint_verdict::realizable
+			: fixpoint_verdict::unrealizable);
+	}
+	if (finite_verdict && !beside_game && made.has_value() && made.value()) {
+		const game<node>& whole = *made.value();
+		std::optional<report> tried;
+		if ((beside_game = winner_of<node>(whole, size_t{ 1 } << 13, false,
+			true, tried))) count_ltl_route("direct fixpoints");
+		else if (!ended_at_once()) by_pipeline(
+			[&](const std::function<bool()>& ended) {
+				try {
+					const question_answered_scope stop(ended);
+					std::optional<report> left;
+					beside_game = winner_of<node>(whole, 0, false,
+						true, left);
+				} catch (const question_answered&) {}
+				return beside_game.has_value();
+			});
+	}
+	if (beside_game) {
+		auto _s = r.open("fixpoint_route");
+		return r.with_value(*beside_game ? fixpoint_verdict::realizable
 			: fixpoint_verdict::unrealizable);
 	}
 	if (undecided)

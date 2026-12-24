@@ -897,6 +897,23 @@ valid_plain_read_ahead_beside_a_starred_one_back
 	right F
 	> valid once (o1[t-1*]:bv[1] = o1[t+1]:bv[1])
 
+# On a trace of one step i1[0] = i1[t], so the system ends the trace there.
+finite_trace_ended_at_once_beside_an_input_at_step_3
+	flags --ltl-semantics finite
+	right T
+	> sat G (((o1[t]:sbf != i2[3]:sbf) W (o1[t]:sbf = 1 && i2[0]:sbf = i1[1]:sbf)) W (i1[0]:sbf = i1[t]:sbf || o2[t]:sbf = 0 || i1[t]:sbf = o2[t]:sbf))
+
+finite_trace_ended_at_once_beside_an_output_at_step_3
+	flags --ltl-semantics finite
+	right T
+	> sat F ((([t > 0] && i1[t-1]:sbf != 1) <-> ([t > 0] && o1[t]:sbf = o1[t-1]:sbf)) T (G (([t > 0] -> o1[t-1]:sbf = 0) || ([t > 0] && o1[3]:sbf = i1[t-1]:sbf))))
+
+# While i1 is not 0, o1[0] = i2[3] is asked, and o1[0] is chosen three steps before.
+finite_trace_that_asks_for_an_input_to_come
+	flags --ltl-semantics finite
+	right F
+	> sat G (F ((([t > 0] -> o1[t-1]:sbf != i1[t]:sbf) S ([t > 0] && o1[t]:sbf = i2[t-1]:sbf)) S ((i1[t]:sbf = 0) T (i2[3]:sbf = o1[t]:sbf))))
+
 # On a trace of one step o1[1] is missing: `<= 0` is the negation of `> 0`, and true. Over one
 # bit `<= 0` is `= 0` where there is a value.
 order_at_a_missing_step_beside_a_read_ahead_after_a_normal_form
