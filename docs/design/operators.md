@@ -60,6 +60,15 @@ command and the braces of its constants, definitions over finite traces. `value_
 gives each quantifier there a name of its own. Without it `sat %1 && (all y ..)` gave y the
 type `bv[1]` of a value in `%1`, and T where F is right.
 
+`@in(h@d, t)` and `@out(h@r, @vN)` have one type each, which is how an argument without a type
+gets that of the domain. `overflow off` gives each argument of a call a type of its own, and has
+to leave out the reserved calls: `ex h:hemi<bv[1],sbf> ex x ..` over an x of type tau, which has
+more elements than 0 and 1, was T where F is right.
+
+In the definition of a term a written operator is the call `@step(p, a, .., t)`. Calls of that
+name share nothing, so no type is recorded for the name: with `ff(x:bv[1]) := hemi(..)(x)` it
+would give its type to the operator in every other definition of the command.
+
 **A constant is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
@@ -214,7 +223,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - A refusal calls an operator and a variable by the names that were written. The tree has numbers
   in their place, so the names of the text read last are kept beside it and found by the order of
   the quantifiers (`names_as_written`). A formula that has changed since is described with the
-  numbers, `b4`, as it prints. Nothing else may read these names.
+  numbers, `b4`, as it prints, and so is a variable whose number is also that of another one in
+  the formula. Nothing else may read these names. A command reads a second text, its
+  specification put together from trees, which has no formula and leaves the names alone.
 - The two switches of size (`written`, `before_columns`) choose between forms that say the same.
 
 ## What is missing
@@ -234,7 +245,13 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   is refused, and `<:c>:sbf (x)(y)` and `<:c>(x)(y)` are read as products.
 - An operator between two algebras in the definition of a term. A definition has one type, that
   of its parameters and of its value, and `@step` stands in it as a call. The definition of a
-  formula can hold one.
+  formula can hold one. A body that is one call, `K(z) := J(hemi(..)(z))`, holds `@step` too:
+  the types say later whether J is a term or a formula. In parentheses it is a formula.
+- An operator as the argument of a call that is matched by text, `J(x, x) := T` beside
+  `J(x, y) := F`: the text of `@step(p, a, t)` does not show its value.
+- A term that stands alone, as in `n hemi(..)(x)`. A value is bound in a formula.
+- `h:hemi` without its algebras after `overflow off`. The types are found in rounds there, and an
+  operator, like a function, is refused when the first one ends without them.
 - The two thresholds are estimates, not measurements.
 
 ## Where it is checked

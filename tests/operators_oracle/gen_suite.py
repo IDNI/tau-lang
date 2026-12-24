@@ -274,7 +274,8 @@ refused('no_algebra_inferred', 'and where the type is that of the argument', 'sa
 # where two rules of what is accepted meet
 refused('axiom_and_bounds', 'g below a, h below c, and g not below h: x is bound by all in an argument of both',
         "sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))",
-        'is applied to an argument with the variable x')
+        # one number stands for x and for a value here, so the message has the number
+        'the operator g is applied to an argument with the variable ')
 refused('axiom_across_blocks', 'the inclusion of an operator in one that is bound outside its block',
         "valid all g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (h(x) & g(x)' = 0)) && h({p}:sbf) = g({p}:sbf))",
         'the operator h is applied to an argument with the variable x')
@@ -312,6 +313,65 @@ by_reason(N, 'definition_formula', 'a formula that is defined can say it: #b01 g
           f'J(x:bv[2], y:sbf) := (y = {TABLE}). valid J({{#b01}}:bv[2], {{a}}:sbf)', 'T')
 by_reason(N, 'definition_formula_both', 'and #b11 to a | b, which is not a',
           f'J(x:bv[2], y:sbf) := (y = {TABLE}). sat J({{#b11}}:bv[2], {{a}}:sbf)', 'F')
+TO_Q, TO_P = 'hemi({p}:sbf -> {q}:sbf)', 'hemi({a}:sbf -> {p}:sbf)'
+by_reason(N, 'definition_one_call', 'a definition that is one call of another formula: a goes to p, and p to q',
+          f'J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). valid K({{q}}:sbf)', 'T')
+by_reason(N, 'definition_one_call_not', 'and not to p',
+          f'J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). sat K({{p}}:sbf)', 'F')
+by_reason(N, 'definition_one_call_term', 'the same with terms: p & p is not 0 and goes to q',
+          f'J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). valid K({{p}}:sbf) = {{q}}:sbf', 'T')
+by_reason(N, 'definition_one_call_term_not', "p & p' is 0, which goes to 0",
+          f"J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). sat K({{p'}}:sbf) != 0", 'F')
+NO_TYPE = 'sat ex h:hemi<bv[1],sbf> ex x ex y (h(x) = {a}:sbf && h(y) = {b}:sbf)'
+by_reason(N, 'argument_without_type', 'x and y are 0 or 1 and h(0) is 0, so h has one value that is not 0', NO_TYPE, 'F')
+by_reason(N, 'argument_without_type_overflow_off', 'and with widths kept', f'overflow off. {NO_TYPE}', 'F')
+by_reason(N, 'argument_without_type_overflow_off_valid', 'the same: x is 0 or 1',
+          'overflow off. valid all h:hemi<bv[1],sbf> all x (h(x) = 0 || h(x) = h(1))', 'T')
+by_reason(N, 'argument_cast_overflow_off', '01 + 01 is 10 in two bits',
+          'overflow off. sat ex h:hemi<bv[2],sbf> (h({#b10}:bv[2]) = {a}:sbf && h((bv[2]) ({#b01}:bv[2] + {#b01}:bv[2])) != {a}:sbf)', 'F')
+by_reason(N, 'argument_overflow_off_identity', 'h(x) = x is a hemimorphism',
+          'overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x', 'T')
+refused('overflow_off_algebras', 'they are not looked for in the formula where widths are kept',
+        'overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf', 'is not known: write both')
+refused('overflow_off_argument', 'an argument of another width',
+        'overflow off. sat ex h:hemi<bv[2],sbf> h({#b001}:bv[3]) = 0', 'Incompatible type information')
+refused('overflow_off_argument_bound', 'and one that is bound',
+        'overflow off. sat ex h:hemi<bv[2],sbf> all x:bv[3] h(x) = 0', 'Incompatible type information')
+refused('overflow_off_argument_algebra', 'an argument of another algebra',
+        'overflow off. sat ex h:hemi<sbf,sbf> all x:tau h(x) = 0', 'Incompatible type information')
+refused('overflow_off_argument_sum', 'x + x has three bits, as in the argument of a function',
+        'overflow off. sat ex h:hemi<bv[2],sbf> ex x:bv[2] h(x + x) = {a}:sbf', 'has width 3')
+TWO = 'ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x)'
+FF = 'ff({#b1}:bv[1]) = {#b1}:bv[1]'
+by_reason(N, 'definitions_two', 'ff(1) = 1 holds; gg(x) is x, which has the type tau and is not only 0 or 1',
+          f'{TWO}. sat {FF} && (all x (gg(x) = 0 || gg(x) = 1))', 'F')
+by_reason(N, 'definitions_two_valid', 'the negation of the second part',
+          f'{TWO}. valid {FF} -> (ex x (gg(x) != 0 && gg(x) != 1))', 'T')
+by_reason(N, 'definitions_two_overflow_off', 'the same where widths are kept',
+          f'overflow off. {TWO}. sat {FF} && (all x (gg(x) = 0 || gg(x) = 1))', 'F')
+by_reason(N, 'definitions_two_types', 'p goes to p, and x to x',
+          'ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). '
+          'valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]', 'T')
+refused('overflow_off_definition', 'u of bv[2] beside z of bv[3]: a definition of a term has one type there too',
+        'overflow off. J(x:bv[3], z:bv[3]) := (z = x). K(u:bv[2], z:bv[3]) := J(hemi(u -> z)(z), z). '
+        'sat K({#b01}:bv[2], {#b001}:bv[3])', 'Incompatible type information')
+by_reason(N, 'definition_one_call_overflow_off', 'a goes to p, and p to q, with widths kept',
+          f'overflow off. J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). valid K({{q}}:sbf)', 'T')
+refused('definition_repeated_parameter', 'the value of the operator is p, which its text does not show',
+        'J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. K(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)({p}:sbf), {p}:sbf). '
+        'valid K({p}:sbf)', 'which definition rule applies')
+refused('definition_repeated_parameter_recurrence', 'the same inside a recurrence, whose steps are expanded without a check',
+        'J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. L(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)(z), z). '
+        'K[0](z:sbf) := L(z). K[n](z:sbf) := K[n-1](z). valid K({p}:sbf)', 'which definition rule applies')
+refused('definition_two_algebras_one_call', 'a formula that is one call: the parentheses say that it is one',
+        'J(x:sbf, z:sbf) := (z = x). K(z:sbf) := J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z). valid K({a}:sbf)',
+        'stands in parentheses')
+by_reason(N, 'definition_two_algebras_parentheses', 'the same in parentheses: b01 goes to a',
+          'J(x:sbf, z:sbf) := (z = x). K(z:sbf) := (J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z)). valid K({a}:sbf)', 'T')
+refused('term_alone', 'the name of a value is bound in a formula, and a term alone has none',
+        f'n {TO_Q}({{a}}:sbf)', 'in a term outside all formulas')
+refused('overflow_off_width', 'a value has no name that can be written: with overflow off the shift is wider than the value',
+        'overflow off. valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])', 'the value of an operator =')
 by_reason(N, 'fex_beside', 'an operator that is not applied to the variable of fex: the join of x & J over all x is J',
           'valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf', 'T')
 # Several texts typed as one: the values of their operators have types of their own. y, x and o1 are of type tau,
@@ -323,6 +383,9 @@ by_reason(N, 'history_all', 'not every y is 0 or 1', f'{ONE}. sat %1 && {ALL}', 
 by_reason(N, 'history_all_written', 'the same with the formula in the place of %1', f'sat ({ONE}) && {ALL}', 'F')
 by_reason(N, 'history_valid', 'the premise is true', f'{ONE}. valid %1 -> {ALL}', 'F')
 by_reason(N, 'history_ex', 'some x is neither', f'{ONE}. sat %1 && ex x (hemi({{p}}:sbf -> x)({{p}}:sbf) = x && x != 0 && x != 1)', 'T')
+by_reason(N, 'history_other_order', 'the same with %1 behind', f'{ONE}. sat {ALL} && %1', 'F')
+by_reason(N, 'history_overflow_off', 'the types are found in several rounds then', f'overflow off. {ONE}. sat %1 && {ALL}', 'F')
+by_reason(N, 'history_finite', 'and over finite traces', f'set ltl-semantics finite. {ONE}. sat %1 && {ALL}', 'F')
 by_reason(N, 'history_twice', 'a formula beside itself', f'{ONE}. sat %1 && %1 && !{ALL}', 'T')
 by_reason(N, 'history_two', 'two formulas with values of two types', f'{ONE}. ex h:hemi<sbf,sbf> h({{p}}:sbf) = {{q}}:sbf. sat %1 && %2', 'T')
 by_reason(N, 'braces_value', 'o1 can start with an element that is neither, and the constant is 1', f'sat {START} && ({{{ONE}}}:tau = 1)', 'T')
@@ -528,6 +591,15 @@ for g, name, note, command, ans, _ in list(cases):
     seen[g] = seen.get(g, 0) + 1
     if g in ('examples', 'constants', 'names', 'readme') or seen[g] % 4 == 1:
         cases.append((V, f'{g}_{name}', None, carried, ans, None))
+
+# without arithmetic a text means the same when widths are kept, where the types are found by other rules
+W, seen = 'overflow_off', {}
+for g, name, note, command, ans, _ in list(cases):
+    if not ans or g == V or re.search(r'overflow|set |[+*/%]|<<|>>', command): continue
+    if re.search(r':(x?hemi|hom)\b(?![<(])', command): continue  # the algebras have to be written there
+    seen[g] = seen.get(g, 0) + 1
+    if g in ('examples', 'readme') or seen[g] % 4 == 1:
+        cases.append((W, f'{g}_{name}', None, f'overflow off. {command}', ans, None))
 
 P, Q = ZERO.format(1), ZERO.format(2)
 NOT_P = '{o1[0]:sbf != 0}:tau'

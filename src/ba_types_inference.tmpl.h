@@ -1356,9 +1356,11 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				it != function_symbols.end()
 				&& !is_untyped<node>(it->second))
 					type = it->second;
-	// The body of an alias calls a function of the same type.
+	// The body of an alias calls a function of the same type. A written
+	// operator is no function that another definition calls too.
 	if (tref callee = unwrap_to_ref<node>(body);
-		callee && !is_untyped<node>(type))
+		callee && !is_untyped<node>(type)
+		&& !second_order::is_step_call<node>(callee))
 	{
 		auto sig = get_function_signature<node>(callee);
 		auto it = function_symbols.find(sig);

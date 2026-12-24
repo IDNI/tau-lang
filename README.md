@@ -3630,10 +3630,10 @@ the two equations alone is that a larger argument has a larger value.
 A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf[k]<..>` and
 `sbf[k]`. They can differ, as in `hemi<bv[4],sbf>`. They may be left out where the
 formula tells them, as in `ex h:hemi h(x:sbf) = y:bv[4]`; an operator whose algebras
-nothing tells is refused. The values of `int[n]` and `float[e,p]` are numbers: take
-`bv[n]` for their bits. The only thing one does with an operator is to apply it to
-one argument, and `h(g(x))` is what two do one after the other. The parenthesis
-follows without a space.
+nothing tells is refused, and after `overflow off` they have to be written. The values
+of `int[n]` and `float[e,p]` are numbers: take `bv[n]` for their bits. The only thing
+one does with an operator is to apply it to one argument, and `h(g(x))` is what two do
+one after the other. The parenthesis follows without a space.
 
 Over `bv[n]` the union is the bitwise "or", and `<=` is the order of numbers. That
 `a` is a part of `b` is written `a & b' = 0` there. On the other algebras `a <= b`
@@ -3729,6 +3729,8 @@ choose the operator at each step,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
+* an operator in a term that stands alone, as in `n hemi({p}:sbf -> {q}:sbf)({a}:sbf)`:
+ask a formula, as in `solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x`,
 * an operator from one algebra to another in the definition of a term, which has one
 type. Write it where it is applied, or define a formula:
 `J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`.
@@ -4878,8 +4880,9 @@ head is matched by the text of a call's arguments, so a call whose arguments
 there are closed terms chooses its rule by their text (`h(0, 0)` takes
 `h(x, x)`, `h(0, 1)` the catch-all). A call whose argument there holds a free
 variable or a stream read (`h(a, b)`, `h(i1[t], 0)`), or a term binder (`fall
-x x`, which is `0` under another text), is refused, whatever the order of the
-rules: which rule applies to it depends on the value of the argument, which
+x x`, which is `0` under another text) or an operator
+(`hemi({p} -> {q})({p})`, which is `{q}`), is refused, whatever the order of
+the rules: which rule applies to it depends on the value of the argument, which
 its text does not show. So is a call of another definition that passes such
 an argument on to such a head (`q(z)` under `q(x) := h(x, 0)`), or whose body
 calls such a head with a variable of its own (`q(x) := all y h(y, x)`).

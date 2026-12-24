@@ -581,7 +581,7 @@ operators_refused(refusals-no_algebra_constant "Boolean algebras, and the values
 operators_refused(refusals-no_algebra_inferred "Boolean algebras: :int.4."
 	"sat ex h:hemi ex x:int[4] h(x) = {p}:sbf" REQUIRES bv)
 # g below a, h below c, and g not below h: x is bound by all in an argument of both
-operators_refused(refusals-axiom_and_bounds "is applied to an argument with the variable x"
+operators_refused(refusals-axiom_and_bounds "the operator g is applied to an argument with the variable "
 	"sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))")
 # the inclusion of an operator in one that is bound outside its block
 operators_refused(refusals-axiom_across_blocks "the operator h is applied to an argument with the variable x"
@@ -638,6 +638,108 @@ operators_answer(names-definition_formula T
 # and #b11 to a | b, which is not a
 operators_answer(names-definition_formula_both F
 	"J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). sat J({#b11}:bv[2], {a}:sbf)" REQUIRES bv)
+# a definition that is one call of another formula: a goes to p, and p to q
+operators_answer(names-definition_one_call T
+	"J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). valid K({q}:sbf)")
+# and not to p
+operators_answer(names-definition_one_call_not F
+	"J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). sat K({p}:sbf)")
+# the same with terms: p & p is not 0 and goes to q
+operators_answer(names-definition_one_call_term T
+	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). valid K({p}:sbf) = {q}:sbf")
+# p & p' is 0, which goes to 0
+operators_answer(names-definition_one_call_term_not F
+	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). sat K({p'}:sbf) != 0")
+# x and y are 0 or 1 and h(0) is 0, so h has one value that is not 0
+operators_answer(names-argument_without_type F
+	"sat ex h:hemi<bv[1],sbf> ex x ex y (h(x) = {a}:sbf && h(y) = {b}:sbf)" REQUIRES bv)
+# and with widths kept
+operators_answer(names-argument_without_type_overflow_off F
+	"overflow off. sat ex h:hemi<bv[1],sbf> ex x ex y (h(x) = {a}:sbf && h(y) = {b}:sbf)" REQUIRES bv)
+# the same: x is 0 or 1
+operators_answer(names-argument_without_type_overflow_off_valid T
+	"overflow off. valid all h:hemi<bv[1],sbf> all x (h(x) = 0 || h(x) = h(1))" REQUIRES bv)
+# 01 + 01 is 10 in two bits
+operators_answer(names-argument_cast_overflow_off F
+	"overflow off. sat ex h:hemi<bv[2],sbf> (h({#b10}:bv[2]) = {a}:sbf && h((bv[2]) ({#b01}:bv[2] + {#b01}:bv[2])) != {a}:sbf)" REQUIRES bv)
+# h(x) = x is a hemimorphism
+operators_answer(names-argument_overflow_off_identity T
+	"overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x" REQUIRES bv)
+
+# --- refusals
+
+# they are not looked for in the formula where widths are kept
+operators_refused(refusals-overflow_off_algebras "is not known: write both"
+	"overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf" REQUIRES bv)
+# an argument of another width
+operators_refused(refusals-overflow_off_argument "Incompatible type information"
+	"overflow off. sat ex h:hemi<bv[2],sbf> h({#b001}:bv[3]) = 0" REQUIRES bv)
+# and one that is bound
+operators_refused(refusals-overflow_off_argument_bound "Incompatible type information"
+	"overflow off. sat ex h:hemi<bv[2],sbf> all x:bv[3] h(x) = 0" REQUIRES bv)
+# an argument of another algebra
+operators_refused(refusals-overflow_off_argument_algebra "Incompatible type information"
+	"overflow off. sat ex h:hemi<sbf,sbf> all x:tau h(x) = 0")
+# x + x has three bits, as in the argument of a function
+operators_refused(refusals-overflow_off_argument_sum "has width 3"
+	"overflow off. sat ex h:hemi<bv[2],sbf> ex x:bv[2] h(x + x) = {a}:sbf" REQUIRES bv)
+
+# --- names
+
+# ff(1) = 1 holds; gg(x) is x, which has the type tau and is not only 0 or 1
+operators_answer(names-definitions_two F
+	"ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). sat ff({#b1}:bv[1]) = {#b1}:bv[1] && (all x (gg(x) = 0 || gg(x) = 1))" REQUIRES bv)
+# the negation of the second part
+operators_answer(names-definitions_two_valid T
+	"ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). valid ff({#b1}:bv[1]) = {#b1}:bv[1] -> (ex x (gg(x) != 0 && gg(x) != 1))" REQUIRES bv)
+# the same where widths are kept
+operators_answer(names-definitions_two_overflow_off F
+	"overflow off. ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). sat ff({#b1}:bv[1]) = {#b1}:bv[1] && (all x (gg(x) = 0 || gg(x) = 1))" REQUIRES bv)
+# p goes to p, and x to x
+operators_answer(names-definitions_two_types T
+	"ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]" REQUIRES bv)
+
+# --- refusals
+
+# u of bv[2] beside z of bv[3]: a definition of a term has one type there too
+operators_refused(refusals-overflow_off_definition "Incompatible type information"
+	"overflow off. J(x:bv[3], z:bv[3]) := (z = x). K(u:bv[2], z:bv[3]) := J(hemi(u -> z)(z), z). sat K({#b01}:bv[2], {#b001}:bv[3])" REQUIRES bv)
+
+# --- names
+
+# a goes to p, and p to q, with widths kept
+operators_answer(names-definition_one_call_overflow_off T
+	"overflow off. J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). valid K({q}:sbf)")
+
+# --- refusals
+
+# the value of the operator is p, which its text does not show
+operators_refused(refusals-definition_repeated_parameter "which definition rule applies"
+	"J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. K(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)({p}:sbf), {p}:sbf). valid K({p}:sbf)")
+# the same inside a recurrence, whose steps are expanded without a check
+operators_refused(refusals-definition_repeated_parameter_recurrence "which definition rule applies"
+	"J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. L(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)(z), z). K[0](z:sbf) := L(z). K[n](z:sbf) := K[n-1](z). valid K({p}:sbf)")
+# a formula that is one call: the parentheses say that it is one
+operators_refused(refusals-definition_two_algebras_one_call "stands in parentheses"
+	"J(x:sbf, z:sbf) := (z = x). K(z:sbf) := J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z). valid K({a}:sbf)" REQUIRES bv)
+
+# --- names
+
+# the same in parentheses: b01 goes to a
+operators_answer(names-definition_two_algebras_parentheses T
+	"J(x:sbf, z:sbf) := (z = x). K(z:sbf) := (J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z)). valid K({a}:sbf)" REQUIRES bv)
+
+# --- refusals
+
+# the name of a value is bound in a formula, and a term alone has none
+operators_refused(refusals-term_alone "in a term outside all formulas"
+	"n hemi({p}:sbf -> {q}:sbf)({a}:sbf)")
+# a value has no name that can be written: with overflow off the shift is wider than the value
+operators_refused(refusals-overflow_off_width "the value of an operator ="
+	"overflow off. valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])" REQUIRES bv)
+
+# --- names
+
 # an operator that is not applied to the variable of fex: the join of x & J over all x is J
 operators_answer(names-fex_beside T
 	"valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf")
@@ -653,6 +755,15 @@ operators_answer(names-history_valid F
 # some x is neither
 operators_answer(names-history_ex T
 	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && ex x (hemi({p}:sbf -> x)({p}:sbf) = x && x != 0 && x != 1)" REQUIRES bv)
+# the same with %1 behind
+operators_answer(names-history_other_order F
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1))) && %1" REQUIRES bv)
+# the types are found in several rounds then
+operators_answer(names-history_overflow_off F
+	"overflow off. ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# and over finite traces
+operators_answer(names-history_finite F
+	"set ltl-semantics finite. ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
 # a formula beside itself
 operators_answer(names-history_twice T
 	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && %1 && !(all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
@@ -1393,6 +1504,290 @@ operators_answer(tau-repeated_16 F
 	"valid !(ex h:hom<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && (h(x) != 0 && h(x) != 1)))) && (ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && (h(x) != 0 && h(x) != 1)))) && h(({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)) != 1))")
 operators_answer(tau-repeated_20 T
 	"sat ex h:hemi<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && h(x) != 0))) || (ex z:tau (z & ({o1[0]:sbf = 0}:tau')' = 0 && ex x:tau (x & z' = 0 && h(x) != 0))) && h(({o1[0]:sbf = 0}:tau)) != 1)")
+
+# --- overflow_off
+
+operators_answer(overflow_off-examples_zero_hemi T
+	"overflow off. valid all h:hemi<sbf,sbf> h(0) = 0")
+operators_answer(overflow_off-examples_zero_xhemi T
+	"overflow off. valid all h:xhemi<sbf,sbf> h(0) = 0")
+operators_answer(overflow_off-examples_one_hom T
+	"overflow off. valid all h:hom<sbf,sbf> h(1) = 1")
+operators_answer(overflow_off-examples_one_hemi F
+	"overflow off. valid all h:hemi<sbf,sbf> h(1) = 1")
+operators_answer(overflow_off-examples_union_hemi T
+	"overflow off. valid all h:hemi<sbf,sbf> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(overflow_off-examples_meet_hemi F
+	"overflow off. valid all h:hemi<sbf,sbf> all a, b h(a & b) = (h(a) & h(b))")
+operators_answer(overflow_off-examples_meet_hemi_below T
+	"overflow off. valid all h:hemi<sbf,sbf> all a, b h(a & b) <= (h(a) & h(b))")
+operators_answer(overflow_off-examples_meet_hom T
+	"overflow off. valid all h:hom<sbf,sbf> all a, b h(a & b) = (h(a) & h(b))")
+operators_answer(overflow_off-examples_complement_hom T
+	"overflow off. valid all h:hom<sbf,sbf> all a h(a') = h(a)'")
+operators_answer(overflow_off-examples_complement_hemi F
+	"overflow off. valid all h:hemi<sbf,sbf> all a h(a') = h(a)'")
+operators_answer(overflow_off-examples_sum_xhemi T
+	"overflow off. valid all h:xhemi<sbf,sbf> all a, b h(a ^ b) = (h(a) ^ h(b))")
+operators_answer(overflow_off-examples_union_xhemi F
+	"overflow off. valid all h:xhemi<sbf,sbf> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(overflow_off-examples_sum_hemi F
+	"overflow off. valid all h:hemi<sbf,sbf> all a, b h(a ^ b) = (h(a) ^ h(b))")
+operators_answer(overflow_off-examples_xhemi_not_monotone T
+	"overflow off. sat ex h:xhemi<sbf,sbf> ex a, b (a <= b && !(h(a) <= h(b)))")
+operators_answer(overflow_off-examples_hemi_monotone F
+	"overflow off. sat ex h:hemi<sbf,sbf> ex a, b (a <= b && !(h(a) <= h(b)))")
+operators_answer(overflow_off-examples_two_values F
+	"overflow off. sat ex h:hemi<sbf,sbf> ex a h(a) != h(a)")
+operators_answer(overflow_off-examples_values_below F
+	"overflow off. sat ex h:hemi<sbf,sbf> (h({p}:sbf) = {q}:sbf && h({p | q}:sbf) = {p & q}:sbf)")
+operators_answer(overflow_off-examples_values_free T
+	"overflow off. valid all y ex h:hemi<sbf,sbf> (h({p}:sbf) = y && h({p}:sbf') = y')")
+operators_answer(overflow_off-examples_nested T
+	"overflow off. sat ex h:hemi<sbf,sbf> (h({p}:sbf) = {q}:sbf && h(h({p}:sbf)) = {p}:sbf)")
+operators_answer(overflow_off-examples_two_operators F
+	"overflow off. valid all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> all a g(h(a)) = h(g(a))")
+operators_answer(overflow_off-examples_two_algebras F
+	"overflow off. sat ex h:hom<bv[4],sbf> (h({#b0001}:bv[4]) = {p}:sbf && h({#b0010}:bv[4]) = {q}:sbf)" REQUIRES bv)
+operators_answer(overflow_off-examples_two_algebras_disjoint T
+	"overflow off. sat ex h:hom<bv[4],sbf> (h({#b0001}:bv[4]) = {p}:sbf && h({#b0010}:bv[4]) = {p' q}:sbf)" REQUIRES bv)
+operators_answer(overflow_off-examples_into_finite T
+	"overflow off. sat ex h:hom<sbf,bv[1]> (h({p}:sbf) = 1 && h({q}:sbf) = 0)" REQUIRES bv)
+operators_answer(overflow_off-examples_no_atoms_kept F
+	"overflow off. sat ex h:hom<sbf,bv[1]> (h({p}:sbf) = 0 && h({p}:sbf') = 0)" REQUIRES bv)
+operators_answer(overflow_off-examples_onto T
+	"overflow off. sat ex h:hemi<bv[3],bv[2]> all y ex x h(x) = y" REQUIRES bv)
+operators_answer(overflow_off-examples_onto_larger F
+	"overflow off. sat ex h:hemi<bv[3],bv[4]> all y ex x h(x) = y" REQUIRES bv)
+operators_answer(overflow_off-examples_injective T
+	"overflow off. sat ex h:hom<bv[2],bv[3]> all x (h(x) = 0 -> x = 0)" REQUIRES bv)
+operators_answer(overflow_off-examples_injective_smaller F
+	"overflow off. sat ex h:hom<bv[3],bv[2]> all x (h(x) = 0 -> x = 0)" REQUIRES bv)
+operators_answer(overflow_off-examples_eigen F
+	"overflow off. valid all h:hemi<bv[2],bv[2]> ex x (x != 0 && h(x) = x)" REQUIRES bv)
+operators_answer(overflow_off-examples_inverse_hom T
+	"overflow off. valid all h:hom<bv[2],bv[2]> ((all x (h(x) = 0 -> x = 0)) -> (ex g:hom<bv[2],bv[2]> all x g(h(x)) = x))" REQUIRES bv)
+operators_answer(overflow_off-examples_hemi_is_no_hom T
+	"overflow off. valid all h:hemi<bv[2],bv[2]> ((all x h(x') = h(x)') -> (ex g:hom<bv[2],bv[2]> all x g(x) = h(x)))" REQUIRES bv)
+operators_answer(overflow_off-examples_numbers F
+	"overflow off. valid all h:hemi<bv[2],bv[2]> all x, y (x <= y -> h(x) <= h(y))" REQUIRES bv)
+operators_answer(overflow_off-examples_per_type F
+	"overflow off. sat ex h:hom<bv[2],bv[2]> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)" REQUIRES bv)
+operators_answer(overflow_off-examples_per_type_sbf T
+	"overflow off. sat ex h:hom<sbf,sbf> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)")
+operators_answer(overflow_off-examples_unused_variable T
+	"overflow off. sat ex h:hemi<sbf,sbf> all x:sbf h({p}:sbf) = {q}:sbf")
+operators_answer(overflow_off-examples_unused_variable_not F
+	"overflow off. valid all h:hom<sbf,sbf> all x:sbf ex y:sbf h({p}:sbf) = 0")
+operators_answer(overflow_off-examples_quantified_term T
+	"overflow off. valid all h:hemi<sbf,sbf> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(overflow_off-constants_values T
+	"overflow off. sat <:r>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf && <:r>({q}:sbf) = {p}:sbf")
+operators_answer(overflow_off-constants_premise_not F
+	"overflow off. valid <:r>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf")
+operators_answer(overflow_off-constants_finite_xhemi T
+	"overflow off. valid all x:bv[2] all y:bv[2] <:r>:xhemi<bv[2],sbf>(x ^ y) = (<:r>(x) ^ <:r>(y))" REQUIRES bv)
+operators_answer(overflow_off-constants_complement T
+	"overflow off. valid <:r>:hemi<sbf,sbf>({p}:sbf)' = (<:r>({p}:sbf))'")
+operators_answer(overflow_off-written_closure T
+	"overflow off. J(x) := hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> {p}:sbf')(x). valid all x:sbf x <= J(x)")
+operators_answer(overflow_off-written_is_hemi T
+	"overflow off. valid all a:sbf all b:sbf hemi({p}:sbf -> {q}:sbf)(a | b) = (hemi({p}:sbf -> {q}:sbf)(a) | hemi({p}:sbf -> {q}:sbf)(b))")
+operators_answer(overflow_off-written_under_quantifiers T
+	"overflow off. J(x) := hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> {p}:sbf')(x). sat ex x:sbf all y:sbf (y <= x -> J(y) = J(x) || y = 0)")
+operators_answer(overflow_off-written_product_space T
+	"overflow off. valid all x:sbf <:c>:sbf (x) = <:c> & x")
+operators_answer(overflow_off-functions_union T
+	"overflow off. valid all h:hemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f | g) = (h(f) | h(g))")
+operators_answer(overflow_off-functions_to_elements_not F
+	"overflow off. sat ex h:hom<bf[1]<sbf>,sbf> ex f:bf[1]<sbf> (h(f) = {p}:sbf && h(f') = 0)")
+operators_answer(overflow_off-functions_bits_all F
+	"overflow off. sat ex h:hom<sbf[1],sbf[1]> all f:sbf[1] h(f) = f'")
+operators_answer(overflow_off-functions_finite_all T
+	"overflow off. sat ex h:hemi<bf[1]<bv[1]>,bv[2]> all y:bv[2] ex f:bf[1]<bv[1]> h(f) = y" REQUIRES bv)
+operators_answer(overflow_off-functions_compose_twice T
+	"overflow off. valid all f:bf[1]<sbf> f(f(f)) = f")
+operators_answer(overflow_off-gh_swap T
+	"overflow off. valid all f:sbf[2] ({x2}:sbf, {x1}:sbf):gh(({x2}:sbf, {x1}:sbf):gh(f)) = f")
+operators_answer(overflow_off-gh_written_keeps T
+	"overflow off. valid ({p}:sbf, {p'}:sbf):gh({p | q}:sbf) = {p | q}:sbf")
+operators_answer(overflow_off-lh_written T
+	"overflow off. valid {x1' & x2}:lh<sbf[1],sbf[1]>({x1'}:sbf) = {x1}:sbf")
+operators_answer(overflow_off-lh_to_element T
+	"overflow off. valid ex h:lh<bf[1]<sbf>,sbf> all f:bf[1]<sbf> h(f) = (f(0) | f(1))")
+operators_answer(overflow_off-axioms_above_identity T
+	"overflow off. sat ex r:hemi<sbf,sbf> ((all x:sbf (x & r(x)' = 0)) && r({p}:sbf) = {p | q}:sbf)")
+operators_answer(overflow_off-axioms_below T
+	"overflow off. valid all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> ((all x:sbf (g(x) & h(x)' = 0)) -> g({p & q}:sbf) <= h({p}:sbf))")
+operators_answer(overflow_off-axioms_both_ways F
+	"overflow off. sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (h(x) & g(x)' = 0)) && g({p}:sbf) != h({p}:sbf))")
+operators_answer(overflow_off-readme_values_of_a_union F
+	"overflow off. sat ex r:hemi<sbf,sbf> (r({p}:sbf) = {q}:sbf && r({p'}:sbf) = {s}:sbf && r(1) = 1)")
+operators_answer(overflow_off-readme_unknown_relation F
+	"overflow off. sat <:boss>:hemi<sbf,sbf>(<:sales> | <:support>) != <:boss>(<:sales>) | <:boss>(<:support>)")
+operators_answer(overflow_off-readme_class T
+	"overflow off. sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:b> = 0 && <:a> != 0")
+operators_answer(overflow_off-readme_class_not F
+	"overflow off. sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:r>(<:b>) = 0 && <:a> != 0")
+operators_answer(overflow_off-readme_constant_hom T
+	"overflow off. valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)")
+operators_answer(overflow_off-readme_blocks T
+	"overflow off. valid hemi({p}:sbf -> {a}:sbf, {q}:sbf -> {b}:sbf)({p & q'}:sbf) = {a}:sbf")
+operators_answer(overflow_off-readme_classes T
+	"overflow off. J(x) := hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)(x). valid all x:sbf (x <= J(x) && J(J(x)) = J(x))")
+operators_answer(overflow_off-readme_tuple T
+	"overflow off. valid ({x2}:sbf, {x1}:sbf):gh({x1 & x2'}:sbf) = {x2 & x1'}:sbf")
+operators_answer(overflow_off-readme_wiring T
+	"overflow off. sat ex h:hemi<bv[4],bv[4]> (h({#b0011}:bv[4]) = {#b0110}:bv[4] && h({#b0101}:bv[4]) = {#b1100}:bv[4])" REQUIRES bv)
+operators_answer(overflow_off-readme_overlap T
+	"overflow off. sat ex h:hemi<bv[4],sbf> h({#b0001}:bv[4]) & h({#b0010}:bv[4]) != 0" REQUIRES bv)
+operators_answer(overflow_off-readme_overlap_hom F
+	"overflow off. sat ex h:hom<bv[4],sbf> h({#b0001}:bv[4]) & h({#b0010}:bv[4]) != 0" REQUIRES bv)
+operators_answer(overflow_off-readme_one_bit F
+	"overflow off. sat ex h:hom<bv[1],bv[1]> ex x h(x) = x'" REQUIRES bv)
+operators_answer(overflow_off-readme_complement T
+	"overflow off. sat ex h:hom<sbf,sbf> ex x h(x) = x'")
+operators_answer(overflow_off-readme_larger T
+	"overflow off. valid all h:hemi<sbf,sbf> all x all y (x <= y -> h(x) <= h(y))")
+operators_answer(overflow_off-readme_above F
+	"overflow off. sat ex r:hemi<sbf,sbf> ((all x:sbf x <= r(x)) && r({p}:sbf) = {q}:sbf)")
+operators_answer(overflow_off-readme_shared_low T
+	"overflow off. realizable always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)")
+operators_answer(overflow_off-readme_shared_out T
+	"overflow off. realizable (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)")
+operators_answer(overflow_off-readme_shared_both F
+	"overflow off. realizable (always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)) && (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)")
+operators_answer(overflow_off-steps_choice F
+	"overflow off. realizable always (ex h:hemi<sbf,sbf> (h(i1[t]:sbf) = o1[t]:sbf && o1[t] != i1[t]))")
+operators_answer(overflow_off-steps_written T
+	"overflow off. J(x) := hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> {p}:sbf')(x). realizable always (o1[t]:sbf = J(i1[t]:sbf) && o1[t] >= i1[t])")
+operators_answer(overflow_off-names_one_text_two_scopes T
+	"overflow off. sat ex h:hom<sbf,sbf> ((ex y:sbf (y & {a}:sbf' = 0 && ex x:sbf (x & y' = 0 && h(x) != 0))) && (ex y:sbf (y & {a}:sbf = 0 && ex x:sbf (x & y' = 0 && h(x) != 0))))")
+operators_answer(overflow_off-names_definition_r_valid T
+	"overflow off. r(x:sbf) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0")
+operators_answer(overflow_off-names_function_in_written T
+	"overflow off. sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0")
+operators_answer(overflow_off-names_definition_formula_both F
+	"overflow off. J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). sat J({#b11}:bv[2], {a}:sbf)" REQUIRES bv)
+operators_answer(overflow_off-names_definition_one_call_term_not F
+	"overflow off. J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). sat K({p'}:sbf) != 0")
+operators_answer(overflow_off-names_definitions_two_types T
+	"overflow off. ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]" REQUIRES bv)
+operators_answer(overflow_off-names_braces_value T
+	"overflow off. sat (hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1) && ({ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]}:tau = 1)" REQUIRES bv)
+operators_answer(overflow_off-finite_01 F
+	"overflow off. valid all h:hemi<bv[1],bv[2]> ex x:bv[1] all y:bv[2] ((y | (y | y)) != 1 -> y = (y ^ y))" REQUIRES bv)
+operators_answer(overflow_off-finite_05 T
+	"overflow off. sat all h:xhemi<bv[1],bv[2]> ex x:bv[1] ex y:bv[2] ((y | h(x)) = 0 || y != 1)" REQUIRES bv)
+operators_answer(overflow_off-finite_09 F
+	"overflow off. valid all h:xhemi<bv[1],bv[1]> ex x:bv[1] all y:bv[1] ((x' & 1') != 0 && x' != h(x))" REQUIRES bv)
+operators_answer(overflow_off-finite_13 T
+	"overflow off. sat ex h:hom<bv[1],bv[1]> all x:bv[1] ex y:bv[1] ((x & (y | y)) != 1 <-> h(h(y)) != 1)" REQUIRES bv)
+operators_answer(overflow_off-finite_17 T
+	"overflow off. valid all h:hemi<bv[1],bv[1]> ex x:bv[1] ex y:bv[1] ((h(y') = 0 <-> (h(x) ^ x) = 1) <-> h(x') = 0)" REQUIRES bv)
+operators_answer(overflow_off-finite_21 F
+	"overflow off. valid ex h:hom<bv[2],bv[1]> all x:bv[2] ex y:bv[1] (((y & y) & h(x)) = (y ^ y) && ((y ^ y) ^ 1') != (0 | y))" REQUIRES bv)
+operators_answer(overflow_off-on_functions_01 F
+	"overflow off. sat all f:sbf[1] ex h:xhemi<sbf[1],sbf> ex g:sbf[1] ex y:sbf (y != 0 && h(f) = 1)")
+operators_answer(overflow_off-on_functions_14 T
+	"overflow off. sat ex f:sbf[1] all h:hemi<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(h(g)) != 0 -> g'' != f')")
+operators_answer(overflow_off-on_functions_21 F
+	"overflow off. sat ex f:sbf[1] all h:lh<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(y) != 0 -> h(h(g)) != 1)")
+operators_answer(overflow_off-on_functions_26 T
+	"overflow off. valid all f:sbf[1] ex h:hom<sbf[1],sbf[1]> ex g:sbf[1] ex y:sbf[1] (0 = 1 <-> h(1) = h(y))")
+operators_answer(overflow_off-on_functions_30 T
+	"overflow off. valid ex f:sbf[1] ex h:gh<sbf[1],sbf[1]> ex g:sbf[1] ex y:sbf[1] (h(h(y)) != 1 && h((f & 0)) != h(f))")
+operators_answer(overflow_off-with_axioms_01 T
+	"overflow off. sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((((all x:sbf (h(x) & g(x)' = 0)) -> (all x:sbf (x & g(x)' = 0))) && g({p}:sbf)' = 1) || {q}:sbf = g({q}:sbf))")
+operators_answer(overflow_off-with_axioms_05 T
+	"overflow off. sat all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> ((((all x:sbf (x & h(x)' = 0)) || (all x:sbf (x & g(x)' = 0))) || ({q}:sbf | h({q}:sbf)) = 1) -> ({q}:sbf ^ {p}:sbf) != ({q}:sbf & {q}:sbf))")
+operators_answer(overflow_off-with_axioms_09 F
+	"overflow off. valid ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (((all x:sbf (x & h(x)' = 0)) || h(g({p}:sbf)) != ({q}:sbf | {q}:sbf)) && (1 | {p}:sbf') != 1)")
+operators_answer(overflow_off-with_axioms_13 T
+	"overflow off. valid ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (((all x:sbf (x & g(x)' = 0)) || (1 & g({q}:sbf)) = {q}:sbf) || g(1) = 0)")
+operators_answer(overflow_off-with_axioms_17 F
+	"overflow off. sat all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> (((all x:sbf (x & h(x)' = 0)) && (h({q}:sbf) ^ h({q}:sbf)) = ({q}:sbf & {p}:sbf)) && {p}:sbf != {p}:sbf')")
+operators_answer(overflow_off-mixed_01 F
+	"overflow off. sat ex h:hemi<bv[2],sbf> all x ex y ({p}:sbf != h(x) <-> h((x ^ x)) = 1)" REQUIRES bv)
+operators_answer(overflow_off-mixed_05 T
+	"overflow off. sat ex h:xhemi<bv[2],sbf> all x all y ((h(x) ^ h(x)) != 1 || h((x | x)) != 0)" REQUIRES bv)
+operators_answer(overflow_off-mixed_09 T
+	"overflow off. valid ex h:hemi<sbf,bv[2]> ex x ex y (h((x ^ {p}:sbf)) = h({p}:sbf) <-> h((x ^ x)) = (y ^ y))" REQUIRES bv)
+operators_answer(overflow_off-mixed_13 F
+	"overflow off. sat all h:xhemi<bv[2],sbf> all x ex y (h(x) != (y | y) && {p}:sbf = 1)" REQUIRES bv)
+operators_answer(overflow_off-constant_01 F
+	"overflow off. valid ((<:r>:hemi<sbf,sbf>({q}:sbf) & <:r>({p}:sbf)) = 0 <-> {p}:sbf = 1)")
+operators_answer(overflow_off-constant_05 F
+	"overflow off. valid (0 != 1 && (<:r>:xhemi<sbf,sbf>({p}:sbf) | <:r>({q}:sbf)) = <:r>({p}:sbf))")
+operators_answer(overflow_off-constant_09 T
+	"overflow off. sat ((<:r>:hemi<sbf,sbf>(<:r>({p}:sbf)) = <:r>({p}:sbf) || (<:r>(<:a>:sbf) ^ ({p}:sbf | {q}:sbf)) = <:r>(0)) <-> (<:a>:sbf | <:a>:sbf) = 1)")
+operators_answer(overflow_off-constant_13 T
+	"overflow off. sat (<:r>:hom<sbf,sbf>(({p}:sbf & {q}:sbf)) = 0 <-> <:r>(<:r>({p}:sbf)) = 0)")
+operators_answer(overflow_off-by_values_01 T
+	"overflow off. K(x) := hemi({p}:sbf -> ({q}:sbf | {q}:sbf), {q}:sbf -> ({q}:sbf | {q}:sbf))(x). sat ex a:sbf ex b:sbf (K(b) = 0 || 0 = 0)")
+operators_answer(overflow_off-by_values_05 T
+	"overflow off. valid all a:sbf ({q}:sbf != 1 -> (hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))({q}:sbf) | hemi({p}:sbf -> ({p}:sbf ^ {q}:sbf))({q}:sbf)) != 0)")
+operators_answer(overflow_off-by_values_09 F
+	"overflow off. K(x) := hemi({p}:sbf -> (1 | {p}:sbf), {q}:sbf -> {p}:sbf)(x). valid ex a:sbf all b:sbf (K(K(b)) = 0 || K(b') != 1)")
+operators_answer(overflow_off-by_values_13 T
+	"overflow off. valid ex a:sbf (hemi({p}:sbf -> {q}:sbf', {q}:sbf -> {p}:sbf)(a) = 1 <-> hemi({p}:sbf -> {q}:sbf', {q}:sbf -> {p}:sbf)({q}:sbf)' = {q}:sbf)")
+operators_answer(overflow_off-closure_1_a_sat T
+	"overflow off. sat ((<:r>:hom<sbf,sbf>(<:b>:sbf) ^ <:r>(<:a>:sbf)) != 0 -> ((<:b>:sbf | 1) | <:b>:sbf) = (<:b>:sbf & <:a>:sbf))")
+operators_answer(overflow_off-closure_1_not_a_sat T
+	"overflow off. sat !((<:r>:hom<sbf,sbf>(<:b>:sbf) ^ <:r>(<:a>:sbf)) != 0 -> ((<:b>:sbf | 1) | <:b>:sbf) = (<:b>:sbf & <:a>:sbf))")
+operators_answer(overflow_off-closure_1_or_sat T
+	"overflow off. sat ((<:r>:hom<sbf,sbf>(<:b>:sbf) ^ <:r>(<:a>:sbf)) != 0 -> ((<:b>:sbf | 1) | <:b>:sbf) = (<:b>:sbf & <:a>:sbf)) || (((<:a>:sbf ^ <:b>:sbf) | <:r>(<:a>:sbf)) = 1 <-> <:r>(<:a>:sbf) != <:r>(<:b>:sbf))")
+operators_answer(overflow_off-closure_1_not_and_sat T
+	"overflow off. sat !(((<:r>:hom<sbf,sbf>(<:b>:sbf) ^ <:r>(<:a>:sbf)) != 0 -> ((<:b>:sbf | 1) | <:b>:sbf) = (<:b>:sbf & <:a>:sbf)) && !(((<:a>:sbf ^ <:b>:sbf) | <:r>(<:a>:sbf)) = 1 <-> <:r>(<:a>:sbf) != <:r>(<:b>:sbf)))")
+operators_answer(overflow_off-closure_2_b_sat T
+	"overflow off. sat ((<:a>:sbf' ^ <:r>:xhemi<sbf,sbf>(<:b>:sbf)) = <:r>(1) && ((<:b>:sbf | <:b>:sbf) | <:r>(1)) != 1)")
+operators_answer(overflow_off-closure_2_and_sat T
+	"overflow off. sat (<:r>:xhemi<sbf,sbf>(<:r>(<:b>:sbf)) != (0 | <:a>:sbf) || <:r>(<:b>:sbf') != <:r>(<:a>:sbf)) && ((<:a>:sbf' ^ <:r>(<:b>:sbf)) = <:r>(1) && ((<:b>:sbf | <:b>:sbf) | <:r>(1)) != 1)")
+operators_answer(overflow_off-closure_2_implies_sat T
+	"overflow off. sat (<:r>:xhemi<sbf,sbf>(<:r>(<:b>:sbf)) != (0 | <:a>:sbf) || <:r>(<:b>:sbf') != <:r>(<:a>:sbf)) -> ((<:a>:sbf' ^ <:r>(<:b>:sbf)) = <:r>(1) && ((<:b>:sbf | <:b>:sbf) | <:r>(1)) != 1)")
+operators_answer(overflow_off-closure_3_a_sat T
+	"overflow off. sat (((<:b>:sbf | <:a>:sbf) & (<:b>:sbf | <:b>:sbf)) != <:r>:hemi<sbf,sbf>(<:a>:sbf) && <:r>(<:a>:sbf)' != 0)")
+operators_answer(overflow_off-closure_3_not_a_sat T
+	"overflow off. sat !(((<:b>:sbf | <:a>:sbf) & (<:b>:sbf | <:b>:sbf)) != <:r>:hemi<sbf,sbf>(<:a>:sbf) && <:r>(<:a>:sbf)' != 0)")
+operators_answer(overflow_off-closure_3_or_sat T
+	"overflow off. sat (((<:b>:sbf | <:a>:sbf) & (<:b>:sbf | <:b>:sbf)) != <:r>:hemi<sbf,sbf>(<:a>:sbf) && <:r>(<:a>:sbf)' != 0) || ((<:r>(<:a>:sbf) ^ <:r>(<:a>:sbf)) != 1 -> (<:a>:sbf' & (<:b>:sbf | <:a>:sbf)) = 1)")
+operators_answer(overflow_off-closure_3_not_and_sat T
+	"overflow off. sat !((((<:b>:sbf | <:a>:sbf) & (<:b>:sbf | <:b>:sbf)) != <:r>:hemi<sbf,sbf>(<:a>:sbf) && <:r>(<:a>:sbf)' != 0) && !((<:r>(<:a>:sbf) ^ <:r>(<:a>:sbf)) != 1 -> (<:a>:sbf' & (<:b>:sbf | <:a>:sbf)) = 1))")
+operators_answer(overflow_off-closure_4_b_sat T
+	"overflow off. sat (<:r>:hom<sbf,sbf>(<:b>:sbf') != <:r>(0) <-> <:r>(<:r>(<:a>:sbf)) = 1)")
+operators_answer(overflow_off-closure_4_and_sat T
+	"overflow off. sat (<:r>:hom<sbf,sbf>(<:a>:sbf') = 0 && <:r>(<:b>:sbf') != 1) && (<:r>(<:b>:sbf') != <:r>(0) <-> <:r>(<:r>(<:a>:sbf)) = 1)")
+operators_answer(overflow_off-closure_4_implies_sat T
+	"overflow off. sat (<:r>:hom<sbf,sbf>(<:a>:sbf') = 0 && <:r>(<:b>:sbf') != 1) -> (<:r>(<:b>:sbf') != <:r>(0) <-> <:r>(<:r>(<:a>:sbf)) = 1)")
+operators_answer(overflow_off-closure_5_a_sat T
+	"overflow off. sat ((1' ^ <:r>:xhemi<bv[2],bv[2]>(<:a>:bv[2])) != 1 <-> <:r>(<:r>(<:b>:bv[2])) != <:a>:bv[2])" REQUIRES bv)
+operators_answer(overflow_off-closure_5_not_a_sat T
+	"overflow off. sat !((1' ^ <:r>:xhemi<bv[2],bv[2]>(<:a>:bv[2])) != 1 <-> <:r>(<:r>(<:b>:bv[2])) != <:a>:bv[2])" REQUIRES bv)
+operators_answer(overflow_off-closure_5_or_sat T
+	"overflow off. sat ((1' ^ <:r>:xhemi<bv[2],bv[2]>(<:a>:bv[2])) != 1 <-> <:r>(<:r>(<:b>:bv[2])) != <:a>:bv[2]) || (<:r>(<:r>(<:b>:bv[2])) != 1 <-> <:b>:bv[2] = 0)" REQUIRES bv)
+operators_answer(overflow_off-closure_5_not_and_sat T
+	"overflow off. sat !(((1' ^ <:r>:xhemi<bv[2],bv[2]>(<:a>:bv[2])) != 1 <-> <:r>(<:r>(<:b>:bv[2])) != <:a>:bv[2]) && !(<:r>(<:r>(<:b>:bv[2])) != 1 <-> <:b>:bv[2] = 0))" REQUIRES bv)
+operators_answer(overflow_off-closure_6_b_sat T
+	"overflow off. sat (<:r>:hemi<bv[2],bv[2]>(<:r>(<:a>:bv[2])) = 0 && <:r>((<:b>:bv[2] | <:b>:bv[2])) != 1)" REQUIRES bv)
+operators_answer(overflow_off-closure_6_and_sat T
+	"overflow off. sat (<:a>:bv[2] != 0 || <:r>:hemi<bv[2],bv[2]>(<:a>:bv[2]) != 1) && (<:r>(<:r>(<:a>:bv[2])) = 0 && <:r>((<:b>:bv[2] | <:b>:bv[2])) != 1)" REQUIRES bv)
+operators_answer(overflow_off-closure_6_implies_sat T
+	"overflow off. sat (<:a>:bv[2] != 0 || <:r>:hemi<bv[2],bv[2]>(<:a>:bv[2]) != 1) -> (<:r>(<:r>(<:a>:bv[2])) = 0 && <:r>((<:b>:bv[2] | <:b>:bv[2])) != 1)" REQUIRES bv)
+operators_answer(overflow_off-repeated_1 T
+	"overflow off. sat ex h:xhemi<bv[2],bv[2]> ((ex z:bv[2] (z & {#b10}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && (h(x) & x) != 0))))) || (ex z:bv[2] (z & {#b01}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && (h(x) & x) != 0))))))" REQUIRES bv)
+operators_answer(overflow_off-repeated_5 F
+	"overflow off. sat ex h:hom<sbf,sbf> ((ex z:sbf (z & {a'}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) = 1))) && (ex z:sbf (z & {a}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) = 1))) && (h({a'}:sbf) & h({a}:sbf)) = 0)")
+operators_answer(overflow_off-repeated_9 T
+	"overflow off. sat ex h:hemi<bv[2],bv[2]> ((ex z:bv[2] (z & {#b01}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && (h(x) != 0 && h(x) != 1)))))) && (ex z:bv[2] (z & {#b11}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && (h(x) != 0 && h(x) != 1)))))))" REQUIRES bv)
+operators_answer(overflow_off-repeated_13 T
+	"overflow off. sat ex h:hemi<sbf,sbf> ((ex z:sbf (z & {a'}:sbf' = 0 && ex x:sbf (x & z' = 0 && (h(x) != 0 && h(x) != 1)))) || (ex z:sbf (z & {a b}:sbf' = 0 && ex x:sbf (x & z' = 0 && (h(x) != 0 && h(x) != 1)))))")
+operators_answer(overflow_off-repeated_17 F
+	"overflow off. valid !(ex h:hom<sbf,sbf> ((ex z:sbf (z & {a}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) != 0))) || (ex z:sbf (z & {a b}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) != 0)))))")
+operators_answer(overflow_off-repeated_21 F
+	"overflow off. valid !(ex h:hemi<sbf,sbf> ((ex z:sbf (z & {a}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) = 1))) || (ex z:sbf (z & {a'}:sbf' = 0 && ex x:sbf (x & z' = 0 && h(x) = 1))) && h({a}:sbf) != 1))")
+
+# --- tau
+
 # a program that starts o1 with 0 on some inputs only is outside P and outside the negation; a hom can tell the two by it
 operators_answer(tau-negation F
 	"valid all h:hom<tau,tau> h({o1[0]:sbf = 0}:tau)' = h({o1[0]:sbf != 0}:tau)")

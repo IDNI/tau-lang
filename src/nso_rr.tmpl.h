@@ -1118,13 +1118,18 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 		return has_free(a, bound, params);
 	};
 	// two closed arguments a head can tell apart or match by their text:
-	// the same text, or no term binder in either (`fall x x` is 0 under
-	// another text; function calls and constants are matched by their
-	// text, as the definitions are on the base)
+	// the same text, or no term binder and no operator in either (`fall x x`
+	// is 0 under another text; function calls and constants are matched by
+	// their text, as the definitions are on the base)
 	auto term_binder = [](tref a) {
 		return tau::get(a).find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::bf_fex) || t.is(tau::bf_fall); }) != nullptr;
+			return t.is(tau::bf_fex) || t.is(tau::bf_fall)
+				|| second_order::is_step_call<node>(n); }) != nullptr;
+	};
+	auto holds_operator = [](tref a) {
+		return tau::get(a).find_top(second_order::is_step_call<node>)
+			!= nullptr;
 	};
 	auto by_text = [&](tref a, tref b) {
 		return tau::subtree_equals(a, b)
@@ -1178,6 +1183,10 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 					if (fresh || tau::subtree_equals(b->second, a))
 						continue;
 					if (open || symbolic(b->second, params))
+						return true;
+					// of no use to wait for the parameters: the text of
+					// an operator never shows its value
+					if (holds_operator(a) || holds_operator(b->second))
 						return true;
 					// a parameter: decided where the body is expanded
 					if (symbolic(a) || symbolic(b->second)) continue;

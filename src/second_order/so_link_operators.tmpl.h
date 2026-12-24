@@ -94,6 +94,12 @@ bool is_operator_call(tref n) {
 }
 
 template <NodeType node>
+bool is_step_call(tref n) {
+	return is_operator_call<node>(n)
+		&& tree<node>::get(n)[0].get_string() == apply_step;
+}
+
+template <NodeType node>
 bool is_operator_atom(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
@@ -1184,7 +1190,8 @@ struct operator_linker : operator_syntax<node> {
 							+ " to " + to + ", and a definition of a term has "
 							"one type: write the operator where it is applied, "
 							"or define a formula, as in J(x:" + from + ", y:"
-							+ to + ") := (y = hemi(...)(x))");
+							+ to + ") := (y = hemi(...)(x)). A formula that is "
+							"one call stands in parentheses: K(z) := (J(...))");
 			trefs args;
 			for (const auto& [p, y] : pairs) args.insert(args.end(), { p, y });
 			args.push_back(arg);
@@ -1341,7 +1348,10 @@ struct operator_linker : operator_syntax<node> {
 	tref rec_in(tref n) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) return quantifier(n);
-		if (t.is(tau::rec_relation) && tau::get(t.second()).is(tau::bf)) {
+		// a body that is one call is a term or a formula: which, the types say
+		if (t.is(tau::rec_relation) && (tau::get(t.second()).is(tau::bf)
+			|| tau::get(t.second()).is(tau::ref)))
+		{
 			if (t[0].find_top(is<node, tau::offsets>) && applies(t.second()))
 				fail("an operator in the definition of a recurrence is not "
 					"supported yet, in " + text(n));
@@ -1392,6 +1402,11 @@ std::vector<std::string> bound_names(tref n, size_t most) {
 
 template <NodeType node>
 void keep_written_names(tref written, tref numbered) {
+	using tau = tree<node>;
+	// a specification put together from trees reads a text without a formula,
+	// between the text that has the names and the decision
+	if (numbered && tau::get(numbered).is(tau::spec)
+		&& !tau::get(numbered).find_top(is<node, tau::wff>)) return;
 	written_binders.clear();
 	if (!written || !numbered || !has_operator<node>(numbered)) return;
 	const size_t all = std::numeric_limits<size_t>::max() - 1;

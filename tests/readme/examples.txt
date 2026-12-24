@@ -864,6 +864,12 @@
 + valid J({#b01}:bv[2]) = {a}:sbf
 ~ goes from bv[2] to sbf, and a definition of a term has one type
 
+> n hemi({p}:sbf -> {q}:sbf)({a}:sbf)
+~ an operator is applied in a term outside all formulas
+
+> solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x
+~ x := { q }
+
 + sat ex h:hemi<int[4],sbf> h(0) = 0
 ~ the values of int in the type of the operator h are numbers: take bv[n] for their bits
 
