@@ -1315,21 +1315,11 @@ public:
 	 * the place of the rules of the outputs it speaks of, where they have no
 	 * solution with it, and every other rule holds at every step. A part or
 	 * an update of another form is revised as without the option.
-	 * It goes before revision_by_rules: an update is then never kept as a
-	 * rule beside the ones it revises.
 	 * OFF by default. Set via the option `revision-by-rule`
 	 * (`--revision-by-rule`, `set revision-by-rule on`,
 	 * `TAU_REVISION_BY_RULE`) or `api::set_revision_by_rule`.
 	 */
 	static inline bool revision_by_rule = false;
-
-	/**
-	 * @brief Without effect: what gives way to a rule is told in one way only
-	 * (revision_rule).
-	 * Set via the option `revision-by-rules` (`--revision-by-rules`,
-	 * `set revision-by-rules`, `TAU_REVISION_BY_RULES`).
-	 */
-	static inline bool revision_by_rules = true;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.

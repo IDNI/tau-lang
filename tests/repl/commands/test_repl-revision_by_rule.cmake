@@ -30,7 +30,7 @@ add_multiline_repl_test(revision_by_rule-a_program_keeps_its_memory
 # second one is allowed while the first runs.
 add_multiline_repl_test(revision_by_rule-off_the_rules_give_way_together
 	"o2\\[3\\] := 0\r?\n.*o1\\[4\\] := 1"
-	STDIN "set revision-by-rules off\\nrun 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
+	STDIN "run 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # A second rule after the first: both hold, and the memory with them. At step 4
 # a build is refused by the second one, though none runs.

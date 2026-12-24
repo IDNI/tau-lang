@@ -6926,23 +6926,11 @@ the old rule reads another output of the same step, that is the value with the o
 one. With `always (o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = o1[t]:sbf)` running, the update
 `always o1[t]:sbf = 0` leaves `o2` equal to `i2`, and no longer to `o1`. (The line that says which rules hold
 at every step names `o2` there: it means `o2[t] = i2[t]`, which is what the old rules together say of `o2`.)
-There are two ways to make `o2` follow the new `o1`: say the rule of `o2` again in the update, or turn on the
-option `revision-by-rule`. That option goes before `revision-by-rules` and keeps the rule of `o2` as it is
-written.
+To make `o2` follow the new `o1`, say the rule of `o2` again in the update.
 
-With the option `revision-by-rules` off, and for an update that is not kept as rules (see
-[Pointwise revision details](#pointwise-revision-details)), the rules that share outputs give way together,
-so an update can leave an output free that it does not name.
-With `always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))` running,
-where `o2` remembers whether `o1` was ever 1, the update `always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)` prints, with
-`revision-by-rules` off,
-```
-Where i3[t] = 1 && i2[t] != 0, the old rules of o1 and o2 give way to the new one: o2 is free there.
-```
-(or the same condition written otherwise): at such a step `o2` can forget what it remembered. With the option
-on, as it is by default, nothing is free there: `o2` becomes 1 at such a step, as if `o1` had been 1. An update
-that also says `&& o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)` makes `o2` follow the new `o1`. Write it without
-`[t > 0]`, which counts from the first step of the update and would leave that step out.
+Where the rules cannot be compared this way (see
+[Pointwise revision details](#pointwise-revision-details)), those that share outputs give way together,
+so an update can leave an output free that it does not name; the line says so.
 The condition is left out when it is long, and, with the option `revision-by-rule` off, when the rules it is about
 read or give a value of a type such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the
 line then begins with "At a step where they contradict the new rule". With the option
@@ -7283,14 +7271,9 @@ when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
-Without rules, that is with the option `revision-by-rules` off and for what the rules above do not
-cover, the pointwise procedure has a known limit: it keeps or drops the `G` body of an alternative whole.
-A body that is `F` with `update` is dropped as one, even when only some of its conjuncts conflict,
-and the conjuncts that `update` admits go with it. With that option off, in `run always (u[t] = i1[t] && o1[t]:bv[1] =
-i2[t]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1])`, the update `always o1[t]:bv[1] = 0` leaves `o2` free at
-every step with `i2[t] = 1`: `o1` and `o2` form one part, its body has no solution with the update
-there, and the update alone is played, so `o2[t] = o1[t]` is not asked at that step although the
-update admits it. (With the option on, `o2` keeps the value of `i2[t]`.) Keeping the conjuncts of a body that the update admits is
+For what the rules above do not cover the pointwise procedure has a known limit: it keeps or drops the
+`G` body of an alternative whole. A body that is `F` with `update` is dropped as one, even when only some
+of its conjuncts conflict, and the conjuncts that `update` admits go with it. Keeping the conjuncts of a body that the update admits is
 not done yet: the operator keeps the running body at a step exactly where it has a solution
 with the update, and drops it whole elsewhere. The temporal procedure does the same with the
 `always` clauses (it joins them into one body), and splits the invariant sides of `U`, `W`, `S`
@@ -7642,7 +7625,6 @@ over the variable:
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-|     --revision-by-rules       | keep updates that look at no later step in order and find at each step what is left of them (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -8036,13 +8018,6 @@ semantic revision it enabled is removed, and the default fast-mode pointwise
 revision revises. Setting it on prints a one-time warning. It is off by
 default.
 
-* `revision-by-rules`: Can be on/off. An update made of rules that give outputs
-their values, over such rules, is kept as rules, the newest that speaks first, and
-one that leaves an output a choice is kept as it came, for each step to find what is left of it (see
-[Pointwise revision details](#pointwise-revision-details)), so the specification
-grows by the text of the update. Off, the alternatives of the revision are written
-out for every update. It is on by default.
-
 * `step-definitional-propagation`: Can be on/off. Before the paths of a step
 are enumerated, normalizes the step formula once, substitutes every top-level
 `o = c` with `c` a constant and repeats until no new constant appears. It
@@ -8131,8 +8106,8 @@ printed characters. 0 (off) by default.
 
 * `revision-by-rule`: Can be on/off. A revision keeps the rules of a specification one by
 one, where it defines its outputs one after the other (see
-[Pointwise revision details](#pointwise-revision-details)). On, it goes before
-`revision-by-rules`. It is off by default.
+[Pointwise revision details](#pointwise-revision-details)). It is
+off by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update

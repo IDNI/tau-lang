@@ -774,17 +774,6 @@ struct own_step_hooks {
 	own_step_hooks& operator=(const own_step_hooks&) = delete;
 };
 
-// Whether an update made of rules is kept as rules.
-struct revision_hooks {
-	bool saved = interpreter<node_t>::revision_by_rules;
-	explicit revision_hooks(bool by_rules) {
-		interpreter<node_t>::revision_by_rules = by_rules;
-	}
-	~revision_hooks() { interpreter<node_t>::revision_by_rules = saved; }
-	revision_hooks(const revision_hooks&) = delete;
-	revision_hooks& operator=(const revision_hooks&) = delete;
-};
-
 TEST_SUITE("a part asked at each step alone") {
 
 	// o9 is 0, 1, 0, 1, ... from its value at step 0
@@ -909,25 +898,17 @@ TEST_SUITE("a part asked at each step alone") {
 		CHECK( by_stream(alone)["o9"] == by_stream(ahead)["o9"] );
 	}
 
-	// An update made of rules is kept as rules, which needs no executable. The
-	// revision operator writes new parts. The updates marked true leave one that is
-	// asked at each step alone: a time constraint is left in it, it looks back, every
-	// step has a solution, and no fixed step stands inside a disjunction of it, as
-	// o9[0] does after the last update.
+	// Rules that give way to rules need no executable.
 	TEST_CASE("an update plays what its step-by-step executable plays") {
 		const std::string spec = toggles
 			+ "(always ([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])).";
-		const std::vector<std::pair<const char*, bool>> updates{
-			{ "always ([t > 4] -> o5[t]:bv[1] = o9[t-5]:bv[1]).", true },
-			{ "always (o5[t]:bv[1] = o9[t-4]:bv[1]).", false },
-			{ "always ([t > 1] -> o3[t]:bv[1] = o9[t-1]:bv[1]).", true },
-			{ "always ([t < 3] -> o3[t]:bv[1] = 1).", false } };
-		for (const auto& update : updates) for (bool by_rules : { true, false })
+		for (const char* psi : {
+			"always ([t > 4] -> o5[t]:bv[1] = o9[t-5]:bv[1]).",
+			"always (o5[t]:bv[1] = o9[t-4]:bv[1]).",
+			"always ([t > 1] -> o3[t]:bv[1] = o9[t-1]:bv[1]).",
+			"always ([t < 3] -> o3[t]:bv[1] = 1)." })
 		{
-			const char* psi = update.first;
 			CAPTURE( psi );
-			CAPTURE( by_rules );
-			revision_hooks way(by_rules);
 			std::vector<std::string> ahead, alone, ahead_msgs, alone_msgs;
 			bool ahead_done = false, alone_done = false;
 			{
@@ -939,8 +920,7 @@ TEST_SUITE("a part asked at each step alone") {
 				own_step_hooks h(true);
 				alone = run_with_update(spec.c_str(), 7, psi, 10,
 					alone_msgs, alone_done);
-				if (by_rules) CHECK( own_step_built == 1 );
-				else if (update.second) CHECK( own_step_built > 1 );
+				CHECK( own_step_built == 1 );
 			}
 			CHECK( ahead_done );
 			CHECK( alone_done );

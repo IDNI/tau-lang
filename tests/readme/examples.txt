@@ -2971,7 +2971,6 @@
 ~ u[4] := F
 
 # the condition may be written in the other order
-+ set revision-by-rules off
 + run 3 steps always (u[t] = i1[t]) && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
 < always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)
 < 0

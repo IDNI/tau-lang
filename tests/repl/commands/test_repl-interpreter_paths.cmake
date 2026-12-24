@@ -561,7 +561,7 @@ add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cann
 # (o1 = 4 from step 2).
 add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_the_update_alone
 	"Updated specification[^\n]*\n.*the revised specification is unrealizable from the revision step; the alternative is skipped.*\no1\\[2\\] := 4\n"
-	STDIN "set revision-by-rules off\\nrun 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
+	STDIN "run 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed"
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)

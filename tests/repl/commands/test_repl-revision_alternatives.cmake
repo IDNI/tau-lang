@@ -6,8 +6,6 @@
 # was played by its always body alone: at a step where it solved it could
 # choose an output from which no alternative goes on, and the run stopped
 # at the next step although the revised specification is realizable.
-# Updates that are rules or choices are kept as such (revision-by-rules). The option
-# is off where the alternatives themselves are the subject.
 include(add_repl_test)
 
 # Two alternatives: copy i2 while it is not 0, else any nonzero value; the
@@ -19,7 +17,7 @@ include(add_repl_test)
 # step 4 found no solvable alternative.
 add_multiline_repl_test(revision_alternatives-preference_keeps_the_update_answerable
 	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ 1 \\}|0|1)\n.*Execution step: 5\n.*o1\\[5\\] *:= "
-	STDIN "set revision-by-rules off\\nrun 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {0}:bv[2])\\n{3}:bv[2]\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t-1]:bv[2] != {2}:bv[2])\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nq\\nq\\n"
+	STDIN "run 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {0}:bv[2])\\n{3}:bv[2]\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t-1]:bv[2] != {2}:bv[2])\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nq\\nq\\n"
 	FAIL_REGEX "no solvable alternative|o1\\[3\\] *:= 2|Error|Assertion|Aborted"
 	REQUIRES bv)
 
@@ -31,7 +29,7 @@ add_multiline_repl_test(revision_alternatives-preference_keeps_the_update_answer
 # no solvable alternative.
 add_multiline_repl_test(revision_alternatives-three_alternatives_keep_running
 	"Updated specification[^\n]*\\|\\| always[^\n]*\\|\\| always[^\n]*\n.*Execution step: 5\n.*o1\\[5\\] *:= "
-	STDIN "set revision-by-rules off\\nrun 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {2}:bv[2])\\n{1}:bv[2]\\nG (o1[t-1]:bv[2] != {3}:bv[2] && o1[t]:bv[2] != {0}:bv[2] && (o1[t]:bv[2] != {1}:bv[2] || i2[t]:bv[2] = {1}:bv[2]))\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nq\\nq\\n"
+	STDIN "run 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {2}:bv[2])\\n{1}:bv[2]\\nG (o1[t-1]:bv[2] != {3}:bv[2] && o1[t]:bv[2] != {0}:bv[2] && (o1[t]:bv[2] != {1}:bv[2] || i2[t]:bv[2] = {1}:bv[2]))\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nq\\nq\\n"
 	FAIL_REGEX "no solvable alternative|o1\\[[345]\\] *:= 3|Error|Assertion|Aborted"
 	REQUIRES bv)
 
@@ -44,7 +42,7 @@ add_multiline_repl_test(revision_alternatives-three_alternatives_keep_running
 # update o1 = 7 alone the first alternative would add nothing, and leave.)
 add_multiline_repl_test(revision_alternatives-input_test_reads_the_input
 	"Updated specification[^\n]*\\|\\| always[^\n]*\n.*o1\\[2\\] *:= [57]\n.*Execution step: 3\n.*o1\\[3\\] *:= 5"
-	STDIN "set revision-by-rules off\\nrun 4 steps always (u[t] = i1[t] && o1[t]:bv[4] = i2[t]:bv[4])\\nF\\n{5}\\nalways (o1[t]:bv[4] = {7} || o1[t]:bv[4] = {5})\\n{5}\\nF\\n{9}\\nF\\n{5}\\nq\\nq\\n"
+	STDIN "run 4 steps always (u[t] = i1[t] && o1[t]:bv[4] = i2[t]:bv[4])\\nF\\n{5}\\nalways (o1[t]:bv[4] = {7} || o1[t]:bv[4] = {5})\\n{5}\\nF\\n{9}\\nF\\n{5}\\nq\\nq\\n"
 	FAIL_REGEX "failed to find the output stream|internal error|no solvable alternative|Assertion|Aborted|core dumped"
 	REQUIRES bv)
 
@@ -52,7 +50,7 @@ add_multiline_repl_test(revision_alternatives-input_test_reads_the_input
 # step and the run goes on.
 add_multiline_repl_test(revision_alternatives-input_test_reads_the_input_tau
 	"Updated specification[^\n]*\n.*Execution step: 3\n.*o1\\[3\\] *:= "
-	STDIN "set revision-by-rules off\\nrun 4 steps always (u[t] = i1[t] && o1[t] = i2[t])\\nF\\nF\\nalways o1[t] = 1\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	STDIN "run 4 steps always (u[t] = i1[t] && o1[t] = i2[t])\\nF\\nF\\nalways o1[t] = 1\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "failed to find the output stream|internal error|no solvable alternative|Assertion|Aborted|core dumped")
 
 # A rule that says what o5 is for every value of i12, replaced again and again:
@@ -67,13 +65,11 @@ foreach(_k RANGE 1 6)
 		string(APPEND _replaced "${_before}\\n")
 	endif()
 endforeach()
-foreach(_way IN ITEMS on off)
-add_multiline_repl_test(revision_alternatives-a_replaced_rule_leaves_${_way}
+add_multiline_repl_test(revision_alternatives-a_replaced_rule_leaves
 	"o5\\[2\\] := 2.*Updated specification \\([12][0-9][0-9] chars\\).*o5\\[6\\] := 6"
-	STDIN "set revision-by-rules ${_way}\\nrun 7 steps always u[t] = i1[t]\\n${_replaced}F\\n6\\nq\\nq\\n"
+	STDIN "run 7 steps always u[t] = i1[t]\\n${_replaced}F\\n6\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification \\(([3-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars\\)|Error|Assertion|Aborted"
 	REQUIRES bv)
-endforeach()
 # Two rules about different inputs both stay in force: at step 3 the first one
 # gives way to the second, and at step 4 it holds again.
 add_multiline_repl_test(revision_alternatives-a_rule_in_force_stays
@@ -84,13 +80,11 @@ add_multiline_repl_test(revision_alternatives-a_rule_in_force_stays
 # A rule for the next step only, sent at every step. Once its step is over it says
 # nothing, and o1 = i2 is the rule again: i2 is 1 at each even step and 0 at each odd
 # one, the updates ask the opposite at steps 1 to 6, and step 7 follows i2.
-foreach(_way IN ITEMS on off)
-add_multiline_repl_test(revision_alternatives-a_rule_for_one_step_leaves_${_way}
+add_multiline_repl_test(revision_alternatives-a_rule_for_one_step_leaves
 	"o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0.*o1\\[5\\] := 1.*o1\\[6\\] := 0.*o1\\[7\\] := 0"
-	STDIN "set revision-by-rules ${_way}\\nrun 8 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	STDIN "run 8 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification \\(([4-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars\\)|Error|Assertion|Aborted"
 	REQUIRES bv)
-endforeach()
 # No rule of an update speaks at every step, but the two together do: nothing older can
 # speak again, so the text stays as long as after the first of them.
 add_multiline_repl_test(revision_alternatives-cases_that_cover_every_step_end_the_older_rules

@@ -2635,8 +2635,7 @@ endforeach()
 # Updates made of rules that give outputs their values, in a row. The newest rule
 # that speaks at a step gives the output its value, and where none speaks an older one
 # does; what no update speaks of stays. A run plays the same whichever way its rules
-# are written, and with the option revision-by-rules off where the revision operator
-# joins no two outputs.
+# are written.
 set(_by_rules_run "G (u[t]:tau = i1[t]:tau)")
 set(_by_rules_bad "no update was performed|not supported|rror|Assertion|Aborted")
 # o5 is 0; 1 where i2 is 1, then 2 where i2 is 2, then 3 where i2 is 1.
@@ -2652,12 +2651,10 @@ foreach(_case
 	list(GET _case 1 _first)
 	list(GET _case 2 _second)
 	list(GET _case 3 _third)
-	foreach(_way "on" "off")
-		add_multiline_repl_test(revision_pointwise-rules_in_a_row_${_name}_${_way}
-			"${_o5_chain}"
-			STDIN "set revision-by-rules ${_way}\\nrun 6 steps ${_by_rules_run} && G (${_o5_is} 0)\\n${_first}\\n${_second}\\n1\\n${_third}\\n2\\nF\\n1\\nF\\n2\\nF\\n0\\nq\\nq\\n"
-			FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
-	endforeach()
+	add_multiline_repl_test(revision_pointwise-rules_in_a_row_${_name}
+		"${_o5_chain}"
+		STDIN "run 6 steps ${_by_rules_run} && G (${_o5_is} 0)\\n${_first}\\n${_second}\\n1\\n${_third}\\n2\\nF\\n1\\nF\\n2\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 endforeach()
 # A rule for two outputs, as one clause and as two: an update of o5 leaves the rule of o7.
 set(_i2_on "i2[t]:bv[1] = 1")
@@ -2756,16 +2753,10 @@ add_multiline_repl_test(revision_pointwise-definitions_of_a_choice_read_back
 
 # As few outputs as possible change. After the first two updates only o1 = 0, o4 = 1 is left;
 # o1 = 1 contradicts it, and o4, of which it does not speak, keeps its 1.
-foreach(_way on off)
-	set(_o4_after "1")
-	if(_way STREQUAL "off")
-		set(_o4_after "[01]")
-	endif()
-	add_multiline_repl_test(revision_pointwise-choice_of_two_outputs_changes_one_${_way}
-		"o1\\[2\\] *:= 0.*o4\\[2\\] *:= 1.*o1\\[3\\] *:= 1.*o4\\[3\\] *:= ${_o4_after}"
-		STDIN "set revision-by-rules ${_way}\\nrun 4 steps ${_by_rules_run} && G (o1[t]:bv[1] & o4[t]:bv[1] = 0)\\nF\\nG (o4[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 1)\\nF\\nq\\nq\\n"
-		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
-endforeach()
+add_multiline_repl_test(revision_pointwise-choice_of_two_outputs_changes_one
+	"o1\\[2\\] *:= 0.*o4\\[2\\] *:= 1.*o1\\[3\\] *:= 1.*o4\\[3\\] *:= 1"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[1] & o4[t]:bv[1] = 0)\\nF\\nG (o4[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 1)\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
 # An update that gives both outputs a value ends the choice, and one that contradicts
 # only one of them later leaves the other.
@@ -3017,18 +3008,16 @@ endforeach()
 # program once more. One change is enough for it either way, but 0, 0 would give up the
 # first update, which is newer than `o2 = i1` and can hold. In the last case the second
 # update can be had by changing o1 alone, which would give up `o1 = o3`.
-foreach(_way IN ITEMS on off)
-	add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_rule_said_again_${_way}
-		"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o3\\[4\\] := 1\n.*o2\\[5\\] := 1\n.*o3\\[5\\] := 1\n"
-		STDIN "set revision-by-rules ${_way}\\nrun 6 steps ${_u_takes} && G (o2[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = o2[t]:bv[1])\\nG (o2[t]:bv[1] = 1)\\n1\\nG (o3[t]:bv[1] = o2[t]:bv[1])\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
-		FAIL_REGEX "o2\\[[1-5]\\] := 0|o3\\[[2-5]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
-		REQUIRES bv)
-	add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_smaller_change_${_way}
-		"o1\\[3\\] := (\\{ )?1.*o3\\[3\\] := (\\{ )?1"
-		STDIN "set revision-by-rules ${_way}\\nrun 4 steps ${_u_takes} && G (o3[t]:bv[2] = 0) && G (o2[t]:bv[2] = {1}:bv[2]) && G (o1[t]:bv[2] = o2[t]:bv[2]')\\nG (o1[t]:bv[2] = o3[t]:bv[2])\\nF\\nG (o1[t]:bv[2] = {1}:bv[2])\\nF\\nq\\nq\\n"
-		FAIL_REGEX "o3\\[3\\] := (\\{ )?[023]|no update was performed|not supported|Error|Assertion|Aborted"
-		REQUIRES bv)
-endforeach()
+add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_rule_said_again
+	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o3\\[4\\] := 1\n.*o2\\[5\\] := 1\n.*o3\\[5\\] := 1\n"
+	STDIN "run 6 steps ${_u_takes} && G (o2[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = o2[t]:bv[1])\\nG (o2[t]:bv[1] = 1)\\n1\\nG (o3[t]:bv[1] = o2[t]:bv[1])\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[1-5]\\] := 0|o3\\[[2-5]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_smaller_change
+	"o1\\[3\\] := (\\{ )?1.*o3\\[3\\] := (\\{ )?1"
+	STDIN "run 4 steps ${_u_takes} && G (o3[t]:bv[2] = 0) && G (o2[t]:bv[2] = {1}:bv[2]) && G (o1[t]:bv[2] = o2[t]:bv[2]')\\nG (o1[t]:bv[2] = o3[t]:bv[2])\\nF\\nG (o1[t]:bv[2] = {1}:bv[2])\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[3\\] := (\\{ )?[023]|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # The newest statement wins also where an update ties outputs that were apart until then:
 # o2 = 0 is newer than o1 = 1. Said once more before the tie, o1 = 1 is the newer one.
 add_multiline_repl_test(revision_pointwise-newer_wins_where_a_later_update_ties_outputs
