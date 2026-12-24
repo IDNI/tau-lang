@@ -1190,7 +1190,8 @@ struct operator_linker : operator_syntax<node> {
 							+ " to " + to + ", and a definition of a term has "
 							"one type: write the operator where it is applied, "
 							"or define a formula, as in J(x:" + from + ", y:"
-							+ to + ") := (y = hemi(...)(x))");
+							+ to + ") := (y = hemi(...)(x)). A formula that is "
+							"one call stands in parentheses: K(z) := (J(...))");
 			trefs args;
 			for (const auto& [p, y] : pairs) args.insert(args.end(), { p, y });
 			args.push_back(arg);

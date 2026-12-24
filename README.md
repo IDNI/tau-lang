@@ -4880,8 +4880,9 @@ head is matched by the text of a call's arguments, so a call whose arguments
 there are closed terms chooses its rule by their text (`h(0, 0)` takes
 `h(x, x)`, `h(0, 1)` the catch-all). A call whose argument there holds a free
 variable or a stream read (`h(a, b)`, `h(i1[t], 0)`), or a term binder (`fall
-x x`, which is `0` under another text), is refused, whatever the order of the
-rules: which rule applies to it depends on the value of the argument, which
+x x`, which is `0` under another text) or an operator
+(`hemi({p} -> {q})({p})`, which is `{q}`), is refused, whatever the order of
+the rules: which rule applies to it depends on the value of the argument, which
 its text does not show. So is a call of another definition that passes such
 an argument on to such a head (`q(z)` under `q(x) := h(x, 0)`), or whose body
 calls such a head with a variable of its own (`q(x) := all y h(y, x)`).

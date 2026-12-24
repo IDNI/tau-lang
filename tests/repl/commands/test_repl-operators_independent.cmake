@@ -665,6 +665,33 @@ operators_answer(names-definitions_two_types T
 
 # --- refusals
 
+# u of bv[2] beside z of bv[3]: a definition of a term has one type there too
+operators_refused(refusals-overflow_off_definition "Incompatible type information"
+	"overflow off. J(x:bv[3], z:bv[3]) := (z = x). K(u:bv[2], z:bv[3]) := J(hemi(u -> z)(z), z). sat K({#b01}:bv[2], {#b001}:bv[3])" REQUIRES bv)
+
+# --- names
+
+# a goes to p, and p to q, with widths kept
+operators_answer(names-definition_one_call_overflow_off T
+	"overflow off. J(x:sbf, z:sbf) := (z = hemi({p}:sbf -> {q}:sbf)(x)). K(z:sbf) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf), z). valid K({q}:sbf)")
+
+# --- refusals
+
+# the value of the operator is p, which its text does not show
+operators_refused(refusals-definition_repeated_parameter "which definition rule applies"
+	"J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. K(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)({p}:sbf), {p}:sbf). valid K({p}:sbf)")
+# a formula that is one call: the parentheses say that it is one
+operators_refused(refusals-definition_two_algebras_one_call "stands in parentheses"
+	"J(x:sbf, z:sbf) := (z = x). K(z:sbf) := J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z). valid K({a}:sbf)" REQUIRES bv)
+
+# --- names
+
+# the same in parentheses: b01 goes to a
+operators_answer(names-definition_two_algebras_parentheses T
+	"J(x:sbf, z:sbf) := (z = x). K(z:sbf) := (J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z)). valid K({a}:sbf)" REQUIRES bv)
+
+# --- refusals
+
 # the name of a value is bound in a formula, and a term alone has none
 operators_refused(refusals-term_alone "in a term outside all formulas"
 	"n hemi({p}:sbf -> {q}:sbf)({a}:sbf)")

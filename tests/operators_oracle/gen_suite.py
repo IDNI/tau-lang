@@ -332,6 +332,19 @@ by_reason(N, 'definitions_two_overflow_off', 'the same where widths are kept',
 by_reason(N, 'definitions_two_types', 'p goes to p, and x to x',
           'ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). '
           'valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]', 'T')
+refused('overflow_off_definition', 'u of bv[2] beside z of bv[3]: a definition of a term has one type there too',
+        'overflow off. J(x:bv[3], z:bv[3]) := (z = x). K(u:bv[2], z:bv[3]) := J(hemi(u -> z)(z), z). '
+        'sat K({#b01}:bv[2], {#b001}:bv[3])', 'Incompatible type information')
+by_reason(N, 'definition_one_call_overflow_off', 'a goes to p, and p to q, with widths kept',
+          f'overflow off. J(x:sbf, z:sbf) := (z = {TO_Q}(x)). K(z:sbf) := J({TO_P}({{a}}:sbf), z). valid K({{q}}:sbf)', 'T')
+refused('definition_repeated_parameter', 'the value of the operator is p, which its text does not show',
+        'J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. K(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)({p}:sbf), {p}:sbf). '
+        'valid K({p}:sbf)', 'which definition rule applies')
+refused('definition_two_algebras_one_call', 'a formula that is one call: the parentheses say that it is one',
+        'J(x:sbf, z:sbf) := (z = x). K(z:sbf) := J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z). valid K({a}:sbf)',
+        'stands in parentheses')
+by_reason(N, 'definition_two_algebras_parentheses', 'the same in parentheses: b01 goes to a',
+          'J(x:sbf, z:sbf) := (z = x). K(z:sbf) := (J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z)). valid K({a}:sbf)', 'T')
 refused('term_alone', 'the name of a value is bound in a formula, and a term alone has none',
         f'n {TO_Q}({{a}}:sbf)', 'in a term outside all formulas')
 refused('overflow_off_width', 'a value has no name that can be written: with overflow off the shift is wider than the value',

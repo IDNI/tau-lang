@@ -864,8 +864,10 @@ struct off_typer {
 						+ off_str<node>(a) + " under overflow off");
 					return std::nullopt;
 				}
-				// a function and its arguments have the type of its value
-				if (second_order::is_application<node>(ref))
+				// a function and its arguments have the type of its value,
+				// and so has an operator in the definition of a term
+				if (second_order::is_application<node>(ref)
+					|| second_order::is_step_call<node>(ref))
 					return std::pair{ at.first(), s };
 				size_t as = new_seg();
 				if (f.ps && i < f.ps->size() && (*f.ps)[i]

@@ -239,7 +239,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - An operator between two algebras in the definition of a term. A definition has one type, that
   of its parameters and of its value, and `@step` stands in it as a call. The definition of a
   formula can hold one. A body that is one call, `K(z) := J(hemi(..)(z))`, holds `@step` too:
-  the types say later whether J is a term or a formula.
+  the types say later whether J is a term or a formula. In parentheses it is a formula.
+- An operator as the argument of a call that is matched by text, `J(x, x) := T` beside
+  `J(x, y) := F`: the text of `@step(p, a, t)` does not show its value.
 - A term that stands alone, as in `n hemi(..)(x)`. A value is bound in a formula.
 - The two thresholds are estimates, not measurements.
 
