@@ -953,6 +953,19 @@ struct ltl_decided_formula {
 	}
 };
 
+/** @internal @copydoc decide_realizability @endinternal */
+template <NodeType node>
+result<bool> decide_realizability(tref fm, int_t start_time, bool output) {
+	result<bool> r;
+	TAU_TRY(const fixpoint_verdict fv,
+		fixpoint_route_realizable<node>(fm, start_time, 0, output));
+	if (fv != fixpoint_verdict::not_taken)
+		return r.with_value(fv == fixpoint_verdict::realizable);
+	TAU_TRY(const bool v,
+		is_ltl_aba_realizable<node>(fm, start_time, output));
+	return r.with_value(v);
+}
+
 // The conjunction of @p parts, which share no output, decided part by part:
 // each strategy reads the same inputs and writes its own outputs, so the
 // conjunction is realizable exactly when every part is. Undecided when a part
@@ -972,14 +985,7 @@ result<bool> decide_ltl_aba_parts(const trefs& parts,
 	bool unrealizable = false;
 	for (tref part : parts) {
 		// a part may have a direct fixpoint reduction where the whole has none
-		TAU_TRY(const fixpoint_verdict fv,
-			fixpoint_route_realizable<node>(part, start_time, 0, output));
-		if (fv != fixpoint_verdict::not_taken) {
-			unrealizable = fv == fixpoint_verdict::unrealizable;
-			if (unrealizable) break;
-			continue;
-		}
-		auto v = is_ltl_aba_realizable<node>(part, start_time, output);
+		auto v = decide_realizability<node>(part, start_time, output);
 		if (!v.has_value()) {
 			undecided.push_back(std::move(v).report());
 			continue;

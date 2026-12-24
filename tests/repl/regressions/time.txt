@@ -1169,3 +1169,20 @@ definition_that_reads_ahead_gets_no_warning_where_it_is_denied
 	right no is asked at every step here
 	> p() := always o1[t+1]:bv[1] = 1
 	> sat !p()
+
+# (A && B) || B is B, whatever A says, and o1 = 1 at some step meets B.
+quantifier_over_time_in_a_part_that_is_absorbed
+	right T
+	> realizable ((G (all x:sbf F (i1[t]:sbf = x))) && (F (o1[t]:bv[1] = 1))) || (F (o1[t]:bv[1] = 1))
+
+# What is left is met at step 0 by o2 = 1, and the trace can end there.
+finite_traces_quantifier_over_time_in_a_part_that_is_absorbed
+	right T
+	> set ltl-semantics finite
+	> realizable ((G (all x:sbf F (i2[t]:sbf = x))) && (F ((o1[t+1]:bv[1] = i1[t]:bv[1]) S (o2[t]:bv[1] = 1)))) || (F ((o1[t+1]:bv[1] = i1[t]:bv[1]) S (o2[t]:bv[1] = 1)))
+
+# What is left needs an i1 = 1, and the input can stay 0.
+finite_traces_quantifier_over_time_absorbed_beside_a_lost_goal
+	right F
+	> set ltl-semantics finite
+	> realizable ((G (all x:sbf F (i2[t]:sbf = x))) && (F ((o1[t+1]:bv[1] = 1) S (i1[t]:bv[1] = 1)))) || (F ((o1[t+1]:bv[1] = 1) S (i1[t]:bv[1] = 1)))

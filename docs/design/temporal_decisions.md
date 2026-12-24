@@ -38,9 +38,11 @@ them so, now and for ever.
 Routes 1 and 3 build the temporal game in two different ways and play it with the
 same **data game** (`ltl_aba_data_game.tmpl.h`). `api::sat` and `api::realizable` ask
 route 1 with the formula as written, before they normalize it for the others.
+Both ask it again with the normal form where that is another formula: it can have
+lost a part that the route does not read, as `(A && B) || B` is B.
 `is_tau_formula_sat` asks all three in this order and serves `sat`, revision and the
 values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
-(`is_ltl_aba_realizable`), which takes route 2 for plain `always` formulas.
+(`decide_realizability`), which takes route 2 for plain `always` formulas.
 
 Route 2 is asked last wherever only a verdict is wanted, also for one clause of a
 normalized formula: a check of validity, an implication, a constant of type `tau`

@@ -3156,8 +3156,14 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// when sat gives no verdict either.
 		const bool sat_decides = is_formula(fm)
 					&& !atom_has_any_input<node>(fm);
+		// The normal form can have lost a part that the direct route does
+		// not read: `(A && B) || B` is B. So the route is asked again where
+		// it is another formula, as is_tau_formula_sat asks it for sat.
 		auto pipeline = [&] {
-			return is_ltl_aba_realizable<node>(target, 0, true);
+			return tau::subtree_equals(target, fm)
+				? is_ltl_aba_realizable<node>(target, 0, true)
+				: decide_realizability<node>(
+					inputs_before_start_as_outputs<node>(target), 0, true);
 		};
 		// With no input an F of the pipeline is unsatisfiability too, and
 		// its counter-strategy is the one of no model, whichever route

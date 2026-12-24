@@ -664,6 +664,20 @@ template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
 
 /**
+ * @brief Whether @p fm is realizable: by the direct fixpoint route
+ * (fixpoint_route_realizable), and by the LTL(ABA) pipeline
+ * (is_ltl_aba_realizable) where the route leaves @p fm.
+ * @tparam node Tree node type.
+ * @param fm Formula to decide.
+ * @param start_time Start time, as for `is_tau_formula_sat`.
+ * @param output Diagnostic-output flag, as for `is_tau_formula_sat`.
+ * @return `true` iff @p fm is realizable, or an error when no verdict could
+ * be obtained.
+ */
+template <NodeType node>
+result<bool> decide_realizability(tref fm, int_t start_time, bool output);
+
+/**
  * @brief Remove the past operators over future operands of @p fm that a
  * language-preserving identity covers.
  *
