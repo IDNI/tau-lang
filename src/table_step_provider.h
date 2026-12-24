@@ -183,8 +183,6 @@ private:
 	// held as htrefs for the reason above.
 	std::vector<std::pair<htref, htref>> before_;
 	bool before_ready_ = false;
-	// Values chosen at earlier steps (solve_equality_cube).
-	std::vector<htref> found_;
 };
 
 /**

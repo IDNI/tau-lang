@@ -2341,34 +2341,107 @@ static tref block_left_reading_constant(tref spec) {
 	return nullptr;
 }
 
-// THE ONE PLACE a run chooses the values of its uninterpreted constants:
-// at setup from the condition the game is won for or some clause of a
-// safety specification is executable under (make_interpreter), and for a
-// part of a revision from its constraints (get_executable_spec).
+// The number nearest to 0 that @p c, a variable or constant of a number type,
+// can be with @p fm satisfiable, of two equally near the positive one; nullptr
+// when @p sat, which says whether a formula is satisfiable, leaves a question
+// open. @p fm is satisfiable.
 //
-// The values are the least model of @p cond (Ohad's suggestion, 3
-// December: solve, not search; the rule for which model, 6 December, taken
-// by default and open to him), lexicographic over the constants in the
-// order they first appear in the text of the run as written
-// (constant_choice_texts: the run as typed, the texts its history entries
-// came from, or an update's own text), a constant the text does not show
-// after them by its name. Each constant in turn takes the least value of
-// its type with which @p cond stays satisfiable, given the values taken
-// before it:
-// - a bitvector: the least number (found by satisfiability of `c <= k`,
-//   doubling k and then halving the interval; from 2^63 on, bit by bit
-//   from the top, at any width);
-// - a rational (a dense order): the simplest point (the least
-//   denominator, then the least magnitude) of the values c can take with
-//   the constants after it still free: the endpoints of the constants of
-//   the condition cut the order into cells, every point of a cell gives the
-//   condition the same truth, and the first cell's point, simplest first,
-//   with which the condition stays satisfiable is that point
+// Read as one number, the bits of the values at most k away from 0 are the
+// first k + 1, and beside them the last k (int[n]) or the first k + 1 behind
+// the sign bit (float[e,p], where what is no number comes after the
+// infinities). The least such k is found by its length, then bit by bit from
+// the top.
+template <NodeType node, typename Sat>
+tref nearest_number(tref fm, tref c, const Sat& sat) {
+	using tau = tree<node>;
+	using digits = std::vector<bool>; // the least significant first
+	const size_t type = tau::get(c).get_ba_type();
+	const size_t width = pack_modular_width<node>(type);
+	const auto same_width = static_cast<unsigned short>(width);
+	const bool is_signed = has_signed_reading<node>(type);
+	const bool is_float = is_signed
+		&& pack_type_of_reading<node>(type, true, same_width) != type;
+	const size_t plain = pack_type_of_reading<node>(type, false, same_width)
+		.value_or(type);
+	const tref bits = is_float ? tau::get(tau::bf, tau::get(
+			node(tau::bf_cast, cast_bits, 1, plain), c))
+		: is_signed ? build_bf_cast<node>(c, plain) : c;
+	auto number = [](const digits& k, size_t of) -> tref {
+		std::string text = "#b";
+		for (size_t i = k.size(); i-- > 0; ) text += k[i] ? '1' : '0';
+		auto x = tau::get_ba_constant(text, get_ba_type_tree<node>(of));
+		if (!x.has_value() || !x.value()) return nullptr;
+		return tau::get(x.value()).is(tau::bf) ? x.value()
+			: tau::get(tau::bf, x.value());
+	};
+	// the bits of -k
+	auto negative = [&](digits k) {
+		if (is_float) { k[width - 1] = true; return k; }
+		const auto last = std::ranges::find(k, true);
+		if (last != k.end()) for (auto i = last + 1; i != k.end(); ++i)
+			*i = !*i;
+		return k;
+	};
+	auto within = [&](const digits& k) -> std::optional<bool> {
+		const tref up_to = number(k, plain);
+		if (!up_to) return std::nullopt;
+		tref reach = build_bf_lteq<node>(bits, up_to);
+		if (is_signed) {
+			const tref bound = number(negative(k), plain),
+				sign = number(negative(digits(width)), plain);
+			if (!bound || !sign) return std::nullopt;
+			reach = tau::build_wff_or(reach, is_float
+				? tau::build_wff_and(build_bf_gteq<node>(bits, sign),
+					build_bf_lteq<node>(bits, bound))
+				: build_bf_gteq<node>(bits, bound));
+		}
+		return sat(tau::build_wff_and(fm, reach));
+	};
+	// k with every digit below @p i set
+	auto filled = [](digits k, size_t i) {
+		std::fill_n(k.begin(), i, true);
+		return k;
+	};
+	// the caller has asked for 0; -0.0 is another value
+	size_t length = is_float ? 0 : 1;
+	const size_t longest = is_float ? width - 1 : width;
+	for (; length < longest; ++length) {
+		const auto ok = within(filled(digits(width), length));
+		if (!ok) return nullptr;
+		if (*ok) break;
+	}
+	digits k(width);
+	if (length) k[length - 1] = true;
+	for (size_t i = length ? length - 1 : 0; i-- > 0; ) {
+		const auto ok = within(filled(k, i));
+		if (!ok) return nullptr;
+		k[i] = !*ok;
+	}
+	const tref up = number(k, type);
+	if (!is_signed || !up) return up;
+	const auto ok = sat(rewriter::replace<node>(fm,
+		subtree_map<node, tref>{ { c, up } }));
+	return !ok ? nullptr : *ok ? up : number(negative(k), type);
+}
+
+// THE ONE PLACE that chooses among the values which leave an answer: of the
+// uninterpreted constants of a run (choose_constant_values), and of the outputs
+// of a step (solve_step_outputs). @p what names one of them in a message.
+//
+// The values of @p order are chosen one after the other, each the nearest to 0
+// with which @p cond stays satisfiable, given the values taken before it:
+// - 0 wherever it does;
+// - a number: the nearest to 0, of two equally near the positive one
+//   (nearest_number);
+// - a rational (a dense order), where no point need be the nearest: the simplest
+//   point, the least denominator, then the least magnitude: the endpoints of
+//   the constants of the condition cut the order into cells, every point of a
+//   cell gives the condition the same truth, and the first cell's point,
+//   simplest first, with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
-//   the type's zero; when the zero does not meet @p cond, the first value
-//   in a fixed order that reads only the condition: the atoms of the
-//   type's constants in it (sbf: their variables), else those constants,
+//   the first value in a fixed order that reads only the condition: the atoms
+//   of the type's constants in it (sbf: their variables), else those constants,
 //   sorted by their printed form, cut the type into rows (minterms), and
 //   the values are ordered as their rows are read, first atom first, its
 //   positive side first, a row left out before it is taken in. That order
@@ -2378,23 +2451,22 @@ static tref block_left_reading_constant(tref spec) {
 //   two by a splitter of each, and the first union of the cut rows is
 //   taken. The rows are searched lazily, a block at a time, with no cap
 //   on the atoms: the command's time and memory limits bound the work.
-//   A value the solver gives is taken only when @p cond leaves the
-//   constant that one value, which is then the least; where the search
-//   does not decide and the value is not forced, the run is refused.
-// A constant @p cond does not read takes the type's zero ({0} of a dense
-// order). The values are then checked: @p cond with all of them in it
-// must be true. No form a session prints or orders decides a value. Where
-// Tau cannot decide whether a value meets @p cond, the run is refused
-// (UNKNOWN), never given another value.
-// When no values of the constants meet @p cond, the error has code unsat:
-// a refutation. A solver that gives up passes its own error on, and a
-// state the steps above rule out is an internal error; neither is unsat.
+//   A value the solver gives is taken only when @p cond leaves that one
+//   value, which is then the nearest; where the search does not decide and the
+//   value is not forced, the choice is refused.
+// One that @p cond does not read takes the type's zero ({0} of a dense
+// order). No form a session prints or orders decides a value. Where
+// Tau cannot decide whether a value meets @p cond, the choice is refused
+// (UNKNOWN), never another value given.
+// When no values meet @p cond, the error has code unsat: a refutation. A
+// solver that gives up passes its own error on, and a state the steps above
+// rule out is an internal error; neither is unsat.
 template <NodeType node>
-result<std::vector<std::pair<htref, htref>>> choose_constant_values(
-	tref cond, const trefs& constants)
+result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
+	const trefs& order, const std::string& what)
 {
 	using tau = tree<node>;
-	result<std::vector<std::pair<htref, htref>>> r;
+	result<subtree_map<node, tref>> r;
 	auto present = [](tref fm, tref c) {
 		return fm && tau::get(fm).find_top([&](tref n) {
 			return tau::subtree_equals(n, c); }) != nullptr;
@@ -2411,24 +2483,6 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				"not shown)";
 		return name_of(c);
 	};
-	trefs order;
-	auto add = [&](tref c) {
-		if (std::ranges::none_of(order, [&](tref o) {
-			return tau::subtree_equals(o, c); })) order.push_back(c);
-	};
-	for (tref c : constants) add(c);
-	for (tref c : constants_of<node>(cond)) add(c);
-	// the constants in the order they first appear in the text, a constant
-	// the text does not show after them, by its name
-	const std::vector<std::string> text_order =
-		constants_in_text_order<node>(constant_choice_texts<node>);
-	auto rank = [&](tref c) {
-		const std::string n = name_of(c);
-		auto it = std::ranges::find(text_order, n);
-		return std::pair{ (size_t)(it - text_order.begin()), n };
-	};
-	std::ranges::stable_sort(order, [&](tref x, tref y) {
-		return rank(x) < rank(y); });
 	auto as_bf = [](tref n) {
 		return tau::get(n).is(tau::bf) ? n : tau::get(tau::bf, n);
 	};
@@ -2443,14 +2497,17 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	// Whether @p fm is satisfiable; nullopt when Tau cannot decide it. A
 	// quantifier the normalizer leaves standing (the condition of the data
 	// game's regions that hold the constants rigid) is decided, closed over
-	// the constants, by the owner of its type, as that game decided it.
+	// the constants and variables, by the owner of its type, as that game
+	// decided it.
 	auto sat = [&](tref fm) -> std::optional<bool> {
 		auto s = is_non_temp_nso_satisfiable<node>(fm);
 		if (s.has_value()) return s.value();
 		closed_asked = true;
 		closed_why.append(std::move(s).report());
-		return decide_closed_formula<node>(
-			close_over_constants<node>(fm, true), closed_why);
+		tref closed = close_over_constants<node>(fm, true);
+		if (closed) for (tref v : trefs(get_free_vars<node>(closed)))
+			closed = tau::build_wff_ex(v, closed);
+		return decide_closed_formula<node>(closed, closed_why);
 	};
 	// the questions the closed decision decided, after the normalizer
 	// failed on them: rejected candidates of a decision
@@ -2468,22 +2525,12 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	};
 	auto refused = [&](tref c, const std::string& why) {
 		r.append(std::move(closed_why));
-		return r.with_error(code::solver_error,
-			"UNKNOWN: " + why + "; the run is refused",
+		return r.with_error(code::solver_error, "UNKNOWN: " + why,
 			{{label::value, shown_name(c)}});
 	};
 	auto undecided = [&](tref c) {
-		return refused(c, "whether a value of an uninterpreted constant "
-			"meets the condition it is chosen from could not be decided");
-	};
-	// a bitvector type, by its name (`:bv[n]`, the colon is optional), or
-	// one that reads its bits as signed numbers (`:int[n]`)
-	auto is_bitvector = [](size_t tid) {
-		auto n = get_ba_type_name<node>(tid);
-		if (!n.has_value()) return false;
-		std::string_view v = n.value();
-		if (v.starts_with(":")) v.remove_prefix(1);
-		return v.starts_with("bv") || v.starts_with("int[");
+		return refused(c, "whether a value of " + what + " meets the "
+			"condition it is chosen from could not be decided");
 	};
 	// the value of @p c in a model of @p fm that the solver gives;
 	// nullptr, with the solver's report in @p why, when it gives none
@@ -2498,7 +2545,7 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		// A model that leaves c out holds for every value of c, zero
 		// among them; it is asked for only when zero does not meet fm.
 		why.error(code::internal_error, "the solver's model of the "
-			"condition has no value of the uninterpreted constant");
+			"condition has no value of " + what);
 		return nullptr;
 	};
 	subtree_map<node, tref> model;
@@ -2507,15 +2554,14 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		auto some = sat(cur);
 		if (!some) r.append(std::move(closed_why));
 		if (!some) return r.with_error(code::solver_error,
-			"UNKNOWN: whether some values of the uninterpreted constants "
-			"meet the condition they are chosen from could not be "
-			"decided; the run is refused");
+			"UNKNOWN: whether some value of " + what + " meets the "
+			"condition it is chosen from could not be decided");
 		// decided: no values meet it, a refutation
 		if (!*some) {
 			fold_closed();
 			return r.with_error(code::unsat,
-				"no values of the uninterpreted constants meet the "
-				"condition they are chosen from");
+				"no value of " + what + " meets the condition it is "
+				"chosen from");
 		}
 	}
 	// The least value of a constant of a type with no order of its own
@@ -2717,89 +2763,9 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		std::optional<bool> zero_meets = false;
 		if (zero && present(cur, c)) zero_meets = sat(with(cur, c, zero));
 		if (!zero_meets) return undecided(c);
-		if (!present(cur, c)) value = zero;
-		else if (is_bitvector(tid)) {
-			// The least number: c <= lo is unsatisfiable, c <= hi is not.
-			// The numbers are those of the bits read unsigned, in every
-			// type over them: in int[n] the numbers from 0 up come first,
-			// then the negative ones from the least.
-			const auto unsigned_type = pack_type_of_reading<node>(tid, false,
-				static_cast<unsigned short>(pack_modular_width<node>(tid)));
-			auto as_bits = [&](tref x) {
-				return unsigned_type && *unsigned_type != tid
-					? build_bf_cast<node>(x, *unsigned_type) : x;
-			};
-			auto at_most_bound = [&](tref kv) -> std::optional<bool> {
-				if (!kv) return std::nullopt;
-				return sat(tau::build_wff_and(cur,
-					tau::build_bf_lteq(as_bits(c), as_bits(kv))));
-			};
-			auto at_most = [&](size_t k) {
-				return at_most_bound(pack_value_constant<node>(tid, k));
-			};
-			if (*zero_meets) value = zero;
-			else {
-				size_t lo = 0, hi = 1;
-				bool wide = false;
-				for (;;) {
-					auto ok = at_most(hi);
-					if (!ok) return refused(c, "the least value of a "
-						"bitvector constant could not be found");
-					if (*ok) break;
-					lo = hi;
-					if (hi > (SIZE_MAX >> 1)) { wide = true; break; }
-					hi = hi * 2 + 1;
-				}
-				if (!wide) {
-					while (hi - lo > 1) {
-						const size_t mid = lo + (hi - lo) / 2;
-						auto ok = at_most(mid);
-						if (!ok) return refused(c, "the least value of "
-							"a bitvector constant could not be found");
-						(*ok ? hi : lo) = mid;
-					}
-					value = pack_value_constant<node>(tid, hi);
-				} else {
-					// 2^63 or more: bit by bit from the top, each bound
-					// written in hexadecimal (`#x`), at any width. Bit i
-					// of the least value is clear when c <= (the bits
-					// found above i, bit i clear, every bit below set).
-					const size_t w = pack_modular_width<node>(tid);
-					auto bound = [&](const std::vector<bool>& bits)
-						-> tref
-					{
-						std::string hex;
-						for (size_t d = (bits.size() + 3) / 4; d-- > 0; ) {
-							unsigned x = 0;
-							for (size_t j = 0; j < 4; ++j)
-								if (4 * d + j < bits.size()
-									&& bits[4 * d + j]) x |= 1u << j;
-							if (hex.empty() && x == 0 && d > 0) continue;
-							hex += "0123456789abcdef"[x];
-						}
-						auto k = tau::get_ba_constant("#x" + hex,
-							get_ba_type_tree<node>(tid));
-						if (!k.has_value() || !k.value()) return nullptr;
-						return as_bf(k.value());
-					};
-					// a bitvector type has a width
-					if (!w) return r.with_error(code::internal_error,
-						"a bitvector type of an uninterpreted constant "
-						"has no width", {{label::value, shown_name(c)}});
-					std::vector<bool> bits(w, false);
-					for (size_t i = w; i-- > 0; ) {
-						std::vector<bool> b = bits;
-						for (size_t j = 0; j < i; ++j) b[j] = true;
-						auto ok = at_most_bound(bound(b));
-						if (!ok) return refused(c, "the least value of "
-							"a bitvector constant could not be found");
-						if (!*ok) bits[i] = true;
-					}
-					value = bound(bits);
-				}
-			}
-		} else if (pack_type_is_dense_order<node>(tid)) {
-			// the simplest point of the values c can take, the constants
+		if (!present(cur, c) || *zero_meets) value = zero;
+		else if (pack_type_is_dense_order<node>(tid)) {
+			// the simplest point of the values c can take, those
 			// after it still free: the first candidate, simplest first,
 			// with which the condition stays satisfiable. Every cell is
 			// listed: only an endpoint left named or inexact, which type
@@ -2807,15 +2773,14 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			// then), or a dense order without a lister gives no list.
 			auto candidates = pack_dense_order_candidates<node>(tid, cur);
 			if (!candidates) return r.with_error(code::internal_error,
-				"the points a constant of a dense order can take were "
-				"not listed", {{label::value, shown_name(c)}});
+				"the points that " + what + " of a dense order can take "
+				"were not listed", {{label::value, shown_name(c)}});
 			for (tref p : *candidates) {
 				auto ok = sat(with(cur, c, p));
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
-		} else if (*zero_meets) value = zero;
-		else if (pack_type_is_equality_only<node>(tid)) {
+		} else if (pack_type_is_equality_only<node>(tid)) {
 			// the least point with which the condition stays satisfiable,
 			// the constants after it still free: a point no constant of the
 			// condition names does as well as any other such point, and the
@@ -2831,24 +2796,28 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				if (*ok) { value = p; break; }
 			}
 		} else {
-			// no order of the type's own. A value the solver gives is
-			// taken first when cur leaves c no other: then it is the only
-			// value that meets cur, so the least. Otherwise the first
-			// value of the order of the rows of the generators that is a
-			// union of rows and meets cur; when no union meets it, the
-			// first over the rows cut in two by a splitter of each. Any
-			// other value the solver gives is not known to be the least
-			// and is never taken. cur is satisfiable (checked above, and
-			// kept so by each value taken), so a solver that gives no
-			// value of c gave up: its own error is passed on, never as a
-			// refutation (a model without c is an internal error,
-			// solved_value).
+			// A value the solver gives is taken when cur leaves c no
+			// other. Otherwise it is the nearest number, or, of a type with
+			// no order of its own, the first value of the order of the rows
+			// of the generators that is a union of rows and meets cur; when
+			// no union meets it, the first over the rows cut in two by a
+			// splitter of each. Any other value the solver gives is never
+			// taken. cur is satisfiable (checked above, and kept so by each
+			// value taken), so a solver that gives no value of c gave up:
+			// its own error is passed on, never as a refutation (a model
+			// without c is an internal error, solved_value).
 			report why;
 			tref v = solved_value(cur, c, why);
 			std::optional<bool> other = true;
 			if (v) other = sat(tau::build_wff_and(cur,
 				tau::build_bf_neq(c, v)));
 			if (v && other && !*other) value = v;
+			else if (pack_type_has_arith_ops<node>(tid)
+				&& pack_modular_width<node>(tid))
+			{
+				value = nearest_number<node>(cur, c, sat);
+				if (!value) return undecided(c);
+			}
 			else if (const trefs gs = generators(tid);
 				std::optional<tref> least = least_union(c, tid, gs))
 			{
@@ -2871,9 +2840,9 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				if (!value) {
 					r.append(std::move(why));
 					return r.with_error(code::internal_error, "no "
-						"value of the order of an uninterpreted "
-						"constant's values meets the condition it is "
-						"chosen from, which some value meets",
+						"value in the order of the values of " + what
+						+ " meets the condition it is chosen from, which "
+						"some value meets",
 						{{label::value, shown_name(c)}});
 				}
 			} else {
@@ -2884,80 +2853,53 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				const code failed = last_error_code(why)
 					.value_or(code::solver_error);
 				r.append(std::move(why));
-				return r.with_error(failed, "Tau's solver gives no "
-					"value of an uninterpreted constant for the "
-					"condition it is chosen from, which some value "
-					"meets, and the least value of the constant "
-					"could not be decided", {{label::value,
-					name_of(c)}});
+				return r.with_error(failed, "Tau's solver gives no value "
+					"of " + what + " for the condition it is chosen from, "
+					"which some value meets, and the first such value "
+					"could not be decided",
+					{{label::value, shown_name(c)}});
 			}
 		}
-		std::optional<bool> meets = false;
-		if (value) meets = sat(with(cur, c, value));
+		// Every branch above takes a value that keeps cur satisfiable: one
+		// that does not, or none, is a state the steps above rule out.
+		const std::optional<bool> meets = !value ? false
+			: value == zero ? true : sat(with(cur, c, value));
 		if (!meets) return undecided(c);
-		// cur is satisfiable (checked above, and kept so by each value
-		// taken), and every branch above takes a value with which it
-		// stays so: a value that does not meet cur, or none (no cell of
-		// a dense order keeps it satisfiable), is a state the steps
-		// above rule out.
 		if (!*meets) return r.with_error(code::internal_error,
-			"the value chosen for an uninterpreted constant does not "
-			"meet the condition it is chosen from, which some value "
-			"meets", {{label::value, shown_name(c)}});
+			"the value chosen for " + what + " does not meet the condition it "
+			"is chosen from, which some value meets",
+			{{label::value, shown_name(c)}});
 		model.emplace(c, value);
 		cur = with(cur, c, value);
 	}
-	std::vector<std::pair<htref, htref>> chosen;
-	for (tref c : order) {
-		if (!model.contains(c)) model.emplace(c,
-			typed_default_constant<node>(tau::get(c).get_ba_type()));
-		chosen.emplace_back(tau::geth(c), tau::geth(model.at(c)));
-	}
-	// the values together meet the condition
-	if (cond && !tau::get(cond).equals_T()) {
-		// the normalizer's truth, or the closed decision of the type of
-		// the quantifiers it leaves standing
-		report why;
-		auto holds = decide_closed_formula<node>(
-			rewriter::replace<node>(cond, model), why);
-		// Each value kept the condition satisfiable, so it holds with all
-		// of them: F breaks that, and a closed condition left undecided
-		// means the deciders gave up.
-		if (holds == std::optional<bool>{ false }) {
-			r.append(std::move(closed_why));
-			r.append(std::move(why));
-			return r.with_error(code::internal_error,
-				"the values chosen for the uninterpreted constants do not "
-				"meet the condition they were chosen from");
-		}
-		// Each value was taken where sat decided the condition with it,
-		// and the condition here is that one with every constant ground:
-		// the normalizer's ground decision, or the same closed decider,
-		// answers it. Only a time limit the user set stops it, which the
-		// unit of work answers with; anything else breaks that invariant.
-		if (!holds) {
-			// a failure of the decision keeps its own code; only a
-			// give-up with no error of its own breaks the invariant
-			const auto root = last_error_code(why);
-			r.append(std::move(closed_why));
-			r.append(std::move(why));
-			if (!time_budget_exhausted().empty())
-				return r.with_error(code::solver_error, "the check that "
-					"the values chosen for the uninterpreted constants "
-					"meet the condition they were chosen from stopped at "
-					"the time limit");
-			if (root) return r.with_error(*root, "the check that the "
-				"values chosen for the uninterpreted constants meet the "
-				"condition they were chosen from failed");
-			return r.with_error(code::internal_error, "the condition "
-				"the uninterpreted constants were chosen from, with every "
-				"chosen value in place, has no truth value, though each "
-				"value kept it satisfiable");
-		}
-		if (why.has_error()) closed_asked = true;
-		closed_why.append(std::move(why));
-	}
+	for (tref c : order) if (!model.contains(c)) model.emplace(c,
+		typed_default_constant<node>(tau::get(c).get_ba_type()));
 	fold_closed();
+	return r.with_value(std::move(model));
+}
+
+// The values a run takes for its uninterpreted constants @p constants, and for
+// those @p cond reads, in the order of their names (values_nearest_to_0): at
+// setup from the condition the game is won for, and for a part of a revision
+// from its constraints.
+template <NodeType node>
+result<std::vector<std::pair<htref, htref>>> choose_constant_values(
+	tref cond, const trefs& constants)
+{
+	using tau = tree<node>;
+	result<std::vector<std::pair<htref, htref>>> r;
+	trefs order;
+	for (const trefs& cs : { constants, constants_of<node>(cond) })
+		for (tref c : cs) if (std::ranges::none_of(order, [&](tref o) {
+			return tau::subtree_equals(o, c); })) order.push_back(c);
+	std::ranges::stable_sort(order, {}, [](tref c) {
+		return tau::get(tau::get(c).find_top(is_uconst<node>))
+			.get_string(); });
+	TAU_TRY(auto model, values_nearest_to_0<node>(cond, order,
+		"an uninterpreted constant"));
+	std::vector<std::pair<htref, htref>> chosen;
+	for (tref c : order)
+		chosen.emplace_back(tau::geth(c), tau::geth(model.at(c)));
 	return r.with_value(std::move(chosen));
 }
 
@@ -5573,238 +5515,71 @@ result<tref> computed_step_value(tref value) {
 	return r.with_value(value);
 }
 
-// The solution of a conjunction of equalities and disequalities
-// between one variable and values, over atomless types for the
-// disequalities, solved variable by variable in the order they first
-// appear; nullopt when `fm` has another shape. The general solver
-// can take long to find a value distinct from a few given ones.
-// `found` keeps the values chosen at earlier steps, the latest last,
-// and `ledger` keeps the fresh values of successive steps from
-// growing.
+// The outputs of step @p t that @p fm, a formula over them, asks for; nullopt
+// when it has no solution. Each is the value nearest to 0 that leaves an
+// answer, chosen in the order of the names (values_nearest_to_0). Without a
+// choice are an output that an equation gives its value, and the update
+// stream `u`, which takes the greatest (solution_with_max_update). The values
+// a strategy starts from before step 0 are chosen alike, step by step.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_equality_cube(tref fm,
-	std::vector<htref>& found, fresh_element_ledger& ledger)
-{
+result<std::optional<solution<node>>> nearest_step_outputs(tref fm, int_t t) {
 	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
-	trefs atoms;
-	std::function<bool(tref)> flatten = [&](tref n) {
-		const auto& x = tau::get(n);
-		if (x.equals_T()) return true;
-		if (!x.has_child()) return false;
-		const auto nt = x[0].value.nt;
-		if (nt == tau::wff_and) {
-			for (size_t i = 0; i < x[0].children_size(); ++i)
-				if (!flatten(x[0].child(i))) return false;
-			return true;
-		}
-		if (nt != tau::bf_eq && nt != tau::bf_neq) return false;
-		atoms.push_back(n);
-		return true;
+	auto none = [&](report why) {
+		append_rejected_candidate(r, "the step has no solution",
+			TAU_TO_STR(fm), std::move(why));
+		return r.with_value(std::nullopt);
 	};
-	if (!flatten(fm)) return r.with_value(std::nullopt);
-	trefs vars;
-	for (tref a : atoms)
-		for (tref v : get_free_vars<node>(a))
-			if (std::none_of(vars.begin(), vars.end(), [&](tref w) {
-				return tau::subtree_equals(v, w); }))
-					vars.push_back(v);
-	solution<node> sol;
-	for (tref var : vars) {
-		const size_t tid = find_ba_type<node>(var);
-		tref value = nullptr;
-		inequality_system<node> sys;
-		for (tref a : atoms) {
-			tref g = rewriter::replace<node>(a, sol);
-			trefs fv = get_free_vars<node>(g);
-			if (fv.size() != 1 || !tau::subtree_equals(fv[0], var))
-				continue;
-			const auto& x = tau::get(g);
-			if (x[0].value.nt == tau::bf_eq) {
-				tref other = tau::subtree_equals(
-					tau::trim(x[0].first()), var)
-					? x[0].second() : x[0].first();
-				if (!tau::subtree_equals(tau::trim(
-					x[0].first()), var) && !tau::subtree_equals(
-					tau::trim(x[0].second()), var))
-						return r.with_value(std::nullopt);
-				TAU_TRY(value, computed_step_value<node>(other));
-				if (!is_step_value<node>(value))
-					return r.with_value(std::nullopt);
-			} else sys.insert(g);
-		}
-		// A variable of an ordered type that is no Boolean algebra
-		// takes a point of the order, which the owner's solver picks.
-		const bool point = pack_type_is_non_aba_omcat<node>(tid);
-		if (!value && !sys.empty() && point) {
-			solver_options opts;
-			opts.type_id = tid;
-			TAU_TRY(auto got, omcat_solve_verified<node>(sys, opts));
-			if (!got) return r.with_value(std::nullopt);
-			for (const auto& [k, kv] : *got)
-				if (tau::subtree_equals(tau::get(k).child_is(
-					tau::variable) ? tau::get(k).first() : k, var))
-						value = kv;
-			if (!value) return r.with_value(std::nullopt);
-		}
-		// first a value found at an earlier step, the type's splitter
-		// of 1 and its complement, or the complement of an excluded
-		// value, which a Boolean algebra always has
-		if (!value && !sys.empty()) {
-			tref all = tau::_T();
-			trefs candidates;
-			for (auto it = found.rbegin(); it != found.rend(); ++it)
-				if (tau::get((*it)->get()).get_ba_type() == tid)
-					candidates.push_back((*it)->get());
-			if (tref split = node::ba::splitter_one(
-				get_ba_type_tree<node>(tid)))
-			{
-				candidates.push_back(split);
-				TAU_TRY(tref neg_split, normalize_ba<node>(
-					tau::build_bf_neg(split)));
-				candidates.push_back(neg_split);
-			}
-			for (tref g : sys) {
-				all = tau::build_wff_and(all, g);
-				// a side of a widened atom is of the width the atom
-				// runs at, and its complement no value of the type
-				for (tref side : { tau::get(g)[0].first(),
-					tau::get(g)[0].second() })
-					if (const size_t st = tau::get(side).get_ba_type();
-						get_free_vars<node>(side).empty()
-						&& (st == 0 || st == tid))
-					{
-						TAU_TRY(tref neg_side, normalize_ba<node>(
-							tau::build_bf_neg(side)));
-						candidates.push_back(neg_side);
-					}
-			}
-			for (tref c : candidates) {
-				auto n = normalize_non_temp<node>(rewriter::replace<node>(
-					all, tau::get(tau::bf, var), c));
-				if (n.has_value()) {
-					bool is_t = n.value()
-						&& tau::get(n.value()).equals_T();
-					r.merge(std::move(n));
-					if (is_t) { value = c; break; }
-				} else {
-					// a candidate that did not normalize is a
-					// rejected candidate
-					report cand_rep = std::move(n).report();
-					cand_rep.demote_errors_to_warnings();
-					r.append(std::move(cand_rep));
-				}
-			}
-		}
-		if (!value && !sys.empty()) {
-			if (!pack_type_is_atomless<node>(tid))
-				return r.with_value(std::nullopt);
-			solver_options opts;
-			opts.type_id = tid;
-			opts.splitter_one = node::ba::splitter_one(
-				get_ba_type_tree<node>(tid));
-			opts.ledger = &ledger;
-			TAU_TRY(auto got, solve_inequality_system_atomless<node>(sys, opts));
-			if (!got) return r.with_value(std::nullopt);
-			for (const auto& [k, kv] : *got) {
-				tref kvar = tau::get(k).child_is(tau::variable)
-					? tau::get(k).first() : k;
-				if (tau::subtree_equals(kvar, var)) value = kv;
-			}
-		}
-		if (!value && point) value = pack_zero_constant<node>(tid);
-		if (!value) value = build_bf_f_type<node>(tid);
-		sol.emplace(tau::get(tau::bf, var), value);
-	}
-	auto n = normalize_non_temp<node>(rewriter::replace<node>(fm, sol));
-	bool is_t = n.has_value() && n.value()
-		&& tau::get(n.value()).equals_T();
-	if (n.has_value()) r.merge(std::move(n));
-	if (!is_t) return r.with_value(std::nullopt);
-	for (const auto& [_, v] : sol) {
-		TAU_TRY_VOID(ledger_commit_witness<node>(ledger, v,
-			tau::get(v).get_ba_type()));
-		if (std::none_of(found.begin(), found.end(), [&](const htref& h) {
-			return tau::subtree_equals(h->get(), v); }))
-				found.push_back(tree<node>::geth(v));
-	}
-	if (found.size() > 8) found.erase(found.begin());
-	return r.with_value(std::move(sol));
-}
-
-// A solution of `fm`, a formula over the outputs of step `t`: first as an
-// equality cube (solve_equality_cube), then path by path with the general
-// solver; nullopt when it has none.
-template <NodeType node>
-result<std::optional<solution<node>>> solve_step_outputs_as_given(tref fm,
-	int_t t, std::vector<htref>& found, fresh_element_ledger& ledger)
-{
-	using tau = tree<node>;
-	result<std::optional<solution<node>>> r;
-	TAU_TRY(auto d, solve_equality_cube<node>(fm, found, ledger));
-	if (d) return r.with_value(std::move(d));
-	TAU_TRY(tref n, normalize_non_temp<node>(fm));
-	if (!n) return r.with_value(std::nullopt);
-	// The paths that gave up rather than having no solution: when no
-	// path solves, the formula has no solution only if there is none.
-	// The paths are not ranked: every solution of any of them is a valid
-	// move, and each one's maximal update is as good as another's
-	// (solution_with_max_update), so a path that gave up does not stop the
-	// search for one that solves.
-	std::vector<std::pair<tref, report>> gave_up;
-	for (tref path : expression_paths<node>(n)) {
-		auto p = normalize_non_temp<node>(path);
-		if (!p.has_value()) {
-			gave_up.emplace_back(path, std::move(p).report());
-			continue;
-		}
-		if (!p.value() || tau::get(p.value()).equals_F()) continue;
-		tref path_fm = p.value();
-		r.merge(std::move(p));
-		auto sol = solution_with_max_update<node>(path_fm,
+	solution<node> out;
+	TAU_TRY(fm, propagate_step_definitions<node>(fm, out));
+	const tref u = build_out_var_at_n<node>("u", t, tau_type_id<node>());
+	if (tau::get(fm).find_top([&](tref n) {
+		return tau::subtree_equals(n, u); }))
+	{
+		auto greatest = solution_with_max_update<node>(fm,
 			std::max<int_t>(t, 0));
-		if (sol.has_value()) {
-			auto out = std::move(sol.value());
-			r.merge(std::move(sol));
-			for (auto& [candidate, rep] : gave_up)
-				append_rejected_candidate(r, "the path could not be "
-					"decided", TAU_TO_STR(candidate), std::move(rep));
-			return r.with_value(std::move(out));
+		if (!greatest.has_value() && report_refutes(greatest.report()))
+			return none(std::move(greatest).report());
+		TAU_TRY(auto found, std::move(greatest));
+		if (auto it = found.find(u); it != found.end()) {
+			out.emplace(u, it->second);
+			fm = rewriter::replace<node>(fm,
+				subtree_map<node, tref>{ { u, it->second } });
 		}
-		if (!report_refutes(sol.report())) {
-			gave_up.emplace_back(path, std::move(sol).report());
-			continue;
-		}
-		// a path with no solution stays a value: a rejected candidate
-		append_rejected_candidate(r, "the path has no solution",
-			TAU_TO_STR(path), std::move(sol).report());
 	}
-	if (gave_up.empty()) return r.with_value(std::nullopt);
-	for (auto& [candidate, rep] : gave_up)
-		append_rejected_candidate(r, "the path could not be decided",
-			TAU_TO_STR(candidate), std::move(rep), false);
-	demote_errors_with_code(r.report(), code::unsat);
-	const code failed = last_error_code(r.report())
-		.value_or(code::solver_error);
-	return r.with_error(failed, "whether the step formula has a solution "
-		"could not be decided");
+	trefs open;
+	for (tref v : get_free_vars<node>(fm)) open.push_back(tau::get(tau::bf, v));
+	std::ranges::stable_sort(open, {}, [](tref x) {
+		const tref v = tau::trim(x);
+		return std::pair{ is_io_var<node>(v) ? get_io_time_point<node>(v) : 0,
+			get_var_name<node>(v) };
+	});
+	auto chosen = values_nearest_to_0<node>(fm, open, "an output");
+	if (!chosen.has_value() && report_refutes(chosen.report()))
+		return none(std::move(chosen).report());
+	TAU_TRY(auto values, std::move(chosen));
+	for (const auto& [x, v] : values) out.emplace(x, v);
+	return r.with_value(std::move(out));
 }
 
-// solve_step_outputs_as_given, keeping the `output-prefer` preferences it can;
-// `memory` and `offset` are those of output_preference_atoms.
+// nearest_step_outputs with the values `output-prefer` asks for first, each
+// kept where it leaves an answer beside those before it; `memory` and `offset`
+// are those of output_preference_atoms.
 template <NodeType node>
 result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
-	std::vector<htref>& found, fresh_element_ledger& ledger,
 	const assignment<node>& memory, int_t offset)
 {
+	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
-	auto as_given = [&](tref f) {
-		return solve_step_outputs_as_given<node>(f, t, found, ledger);
-	};
-	TAU_TRY(trefs atoms, output_preference_atoms<node>(fm, t, memory,
+	TAU_TRY(const trefs wishes, output_preference_atoms<node>(fm, t, memory,
 		offset));
-	TAU_TRY(auto sol, solve_preferring<node>(fm, atoms, as_given));
-	return r.with_value(std::move(sol));
+	for (tref wish : wishes) {
+		const tref with = tau::build_wff_and(fm, wish);
+		TAU_TRY(const bool left, is_non_temp_nso_satisfiable<node>(with));
+		if (left) fm = with;
+	}
+	TAU_TRY(auto out, nearest_step_outputs<node>(fm, t));
+	return r.with_value(std::move(out));
 }
 
 /// Whether nothing a revised specification asks reads the stream of a name at
@@ -5812,9 +5587,9 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
 using unread_step = std::function<bool(const std::string&, int_t)>;
 
 /**
- * @brief Plays a strategy of the data game: each step's outputs are the
- * ones the strategy chooses for the history in memory and the step's
- * inputs, found by the general solver.
+ * @brief Plays a strategy of the data game: each step's outputs are among
+ * the ones the strategy leaves for the history in memory and the step's
+ * inputs, the nearest to 0 (nearest_step_outputs).
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -5880,9 +5655,9 @@ struct data_game_step_provider : step_provider<node> {
 		// the strategy keeps the preferences among its moves; a Mealy view
 		// leaves them to the solver
 		auto solve = [&](tref fm, int_t t) {
-			return strategy->view ? solve_step_outputs<node>(fm, t, found,
-				ledger, memory, offset)
-				: solve_step_outputs_as_given<node>(fm, t, found, ledger);
+			return strategy->view
+				? solve_step_outputs<node>(fm, t, memory, offset)
+				: nearest_step_outputs<node>(fm, t);
 		};
 		const int_t t = (int_t)time_point - offset;
 		std::vector<std::pair<std::string, size_t>> outs;
@@ -5967,11 +5742,6 @@ struct data_game_step_provider : step_provider<node> {
 		return prior_values_of({ this }, next, memory, time_point, unread);
 	}
 
-	// values chosen at earlier steps, the latest last
-	std::vector<htref> found;
-	// keeps the fresh values of successive steps from growing
-	fresh_element_ledger ledger;
-
 	std::optional<trefs> read_set(const trefs& vars) const override {
 		const auto names = strategy->reads(at);
 		trefs read;
@@ -5983,12 +5753,7 @@ struct data_game_step_provider : step_provider<node> {
 		return strategy->state(at);
 	}
 	std::function<void()> place() override {
-		return [this, was = at, kept = found,
-			reach = ledger.reach()]() mutable {
-				at = std::move(was);
-				found = std::move(kept);
-				ledger.forget_since(std::move(reach));
-			};
+		return [this, was = at]() mutable { at = std::move(was); };
 	}
 	int_t lookback() const override { return (int_t)strategy->depth; }
 	// the raw atom trefs of the strategy's Mealy view, which nothing else
@@ -6054,8 +5819,6 @@ struct data_game_step_provider : step_provider<node> {
 			reset_report = std::move(full).report();
 		}
 		offset = 0;
-		found.clear();
-		ledger = fresh_element_ledger{};
 		if (!unsolved_after_reset) at = strategy->opening();
 		return encoding;
 	}
@@ -21787,11 +21550,10 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		return solve<node>(bare, options);
 	};
 	// The paths of spec are not ranked among themselves: each one's own
-	// maximal update is as good as another's (solve_step_outputs_as_given
-	// reads paths alike). A path whose maximal update could not be decided
-	// does not stop the search for another path's. The fallback below
-	// gives an update that need not be maximal, so it runs only when no
-	// path gave up.
+	// maximal update is as good as another's. A path whose maximal update
+	// could not be decided does not stop the search for another path's. The
+	// fallback below gives an update that need not be maximal, so it runs only
+	// when no path gave up.
 	std::vector<std::pair<tref, report>> gave_up;
 	for (tref path : expression_paths<node>(spec)) {
 		// Find update stream in clause
