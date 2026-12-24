@@ -2294,17 +2294,12 @@ result<bool> goes_on_alone(tref p, tref q) {
 // outermost temporal part. The game over the traces (are_equal_at_every_step) decides
 // what these leave.
 //
-// The free variables named in @p arguments stand for arguments of calls that can read
-// the step they then stand at: `F (o1[0] = y)` is `o1[0] = y` for each value y, and not
-// for `o2[t]`. So each is read as a stream.
-//
 // An error says that the two were not decided; @p as_values then receives what
 // are_nso_equivalent says of them, where time is read. @p games is how many games the
 // search may still ask for: each question asked of are_equal_at_every_step counts as
 // one, and a game that ends without an answer as many.
 template <NodeType node>
-result<bool> are_rounds_equal(tref v, tref w,
-	const std::set<std::string>& arguments, size_t& games,
+result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 	std::optional<bool>& as_values)
 {
 	static constexpr size_t undecided_game = 8;
@@ -2324,9 +2319,7 @@ result<bool> are_rounds_equal(tref v, tref w,
 	// what can have another value at another step
 	auto moves = [&](tref n) {
 		return no_value(n)
-			|| (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n))
-			|| (is_child<node>(n, tau::var_name)
-				&& arguments.contains(get_var_name<node>(n)));
+			|| (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n));
 	};
 	// an operator over what stands still says what its operand says
 	auto is_time = [&](tref n) {
@@ -2351,32 +2344,6 @@ result<bool> are_rounds_equal(tref v, tref w,
 			name += "_";
 		return name;
 	};
-	const tref written_v = v, written_w = w;
-	if (!arguments.empty()) {
-		const std::string name = unused("o__argument_", v, w);
-		subtree_map<node, tref> streams;
-		for (tref fm : { v, w })
-			for (tref x : trefs(get_free_vars<node>(fm))) {
-				if (!is_child<node>(x, tau::var_name)) continue;
-				const std::string arg = get_var_name<node>(x);
-				if (!arguments.contains(arg)) continue;
-				streams.emplace(x, tau::trim(build_out_var_at_t<node>(
-					build_var_name<node>(name + arg),
-					tau::get(x).get_ba_type())));
-			}
-		// replaced as a tree, a variable would be replaced where a
-		// quantifier binds it too
-		for (tref fm : { v, w }) if (tau::get(fm).find_top(
-			[&streams](tref n) {
-				return is_logical_or_functional_quant<node>(n)
-					&& std::ranges::any_of(tau::get(n).get_children(),
-						[&streams](tref c) {
-							return streams.contains(c); });
-			})) return undecided("a variable of a round of a recurrence is "
-				"free and bound");
-		v = rewriter::replace<node>(v, streams);
-		w = rewriter::replace<node>(w, streams);
-	}
 	auto reads_of = [](tref fm) {
 		return tau::get(fm).select_top(is_child<node, tau::io_var>);
 	};
@@ -2516,7 +2483,6 @@ result<bool> are_rounds_equal(tref v, tref w,
 		"equivalence", compare) : compare(v, w);
 	if (same.has_value()) return same;
 	r.merge(std::move(same));
-	v = written_v, w = written_w;
 	if (auto values = are_nso_equivalent<node>(v, w); values.has_value())
 		as_values = values.value();
 	return undecided("two rounds of a recurrence are neither told apart nor "
@@ -4705,22 +4671,38 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		|| std::ranges::any_of(nso_rr.rec_relations,
 			[&](const rewriter::rule& rule) {
 				return hands_in_a_step(rule.second->get(), false); });
-	// The names of the variables put in for the arguments of a template, where one
-	// can read the step it stands at: the values of the template are read at any
-	// arguments.
-	std::set<std::string> arguments;
-	// @p call with each argument replaced by a fresh variable of its type
-	auto with_fresh_args = [&arguments, arguments_move](tref call) {
+	// The name of the streams put in for arguments that can move: no name of the call or
+	// of a rule begins with it.
+	std::string moving_argument = "o__argument_";
+	if (arguments_move) {
+		auto taken = [&moving_argument](tref fm) {
+			return tau::get(fm).find_top([&moving_argument](tref n) {
+				return is<node, tau::var_name>(n) && tau::get(n).get_string()
+					.starts_with(moving_argument); }) != nullptr;
+		};
+		while (taken(form) || std::ranges::any_of(nso_rr.rec_relations,
+			[&taken](const rewriter::rule& rule) {
+				return taken(rule.first->get())
+					|| taken(rule.second->get()); }))
+						moving_argument += "_";
+	}
+	size_t moving_arguments = 0; // how many there are
+	// @p call with each argument replaced by a fresh one of its type: a variable, or
+	// where an argument can read the step it stands at, a stream. `G (x = 0) ||
+	// G (x != 0)` holds for each value x and not for each stream, and a step is
+	// normalized before it is compared, so a variable would be too late a stream.
+	auto with_fresh_args = [&](tref call) {
 		tref args = tt(tau::get(call)[0][0].get()) | tau::ref_args
 			| tt::ref;
 		if (!args) return call;
 		trefs fresh;
 		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
 			const size_t type = tau::get(args)[k].get_ba_type();
-			tref x = tau::build_bf_variable(type);
-			if (arguments_move)
-				arguments.insert(get_var_name<node>(tau::trim(x)));
-			fresh.push_back(tau::get_typed(tau::ref_arg, x, type));
+			fresh.push_back(tau::get_typed(tau::ref_arg, arguments_move
+				? build_out_var_at_t<node>(build_var_name<node>(
+					moving_argument
+						+ std::to_string(moving_arguments++)), type)
+				: tau::build_bf_variable(type), type));
 		}
 		subtree_map<node, tref> changes{
 			{ args, tau::get(tau::ref_args, fresh) }};
@@ -5569,7 +5551,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		for (size_t c = reps[q].size(); c-- > 0; ) {
 			std::optional<bool> as_values;
 			auto same = kinds[q] == tau::wff
-				? are_rounds_equal<node>(v, reps[q][c], arguments,
+				? are_rounds_equal<node>(v, reps[q][c],
 					games_left, as_values)
 				: are_bf_equal<node>(v, reps[q][c]);
 			if (same.has_value()) {

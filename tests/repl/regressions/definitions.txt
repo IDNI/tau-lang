@@ -1000,3 +1000,30 @@ fixed_index_against_a_variable_less_one_at_2
 	right F
 	> g[0,0](x:sbf) := T. g[1,0](x:sbf) := F. g[1,n](x:sbf) := g[n-1,0](x)
 	> normalize g[1,2](0)
+
+# Step 1 is false on a stream that is 0 and then 1, and true for each value of a variable. The
+# steps repeat T, that, T and are a loop, whose value is F.
+fixed_point_at_an_argument_that_moves
+	right F
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := g[n](o1[t]:sbf)
+	> valid p()
+
+fixed_point_at_an_argument_that_moves_beside_the_eventual
+	right F
+	> g[0](x:sbf) := G (x = 0)
+	> g[1](x:sbf) := F (x = 0)
+	> g[2](x:sbf) := G (x = 0)
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := g[n](o1[t]:sbf)
+	> sat p()
+
+fixed_point_at_an_argument_that_moves_that_settles
+	right T
+	> g[0](x:sbf) := G (x = 0)
+	> g[n](x:sbf) := g[n-1](x) || F (x != 0)
+	> p[n]() := g[n](o1[t]:sbf)
+	> valid p()
