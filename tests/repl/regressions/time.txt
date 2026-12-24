@@ -768,3 +768,28 @@ equal_at_a_missing_step_below_once_in_a_value
 	flags --ltl-semantics finite
 	right T
 	> valid { O (i1[1]:bv[1] = 0) }:tau = 0
+
+# On a trace of one step o2[t+1] is missing. A plain read decides before a starred one, so
+# the two are unequal there, and the system ends the trace.
+plain_read_ahead_beside_a_starred_one_back_below_historically
+	flags --ltl-semantics finite
+	right T
+	> sat G (historically (i1[t-1*]:bv[1] != o2[t+1]:bv[1]))
+
+plain_read_ahead_beside_a_starred_one_back_below_once
+	flags --ltl-semantics finite
+	right F
+	> sat (G [t = 0]) && (G (once (i1[t-1*]:bv[1] = o2[t+1]:bv[1])))
+
+# The other way round the read back is the plain one, and unequal at step 0 is true.
+starred_read_ahead_beside_a_plain_one_back_below_historically
+	flags --ltl-semantics finite
+	right T
+	> sat (G [t = 0]) && (G (historically (i1[t-1]:bv[1] != o2[t+1*]:bv[1])))
+
+# An order that is false at a missing step, below a past operator after a normal form.
+order_at_a_missing_step_below_once_after_a_normal_form
+	flags --ltl-semantics finite
+	right F
+	> n G (once (historically (i1[1]:bv[1] < 1)))
+	> sat %

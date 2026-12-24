@@ -5099,7 +5099,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			};
 			if (const int_t k = lookback_of_trace<node>(v); k > 0)
 				reach(bs, bw, k);
-			else if (!g.past_end) continue;
 			else if (off.is(tau::fwd_shift))
 				reach(ds, dw, get_payload_int<node>(off[1]));
 			else if (off.is_integer() && off.get_integer() > 0)
@@ -5116,6 +5115,14 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		open(bs, bw, known.from);
 		open(ds, dw, known.ahead);
 		open(ks, kw, known.fixed);
+		// Asked for the reads before step 0 alone. A plain read decides before
+		// a starred one, whichever way out of the trace each reads: where a
+		// starred one looks back beside a plain one past the end that has no
+		// guard yet, both wait for the pass that guards both.
+		if (!g.past_end) {
+			if (bw > 0 && (ds > 0 || ks > 0)) return c;
+			ds = dw = ks = kw = 0;
+		}
 		const bool outside = ds > 0 || dw > 0 || ks > 0 || kw > 0;
 		auto unmarked = [&](tref x) {
 			return g.past_end ? strip_weak_marks<node>(x)
