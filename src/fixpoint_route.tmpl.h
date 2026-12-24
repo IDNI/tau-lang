@@ -1019,8 +1019,11 @@ public:
 	// answer does not stand before the game
 	static constexpr std::chrono::seconds time_for_dominated_number{ 10 };
 
-	/// @p fm, read over infinite traces, without the quantifiers over time
-	/// whose number one value stands for.
+	/// @p fm without the quantifiers over time whose number one value stands for.
+	/// Over finite traces its comparisons have their guards in the text
+	/// (guard_reads_outside_trace). A guard is a comparison of the hidden stream or
+	/// a time constraint like another, and the question asks A(n) -> A(m) for all its
+	/// values, so what a comparison of a missing step is makes no difference.
 	template <typename R>
 	static tref eliminated(tref fm, R& r) {
 		fm = commute_quantifiers_over_time<node>(fm);
@@ -1082,11 +1085,9 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 		why = reason;
 		return std::move(r).with_value({ nullptr, 0, finite, 0 });
 	};
-	// over a finite trace a comparison of a missing step is no comparison of
-	// its values
 	// A clause asked with a warm-up keeps its quantifier: the `always` below it
 	// starts by its own reads, and as a statement of its own would start later.
-	if (!finite && warm_up == 0)
+	if (warm_up == 0)
 		fm = dominated_number<node>::eliminated(fm, r);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
@@ -2627,6 +2628,13 @@ bool fixpoint_route_plays(tref fm) {
 		flatten_always_conjuncts<node>(fm)), true);
 	const ltl_part_scope parts(games.size() > 1);
 	return fr::every_game_made<node>(games, true);
+}
+
+/** @internal @copydoc without_dominated_numbers @endinternal */
+template <NodeType node>
+tref without_dominated_numbers(tref fm) {
+	report asked;
+	return fixpoint_route_detail::dominated_number<node>::eliminated(fm, asked);
 }
 
 /** @internal @copydoc fixpoint_route_verdict_within @endinternal */

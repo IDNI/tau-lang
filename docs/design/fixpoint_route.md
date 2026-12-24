@@ -363,7 +363,8 @@ does, whatever the streams are, `ex n S(n)` is `S(m)`, and each part of it is as
 an `ex n` of its own at its step: `ex n always (o1[t] <= n && o1[t] >= i1[t])` is `always
 ex n (o1[t] <= n && o1[t] >= i1[t])`. Whether there is such an m is one question without
 time. It is asked for every type and width, with inputs too, and what it gives is the
-formula of a program as well. Its limit of ten seconds is only there for a question the
+formula of a program as well. Over finite traces the guards of the reads stand in the text
+(`guard_reads_outside_trace`), and the question asks for every value of them. Its limit of ten seconds is only there for a question the
 algebra cannot answer: then the values are written out as before.
 
 **Where no `always` carries a value on there is no game** (`closed_question`). Without an

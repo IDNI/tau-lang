@@ -419,6 +419,15 @@ template <NodeType node>
 bool fixpoint_route_plays(tref fm);
 
 /**
+ * @brief @p fm without each quantifier over time whose value one value can
+ * stand for, whatever the streams are: `ex n always o1[t] <= n` is `always ex n
+ * o1[t] <= n`, as the greatest n serves every step. The direct route decides
+ * and plays such a formula itself.
+ */
+template <NodeType node>
+tref without_dominated_numbers(tref fm);
+
+/**
  * @brief The verdict of ltlsynt on @p fm from step 0 over infinite traces,
  * where it is the verdict on the data: the comparisons of @p fm are
  * independent propositions (abstraction_is_exact), so no data game follows.

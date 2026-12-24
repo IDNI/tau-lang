@@ -166,16 +166,39 @@ add_repl_test(undecided_part-with_an_input_no_letter_sat
 # ── still refused: the answer hangs on the part ─────────────────────────────
 foreach(_case IN ITEMS
 	"alone#all x:sbf (sometimes (o1[t]:sbf = x))"
-	"in_the_quantifier#(${_undecided}) && (always o1[t]:sbf = 0) && (always o2[t]:sbf = 1)"
-	"of_the_input#(always (o3[t]:sbf = 0)) && (always (all x:sbf (sometimes i1[t]:sbf = x)))")
+	"under_always#always (all x:sbf (sometimes (o1[t]:sbf = x)))"
+	"a_value_still_to_come#ex x:sbf ((sometimes ([t > 0] && i1[t]:sbf = x)) && (always (o1[t]:sbf = x || i1[t]:sbf != x)))")
 	string(REGEX REPLACE "#.*" "" _name "${_case}")
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	add_repl_test(undecided_part-refused_${_name} "realizable ${_text}"
 		"not decided yet" FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
 endforeach()
-# A quantifier outside every temporal operator is refused when the text is read,
-# before any decision, whatever stands beside it: as it is typed, or in the instance
-# at step 0 that a read back writes out. The answer of each of these is F.
+# ── the value of the quantifier as the first move of a player ───────────────
+# F: the inputs name an x at step 0 that no program meets
+undecided_part_tests(first_move_of_the_inputs "sat;realizable" F
+	"in_the_quantifier#(${_undecided}) && (always o1[t]:sbf = 0) && (always o2[t]:sbf = 1)"
+	"of_the_input#(always (o3[t]:sbf = 0)) && (always (all x:sbf (sometimes i1[t]:sbf = x)))"
+	"alone#all x:sbf (sometimes i1[t]:sbf = x)"
+	"negated#!(ex x:sbf (always i1[t]:sbf != x))")
+# T: a program names the x at step 0
+undecided_part_tests(first_move_of_the_program "sat;realizable" T
+	"beside_an_input#ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)"
+	"negated#!(all x:sbf (sometimes o1[t]:sbf != x | i1[t]:sbf))"
+	"between_two_outputs#ex x:sbf always (o1[t]:sbf <= x && o2[t]:sbf >= x && o2[t]:sbf != 1)")
+# One x serves every step. Under the `always` it may be another one at each: then step 3
+# does not bind step 0.
+set(_between "o1[t]:sbf <= x && x <= o2[t]:sbf")
+set(_apart "o1[0]:sbf = 1 && o2[3]:sbf = 0 && (always ([t = 0] || o1[t]:sbf = 0)) && (always ([t = 3] || o2[t]:sbf = 1))")
+undecided_part_tests(one_value_for_all_steps "sat;realizable" F
+	"between#(ex x:sbf always (${_between})) && ${_apart}"
+	"one_that_serves_all#(ex x:sbf always (o1[t]:sbf | x) = 1) && (ex x:sbf always (o1[t]:sbf & x) != 0) && o1[2]:sbf = 0")
+undecided_part_tests(a_value_for_each_step "sat;realizable" T
+	"between#(always (ex x:sbf (${_between}))) && ${_apart}")
+# The x may hang on an input after step 0, which no program names there.
+undecided_part_tests(a_value_named_later "realizable" T
+	"by_an_input#ex x:sbf (i1[2]:sbf = x && (always ([t >= 3] -> o1[t]:sbf = x)))")
+# A quantifier outside every temporal operator is asked at step 0: as it is typed, or
+# in the instance at step 0 that a read back writes out. The answer of each is F.
 foreach(_case IN ITEMS
 	"same#${_all} && !${_all}"
 	"dual#${_all} && (ex x:sbf (always o1[t]:sbf != x))"
@@ -187,9 +210,8 @@ foreach(_case IN ITEMS
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	foreach(_command IN ITEMS sat realizable)
 		add_repl_test(undecided_part-outside_${_name}_${_command}
-			"${_command} ${_text}"
-			"not decided yet: a quantifier around this temporal operator"
-			FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
+			"${_command} ${_text}" "%1: F[\r\n]"
+			FAIL_REGEX "%1: T|${_refused}" TIMEOUT 60)
 	endforeach()
 endforeach()
 # In a file a constant is read while p is still a call, so the check of the text does

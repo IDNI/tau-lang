@@ -3443,10 +3443,10 @@ tref expand_calls_for_check(tref fm, bool& differ,
 //
 // A data quantifier is scoped by the temporal operators its exchanges move
 // it under (`all x G φ` is `G all x φ`, commute_quantifiers_over_time), so
-// the check reads fm after them. One over time whose variable has finitely
-// many values (bool, bv) is the conjunction or disjunction of its instances
-// (is_finite_quantifier_over_time), each scoped as its scope is: the check
-// reads the scope in its place.
+// the check reads fm after them. One that stays around a temporal operator is
+// asked at step 0, as any statement is, for one value of the whole trace: the
+// parts of its scope need what they need outside it, so the check reads the scope
+// in its place.
 //
 // A definition body keeps its bare conjuncts as written, though they get
 // their scope at each call: the check reads them with that scope written
@@ -3637,16 +3637,13 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 		return r.with_value(false);
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
-	// a command that gives fm back as written decides nothing: there every
-	// quantifier over time is read as its scope (quantified_values_as_written)
-	const bool as_written = keeps_quantifiers_as_written();
-	auto as_its_scope = [as_written](tref n) {
-		return as_written ? is_quantifier_over_time<node>(n)
-			: is_finite_quantifier_over_time<node>(n);
-	};
-	if (tau::get(fm).find_top(as_its_scope)) {
-		auto scope_of = [&as_its_scope](tref n) {
-			return as_its_scope(n) ? tau::get(n)[0].second() : n;
+	// A quantifier over time is asked at step 0 where no operator stands around
+	// it, as every statement is, so its scope is read as a formula there is.
+	// Whether a road decides it is no matter of the text.
+	if (tau::get(fm).find_top(is_quantifier_over_time<node>)) {
+		auto scope_of = [](tref n) {
+			return is_quantifier_over_time<node>(n)
+				? tau::get(n)[0].second() : n;
 		};
 		auto visit = [](tref x) { return while_is_formula<node>(x); };
 		fm = post_order<node>(fm).apply_unique(scope_of, visit);
@@ -3716,10 +3713,7 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 					const tref b = tau::get(shown).find_top_until(atom, scoped);
 					a = b ? b : shown;
 				}
-				const bool around_time = is_quantifier<node>(a)
-					&& tau::get(a).find_top(is_temporal_quantifier<node>);
-				r.warning(around_time ? messages::quantifier_around_time
-					: messages::part_without_temporal_operator,
+				r.warning(messages::part_without_temporal_operator,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
 				return r.with_value(true);

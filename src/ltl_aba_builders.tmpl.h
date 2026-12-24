@@ -1775,6 +1775,19 @@ static size_t undecided_parts(tref fm) {
 // input: the value can depend on inputs still to come, so a program would have to
 // foretell it as an output, and would know them too early from an input.
 //
+// With @p moves the value of a quantifier is a player's first move too: a stream of
+// its own at step 0, which leaves the scope without the quantifier. Wherever it stands,
+// `ex x S(x)` holds where S(o[0]) does, so the second formula says S(o[0]) or the scope
+// with its parts false; and where `all x S(x)` holds so does S(i[0]), for an input that
+// can be any value, so the first formula says that as well. A program that sees the
+// input can follow it, as in `all x ((G (o[t] = x)) ^^ G (p[t] = x))`, which holds for the
+// values that o and p keep and for no third one. So with @p moves above 1 it says S for
+// several inputs, one more than there are comparisons with x. Without inputs a program
+// plays one trace, and knows the x that this trace has for an `ex x S(x)` outside every
+// temporal operator. There the first formula says S(o[0]) as well, and the quantifier is
+// decided whole. With an input it is not: x may depend on inputs still to come, so where
+// S(o[0]) has no program, `ex x S(x)` can have one.
+//
 // A replaced comparison leaves `x = x`, or its negation, on its deepest read, so that
 // each statement keeps the step it is asked from (pin_written_warm_ups). A past
 // operator is monotone in its operands as well. Over infinite traces an operand that
@@ -1782,7 +1795,7 @@ static size_t undecided_parts(tref fm) {
 // program that reads the update stream or its own text plays @p fm, not a formula
 // that implies it: an update revises what was written.
 template <NodeType node>
-static tref with_undecided_parts_as(tref fm, bool value) {
+static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 	using tau = tree<node>;
 	using namespace quantifiers_over_time_detail;
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
@@ -1791,6 +1804,8 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 		if (!apart.has_value()) return nullptr;
 		fm = apart.value();
 	}
+	// what one value stands for is no part, and has a program of its own
+	if (moves) fm = without_dominated_numbers<node>(fm);
 	if (!tau::get(fm).find_top(over_time)
 		|| tau::get(fm).find_top(is<node, tau::ref>)) return nullptr;
 	if (const size_t parts = undecided_parts<node>(fm);
@@ -1852,7 +1867,21 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 		const tref holds = tau::build_bf_eq_0(v);
 		return neg != ex ? tau::build_wff_neg(holds) : holds;
 	};
-	bool possible = true;
+	// The scope of the quantifier @p q for the value a player gives it at step 0:
+	// the system when @p ours, otherwise the environment its input number @p i.
+	subtree_map<node, size_t> given_ours, given_theirs;
+	auto for_first_move = [&](tref q, bool ours, size_t i) {
+		const auto& op = tau::get(q)[0];
+		auto& known = ours ? given_ours : given_theirs;
+		const std::string name = (ours ? "o__ltl_svalue_" : "i__ltl_svalue_")
+			+ std::to_string(known.emplace(q, known.size())
+				.first->second) + "_" + std::to_string(i);
+		const size_t type = tau::get(op.first()).get_ba_type();
+		return put_value<node>(op.second(), op.first(), tau::trim(ours
+			? build_out_var_at_n<node>(name, 0, type)
+			: build_in_var_at_n<node>(name, 0, type)));
+	};
+	bool possible = true, several = false;
 	auto reads_any = [](tref n, const trefs& vars) {
 		return std::ranges::any_of(vars, [n](tref v) {
 			return occurs_free<node>(v, n); });
@@ -1952,9 +1981,25 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 			const tref q = op.is(tau::wff_all) != neg
 				? tau::build_wff_all(var, in, false)
 				: tau::build_wff_ex(var, in, false);
-			return one_trace && over_time(n) && across.empty()
-					&& here.empty()
+			if (!over_time(n)) return q;
+			const bool outermost = across.empty() && here.empty();
+			const tref known = one_trace && outermost
 				? tau::build_wff_and(as_output(n, neg, timed), q) : q;
+			const bool some = op.is(tau::wff_ex) != neg;
+			if (!moves || !tau::get(var).get_ba_type() || (value
+				? some && !(one_trace && outermost && !timed)
+				: !some)) return known;
+			size_t inputs = 1;
+			if (!some && moves > 1) {
+				inputs += tau::get(op.second()).select_top([&](tref c) {
+					return is_atomic_fm<node>(c)
+						&& occurs_free<node>(var, c); }).size();
+				several = true;
+			}
+			trefs all{ known };
+			for (size_t i = 0; i < inputs; ++i) all.push_back(put(
+				for_first_move(n, some, i), neg, further, here, timed));
+			return value ? tau::build_wff_and(all) : tau::build_wff_or(all);
 		}
 		default: break;
 		}
@@ -1968,7 +2013,8 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 		use_hooks_guard<node> hooks_off(false);
 		out = put(fm, false, {}, {}, false);
 	}
-	if (!possible) return nullptr;
+	// with one input each this is the question before
+	if (!possible || (moves > 1 && !several)) return nullptr;
 	auto pinned = pin_written_warm_ups<node>(out);
 	if (!pinned.has_value()) return nullptr;
 	auto normal = normalizer_keeping_parts<node>(
@@ -2002,8 +2048,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		&& report_has_code(verdict.report(), code::unsupported_operation)
 		&& time_budget_exhausted().empty())
 	{
-		auto asked = [&](bool value) -> std::optional<result<bool>> {
-			const tref bound = with_undecided_parts_as<node>(fm, value);
+		auto asked = [&](bool value, size_t moves)
+			-> std::optional<result<bool>>
+		{
+			const tref bound = with_undecided_parts_as<node>(fm, value,
+				moves);
 			if (!bound) return std::nullopt;
 			// Without these questions the refusal is given at once, so they
 			// get a bounded work, counted and not timed: the answer is the
@@ -2015,10 +2064,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);
 		};
-		{
+		// The shorter questions come first, as their work is bounded.
+		for (size_t moves = 0; moves < 3 && !verdict.has_value(); ++moves) {
 			// a strategy found with the parts true is none of fm
 			strategy_export_scope apart;
-			auto weaker = asked(true);
+			auto weaker = asked(true, moves);
 			if (weaker && weaker->has_value() && !weaker->value()) {
 				verdict = std::move(*weaker);
 				report_env_counter_strategy(verdict.report(), false,
@@ -2026,8 +2076,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 					"a quantifier around a temporal operator");
 			}
 		}
-		if (!verdict.has_value())
-			if (auto stronger = asked(false); stronger
+		for (size_t moves = 0; moves < 2 && !verdict.has_value(); ++moves)
+			if (auto stronger = asked(false, moves); stronger
 				&& stronger->has_value() && stronger->value())
 					verdict = std::move(*stronger);
 	}

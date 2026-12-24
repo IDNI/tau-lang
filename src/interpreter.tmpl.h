@@ -3899,8 +3899,9 @@ post_normalization:
 		// answers T for (with_undecided_parts_as). Every output the
 		// specification names stays an output of the run.
 		if (!witness_ltl_route && !block_route)
-			if (const tref played =
-				with_undecided_parts_as<node>(spec, false); played)
+			for (size_t moves = 0; moves < 2; ++moves)
+				if (const tref played = with_undecided_parts_as<node>(
+					spec, false, moves); played)
 		{
 			// Bounded as the question of `realizable` is
 			// (is_ltl_aba_realizable). The data game may do more work: it

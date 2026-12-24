@@ -823,6 +823,61 @@ input_compared_with_a_later_one_played
 	> i2 : bv[1] := in file("i2")
 	> run 7 steps G([t>0] -> (o1[t-1]:bv[1] = 1 || i2[t]:bv[1] = i2[5]:bv[1])) && o1[4]:bv[1] = 0
 
+# The greatest n serves every step, and n = 1 here. `i1 = n` names one value for a stream
+# that changes.
+number_that_serves_every_step_outside_every_operator
+	right T
+	> realizable ex n:sbf always (o1[t]:sbf | n) = 1
+
+number_above_an_input_outside_every_operator
+	right T
+	> realizable ex n:sbf always i1[t]:sbf <= n
+
+number_equal_to_an_input_outside_every_operator
+	right F
+	> realizable ex n:sbf always i1[t]:sbf = n
+
+number_that_serves_every_step_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> realizable F (ex n:sbf always (o1[t]:sbf | n) = 1)
+
+# On a trace of one step i1[t+1] is missing, so the comparison is false.
+number_that_serves_every_step_and_reads_past_the_end
+	flags --ltl-semantics finite
+	right F
+	> realizable ex n:sbf always (i1[t+1]:sbf | n) = 1
+
+number_that_serves_every_step_and_reads_past_the_end_with_a_star
+	flags --ltl-semantics finite
+	right T
+	> realizable ex n:sbf always (i1[t+1*]:sbf | n) = 1
+
+# The program names x at step 0 and keeps to it. In the second question o1[0] = 0 says that
+# x is 0, so o1 is the input.
+value_a_program_names_at_step_0
+	right T
+	> realizable (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && o1[0]:sbf = 1
+
+value_a_program_names_at_step_0_played
+	right o1 0 1 0
+	input i1 0 1 0
+	> i1 : sbf := in file("i1")
+	> run 3 steps (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && o1[0]:sbf = 0
+
+value_the_inputs_name_at_step_0
+	right F
+	> realizable G(all x:sbf F(i1[t]:sbf = x))
+
+value_the_inputs_name_at_step_0_against_a_constant_output
+	right F
+	> sat (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
+
+# Whatever x is, o1 is not always x: a program with two values meets it.
+value_the_inputs_name_at_step_0_met_by_a_program
+	right T
+	> realizable all x:sbf ((always o1[t]:sbf = x) -> (always o2[t]:sbf = x))
+
 # The equivalence holds whatever the streams are. Its negation is asked, on one road.
 valid_equivalence_of_statements
 	right T

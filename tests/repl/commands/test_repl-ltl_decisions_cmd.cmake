@@ -9,8 +9,12 @@ include(add_repl_test)
 # a data quantifier under a temporal operator has no proposition in the
 # skeleton (it used to become the constant 1: REALIZABLE)
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
-	"realizable G (all x (F (i1[t] = x)))"
+	"realizable G (all x (F (o1[t] = x)))"
 	"not decided yet: a quantifier around this temporal operator" NO_FAIL_REGEX)
+# of an input it is F: the inputs keep to a value that is not x
+add_repl_test(ltl_decisions-quantifier_under_temporal_of_an_input
+	"realizable G (all x (F (i1[t] = x)))" "%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: T|not decided yet|Error")
 
 # A comparison of constants alone, over a named endpoint such as `b`, is
 # true or false depending on where `b` lies, so normalization leaves it
@@ -45,7 +49,7 @@ endforeach()
 set(_no_prop "not decided yet: a quantifier around this temporal operator")
 foreach(_cmd realizable sat ltl)
 	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
-		"${_cmd} G (all x (F (i1[t] = x)))" "${_no_prop}"
+		"${_cmd} (G (all x:sbf (F (o1[t]:sbf = x)))) && (G (o2[t]:sbf = i1[t]:sbf))" "${_no_prop}"
 		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
 endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on

@@ -397,8 +397,26 @@
 > realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))
 = T
 
-> realizable G(all x:sbf F(i1[t]:sbf = x))
+# o1 can run through all values, but no finite program does
++ realizable G(all x:sbf F(o1[t]:sbf = x))
 ~ not decided yet: a quantifier around this temporal operator
+
+# the inputs keep to a value that is not x
+> realizable G(all x:sbf F(i1[t]:sbf = x))
+= F
+
+# n = 1 serves every step
+> realizable ex n:sbf always (o1[t]:sbf | n) = 1
+= T
+
+> realizable ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
+= T
+
++ run 2 steps ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
+< 0
+< 1
+~ o1[0] := 0
+~ o1[1] := 1
 
 # o2 = 0 meets it, whatever the quantifier says
 > sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
@@ -418,13 +436,12 @@
 ~ not decided yet: a quantifier around this temporal operator
 ! o2[0] :=
 
-> (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
-+ sat (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
-~ not decided yet: a quantifier around this temporal operator
+> realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
+= F
 
-> G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf)
+# step 0 is written out beside a read back, and the quantifier stands outside every operator there
 + sat (always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))) && (G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf))
-~ not decided yet: a quantifier around this temporal operator
+= T
 
 # the input can be even
 + realizable G(ex x:bv[4] (o1[t]:bv[4] * x = {3} && i1[0]:bv[4] * x = {1}))
@@ -1813,7 +1830,13 @@
 = T
 
 > sat ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
-~ not decided yet: a quantifier around this temporal operator
+= T
+
+> sat ex x:sbf always o1[t]:sbf <= x
+= T
+
+> sat all x:sbf sometimes i1[t]:sbf = x
+= F
 
 [Uninterpreted constants]
 
@@ -2679,8 +2702,8 @@
 + pnf (ex x x = 0) && (all x x = y)
 = ex b2 all b1 b2 = 0 && b1 = y
 
-+ pnf ex x always x = o1[t]
-~ not decided yet: a quantifier around this temporal operator
++ pnf ex x:sbf always x | o1[t] = 1
+~ both a quantifier and a temporal operator
 
 [Specifications in a file]
 

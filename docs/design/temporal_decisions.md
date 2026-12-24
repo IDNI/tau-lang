@@ -354,15 +354,24 @@ on and the user may.
     makes the text half as long again and adds no part, or one or two. Another normal
     form can still have a few parts more, so near the bound one writing can be refused
     where another is answered; none is answered otherwise.
+  - *The value is a first move.* Where that leaves the answer open, the quantifier is
+    read as a move at step 0. `ex x S(x)` holds where S(o) does for an output o of step
+    0, so a program for S(o) is one for the formula. Where `all x S(x)` holds, S(i) does
+    for an input i of step 0, so what has no program with S(i) has none. Without inputs a
+    program plays one trace, whose x it knows, so an `ex` outside every temporal operator
+    is decided whole by S(o). With inputs x may hang on what is still to come:
+    `ex x (F ([t > 0] && i1[t] = x) && ...)` stays open where no program can name the x at
+    step 0. A quantifier under an operator takes one value for all steps so, which is
+    a stronger formula for `ex` and a weaker one for `all`, and never the formula itself.
   - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
-  - *Outside every temporal operator* the quantifier is refused when the text is read
-    (`missing_temp_quants`), before a decision could answer. The start at step 0 of a
-    formula with a read back writes such a part too. A constant in a file is read while
-    its definitions are still calls, `{all x p(x)}`, so there the decision meets the
-    quantifier: it goes to the game (`is_quantifier_kept_over_time`), which refuses it,
-    or answers as above. The road over paths (`transform_to_execution`) has no reading of
+  - *Outside every temporal operator* the quantifier is asked at step 0, as every
+    statement is. The check of the text (`missing_temp_quants`) reads its scope as a
+    formula there and refuses only a read of `t` that no operator stands around. The
+    start at step 0 of a formula with a read back writes such a part too. The decision
+    sends it to the game (`is_quantifier_kept_over_time`), which answers as above or
+    refuses it. The road over paths (`transform_to_execution`) has no reading of
     a quantifier around a temporal operator and refuses it, whoever asks.
   - *An update* revises what was written, so a specification with `u`, or one that
     reads itself, is not played by a formula that implies it. Through the API any run

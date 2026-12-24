@@ -2562,7 +2562,7 @@ it then has no effect.
   expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  where none of this applies (`G(all x:sbf F(i1[t]:sbf = x))`), or, with
+  where none of this applies (`G(all x:sbf F(o1[t]:sbf = x))`), or, with
   `ltl-fixpoint-route off`, reading an uninterpreted constant, it has no
   proposition, and no verdict is given: the command reports what is "not decided yet", a
   quantifier around this temporal operator or, for one with none in its scope,
@@ -2571,24 +2571,29 @@ it then has no effect.
   meaning (under an `always` it may pick a fresh value at each step), but
   no procedure decides it yet, and the report stands in for a verdict
   until one is added, so that no wrong answer is given meanwhile.
-  The formula around such a quantifier is answered where the answer does not
-  depend on it. `sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))`
-  is `T`, since a program with `o2 = 0` meets it whatever the quantifier says, and
-  `run` plays that program.
-  `sat (always (all x:sbf sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && o1[3]:sbf = 1`
-  is `F`, since the other two parts contradict each other. Three things do not
-  work yet:
-  - `run` refuses such a specification when it has the update stream `u` or reads
-    `this`, also where `realizable` is `T`: an update revises what was written, and
-    the program that is played says less. For the same reason the API refuses to
-    update a run of such a specification.
-  - A quantifier outside every temporal operator is refused, whatever stands beside
-    it, as in `(all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)`. One that
-    can be moved under an operator, as `all x:sbf always ...` can, is not.
-  - A statement of its own that reads an earlier step, such as
-    `G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf)` beside the first example, has the same
-    effect: Tau then writes out step 0 of the formula, and the quantifier stands
-    outside every operator there.
+  A formula with such a quantifier is answered all the same where one of these
+  settles it:
+  - The answer does not depend on the quantifier.
+    `sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))`
+    is `T`, since a program with `o2 = 0` meets it whatever the quantifier says, and
+    `run` plays that program.
+    `sat (always (all x:sbf sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && o1[3]:sbf = 1`
+    is `F`, since the other two parts contradict each other.
+  - One value of the variable is as good as any other at every step, whatever the
+    streams are: `realizable ex n:sbf always (o1[t]:sbf | n) = 1` is `T`.
+  - The value is the first move of a player. Where a program can name a value for `ex` at
+    step 0 and keep to it, the answer is `T`, and `run` plays that program:
+    `realizable ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)`. Where the inputs can name a
+    value for `all` at step 0 that no program can meet, it is `F`:
+    `realizable G(all x:sbf F(i1[t]:sbf = x))`, and
+    `realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)`. Without
+    inputs an `ex` outside every temporal operator is always settled so.
+
+  A quantifier outside every temporal operator is asked at step 0, as every statement is.
+  `run` refuses such a specification when it has the update stream `u` or reads
+  `this`, also where `realizable` is `T`: an update revises what was written, and
+  the program that is played says less. For the same reason the API refuses to
+  update a run of such a specification.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
@@ -5540,7 +5545,9 @@ and `all x sometimes ...`, one value for all steps, are decided for a type with
 finitely many values, such as `bv[2]` (where Tau finds no shorter way it tries every
 value, which can take minutes for a type of 16 values or more), and for any type
 where the formula names the value: in `ex x (x != 0 && always o1[t] = x)` it is
-the value of `o1`, which keeps it from step 0 on.
+the value of `o1`, which keeps it from step 0 on. Where it names none, the value can still be
+one that serves every step, or one that a program or the inputs name at step 0 (see
+[Known LTL limitations](#known-ltl-limitations) for what is left).
 
 | Command | Answer |
 |---|---|
@@ -5552,7 +5559,9 @@ the value of `o1`, which keeps it from step 0 on.
 | `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
 | `sat ex x:sbf always o1[t]:sbf = x` | `T`, the formula names the value: it is `o1[0]` |
 | `sat ex x:sbf (x != 0 && always o1[t]:sbf = x)` | `T` |
-| `sat ex x:sbf always (o1[t]:sbf = x \| i1[t]:sbf)` | an error: write `<:x>` for `x` |
+| `sat ex x:sbf always (o1[t]:sbf = x \| i1[t]:sbf)` | `T`, the program chooses `x` at step 0 |
+| `sat ex x:sbf always o1[t]:sbf <= x` | `T`, the greatest `x` serves every step |
+| `sat all x:sbf sometimes i1[t]:sbf = x` | `F`, the inputs can miss a value |
 
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
