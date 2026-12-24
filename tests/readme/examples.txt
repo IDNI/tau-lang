@@ -247,6 +247,7 @@
 
 > explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))
 ~ HOA: v1
+
 > explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1)
 ~ HOA: v1
 
