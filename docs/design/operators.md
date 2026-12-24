@@ -187,6 +187,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   one that is asked to be valid. A command says which by its name. A specification file and a text
   given to the library say it by `get_options::operator_facts`; without it a constant operator is
   refused, since the caller could still do either.
+- `valid φ` with the values of a constant operator is decided as "no model of ¬φ"
+  (`holds_operator_value` in `api::decide_valid`). What is known of the values is a premise of φ:
+  up to 2^n - 1 implications for n arguments of an `xhemi`. They are conjuncts of ¬φ, and the
+  normal form of φ would write their negation out: with five arguments 37 s against 0.3 s.
 - What is known of a constant stands beside the `always` of a specification. An application reads
   no step of its own, so that conjunct needs no temporal operator (`timeless_calls`).
 - Values that occur twice get one name. Two names would allow two values.

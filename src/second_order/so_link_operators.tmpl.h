@@ -60,6 +60,16 @@ bool has_operator(tref n) {
 }
 
 template <NodeType node>
+bool holds_operator_value(tref n) {
+	using tau = tree<node>;
+	return n && tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::uconst_name)
+			&& t.get_string().find('(') != std::string::npos;
+	}) != nullptr;
+}
+
+template <NodeType node>
 trefs free_operators(tref n) {
 	using tau = tree<node>;
 	auto name = [](tref x) -> std::string {

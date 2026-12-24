@@ -134,6 +134,10 @@ bool is_operator_atom(tref n);
 template <NodeType node>
 bool has_operator(tref n);
 
+/// Does @p n hold the value of an operator that is a constant, `<:r(..)>`?
+template <NodeType node>
+bool holds_operator_value(tref n);
+
 /// Is @p n a call of one of the reserved names above?
 template <NodeType node>
 bool is_operator_call(tref n);
