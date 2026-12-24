@@ -793,3 +793,33 @@ order_at_a_missing_step_below_once_after_a_normal_form
 	right F
 	> n G (once (historically (i1[1]:bv[1] < 1)))
 	> sat %
+
+# o1 = 1 at every step but 4: at step 5 the two reads are one input.
+input_compared_with_a_later_one_by_the_fixpoints
+	flags --ltl-fixpoint-route off
+	right T
+	> sat G([t>0] -> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = i1[5]:bv[1])) && o1[4]:bv[1] = 0
+
+# At step 4 the input can be another one than at step 5, and o1[3] is chosen before both.
+input_compared_with_a_later_one_by_the_fixpoints_a_step_too_early
+	flags --ltl-fixpoint-route off
+	right F
+	> sat G([t>0] -> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = i1[5]:bv[1])) && o1[3]:bv[1] = 0
+
+# The program above meets the goal at step 4, and never one that asks o1 = 0 twice.
+input_compared_with_a_later_one_beside_a_goal_by_the_fixpoints
+	flags --ltl-fixpoint-route off
+	right T
+	> sat G([t>0] -> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = i1[5]:bv[1])) && (F (o1[t]:bv[1] = 0))
+
+input_compared_with_a_later_one_beside_a_goal_out_of_reach_by_the_fixpoints
+	flags --ltl-fixpoint-route off
+	right F
+	> sat G([t>0] -> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = i1[5]:bv[1])) && (F ([t > 0] && o1[t]:bv[1] = 0 && o1[t-1]:bv[1] = 0))
+
+input_compared_with_a_later_one_played
+	right o1 1 1 1 1 0 1 1
+	right no reduces to false
+	input i2 0 1 0 1 1 0 1
+	> i2 : bv[1] := in file("i2")
+	> run 7 steps G([t>0] -> (o1[t-1]:bv[1] = 1 || i2[t]:bv[1] = i2[5]:bv[1])) && o1[4]:bv[1] = 0

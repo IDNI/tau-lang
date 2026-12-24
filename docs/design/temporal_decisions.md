@@ -63,6 +63,15 @@ formula, says the same at every step, so it is asked as `always i1[0] = 1`
 (`scope_bare_conjuncts_of_clause`). There is no second question for it that would ask
 for some value of each stream and so choose the inputs as well.
 
+The fixed point of route 2 says from which histories the rules can be kept for ever, "for
+all inputs of the next step there are outputs" again and again. A fixed step is a constant
+in it. Where a rule reads an input at a fixed step still ahead, as `i1[t] = i1[5]`, the input
+of step 5 would stand in it twice, once as that constant and once as the next input, and the
+fixed point would ask for an answer to both. So it is asked from step 5 on, and the steps
+before by the rules themselves (`last_fixed_input`). The value that a run plays holds
+the same: a flag says from which step on the fixed point is part of it. An output at a
+fixed step needs none of this, as the program can take one value for both.
+
 `run` of a specification made of plain `always` statements needs no game: there is
 no goal that could be put off, so each step takes any values from which the rest
 can go on. Any other specification is run by the strategy of the game that decided

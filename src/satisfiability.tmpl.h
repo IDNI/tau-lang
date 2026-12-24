@@ -2089,6 +2089,55 @@ result<continuation_frame<node>> head_continuation_frame(tref fm,
 	return r.with_value(std::move(f));
 }
 
+// The last fixed step at which the always body @p fm reads an input beside its own
+// step, -1 when it reads none so.
+//
+// phi_inf at a step t says that the body can be kept from t on: for all inputs of
+// step t+1 there are outputs of step t+1, and so on. A fixed step is a constant in
+// it. So where the body reads i1[5], phi_inf at step 4 asks for an answer to every
+// input of step 5 beside the value i1[5], but these two are one input, and
+// `i1[t] = i1[5]` holds at step 5. phi_inf asks too much there. The steps before are
+// asked by the body alone, and phi_inf from step 5 on, where every input it
+// quantifies is a new one. An output at a fixed step does no harm, as the program
+// can take the same value for both. A clause over fixed steps alone is no part of
+// the search and counts for nothing.
+template <NodeType node>
+int_t last_fixed_input(tref fm) {
+	using tau = tree<node>;
+	int_t last = -1;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		const trefs vs = tau::get(c).select_top(is_child<node, tau::io_var>);
+		if (std::ranges::all_of(vs, is_io_initial<node>)) continue;
+		for (tref v : vs)
+			if (is_io_initial<node>(v) && tau::get(v).is_input_variable())
+				last = std::max(last, get_io_time_point<node>(v));
+	}
+	return last;
+}
+
+// The continuation @p fm of an always part with @p lookback, asked from
+// @p start_time, as one that asks nothing before the time point @p from:
+// `[t < from] || fm`. The constraint is a flag stream, as those of the body are
+// (transform_ctn_to_streams), since no reader of a continuation decides one. The
+// rule of a flag reads two steps, so a continuation that reads one is moved one
+// step on, as a body is (head_continuation_frame).
+template <NodeType node>
+result<tref> asked_from_time_point(tref fm, const int_t from,
+	const int_t lookback, const int_t start_time)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	tref initials = tau::_T(), rules = tau::_T();
+	TAU_TRY(fm, transform_ctn_to_streams<node>(tau::build_wff_or(
+			tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+				tau::get_num(static_cast<uint64_t>(from))), fm),
+		initials, rules, lookback, start_time, false));
+	const trefs vs = tau::get(fm).select_top(is_child<node, tau::io_var>);
+	if (get_max_shift<node>(vs) == 0) fm = shift_io_vars_in_fm<node>(fm, vs, 1);
+	return r.with_value(tau::build_wff_and(fm,
+		tau::build_wff_and(rules, initials)));
+}
+
 /**
  * @internal
  * @brief Compute the unbounded (infinite-horizon) continuation of a single
@@ -2208,10 +2257,12 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		<< LOG_FM(ubd_ctn);
 
 	// Run phi_inf until all initial conditions are taken into account
-	io_vars = tau::get(ubd_ctn).select_top(is_child<node, tau::io_var>);
+	const trefs body_vars = std::exchange(io_vars,
+		tau::get(ubd_ctn).select_top(is_child<node, tau::io_var>));
 	tref run = tau::_T();
 	TAU_TRY(const int_t s, checked_time_point(
 		int64_t{ start_time } + lookback));
+	const int_t exact_from = std::max(s, last_fixed_input<node>(fm));
 	// // In case no initial condition is being checked
 	// // we still need to check a run once
 	bool conjunct_with_run = true;
@@ -2224,7 +2275,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	// every step. The nonempty run is then a conjunction of copies
 	// of the same formula. Check it once, keeping its absolute indices
 	// and thus the original time order of input and output choices.
-	if (run_end - int64_t{ s } > 1
+	if (run_end - int64_t{ s } > 1 && exact_from == s
 		&& std::ranges::all_of(io_vars, [](tref v) {
 			return is_io_initial<node>(v);
 		})) run_end = s + 1;
@@ -2235,9 +2286,12 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		// fixed step makes this loop long and every step slower. It stops
 		// at the user's limits at every step.
 		check_limits();
-		TAU_TRY(tref current_step, fm_at_time_point<node>(ubd_ctn, io_vars, t));
+		TAU_TRY(tref current_step, t < exact_from
+			? fm_at_time_point<node>(fm, body_vars, t)
+			: fm_at_time_point<node>(ubd_ctn, io_vars, t));
 		run = tau::build_wff_and(run, current_step);
-		LOG_DEBUG << "Run of phi_inf up to time point " << t << ": "
+		LOG_DEBUG << "Run of the always part, by phi_inf from time point "
+			<< exact_from << " on, up to time point " << t << ": "
 			<< LOG_FM(run);
 
 		TAU_TRY(auto normed_run, normalize_non_temp<node>(run));
@@ -2267,6 +2321,13 @@ result<tref> always_to_unbounded_continuation(tref fm,
 				TAU_TO_STR(tau::_F()), output);
 			return r.with_value(tau::_F());
 		}
+	}
+	// Whoever plays the value asks it at every step, and phi_inf is part of it
+	// from exact_from on. Its steps before are the body at each of them, which
+	// the run holds.
+	if (exact_from > s) {
+		TAU_TRY(ubd_ctn, asked_from_time_point<node>(ubd_ctn, exact_from,
+			lookback, start_time));
 	}
 	TAU_TRY(auto normed_result, normalize_non_temp<node>(
 		conjunct_with_run ? tau::build_wff_and(ubd_ctn, run) : ubd_ctn));

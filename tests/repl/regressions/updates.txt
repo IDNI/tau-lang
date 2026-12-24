@@ -2709,3 +2709,39 @@ update_beside_a_constant_function_read_at_two_places
 	> F
 	> F
 	> F
+
+# The update has a program: o1 = 1 at each of its steps but 4, as step t asks nothing of o1[t-1]
+# where i2[t] is i2[5], and at its step 5 the two are one input. Its step 0 is step 2 of the run.
+update_that_compares_an_input_with_a_later_one
+	right o1 x x 1 1 1 1 0 1 1
+	right no not accepted|no update was performed
+	input i2 0 1 0 1 1 0 1 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 9 steps (always u[t] = i1[t])
+	> F
+	> G([t>0] -> (o1[t-1]:bv[1] = 1 || i2[t]:bv[1] = i2[5]:bv[1])) && o1[4]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# With step 3 for 4 no program has o1[3] = 0: i2[4] can be another value than i2[5].
+update_that_compares_an_input_with_a_later_one_and_has_no_program
+	right text not accepted|no update was performed|unsat|was not applied
+	input i2 0 1 0 1 1 0 1 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 9 steps (always (u[t] = i1[t] && o9[t]:bv[1] = 1))
+	> F
+	> G([t>0] -> (o1[t-1]:bv[1] = 1 || i2[t]:bv[1] = i2[5]:bv[1])) && o1[3]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
