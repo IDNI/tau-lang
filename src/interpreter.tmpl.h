@@ -6141,14 +6141,9 @@ bool interpreter<node>::plays_data_game() const {
 // `o__split<n>` streams a split value tests included.
 //
 // A value of type tau is the set of programs that realize it, and it is
-// committed as written:
+// committed as its normalization (normalize_tau), which is the same set:
 // never T, F, the term `1` or `0`, or another value in its place because
-// a test said they are equal. A literal is committed as its normalization,
-// which rewrites its own formula into an equivalent one over traces
-// (normalize_tau: a formula valid over traces is T, one with no trace is
-// F, which are then the same formula, not a verdict of the zero test); an
-// expression (a term over literals, tau_ba::is_term_form, the constant `1`
-// or `0` written as such among them) is committed as the term it is.
+// a test said they are equal.
 // Which element a value equals is decided where it is read, by the zero
 // test of the set (whether u is 0: is_update_value_zero).
 template <NodeType node>
@@ -6159,14 +6154,8 @@ result<tref> canonicalize_committed_value(tref value) {
 	TAU_TRY(value, computed_step_value<node>(value));
 	tref inner = tau::trim(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
-	const size_t tid = tau::get(inner).get_ba_type();
-	if (!is_tau_type<node>(tid)) return r.with_value(value);
-	bool expression = false;
-	std::visit([&](const auto& x) {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (is_tau_ba_v<BA>) expression = x.is_term_form();
-	}, tau::get(inner).get_ba_constant());
-	if (expression) return r.with_value(value);
+	if (!is_tau_type<node>(tau::get(inner).get_ba_type()))
+		return r.with_value(value);
 	TAU_TRY(tref normalized, normalize_ba<node>(value));
 	return r.with_value(normalized);
 }

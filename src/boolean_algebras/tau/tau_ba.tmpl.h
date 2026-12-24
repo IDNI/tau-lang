@@ -3712,14 +3712,18 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// An expression is normalized literal by literal and keeps its term:
 	// no decision of the whole collapses it into T or F, or into another
 	// value it equals (a value is kept as written). The operations rebuild
-	// it from the normalized literals (value_of_term).
+	// it from the normalized literals (value_of_term), each written once
+	// where the laws of Boolean algebra allow it (with_fewer_literals): so
+	// a value computed from the one before does not grow at every step.
 	if (tau_ba_detail::is_expression(fm)) {
 		result<tau_ba<BAs...>> r;
 		TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(
 			fm.term->get(), [](const tau_ba<BAs...>& literal) {
 				return normalize_tau(literal); }));
+		const auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(v);
 		return r.with_value(tau_ba_detail::marked_written_relative(
-			tau_ba<BAs...>(v, fm.run_update), fm.written_relative));
+			tau_ba<BAs...>(fewer ? *fewer : v, fm.run_update),
+			fm.written_relative));
 	}
 	// A literal written as the constant `1` or `0` keeps that term, which
 	// it prints as.
