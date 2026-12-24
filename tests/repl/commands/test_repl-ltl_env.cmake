@@ -50,7 +50,8 @@ add_repl_test(ltl_env-witness
 add_repl_test(ltl_env-explain_fixed_input_ahead
 	"explain always o1[t]:sbf = i1[1]:sbf"
 	"unrealizable core:.*environment counter-strategy:"
-	FAIL_REGEX "internal error|no counter-strategy" REQUIRES sbf)
+	FAIL_REGEX "internal error|no counter-strategy" REQUIRES sbf
+	ENV TAU_LTL_FIXPOINT_ROUTE=on)
 
 # An ltlsynt that decides the verdict but refuses the --semantics=Moore of
 # the counter-strategy game: ltl-witness and explain say why there is no

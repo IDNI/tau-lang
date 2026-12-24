@@ -256,7 +256,8 @@ endforeach()
 add_repl_test(limit_effect-qlt_t3_enumeration_stops_at_the_time_limit
 	"realizable ${_qlt_many}"
 	"time limit reached" NO_TRACE FAIL_REGEX ": [TF]([^a-z]|$)"
-	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES ltlsynt qlt)
+	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES ltlsynt qlt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(limit_effect-qlt_t3_enumeration_few_constants_within_limit
 	"realizable ${_qlt_liveness}" ": T" NO_TRACE
 	FAIL_REGEX "limit reached" FLAGS --time-limit 60 REQUIRES ltlsynt qlt)

@@ -191,7 +191,8 @@ add_repl_test(ltl_normalization-k_ary_walk_option_has_no_effect
 add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 	"set max-consistency-subsets 3. ltl ${_k_ary_walk_goals}"
 	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
-	FAIL_REGEX "walk capped" NO_TRACE REQUIRES ltlsynt)
+	FAIL_REGEX "walk capped" NO_TRACE REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # Twenty comparisons of one input, exactly one of which holds at every step:
 # any two can be false together, all twenty cannot. Without the assumption
