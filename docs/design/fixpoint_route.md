@@ -253,6 +253,20 @@ The route plays the parts only when it has a game for each of them. Otherwise th
 pipeline decides part by part, and asks the
 route again for each.
 
+**Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
+game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
+window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps
+t-24 and t-48 alone. The distances between the steps that one conjunct reads have a
+greatest common divisor, 24 here, and steps with another remainder never meet: the formula
+is 24 formulas, one for each remainder, that share no value of a stream. Each is the same
+one with a window of 2 bits. The conjuncts of a body are taken one by one, so that one
+`always` or several give the same copies, and where a conjunct alone would start earlier
+the start of its body is kept as a time constraint. Copies that a time constraint or a
+fixed step tells apart are different games; equal ones are played once. With inputs it
+holds as well, since each copy reads inputs of its own steps only.
+Only a verdict is found so. A program has to play the copies in turn, which no part of the
+interpreter does, so `run` still needs the whole game.
+
 ## What must stay true
 
 - The two sinks: vertex 0 is won by the system, vertex 1 by the environment.

@@ -41,6 +41,88 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 	return names;
 }
 
+// The numeral of the time constraint @p c.
+template <NodeType node>
+static int64_t numeral_of_time(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	return get_payload_int<node>(t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
+// Whether @p fm, made of time constraints without a temporal operator, fails
+// at every late step.
+template <NodeType node>
+static bool fails_late(tref fm) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> simplified(true);
+	const trefs all = tau::get(fm).select_top(is<node, tau::constraint>);
+	int64_t late = 0;
+	for (tref c : all) late = std::max(late, numeral_of_time<node>(c) + 2);
+	if (late > std::numeric_limits<int_t>::max()) return false;
+	subtree_map<node, tref> m;
+	for (tref c : all) m[c] = tau::trim(ctn_holds_at<node>(c,
+		static_cast<int_t>(late)) ? tau::_T() : tau::_F());
+	return tau::get(rewriter::replace<node>(fm, m)).equals_F();
+}
+
+// The conjuncts of @p fm, the body of an `always`, in order. A disjunction of
+// time constraints and one more operand gives those of the operand, each under
+// the constraints and @p time: `[t > 1] -> (A && B)`, as the start at step 0
+// writes a body that looks back, says `([t > 1] -> A) && ([t > 1] -> B)`. A
+// conjunct that reads fixed steps or constants alone says the same at every step,
+// so it has no constraint where a late step asks it.
+template <NodeType node>
+static void conjuncts_under_time(tref fm, const trefs& time, trefs& out) {
+	using tau = tree<node>;
+	using quantifiers_over_time_detail::chain_operands;
+	use_hooks_guard<node> as_written(false);
+	// no frame per link: a body can be a conjunction of very many rules
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		poll_limits();
+		const tref n = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(n);
+		trefs all;
+		if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_and))
+			all = t[0].get_children();
+		else if (t.child_is(tau::wff_neg)) {
+			chain_operands<node>(n, tau::wff_and, all);
+			if (all.size() < 2) all.clear();
+		}
+		if (!all.empty()) {
+			todo.insert(todo.end(), all.rbegin(), all.rend());
+			continue;
+		}
+		trefs any, rest, constraints = time;
+		if (t.child_is(tau::wff_or)) any = get_dnf_wff_clauses<node>(n);
+		else chain_operands<node>(n, tau::wff_or, any);
+		for (tref c : any) {
+			const auto& x = tau::get(c);
+			const bool on_time = x.find_top(is<node, tau::constraint>)
+				&& !x.find_top(is<node, tau::variable>)
+				&& !x.find_top(is_temporal_quantifier<node>);
+			(on_time ? constraints : rest).push_back(c);
+		}
+		if (any.size() > 1 && rest.size() == 1) {
+			conjuncts_under_time<node>(rest[0], constraints, out);
+			continue;
+		}
+		const trefs reads = t.select_top(is_child<node, tau::io_var>);
+		const bool fixed = std::ranges::all_of(reads, is_io_initial<node>)
+			&& !t.find_top(is<node, tau::constraint>);
+		if (time.empty() || (fixed && !ltl_finite_reading()
+			&& std::ranges::all_of(time, fails_late<node>)))
+		{
+			out.push_back(n);
+			continue;
+		}
+		tref whole = time.front();
+		for (size_t i = 1; i < time.size(); ++i)
+			whole = tau::build_wff_or(whole, time[i]);
+		out.push_back(tau::build_wff_or(whole, n));
+	}
+}
+
 /** @internal @copydoc ltl_output_groups @endinternal */
 template <NodeType node>
 trefs ltl_output_groups(tref fm) {
@@ -182,6 +264,198 @@ trefs ltl_output_groups(tref fm) {
 		out.push_back(conjunction(part));
 	}
 	return out;
+}
+
+// The time constraint @p c, asked at the steps from + every * s, as one on s.
+template <NodeType node>
+static tref constraint_on_copy(tref c, int64_t from, int64_t every) {
+	using tau = tree<node>;
+	const int64_t n = numeral_of_time<node>(c);
+	// what c says changes at the steps n and n + 1 only
+	const int64_t at = n < from ? 0 : (n - from) / every;
+	const int64_t first = std::max<int64_t>(at - 1, 0), last = at + 2;
+	auto holds = [&](int64_t s) { return ctn_holds_at<node>(c,
+		static_cast<int_t>(std::min<int64_t>(from + every * s,
+			std::numeric_limits<int_t>::max()))); };
+	const bool before = holds(first), after = holds(last);
+	int64_t change = first;
+	while (change <= last && holds(change) == before) ++change;
+	if (change > last) return before ? tau::_T() : tau::_F();
+	const tref time = tau::get(tau::ctnvar, "t");
+	const tref step = tau::get_num(static_cast<uint64_t>(change));
+	if (before == after) return before
+		? tau::build_wff_ctn_neq(time, step)
+		: tau::build_wff_ctn_eq(time, step);
+	return after ? tau::build_wff_ctn_gteq(time, step)
+		: tau::build_wff_ctn_lt(time, step);
+}
+
+/** @internal @copydoc ltl_copies_over_time @endinternal */
+template <NodeType node>
+trefs ltl_copies_over_time(tref fm) {
+	using tau = tree<node>;
+	if (!fm || ltl_finite_reading() || ltl_skeleton_without_warm_up
+		|| has_past_operators<node>(fm)
+		|| tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	// a value that all steps share joins them
+	if (const auto rigid = rigid_names<node>(fm); !rigid || !rigid->empty())
+		return {};
+	auto io_vars = [](tref n) {
+		return tau::get(n).select_top(is_child<node, tau::io_var>); };
+	for (tref v : io_vars(fm)) {
+		const std::string name = get_var_name<node>(v);
+		if (is_ltl_guard_stream(name) || is_program_set_stream(name)
+			|| name == "o__warmup" || forward_offset<node>(v) > 0
+			|| (is_io_initial<node>(v)
+				&& get_io_time_point<node>(v) < 0)) return {};
+	}
+	// The statements: `always` over a conjunct of a body, whose latest read is
+	// `latest` steps back, asked from step `from` on, where the body starts;
+	// or one that reads fixed steps alone. The conjuncts one by one, as the
+	// distances that count are those between steps read together.
+	const use_hooks_guard<node> as_written(false);
+	struct statement { tref body; bool always; int_t latest, from; };
+	std::vector<statement> statements;
+	int_t every = 0;
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		poll_limits();
+		const tref n = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis)) {
+			todo.push_back(t[0].first());
+			continue;
+		}
+		if (t.child_is(tau::wff_and)) {
+			for (tref c : t[0].get_children()) todo.push_back(c);
+			continue;
+		}
+		bool always = t.child_is(tau::wff_always);
+		tref body = always ? t[0].first() : n;
+		if (t.child_is(tau::wff_neg)) {
+			tref no = t[0].first();
+			while (tau::get(no).child_is(tau::wff_parenthesis))
+				no = tau::get(no)[0].first();
+			const auto& x = tau::get(no);
+			if (x.child_is(tau::wff_neg)) {
+				todo.push_back(x[0].first());
+				continue;
+			}
+			// the statements of `!(A || B)` start where it does
+			if (x.child_is(tau::wff_or)) {
+				for (tref c : x[0].get_children()) {
+					if (body_max_lookback<node>(c)
+						!= body_max_lookback<node>(no)) return {};
+					todo.push_back(tau::build_wff_neg(c));
+				}
+				continue;
+			}
+			if (x.child_is(tau::wff_sometimes)) always = true,
+				body = tau::build_wff_neg(x[0].first());
+		}
+		if (has_temporal_operator<node>(body)) return {};
+		// a time constraint alone is asked at the first step
+		if (!always && tau::get(body).find_top(is<node, tau::constraint>))
+			return {};
+		const int_t start = body_max_lookback<node>(body);
+		trefs conjuncts;
+		conjuncts_under_time<node>(body, {}, conjuncts);
+		for (tref c : conjuncts) {
+			std::set<int_t> back;
+			bool fixed = false;
+			for (tref v : io_vars(c))
+				if (is_io_initial<node>(v)) fixed = true;
+				else back.insert(get_io_var_shift<node>(v));
+			const bool timed = tau::get(c).find_top(
+				is<node, tau::constraint>) != nullptr;
+			// what reads fixed steps alone says the same at every step
+			if (fixed ? !back.empty() || timed : !always) return {};
+			const int_t latest = back.empty() ? 0 : *back.begin();
+			for (int_t k : back) every = std::gcd(every, k - latest);
+			const int_t deepest = back.empty() ? 0 : *back.rbegin();
+			statements.push_back({ c, always && !fixed, latest,
+				!fixed && start > deepest ? start : 0 });
+		}
+	}
+	if (every < 2) return {};
+	// the copy that a statement over fixed steps belongs to
+	std::vector<int_t> copy_of(statements.size(), -1);
+	for (size_t i = 0; i < statements.size(); ++i) {
+		if (statements[i].always) continue;
+		for (tref v : io_vars(statements[i].body)) {
+			const int_t copy = get_io_time_point<node>(v) % every;
+			if (copy_of[i] >= 0 && copy_of[i] != copy) return {};
+			copy_of[i] = copy;
+		}
+	}
+	auto on_copy = [&](const statement& x, int_t copy) {
+		subtree_map<node, tref> m;
+		for (tref c : tau::get(x.body).select_top(
+			is<node, tau::constraint>))
+				m[c] = tau::trim(constraint_on_copy<node>(c,
+					int64_t{ copy } + x.latest, every));
+		for (tref v : io_vars(x.body)) {
+			const size_t type = find_ba_type<node>(v);
+			const std::string& name = get_var_name<node>(v);
+			const bool in = is_input_stream<node>(v);
+			if (is_io_initial<node>(v)) {
+				const int_t at = get_io_time_point<node>(v) / every;
+				m[v] = tau::trim(in
+					? tau::build_in_var_at_n(name, at, type)
+					: tau::build_out_var_at_n(name, at, type));
+				continue;
+			}
+			const int_t back = (get_io_var_shift<node>(v) - x.latest)
+				/ every;
+			const tref read = back == 0 ? (in
+				? tau::build_in_var_at_t(build_var_name<node>(name), type)
+				: tau::build_out_var_at_t(build_var_name<node>(name),
+					type)) : (in
+				? tau::build_in_var_at_t_minus(name,
+					static_cast<size_t>(back), type)
+				: tau::build_out_var_at_t_minus(name,
+					static_cast<size_t>(back), type));
+			m[v] = tau::trim(read);
+		}
+		tref body = m.empty() ? x.body
+			: rewriter::replace<node>(x.body, m);
+		// the start of the body, where the conjunct would start earlier
+		if (x.from) body = tau::build_wff_or(constraint_on_copy<node>(
+			tau::trim(tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+				tau::get_num(static_cast<uint64_t>(x.from)))),
+			int64_t{ copy } + x.latest, every), body);
+		return x.always ? tau::build_wff_always(body) : body;
+	};
+	// Copies differ in their time constraints and fixed steps only: what
+	// a constraint says of copy after copy changes where its numeral stands,
+	// and the copies in between are the same.
+	std::set<int_t> kinds{ 0 };
+	auto changes_at = [&](int64_t step) {
+		for (int64_t i = -1; i <= 2; ++i) kinds.insert(static_cast<int_t>(
+			((step + i) % every + every) % every));
+	};
+	for (size_t i = 0; i < statements.size(); ++i) {
+		const auto& x = statements[i];
+		if (copy_of[i] >= 0) changes_at(copy_of[i]);
+		if (x.from) changes_at(int64_t{ x.from } - x.latest);
+		for (tref c : tau::get(x.body).select_top(is<node, tau::constraint>))
+			changes_at(numeral_of_time<node>(c) - x.latest);
+	}
+	trefs copies;
+	subtree_set<node> seen;
+	for (int_t copy : kinds) {
+		poll_limits();
+		trefs of;
+		for (size_t i = 0; i < statements.size(); ++i)
+			if (statements[i].always || copy_of[i] < 0
+				|| copy_of[i] == copy)
+				of.push_back(on_copy(statements[i], copy));
+		const tref whole = tau::build_wff_and(of);
+		if (seen.insert(whole).second) copies.push_back(whole);
+	}
+	LOG_DEBUG << "Steps " << every << " apart alone read each other: "
+		<< copies.size() << " kinds of copies";
+	return copies;
 }
 
 // Whether @p fm reads a stream of points of a dense order. The data game tells

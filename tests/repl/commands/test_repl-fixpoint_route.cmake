@@ -595,6 +595,94 @@ endforeach()
 add_repl_test(fixpoint_route-finite_many_requests
 	"realizable ${_answered}" "%1: T"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+# Steps that never meet in a comparison are games of their own: a look back over
+# 48 steps, read at 24 and 48 alone, is one over 2, for each of 24 remainders.
+# Each writing says the same; as one game with a window of 48 bits it had no
+# answer in 90 seconds. The program that a checked verdict needs is that game.
+function(add_copies_tests name far near before)
+	set(_now "o1[t]:bv[1]")
+	set(_far "o1[t-${far}]:bv[1]")
+	set(_near "o1[t-${near}]:bv[1]")
+	set(_late "[t > ${before}]")
+	set(_i 0)
+	foreach(_case IN ITEMS
+		"valid F (${_late} && !(${_now} = ${_far} && (${_near} & ${_now}) = 0))|F"
+		"sat G (${_late} -> (${_now} = ${_far} && (${_near} & ${_now}) = 0))|T"
+		"sat (G (${_late} -> ${_now} = ${_far})) && (G (${_late} -> (${_near} & ${_now}) = 0))|T"
+		"sat (G (${_late} -> (${_now} & ${_near}) = 0)) && (G (${_late} -> ${_far} = ${_now}))|T"
+		"sat G ([t >= ${far}] -> (${_now} = ${_far} && !(${_near} = 1 && ${_now} = 1)))|T"
+		"sat G (!${_late} OR !(${_now} != ${_far}) && (${_near} & ${_now}) = 0)|T"
+		"sat !(F (${_late} && (${_now} != ${_far} OR (${_near} & ${_now}) != 0)))|T"
+		"valid (F (${_late} && ${_now} != ${_far})) OR (F (${_late} && (${_near} & ${_now}) != 0))|F"
+		"sat G (o1[t+${far}]:bv[1] = ${_now} && (o1[t+${near}]:bv[1] & o1[t+${far}]:bv[1]) = 0)|T"
+		"sat (G (${_late} -> (${_now} = ${_far} && (${_near} & ${_now}) = 0))) && o1[${far}]:bv[1] = 1 && o1[${near}]:bv[1] = 1|F"
+		"sat (G (${_late} -> (${_now} = ${_far} && (${_near} & ${_now}) = 0))) && o1[${far}]:bv[1] = 1 && o1[0]:bv[1] = 1|T"
+		"sat G (${_late} -> (${_now} = ${_far} && (${_near} & ${_now}) = 0 && o1[${far}]:bv[1] = 1 && o1[${near}]:bv[1] = 1))|F"
+		"sat G (${_late} -> (${_now} = ${_far} && (${_near} & ${_now}) = 0 && o1[${far}]:bv[1] = 1 && o1[0]:bv[1] = 1))|T"
+		"realizable G (${_late} -> (${_now} = i1[t]:bv[1] && ${_now} = ${_far}))|F"
+		"realizable G (${_late} -> (${_now} = i1[t-${near}]:bv[1]))|T")
+		math(EXPR _i "${_i} + 1")
+		string(REPLACE "|" ";" _case "${_case}")
+		list(GET _case 0 _question)
+		list(GET _case 1 _is)
+		string(REPLACE " OR " " || " _question "${_question}")
+		add_repl_test(fixpoint_route-${name}_${_i}
+			"${_question}" "%[0-9]+: ${_is}[\r\n]" NO_TRACE
+			FAIL_REGEX "could not be decided|UNKNOWN|Error"
+			TIMEOUT 60 FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+	endforeach()
+endfunction()
+add_copies_tests(steps_24_apart 48 24 47)
+# twice as far is the same game
+add_copies_tests(steps_48_apart 96 48 95)
+# one always or two: the distances count that are read together
+add_repl_test(fixpoint_route-steps_apart_beside_an_earlier_one
+	"sat G ([t > 47] -> (o1[t]:bv[1] = o1[t-48]:bv[1] && o1[t-1]:bv[1] = 1))" ": T"
+	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_apart_beside_an_earlier_one_in_two
+	"sat (G ([t > 47] -> o1[t]:bv[1] = o1[t-48]:bv[1])) && (G ([t > 47] -> o1[t-1]:bv[1] = 1))" ": T"
+	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+# As many kinds of steps as the constraints and the fixed steps tell apart, however
+# far apart the steps are that read each other.
+add_repl_test(fixpoint_route-steps_very_far_apart
+	"sat always o1[t+1073741823]:bv[1] = o1[t]:bv[1]" ": T"
+	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_fixed_ones
+	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 1"
+	": F" REQUIRES bv)
+# What two kinds of steps share is one for both: a constant chosen once, an input, a
+# past operator, which remembers every step. A function chosen once is refused.
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_constant_1
+	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = <:c>:bv[1] && o1[1]:bv[1] != <:c>:bv[1] && o1[2]:bv[1] = 0 && o1[3]:bv[1] = 0"
+	": F" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_constant_2
+	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = <:c>:bv[1] && o1[1]:bv[1] != <:c>:bv[1] && o1[2]:bv[1] = 0 && o1[3]:bv[1] = 1"
+	": T" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_input_1
+	"realizable (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = i1[0]:bv[1] && o1[1]:bv[1] = i1[0]:bv[1]"
+	": T" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_input_2
+	"realizable (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = i1[1]:bv[1] && o1[1]:bv[1] = i1[1]:bv[1]"
+	": F" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_past_1
+	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = 0 && (sometimes !((o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1) S (o1[t]:bv[1] = 0)))"
+	": F" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_past_2
+	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[1]:bv[1] = 0 && (sometimes !((o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1) S (o1[t]:bv[1] = 0)))"
+	": T" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_function
+	"realizable ex f:bf[1]<bv[1]> ((always ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = f(0) && o1[1]:bv[1] = f(0))"
+	"one function for all time steps is not supported" REQUIRES bv)
+# Lost where one kind of steps is, also beside one that nobody decides: the even steps
+# ask for two factors below 2^64 of the prime 2^127 - 1.
+add_repl_test(fixpoint_route-steps_2_apart_beside_an_undecided_one
+	"sat (G ([t > 1] -> o1[t]:bv[128] = o1[t-2]:bv[128])) && (o1[0]:bv[128] * o1[2]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && (o1[0]:bv[128] >> {64}:bv[128]) = 0 && (o1[2]:bv[128] >> {64}:bv[128]) = 0) && o1[1]:bv[128] = 0 && o1[3]:bv[128] = {1}:bv[128]"
+	": F" FLAGS --bv-solve-timeout 1 --ltl-self-check-steps 0
+	TIMEOUT 120 REQUIRES bv)
+# 7 and 5 steps are read together: one game
+add_repl_test(fixpoint_route-steps_that_all_meet
+	"sat (G ([t > 6] -> (o1[t]:bv[1] = o1[t-7]:bv[1] && o1[t]:bv[1] != o1[t-5]:bv[1])))"
+	": F" REQUIRES bv)
 add_repl_test(fixpoint_route-finite_many_requests_one_grant
 	"realizable ${_answered} && ${_one_at_a_time}" "%1: F"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)

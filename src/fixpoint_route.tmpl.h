@@ -1169,6 +1169,39 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::optional<game<node>>* played = nullptr)
 {
 	result<fixpoint_verdict> r;
+	// Steps that never meet in a comparison are games of their own, and the
+	// window of each is that much smaller. A program would have to play them
+	// in turn: for one the whole game is made.
+	if (!strategy && !needs_machine && !played && start_time == 0
+		&& warm_up == 0 && !ltl_finite_routing()
+		&& !ltlsynt_outputs_asked())
+	{
+		const trefs copies = ltl_copies_over_time<node>(fm);
+		// lost where one copy is, also beside one that is left undecided,
+		// and won only where all are
+		fixpoint_verdict v = copies.empty() ? fixpoint_verdict::not_taken
+			: fixpoint_verdict::realizable;
+		std::string spent;
+		bool own_bound = false;
+		for (tref c : copies) {
+			// a time limit that ends the questions of one copy says
+			// nothing of the others
+			time_budget_handled budget;
+			TAU_TRY(fixpoint_verdict one,
+				play<node>(c, 0, 0, nullptr, false));
+			if (budget.ran_out()) {
+				one = fixpoint_verdict::not_taken;
+				if (spent.empty()) own_bound = budget.own_bound(),
+					spent = time_budget_exhausted();
+			}
+			if (one != fixpoint_verdict::realizable) v = one;
+			if (one == fixpoint_verdict::unrealizable) break;
+		}
+		if (v == fixpoint_verdict::not_taken && !spent.empty())
+			note_time_budget_exhausted(std::move(spent), diag::report{},
+				own_bound);
+		if (v != fixpoint_verdict::not_taken) return r.with_value(v);
+	}
 	std::optional<report> undecided;
 	std::optional<bool> by_ltlsynt;
 	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
