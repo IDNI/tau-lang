@@ -323,60 +323,128 @@ TEST_SUITE("definition expansion skips absent heads (#135)") {
 	}
 }
 
-// A rule leaves alone a call that an earlier rule of its head signature
-// rewrites. That check must cost work only at the calls the rule could
-// match, and try an earlier head only on a call that head could match.
-TEST_SUITE("the check of earlier heads") {
+// A call has one rule, which its name, its indexes and its arguments tell
+// (expansion_rules::rule_of), whatever the order of the rules and whatever
+// round brings the call in.
+TEST_SUITE("the rule of a call") {
 
-	// Expands @p sample with rule counting on and returns the expanded
-	// main plus the work of the check.
-	static std::pair<tref, earlier_rule_check_counts>
-		expand_counted(const char* sample)
+	// The call and the rules of @p sample as an expansion reads them.
+	static std::pair<rr<node_t>, std::shared_ptr<const expansion_rules<node_t>>>
+		read(const std::string& sample)
 	{
-		auto maybe = get_nso_rr(sample);
-		REQUIRE( maybe.has_value() );
-		earlier_rule_checks<node_t>() = {};
-		// Rules are counted only during the expansion, also when it
-		// throws: the later suites of this program do not count them.
-		auto applied = [&] {
-			rule_counting_guard counting;
-			return nso_rr_apply<node_t>(maybe.value());
-		}();
-		auto counts = earlier_rule_checks<node_t>();
-		earlier_rule_checks<node_t>() = {};
-		rule_apply_counts<node_t>().clear();
-		rule_hit_counts<node_t>().clear();
-		REQUIRE( applied.has_value() );
-		return { applied.value(), counts };
+		auto spec = get_nso_rr(sample.c_str());
+		REQUIRE_MESSAGE(spec.has_value(), sample);
+		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+		return { rr, rules_of<node_t>(rr.rec_relations) };
 	}
 
-	TEST_CASE("heads with other constant indices are not tried") {
-		// Each call is matched by one head only: the check looks at the
-		// three calls that the guarded rules ec1[1..3] match, and never
-		// tries an earlier head on them.
-		auto [fm, c] = expand_counted(
-			"ec1[0](x) := x = 0."
-			"ec1[1](x) := x = 1."
-			"ec1[2](x) := x != 0."
-			"ec1[3](x) := x != 1."
-			"ec1[3](a) && ec1[1](b) && (c = d || e != f) && ec1[2](g).");
-		CHECK( tau::get(fm).find_top(is<node_t, tau::ref>) == nullptr );
-		CHECK( c.nodes <= 3 );
-		CHECK( c.heads == 0 );
+	static rule_fit fit_of(const std::string& sample) {
+		const auto [rr, rules] = read(sample);
+		return rules->fit_of(rr.main->get());
 	}
 
-	TEST_CASE("a head that matches the call is still tried") {
-		// ec2b brings in ec2[0](x) after the turn of ec2[0](x) := F:
-		// the recurrence leaves it to its initial condition, which
-		// rewrites it next round.
-		auto [fm, c] = expand_counted(
-			"ec2[0](x) := F."
-			"ec2b(x) := ec2[0](x)."
-			"ec2[n](x) := T."
-			"ec2b(y).");
-		CHECK( tau::get(fm).equals_F() );
-		CHECK( c.nodes >= 1 );
-		CHECK( c.heads >= 1 );
+	// The expanded formula of @p sample, or nullptr when it is refused.
+	static tref expanded(const std::string& sample) {
+		auto spec = get_nso_rr(sample.c_str());
+		REQUIRE_MESSAGE(spec.has_value(), sample);
+		auto applied = nso_rr_apply<node_t>(spec.value());
+		return applied.has_value() ? applied.value() : nullptr;
+	}
+
+	TEST_CASE("a repeated parameter takes equal arguments") {
+		const std::string h = "hv(x,x) := T. hv(x,y) := F. ";
+		CHECK(tau::get(expanded(h + "hv(0,0).")).equals_T());
+		CHECK(tau::get(expanded(h + "hv(0,1).")).equals_F());
+		// equal, and different, for every value of a
+		CHECK(tau::get(expanded(h + "hv(a, a | a).")).equals_T());
+		CHECK(tau::get(expanded(h + "hv(a, a').")).equals_F());
+		CHECK(tau::get(expanded(h + "hv(a & b, b & a).")).equals_T());
+		// some values only
+		CHECK(expanded(h + "hv(a, b).") == nullptr);
+		CHECK(expanded(h + "hv(a, 0).") == nullptr);
+		// so may be two uninterpreted constants, and a call of a name
+		// that is not defined
+		CHECK(expanded(h + "hv(<:c>, <:d>).") == nullptr);
+		CHECK(expanded(h + "hv(uv(0), 0).") == nullptr);
+		CHECK(tau::get(expanded(h + "hv(uv(0), uv(0)).")).equals_T());
+	}
+
+	// A call is short for its body, so the arguments are the bodies, whichever
+	// rules come first.
+	TEST_CASE("calls in the arguments are written out first") {
+		const std::vector<std::string> rules{ "ho(x,x) := T. ",
+			"ho(x,y) := F. ", "fo(z) := go(z). ", "go(z) := z. " };
+		std::vector<size_t> order{ 0, 1, 2, 3 };
+		do {
+			std::string sample;
+			for (size_t i : order) sample += rules[i];
+			CAPTURE(sample);
+			CHECK(tau::get(expanded(sample + "ho(fo(0),0).")).equals_T());
+			CHECK(tau::get(expanded(sample + "ho(fo(1),0).")).equals_F());
+			CHECK(tau::get(expanded(sample + "ho(fo(a),a).")).equals_T());
+		} while (std::ranges::next_permutation(order).found);
+	}
+
+	// A fixed point in the argument has its value before the rule is told, in
+	// the formula and in a body.
+	TEST_CASE("a fixed point in an argument is calculated first") {
+		const std::string rules = "hp(x,x) := T. hp(x,y) := F. "
+			"cp[0](x) := 0. cp[n](x) := cp[n-1](x). "
+			"pp(y) := hp(cp(y), 0). ";
+		CHECK(tau::get(expanded(rules + "hp(cp(1), 0).")).equals_T());
+		CHECK(tau::get(expanded(rules + "pp(1).")).equals_T());
+		CHECK(tau::get(expanded(rules + "hp(cp(1), 1).")).equals_F());
+	}
+
+	TEST_CASE("a definition hands equal arguments on") {
+		const std::string rules = "hq(x,x) := T. hq(x,y) := F. "
+			"qq(x) := hq(x,x). rq(x,y) := hq(x,y). ";
+		CHECK(tau::get(expanded(rules + "all y qq(y).")).equals_T());
+		CHECK(tau::get(expanded(rules + "all y rq(y,y).")).equals_T());
+		CHECK(expanded(rules + "all y rq(y,0).") == nullptr);
+	}
+
+	TEST_CASE("what the arguments leave in doubt is told") {
+		const std::string h = "hw(x,x) := T. hw(x,y) := F. "
+			"fw(z) := z. cw[0](x) := 0. cw[n](x) := cw[n-1](x). ";
+		CHECK(fit_of(h + "hw(0,0).") == rule_fit::takes);
+		CHECK(fit_of(h + "hw(fw(0),0).") == rule_fit::waits);
+		CHECK(fit_of(h + "hw(cw(0),0).") == rule_fit::waits);
+		CHECK(fit_of(h + "hw(a,b).") == rule_fit::open);
+		// whatever the call in both is
+		CHECK(fit_of(h + "hw(fw(a),fw(a)).") == rule_fit::takes);
+		CHECK(fit_of("kw(x) := T. uw(0).") == rule_fit::no);
+	}
+
+	// Of the rules of one name the more specific one is asked first: fewer
+	// index variables, then more parameters repeated, then the first defined.
+	TEST_CASE("the more specific rule is asked first") {
+		CHECK(tau::get(expanded("ea(x,x,y) := T. ea(x,y,y) := F. "
+			"ea(x,y,z) := F. ea(0,0,0).")).equals_T());
+		CHECK(tau::get(expanded("eb(x,y,y) := F. eb(x,x,y) := T. "
+			"eb(x,y,z) := T. eb(0,0,0).")).equals_F());
+		CHECK(tau::get(expanded("ec(x,y,z) := F. ec(x,x,y) := F. "
+			"ec(x,x,x) := T. ec(1,1,1).")).equals_T());
+		// ed[2] at 2, brought in by a body, has its own rule
+		for (const char* sample : {
+			"ed[2](x) := F. edb(x) := ed[2](x). ed[n](x) := T. edb(y).",
+			"ed[n](x) := T. edb(x) := ed[2](x). ed[2](x) := F. edb(y)." })
+				CHECK(tau::get(expanded(sample)).equals_F());
+	}
+
+	// The step back of a body below index 0 is no body: the next rule is asked.
+	TEST_CASE("a rule says nothing where it steps back below 0") {
+		const std::string rules = "ef[n](x,x) := ef[n-2](x,x). "
+			"ef[n](x,y) := T. ";
+		CHECK(tau::get(expanded(rules + "ef[1](0,0).")).equals_T());
+		CHECK(tau::get(expanded(rules + "ef[4](0,0).")).equals_T());
+	}
+
+	TEST_CASE("a round leaves a formula without a rule as it is") {
+		const auto [rr, rules] = read("eg(x) := x = 0. ug(a) && b = 0.");
+		const auto round = expand_once<node_t>(*rules, rr.main->get());
+		CHECK_FALSE(round.took);
+		CHECK(round.fm == rr.main->get());
 	}
 }
 
@@ -642,14 +710,17 @@ TEST_SUITE("definition priority") {
 			auto spec = get_nso_rr(sample);
 			REQUIRE(spec.has_value());
 			auto rr = transform_ref_args_to_captures<node_t>(spec.value());
-			auto rules = order_rules_most_specific_first<node_t>(
-				rr.rec_relations);
-			REQUIRE(rules.size() == 2);
+			const auto rules = rules_of<node_t>(rr.rec_relations);
+			REQUIRE(rules->rules.size() == 2);
 			tref call = rr.main->get();
-			CHECK(rule_rewrites_at<node_t>(rules[0], call));
+			const auto taken = take_call<node_t>(*rules, call);
+			CHECK(taken.fit == rule_fit::takes);
+			CHECK(taken.rule == 0);
 			// Keep the call for the solver to diagnose. The other
 			// rule cannot turn this cycle into a truth value.
-			CHECK(nso_rr_apply<node_t>(rules, call) == call);
+			const auto round = expand_once<node_t>(*rules, call);
+			CHECK(round.took);
+			CHECK(round.fm == call);
 		}
 	}
 
@@ -703,13 +774,11 @@ TEST_SUITE("definition priority") {
 			rules.emplace_back(tau::geth(raw(r.first->get())), tau::geth(body));
 		use_hooks_guard<node_t> on(true);
 		REQUIRE(tau::get(call).get_ba_type() == 0);
-		REQUIRE(may_match<node_t>(rules[0].first->get(), call, nullptr));
-		CHECK_FALSE(rule_rewrites_at<node_t>(rules[0], call));
-		CHECK(rule_rewrites_at<node_t>(rules[1], call));
-		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 1, {0}, call)
-			== body);
-		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 0, {1}, call)
-			== call);
+		CHECK(nso_rr_apply<node_t>(rules[0], call) == call);
+		CHECK(nso_rr_apply<node_t>(rules[1], call) == body);
+		CHECK(nso_rr_apply<node_t>(rules, call) == body);
+		CHECK(nso_rr_apply<node_t>(
+			rewriter::rules{ rules[1], rules[0] }, call) == body);
 	}
 }
 

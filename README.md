@@ -5012,22 +5012,27 @@ beside `p(x) := T`, or use a recurrence, whose cases are told apart by their
 index (`p[0](x)`, `p[n](x)`).
 
 A head may repeat a variable (`h(x, x) := T`) beside a catch-all rule. Such a
-head is matched by the text of a call's arguments, so a call whose arguments
-there are closed terms chooses its rule by their text (`h(0, 0)` takes
-`h(x, x)`, `h(0, 1)` the catch-all). A call with different arguments there, one of which holds a free
-variable or a stream read (`h(a, b)`, `h(i1[t], 0)`), or a term binder (`fall
-x x`, which is `0` under another text) or an operator
-(`hemi({p} -> {q})({p})`, which is `{q}`), is refused, whatever the order of
-the rules (`h(a, a)` takes `h(x, x)`): which rule applies to it depends on the value of the argument, which
-its text does not show. So is a call of another definition that passes such
-an argument on to such a head (`q(z)` under `q(x) := h(x, 0)`), or whose body
-calls such a head with a variable of its own (`q(x) := all y h(y, x)`).
+head takes a call where the two arguments are equal, and leaves the others to
+the catch-all: `h(0, 0)` takes `h(x, x)`, `h(0, 1)` the catch-all. Equal means
+equal in value and not in text: `h(a & b, b & a)` takes `h(x, x)`, and
+`h(a, a')`, whose arguments differ whatever `a` is, the catch-all. A call is
+short for its body, so the calls in the arguments are written out first, and a
+fixed point there is calculated: with `f(z) := z'`, `h(f(1), 0)` is `h(0, 0)`.
+A call whose arguments there are equal for some values of what they read and
+different for others is refused: `h(a, b)`, `h(i1[t], 0)`, `h(<:c>, <:d>)`, and
+`h(u(0), 0)` while `u` has no definition. Which rule applies to it depends on
+the values. So is one with an operator there
+(`hemi({p} -> {q})({p})`, which is `{q}`), unless the two arguments are the same
+text, and a call of another definition that hands such arguments on (`q(z)`
+under `q(x) := h(x, 0)`, or `q(x) := all y h(y, x)`). `q(x) := h(x, x)` hands
+on equal ones, and `valid all y q(y)` is `T`.
 
-When the heads of two rules match a call, the more specific head applies,
+When the heads of two rules take a call, the more specific head applies,
 whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
 before `h(x, y)`. In general the head with fewer relative indices applies,
 then the head that repeats more parameters, and on a tie the one defined
-first.
+first. Neither the order of the definitions nor the order in which the calls of
+a formula are written out has another say in it.
 
 A call that no definition applies to, such as a call of a name with no
 definition, has no meaning. Every command that decides a formula (`sat`,
@@ -5092,27 +5097,27 @@ As a result, calling `h[3](w,x,y,z)` checks that each of the arguments `w, x, y,
 read as a set of programs, has a program that keeps `o1` at 0.
 
 As can be seen, recurrence relations can also refer to other recurrence relations.
-The rule one must follow is that the `index` at the right-hand side of `:=` is not bigger
-than any `index` on the left. A rule with several fixed indexes compares them with
-those of a call in order, up to the first that differs: `g[0,0](x) := g[0,1](x)`
-reads a later state and is refused, while `g[1,0](x) := g[0,1](x)` reads an earlier
-one. No index of a rule's head may be shifted (`g[0,n-1](x)` is refused).
-Such a definition is kept, and a command that calls it is refused with the
-error; a command that calls none of these relations is answered as before.
+A rule may call any index, of its own relation or of another, a later one too: with
+`g[n,1](x) := T` the rule `g[n,0](x) := g[n,1](x)` gives `n g[2,0](x)` the value `T`. An
+index of a call is a number, an index of the head, or such an index less a number. So a
+call at given numbers reaches only finitely many others, and it has a value unless one
+of them comes back to itself with the same arguments. With `g[1,n](x) := g[n-1,0](x)`, `g[1,1](x)` is `g[0,0](x)`,
+and `g[1,3](x)` is `g[2,0](x)`, which stays as it is where no rule gives it. No index of a
+rule's head may be shifted (`g[0,n-1](x)` is refused). Such a definition is kept, and a
+command that calls it is refused with the error; a command that calls none of these
+relations is answered as before.
 Every variable index in the body of a definition must be bound by an index in
 its head: `f(x) := r[n](x)` is refused with "Definition cannot use the relative
 offset: its head declares no offset to bind it", so give the head an offset,
 `f[n](x) := r[n](x)`, or use a fixed index.
-For a rule with a relative index, the index on the left is
-the lowest one the rule applies at: the first from which every step back stays at 0 or
-above and that no initial condition takes. With `f[0](x) := F`, the rule
-`f[n](x) := g[2](x)` is refused with "a recurrence relation depends on a future state",
-and `f[n](x) := f[0](x)` without the initial condition is refused with "a relative
-recurrence rule reads its own fixed index". In addition, there must be no circular dependency among the
-recurrence relation definitions in use at one index: `f[n]` may call `g[n-1]` while `g[n]`
-calls `f[n-1]`, but `f[n]` calling `g[n]` while `g[n]` calls `f[n]` has no normal form,
-and a call of it is refused with "definition expansion oscillates without reaching a
-normal form". So is a call whose expansion comes back to a formula it had. An
+A rule with a relative index applies at every index from which its steps back stay at 0
+or above and which no rule before it takes. A call that comes back to itself has no normal
+form. `f[n]` may call `g[n-1]` while `g[n]` calls `f[n-1]`, but where `f[n]` calls `g[n]`
+and `g[n]` calls `f[n]`, or with `f[n](x) := f[0](x)` and no rule for `f[0]`, a call of `f`
+is refused with "definition expansion oscillates without reaching a
+normal form". So is a call whose expansion comes back to a formula it had. A rule may
+call its own index with other arguments, as long as these come to an end: with
+`f[n](x:bv[8]) := x = {0} || f[n](x - {1})`, `n f[5]({3}:bv[8])` is `T`. An
 expansion that keeps growing instead runs until the `time-limit` or the
 `memory-limit` of the command is reached (`-P, --max-def-passes` is retired and
 has no effect).
@@ -5132,8 +5137,8 @@ The calls in the arguments of a fixpoint call are expanded first: after
 call that a rule brings in, as `w[n](x) := s[n-1](h(x))` does, counts with its
 value as well when the steps are compared. When the steps loop at a call of a
 name that has no definition, the fixpoint call is kept as written, a `fallback`
-value included, and a command that decides refuses it: a fallback stands for a
-loop, not for a name that means nothing.
+included (a value, `first` or `last`), and a command that decides refuses it: a
+fallback stands for a loop, not for a name that means nothing.
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
 `normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.

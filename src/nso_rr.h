@@ -26,32 +26,40 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Apply a single rewriting rule to @p n.
+ * @brief Apply the rules @p rs to @p n in one round.
  *
- * Tries to match the rule `r` at every position of `n` and returns the
- * rewritten tree (unchanged if the rule does not match). The bound-variable
- * ids of the rule body are first shifted above those of @p n, so the
- * expansion cannot capture an argument. Counts the application (and the hit,
- * when the tree changes) while `rule_counting` is set; with `TAU_CACHE` the
- * result is memoized per (rule, tree, `pack_widening_active`, `use_hooks`).
+ * Each call of @p n is held against the rules once, the calls in the arguments
+ * of another first, and replaced by the body of the rule that takes it: the
+ * most specific one whose head has the shape of the call and equates only
+ * arguments that are equal (`expansion_rules::rule_of`). The order of @p rs
+ * counts only between two heads that are equally specific. A call that an
+ * argument still to be written out leaves in doubt stays for a later round, and
+ * so does a call of a fixed point. The bound-variable ids of a body are first
+ * moved above those of @p n, so the expansion cannot capture an argument. With
+ * `TAU_CACHE` the result is memoized per (rules, tree,
+ * `pack_widening_active`, `use_hooks`).
  * @tparam node Tree node type.
- * @param r Rewriting rule to apply.
+ * @param rs The rules; variables of a head as captures
+ *        (@ref transform_ref_args_to_captures).
  * @param n Tree node to rewrite.
- * @return Rewritten node, or @p n if the rule does not apply.
+ * @return Rewritten node, or @p n itself if no rule takes a call of it.
  * @idea This could be implemented as `operator|`.
  */
 template <NodeType node>
+tref nso_rr_apply(const rewriter::rules& rs, tref n);
+
+/** @brief @ref nso_rr_apply(const rewriter::rules&, tref) with one rule. */
+template <NodeType node>
 tref nso_rr_apply(const rewriter::rule& r, const tref& n);
 
-/** @brief Application counts accumulated by @ref nso_rr_apply(const
- * rewriter::rule&, const tref&) while @ref rule_counting is set, keyed by
- * the rule's printable form. One map instance per @p node. */
+/** @brief How often a call was held against each rule in a round
+ * (@ref nso_rr_apply(const rewriter::rules&, tref)) while @ref rule_counting is
+ * set, keyed by the rule's printable form: one count per round. One map
+ * instance per @p node. */
 template <NodeType node>
 std::unordered_map<std::string, size_t>& rule_apply_counts();
-/** @brief Hit counts (applications that changed the tree) accumulated by
- * @ref nso_rr_apply(const rewriter::rule&, const tref&) while
- * @ref rule_counting is set, keyed by the rule's printable form. One map
- * instance per @p node. */
+/** @brief How many of those rounds the rule took a call in. One map instance
+ * per @p node. */
 template <NodeType node>
 std::unordered_map<std::string, size_t>& rule_hit_counts();
 
@@ -62,57 +70,6 @@ std::unordered_map<std::string, size_t>& rule_hit_counts();
  *        "<rule> hits" counts. */
 template <NodeType node>
 void flush_rule_counts(report& rep);
-
-/** @brief The work of the check that a definition rule leaves alone a call
- * that an earlier rule of its head signature rewrites (see @ref
- * nso_rr_apply(const rewriter::rules&, tref)), accumulated while @ref
- * rule_counting is set. */
-struct earlier_rule_check_counts {
-	/// nodes at which a rule's rewrite was compared with the node as it
-	/// was, to find the calls the rule matched
-	size_t nodes = 0;
-	/// matches of an earlier rule's head tried on a call
-	size_t heads = 0;
-};
-
-/** @brief The @ref earlier_rule_check_counts accumulated so far; one
- * instance per @p node. */
-template <NodeType node>
-earlier_rule_check_counts& earlier_rule_checks();
-
-/**
- * @brief Apply a sequence of rewriting rules to @p n, one after another.
- *
- * Applies each rule in @p rs once to the result of the previous application;
- * a rule whose head is a reference whose signature occurs neither in @p n
- * nor in an applied rule body is skipped. With `TAU_CACHE` the result is
- * memoized per (rules, tree, `pack_widening_active`, `use_hooks`).
- * @tparam node Tree node type.
- * @param rs Ordered set of rules to apply.
- * @param n Starting tree node.
- * @return The node after one pass over @p rs; not necessarily a fixed point
- *         (callers iterate, e.g. through `step`).
- * @idea This could be implemented as `operator|`.
- */
-template <NodeType node>
-tref nso_rr_apply(const rewriter::rules& rs, tref n);
-
-/**
- * @brief Apply the rule `rs[i]` to @p n as its turn in a round of
- * @ref nso_rr_apply(const rewriter::rules&, tref) applies it: a call that
- * one of the rules `rs[j]`, j in @p earlier, rewrites is theirs and is
- * left as it is.
- * @tparam node Tree node type.
- * @param rs The rules of the round, in their order.
- * @param i The index of the rule to apply.
- * @param earlier The indexes of the rules before it with its head
- *        signature.
- * @param n Tree node to rewrite.
- * @return Rewritten node, or @p n if the rule rewrites no call of its own.
- */
-template <NodeType node>
-tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
-	const std::vector<size_t>& earlier, tref n);
 
 /**
  * @brief nso_rr_apply() for the main formula of a run, whose statements start

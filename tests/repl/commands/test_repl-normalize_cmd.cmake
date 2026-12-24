@@ -68,30 +68,45 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
-# Validation reads every index of a reference, not its first only. A fixed
-# index read ahead after equal ones is a future state, and a shift in a later
-# head index is refused like one in the first. A call whose first differing
-# fixed index is smaller reads an earlier state, whatever follows it.
-add_repl_test(normalize_cmd-multiindex_future_in_second_index
+# A rule may call a later index: the call has the value of that rule, and stays
+# where there is none.
+add_repl_test(normalize_cmd-multiindex_later_second_index
+	"g[0,0](x) := g[0,1](x). g[0,1](x) := T. normalize g[0,0](x)"
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-multiindex_later_second_index_without_a_rule
 	"g[0,0](x) := g[0,1](x). normalize g[0,0](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
-# Only the commands that call it are refused: one that calls no relation
-# is answered beside it (every later command was refused with its error).
-add_repl_test(normalize_cmd-future_state_definition_refuses_only_its_calls
+	"%1: g\\[0, 1\\]\\(x\\)" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-multiindex_later_second_index_beside_other_commands
 	"g[0,0](x) := g[0,1](x). n x = 0. normalize g[0,0](x)"
-	"%1: x = 0.*a recurrence relation depends on a future state"
+	"%1: x = 0.*%2: g\\[0, 1\\]\\(x\\)" FAIL_REGEX "future state|Error")
+# A shift in a later head index is refused like one in the first. Only the
+# commands that call it are refused: one that calls no relation is answered
+# beside it (every later command was refused with its error).
+add_repl_test(normalize_cmd-refused_definition_refuses_only_its_calls
+	"g[0,n-1](x) := T. n x = 0. normalize g[0,1](x)"
+	"%1: x = 0.*a recurrence relation head contains an offset shift"
 	FAIL_REGEX "%2: ")
 # A definition of another number of arguments is another definition: a call of
 # the good one is not refused for it, in a specification that states both.
-add_repl_test(normalize_cmd-future_state_definition_of_other_arity
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity
 	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1,1) = 1."
 	"%1: T" FAIL_REGEX "future state|Error")
-add_repl_test(normalize_cmd-future_state_definition_of_other_arity_called
+# f(1) asks for a fixed point, and f has a rule at one index only.
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity_called
 	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
-add_repl_test(normalize_cmd-future_state_definition_of_other_arity_sat
+	"write the index of the call" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity_sat
 	"sat f[0,0](x) := f[0,1](x). f(x,y) := x & y. always f(o1[t],1) = 1."
 	"%1: T" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity
+	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1,1) = 1."
+	"%1: T" FAIL_REGEX "offset shift|Error")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity_called
+	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity_sat
+	"sat f[0,n-1](x) := x. f(x,y) := x & y. always f(o1[t],1) = 1."
+	"%1: T" FAIL_REGEX "offset shift|Error")
 add_repl_test(normalize_cmd-multiindex_shift_in_second_head_index
 	"g[0,n-1](x) := T. normalize g[0,1](x)"
 	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
@@ -327,22 +342,20 @@ add_repl_test(normalize_cmd-calls_in_definition_heads_refused
 	FLAGS --time-limit 2 FAIL_REGEX "%[0-9]+: ")
 
 # A relative rule runs from the lowest index its steps back reach and no
-# initial condition takes. A fixed read past that index is a future state,
-# as for a rule with a fixed head, and a read of its own call at that index
-# never ends. Both were left unchecked, and the call printed unexpanded or
-# with the value read ahead.
+# initial condition takes. A read of its own call at that index never ends. A
+# read past it has the value of the rule there.
 add_repl_test(normalize_cmd-relative_rule_reads_own_lowest_index
 	"f[n](x) := f[0](x). normalize f[0](x)"
-	"a relative recurrence rule reads its own fixed index" FAIL_REGEX "%[0-9]+: ")
-add_repl_test(normalize_cmd-relative_rule_reads_future_of_other_relation
+	"oscillates without reaching a normal form" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-relative_rule_reads_later_index_of_other_relation
 	"g[1](x) := T. f[n](x) := g[1](x). normalize f[0](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
 add_repl_test(normalize_cmd-relative_rule_reads_past_initial_gap
 	"f[0](x) := F. f[2](x) := T. f[n](x) := f[2](x). normalize f[1](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
-# Reads the check keeps: an index the initial conditions take below the
-# lowest one, the lowest index of another relation, and the lowest index of
-# its own relation with a later index stepping down.
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
+# An index the initial conditions take below the lowest one, the lowest index of
+# another relation, and the lowest index of its own relation with a later index
+# stepping down.
 add_repl_test(normalize_cmd-relative_rule_reads_initial_condition
 	"f[0](x) := T. f[1](x) := F. f[n](x) := f[1](x) || f[n-1](x). normalize f[3](x)"
 	": F")
