@@ -252,3 +252,14 @@ float_nan_test_drops_the_output_of_a_run
 	open
 	right text o1\[0\] := .
 	> run 1 steps always !feq(o1[t]:f16, {nan})
+
+# A variable renamed in an elimination is renamed in all conditions at once.
+# `x & z != 0` became `x' & z != 0`, which stood there still waiting for its
+# own turn, and was dropped as one that is there already.
+renamed_variable_keeps_both_conditions
+	right T
+	> valid G (i1[t]:bv[2] = {1} -> !(ex x:bv[2] ((x ^ i1[t]) + i2[t]:bv[2] = 0 && x & i1[t] != 0 && x' & i1[t] != 0)))
+
+renamed_variable_keeps_both_conditions_in_solve
+	right text no solution
+	> solve z:bv[2] = {1} && (ex x:bv[2] ((x ^ z) + y:bv[2] = 0 && x & z != 0 && x' & z != 0))

@@ -412,6 +412,11 @@ private:
 	void drop(size_t k);
 	/// The conjunct @p k rewritten into @p m.
 	void replace(size_t k, tref m);
+	/// The conjuncts @p hs rewritten at once into `image_of(h)`, for a
+	/// substitution: an image is a conjunct already there only beside others
+	/// that are rewritten, never beside one that still waits for its own.
+	void replace_all(const std::vector<size_t>& hs,
+		const std::function<tref(size_t)>& image_of);
 	/// `x ← 0` in the conjunct @p k, whose form cancels @p x.
 	void cancel(size_t k, tref x);
 	void count(size_t i);
@@ -557,6 +562,27 @@ void part_isolation<node>::replace(size_t k, tref m) {
 	drop(k);
 	add(m);
 	moved = true;
+}
+
+template <NodeType node>
+void part_isolation<node>::replace_all(const std::vector<size_t>& hs,
+	const std::function<tref(size_t)>& image_of)
+{
+	std::vector<size_t> changed;
+	trefs images;
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		const tref m = image_of(h);
+		if (tree<node>::subtree_equals(m, cs[h].c)) continue;
+		changed.push_back(h);
+		images.push_back(m);
+	}
+	for (size_t h : changed) drop(h);
+	for (tref m : images) {
+		add(m);
+		if (unsat) return;
+	}
+	if (!changed.empty()) moved = true;
 }
 
 template <NodeType node>
@@ -873,11 +899,9 @@ void part_isolation<node>::rename_affine(size_t i, size_t k,
 	const arith_form rest = scaled(r, -ci);
 	const arith_signed_form parts[] = { { &lone, false }, { &rest, false } };
 	const tref t = arith_form_term<node>(arith_form_sum<node>(parts), type);
-	const std::vector<size_t> hs = vs[i].holders;
-	for (size_t h : hs) {
-		replace(h, subst_var<node>(cs[h].c, x, t, regime::backed));
-		if (unsat) return;
-	}
+	replace_all(vs[i].holders, [&](size_t h) {
+		return subst_var<node>(cs[h].c, x, t, regime::backed); });
+	if (unsat) return;
 	unsafe_fired = true;
 }
 
@@ -931,13 +955,12 @@ void part_isolation<node>::rename_slot(size_t i, tref s, bool in_order) {
 		image.emplace(side, term_of_bdd(bdd::bdd_xor(f0, bdd::bdd_and(
 			bdd::bdd_xor(xb, s0), bdd::bdd_xor(df, nd)))));
 	}
-	for (size_t h : hs) {
-		if (cs[h].c == nullptr) continue;
-		if (cancels(h)) cancel(h, x);
-		else replace(h, simplify_atom<node>(rewriter::replace<node>(
-			cs[h].c, image), regime::backed));
-		if (unsat) return;
-	}
+	replace_all(hs, [&](size_t h) {
+		return cancels(h) ? subst_var<node>(cs[h].c, x,
+				constant(modular_word(width)), regime::backed)
+			: simplify_atom<node>(rewriter::replace<node>(
+				cs[h].c, image), regime::backed); });
+	if (unsat) return;
 	// `s` takes exactly the values of the cube `x·d′ = s₀·s₁`.
 	add(simplify_atom<node>(build_bf_eq<node>(term_of_bdd(bdd::bdd_and(xb,
 		nd)), term_of_bdd(bdd::bdd_and(s0, s1))), regime::backed));

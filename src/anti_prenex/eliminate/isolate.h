@@ -19,6 +19,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <functional>
 #include <vector>
 
 #include "../foundations/fwd.h"
