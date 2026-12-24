@@ -2590,7 +2590,8 @@ it then has no effect.
     value for `all` at step 0 that no program can meet, it is `F`:
     `realizable G(all x:sbf F(i1[t]:sbf = x))`, and
     `realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)`. Without
-    inputs an `ex` outside every temporal operator is always settled so.
+    inputs an `ex` outside every temporal operator goes away so: the answer is the one of
+    its scope with an output of step 0 for the variable.
   - No `always` carries a value from one step to the next and there is no input:
     `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`, since the values of a type can be
     written one after the other. `run` has no program for it, which would need a memory
