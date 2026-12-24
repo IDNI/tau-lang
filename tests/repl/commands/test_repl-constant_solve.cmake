@@ -238,13 +238,18 @@ add_multiline_repl_test(constant_solve-least_is_lexicographic
 	STDIN "run 1 steps G(o1[t]:sbf = <:a>:sbf && o2[t]:sbf = <:b>:sbf && (<:a> != 0 || (<:b> != 0 && <:b> != 1))).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := [^0]")
 
-# The update's constant is excluded from 0 and from seven atoms: it takes
-# its least value over a .. g, the last row of their truth table alone,
-# a' b' c' d' e' f' g' (it was refused, UNKNOWN, and the update stopped),
-# and the update is made. There is no cap on the atoms.
+# The update's constant is neither 0 nor one of seven atoms: 1 is allowed (it was
+# refused, UNKNOWN, and the update stopped).
 add_multiline_repl_test(constant_solve-many_atoms_update_is_made
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' c' d' e' f' g' \\}:sbf[\r\n].*o2\\[[0-9]\\] := a' b' c' d' e' f' g'[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o2\\[[0-9]\\] := 1[\r\n]"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != {b}:sbf && <:c> != {c}:sbf && <:c> != {d}:sbf && <:c> != {e}:sbf && <:c> != {f}:sbf && <:c> != {g}:sbf).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${_least_fail}|no update was performed|updated specification is unsat|could not be decided")
+
+# It meets none of the seven, so its value needs all of their names: the last row
+# of their truth table alone, a' b' c' d' e' f' g'. There is no cap on the atoms.
+add_multiline_repl_test(constant_solve-value_that_needs_many_atoms
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' c' d' e' f' g' \\}:sbf[\r\n].*o2\\[[0-9]\\] := a' b' c' d' e' f' g'[\r\n]"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0 && <:c> & {a}:sbf = 0 && <:c> & {b}:sbf = 0 && <:c> & {c}:sbf = 0 && <:c> & {d}:sbf = 0 && <:c> & {e}:sbf = 0 && <:c> & {f}:sbf = 0 && <:c> & {g}:sbf = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${_least_fail}|no update was performed|updated specification is unsat|could not be decided")
 
 # A constant an update brings takes its value from the update's own text as

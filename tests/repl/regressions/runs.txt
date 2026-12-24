@@ -863,18 +863,26 @@ least_set_that_leaves_an_answer
 	right o1 a a
 	> run 2 steps G (o1[t]:sbf | {a}:sbf = o1[t]:sbf)
 
-# Neither 0, 1 nor a: the first value in the order of the rows of a, and the same
-# one where the condition stands in other words.
+# Neither 0, 1 nor a, in two wordings: no name of the condition is needed, so the
+# value is made of a new one.
 choice_hangs_on_the_meaning
-	right text o1\[0\] := a'\n.*o1\[0\] := a'\n
+	right text o1\[0\] := x1'\n.*o1\[0\] := x1'\n
 	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf)
 	> run 1 steps G (!(o1[t]:sbf' = {a'}:sbf || o1[t]:sbf' = 0 || o1[t]:sbf = 0))
 
 # The constant d says nothing here: no value is equal to it and to its complement.
 choice_that_names_a_constant_for_nothing
-	open
-	right no := d
+	right text o1\[0\] := x1'\n.*o1\[0\] := x1'\n
+	right text <:c>:sbf := { x1' }:sbf\n.*<:c>:sbf := { x1' }:sbf\n
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf != 1)
 	> run 1 steps G (o1[t]:sbf != 0 && (o1[t]:sbf != {d}:sbf || o1[t]:sbf != {d'}:sbf) && o1[t]:sbf != 1)
+	> run 1 steps G (o9[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != 1
+	> run 1 steps G (o9[t]:sbf = 0) && <:c>:sbf != 0 && (<:c> != {d}:sbf || <:c> != {d'}:sbf) && <:c> != 1
+
+# A part of a' b' that is not 0. None is the least, and a value needs both names.
+choice_that_needs_two_names
+	right text o1\[0\] := a' b'\n
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf & {b}:sbf = 0 && o1[t]:sbf != {c}:sbf)
 
 # The same rule for an uninterpreted constant.
 nearest_to_0_for_a_constant

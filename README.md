@@ -5762,15 +5762,16 @@ blocks of the specification in them: `run` of a specification with
 of their own, a constant takes its type's zero when the conditions allow
 it, else the least value they allow, and where none is the least, 1 when they
 allow it: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and so does
-the same block over `sbf`. What is left then has a fixed order that reads only the
-conditions: the atoms of the type's constants in them (for `sbf`, their
-variables, by name) cut the values into the rows of a truth table, and a
+the same block over `sbf`. What is left then takes a value that needs as few
+atoms of the conditions as possible, the last ones by name left out first, so
+that an atom that says nothing in them changes no value:
+`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { x1' }:sbf`, with a
+new atom `x1`, and with `<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it gives
+`{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants) cut the values
+into the rows of a truth table, and a
 value that leaves out the first row where two values differ comes first.
-Over `sbf` this is the canonical order of its values, so
-`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { a' }:sbf` in every
-session. When no value made of those rows
-is allowed, each row is cut in two by a new atom (`x1` when the
-conditions name no atom: `<:c>:sbf != 0 && <:c> != 1` gives `x1'`).
+Over `sbf` this is the canonical order of its values. When no value made of
+those rows is allowed, each row is cut in two by a new atom.
 The search reads the rows a block at a time and has no cap on the
 atoms: the command's time and memory limits bound it. A run reads its inputs
 and updates at the values

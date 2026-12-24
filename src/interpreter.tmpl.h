@@ -2467,8 +2467,8 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   simplest first, with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
-//   the least value where there is one, else 1, else the first value in a
-//   fixed order that reads only the condition: the atoms
+//   the least value where there is one, else 1, else the first value that
+//   names as few constants of the condition as it can. The atoms
 //   of the type's constants in it (sbf: their variables), else those constants,
 //   sorted by their printed form, cut the type into rows (minterms), and
 //   the values are ordered as their rows are read, first atom first, its
@@ -2859,19 +2859,38 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				if (*above) {
 					const auto ok = sat(with(cur, c, one));
 					if (!ok) return undecided(c);
-					if (*ok) value = one;
+					value = *ok ? one : nullptr;
 				}
 				if (!value) {
-					// no union of the rows meets cur: the rows cut in two
-					// by a splitter of each, and values between them let
-					// in
-					trefs split = gs;
-					tref sp = splitter_of_rows(gs, tid);
-					if (!sp) return undecided(c);
-					split.push_back(sp);
-					auto cut = least_union(c, tid, split);
-					if (!cut) return undecided(c);
-					value = *cut;
+					// The first union of the rows of @p names that meets cur,
+					// else of those rows cut in two by a splitter of each, so
+					// that values between them are let in; nullptr for none
+					auto over = [&](const trefs& names) -> std::optional<tref> {
+						auto first = least_union(c, tid, names);
+						if (!first || *first) return first;
+						trefs cut = names;
+						const tref sp = splitter_of_rows(names, tid);
+						if (!sp) return std::nullopt;
+						cut.push_back(sp);
+						return least_union(c, tid, cut);
+					};
+					// As few names as a value needs, the last ones left out
+					// first. So one that says nothing in the condition changes
+					// no value.
+					auto found = over({});
+					if (found && !*found) {
+						trefs names = gs;
+						for (size_t i = gs.size(); found && i-- > 0; ) {
+							trefs fewer = names;
+							fewer.erase(fewer.begin()
+								+ static_cast<std::ptrdiff_t>(i));
+							found = over(fewer);
+							if (found && *found) names = std::move(fewer);
+						}
+						if (found) found = over(names);
+					}
+					if (!found) return undecided(c);
+					value = *found;
 				}
 				// some union of the cut rows meets the satisfiable cur
 				// (splitter_of_rows): none is a state the steps above
