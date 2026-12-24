@@ -733,10 +733,6 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 {
 	return with_budget<node>([&] {
 		result<std::vector<stream_at>> r;
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error,
-				messages::failed_to_calculate_initial_spec);
-		}
 		// Build the set of input variables needed at the current time point,
 		// filter to those within the spec's lookback window, and return
 		// as (name, time_point) pairs.
@@ -1037,9 +1033,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		auto& ctx = i.ctx;
 		i.last_update = update_result::nothing(i.spec_revision());
 
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
-		}
 		// The inputs the step reads, as interpreter::step reads them
 		TAU_TRY(auto needed, get_inputs_for_step(i));
 		// The inputs of the universe of programs of a compiled value of
@@ -1185,9 +1178,6 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 {
 	return whole_step(i, pause, [&](bool& goes_on) {
 		result<std::map<stream_at, std::string>> r;
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
-		}
 		return finish_step(i, std::move(r), i.step(), goes_on);
 	});
 }
@@ -1249,10 +1239,6 @@ result<typename api<node>::step_outcome> api<node>::query(
 	return with_budget<node>([&] {
 		result<step_outcome> r;
 		definitions_scope<node> session;
-		// before the copy, so that the queries of one step share it
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false))
-			return r.with_assert_check_error(code::internal_error,
-				messages::failed_to_calculate_initial_spec);
 		TAU_TRY(auto asked, i.detached());
 		TAU_TRY(auto done, take_step(asked, inputs));
 		return r.with_assert_check_value(std::move(done));

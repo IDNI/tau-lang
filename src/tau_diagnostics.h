@@ -48,8 +48,6 @@ struct messages {
 		= "non-temporal normalization produced no formula";
 	static constexpr sv temp_normalization_produced_no_formula
 		= "temporal normalization produced no formula";
-	static constexpr sv failed_to_calculate_initial_spec
-		= "Failed to calculate initial spec";
 	static constexpr sv no_input_provided = "No input provided";
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
