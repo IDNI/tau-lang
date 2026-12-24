@@ -4002,6 +4002,8 @@ struct data_game_step_provider : step_provider<node> {
 	// refuted the spec rather than leaving it undecided.
 	bool unsolved_after_reset = false;
 	bool unrealizable_after_reset = false;
+	// whether it gave a formula that keeps the spec, and no strategy
+	bool formula_only_after_reset = false;
 	// what solving it again reported
 	report reset_report;
 	bool needs_restart() const {
@@ -4010,6 +4012,7 @@ struct data_game_step_provider : step_provider<node> {
 	void reset() override { reset_from_start(needs_restart()); }
 	void reset_from_start(bool solve_from_start) {
 		unsolved_after_reset = unrealizable_after_reset = false;
+		formula_only_after_reset = false;
 		reset_report = {};
 		if (solve_from_start) {
 			// the revised spec is solved again as plan_data_game_update
@@ -4026,6 +4029,8 @@ struct data_game_step_provider : step_provider<node> {
 				&next, true, &unrealizable);
 			if (full.has_value() && next) strategy = std::move(next);
 			else {
+				formula_only_after_reset = full.has_value()
+					&& !unrealizable && std::get<0>(*full);
 				unsolved_after_reset = true;
 				// The flag refutes the spec with or without a value, as
 				// make_interpreter reads it. Without it, a refutation
@@ -12085,13 +12090,13 @@ result<void> interpreter<node>::reset() {
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
 			prepare(part, part->spec->get());
-			if (restart->unsolved_after_reset
-				&& !restart->unrealizable_after_reset)
-			{
+			if (restart->formula_only_after_reset) {
 				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
 					prepare(part, provider_spec_fm<node>(provider_));
-					if (restart->unsolved_after_reset) {
+					if (!restart->formula_only_after_reset
+						&& restart->unsolved_after_reset)
+					{
 						result<void> r;
 						r.append(std::move(restart->reset_report));
 						// a strategy too large to execute says so
