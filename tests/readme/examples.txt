@@ -1865,6 +1865,9 @@
 > sat <:c>:tau = { <:c>:tau = 0 }:tau
 = F
 
+> sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
+= F
+
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 && <:c>:qlt = {2}:qlt
 = T
 
