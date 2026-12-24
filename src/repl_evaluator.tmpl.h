@@ -5472,12 +5472,16 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	const std::string& src, const std::set<std::string>& kept)
 {
 	if (!cli) return;
+	const size_t standard = default_type_id<node>();
 	std::map<std::string, size_t> types;
 	auto collect = [&](tref v) {
 		const auto& t = tau::get(v);
-		if (t.is(tau::variable) && is_io_var<node>(v) && t.get_ba_type()
-			&& !is_untyped<node>(t.get_ba_type()))
-				types.emplace(get_var_name<node>(v), t.get_ba_type());
+		if (!t.is(tau::variable) || !is_io_var<node>(v)) return true;
+		// one that the line leaves without a type gets the default one
+		// when its command runs
+		const size_t type = t.get_ba_type();
+		types.emplace(get_var_name<node>(v), type
+			&& !is_untyped<node>(type) ? type : standard);
 		return true;
 	};
 	pre_order<node>(cli).visit(collect);
@@ -5486,7 +5490,6 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	for (const auto* defs : { &io_defs, &rr_defs })
 		for (const htref& d : *defs)
 			for (const auto& n : stored_stream_names(d)) session.insert(n);
-	const size_t standard = default_type_id<node>();
 	for (const auto& [name, type] : types) {
 		if (is_reserved_stream_name(name) || session.contains(name)
 			|| session.contains(name.substr(0, name.find('.')))) continue;
