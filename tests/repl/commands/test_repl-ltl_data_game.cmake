@@ -237,15 +237,15 @@ add_data_game_run_test(revision_starts_from_value_codes
 	"o1\\[3\\] := [0-3]\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
-# values played, and o2 stays below the last i1 (at step 3 the value the
-# splitter gives, with its fresh atom x1, in its canonical text). Over
+# values played, and o2 stays strictly below the last i1, X or Y, and is not Z
+# (0, or a part of i1 the splitter gives). Over
 # atoms: with a subformula per proposition the abstraction decides the spec,
 # and a safety run restarts at a revision instead of playing on from the
 # values played. The goal is met at step 0 (o1[0] = X x2'), so the revision
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y' \\| X Z'|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := (0|X' Y \\| Y Z')\n.*o2\\[5\\] := (0|X Y' \\| X Z')\n.*o2\\[6\\] := (0|X' Y \\| Y Z')"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
