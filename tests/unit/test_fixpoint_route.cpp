@@ -335,6 +335,9 @@ TEST_SUITE("fixpoint route: verdicts") {
 	TEST_CASE_FIXTURE(own_session, "an event beside rules") {
 		const size_t before = ltl_route_tally["a question without time"];
 		size_t asked = 0, won = 0;
+		// of two products the solver and the elimination are asked at once,
+		// and the first answer stands, so who gives it is not counted
+		size_t raced = 0;
 		for (const std::string event : {
 			"o1[t]:bv[2] = {1}:bv[2]",
 			"(o1[t]:bv[2] & {1}:bv[2]) = 0",
@@ -356,13 +359,16 @@ TEST_SUITE("fixpoint route: verdicts") {
 				+ ")) && o1[1]:bv[2] = {2}:bv[2]" })
 		{
 			CAPTURE(both);
-			++asked;
+			const size_t now = ltl_route_tally["a question without time"];
 			won += wins(both.c_str());
+			if (event.contains(" * "))
+				raced += ltl_route_tally["a question without time"] - now;
+			else ++asked;
 		}
 		CHECK(won == 83);
 		// all but some of those whose rule says less at the first steps
 		CHECK(ltl_route_tally["a question without time"]
-			>= before + asked - asked / 7);
+			>= before + raced + asked - asked / 7);
 	}
 
 	// Formulas are compared by their trees: a read built with the hooks off
