@@ -264,14 +264,9 @@ tref close_over_constants(tref f, bool exists) {
 		f = expose_closure_guards<node>(f);
 		if (reads_constant_in_block<node>(f)) return nullptr;
 	}
-	trefs cs;
-	for (tref n : tau::get(f).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::variable) && t.child_is(tau::uconst_name); }))
-		if (std::ranges::none_of(cs, [&](tref c) {
-			return tau::subtree_equals(c, n); })) cs.push_back(n);
 	std::vector<std::pair<std::string, tref>> named;
-	for (tref c : cs) named.emplace_back(tau::get(c).to_str(), c);
+	for (tref c : names_of<node>(f)) named.emplace_back(
+		tau::get(tau::trim(c)).to_str(), tau::trim(c));
 	std::ranges::stable_sort(named, {},
 		&std::pair<std::string, tref>::first);
 	subtree_map<node, tref> m;

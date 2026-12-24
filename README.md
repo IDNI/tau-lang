@@ -8621,7 +8621,9 @@ variables and its free functions, the applied names that have no definition (see
   The first appearance of a name counts even inside a value, before
   simplification. For example,
   `solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))`
-  minimizes `<:s>` first and gives `<:s> = 0`, `x = 1`. A name appearing
+  minimizes `<:s>` first and gives `<:s> = 0`, `x = 1`. A call counts as the
+  text of its definition: after `p() := <:s>:bv[1] != <:r>:bv[1]`,
+  `solve --min (p())` minimizes `<:s>` first, as that text does. A name appearing
   only inside a value also counts, so a string there rules out both
   `--min` and `--max`. An extreme solution gives every coordinate, even
   one left free by the chosen alternative. For example,

@@ -2401,19 +2401,6 @@ namespace tau_ba_detail {
 template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x);
 
-// Whether the tree @p t reads an uninterpreted constant, also through the
-// tau constants it holds.
-template <typename... BAs>
-bool reads_uconst(tref t) {
-	using node = typename tau_ba<BAs...>::node;
-	bool found = false;
-	map_parameters<node>(t, [&](tref b, bool) {
-		found = true;
-		return b;
-	}, false, true);
-	return found;
-}
-
 // The main of @p x with its own rules and the session's definitions
 // applied: a constant read only in a definition's body is read by the
 // element. The main itself when it calls no definition; the main as it is
@@ -2435,12 +2422,11 @@ static tref expanded_main(const tau_ba<BAs...>& x) {
 
 template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x) {
-	if (reads_uconst<BAs...>(expanded_main(x))
-		|| reads_uconst<BAs...>(element_term_tree(x))) return true;
-	for (const auto& [head, body] : x.nso_rr.rec_relations)
-		if (reads_uconst<BAs...>(head->get())
-			|| reads_uconst<BAs...>(body->get())) return true;
-	return false;
+	auto reads = [](tref t) {
+		return !names_of<typename tau_ba<BAs...>::node>(t, true).empty(); };
+	return reads(expanded_main(x)) || reads(element_term_tree(x))
+		|| std::ranges::any_of(x.nso_rr.rec_relations, [&](const auto& def) {
+			return reads(def.first->get()) || reads(def.second->get()); });
 }
 
 // Whether @p f reads no stream, no time point and no temporal operator.

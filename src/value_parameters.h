@@ -76,6 +76,20 @@ tref map_parameters(tref fm, const Visit& visit, bool inside = false,
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
+// The names of @p fm: each uninterpreted constant once, by name and type, as a
+// `bf`, in the order of the text. A value is read as the text it stands for, so
+// a definition counts where it is called. @p labels as for map_parameters.
+template <NodeType node>
+trefs names_of(tref fm, bool labels = false) {
+	trefs names;
+	subtree_set<node> seen;
+	map_parameters<node>(fm, [&](tref b, bool) {
+		if (seen.insert(tree<node>::trim(b)).second) names.push_back(b);
+		return b;
+	}, false, labels);
+	return names;
+}
+
 template <NodeType node>
 subtree_set<node> parameters_in_values(tref fm, bool labels = false) {
 	using tau = tree<node>;

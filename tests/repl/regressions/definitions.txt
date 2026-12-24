@@ -1173,3 +1173,59 @@ recurrence_that_repeats_its_operand_reaches_0
 recurrence_typed_after_a_definition_of_its_name_counts
 	right F
 	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). valid all x:sbf h(x) = x
+
+# The first name written gets the least value, then the next. A call is asked as
+# the text of its definition, so each question below has the answer of its text.
+least_solution_takes_the_names_in_the_order_of_the_text
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> solve --min (<:s>:bv[1] != <:r>:bv[1])
+
+least_solution_takes_the_names_of_a_definition_in_the_order_of_its_text
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> p() := <:s>:bv[1] != <:r>:bv[1]
+	> solve --min (p())
+
+greatest_solution_takes_the_names_of_a_definition_in_the_order_of_its_text
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	> q() := <:s>:bv[1] != <:r>:bv[1]
+	> p() := q()
+	> solve --max (p())
+
+# The text is <:s> = <:r>'.
+least_solution_takes_arguments_where_the_definition_reads_them
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> f(y:bv[1], z:bv[1]) := z = y'
+	> solve --min f(<:r>:bv[1], <:s>:bv[1])
+
+# The first name of the text is s, though s = s says nothing.
+least_solution_counts_a_name_that_a_definition_does_not_constrain
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> p() := <:s>:bv[1] = <:s>:bv[1] && <:r>:bv[1] != <:s>:bv[1]
+	> solve --min (p())
+
+# The text is <:u> = <:u> twice, then <:t> = <:s>'.
+least_solution_takes_the_names_of_a_recurrence_in_the_order_of_its_text
+	right text <:u>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:t>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> g[0](x:bv[1]) := x = <:s>:bv[1]'
+	> g[n](x:bv[1]) := <:u>:bv[1] = <:u>:bv[1] && g[n-1](x)
+	> solve --min g[2](<:t>:bv[1])
+
+least_solution_gives_an_argument_that_no_definition_reads_a_value
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	right text y(:bv\[1\])? := \{ 0 \}
+	> f(y:bv[1]) := <:s>:bv[1] = {1}:bv[1]
+	> solve --min f(y:bv[1])
+
+# Both (0, 1) and (1, 0) fit; s is written first.
+least_rational_solution_takes_the_names_of_a_definition_in_the_order_of_its_text
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> p() := (<:s>:qlt = {1}:qlt && <:r>:qlt = {0}:qlt) || (<:s>:qlt = {0}:qlt && <:r>:qlt = {1}:qlt)
+	> solve --min (p())

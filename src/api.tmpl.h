@@ -4961,15 +4961,32 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 		trefs vars;
 		if (mode != solver_mode::general && written) {
 			auto& defs = definitions<node>::instance();
-			auto typed = infer_ba_types<node>(written, defs.get_global_scope(),
-				defs.get_definition_heads(), { .use_defaults = true,
-					.default_type = default_type, .diagnostics = &r.report(),
-					.keep_value_syntax = true });
-			if (!typed.first) return r.with_error(code::type_error,
+			auto read = [&](tref text) {
+				return infer_ba_types<node>(text, defs.get_global_scope(),
+					defs.get_definition_heads(), { .use_defaults = true,
+						.default_type = default_type,
+						.diagnostics = &r.report(),
+						.keep_value_syntax = true }).first;
+			};
+			const tref typed = read(written);
+			tref text = typed;
+			// a call is asked as the text of its definition, where it stands
+			if (typed && !registered_definitions_called<node>(typed,
+				defs.get_sym_defs()).empty())
+			{
+				use_hooks_guard<node> hooks_off(false);
+				if (auto applied = api<node>::apply_all_defs(typed);
+					applied.has_value()) text = read(applied.value());
+			}
+			if (!text) return r.with_error(code::type_error,
 				"type inference produced no tree");
-			for (tref v : solve_variables<node>(typed.first))
-				if (tree<node>::get(v).is(tree<node>::variable))
-					vars.push_back(v);
+			// an argument that no definition reads comes after that text
+			std::set<std::string> listed;
+			for (tref part : { text, typed })
+				for (tref v : solve_variables<node>(part))
+					if (tau::get(v).is(tau::variable)
+						&& listed.insert(variable_key<node>(v)).second)
+							vars.push_back(v);
 		}
 		TAU_TRY(auto s, api<node>::solve(fm, mode, vars));
 		return r.with_value(std::move(s));

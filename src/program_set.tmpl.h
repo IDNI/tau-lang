@@ -704,26 +704,6 @@ result<void> collect_inputs(tref fm,
 	return r;
 }
 
-// The parameters of @p fm (is_parameter_constant), appended to @p params
-// in the order they are first met; one entry per name and type. The type is
-// part of the constant (`<:c>:sbf` and `<:c>:bv[8]` are different variables),
-// so a name met at two types is two parameters, each with its own value.
-template <NodeType node>
-void collect_parameters(tref fm,
-	std::vector<program_set_parameter<node>>& params)
-{
-	using tau = tree<node>;
-	map_parameters<node>(fm, [&](tref c, bool) {
-		tref var = tau::trim(c);
-		std::string name = tau::get(tau::trim(var)).get_string();
-		size_t type = tau::get(var).get_ba_type();
-		if (std::ranges::none_of(params, [&](const auto& p) {
-			return p.name == name && p.type == type; }))
-			params.push_back({ name, type, c });
-		return c;
-	});
-}
-
 // The top-level conjuncts of @p fm.
 template <NodeType node>
 void split_clauses(tref fm, trefs& out) {
@@ -1514,12 +1494,17 @@ template <NodeType node>
 std::vector<program_set_parameter<node>> program_set_parameters(
 	const program_set_expr<node>& e)
 {
+	using tau = tree<node>;
 	std::vector<program_set_parameter<node>> params;
+	subtree_set<node> seen;
 	std::function<void(const program_set_expr<node>&)> walk =
 		[&](const program_set_expr<node>& x)
 	{
 		if (x.op == program_set_expr<node>::kind::literal)
-			program_set_detail::collect_parameters<node>(x.spec, params);
+			for (tref c : names_of<node>(x.spec))
+				if (tref var = tau::trim(c); seen.insert(var).second)
+					params.push_back({ tau::get(tau::trim(var)).get_string(),
+						tau::get(var).get_ba_type(), c });
 		for (const auto& a : x.args) walk(a);
 	};
 	walk(e);

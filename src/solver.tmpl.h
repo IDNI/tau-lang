@@ -3341,10 +3341,7 @@ static trefs solve_variables(tref fm) {
 			return false;
 		}
 		if (tau::get(n).child_is(tau::ba_constant)) {
-			map_parameters<node>(n, [&](tref b, bool) {
-				add(tau::trim(b));
-				return b;
-			});
+			for (tref c : names_of<node>(n)) add(tau::trim(c));
 			return false;
 		}
 		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
@@ -3363,19 +3360,6 @@ static trefs solve_variables(tref fm) {
 	pre_order<node>(fm).visit(down, every, up);
 	for (tref v : get_free_vars<node>(fm)) add(v);
 	return all;
-}
-
-/** @internal @copydoc point_variables @endinternal */
-template <NodeType node>
-trefs point_variables(tref fm, size_t untyped_as) {
-	trefs out;
-	for (tref v : solve_variables<node>(fm)) {
-		size_t type = tree<node>::get(v).get_ba_type();
-		if (!type || type == untyped_type_id<node>()) type = untyped_as;
-		if (type && pack_type_is_non_aba_omcat<node>(type))
-			out.push_back(v);
-	}
-	return out;
 }
 
 // The name a variable is known by whatever type its node carries, to tell
