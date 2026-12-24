@@ -7361,8 +7361,8 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 	return r.with_error(code::unsupported_operation,
 		"the read " + TAU_TO_STR(read) + " at step " + std::to_string(open.step)
 		+ " is a read before step 0, and the statement can depend on "
-		"it there: every statement starts at step 0, and such a "
-		"specification is not decided yet. "
+		"it there: every statement starts at step 0, and a stream has no "
+		"value before it. "
 		+ cover_read_advice<node>(statement, k),
 		{{label::value, truncate_for_message(TAU_TO_STR(statement))}});
 }

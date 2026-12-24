@@ -2994,8 +2994,8 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			: "the reads " + reads + " are reads before step 0")
 			+ ", and the formula can depend on "
 			+ (open_reads.size() == 1 ? "it" : "them") + " there: every "
-			"statement starts at step 0, and such a specification is "
-			"not decided yet. "
+			"statement starts at step 0, and a stream has no value "
+			"before it. "
 			+ cover_read_advice<node>(cmd_before_shift_
 				? cmd_before_shift_ : cmd_as_written_, deepest));
 		return nullptr;
