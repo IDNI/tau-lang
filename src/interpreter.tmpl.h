@@ -4,6 +4,7 @@
 #define __IDNI__TAU__INTERPRETER_TMPL_H__
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <filesystem>
 #include <limits>
@@ -2342,12 +2343,12 @@ static tref block_left_reading_constant(tref spec) {
 	return nullptr;
 }
 
-// The last whole number that is tried for a value of a float type, up and down.
-inline constexpr unsigned last_counted_float = 16;
+// The last whole number that is tried by itself for a value, up and down.
+inline constexpr unsigned last_counted = 16;
 
 // The number that @p c, a variable or constant of a number type, takes with
 // @p fm satisfiable: the first of 0, 1, 2, ..., then -1, -2, ..., and of a float
-// type, where these are tried up to last_counted_float, else the value nearest
+// type, where these are tried up to last_counted, else the value nearest
 // to 0, of two equally near the positive one. The caller has asked for 0. nullptr
 // when @p sat, which says whether a formula is satisfiable, leaves a question
 // open. @p fm is satisfiable.
@@ -2382,19 +2383,8 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 		for (size_t i = k.size(); i-- > 0; ) text += k[i] ? '1' : '0';
 		return constant(text, of);
 	};
-	auto fits = [&](tref value) {
-		return sat(rewriter::replace<node>(fm,
-			subtree_map<node, tref>{ { c, value } }));
-	};
-	if (is_float) for (const char* sign : { "", "-" })
-		for (unsigned k = 1; k <= last_counted_float; ++k) {
-			const tref value = constant(sign + std::to_string(k) + ".0", type);
-			// a small type does not hold it
-			if (!value) break;
-			const auto ok = fits(value);
-			if (!ok) return nullptr;
-			if (*ok) return value;
-		}
+	auto with = [&](tref value) { return rewriter::replace<node>(fm,
+		subtree_map<node, tref>{ { c, value } }); };
 	// the bits of -k
 	auto negative = [&](digits k) {
 		if (is_float) { k[width - 1] = true; return k; }
@@ -2402,6 +2392,34 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 		if (last != k.end()) for (auto i = last + 1; i != k.end(); ++i)
 			*i = !*i;
 		return k;
+	};
+	// The first of k, k + 1, ..., last_counted, or of their negatives, that fm
+	// allows; nullptr for none, nullopt when a question is open. One that fm refuses
+	// at sight, as the other outputs of a step do that have the number already,
+	// costs no question. An integer type asks one question, for the search below is
+	// quicker than to go on; k is then the first that may be left.
+	auto counted = [&](bool down, unsigned& k) -> std::optional<tref> {
+		for (; k <= last_counted; ++k) {
+			tref value = nullptr;
+			if (is_float) value = constant((down ? "-" : "")
+				+ std::to_string(k) + ".0", type);
+			else if (static_cast<size_t>(std::bit_width(down ? k - 1 : k))
+				<= (is_signed ? width - 1 : width))
+			{
+				digits d(width);
+				for (size_t i = 0; i < width && i < 32; ++i) d[i] = k >> i & 1;
+				value = number(down ? negative(d) : d, type);
+			}
+			// a small type does not hold it
+			if (!value) break;
+			const tref left = with(value);
+			if (tau::get(left).equals_F()) continue;
+			const auto ok = sat(left);
+			if (!ok) return std::nullopt;
+			if (*ok) return value;
+			if (!is_float) { ++k; break; }
+		}
+		return nullptr;
 	};
 	auto up_to = [&](const digits& k) {
 		return build_bf_lteq<node>(bits, number(k, plain)); };
@@ -2437,18 +2455,28 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 		}
 		return k;
 	};
+	unsigned up = 1, down = 1;
+	if (const auto first = counted(false, up); !first || *first)
+		return first.value_or(nullptr);
 	if (is_float) {
+		if (const auto first = counted(true, down); !first || *first)
+			return first.value_or(nullptr);
 		// -0.0 is another value than 0.0
 		const auto k = least(0, width - 1, up_or_down_to);
 		if (!k || k->empty()) return nullptr;
 		const tref value = number(*k, type);
-		const auto ok = fits(value);
+		const auto ok = sat(with(value));
 		return !ok ? nullptr : *ok ? value : number(negative(*k), type);
 	}
-	const auto k = least(1, is_signed ? width - 1 : width, up_to);
+	auto places = [](unsigned k) {
+		return static_cast<size_t>(std::bit_width(k)); };
+	const auto k = least(places(up), is_signed ? width - 1 : width, up_to);
 	if (!k || !k->empty()) return k ? number(*k, type) : nullptr;
-	const auto down = least(1, width, down_to);
-	return down && !down->empty() ? number(negative(*down), type) : nullptr;
+	if (!is_signed) return nullptr;
+	if (const auto first = counted(true, down); !first || *first)
+		return first.value_or(nullptr);
+	const auto below = least(places(down), width, down_to);
+	return below && !below->empty() ? number(negative(*below), type) : nullptr;
 }
 
 // THE ONE PLACE that chooses among the values which leave an answer: of the
