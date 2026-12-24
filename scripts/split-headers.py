@@ -419,8 +419,8 @@ def main():
 	F = [(p, f) for p, ev in files.items() for f in (e[1] for e in ev if e[0] == 'f')]
 	seen = {}
 	for p, f in F: seen.setdefault((tuple(f.scope), f.cls, re.sub(r'\bstatic ', '', f.plain)), set()).add(p)
-	def moved(p, f):
-		if f.cls in HOT or len(re.sub(r'\s+', '', f.body)) < LIMIT: return False
+	def moved(p, f, limit=LIMIT):
+		if f.cls in HOT or len(re.sub(r'\s+', '', f.body)) < limit: return False
 		if len(seen[(tuple(f.scope), f.cls, re.sub(r'\bstatic ', '', f.plain))]) > 1: return False
 		return f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain or any('tau_ba_detail' in s for s in f.scope)
 	mv = {id(f) for p, f in F if moved(p, f)}
@@ -449,6 +449,9 @@ def main():
 			private.add(n); again = True
 			for ws in own[n]:
 				for w in ws: count[w] -= 1
+	# a listed helper is declared extern to who reads the headers of src: a unit has to hold it as a function of its own,
+	# however short it is, and not only the callers it is inlined into
+	mv |= {id(f) for p, f in F if not f.cls and f.name in private and f.name in listed_names and moved(p, f, 0)}
 	free = {n for p, f in F if id(f) in mv and not f.cls for n in [f.name]}
 	def unstatic(x, n): return re.sub(r'\bstatic\s+', '', x, count=1) if n in free else x
 	def headers(to, whole):
