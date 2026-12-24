@@ -1,13 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The time limit of a command reaches work that builds no node. The tree
-// store polls the limits for every node it builds (global_limits.h), so a
-// computation that only reads trees never sees them: the elimination of
-// definitional existentials over a block of a few thousand binders, as the
-// fixpoint implication of `always o1[t] = o1[t-2000]` gives, ran for
-// minutes past the limit of its command. Each case runs as a command whose
-// time limit has already passed: the work must stop with that limit, where
-// before it ran to its end.
+// The limits of a command reach work that builds no node. The tree store polls
+// the limits for every node it builds (global_limits.h), so a computation that
+// only reads trees never sees them: the searches of an elimination over a block
+// of a few thousand binders, as the fixpoint implication of
+// `always o1[t] = o1[t-2000]` gives, ran for minutes past the limit of their
+// command. The cases of the limits run as a command whose limit has already
+// passed: the work must stop with that limit, where before it ran to its end.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -85,27 +84,6 @@ TEST_SUITE("bv: the limits reach work that builds no node") {
 		CHECK( tau::get(r) == tau::get(fm) );
 	}
 
-	// A whole poll period first: the nodes the work builds alone would
-	// need thousands to reach a check.
-	TEST_CASE("the definitional elimination ends at the time limit") {
-		tref block = parse_wff_or_fail(reader_block(40, "b"));
-		CHECK( past_the_time_limit(limits_poll_period, [&] {
-			(void) bv_definitional_block_elimination<node_t>(block);
-		}) == limit_kind::time );
-		tref fm = parse_wff_or_fail(reader_block(40, "c"));
-		CHECK( past_the_time_limit(limits_poll_period, [&] {
-			(void) bv_eliminate_definitional_existentials<node_t>(fm);
-		}) == limit_kind::time );
-	}
-
-	// A poll checks the memory limit as well.
-	TEST_CASE("the definitional elimination ends at the memory limit") {
-		tref block = parse_wff_or_fail(reader_block(40, "e"));
-		CHECK( past_the_memory_limit(limits_poll_period, [&] {
-			(void) bv_definitional_block_elimination<node_t>(block);
-		}) == limit_kind::memory );
-	}
-
 	// A search builds no node at all, so its first poll is the check.
 	TEST_CASE("a search for a subformula ends at the time limit") {
 		tref fm = parse_wff_or_fail(reader_block(40, "d"));
@@ -113,5 +91,14 @@ TEST_SUITE("bv: the limits reach work that builds no node") {
 		CHECK( past_the_time_limit(1, [&] {
 			(void) contains<node_t>(fm, absent);
 		}) == limit_kind::time );
+	}
+
+	// A poll checks the memory limit as well.
+	TEST_CASE("a search for a subformula ends at the memory limit") {
+		tref fm = parse_wff_or_fail(reader_block(40, "e"));
+		tref absent = parse_wff_or_fail("z:bv[8] = 0");
+		CHECK( past_the_memory_limit(1, [&] {
+			(void) contains<node_t>(fm, absent);
+		}) == limit_kind::memory );
 	}
 }

@@ -7,7 +7,6 @@
 #include "test_antiprenexing_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
-#include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 TEST_SUITE("AntiPrenexBlock") {
 	TEST_CASE("disjunction push (B11)") {
 		// The disjunction-case recursions must compile and push the
@@ -1752,9 +1751,6 @@ TEST_SUITE("AN-7 heterogeneous block guard") {
 // default. Every case restores them through placement_guard.
 TEST_SUITE("BlockPlacementSettings") {
 
-	// The definitional elimination is off in every case: it reads
-	// open_bv's x + 1 = y as the definition x = y - 1 (ee5818a6e) and drops
-	// the binder before the block reaches any placement of the blaster.
 	struct placement_guard {
 		bool pre = preprocessing;
 		preprocess_site site = preprocess_placement;
@@ -1762,12 +1758,7 @@ TEST_SUITE("BlockPlacementSettings") {
 		solver_site solver = solver_placement;
 		size_t depth = max_blast_reentry_depth;
 		size_t rounds = block_max_rounds;
-		bool defelim = bv_definitional_elimination;
-		placement_guard() { bv_definitional_elimination = false; }
-		placement_guard(const placement_guard&) = delete;
-		placement_guard& operator=(const placement_guard&) = delete;
 		~placement_guard() {
-			bv_definitional_elimination = defelim;
 			preprocessing = pre;
 			preprocess_placement = site;
 			preprocess_method = mode;
