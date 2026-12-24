@@ -285,8 +285,9 @@ add_multiline_repl_test(string_independent-choices-055
 	STDIN "disable benchmarks\\nrun 4 steps always (([t = 0] -> ((((i1[t]:str = { \"\" }:str) -> ((o2[t]:str = i2[t]:str) || (o2[t]:str = i1[t]:str))) && ((i1[t]:str != { \"\" }:str) -> ((o2[t]:str = { \"\" }:str) || (o2[t]:str = { \"say \"\"}\"\" # x\" }:str)))) && ((o1[t]:str = { \"say \"\"}\"\" # x\" }:str) || (o1[t]:str = i1[t]:str)))) && ([t > 0] -> (((o1[t]:str = i1[t]:str) || (o1[t]:str = { \"say \"\"}\"\" # x\" }:str)) && ((o2[t]:str = i2[t]:str) || (o2[t]:str = o1[t-1]:str))))).\\n\"it's\"\\n\"it's\"\\n\"say \"\"}\"\" # x\"\\n\"a\"\\n\"\"\\n\"o1[1] := \"\"p\"\"\"\\n\"p\"\\n#x00\\nq\\n"
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 
+# i1[0] is not asked for; from step 1 on any of i1[t], i2[t] and i2[t-1] is right
 add_multiline_repl_test(string_independent-choices-056
-	"[\r\n]o1\\[0\\] := \"\"[\r\n].*[\r\n]o1\\[1\\] := \"qq\"[\r\n].*[\r\n]o1\\[2\\] := \"qq\"[\r\n].*[\r\n]o1\\[3\\] := \"a\"[\r\n]"
+	"[\r\n]o1\\[0\\] := \"\"[\r\n].*[\r\n]o1\\[1\\] := \"qq\"[\r\n].*[\r\n]o1\\[2\\] := (\"it's\"|\"qq\")[\r\n].*[\r\n]o1\\[3\\] := (#x00|\"a\"|\"qq\")[\r\n]"
 	STDIN "disable benchmarks\\nrun 4 steps (always (([t = 0] -> (((o1[t]:str = { \"\" }:str) || (o1[t]:str = i1[t]:str)) || (o1[t]:str = i2[t]:str))) && ([t > 0] -> (((o1[t]:str = i1[t]:str) || (o1[t]:str = i2[t]:str)) || (o1[t]:str = i2[t-1]:str))))) && (always sometimes (o1[t]:str != { \"never\" }:str || o9[t]:sbf = 1:sbf)).\\n\"o1[1] := \"\"p\"\"\"\\n\"qq\"\\n\"qq\"\\n\"it's\"\\n\"qq\"\\n#x00\\n\"a\"\\n\"a\"\\nq\\n"
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 

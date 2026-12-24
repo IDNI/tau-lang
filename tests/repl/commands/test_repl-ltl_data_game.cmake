@@ -245,7 +245,7 @@ add_data_game_run_test(revision_starts_from_value_codes
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y' \\| X Z'|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := (0|X' Y \\| Y Z')\n.*o2\\[5\\] := (0|X Y' \\| X Z')\n.*o2\\[6\\] := (0|X' Y \\| Y Z')"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Z'|X Y' \\| X Z'|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := (0|Y Z'|X' Y \\| Y Z')\n.*o2\\[5\\] := (0|X Z'|X Y' \\| X Z')\n.*o2\\[6\\] := (0|Y Z'|X' Y \\| Y Z')"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X

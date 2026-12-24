@@ -141,10 +141,11 @@ add_repl_test(program_set-output_read_before_start_realizable
 	"realizable { always o2[t] = o2[-1] }:tau"
 	": T\n" NO_TRACE
 	FAIL_REGEX "${_no_spec}|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+# ... and no run plays that step
 add_multiline_repl_test(program_set-run_of_read_before_start
-	"o2\\[0\\] := 1\n.*o2\\[1\\] := 1"
+	"i1\\[-1\\]:sbf is before step 0, which no run plays"
 	STDIN "run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau.\\n1\\n0\\nq\\n"
-	FAIL_REGEX "${_no_spec}|contradicts itself|ssert|Segmentation|Aborted"
+	FAIL_REGEX "o2\\[0\\] :=|${_no_spec}|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
 add_repl_test(program_set-read_before_start_realizable_over_finite_traces
 	"set ltl-semantics finite. realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
