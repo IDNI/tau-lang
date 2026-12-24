@@ -1,8 +1,8 @@
 # Revising a running specification
 
-Code: `interpreter::update`, `plan_update`, `pointwise_revision`,
-`plan_data_game_update` in `src/interpreter.tmpl.h`; `src/output_rules.h` for updates
-made of rules, `src/output_choices.h` for those that leave a choice; `src/pointwise_revision.h` for
+Code: `interpreter::update`, `plan_update`, `plan_data_game_update`, `pointwise_revision`
+in `src/interpreter.tmpl.h`; `src/revision_rule.h` and `src/revision_rule_text.h` for a rule
+updated by a rule; `src/pointwise_revision.h` for
 nested temporal operators; the data of a run in `src/interpreter.h`
 (`run_revision`). The user's view, with every case, is in the README, [Pointwise
 revision](../../README.md#pointwise-revision).
@@ -74,8 +74,7 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 **The specification is a list of parts.** Clauses that share an output form a part.
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
-A run that the game plays has one specification for all its parts, so its revision
-makes the groups again, from the clauses of both sides (`pwr_revise_bodies`): an
+The revision operator makes the groups from the clauses of both sides (`pwr_revise_bodies`): an
 update of two outputs that has no answer beside the rule of one would else let the
 run off the rule of the other at that step as well.
 
@@ -89,12 +88,11 @@ conflicts with the update, only the update plays, not an earlier update with it:
 with `o1 = 0` running, `o1 = 0 || o1 = 2` and then `o1 != 0` leave 1, 2 and 3
 (README, "Pointwise revision details").
 
-The parts are those of the text. Which rule belongs to which output is something the
-author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
-normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then
-take the rule of `o8` with it. So can `o8 = i2` beside `i2 = 0 || o1 = 1`, written as
-`o8 = i2 && (o8 = 0 || o1 = 1)`, where no atom names both outputs but a clause does,
-and parts are made of clauses. So where a clause of the normal form names outputs of
+**The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
+`o1 = i2` have the normal form `o1 = o8 && o8 = i2`, which is one part, and so can `o8 = i2`
+beside `i2 = 0 || o1 = 1`, written as `o8 = i2 && (o8 = 0 || o1 = 1)`. Which rule gives way does
+not depend on it where a rule is updated by a rule: the groups there are those of the meaning.
+The revision operator goes by the clauses. So where a clause of the normal form names outputs of
 two parts, each part is normalized on its own (`normalizer_keeping_parts`), in the
 value of `u` too. Making the
 normal form name the input instead was the other way. It is a rule about spelling that
@@ -132,51 +130,6 @@ too, so a rule that is replaced leaves. Without it a rule replaced sixteen times
 text of two million characters. With lookbacks an entry is played by its continuation and
 can add something the next one does not; there the list can still grow.
 
-**Where a rule reads an earlier output, a step goes by the age of the texts** (`newest_first_`).
-Every entry holds the newest update, but the order of the entries says nothing about the
-updates before it. Take the rule `o5[t] = i2[t]`, then the update `o7[t] = o5[t-1] && (o7[t] =
-0 || i2[t] = 0)`, then the update `o7[t] = 0`. An early entry is "the new update, and the
-rest where it fits". It can hold o5 = i2 = 1 at this step, and at the next one the older
-update has no answer, for good and for the sake of a rule that is older still. So the list
-says what a step can play, and the texts as they were written (`written_rules_`) say what it
-should keep:
-1. The step goes through the texts from the newest to the oldest, and keeps each rule that has
-   an answer beside what it kept before, in some entry. After the rules of a text come the
-   questions about its later steps (below), those that the text asks by itself: here the first
-   update asks for o5 = 0, as o5 = 1 leaves it no answer at the next step where i2 is 1. Every
-   text asks, whatever the older ones say: `o5[t] = 1` in place of `o5[t] = i2[t]` would take the
-   step as well, though it says nothing of a later one. So does the first specification, whose
-   rules can leave a value open that ends them one step later. Without its question 4 of 1,000
-   random steps left `R`. A question is asked only where the step can still play so that the text's
-   rules hold later beside the newer ones, and beside what the step has kept. Where a newer update
-   breaks the text at the next step in any case, an older rule would give way without any use. This
-   is a condition and no part of the question: what only the newer text needs is not asked here.
-2. Then come the questions that several texts ask only together. What an update needs beside newer
-   ones is of this kind too, where that is more than what it needs by itself.
-3. The first entry that holds all of this plays. So of the answers that keep as much of the
-   newer texts, the one that changes the fewest outputs is played, as before.
-
-**What only several texts need together comes last**, because `R` is about one step. Take `o5[t] =
-i2[t]`, then `o6[t] = o5[t-1]`, then `o6[t] = 0`. Each update goes on by itself whatever o5 is.
-With o5 = 1 the two have no answer together at the next step, and there the older one gives way.
-All three have an answer at this step, so `R` holds `o5 = i2`, and an o5 = 0 that keeps the first
-update going would lie outside. The same holds for a preference for the entry that keeps the most
-of the newest texts for good: it would take the step from the older rule in the same way. Among
-the answers that all of the rules leave, the questions still choose. A model of this order, by
-enumeration over three bits and without the condition of step 1, never left `R` in 50,000 steps of
-random runs. With the joint questions beside their texts it left `R` in 2 of 1,000 steps, and with
-the entry kept for good first in 4 of 1,000.
-
-An order of the entries cannot do this. Which of two texts an entry gives up is different from
-step to step, and the entries of a list revised again are made from entries, not from texts. A
-text the update repeats, or that the rules implied when it came, is the newest one as well: a
-rule can say more than it does and give way as a whole later.
-
-Three kinds of parts play the first entry that has an answer: one whose rules read no earlier
-output, where no choice at a step costs a later one; one with a goal, as how much of the old is
-kept beside a goal is not a question of age alone; and one with a nested statement, which has no
-rule to ask for.
-
 **The update alone stays where a later one can need it.** `o1 = 0` with the update
 `o1[t] = o1[t-1]` never leaves `o1 = 0`, so the entry "the update alone" is reached by no
 step of this run. A later update that sets `o1` to 1 once makes it the entry in force. It
@@ -190,187 +143,7 @@ entries that then read the same are one. The rules of the part as they were writ
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
-**Rules that give outputs their values are kept as rules** (`plan_by_rules_`,
-`output_rules.h`). Let the body `B` of a part have an answer after every past and for every
-input, and let the update `U` say, where a condition `c` on the inputs and the past holds,
-which value each output of the part has. Then the operator is
-
-    c ? U : B
-
-Where `c` holds, `U` leaves one answer: `B` agrees with it, or gives way. Where it does
-not hold `U` asks nothing and `B` has an answer. The result has an answer after every past
-again, so the next update meets the same case, and nothing has to be eliminated or looked
-ahead for. Written out for a list of updates it is the newest rule whose condition holds,
-else the next older one, and each rule is in the formula once: a thousand updates are a
-formula of a thousand rules. The way of the alternatives writes for the same updates which
-of them hold together, which doubles with each.
-
-A run keeps the list beside the formula (`rule_parts_`), and a step looks the rule up
-instead of solving the formula. The formula stays where every other part has its own, in
-`original_spec` and `ubt_ctn`: the printed specification, `this`, a later update of
-another form and the game read it there and know nothing of the list. The list is found by
-the formula, so a part that is rebuilt in another way has none.
-
-The rules are read from the meaning of the clauses and not from their text: a disjunction
-is read as conditions and what is asked under them, and a clause about two outputs as a
-rule for each. So each output is a part of its own, and an update takes away nothing it does
-not speak of. The alternatives lose the rule of `o7` in `c -> (o5 = 1 && o7 = 1)` to an update
-of `o5`, and keep it when the clause is written as two.
-
-A clause that reads an output of the step beside the one it is about is read with the value
-that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` beside
-`o3[t] = o3[t-1] + 1` is the rule `o3[t-1] + 1 = 3 -> o5[t] = 0`. The two texts have the same programs,
-so an update must do the same to both. A later update of `o3` therefore leaves the rule of
-`o5` as it is, with the counter it was written about. Where `o3` has several rules, `o5` gets
-one for each, so this is done twice in a row at most: a chain of 20 outputs with two cases each
-would have a million rules. What is longer stays with the revision operator.
-
-Outputs of two values that several statements bind together, such as "not both, and one of
-them when somebody asks", are read by meaning (`two_valued_group`): an output is 1 where
-some values of the others go with 1 and none with 0. That is kept when it says all the
-statements say, which one question decides; otherwise they stay a choice.
-
-A statement about fixed steps is asked at the last of them (`fixed_steps_as_lookback`):
-`o1[4] = i1[2]` is `[t = 4] -> o1[t] = i1[t-2]`. Steps that are played are read from the run. So an
-exception for one step is one more rule, and an initial value is over once it is played.
-
-An update that gives an output a value at every step leaves nothing of what ran for it. A
-part that went the way of the alternatives is dropped then, when the update does so for
-every output the part names, and the outputs are kept as rules from there on.
-
-A statement that asks nothing any more, as one about steps that are over, is left out when
-the rules are read, and conditions are compared at the steps that are still to come. The
-running rules are read the same way when an update speaks of their output
-(`pwr_asked_from`): one that spoke at step 3 only is gone from the list after it, and one
-that speaks from step 3 on ends the rules before it.
-
-The rules of one update can give a value at every step together and none of them alone, as
-`i2 = 1 -> o1 = 1` with `i2 != 1 -> o1 = 0`. Then too nothing older can speak again, and the
-list starts anew with them.
-
-A rule that leaves the list this way still counts in one question: whether a program keeps
-the update and every rule for good (below). `o1[t] != o3[t-1]` under the update
-`o1[t] = i1[t-1]` is kept by the program that plays the right `o3`, so what the rules that
-leave read of earlier outputs is remembered until that question is asked (`gone_reads`), and so is
-what the rules that take their place read: `o1[t] != 0` under `o1[t] = o2[t-1]` is kept by the
-program that plays no 0 in `o2`.
-
-A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
-says nothing new leaves the revision number alone and the list as long as it was. If a rule of
-the list says the same, it counts as said now: its age decides once a later update ties
-its output to others. The
-question about the whole list grows faster than the list (40 ms with 160 undecided
-conditions, 200 ms with 320), so the newest rule that says another thing is asked about
-first: mostly the update differs there, and nothing more is asked. A rule
-that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
-it that is still in the list gives the value, and else the output is free.
-
-**Updates that leave a choice are revised at the step** (`output_choices.h`,
-`choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But each update has
-an answer after every past, so no choice at a step leaves a later one without an answer, and
-the operator can be applied when the inputs and the past are known.
-
-The definition, for the outputs that the statements tie together: `R(0)` is what the first
-specification allows at the step, and `R(k)` is what the update `U(k)` has in common with `R(k-1)`
-where that has an answer, else `U(k)` alone. A group of outputs keeps its updates with their age
-(`output_rule::said_at`, `output_choices::said_at`), and a step goes through them from the newest to
-the oldest: with `G` what is left so far and `U` the next older one, the answers are those of
-both where there are any, and else
-
-    the answers of G that differ from some answer of U in as few outputs as possible
-
-where few is meant by inclusion (`keep_older_`). What comes out always lies in `R`. Where `R`
-leaves a choice, the older updates decide: an output stays as it was where it can. With `o2 = i1`
-and `o3 = o2` running and `i1 = 0`, the update `o2 = 1` leaves `o2 = 1, o3 = 0`, and `o3 = o2`
-after it plays `1, 1`. By the fewest changes alone `0, 0` would do as well, and the update `o2 = 1`
-would be lost.
-
-The age counts where a later update ties outputs that were apart: after `o1 = 1`, `o2 = 1` and
-`o2 = 0`, one for each output, `o1 = o2` plays `0, 0`, since `o2 = 0` is newer than `o1 = 1`. The clauses of
-one update are one, however they are worded. An update that says the same as an older one takes
-its place at the top: the older one could only be kept where the newer is, so it leaves, and
-updates that take turns do not make a list longer.
-
-What an update says again in the same words is as new as the update (`renew_ages_`), also where the
-update goes the way of the alternatives and the operator leaves the part as it was. If it is one
-clause of an older update, that clause stands in an entry of its own as well
-(`output_choices::again`): the rest of the older update is as old as before. A part that is played by
-its text has no list yet. Its age is kept beside it (`part_age`), with what was said again since, and
-is read when an update revises the part.
-
-Two ages are not known, and then what comes out can lie outside `R` where a later update ties outputs
-that were apart. What an update says again in other words does not renew the rule that says it:
-adding it would make the list longer with every such update. And a part that the revision operator
-made counts as said by the update that made it, with the older rules it holds.
-
-It can lie outside `R` without a tie too, in a part that the operator made. Where an update contradicts
-every entry of its list, the update alone is left, and the texts of the older rules about these
-outputs go with the entries. A rule that the update never contradicted is lost then, for good.
-
-Outputs that no clause ties together at the step are asked apart (`keep_older_`), so how many have to
-change is a question about a few. The answers are the same as for all at once: a smallest set of
-outputs to change is made of one for each of these sets.
-
-What a program chooses at a step can still decide whether an older rule fits at a later
-one, when that rule reads the output. The operator does not look for it: a rule is
-played at each step where it fits, and given up where it does not. Only when a program
-keeps the update and every rule for good is it that program that has to run, since then
-nothing gives way at all. `plan_by_rules_` asks this once for an update
-(`alternative_plays_`), and only when a rule that this update can make give way reads,
-through however many others, an output of which a program that keeps everything has a
-choice at some step (`two_values`). A counter beside a value it must not take is none: asked for good,
-the question would count up to that value. With the answer yes the outputs that
-were asked about become one part, `always` all of their rules, played by its continuation,
-which looks ahead (`kept_parts_`). The part keeps the lists of the rules beside it. An
-update that changes one of them asks again. Where no program keeps all of them any more, the
-lists are parts of their own again, each with its newest rule that speaks. The formula alone does
-not say which of two rules is the newer one, and revised as a formula it gives way as a
-whole: a conflict about `o1` then takes the rules of `o2` too, at that step and with each
-later update.
-
-A rule can give way only where the update says another thing than the run would play there. What
-gave way to an earlier update is no part of the question: the run has the newest rule that speaks
-at every step, and an update that fits this takes nothing. Asked for it all the same, the
-answer would be yes, and the outputs would become one part for nothing.
-
-A step stops as soon as every output of the group has one answer left. Until then it asks one
-small question for each older update that is not told by the values already given. The answers are
-kept for one step (`choice_answers_`), so a step with the inputs of the step before asks nothing.
-
-The part has one formula here too (`output_choices::written_out`), for `this`, the game and
-an update of another form. It names what was allowed before twice for each update. As a tree
-that is shared and has a bounded number of nodes for each update; as text it would double,
-so the text is written as definitions that speak of each other
-(`output_choices::definitions`), which read back. Beside a read of an earlier step a definition that
-reads a stream by itself does not, so there each value read is an argument, in both kinds of
-text. One that holds a time constraint is still refused as input there. The specification of a run is printed by
-`text_with_choices_`. Any other text that contains the formula, such as a message or a
-value of `this` (`tree::to_str`), writes the parts that occur more than once as definitions
-as soon as the formula written out would have more than 200,000 nodes.
-
-Alternatives considered: the formula of the group simplified after each update. It is as
-short as the function in force, but finding it asks for every value of the inputs, which a
-step does not need. And a whole group that gives way: cheaper by the search for the outputs
-to change, but then `o4` is lost in the README's example.
-
-An update with a goal is not of this form as a whole. Its `always` statements that share no part of
-the run with a goal revise the choices by themselves (`plan_rules_beside_goals_`), and the rest of the
-update goes the way of the alternatives; the two plans are about different parts and are put
-together (`put_together_`). The formula of a choice could not take the place of its rules there: it
-says which answers they leave. With `o1 = 2` and then `o1 = o2` the one answer is `2, 2`, so an
-update of `o2` to 1 rules it out as a whole, and `o1` would be left without a rule. A choice that
-a goal of the update speaks of is still revised by its formula.
-
-What does not have this form goes the way of the alternatives, inside the same run. One
-case only looks as if it had: a rule that reads the earlier values of an output that is
-free at some step. What the program chooses there can decide whether a rule of the run
-holds with the update later, and the operator asks for the choice that keeps it. Where
-the rules that read outputs never disagree (`output_rules::agree`) nothing gives way, and
-the rules stay rules. That is asked once for a whole list (`all_agree`): whether a step can
-be played by the newest rule that speaks and still break one of the list. For each two rules
-it would be 1,770 questions about 60 rules with ranges as conditions.
-
-A run that hands a part to the game has to give one formula for its list. The list as
+The game asks for one formula for the list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
 and when psi was about a step that is played by now it is true, so is the disjunction,
 and phi is gone. The values played are put in first, then the list is written as one
@@ -380,73 +153,6 @@ step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 
 the list would stay a disjunction there and the rules in it be lost for good. Where the
 statement cannot be written, the alternatives up to the first one that is met are tried in order. A part
 that still asks something and does not reach the game makes the update refused.
-
-**A rule about two steps** is asked at the later one: `i[t] = 1 <-> (a[t] = c[t] && b[t+1]
-= c[t])` when b[t+1] is played. By then a[t] is played too, and where its value breaks the
-rule, the rule can only give way, although no update spoke of it. A run without an update
-does not get there: its executable form leaves an answer to every later step. After an
-update that is no longer so. A rule the update can overrule is written as free where it has
-no answer (below), and any a[t] satisfies that; where the update alone plays, because the
-rule was broken a step before, nothing speaks of the rule at all.
-So a run keeps its rules as they were written, those said last first and the first
-specification last (`written_rules_`), without those of a part that is played as a list
-of rules or choices (above), which looks at no later step. Once an update makes another
-part of such a list, its statements go in too, one text for each update that said some of
-them, at the place its number gives it (`pwr_put_by_age`): they can be newer than a text
-that was written down before. A step asks for each of them that
-there are later values with which it holds at the next steps (`pwr_rules_asked_later`,
-`newest_first_`): here `i[t] = 1 -> a[t] = c[t]`. A question that has no answer beside what
-is kept already is dropped, and the others are kept. Five things follow from this form.
-- It only chooses among the values the entries of the list allow, so it refuses no update.
-  Written into the rules at the start instead, it would share their outputs, be one part
-  with them, and take the rule about the step before with it where an update overrules it.
-- What is asked for an older rule does not cost a newer update a later step, as the newer
-  one is asked first. The order of a normal form would not do: it follows the names of the
-  streams. What single rules ask is not enough either. With `o6[t] = o5[t-1]` and `o7[t] =
-  o6[t-1]` in an update, o5 = 1 has an o6 at the next step, and only two steps later o7 has
-  no answer where it must be 0. So before the rules of an older text a step asks that each
-  newer update goes on: that its own executable form can hold at the next step whatever
-  the inputs are (`whole_by_step_`, `pwr_go_on_after`), here o5 = 0 and o6 = 0. The form
-  itself would not do, as it speaks of the steps before as well: once a still newer update
-  has set o5 = 1 it is false at the next step whatever is played, and the older rule would
-  get its o5 = 1 there, and so on for ever. For the same reason a step where an update
-  cannot go on from the next step on asks that it does from the one after, until nothing
-  is left to ask. And it is asked only where the update can hold beside the newer ones by
-  then (`pwr_go_on_beside`): `o7[t] = o5[t-1]` with `o7 = 1 || i4 = 1` goes on alone where
-  o5 = 1, but under a newer `o7 = 0` it is broken at every step all the same, and a rule
-  about o5 would be lost for nothing. A newer update counts there only if it holds for
-  certain. It does where none after it speaks of its outputs. Otherwise it has to hold
-  beside those, whatever is played and whatever the inputs are (`pwr_part_holds`), and
-  they have to be certain themselves: one that gives way leaves the steps to those before
-  it, and `o7 = 1` gives way to a newer `i3 = 1 -> o7 = 0` where i3 is 1. A nested
-  statement, and a rule that reads a fixed step beside the current one, are not looked at,
-  so nothing they speak against is certain. A goal and a statement about named steps alone,
-  `o7[0] = 1`, do not count: they are done after a step, and what they overruled there
-  holds again for the rest of the run. With a time constraint it depends on the step:
-  `o7 = 1` is certain beside a newer `[t < 100] -> o7 = 0` once that is over, and not
-  before. So the answer is a formula over t. Rules of an update without a common output
-  are asked for apart. A form with streams of its own is not asked.
-- What an update with a time constraint needs to go on depends on the step too. From the
-  last change of its constraints on, its rules say the same at every step and have one
-  executable form. For the steps before, the form is found from the end back
-  (`whole_by_step_`): the rules as the constraints leave them there, and what the step
-  after them needs. With `o6 = o5'`, `o7 = o6'` and `[t < 6] -> o7 = 0` a step is asked
-  for o6 = 0 up to step 4 and for o5 = 0 up to step 3, and an older rule that wants o5 = 1
-  has it from step 4 on. The form of the rules as if the constraint never ended would ask
-  for more than that near its end, and the rule would give way for nothing. The walk stops
-  where two steps need the same, which then holds for the rest of the stretch. So `[t <
-  1000] -> o7 = 0` costs no more than `[t < 6] -> o7 = 0`. A rule that needs something
-  else at every step costs one form for each, and with a counter that must stay below a
-  bound until then each is longer than the one after it: `o3 + 1 <= 200`, then also `o3 +
-  2 <= 200`. So this is done only for the rules of an update that share a part of the run
-  with something an older text asks. No older rule can take a step from the others.
-- A rule comes back after a step at which it was overruled, as it is asked whichever
-  alternative plays.
-- Rules that speak of the same later values are asked together: beside `o3[t] = 1`, the
-  rule `o3[t+1] = 1 -> a[t] = c[t]` asks for a[t] = c[t], alone it asks nothing.
-
-A rule leaves the list when an update replaces its part as a whole, or repeats it: it is
-then a rule of that update.
 
 **Goals the values played rule out.** A part is revised from a start of its own, so a goal stays
 there that no program can meet any more after the values played: with `o2[1] = 0`, the update
@@ -469,15 +175,10 @@ The running rules can name a later step too, as an earlier update leaves it: wit
 the old rule of o5 may hold with it nowhere else. Those steps are cut in the same way, or
 the conflict at the others would take what was asked of step 2 along.
 
-**Two ways to play it.**
-
-| | used for | how |
-|---|---|---|
-| clause by clause | `always` and un-nested `sometimes`, in a run that plays no game | each alternative has an *executable form*, from which every later step has an answer |
-| data game | `U R W S T`, nested operators, unions as updates, runs already on a game | the candidates are whole formulas, strongest first: both; the operator as one formula; the update alone |
-
-The game decides a candidate as a whole, so "psi where phi had an answer" is no
-candidate there: taken alone it would be the update, played at every step.
+**The game plays every revision.** Its candidates are whole formulas, strongest first:
+what the rule above leaves, or both; the operator as one formula; the update alone. A
+candidate is decided as a whole, so "psi where phi had an answer" is no candidate: taken
+alone it would be the update, played at every step.
 
 An update is applied only when it has a program *from the values the run played*, not
 only from a start of its own.
@@ -496,7 +197,7 @@ given, beside what it plays (`given_`). The question compares formulas: for each
 about an output of a part the update changes, "the step formula of the revised parts, and not the
 statement". Where that can hold, and "today's parts, and not the statement" cannot, the
 statement loses the step, and the outputs are projected away to say where. Asked this way the
-answer does not depend on whether a part is kept as rules, as choices or as alternatives, and the
+answer does not depend on how a part is kept, and the
 steps and the updates pay nothing for it but the kept texts. To record at each update which rule
 hides which would be cheaper to read, and would answer for rules only. A statement or a part with a
 goal is compared along whole traces instead, and gets no condition. A goal that reads ahead starts
@@ -613,12 +314,6 @@ leaves the revision number alone.
   that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
-- No clause of a choice reads an earlier step of an output that is free at some step, one
-  of its own group least of all: the choice of a step would then decide whether a later
-  step can keep a rule, and folding at the step would be wrong. The same for a rule that
-  can give way.
-- The list of rules of a part and its formula say the same. A step that plays the list and a
-  reader of the formula would else follow two specifications.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
   played in its place, and the run says that it could not decide.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
@@ -715,30 +410,10 @@ leaves the revision number alone.
 - In a past operator of an update, a comparison that reads a value the run does not have
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.
-- A run played by the game does not go through the list of alternatives, so there a rule
-  about two steps may still give way at the step after an update. One update that adds
-  outputs only and names a time constraint, or reads an input of the run back, is enough
-  to bring a run there. A part with the state of a strategy is asked nothing either: the
-  step solves all parts of that kind together.
-- What a rule of the first specification asks before its last step is asked for the later
-  steps the rule reads itself. A chain of rules that hands a value on from step to step is
-  followed only within one update, not from one update to the next.
-- Whether an update can hold beside newer ones is looked at for the steps up to the one it
-  is to hold from, and beside those only that hold for certain. Where they clash at every
-  step only after that, or because of a newer one that holds at most steps and not at all,
-  an older rule still gives way for it. And where a goal or a statement about one step
-  overrules a newer one there, the update can lose that step to an older rule.
-- What a step asks for later ones only chooses among the values of the alternative it
-  plays. An older rule that stands in that alternative, such as `o5 = i2`, can still cost
-  a newer update a later step.
-- A rule over a window, such as "1 exactly when the last 60 steps were 0", makes its
-  question long. It is asked at every step after an update that touches its part.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
   forgets the others, so an update cannot fall back to them. The same becomes of a list of
   alternatives with goals, or with an uninterpreted constant, that is handed to the game:
   no one statement is written for it.
-- The two ways above do not always keep the same amount: the game compares whole
-  candidates where the clauses are compared step by step.
 - A decision that starts at a later step and goes to `ltlsynt` reads steps already
   played as open. It may then keep less of the old specification than it could, but
   never breaks the update: see [temporal_decisions.md](temporal_decisions.md).
