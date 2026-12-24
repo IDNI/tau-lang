@@ -4457,8 +4457,13 @@ overflow off. sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]         T
 overflow off. valid all x:int[8] (x + {1}:int[8] > (int[9]) x)   T
 ```
 
+An operation is as wide inside a difference as it is alone: `0 << {3}` has 3 bits
+in `(0 << {3}) - {1}:bv[2]` too, which is an `int[4]`.
+
 `min`, `max`, the Boolean operators and the sides of a comparison need operands
-of one family.
+of one family. Floating-point arithmetic keeps its type, so its operands and its
+result have one: `{1.0}:f16 + {1.0}:f16` is an `f16`, and to compare it with an
+`int`, or to add one, is a type error.
 
 A result (`n`, `qelim`, `dnf`, a history entry) prints so that it reads back
 under `overflow off` to the same widths: the casts the rule adds are left

@@ -22,15 +22,18 @@
 //   = max(W(a), W(b)) + 1 (no bit added by an operand of width 0, the
 //   literal `0`), W(a*b) = W(a) + W(b), W(a << k) = W(a) + k, min/max the
 //   wider operand, `/` and `>>` the width of the left operand, `%` the
-//   width of the divisor. They are solved by propagation to a fixed point,
-//   with the resolver's knowledge of the variables;
+//   width of the divisor (operator_width, for every term alike). They are
+//   solved by propagation to a fixed point, with the resolver's knowledge
+//   of the variables;
 // - a term that holds a signed type (int[n]) or a difference, whose value can
 //   be negative, is SIGNED: its constraints compute the reading beside the
 //   width. A difference is signed, W(a-b) = max(W(a), W(b)) + 1; an unsigned
 //   operand beside a signed one counts as a signed one a bit wider, and the
 //   result is signed; the signed `a / b` takes W(a) + 1, for the least number
 //   divided by -1. The order operators min and max, like the comparisons,
-//   take operands of one reading;
+//   take operands of one reading. A floating-point type is kept by its
+//   arithmetic: the operands and the result have that type, or the term is
+//   refused, before any width is computed;
 // - a segment of nothing but untyped `0` has width 0: it is the zero of
 //   whatever it meets;
 // - when every segment is typed, the term is rebuilt at those types and
@@ -454,6 +457,25 @@ struct off_typer {
 		// of a signed term only
 		c_sub, c_div, c_mod };
 	struct con { ck k; size_t r, a, b; size_t amount; int item; };
+	/// The width of the operator of @p c over operands of the widths @p a
+	/// and @p b, which it computes signed when @p sgn: the width rule of
+	/// both kinds of term, so that an operator is as wide inside a
+	/// difference as it is alone. Width 0 is that of the literal 0. A
+	/// difference, which is of a signed term only, has its own (signed_step).
+	static size_t operator_width(const con& c, size_t a, size_t b, bool sgn) {
+		switch (c.k) {
+		// the literal 0 adds no carry
+		case c_add: return std::max(a, b) + (a > 0 && b > 0 ? 1 : 0);
+		case c_mul: return off_detail::sat_add(a, b);
+		case c_max: return std::max(a, b);
+		case c_shl: return off_detail::sat_add(a, c.amount);
+		// the least number divided by -1 takes one bit more
+		case c_div: return a > 0 ? a + (sgn ? 1 : 0) : 0;
+		case c_mod: return b;
+		case c_same_family: case c_sub: break;
+		}
+		return 0;
+	}
 	std::vector<con> cons;
 	/// Adds the constraint @p c, and marks the segment it computes.
 	void add_con(const con& c) {
@@ -1445,6 +1467,18 @@ struct off_typer {
 		return segs[s].type;
 	}
 
+	/// Whether a type of the family of @p like has the width @p w, which the
+	/// term @p where needs; else that is the error of @p where. Asked before
+	/// a width becomes the narrower number a type is named by.
+	bool width_exists(size_t like, size_t w, tref where) {
+		const size_t cap = pack_type_max_width<node>(like);
+		if (w <= cap) return true;
+		fail("`" + off_str<node>(where) + "` needs width "
+			+ std::to_string(w) + ", over the widest bitvector type (width "
+			+ std::to_string(cap) + ")");
+		return false;
+	}
+
 	/// Sets segment @p s to width @p w of the family @p fam; a conflict
 	/// with a width it already has is the error of @p c.
 	bool set_width(size_t s, size_t w, size_t fam, const con& c) {
@@ -1469,13 +1503,7 @@ struct off_typer {
 			}
 			return false;
 		}
-		const size_t cap = pack_type_max_width<node>(fam);
-		if (w > cap) {
-			fail("`" + off_str<node>(itm(c.item).bf) + "` needs width "
-				+ std::to_string(w) + ", over the widest bitvector type (width "
-				+ std::to_string(cap) + ")");
-			return false;
-		}
+		if (!width_exists(fam, w, itm(c.item).bf)) return false;
 		auto t = pack_type_with_width<node>(fam,
 			static_cast<unsigned short>(w));
 		if (!t) return false;
@@ -1785,13 +1813,10 @@ struct off_typer {
 			work.pop_back(), queued[i] = 0;
 			const auto& c = cons[i];
 			const size_t r = find(c.r), a = find(c.a), b = find(c.b);
+			lower(r, operator_width(c, lo[a], lo[b], false));
+			upper(r, operator_width(c, hi[a], hi[b], false));
 			switch (c.k) {
-			case c_add: {
-				// W(r) = max(W(a), W(b)) + 1, no bit added by width 0
-				auto f = [](size_t x, size_t y) {
-					return std::max(x, y) + (x > 0 && y > 0 ? 1 : 0); };
-				lower(r, f(lo[a], lo[b]));
-				upper(r, f(hi[a], hi[b]));
+			case c_add:
 				for (auto [x, y] : { std::pair{ a, b }, std::pair{ b, a } }) {
 					// x is at most W(r), one less beside a y > 0
 					upper(x, lo[y] > 0 ? minus(hi[r], 1) : hi[r]);
@@ -1799,26 +1824,18 @@ struct off_typer {
 					if (hi[y] + 1 < lo[r]) lower(x, minus(lo[r], 1));
 				}
 				break;
-			}
 			case c_mul:
-				// W(r) = W(a) + W(b)
-				lower(r, lo[a] + lo[b]);
-				upper(r, off_detail::sat_add(hi[a], hi[b]));
 				lower(a, minus(lo[r], hi[b]));
 				upper(a, minus(hi[r], lo[b]));
 				lower(b, minus(lo[r], hi[a]));
 				upper(b, minus(hi[r], lo[a]));
 				break;
 			case c_max:
-				lower(r, std::max(lo[a], lo[b]));
-				upper(r, std::max(hi[a], hi[b]));
 				upper(a, hi[r]), upper(b, hi[r]);
 				if (hi[b] < lo[r]) lower(a, lo[r]);
 				if (hi[a] < lo[r]) lower(b, lo[r]);
 				break;
 			case c_shl:
-				lower(r, lo[a] + c.amount);
-				upper(r, off_detail::sat_add(hi[a], c.amount));
 				lower(a, minus(lo[r], c.amount));
 				upper(a, minus(hi[r], c.amount));
 				break;
@@ -1904,44 +1921,29 @@ struct off_typer {
 						if (bare) segs[x].type = bare, changed = true;
 					}
 				}
+				if (c.k == c_same_family) continue;
 				auto wa = width(a), wb = width(b), wr = width(r);
-				switch (c.k) {
-				case c_add:
-					if (wa && wb) changed |= set_width(r,
-						std::max(*wa, *wb) + ((*wa > 0 && *wb > 0) ? 1 : 0),
-						fam, c);
-					break;
-				case c_mul:
-					// backward only into an operand that is not just the
-					// literal 0, whose width is 0 whatever the product's
-					if (wa && wb) changed |= set_width(r,
-						off_detail::sat_add(*wa, *wb), fam, c);
-					else if (wr && *wr > 0 && a == b && !wa) {
+				if (wa && wb) {
+					changed |= set_width(r,
+						operator_width(c, *wa, *wb, false), fam, c);
+					continue;
+				}
+				// backward, only into an operand that is not just the
+				// literal 0, whose width is 0 whatever the result's
+				if (!wr || *wr == 0) continue;
+				if (c.k == c_mul) {
+					if (a == b) {
 						// x * x: both operands one width, 2 W = W(r)
 						if (*wr % 2 == 0 && not_zero_only(a))
 							changed |= set_width(a, *wr / 2, fam, c);
 					}
-					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr
-						&& not_zero_only(b))
+					else if (wa && *wa <= *wr && not_zero_only(b))
 						changed |= set_width(b, *wr - *wa, fam, c);
-					else if (wr && *wr > 0 && wb && !wa && *wb <= *wr
-						&& not_zero_only(a))
+					else if (wb && *wb <= *wr && not_zero_only(a))
 						changed |= set_width(a, *wr - *wb, fam, c);
-					break;
-				case c_max:
-					if (wa && wb) changed |= set_width(r,
-						std::max(*wa, *wb), fam, c);
-					break;
-				case c_shl:
-					if (wa) changed |= set_width(r,
-						off_detail::sat_add(*wa, c.amount), fam, c);
-					else if (wr && *wr >= c.amount && *wr > 0
-						&& not_zero_only(a))
+				} else if (c.k == c_shl && *wr >= c.amount
+					&& not_zero_only(a))
 						changed |= set_width(a, *wr - c.amount, fam, c);
-					break;
-				case c_same_family: case c_sub: case c_div:
-				case c_mod: break;
-				}
 			}
 			if (!changed && !err) {
 				// a segment of nothing but untyped zeros is width 0,
@@ -1965,13 +1967,7 @@ struct off_typer {
 	bool set_result(size_t s, bool sgn, size_t w, size_t like, const con& c) {
 		s = find(s);
 		if (w == 0) return set_width(s, 0, like, c);
-		const size_t cap = pack_type_max_width<node>(like);
-		if (w > cap) {
-			fail("`" + off_str<node>(itm(c.item).bf) + "` needs width "
-				+ std::to_string(w) + ", over the widest bitvector type (width "
-				+ std::to_string(cap) + ")");
-			return false;
-		}
+		if (!width_exists(like, w, itm(c.item).bf)) return false;
 		const auto t = pack_type_of_reading<node>(like, sgn,
 			static_cast<unsigned short>(w));
 		if (!t) return false;
@@ -2013,7 +2009,14 @@ struct off_typer {
 			}
 		}
 		if (!like) return false;
-		if (pack_keeps_type<node>(like)) return one_type_step(c);
+		// The family is settled before any width: where one of the three
+		// has a type whose arithmetic keeps it, all have that type, and a
+		// value of another type among them is an error, whichever of them
+		// is typed first. The bits of a floating-point value are never the
+		// operand of a sum of integers.
+		for (size_t x : { r, a, b })
+			if (const size_t t = segs[x].type; t && pack_keeps_type<node>(t))
+				return one_type_step(c);
 		bool changed = false;
 		// An operand of no known family takes that of the other operand; two
 		// such operands that of an unsigned result. A signed result says
@@ -2074,12 +2077,8 @@ struct off_typer {
 				? 1 : 0);
 			const size_t eb = *wb + (sgn && !sb && !zb && c.k != c_sub
 				? 1 : 0);
-			size_t w = 0;
-			switch (c.k) {
-			case c_add:
-				w = std::max(ea, eb) + (!za && !zb ? 1 : 0);
-				break;
-			case c_sub: {
+			size_t w = operator_width(c, ea, eb, sgn);
+			if (c.k == c_sub) {
 				// the difference of two unsigned values and that of two
 				// signed ones take one bit more; of one of each, the
 				// unsigned one counts one bit wider first
@@ -2088,16 +2087,6 @@ struct off_typer {
 				const size_t db = *wb + (mixed && !sb ? 1 : 0);
 				w = za && zb ? 0 : zb && sa ? da
 					: off_detail::sat_add(std::max(da, db), 1);
-				break;
-			}
-			case c_mul: w = off_detail::sat_add(ea, eb); break;
-			case c_max: w = std::max(ea, eb); break;
-			case c_shl: w = off_detail::sat_add(ea, za ? 0 : c.amount);
-				break;
-			// the least number divided by -1 takes one bit more
-			case c_div: w = za ? 0 : ea + (sgn ? 1 : 0); break;
-			case c_mod: w = eb; break;
-			case c_same_family: break;
 			}
 			return set_result(r, sgn, w, like, c) || changed;
 		}
@@ -2136,6 +2125,10 @@ struct off_typer {
 	bool one_type_step(const con& c) {
 		const size_t s[3] = { find(c.r), find(c.a), find(c.b) };
 		size_t full = 0;
+		for (size_t x : s)
+			if (const size_t t = segs[x].type; !full && t
+				&& !type_needs_param<node>(t) && pack_keeps_type<node>(t))
+					full = t;
 		for (size_t x : s) {
 			const size_t t = segs[x].type;
 			if (!t || type_needs_param<node>(t)) continue;
@@ -2494,6 +2487,7 @@ struct off_typer {
 			// at most its operand
 			const size_t m = std::max({ w_of(it.ch[0]), w_of(it.ch[1]),
 				rw, size_t{ 1 } });
+			if (!width_exists(t, m, it.bf)) return e = nullptr, true;
 			f.mt = at(m);
 			f.reqs.push_back({ it.ch[0], true, f.mt });
 			f.reqs.push_back({ it.ch[1], true, f.mt });

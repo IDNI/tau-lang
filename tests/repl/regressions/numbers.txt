@@ -350,17 +350,45 @@ renamed_sum_keeps_both_conditions
 # The sum of two f16 operands is f16. An int on the other side cannot
 # turn each 1.0 into its raw pattern 0x3c00 and add those as integers.
 float_sum_takes_integer_width_from_comparison
-	open
 	right refused
 	> overflow off
 	> sat {1.0}:f16 + {1.0}:f16 = {30720}:int[17]
 
 # A signed operand and a float have no implicit common arithmetic type.
 float_on_right_becomes_integer_bits
-	open
 	right refused
 	> overflow off
 	> sat {1}:int[4] + {1.0}:f16 = {15361}:int[17]
+
+float_sum_on_the_right_takes_integer_width
+	right refused
+	> overflow off
+	> sat {30720}:int[17] = {1.0}:f16 + {1.0}:f16
+
+float_product_takes_integer_width
+	right refused
+	> overflow off
+	> sat {1.0}:f16 * {1.0}:f16 = {1}:int[32]
+
+float_negation_takes_integer_width
+	right refused
+	> overflow off
+	> sat neg({1.0}:f16) = {1}:int[17]
+
+remainder_of_a_float_by_an_integer
+	right refused
+	> overflow off
+	> sat {1.0}:f16 % {1}:int[4] = {1}:int[4]
+
+shifted_float_takes_integer_width
+	right refused
+	> overflow off
+	> sat {1.0}:f16 << {1} = {1}:int[17]
+
+sum_of_floats_with_typed_widths
+	right T
+	> overflow off
+	> sat {1.0}:f16 + {1.0}:f16 = {2.0}
 
 # A written amount annotated as int is still signed. Shift counts are unsigned.
 exact_shift_accepts_signed_amount
@@ -385,7 +413,6 @@ maximum_omits_other_disjunct_coordinate
 # The unsigned divisor needs 65536 signed bits. The internal width
 # cannot be narrowed to zero. Report the limit before making casts.
 mixed_division_wraps_internal_width
-	open
 	right refused
 	right no int\[0\]
 	> overflow off
@@ -394,7 +421,6 @@ mixed_division_wraps_internal_width
 # 0 << 3 has width 3. Add a two-bit 1 to get a four-bit 1.
 # Its complement is 14, so the signed difference is 12.
 subtraction_changes_unsigned_shift_width
-	open
 	right F
 	> overflow off
 	> sat ((0 << {3}) + {1}:bv[2])' - {2}:bv[2] = 0
@@ -402,7 +428,6 @@ subtraction_changes_unsigned_shift_width
 # Writing the three-bit zero in two equivalent ways must give
 # the same five-bit result, 14 minus 2.
 shifted_zero_loses_exact_difference
-	open
 	right T
 	> overflow off
 	> sat ((0 << {3}) + {1}:bv[2])' - {2}:bv[2] = {12}:int[5]
