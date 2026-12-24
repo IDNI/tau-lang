@@ -3977,6 +3977,23 @@ post_normalization:
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
 		|| counter_route || disjunction_route || block_route)
 	{
+		// A specification with a part that no road decides has no strategy
+		// of its own. With each such part false it is a specification that
+		// implies it, whose program is one of it, and the program `realizable`
+		// answers T for (with_undecided_parts_as). Every output the
+		// specification names stays an output of the run.
+		if (!witness_ltl_route && !block_route)
+			if (const tref played =
+				with_undecided_parts_as<node>(spec, false); played)
+		{
+			auto i = make_interpreter(played, given);
+			if (i.has_value()) {
+				LOG_DEBUG << "The run plays the specification with its "
+					"undecided parts false: " << LOG_FM(played);
+				auto kept = i.value().keep_written_outputs(spec, played);
+				if (kept.has_value()) return i;
+			}
+		}
 		// An uninterpreted constant is one value for the whole run, chosen
 		// once, before the first input, as `realizable` decides it (README
 		// "Variables and uninterpreted constants"). The run chooses the

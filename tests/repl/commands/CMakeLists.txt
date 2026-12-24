@@ -211,6 +211,7 @@ include(test_repl-lgrs_trivial_equation.cmake)
 include(test_repl-lgrs_bound_variables.cmake)
 include(test_repl-normalize_cmd.cmake)
 include(test_repl-quantifier_under_temporal.cmake)
+include(test_repl-undecided_part.cmake)
 include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)

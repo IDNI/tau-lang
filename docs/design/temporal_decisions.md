@@ -288,6 +288,34 @@ on and the user may.
   ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its
   literal already stands under the negation.
 
+- **A part no route decides.** `all x F (o1[t] = x)` asks one value of the whole
+  trace, and with infinitely many values no proposition stands for it. Around it the
+  answer is given where it does not hang on it (`with_undecided_parts_as`). With the
+  negations moved to the comparisons a formula is monotone in each comparison, at every
+  step and for every value of the variables around it. So the comparison `o1[t] = x`
+  is put to true, and what has no program then has none; and to false, and a program
+  found then is one of the formula, which `run` plays. Between the two the question is
+  refused, as before.
+  - *What is replaced is as small as it can be.* What does not read x leaves the
+    quantifier first, finitely many values are written out, and only a comparison that
+    reads x across a temporal operator is put to a value. The quantifier around it is
+    then one over a single step.
+  - *It is a property of the form.* A limit of time or memory that was met makes no
+    part undecided, or the answer would depend on the machine. A refusal for another
+    reason stays the answer.
+  - *A part and its negation* are two comparisons here, so `P && !P` would be refused.
+    Without inputs the question is whether one trace meets the formula, and there the
+    truth of a quantifier is an output of its own beside its comparisons. With an
+    input it must not be: P can depend on inputs still to come. As an output the
+    program would have to foretell it, and `P <-> D`, with a D about the inputs that
+    means the same, would come out F; as an input the program would know it too early,
+    and an F could come out T.
+  - *The start of a statement stays.* A comparison put to true or false leaves
+    `x = x`, or its negation, on its deepest read, so the statement is asked from the
+    step it was asked from.
+  - *An update* revises what was written, so a specification with `u`, or one that
+    reads itself, is not played by a formula that implies it.
+
 ## What is missing
 
 - Route 3 always plays from step 0. A decision that starts later (a revision) and
