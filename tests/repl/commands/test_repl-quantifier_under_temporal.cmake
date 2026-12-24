@@ -572,7 +572,7 @@ foreach(_case IN ITEMS
 	"never_before_the_rule|sat (F ([t > 3] && o1[t]:bv[2] = {1}:bv[2])) && (G ([t > 3] -> o1[t]:bv[2] != {1}:bv[2]))|F"
 	"the_rule_limits_the_event|sat (always o1[t]:bv[2] >= {1}:bv[2]) && (sometimes o1[t]:bv[2] = 0)|F"
 	"numbers_beside_each_other_1|sat (ex n:bv[2] always (o1[t]:bv[2] <= n && o1[t]:bv[2] >= n)) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|F"
-	"numbers_beside_each_other_2|sat (ex n:bv[2] always (o1[t]:bv[2] <= n && n >= {1}:bv[2])) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|F"
+	"numbers_beside_each_other_2|sat (ex n:bv[2] always (o1[t]:bv[2] <= n && n >= {1}:bv[2])) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|T"
 	"numbers_beside_each_other_3|sat (ex n:bv[2] always o1[t]:bv[2] <= n) && (ex m:bv[2] always o1[t]:bv[2] >= m) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|T"
 	"an_event_beside_the_rules_1|sat (F o1[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)|F"
 	"an_event_beside_the_rules_2|sat (always o1[t]:bv[1] = 0) && (F o1[t]:bv[1] = 1)|F"

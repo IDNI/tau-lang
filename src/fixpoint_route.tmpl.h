@@ -1400,15 +1400,24 @@ bool of_outputs_alone(tref fm) {
 // The question without time that a formula is where no `always` carries a value
 // from one step to the next.
 //
-// The condition: the formula reads no input and nothing chosen beforehand (a
-// constant, a function, a past operator), and once the numbers in front have
-// their values it is a conjunction of rules, `always` over conjuncts that each
-// read one step, of statements over fixed steps, and of combinations by `&&`
-// and `||` of `sometimes`. Anything else gives nullptr here, and a game.
+// The condition, on the formula in negation normal form with its quantifiers
+// moved in where they commute. The system chooses all it reads, from step 0 on
+// (of_outputs_alone), nothing is read ahead and no constant holds a name. It is
+// a disjunction of such formulas, or `ex x` over one, or a conjunction of
+// - rules: `always` over conjuncts that each read one step `t-k`, or none;
+// - statements over fixed steps, also below an `always`, asked at late steps;
+// - combinations by `&&`, `||`, `ex x` and `all x` of conditions on numbers
+//   alone and of `sometimes` that hold no temporal operator, read no fixed step
+//   and have time constraints, if any, that hold late;
+// - `ex x` over such a conjunction, with an `always` in it: a number in front.
+// Anything else gives nullptr here, and a game.
 //
-// A run meets such a formula exactly when its parts hold. That one read is one
-// value in a part needs each
-// read to be one tree: shift_io_vars and at_fixed spell them all.
+// The system wins such a formula exactly when its parts, asked one by one,
+// hold; where a rule says less at an early step than late, only a yes is an
+// answer. The trees have to say the same: one read is one tree
+// (shift_io_vars and at_fixed spell them all), and each number in front is a
+// variable of its own (in_front_), or a binder around a `sometimes` could bind
+// it in the rules asked there.
 //
 // The parts:
 // - each step owes what the `always` bodies say, its rules: `ex v rules(v)`;
