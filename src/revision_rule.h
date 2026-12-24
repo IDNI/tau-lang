@@ -238,9 +238,7 @@ public:
 			bool some = false;
 			for (const stage& x : leads) {
 				const region kept = answered(x.asks);
-				// a step that broke this part changes nothing in what it asks
-				// next, so its own values before need not be such that it can be
-				// kept
+				// its own values before need not be such that it can be kept
 				region own = for_some(r.conj(for_some(kept, g), x.asks), others);
 				some = some || !r.empty(r.minus(for_some(kept, others), own));
 				add(asks, std::move(own), x.times);

@@ -57,7 +57,7 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule
-  was broken, so there is no list of older updates and no order of their age.
+  was broken. There is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own
   (`strategy_of_rule`): at a step it takes values that the body allows, one output after the
   other. No game is solved: the body holds only steps after which it can be kept, and
