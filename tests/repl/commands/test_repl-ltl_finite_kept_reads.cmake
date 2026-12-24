@@ -331,6 +331,13 @@ endforeach()
 add_repl_test(ltl_finite_kept_reads-recurrence_always_of_a_time_constraint
 	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t < 1]. sat F r(1). valid !(F r(1))"
 	"%1: F[\r\n].*%2: T[\r\n]")
+# `always p` is another round than p: r is G (o1 = x), and F G (o1 = 1) denies G F (o1 = 0)
+add_repl_test(ltl_finite_kept_reads-recurrence_always_is_not_the_round_before
+	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (F r(1)) && (G F (o1[t]:sbf = 0)). sat (F r(1)) && (F (o1[t]:sbf = 0))"
+	"%1: F[\r\n].*%2: T[\r\n]")
+add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_goal
+	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))"
+	"%1: F[\r\n]")
 # `q U p` is not p: the two are equal only while no stream changes
 foreach(_op U S)
 	add_repl_test(ltl_finite_kept_reads-recurrence_below_${_op}_is_not_the_round_before

@@ -4982,6 +4982,34 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				tau::wff_trigger, tau::wff_once,
 				tau::wff_historically })) != nullptr;
 		};
+		// whether a formula reads its step outside every `always`
+		auto reads_own_step = [](tref fm) {
+			trefs todo{ fm };
+			std::set<tref> seen;
+			while (!todo.empty()) {
+				tref n = todo.back();
+				todo.pop_back();
+				const auto& t = tau::get(n);
+				if (t.is(tau::wff_always) || !seen.insert(n).second)
+					continue;
+				if (t.is(tau::constraint)) return true;
+				if (is_child<node>(n, tau::io_var)) {
+					if (!is_io_initial<node>(n)) return true;
+					continue;
+				}
+				for (tref c : t.get_children()) todo.push_back(c);
+			}
+			return false;
+		};
+		// `always p` is another round than p, which are_nso_equivalent
+		// reads both as p, unless p reads fixed steps only
+		const bool v_always = is_child<node>(v, tau::wff_always);
+		if (v_always != is_child<node>(w, tau::wff_always)
+			&& reads_own_step(v_always ? w : v))
+		{
+			result<bool> different;
+			return different.with_value(false);
+		}
 		auto same = are_nso_equivalent<node>(v, w);
 		if (!same.has_value() || !same.value()
 			|| (!reads_other_steps(v) && !reads_other_steps(w)))
