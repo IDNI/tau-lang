@@ -111,6 +111,52 @@ TEST_CASE("for all inputs some outputs, over sets of points") {
 	CHECK(lost > 100);
 }
 
+// One kept set and two outputs, of which one stays open.
+TEST_CASE("one output at a time, for some value of the other") {
+	std::mt19937 rng(11);
+	size_t left = 0, none = 0;
+	for (int round = 0; round < 300; ++round) {
+		set_cells s;
+		s.values = { 1, 1, 3 };
+		s.layout(0);
+		data_bdd bdd(1 << 20);
+		statement f(1 + rng() % 3);
+		for (auto& all : f) for (size_t k = 1 + rng() % 3; k--; ) {
+			literal l{ std::vector<bool>(8), rng() % 2 == 0 };
+			for (size_t c = 0; c < 8; ++c) l.in[c] = rng() % 3 == 0;
+			all.push_back(l);
+		}
+		const id moves = bdd.conj(region(bdd, s, f),
+			s.parts(bdd, set_cells::outputs));
+		for (size_t open : { size_t{ 1 }, size_t{ 2 } }) {
+			const id r = s.for_some(bdd, moves, open);
+			for (uint32_t a : { 0u, 3u, 1u }) for (uint32_t o = 0; o < 16; ++o) {
+				const uint32_t x = twice(twice(a, 2), 4), y = twice(o, 4);
+				bool some = false;
+				for (uint32_t z = 0; z < 256 && !some; ++z)
+					some = holds(f, { x, open == 1 ? z : y,
+						open == 1 ? y : z }, 8);
+				std::vector<bool> full(s.size(), false);
+				for (size_t p = 0; p < 8; ++p) {
+					const size_t in = x >> p & 1;
+					full[s.var(set_cells::kept, in)] = true;
+					full[s.var(set_cells::outputs,
+						in | (y >> p & 1) << (3 - open))] = true;
+				}
+				id at = r;
+				while (at > data_bdd::T) {
+					const auto n = bdd.nodes[at];
+					at = full[n.var] ? n.hi : n.lo;
+				}
+				CHECK((at == data_bdd::T) == some);
+				++(some ? left : none);
+			}
+		}
+	}
+	CHECK(left > 1000);
+	CHECK(none > 1000);
+}
+
 TEST_CASE("a stage that chooses nothing has the cells of the one before") {
 	set_cells s;
 	s.values = { 1, 1, 2 };

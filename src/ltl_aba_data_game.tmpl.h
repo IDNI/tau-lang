@@ -5192,6 +5192,9 @@ protected:
 	// by vertex or one of the two above, whether they read slot (s, k), at
 	// s * (depth + 1) + k
 	std::map<size_t, std::vector<bool>> slots_read;
+	// by vertex, output and the slots without a value (left_to)
+	std::map<std::tuple<size_t, size_t, std::vector<bool>>, data_bdd::id>
+		regions_left;
 
 	// The functions of `which`.
 	std::vector<data_bdd::id> functions(size_t which) const {
@@ -6059,6 +6062,119 @@ protected:
 		return r.with_value(f);
 	}
 
+	// The values with which vertex i has some move.
+	data_bdd::id some_move(size_t i) {
+		data_bdd::id any = data_bdd::F;
+		for (auto m : moves[i]) any = bdd.disj(any, m);
+		for (const auto& g : w.sets)
+			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
+		return any;
+	}
+
+	// some_move(i) for some values of the slots without one in `win`, output
+	// `s` of the step left out. The table of a strategy is never cleaned, so
+	// what `win` holds is not put in: a run then makes each region once.
+	data_bdd::id left_to(size_t i, size_t s, const window& win) {
+		const size_t row = w.depth + 1;
+		std::vector<bool> open(streams.size() * row, false);
+		for (size_t s2 = 0; s2 < streams.size(); ++s2)
+			for (size_t k = 0; k < row; ++k)
+				open[s2 * row + k] = !win[s2][k] && (s2 != s || k);
+		auto [it, fresh] = regions_left.try_emplace({ i, s, open }, data_bdd::F);
+		if (!fresh) return it->second;
+		data_bdd::id f = quantify_slots(w, bdd, taken_out, some_move(i),
+			[&](size_t p) { return w.points[p].slot()
+				&& open[w.points[p].s * row + w.points[p].k]; }, true);
+		std::vector<bool> gone(w.vars(), false);
+		for (uint32_t v = 0; v < w.code_vars(); ++v) {
+			const auto [s2, k] = w.slot(v);
+			gone[v] = open[s2 * row + k];
+		}
+		f = bdd.quantify(f, gone, true);
+		for (const auto& g : w.sets) for (auto [s2, k] : g.slots)
+			if (open[s2 * row + k])
+				f = g.cells.for_some(bdd, f, g.value(s2, k));
+		if (bdd.full) regions_left.erase(it);
+		else it->second = f;
+		return f;
+	}
+
+	// Whether variable `v` is a bit of a code that is no number.
+	bool codes(uint32_t v) const {
+		return v < w.code_vars() && !w.streams[w.slot(v).first].modular;
+	}
+
+	// What variable `v`, which `win` does not decide, says of `x`, the value of
+	// output `s` of the step, next to the values of `win`.
+	result<tref> says(uint32_t v, const window& win, size_t s, tref x) {
+		result<tref> r;
+		auto value = [&](size_t s2, size_t k) {
+			return s2 == s && !k ? x : win[s2][k]; };
+		if (v < w.code_vars()) {
+			size_t b = 0;
+			while (w.var(s, 0, b) != v) ++b;
+			tref one = pack_value_constant<node>(streams[s].tid, size_t{1} << b);
+			return r.with_value(one ? tau::build_bf_neq_0(
+				tau::build_bf_and(x, one)) : tau::_F());
+		}
+		if (v < w.cell_vars()) {
+			auto at = [&](size_t p) {
+				const auto& y = w.points[p];
+				return y.slot() ? value(y.s, y.k) : y.constant->get(); };
+			const uint32_t n = v - w.code_vars();
+			auto [p, q] = w.rel_points[n / 2];
+			return r.with_value(n % 2 ? tau::build_bf_eq(at(p), at(q))
+				: tau::build_bf_lt(at(p), at(q)));
+		}
+		for (const auto& g : w.sets)
+			for (size_t c = 0; c < g.cells.cells(set_cells::outputs); ++c) {
+				if (g.cells.var(set_cells::outputs, c) != v) continue;
+				TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
+				const size_t from = g.cells.values[set_cells::inputs];
+				tref part = known
+					? (*known)[c & ((size_t{1} << from) - 1)] : nullptr;
+				if (!known) return r.with_error(code::solver_error,
+					"the data game strategy cannot compare the values");
+				if (!part) return r.with_value(tau::_F());
+				for (size_t i = from;
+					i < g.cells.values[set_cells::outputs]; ++i)
+				{
+					auto [s2, k] = g.slots[i - g.constants.size()];
+					tref y = value(s2, k);
+					// an open output was taken out of the cells
+					if (y) part = tau::build_bf_and(part,
+						c >> i & 1 ? y : tau::build_bf_neg(y));
+				}
+				return r.with_value(tau::build_bf_neq_0(part));
+			}
+		for (size_t i = 0; i < w.conditions.size(); ++i)
+			if (w.cond_var(i) == v) return r.with_value(w.conditions[i]->get());
+		return r.with_error(code::internal_error,
+			"the data game strategy has a condition that reads no value");
+	}
+
+	// `f` where `bits` holds, the variables `bits` does not know as `said`.
+	tref in_words(data_bdd::id f, const std::vector<int>& bits,
+		const std::map<uint32_t, tref>& said) const
+	{
+		std::unordered_map<data_bdd::id, tref> seen{
+			{ data_bdd::F, tau::_F() }, { data_bdd::T, tau::_T() } };
+		std::function<tref(data_bdd::id)> go = [&](data_bdd::id n) -> tref {
+			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			const auto x = bdd.nodes[n];
+			tref r;
+			if (bits[x.var] >= 0) r = go(bits[x.var] ? x.hi : x.lo);
+			else {
+				tref when = said.at(x.var), hi = go(x.hi), lo = go(x.lo);
+				r = tau::subtree_equals(hi, lo) ? hi : tau::build_wff_or(
+					tau::build_wff_and(when, hi),
+					tau::build_wff_and(tau::build_wff_neg(when), lo));
+			}
+			return seen.emplace(n, r).first->second;
+		};
+		return go(f);
+	}
+
 	result<std::optional<bool>> holds_label(size_t i, size_t j, const window& win)
 		override
 	{
@@ -6077,6 +6193,45 @@ protected:
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
+	// The values the moves of vertex i leave to output `s` of the step, said of
+	// `x` alone: some move is left for just these and some values of the
+	// outputs that `all` has no value for. A stream that the moves read bit by
+	// bit is said bit by bit.
+	result<tref> values_left(size_t i, const window& all, size_t s, tref x) {
+		result<tref> r;
+		const window win = values_read(with_unread_sets(all), i);
+		TAU_TRY(auto known, encode(win));
+		if (!known) return r.with_error(code::solver_error,
+			"the data game strategy cannot compare the values");
+		std::vector<int>& bits = *known;
+		const data_bdd::id f = left_to(i, s, win);
+		if (bdd.full) return r.with_error(code::internal_error,
+			"the data game strategy has no room to choose a move");
+		std::map<uint32_t, tref> said;
+		for (uint32_t v : bdd.support(f)) if (bits[v] < 0 && !codes(v)) {
+			TAU_TRY(tref what, says(v, win, s, x));
+			said.emplace(v, what);
+		}
+		const auto& ws = w.streams[s];
+		if (ws.modular || ws.order || ws.set != SIZE_MAX)
+			return r.with_value(in_words(f, bits, said));
+		tref any = tau::_F();
+		const size_t count = !ws.values.empty() ? ws.values.size()
+			: !ws.classes.empty() ? ws.classes.size() : size_t{1} << ws.width;
+		subtree_set<node> seen;
+		for (size_t c = 0; c < count; ++c) {
+			for (size_t b = 0; b < ws.width; ++b)
+				bits[w.var(s, 0, b)] = (int)(c >> b & 1);
+			tref when = in_words(f, bits, said);
+			if (tau::get(when).equals_F()) continue;
+			TAU_TRY(tref is, decode(bits, win, {{ s, 0, x }}));
+			// all codes that no value of the window has say the same
+			tref both = tau::build_wff_and(when, is);
+			if (seen.insert(both).second) any = tau::build_wff_or(any, both);
+		}
+		return r.with_value(any);
+	}
+
 	result<tref> constraint(size_t i, const window& all, int_t t) override {
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
@@ -6090,10 +6245,7 @@ protected:
 				&& (!all[s][0] || w.streams[s].set != SIZE_MAX))
 				slots.emplace_back(s, 0, build_out_var_at_n<node>(
 					streams[s].name, t, streams[s].tid));
-		data_bdd::id any = data_bdd::F;
-		for (auto m : moves[i]) any = bdd.disj(any, m);
-		for (const auto& g : w.sets)
-			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
+		const data_bdd::id any = some_move(i);
 		auto known = [&](size_t s, size_t k) {
 			return win[s][k] != nullptr; };
 		// what start_from gives was played, by the run before this game
