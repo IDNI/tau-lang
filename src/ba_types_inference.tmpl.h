@@ -3347,9 +3347,9 @@ tref streams_annotated_in(const std::string& source) {
 // specification of its own and not typed: the semantic operators at its
 // top level read as the constants of their leaves, which count as nested
 // constants. A constant of no type yet counts when its body names a stream
-// or holds a constant, at any depth. A definition a body gives is its
-// own: one whose name @p n, another body or the session (@p
-// definition_heads) defines too is renamed apart, and prints with its
+// or holds a constant other than a number, at any depth. A definition a
+// body gives is its own: one whose name @p n, another body or the session
+// (@p definition_heads) defines too is renamed apart, and prints with its
 // written name. A body that does not parse is left out: its reading says
 // why.
 template <NodeType node>
@@ -3370,13 +3370,16 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 	// (a body that names a stream, or holds a constant of type tau or of
 	// no type yet, at any depth: the body of `{ -(always o2[t] = 1) }`
 	// holds the constant of its leaf, which is collected and kept or left
-	// out in its turn)
+	// out in its turn; a number without braces is none: `{3/4}` is a value of
+	// qlt and not a specification)
 	auto counts = [](tref t) {
 		return tau::get(t).find_top([](tref x) {
 			const auto& v = tau::get(x);
 			return (v.is(tau::variable) && v.has_child()
 				&& v.child_is(tau::io_var))
-				|| is_unread_tau_constant<node>(x); });
+				|| (is_unread_tau_constant<node>(x)
+					&& !is_plain_number(
+						v.first_tree().get_string())); });
 	};
 	if (n) collect(n);
 	use_hooks_guard<node> hooks_off(false);

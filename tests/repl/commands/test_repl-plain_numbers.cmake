@@ -234,3 +234,17 @@ add_repl_test(plain_numbers-argument_of_another_type "f(x:bv[8]) := x = 0. n f({
 	"argument of type bv\\[4\\]" FAIL_REGEX "%1:" NO_TRACE REQUIRES bv)
 add_repl_test(plain_numbers-argument_of_type_tau "f(x) := x = 0. n f(5)"
 	"The number 5 is no constant of type tau" FAIL_REGEX "%1:" NO_TRACE)
+# `3/4` reads as a term, but `{3/4}` beside a value of qlt is a constant of that type, also
+# where each width is kept
+foreach(_case IN ITEMS "less|sat {1/2}:qlt < {3/4}|T" "greater|sat {3/4} < {1/2}:qlt|F"
+	"equal|valid {1/2}:qlt = {2/4}|T" "stream|sat G(o1[t]:qlt = {1/2})|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _question)
+	list(GET _case 2 _is)
+	foreach(_mode IN ITEMS on off)
+		add_multiline_repl_test(plain_numbers-quotient_in_braces_${_name}_overflow_${_mode}
+			"%1: ${_is}[\r\n]" STDIN "overflow ${_mode}\\n${_question}\\nq\\n"
+			FAIL_REGEX "not determined|rror|Unable")
+	endforeach()
+endforeach()
