@@ -10,12 +10,20 @@ include(add_repl_test)
 include(tau_repl_pack)
 
 # kept_read_test(<name> <cmd> <verdict>): the last command of cmd gives the verdict,
-# by the direct fixpoint route and by the LTL pipeline.
+# by the direct fixpoint route and by the LTL pipeline. With LTLSYNT_UNDECIDED the pipeline
+# may say that it could not decide, and must not give the other verdict.
 function(kept_read_test name cmd verdict)
 	add_repl_test(ltl_finite_kept_reads-${name} "${cmd}"
 		": ${verdict}[\r\n]" ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+	set(_answer ": ${verdict}[\r\n]")
+	set(_wrong "")
+	if("LTLSYNT_UNDECIDED" IN_LIST ARGN)
+		string(APPEND _answer "|could not be decided")
+		string(REPLACE "${verdict}" "" _other "TF")
+		set(_wrong FAIL_REGEX ": ${_other}[\r\n]")
+	endif()
 	add_repl_test(ltl_finite_kept_reads-${name}-ltlsynt "${cmd}"
-		": ${verdict}[\r\n]" ENV TAU_LTL_SEMANTICS=finite
+		"${_answer}" ${_wrong} ENV TAU_LTL_SEMANTICS=finite
 		TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 endfunction()
 
@@ -318,8 +326,14 @@ foreach(_at "back|t-1" "ahead|t+1")
 		"h(y:sbf) := y = 0. s[n](x:sbf) := s[n-1](x) && h(o3[${_t}*]:sbf). s[0](x:sbf) := T. sat G s(1)" T)
 	kept_read_test(recurrence_calls_a_definition_unequal_${_n}
 		"h(y:sbf) := y != y. s[n](x:sbf) := s[n-1](x) && h(o3[${_t}]:sbf). s[0](x:sbf) := T. sat F s(1)" T)
+	# f is 1 whatever it reads, so with a read a step back a round is a time constraint
+	# alone. Such rounds are compared over the traces, which the direct route alone does.
+	set(_pipeline "")
+	if(_n STREQUAL "back")
+		set(_pipeline LTLSYNT_UNDECIDED)
+	endif()
 	kept_read_test(recurrence_calls_a_function_${_n}
-		"f(y:sbf) := y | y'. s[n](x:sbf) := s[n-1](x) && f(o3[${_t}]:sbf) = x. s[0](x:sbf) := T. sat G s(1)" F)
+		"f(y:sbf) := y | y'. s[n](x:sbf) := s[n-1](x) && f(o3[${_t}]:sbf) = x. s[0](x:sbf) := T. sat G s(1)" F ${_pipeline})
 	kept_read_refused(recurrence_calls_a_recurrence_${_n}
 		"${_r}. s[n](x:sbf) := s[n-1](x) && r(o3[${_t}]:sbf). s[0](x:sbf) := T. sat G s(1)"
 		"the fixed point of a recurrence is not computed yet"
@@ -511,10 +525,13 @@ round_test(always_of_another_relation "${_other}. q[n](y:sbf) := G q[n-1](y)" F 
 	"sat (F r(1)) && (G F o2[t]:sbf = 1) && o1[0]:sbf = 0 && o2[0]:sbf = 0")
 
 # but for the one argument it is called with where that is the caller's own, here the
-# variable z: each q of one value is F from q[1] on, and those of a stream are all different
-round_test(argument_of_the_caller
-	"q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x)"
-	F F "sat F ex z:sbf r(z)")
+# variable z: each q of one value is F from q[1] on, and those of a stream are all different.
+# A comparison of rounds with a temporal operator over fixed reads can end undecided.
+foreach(_sem infinite finite)
+	add_repl_test(ltl_finite_kept_reads-round_argument_of_the_caller_${_sem}
+		"set ltl-semantics ${_sem}. q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)"
+		"%[0-9]+: F[\r\n]|could not be decided" FAIL_REGEX ": T[\r\n]" REQUIRES ltlsynt)
+endforeach()
 
 # Over infinite traces a read back can be of a step before step 0, where the comparison has a
 # truth value of its own. Rounds that differ whatever it is are different, those that are equal
