@@ -1716,6 +1716,7 @@ static void gather_undecided_parts(tref n, trefs across, trefs here,
 	subtree_map<node, bool>& found)
 {
 	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
 	const auto& t = tau::get(n);
 	if (std::ranges::none_of(across, [n](tref v) {
 			return occurs_free<node>(v, n); })
