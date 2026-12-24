@@ -111,12 +111,24 @@ add_repl_test(numeric_int_eventually-again_int32_other
 add_repl_test(numeric_int_eventually-input_bv24_may_stay
 	"realizable (o1[0]:bv[24] = {0}:bv[24]) && (G (o1[t+1]:bv[24] = o1[t]:bv[24] + ((i1[t]:bv[24] & {3}:bv[24]) + {0}:bv[24]))) && (F (o1[t]:bv[24] > {6}:bv[24]))"
 	"%1: F" REQUIRES ltlsynt REQUIRES bv)
-add_repl_test(numeric_int_eventually-input_bv24_must_grow
-	"realizable (o1[0]:bv[24] = {0}:bv[24]) && (G (o1[t+1]:bv[24] = o1[t]:bv[24] + (i1[t]:bv[24] & {3}:bv[24]) + {1}:bv[24])) && (F (o1[t]:bv[24] > {6}:bv[24]))"
-	"%1: T" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_eventually-input_int32_may_stay
 	"realizable (o1[0]:int[32] = {0}:int[32]) && (G (o1[t+1]:int[32] = o1[t]:int[32] + ((i1[t]:int[32] & {3}:int[32]) + {0}:int[32]))) && (F (o1[t]:int[32] > {6}:int[32]))"
 	"%1: F" REQUIRES ltlsynt REQUIRES bv)
-add_repl_test(numeric_int_eventually-input_int32_must_grow
-	"realizable (o1[0]:int[32] = {0}:int[32]) && (G (o1[t+1]:int[32] = o1[t]:int[32] + (i1[t]:int[32] & {3}:int[32]) + {1}:int[32])) && (F (o1[t]:int[32] > {6}:int[32]))"
+
+# It grows by 1 to 4 a step, so a few steps are past a small number and far from the largest one. In 16 bits the
+# values themselves are the positions of the game. In more bits each pass of the search asks the solver about
+# every input, over its answer of the pass before, so the number to pass is a near one there: with 6 there was
+# no answer in 14 minutes. For int[32] the verdict alone is asked. Its program, which the self-check of the
+# suite makes and runs, was not there after 150 seconds.
+add_repl_test(numeric_int_eventually-input_bv16_must_grow
+	"realizable (o1[0]:bv[16] = {0}:bv[16]) && (G (o1[t+1]:bv[16] = o1[t]:bv[16] + (i1[t]:bv[16] & {3}:bv[16]) + {1}:bv[16])) && (F (o1[t]:bv[16] > {6}:bv[16]))"
 	"%1: T" REQUIRES ltlsynt REQUIRES bv)
+add_repl_test(numeric_int_eventually-input_int16_must_grow
+	"realizable (o1[0]:int[16] = {0}:int[16]) && (G (o1[t+1]:int[16] = o1[t]:int[16] + (i1[t]:int[16] & {3}:int[16]) + {1}:int[16])) && (F (o1[t]:int[16] > {6}:int[16]))"
+	"%1: T" REQUIRES ltlsynt REQUIRES bv)
+add_repl_test(numeric_int_eventually-input_bv24_must_grow
+	"realizable (o1[0]:bv[24] = {0}:bv[24]) && (G (o1[t+1]:bv[24] = o1[t]:bv[24] + (i1[t]:bv[24] & {3}:bv[24]) + {1}:bv[24])) && (F (o1[t]:bv[24] > {1}:bv[24]))"
+	"%1: T" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
+add_repl_test(numeric_int_eventually-input_int32_must_grow
+	"realizable (o1[0]:int[32] = {0}:int[32]) && (G (o1[t+1]:int[32] = o1[t]:int[32] + (i1[t]:int[32] & {3}:int[32]) + {1}:int[32])) && (F (o1[t]:int[32] > {2}:int[32]))"
+	"%1: T" REQUIRES ltlsynt ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv)

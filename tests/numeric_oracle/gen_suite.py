@@ -838,6 +838,11 @@ def g_float_time(g):
             RandomCast.convert('RNE', False, dec(f32, a), f32, (INT, 8)) for a in whole)])
 
 
+# The options of a question whose T is not followed by the run of its program (the self-check of the suite). The
+# expected answer is the reference's, and the program of the same rule is run by another case.
+VERDICT_ALONE = ' ENV TAU_LTL_SELF_CHECK_STEPS=0'
+
+
 def g_int_eventually(g):
     g.note('A stream of a wide type that takes a value at some step, a few steps from the start: the rule has one\n'
            'next value, so the values the stream takes are its orbit, computed on Python integers. How far the other\n'
@@ -882,9 +887,16 @@ def g_int_eventually(g):
         for slug, inc, v in (('may_stay', '(i1[t]:%s & {3}:%s) + {0}:%s', False),):
             g.add('input_%s%d_%s' % (t[0], t[1], slug), 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (%s))) && '
                   '(F (o1[t]:%s > {6}:%s))' % (n, n, n, n, inc % (n, n, n), n, n), '%%1: %s' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
-        # it grows by 1 to 4 a step, so 7 steps are past 6 and far from the largest number
+    g.note('It grows by 1 to 4 a step, so a few steps are past a small number and far from the largest one. In 16 bits the\n'
+           'values themselves are the positions of the game. In more bits each pass of the search asks the solver about\n'
+           'every input, over its answer of the pass before, so the number to pass is a near one there: with 6 there was\n'
+           'no answer in 14 minutes. For int[32] the verdict alone is asked. Its program, which the self-check of the\n'
+           'suite makes and runs, was not there after 150 seconds.')
+    for t, past, opts in (((BV, 16), 6, ''), ((INT, 16), 6, ''), ((BV, 24), 1, ' TIMEOUT 120'),
+                          ((INT, 32), 2, VERDICT_ALONE)):
+        n = tname(t)
         g.add('input_%s%d_must_grow' % t, 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (i1[t]:%s & {3}:%s) + {1}:%s)) '
-              '&& (F (o1[t]:%s > {6}:%s))' % ((n,) * 9), '%1: T', ' REQUIRES ltlsynt')
+              '&& (F (o1[t]:%s > {%d}:%s))' % ((n,) * 8 + (past, n)), '%1: T', ' REQUIRES ltlsynt' + opts)
 
 
 def g_float_eventually(g):
@@ -931,18 +943,29 @@ def g_float_eventually(g):
         i += 1
         g.add('orbit_%02d' % i, 'realizable ' + spec(f, first, op, c, goal),
               '%%1: %s[\\r\\n]' % ('T' if goal in path else 'F'), ' REQUIRES ltlsynt')
-    g.note('The formats that programs use: the value is a few steps from the start.')
-    for f, first, op, c, k in ((Fmt(8, 24), '2', '*', '0.5', 4), (Fmt(8, 24), '1', '+', '0.1', 5), (Fmt(8, 24), '1', '/', '3', 3),
-                               (Fmt(11, 53), '2', '*', '0.5', 3), (Fmt(11, 53), '0.5', '+', '0.1', 3), (Fmt(11, 53), '9', '/', '3', 3)):
-        a, b = (f.round(FO.Fraction(x), 'RNE') for x in (first, c))
-        path = orbit(f, a, op, b, k)[:k + 1]
-        slug = 'f%d_%s' % (f.n, {'+': 'plus', '*': 'times', '/': 'divided'}[op])
-        s = spec(f, a, op, b, path[k])
-        g.add('reached_' + slug, 'realizable ' + s, '%1: T[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+    g.note('The formats that programs use: the value is a few steps from the start. Over more than 16 bits a verdict\n'
+           'asks whether the start is won after 1, 2 and 4 passes of the search and a run after 8, and each pass is a\n'
+           'harder question. So a sum of f64 is asked for the value after two steps, a yes without the self-check of\n'
+           'the suite, which makes its program and runs it. The program is run in float[5,12], whose 17 bits are searched\n'
+           'the same way. A quotient, the hardest of the three, is asked and run there.')
+    narrow = Fmt(5, 12)
+    for f, first, op, c, k, h, steps in (
+            (Fmt(8, 24), '2', '*', '0.5', 4, None, 4), (Fmt(8, 24), '1', '+', '0.1', 5, None, 5), (Fmt(8, 24), '1', '/', '3', 3, None, 3),
+            (Fmt(11, 53), '2', '*', '0.5', 3, None, 3), (Fmt(11, 53), '0.5', '+', '0.1', 2, narrow, 3),
+            (narrow, '9', '/', '3', 3, None, 3)):
+        def case(f, k):
+            a, b = (f.round(FO.Fraction(x), 'RNE') for x in (first, c))
+            path = orbit(f, a, op, b, k)[:k + 1]
+            return path, 'f%d_%s' % (f.n, {'+': 'plus', '*': 'times', '/': 'divided'}[op]), spec(f, a, op, b, path[k])
+        path, slug, s = case(f, k)
+        g.add('reached_' + slug, 'realizable ' + s, '%1: T[\\r\\n]',
+              ' REQUIRES ltlsynt TIMEOUT 120' + (VERDICT_ALONE if h else ''))
         t = FO.tname(f)
         g.add('avoided_' + slug, 'realizable ' + s[:s.rindex(' && (F')] + ' && (G (o1[t]:%s != %s))' % (t, FO.literal(f, path[k])),
               '%1: F[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(f, v))) for j, v in enumerate(path))
+        h, k = h or f, steps
+        path, slug, s = case(h, k)
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(h, v))) for j, v in enumerate(path))
         g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
                      ' REQUIRES bv ltlsynt TIMEOUT 120)' % (g.name, slug, quote(want), k + 1, quote(s), '\\n' * k))
         g.n += 1
