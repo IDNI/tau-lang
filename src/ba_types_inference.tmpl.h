@@ -858,7 +858,9 @@ template <NodeType node>
 bool writes_bare_one(tref n) {
 	return tree<node>::get(n).find_top([](tref x) {
 		const auto& t = tree<node>::get(x);
-		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0;
+		// the type written with it, as in `1:bv[3]`, is its child
+		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0
+			&& !t.has_child();
 	}) != nullptr;
 }
 
