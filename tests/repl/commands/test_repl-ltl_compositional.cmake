@@ -6,8 +6,7 @@
 include(add_repl_test)
 
 set(_comp ENV TAU_LTL_COMPOSITIONAL=on)
-# the LTL pipeline counts a safety part too, the direct fixpoint route only the
-# parts that play a game
+# the same by the LTL pipeline alone
 set(_comp_pipeline ENV TAU_LTL_COMPOSITIONAL=on TAU_LTL_FIXPOINT_ROUTE=off)
 
 # two parts, both realizable: the conjunction is
@@ -64,6 +63,56 @@ add_repl_test(ltl_compositional-shared_constant_keeps_parts_together
 	"realizable (G (o1[t]:qlt > {a}:qlt)) && (F (o1[t]:qlt < {b}:qlt)) && (G (o2[t]:qlt > {b}:qlt)) && (F (o2[t]:qlt < {a}:qlt))"
 	"UNKNOWN|: F" FAIL_REGEX "ltl_compositional_parts|: T"
 	${_comp} REQUIRES ltlsynt qlt)
+
+# What is chosen once for all joins the parts that name it: a constant, an operator,
+# the hidden bit of a union, and an input where one sequence of inputs is asked for,
+# as `valid` asks whether one breaks the formula. Each part is met alone, and both
+# only by two values of what they share. An input is shared by nobody where a program
+# is asked for, which sees all of it. The direct fixpoint route, the LTL pipeline part
+# by part and the LTL pipeline with the whole formula first give one answer.
+function(_compositional_shares name verdict cmd)
+	set(_wrong T)
+	if(verdict STREQUAL "T")
+		set(_wrong F)
+	endif()
+	set(_env_route "")
+	set(_env_parts ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_COMPOSITIONAL=on)
+	set(_env_whole ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_COMPOSITIONAL=off)
+	foreach(_road IN ITEMS route parts whole)
+		add_repl_test(ltl_compositional-shares_${name}_${_road} "${cmd}"
+			"%1: ${verdict}[\r\n]" NO_TRACE
+			FAIL_REGEX "%1: ${_wrong}[\r\n]" "UNKNOWN" "Error"
+			${_env_${_road}} REQUIRES ltlsynt bv)
+	endforeach()
+endfunction()
+_compositional_shares(an_input_one_part F
+	"valid !(always (i1[t]:bv[1] = 0 && (sometimes o1[t]:bv[1] = 1)))")
+_compositional_shares(an_input T
+	"valid !((always (i1[t]:bv[1] = 0 && (sometimes o1[t]:bv[1] = 1))) && (always (i1[t]:bv[1] = 1 && (sometimes o2[t]:bv[1] = 1))))")
+_compositional_shares(an_input_of_a_program T
+	"realizable (always (i1[t]:bv[1] = 0 -> (sometimes o1[t]:bv[1] = 1))) && (always (i1[t]:bv[1] = 1 -> (sometimes o2[t]:bv[1] = 1)))")
+_compositional_shares(a_constant_one_part T
+	"realizable always (<:c>:bv[1] = 0 && (sometimes o1[t]:bv[1] = 1))")
+_compositional_shares(a_constant F
+	"realizable (always (<:c>:bv[1] = 0 && (sometimes o1[t]:bv[1] = 1))) && (always (<:c>:bv[1] = 1 && (sometimes o2[t]:bv[1] = 1)))")
+_compositional_shares(a_constant_under_one_always F
+	"realizable always (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[0]:bv[1] = 1 && (o1[t]:bv[1] = 1 -> <:c>:bv[1] = 0) && ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1 && (o2[t]:bv[1] = 1 -> <:c>:bv[1] = 1))")
+_compositional_shares(an_operator_one_part T
+	"realizable always (<:r>:hemi<bv[2],bv[2]>({1}:bv[2]) = {1}:bv[2] && (sometimes o1[t]:bv[1] = 1))")
+_compositional_shares(an_operator F
+	"realizable (always (<:r>:hemi<bv[2],bv[2]>({1}:bv[2]) = {1}:bv[2] && (sometimes o1[t]:bv[1] = 1))) && (always (<:r>:hemi<bv[2],bv[2]>({1}:bv[2]) = {2}:bv[2] && (sometimes o2[t]:bv[1] = 1)))")
+_compositional_shares(a_hidden_bit T
+	"valid ({(always o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 0)}:tau | {(always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = 1)}:tau) & {(always o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 1)}:tau = 0")
+_compositional_shares(a_hidden_bit_one_side F
+	"valid ({(always o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 0)}:tau | {(always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = 1)}:tau) & {(always o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 0)}:tau = 0")
+# A lost part is F, also beside one that nobody decides.
+_compositional_shares(nothing_with_an_undecided_part F
+	"realizable (always ((sometimes o1[t]:bv[1] = 1) && o1[t]:bv[1] = i1[t]:bv[1])) && (all x:sbf always (o2[t]:sbf = 0 || sometimes o2[t]:sbf = x))")
+
+# A rule of time constraints alone belongs to no part, and must not get lost: the
+# first statement fails at step 4.
+_compositional_shares(nothing_beside_a_rule_of_time F
+	"realizable (G ([t <= 3] && ([t >= 1] -> o1[t-1]:bv[1] = o1[t-1]:bv[1]))) && (F (o2[t]:bv[1] = 1)) && (F (o3[t]:bv[1] = 1))")
 
 # one part the environment wins decides the conjunction
 add_repl_test(ltl_compositional-unrealizable_part

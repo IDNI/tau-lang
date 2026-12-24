@@ -1711,7 +1711,8 @@ static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
 }
 
 template <NodeType node>
-static bool is_meet_below(const trefs& meet, tref b);
+static bool is_meet_below(const trefs& meet, tref b,
+	bool* undecided = nullptr);
 
 // Whether the programs of every specification of @p meet and of none of
 // @p outside that are in every expression of @p open, each in NNF, are none
@@ -4317,10 +4318,11 @@ static bool is_combination_below(tref x, tref y, statement_comparison& state) {
 	const auto a = read(read, x);
 	const auto of_x = std::exchange(used, {});
 	const auto b = read(read, y);
-	if (!combined || bare || of_x.size() > most || used.size() > most
-		|| bdd.full) return false;
-	// both sides grow with their letters, so these relations are enough
 	auto open = bdd.conj(a, bdd.neg(b));
+	if (!combined || bare || bdd.full) return false;
+	if (open == data_bdd::F) return true;
+	if (of_x.size() > most || used.size() > most) return false;
+	// both sides grow with their letters, so these relations are enough
 	for (size_t i : of_x)
 		for (size_t j : used) {
 			if (i == j || open == data_bdd::F) continue;
@@ -4339,9 +4341,9 @@ static bool is_combination_below(tref x, tref y, statement_comparison& state) {
 // (is_statement_below). A normal form writes `G a && G b` as `G (a && b)`,
 // and `!(G a)` beside that is not F where b holds a past operator. A definition
 // can change, and a value of type tau quoted in one is not decided here. False
-// says nothing.
+// says nothing; @p undecided is set when an implication was not decided.
 template <NodeType node>
-static bool is_meet_below(const trefs& meet, tref b) {
+static bool is_meet_below(const trefs& meet, tref b, bool* undecided) {
 	using tau = tree<node>;
 	using memo_t = subtree_unordered_map<node, bool>;
 	static memo_t& memo = tau::template create_cache<memo_t>();
@@ -4365,8 +4367,70 @@ static bool is_meet_below(const trefs& meet, tref b) {
 	const bool below = is_combination_below<node>(x, b, state)
 		|| is_statement_below<node>(x, b, state);
 	if (below || !state.undecided) memo.insert_or_assign(pair, below);
+	else if (undecided) *undecided = true;
 	return below;
 }
+
+// Formulas as functions of their statements, one letter for each text: `G (a &&
+// b)` is `G a && G b`, `F (a || b)` is `F a || F b`, and what has no temporal
+// operator is asked at every step. A union with such a side is one letter: it is
+// asked at every step as a whole.
+template <NodeType node>
+struct statement_letters {
+	using tau = tree<node>;
+	data_bdd bdd{ size_t{1} << 14 };
+	subtree_unordered_map<node, uint32_t> letters;
+
+	data_bdd::id letter(tref s) {
+		return bdd.var(letters.emplace(s, (uint32_t)letters.size())
+			.first->second);
+	}
+	static bool bare(tref f) {
+		return !tau::get(f).find_top(is_temporal_quantifier<node>); }
+
+	data_bdd::id read(tref f) {
+		if (tau::get(f).child_is(tau::wff_parenthesis))
+			return read(tau::get(f)[0].first());
+		auto p = data_bdd::T;
+		for (tref c : get_cnf_wff_clauses<node>(f))
+			p = bdd.conj(p, bare(c) ? at_every_step(c)
+				: tau::get(c).child_is(tau::wff_parenthesis)
+					? read(c) : statement(c));
+		return p;
+	}
+
+private:
+	data_bdd::id at_every_step(tref body) {
+		use_hooks_guard<node> hooks_off(false);
+		auto p = data_bdd::T;
+		for (tref c : get_cnf_wff_clauses<node>(body))
+			p = bdd.conj(p, letter(tau::build_wff_always(c)));
+		return p;
+	}
+	data_bdd::id statement(tref f) {
+		const auto& t = tau::get(f);
+		if (t.child_is(tau::wff_parenthesis))
+			return statement(t[0].first());
+		if (t.child_is(tau::wff_always))
+			return at_every_step(t[0].first());
+		if (t.child_is(tau::wff_sometimes)) {
+			use_hooks_guard<node> hooks_off(false);
+			auto p = data_bdd::F;
+			for (tref d : get_dnf_wff_clauses<node>(t[0].first()))
+				p = bdd.disj(p, letter(tau::build_wff_sometimes(d)));
+			return p;
+		}
+		const bool all = t.child_is(tau::wff_and);
+		if (!all && !t.child_is(tau::wff_or)) return letter(f);
+		const trefs of = all ? get_cnf_wff_clauses<node>(f)
+			: get_dnf_wff_clauses<node>(f);
+		if (std::ranges::any_of(of, bare)) return letter(f);
+		auto p = all ? data_bdd::T : data_bdd::F;
+		for (tref c : of) p = all ? bdd.conj(p, statement(c))
+			: bdd.disj(p, statement(c));
+		return p;
+	}
+};
 
 // The formula a literal is compared by over infinite traces, none for one with
 // definitions. @p open when it reads a value before step 0 that decides what
@@ -4433,12 +4497,20 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x, bool join_always) {
 // before step 0 (literal_statement::open), whose first steps are written out
 // for the game, once per literal.
 //
+// Which literals can hold together is one question (@p empty). A program outside
+// a literal has a trace outside it, and that trace meets every literal the
+// program is in. So a choice of literals is impossible when the meet of those that
+// hold lies below one that fails, and with the statements as independent letters
+// for no other reason, `!(always a)` being a letter of its own. What else makes a
+// set of programs empty is the game's to find.
+//
+// The letters are the texts of the statements. What one says of another is asked
+// with @p by_meaning, and only where a value before step 0 is read, as above.
+//
 // A literal of several statements is read as the intersection of them when
-// @p apart is set. A term is read so when one literal holds several and one
-// reads a value before step 0 (@p several, @p open). With @p by_text the
-// statements of the literals are the atoms, two with the same text one, and no
-// literal is made of them: enough to see that `{ A && B } & { A }'` is 0, whose
-// first literal the intersection of `{ A }` and `{ B }` is written as.
+// @p apart is set: a term neither 0 nor 1 can be shorter so. A term is read so
+// when one literal holds several and one reads a value before step 0
+// (@p several, @p open).
 template <typename... BAs>
 struct term_function {
 	using node = typename tau_ba<BAs...>::node;
@@ -4451,38 +4523,15 @@ struct term_function {
 	subtree_unordered_map<node, part> parts;
 	bool unread = false; // the term holds something else
 	bool undecided = false; // whether a statement implies another
-	// what holds of the literals: `x' | y` for each x below a y
-	data_bdd::id related = data_bdd::T;
-	bool apart = false, several = false, open = false;
-	bool by_text = false;
-	subtree_unordered_map<node, uint32_t> texts; // statement -> atom
-
-	// The intersection of the statements of @p e, a literal, each `always` of
-	// a conjunction one for each conjunct. A literal whose steps count from an
-	// update, or that has no statements to read, is an atom of its own.
-	part literal_by_text(tref t, const std::optional<tau_ba<BAs...>>& e) {
-		auto atom_of = [&](tref x) {
-			return texts.emplace(x, (uint32_t)texts.size()).first->second; };
-		trefs of;
-		if (e && !e->run_update && !e->written_relative)
-			of = statements_of_literal(*e, false);
-		if (of.empty()) of.push_back(t);
-		use_hooks_guard<node> hooks_off(false);
-		part p{ data_bdd::T, 1 };
-		for (tref m : of) {
-			trefs bodies;
-			if (tau::get(m).child_is(tau::wff_always)) bodies
-				= get_cnf_wff_clauses<node>(tau::get(m)[0].first());
-			if (bodies.size() < 2) p.f = s.bdd.conj(p.f,
-				s.bdd.var(atom_of(m)));
-			else for (tref b : bodies) p.f = s.bdd.conj(p.f,
-				s.bdd.var(atom_of(tau::build_wff_always(b))));
-		}
-		return p;
-	}
+	// what holds of the literals: the meet of `held` lies below `above`
+	struct relation { std::vector<uint32_t> held; uint32_t above; };
+	std::vector<relation> related;
+	bool apart = false, several = false, open = false, by_meaning = true;
+	statement_letters<node> shared;
+	std::vector<data_bdd::id> by_statements; // of the literals, in `shared`
+	std::vector<std::set<std::string>> names; // the streams of the literals
 
 	part literal(tref t, const std::optional<tau_ba<BAs...>>& e) {
-		if (by_text) return literal_by_text(t, e);
 		const trefs of = e ? statements_of_literal(*e) : trefs{};
 		if (of.size() > 1) several = true, open = open
 			|| !start_at_step_zero<node>(element_main(*e)).has_value();
@@ -4502,7 +4551,7 @@ struct term_function {
 		open = open || a.open;
 		std::vector<std::pair<size_t, size_t>> pairs;
 		const size_t n = literals.size();
-		if (a.fm) for (size_t i = 0; i < n; ++i) {
+		if (a.fm && by_meaning) for (size_t i = 0; i < n; ++i) {
 			const auto& b = statements[i];
 			if (!b.fm || !(a.open || b.open)) continue;
 			statement_comparison above, under;
@@ -4517,10 +4566,150 @@ struct term_function {
 		}
 		statements.push_back(a);
 		literals.push_back(t);
-		for (const auto& [x, y] : pairs) related = s.bdd.conj(related,
-			s.bdd.disj(s.bdd.neg(s.bdd.var((uint32_t)x)),
-				s.bdd.var((uint32_t)y)));
+		for (const auto& [x, y] : pairs)
+			related.push_back({ { static_cast<uint32_t>(x) },
+				static_cast<uint32_t>(y) });
 		return { s.bdd.var((uint32_t)n), 1 };
+	}
+
+	// Whether no program makes @p f true, a function of the literals, as far as
+	// their statements show it. Each round takes a choice of literals that f allows
+	// and learns why it is impossible; true when none is left. The bounds cost no
+	// answer that the game has: it decides what is left.
+	bool empty(data_bdd::id f) {
+		if (f <= data_bdd::T) return f == data_bdd::F;
+		// a table of its own, since what is learned is no part of the term
+		data_bdd table{ size_t{1} << 18 };
+		std::unordered_map<data_bdd::id, data_bdd::id> copies;
+		auto copy = [&](auto& self, data_bdd::id n) -> data_bdd::id {
+			if (n <= data_bdd::T) return n;
+			if (auto it = copies.find(n); it != copies.end())
+				return it->second;
+			const auto x = s.bdd.nodes[n];
+			const auto lo = self(self, x.lo), hi = self(self, x.hi);
+			return copies[n] = table.mk(x.var, lo, hi);
+		};
+		auto left = copy(copy, f);
+		auto learn = [&](const relation& r) {
+			auto c = table.var(r.above);
+			for (uint32_t x : r.held)
+				c = table.disj(c, table.neg(table.var(x)));
+			left = table.conj(left, c);
+		};
+		for (const relation& r : related) learn(r);
+		size_t rounds = 256 + 16 * literals.size();
+		while (!table.full && left != data_bdd::F) {
+			poll_limits();
+			if (!rounds--) return false;
+			std::vector<uint32_t> held, failed;
+			for (auto n = left; n != data_bdd::T; ) {
+				const auto x = table.nodes[n];
+				const bool holds = x.lo != data_bdd::T
+					&& x.hi != data_bdd::F;
+				(holds ? held : failed).push_back(x.var);
+				n = holds ? x.hi : x.lo;
+			}
+			auto r = impossible(held, failed);
+			if (!r) return false;
+			learn(*r);
+			related.push_back(std::move(*r));
+		}
+		return !table.full;
+	}
+
+	// Why no program is in all the literals @p held and in none of @p failed;
+	// nullopt when it is not seen. By the texts of their statements first, and
+	// then no literal of the reason can be left out.
+	std::optional<relation> impossible(const std::vector<uint32_t>& held,
+		const std::vector<uint32_t>& failed)
+	{
+		for (size_t i = by_statements.size(); i < literals.size(); ++i) {
+			tref fm = formula_of(i);
+			by_statements.push_back(fm ? shared.read(fm)
+				: shared.letter(literals[i]));
+			names.push_back(fm ? names_in(fm) : std::set<std::string>{});
+		}
+		auto& bdd = shared.bdd;
+		auto meet = data_bdd::id{ data_bdd::T };
+		for (uint32_t x : held) meet = bdd.conj(meet, by_statements[x]);
+		// the literal that completes the reason belongs to it, and what comes
+		// after that one does not
+		auto reason = [&](data_bdd::id outside) {
+			std::vector<uint32_t> needed;
+			for (size_t last = held.size(); outside != data_bdd::F && last; ) {
+				size_t i = 0;
+				for (auto p = outside; p != data_bdd::F && i < last; ++i)
+					p = bdd.conj(p, by_statements[held[i]]);
+				last = i - 1;
+				needed.push_back(held[last]);
+				outside = bdd.conj(outside, by_statements[held[last]]);
+			}
+			return needed;
+		};
+		std::optional<relation> seen;
+		for (uint32_t above : failed) {
+			const auto outside = bdd.neg(by_statements[above]);
+			if (bdd.conj(meet, outside) != data_bdd::F) continue;
+			seen = relation{ reason(outside), above };
+			break;
+		}
+		// a full table says F of everything
+		if (bdd.full) return std::nullopt;
+		if (seen || !open || !by_meaning) return seen;
+		for (uint32_t above : failed) {
+			tref fm = formula_of(above);
+			// one literal below another is known since they were read
+			auto of = fm ? beside(held, above) : std::vector<uint32_t>{};
+			if (of.size() < 2 || !meets_left) continue;
+			--meets_left;
+			trefs all;
+			for (uint32_t x : of) all.push_back(formula_of(x));
+			if (is_meet_below<node>(all, fm, &undecided))
+				return relation{ std::move(of), above };
+		}
+		return std::nullopt;
+	}
+	size_t meets_left = 16; // to ask by their meaning
+
+	// The literals of @p held that share a stream with the literal @p above, or
+	// with one that does. The others have a part in it only where they contradict
+	// each other, which is left to the game.
+	std::vector<uint32_t> beside(std::vector<uint32_t> held, uint32_t above) const {
+		std::set<std::string> known = names[above];
+		std::vector<uint32_t> with;
+		for (bool more = true; more; ) {
+			more = false;
+			for (auto it = held.begin(); it != held.end(); ) {
+				const auto& own = names[*it];
+				if (std::ranges::none_of(own, [&](const std::string& n) {
+					return known.contains(n); })) { ++it; continue; }
+				known.insert(own.begin(), own.end());
+				with.push_back(*it);
+				it = held.erase(it);
+				more = true;
+			}
+		}
+		return with;
+	}
+
+	// The streams and uninterpreted constants of @p fm; one that has none shares
+	// the empty name with the others like it.
+	static std::set<std::string> names_in(tref fm) {
+		std::set<std::string> names;
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+			names.insert(get_var_name<node>(v));
+		for (tref u : tau::get(fm).select_top(is_uconst<node>))
+			names.insert(tau::get(u).to_str());
+		if (names.empty()) names.insert("");
+		return names;
+	}
+
+	// The formula of the @p i-th literal; none for one whose steps count from an
+	// update, or that has no statements to read.
+	tref formula_of(size_t i) const {
+		const auto e = constant_of_term<BAs...>(literals[i]);
+		return e && !e->run_update && !e->written_relative
+			? statements[i].fm : nullptr;
 	}
 	part read(tref t) {
 		if (unread || s.bdd.full) return { data_bdd::F, 0 };
@@ -4599,11 +4788,10 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 	term_function<BAs...> fn;
 	const auto p = fn.read(key);
 	if (fn.unread || fn.s.bdd.full) return std::nullopt;
-	// empty by its form, whatever the literals are, given which of them lies
-	// below another
-	const auto f = fn.s.bdd.conj(p.f, fn.related);
+	// empty by its form, whatever the literals are, given which meets of them
+	// lie below another
+	if (fn.empty(p.f)) return true;
 	if (fn.s.bdd.full) return std::nullopt;
-	if (f == data_bdd::F) return true;
 	std::vector<tau_ba<BAs...>> literals;
 	std::set<std::string> taken; // the outputs and constants of literals read
 	for (tref l : fn.literals) {
@@ -4668,32 +4856,26 @@ tref term_with_fewer_literals(tref t) {
 	static cache_t& memo_fin = tau::template create_cache<cache_t>();
 	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
-	std::optional<term_function<BAs...>> function(std::in_place);
-	auto p = function->read(t);
-	if (function->several && function->open) {
-		function.emplace();
-		function->apart = true;
-		p = function->read(t);
-	}
+	std::optional<term_function<BAs...>> function;
+	typename term_function<BAs...>::part p{ data_bdd::F, 0 };
+	bool settled = false, undecided = false;
+	// p becomes 0 or 1 where it is that for all the sets the literals can be
+	auto read = [&](bool by_meaning, bool apart) {
+		auto& fn = function.emplace();
+		fn.by_meaning = by_meaning, fn.apart = apart;
+		p = fn.read(t);
+		if (fn.unread || fn.s.bdd.full) return;
+		if (fn.empty(p.f)) p.f = data_bdd::F;
+		else if (fn.empty(fn.s.bdd.neg(p.f))) p.f = data_bdd::T;
+		settled = !fn.s.bdd.full
+			&& (p.f == data_bdd::F || p.f == data_bdd::T);
+		undecided = undecided || fn.undecided;
+	};
+	// what the texts settle needs no question about their meaning
+	read(false, false);
+	if (!settled && function->open) read(true, false);
+	if (!settled && function->open && function->several) read(true, true);
 	auto& fn = *function;
-	// 0 or 1 for all the sets the literals can be
-	if (!fn.unread && fn.related != data_bdd::T) {
-		auto& bdd = fn.s.bdd;
-		const auto zero = bdd.conj(p.f, fn.related);
-		const auto one = bdd.conj(bdd.neg(p.f), fn.related);
-		if (!bdd.full && zero == data_bdd::F) p.f = data_bdd::F;
-		else if (!bdd.full && one == data_bdd::F) p.f = data_bdd::T;
-	}
-	// 0 or 1 by the statements the literals share
-	if (!fn.unread && !fn.open && fn.literals.size() > 1
-		&& p.f != data_bdd::F && p.f != data_bdd::T)
-	{
-		term_function<BAs...> shared;
-		shared.by_text = true;
-		const auto q = shared.read(t);
-		if (!shared.unread && !shared.s.bdd.full
-			&& (q.f == data_bdd::F || q.f == data_bdd::T)) p.f = q.f;
-	}
 	tref fewer = t;
 	if (!fn.unread && (p.occurrences > fn.literals.size()
 		|| p.f == data_bdd::F || p.f == data_bdd::T))
@@ -4701,7 +4883,7 @@ tref term_with_fewer_literals(tref t) {
 			use_hooks_guard<node> hooks_off(false);
 			fewer = fn.term(*e);
 		}
-	if (!fn.undecided) memo.insert_or_assign(t, fewer);
+	if (settled || !undecided) memo.insert_or_assign(t, fewer);
 	if (fewer != t) LOG_DEBUG << "Expression of " << p.occurrences << " literals, "
 		<< fn.literals.size() << " of them distinct, written as "
 		<< LOG_FM(fewer);

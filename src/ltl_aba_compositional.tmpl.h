@@ -41,6 +41,88 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 	return names;
 }
 
+// The numeral of the time constraint @p c.
+template <NodeType node>
+static int64_t numeral_of_time(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	return get_payload_int<node>(t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
+// Whether @p fm, made of time constraints without a temporal operator, fails
+// at every late step.
+template <NodeType node>
+static bool fails_late(tref fm) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> simplified(true);
+	const trefs all = tau::get(fm).select_top(is<node, tau::constraint>);
+	int64_t late = 0;
+	for (tref c : all) late = std::max(late, numeral_of_time<node>(c) + 2);
+	if (late > std::numeric_limits<int_t>::max()) return false;
+	subtree_map<node, tref> m;
+	for (tref c : all) m[c] = tau::trim(ctn_holds_at<node>(c,
+		static_cast<int_t>(late)) ? tau::_T() : tau::_F());
+	return tau::get(rewriter::replace<node>(fm, m)).equals_F();
+}
+
+// The conjuncts of @p fm, the body of an `always`, in order. A disjunction of
+// time constraints and one more operand gives those of the operand, each under
+// the constraints and @p time: `[t > 1] -> (A && B)`, as the start at step 0
+// writes a body that looks back, says `([t > 1] -> A) && ([t > 1] -> B)`. A
+// conjunct that reads fixed steps or constants alone says the same at every step,
+// so it has no constraint where a late step asks it.
+template <NodeType node>
+static void conjuncts_under_time(tref fm, const trefs& time, trefs& out) {
+	using tau = tree<node>;
+	using quantifiers_over_time_detail::chain_operands;
+	use_hooks_guard<node> as_written(false);
+	// no frame per link: a body can be a conjunction of very many rules
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		poll_limits();
+		const tref n = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(n);
+		trefs all;
+		if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_and))
+			all = t[0].get_children();
+		else if (t.child_is(tau::wff_neg)) {
+			chain_operands<node>(n, tau::wff_and, all);
+			if (all.size() < 2) all.clear();
+		}
+		if (!all.empty()) {
+			todo.insert(todo.end(), all.rbegin(), all.rend());
+			continue;
+		}
+		trefs any, rest, constraints = time;
+		if (t.child_is(tau::wff_or)) any = get_dnf_wff_clauses<node>(n);
+		else chain_operands<node>(n, tau::wff_or, any);
+		for (tref c : any) {
+			const auto& x = tau::get(c);
+			const bool on_time = x.find_top(is<node, tau::constraint>)
+				&& !x.find_top(is<node, tau::variable>)
+				&& !x.find_top(is_temporal_quantifier<node>);
+			(on_time ? constraints : rest).push_back(c);
+		}
+		if (any.size() > 1 && rest.size() == 1) {
+			conjuncts_under_time<node>(rest[0], constraints, out);
+			continue;
+		}
+		const trefs reads = t.select_top(is_child<node, tau::io_var>);
+		const bool fixed = std::ranges::all_of(reads, is_io_initial<node>)
+			&& !t.find_top(is<node, tau::constraint>);
+		if (time.empty() || (fixed && !ltl_finite_reading()
+			&& std::ranges::all_of(time, fails_late<node>)))
+		{
+			out.push_back(n);
+			continue;
+		}
+		tref whole = time.front();
+		for (size_t i = 1; i < time.size(); ++i)
+			whole = tau::build_wff_or(whole, time[i]);
+		out.push_back(tau::build_wff_or(whole, n));
+	}
+}
+
 /** @internal @copydoc ltl_output_groups @endinternal */
 template <NodeType node>
 trefs ltl_output_groups(tref fm) {
@@ -101,18 +183,10 @@ trefs ltl_output_groups(tref fm) {
 			pieces.push_back({ clause, false });
 			continue;
 		}
-		// the body's conjuncts, in order, with no frame per link
-		for (trefs todo{ tau::get(peel(clause))[0].first() };
-			!todo.empty(); )
-		{
-			poll_limits();
-			tref n = todo.back();
-			todo.pop_back();
-			if (const auto& b = tau::get(peel(n)); b.child_is(tau::wff_and)) {
-				todo.push_back(b[0].second());
-				todo.push_back(b[0].first());
-			} else pieces.push_back({ n, true });
-		}
+		trefs conjuncts;
+		conjuncts_under_time<node>(tau::get(peel(clause))[0].first(), {},
+			conjuncts);
+		for (tref c : conjuncts) pieces.push_back({ c, true });
 	}
 	// The pieces joined by a shared output or a shared constant; inputs and
 	// the warm-up marker of pin_written_warm_ups join none.
