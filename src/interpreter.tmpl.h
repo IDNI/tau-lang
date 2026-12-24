@@ -18,6 +18,7 @@
 #include "atomless_decode.h"
 #include "ba_types.h"
 #include "pointwise_revision.h"
+#include "revision_rule_text.h"
 #include "revision_rules.h"
 #include "tau_bdd.h"
 #include "utility/term.h"
@@ -15724,7 +15725,51 @@ result<typename interpreter<node>::update_plan>
 	// The update clause the revision conjoins (the revision takes the
 	// first clause that revises): its goals are the update's own.
 	tref revised_clause = nothing_to_revise ? shifted_update : nullptr;
-	auto revision_r = nothing_to_revise
+	// A rule that updates rules, and the goals beside them: what gives way is
+	// told by what the rules mean (revision_rule.h), and a goal stays where a
+	// program can promise it beside the result.
+	tref rules_left = nullptr;
+	trefs goals_beside;
+	if (!nothing_to_revise) {
+		// the bodies of the always statements of @p fm, together; nullptr where
+		// a step and the values before it do not tell what one asks
+		auto rule_body = [](tref fm, trefs* goals) -> tref {
+			trefs statements, bodies;
+			::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+			for (tref c : statements) {
+				const auto& t = tau::get(c);
+				if (goals && t.child_is(tau::wff_sometimes)) {
+					goals->push_back(c);
+					continue;
+				}
+				tref body = t.child_is(tau::wff_always) ? tau::trim2(c)
+					: nullptr;
+				if (!body || goal_body_nests_temporal<node>(body)
+					|| tau::get(body).find_top([](tref n) {
+						return tau::get(n).is(tau::constraint)
+							|| is_uconst<node>(n)
+							|| (is_child<node, tau::io_var>(n)
+								&& is_io_initial<node>(n)); }))
+					return nullptr;
+				bodies.push_back(body);
+			}
+			// goals alone leave every step open
+			return bodies.empty() && !goals ? nullptr
+				: build_wff_and<node>(bodies);
+		};
+		const tref older = rule_body(revised_part, &goals_beside),
+			by = older ? rule_body(shifted_update, nullptr) : nullptr;
+		if (by) {
+			TAU_TRY(const auto bodies, rule_revised<node>(older, by));
+			if (bodies) rules_left = build_wff_always<node>(
+				build_wff_and<node>(*bodies));
+			else r.info("what the running rules leave to the update is not "
+				"decided from their meaning alone; the revision goes by "
+				"their statements");
+			LOG_DEBUG << "The rules the update leaves: " << LOG_FM(rules_left);
+		}
+	}
+	auto revision_r = nothing_to_revise || rules_left
 		? result<std::optional<htrefs>>{}.with_value(
 			htrefs{ tree<node>::geth(shifted_update) })
 		: pointwise_revision(htrefs{ tree<node>::geth(revised_part) },
@@ -15739,7 +15784,7 @@ result<typename interpreter<node>::update_plan>
 		return r.with_error(code::internal_error,
 			"the pointwise revision failed without a reason");
 	}
-	const bool revised = revision_r.has_value()
+	const bool revised = !rules_left && revision_r.has_value()
 		&& revision_r.value().has_value();
 	htrefs revision;
 	if (revised) revision = std::move(*revision_r.value());
@@ -15753,7 +15798,8 @@ result<typename interpreter<node>::update_plan>
 	// A revision that gives alternatives is no rejected candidate: its
 	// report, the probes it rejected included, is the update's own.
 	if (revised) r.append(std::move(revision_r).report());
-	else failures.emplace_back(revised_part, std::move(revision_r).report());
+	else if (!rules_left) failures.emplace_back(revised_part,
+		std::move(revision_r).report());
 	// The game counts the steps from the one the revision is made at: a
 	// fixed step moves back by time_point, and one before it is refused.
 	// So does every time constraint, which the candidate holds on the
@@ -15939,6 +15985,17 @@ result<typename interpreter<node>::update_plan>
 		return out;
 	};
 	candidates = revision_candidates(revision, revised_clause);
+	if (rules_left) {
+		tref with_goals = nullptr;
+		if (!goals_beside.empty()) {
+			trefs all = goals_beside;
+			all.insert(all.begin(), rules_left);
+			with_goals = with_kept(build_wff_and<node>(all));
+			candidates.push_back({ with_goals, nullptr, false });
+		}
+		candidates.push_back({ with_kept(rules_left), with_goals, false,
+			{ rules_left }, goals_beside });
+	}
 	// A running part with a choice between statements is revised path by path
 	// (pointwise_revision). Where it holds with the update as it is, it is
 	// kept so: a path asks more than the choice, and may be lost where the
@@ -15968,7 +16025,8 @@ result<typename interpreter<node>::update_plan>
 		return is_hidden_choice_constant_name(name)
 			&& !is_hidden_prediction_constant_name(name);
 	};
-	if (!nothing_to_revise && !tau::get(shifted_update).find_top(has_side)) {
+	if (!nothing_to_revise && !rules_left
+		&& !tau::get(shifted_update).find_top(has_side)) {
 		trefs cs;
 		::idni::tau_lang::gather_top_conjuncts<node>(shifted_update, cs);
 		if (std::ranges::any_of(cs, [&](tref c) {
@@ -15986,7 +16044,9 @@ result<typename interpreter<node>::update_plan>
 	// Last, the update with the parts it does not touch: when the data
 	// game refutes every alternative of the revision by every update
 	// clause, a realizable update is still applied.
-	if (tref last = with_kept(shifted_update); seen.insert(last).second)
+	// The rules left hold the update already.
+	if (tref last = with_kept(shifted_update);
+		!rules_left && seen.insert(last).second)
 		candidates.push_back({ last, nullptr, true });
 	// The game decides each candidate as a whole, so the alternatives of
 	// the revision are no pointwise choice here: the conjunction with the

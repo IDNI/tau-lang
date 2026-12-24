@@ -32,6 +32,29 @@ step, the revised step formula is
 "Always the update, and the old specification at every step where the two have a
 common answer." This is the *pointwise revision operator*.
 
+## When rules are updated by a rule
+
+`src/revision_rule.h` says what gives way, in words at its head and in code below them.
+It takes the running rules and the update as sets of steps, a step being the values now
+and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on the
+bodies of `always` statements, and `plan_data_game_update` plays what comes out.
+
+- **The groups are those of the meaning.** `o8 = i2 && o1 = i2` is two rules in every
+  spelling, so an update of `o1` leaves `o8` alone. What a program can promise is what
+  counts: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
+- **Within a group** a step that keeps the older rule comes first, then the one after
+  which the fewest outputs have to change in all, then the one that changes the fewest
+  now. What is alike stays, all of it.
+- **The result is a rule again.** It depends on the values played and not on when a rule
+  was broken, so there is no list of older updates and no order of their age.
+- **Goals beside the rules** come after them: the rules are revised as if there were no
+  goal, then a goal stays where a program can promise it beside the result. Else the same
+  update would leave other rules behind for a goal on an output of its own.
+
+An update with a goal, a rule that a step and the values before it do not tell (a time
+constraint, a fixed step, `(G a) || (G b)`), and formulas whose quantifiers do not go
+away are revised as the rest of this page says.
+
 ## Why this operator
 
 **The update holds without conditions.** Whoever sends it has to be able to rely on
