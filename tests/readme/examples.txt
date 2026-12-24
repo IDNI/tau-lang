@@ -3413,7 +3413,7 @@
 ~ Updated specification
 ~ o2[5] := 1
 
-# the first steps of an update that looks back further than the run keeps
+# an update that looks back further than the run keeps is refused
 + set revision-history-steps 5
 + run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
 < F
@@ -3431,11 +3431,56 @@
 < F
 < F
 < F
-~ o3[11] := 0
-~ o3[13] := 0
+~ the update reads step 3, before step 6, the oldest the run keeps
+~ guard the read, as in [t > 2] -> ...
+~ no update was performed
+! Updated specification
+! o3[11] :=
+
+# guarded, it reads the steps from 6 on, and the rule of o9 stays
++ set revision-history-steps 5
++ run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always ([t > 2] -> o3[t]:bv[1] = o9[t-8]:bv[1])
+< F
+< F
+< F
+< F
+~ Updated specification
 ~ o3[14] := 1
 ! o9[11] := 0
 ! o9[13] := 0
+
+# with the steps kept, it reads step 3 at its first step
++ set revision-history-steps 8
++ run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always o3[t]:bv[1] = o9[t-8]:bv[1]
+< F
+< F
+< F
+< F
+~ Updated specification
+~ o3[11] := 1
+~ o3[14] := 1
 
 [Examples in sentences]
 
