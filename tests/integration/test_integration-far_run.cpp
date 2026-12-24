@@ -910,8 +910,10 @@ TEST_SUITE("a part asked at each step alone") {
 	}
 
 	// An update made of rules is kept as rules, which needs no executable. The
-	// revision operator writes a new part, asked at each step alone where a time
-	// constraint is left in it and every step has a solution.
+	// revision operator writes new parts. The updates marked true leave one that is
+	// asked at each step alone: a time constraint is left in it, it looks back, every
+	// step has a solution, and no fixed step stands inside a disjunction of it, as
+	// o9[0] does after the last update.
 	TEST_CASE("an update plays what its step-by-step executable plays") {
 		const std::string spec = toggles
 			+ "(always ([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])).";
@@ -919,7 +921,7 @@ TEST_SUITE("a part asked at each step alone") {
 			{ "always ([t > 4] -> o5[t]:bv[1] = o9[t-5]:bv[1]).", true },
 			{ "always (o5[t]:bv[1] = o9[t-4]:bv[1]).", false },
 			{ "always ([t > 1] -> o3[t]:bv[1] = o9[t-1]:bv[1]).", true },
-			{ "always ([t < 3] -> o3[t]:bv[1] = 1).", true } };
+			{ "always ([t < 3] -> o3[t]:bv[1] = 1).", false } };
 		for (const auto& update : updates) for (bool by_rules : { true, false })
 		{
 			const char* psi = update.first;
