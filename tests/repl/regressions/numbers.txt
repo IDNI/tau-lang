@@ -463,7 +463,6 @@ exact_shift_accepts_float_amount
 # Both ones satisfy the disjunction. That pair dominates every other
 # solution, so both coordinates belong in the maximum.
 maximum_omits_other_disjunct_coordinate
-	open
 	right text x := \{ 1 \}:sbf
 	right text y := \{ 1 \}:sbf
 	> solve --max (x:sbf = 1 || y:sbf = 1)
@@ -516,7 +515,6 @@ answer_that_counts_bits_says_the_width_of_its_difference
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.
 minimum_omits_other_disjunct_coordinate
-	open
 	right text x := \{ 0 \}:sbf
 	right text y := \{ 0 \}:sbf
 	> solve --min (x:sbf = 0 || y:sbf = 0)

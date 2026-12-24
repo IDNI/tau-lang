@@ -3680,6 +3680,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		&& holds_unread_tau_constant<node>(n))
 	{
 		streams.emplace();
+		streams->keep_value_syntax = options.keep_value_syntax;
 		const trefs bodies = tau_constant_bodies<node>(n, {},
 			definition_heads);
 		if (!bodies.empty()) {

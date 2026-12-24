@@ -3316,11 +3316,19 @@ static trefs solve_variables(tref fm) {
 	// quantifier in scope is not free. Any other free variable after them.
 	trefs all;
 	std::multiset<tref, subtree_less<node>> scoped;
+	auto add = [&](tref v) {
+		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
+	};
 	auto down = [&](tref n) {
 		if (tau::get(n).is(tau::variable)) {
-			if (!scoped.contains(n)
-				&& !subtree_vec_contains<node>(all, n))
-				all.push_back(n);
+			if (!scoped.contains(n)) add(n);
+			return false;
+		}
+		if (tau::get(n).child_is(tau::ba_constant)) {
+			map_parameters<node>(n, [&](tref b, bool) {
+				add(tau::trim(b));
+				return b;
+			});
 			return false;
 		}
 		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
@@ -3337,8 +3345,7 @@ static trefs solve_variables(tref fm) {
 	// binder `x` of `ex x ...` would hide a later free `x` (the same node),
 	// which would then only be appended below, behind all other variables.
 	pre_order<node>(fm).visit(down, every, up);
-	for (tref v : get_free_vars<node>(fm))
-		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
+	for (tref v : get_free_vars<node>(fm)) add(v);
 	return all;
 }
 
@@ -4114,8 +4121,18 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	// solution has no strictly better one among those seen: any that was
 	// better than it would also have been better than every solution it
 	// replaced.
+	const trefs coordinates = options.mode == solver_mode::general
+		? trefs{} : get_free_vars<node>(form);
 	auto keep_extreme = [&](solution<node>&& cand) -> result<void> {
 		result<void> r;
+		// An absent variable is free on this path. Keep the very endpoint
+		// used to compare it with a solution on another path.
+		for (tref v : coordinates) {
+			if (!tau::get(v).is(tau::variable)) continue;
+			tref b = tau::get(tau::bf, v);
+			if (!cand.contains(b))
+				cand.emplace(b, solution_coordinate<node>(cand, b, options.mode));
+		}
 		if (!extreme) { extreme = std::move(cand); return r.with_value(); }
 		if (!order.empty()) {
 			use_hooks_guard<node> hooks_on(true);

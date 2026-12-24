@@ -828,6 +828,7 @@ inline thread_local bool semantic_operators_allowed = true;
 /// of the command's typing. A proof that runs meanwhile has a session of its
 /// own and none of this (private_session_scope).
 struct tau_stream_typing {
+	bool keep_value_syntax = false;
 	bool typing = false;
 	std::map<std::string, size_t> types;
 	/// the value of each constant read (of the reader's node type), by its

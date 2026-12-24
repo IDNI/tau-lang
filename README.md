@@ -8598,6 +8598,20 @@ variables and its free functions, the applied names that have no definition (see
   and its model is checked against every atom before it is printed. A `qlt`
   variable always gets one point (see the `qlt` section).
 
+  The first appearance of a name counts even inside a value, before
+  simplification. For example,
+  `solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))`
+  minimizes `<:s>` first and gives `<:s> = 0`, `x = 1`. A name appearing
+  only inside a value also counts, so a string there rules out both
+  `--min` and `--max`. An extreme solution gives every coordinate, even
+  one left free by the chosen alternative. For example,
+  `solve --max (x:sbf = 1 || y:sbf = 1)` gives both variables the value 1.
+
+  When `solve` splits a set of programs by testing an output, the test
+  uses values of the output type. A test on a string output can read
+  `o1[0]:str = { "" }:str`. The printed solution can be used as a value
+  in another command.
+
 * `lgrs <repl_memory|tau>`: computes a least general reproductive
 solution (LGRS) for the given equation. An equation, or any formula, that
 simplifies to `T` (`lgrs x:sbf = x:sbf`) gets the identity on its free

@@ -46,6 +46,8 @@ struct type_inference_options {
 	/// Receives the tree as it is left over finite traces, over infinite ones
 	/// too: a formula kept to be read again under either semantics.
 	tref* as_typed = nullptr;
+	/// Keep the typed bodies of values in source order for solve's coordinates.
+	bool keep_value_syntax = false;
 	/// Internal: a part of a line or of a specification, of which only the
 	/// operators that read a mode in force are lowered; the whole is
 	/// afterwards. Set by infer_ba_types, not by its callers.

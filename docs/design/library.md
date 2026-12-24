@@ -96,6 +96,10 @@ answers come from a language model outside.
 - Orders come from a hash of names and values that Tau computes itself. `std::hash`
   differs between standard libraries, and hash order shows in printed output and in the
   choice of the solver.
+- The coordinates of an optimum come from the typed question before simplification.
+  The REPL and the string API both pass the original argument to `solve_as_written`.
+  At a stored value only its parameters enter the list, in place, once per name.
+  Each candidate keeps the endpoint used to compare a coordinate left free on its path.
 - Budgets inside the engine count work, not time.
 - Names the engine makes for its hidden streams come from the run alone and not from
   what the process did before.

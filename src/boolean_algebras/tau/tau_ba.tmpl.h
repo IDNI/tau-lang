@@ -5139,6 +5139,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	tau_constant_shift_scope constant_shift(!as_value);
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
+	if (tau_stream_typing_in_force && tau_stream_typing_in_force->keep_value_syntax)
+		s.keep_as_written();
 	if (!s.parse(src)) {
 		typename tau::get_options term_opts{
 			.parse = { .start = tau::bf } };

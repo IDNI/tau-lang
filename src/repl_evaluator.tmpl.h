@@ -2791,6 +2791,17 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	tref written = n.value_tree().first();
 	while (tau::get(written).has_right_sibling())
 		written = tau::get(written).right_sibling();
+	// The typed command has already read its constants, and a body such
+	// as { <:s> = <:s> } can already be T. Type the original argument for
+	// the coordinates, as the string API does.
+	if (mode != solver_mode::general && cmd_as_written_
+		&& !tau::get(written).is(tau::history))
+	{
+		tref raw = tau::get(tau::get(cmd_as_written_).first()).first();
+		while (tau::get(raw).has_right_sibling())
+			raw = tau::get(raw).right_sibling();
+		if (holds_unread_tau_constant<node>(raw)) written = raw;
+	}
 	if (tau::get(written).is(tau::history)) {
 		const reads_as_written_scope values;
 		if (auto entry = history_read_now(tt(written), true); entry)

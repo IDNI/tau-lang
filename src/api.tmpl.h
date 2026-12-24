@@ -4964,7 +4964,8 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 			auto& defs = definitions<node>::instance();
 			auto typed = infer_ba_types<node>(written, defs.get_global_scope(),
 				defs.get_definition_heads(), { .use_defaults = true,
-					.default_type = default_type, .diagnostics = &r.report() });
+					.default_type = default_type, .diagnostics = &r.report(),
+					.keep_value_syntax = true });
 			if (!typed.first) return r.with_error(code::type_error,
 				"type inference produced no tree");
 			for (tref v : solve_variables<node>(typed.first))
