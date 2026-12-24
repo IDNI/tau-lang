@@ -71,6 +71,20 @@ add_multiline_repl_test(subst_quantified_value-call
 	FAIL_REGEX "${_left}")
 kept_value_test(whatis "whatis F(${_kept})"
 	"%1: F \\(ex b1 always o1\\[t\\]:sbf = b1\\)[\r\n]")
+kept_value_test(whatis_then_subst "whatis F(${_kept}). subst %1 ${_o2}"
+	"%1: F \\(ex b1 always o1\\[t\\]:sbf = b1\\)[\r\n].*%2: F \\(${_kept_o2}\\)[\r\n]")
+kept_value_test(whatis_alone_then_subst "whatis ${_kept}. subst %1 ${_o2}"
+	"%1: ex b1 always o1\\[t\\]:sbf = b1[\r\n].*%2: ${_kept_o2}[\r\n]")
+kept_value_test(whatis_is_decided "whatis ${_kept}. sat %1" "%2: T[\r\n]")
+# whatis takes a specification: with a definition the formula calls, and one that a
+# constant in it calls.
+add_multiline_repl_test(subst_quantified_value-whatis_with_a_definition
+	"%1: always o3\\[t\\]:sbf = 0 && \\(ex b1 always o1\\[t\\]:sbf = b1\\)[\r\n].*%2: always o3\\[t\\]:sbf = 0 && \\(${_kept_o2}\\)[\r\n]"
+	"whatis z() := G(o3[t]:sbf = 0). z() && (${_kept})" "subst %1 ${_o2}"
+	FAIL_REGEX "${_left}")
+kept_value_test(whatis_with_a_definition_in_a_constant
+	"whatis z() := G(o3[t]:sbf = 0). F(${_kept}) && o2[0] = { z() }:tau"
+	"%1: F \\(ex b1 always o1\\[t\\]:sbf = b1\\) && o2\\[0\\]:tau = { always o3\\[t\\]:sbf = 0 }:tau[\r\n]")
 # The part that select gives is a part of the formula subst reads.
 kept_value_test(select "select 2 F(${_kept})"
 	"%1: ex b1 always o1\\[t\\]:sbf = b1[\r\n]")

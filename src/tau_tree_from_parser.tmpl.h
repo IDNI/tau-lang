@@ -92,8 +92,7 @@ result<tref> with_quantifiers_given_back(tref typed, tref shifted) {
 	for (size_t i = 0; i < commands.size(); ++i) {
 		const auto& cmd = tau::get(typed)[i];
 		if (!cmd.has_child() || !gives_back(cmd.first())
-			|| !cmd.find_top(is_quantifier_over_time<node>)
-			|| cmd.find_top(is<node, tau::spec>)) continue;
+			|| !cmd.find_top(is_quantifier_over_time<node>)) continue;
 		auto again = shift_forward_references<node>(
 			tau::get(tau::cli, trefs{ cmd.get() }));
 		// its warnings are those of the line shifted whole
@@ -1770,8 +1769,19 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}
 
 		if (options.history_lookup) {
+			const tref checked = transformed;
 			TAU_TRY(transformed, with_quantifiers_given_back<node>(
 				unshifted, transformed));
+			// `whatis` takes a specification: the constants of one read
+			// again call its definitions once more. Those of the other
+			// commands call none that is left.
+			if constexpr (pack_has_tau_ba_v<node>) {
+				if (transformed != checked) {
+					TAU_TRY(transformed,
+						expand_enclosing_definitions<node>(
+							transformed, options.context));
+				}
+			}
 		}
 
 		// A stored formula can acquire its temporal scope at the use of %1.

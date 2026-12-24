@@ -1165,8 +1165,8 @@ of a stream at every step, that stream keeps the value:
 one constant stream. `ex x:sbf G(o1[t]:sbf = x)`, a constant output, is
 `G(o1[t+1*]:sbf = o1[t]:sbf)`, and `all x:sbf F(o1[t]:sbf != x)` is its negation.
 A decision, a run and a normal form read the quantifier so. A formula typed alone,
-`subst`, `inst`, `select`, `subformulas` and `whatis` (without a definition in its
-argument) keep it as you wrote it, so that a stream is replaced in what you wrote:
+`subst`, `inst`, `select`, `subformulas` and `whatis` keep it as you wrote it, so that a
+stream is replaced in what you wrote:
 `subst F(ex x:sbf G(o1[t]:sbf = x)) [o1[t]:sbf / o2[t]:sbf]` is
 `F (ex b1 always o2[t]:sbf = b1)`.
 
