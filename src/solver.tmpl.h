@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "ba_reading.h"
+#include "value_parameters.h"
 #include "global_limits.h"
 #include "splitter.h"
 #include "backends/bdds/data_bdd.h"
@@ -408,6 +409,17 @@ result<solution<node>> lgrs(equality eq) {
 	}
 
 	LOG_TRACE << "lgrs/eq: " << LOG_FM(eq);
+	// The cofactors of a Boolean polynomial must have fixed coefficients.
+	// A decision can still prove that there is no solution.
+	if (!parameters_in_values<node>(eq).empty()) {
+		TAU_TRY(tref closed, normalize_existential_closure<node>(eq));
+		if (tau::get(closed).equals_F())
+			return r.with_error(code::unsat, messages::no_solution_found);
+		return r.with_error(code::unsupported_operation,
+			"lgrs needs fixed coefficients. A value in this equation "
+			"depends on an uninterpreted constant. Use solve to find "
+			"a particular solution");
+	}
 
 	TAU_TRY(auto s, find_solution<node>(eq));
 	if (!s.has_value()) {
@@ -2465,131 +2477,17 @@ result<std::optional<solution<node>>> solve_general_system(
 	return r.with_value(std::move(solution));
 }
 
-// Apply a formula transformation inside a constant of an algebra whose
-// values can read parameters. The algebra keeps the value's interpretation.
-template <NodeType node, typename Transform>
-static tref map_solve_block(tref b, const Transform& transform) {
-	using tau = tree<node>;
-	const auto& leaf = tau::get(b)[0];
-	if (!leaf.is_ba_constant() || leaf.get_ba_constant_id() == 0) return b;
-	return std::visit([&](const auto& x) -> tref {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (ba_has_parameter_formulas<node, BA>) {
-			auto y = ba_descriptor<BA, node>::map_parameter_formulas(x, transform);
-			if (y) return build_bf_ba_constant<node>(
-				typename node::constant(*y), tau::get(b).get_ba_type());
-		}
-		return b;
-	}, leaf.get_ba_constant());
-}
-
-// Read a named constant once across the outer formula and all its blocks.
-// Only an occurrence inside a BA value makes the constant a parameter of
-// that value. Ordinary variables inside a block are local to it.
-template <NodeType node>
-tref bind_solve_parameters(tref fm, const solution<node>& values,
-	subtree_set<node>* parameters = nullptr, bool in_block = false)
-{
-	using tau = tree<node>;
-	subtree_map<node, tref> changes;
-	for (tref b : tau::get(fm).select_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.child_is(tau::ba_constant) || (t.child_is(tau::variable)
-			&& tau::get(tau::trim(n)).child_is(tau::uconst_name)); }))
-	{
-		const auto& leaf = tau::get(b)[0];
-		if (leaf.is(tau::variable)) {
-			tref var = tau::trim(b);
-			if (in_block && parameters)
-				parameters->insert(tau::get(tau::bf, var));
-			// Keys built separately can have a different bf wrapper.
-			if (auto it = values.find(b); it != values.end())
-				changes.emplace(b, it->second);
-			else for (const auto& [key, value] : values)
-				if (tau::subtree_equals(tau::trim(key), var)) {
-					changes.emplace(b, value);
-					break;
-				}
-			continue;
-		}
-		tref mapped = map_solve_block<node>(b, [&](tref inner) {
-			return bind_solve_parameters<node>(inner, values, parameters, true);
-		});
-		if (mapped != b) changes.emplace(b, mapped);
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
-}
-
-// With no truth value, find a rigid predicate on the parameters inside a
-// coefficient. With a truth value, specialize every such occurrence while
-// keeping its original temporal and quantifier scopes.
-template <NodeType node>
-tref solve_parameter_guard(tref fm, tref& guard, tref truth,
-	bool inside = false) {
-	using tau = tree<node>;
-	if (inside && !truth && !guard) {
-		guard = tau::get(fm).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			if (!is_atomic_fm<node>(n) || t.find_top([](tref m) {
-				return is_io_var<node>(m) || is_temporal_quantifier<node>(m)
-					|| tau::get(m).is(tau::constraint);
-			})) return false;
-			const auto& vars = get_free_vars<node>(n);
-			return !vars.empty() && std::ranges::all_of(vars, [](tref v) {
-				return tau::get(v).child_is(tau::uconst_name); });
-		});
-	}
-	if (!truth && guard) return fm;
-	if (inside && truth) fm = rewriter::replace<node>(fm, guard, truth);
-	subtree_map<node, tref> changes;
-	for (tref b : tau::get(fm).select_top(is_child<node, tau::ba_constant>)) {
-		tref mapped = map_solve_block<node>(b, [&](tref inner) {
-			return solve_parameter_guard<node>(inner, guard, truth, true);
-		});
-		if (!truth && guard) break;
-		if (mapped != b) changes.emplace(b, mapped);
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
-}
-
 template <NodeType node>
 result<solution<node>> solve_plain_form(tref form, solver_options options);
 
-// A parameter can constrain the very block it appears in, as in c=A(c).
-// Each branch removes its chosen predicate from all coefficient bodies.
-// @p held is the conjunction of the guards chosen above (nullptr for none):
-// a branch whose guard contradicts them is F, and is not built. The
-// guards are conditions on the parameters alone, so n guards on one
-// parameter leave at most as many branches as the regions they cut, not
-// 2^n. A contradiction that stays undecided keeps its branch.
 template <NodeType node>
-static tref expose_solve_guards(tref fm, const solver_options& options,
-	tref held = nullptr)
-{
-	using tau = tree<node>;
-	tref guard = nullptr;
-	solve_parameter_guard<node>(fm, guard, nullptr);
-	if (!guard) return fm;
-	solver_options any = options;
-	any.mode = solver_mode::general;
-	any.asked_points.clear();
-	auto branch = [&](tref chosen, tref truth) -> tref {
-		tref now = held ? tau::build_wff_and(held, chosen) : chosen;
-		// guards that read no parameter inside a block go to the plain
-		// solver, whose no solution is then a proof
-		subtree_set<node> inner;
-		bind_solve_parameters<node>(now, {}, &inner);
-		if (held && inner.empty()) {
-			auto s = solve_plain_form<node>(now, any);
-			if (!s.has_value()
-				&& report_fails_only_with(s.report(), code::unsat))
-				return tau::_F();
-		}
-		return tau::build_wff_and(chosen, expose_solve_guards<node>(
-			solve_parameter_guard<node>(fm, guard, truth), options, now));
-	};
-	return tau::build_wff_or(branch(guard, tau::_T()),
-		branch(tau::build_wff_neg(guard), tau::_F()));
+static tref expose_solve_guards(tref fm, solver_options options) {
+	options.mode = solver_mode::general;
+	options.asked_points.clear();
+	return expose_parameter_guards<node>(fm, [&](tref held) {
+		auto s = solve_plain_form<node>(held, options);
+		return !s.has_value() && report_fails_only_with(s.report(), code::unsat);
+	});
 }
 
 // A block can read a parameter beside streams, with no rigid guard to split
@@ -2634,20 +2532,8 @@ static tref specialize_fixed_block_parameters(tref fm,
 				&& !is_point_term<node>(type, val)) continue;
 			fixed.emplace(var, val);
 		}
-		subtree_map<node, tref> changes;
-		if (!fixed.empty())
-			for (tref b : tau::get(path).select_top(
-				is_child<node, tau::ba_constant>))
-			{
-				tref mapped = map_solve_block<node>(b, [&](tref inner) {
-					return bind_solve_parameters<node>(inner, fixed);
-				});
-				if (mapped != b) changes.emplace(b, mapped);
-			}
-		if (!changes.empty()) path = rewriter::replace<node>(path, changes);
-		subtree_set<node> left;
-		bind_solve_parameters<node>(path, {}, &left);
-		if (!left.empty()) return nullptr;
+		path = bind_parameters<node>(path, fixed, true);
+		if (!parameters_in_values<node>(path).empty()) return nullptr;
 		alternatives.push_back(path);
 	}
 	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
@@ -2688,8 +2574,7 @@ result<solution<node>> solve_parameter_form(tref form,
 	// order of its type.
 	if (options.mode != solver_mode::general && one_type) {
 		tref exposed = expose_solve_guards<node>(form, options);
-		subtree_set<node> left;
-		bind_solve_parameters<node>(exposed, {}, &left);
+		const auto left = parameters_in_values<node>(exposed);
 		if (left.empty()) return solve_plain_form<node>(exposed, options);
 		// Solving the parameters first, then the fiber, is another order
 		// than the written one of a lexicographic type; a path that fixes
@@ -2735,8 +2620,7 @@ result<solution<node>> solve_parameter_form(tref form,
 	for (const auto& [key, value] : assigned) {
 		tref p = tau::get(tau::bf, tau::trim(key));
 		if (!parameters.contains(p)) continue;
-		subtree_set<node> unbound;
-		bind_solve_parameters<node>(value, {}, &unbound);
+		const auto unbound = parameters_in_values<node>(value);
 		// A block that reads the constant it gives a value to, as in
 		// `<:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau`, asks for a
 		// fixed point of a parameterized set of programs; the projection
@@ -2762,7 +2646,7 @@ result<solution<node>> solve_parameter_form(tref form,
 		values.emplace(p, value ? value : tau::_0(type));
 	}
 
-	tref fixed = bind_solve_parameters<node>(form, values);
+	tref fixed = bind_parameters<node>(form, values);
 	solver_options fiber = options;
 	std::erase_if(fiber.asked_points, [&](tref v) {
 		return parameters.contains(tau::get(tau::bf, v)); });
@@ -2828,8 +2712,7 @@ result<solution<node>> solve_parameter_form(tref form,
 
 template <NodeType node>
 result<solution<node>> solve_form(tref form, solver_options options) {
-	subtree_set<node> parameters;
-	if (form) bind_solve_parameters<node>(form, {}, &parameters);
+	const auto parameters = parameters_in_values<node>(form);
 	if (parameters.empty()) return solve_plain_form<node>(form, options);
 	// Normalizing a formula whose blocks still read a parameter beside
 	// streams, the comparison hooks note that the block's emptiness has
@@ -2871,7 +2754,7 @@ result<bool> check_extreme_solution(const equation_system<node>& system,
 		<< LOG_VAL(substitution);
 	// We check if the solution satisfies the inequalities of the system
 	for (inequality t : system.second) {
-		tref fixed = bind_solve_parameters<node>(t, substitution);
+		tref fixed = bind_parameters<node>(t, substitution);
 		TAU_TRY(bool holds, var_free_holds<node>(
 			rewriter::replace<node>(fixed, substitution)));
 		if (!holds) {

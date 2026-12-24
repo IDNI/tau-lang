@@ -14,6 +14,7 @@
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
 #include "engine_streams.h"
+#include "value_parameters.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/boolean_expr.h"
@@ -32,6 +33,10 @@ namespace idni::tau_lang {
 
 // tau_memory_budget.h, which comes later (private_session_scope)
 inline int& with_budget_depth();
+
+// normalizer.tmpl.h
+template <NodeType node>
+tref drop_temporal_wrappers(tref fm);
 
 namespace detail {
 
@@ -2401,19 +2406,12 @@ static bool element_reads_uconst(const tau_ba<BAs...>& x);
 template <typename... BAs>
 bool reads_uconst(tref t) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	if (!t) return false;
-	if (tau::get(t).find_top(is_uconst<node>)) return true;
-	for (tref c : tau::get(t).select_all([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-	{
-		const auto& tc = tau::get(c);
-		if (!is_spec_type<node>(tc.get_ba_type())) continue;
-		auto cst = tc.get_ba_constant();
-		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-			e && element_reads_uconst<BAs...>(*e)) return true;
-	}
-	return false;
+	bool found = false;
+	map_parameters<node>(t, [&](tref b, bool) {
+		found = true;
+		return b;
+	});
+	return found;
 }
 
 // The main of @p x with its own rules and the session's definitions
@@ -2649,6 +2647,8 @@ result<bool> realizable_for_every_value(tref fm,
 {
 	using tau = tree<node>;
 	result<bool> r;
+	// An input in a stored specification would be read by another program.
+	if (!parameters_in_values<node>(fm).empty()) return r.with_value(false);
 	// fresh names, inputs by their first letter, none the formula reads
 	std::vector<std::string> used, chosen;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>))
@@ -2662,7 +2662,7 @@ result<bool> realizable_for_every_value(tref fm,
 		while (std::ranges::find(used, name) != used.end());
 		chosen.push_back(name);
 		inputs.push_back({
-			program_set_detail::value_key_variable<node>(p.constant),
+			value_key_variable<node>(p.constant),
 			build_in_var_at_t<node>(build_var_name<node>(name), p.type),
 			build_in_var_at_n<node>(name, 0, p.type) });
 	}
@@ -2671,7 +2671,7 @@ result<bool> realizable_for_every_value(tref fm,
 	auto stand_for_constants = [&](tref part, bool at_0) {
 		subtree_map<node, tref> changes;
 		for (tref c : tau::get(part).select_all(
-			program_set_detail::is_parameter_constant<node>))
+			is_parameter_constant<node>))
 		{
 			for (const auto& in : inputs)
 				if (in.var == tau::trim(c)) {
@@ -2766,13 +2766,22 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 {
 	using tau = tree<node>;
 	using expr_t = program_set_expr<node>;
+	// A point in another stored value can cut a cell of this parameter.
+	trefs specs;
+	auto add_formula = [&](const auto& self, tref fm) -> void {
+		specs.push_back(fm);
+		for (tref b : tau::get(fm).select_top(is_child<node, tau::ba_constant>))
+			map_value_formulas<node>(b, [&](tref inner) {
+				self(self, inner);
+				return inner;
+			});
+	};
+	auto add = [&](const auto& self, const expr_t& e) -> void {
+		if (e.op == expr_t::kind::literal) add_formula(add_formula, e.spec);
+		for (const auto& a : e.args) self(self, a);
+	};
+	add(add, expr);
 	if (pack_type_is_equality_only<node>(p.type)) {
-		trefs specs;
-		auto add = [&](const auto& self, const expr_t& e) -> void {
-			if (e.op == expr_t::kind::literal) specs.push_back(e.spec);
-			for (const auto& a : e.args) self(self, a);
-		};
-		add(add, expr);
 		const trefs points = equality_points<node>(p.type, specs);
 		std::vector<dense_order_cell<node>> cells;
 		tref other = tau::_T();
@@ -2796,12 +2805,8 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 		// the formula only lists the ends: the hooks must not fold the 0
 		use_hooks_guard<node> hooks(false);
 		ends = tau::build_bf_eq(p.constant, zero);
-		auto add = [&](const auto& self, const expr_t& e) -> void {
-			if (e.op == expr_t::kind::literal)
-				ends = tau::build_wff_and(ends, e.spec);
-			for (const auto& a : e.args) self(self, a);
-		};
-		add(add, expr);
+		for (tref fm : specs)
+			if (tau::get(fm).is(tau::wff)) ends = tau::build_wff_and(ends, fm);
 	}
 	auto points = pack_dense_order_candidates<node>(p.type, ends);
 	if (!points) return std::nullopt;
@@ -2857,6 +2862,13 @@ std::optional<tref> values_by_runs(const program_set_expr<node>& expr,
 	return std::nullopt;
 }
 
+template <typename node>
+bool has_nested_parameters(const program_set_expr<node>& expr) {
+	if (expr.op == program_set_expr<node>::kind::literal)
+		return !parameters_in_values<node>(expr.spec).empty();
+	return std::ranges::any_of(expr.args, has_nested_parameters<node>);
+}
+
 // The condition on the constants of the program set @p expr that @p values
 // leaves without a value, under which it has no program: what the routes
 // of tau_zero_condition for a constant of infinitely many values give,
@@ -2877,6 +2889,7 @@ result<std::optional<tref>> empty_for_rigid_constants(
 	TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
 		expr, program_set_detail::expand_literal<node>));
 	const auto at_values = program_set_with_values<node>(expanded, values);
+	if (has_nested_parameters<node>(at_values)) return r.with_value(std::nullopt);
 	if (program_set_runs_first<node>(at_values)) {
 		const auto w = values_by_runs<node>(at_values, r);
 		if (w) return r.with_value(std::optional<tref>(
@@ -3016,6 +3029,46 @@ result<std::optional<tref>> empty_at_values(
 		every_assignment_empty ? tau::_T() : empty_at));
 }
 
+// With only outputs at step zero, a program exists exactly when the
+// outputs have a joint value. The same holds of a single always clause
+// reading only current outputs: the choice can be repeated at every step.
+// Project the outputs with the parameters free. This also works when a
+// parameter in a value has infinitely many possible interpretations.
+template <NodeType node, typename T>
+static std::optional<tref> output_condition(tref fm, result<T>& r) {
+	using tau = tree<node>;
+	bool fixed = false, current = false;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (io_var_direction<node>(tau::trim(v)) != 2) return std::nullopt;
+		if (is_io_initial<node>(v)) {
+			if (get_io_time_point<node>(v) != 0) return std::nullopt;
+			fixed = true;
+		} else {
+			if (get_io_var_shift<node>(v) != 0) return std::nullopt;
+			current = true;
+		}
+	}
+	if (current && (fixed || !tau::get(fm).child_is(tau::wff_always)))
+		return std::nullopt;
+	// A test on step zero has the same truth value at every step.
+	const tref body = current ? tau::trim2(fm) : drop_temporal_wrappers<node>(fm);
+	if (tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
+			|| t.is(tau::wff_historically) || t.is(tau::constraint)
+			|| t.is(tau::ref) || t.is(tau::weak_mark) || t.is(tau::fwd_shift);
+	})) return std::nullopt;
+	trefs vars;
+	plain_free_vars<node>(body, &vars);
+	auto projected = normalize_non_temp<node>(tau::build_wff_ex_many(vars, body));
+	if (projected.has_value() && plain_free_vars<node>(projected.value()).empty()
+		&& parameters_in_values<node>(projected.value()).empty())
+			return r.merge_take(std::move(projected));
+	append_rejected_candidate(r, "eliminating the outputs gave no exact "
+		"condition on the constants", TAU_TO_STR(body), std::move(projected).report());
+	return std::nullopt;
+}
+
 } // namespace tau_ba_detail
 
 /**
@@ -3101,9 +3154,6 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		}
 		if (all) return r.with_value(std::optional<tref>(all));
 	}
-	// the decisions below are those of the parts, read plainly
-	++zero_condition_depth;
-	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
 	// The routes below decide R as a set expression (program_set_of_term),
 	// its literals floating as those of every value of type tau
 	// (floating_literals_scope).
@@ -3162,6 +3212,31 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	};
 	// A plain constant refused before is refused again, at once.
 	if (memoize && refusals.contains(key)) return unsupported_error();
+	// A game on the streams of the literals cannot bind a name inside a
+	// value written to one of those streams. Project the outputs where
+	// this gives an exact condition. Otherwise specialize all literals
+	// together before asking for a closed verdict.
+	if (!parameters_in_values<node>(key).empty()) {
+		private_session_scope<node> private_session([](const std::string& n) {
+			return n.starts_with("w_ps"); });
+		TAU_TRY(auto expr, program_set_of_term<node>(element_term(x)));
+		if (has_nested_parameters<node>(expr)) {
+			const literal_stream_types_scope<node> own_types(expr);
+			if (!has_input_term(x)) {
+				if (auto exists = output_condition<node>(key, r))
+					return r.with_value(done(tau::build_wff_neg(*exists)));
+			}
+			TAU_TRY(auto cond, empty_at_values<node>(expr, true));
+			if (cond) return r.with_value(done(*cond));
+			return unsupported_error("a parameter inside a nested value "
+				"has no exact condition");
+		}
+	}
+	// Only here are the parts of this element read plainly. A value
+	// inside it is a question of its own and still needs its condition
+	// on the parameters when the outputs above are eliminated.
+	++zero_condition_depth;
+	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
 	// An element whose term reads an input is decided by its term: its
 	// condition is that of a set of programs, decided below as R. So is one
 	// that reads a qlt constant together with a temporal operator, which
@@ -3468,15 +3543,13 @@ std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	using namespace tau_ba_detail;
 	const own_question_scope<typename tau_ba<BAs...>::node> own_question;
 	const tau_constant_traces_scope traces;
-	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
-		return std::nullopt;
+	if (!x.nso_rr.main) return std::nullopt;
 	tref main = expanded_main(x), term = element_term_tree(x);
 	tref new_main = transform(main);
 	tref new_term = term ? transform(term) : nullptr;
 	if (new_main == main && new_term == term) return std::nullopt;
-	return marked_written_relative(
-		tau_ba<BAs...>(rewriter::rules{}, new_main, new_term),
-		x.written_relative);
+	return tau_ba<BAs...>(tau_ba<BAs...>(rewriter::rules{}, new_main, new_term),
+		x.run_update, x.written_relative);
 }
 
 template <typename... BAs>

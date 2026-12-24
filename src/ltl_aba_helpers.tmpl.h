@@ -5,6 +5,8 @@
 #ifndef __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
 
+#include "value_parameters.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -70,19 +72,7 @@ static bool reads_constant(tref n) {
 // not bind them.
 template <NodeType node>
 bool reads_constant_in_block(tref n) {
-	using tau = tree<node>;
-	for (tref c : tau::get(n).select_all([](tref m) {
-		return tau::get(m).is_ba_constant(); }))
-	{
-		const auto& tc = tau::get(c);
-		// a constant not parsed yet has no value to unpack
-		if (!is_spec_type<node>(tc.get_ba_type())
-			|| tc.get_ba_constant_id() == 0) continue;
-		if (tref m = node::ba::unpack_tau_ba(tc.get_ba_constant()))
-			if (reads_constant<node>(m)
-				|| reads_constant_in_block<node>(m)) return true;
-	}
-	return false;
+	return !parameters_in_values<node>(n).empty();
 }
 
 // A comparison that reads constants and no stream, such as `<:c> = 0`: a

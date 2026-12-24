@@ -246,12 +246,23 @@ static result<void> build_data_arena(data_arena<node>& a,
 	return bad.with_value();
 }
 
+// normalizer.tmpl.h
+template <NodeType node>
+tref expose_closure_guards(tref fm);
+
 // `f` with each uninterpreted constant it reads bound by a quantifier, ex
 // when `exists` and all otherwise. The constants are bound in the order of
 // their printed form, each by a variable of its type.
 template <NodeType node>
 tref close_over_constants(tref f, bool exists) {
 	using tau = tree<node>;
+	// Renaming the visible occurrences alone would give the game a
+	// second choice of the same name. Leave the question undecided if
+	// a parameter is still hidden after the case split.
+	if (reads_constant_in_block<node>(f)) {
+		f = expose_closure_guards<node>(f);
+		if (reads_constant_in_block<node>(f)) return nullptr;
+	}
 	trefs cs;
 	for (tref n : tau::get(f).select_all([](tref n) {
 		const auto& t = tau::get(n);
@@ -667,6 +678,7 @@ struct formula_regions {
 	// to `rep`, so the regions it fails report it rather than an undecided
 	// game.
 	std::optional<bool> decide(tref q) {
+		if (!q) return std::nullopt;
 		const auto& t = tau::get(q);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
@@ -724,8 +736,8 @@ struct formula_regions {
 		if (closed_type) {
 			if (auto it = no_position.find(f); it != no_position.end())
 				return it->second;
-			tref q = reads_constant<node>(f)
-				? close_over_constants<node>(f, true) : f;
+			tref q = close_over_constants<node>(f, true);
+			if (!q) { failed = true; return true; }
 			for (tref v : tau::get(q).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
@@ -762,7 +774,8 @@ struct formula_regions {
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
 		if (!q) return std::nullopt;
-		if (!reads_constant<node>(q)) return decide(q);
+		if (!reads_constant<node>(q) && !reads_constant_in_block<node>(q))
+			return decide(q);
 		// The streams before step 0 are bound in q; under fresh names the
 		// condition reads no stream.
 		subtree_map<node, tref> fresh;
@@ -1894,6 +1907,7 @@ inline constexpr size_t max_window_vars = 1024;
 template <NodeType node>
 static std::optional<bool> decide_closed_formula(tref q, report& rep) {
 	using tau = tree<node>;
+	if (!q) return std::nullopt;
 	auto n = normalize_non_temp<node>(q);
 	tref out = n.has_value() ? n.value() : nullptr;
 	rep.append(std::move(n).report());

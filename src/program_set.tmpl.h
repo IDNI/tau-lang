@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "value_parameters.h"
 #include "backends/bdds/boolean_expr.h"
 
 #undef LOG_CHANNEL_NAME
@@ -703,16 +704,6 @@ result<void> collect_inputs(tref fm,
 	return r;
 }
 
-// Whether @p n is an uninterpreted constant as a literal holds it: a `bf`
-// over a variable named by a uconst_name.
-template <NodeType node>
-bool is_parameter_constant(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::bf) && t.child_is(tau::variable)
-		&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
-}
-
 // The parameters of @p fm (is_parameter_constant), appended to @p params
 // in the order they are first met; one entry per name and type. The type is
 // part of the constant (`<:c>:sbf` and `<:c>:bv[8]` are different variables),
@@ -722,23 +713,15 @@ void collect_parameters(tref fm,
 	std::vector<program_set_parameter<node>>& params)
 {
 	using tau = tree<node>;
-	for (tref c : tau::get(fm).select_all(is_parameter_constant<node>)) {
+	map_parameters<node>(fm, [&](tref c, bool) {
 		tref var = tau::trim(c);
 		std::string name = tau::get(tau::trim(var)).get_string();
 		size_t type = tau::get(var).get_ba_type();
 		if (std::ranges::none_of(params, [&](const auto& p) {
 			return p.name == name && p.type == type; }))
 			params.push_back({ name, type, c });
-	}
-}
-
-// The variable of a value key: the key itself, or the variable under a
-// `bf` (program_set_parameter::constant, build_bf_uconst).
-template <NodeType node>
-tref value_key_variable(tref key) {
-	using tau = tree<node>;
-	return tau::get(key).is(tau::bf) && tau::get(key).has_child()
-		? tau::trim(key) : key;
+		return c;
+	});
 }
 
 // The top-level conjuncts of @p fm.
@@ -1548,26 +1531,11 @@ template <NodeType node>
 program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 	const subtree_map<node, tref>& values)
 {
-	using tau = tree<node>;
 	using expr = program_set_expr<node>;
 	expr out;
 	out.op = e.op;
-	if (e.op == expr::kind::literal) {
-		// The keys are the constants as this literal holds them, matched
-		// by their variable: a key built elsewhere may differ in its `bf`.
-		subtree_map<node, tref> changes;
-		for (tref c : tau::get(e.spec).select_all(
-			program_set_detail::is_parameter_constant<node>))
-		{
-			tref var = tau::trim(c);
-			for (const auto& [key, value] : values)
-				if (program_set_detail::value_key_variable<node>(key)
-					== var) { changes[c] = value; break; }
-		}
-		out.spec = changes.empty() ? e.spec
-			: substitute<node>(e.spec, changes);
-		return out;
-	}
+	if (e.op == expr::kind::literal)
+		out.spec = bind_parameters<node>(e.spec, values);
 	for (const auto& a : e.args)
 		out.args.push_back(program_set_with_values<node>(a, values));
 	return out;

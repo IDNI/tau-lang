@@ -1205,3 +1205,29 @@ add_repl_test(solver_cmd-mixed_extreme_keeps_a_give_up
 	"solve --max (x:sbf < y:sbf && y < {a}:sbf && z:qlt = {0}:qlt)"
 	"no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "there is no greatest" REQUIRES sbf qlt)
+
+# The first name in the stored value comes first in the tuple. Exchanging
+# the names in the two output equations exchanges the minimum of the bits.
+foreach(_first a z)
+	if(_first STREQUAL "a")
+		set(_second z)
+	else()
+		set(_second a)
+	endif()
+	add_repl_test(solver_cmd-first_bit_in_value_${_first}
+		"solve --min ({ G (o1[t]:bv[1] = <:${_first}>:bv[1] && o2[t]:bv[1] = <:${_second}>:bv[1]) }:tau != 0 && <:z>:bv[1] != <:a>:bv[1])"
+		"<:${_first}>(:bv\\[1\\])? := [{] 0 [}]:bv\\[1\\]"
+		FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+endforeach()
+
+# The quantified x belongs to the inner formula. Either bit works for s.
+add_repl_test(solver_cmd-local_binder_is_not_a_coordinate
+	"solve --min ({ ex x:bv[1] (x = <:s>:bv[1]) }:tau != 0)"
+	"<:s>(:bv\\[1\\])? := [{] 0 [}]:bv\\[1\\]" FAIL_REGEX "x :="
+	FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+
+# The constant is still a coordinate after its only comparison folds.
+add_repl_test(solver_cmd-parameter_of_a_tautology
+	"solve --max ({ <:s>:bv[3] = <:s>:bv[3] }:tau != 0)"
+	"<:s>(:bv\\[3\\])? := [{] 7 [}]:bv\\[3\\]"
+	FLAGS --benchmarks=false NO_TRACE REQUIRES bv)

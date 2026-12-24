@@ -5035,7 +5035,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
 		{
-			tref fixed = bind_solve_parameters<node>(
+			tref fixed = bind_parameters<node>(
 				canonize_quantifier_ids<node>(a), r.value());
 			auto held = normalize_non_temp<node>(
 				rewriter::replace<node>(fixed, r.value()));
@@ -5065,7 +5065,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 			// solver left without a value may have any.
 			tref put = second_order::put_functions<node>(asked, values);
 			TAU_TRY(put, bind_solve_captures<node>(put));
-			put = bind_solve_parameters<node>(
+			put = bind_parameters<node>(
 				close_free_captures<node>(put), values);
 			put = rewriter::replace<node>(put, values);
 			for (tref v : trefs(get_free_vars<node>(put)))

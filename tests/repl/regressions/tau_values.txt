@@ -489,31 +489,81 @@ value_as_a_specification_that_no_program_meets
 # The bit is either 0 or 1. In the first case the first set is the
 # second, and in the other it is the third. There is nothing left.
 nested_bit_cannot_escape_both_values
-	open
 	right F
 	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' & {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau' != 0
 
 # The same two cases cover every program in the left operand.
 nested_bit_gives_a_cover
-	open
 	right T
 	> valid {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau <= ({o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau | {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau)
 
 # At c=0 the two sets are identical. A program cannot be in just one.
 nested_bit_fixed_outside_a_difference
-	open
 	right F
 	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' != 0 && <:c>:bv[1] = 0
 
 # Choose c=0, output the set of programs writing zero, and copy i1 to o3.
 # Adding the copy does not prevent the two requirements on o1 from agreeing.
 nested_bit_with_independent_copy
-	open
 	right T
 	> sat {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0
 
 # The same model must be available to solve. The bit is uniquely zero.
 solve_nested_bit_with_independent_copy
-	open
 	right text <:c>(:bv\[1\])? := \{ 0 \}
 	> solve {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0
+
+# The programs that keep o1 empty form a nonempty proper part. A printed
+# solution must use string literals for str, which has no bare 0 or 1.
+split_of_a_value_prints_a_non_string
+	right text x :=
+	right no :str = [01]
+	> solve x:tau != 0 && x < { G o1[t]:str != { "a" }:str }:tau
+
+# The first coordinate written is s. At s = 0 the second arm fixes x = 1.
+# The unbounded x at s = 1 cannot improve a smaller first coordinate.
+minimum_forgets_first_occurrence_inside_braces
+	right text x := [{] 1 [}]:qlt
+	right text <:s>(:qlt)? := [{] 0 [}]:qlt
+	> solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))
+
+# Every rational s admits the constant output s. The rationals have no least point.
+minimum_loses_the_only_rational_in_a_block
+	right text no least solution
+	> solve --min ({ G o1[t]:qlt = <:s>:qlt }:tau != 0)
+
+# The only possible s is "a". Even then str admits no order for --max.
+maximum_misses_the_string_inside_a_value
+	right text no order
+	> solve --max (x:tau = { G (o1[t]:str = <:s>:str && o1[t]:str = { "a" }:str) }:tau && x != 0)
+
+# Both s values admit the constant output s. The lexicographically smaller
+# pair in the written order (s,x) is (0,1).
+bit_minimum_reads_the_outer_variable_first
+	right text x := [{] 1 [}]:bv\[1\]
+	right text <:s>(:bv\[1\])? := [{] 0 [}]:bv\[1\]
+	> solve --min ({ G o1[t]:bv[1] = <:s>:bv[1] }:tau != 0 && ((x:bv[1] = 0 && <:s>:bv[1] = 1) || (x = 1 && <:s> = 0)))
+
+# The block admits a program for every s. Its largest two-bit value is 3.
+maximum_loses_the_only_bitvector_in_a_block
+	right text <:s>(:bv\[2\])? := [{] 3 [}]:bv\[2\]
+	> solve --max ({ G o1[t]:bv[2] = <:s>:bv[2] }:tau != 0)
+
+# At c = 0 the right side contains the program that always outputs zero.
+# At every nonzero c it is empty. No c is a fixed point, so there cannot
+# be a reproductive solution.
+lgrs_treats_a_block_reading_its_unknown_as_a_coefficient
+	right text no solution
+	right no <:c>(:tau)? :=
+	> lgrs <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
+
+# A single c is used in both places. At zero the block is nonempty,
+# and at any nonzero c it is empty.
+sat_separates_a_parameter_from_its_own_block
+	right F
+	> sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
+
+# The complement of the impossible equality above holds at every c.
+valid_separates_a_parameter_from_its_own_block
+	right T
+	> valid <:c>:tau != { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau

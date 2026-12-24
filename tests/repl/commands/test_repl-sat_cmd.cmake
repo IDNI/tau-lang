@@ -1337,3 +1337,15 @@ add_repl_test(sat_cmd-safety_route_game_falls_back_shared_constant
 	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0)"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort"
 	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)
+
+# At d=0 the block is nonempty, and elsewhere it is empty. Requiring
+# c=d makes the equality impossible even with two different names.
+foreach(_route on off)
+	add_repl_test(sat_cmd-one_parameter_through_equality_${_route}
+		"set ltl-fixpoint-route ${_route}. sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:d>:tau = 0) }:tau && <:c>:tau = <:d>:tau"
+		"%1: F[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+endforeach()
+# Without the equality choose d=0 and c the set of constant-zero outputs.
+add_repl_test(sat_cmd-independent_parameter_in_coefficient
+	"sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:d>:tau = 0) }:tau && <:d>:tau = 0"
+	"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)

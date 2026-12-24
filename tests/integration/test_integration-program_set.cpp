@@ -984,6 +984,26 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( program_set_parameters<node_t>(
 			program_set_with_values<node_t>(expr.value(), built)).empty() );
 	}
+
+	TEST_CASE("a partial assignment reaches every depth of a value") {
+		auto expr = program_set_of_term<node_t>(term_of(
+			"{ o1[0]:tau = { o2[0]:tau = { o3[0]:sbf = <:c>:sbf }:tau"
+			" && o4[0]:sbf = <:d>:sbf }:tau && o5[0]:sbf = <:c>:sbf }:tau"));
+		REQUIRE( expr.has_value() );
+		auto params = program_set_parameters<node_t>(expr.value());
+		REQUIRE( params.size() == 2 );
+		const auto type = params.front().type;
+		subtree_map<node_t, tref> values;
+		values[tau::build_bf_uconst("", "c", type)] = tau::_1(type);
+		auto fixed = program_set_with_values<node_t>(expr.value(), values);
+		auto rest = program_set_parameters<node_t>(fixed);
+		REQUIRE( rest.size() == 1 );
+		CHECK( rest.front().name == ":d" );
+		values[tau::trim(rest.front().constant)] = tau::_0(type);
+		CHECK( program_set_parameters<node_t>(
+			program_set_with_values<node_t>(expr.value(), values)).empty() );
+		CHECK( program_set_parameters<node_t>(expr.value()).size() == 2 );
+	}
 }
 
 // The semantic operators: at the top level of a

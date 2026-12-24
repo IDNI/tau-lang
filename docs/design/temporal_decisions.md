@@ -306,6 +306,10 @@ on and the user may.
   compared with it before a lookup and again before a store.
 - The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
   uninterpreted constants, one value of the constant serves the whole play.
+  The condition for winning a game can itself contain a stored value. Before
+  binding a name, `close_over_constants` uses the same case split as the
+  non-temporal decision. If part of the name is still hidden in a value,
+  this closure gives no verdict.
 - `realizable` and `run` must agree: what is realizable has a program to run. The
   exceptions are named in the README.
 - `valid` of a formula with a temporal operator is `sat` of its negation, on that one

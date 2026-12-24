@@ -20,6 +20,7 @@
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
 #include "independent_parts.h"
+#include "value_parameters.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -1431,112 +1432,61 @@ tref existential_closure(tref n, bool close_constants = true) {
 	return tau::build_wff_ex_many(vars, n);
 }
 
-// Quantifying a name renames its visible occurrences. An occurrence
-// inside a tau constant is still hidden, so the two could come to denote
-// different values. For a non-temporal question, eliminate the ordinary
-// variables first. The two groups of outer existentials commute. Written
-// quantifiers remain inside both groups.
+// Both the normalizer and the data game close formulas over rigid names.
+// Discard a branch only when its guards are known to be inconsistent.
 template <NodeType node>
-result<tref> normalize_existential_closure(tref fm) {
+tref expose_closure_guards(tref fm) {
+	return expose_parameter_guards<node>(fm, [](tref held) {
+		auto test = normalize_non_temp<node>(existential_closure<node>(held));
+		return test.has_value() && tree<node>::get(test.value()).equals_F();
+	});
+}
+
+// A binder reaches the visible occurrences of a name only. Eliminate the
+// ordinary variables with the parameters fixed, then bring rigid tests out
+// of the remaining values before closing over their names.
+template <NodeType node>
+result<tref> normalize_parameter_closure(tref fm, bool universal) {
 	using tau = tree<node>;
-	auto tau_constant = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
+	auto close = [&](tref f, bool constants) {
+		if (!universal) return existential_closure<node>(f, constants);
+		trefs vars;
+		for (tref v : get_free_vars<node>(f))
+			if (constants || !tau::get(v).child_is(tau::uconst_name))
+				vars.push_back(v);
+		return tau::build_wff_all_many(vars, f);
 	};
-	auto uses_time = [](tref n) {
-		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
-			|| tau::get(n).is(tau::constraint);
-	};
-	const auto& f = tau::get(fm);
-	if (!f.find_top(tau_constant) || f.find_top(uses_time)
-		|| !std::ranges::any_of(get_free_vars<node>(fm), [](tref v) {
-			const auto& t = tau::get(v);
-			return t.is(tau::variable) && !t.child_is(tau::uconst_name)
-				&& is_tau_type<node>(t.get_ba_type());
-		}))
-		return normalize_non_temp<node>(existential_closure<node>(fm));
+	if (!tau::get(fm).find_top(is_child<node, tau::ba_constant>)
+		|| parameters_in_values<node>(fm).empty())
+		return normalize_non_temp<node>(close(fm, true));
 
 	result<tref> r;
-	TAU_TRY(tref projected,
-		normalize_non_temp<node>(existential_closure<node>(fm, false)));
+	TAU_TRY(tref projected, normalize_non_temp<node>(close(fm, false)));
 	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
 		return r.with_value(projected);
-
-	// A condition exposed by the projection, e.g. c != 0, can now be
-	// decided together with the other constraints on c. If any values
-	// may still be hidden, leave the original question to the ordinary
-	// normalization path instead of closing only part of the projection.
-	if (!tau::get(projected).find_top([&](tref n) {
-			return tau_constant(n) || uses_time(n) || tau::get(n).is(tau::BDD_ID);
-		}) && std::ranges::all_of(get_free_vars<node>(projected), [](tref v) {
-			return tau::get(v).child_is(tau::uconst_name);
-		}))
-		fm = projected;
-	TAU_TRY(tref normalized,
-		normalize_non_temp<node>(existential_closure<node>(fm)));
+	if (!parameters_in_values<node>(projected).empty()) {
+		tref exposed = expose_closure_guards<node>(projected);
+		if (exposed != projected) {
+			TAU_TRY(projected, normalize_non_temp<node>(exposed));
+		}
+		// No visible binder can specialize an occurrence still in a value.
+		if (!parameters_in_values<node>(projected).empty())
+			return r.with_error(code::unsupported_operation,
+				"a value still depends on an uninterpreted constant "
+				"after eliminating the other variables");
+	}
+	TAU_TRY(tref normalized, normalize_non_temp<node>(close(projected, true)));
 	return r.with_value(normalized);
 }
 
-// The universal closure of fm, normalized: the question of an implication
-// or an equality that must hold for every value. An uninterpreted constant
-// is rigid, one value for the whole run, so it must hold at each of the
-// constant's values: the closure is universal over the constants too. As
-// in normalize_existential_closure, quantifying a constant renames only its
-// visible occurrences, and one inside a tau constant comes out of the
-// normalization free (`all x (... { ... <:d>:sbf ... }:tau ...)` leaves
-// `<:d>:sbf = 0`). So, where a tau constant is held, the other variables
-// are eliminated first with the constants kept free, and a projection left
-// over the constants alone is then closed over them. The two groups of
-// outer universals commute. Otherwise, or where the projection keeps
-// anything else, the original question takes the ordinary path.
+template <NodeType node>
+result<tref> normalize_existential_closure(tref fm) {
+	return normalize_parameter_closure<node>(fm, false);
+}
+
 template <NodeType node>
 result<tref> normalize_universal_closure(tref fm) {
-	using tau = tree<node>;
-	auto tau_constant = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
-	};
-	auto all_closure = [](tref f, bool close_constants) {
-		trefs vars;
-		for (tref v : get_free_vars<node>(f))
-			if (close_constants
-				|| !tau::get(v).child_is(tau::uconst_name))
-					vars.push_back(v);
-		return tau::build_wff_all_many(vars, f);
-	};
-	const auto& f = tau::get(fm);
-	// A read at a fixed step (o1[0]) is a variable here, closed with the
-	// others; a temporal quantifier or a time constraint is no question
-	// of this kind.
-	if (!f.find_top(tau_constant) || f.find_top([](tref n) {
-			return is_temporal_quantifier<node>(n)
-				|| tau::get(n).is(tau::constraint); }))
-		return normalize_non_temp<node>(all_closure(fm, true));
-
-	result<tref> r;
-	TAU_TRY(tref projected,
-		normalize_non_temp<node>(all_closure(fm, false)));
-	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
-		return r.with_value(projected);
-
-	// The projection left over the constants alone, e.g. `<:d>:sbf = 0`,
-	// holds for every value of them or not; one that still holds a tau
-	// constant may hide more occurrences, and takes the ordinary path.
-	if (!tau::get(projected).find_top([&](tref n) {
-			return tau_constant(n) || is_io_var<node>(n)
-				|| is_temporal_quantifier<node>(n)
-				|| tau::get(n).is(tau::constraint)
-				|| tau::get(n).is(tau::BDD_ID);
-		}) && std::ranges::all_of(get_free_vars<node>(projected), [](tref v) {
-			return tau::get(v).child_is(tau::uconst_name);
-		}))
-		fm = projected;
-	// With no constant free in fm, the projection was the ordinary path.
-	else if (std::ranges::none_of(get_free_vars<node>(fm), [](tref v) {
-			return tau::get(v).child_is(tau::uconst_name); }))
-		return r.with_value(projected);
-	TAU_TRY(tref normalized, normalize_non_temp<node>(all_closure(fm, true)));
-	return r.with_value(normalized);
+	return normalize_parameter_closure<node>(fm, true);
 }
 
 /** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */

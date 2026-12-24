@@ -1348,3 +1348,32 @@ foreach(_case "once|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
 		"%1: ${_answer}[\r\n]"
 		FAIL_REGEX "rror|must be scoped|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
 endforeach()
+
+# B(c) is the set of programs writing c. The programs writing B(c)
+# all write B(d) exactly when c=d. With different bits the constant
+# program writing c is in B(c) and outside B(d).
+foreach(_route runs streams both)
+	add_repl_test(program_set-nested_parameters_${_route}
+		"set program-set-route ${_route}. valid ({o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = <:d>:bv[1]}:tau}:tau' = 0) <-> <:c>:bv[1] = <:d>:bv[1]"
+		"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+endforeach()
+
+# A name read by a local definition is the same parameter as in its call.
+add_repl_test(program_set-nested_parameter_in_local_definition
+	"solve {o1[0]:tau = {p() := o2[0]:bv[1] = <:c>:bv[1]. p()}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau != 0"
+	"<:c>(:bv\\[1\\])? := [{] 1 [}]:bv\\[1\\]"
+	FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+
+# The parameter-free operand supplies the endpoint that singles out 7.
+add_repl_test(program_set-nested_order_endpoint
+	"solve {o1[0]:tau = {o2[0]:qlt = <:c>:qlt}:tau}:tau & {o1[0]:tau = {o2[0]:qlt = {7}:qlt}:tau}:tau != 0"
+	"<:c>(:qlt)? := [{] 7 [}]:qlt" FLAGS --benchmarks=false NO_TRACE REQUIRES qlt)
+
+# Even without a finite list of c's, o1 can write the required value
+# at every step. At c=0 the two requirements on o1 below are identical.
+add_repl_test(program_set-nested_parameter_repeated_output
+	"sat { G o1[t]:tau = { G o2[t]:tau = <:c>:tau }:tau }:tau != 0"
+	"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE)
+add_repl_test(program_set-nested_parameter_fixed_outside
+	"sat {o1[0]:tau = {o2[0]:sbf = <:c>:sbf}:tau}:tau & {o1[0]:tau = {o2[0]:sbf = 0}:tau}:tau' != 0 && <:c>:sbf = 0"
+	"%1: F[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES sbf)

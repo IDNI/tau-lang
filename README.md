@@ -5651,6 +5651,17 @@ when its formula holds at the value of the constant and 0 otherwise, so a compar
 that formula: `<:c>:tau = { <:c>:tau = 0 }:tau` is unsatisfiable, since the
 block is 1 at `<:c> = 0` and 0 at every other value.
 
+The same case split applies to a condition on the constant alone inside
+a temporal formula. For example,
+`sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau` gives F.
+At zero the block contains the program that always writes zero. At every
+other value the block is empty. Neither case gives equality.
+
+A value written to a stream can itself read the constant. For example,
+in `{ o1[0]:tau = { o2[0]:bv[1] = <:b>:bv[1] }:tau }:tau` the inner
+value uses the same bit as the rest of the query. The two values obtained
+by putting 0 and 1 for that bit cover every possibility.
+
 For a block with streams, the condition is computed for the part without
 streams, and
 for a block whose part with streams is nonempty for every value of the
@@ -8597,7 +8608,11 @@ before `lgrs` sees its variables, and `T` gives an empty solution block: every
 value is a solution. Any other formula is refused, since `lgrs` takes one
 equation between Boolean terms (not `x:sbf = 0 && y:sbf = 0`, nor a
 disequation), and so is an equation of a type that is not a Boolean algebra,
-such as `qlt`.
+such as `qlt`. The cofactor method used by `lgrs` requires fixed
+coefficients. When a value in the equation still depends on an unknown,
+`lgrs` first checks whether the equation is unsatisfiable. If so, it
+reports no solution. Otherwise it refuses the dependent coefficient.
+Use `solve` to ask for a particular solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
 the TABA book for details.
