@@ -2588,6 +2588,10 @@ it then has no effect.
     `realizable G(all x:sbf F(i1[t]:sbf = x))`, and
     `realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)`. Without
     inputs an `ex` outside every temporal operator is always settled so.
+  - No `always` carries a value from one step to the next and there is no input:
+    `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`, since the values of a type can be
+    written one after the other. `run` has no program for it, which would need a memory
+    without an end.
 
   A quantifier outside every temporal operator is asked at step 0, as every statement is.
   `run` refuses such a specification when it has the update stream `u` or reads

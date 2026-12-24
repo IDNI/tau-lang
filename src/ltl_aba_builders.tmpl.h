@@ -1794,6 +1794,10 @@ static size_t undecided_parts(tref fm) {
 // reads back starts for itself, so a part below one that does is not replaced. A
 // program that reads the update stream or its own text plays @p fm, not a formula
 // that implies it: an update revises what was written.
+//
+// undecided_question_work: what a question of these two is worth to the direct route
+// (fixpoint_route_verdict_within)
+inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
 template <NodeType node>
 static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 	using tau = tree<node>;
@@ -2056,7 +2060,20 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			if (!bound) return std::nullopt;
 			// Without these questions the refusal is given at once, so they
 			// get a bounded work, counted and not timed: the answer is the
-			// same on every machine.
+			// same on every machine. The direct route is asked first, which
+			// reads a quantifier over one step too.
+			auto direct = fixpoint_route_verdict_within<node>(bound,
+				undecided_question_work);
+			if (direct.has_value()
+				&& direct.value() != fixpoint_verdict::not_taken)
+			{
+				result<bool> v = result<bool>{}.with_value(direct.value()
+					== fixpoint_verdict::realizable);
+				return std::optional<result<bool>>(std::move(v));
+			}
+			// ltlsynt counts no work and can take exponential time, so it
+			// is asked the shorter question alone
+			if (moves) return std::nullopt;
 			const ltlsynt_question_scope small(ltlsynt_side_question);
 			const data_game_work_scope quick(size_t{1} << 20);
 			const undecided_parts_scope fewer(undecided_parts<node>(fm));
@@ -2064,22 +2081,27 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);
 		};
-		// The shorter questions come first, as their work is bounded.
-		for (size_t moves = 0; moves < 3 && !verdict.has_value(); ++moves) {
+		auto lost = [&](size_t moves) {
 			// a strategy found with the parts true is none of fm
 			strategy_export_scope apart;
 			auto weaker = asked(true, moves);
-			if (weaker && weaker->has_value() && !weaker->value()) {
-				verdict = std::move(*weaker);
-				report_env_counter_strategy(verdict.report(), false,
-					"the verdict rests on what the formula asks beside "
-					"a quantifier around a temporal operator");
-			}
-		}
-		for (size_t moves = 0; moves < 2 && !verdict.has_value(); ++moves)
-			if (auto stronger = asked(false, moves); stronger
-				&& stronger->has_value() && stronger->value())
-					verdict = std::move(*stronger);
+			if (!weaker || !weaker->has_value() || weaker->value())
+				return false;
+			verdict = std::move(*weaker);
+			report_env_counter_strategy(verdict.report(), false,
+				"the verdict rests on what the formula asks beside "
+				"a quantifier around a temporal operator");
+			return true;
+		};
+		auto won = [&](size_t moves) {
+			auto stronger = asked(false, moves);
+			if (!stronger || !stronger->has_value() || !stronger->value())
+				return false;
+			verdict = std::move(*stronger);
+			return true;
+		};
+		// the shorter questions first
+		(void) (lost(0) || won(0) || lost(1) || won(1) || lost(2));
 	}
 	// An attempt that met such a part and lost to the one that gives the verdict
 	// (append_rejected_candidate) is no word on the verdict: it is not printed.

@@ -853,8 +853,8 @@ number_that_serves_every_step_and_reads_past_the_end_with_a_star
 	right T
 	> realizable ex n:sbf always (i1[t+1*]:sbf | n) = 1
 
-# The program names x at step 0 and keeps to it. In the second question o1[0] = 0 says that
-# x is 0, so o1 is the input.
+# The program names x at step 0 and keeps to it. In the second question the input 0 at step 0
+# asks for o1[0] = 0, so x is 0 and o1 is the input.
 value_a_program_names_at_step_0
 	right T
 	> realizable (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && o1[0]:sbf = 1
@@ -863,7 +863,7 @@ value_a_program_names_at_step_0_played
 	right o1 0 1 0
 	input i1 0 1 0
 	> i1 : sbf := in file("i1")
-	> run 3 steps (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && o1[0]:sbf = 0
+	> run 3 steps (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && (i1[0]:sbf = 0 -> o1[0]:sbf = 0)
 
 value_the_inputs_name_at_step_0
 	right F
@@ -940,3 +940,13 @@ input_compared_with_a_later_one_beside_a_rule_of_step_0
 	input i1 1 0 1
 	> i1 : bv[1] := in file("i1")
 	> run 3 steps G (o2[t]:bv[1] != 0) && G (o1[4]:bv[1] != i1[1]:bv[1] || i1[t]:bv[1] = i1[5]:bv[1])
+
+# o2 = 0 at every step meets it, whatever the quantifier says. Beside a rule that reads
+# back step 0 is written out, and with it the quantifier.
+undecided_quantifier_beside_a_rule_that_reads_back
+	right T
+	> sat (always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))) && (G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf))
+
+undecided_quantifier_with_its_value_at_step_0_beside_a_rule
+	right T
+	> realizable (o2[0]:sbf = 0 || (all x:sbf (o1[0]:sbf = x || F (o1[t]:sbf = x)))) && (always (o3[t]:sbf = 0))

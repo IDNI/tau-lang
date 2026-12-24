@@ -3903,6 +3903,14 @@ post_normalization:
 				if (const tref played = with_undecided_parts_as<node>(
 					spec, false, moves); played)
 		{
+			// a value named at step 0 is played where the bounded question
+			// of `realizable` finds that a program can name one
+			if (moves) {
+				const auto can = fixpoint_route_verdict_within<node>(
+					played, undecided_question_work);
+				if (!can.has_value()
+					|| can.value() != fixpoint_verdict::realizable) break;
+			}
 			// Bounded as the question of `realizable` is
 			// (is_ltl_aba_realizable). The data game may do more work: it
 			// makes the program and not the verdict alone.

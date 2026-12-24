@@ -165,7 +165,7 @@ add_repl_test(undecided_part-with_an_input_no_letter_sat
 
 # ── still refused: the answer hangs on the part ─────────────────────────────
 foreach(_case IN ITEMS
-	"alone#all x:sbf (sometimes (o1[t]:sbf = x))"
+	"one_of_two#all x:sbf ((always o1[t]:sbf = x) || (sometimes o2[t]:sbf = x))"
 	"under_always#always (all x:sbf (sometimes (o1[t]:sbf = x)))"
 	"a_value_still_to_come#ex x:sbf ((sometimes ([t > 0] && i1[t]:sbf = x)) && (always (o1[t]:sbf = x || i1[t]:sbf != x)))")
 	string(REGEX REPLACE "#.*" "" _name "${_case}")
@@ -180,6 +180,10 @@ undecided_part_tests(first_move_of_the_inputs "sat;realizable" F
 	"of_the_input#(always (o3[t]:sbf = 0)) && (always (all x:sbf (sometimes i1[t]:sbf = x)))"
 	"alone#all x:sbf (sometimes i1[t]:sbf = x)"
 	"negated#!(ex x:sbf (always i1[t]:sbf != x))")
+# T: the values of a type can be counted, so a program can write them all in turn. It needs
+# a memory without an end, so there is none to run.
+undecided_part_tests(every_value_in_turn "sat;realizable" T
+	"alone#all x:sbf (sometimes o1[t]:sbf = x)")
 # T: a program names the x at step 0
 undecided_part_tests(first_move_of_the_program "sat;realizable" T
 	"beside_an_input#ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)"
@@ -267,10 +271,10 @@ file_test(complement "always (o5[t] = {all x:@T p(x)}\\x27 && o5[t] & ${_zero} =
 	runs)
 file_test(update "(always ([t = 0] -> u[t] = {all x:@T p(x)})) && (always ([t > 0] -> u[t] = 0)) && (always o1[t]:@T = 0)."
 	runs)
-# at the prompt the text is refused
+# at the prompt: with o1 = 0 at every step the program is not in the first set
 add_repl_test(undecided_part-prompt_constant
 	"p(x:sbf) := sometimes o1[t]:sbf = x. sat (always o5[t] = {all x:sbf p(x)}) && (always o5[t] & {always o1[t]:sbf = 0} != 0)"
-	"not decided yet|could not be decided" FAIL_REGEX "%[0-9]: [TF][\r\n]" TIMEOUT 60)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|${_refused}" TIMEOUT 60)
 
 # No comparison reads x across an operator here, so there is nothing to replace: the
 # run asked for the same formula again without an end. It is refused, or it runs.

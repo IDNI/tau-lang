@@ -405,6 +405,10 @@
 > realizable G(all x:sbf F(i1[t]:sbf = x))
 = F
 
+# the values can be written one after the other
+> realizable all x:sbf sometimes o1[t]:sbf = x
+= T
+
 # n = 1 serves every step
 > realizable ex n:sbf always (o1[t]:sbf | n) = 1
 = T
@@ -412,7 +416,8 @@
 > realizable ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
 = T
 
-+ run 2 steps ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
+# x is 0 where the first input is
++ run 2 steps (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && (i1[0]:sbf = 0 -> o1[0]:sbf = 0)
 < 0
 < 1
 ~ o1[0] := 0

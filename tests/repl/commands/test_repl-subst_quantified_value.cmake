@@ -128,12 +128,13 @@ add_multiline_repl_test(subst_quantified_value-control_beside_a_call
 	"%2: T[\r\n].*%3: F[\r\n]"
 	"q() := G(o2[t]:sbf = 0)" "q() && (${_kept})" "sat %1" "valid %1"
 	FAIL_REGEX "${_control_fails}")
-add_repl_test(subst_quantified_value-control_refused_alone
-	"ex x:sbf (G(o1[t]:sbf & x = 0))" "not decided yet: a quantifier"
-	FAIL_REGEX "%1:")
-add_repl_test(subst_quantified_value-control_refused_in_subst
+# no value is named here: the formula stays as it is typed
+kept_value_control(no_value_named_alone
+	"ex x:sbf (G(o1[t]:sbf & x = 0))"
+	"%1: ex b1 always o1\\[t\\]:sbf b1 = 0[\r\n]")
+kept_value_control(no_value_named_in_subst
 	"subst (ex x:sbf (G(o1[t]:sbf & x = 0))) ${_o2}"
-	"not decided yet: a quantifier" FAIL_REGEX "%1:")
+	"%1: ex b1 always o2\\[t\\]:sbf b1 = 0[\r\n]")
 kept_value_control(undecided_under_sometimes
 	"subst F(ex x:sbf (G(o1[t]:sbf & x = 0))) ${_o2}"
 	"%1: F \\(ex b1 always o2\\[t\\]:sbf b1 = 0\\)[\r\n]")
