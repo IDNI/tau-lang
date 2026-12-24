@@ -8012,12 +8012,29 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 				|| tau::get(d.second).find_top(is<node, tau::weak_mark>); });
 }
 
+// Whether a predicate call of @p fm reads the variable of a quantifier over time.
+// The definition can read it at other steps, so the value that a `G` beside the
+// call keeps in a stream (keep_quantified_values) shows only once the call is
+// written out.
+template <NodeType node>
+static bool calls_read_a_value_over_time(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		return is_quantifier_over_time<node>(n)
+			&& quantifiers_over_time_detail::occurs_below<node>(
+				tau::get(n)[0].first(), tau::get(n)[0].second(),
+				is<node, tau::wff_ref>);
+	}) != nullptr;
+}
+
 // @p fm, a REPL line or a specification, with the calls written out in each
 // formula of @p zero, the formulas that start at step 0, whose calls the
-// start has to move and finds no text for (calls_need_the_command). The text is the one the
-// time check reads (expand_calls_for_check): each call replaced by its body
-// by the definitions in force when the command runs, so the formula starts
-// as the same formula typed without calls does. A command that takes a call
+// start has to move and finds no text for (calls_need_the_command), and in each
+// formula a decision or a run takes whose calls read a value over time
+// (calls_read_a_value_over_time). The text is the one the time check reads
+// (expand_calls_for_check): each call replaced by its body by the definitions
+// in force when the command runs, so the formula starts as the same formula
+// typed without calls does. A command that takes a call
 // alone (`sat p()`), in @p calls as a formula, takes that formula. A
 // formula stays as written when a call would be left in it, when two copies
 // of it in one command read differently, and in a line whose definition
@@ -8030,6 +8047,11 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	std::set<tref> moved;
 	for (tref w : zero)
 		if (calls_need_the_command<node>(w, stated)) moved.insert(w);
+	const auto top = is<node>({ tau::wff, tau::rec_relation });
+	for (tref s : input_specifications<node>(fm))
+		for (tref w : tau::get(s).select_top(top))
+			if (tau::get(w).is(tau::wff)
+				&& calls_read_a_value_over_time<node>(w)) moved.insert(w);
 	// the calls taken alone, each with the formula it stands for
 	subtree_map<node, tref> alone;
 	for (tref w : calls)
@@ -8057,7 +8079,6 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	const trefs texts = line ? tau::get(written).get_children()
 		: trefs{ written };
 	// the parts a text replaces, in the same order in both
-	const auto top = is<node>({ tau::wff, tau::rec_relation });
 	trefs out = commands;
 	bool changed = false;
 	for (size_t i = 0; i < formulas.size() && i < texts.size(); ++i) {
