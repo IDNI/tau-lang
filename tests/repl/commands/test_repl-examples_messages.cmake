@@ -31,7 +31,7 @@ add_multiline_repl_test(examples_messages-stream_name_with_an_underscore
 # The message says how to declare it.
 add_repl_test(examples_messages-undeclared_type
 	"sat ex x:Byte x = 0"
-	"no type declaration names it[^\\n]*type Byte ="
+	"no type declaration names it[^\n]*type Byte ="
 	FAIL_REGEX "Assertion|Aborted")
 
 # One message with both types.
