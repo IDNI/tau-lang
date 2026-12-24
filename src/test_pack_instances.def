@@ -7,8 +7,8 @@
 // by extern_template_test_pack.h and src/instantiate_test_pack_<shard>.cpp;
 // a layered build skips the _LIB lines there (libTAU owns them).
 // The signatures come from demangled LP64 Linux symbols, where long is
-// int64_t and unsigned long is size_t; elsewhere a test TU instantiates
-// its own templates, as without this list.
+// int64_t and unsigned long is size_t; elsewhere src/test_pack_entries.def
+// takes the place of this list.
 
 #if defined(__linux__) && defined(__LP64__)
 

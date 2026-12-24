@@ -1788,6 +1788,15 @@ private:
 	/// initial condition read as unsat, GitHub #100).
 	static tref unsqueeze_always(tref cnf_expression);
 
+	/// @brief The formula the step pipeline plays for a clause: each path
+	/// quantifier above always and sometimes statements is looked through
+	/// and the always statements are joined in one. So `E G p` is played as
+	/// `G p` on every path.
+	/// @param clause The clause.
+	/// @return The clause without those quantifiers. A program of it is one
+	/// of @p clause; that it has none decides nothing about an `E`.
+	static tref played_on_every_path(tref clause);
+
 	/// @brief Combine a spec partition into the single formula it denotes.
 	static tref spec_partition_fm(
 		const std::vector<std::pair<htrefs, htref>>& parts);

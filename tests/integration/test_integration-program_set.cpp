@@ -792,6 +792,19 @@ TEST_SUITE("semantic operators") {
 			+ ") &&& " + C + " &&& " + Z)) == F );
 	}
 
+	// every program meets T and none meets F, so -T is the empty set and
+	// -F the set of every program
+	PS_CASE("the complements of T and F") {
+		CHECK( api_verdict(api<node_t>::realizable("-T")) == F );
+		CHECK( api_verdict(api<node_t>::sat("-T")) == F );
+		CHECK( api_verdict(api<node_t>::unsat("-T")) == T );
+		CHECK( api_verdict(api<node_t>::valid("-T")) == F );
+		CHECK( api_verdict(api<node_t>::realizable("-F")) == T );
+		CHECK( api_verdict(api<node_t>::sat("-F")) == T );
+		CHECK( api_verdict(api<node_t>::unsat("-F")) == F );
+		CHECK( api_verdict(api<node_t>::valid("-F")) == T );
+	}
+
 	// syntactic binds more strongly than semantic: a &&& b && c is
 	// a &&& (b && c), and -a && b is -(a && b)
 	PS_CASE("the syntactic operators bind more strongly") {

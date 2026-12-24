@@ -7030,6 +7030,9 @@ result<tref> interpreter<node>::get_executable_spec(
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
+	// Only a clause of an update can hold an E: a specification with one is
+	// played by the data game, so the first build below never meets it.
+	const tref played = played_on_every_path(clause);
 	tref executable = nullptr;
 	// The run side of far fixed steps (build_far_run), for a first build
 	// of a part with no uninterpreted constant, no tau-typed stream or
@@ -7119,7 +7122,7 @@ result<tref> interpreter<node>::get_executable_spec(
 		// and no error), which refutes nothing: a refutation is the
 		// value F (below).
 		TAU_TRY_OR(executable,
-			transform_to_execution<node>(clause, start_time, true,
+			transform_to_execution<node>(played, start_time, true,
 				aw_warm_up),
 			code::internal_error, "Specification part could not be "
 			"transformed to an executable form");
@@ -7150,7 +7153,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// ask what that frame holds: the fixed positions, among them the steps
 	// at which the constraints change (unrolled, with the initial values of
 	// their flags), and the witness of a sometimes statement.
-	const tref body = clock_read_body<node>(clause, aw_warm_up);
+	const tref body = clock_read_body<node>(played, aw_warm_up);
 	tref first_frame = nullptr;
 	if (body) {
 		TAU_TRY(const int_t first, checked_time_point(
@@ -7296,6 +7299,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		const htref& alt = alts[idx];
 		const bool middle = idx != 0 && idx + 1 != alts.size();
 		tref clause_t = alt->get();
+		const tref played = played_on_every_path(clause_t);
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
 		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
@@ -7307,12 +7311,12 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			// alternative took the transform: the update does not fail
 			// on it. With no continuation after it, it fails below.
 			if (middle && !report_refutes(ctn_r.report())) {
-				if (tref aw = body_playable(alt->get()); aw) {
+				if (tref aw = body_playable(played); aw) {
 					LOG_DEBUG << "Middle alternative undecided by the "
 						"transform, its always body is its step formula: "
 						<< LOG_FM(alt->get());
 					entries.push_back({ alt, rewriter::replace<node>(
-						alt->get(), aw, tau::trim2(aw)), true,
+						played, aw, tau::trim2(aw)), true,
 						std::move(ctn_r).report() });
 					continue;
 				}
@@ -7341,11 +7345,11 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			// sometimes clause needs the eventuality machinery of the
 			// transform and uninterpreted constants need its model
 			// baking.
-			if (tref aw = body_playable(alt->get()); aw) {
+			if (tref aw = body_playable(played); aw) {
 				LOG_DEBUG << "Alternative kept as a preference, its always "
 					"body is its step formula: " << LOG_FM(alt->get());
 				entries.push_back({ alt, rewriter::replace<node>(
-					alt->get(), aw, tau::trim2(aw)), true, {} });
+					played, aw, tau::trim2(aw)), true, {} });
 				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -7367,13 +7371,13 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		// reads flags is played by its always body, guarded below, as
 		// before every alternative took the transform; it adds no flag.
 		if (middle && reads_flags(ctn_v))
-			if (tref aw = body_playable(alt->get()); aw) {
+			if (tref aw = body_playable(played); aw) {
 				LOG_DEBUG << "Middle alternative with flag streams, its "
 					"always body is its step formula: "
 					<< LOG_FM(alt->get());
 				r.merge(std::move(ctn_r));
 				entries.push_back({ alt, rewriter::replace<node>(
-					alt->get(), aw, tau::trim2(aw)), true, {} });
+					played, aw, tau::trim2(aw)), true, {} });
 				continue;
 			}
 		r.merge(std::move(ctn_r));
@@ -8302,6 +8306,32 @@ static bool nests_always_or_sometimes(tref fm) {
 	return false;
 }
 
+// Whether an E or A of @p fm is over anything but a conjunction of always
+// and sometimes statements (`E (o1[t] = 1)`, `E (G p || F q)`), or is below
+// an operator other than `&&`, `||` and another path quantifier
+// (`G (E p)`). The clause loop of plan_update and the revision look through
+// a quantifier to the statements of its body (pwr_statements), and would
+// leave out the rest.
+template <NodeType node>
+static bool quantifies_paths_of_no_statements(tref fm) {
+	using tau = tree<node>;
+	if (!has_ctl_star_operators<node>(fm)) return false;
+	std::function<bool(tref, bool)> only_statements =
+		[&](tref n, bool quantified) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_and)
+			|| (!quantified && t.child_is(tau::wff_or)))
+			return only_statements(t[0].first(), quantified)
+				&& only_statements(t[0].second(), quantified);
+		if (t.child_is(tau::wff_E) || t.child_is(tau::wff_A))
+			return only_statements(t[0].first(), true);
+		return !has_ctl_star_operators<node>(n) && (!quantified
+			|| t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes));
+	};
+	return !only_statements(fm, false);
+}
+
 /** @internal @copydoc interpreter::plan_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -8494,15 +8524,17 @@ result<typename interpreter<node>::update_plan>
 	// continuation, so only the data game plays it. Neither has an update
 	// with a temporal operator below a negation (one the normalizer left
 	// as written): the loop reads the always and the sometimes statements
-	// of a clause, and such an operator is none.
+	// of a clause, also those below an E, and such an operator is none. An
+	// E over anything but such statements it cannot read either.
 	if (tau::get(shifted_update).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.has_child() && sat_needs_ltl_pipeline(t[0].value.nt);
 	}) || !temporal_layer_is_positive<node>(shifted_update)
-		|| nests_always_or_sometimes<node>(shifted_update)) {
-		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
-			"operator below a negation: ask the data game of the "
-			"revised spec";
+		|| nests_always_or_sometimes<node>(shifted_update)
+		|| quantifies_paths_of_no_statements<node>(shifted_update)) {
+		LOG_DEBUG << "The update has a U, R, W, S or T, a temporal "
+			"operator below a negation, or an E over no always or "
+			"sometimes statement: ask the data game of the revised spec";
 		// keep what r holds already: the early-time warning, the CTL*
 		// reduction and the reports of prepare_update_at_time_point
 		auto by_game = plan_data_game_update(update_as_given);
@@ -8881,13 +8913,15 @@ result<typename interpreter<node>::update_plan>
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
-	// plays (the system picks one by the inputs) may still be played by
-	// the data game of the revised specification.
+	// plays (the system picks one by the inputs), or with an E whose body
+	// no program plays on every path, may still be played by the data game
+	// of the revised specification.
 	size_t update_paths = 0;
 	for ([[maybe_unused]] tref c : expression_paths<node>(shifted_update))
 		if (++update_paths > 1) break;
 	if (update_paths > 1
-		|| realizability_has_game_operators<node>(shifted_update))
+		|| realizability_has_game_operators<node>(shifted_update)
+		|| has_ctl_star_operators<node>(shifted_update))
 	{
 		LOG_DEBUG << "No update clause accepted: ask the data game of the "
 			"revised spec";
@@ -10596,12 +10630,12 @@ result<typename interpreter<node>::update_plan>
 			while (end < name.size() && std::isdigit(
 				(unsigned char)name[end])) ++end;
 			if (end == 2) return;
-			// An update may name any w_<digits> stream (only the spec's
-			// streams are checked as reserved), so the digit run is no
-			// number std::stoi may be trusted with: it throws past int
-			// and +1 overflows at INT_MAX. The witnesses count up from a
-			// small number, so a name past this bound can never collide
-			// with one and is skipped.
+			// An update given as a formula may name any w_<digits>
+			// stream (only the text of one is checked), so the digit
+			// run is no number std::stoi may be trusted with: it throws
+			// past int and +1 overflows at INT_MAX. The witnesses count
+			// up from a small number, so a name past this bound can
+			// never collide with one and is skipped.
 			constexpr int witness_bound = 1'000'000;
 			int n = 0;
 			for (size_t i = 2; i < end && n <= witness_bound; ++i)
@@ -11681,9 +11715,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	// A temporal operator below a negation (a formula the normalizer left
 	// as written) lies outside that decomposition too: it is no always or
 	// sometimes statement of its clause, and the clause loop would read it
-	// as one. The full temporal algorithm keeps the update whole.
+	// as one. So does an E or A over anything but a conjunction of such
+	// statements, which the clause loop would leave out. The full temporal
+	// algorithm keeps the update whole.
 	auto has_nested_temporal = [](tref f) {
-		if (!temporal_layer_is_positive<node>(f)) return true;
+		if (!temporal_layer_is_positive<node>(f)
+			|| quantifies_paths_of_no_statements<node>(f)) return true;
 		return tree<node>::get(f).find_top([](tref m) {
 			const auto& t = tree<node>::get(m);
 			if (!t.is(tree<node>::wff) || !t.has_child())
@@ -13349,6 +13386,22 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 	return drop_repeated_conjuncts<node>(tau::build_wff_and(
 		tau::build_wff_always(aw_body ? aw_body : tau::_T()),
 		tau::build_wff_and(clauses)));
+}
+
+/** @internal @copydoc interpreter::played_on_every_path @endinternal */
+template <NodeType node>
+tref interpreter<node>::played_on_every_path(tref clause) {
+	if (!has_ctl_star_operators<node>(clause)) return clause;
+	std::function<tref(tref)> statements = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_and))
+			return tau::build_wff_and(statements(t[0].first()),
+				statements(t[0].second()));
+		if (t.child_is(tau::wff_E) || t.child_is(tau::wff_A))
+			return statements(t[0].first());
+		return n;
+	};
+	return unsqueeze_always(statements(clause));
 }
 
 /** @internal @copydoc unpack_tau_constant @endinternal */

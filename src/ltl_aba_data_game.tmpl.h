@@ -2878,7 +2878,8 @@ struct data_game_strategy {
 	// Starts the play from `prior` instead of values of its own:
 	// prior[s][k-1] is the value of stream s k steps before the first step
 	// played. False means the initial vertex is lost. Missing values and
-	// undecided positions are errors.
+	// undecided positions are errors. A value further back than the game
+	// reads its stream (deepest_read) decides nothing and is not compared.
 	result<bool> start_from(const std::vector<std::vector<tref>>& prior) {
 		result<bool> r;
 		window win(streams.size(), std::vector<tref>(depth + 1, nullptr));
@@ -2891,12 +2892,16 @@ struct data_game_strategy {
 						"step is missing", {{label::name, streams[s].name}});
 				win[s][k] = prior[s][k - 1];
 			}
-		TAU_TRY(auto won, won_from(win));
+		window read = win;
+		for (size_t s = 0; s < streams.size(); ++s)
+			for (size_t k = deepest_read(s) + 1; k <= depth; ++k)
+				read[s][k] = nullptr;
+		TAU_TRY(auto won, won_from(read));
 		if (!won) return r.with_error(code::solver_error,
 			"the data game cannot decide whether it wins from the supplied "
 			"values before its first step");
 		if (!*won) return r.with_value(false);
-		TAU_TRY(bool view_ok, restart_view(win));
+		TAU_TRY(bool view_ok, restart_view(read));
 		(void)view_ok;
 		before.assign(streams.size(), {});
 		for (size_t s = 0; s < streams.size(); ++s)
@@ -2969,6 +2974,7 @@ struct data_game_strategy {
 			for (size_t k = 0; k <= depth; ++k) {
 				const int_t time = t - (int_t)k;
 				if (k == 0 && !streams[s].input) continue;
+				if (k > deepest_read(s)) continue;
 				if (d && (k ? k > d->back[s] : !d->now[s])) continue;
 				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
 					: get(streams[s].name, streams[s].tid,
@@ -3032,7 +3038,7 @@ struct data_game_strategy {
 
 protected:
 	// w[s][k]: the value of stream s at step t-k, nullptr for an output of
-	// step t before it is chosen
+	// step t before it is chosen, and for a value the game does not read
 	using window = std::vector<std::vector<tref>>;
 	size_t at = 0;
 	bool ready = false;
@@ -3186,6 +3192,10 @@ protected:
 	// fills `before`
 	virtual result<bool> choose_before(const solver_fn& solve) = 0;
 
+	// No label, move or initial region reads stream `s` further back than
+	// this many steps.
+	virtual size_t deepest_read(size_t s) const { (void)s; return depth; }
+
 	// The slots of the window `step` reads without a view: now[s], whether
 	// it reads stream s at the step played, back[s], the deepest step back
 	// it ever reads s at.
@@ -3266,6 +3276,10 @@ struct code_strategy : data_game_strategy<node> {
 
 protected:
 	using base::before;
+
+	size_t deepest_read(size_t s) const override {
+		return w.streams[s].reach;
+	}
 
 	result<std::optional<bool>> won_from(const window& win) override {
 		result<std::optional<bool>> r;

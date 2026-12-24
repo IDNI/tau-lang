@@ -549,14 +549,14 @@ add_repl_test(sat_cmd-fex_bv_arith_stream_at_t
 add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
-# A fixpoint implication normalization leaves undecided stops the temporal
-# search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a qlt constant and an sbf constant at every step under a
-# path quantifier, whose condition no decision computes (the path E picks is
-# not held to one value of the sbf constant).
-add_repl_test(sat_cmd-undecided_implication_stops_the_search
+# A step of the temporal search that normalization leaves undecided stops
+# the search at once, and there is no verdict. The step asks whether a tau
+# block is 0 that reads a qlt constant and an sbf constant at every step
+# under a path quantifier, whose condition no decision computes (the path E
+# picks is not held to one value of the sbf constant); the refusal says so.
+add_repl_test(sat_cmd-undecided_step_stops_the_search
 	"fragment ctl_star. sat G ((o1[t]:tau != 0 && o1[t]:tau <= { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau))"
-	"the search stopped once a fixpoint implication went undecided"
+	"a path quantifier reads it.*the temporal normalization stopped before reaching a result"
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt sbf)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
@@ -985,22 +985,24 @@ add_repl_test(sat_cmd-block_condition_bv_values_nonempty_at_another
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 # The same read through a path quantifier, which the probe of the stand-in
-# input cannot keep rigid: `E G (i1 > c)` has a path for c = 0, 1, 2 and
-# none for c = 3.
+# input cannot keep rigid: `E F (i1 > c)` has a path for c = 0, 1, 2 and
+# none for c = 3. (`E G (i1 > c)` is empty for every c: a path starts with
+# the input the environment gave.)
 add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_empty
-	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"fragment ctl_star. sat { E(F(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_nonempty
-	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"fragment ctl_star. sat { E(F(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 # control: a constant of an infinite type (sbf) is not read value by value,
 # so a path quantifier beside it still gives no condition: F (the block is
-# empty at c = 1) or the refusal, never T.
+# empty at c = 1) or the refusal, which names the path quantifier, never T.
 add_repl_test(sat_cmd-block_condition_sbf_path_quantifier_not_enumerated
 	"fragment ctl_star. sat { E(G(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt sbf)
+	"%1: F[\r\n]|a path quantifier reads it"
+	FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt sbf)
 # A rigid operand of a temporal operator is the same at every step: T U P
 # is P, so lifting the block's condition leaves no game to decide it.
 add_repl_test(sat_cmd-block_condition_qlt_until_lifted

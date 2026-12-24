@@ -4287,8 +4287,8 @@ a constant of another type with infinitely many values is read at one value
 of each of its order types, and at each the other constant gets its
 condition as above. Where none of these
 gives an exact condition, the block is not supported yet: a decision that
-needs its condition answers `UNKNOWN`, its message naming the step that
-gave none. A run whose specification keeps
+needs its condition gives no verdict, and its message names the block and
+the step that gave none. A run whose specification keeps
 such a block, or a block that reads a constant beside an output
 (`o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0`), plays the
 game of the specification: the game reads the condition the block places
@@ -4298,7 +4298,7 @@ too, and plays the specification with them (here `<:c>:sbf := 0`). An update who
 a constant the update brings is declined. Neither is a condition given
 where the part with streams reads a constant of a type with infinitely
 many values under a path quantifier `A`/`E`, or a `qlt` constant whose
-order types are not listed: there the answer is `UNKNOWN` too. Any other
+order types are not listed: there a decision gives no verdict either. Any other
 constant of a type with infinitely many values is held as one value fixed
 at step 0 on every path. A complement or union of sets over inputs that reads it
 is decided as above, when it is nonempty for every value or by the
@@ -5604,10 +5604,12 @@ with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) &
 on `i1` has no program, and `o1 = 1`.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
-universal context is `χ`) before the update is played. An `E` in `update` is played as
-written by a safety run. A run whose strategy comes from the data game plays the LTL
-reduction of each revised candidate. The candidate's witness outputs are numbered past the
-run's own, and like those they are never printed.
+universal context is `χ`) before the update is played. A safety run plays an `E χ` in
+`update` as `χ` on every path, which meets it. Where no program does, or where `χ` is no
+conjunction of `always` and `sometimes` statements, the run asks the data game. A run whose
+strategy comes from the data game plays the LTL reduction of each revised candidate. The
+candidate's witness outputs are numbered past the run's own, and like those they are never
+printed.
 
 ## **Reserved symbols**
 

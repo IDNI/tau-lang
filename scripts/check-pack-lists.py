@@ -20,6 +20,9 @@ Checks (file:line reported):
     - entry of the test list names a class or function that one algebra's
       plugin alone declares, outside the guard on that algebra (a pack
       without it does not compile)
+ C. src/test_pack_entries.def (hand-written, for all but 64-bit Linux): the
+    shards, duplicate signatures, missing templates and parameter counts as
+    in B, and both headers that expand the generated list include this one
 """
 import re, sys, os, glob, collections
 
@@ -313,6 +316,21 @@ def check_lists(root):
                     err("src/test_pack_instances.def", ln, "'%s' is declared by the plugin %s alone, but the row is outside TAU_PACK_HAS_BA_%s: %s" % (w, p, p.upper(), sig[:70]))
             check_entry(idx, "src/test_pack_instances.def", ln, sig)
 
+def check_entries(root):
+    f = "src/test_pack_entries.def"
+    if not os.path.exists(os.path.join(root, f)): err(f, 0, "missing"); return
+    idx = Index(root); seen = {}
+    for ln, _, a in def_rows(os.path.join(root, f), r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
+        sig = ",".join(a[1:]); n = norm(sig)
+        if not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % a[0])):
+            err(f, ln, "shard %s has no src/instantiate_test_pack_%s.cpp" % (a[0], a[0]))
+        if n in seen: err(f, ln, "duplicate of line %d: %s" % (seen[n], sig[:70]))
+        seen[n] = ln
+        check_entry(idx, f, ln, sig)
+    for h in ("src/extern_template_test_pack.h", "src/instantiate_test_pack.h"):
+        if '#include "test_pack_entries.def"' not in read(os.path.join(root, h)):
+            err(h, 0, "does not include test_pack_entries.def (declared without a definition, or the reverse)")
+
 def check_entry(idx, f, ln, sig):
     kind, name, n = sig_parts(sig)
     if kind == "class": qual = n; n = None
@@ -347,7 +365,7 @@ def main():
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     if len(a) != 1: print(__doc__); return 2
     root = a[0]
-    check_mirror(root); check_lists(root)
+    check_mirror(root); check_lists(root); check_entries(root)
     for f, l, m in errors: print("ERROR %s:%s: %s" % (f, l, m))
     for f, l, m in warns: print("WARN  %s:%s: %s" % (f, l, m))
     print("check_pack: %d error(s), %d warning(s)" % (len(errors), len(warns)))

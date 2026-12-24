@@ -111,3 +111,10 @@ _check_answer(UNREALIZABLE --ins=i --outs=o --semantics=Moore
 	--obligation-synthesis=no --global-equivalence=no -f "G(o <-> i)")
 _check_answer(REALIZABLE --ins=i,j --outs=o --semantics=Moore
 	--obligation-synthesis=no -f "G(o -> (i & j))")
+
+# Spot recurses over the nesting of a formula. This one needs between 2 and
+# 4 MiB of stack, more than the linker of a Windows tool reserves by default.
+string(REPEAT "X(" 2000 _open)
+string(REPEAT ")" 2000 _close)
+_check_answer(UNREALIZABLE --ins=i --outs=o
+	-f "${_open}G o${_close} & G(o -> X o) & !o & G F (i <-> o)")
