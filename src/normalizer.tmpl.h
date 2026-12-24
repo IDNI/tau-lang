@@ -5047,6 +5047,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// comparisons say: only when none is, an undecided one is the error.
 	auto class_of = [&](size_t q, tref v) -> result<size_t> {
 		result<size_t> cr;
+		// `always always p` is `always p`: without this each round of
+		// `r[n]() := always r[n-1]()` would be another text
+		if (kinds[q] == tau::wff) v = unnest_nested_always<node>(v);
 		if (auto it = known[q].find(v); it != known[q].end())
 			return cr.with_value(it->second);
 		// the calls of the values no rule resolves are read as values
