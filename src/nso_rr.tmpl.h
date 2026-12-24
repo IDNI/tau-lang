@@ -72,14 +72,12 @@ trefs ref_arg_terms(tref ref) {
 
 // The rules @p rs with the rules of each head signature ordered most specific
 // first, each signature's rules kept in the places they had among the other
-// rules. A head comes first when it has fewer relative indices (`f[0]` before
-// `f[n]`: an initial condition before its recurrence), then when its
-// arguments hold more of a pattern: more nodes other than parameters, plus
-// one for each repeated use of a parameter (`p(0)` before `p(x)`, `h(x, x)`
-// before `h(x, y)`). So a head comes before every head it is an instance of:
-// an instance binds a relative index to a number, which lowers the first
-// count, or a parameter of the arguments to a term or to another parameter,
-// which raises the second. Ties keep the order of the definitions.
+// rules. A head comes first when it has fewer index variables (`f[0]` before
+// `f[n]`, `f[n,n]` before `f[n,m]`), then when its arguments hold more of a
+// pattern: more nodes other than parameters, plus one for each repeated use of
+// a parameter (`p(0)` before `p(x)`, `h(x, x)` before `h(x, y)`). So a head
+// comes before every head it is an instance of. Ties keep the order of the
+// definitions.
 // expansion_rules gives each call to the first of the rules that takes it, so
 // of two heads that fit a call the more specific one applies, whatever the
 // order in which they were defined.
@@ -95,15 +93,17 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	if (auto it = cache.find(rs); it != cache.end()) return it->second;
 #endif // TAU_CACHE
-	// (relative indices, pattern size of the arguments)
+	// (index variables, pattern size of the arguments)
 	std::vector<std::pair<size_t, size_t>> key(rs.size());
 	std::map<rr_sig, std::vector<size_t>> places;
 	for (size_t i = 0; i < rs.size(); ++i) {
 		tref h = unwrap_to_ref<node>(rs[i].first->get());
 		if (!h) continue;
 		places[get_rr_sig<node>(h)].push_back(i);
+		std::set<uint64_t> indexes;
 		for (const auto& o : (tt(h) | tau::offsets || tau::offset)())
-			if (o[0].get_type() == tau::capture) ++key[i].first;
+			if (o[0].is(tau::capture)) indexes.insert(o[0].data());
+		key[i].first = indexes.size();
 		std::map<size_t, size_t> uses;
 		std::function<void(tref)> count = [&](tref m) {
 			const auto& t = tau::get(m);

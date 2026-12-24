@@ -5029,9 +5029,9 @@ on equal ones, and `valid all y q(y)` is `T`.
 
 When the heads of two rules take a call, the more specific head applies,
 whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
-before `h(x, y)`. In general the head with fewer relative indices applies,
-then the head that repeats more parameters, and on a tie the one defined
-first. Neither the order of the definitions nor the order in which the calls of
+before `h(x, y)`. In general the head with fewer index variables applies
+(`f[n,n](x)` before `f[n,m](x)`), then the head that repeats more parameters,
+and on a tie the one defined first. Neither the order of the definitions nor the order in which the calls of
 a formula are written out has another say in it.
 
 A call that no definition applies to, such as a call of a name with no

@@ -1322,7 +1322,6 @@ fixed_point_of_a_rule_that_calls_its_own_index_until_its_argument_ends
 
 # f[n,n] is one case of f[n,m].
 index_written_twice_before_two_indexes
-	open
 	right T
 	> f[n,m](x:sbf) := F. f[n,n](x:sbf) := T
 	> normalize f[2,2](0)
