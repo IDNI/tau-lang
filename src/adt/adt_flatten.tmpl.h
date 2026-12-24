@@ -277,14 +277,20 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			? (tt(typed_node) | tau::type | tt::data) : 0;
 			of_member && reg.defines(of_member)
 			&& !reg.is_alias(of_member))
-				return rep.with_error(code::type_error,
-					"a member of a variable that has no tuple type here "
-					"is given a tuple type: the type after a member is "
-					"that of the member, and the type of the tuple is "
-					"written beside the variable, as in `x:K = x`",
-					{{label::value,
-						adt_flatten_describe_var<node>(var_node)},
-					 {label::type_name, dict(of_member)}});
+		{
+			std::string named = adt_flatten_describe_var<node>(var_node);
+			// a constant as it is written, `<:c>.a`
+			if (tau::get(head).is(tau::uconst_name))
+				named = "<" + named.insert(
+					adt_flatten_head_str<node>(head).size(), ">");
+			return rep.with_error(code::type_error,
+				"a member of a variable that has no tuple type here "
+				"is given a tuple type: the type after a member is "
+				"that of the member, and the type of the tuple is "
+				"written beside the variable, as in `x:K = x`",
+				{{label::value, named},
+				 {label::type_name, dict(of_member)}});
+		}
 		r.kind = adt_resolution<node>::k_not_adt;
 		return rep.with_value(std::move(r));
 	}
