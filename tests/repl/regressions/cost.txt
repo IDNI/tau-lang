@@ -695,3 +695,50 @@ quantified_product_above_its_own_value
 	slow
 	right T
 	> normalize all x:bv[8] all y:bv[8] all z:bv[8] ex o:bv[8] (o:bv[8] * x:bv[8] >= x:bv[8] && o:bv[8] * y:bv[8] >= y:bv[8] && o:bv[8] * z:bv[8] >= z:bv[8])
+
+# At i0 = 0 and i1 = 1 no factor o1 gives a product of at least i1. The
+# environment sets every guard, so the guards change nothing.
+product_above_the_next_input_twice
+	right F
+	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_three_times
+	slow
+	right F
+	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_four_times
+	slow
+	right F
+	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i3[t]:bv[8]) && (i53[t]:sbf != 0 -> o1[t]:bv[8] * i3[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_three_times_sat
+	slow
+	right F
+	> sat always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_guards_written_with_or
+	slow
+	right F
+	> realizable always ((i50[t]:sbf = 0 || o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf = 0 || o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:sbf = 0 || o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_guards_written_as_choice
+	slow
+	right F
+	> realizable always ((i50[t]:sbf != 0 ? o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8] : T) && (i51[t]:sbf != 0 ? o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8] : T) && (i52[t]:sbf != 0 ? o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8] : T))
+
+product_above_the_next_input_without_guards
+	slow
+	right F
+	> realizable always ((o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8]))
+
+product_above_the_next_input_guards_of_four_bits
+	slow
+	right F
+	> realizable always ((i50[t]:bv[4] != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:bv[4] != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:bv[4] != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i0[t]:bv[8]))
+
+# o1 = 1 always does.
+product_above_its_own_input_three_times
+	slow
+	right T
+	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8]))

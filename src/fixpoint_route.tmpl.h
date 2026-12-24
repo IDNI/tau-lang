@@ -1757,6 +1757,132 @@ std::optional<bool> asked_without_time(tref fm, R& r) {
 	return met;
 }
 
+// The truth of the closed formula @p q by the algebra that decides it whole;
+// nullopt where it speaks of several (one_closed_group) or stays undecided. Why it
+// does, the regions of the game meet too, and report.
+template <NodeType node>
+std::optional<bool> closed_truth(tref q) {
+	using tau = tree<node>;
+	const auto& t = tau::get(q);
+	if (t.equals_T()) return true;
+	if (t.equals_F()) return false;
+	const tref v = t.find_top(is<node, tau::variable>);
+	if (!v || !one_closed_group<node>(q)
+		|| !pack_type_decides_closed<node>(find_ba_type<node>(v)))
+			return std::nullopt;
+	return pack_decide_closed<node>(find_ba_type<node>(v), q)
+		.value_or(std::nullopt);
+}
+
+// What the system has to meet at every step of @p fm, in the reads of the current
+// step, where every step is played for itself; nullptr for any other formula. The
+// `always` statements of such a one read no other step, constant or time.
+template <NodeType node>
+tref each_step_alone(tref fm) {
+	using tau = tree<node>;
+	if (has_past_operators<node>(fm) || has_weak_read<node>(fm)
+		|| tau::get(fm).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::ref) || x.is(tau::capture)
+				|| x.is(tau::constraint) || is_uconst<node>(n)
+				|| ((x.is_ba_constant() || x.is(tau::variable))
+					&& is_spec_type<node>(x.get_ba_type())); }))
+		return nullptr;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		const std::string name = get_var_name<node>(v);
+		if (io_var_direction<node>(tau::trim(v)) == 0
+			|| is_io_initial<node>(v) || forward_offset<node>(v) > 0
+			|| get_io_var_shift<node>(v) != 0
+			|| is_ltl_guard_stream(name) || is_program_set_stream(name))
+				return nullptr;
+	}
+	trefs todo{ fm }, rules;
+	while (!todo.empty()) {
+		const auto& t = tau::get(todo.back());
+		todo.pop_back();
+		if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_and))
+			for (tref c : t[0].get_children()) todo.push_back(c);
+		// one read is one tree, as a binder takes it
+		else if (t.child_is(tau::wff_always)
+			&& !has_temporal_operator<node>(t[0].first()))
+				rules.push_back(shift_io_vars<node>(t[0].first(), 0));
+		else return nullptr;
+	}
+	return tau::build_wff_and(rules);
+}
+
+// The most comparisons the question below is split over: it is asked once for
+// each of their truths.
+inline constexpr size_t most_comparisons_split = 8;
+
+// Who wins @p fm, true for the system, where every step is played for itself
+// (each_step_alone); nullopt where it is not, or where the question stays
+// undecided in the time of the question without time.
+//
+// The system has to meet A at each step after it has seen the inputs there, and
+// what it answers changes nothing later. So `always A` is won exactly when `all i
+// ex o A` holds, i the inputs of A and o its outputs. A comparison of inputs
+// alone, whose values another algebra than that of the outputs holds, has its
+// truth before an output is chosen, and the algebra of the outputs reads nothing
+// of it but that. So the question is asked for each truth of these comparisons
+// that some inputs give, and holds when all of those hold.
+template <NodeType node, typename R>
+std::optional<bool> decided_by_one_step(tref fm, R& r) {
+	using tau = tree<node>;
+	const tref step = each_step_alone<node>(fm);
+	if (!step) return std::nullopt;
+	std::optional<closed_group> own;
+	for (tref v : tau::get(step).get_free_vars()) {
+		if (!tau::get(v).child_is(tau::io_var)) return std::nullopt;
+		if (!own && !is_input_stream<node>(v))
+			own = closed_group_of<node>(find_ba_type<node>(v));
+	}
+	if (!own) return std::nullopt;
+	subtree_set<node> beside;
+	for (tref c : tau::get(step).select_top(is_aba_comparison<node>)) {
+		const trefs vars = tau::get(c).select_top(is<node, tau::variable>);
+		if (!vars.empty() && std::ranges::all_of(vars, [&](tref v) {
+			return tau::get(v).child_is(tau::io_var)
+				&& is_input_stream<node>(v)
+				&& closed_group_of<node>(find_ba_type<node>(v)) != own;
+		})) beside.insert(tau::trim_right_sibling(c));
+	}
+	if (beside.size() > most_comparisons_split) return std::nullopt;
+	time_budget_handled budget(time_for_closed_question);
+	if (budget.outer_deadline) shared_deadline()
+		= std::min(*budget.outer_deadline, *shared_deadline());
+	std::optional<bool> won = true;
+	for (size_t truths = 0; truths < size_t{ 1 } << beside.size(); ++truths) {
+		subtree_map<node, tref> values;
+		trefs given;
+		for (tref c : beside) {
+			const bool holds = (truths >> given.size() & 1) != 0;
+			values[c] = holds ? tau::_T() : tau::_F();
+			given.push_back(holds ? c : tau::build_wff_neg(c));
+		}
+		if (!given.empty()) {
+			const auto met = decided_satisfiability<node>(
+				tau::build_wff_and(given), r);
+			if (!met) return std::nullopt;
+			if (!*met) continue;
+		}
+		tref question = values.empty() ? step
+			: rewriter::replace<node>(step, values);
+		trefs ins, outs;
+		for (tref v : tau::get(question).get_free_vars())
+			(is_input_stream<node>(v) ? ins : outs).push_back(v);
+		if (!outs.empty()) question = tau::build_wff_ex_many(outs, question);
+		if (!ins.empty()) question = tau::build_wff_all_many(ins, question);
+		LOG_DEBUG << "Fixpoint route: each step is played for itself, the "
+			"question of one step: " << LOG_FM(question);
+		const auto holds = closed_truth<node>(question);
+		if (budget.ran_out()) return std::nullopt;
+		if (holds == std::optional<bool>(false)) return false;
+		if (!holds) won = std::nullopt;
+	}
+	return won;
+}
+
 // The report of a game of @p fm that failed, as a rejected candidate: the
 // pipeline answers, and says itself what it finds missing.
 template <NodeType node, typename T>
@@ -1806,6 +1932,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	// meet in a comparison are games of their own, and the
 	// window of each is that much smaller. A program would have to play them
 	// in turn: for one the whole game is made.
+	data_game_question one_step;
 	if (ltl_fixpoint_route_param && !strategy && !needs_machine && !played
 		&& start_time == 0
 		&& warm_up == 0 && !ltl_finite_routing()
@@ -1817,6 +1944,10 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 			return r.with_value(*met ? fixpoint_verdict::realizable
 				: fixpoint_verdict::unrealizable);
 		}
+		// asked by the game, and only where it would be left to regions
+		// that keep their quantifiers
+		one_step = [written, &r] {
+			return decided_by_one_step<node>(written, r); };
 		const trefs copies = ltl_copies_over_time<node>(fm);
 		// lost where one copy is, also beside one that is left undecided,
 		// and won only where all are
@@ -1886,6 +2017,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
+	const data_game_question_scope asked(one_step);
 	auto game = solve_data_game<node>(std::string{}, g->atoms, {}, {},
 		!needs_machine, strategy, nullptr, false, !needs_machine,
 		&g->arena);

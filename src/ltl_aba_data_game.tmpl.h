@@ -2681,6 +2681,20 @@ struct data_game_work_scope {
 	data_game_work_scope(const data_game_work_scope&) = delete;
 	data_game_work_scope& operator=(const data_game_work_scope&) = delete;
 };
+// While alive, the next game solved on this thread, and no game inside it, has
+// another way to its winner, true for the system: it is asked where neither the
+// codes nor formulas without quantifiers found one (solve_data_game_once).
+using data_game_question = std::function<std::optional<bool>()>;
+inline thread_local const data_game_question* data_game_asked = nullptr;
+struct data_game_question_scope {
+	const data_game_question* outer = data_game_asked;
+	explicit data_game_question_scope(const data_game_question& question) {
+		data_game_asked = question ? &question : nullptr; }
+	~data_game_question_scope() { data_game_asked = outer; }
+	data_game_question_scope(const data_game_question_scope&) = delete;
+	data_game_question_scope& operator=(const data_game_question_scope&)
+		= delete;
+};
 inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
 	constexpr size_t default_memo = size_t{1} << 25;
@@ -7626,6 +7640,8 @@ result<data_game_verdict> solve_data_game_once(
 	using tau = tree<node>;
 	result<data_game_verdict> r;
 	if (data_game_test_no_formulas) formulas = false;
+	const data_game_question* question = std::exchange(data_game_asked,
+		nullptr);
 	// Every stream an atom reads is an input or an output, read at a step
 	// relative to t: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
@@ -7985,6 +8001,19 @@ result<data_game_verdict> solve_data_game_once(
 		const bool moves_only = wins && *wins && keep && !have_strategy
 			&& !constants_won;
 		if (!formulas || (wins && !moves_only)) break;
+		// Regions that keep quantifiers ask whether one is another or lies
+		// in it, and each holds the whole step again, below more of them. A
+		// caller that knows one question for the game asks that first. A win
+		// it gives has no moves, so it is no win for one that asks for them.
+		if (mode && !wins && question) {
+			const auto won = (*question)();
+			if (won && (!*won || !keep)) {
+				LOG_DEBUG << "Data game decided by the question of its "
+					"caller: " << (*won ? "won" : "lost");
+				wins = won;
+				break;
+			}
+		}
 		// Regions that keep quantifiers give moves to play only where their
 		// algebra gives models of their questions (closed_regions_give_moves);
 		// elsewhere, for a caller that needs the strategy, only the
