@@ -2014,11 +2014,10 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 		// a rule rewrote the retyped calls back to the formula before
 		// them (a definition that calls itself, `f(x) := f(x)`): a
 		// cycle, refused as expand_until_settled refuses it
-		if (next == applied || !seen.insert(next).second)
-			return r.with_assert_check_error(
-			code::solver_error, "definition expansion oscillates "
-			"without reaching a normal form; the definitions in use "
-			"are most likely non-terminating for this argument");
+		if (next == applied || !seen.insert(next).second) {
+			r.append(definition_expansion_cycles<node>(next).report());
+			return r;
+		}
 		applied = next;
 	}
 	return r.with_assert_check_value(applied);

@@ -16,7 +16,7 @@ endfunction()
 
 # A definition that never reaches a normal form fails each verdict command.
 set(_osc "f(x) := f(x)'.")
-set(_osc_error "definition expansion oscillates")
+set(_osc_error "comes back to itself with the same arguments")
 add_error_quits_test(sat "${_osc} sat f(1) = 0" "${_osc_error}")
 add_error_quits_test(valid "${_osc} valid f(1) = 0" "${_osc_error}")
 add_error_quits_test(unsat "${_osc} unsat f(1) = 0" "${_osc_error}")

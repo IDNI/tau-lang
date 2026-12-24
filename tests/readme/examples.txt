@@ -1698,7 +1698,7 @@
 
 > f[n](x) := f[0](x)
 + n f[1](x)
-~ definition expansion oscillates without reaching a normal form
+~ a call of a definition comes back to itself with the same arguments
 
 > f[n](x:bv[8]) := x = {0} || f[n](x - {1})
 > n f[5]({3}:bv[8])
@@ -1712,7 +1712,7 @@
 + f[n](x) := g[n](x)
 + g[n](x) := f[n](x)
 > n f[1](x)
-~ definition expansion oscillates without reaching a normal form
+~ a call of a definition comes back to itself with the same arguments
 
 > f[0](x) := T
 > f[1](x) := F

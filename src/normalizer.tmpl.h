@@ -3049,9 +3049,9 @@ bool registered_def_rewrites(tref fm) {
  *  User-supplied definitions need not terminate, and a single pass cannot tell
  *  that they do not: `f(x) := f(x)'` unfolds one level per pass and the
  *  simplifier folds the new double negation straight back, so the formula
- *  oscillates forever between two states, while a growing definition never
+ *  goes to and fro between two states, while a growing definition never
  *  revisits a state at all. The first is found by a revisit check and is an
- *  error that blames the definitions; the second runs until a limit of the
+ *  error (definition_expansion_cycles); the second runs until a limit of the
  *  command is reached. Neither returns the formula reached so far -- a
  *  half-expanded term is indistinguishable from a real result to every
  *  caller.
@@ -3068,9 +3068,6 @@ template <NodeType node>
 result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto oscillates = [&fm]() {
-		return definition_expansion_cycles<node>(fm);
-	};
 	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
 	std::unordered_set<tref> visited;
 	for (size_t pass = 0; ; ++pass) {
@@ -3086,7 +3083,8 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 		// Structural comparison: unfolding may rebuild equal nodes.
 		if (tau::get(expanded) == tau::get(fm)) {
 			// A cycle closing within one pass leaves fm as it was too.
-			if (registered_def_rewrites<node>(fm)) return oscillates();
+			if (registered_def_rewrites<node>(fm))
+				return definition_expansion_cycles<node>(fm);
 			LOG_DEBUG << "Definition expansion settled, no definition "
 				"applies after passes: " << LOG_VAL(pass);
 			LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
@@ -3098,7 +3096,7 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 			<< " simplified to: " << LOG_FM(fm);
 		// compared as expand_until_settled compares its rounds
 		if (!visited.insert(expansion_state<node>(fm)).second)
-			return oscillates();
+			return definition_expansion_cycles<node>(fm);
 	}
 }
 
@@ -4612,7 +4610,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		tref current = q ? at_index(q, i)
 			: build_enumerated_main_step<node>(form, i, offset_arity);
 		bool step_changed = false;
-		// A definition that oscillates (`f(x) := f(x)'`, whose `''` the
+		// A definition that calls itself (`f(x) := f(x)'`, whose `''` the
 		// hooks fold back) changes the step in every round without
 		// settling: a revisited step ends it, and one that keeps growing
 		// runs until a limit of the command is reached. Steps are compared

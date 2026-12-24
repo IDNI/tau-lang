@@ -153,7 +153,7 @@ result<tref> refuse_unresolved_calls(tref fm);
  * `nso_rr_apply` also stops when its rounds come back to a formula they had,
  * and a definition that does not terminate (`f(x) := f(x)'`) leaves its call
  * that way. Such a call is left alone, since one of @p rules applies to it:
- * normalization then refuses it as a definition whose expansion oscillates.
+ * normalization then refuses it as a call that comes back to itself.
  * A call none of @p rules rewrites is refused.
  * @tparam node Tree node type.
  * @param fm The formula, @p rules applied; may be null.

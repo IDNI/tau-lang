@@ -99,7 +99,7 @@ TEST_SUITE("nso_rr unit tests") {
 		REQUIRE( !applied.has_value() );
 		std::ostringstream message;
 		applied.print(message);
-		CHECK( message.str().find("oscillates") != std::string::npos );
+		CHECK( message.str().find("comes back to itself") != std::string::npos );
 	}
 
 	// Control: with the hooks off, a double negation that two definitions

@@ -534,7 +534,7 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      spec).
  *   2. `fold_trivial_quantifiers` (remove vacuous quantifiers after substitution).
  *   3. Application of registered function/predicate definitions until none
- *      applies (an oscillating expansion is an error; one that keeps
+ *      applies (one that comes back to an earlier form is an error; one that keeps
  *      growing runs until a limit of the command is reached).
  *   4. Each term passes `normalize_ba`; a term whose normalization fails
  *      stays as it is, with a warning.

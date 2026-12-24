@@ -1291,20 +1291,15 @@ tref expansion_state(tref fm) {
 		without_double_negations<node>(fm));
 }
 
-// The error of a definition expansion that comes back to @p at, a form it
-// had reached before. Every step of the expansion is a function of the form
-// it starts from, so from there it goes round the same forms for ever: the
-// definitions do not terminate for this argument. That is a fault of the
-// definitions the user wrote, not a give-up of Tau, so it is a user error
-// (code::invalid_argument) that names the definitions @p at calls and @p at
-// itself.
+// The error of a definition expansion that comes back to @p at, a form it had
+// before: a call in it leads to itself. It names the definitions @p at calls and
+// @p at itself.
 template <NodeType node>
 result<tref> definition_expansion_cycles(tref at) {
 	result<tref> r;
 	static constexpr std::string_view msg =
-		"definition expansion oscillates without reaching a normal "
-		"form: unfolding the definitions comes back to a form it "
-		"reached before, so they do not terminate for this argument";
+		"a call of a definition comes back to itself with the same "
+		"arguments, so it has no value";
 	const std::string value = truncate_for_message(TAU_TO_STR(at));
 	if (std::string names = called_definition_names<node>(at);
 		!names.empty())

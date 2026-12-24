@@ -121,6 +121,11 @@ repeat says is told before any value is chosen:
 - A recurrence that calls a relation with a repeated parameter at an index that moves, with
   an argument that moves too (`g[n](h[n-2](x), x)`), is refused. Without an index
   (`h(z[n](x), 0)`) it is calculated.
+- The fixed point of a rule that calls its own index is refused, also where the argument comes
+  to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
+- A loop can begin at an index at which it does not go round yet, where a rule calls a later
+  second index: the search begins at the largest number written. Then `first` and `last` take
+  the wrong steps.
 - A loop that hangs on a fixed point which a name without a definition leaves open, or on a
   call that no rule covers, is given its default (the questions marked `open` in
   `tests/repl/regressions/definitions.txt`).

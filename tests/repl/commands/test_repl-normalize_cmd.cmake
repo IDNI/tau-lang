@@ -271,22 +271,22 @@ add_repl_test(normalize_cmd-quantifiers-all_ex_02_all_xy_ex_wz_x_eq_w_and_y_eq_z
 # straight back, so no state is ever a fixpoint and none is ever new either.
 add_repl_test(normalize_cmd-oscillating_definition
 	"f(x) := f(x)'. normalize f(1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 
 # Issue 28's own script, and the wff spelling @pt7k gave in its thread. Both
 # are the same oscillation: `'` only works on sbf, hence the `!` variant.
 add_repl_test(normalize_cmd-self_negating_recurrence_bf
 	"g[0](y) := 0. g[n](y) := g[n](y)'. normalize g[5](1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 add_repl_test(normalize_cmd-self_negating_recurrence_wff
 	"g[0](y) := F. g[n](y) := !g[n](y). normalize g[5](1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 # The same oscillation reached through the fixed point of a recurrence: each
 # enumeration step applies the rules until they settle, and an oscillating
 # definition never does.
 add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 	"f(x) := f(x)'. g[0](x) := f(x). g[n](x) := g[n-1](x). normalize g(y)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 
 # A definition that comes back to a form it reached before does not terminate
 # for that argument: the expansion is deterministic. The error says so without
@@ -294,7 +294,7 @@ add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 # control, a definition that terminates, keeps its verdict.
 add_repl_test(normalize_cmd-oscillating_definition_names_the_definition
 	"f(x:sbf) := f(x)'. normalize f(a) = 0"
-	"oscillates without reaching a normal form: unfolding the definitions comes back to a form it reached before, so they do not terminate for this argument.*name=f[ )]"
+	"a call of a definition comes back to itself with the same arguments, so it has no value.*name=f[ )]"
 	FAIL_REGEX "most likely|UNKNOWN|%[0-9]+: ")
 add_repl_test(normalize_cmd-terminating_definition_control
 	"f(x:sbf) := x'. valid f(0:sbf) = 1" "%1: T")
@@ -314,7 +314,7 @@ add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 # revisits a state and says so instead of running until a limit.
 add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
 	"g(x) := g(x) & x. n g(y)"
-	"oscillates" FAIL_REGEX "%1: " FLAGS --time-limit 30 TIMEOUT 60)
+	"comes back to itself" FAIL_REGEX "%1: " FLAGS --time-limit 30 TIMEOUT 60)
 
 # A definition whose head and body are both untyped is classified as a
 # predicate relation, so its head used to be recorded as a wff reference. Every
@@ -346,7 +346,7 @@ add_repl_test(normalize_cmd-calls_in_definition_heads_refused
 # read past it has the value of the rule there.
 add_repl_test(normalize_cmd-relative_rule_reads_own_lowest_index
 	"f[n](x) := f[0](x). normalize f[0](x)"
-	"oscillates without reaching a normal form" FAIL_REGEX "%[0-9]+: ")
+	"comes back to itself with the same arguments" FAIL_REGEX "%[0-9]+: ")
 add_repl_test(normalize_cmd-relative_rule_reads_later_index_of_other_relation
 	"g[1](x) := T. f[n](x) := g[1](x). normalize f[0](x)"
 	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
@@ -1158,20 +1158,20 @@ endforeach()
 # annotations, and no half-expanded term comes back as an answer.
 add_repl_test(normalize_cmd-typed_self_negation_0
 	"f3(x):sbf := f3(x)'. n f3(0:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_self_negation_var
 	"f3(x):sbf := f3(x)'. n f3(y:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_mutual_definitions
 	"g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(0:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_mutual_definitions_reordered
 	"h2(x):sbf := x'. g2(x):sbf := h2(g2(x)). n g2(y:sbf) = 0"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 # max-def-passes no longer bounds the expansion: it ends as without it.
 add_repl_test(normalize_cmd-typed_mutual_definitions_capped
 	"set max-def-passes 1. g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(y:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_terminates
 	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)" ": y" TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_redefined
@@ -1180,10 +1180,10 @@ add_repl_test(normalize_cmd-typed_definition_redefined
 # A cycle that closes within one round leaves the formula as it was.
 add_repl_test(normalize_cmd-cycle_within_a_round_term
 	"f(x) := g(x)'. g(x) := f(x)'. n f(y)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-cycle_within_a_round_wff
 	"f(x) := g(x)'. g(x) := f(x)'. n f(y) = 0"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 
 # A reference no definition rewrites is a settled answer.
 add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)
