@@ -1681,6 +1681,13 @@ add_repl_test(overflow_cmd-fraction_in_a_value_under_on
 	"sat { o1[t]:qlt < {1/2} } != 0. sat { ex x x:qlt < {2/3} } != 0. sat { o1[t]:qlt < {1/2} && o1[t] > {2/3} } != 0"
 	"%[0-9]: T[\r\n].*%[0-9]: T[\r\n].*%[0-9]: F[\r\n]"
 	FAIL_REGEX "no arithmetic|Error" REQUIRES bv qlt)
+# ... but a number beside an uninterpreted constant takes part: the constant
+# gives the stream its type
+foreach(_mode on off)
+	add_repl_test(overflow_cmd-number_beside_a_constant_types_a_stream_${_mode}
+		"overflow ${_mode}. sat { G o1[t] = <:c> } != 0 && { <:c>:bv[8] = 5 } != 0"
+		"%1: T[\r\n]" FAIL_REGEX "Incompatible|Error" REQUIRES bv)
+endforeach()
 add_repl_test(overflow_cmd-sentence_of_numbers
 	"overflow off. n x:nlang = {2 + 3}"
 	"%1: x = \\{ 2 \\+ 3 \\}:nlang[\r\n]"
