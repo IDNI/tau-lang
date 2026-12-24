@@ -3263,3 +3263,15 @@ foreach(_newer IN ITEMS o7 no_o7)
 		FAIL_REGEX "o5\\[[1-5]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+
+# The rule of o1 reads the 0 that o2 had before the update, so no program keeps both from there on.
+# The update holds, and the run goes on.
+add_multiline_repl_test(revision_pointwise-update_against_the_value_played_before
+	"o1\\[1\\] *:= 0.*o1\\[2\\] *:= 1.*o1\\[3\\] *:= 1.*o1\\[4\\] *:= 1"
+	STDIN "run 5 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])\\nF\\nG (o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+add_multiline_repl_test(revision_pointwise-update_against_the_value_played_two_steps_before
+	"o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1.*o1\\[4\\] *:= 1.*o1\\[5\\] *:= 1"
+	STDIN "run 6 steps ${_by_rules_run} && G ([t > 1] -> o1[t]:bv[1] = o2[t-2]:bv[1])\\nF\\nF\\nG (o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)

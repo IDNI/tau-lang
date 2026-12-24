@@ -8851,7 +8851,11 @@ result<bool> interpreter<node>::alternative_plays_(tref alt, tref update,
 	parts.push_back(std::move(ctns));
 	keep_flags_apart<node>(parts, parts.size() - 1);
 	const htrefs& form = parts.back();
-	const int_t ut = whole_from_of(form, aw_warm_up);
+	// The run asks the rules themselves at the first steps, as many as the
+	// deepest of them reads back, also where the update and the executable
+	// form read less.
+	const int_t ut = whole_from_of(form, std::max(aw_warm_up,
+		always_lookback_of_clause<node>(alt)));
 	TAU_TRY(assignment<node> values, values_before_(alts, ut));
 	auto plays = plays_from_here_(alts, form, {}, update, ut, values);
 	if (plays.has_value() && !plays.value())
