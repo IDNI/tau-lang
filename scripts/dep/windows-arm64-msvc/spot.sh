@@ -48,6 +48,10 @@ _dep_spot_target_compiler_fields() {
 # optimization flags that configure picks.
 # clang refuses the narrowing of a size to the 32-bit Windows unsigned long
 # in Spot.
+# The stack of a Windows program is the one its linker reserved, 1 MiB by
+# default here, and tau cannot raise it for a child as it does elsewhere. Spot
+# recurses over the nesting of a formula: 640 nested X overflowed it. 64 MiB is
+# also the most that macOS allows.
 _dep_spot_target_build() {
 	local src="$1" staging_prefix="$2"
 	local build_script
@@ -74,7 +78,7 @@ _dep_spot_target_build() {
 set -euo pipefail
 export PATH=/clangarm64/bin:/usr/bin:\$PATH
 cd "${src}"
-./configure --prefix="${staging_prefix}" --disable-python --disable-shared --disable-devel CPPFLAGS="-w -Wno-c++11-narrowing"
+./configure --prefix="${staging_prefix}" --disable-python --disable-shared --disable-devel CPPFLAGS="-w -Wno-c++11-narrowing" LDFLAGS="-Wl,--stack,67108864"
 make -j${DEP_SPOT_JOBS}
 make install-exec
 EOF

@@ -1402,10 +1402,9 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(reports_dropped(result.report(), "###invalid_var = garbage"));
 	}
 
-	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
-	// a spec it refuses (a set of programs) throws, and that used to
-	// escape apply_preferences and end the process. The preference is
-	// dropped instead.
+	// A set of programs is a term, and no clause can be conjoined to it:
+	// the preference is dropped, the report says why, and the spec comes
+	// back as it was, through the string entry too.
 	TEST_CASE("[IAX-PREF-03] refused spec (a complement of a set of programs) drops the preference, no throw") {
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("-(F o1[t] = 1).").value_or(nullptr));
@@ -1419,6 +1418,21 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		REQUIRE(result.has_value());
 		CHECK(result.value() == spec_tref);
 		CHECK(reports_dropped(result.report(), "o1 = 1"));
+		CHECK(report_text(result).find("only a formula takes a preference")
+			!= std::string::npos);
+
+		for (const char* set : { "-(F o1[t] = 1).",
+			"(G o1[t] = 0) &&& -(F o1[t] = 1).",
+			"(G o1[t] = 0) ||| (G o1[t] = 1)." })
+		{
+			CAPTURE(set);
+			auto as_it_was = api<node_t>::apply_preferences(set, {});
+			REQUIRE_MESSAGE(as_it_was.has_value(), report_text(as_it_was));
+			auto dropped = api<node_t>::apply_preferences(set, po);
+			REQUIRE_MESSAGE(dropped.has_value(), report_text(dropped));
+			CHECK(dropped.value() == as_it_was.value());
+			CHECK(reports_dropped(dropped.report(), "o1 = 1"));
+		}
 	}
 
 	// A preference whose value has another type than the spec gives its

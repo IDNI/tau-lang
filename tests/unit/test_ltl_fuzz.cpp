@@ -87,6 +87,8 @@ static const string UNTYPED_ASSUME = "G(!(i1a & i1b))";
 static const string UNTYPED_GUARANTEE = "G(!(o1a & o1b))";
 static constexpr int N_ATOMS = 4;
 
+#ifdef TAU_PACK_HAS_BA_BV
+
 // Two-element atoms: bv[1] has exactly the elements {0, 1}, so `(x = 0) ||
 // (x = 1)` IS a tautology and every verdict must agree with Spot's
 // propositional reading. Mismatches on this atom set are genuine
@@ -129,6 +131,8 @@ static const formula BV1_NEQ_ATOMS[] = {
 	{"(i5[t]:bv[1] = 0)", "(!i1)"},
 	{"(i5[t]:bv[1] != 0)", "i1"},
 };
+
+#endif // TAU_PACK_HAS_BA_BV
 
 // Recursive random formula generator over the first n_atoms of atoms.
 // depth 0 → atom; higher depth → operator applied to sub-formulas.
@@ -292,6 +296,8 @@ static int get_env_int(const char* name, int def) {
 	return v.value() ? std::stoi(*v.value()) : def;
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+
 // The run of a realizable formula on random inputs, read clause by clause;
 // the text of a violated clause or of a run that stopped before its last
 // step, or empty.
@@ -362,6 +368,8 @@ static void cross_bv1(uint32_t default_seed, const formula* atoms,
 	MESSAGE(summary.str());
 	CHECK(checked > 0);
 }
+
+#endif // TAU_PACK_HAS_BA_BV
 
 // ── tests ──────────────────────────────────────────────────────────────────────
 
@@ -481,12 +489,12 @@ TEST_SUITE("LTL fuzz (property-based)") {
 		}
 	}
 
-	// cross_bv1 over one input and one output. The atoms are typed bv[1],
-	// so a pack without bv parses none of them and the case would check
-	// nothing; skip it there rather than fail on the `checked > 0` guard.
+	// The atoms of the next three cases are typed bv[1], which a pack
+	// without bv does not parse.
+#ifdef TAU_PACK_HAS_BA_BV
+	// cross_bv1 over one input and one output.
 	TEST_CASE("CROSS-bv1: tau verdict matches Spot over two-element atoms"
-		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0
-			|| !pack_owns_ba_type_name<node_t>("bv"))) {
+		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0)) {
 		cross_bv1(45, BV1_ATOMS, 4, "o2", false, "CROSS-bv1");
 	}
 
@@ -494,16 +502,15 @@ TEST_SUITE("LTL fuzz (property-based)") {
 	// over inputs needs the game rather than one disjunct at a time.
 	TEST_CASE("CROSS-bv1-2x2: tau verdict matches Spot over two inputs and "
 		"two outputs"
-		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0
-			|| !pack_owns_ba_type_name<node_t>("bv"))) {
+		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0)) {
 		cross_bv1(46, BV1_2X2_ATOMS, 8, "(o", true, "CROSS-bv1-2x2");
 	}
 
 	// Equalities and inequalities over one input and one output.
 	TEST_CASE("CROSS-bv1-neq: tau verdict matches Spot over equal and "
 		"complementary atoms"
-		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0
-			|| !pack_owns_ba_type_name<node_t>("bv"))) {
+		* doctest::skip(::system("which ltlsynt > /dev/null 2>&1") != 0)) {
 		cross_bv1(47, BV1_NEQ_ATOMS, 8, "o5", false, "CROSS-bv1-neq");
 	}
+#endif // TAU_PACK_HAS_BA_BV
 }

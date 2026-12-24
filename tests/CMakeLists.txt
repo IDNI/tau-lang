@@ -193,7 +193,7 @@ set(_tau_no_case_ran "test cases:[ ]*(${_tau_esc}\\[[0-9;]*m)*[ ]*0 ")
 # cmake project (one name pattern of doctest's --test-case) run as the test
 # <suite>-compile, a compile test (tau_test_mark_compile) with the TIMEOUT of
 # the REPL compile cases; the suite's own test leaves them out. A suite has
-# either these or shards. test_cpp_codegen_program_desc: the echo case
+# either these or parts. test_cpp_codegen_program_desc: the echo case
 # configures and builds its program, minutes in an unoptimized build, while
 # the other 77 cases take half a minute together.
 set(TAU_TEST_COMPILE_CASES_test_cpp_codegen_program_desc
@@ -275,6 +275,8 @@ set(TAU_HEAVY_TESTS
 	test_ba_descriptor_pack_full
 	test_base_ba_dispatcher
 	test_cpp_codegen_program_desc
+	test_integration-sbf1
+	test_integration-sbf2
 	test_integration-solver-iterators
 	test_integration-solver-sbf
 	test_integration-tau_ba1
@@ -283,7 +285,9 @@ set(TAU_HEAVY_TESTS
 	test_normal_forms
 	test_platform_macros
 	test_sbf
-	test_sbf_ba_parsing)
+	test_sbf_ba_parsing
+	test_sbf_ba_splitter
+	test_sbf_canonical)
 
 # A test that builds an emitted artifact with a nested cmake project, or writes
 # one with `tau gen`, counts as TAU_COMPILE_TEST_PROCESSORS of ctest's slots

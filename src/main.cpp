@@ -981,7 +981,11 @@ int tau_main(int argc, char** argv) {
 
 /// @brief Entry point of the tau executable: tau_main on its own stack, then
 /// end_process.
+///
+/// The thread that ran it ends the process itself: cvc5 holds a table in a
+/// thread_local pointer and never frees it, which is a leak to the address
+/// sanitizer once the thread is gone.
 int main(int argc, char** argv) {
-	return end_process(idni::tau_lang::on_own_stack(
-		[&] { return tau_main(argc, argv); }));
+	return idni::tau_lang::on_own_stack([&]() -> int {
+		std::exit(end_process(tau_main(argc, argv))); });
 }

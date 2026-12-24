@@ -119,3 +119,10 @@ _check_answer(REALIZABLE --ins=i --outs=p -f "Fp & (i | p) & (!i | !p)")
 # hands on a part simplified to true and ltlsynt exits with "access to
 # non-existing child".
 _check_answer(REALIZABLE --ins=i --outs=q -f "G(i & q) -> (Gq & Gi)")
+
+# Spot recurses over the nesting of a formula. This one needs between 2 and
+# 4 MiB of stack, more than the linker of a Windows tool reserves by default.
+string(REPEAT "X(" 2000 _open)
+string(REPEAT ")" 2000 _close)
+_check_answer(UNREALIZABLE --ins=i --outs=o
+	-f "${_open}G o${_close} & G(o -> X o) & !o & G F (i <-> o)")

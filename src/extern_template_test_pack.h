@@ -114,6 +114,10 @@ extern template struct get_hook<sbf_bool_node_t>;
 #define TAU_TEST_PACK_LIB(shard, ...) extern template __VA_ARGS__;
 #endif
 #include "test_pack_instances.def"
+// That list holds for 64-bit Linux alone.
+#if !(defined(__linux__) && defined(__LP64__))
+#include "test_pack_entries.def"
+#endif
 #undef TAU_TEST_PACK_INST
 #undef TAU_TEST_PACK_LIB
 
