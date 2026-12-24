@@ -130,7 +130,9 @@ that is written.
 
 **The question behind every rule is: when does the formula have a model over the
 integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has
-no value, so an atom that holds it is false. `x << y` has no fixed width, so a shift
+no value, so an atom that holds it is false. `fex x t` is the join of `t` over all values
+of `x`, so it has a value where `t` has one at each of them: a condition that reads `x`
+leaves the quantifier as `all x` of it. `x << y` has no fixed width, so a shift
 takes a written number only (`>>` too).
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
@@ -150,7 +152,9 @@ extend.
   in the width table of `overflow off`.
 - Lowering is idempotent.
 - The operators the lowering adds carry the exact mark (`ext`), so that `bv-widening`
-  does not widen them a second time.
+  does not widen them a second time. The mark speaks of the operator alone: like one over
+  `int[n]`, it keeps its own width, and what stands around it is widened as if it were a
+  cast (`bv_keeps_own_width`).
 - No machine floating point in anything a specification can observe, reading and
   printing included.
 - Text that the engine reads again under `overflow off` is printed with every type
