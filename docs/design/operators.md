@@ -60,6 +60,12 @@ step 0. So the conjunction that says what `@vN` names carries the mark of a cond
 a name with the ones beside it (`comparison_reads`). The constraints are written before
 `eliminate_operators` runs: after it no comparison says what it was asked about.
 
+A single comparison can stand for the whole chain of names only when it uses
+every value, directly or through another value. A predicate can drop an argument,
+or use it in several comparisons. Each comparison then gets its own constraint.
+The definition of the value is required only where its reads exist. Otherwise a
+second pass would take a comparison in that definition for one the user wrote.
+
 The type of `@vN` can be told by the formula around its quantifier, so the type inference
 opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
 But the inference also reads several texts as one tree: `%1` and the formula it stands in, a
@@ -175,6 +181,15 @@ and an operator has two. The arguments of a predicate are typed each on its own,
 `@in(h@d, t)` and `@out(h@r, y)` get the types of the domain and the range without a change in
 the inference, but for the names of the values, which live in the scope around their
 quantifier.
+
+Check the declaration before opening any table. Bind its parts after reading
+the body, since an annotation on a call can supply a missing result base.
+For a substitution or a kernel, either side can supply the common base.
+For a table of functions the
+points at which the argument is evaluated have the type of the domain's base,
+even when the only test at a point is equality to zero. A written kernel takes
+its coefficient type from the declared algebras. When testing membership in
+`sbf[n]`, the same argument positions count as when evaluating the kernel.
 
 **`gh`, `lh` and operators on functions are no new kinds for the engine.** A `gh` is a tuple of
 functions, an `lh` one function of k + m arguments, its relation. A function of k arguments over

@@ -166,6 +166,9 @@ come back (free variables, streams) and accepted in closed formulas and in `solv
 
 ## What must stay true
 
+- A constant function still takes arguments. Keep even an application of
+  `0` or `1` until `apply_constants`, so that type inference sees the arguments
+  and a comparison keeps the stream reads in them.
 - Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
   quantifiers of `y`. A step that takes a quantifier out of its place once for each node would give
   both scopes one witness. `binders_apart` gives each its own variable first; `lift` runs after it.

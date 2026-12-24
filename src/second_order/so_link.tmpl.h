@@ -656,11 +656,13 @@ struct linker {
 				+ shape(d));
 			return t;
 		}
-		if (c.is(tau::ba_constant)) {
+		if (c.is(tau::ba_constant) || c.is(tau::bf_f) || c.is(tau::bf_t)) {
 			if (d.empty()) return t;
+			// A constant function takes typed arguments too. Keep them
+			// until apply_constants, even when its value is 0 or 1.
 			trefs args{ t };
 			args.insert(args.end(), z.begin(), z.end());
-			return apply(apply_bf, args);
+			return apply(c.is(tau::ba_constant) ? apply_bf : apply_value, args);
 		}
 		if (c.is(tau::bf_ref)) {
 			if (auto f = operator_value(c); f) {

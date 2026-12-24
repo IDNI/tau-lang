@@ -337,3 +337,194 @@ gh_written_large_letter_in_the_place_of_an_argument
 gh_keeps_the_letters_past_its_arguments
 	right T
 	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> (s({x64}:sbf) = {x64}:sbf && s({x3}:sbf) = {x3}:sbf)
+
+# The declaration bounds the number of arguments together, even when the
+# operator is unused. At the boundary the zero map exists.
+hemi_refuses_more_than_sixteen_arguments
+	right refused
+	> sat ex h:hemi<sbf[9],sbf[8]> T
+
+xhemi_refuses_more_than_sixteen_arguments
+	right refused
+	> sat ex h:xhemi<sbf[9],sbf[8]> T
+
+hemi_allows_sixteen_arguments
+	right T
+	> sat ex h:hemi<sbf[8],sbf[8]> T
+
+# The point tests of the argument of h are in sbf. A bit vector is
+# outside this domain even when the only question at a point is equality to 0.
+hemi_forgets_the_base_of_a_point
+	right refused
+	> sat ex h:hemi<sbf[1],sbf> h({3}:bv[2]) = 1:sbf
+
+hom_forgets_the_base_of_a_point
+	right refused
+	> sat ex h:hom<sbf[1],sbf> h({3}:bv[2]) = 1:sbf
+
+xhemi_forgets_the_base_of_a_point
+	right refused
+	> sat ex h:xhemi<sbf[1],bf[1]<sbf>> h({3}:bv[2]) = {x1}:sbf
+
+# The result of h is in sbf even if its value is known or the whole
+# comparison is recognized as an axiom.
+hemi_forgets_the_type_on_its_value
+	right refused
+	> sat ex h:hemi<sbf,sbf> h(0):bv[2] = 0
+
+hemi_axiom_forgets_the_type_on_its_value
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:sbf x <= h(x):bv[2]
+
+# A kernel over bv[2] has coefficients in bv[2]. In the second question
+# h gives functions over sbf, with no bit vector coefficients.
+written_kernel_forgets_its_base
+	right refused
+	> sat {p}:lh<bf[1]<bv[2]>,bf[1]<bv[2]>>(1) = {p}:sbf
+
+kernel_forgets_the_type_on_its_value
+	right refused
+	> sat ex h:lh<bf[1]<sbf>,bf[1]<sbf>> h(1):bv[2] = 1
+
+# Only x1 and x2 name points in this kernel. Its value on 1 is the
+# constant function x3, which has a coefficient outside the bits of sbf[1].
+kernel_counts_a_coefficient_as_an_argument
+	right refused
+	> sat ex m:bf[1]<sbf[1]> (m)({x3}:lh<bf[1]<sbf>,bf[1]<sbf>>(1)) = {x3}:sbf
+
+# Even a constant function has typed arguments. Its argument is also a
+# read of this comparison, which is false at the last step.
+gh_constant_function_drops_the_type_of_a_substitution
+	right refused
+	> sat ex y:bv[2] (y):gh(0:sbf) = 0:sbf
+
+gh_constant_function_drops_a_read
+	flags --ltl-semantics finite
+	right F
+	> sat G ((o1[t+1]:sbf):gh(0:sbf) = 0:sbf)
+
+# The predicate ignores its argument. Its only comparison has no reads,
+# so it is false (respectively true) at every step, including the last.
+unused_operator_argument_makes_a_false_predicate_true
+	flags --ltl-semantics finite
+	right F
+	> p(x:sbf) := 0:sbf = 1
+	> sat G (ex h:hemi<sbf,sbf> p(h(o1[t+1*]:sbf)))
+
+unused_operator_argument_makes_a_true_predicate_false
+	flags --ltl-semantics finite
+	right T
+	> p(x:sbf) := 0:sbf = 0
+	> sat G p(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+
+# A starred read decides both bounds at the missing step. At every
+# other step the value is between bottom and top.
+operator_in_an_interval_loses_a_star_at_the_start
+	right T
+	> sat always (0:sbf <= hemi(1:sbf -> 1:sbf)(o1[t-1*]:sbf) <= 1)
+
+operator_in_an_interval_loses_a_star_at_the_end
+	flags --ltl-semantics finite
+	right T
+	> sat always (0:sbf <= hemi(1:sbf -> o1[t+1*]:sbf)(1:sbf) <= 1)
+
+operator_in_an_interval_validates_the_negation
+	flags --ltl-semantics finite
+	right F
+	> valid !(always (0:sbf <= hemi(1:sbf -> o1[t-1*]:sbf)(1:sbf) <= 1))
+
+# At the only step of a one-step trace both equalities are true with
+# a star. Without it both are false and their negations are true.
+operator_in_two_comparisons_loses_a_star
+	flags --ltl-semantics finite
+	right T
+	> p(x:sbf) := x = 0 || x = 1
+	> sat always p(hemi(1:sbf -> o1[t+1*]:sbf)(1:sbf))
+
+operator_in_two_comparisons_loses_a_negation
+	flags --ltl-semantics finite
+	right T
+	> p(x:sbf) := x != 0 && x != 1
+	> sat always p(hemi(1:sbf -> o1[t+1]:sbf)(1:sbf))
+
+# The predicate's equality holds by the star at step zero. Later the
+# other side of the disjunction holds.
+operator_given_to_a_predicate_loses_a_star
+	right T
+	> p(x:sbf) := x = {q}:sbf
+	> sat always ([t > 0] || p(hemi(1:sbf -> 1:sbf)(o1[t-1*]:sbf)))
+
+# Both calls are bound. The second equality fails at the last step.
+two_operator_calls_leave_a_free_variable
+	flags --ltl-semantics finite
+	right F
+	> sat always (ex h:hemi<sbf,sbf> (h(o1[t]:sbf) = 0 && h(o1[t+1]:sbf) = 0))
+
+# The same bound applies to the kernel's argument. Here x2 is a
+# coefficient of the unary input. With x1 the output is x1 and m can
+# be identity.
+kernel_counts_an_input_coefficient_as_an_argument
+	right refused
+	> sat ex m:bf[1]<sbf[1]> m({x2}:lh<bf[1]<sbf>,bf[1]<sbf>>({x2}:sbf)) = {x1 & x2}:sbf
+
+kernel_with_bit_coefficients_in_both_functions
+	right T
+	> sat ex m:bf[1]<sbf[1]> m({x2}:lh<bf[1]<sbf>,bf[1]<sbf>>({x1}:sbf)) = {x1}:sbf
+
+# In bv[2] the value 3 is top. Both points contribute top.
+written_kernel_over_the_declared_bit_vectors
+	right T
+	> sat {3}:lh<bf[1]<bv[2]>,bf[1]<bv[2]>>(1:bv[2]) = 1:bv[2]
+
+# The domain and range of a hemi may differ. Map each nonzero function to top.
+hemi_keeps_the_two_bases_separate
+	right T
+	> sat ex h:hemi<sbf[1],bv[2]> h({x1}:sbf) = 1:bv[2]
+
+# Both tests of the same operator can hold with the zero map. The last
+# comparison holds at the last step by the star.
+two_operator_calls_stay_bound_beside_a_star
+	flags --ltl-semantics finite
+	right T
+	> sat always (ex h:hemi<sbf,sbf> (h(o1[t]:sbf) = 0 && h(o2[t]:sbf) = 0 && o3[t+1*]:sbf = 0))
+
+# A substitution keeps scalar constants. Its declaration names sbf only
+# on the left, so the right side must be completed with the same base.
+gh_omitted_range_loses_the_domain_base
+	right refused
+	> sat ex g:gh<bf[1]<sbf>,bf[1]> g(1) = 1:bv[2]
+
+# The written result constrains the base omitted in the declaration.
+# A comparison with a value of another type has to be refused.
+gh_omitted_base_loses_the_type_on_the_call
+	right refused
+	> sat ex h:gh<bf[1],bf[1]> h(1):bv[2] = 1:sbf
+
+lh_omitted_base_loses_the_type_on_the_call
+	right refused
+	> sat ex h:lh<bf[1],bf[1]> h(1):bv[2] = 1:sbf
+
+hemi_omitted_base_loses_the_type_on_the_call
+	right refused
+	> sat ex h:hemi<bf[1]<sbf>,bf[1]> h(1):bv[2] = 1:sbf
+
+# A hemi may have a different base on each side. Map every nonzero
+# element to top, with the result base supplied on the call.
+hemi_result_can_supply_a_different_base
+	right T
+	> sat ex h:hemi<bf[1],bf[1]> h(1:sbf):bv[2] = 1:bv[2]
+
+# Either side of a kernel can supply its base. Over bv[2] the scalar
+# p is unavailable, while 3 is top. With both bases omitted the typed
+# argument and result give the same information.
+kernel_omitted_domain_loses_the_range_base
+	right refused
+	> sat {p}:lh<bf[1],bf[1]<bv[2]>>(1) = {p}:sbf
+
+kernel_range_can_supply_its_base
+	right T
+	> sat {3}:lh<bf[1],bf[1]<bv[2]>>(1:bv[2]) = 1:bv[2]
+
+kernel_use_can_supply_its_base
+	right T
+	> sat {3}:lh<bf[1],bf[1]>(1:bv[2]) = 1:bv[2]

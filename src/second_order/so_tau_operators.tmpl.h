@@ -437,9 +437,12 @@ tref binders_apart(tref n, size_t& names,
 		const std::string apart = "b@" + std::to_string(++names);
 		auto it = written.find(name);
 		written.emplace(apart, it == written.end() ? name : it->second);
-		tref w = tau::build_variable(apart, tau::get(v).get_ba_type());
+		const size_t type = tau::get(v).get_ba_type();
+		tref w = tau::build_variable(apart, type);
+		// The expansion of definitions can run with hooks off. The key
+		// still has to match the typed term around the variable.
 		body = tau_lang::substitute<node>(tau::trim_right_sibling(body),
-			tau::get(tau::bf, v), tau::get(tau::bf, w));
+			tau::get_typed(tau::bf, v, type), tau::get_typed(tau::bf, w, type));
 		return tau::get(t.value, tau::get(q.value, w, body));
 	};
 	// From the outside in: equal subformulas are one node, and only once the

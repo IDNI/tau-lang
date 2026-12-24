@@ -163,6 +163,12 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   is about, the calls are expanded with the hooks off (`expand_and_delay`). Names of
   their own for the reads in the arguments would not do: the body folds to `T` when it
   is stored.
+- When an operator value stands for a read in an argument, follow its name
+  to each comparison that uses it. An unused argument contributes no read.
+  The definition of the value holds where the samples exist. At a missing
+  step only the comparisons that use it get the effect of the star or its
+  absence. The same rule applies to a starred lookback at the start of an
+  infinite trace, where the predicate must be expanded before deciding the star.
 - An order of `float[e,p]` over the bits is several comparisons, some of them negated,
   and `x >= {0.0}` and `x > {-0.0}` give the same bits. An order of `int[n]` with the
   least or the largest value folds, and so does `min(x, y)` with the least one for y:

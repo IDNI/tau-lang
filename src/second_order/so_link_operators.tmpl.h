@@ -316,8 +316,11 @@ struct operator_syntax {
 		return tau::get_raw(t.value, ch.data(), ch.size());
 	}
 	static tref bf(tref x) { return tau::get(tau::bf, x); }
-	static tref bit_term(bool one) {
-		return bf(tau::get(one ? tau::bf_t : tau::bf_f)); }
+	static tref bit_term(bool one, tref type = nullptr) {
+		const auto nt = one ? tau::bf_t : tau::bf_f;
+		return bf(type ? tau::get(nt, tau::get(tau::typed, type))
+			: tau::get(nt));
+	}
 	static tref term(const typename node::type& nt, tref a, tref b) {
 		return bf(tau::get(nt, a, b)); }
 	/// A formula of the kind @p nt with the parts @p a and @p b.
@@ -1050,30 +1053,47 @@ struct operator_linker : operator_syntax<node> {
 	static tref values_type(const entry& e) {
 		return e.range.bits ? base::named_type("bv", 1) : e.range.base; }
 
-	/// The variables that a quantifier over the operator @p e binds, and what is
-	/// asked of them, or nullptr.
-	std::pair<trefs, tref> bound_by(const entry& e) {
-		trefs out;
+	/// The coefficients of a substitution or kernel are over the common
+	/// base. Either side may say which. Bit coefficients fit every base.
+	static tref scalar(const shape& D, const shape& C) {
+		return !D.bits && D.base ? D.base : C.base;
+	}
+	/// Complete a function type whose base was left out.
+	static void set_base(shape& s, tref type) {
+		if (s.base || !type) return;
+		s.base = type;
+		s.type = base::named_type("bf", s.n, type);
+	}
+	/// Check the declaration before expanding even the first application.
+	void check_declaration(entry& e) {
 		const shape& D = e.domain;
 		const shape& C = e.range;
-		if (!e.on_functions()) return { { variable(e.name + domain_suffix, D.type),
-			variable(e.name + range_suffix, C.type) }, nullptr };
 		if ((e.kind == "gh" || e.kind == "lh") && !D.functions) {
 			fail("the operator " + e.name + " of type " + e.kind + " is one on "
 				"functions, and its type says which: write it as in " + e.name
 				+ ":" + e.kind + "<bf[1]<sbf>,bf[1]<sbf>>");
-			return { out, nullptr };
+			return;
 		}
-		if (e.kind == "gh" || e.kind == "lh")
+		if (e.kind == "gh" || e.kind == "lh") {
 			this->check_scalars(e.name, e.kind, D, C);
+			set_base(e.range, scalar(D, C));
+		}
 		// a table of the others has a value for each pair of points
 		else if (!by_substitution(e) && D.n + C.n > max_arguments) {
 			fail("the functions in the type of the operator " + e.name + " have "
 				+ std::to_string(D.n + C.n) + " arguments together, those it "
 				"takes and those it gives: they are at most "
 				+ std::to_string(max_arguments));
-			return { out, nullptr };
 		}
+	}
+	/// The variables that a quantifier over the operator @p e binds, and what is
+	/// asked of them. Its uses have now supplied any further type information.
+	std::pair<trefs, tref> bound_by(const entry& e) {
+		trefs out;
+		const shape& D = e.domain;
+		const shape& C = e.range;
+		if (!e.on_functions()) return { { variable(e.name + domain_suffix, D.type),
+			variable(e.name + range_suffix, C.type) }, nullptr };
 		if (by_substitution(e)) {
 			for (size_t i = 1; i <= D.n; ++i)
 				out.push_back(variable(part(e.name, i, 0), C.type));
@@ -1083,7 +1103,7 @@ struct operator_linker : operator_syntax<node> {
 			const size_t n = D.n + C.n;
 			out.push_back(variable(part(e.name, 0, 0), D.bits && C.bits
 				? base::named_type("sbf", n)
-				: base::named_type("bf", n, D.bits ? C.base : D.base)));
+				: base::named_type("bf", n, scalar(D, C))));
 			return { out, nullptr };
 		}
 		tref says = nullptr;
@@ -1131,7 +1151,7 @@ struct operator_linker : operator_syntax<node> {
 				if (D.functions) {
 					trefs at{ arg };
 					for (size_t i = 0; i < D.n; ++i)
-						at.push_back(bit_term(a >> i & 1));
+						at.push_back(bit_term(a >> i & 1, D.base));
 					x = fn::build(term_point, D.n, 0, at, D.bits);
 				}
 				tref y = D.bits ? chosen(x, bf(variable(name)), true)
@@ -1157,10 +1177,21 @@ struct operator_linker : operator_syntax<node> {
 			return t;
 		}
 		e.used = true;
+		const tref type = annotation(tau::get(t)[0].first());
+		if (type && e.on_functions()) {
+			const shape s = this->shape_of(e.name, type);
+			const shape& c = e.range;
+			if ((s.functions && (s.n != c.n || s.bits != c.bits))
+				|| (s.base && c.base && base::type_text(s.base) != base::type_text(c.base)))
+				fail("the operator " + e.name + " gives values of type "
+					+ base::type_text(c.type) + ", but " + text(t)
+					+ " is written with type " + base::type_text(type));
+			set_base(e.range, s.base);
+		}
 		const entry h = e; // it moves when the argument opens a scope
 		tref arg = rec(args[0]);
 		return h.on_functions() ? value_on_functions(h, arg)
-			: value_at(h.kind, h.name, arg);
+			: value_at(h.kind, h.name, arg, type);
 	}
 	/// The term @p t, a written operator applied: the union of the values whose
 	/// block meets the argument, a substitution, or a kernel.
@@ -1203,11 +1234,10 @@ struct operator_linker : operator_syntax<node> {
 			}
 			// over 0 and 1 on both sides it is a relation of points: the
 			// linker of functions checks it (operator_term)
+			trefs kernel{ tau::get(tau::source, tau::get(source).get_string()) };
+			if (tref s = scalar(D, C)) kernel.push_back(tau::get(tau::typed, s));
 			return fn::build(D.bits && C.bits ? term_relation : term_kernel,
-				D.n, C.n, { bf(tau::get(
-				tau::ba_constant, tau::get(tau::source,
-					tau::get(source).get_string()),
-				tau::get(tau::typed, base::named_type("sbf")))),
+				D.n, C.n, { bf(tau::get(tau::ba_constant, kernel)),
 				rec(c.second()) }, D.bits);
 		}
 		if (!c.child_is(tau::step_op)) {
@@ -1354,8 +1384,6 @@ struct operator_linker : operator_syntax<node> {
 		entry e{ .name = name_of(t.first()) };
 		tref type = annotation(t.first());
 		const bool is_operator = type && base::is_operator_type(type);
-		trefs bound;
-		tref says = nullptr;
 		if (is_operator) {
 			e.kind = tau::get(type).get_string();
 			const trefs algebras = base::algebras_of(type);
@@ -1363,7 +1391,8 @@ struct operator_linker : operator_syntax<node> {
 				e.domain = this->shape_of(e.name, algebras[0]);
 				e.range = this->shape_of(e.name, algebras[1]);
 			}
-			std::tie(bound, says) = bound_by(e);
+			check_declaration(e);
+			if (this->error) return n;
 			if (tau::get(t.second()).find_top(is_temporal_quantifier<node>))
 				fail("the quantifier over the operator " + e.name + " holds a "
 					"temporal operator: one operator for all time steps is not "
@@ -1382,6 +1411,7 @@ struct operator_linker : operator_syntax<node> {
 		// there is an operator between any two algebras: one that is not
 		// applied says nothing
 		if (!o.used) return body;
+		auto [bound, says] = bound_by(o);
 		if (says) body = t.is(tau::wff_ex) ? make(tau::wff_and, says, body)
 			: make(tau::wff_imply, says, body);
 		for (size_t i = bound.size(); i-- > 1; )

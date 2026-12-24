@@ -4829,20 +4829,6 @@ static bool names_operator_value(tref n) {
 		&& is_condition_of_comparison<node>(t[0].second());
 }
 
-// The comparison in @p n (names_operator_value) when it alone uses the values that
-// are named: n stands for it then, as it was typed. nullptr where a formula uses
-// them, the body of a predicate that a value was given to, or an interval, which is
-// two comparisons.
-template <NodeType node>
-static tref named_comparison(tref n) {
-	using tau = tree<node>;
-	if (!names_operator_value<node>(n)) return nullptr;
-	while (names_operator_value<node>(n))
-		n = tau::get(tau::get(n)[0].second())[0].second();
-	return is_read_comparison<node>(n) && !tau::get(n).child_is(tau::bf_interval)
-		? n : nullptr;
-}
-
 // The reads that decide a comparison where a step does not exist: its own, and
 // those of the operator values that it uses by a name (names_operator_value). They
 // were its own as it was typed.
@@ -4886,6 +4872,22 @@ struct comparison_reads {
 	// comparison holds in one scope.
 	size_t scope() const { return values.empty() ? 0 : values.back().scope; }
 };
+
+// A chain of names around a single comparison can share its guard only if
+// every name reaches the comparison. A predicate can ignore an argument.
+template <NodeType node>
+static tref named_comparison(tref n) {
+	using tau = tree<node>;
+	if (!names_operator_value<node>(n)) return nullptr;
+	do {
+		const auto& q = tau::get(n)[0];
+		n = tau::get(q.second())[0].second();
+		if (!comparison_reads<node>::uses(n, get_var_name<node>(q.first())))
+			return nullptr;
+	} while (names_operator_value<node>(n));
+	return is_read_comparison<node>(n) && !tau::get(n).child_is(tau::bf_interval)
+		? n : nullptr;
+}
 
 // @p n (names_operator_value) with the formula @p says of its value and @p a, which
 // uses it, in place of its own. With @p marked the conjunction keeps its mark: a
@@ -5287,8 +5289,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			|| t.child_is(tau::wff_weak_until)
 			|| t.child_is(tau::wff_release));
 	};
-	// the condition @p c of `overflow off`, asked where the steps of the reads
-	// @p of exist
+	// A condition of `overflow off` or the definition of an operator value
+	// is asked only where all steps of its reads exist.
 	auto condition_where = [&](const trefs& of, tref c, int ctx,
 		const known_steps& known)
 	{
@@ -5322,20 +5324,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			out = join(out, condition_where(reads.of(p), c, ctx, known));
 		return out;
 	};
-	// The formula @p n that defines a value: the comparisons in it are none of
-	// the text. Where a read of it does not exist it defines some value, which
-	// no comparison that uses it asks for.
-	auto defining = [&](tref n, int ctx, const known_steps& known) {
-		const trefs all = reads.of(n);
-		auto asked = [&](tref x) -> tref {
-			if (!has_condition<node>(x)) return x;
-			const auto& t = tau::get(x);
-			return tau::build_wff_and(tau::trim_right_sibling(t[0].first()),
-				condition_where(all, t[0].second(), ctx, known));
-		};
-		return post_order<node>(strip_weak_marks<node>(n))
-			.apply_unique(asked);
-	};
 	std::map<std::tuple<tref, int, known_steps, size_t>, tref> done;
 	std::map<std::pair<tref, bool>, known_steps> found;
 	std::function<tref(tref, int, known_steps)> rebuild = [&](tref n,
@@ -5357,7 +5345,10 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			tref says = both.first(), a = both.second();
 			// while some reads wait for another pass, so does the mark
 			const bool waits = g.lowered_only || !g.past_end;
-			if (!waits) says = defining(says, ctx, known);
+			// Where a step is missing no use needs a value. The definition
+			// itself must impose nothing there, also when read again.
+			if (!waits) says = condition_where(reads.of(says),
+				conditions_unmarked<node>(says), ctx, known);
 			reads.open(n);
 			tref x = rebuild(a, ctx, known);
 			reads.close();
@@ -7460,10 +7451,14 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 			reads.open(n);
 			tref x = rebuild(a);
 			reads.close();
-			// The value is asked for where its starred reads do not decide,
-			// so they are plain ones there. While one is left, so are all
-			// of them, for strip_covered_weak_lookbacks to refuse.
-			if (!left) says = strip_weak_marks<node>(says);
+			// Like a condition, the definition is asked only where its
+			// starred reads do not decide. Keep any undecided marks for
+			// strip_covered_weak_lookbacks.
+			if (!left) {
+				if (tref outside = decided_at(says))
+					says = with(says, outside, true);
+				else says = strip_weak_marks<node>(says);
+			}
 			if (x != a || says != both.first())
 				out = with_operator_value<node>(n, says, x, left);
 			left = left || before;
@@ -7471,6 +7466,10 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 			tref a = t[0].first(), c = t[0].second();
 			tref x = rebuild(a), y = condition(a, c);
 			if (x != a || y != c) out = tau::build_wff_and(x, y);
+		} else if (t.child_is(tau::wff_ref) && reads.uses_a_read(n)) {
+			// A call left by zero_write_out_calls still hides the
+			// comparisons that use the argument.
+			left = left || std::ranges::any_of(reads.of(n), is_weak_read<node>);
 		} else {
 			trefs ch = t.get_children();
 			bool changed = false;
@@ -8433,6 +8432,10 @@ tref negation_decided(tref fm) {
 template <NodeType node>
 static bool calls_need_the_command(tref fm, const call_definitions<node>& stated) {
 	using tau = tree<node>;
+	// The comparison that decides a starred read in an argument is in
+	// the body, even when the argument is given by an operator value.
+	if (has_weak_read<node>(fm) && tau::get(fm).find_top(is<node, tau::wff_ref>))
+		return true;
 	const auto called = definitions_read_by_calls<node>(fm, stated);
 	return calls_read_their_step<node>(called, start_lookback<node>(fm))
 		&& std::ranges::any_of(called, [](const auto& d) {

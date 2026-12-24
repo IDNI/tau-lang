@@ -141,8 +141,15 @@ struct operator_term {
 	/// Is it known to be an element of sbf[n]?
 	bool in_bits(auto& linker) const {
 		if (kind == term_point || kind == term_table) return bits;
-		return std::ranges::all_of(args, [&](tref a) {
-			return linker.in_bits(a, std::max<size_t>(1, letters(linker, a))); });
+		// Use the same points as at(). A letter past the last point
+		// variable belongs to a coefficient, also in a written kernel.
+		if (kind != term_subst && kind != term_tuple)
+			return linker.in_bits(args[0], k + m) && linker.in_bits(args[1], k);
+		if (!linker.in_bits(args[0], outer(linker))) return false;
+		const size_t n = inner(linker);
+		for (size_t i = 1; i <= k; ++i)
+			if (!linker.in_bits(args[i], n)) return false;
+		return true;
 	}
 	/// The type of the function @p t, the argument of an operator on functions of
 	/// k arguments.
