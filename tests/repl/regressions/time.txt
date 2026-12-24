@@ -835,3 +835,9 @@ valid_equivalence_of_a_formula_and_its_normal_form
 valid_equivalence_that_does_not_hold
 	right F
 	> valid ((F [t > 2]) ^^ (G ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1]))) <-> (F (o1[t]:bv[1] != i1[t]:bv[1] && [t > 1]))
+
+# One step: o1[1] is missing. The starred read back is missing too, and decides second.
+valid_plain_read_ahead_beside_a_starred_one_back
+	flags --ltl-semantics finite
+	right F
+	> valid once (o1[t-1*]:bv[1] = o1[t+1]:bv[1])
