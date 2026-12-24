@@ -437,7 +437,7 @@ add_multiline_repl_test(quantifier_under_temporal-beside_in_a_definition
 	FAIL_REGEX "${_call_error}" TIMEOUT 60 REQUIRES bv)
 # A value read at the current step is not put into a predicate call: the definition
 # may read it at other steps. `r(x)` asks the value of o3 at every later step, and
-# the second `G` names x there, so an input that changes breaks it.
+# the `G` of the definition names x there, so an input that changes breaks it.
 set(_r "r(x:sbf) := G(o3[t]:sbf = x)")
 set(_from_input "ex x:sbf (x = i1[t]:sbf && r(x) && G(o2[t]:sbf = 0))")
 add_multiline_repl_test(quantifier_under_temporal-value_into_a_predicate_call
@@ -460,6 +460,21 @@ add_multiline_repl_test(quantifier_under_temporal-value_into_a_call_of_this_step
 	"%[0-9]+: T[\r\n]" "none(x:sbf) := x = 0"
 	"realizable G(ex x:sbf (x = o1[t]:sbf && none(x) && G(o2[t]:sbf = 0)))"
 	FAIL_REGEX "%[0-9]+: F|Error" TIMEOUT 60)
+# The `G` beside a call keeps the value in o1, also outside of every temporal
+# operator, where it is the value at step 0.
+add_multiline_repl_test(quantifier_under_temporal-value_beside_a_predicate_call
+	"%[0-9]+: T[\r\n]" "some(x:sbf) := x != 0"
+	"realizable ex v:sbf (some(v) && G(o1[t]:sbf = v))"
+	FAIL_REGEX "%[0-9]+: F|not decided|Error" TIMEOUT 60)
+add_multiline_repl_test(quantifier_under_temporal-value_beside_a_predicate_call_all
+	"%[0-9]+: F[\r\n]" "some(x:sbf) := x != 0"
+	"valid all v:sbf (some(v) || F(i1[t]:sbf = v))"
+	FAIL_REGEX "%[0-9]+: T|not decided|Error" TIMEOUT 60)
+foreach(_scope IN ITEMS "" "G")
+	add_raw_repl_test(quantifier_under_temporal-value_beside_a_call_in_a_file${_scope}
+		"d=$(mktemp -d) && printf 'some(x:sbf) := x != 0.\\no1 : sbf := out console.\\n${_scope}(ex v:sbf (some(v) && G(o1[t] = v))).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
+		"o1\\[1\\] := " FAIL_REGEX "not decided|unresolved|Error" REQUIRES hostfs)
+endforeach()
 # A normal form can come to stand under a G, so no step is written into it, also
 # where a command on the same line decides the same formula.
 set(_beside "ex x:bv[1] (x != 0 && G(o1[t]:bv[1] = x))")
