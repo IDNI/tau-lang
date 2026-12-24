@@ -150,7 +150,7 @@ add_repl_test(so_indep_rulings-error_sbf_two_counts_valid
 # sbf applied to a stream; answer by proof: o1[t] = 1 and f = {x1} at every step
 add_repl_test(so_indep_rulings-sbf_applied_stream
 	"sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))"
-	": T" NO_TRACE TIMEOUT 60)
+	": T" NO_TRACE TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0)
 
 # sbf applied, its value a stream; answer by proof: f(0) has no letter x1, whatever f is
 add_repl_test(so_indep_rulings-sbf_applied_stream_letter

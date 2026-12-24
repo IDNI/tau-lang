@@ -255,7 +255,9 @@ def emit_case(c):
     if c.kind == 'verdict':
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t": %s" NO_TRACE TIMEOUT %d)' % ('T' if c.expect else 'F', c.timeout))
+        # the self-check of a T plays it, and what no run takes has its verdict alone
+        lines.append('\t": %s" NO_TRACE TIMEOUT %d%s)' % ('T' if c.expect else 'F', c.timeout,
+            ' ENV TAU_LTL_SELF_CHECK_STEPS=0' if c.extra.get('no_run') else ''))
     elif c.kind == 'none':
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))

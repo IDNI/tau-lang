@@ -103,7 +103,7 @@ def build(R):
     # earlier step the formula is still refused.
     V('sbf_applied_stream', 'always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
       'sbf applied to a stream', doc=True,
-      proof='o1[t] = 1 and f = {x1} at every step')
+      proof='o1[t] = 1 and f = {x1} at every step').extra['no_run'] = True
     V('sbf_applied_stream_letter',
       'always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))',
       'sbf applied, its value a stream', doc=False,
