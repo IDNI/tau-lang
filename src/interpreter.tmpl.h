@@ -5395,16 +5395,11 @@ struct data_game_step_provider : step_provider<node> {
 	bool unrealizable_after_reset = false;
 	// what solving it again reported
 	report reset_report;
-	// Only the interpreter can install a safety encoding. A standalone
-	// provider has no partition or anchor memory of its own.
-	using safety_encoding = std::tuple<tref,
-		std::optional<ltl_aba_solution<node>>, std::vector<std::string>>;
 	bool needs_restart() const {
 		return spec && (offset || unsolved_after_reset);
 	}
-	void reset() override { (void)reset_from_start(needs_restart()); }
-	std::optional<safety_encoding> reset_from_start(bool solve_from_start) {
-		std::optional<safety_encoding> encoding;
+	void reset() override { reset_from_start(needs_restart()); }
+	void reset_from_start(bool solve_from_start) {
 		unsolved_after_reset = unrealizable_after_reset = false;
 		reset_report = {};
 		if (solve_from_start) {
@@ -5422,8 +5417,6 @@ struct data_game_step_provider : step_provider<node> {
 				&next, true, &unrealizable);
 			if (full.has_value() && next) strategy = std::move(next);
 			else {
-				if (full.has_value() && !unrealizable && std::get<0>(*full))
-					encoding.emplace(std::move(*full));
 				unsolved_after_reset = true;
 				// The flag refutes the spec with or without a value, as
 				// make_interpreter reads it. Without it, a refutation
@@ -5436,7 +5429,6 @@ struct data_game_step_provider : step_provider<node> {
 		}
 		offset = 0;
 		if (!unsolved_after_reset) at = opening();
-		return encoding;
 	}
 };
 
@@ -12487,7 +12479,7 @@ result<typename interpreter<node>::update_plan>
 	// one, which plays only when a stronger one is refuted, does not take
 	// its place, and the run does not go on under the specification the
 	// update revises. The update fails with the error that names the
-	// stream. safety_plan leaves the report of such a failure here.
+	// stream. plan_played_by leaves the report of such a failure here.
 	std::optional<report> unopened;
 	auto refuse_unopened = [&](report&& opened) -> result<update_plan> {
 		fold_failures();
@@ -12957,168 +12949,6 @@ result<typename interpreter<node>::update_plan>
 			return true;
 		}
 		return false;
-	};
-	// A candidate the data game does not decide may still have a strategy
-	// another route gives as a safety formula (the qlt synthesis of a
-	// plain safety update, say): the run then executes that formula, from
-	// the revision step on, as make_interpreter does. The formula counts
-	// its fixed steps and its time constraints from the revision step,
-	// like the game; the safety plan reads both on the run's clock.
-	auto safety_plan = [&](tref alt, tref safety_fm,
-		std::optional<ltl_aba_solution<node>>&& sol)
-		-> std::optional<update_plan>
-	{
-		if (auto past = moved_past_last_time_point<node>(safety_fm,
-			time_point))
-		{
-			report refused;
-			refused.error(code::unsupported_operation, *past);
-			failures.emplace_back(alt, std::move(refused));
-			return std::nullopt;
-		}
-		safety_fm = shift_time_constraints<node>(safety_fm,
-			(int_t)time_point);
-		trefs fixed = tau::get(safety_fm).select_top(
-			is_child<node, tau::io_var>);
-		tref absolute = shift_const_io_vars_in_fm<node>(safety_fm, fixed,
-			time_point);
-		// The encoding of a strategy is measured before and after its
-		// normalization, as make_interpreter measures the one it runs:
-		// one too large to execute is refused with its size.
-		const size_t states = sol ? sol->aut.num_states : 0;
-		auto refuse_encoding = [&] {
-			report too_large;
-			too_large.error(code::out_of_range,
-				::idni::tau_lang::strategy_too_large_message());
-			failures.emplace_back(alt, std::move(too_large));
-		};
-		if (sol && encoding_too_large<node>(absolute, states,
-			"before the normalization the interpreter makes of it"))
-		{
-			refuse_encoding();
-			return std::nullopt;
-		}
-		auto normalized = normalizer<node>(absolute);
-		if (!normalized.has_value()) {
-			failures.emplace_back(alt, std::move(normalized).report());
-			return std::nullopt;
-		}
-		tref spec = normalized.value();
-		if (sol && encoding_too_large<node>(spec, states,
-			"in the normal form the interpreter runs"))
-		{
-			refuse_encoding();
-			return std::nullopt;
-		}
-		report normalized_rep = std::move(normalized).report();
-		for (tref clause : expression_paths<node>(spec)) {
-			union_find_with_sets<decltype(stream_comp), node> uf(
-				stream_comp);
-			auto partition = create_spec_partition(clause, uf);
-			std::vector<htrefs> ubt;
-			std::vector<std::pair<htrefs, htref>> parts;
-			bool executable = true;
-			const int_t aw_warm_up =
-				always_lookback_of_clause<node>(clause);
-			for (auto& [part, rep] : partition) {
-				tref part_t = part->get();
-				// its fixpoint lines name the flags as renamed below
-				fixpoint_trace_hold held;
-				auto ctn = get_executable_spec(part_t, time_point,
-					nullptr, aw_warm_up);
-				if (!ctn.has_value()) {
-					failures.emplace_back(clause,
-						std::move(ctn).report());
-					executable = false;
-					break;
-				}
-				ubt.push_back({ tree<node>::geth(ctn.value()) });
-				std::map<std::string, std::string> renamed;
-				keep_flags_apart<node>(ubt, ubt.size() - 1, &renamed);
-				held.release(renamed);
-				parts.emplace_back(htrefs{ part }, rep);
-				r.merge(std::move(ctn));
-			}
-			if (!executable) continue;
-			// the streams the update names as written: read at the run's
-			// values of its constants it can have lost one
-			trefs fms{ clause };
-			if (tref written = input_as_written(update))
-				fms.push_back(written);
-			auto opened = open_candidate_streams(fms);
-			if (!opened.has_value()) {
-				unopened = std::move(opened).report();
-				return std::nullopt;
-			}
-			r.append(std::move(opened).report());
-			update_plan plan = make_update_plan(std::move(ubt),
-				std::move(parts), std::move(uf), std::move(opened.value()),
-				hidden_free_text<node>(clause));
-			// A strategy with state starts in its initial state at the
-			// revision step, as one of a specification starts at step 0
-			// (make_interpreter): the steps before its G body applies,
-			// as many as the lookback of the parts, get the fixed-time
-			// warm-up that starts the machine and takes one transition
-			// per step, moved from step 0 to the revision step. Its
-			// state bits at the steps before the revision are never
-			// read: the warm-up reads none before its first step, and
-			// the G body reads them from its first step after it.
-			if (states > 1) {
-				report started_rep;
-				bool started = false;
-				if constexpr (pack_can_host_bool<node>()) {
-					trefs io_vars;
-					for (const htrefs& ubt_part : plan.ubt_ctn)
-						for (const htref& ubt_alt : ubt_part) {
-							trefs vs = tau::get(ubt_alt->get())
-								.select_top(is_child<node,
-									tau::io_var>);
-							io_vars.insert(io_vars.end(),
-								vs.begin(), vs.end());
-						}
-					const int_t warmup_steps =
-						::idni::tau_lang::get_max_shift<node>(io_vars);
-					if (warmup_steps >= 1) {
-						auto warm = ::idni::tau_lang::
-							encode_mealy_warmup<node>(*sol,
-								::idni::tau_lang::mealy_state_bits(
-									states), warmup_steps);
-						tref warm_fm = warm.has_value()
-							? warm.value() : nullptr;
-						started_rep = std::move(warm).report();
-						if (warm_fm) {
-							warm_fm = shift_const_io_vars_in_fm<node>(
-								warm_fm, tau::get(warm_fm).select_top(
-									is_child<node, tau::io_var>),
-								time_point);
-							plan.ubt_ctn.push_back(htrefs{
-								tree<node>::geth(warm_fm) });
-							// never revised, so no representative
-							plan.spec.emplace_back(htrefs{
-								tree<node>::geth(warm_fm) }, nullptr);
-							plan.strategy_start = (int_t)time_point;
-							started = true;
-						}
-					}
-				}
-				if (!started) {
-					if (!started_rep.has_error())
-						started_rep.error(code::unsupported_operation,
-							"the strategy of the revised specification "
-							"has state, and its initial state cannot "
-							"be fixed at the revision step");
-					failures.emplace_back(alt, std::move(started_rep));
-					return std::nullopt;
-				}
-				r.append(std::move(started_rep));
-			}
-			plan.provider = std::make_shared<solve_step_provider<node>>();
-			plan.solution = std::move(sol);
-			r.append(std::move(normalized_rep));
-			return plan;
-		}
-		failures.emplace_back(alt, std::move(normalized_rep));
-		return std::nullopt;
 	};
 	// Each game below plays its candidate from this step, as
 	// pointwise_revision decides it: after step 0 without the identities
@@ -13872,68 +13702,8 @@ result<typename interpreter<node>::update_plan>
 			return ltl_to_safety_formula_full<node>(rebased, &next, true,
 				&unrealizable);
 		}();
-		const char* reason = "the data game found no strategy and did "
-			"not refute the revision";
-		if (full.has_value() && !next && !unrealizable) {
-			auto [safety_fm, sol, aux] = std::move(full.value());
-			// A strategy with state starts in its initial state at the
-			// revision step (safety_plan). Its state bits are streams of
-			// their own: a candidate that names a state stream of a
-			// strategy the run played before would share them. The
-			// anchors of past operators are seeded at step 0 only.
-			const bool stateful = sol && sol->aut.num_states > 1;
-			const bool names_state = stateful
-				&& ::idni::tau_lang::mentions_ltl_state_var<node>(rebased);
-			const bool from_step_zero = !aux.empty() || names_state;
-			if (safety_fm && !aux.empty())
-				reason = "the available strategy anchors past operators "
-					"at step 0, and a revision does not replay step 0";
-			else if (safety_fm && names_state)
-				reason = "the revised specification names the state "
-					"streams of a strategy, which the strategy with "
-					"state found for it would also use";
-			else if (safety_fm && comp)
-				reason = "a compositional run requires a data game strategy";
-			// a compositional run plays data-game strategies only
-			if (safety_fm && !from_step_zero && !comp) {
-				report full_rep = std::move(full).report();
-				auto plan = safety_plan(alt, safety_fm, std::move(sol));
-				if (unopened) return refuse_unopened(std::move(*unopened));
-				if (plan) {
-					if (!brought.empty()) plan->constants = run_constants();
-					if (alt_written) {
-						plan->played_choices = tree<node>::geth(alt);
-						plan->written_choices =
-							tree<node>::geth(alt_written);
-					}
-					plan->prepared_update =
-						tree<node>::geth(shifted_update);
-					LOG_DEBUG << "The data game does not decide the "
-						"candidate, it runs as the safety formula "
-						<< LOG_FM(safety_fm);
-					fold_failures();
-					r.append(std::move(full_rep));
-					r.info("the data game does not decide the "
-						"revised specification; it runs as a "
-						"safety formula",
-						{{label::value, truncate_for_message(
-							hidden_free_text<node>(alt))}});
-					return r.with_assert_check_value(
-						std::move(*plan));
-				}
-				// Failing to start one synthesized witness does not
-				// refute the candidate it was synthesized for. A
-				// strategy too large to execute says so, with its size.
-				const std::string too_large = failures.empty()
-					? std::string{}
-					: encoding_too_large_message(failures.back().second);
-				failures.emplace_back(alt, std::move(full_rep));
-				const std::string why = !too_large.empty() ? too_large
-					: "the safety formula cannot run from the revision step";
-				if (passed_over(why.c_str())) continue;
-				return fail_candidate(why.c_str());
-			}
-		}
+		const char* const reason = "the data game found no strategy and "
+			"did not refute the revision";
 		// A game lost from the revision step is decided again from the
 		// values already played, when the run has every value the game
 		// without the warm-up of its lookbacks reads: a run of the data
@@ -16803,12 +16573,11 @@ result<void> interpreter<node>::reset() {
 	using composite = composite_step_provider<node>;
 	using game_ptr = std::shared_ptr<game_provider>;
 	game_ptr restart;
-	std::optional<typename game_provider::safety_encoding> encoding;
 	// Prepare a revised strategy before changing the current snapshot.
 	// A part that already starts at step zero can wait until commit.
 	auto prepare = [&](const game_ptr& game, tref fm) {
 		restart = std::make_shared<game_provider>(game->strategy, fm);
-		encoding = restart->reset_from_start(true);
+		restart->reset_from_start(true);
 	};
 	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
 		game && game->needs_restart())
@@ -16818,13 +16587,13 @@ result<void> interpreter<node>::reset() {
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
 			prepare(part, part->spec->get());
-			if (encoding) {
-				// A safety partition runs in the interpreter, never inside
-				// one part. Rebuild the conjunction so every other output
-				// group still contributes its obligations.
+			if (restart->unsolved_after_reset
+				&& !restart->unrealizable_after_reset)
+			{
+				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
 					prepare(part, provider_spec_fm<node>(provider_));
-					if (!encoding && restart->unsolved_after_reset) {
+					if (restart->unsolved_after_reset) {
 						result<void> r;
 						r.append(std::move(restart->reset_report));
 						// a strategy too large to execute says so
@@ -16850,66 +16619,6 @@ result<void> interpreter<node>::reset() {
 		}
 	} else if (provider_) provider_->reset();
 	if (restart) {
-		if (encoding) {
-			// Synthesis gave an executable safety formula instead of a
-			// strategy. The file positions and revision count still belong
-			// to this run. Only the state used to execute it changes.
-			result<void> r;
-			r.append(std::move(restart->reset_report));
-			auto& [safety, solution, anchors] = *encoding;
-			// measured before and after its normalization, as
-			// make_interpreter measures the encoding it runs
-			const size_t states = solution ? solution->aut.num_states : 0;
-			if (solution && encoding_too_large<node>(safety, states,
-				"before the normalization the interpreter makes of it"))
-					return r.with_error(code::out_of_range, "the "
-						"revised specification cannot be executed after "
-						"reset: " + ::idni::tau_lang::
-							strategy_too_large_message());
-			TAU_TRY(tref normalized, normalizer<node>(safety));
-			if (solution && encoding_too_large<node>(normalized, states,
-				"in the normal form the interpreter runs"))
-					return r.with_error(code::out_of_range, "the "
-						"revised specification cannot be executed after "
-						"reset: " + ::idni::tau_lang::
-							strategy_too_large_message());
-			std::vector<std::pair<tref, report>> failures;
-			for (tref clause : expression_paths<node>(normalized)) {
-				bool rejected = false;
-				auto prepared = prepare_safety_clause(clause, ctx,
-					constants_, solution, anchors, rejected);
-				if (rejected) {
-					failures.emplace_back(clause, std::move(prepared).report());
-					continue;
-				}
-				TAU_TRY(auto state, std::move(prepared));
-				for (auto& [candidate, rep] : failures)
-					append_rejected_candidate(r, "the safety clause has no "
-						"executable continuation", TAU_TO_STR(candidate),
-						std::move(rep));
-				clear_snapshot();
-				ubt_ctn = std::move(state.ubt_ctn);
-				// its parts are built anew, none played by a body
-				body_played_.clear();
-				far_runs_ = std::move(state.far_runs_);
-				own_step_ctns_ = std::move(state.own_step_ctns_);
-				original_spec = std::move(state.original_spec);
-				output_partition = std::move(state.output_partition);
-				memory = std::move(state.memory);
-				cached_solution = std::move(state.cached_solution);
-				cached_solution_stale_ = false;
-				since_aux_anchor_ = std::move(state.since_aux_anchor_);
-				provider_ = std::make_shared<solve_step_provider<node>>();
-				least_lookback = state.least_lookback;
-				compute_lookback_and_initial();
-				return r.with_value();
-			}
-			for (auto& failure : failures) r.append(std::move(failure.second));
-			demote_errors_with_code(r.report(), code::unsat);
-			return r.with_error(last_error_code(r.report())
-				.value_or(code::solver_error), "the safety formula of the "
-				"revised specification cannot be executed after reset");
-		}
 		// the strategy plays the run: no part runs on its walk
 		far_runs_.clear();
 		if (!restart->unsolved_after_reset) {
