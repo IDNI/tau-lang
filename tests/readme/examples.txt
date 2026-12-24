@@ -2063,8 +2063,11 @@
 > sat ex x:str all y:str (x = y)
 = F
 
+# the two may be printed in either order
 + solve x:str != y:str
 ~ x := { "" }:str
+
++ solve x:str != y:str
 ~ y := { #x00 }:str
 
 > run always (o1[t]:str = i1[t]:str)
