@@ -66,6 +66,15 @@ or use it in several comparisons. Each comparison then gets its own constraint.
 The definition of the value is required only where its reads exist. Otherwise a
 second pass would take a comparison in that definition for one the user wrote.
 
+A name has the value of one step. A call stands for its definition with the argument in place of
+the parameter, so where the definition has a temporal operator the argument is read at other
+steps: `p(h(o1[t]))` with `p(x) := G (x = 0)` is `G (h(o1[t]) = 0)`. No name outside the call can say
+that. There a written operator stays a term, the call `@step`, as in the definition of a term, and
+is named at each comparison once the calls are written out. One that is bound is refused, as it
+is when the temporal operator is written in its scope. The fixed point of a recurrence folds
+its comparisons before anybody sees which of them read the argument, so over finite traces it
+is refused for a name that stands for another step, as for a stream there.
+
 The type of `@vN` can be told by the formula around its quantifier, so the type inference
 opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
 But the inference also reads several texts as one tree: `%1` and the formula it stands in, a

@@ -1773,16 +1773,55 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 		if (second_order::is_application<node>(call)) return false;
 		return std::ranges::any_of(ref_arg_terms<node>(call), reads_other);
 	};
+	// The calls in @p text that are given the value of an operator at another
+	// step. The argument is a name then, and what is read for it stands beside the
+	// call (names_operator_value).
+	auto given_values = [&reads_other](tref text) {
+		subtree_set<node> out;
+		if (!tau::get(text).find_top(names_operator_value<node>)) return out;
+		std::vector<std::string> names; // of such values, in scope
+		size_t scope = 0, scopes = 0;
+		std::set<std::pair<tref, size_t>> seen;
+		auto uses_one = [&names](tref n) {
+			return std::ranges::any_of(names, [n](const std::string& name) {
+				return comparison_reads<node>::uses(n, name); }); };
+		std::function<void(tref)> walk = [&](tref n) {
+			if (!seen.emplace(n, scope).second) return;
+			const auto& t = tau::get(n);
+			if (names_operator_value<node>(n)) {
+				const auto& both = tau::get(t[0].second())[0];
+				const bool other = reads_other(both.first())
+					|| uses_one(both.first());
+				const size_t outer = scope;
+				if (other) {
+					names.push_back(get_var_name<node>(t[0].first()));
+					scope = ++scopes;
+				}
+				walk(both.second());
+				if (other) names.pop_back(), scope = outer;
+				return;
+			}
+			if (t.is(tau::ref) && !second_order::is_application<node>(n)
+				&& !second_order::is_operator_call<node>(n) && uses_one(n))
+					out.insert(tau::trim_right_sibling(n));
+			for (tref c : t.children()) walk(c);
+		};
+		walk(text);
+		return out;
+	};
+	const auto given = given_values(fm);
 	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
 		auto it = fpcalls.find(get_rr_sig<node>(call));
 		if (it == fpcalls.end()) continue;
-		bool takes = takes_other_step(call);
+		bool takes = takes_other_step(call)
+			|| given.contains(tau::trim_right_sibling(call));
 		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
 			it->second).rec_relations)
 		{
 			const auto& body = tau::get(rule.second->get());
 			takes = takes || std::ranges::any_of(body.select_all(
 					is<node, tau::ref>), takes_other_step)
+				|| !given_values(body.get()).empty()
 				|| (body.is(tau::bf)
 					&& reads_other_steps<node>(body.get()));
 		}

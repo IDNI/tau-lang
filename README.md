@@ -3820,7 +3820,8 @@ conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and
 a stream value. Its arguments are made of constants, without a division, a remainder or
 a cast. Operators from `bv[n]`, and those that are written, can be applied to anything,
 * one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
-choose the operator at each step,
+choose the operator at each step. The same holds for `ex h p(h(o1[t]))` when the
+definition of `p` has a temporal operator, since a call stands for its definition,
 * constants of type `gh` and `lh`, and constants from or to functions,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf[1]<sbf>,sbf[1]>`: both keep the elements that the functions are over, and
@@ -3834,7 +3835,8 @@ of recurrences,
 ask a formula, as in `solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x`,
 * an operator from one algebra to another in the definition of a term, which has one
 type. Write it where it is applied, or define a formula:
-`J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`.
+`J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`. Nor can one stand in an
+argument of a predicate whose definition has a temporal operator.
 
 What is refused depends on these features alone. When formulas are accepted, so are
 their negation, conjunction and disjunction.

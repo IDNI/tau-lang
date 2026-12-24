@@ -971,6 +971,19 @@ struct operator_linker : operator_syntax<node> {
 	bool in_function = false; // in the body of the definition of a function
 	bool as_written = false;  // in a block that `axioms` rewrites, for its types
 	size_t named = 0;
+	/// The definitions of the text by name: their bodies.
+	std::multimap<std::string, tref> bodies;
+	bool in_definition = false;
+	/// The predicate whose argument is read, when its body has a temporal
+	/// operator, and "" elsewhere. A call stands for its body with the argument in
+	/// place of the parameter, so there the argument is read at other steps too.
+	std::string over_time;
+	bool over_time_defined = true;
+	/// What the messages say of it.
+	std::string over_time_reason() const { return over_time
+		+ (over_time_defined ? ", whose definition has a temporal operator"
+			: ", which has no definition yet and may get one with a temporal "
+				"operator"); }
 
 	entry* lookup(const std::string& name) {
 		for (auto it = scope.rbegin(); it != scope.rend(); ++it)
@@ -989,6 +1002,56 @@ struct operator_linker : operator_syntax<node> {
 	bool applies(tref n) {
 		return tau::get(n).find_top([this](tref x) {
 			return tau::get(x).is(tau::op_call) || applied(x); }) != nullptr;
+	}
+	/// Does the definition called @p name, or one that it calls, have a temporal
+	/// operator? In a definition one that is not there yet counts as if it had,
+	/// since it may turn out so; a command needs all that it calls.
+	bool has_temporal(const std::string& name, std::set<std::string>& seen) {
+		// a reserved name calls no definition
+		if (name.starts_with('@') || !seen.insert(name).second) return false;
+		over_time_defined = true;
+		bool known = false;
+		auto temporal = [&](tref body) {
+			known = true;
+			const auto& b = tau::get(body);
+			if (b.find_top([](tref x) {
+				const auto& t = tau::get(x);
+				return is_temporal_quantifier<node>(x)
+					|| t.is(tau::wff_once) || t.is(tau::wff_historically);
+			})) return true;
+			// what the body binds is a function or an operator
+			std::set<std::string> bound;
+			for (tref q : b.select_all(base::binds))
+				bound.insert(name_of(tau::get(q).first()));
+			for (tref s : b.select_all(is<node, tau::sym>))
+				if (const std::string& c = tau::get(s).get_string();
+					!bound.contains(c) && has_temporal(c, seen)) return true;
+			return false;
+		};
+		for (auto [i, end] = bodies.equal_range(name); i != end; ++i)
+			if (temporal(i->second)) return true;
+		for (const auto& [head, body] : definitions<node>::instance()
+			.get_sym_defs())
+		{
+			tref s = tau::get(head->get()).find_top(is<node, tau::sym>);
+			if (s && tau::get(s).get_string() == name && temporal(body->get()))
+				return true;
+		}
+		over_time_defined = known || !in_definition;
+		return !over_time_defined;
+	}
+	/// Can the term @p t have another value at another step? It reads a stream at
+	/// a step that moves, or what no quantifier around it binds, as the parameter
+	/// of a definition, or it calls a definition.
+	bool changes(tref t) {
+		return tau::get(t).find_top([this](tref x) {
+			const auto& v = tau::get(x);
+			if (v.is(tau::ref)) return !v.child_is(tau::sym)
+				|| !lookup(v[0].get_string());
+			return v.is(tau::variable) && (v.child_is(tau::io_var)
+				? !is_io_initial<node>(x)
+				: v.child_is(tau::var_name) && !lookup(name_of(x)));
+		}) != nullptr;
 	}
 	/// A name for the element that the formula @p says says it is, bound @p here
 	/// or as far out as its variables allow.
@@ -1176,6 +1239,14 @@ struct operator_linker : operator_syntax<node> {
 				"to " + std::to_string(args.size()));
 			return t;
 		}
+		if (!over_time.empty()) {
+			fail("the operator " + e.name + " is applied in an argument of "
+				+ over_time_reason() + ". A call stands for its definition, so "
+				"this is one operator for all time steps, which is not "
+				"supported. An operator chosen at each step is written under "
+				"the temporal one, as in always (ex " + e.name + " ...)");
+			return t;
+		}
 		e.used = true;
 		const tref type = annotation(tau::get(t)[0].first());
 		if (type && e.on_functions()) {
@@ -1252,7 +1323,10 @@ struct operator_linker : operator_syntax<node> {
 			pairs.push_back({ block, rec(pair.second()) });
 		}
 		tref arg = rec(c.second());
-		if (in_function) {
+		// a name would have the value of one step, where the body of the
+		// predicate that takes it reads several
+		const bool moves = !over_time.empty() && changes(t);
+		if (in_function || moves) {
 			auto type_of = [&](tref x) {
 				tref type = annotation(tau::get(x).first());
 				return type ? base::type_text(type) : std::string();
@@ -1260,7 +1334,12 @@ struct operator_linker : operator_syntax<node> {
 			for (const auto& [p, y] : pairs)
 				if (const std::string from = type_of(p), to = type_of(y);
 					!from.empty() && !to.empty() && from != to)
-						fail("the operator in " + text(t) + " goes from " + from
+						fail(moves && !in_function ? "the operator in " + text(t)
+							+ " goes from " + from + " to " + to + " and stands "
+							"in an argument of " + over_time_reason()
+							+ ". That is not supported: write what " + over_time
+							+ " says in place of the call"
+						: "the operator in " + text(t) + " goes from " + from
 							+ " to " + to + ", and a definition of a term has "
 							"one type: write the operator where it is applied, "
 							"or define a formula, as in J(x:" + from + ", y:"
@@ -1443,6 +1522,12 @@ struct operator_linker : operator_syntax<node> {
 	tref rec_in(tref n) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) return quantifier(n);
+		if (t.is(tau::rec_relation) && !in_definition) {
+			in_definition = true;
+			tref r = rec_in(n);
+			in_definition = false;
+			return r;
+		}
 		// a body that is one call is a term or a formula: which, the types say
 		if (t.is(tau::rec_relation) && (tau::get(t.second()).is(tau::bf)
 			|| tau::get(t.second()).is(tau::ref)))
@@ -1456,6 +1541,14 @@ struct operator_linker : operator_syntax<node> {
 			return rebuilt(n, { head, body });
 		}
 		if (t.is(tau::type)) refuse_type(n);
+		const std::string around = over_time;
+		if (t.is(tau::ref) && t.child_is(tau::sym) && over_time.empty()
+			&& applies(n))
+		{
+			const std::string name = t[0].get_string();
+			if (std::set<std::string> seen; !lookup(name)
+				&& has_temporal(name, seen)) over_time = name;
+		}
 		trefs ch;
 		const size_t from = values.size();
 		for (tref c : t.children()) {
@@ -1465,6 +1558,7 @@ struct operator_linker : operator_syntax<node> {
 				x = with_all_values(x, from);
 			ch.push_back(x);
 		}
+		over_time = around;
 		return rebuilt(n, ch);
 	}
 };
@@ -1582,6 +1676,9 @@ result<tref> link_operators(tref n) {
 	using tau = tree<node>;
 	result<tref> r;
 	detail::operator_linker<node> l;
+	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
+		if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>); s)
+			l.bodies.emplace(tau::get(s).get_string(), tau::get(d).second());
 	tref out = l.rec(n);
 	if (tau::get(out).is(tau::wff)) out = l.with_all_values(out, 0);
 	if (!l.values.empty())

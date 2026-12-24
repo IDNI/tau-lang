@@ -454,6 +454,100 @@ operator_given_to_a_predicate_loses_a_star
 	> p(x:sbf) := x = {q}:sbf
 	> sat always ([t > 0] || p(hemi(1:sbf -> 1:sbf)(o1[t-1*]:sbf)))
 
+# A call is the body with the argument in place of x: p says it of every later step.
+operator_value_below_always_in_a_predicate_is_no_value_of_one_step
+	right F
+	> p(x:sbf) := G (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> (o1[t] = 0))
+
+operator_value_below_always_in_a_predicate
+	right T
+	> p(x:sbf) := G (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> G (o1[t] = 0))
+
+operator_value_below_sometimes_in_a_predicate
+	right T
+	> p(x:sbf) := F (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> F (o1[t] = 0))
+
+operator_value_below_once_in_a_predicate
+	right F
+	> p(x:sbf) := O (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> (o1[t] = 0))
+
+operator_value_below_always_in_a_predicate_that_another_one_calls
+	right F
+	> r(x:sbf) := G (x = 0)
+	> p(x:sbf) := r(x)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> (o1[t] = 0))
+
+operator_on_a_parameter_below_always_in_a_predicate
+	right F
+	> p(x:sbf) := G (x = 0)
+	> q(x:sbf, y:sbf) := y = y && p(hemi(1:sbf -> x)(1:sbf))
+	> valid always (q(o1[t]:sbf, 0) <-> (o1[t] = 0))
+
+operator_on_a_starred_read_below_always_in_a_predicate
+	right F
+	> p(x:sbf) := G (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t-1*]:sbf)(1:sbf)) <-> (o1[t-1*] = 0))
+
+operator_value_below_always_in_a_predicate_over_finite_traces
+	right T
+	> set ltl-semantics finite
+	> p(x:sbf) := G (x = 0)
+	> valid always (p(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> G (o1[t] = 0))
+
+operator_value_ahead_below_sometimes_in_a_predicate_over_finite_traces
+	right T
+	> set ltl-semantics finite
+	> p(x:sbf) := F (x != 0)
+	> sat always p(hemi(1:sbf -> o1[t+1]:sbf)(1:sbf))
+
+# o1[0] is one value for all steps.
+operator_value_at_a_fixed_step_below_always_in_a_predicate
+	right T
+	> p(x:sbf) := G (x = 0)
+	> valid p(hemi(1:sbf -> o1[0]:sbf)(1:sbf)) <-> o1[0]:sbf = 0
+
+operator_value_of_a_quantified_element_below_always_in_a_predicate
+	right T
+	> p(x:sbf) := G (o2[t]:sbf = 0 -> x = 0)
+	> sat always (all y:sbf (y = 0 -> p(hemi(1:sbf -> y)(1:sbf))))
+
+# With the definition written in, h is one operator for all steps.
+quantified_operator_value_below_always_in_a_predicate
+	right refused
+	> p(x:sbf) := G (x = 0)
+	> valid always ((all h:hom<sbf,sbf> p(h(o1[t]:sbf))) <-> (o1[t] = 0))
+
+operator_between_two_algebras_below_always_in_a_predicate
+	right refused
+	> p(x:sbf) := G (x = 0)
+	> valid always (p(hemi({#b1}:bv[1] -> 1:sbf)(o1[t]:bv[1])) <-> (o1[t] = 0))
+
+# x = x is false where o1[t+1] is not there, and the fixed point has folded it.
+recurrence_of_an_operator_value_at_another_step
+	right refused
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = x
+	> r[n](x:sbf) := r[n-1](x)
+	> sat always r(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+
+recurrence_of_a_quantified_operator_value_at_another_step
+	right refused
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = x
+	> r[n](x:sbf) := r[n-1](x)
+	> sat always (ex h:hemi<sbf,sbf> r(h(o1[t+1]:sbf)))
+
+recurrence_of_an_operator_value_at_this_step
+	right T
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = x
+	> r[n](x:sbf) := r[n-1](x)
+	> sat always (r(hemi(1:sbf -> 1:sbf)(o1[t]:sbf)) && hemi(1:sbf -> 1:sbf)(o1[t+1*]:sbf) = 1)
+
 # Both calls are bound. The second equality fails at the last step.
 two_operator_calls_leave_a_free_variable
 	flags --ltl-semantics finite
