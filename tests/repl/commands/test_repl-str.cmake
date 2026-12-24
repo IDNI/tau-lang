@@ -237,3 +237,11 @@ add_raw_repl_test(str-a_dot_in_a_string_ends_no_statement
 	"${TAU_RUN} '${CMAKE_CURRENT_BINARY_DIR}/str_statement_without_end.tau' < /dev/null 2>&1"
 	"a statement ends with a '.' before the next one"
 	FAIL_REGEX "${_crash}|o2\\[0\\]" REQUIRES str)
+
+# Check the value as printed. Both the solution and its complement in
+# the original set must contain a program.
+if(tau IN_LIST TAU_PACK_BA_IDS AND str IN_LIST TAU_PACK_BA_IDS)
+	add_test(NAME test_repl-str-split_value_round_trip
+		COMMAND ${CMAKE_COMMAND} "-DTAU=${TAU_LAUNCHER}"
+			-P "${CMAKE_CURRENT_LIST_DIR}/../check_string_split.cmake")
+endif()

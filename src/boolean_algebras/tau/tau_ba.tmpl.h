@@ -3835,17 +3835,24 @@ static std::vector<std::pair<std::string, size_t>> split_streams(
 	return out;
 }
 
-// The values split_over_read_streams tests a stream of type @p type at, in
-// this order: 0, 1, and for an atomless type other than tau its own split
-// of 1 (splitter_one: sbf `x1`, qint `[0,1/2)`, hsb `w={1}`), a value
-// strictly between 0 and 1. The values are pairwise distinct. (The split
-// of 1 of type tau tests a fresh stream: it is not offered here.)
+// Points need literals their type admits. In particular the internal
+// Boolean ends of an equality-only type cannot be written as its values.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static std::vector<tref> split_values(size_t type) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	std::vector<tref> vs{ tau::_0(type), tau::_1(type) };
+	if (pack_type_is_non_aba_omcat<node>(type)) {
+		trefs points;
+		for (bool one : { false, true }) {
+			tref point = pack_type_is_equality_only<node>(type)
+				? pack_fresh_point<node>(type, points)
+				: pack_bare_end_point<node>(type, one);
+			if (point) points.push_back(point);
+		}
+		return points;
+	}
+	trefs vs{ pack_order_end<node>(type, false), pack_order_end<node>(type, true) };
 	if (!is_tau_type<node>(type) && pack_type_is_atomless<node>(type)) {
 		tref m = node::ba::splitter_one(get_ba_type_tree<node>(type));
 		if (m && tau::get(m).get_ba_type() == type

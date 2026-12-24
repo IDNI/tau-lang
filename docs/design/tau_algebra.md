@@ -107,6 +107,32 @@ it first tries the outputs the value already reads. Only when none serves it use
 fresh output `o__split<n>`, since a stream that `S` does not read is free in every
 program of `S`. Such a stream becomes part of the value, is printed and can be read
 back. `n` depends on the formulas alone, so a split is the same in every session.
+Each test uses points supplied by the stream type. In particular a string
+test needs a string literal even when the implementation uses a bit to
+distinguish two strings.
+
+**A parameter crosses the boundary of a value.** A stored specification
+has its own streams and bound variables. Its named constants belong to the
+surrounding question. The walk in `value_parameters.h` enters each stored
+formula through its algebra descriptor, both to collect those names and
+to put their values in simultaneously. A program set specializes all its
+literals with one assignment before asking about the programs in them.
+An input to one program cannot stand for a parameter in another.
+
+For an output-only condition at step zero, or one always clause reading
+only current outputs, eliminate the outputs with the parameters free.
+The comparisons of the values written to those outputs still need their
+own conditions. Only after that projection may the decision read the
+parts of a value with the parameters already accounted for. When the
+projection does not apply, use the joint assignments of the parameters,
+including points named in other stored values when forming order cells.
+
+Before closing a formula over parameters, eliminate the ordinary variables
+with the parameters held fixed. A test on the parameters alone has the same
+truth value at every step. Split on it and replace it throughout the stored
+formulas in each branch. A binder in the outer tree can close a name only
+once all its occurrences are visible there. A coefficient that still depends
+on a parameter cannot be used as a fixed coefficient in a reproductive solution.
 
 **A value is kept as written.** Even a value that is equal to 0 or 1 is printed and
 revised as its own text. `tau` has infinitely many elements, and an update "if the

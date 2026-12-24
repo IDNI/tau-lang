@@ -219,6 +219,10 @@ in the specification.
   as one piece, so that a brace in it is text, and every other quote as a character: a
   constant of another type may hold a single one, `{ 5" pipe }:nlang`, though not begin with
   it, and if quotes were paired everywhere, two such constants on one line would be read as one.
+- A split of a program set may test a string stream. Its sample points come
+  from the same fresh string operation as a model of an inequality. The
+  printed comparison can then be read in another session
+  (`tests/repl/check_string_split.cmake`).
 - Expected answers come from `tests/string_oracle`, which enumerates: a formula with c
   literals and at most q quantifiers inside one another, its open names counted with them,
   has the same truth over c + q strings as over all. For runs it takes programs whose
