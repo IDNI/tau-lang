@@ -201,15 +201,15 @@ private:
 
 	// Per number, the steps that change no more outputs than that.
 	std::vector<region> changed(const region& allowed) {
-		region near = allowed, pasts = allowed;
+		region close = allowed, pasts = allowed;
 		for (size_t n = r.past_outputs(); n--; ) {
 			region more = r.bottom();
 			for (size_t i = 0; i < r.past_outputs(); ++i)
 				more = r.disj(more, r.past(pasts, i));
 			pasts = std::move(more);
-			near = r.disj(near, r.minus(pasts, r.outputs(near, true)));
+			close = r.disj(close, r.minus(pasts, r.outputs(close, true)));
 		}
-		std::vector<region> out{ std::move(near) };
+		std::vector<region> out{ std::move(close) };
 		for (size_t n = r.step_outputs(); n--; ) {
 			region more = r.bottom();
 			for (size_t i = 0; i < r.step_outputs(); ++i)
