@@ -276,7 +276,7 @@ TEST_CASE("F4: the visible variables of a frozen component leave first") {
 		land(lneg(bf("y")), bf("a"))));
 
 	// A binder the method hands back freezes the component whole.
-	auto open = [&k](const trefs& A, const ap::block& Xp) {
+	auto open = [](const trefs& A, const ap::block& Xp) {
 		return ap::rewrap<node_t>(ap::simplified_and_join<node_t>(A),
 			Xp); };
 	auto whole = ap::freeze_opaque_components<node_t>(open, k.conjuncts, k.P,

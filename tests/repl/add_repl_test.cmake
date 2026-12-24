@@ -1,5 +1,6 @@
 include(tau_repl_pack)
 include("${CMAKE_CURRENT_LIST_DIR}/tau_repl_verdict.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/tau_repl_open.cmake")
 
 # What fails a case by default: an error of the log, or a report, which prints
 # red and need not hold the word.

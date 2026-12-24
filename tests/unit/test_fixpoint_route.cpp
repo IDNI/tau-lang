@@ -368,8 +368,8 @@ TEST_SUITE("fixpoint route: verdicts") {
 	// Formulas are compared by their trees: a read built with the hooks off
 	// has to be the one built with them on.
 	TEST_CASE_FIXTURE(own_session, "a read has one spelling") {
-		const tref fm = prepared("G (o1[t]:bv[2] = i1[t-1]:bv[2]"
-			" && o1[t]:bv[2] != o1[t-2]:bv[2])");
+		const tref fm = prepared("G ([t > 1] -> (o1[t]:bv[2] = i1[t-1]:bv[2]"
+			" && o1[t]:bv[2] != o1[t-2]:bv[2])).");
 		auto reads = [&fm](bool hooks) {
 			const use_hooks_guard<node_t> as_asked(hooks);
 			return tau::get(shift_io_vars<node_t>(fm, 0)).select_top(

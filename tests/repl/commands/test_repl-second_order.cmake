@@ -352,6 +352,8 @@ add_repl_test(second_order-solve_any
 add_repl_test(second_order-solve_history
 	"nnf f(0:sbf) = 1 && f(1) = 0. solve %"
 	"f\\(x1\\) := x1'" NO_TRACE)
+# Still, the entry has no type for the 1 beside f, and solve refuses it.
+tau_repl_open(second_order-solve_history)
 add_repl_test(second_order-solve_history_everywhere
 	"nnf all x:sbf f(x) = x'. solve % && y = f(0)"
 	"y := { 1 }:sbf" FAIL_REGEX "Error|no solution|unresolved" NO_TRACE)
@@ -731,6 +733,8 @@ add_repl_test(second_order-free_in_a_definition
 add_repl_test(second_order-free_in_a_definition_and_beside
 	"q(x:sbf) := f(x) = x'. solve (all x:sbf q(x)) && f(0) = 0" "no solution"
 	NO_TRACE)
+# Still, solve asks for the algebra of f, though the definition gives it.
+tau_repl_open(second_order-free_in_a_definition_and_beside)
 add_repl_test(second_order-free_in_a_definition_without_an_algebra
 	"q() := f(0) = 1. solve q()" "the algebra of the function f is not known"
 	NO_FAIL_REGEX NO_TRACE)
@@ -739,12 +743,12 @@ add_repl_test(second_order-free_in_a_definition_with_the_option
 	"q() := f(0) = 1 && f(1) = 0. solve --sbf q()" "f\\(x1\\) := x1'" NO_TRACE)
 # a capture has a default type, and a function beside it still has none
 add_repl_test(second_order-free_function_beside_a_capture
-	"solve f(0) = $a" "the algebra of the function f is not known"
+	"solve f(0) = \\$a" "the algebra of the function f is not known"
 	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-free_function_beside_a_capture_typed
-	"solve f(0):sbf = $a && f(1) = 0" "f\\(x1\\) := " NO_TRACE)
+	"solve f(0):sbf = \\$a && f(1) = 0" "f\\(x1\\) := " NO_TRACE)
 add_repl_test(second_order-solve_history_beside_a_capture
-	"f(y) = 1 && f(0):sbf = 0 && x:sbf = $a. solve %1"
+	"f(y) = 1 && f(0):sbf = 0 && x:sbf = \\$a. solve %1"
 	"f\\(x1\\) := x1" NO_TRACE)
 # an operator is no function to solve for, and an element beside it keeps its
 # default type

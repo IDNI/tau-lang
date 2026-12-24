@@ -5,7 +5,7 @@
 # Only the newest rule holds, so the specification stays short.
 rule_replaced_fourteen_times
 	right o5 x 2 3 4 5 6 7 8 9 10 11 12 13 14 15
-	input i12 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+	input i12 0 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 	> i1:tau := in console
 	> i12:bv[16] := in file("i12")
 	> run 15 steps always u[t] = i1[t]

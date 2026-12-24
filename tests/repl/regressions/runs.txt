@@ -217,3 +217,430 @@ values_of_type_tau_beside_a_goal_are_not_mixed_up
 	> G o7[t]:sbf = 1
 	> G o7[t]:sbf = 0
 	> G o8[t]:sbf = 0
+
+# The rules read the file from step 1 on, whose row is the second one: o1 takes 2
+# and 3, keeps 3 at the row 0, and takes 2.
+register_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t])) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_with_two_implications_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always ((i1[t+1]:bv[2] != 0 -> o1[t+1]:bv[2] = i1[t+1]) && (i1[t+1] = 0 -> o1[t+1] = o1[t]))) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_of_two_statements_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (i1[t+1]:bv[2] != 0 -> o1[t+1]:bv[2] = i1[t+1])) && (always (i1[t+1] = 0 -> o1[t+1] = o1[t])) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_written_as_a_choice_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (o1[t+1]:bv[2] = i1[t+1]:bv[2] && i1[t+1] != 0 || o1[t+1] = o1[t] && i1[t+1] = 0)) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_with_a_time_constraint_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always ([t >= 1] -> (i1[t]:bv[2] != 0 ? o1[t]:bv[2] = i1[t] : o1[t] = o1[t-1]))) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_under_a_quantifier_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (ex x:bv[2] (x = i1[t+1]:bv[2] && (x != 0 ? o1[t+1]:bv[2] = x : o1[t+1] = o1[t])))) && o1[0] = 0
+
+# As register_that_reads_a_file.
+register_beside_a_goal_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t])) && o1[0] = 0 && (sometimes o2[t]:bv[1] = 1)
+
+# The rules read i1 from step 2 on.
+register_two_steps_ahead_that_reads_a_file
+	right o1 0 0 2 3 3 2
+	input i1 0 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 6 steps (always (i1[t+2]:bv[2] != 0 ? o1[t+2]:bv[2] = i1[t+2] : o1[t+2] = o1[t+1])) && o1[0] = 0 && o1[1] = 0
+
+# i1 is read from step 1 on and i2 from step 0 on: the rows of both files begin at
+# step 0.
+register_beside_a_rule_from_step_0_that_reads_a_file
+	right o1 0 2 3 3 2
+	right o2 3 2 2 3 0
+	input i1 0 2 3 0 2
+	input i2 3 2 2 3 0
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 5 steps (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t])) && o1[0] = 0 && (always o2[t]:bv[2] = i2[t]:bv[2])
+
+# o1 counts by 2 from step 1 on, and the fourth row, that of step 3, resets it.
+counter_with_a_reset_that_reads_a_file
+	right o1 2 4 6 0 2
+	input i1 0 0 0 2 0
+	> i1:bv[4] := in file("i1")
+	> run 5 steps (always (i1[t+1]:bv[4] = {2} ? o1[t+1]:bv[4] = 0 : o1[t+1] = o1[t] + {2})) && o1[0] = {2}
+
+# o1 turns over where i1 is 1, from step 1 on.
+toggle_that_reads_a_file
+	right o1 0 1 1 0
+	input i1 0 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 4 steps (always (i1[t+1]:bv[1] = 1 -> o1[t+1]:bv[1] = o1[t]')) && (always (i1[t+1] = 0 -> o1[t+1] = o1[t])) && o1[0] = 0
+
+# i1 sets o1 and i2 clears it, from step 1 on.
+latch_that_reads_two_files
+	right o1 0 1 1 0 0
+	input i1 0 1 0 0 0
+	input i2 0 0 0 1 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 5 steps (always (o1[t+1]:bv[1] = 1 <-> ((i1[t+1]:bv[1] = 1 || o1[t] = 1) && i2[t+1]:bv[1] = 0))) && o1[0] = 0
+
+# Where i1 is 0, o1 is the value i2 had one step before, so i2 is read from step 0
+# on and i1 from step 1 on.
+register_that_falls_back_on_a_file_one_step_late
+	right o1 0 2 3 3
+	input i1 0 2 0 3 0
+	input i2 2 3 2 2
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 4 steps (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = i2[t]:bv[2])) && o1[0] = 0
+
+# The update is read at step 1 and asks from step 2 on: i3 is read first at step 3.
+update_with_a_register_that_brings_a_file
+	right o1 0 0 0 2 3 3
+	right no no update was performed
+	input i3 0 0 0 2 3 0
+	> i3:bv[2] := in file("i3")
+	> i9:tau := in console
+	> run 6 steps (always u[t] = i9[t]) && (always o1[t]:bv[2] = 0)
+	> F
+	> G (i3[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i3[t+1] : o1[t+1] = o1[t])
+	> F
+	> F
+	> F
+	> F
+
+# The update is read at step 1 and asks from step 2 on, where o1 has played 0
+# before: i3 is read first at step 2.
+update_that_keeps_the_value_played_and_brings_a_file
+	right o1 0 0 2 3 3 2
+	right no no update was performed
+	input i3 0 0 2 3 0 2
+	> i3:bv[2] := in file("i3")
+	> i9:tau := in console
+	> run 6 steps (always u[t] = i9[t]) && (always o1[t]:bv[2] = 0)
+	> F
+	> G (i3[t]:bv[2] != 0 ? o1[t]:bv[2] = i3[t] : o1[t] = o1[t-1])
+	> F
+	> F
+	> F
+	> F
+
+# The copy asks from step 1 on, whatever the rule beside it says of step 0.
+copy_beside_a_start_that_reads_a_file
+	right o1 0 2 3 3
+	input i1 0 2 3 3
+	> i1:bv[2] := in file("i1")
+	> run 4 steps (always o1[t+1]:bv[2] = i1[t+1]:bv[2]) && (always ([t = 0] -> o1[t] = 0))
+
+# As copy_beside_a_start_that_reads_a_file.
+copy_and_a_start_in_one_statement_that_reads_a_file
+	right o1 0 2 3 3
+	input i1 0 2 3 3
+	> i1:bv[2] := in file("i1")
+	> run 4 steps always (o1[t+1]:bv[2] = i1[t+1]:bv[2] && ([t = 0] -> o1[t] = 0))
+
+# As copy_beside_a_start_that_reads_a_file.
+copy_beside_a_rule_from_step_2_that_reads_a_file
+	right o1 0 2 3 3
+	input i1 0 2 3 3
+	> i1:bv[2] := in file("i1")
+	> run 4 steps (always o1[t+1]:bv[2] = i1[t+1]:bv[2]) && o1[0] = 0 && (always ([t >= 2] -> o2[t]:bv[2] = 0))
+
+# Both rules ask from step 1 on; step 0 of o1 is given.
+copy_one_step_later_beside_a_look_back_that_reads_a_file
+	right o1 0 2 3 2
+	input i1 0 2 3 2
+	> i1:bv[2] := in file("i1")
+	> run 4 steps (always o1[t+1]:bv[2] = i1[t+1]:bv[2]) && (always ([t = 0] -> o2[t+1]:bv[2] = o1[t])) && o1[0] = 0
+
+# The copy asks from step 0 on, so the first row is that of step 0.
+copy_beside_a_look_back_that_reads_a_file
+	right o1 2 3 2 0
+	input i1 2 3 2 0
+	> i1:bv[2] := in file("i1")
+	> run 4 steps (always o1[t]:bv[2] = i1[t]:bv[2]) && (always ([t = 1] -> o2[t]:bv[2] = o1[t-1]))
+
+# The left side matters only after a step at which the right side held, so i2 is
+# read from step 1 on: 0 there keeps o1, and 1 at step 2 ends it.
+left_side_of_since_that_reads_a_file
+	right o1 1 1 0 0
+	input i1 1 0 0 0
+	input i2 0 0 1 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 4 steps always (o1[t]:bv[1] = 1 <-> ((i2[t]:bv[1] = 0) S (i1[t]:bv[1] = 1)))
+
+# i1 is read from step 1 on, where the right side can hold first.
+since_one_step_later_that_reads_a_file_on_both_sides
+	right o1 0 0 1 0 1
+	input i1 0 0 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 5 steps (always o1[t+1]:bv[1] = i1[t+1]:bv[1]) && o1[0] = 0 && (always (o2[t+1]:bv[1] = 1 <-> ((i1[t+1] = 0) S (i1[t+1] = 1)))) && o2[0] = 0
+
+# i2 is 0 at every step, so o1 is 1 as long as i1 was, from step 1 on.
+trigger_one_step_later_that_reads_two_files
+	right o1 0 1 1 0 0
+	input i1 0 1 1 0 1
+	input i2 0 0 0 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 5 steps (always (o1[t+1]:bv[1] = 1 <-> ((i2[t+1]:bv[1] = 1) T (i1[t+1]:bv[1] = 1)))) && o1[0] = 0
+
+# The update is taken at step 1 and speaks of the step after. The right side held at step
+# 1, so i3 is read at step 2 first: 0 there keeps o4, and 1 at step 3 ends it.
+update_with_a_since_whose_left_side_brings_a_file
+	right o4 x x 1 0 0
+	right no no update was performed
+	input i1 0 1 0 0 0
+	input i3 0 0 0 1 0
+	> i9:tau := in console
+	> i1:bv[1] := in file("i1")
+	> i3:bv[1] := in file("i3")
+	> run 5 steps (always u[t] = i9[t]) && (always o1[t]:bv[1] = i1[t])
+	> always (o4[t+1]:bv[1] = 1 <-> ((i3[t+1]:bv[1] = 0) S (i1[t+1]:bv[1] = 1)))
+	> F
+	> F
+	> F
+	> F
+
+# The since holds at steps 0 and 1 whatever i1 is, so i1 is read from step 2 on.
+since_the_first_two_steps_that_reads_a_file
+	right o1 1 1 1 0
+	input i1 0 0 1 0
+	> i1:bv[1] := in file("i1")
+	> run 4 steps always (o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) S [t < 2]))
+
+# As since_the_first_two_steps_that_reads_a_file, with a second file that counts from step 3 on.
+since_the_first_steps_or_a_file_that_reads_a_file
+	right o1 1 1 1 1 0
+	input i1 0 0 0 1 0
+	input i2 0 0 0 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 5 steps always (o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) S ([t <= 2] || i2[t]:bv[1] = 1)))
+
+# The trigger fails at steps 0 and 1 whatever i1 is, and 1 at step 2 releases it.
+trigger_from_step_2_that_reads_a_file
+	right o1 0 0 1 1
+	input i1 0 0 1 0
+	> i1:bv[1] := in file("i1")
+	> run 4 steps always (o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) T [t >= 2]))
+
+# The toggle is 0 at step 0, so step 2 is the first that reads i1.
+toggle_that_opens_a_file
+	right o1 0 0 2 0 3
+	input i1 1 1 2 0 3
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always ([t >= 1] -> (o2[t-1]:bv[1] = 1 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0))) && o1[0] = 0 && o2[0] = 0 && (always ([t >= 1] -> o2[t] = o2[t-1]'))
+
+# As toggle_that_opens_a_file.
+toggle_one_step_later_that_opens_a_file
+	right o1 0 0 2 0 3
+	input i1 1 1 2 0 3
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (o2[t]:bv[1] = 1 ? o1[t+1]:bv[2] = i1[t+1]:bv[2] : o1[t+1] = 0)) && o1[0] = 0 && o2[0] = 0 && (always o2[t+1] = o2[t]')
+
+# The counter is 3 at step 3, so step 4 is the first that reads i1.
+counter_that_opens_a_file
+	right o1 0 0 0 0 2 3
+	input i1 1 1 1 1 2 3
+	> i1:bv[2] := in file("i1")
+	> run 6 steps (always ([t >= 1] -> o2[t]:bv[3] = o2[t-1] + {1})) && o2[0] = 0 && (always ([t >= 1] -> (o2[t-1] >= {3} ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0))) && o1[0] = 0
+
+# The states are given for three steps, and step 3 is the first that reads i1.
+given_states_that_open_a_file
+	right o1 0 0 0 2
+	input i1 1 1 1 2
+	> i1:bv[2] := in file("i1")
+	> run 4 steps o2[0]:bv[1] = 0 && o2[1] = 0 && o2[2] = 1 && o1[0] = 0 && (always ([t >= 1] -> (o2[t-1] = 1 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0)))
+
+# The latch opens at step 3, so step 4 is the first that reads i1: its row is the
+# fifth.
+latch_that_opens_a_file
+	right o1 0 0 0 0 3
+	input i1 1 1 2 2 3
+	input i2 1 0 0 2 0
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 5 steps (always ([t >= 1] -> (o2[t]:bv[1] = 1 <-> (o2[t-1] = 1 || i2[t]:bv[2] = 2)))) && o2[0] = 0 && (always ([t >= 1] -> (o2[t-1] = 1 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0))) && o1[0] = 0
+
+# i2 is 2 at step 2, so step 3 is the first that reads i1: its row is the fourth.
+switch_of_another_file_that_opens_a_file
+	right o1 0 0 0 3
+	input i1 1 2 2 3
+	input i2 0 0 2 0
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 4 steps (always ([t >= 1] -> (i2[t-1]:bv[2] = 2 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0))) && o1[0] = 0
+
+# i2 opens the first state at step 2 and the second follows at step 3, so step 4 is the
+# first that reads i1.
+two_states_in_a_row_that_open_a_file
+	right o1 0 0 0 0 3
+	input i1 1 1 1 2 3
+	input i2 1 0 2 0 0
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 5 steps o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && o1[0] = 0 && (always ([t >= 1] -> (o2[t] = 1 <-> (o2[t-1] = 1 || i2[t]:bv[2] = 2)))) && (always ([t >= 1] -> o3[t] = o2[t-1])) && (always ([t >= 1] -> (o3[t-1] = 1 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = 0)))
+
+# The first three steps play 0 whatever i1 is, and name it all the same: its first row
+# is that of step 0.
+choice_alike_in_the_first_steps_that_reads_a_file
+	right o1 0 0 0 0 1 0 1 0
+	input i1 1 0 1 0 1 0 1 0
+	> i1:bv[1] := in file("i1")
+	> run 8 steps always (i1[t]:bv[1] = 0 ? o1[t]:bv[1] = 0 : ([t >= 3] ? o1[t] = 1 : o1[t] = 0))
+
+# i1 sets the latch and i2 clears it, both from step 1 on. While it is 0, i2 decides
+# nothing, and has its rows all the same.
+latch_of_two_files
+	right o1 0 0 0 1 1 0 0 1 0
+	input i1 1 0 0 1 0 0 0 1 0
+	input i2 1 0 0 0 0 1 0 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 9 steps o1[0]:bv[1] = 0 && (always (i1[t+1]:bv[1] = 1 ? o1[t+1] = 1 : i2[t+1]:bv[1] = 1 ? o1[t+1] = 0 : o1[t+1] = o1[t]))
+
+# As latch_of_two_files.
+latch_of_two_files_under_a_time_constraint
+	right o1 0 0 0 1 1 0 0 1 0
+	input i1 1 0 0 1 0 0 0 1 0
+	input i2 1 0 0 0 0 1 0 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 9 steps o1[0]:bv[1] = 0 && (always ([t >= 1] -> (i1[t]:bv[1] = 1 ? o1[t] = 1 : i2[t]:bv[1] = 1 ? o1[t] = 0 : o1[t] = o1[t-1])))
+
+# As latch_of_two_files.
+latch_of_two_files_by_terms
+	right o1 0 0 0 1 1 0 0 1 0
+	input i1 1 0 0 1 0 0 0 1 0
+	input i2 1 0 0 0 0 1 0 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 9 steps o1[0]:bv[1] = 0 && (always (o1[t+1] = (i1[t+1]:bv[1] | (o1[t] & i2[t+1]:bv[1]'))))
+
+# As latch_of_two_files.
+latch_of_two_files_by_cases
+	right o1 0 0 0 1 1 0 0 1 0
+	input i1 1 0 0 1 0 0 0 1 0
+	input i2 1 0 0 0 0 1 0 0 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 9 steps o1[0]:bv[1] = 0 && (always ((i1[t+1]:bv[1] = 1 && o1[t+1] = 1) || (i1[t+1] = 0 && i2[t+1]:bv[1] = 1 && o1[t+1] = 0) || (i1[t+1] = 0 && i2[t+1] = 0 && o1[t+1] = o1[t])))
+
+# o3 is 1 at step 0, so step 2 is the first that reads i1. The time constraint is in
+# the rule of o2 and says nothing of it.
+file_beside_a_time_constraint_of_another_output
+	right o1 0 0 0 1 0 0 0 1
+	right o2 0 1 1 1 0 0 0 0
+	input i1 1 1 0 1 0 0 1 1
+	input i2 1 1 0 1 0 1 0 1 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 8 steps o3[0]:bv[1] = 1 && o1[0]:bv[1] = 0 && (always ((o3[t] = 0 && i1[t+1]:bv[1] = 1) ? o1[t+1] = 1 : o1[t+1] = 0)) && (always (o3[t+1] = i2[t+1]:bv[1])) && (always (o2[t+1]:bv[1] = 0 <-> [t >= 3]))
+
+# As file_beside_a_time_constraint_of_another_output, without the rule of o2.
+file_opened_by_another_file
+	right o1 0 0 0 1 0 0 0 1
+	input i1 1 1 0 1 0 0 1 1
+	input i2 1 1 0 1 0 1 0 1 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 8 steps o3[0]:bv[1] = 1 && o1[0]:bv[1] = 0 && (always ((o3[t] = 0 && i1[t+1]:bv[1] = 1) ? o1[t+1] = 1 : o1[t+1] = 0)) && (always (o3[t+1] = i2[t+1]:bv[1]))
+
+# o1 is 0 at step 0 and can be 1 at step 1, so step 2 is the first that reads i1.
+kept_bit_that_opens_a_file
+	right o1 0 0 1 1 0
+	input i1 1 1 0 1 0
+	input i2 1 0 1 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 5 steps (always (o1[t+1]:bv[1] = ((o1[t] & i1[t+1]:bv[1]) | i2[t+1]:bv[1]))) && o1[0] = 0
+
+# As toggle_that_opens_a_file.
+toggle_written_as_an_equivalence_that_opens_a_file
+	right o1 0 0 2 0 3
+	input i1 1 1 2 0 3
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (o2[t]:bv[1] = 1 ? o1[t+1]:bv[2] = i1[t+1]:bv[2] : o1[t+1] = 0)) && o1[0] = 0 && o2[0] = 0 && (always (o2[t+1] = 1 <-> o2[t] = 0))
+
+# The state is given for three steps, and step 3 is the first that reads i1.
+state_given_step_by_step_that_opens_a_file
+	right o1 0 0 0 1
+	input i1 1 1 1 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 4 steps o2[0]:bv[1] = 0 && o2[1] = 0 && o2[2] = 1 && o1[0]:bv[1] = 0 && (always (o2[t] = 1 ? o1[t+1] = i1[t+1]:bv[1] : o1[t+1] = 0))
+
+# The rule begins at step 3, where the toggle still holds i1 closed.
+toggle_beside_a_later_rule_that_opens_a_file
+	right o1 0 0 0 0 2 2 3
+	input i1 1 1 1 1 2 0 3
+	> i1:bv[2] := in file("i1")
+	> run 7 steps (always ([t >= 3] -> (o2[t-1]:bv[1] = 1 ? o1[t]:bv[2] = i1[t]:bv[2] : o1[t] = o1[t-1]))) && o1[0] = 0 && o1[1] = 0 && o1[2] = 0 && (always ([t >= 1] -> o2[t] = o2[t-1]')) && o2[0] = 0
+
+# At step 1 the reset and the count give the same value, and i2 has its row all the
+# same: 0 at step 3 resets.
+counter_whose_reset_and_count_agree_once
+	right o1 0 1 2 1 2 3 4
+	input i2 1 1 11 0 9 4 15
+	> i2:bv[4] := in file("i2")
+	> run 7 steps (always (i2[t+1]:bv[4] = {0} ? o1[t+1]:bv[4] = {1} : o1[t+1] = o1[t] + {1})) && o1[0] = {0}
+
+# i1 is read from step 0 on, for o2, though the rule of o1 begins at step 1.
+register_beside_a_copy_that_reads_the_same_file
+	right o1 0 2 2 3 1
+	right o2 3 2 0 3 1
+	input i1 3 2 0 3 {1}
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always (o2[t]:bv[2] = i1[t]:bv[2] && (i1[t+1] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t]))) && o1[0] = 0
+
+# As two statements.
+register_and_a_copy_that_read_the_same_file
+	right o1 0 2 2 3 1
+	right o2 3 2 0 3 1
+	input i1 3 2 0 3 {1}
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (always o2[t]:bv[2] = i1[t]:bv[2]) && (always (i1[t+1] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t])) && o1[0] = 0
+
+# i1 is read from step 1 on, and i2 from step 3 on.
+register_beside_a_rule_from_step_3_that_reads_a_file
+	right o1 0 2 3 3 2
+	right o2 x x x 2 3
+	input i1 0 2 3 0 2
+	input i2 0 0 0 2 3
+	> i1:bv[2] := in file("i1")
+	> i2:bv[2] := in file("i2")
+	> run 5 steps (always ((i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t]) && ([t >= 3] -> o2[t]:bv[2] = i2[t]:bv[2]))) && o1[0] = 0
+
+# From some step on the rule holds always. From which one is left to the run; the row is
+# for step 1, the first one it can choose.
+register_from_some_step_on_that_reads_a_file
+	right o1 0 2 3 3 2
+	input i1 0 2 3 0 2
+	> i1:bv[2] := in file("i1")
+	> run 5 steps (sometimes (always (i1[t+1]:bv[2] != 0 ? o1[t+1]:bv[2] = i1[t+1] : o1[t+1] = o1[t]))) && o1[0] = 0

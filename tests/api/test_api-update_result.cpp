@@ -148,7 +148,10 @@ TEST_SUITE("the result of an update") {
 		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
 		bool named = false;
 		for (const auto& [at, value] : done.value().outputs)
-			if (at.name == "o2") named = true, CHECK(value.text == "0");
+			if (at.name == "o2") {
+				named = true;
+				CHECK(value.text == "0");
+			}
 		CHECK(named);
 	}
 

@@ -56,7 +56,7 @@ TEST_CASE("nothing to read: the same node") {
 }
 
 TEST_CASE("one argument: two values, whatever number of elements stands in it") {
-	for (size_t n : { 1, 2, 4, 8, 16 }) {
+	for (size_t n : std::initializer_list<size_t>{ 1, 2, 4, 8, 16 }) {
 		std::string front, sum;
 		for (size_t i = 1; i <= n; ++i) {
 			const std::string k = std::to_string(i);

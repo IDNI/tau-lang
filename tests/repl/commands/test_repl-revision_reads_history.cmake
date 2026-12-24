@@ -415,9 +415,10 @@ add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_o
 	"o1\\[1\\] := 0\n.*o1\\[2\\] := 0\no9\\[2\\] := 1\n.*o1\\[3\\] := 0\n"
 	STDIN "${_o1_open}\\nF\\nalways ((o9[t]:bv[1] = 0) -> (once ([t >= 1] && o9[t-1]:bv[1] = 1)))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|No valid witness|no update was performed" REQUIRES bv)
+# The run had no o8 before the update, so the read of it has a guard.
 add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_since
 	"o1\\[2\\] := 0\no8\\[2\\] := 1\n.*o1\\[3\\] := 0\n"
-	STDIN "${_o1_open}\\nF\\nalways (([t < 1] || o9[t-1]:bv[1] = 1) S o8[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	STDIN "${_o1_open}\\nF\\nalways (([t < 1] || o9[t-1]:bv[1] = 1) S ([t >= 0] && o8[t]:bv[1] = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|No valid witness|no update was performed" REQUIRES bv)
 add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_sbf
 	"o1\\[0\\] := .*o9\\[1\\] := 1\n.*o1\\[2\\] := "

@@ -32,7 +32,7 @@ rule_of_two_cases_ahead_keeps_its_first_step
 # rule.
 side_of_a_union_ahead_after_an_update_about_one_step
 	right o8 1 0 1
-	input i5 1 1
+	input i5 0 0 1 1
 	> i0 : tau := in console
 	> i5:bv[1] := in file("i5")
 	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[2] = {0}:bv[2]) && G (o8[t]:bv[1] = 1)
@@ -58,7 +58,7 @@ side_of_a_union_that_breaks_no_rule
 union_followed_by_one_about_step_1
 	right o8 1 1 1 1
 	input i5 1 1 1 1
-	input i2 1 1
+	input i2 0 0 0 1 1
 	> i0 : tau := in console
 	> i5:bv[1] := in file("i5")
 	> i2:bv[1] := in file("i2")
@@ -73,7 +73,7 @@ union_followed_by_one_about_step_1
 union_is_kept_at_the_first_step_of_an_update_with_a_clock
 	right o8 0 1 1 0 1
 	input i5 0 0 0 0 0
-	input i2 0 0 0
+	input i2 0 0 0 0 0 0
 	> i0 : tau := in console
 	> i5:bv[1] := in file("i5")
 	> i2:bv[1] := in file("i2")
@@ -146,7 +146,7 @@ rule_of_another_output_that_reads_the_same_input
 # Twelve exceptions; the second holds for the input 1.
 twelve_updates_about_one_output
 	right o1 0 0 0 0 0 0 0 0 0 0 0 0 1 0
-	input i1 0 0 0 0 0 0 0 0 0 0 0 1 0
+	input i1 0 0 0 0 0 0 0 0 0 0 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[4] := in file("i1")
 	> run 14 steps G(u[t] = i0[t]) && G(o1[t]:bv[4] = 0)
@@ -226,7 +226,7 @@ update_that_asks_nothing_at_its_first_step_leaves_the_rule
 # nothing.
 two_updates_about_the_step_after_them
 	right o1 0 0 1 1 1
-	input i1 1 1 1 1
+	input i1 0 1 1 1 1
 	> i0 : tau := in console
 	> i1:sbf := in file("i1")
 	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = 0)
@@ -239,7 +239,7 @@ two_updates_about_the_step_after_them
 # o2[1] = 1 of the fourth update is step 5; the fifth asks nothing there.
 update_about_the_step_after_it_beside_look_backs
 	right o2 0 0 x' x' x' 1
-	input i2 x' x' x' x' x'
+	input i2 0 x' x' x' x' x'
 	> i0 : tau := in console
 	> i2:sbf := in file("i2")
 	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:sbf = 0)
@@ -558,7 +558,7 @@ gate_that_checks_what_an_update_implies
 # The new rule allows the old one to go on.
 counter_keeps_its_count_when_its_rule_is_replaced
 	right o1 0 1 2 3 4 5
-	input i1 1 1 1 1 1 1
+	input i1 0 1 1 1 1 1 1
 	> i0:tau := in console
 	> i1:bv[4] := in file("i1")
 	> run 6 steps G(u[t] = i0[t]) && o1[0]:bv[4] = 0 && G([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + i1[t]:bv[4])
@@ -586,7 +586,7 @@ exception_about_another_output_leaves_a_look_back
 # The second side fits the rule, and i2 is 1.
 union_with_a_side_that_fits
 	right o2 x x 0 0 0
-	input i2 1 1 1
+	input i2 0 0 1 1 1
 	> i0:tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
@@ -601,7 +601,7 @@ union_with_a_side_that_fits
 update_after_a_union_keeps_the_rule_it_took
 	flags --ltl-self-check-steps 0
 	right o1 0 1 0 1 0 1
-	input i2 0 0 0 0
+	input i2 0 0 0 0 0 0
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])
@@ -614,7 +614,7 @@ update_after_a_union_keeps_the_rule_it_took
 
 plain_update_after_a_union_keeps_the_rule_it_took
 	right o1 0 1 0 1 0 1
-	input i2 0 0 0 0 0 0
+	input i2 0 0 0 0 0 0 0 0
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])
@@ -709,7 +709,7 @@ condition_on_a_constant_beside_an_update
 fixed_step_between_a_union_and_a_new_rule
 	right o8 x x x x'
 	input i5 0 0 0 0
-	input i2 0 0
+	input i2 0 0 0 0
 	> i0:tau := in console
 	> i5:sbf := in file("i5")
 	> i2:sbf := in file("i2")
@@ -776,7 +776,7 @@ complement_about_a_new_output_beside_fractions
 # The last update asks 0 from step 4 on, and the inputs are x.
 union_with_a_fixed_step_then_a_later_rule
 	right o8 x x x x 0 0
-	input i4 x x x x x
+	input i4 0 x x x x x
 	input i5 x x x x x x
 	> i0:tau := in console
 	> i4:sbf := in file("i4")
@@ -846,7 +846,7 @@ two_unions_in_a_row
 # The update begins at step 2.
 rule_ahead_and_a_condition_of_step_0_beside_an_update
 	right o1 1 1 0 0
-	input i5 0 0 0
+	input i5 0 0 0 0 0
 	> i0:tau := in console
 	> i5:bv[1] := in file("i5")
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t+1]:bv[2] = {2}:bv[2]) && o3[0]:bv[1] = 1
@@ -859,7 +859,7 @@ rule_ahead_and_a_condition_of_step_0_beside_an_update
 union_with_one_side_that_reads_a_step_before_it
 	open
 	right o1 x 1 1 1
-	input i1 0 1 0
+	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
@@ -907,7 +907,7 @@ premise_about_the_step_before
 # The input was 0 one step before, so o2 is 1.
 same_update_typed_twice
 	right o2 0 0 1 1
-	input i2 0 0 0
+	input i2 0 0 0 0
 	> i0:tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 4 steps G(u[t] = i0[t]) && G(o2[t]:bv[1] = 0)
@@ -919,9 +919,9 @@ same_update_typed_twice
 # The input was 0 one step before, so o2 is 1.
 two_updates_of_one_kind
 	right o2 0 0 1 1
-	input i2 0 0 0 0
+	input i2 0 0 0 0 0 0
 	input i3 1 1 1 1
-	input i4 0 0 0 0
+	input i4 0 0 0 0 0
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> i3:bv[1] := in file("i3")
@@ -962,7 +962,7 @@ rule_changed_and_changed_back
 # Nothing speaks of o1.
 union_ahead_then_two_more_updates
 	right o1 0 0 0 0 0
-	input i1 0 0 0 0
+	input i1 0 0 0 0 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> run 5 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
@@ -1030,7 +1030,7 @@ union_with_exchanged_sides
 	right o1 0 0 0 1 1 1
 	right o2 x x x 0
 	input i1 0 1 1 1 1 1
-	input i2 0 1 1 1
+	input i2 0 0 0 1 1 1
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> i2:bv[1] := in file("i2")
@@ -1046,8 +1046,8 @@ union_with_exchanged_sides
 union_stays_on_its_side
 	right o1 x 1 1 0 1 1 1
 	right text o3\[3\] := 1\n.*o3\[4\] := 1\n.*o3\[5\] := 1\n.*o3\[6\] := 1\n|o3\[3\] := 0\n.*o3\[4\] := 0\n.*o3\[5\] := 1\n.*o3\[6\] := 0\n
-	input i1 0 0 1 1 0 0
-	input i2 1 1 0 1 1 1
+	input i1 0 0 0 1 1 0 0
+	input i2 0 1 1 0 1 1 1
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> i2:bv[1] := in file("i2")
@@ -1130,7 +1130,7 @@ exception_at_its_first_step_over_a_look_back
 three_updates_of_a_counter_beside_an_input
 	right o92 2 2 1 0 1 3
 	input i2 2 2 {1} 0 {1} 3
-	input i5 0 0 0 0
+	input i5 0 0 0 0 0 0
 	> i0 : tau := in console
 	> i2:bv[2] := in file("i2")
 	> i5:sbf := in file("i5")
@@ -1220,7 +1220,7 @@ protected_rule_holds_against_a_clever_update
 # o2 keeps its 1 from step 3 on.
 exception_kept_by_a_look_back
 	right o2 x x x 1 1 1
-	input i1 1 1 1 1 1 1
+	input i1 0 1 1 1 1 1 1
 	> i0 : tau := in console
 	> i1:bv[1] := in file("i1")
 	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o8[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = o8[t]:bv[1])
@@ -1481,7 +1481,7 @@ goal_of_an_update_is_met
 # Where the premise is false the rule o5 = 0 stays.
 update_with_a_premise_about_an_input
 	right o5 0 3 0 3
-	input i12 7 1 7
+	input i12 0 7 1 7
 	> i0:tau := in console
 	> i12:bv[8] := in file("i12")
 	> run 4 steps G(u[t] = i0[t]) && G(o5[t]:bv[8] = 0)
@@ -1790,7 +1790,7 @@ union_whose_second_side_fits
 
 output_that_is_the_complement_of_an_input
 	right o2 x x x'
-	input i9 x x x
+	input i9 0 0 x x x
 	> i1 : tau := in console
 	> i9:sbf := in file("i9")
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
@@ -1802,7 +1802,7 @@ output_that_is_the_complement_of_an_input
 # 3.
 union_of_which_neither_side_fits
 	right text o1\[0\] := 1.*o1\[1\] := 1.*o1\[2\] := 0.*o1\[3\] := 1.*o1\[4\] := 0|o1\[0\] := 1.*o1\[1\] := 0.*o1\[2\] := 1.*o1\[3\] := 1.*o1\[4\] := 0
-	input i9 1 0 1 0
+	input i9 0 1 0 1 0
 	> i1:tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1
@@ -1816,7 +1816,7 @@ union_of_which_neither_side_fits
 # 3.
 union_of_which_neither_side_fits_exchanged
 	right text o1\[0\] := 1.*o1\[1\] := 1.*o1\[2\] := 0.*o1\[3\] := 1.*o1\[4\] := 0|o1\[0\] := 1.*o1\[1\] := 0.*o1\[2\] := 1.*o1\[3\] := 1.*o1\[4\] := 0
-	input i9 1 0 1 0
+	input i9 0 1 0 1 0
 	> i1:tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1
@@ -1868,7 +1868,7 @@ union_whose_second_side_is_the_rule
 two_rules_of_one_update_with_one_input
 	right o1 0 1 1
 	right o8 x 1 1
-	input i2 1 1
+	input i2 0 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0) && G(o8[t]:bv[1] = 0 || o9[t]:bv[1] = 1)
@@ -1879,7 +1879,7 @@ two_rules_of_one_update_with_one_input
 two_rules_of_one_update_with_one_input_exchanged
 	right o8 0 1 1
 	right o1 x 1 1
-	input i2 1 1
+	input i2 0 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 3 steps G(u[t] = i1[t]) && G(o8[t]:bv[1] = 0) && G(o1[t]:bv[1] = 0 || o9[t]:bv[1] = 1)
@@ -1890,7 +1890,7 @@ two_rules_of_one_update_with_one_input_exchanged
 two_rules_of_one_update_with_one_input_other_names
 	right o9 0 1 1
 	right o2 x 1 1
-	input i2 1 1
+	input i2 0 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 3 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 0) && G(o2[t]:bv[1] = 0 || o1[t]:bv[1] = 1)
@@ -1901,7 +1901,7 @@ two_rules_of_one_update_with_one_input_other_names
 two_rules_of_one_update_with_a_later_input
 	right o1 0 1 1
 	right o8 x 1 1
-	input i9 1 1
+	input i9 0 1 1
 	> i1 : tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0) && G(o8[t]:bv[1] = 0 || o9[t]:bv[1] = 1)
@@ -1912,7 +1912,7 @@ two_rules_of_one_update_with_a_later_input
 two_rules_of_one_update_with_a_later_input_exchanged
 	right o8 0 1 1
 	right o1 x 1 1
-	input i9 1 1
+	input i9 0 1 1
 	> i1 : tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 3 steps G(u[t] = i1[t]) && G(o8[t]:bv[1] = 0) && G(o1[t]:bv[1] = 0 || o9[t]:bv[1] = 1)
@@ -1923,7 +1923,7 @@ two_rules_of_one_update_with_a_later_input_exchanged
 two_rules_of_one_update_with_a_later_input_other_names
 	right o9 0 1 1
 	right o2 x 1 1
-	input i9 1 1
+	input i9 0 1 1
 	> i1 : tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 3 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 0) && G(o2[t]:bv[1] = 0 || o1[t]:bv[1] = 1)
@@ -1935,7 +1935,7 @@ two_rules_of_one_update_with_a_later_input_other_names
 fixed_step_after_two_rules_with_one_input
 	right o1 0 1 1 1
 	right o3 x 1 0 1
-	input i2 1 1 1
+	input i2 0 1 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
@@ -1948,7 +1948,7 @@ fixed_step_after_two_rules_with_one_input
 fixed_step_after_two_rules_with_a_later_input
 	right o1 0 1 1 1
 	right o3 x 1 0 1
-	input i9 1 1 1
+	input i9 0 1 1 1
 	> i1 : tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
@@ -2045,7 +2045,7 @@ clock_after_1_about_another_output
 # o2 = i2 = 1 from step 1 on.
 look_back_rule_replaced_twice
 	right o2 0 1 1 1
-	input i2 1 1 1 1
+	input i2 0 1 1 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 4 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]')
@@ -2056,7 +2056,7 @@ look_back_rule_replaced_twice
 
 look_back_rule_then_a_complement_about_another_output
 	right o1 0 1 0 1 0
-	input i2 1 1 1 1 1
+	input i2 0 1 1 1 1 1
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]')
@@ -2139,7 +2139,7 @@ two_cases_that_ask_the_same_as_an_update
 union_about_o1_leaves_an_exception_of_o2
 	right o2 x x x 1
 	input i2 0 0 0 0
-	input i3 0 0 0 0
+	input i3 0 0 0 0 0 0
 	> i1 : tau := in console
 	> i2:bv[1] := in file("i2")
 	> i3:bv[1] := in file("i3")
@@ -2378,7 +2378,7 @@ two_rules_of_one_statement_and_an_update_of_one
 # Where nothing was 1 before, o2 has to be 0.
 update_with_a_past_input_reads_ahead
 	right text o2\[2\] := 0
-	input i2 0 0
+	input i2 0 0 0
 	> i1:tau := in console
 	> i2:sbf := in file("i2")
 	> run 3 steps G(u[t] = i1[t]:tau)
@@ -2519,7 +2519,7 @@ goal_two_steps_back_that_is_met_beside_a_later_update
 # without it: o1 is 1 1 0 1 0 or 1 0 1 1 0.
 update_value_1_after_a_union_of_which_neither_side_fits
 	right text o1\[0\] := 1.*o1\[1\] := 1.*o1\[2\] := 0.*o1\[3\] := 1.*o1\[4\] := 0|o1\[0\] := 1.*o1\[1\] := 0.*o1\[2\] := 1.*o1\[3\] := 1.*o1\[4\] := 0
-	input i9 1 0 1 0
+	input i9 0 1 0 1 0
 	> i1:tau := in console
 	> i9:bv[1] := in file("i9")
 	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1

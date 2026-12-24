@@ -1,6 +1,7 @@
 # cmake -DSHELL=<case shell> -DABORTS=<launcher> -DENDS=<launcher>
 #     -DEXITS=<launcher> -DTRAPS=<launcher> -DREADY=<file> -DTMP=<dir>
 #     -DBLASTING=<compare_blasting.sh> -DMISSING=<launcher>
+#     -DOPEN=<tau_repl_open.cmake>
 #     -P check_case_shell.cmake
 #
 # Self-test of the shell of a REPL case and of the launcher's recorder
@@ -106,6 +107,9 @@ endif()
 
 # ctest itself: a case that a crash ended fails although its pass pattern
 # matches, and also under WILL_FAIL, which would invert an ordinary failure.
+# A case marked by tau_repl_open passes while tau ends with exit status 0 and
+# does not give the wanted answer; the right answer, a crash, another exit status
+# and a case that does not end fail it.
 file(REMOVE_RECURSE "${TMP}")
 file(MAKE_DIRECTORY "${TMP}/src")
 file(WRITE "${TMP}/src/CMakeLists.txt" "
@@ -119,16 +123,32 @@ set_tests_properties(crash_will_fail PROPERTIES
 	PASS_REGULAR_EXPRESSION \": T\" WILL_FAIL TRUE)
 add_test(NAME normal COMMAND \"${SHELL}\" -c [[\"${ENDS}\" -e x]])
 set_tests_properties(normal PROPERTIES PASS_REGULAR_EXPRESSION \": T\")
+set(TAU_REPL_ABNORMAL_END \"tau-repl-test: the program ended abnormally\")
+include([[${OPEN}]])
+function(open_case name launcher wanted)
+	add_test(NAME test_repl-\${name} COMMAND \"${SHELL}\" -c \"\\\"\${launcher}\\\" -e x\")
+	set_tests_properties(test_repl-\${name} PROPERTIES
+		PASS_REGULAR_EXPRESSION \"\${wanted}\" FAIL_REGULAR_EXPRESSION \"Error\"
+		TIMEOUT 2)
+	tau_repl_open(\${name})
+endfunction()
+open_case(open_wrong_answer [[${ENDS}]] \": F\")
+open_case(open_right_answer [[${ENDS}]] \": T\")
+open_case(open_crash [[${ABORTS}]] \": F\")
+open_case(open_exit_status [[${EXITS}]] \": F\")
+open_case(open_no_end [[${TRAPS}]] \": F\")
 ")
 execute_process(COMMAND "${CMAKE_COMMAND}" -S "${TMP}/src" -B "${TMP}/build"
 	OUTPUT_QUIET RESULT_VARIABLE r)
 if(NOT r EQUAL 0)
 	message(FATAL_ERROR "configuring the inner project failed: ${r}")
 endif()
-foreach(t crash crash_will_fail normal)
+foreach(t crash crash_will_fail normal test_repl-open_wrong_answer
+		test_repl-open_right_answer test_repl-open_crash
+		test_repl-open_exit_status test_repl-open_no_end)
 	execute_process(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${TMP}/build"
 		-R "^${t}$" OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE r)
-	if(t STREQUAL "normal")
+	if(t MATCHES "^(normal|test_repl-open_wrong_answer)$")
 		set(_want 0)
 	else()
 		set(_want 1)

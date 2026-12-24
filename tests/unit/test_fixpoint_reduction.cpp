@@ -1958,7 +1958,7 @@ TEST_SUITE("sets of programs, by the runs of the core") {
 				return g.to(2) ? "(G (F " + x + "))" : "(F (G " + x + "))";
 			};
 			std::string f = part();
-			for (int n = g.to(3); n--;) f = std::string("(")
+			for (size_t n = g.to(3); n--;) f = std::string("(")
 				+ std::array{ "&", "|", "->" }[static_cast<size_t>(g.to(3))]
 				+ " " + part() + " " + f + ")";
 			return spec{ true, { { parse(f.c_str()), 0 } } };

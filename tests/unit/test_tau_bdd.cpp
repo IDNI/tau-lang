@@ -1832,8 +1832,9 @@ TEST_SUITE("BDD decision nodes poll the limits") {
 		tau::get_options opts = {
 			.parse = { .start = tau::bf },
 		};
-		tref ta = tau::trim(tau::get("lmta", opts).value_or(nullptr));
-		tref tb = tau::trim(tau::get("lmtb", opts).value_or(nullptr));
+		// one variable each: "lmta" would be the product of four
+		tref ta = tau::trim(tau::get("a71", opts).value_or(nullptr));
+		tref tb = tau::trim(tau::get("b71", opts).value_or(nullptr));
 		const bdd::ref a = bdd::from_bit(ta), b = bdd::from_bit(tb);
 		// a & b has the node (a ? b : 0), which no call has asked for yet
 		CHECK( past_the_time_limit([&] {

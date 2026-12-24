@@ -286,11 +286,12 @@ add_multiline_repl_test(tau_one_algebra-complement_update_is_not_refused
 # 0 breaks A on the input path that keeps i1 at 0. So the update is
 # applied, and o1 = 1 is kept (the update shares no output with it). At
 # step 1 i1 and i3 are read, 0 each, in either order; u[1] is read only
-# at step 2, after the run. Before, `'` built the negation as a literal
+# at step 2, after the run. The guard is for step 0 of the run, whose i1
+# nobody read. Before, `'` built the negation as a literal
 # (no term), the run revised by it, and the update was dropped.
 add_multiline_repl_test(tau_one_algebra-carried_complement_update_is_the_complement
 	"Updated specification.*o1\\[1\\] := 1[\r\n]"
-	STDIN "run 2 steps G(u[t] = i3[t]') && G(o1[t]:bv[1] = 1).\\n{ always (H(i1[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) }:tau\\n0\\n0\\nq\\nq\\nq\\n"
+	STDIN "run 2 steps G(u[t] = i3[t]') && G(o1[t]:bv[1] = 1).\\n{ always (H([t < 0] || i1[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) }:tau\\n0\\n0\\nq\\nq\\nq\\n"
 	FAIL_REGEX "w_ps[^\n]*:=|no update was performed|o1\\[1\\] := 0|${_toa_fail}"
 	REQUIRES ltlsynt bv)
 

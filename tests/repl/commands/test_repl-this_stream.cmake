@@ -29,6 +29,8 @@ this_stream(played_step_of_update_left_out
 	"run 4 steps G(u[t] = i1[t]) && G(o3[t] = this[t]).\\no1[0]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"o3\\[2\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n.*o3\\[3\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n"
 	"o3\\[[23]\\] := [^\n]*o1\\[")
+# Still, this names step 1 of o1 after it has passed.
+tau_repl_open(this_stream-played_step_of_update_left_out)
 
 # A part with several alternatives after a revision, beside the this stream.
 # The step probes its alternatives once for what this carries and picks one

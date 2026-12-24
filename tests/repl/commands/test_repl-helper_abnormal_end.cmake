@@ -35,6 +35,7 @@ if(TARGET tau_repl_shell)
 			"-DREADY=${_tau_ae_dir}/traps.ready"
 			"-DBLASTING=${CMAKE_CURRENT_SOURCE_DIR}/../compare_blasting.sh"
 			"-DMISSING=${_tau_ae_dir}/missing-run"
+			"-DOPEN=${CMAKE_CURRENT_SOURCE_DIR}/../tau_repl_open.cmake"
 			"-DTMP=${_tau_ae_dir}/inner"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/../check_case_shell.cmake")
 elseif(CMAKE_HOST_WIN32)

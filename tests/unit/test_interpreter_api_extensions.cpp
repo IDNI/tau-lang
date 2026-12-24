@@ -607,7 +607,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			"&& o8[t+1]:bv[1] = i2[t]:bv[1]))).");
 		REQUIRE_MESSAGE(i.has_value(), report_text(i));
 		auto step = [&]() {
-			const size_t t = i->time_point;
+			const size_t t = static_cast<size_t>(i->time_point);
 			std::map<stream_at, std::string> given{
 				{ stream_at{ "i2", t }, "1" },
 				{ stream_at{ "i3", t }, "0" },
