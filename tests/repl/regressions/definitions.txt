@@ -870,3 +870,95 @@ bare_zero_in_a_call_inside_a_constant
 bare_zero_in_a_call_beside_a_constant
 	right T
 	> sat foo(x:sbf) := x = 0. foo(0) && { G (o1[t]:sbf = 1) }:tau != 0
+
+# The function and both sides have width 2. Writing width 3 on the call
+# contradicts its declaration. Only a cast could change its result width.
+exact_call_drops_result_annotation
+	open
+	right refused
+	> overflow off
+	> f(x):bv[2] := x
+	> sat f(0):bv[3] = 0:bv[2]
+
+# The recursive step complements its two-bit argument. The index does
+# not license a different result type on a call.
+exact_recurrence_drops_result_annotation
+	open
+	right refused
+	> f[0](x):bv[2] := x
+	> f[n](x):bv[2] := f[n-1](x)'
+	> overflow off
+	> sat f[1](0):bv[3] = {3}:bv[2]
+
+# Head 1 cannot replace head 0. Even a rejected addition must leave
+# the original rule callable. Allow the diagnostic from the second entry.
+second_case_changes_first_result_width
+	open
+	right text %[0-9]+: T
+	> f[0]():bv[2] := {3}
+	> f[1]():bv[3] := {7}
+	> sat f[0]() = {3}:bv[2]
+
+# Narrowing 7 to two bits gives 3. The identity takes the result of the
+# cast, so the three-bit source is outside its two-bit argument scope.
+function_argument_cast_merges_the_source
+	open
+	right T
+	> f(x):bv[2] := x
+	> sat f((bv[2]) {7}:bv[3]) = {3}:bv[2]
+
+# Zero-extension preserves 3. Reusing the decimal spelling of the
+# argument across the cast is equivalent to writing 0b011 on the right.
+cast_of_call_merges_like_spelled_constants
+	open
+	right T
+	> f(x):bv[2] := x
+	> sat (bv[3]) f({3}:bv[2]) = {3}:bv[3]
+
+# Every step tests its two-bit argument for zero, including the limit.
+# A bare zero takes the type of the parameter.
+exact_fixpoint_forgets_predicate_parameter
+	open
+	right T
+	> p[0](x:bv[2]) := x = 0
+	> p[n](x:bv[2]) := p[n-1](x)
+	> overflow off
+	> sat p(0)
+
+# q's zero has three bits, p's two. Each test holds at its own zero.
+exact_fixpoint_inherits_previous_call_width
+	open
+	right T
+	> p[0](x:bv[2]) := x = 0
+	> p[n](x:bv[2]) := p[n-1](x)
+	> q(x:bv[3]) := x = 0
+	> overflow off
+	> sat q(0) && p(0)
+
+# The untyped parameter takes a tau zero. The other takes a two-bit
+# zero. Reversing the conjunction must not be needed to make it type.
+exact_predicates_share_unrelated_zero
+	open
+	right T
+	> p(x) := x = 0
+	> q(x:bv[2]) := x = 0
+	> overflow off
+	> sat q(0) && p(0)
+
+# The manual exempts bare zero and one from the default for p(a).
+# Nothing in the formula types the variable a, so it defaults to tau.
+exact_predicate_types_an_unannotated_variable
+	open
+	right refused
+	> p(x:bv[2]) := x = 0
+	> overflow off
+	> sat ex a p(a)
+
+# Each argument takes its own parameter's width. The literal in
+# position one is 00 and the one in position two is 000.
+exact_predicate_reuses_zero_between_positions
+	open
+	right T
+	> p(x:bv[2],y:bv[3]) := x = 0 && y = 0
+	> overflow off
+	> sat p(0,0)

@@ -485,3 +485,35 @@ value_as_a_specification_that_a_program_meets
 value_as_a_specification_that_no_program_meets
 	right F
 	> realizable { always i1[t]:bv[1] = 1 }:tau
+
+# The bit is either 0 or 1. In the first case the first set is the
+# second, and in the other it is the third. There is nothing left.
+nested_bit_cannot_escape_both_values
+	open
+	right F
+	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' & {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau' != 0
+
+# The same two cases cover every program in the left operand.
+nested_bit_gives_a_cover
+	open
+	right T
+	> valid {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau <= ({o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau | {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau)
+
+# At c=0 the two sets are identical. A program cannot be in just one.
+nested_bit_fixed_outside_a_difference
+	open
+	right F
+	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' != 0 && <:c>:bv[1] = 0
+
+# Choose c=0, output the set of programs writing zero, and copy i1 to o3.
+# Adding the copy does not prevent the two requirements on o1 from agreeing.
+nested_bit_with_independent_copy
+	open
+	right T
+	> sat {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0
+
+# The same model must be available to solve. The bit is uniquely zero.
+solve_nested_bit_with_independent_copy
+	open
+	right text <:c>(:bv\[1\])? := \{ 0 \}
+	> solve {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0

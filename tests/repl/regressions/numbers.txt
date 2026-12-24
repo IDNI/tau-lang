@@ -312,3 +312,73 @@ renamed_variable_keeps_both_conditions_in_solve
 renamed_sum_keeps_both_conditions
 	right T
 	> valid G ((i1[t]:bv[2] = {2} && i2[t]:bv[2] = {3}) -> !(ex x:bv[2] (x + i2[t] < i1[t] && x + i2[t] + i2[t] != 0 && x + i2[t] != 0)))
+
+# The sum of two f16 operands is f16. An int on the other side cannot
+# turn each 1.0 into its raw pattern 0x3c00 and add those as integers.
+float_sum_takes_integer_width_from_comparison
+	open
+	right refused
+	> overflow off
+	> sat {1.0}:f16 + {1.0}:f16 = {30720}:int[17]
+
+# A signed operand and a float have no implicit common arithmetic type.
+float_on_right_becomes_integer_bits
+	open
+	right refused
+	> overflow off
+	> sat {1}:int[4] + {1.0}:f16 = {15361}:int[17]
+
+# A written amount annotated as int is still signed. Shift counts are unsigned.
+exact_shift_accepts_signed_amount
+	open
+	right refused
+	> overflow off
+	> sat {1}:bv[2] << {2}:int[4] = {4}:bv[4]
+
+# A floating point value cannot be the distance of a shift.
+exact_shift_accepts_float_amount
+	open
+	right refused
+	> overflow off
+	> sat {1}:bv[2] << {2}:f16 = {4}:bv[4]
+
+# Both ones satisfy the disjunction. That pair dominates every other
+# solution, so both coordinates belong in the maximum.
+maximum_omits_other_disjunct_coordinate
+	open
+	right text x := \{ 1 \}:sbf
+	right text y := \{ 1 \}:sbf
+	> solve --max (x:sbf = 1 || y:sbf = 1)
+
+# The unsigned divisor needs 65536 signed bits. The internal width
+# cannot be narrowed to zero. Report the limit before making casts.
+mixed_division_wraps_internal_width
+	open
+	right refused
+	right no int\[0\]
+	> overflow off
+	> sat {1}:int[2] / {1}:bv[65535] = {1}:int[3]
+
+# 0 << 3 has width 3. Add a two-bit 1 to get a four-bit 1.
+# Its complement is 14, so the signed difference is 12.
+subtraction_changes_unsigned_shift_width
+	open
+	right F
+	> overflow off
+	> sat ((0 << {3}) + {1}:bv[2])' - {2}:bv[2] = 0
+
+# Writing the three-bit zero in two equivalent ways must give
+# the same five-bit result, 14 minus 2.
+shifted_zero_loses_exact_difference
+	open
+	right T
+	> overflow off
+	> sat ((0 << {3}) + {1}:bv[2])' - {2}:bv[2] = {12}:int[5]
+
+# The pair of zeros satisfies both disjuncts and lies below every
+# other pair. Neither coordinate is optional at the minimum.
+minimum_omits_other_disjunct_coordinate
+	open
+	right text x := \{ 0 \}:sbf
+	right text y := \{ 0 \}:sbf
+	> solve --min (x:sbf = 0 || y:sbf = 0)
