@@ -399,7 +399,7 @@
 
 # o1 can run through all values, but no finite program does
 + realizable G(all x:sbf F(o1[t]:sbf = x))
-~ not decided yet: a quantifier around this temporal operator
+~ no rule decides this quantifier around a temporal operator
 
 # the inputs keep to a value that is not x
 > realizable G(all x:sbf F(i1[t]:sbf = x))
@@ -438,7 +438,7 @@
 + run 2 steps always (u[t] = i1[t]) && always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
 < F
 < F
-~ not decided yet: a quantifier around this temporal operator
+~ no rule decides this quantifier around a temporal operator
 ! o2[0] :=
 
 > realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)

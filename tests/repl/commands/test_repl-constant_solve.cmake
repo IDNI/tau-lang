@@ -559,14 +559,14 @@ add_multiline_repl_test(constant_solve-control_run_input_calling_a_session_defin
 add_repl_test(constant_solve-quantifier_over_a_constant_is_a_rigid_proposition
 	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))"
 	"%1: T\n"
-	FAIL_REGEX "%1: F|rror|not decided yet|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "%1: F|rror|not decided yet|no rule decides|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	NO_TRACE REQUIRES ltlsynt bv)
 # The same part without the constant is closed: the decision of its type
 # answers where the normalizer leaves it. No square is 2 modulo 256, so F.
 add_repl_test(constant_solve-closed_quantifier_beside_a_temporal_part_is_decided
 	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = {2}:bv[8]))"
 	"%1: F\n"
-	FAIL_REGEX "%1: T|rror|not decided yet|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "%1: T|rror|not decided yet|no rule decides|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	NO_TRACE REQUIRES ltlsynt bv)
 # CONTROL: a comparison of the constant alone was a rigid proposition
 # before and keeps its answer.

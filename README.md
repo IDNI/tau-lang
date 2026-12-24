@@ -639,7 +639,7 @@ dedicated code.  A spec without a strategy is called UNREALIZABLE
 only when `realizable` would answer F; when `realizable` gives no verdict the
 message gives its error: a refusal with its reason, the time or memory limit
 it reached, no verdict from the synthesis backend (a missing tool such as
-`ltlsynt`, or an internal error), or, in the cases named as not decided yet
+`ltlsynt`, or an internal error), or, in the cases named as not decided
 (see [Satisfiability](#satisfiability)), an UNKNOWN that says why.
 The global options, the limits among them, are given before the verb
 (`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
@@ -2521,9 +2521,9 @@ constants, and `{ A && B }:tau` is `{ A }:tau & { B }:tau`. A union of statement
 compared side by side, in a limited number of steps. Constants of many unions can use them up;
 they are then decided as any other expression is, which can take long or end without a verdict, and
 is never answered wrongly for that reason. A constant that reads
-back beside a quantifier around a temporal operator is refused, as a
-specification is, unless its normal form is without that quantifier, as it is
-for a type of finitely many values. A formula that
+back beside a quantifier around a temporal operator is refused, unless its normal
+form is without that quantifier, as it is for a type of finitely many values, or one
+value of its variable serves every step. A formula that
 calls a definition with a read back is refused where 10 above says so, and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 `run` follows infinite traces only: under
@@ -2562,17 +2562,20 @@ it then has no effect.
   expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  where none of this applies (`G(all x:sbf F(o1[t]:sbf = x))`), or, with
-  `ltl-fixpoint-route off`, reading an uninterpreted constant, it has no
-  proposition, and no verdict is given: the command reports what is "not decided yet", a
-  quantifier around this temporal operator or, for one with none in its scope,
-  a quantifier over streams under a temporal operator. This is
-  a gap in Tau, not an error in the formula: such a quantifier keeps its
-  meaning (under an `always` it may pick a fresh value at each step), but
-  no procedure decides it yet, and the report stands in for a verdict
-  until one is added, so that no wrong answer is given meanwhile.
-  A formula with such a quantifier is answered all the same where one of these
-  settles it:
+  where none of this applies (`G(all x:sbf F(o1[t]:sbf = x))`), it has no
+  proposition, and where none of the rules below settles the formula either no verdict
+  is given: the command says that no rule decides this quantifier around a temporal
+  operator. The formula has a meaning, and
+  such a quantifier keeps it (under an `always` it may pick a fresh value at each step).
+  But no procedure decides every formula of this kind. `G(all x (o1[t] = x -> A))`, where
+  A compares `x` with later values, is the freeze quantifier of temporal logic over data
+  words, whose satisfiability is undecidable over infinite words (Demri and Lazić, [LTL
+  with the Freeze Quantifier and Register Automata](https://arxiv.org/abs/cs/0610027)).
+  So there are rules for some of these formulas, and for the others the report stands
+  in for a verdict, so that no wrong answer is given.
+  With `ltl-fixpoint-route off` a quantifier that has no temporal operator in its scope
+  and reads an uninterpreted constant has no proposition either: that is "not decided yet".
+  These rules settle a formula with such a quantifier:
   - The answer does not depend on the quantifier.
     `sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))`
     is `T`, since a program with `o2 = 0` meets it whatever the quantifier says, and
@@ -3288,8 +3291,8 @@ that gives no verdict, say; see [Realizability
 algorithm](#realizability-algorithm)), or the `time-limit` or `memory-limit`
 of the command (see [Time and memory limits](#time-and-memory-limits)). A
 verdict that cannot be decided is reported as UNKNOWN (an error, never a T
-or F answer) only in the cases this README names as not decided yet: a data quantifier under a
-temporal operator that no procedure decides yet (see [Known LTL
+or F answer) only in the cases this README names as not decided: a data quantifier around a
+temporal operator that no rule decides (see [Known LTL
 limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
 on an uninterpreted constant is not computed (see [Uninterpreted
 constants](#uninterpreted-constants)). With `normalize-timeout` set, a command that needs
@@ -3297,7 +3300,7 @@ an elimination stopped by it answers UNKNOWN too, naming that limit. A call of a
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).
-A formula with a part that is not decided yet may get no verdict even where
+A formula with a part that is not decided may get no verdict even where
 another disjunct of it is satisfiable. Then ask for the disjuncts one by one. If
 one of them is `T`, so is the formula. If all are `F`, the formula can still be
 `T`: `sat i1[0] = 0` and `sat i1[0] != 0` are `F`, and their disjunction is `T`.
@@ -8527,7 +8530,7 @@ program meets it for all inputs.
 is no verdict: a refusal with its reason, the user's error, an internal or
 configuration error, or a limit (`time-limit`, `memory-limit`,
 `bv-solve-timeout`); the full list is in [Satisfiability](#satisfiability).
-The cases not decided yet are named there too.
+The cases that are not decided are named there too.
 
 * `solve [<options>] <repl_memory|tau>`: solves the given system of equations given
 by the well-formed formula, computing a single satisfying assignment for its free
@@ -8583,7 +8586,7 @@ exists for every input sequence and prints `T` or `F`, or an error that names
 why there is no verdict: a refusal with its reason, the user's error, an
 internal or configuration error (for example a missing `ltlsynt`), or a
 limit (`time-limit`, `memory-limit`, `bv-solve-timeout`), or one of the cases
-not decided yet (see [Satisfiability](#satisfiability)). A
+that are not decided (see [Satisfiability](#satisfiability)). A
 specification with semantic operators (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)) is `T` when

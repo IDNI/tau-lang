@@ -10,7 +10,7 @@ cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
 include(add_repl_test)
 
 set(_undecided "all x:sbf always (o2[t]:sbf = 0 || sometimes o1[t]:sbf = x)")
-set(_refused "not decided yet|could not be decided|must be scoped|Error")
+set(_refused "not decided yet|no rule decides|could not be decided|must be scoped|Error")
 
 # a question of each entry "name#text" of the list, answered by each command
 function(undecided_part_tests group commands answer)
@@ -157,10 +157,10 @@ undecided_part_tests(both_ways "sat;realizable" F
 # formula about the inputs, so the formula is true, and no F may come.
 set(_seen "all x:sbf (sometimes (i1[t]:sbf != 0 && (o3[t]:sbf & x = 0 || o3[t]:sbf & x != 0)))")
 add_repl_test(undecided_part-with_an_input_no_letter
-	"realizable (${_seen}) <-> (sometimes i1[t]:sbf != 0)" "%1: T|not decided yet"
+	"realizable (${_seen}) <-> (sometimes i1[t]:sbf != 0)" "%1: T|not decided yet|no rule decides"
 	FAIL_REGEX "%1: F|must be scoped" TIMEOUT 60)
 add_repl_test(undecided_part-with_an_input_no_letter_sat
-	"sat (${_seen}) <-> (sometimes i1[t]:sbf != 0)" "%1: T|not decided yet"
+	"sat (${_seen}) <-> (sometimes i1[t]:sbf != 0)" "%1: T|not decided yet|no rule decides"
 	FAIL_REGEX "%1: F|must be scoped" TIMEOUT 60)
 
 # ── still refused: the answer hangs on the part ─────────────────────────────
@@ -171,7 +171,7 @@ foreach(_case IN ITEMS
 	string(REGEX REPLACE "#.*" "" _name "${_case}")
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	add_repl_test(undecided_part-refused_${_name} "realizable ${_text}"
-		"not decided yet" FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
+		"not decided yet|no rule decides" FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
 endforeach()
 # ── the value of the quantifier as the first move of a player ───────────────
 # F: the inputs name an x at step 0 that no program meets
@@ -236,7 +236,7 @@ function(file_test name spec right)
 	string(REPLACE "@T" "bv[1]" _bit "${_spec}")
 	add_raw_repl_test(undecided_part-file_${name}
 		"printf '${_sbf}' > undecided_${name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_${name}.tau; r=$?; rm -f undecided_${name}.tau; echo rc=$r"
-		"not decided yet|could not be decided|${_${right}}"
+		"not decided yet|no rule decides|could not be decided|${_${right}}"
 		FAIL_REGEX "${_wrong}|Updated specification|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs)
 	add_raw_repl_test(undecided_part-file_${name}_bit
@@ -253,13 +253,13 @@ foreach(_case IN ITEMS "alone#o5[t] != 0"
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	add_raw_repl_test(undecided_part-file_kept_value_${_name}
 		"printf 'p(x:sbf) := always o1[t]:sbf = x.\\nalways (o5[t] = {ex x:sbf p(x)} && ${_text}).\\n' > undecided_kept_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_kept_${_name}.tau; r=$?; rm -f undecided_kept_${_name}.tau; echo rc=$r"
-		"Execution step: 0|not decided yet|could not be decided" FAIL_REGEX "unsat|Assertion|Aborted"
+		"Execution step: 0|not decided yet|no rule decides|could not be decided" FAIL_REGEX "unsat|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs)
 endforeach()
 # The other statements of such a constant keep their first step: step 0 breaks the `always`
 add_repl_test(undecided_part-call_beside_a_first_step
 	"p(x:sbf) := x = 0. c():tau := { (ex x:sbf p(x)) && (always (o1[t]:sbf | o2[t]:sbf = 1)) && o1[0]:sbf = 0 && o2[0]:sbf = 0 }. p(x:sbf) := always o1[t]:sbf = x. sat c() = 0"
-	"%1: T[\r\n]|not decided yet|could not be decided" FAIL_REGEX "%1: F" TIMEOUT 60)
+	"%1: T[\r\n]|not decided yet|no rule decides|could not be decided" FAIL_REGEX "%1: F" TIMEOUT 60)
 set(_zero "{always o1[t]:@T = 0}")
 file_test(meet "always (o5[t] = {all x:@T p(x)} && o5[t] & ${_zero} = 0)." runs)
 file_test(both "(always o5[t] = {all x:@T p(x)}) && (always o6[t] = ${_zero}) && (always o5[t] & o6[t] != 0)."
@@ -285,17 +285,17 @@ foreach(_case IN ITEMS
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	add_repl_test(undecided_part-nothing_to_replace_${_name}
 		"run 2 steps always (ex x:sbf (${_text}))"
-		"not decided yet|o1\\[1\\] := " FAIL_REGEX "unsat|unrealizable" TIMEOUT 60)
+		"not decided yet|no rule decides|o1\\[1\\] := " FAIL_REGEX "unsat|unrealizable" TIMEOUT 60)
 endforeach()
 
 # The two questions have a bounded work: these were refused at once before there were
 # any, and may not run on now. The answers are F and T.
 add_repl_test(undecided_part-bounded_many_propositions
 	"valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))"
-	"not decided yet|%1: F" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES bv)
+	"not decided yet|no rule decides|%1: F" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(undecided_part-bounded_long_formula
 	"realizable (sometimes ((o1[t+2]:sbf = o1[t+1]:sbf) || (all x:sbf ((always (sometimes (((o1[t+1]:sbf = x) && (o2[t+2]:bv[1] != o2[t]:bv[1])) <- (([t >= 2]) && (o1[t-2]:sbf != x))))) && (always (sometimes (x != o1[t]:sbf))))))) && (always (o1[t]:sbf = 0)) && (always ((o2[t]:bv[1] = 0) || (sometimes (o2[t+2]:bv[1] != 1)))) && (o1[1]:sbf = 0) && (o1[2]:sbf = 0)"
-	"not decided yet|%1: T" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES bv)
+	"not decided yet|no rule decides|%1: T" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES bv)
 # Another reason for a refusal stays the answer.
 add_repl_test(undecided_part-a_type_error_stays
 	"sat (${_undecided}) && (always o1[t]:bv[2] = {1}:bv[2])"

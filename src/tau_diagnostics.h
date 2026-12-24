@@ -121,8 +121,8 @@ struct messages {
 		= "write `G (...)` around this part, or use an absolute step: beside "
 		  "a temporal operator it must be scoped by a temporal quantifier";
 	static constexpr sv quantifier_around_time
-		= "not decided yet: a quantifier around this temporal operator. "
-		  "Near it, each with a meaning of its own: inside the operator, as "
+		= "no rule decides this quantifier around a temporal operator, and no "
+		  "procedure decides every formula of its kind. Near it, each with a meaning of its own: inside the operator, as "
 		  "in `G (ex x ...)`, x may differ from step to step, and <:x> in "
 		  "place of `ex x` is one value chosen before the first step";
 	// Errors that only say the step around another error failed: they are

@@ -10,11 +10,11 @@ include(add_repl_test)
 # skeleton (it used to become the constant 1: REALIZABLE)
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
 	"realizable G (all x (F (o1[t] = x)))"
-	"not decided yet: a quantifier around this temporal operator" NO_FAIL_REGEX)
+	"no rule decides this quantifier around a temporal operator" NO_FAIL_REGEX)
 # of an input it is F: the inputs keep to a value that is not x
 add_repl_test(ltl_decisions-quantifier_under_temporal_of_an_input
 	"realizable G (all x (F (i1[t] = x)))" "%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: T|not decided yet|Error")
+	NO_TRACE FAIL_REGEX "%1: T|not decided yet|no rule decides|Error")
 
 # A comparison of constants alone, over a named endpoint such as `b`, is
 # true or false depending on where `b` lies, so normalization leaves it
@@ -46,7 +46,7 @@ endforeach()
 # The refusal is the error, which every command passes on with no UNKNOWN
 # line of its own: no limit of the user stopped it. Without an input,
 # realizable asks sat as well, which refuses the shape too.
-set(_no_prop "not decided yet: a quantifier around this temporal operator")
+set(_no_prop "no rule decides this quantifier around a temporal operator")
 foreach(_cmd realizable sat ltl)
 	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
 		"${_cmd} (G (all x:sbf (F (o1[t]:sbf = x)))) && (G (o2[t]:sbf = i1[t]:sbf))" "${_no_prop}"
@@ -57,7 +57,7 @@ add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_e
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
 # A part of the scope that does not read the variable is true or false for all
 # its values, under every connective.
-set(_no_verdict "UNKNOWN|not decided yet|could not be decided|Aborted|core dumped")
+set(_no_verdict "UNKNOWN|not decided yet|no rule decides|could not be decided|Aborted|core dumped")
 add_repl_test(ltl_decisions-quantifier_beside_a_part_without_its_variable
 	"sat always (ex x:sbf ((o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)))"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "${_no_verdict}" REQUIRES ltlsynt)
@@ -77,7 +77,7 @@ add_repl_test(ltl_decisions-quantifier_beside_a_part_in_one_operand
 # G` moves under the G, and one output cannot equal every value.
 add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided
 	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|%[0-9]+: T|Error|Aborted|core dumped"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|no rule decides|%[0-9]+: T|Error|Aborted|core dumped"
 	REQUIRES bv ltlsynt)
 # A bitvector quantifier with no temporal operator in its scope is one
 # proposition of the skeleton, the quantifier kept inside, which the data
@@ -86,7 +86,7 @@ add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided
 add_repl_test(ltl_decisions-bv_quantifier_under_temporal_realizable
 	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))"
 	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|contradicts itself|%1: F|Aborted|core dumped"
+	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|no rule decides|contradicts itself|%1: F|Aborted|core dumped"
 	REQUIRES ltlsynt bv)
 # The same quantifier asks o1[t-1] = i1[t] from step 1 on: the system would
 # have to predict the input, which the environment then sets apart.
@@ -94,14 +94,14 @@ add_repl_test(ltl_decisions-bv_quantifier_under_temporal_realizable
 add_repl_test(ltl_decisions-bv_quantifier_under_temporal_unrealizable
 	"realizable G([t > 0] -> all x:bv[8] (o1[t-1]:bv[8] * x = i1[t]:bv[8] * x))"
 	"%1: F[\r\n]" NO_TRACE
-	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|contradicts itself|%1: T|Aborted|core dumped"
+	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|no rule decides|contradicts itself|%1: T|Aborted|core dumped"
 	REQUIRES ltlsynt bv)
 # Control, F before and after: the same specification without the
 # quantifier.
 add_repl_test(ltl_decisions-bv_quantifier_under_temporal_control
 	"realizable G([t > 0] -> o1[t-1]:bv[8] = i1[t]:bv[8])"
 	"%1: F[\r\n]" NO_TRACE
-	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|%1: T|Aborted|core dumped"
+	FAIL_REGEX "UNKNOWN|could not be decided|not decided yet|no rule decides|%1: T|Aborted|core dumped"
 	REQUIRES ltlsynt bv)
 # The quantifier asks o1[0] = i1[0] whenever i1[0] != 0, which the system
 # sets at step 0, and the other part, sharing no output, is won: T. The

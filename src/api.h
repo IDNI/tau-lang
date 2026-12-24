@@ -1376,8 +1376,8 @@ struct api {
 	/// names why it did not answer. An error that says the formula could
 	/// not be decided (one whose message starts with "UNKNOWN:" is a
 	/// `code::solver_error`) remains only for the cases the README names
-	/// as not decided yet: a data quantifier
-	/// under a temporal operator (Known LTL limitations) and a `{ }`
+	/// as not decided: a data quantifier
+	/// around a temporal operator (Known LTL limitations) and a `{ }`
 	/// constant whose condition on an uninterpreted constant is not
 	/// computed (Uninterpreted constants).
 	/// A stream named with a reserved internal prefix is refused with the

@@ -156,7 +156,7 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 # whose values are not listed, under F.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
 	"set ltl-compositional on. realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G(F(o2[t]:bv[1] = 1)))"
-	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*not decided yet|not decided yet.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*(not decided yet|no rule decides)|(not decided yet|no rule decides).*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"

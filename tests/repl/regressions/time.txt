@@ -950,3 +950,11 @@ undecided_quantifier_beside_a_rule_that_reads_back
 undecided_quantifier_with_its_value_at_step_0_beside_a_rule
 	right T
 	> realizable (o2[0]:sbf = 0 || (all x:sbf (o1[0]:sbf = x || F (o1[t]:sbf = x)))) && (always (o3[t]:sbf = 0))
+
+value_a_program_names_at_step_0_beside_a_rule_that_reads_back
+	right T
+	> sat (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))
+
+number_that_serves_every_step_in_a_value_that_reads_back
+	right T
+	> sat { (ex x:sbf always (o1[t]:sbf | x) = 1) && (always o2[t]:sbf = o2[t-1]:sbf) }:tau != 0

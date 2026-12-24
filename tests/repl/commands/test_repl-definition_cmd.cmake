@@ -761,7 +761,7 @@ add_repl_test(definitions-undefined_symbol_is_error
 # spec is not executable). normalize and qelim keep the call: a definition
 # given later may still apply to it.
 set(_unresolved "unresolved function or predicate symbol: no definition applies to it \\(value=q\\(")
-set(_unresolved_fail "skeleton|UNKNOWN|could not be decided|not decided yet|not executable|%[0-9]+: [TF]")
+set(_unresolved_fail "skeleton|UNKNOWN|could not be decided|not decided yet|no rule decides|not executable|%[0-9]+: [TF]")
 set(_q_response "G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))")
 add_repl_test(definitions-undefined_predicate-sat_ltl
 	"sat (G o1[t]:bv[8] = 1) U q(o1[t]:bv[8])" "${_unresolved}"

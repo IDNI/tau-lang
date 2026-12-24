@@ -576,7 +576,7 @@ strong_read_test(unequal_inside_once
 add_repl_test(ltl_finite_strong_reads-unequal_inside_historically_normalized
 	"n G([t = 0]) && G(H (o1[1]:bv[1] != 1 && o2[t]:bv[1] != o1[1]:bv[1])). sat %1"
 	"%2: T[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "%2: F|UNKNOWN|not decided yet|ssertion|Aborted" REQUIRES bv)
+	FAIL_REGEX "%2: F|UNKNOWN|not decided yet|no rule decides|ssertion|Aborted" REQUIRES bv)
 strong_read_test(equal_inside_once
 	"sat G([t = 0]) && G(O (o1[1]:bv[1] = 0))" F)
 # A formula normalized under finite semantics that reads ahead is a history
@@ -754,7 +754,7 @@ strong_read_test(named_value_starred_before_in_the_scope_infinite
 	"sat always (ex x:sbf ((o1[t-1*]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))" T infinite)
 add_repl_test(ltl_finite_strong_reads-named_value_starred_kept_infinite
 	"sat (ex x:sbf (always ((o1[t]:sbf & o1[t-1*]:sbf) = x && o2[t]:sbf = x))) && o2[0]:sbf = 0 && o2[1]:sbf = 1"
-	"%1: F|not decided yet" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+	"%1: F|not decided yet|no rule decides" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
 	FAIL_REGEX "%1: T" REQUIRES bv)
 # a kept value with a starred read two steps back: a trace of one step has it
 strong_read_test(named_value_starred_two_steps_back
