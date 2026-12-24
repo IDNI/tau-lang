@@ -3268,13 +3268,19 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// continuation. Every other value is the step-by-step computation, the
 	// same for both uses: it is kept under `head`, where a verdict request also
 	// looks, so an ordinary spec computes its continuation once for both.
-	using memo_key_t = std::pair<int_t, int>;
+	// The hidden 0/1 streams are of the carrier of the whole specification,
+	// which a clause alone does not tell, so the carrier is part of the key too,
+	// and so is what the decision in progress has switched.
+	using memo_key_t = std::tuple<int_t, int, size_t,
+		std::pair<unsigned, size_t>>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
 		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	auto cache_key = [&](tref f, continuation_use u) {
 		return std::make_pair(f, memo_key_t{ start_time,
-			static_cast<int>(u) });
+			static_cast<int>(u),
+			get_ba_type_id<node>(bool_carrier_type<node>()),
+			decision_reading() });
 	};
 	// A walk that answered during this request (this clause's own or a
 	// nested one: either keeps the value under `verdict`, the safe side)
@@ -3901,11 +3907,13 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
 	// bounded: a running specification's updates ask at new start times
-	using cache_t = bounded_cache<std::pair<tref, int_t>, bool,
-		subtree_pair_less<node, int_t>, 0, &cache_bound>;
+	using memo_key_t = std::tuple<int_t, std::pair<unsigned, size_t>>;
+	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, bool,
+		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const auto cache_key = std::make_pair(key_fm, start_time);
-	// The memo is keyed on (formula, start_time) only, while
+	const auto cache_key = std::make_pair(key_fm, memo_key_t{ start_time,
+		decision_reading() });
+	// The memo is keyed on (formula, start_time, reading) only, while
 	// every runtime budget (the LTL(ABA) caps and knobs, the algebras'
 	// options) can change the verdict: `sat φ`, a changed budget, `sat φ`
 	// must not return the first query's answer. Drop the entries whenever

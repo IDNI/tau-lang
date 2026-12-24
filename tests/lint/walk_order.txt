@@ -6,8 +6,8 @@
 HASH	1	src/adt/adt_types.tmpl.h	f.claimed.insert(names.begin(), names.end());	into a set
 RANDOM	1	src/aiger_export.h	-	a check with a fixed seed
 HASH	1	src/anti_prenex/driver/block.tmpl.h	for (const block& Q :	connected_components gives a vector, in the order of the block
-CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	whose turn it is among exact methods, which give one verdict
-HASH	1	src/anti_prenex/eliminate/conditions.tmpl.h	for (tref x : k.vars) vars.insert(x);	into a set of content order
+CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	whose turn it is among exact methods, which give one verdict; the nodes an unfinished sweep leaves count for the bound of the open sweep (docs/design/same_answer.md, known to be missing)
+HASH	1	src/anti_prenex/eliminate/conditions.tmpl.h	for (tref x : k.vars) vars.insert(x);	into a set that is only asked for membership
 COUNTER	1	src/anti_prenex/foundations/ctx.tmpl.h	static size_t count = 0;	read as a difference, before and after a piece of work
 CLOCK	1	src/anti_prenex/foundations/ctx.tmpl.h	-	a limit the user sets
 HASH	1	src/anti_prenex/normalisers/joins.tmpl.h	for (const auto& [d, j] : s.signatures.find(lp.signature)->second) {	the parts found under one signature are a vector, in the order they were met
@@ -15,7 +15,7 @@ HASH	1	src/anti_prenex/normalisers/nnf.tmpl.h	for (tref x : Q) if (!in_G.contain
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [v, i] : env.entry)	the positions are sorted by content after the walk
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [t, i] : value_of)	each entry found is suspended on its own; what is held is put back as a set
 COUNTER	1	src/antiprenexing/antiprenexing.tmpl.h	static size_t depth = 0;	a depth: back to its value when the scope ends
-HASH	1	src/antiprenexing/eliminability.tmpl.h	for (const auto& [m, v] :	into a map; two verdicts on one node are joined, in any order
+HASH	1	src/antiprenexing/eliminability.tmpl.h	for (const auto& [m, v] :	into a map; a term has one row in the table walked, and among the conjuncts the first in their order wins
 HASH	1	src/antiprenexing/eliminability.tmpl.h	for (tref n : seen) {	each node gets its own verdict, joined in any order
 CLOCK	1	src/api.tmpl.h	-	a limit the user sets
 STDHASH	1	src/api.tmpl.h	-	a fingerprint of options, compared for equality only
@@ -137,4 +137,4 @@ ADDR	1	src/tau_tree_printers.tmpl.h	for (size_t i = s.starts_with("-") ? 1 : 0; 
 ADDR	1	src/tau_tree_traverser.tmpl.h	for (const auto& v : values_) tv.emplace_back(v);	a vector in the order of the walk that found them
 HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : parent) { keep.insert(k); keep.insert(v); }	into a set
 HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : next) { keep.insert(k); keep.insert(v); }	into a set
-HASH	1	src/union_find_with_sets.h	for (auto [v, p] : other.parent)	the root of a set is its least member, whatever the order of the unions
+HASH	1	src/union_find_with_sets.h	for (auto [v, p] : other.parent)	the root of a set is its least member, whatever the order of the unions; its callers ask for the root only, never for the order inside a set

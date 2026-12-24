@@ -276,6 +276,7 @@ def rows(path):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     args = [a for a in sys.argv[1:] if a != "--list"]
     if len(args) != 1:
         sys.exit(__doc__)

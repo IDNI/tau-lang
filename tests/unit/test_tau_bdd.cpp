@@ -1759,6 +1759,35 @@ TEST_SUITE("BDD and_many over shared conjuncts") {
 			CHECK(bdd::bdd_and_many(v) == fold);
 		}
 	}
+
+	// A leaf is opaque, so its product with others must be the same whether
+	// or not the product of two of them was asked before.
+	TEST_CASE("the same with leaves, whatever was asked before") {
+		using bdd = tau_term_bdd<node_t>;
+		auto of = [](const std::string& s) {
+			return bdd::build_bdd(pbf(s.c_str())); };
+		auto forget = [] {
+#ifdef TAU_CACHE
+			bdd::clear_caches();
+#endif
+		};
+		const bdd::ref none = of("v'");
+		const std::vector<std::string> leaves{ "r(a)", "r(b)", "r(c)",
+			"r(d)", "r(e)" };
+		for (const auto& x : leaves) for (const auto& y : leaves) {
+			if (x == y) continue;
+			CAPTURE(x);
+			CAPTURE(y);
+			const bdd::refs v{ of("v' | " + x), of("v' | " + y),
+				of("v' | (" + x + " & " + y + ")'"), of("v' | r(f)") };
+			forget();
+			CHECK(bdd::bdd_and_many(v) == none);
+			forget();
+			CHECK(bdd::bdd_and_many({ v[0], v[1] }) == of("v' | " + x
+				+ " & " + y));
+			CHECK(bdd::bdd_and_many(v) == none);
+		}
+	}
 }
 
 // The decision nodes of the term BDD live in a store of their own

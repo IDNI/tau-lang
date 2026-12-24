@@ -1320,7 +1320,8 @@ tref existential_closure(tref n, bool close_constants = true) {
 		// a name no source can write
 		tref var = tau::build_variable("_" + tau::get(v).get_string(), type);
 		fresh.emplace(v, var);
-		vars.push_back(var);
+		// typed at one place and not at another, it is one capture
+		if (std::ranges::find(vars, var) == vars.end()) vars.push_back(var);
 	}
 	if (!fresh.empty()) n = rewriter::replace<node>(n, fresh);
 	return tau::build_wff_ex_many(vars, n);

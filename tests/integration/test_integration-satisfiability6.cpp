@@ -1853,6 +1853,34 @@ std::optional<size_t> carrier_solvers_of(const std::string& worker) {
 }
 
 TEST_SUITE("the carrier of a decision") {
+	// The clause names sbf alone; the carrier comes from the specification
+	// it is a part of. Asked first beside a bitvector and then alone, its
+	// flags are of the carrier of the question, not of the first one.
+	TEST_CASE("a clause asked under two carriers") {
+		// the flag tells the steps from 1 on
+		tref fm = spec_or_fail("o1[0]:sbf = 0 && (always "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).");
+		REQUIRE( fm != nullptr );
+		auto carries = [&](const char* of) {
+			const bool_carrier_scope<node_t> carrier(spec_or_fail(of));
+			const size_t type
+				= get_ba_type_id<node_t>(bool_carrier_type<node_t>());
+			auto r = transform_to_execution<node_t>(fm);
+			REQUIRE( r.has_value() );
+			size_t flags = 0;
+			for (tref v : io_vars_of(r.value())) {
+				if (!get_var_name<node_t>(v).starts_with("_")) continue;
+				++flags;
+				CHECK( tau::get(v).get_ba_type() == type );
+			}
+			CHECK( flags > 0 );
+			return type;
+		};
+		const size_t bv = carries("o1[0]:sbf = 0 && o2[0]:bv[8] = 0.");
+		const size_t sbf = carries("o1[0]:sbf = 0.");
+		CHECK( bv != sbf );
+		CHECK( carries("o1[0]:sbf = 0 && o2[0]:bv[8] = 0.") == bv );
+	}
 	TEST_CASE("carrier solver worker sbf") {
 		carrier_solver_worker("(always o1[t]:sbf = o1[t-1]:sbf) && "
 			"(sometimes o1[t]:sbf = 1).");

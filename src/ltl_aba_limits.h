@@ -1216,6 +1216,25 @@ inline constexpr size_t ltl_split_verdict_above = 8;
 /// winner only where that is quickly known (data_game_work_scope).
 inline thread_local size_t data_game_most_work = 0;
 
+/**
+ * @brief What the decision or the revision in progress has switched for the
+ * games and abstractions it builds, and the work it gives one up after.
+ *
+ * Part of the key of a memo of verdicts: the same formula can be decided under
+ * one of these readings and be left open, or refused, under another, so a row
+ * made under one must not answer for the other. tau_ba_detail::own_question_scope
+ * sets the same variables aside; one added here belongs there too. The game of
+ * a revision without a warm-up is in ltl_verdict_budget_fingerprint.
+ */
+inline std::pair<unsigned, size_t> decision_reading() {
+	unsigned on = 0;
+	for (const bool b : { ltl_past_testers_by_environment,
+		ltl_past_from_start_time, ltl_observed_abstraction, ltl_input_twins,
+		ltl_played_from_later_step, ltl_revision_planned,
+		ltl_compositional_part }) on = 2 * on + (b ? 1 : 0);
+	return { on, data_game_most_work };
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_LIMITS_H__

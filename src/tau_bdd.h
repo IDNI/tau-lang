@@ -296,8 +296,14 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	/**
 	 * @brief AND of the leaves @p leaves as one leaf, built once: their
 	 * `bf_and` members sorted into content order and deduplicated; `F` when
-	 * a member meets its complement, `T` when no member is left. It
-	 * evaluates nothing: BA constants stay members, an inverted one inverted.
+	 * a member is the complement of another or of a product of others, `T`
+	 * when no member is left. It evaluates nothing: BA constants stay
+	 * members, an inverted one inverted.
+	 *
+	 * The result depends on the set of the members alone, not on the order
+	 * or the grouping in which a product is reached: `a`, `b` and `(a b)'`
+	 * give `F` also where `a b` was no product on the way. A memo of
+	 * products of some of the operands may therefore be used or not.
 	 */
 	static ref bdd_and_leaves(std::span<const ref> leaves);
 	/**

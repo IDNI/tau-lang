@@ -54,11 +54,17 @@ many nodes the process holds, so whether a row is found is history already. It m
 difference. Three things follow:
 
 - What the value depends on is in the key, or the rows are dropped when it changes
-  (`verdict_budget_fingerprint`, `drop_rows_of_other_budgets`).
+  (`verdict_budget_fingerprint`, `drop_rows_of_other_budgets`). That includes what a scope around
+  the question has set: the carrier of the hidden streams (`bool_carrier_type`) and the
+  readings of a decision or a revision (`decision_reading`).
 - A row says what was computed. A pass that gave g for f does not know that it would give g
   for g, so it stores no row g → g. A pass may change its own result once more, and then what
   it gives for g would depend on whether f was asked before.
 - A result found under a limit of the user, or after a failed step, is not stored.
+- A computation that goes on from any row it happens to find has to end at the same tree from
+  each of them. `bdd_and_many` puts a stored product of some of its operands in their place, so
+  a product of leaves is made of the set of its members alone: `a`, `b` and `(a b)'` give 0
+  whether or not `a b` was a product on the way (`bdd_and_leaves`).
 
 **A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
 is a decision of its own, asked in the middle of another one, and its answer is kept.
@@ -68,6 +74,11 @@ steps, widths. Without it the first one to ask would decide what the memo says t
 
 **A bound of the engine is counted from the question alone**, before a memo is asked, or it
 chooses among methods that give one and the same answer.
+
+**What is printed about the work is no part of the answer.** The times, and under the option
+`benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did
+for this command. A second equal command finds the result in a memo and prints fewer of them. The
+values, the verdicts, the formulas asked for and the errors are the answer.
 
 **Tools and threads.** Threads only stop subprocesses. Where two methods run beside each
 other, the clock decides which one gives the *verdict*, and both give the same; the program
@@ -109,8 +120,8 @@ whole. That it is silent proves nothing.
 
 - Nothing that is chosen, printed, hashed or handed to a solver follows from an address, an id
   of the process, a counter of the process, a clock, or what a memo holds.
-- A new switch of a decision (a `thread_local`) is in the fingerprint of the memos below it, or
-  is set aside by `own_question_scope`.
+- A new switch of a decision (a `thread_local`) is in the key (`decision_reading`) or the
+  fingerprint of the memos below it, and is set aside by `own_question_scope`.
 - A new memo stores nothing but the value of its key.
 - Moving a counter inside work that a memo may skip, and reading the difference outside, is
   right only where a missed count is harmless.
@@ -122,8 +133,16 @@ whole. That it is silent proves nothing.
   go by the names and do not depend on it. Building the diagram again in the order of the names
   can make it exponentially larger, so that a value that prints today would not.
 - **The open sweep of quantifiers over finite types** (`src/anti_prenex/eliminate/blast.tmpl.h`)
-  counts its bound of nodes over a table that earlier questions filled. At the bound a formula
-  is left standing in one session and eliminated in another. Both mean the same.
+  counts its bound of nodes over a table that earlier questions filled, and first looks whether
+  the two closed questions it stands for were answered before, which have a larger bound and a
+  solver. How far an earlier sweep came before the solver answered is a matter of the clock. So
+  at the bound a formula is left standing in one session and eliminated in another. Both mean the
+  same.
+- **A constant of type `tau` that reads an uninterpreted constant** is read by its condition on
+  that constant, but inside a step of a run as it stands (`run_values_depth`). The memos of the
+  normal forms do not tell the two apart. The hooks apply the reading when the atom is built,
+  before a memo is asked, so the two meet in one row only where a pass builds such an atom
+  itself.
 - **Under a limit that the user sets** a route gets a share of the time or memory left, so the
   load of the machine can decide which of two routes gives the program. Without a limit a
   clock decides only which of two exact methods gives a verdict first.

@@ -614,10 +614,16 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 	if (m.empty()) return T;
 	std::sort(m.begin(), m.end(), tau::subtree_less);
 	m.erase(std::unique(m.begin(), m.end(), tau::subtree_equals), m.end());
-	for (tref t : m)
-		if (tau::get(t).child_is(tau::bf_neg) && std::binary_search(
-			m.begin(), m.end(), tau::trim2(t), tau::subtree_less))
-			return F;
+	auto member = [&m](tref t) {
+		return std::binary_search(m.begin(), m.end(), t,
+			tau::subtree_less);
+	};
+	trefs of;
+	for (tref t : m) if (tau::get(t).child_is(tau::bf_neg)) {
+		of.clear();
+		get_leaves<node>(tau::trim2(t), tau::bf_and, of);
+		if (std::ranges::all_of(of, member)) return F;
+	}
 	tref p = m[0];
 	for (size_t i = 1; i < m.size(); ++i) p = tau::build_bf_and(p, m[i]);
 	return add(tau::trim(p));
@@ -1153,8 +1159,9 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_many(refs v,
 	// No pass over the operand pairs already in and_memo here: that probe
 	// costs n(n-1)/2 lookups at every recursion level, and the am_simplify
 	// below finds a cached sub-conjunction through the memo (indexed by
-	// first operand) anyway. The conjunction is canonical, so the result
-	// is the same either way.
+	// first operand) anyway. The conjunction is the same however its operands
+	// are grouped (bdd_and_leaves), so the result is the same either way, and
+	// does not tell what the memo holds.
 
 	if (v.empty()) return T;
 	if (v.size() == 1) return v[0];
