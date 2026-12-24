@@ -51,7 +51,10 @@
 // Division and remainder: under `overflow off` `a / b` and `a % b` have no
 // value when b is 0, so the atom holding them is false and its negation
 // true. The atom gets the conjunct `b != 0` for each divisor it holds,
-// placed by the enclosing formula node. A function cannot do arithmetic
+// placed by the enclosing formula node; a cast to a type that may not hold the
+// number gives its condition the same way. A term quantifier has a value where
+// its body has one at every value of the variable, so a condition that reads
+// the variable leaves it under `all`. A function cannot do arithmetic
 // under `overflow off` (a present limitation, 2 December): it is a
 // Boolean function of one type, typed as under `overflow on`; a predicate is
 // a formula, typed as any other.
@@ -503,6 +506,8 @@ struct off_typer {
 		/// i_cast: the typed operand, its type and the cast's type.
 		tref operand = nullptr;
 		size_t operand_type = 0, cast_type = 0;
+		/// i_cast: the conditions under which that operand has a value.
+		trefs operand_guards;
 		/// i_call: the ref, the arguments' items and the fallback item.
 		std::vector<int> args;
 		int fallback = -1;
@@ -521,8 +526,6 @@ struct off_typer {
 		subtree_map<node, size_t> bound_types_at;
 	};
 	std::vector<item> items;
-	/// Guards from cast operands and calls, in emitted form.
-	trefs extra_guards;
 	/// The variables bound by the term quantifiers we are under.
 	std::vector<subtree_set<node>> bound_stack;
 	/// Their groups, innermost last. A cast operand (a typer of its own)
@@ -554,6 +557,8 @@ struct off_typer {
 	tref top_bf = nullptr;
 	/// A divisor that is the constant 0 was met.
 	bool zero_divisor = false;
+	/// A cast whose type may not hold the number was met.
+	bool partial_cast = false;
 	/// The type given to a segment nothing types and no arithmetic
 	/// touches, in the last round with defaults on; 0 for none.
 	size_t default_type = 0;
@@ -963,7 +968,6 @@ struct off_typer {
 		}
 		case tau::bf_div: case tau::bf_mod: {
 			it.divisor = 1;
-			check_bound_divisor(in.child(1), it.bf);
 			int self = add_item(std::move(it));
 			if (signed_term) add_con({ nt == tau::bf_div ? c_div : c_mod,
 				s, f.a, f.b, 0, self });
@@ -1192,10 +1196,11 @@ struct off_typer {
 			}
 			take_bound_types(sub, it);
 			if (err) return -1;
-			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			it.operand_guards = std::move(sub.guards_out);
 			// a constant 0 divisor inside the cast makes the term
 			// valueless, cast or not
 			if (sub.zero_divisor) zero_divisor = true;
+			if (sub.partial_cast) partial_cast = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			it.operand = typed, it.operand_type = ot;
 			// `(bv) a` of an `a` of width 0 (`(bv) 0`) is of width 0
@@ -1311,23 +1316,6 @@ struct off_typer {
 		return ct;
 	}
 
-	/// A divisor depending on a variable bound by a term quantifier: its
-	/// condition cannot be put outside the quantifier.
-	void check_bound_divisor(tref divisor, tref where) {
-		if (bound_stack.empty()) return;
-		for (tref v : tau::get(divisor).select_all_until(
-				is<node, tau::variable>, is<node, tau::offset>))
-			for (const auto& bs : bound_stack)
-				if (bs.contains(key_of(v))) {
-					fail("`" + off_str<node>(where) + "` divides by a "
-						"term that depends on the variable of a term "
-						"quantifier (fall/fex). Under overflow off a "
-						"division by 0 has no value, and what that means "
-						"inside a term quantifier is not decided yet");
-					return;
-				}
-	}
-
 	/// A call argument's segment and the parameter it must match.
 	struct param_req { size_t type; off_signature sig; size_t index; tref arg; };
 	std::map<size_t, param_req> param_of;
@@ -1409,10 +1397,11 @@ struct off_typer {
 			if (!ok) { pending_cast = true; continue; }
 			take_bound_types(sub, it);
 			if (err) return;
-			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			it.operand_guards = std::move(sub.guards_out);
 			// a constant 0 divisor inside the cast makes the term
 			// valueless, cast or not
 			if (sub.zero_divisor) zero_divisor = true;
+			if (sub.partial_cast) partial_cast = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			if (!ct || type_needs_param<node>(ct)) {
 				// the bare cast is no longer open: of width 0 with its
@@ -2238,6 +2227,8 @@ struct off_typer {
 		std::vector<emit_req> reqs;
 		size_t next = 0;
 		trefs got;
+		/// a quantifier: how many conditions stood before its body
+		size_t guards_before = 0;
 		/// an operand that fails fails the item at once (else the other
 		/// operands are built as well, and the item checks them)
 		bool stop = false;
@@ -2370,11 +2361,12 @@ struct off_typer {
 			tref op = it.operand;
 			if (!it.operand_type)
 				op = wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+			take_operand_guards(it);
 			// a written cast can have no value for some operands; one in a
 			// tree typed before keeps the bits
 			if (tau::get(it.inner).value.data == cast_written)
 				if (tref has_value = pack_cast_guard<node>(op, t); has_value)
-					guards_out.push_back(has_value);
+					partial_cast = true, guards_out.push_back(has_value);
 			e = written_cast(it.inner, op, t);
 			return true;
 		}
@@ -2390,11 +2382,35 @@ struct off_typer {
 					: rewriter::replace<node>(in.child(c), vs));
 			}
 			f.stop = true;
+			f.guards_before = guards_out.size();
 			f.reqs.push_back({ it.ch[0], true, t });
 			return false;
 		}
 		}
 		return e = nullptr, true;
+	}
+
+	/// The conditions of the operand of the cast @p it join those of the
+	/// term, where the cast stands.
+	void take_operand_guards(const item& it) {
+		guards_out.insert(guards_out.end(), it.operand_guards.begin(),
+			it.operand_guards.end());
+	}
+
+	/// The quantifier @p it, of type @p t, has a value where its body has
+	/// one at every value of its variables: it is the join or the meet of
+	/// all of them. So each condition of the body, those of guards_out from
+	/// @p first on, is asked for all values of the variables it reads, and
+	/// leaves the quantifier without them.
+	void close_guards(const item& it, size_t t, size_t first) {
+		for (size_t i = first; i < guards_out.size(); ++i)
+			for (auto v = it.bound.rbegin(); v != it.bound.rend(); ++v) {
+				tref x = update_tref<node>(*v, t);
+				if (std::ranges::any_of(get_free_vars<node>(guards_out[i]),
+					[&](tref y) { return tau::subtree_equals(y, x); }))
+						guards_out[i] = tau::build_wff_all(x,
+							guards_out[i], false);
+			}
 	}
 
 	/// The item of @p f built from its operands, all built (or, when it
@@ -2406,6 +2422,7 @@ struct off_typer {
 		case i_bool:
 			return wrap(retyped(it.inner, f.got, t), t);
 		case i_quant: {
+			close_guards(it, t, f.guards_before);
 			trefs ch = f.pre;
 			ch.push_back(f.got[0]);
 			return wrap(tau::get_typed(static_cast<typename node::type>(
@@ -2548,6 +2565,8 @@ struct off_typer {
 	void zero_guards(int i) {
 		if (i < 0) return;
 		const item& it = itm(i);
+		const size_t first = guards_out.size();
+		take_operand_guards(it);
 		if (it.kind == i_arith && it.divisor >= 0) {
 			int d = it.ch[static_cast<size_t>(it.divisor)];
 			if (zero_of(d) || zero_constant(itm(d).bf)) {
@@ -2568,6 +2587,7 @@ struct off_typer {
 		for (int c : it.ch) if (c >= 0 && c != built
 			&& itm(c).kind != i_amount) zero_guards(c);
 		for (int a : it.args) zero_guards(a);
+		if (it.kind == i_quant) close_guards(it, type_of(i), first);
 	}
 
 	/// The divisor @p b (item @p d, built at @p mt) must not be 0.
@@ -2713,7 +2733,6 @@ struct off_typer {
 				top_zero_type())
 			: emit(top);
 		if (!e || err) return { bfn, false };
-		for (tref g : extra_guards) guards_out.push_back(g);
 		return { e, true };
 	}
 
@@ -2752,6 +2771,7 @@ struct off_typer {
 		err.reset();
 		guards_out = std::move(again.guards_out);
 		zero_divisor = again.zero_divisor;
+		partial_cast = again.partial_cast;
 		return second;
 	}
 
@@ -2802,7 +2822,6 @@ struct off_typer {
 			if (!e) return { a, false };
 			ch.push_back(e);
 		}
-		for (tref g : extra_guards) guards_out.push_back(g);
 		return { tau::get(tau::get(a).value, ch), true };
 	}
 

@@ -169,10 +169,49 @@ half_space_has_a_proper_part
 
 # Every two-bit integer converts exactly both ways. Their bitwise join is 11.
 float_cast_guard_leaves_the_variable_of_fex_free
-	open
 	right T
 	> overflow off
 	> sat (fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]
+
+# A join has a value where every part has one. 7 rounds to 8 in float[3,2],
+# which bv[3] does not hold.
+cast_under_a_binder_without_a_value_at_7
+	right F
+	> overflow off
+	> sat (fex x:bv[3] (bv[3]) (float[3,2]) x) != 0
+
+cast_under_a_binder_without_a_value_at_7_negated
+	right T
+	> overflow off
+	> sat !((fex x:bv[3] (bv[3]) (float[3,2]) x) != 0)
+
+# The meet of 0, 1, 2 and 3.
+cast_under_the_binder_of_a_meet
+	right T
+	> overflow off
+	> sat (fall x:bv[2] (bv[2]) (f32) x) = 0
+
+cast_under_two_casts_and_a_binder
+	right T
+	> overflow off
+	> sat (fex x:bv[2] (bv[2]) (bv[4]) (bv[2]) (f16) x) = {3}:bv[2]
+
+# At x = 0 there is no quotient, so there is no join of the quotients.
+quotient_under_a_binder_without_a_value_at_0
+	right F
+	> overflow off
+	> sat (fex x:bv[2] ({1}:bv[2] / x)) = {1}:bv[2]
+
+# The divisors are 1, 1, 3 and 3. The quotients are 3, 3, 1 and 1.
+quotient_under_a_binder_by_what_is_never_0
+	right T
+	> overflow off
+	> sat (fex x:bv[2] ({3}:bv[2] / (x | {1}:bv[2]))) = {3}:bv[2] && (fall x:bv[2] ({3}:bv[2] / (x | {1}:bv[2]))) = {1}:bv[2]
+
+quotient_under_two_binders_by_what_is_never_0
+	right T
+	> overflow off
+	> sat (fex x:bv[2] (fall y:bv[2] ({3}:bv[2] / (x | y | {1}:bv[2])))) = {1}:bv[2]
 
 # The largest value has significand 1.5 and exponent 3, hence is 12, and the next one would
 # be 16: 13 rounds to 12, and 14, halfway, past it.
@@ -290,7 +329,6 @@ shift_amount_of_a_signed_value_prints_without_a_type
 
 # Float division is total. At x = 1 the quotient has a set bit, so the join does too.
 float_division_treated_as_partial_inside_fex
-	open
 	right T
 	> overflow off
 	> sat (fex x:float[3,2] ({1.0}:float[3,2] / x)) != 0

@@ -4464,7 +4464,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (typed != n) transformed.insert_or_assign(n, typed);
 		if (nt == tau::bf) {
 			// a term on its own: no formula to make false. Each
-			// condition `d != 0` of its divisors is decided here. One
+			// condition `d != 0` of its divisors, and that of a cast
+			// whose type may not hold the number, is decided here. One
 			// over a variable, a call or a capture can be false. A
 			// closed one is a constant condition, evaluated: false when
 			// its divisor computes to 0 (`{2}:bv[3] / ({1}:bv[3] ^
@@ -4482,24 +4483,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (zero) continue;
 				// the hooks fold the constant operators and the
 				// comparison, once the constants of the Boolean ones
-				// are merged; a condition they leave open is taken
-				// as one that can be false
+				// are merged and an order of signed or floating-point
+				// numbers is read over their bits; a condition they
+				// leave open is taken as one that can be false
 				use_hooks_guard<node> hooks_on(true);
-				const auto& v = tau::get(tau::reget(
-					fuse_constants<node>(tau::reget(g))));
+				const auto low = pack_lower_readings<node>(g);
+				const auto& v = tau::get(tau::reget(fuse_constants<node>(
+					tau::reget(low.has_value() ? low.value() : g))));
 				if (v.equals_F()) zero = true;
 				else if (!v.equals_T()) open = true;
 			}
+			const bool cast = ty.partial_cast && !ty.zero_divisor;
 			if (zero) error = width_error{ "`"
-				+ off_str<node>(n) + "` divides by 0, so it has no "
-				"value (overflow off)" };
+				+ off_str<node>(n) + (cast ? "` casts a number to a type "
+				"that does not hold it" : "` divides by 0")
+				+ ", so it has no value (overflow off)" };
 			// a divisor that can be 0: the term has no value there, and
 			// alone it has no formula to carry that condition (folded
 			// or stored, it would read as a total term)
 			else if (open)
 				error = width_error{ "`"
-				+ off_str<node>(n) + "` divides by a term that can be 0, "
-				"where it has no value; a term on its own cannot say so "
+				+ off_str<node>(n) + (cast ? "` casts a number to a type "
+				"that may not hold it" : "` divides by a term that can be 0")
+				+ ", where it has no value; a term on its own cannot say so "
 				"(overflow off). Write it inside a formula" };
 		} else if (!ty.guards_out.empty()) {
 			// keyed by the source occurrence: two different atoms that

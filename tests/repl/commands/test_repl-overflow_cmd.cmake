@@ -535,8 +535,8 @@ add_repl_test(overflow_cmd-review3_predicate_kept_from_on
 	"p(x:bv[8],y:bv[8]) := x%y=x. overflow off. valid p({5}:bv[8],{0}:bv[8])"
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_divisor_bound_by_a_term_quantifier
-	"overflow off. sat y:bv[8] = 0 && (fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]"
-	"depends on the variable of a term quantifier" ${_err} REQUIRES bv)
+	"overflow off. sat ex y:bv[8] (y = 0 && (fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]). sat ex y:bv[8] (y = 0 && !((fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]))"
+	"%1: F[\r\n].*%2: T[\r\n]" FAIL_REGEX "Error" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_shifted_zero_has_no_type
 	"overflow off. valid (0 << {9}:bv[8]) = 0" "is not determined" ${_err}
 	REQUIRES bv)
@@ -886,6 +886,15 @@ add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder_valid
 add_repl_test(overflow_cmd-review7_standalone_partial_term_refused
 	"overflow off. n 0/x:bv[2]. i z:bv[1]=0 [z:bv[1] / %1]. valid %"
 	"divides by a term that can be 0" FAIL_REGEX "%[0-9]+: T" REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_cast_that_may_have_no_value
+	"overflow off. n (bv[2]) x:f16" "casts a number to a type that may not hold it, where it has no value"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_cast_without_a_value
+	"overflow off. n (bv[2]) {5.0}:f16" "casts a number to a type that does not hold it, so it has no value"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_cast_of_a_constant
+	"overflow off. n (bv[2]) {2.5}:f16"
+	"%1: [{] 2 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}|hold it" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
 	"overflow off. n {4}:bv[3]/{2}:bv[3]"
 	"%1: [{] 2 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}|can be 0" REQUIRES bv)

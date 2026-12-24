@@ -4519,6 +4519,15 @@ x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
 and so can be 0, is an error: it has no formula to be false in. Write it
 inside a formula. Under `overflow on` the machine results stay.
 
+`fex x t` and `fall x t` are the join and the meet of `t` over all values of
+`x`, so they have a value where `t` has one at every value of `x`.
+`(fex x:bv[2] ({3}:bv[2] / x)) = {3}:bv[2]` is false, as there is no quotient for
+`x = 0`; with the divisor `x | {1}:bv[2]`, which is never 0, it is true. The same
+holds for a cast from a floating-point type, which has no value where the
+number does not fit (see [Floating point](#floating-point)):
+`(fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]` is true, as each of the four numbers
+comes back.
+
 **History.** An entry keeps the meaning it had where it was typed. An
 entry typed under `overflow off` (or made from such an entry, or from a
 command that holds a directive) is used as its typed tree in both modes:
