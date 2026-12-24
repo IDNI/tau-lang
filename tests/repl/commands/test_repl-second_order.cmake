@@ -235,7 +235,7 @@ add_repl_test(second_order-letters_beside_an_unused_ex
 add_repl_test(second_order-letters_below_an_unused_ex_control
 	"sat ex f:sbf ex z:sbf f(0) = {x2}:sbf" ": T" NO_TRACE)
 add_repl_test(second_order-letters_solve_below_an_unused_all
-	"solve ex f:sbf all z:sbf f(0) = {x1}:sbf" "no solution" NO_TRACE)
+	"solve f:sbf = f && (all z:sbf f(0) = {x1}:sbf)" "no solution" NO_TRACE)
 
 # a term that is a function is applied to the parenthesis right after it
 add_repl_test(second_order-apply_in_parentheses
@@ -276,88 +276,96 @@ add_repl_test(second_order-apply_an_sbf_in_parentheses
 	"sat ex f:sbf (f(0) = 1 && (f)(0) = 1)"
 	"f is an element that is also applied" NO_FAIL_REGEX NO_TRACE)
 
-# solve gives a value for each function bound at the front
+# solve gives a value for each function that is free in the formula
 add_repl_test(second_order-solve_complement
-	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)" "f\\(x1\\) := x1'" NO_TRACE)
+	"solve f:bf[1]<sbf>(0) = 1 && f(1) = 0" "f\\(x1\\) := x1'" NO_TRACE)
 add_repl_test(second_order-solve_everywhere
-	"solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'"
+	"solve all x, y f(x,y):sbf = x & y'"
 	"f\\(x1, ?x2\\) := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
 add_repl_test(second_order-solve_written_value
-	"solve ex f:bf[1]<sbf> f = {x1'}:sbf" "f\\(x1\\) := x1'" NO_TRACE)
+	"solve f:bf[1]<sbf> = {x1'}:sbf" "f\\(x1\\) := x1'" NO_TRACE)
 # the coefficients are put together into the function and not printed
 add_repl_test(second_order-solve_no_coefficients
-	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)" "solution" FAIL_REGEX
+	"solve f:bf[1]<sbf>(0) = 1 && f(1) = 0" "solution" FAIL_REGEX
 	"Error|y@" NO_TRACE)
 # a function under `all` beside the one asked for: the names made for the one
 # must not be those of the coefficients of the other
 add_repl_test(second_order-solve_function_of_functions
-	"solve ex f:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> f(g) = g'" "f\\(x1, x2\\) := x1'"
+	"solve all g:bf[1]<sbf> f:bf[1]<bf[1]<sbf>>(g) = g'" "f\\(x1, x2\\) := x1'"
 	NO_TRACE)
 add_repl_test(second_order-solve_beside_all_functions
-	"solve ex f:bf[1]<sbf> all g:bf[1]<sbf> ex x, y (g(x) = g(0) && f(y) = y' && f(0) = 1)"
+	"solve all g:bf[1]<sbf> ex x, y (g(x) = g(0) && f:bf[1]<sbf>(y) = y' && f(0) = 1)"
 	"f\\(x1\\) := " NO_TRACE)
 # the letter that the solver makes is no argument: typed back, the value is the
 # same constant function
 add_repl_test(second_order-solve_constant_function
-	"solve ex f:bf[1]<sbf> all x (f(x) != 0 && f(x) != 1)" "f\\(x1\\) := { y1'? }"
+	"solve all x (f:bf[1]<sbf>(x) != 0 && f(x) != 1)" "f\\(x1\\) := { y1'? }"
 	NO_TRACE)
 add_repl_test(second_order-solve_constant_function_back
 	"valid all f:bf[1]<sbf> (f = {y1'}:sbf -> (all x (f(x) != 0 && f(x) != 1)))"
 	": T" NO_TRACE)
 # a letter that the formula names stays
 add_repl_test(second_order-solve_named_letter
-	"solve ex f:bf[1]<sbf> all x f(x) = {p}:sbf" "f\\(x1\\) := { p }" NO_TRACE)
-# an applied variable of type sbf is solved for as the element it is
+	"solve all x f(x) = {p}:sbf" "f\\(x1\\) := { p }" NO_TRACE)
+# an applied variable of type sbf is solved for as the element it is: the type
+# is written where f stands without arguments
 add_repl_test(second_order-solve_sbf
-	"solve ex f:sbf (f(0) = 1 && f(1) = 0)" "f := { x1' }" NO_TRACE)
+	"solve f:sbf = f && f(0) = 1 && f(1) = 0" "f := { x1' }" NO_TRACE)
 add_repl_test(second_order-solve_sbf_two_arguments
-	"solve ex f:sbf all x, y f(x,y) = x & y'" "f := { x1 x2' }" NO_TRACE)
+	"solve f:sbf = f && (all x, y f(x,y) = x & y')" "f := { x1 x2' }" NO_TRACE)
 add_repl_test(second_order-solve_sbf_named_letter
-	"solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)" "f := { (p x1'|x1' p) }" NO_TRACE)
+	"solve f:sbf = f && f(0) = {p}:sbf && f(1) = 0" "f := { (p x1'|x1' p) }" NO_TRACE)
 # as an element f has the letter x1 here, as a function it is x1 & p
 add_repl_test(second_order-solve_sbf_as_element
-	"solve ex f:sbf (f = {x1 & p}:sbf && f(1) = {p}:sbf)" "f := { (p x1|x1 p) }"
+	"solve f:sbf = {x1 & p}:sbf && f(1) = {p}:sbf" "f := { (p x1|x1 p) }"
 	NO_TRACE)
 # f(0) has no letter x1, whatever f is
 add_repl_test(second_order-solve_sbf_none
-	"solve ex f:sbf f(0) = {x1}:sbf" "no solution" NO_TRACE)
+	"solve f:sbf = f && f(0) = {x1}:sbf" "no solution" NO_TRACE)
 # h(0) never has the letter x1, so an a that has it is a solution
 add_repl_test(second_order-solve_sbf_below_an_element
-	"solve ex f:sbf (f(0) = 0 && f(1) = 1 && (all h:sbf h(0) != a))"
+	"solve f:sbf = f && f(0) = 0 && f(1) = 1 && (all h:sbf h(0) != a)"
 	"a := { x1'? }" NO_TRACE)
 # f(1) has none either: this a cannot be f(1)
 add_repl_test(second_order-solve_sbf_below_an_element_none
-	"solve ex f:sbf (f(0) = 0 && f(1) = a && (all h:sbf h(0) != a))"
+	"solve f:sbf = f && f(0) = 0 && f(1) = a && (all h:sbf h(0) != a)"
 	"no solution" NO_TRACE)
 add_repl_test(second_order-solve_sbf_no_parts
-	"solve ex f:sbf (f(0) = a && a != 0 && a != 1)" "a := " FAIL_REGEX
+	"solve f:sbf = f && f(0) = a && a != 0 && a != 1" "a := " FAIL_REGEX
 	"Error|y@" NO_TRACE)
 add_repl_test(second_order-solve_none
-	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
+	"solve f:bf[1]<sbf>(0) = 1 && (all x f(x) = 0)" "no solution" NO_TRACE)
 
 # in a value x1 is the argument and { x1 } the element x1: typed back as a
 # definition it is the function that was asked for
 add_repl_test(second_order-solve_value_with_the_letter_x1
-	"solve ex f:bf[1]<sbf> (f(0) = {x1}:sbf && f(1) = 0)"
+	"solve f(0) = {x1}:sbf && f(1) = 0"
 	"f\\(x1\\) := ({ x1 }:sbf x1'|x1' { x1 }:sbf)" NO_TRACE)
 add_repl_test(second_order-solve_value_with_the_letter_x1_back
 	"f(x1):sbf := {x1}:sbf x1'. valid f(0) = {x1}:sbf && f(1) = 0" ": T" NO_TRACE)
 
 # a value is given also where every function will do
 add_repl_test(second_order-solve_any
-	"solve ex f:bf[1]<sbf> f(0) = f(0)" "f\\(x1\\) := " NO_TRACE)
-# the function is asked for in a formula of the history too
+	"solve f:bf[1]<sbf>(0) = f(0)" "f\\(x1\\) := " NO_TRACE)
+# a free name of a formula of the history is asked for too, though the formula
+# was read for no solve
 add_repl_test(second_order-solve_history
+	"nnf f(0:sbf) = 1 && f(1) = 0. solve %"
+	"f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-solve_history_everywhere
+	"nnf all x:sbf f(x) = x'. solve % && y = f(0)"
+	"y := { 1 }:sbf" FAIL_REGEX "Error|no solution|unresolved" NO_TRACE)
+# and what a quantifier binds there is not
+add_repl_test(second_order-solve_history_bound
 	"nnf ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0). solve %"
-	"b1\\(x1\\) := x1'" NO_TRACE)
-# under the name it is printed with, which a free variable b1 moves on
+	"solution: \\{[ \r\n]+\\}" NO_TRACE)
 add_repl_test(second_order-solve_history_beside_b1
-	"nnf ex f:bf[1]<sbf> (f(0) = b1:sbf && f(1) = 1). solve %"
-	"ex b2:bf.*b2\\(x1\\) := " NO_TRACE)
+	"nnf ex f:bf[1]<sbf> ((all x f(x) = x') && b1:sbf = f(0)). solve %"
+	"b1 := { 1 }:sbf" FAIL_REGEX "Error|no solution|\\(x1\\) :=" NO_TRACE)
 # f(0) never has the letter x1, whatever g is: g(0) = 0 is a solution, and an a
 # with the letter is none
 add_repl_test(second_order-solve_beside_a_bound_sbf
-	"solve ex g:bf[1]<sbf> (all f:sbf (f(0) = 0 || g(0) = 0))"
+	"solve all f:sbf (f(0) = 0 || g(0):sbf = 0)"
 	"g\\(x1\\) := " NO_TRACE)
 add_repl_test(second_order-solve_beside_a_bound_sbf_none
 	"solve a = {x1}:sbf && (ex g:sbf g(0) = a)" "no solution" NO_TRACE)
@@ -464,7 +472,7 @@ add_repl_test(second_order-value_of_a_definition_in_a_term
 	"h() := {x1}:sbf. valid all f:bf[1]<sbf> (f = {x1'}:sbf <-> f = h()')" ": T"
 	NO_TRACE)
 add_repl_test(second_order-value_of_a_definition_solve
-	"h() := {x1}:sbf. solve ex f:bf[1]<sbf> f = h()" "f\\(x1\\) := x1" NO_TRACE)
+	"h() := {x1}:sbf. solve f:bf[1]<sbf> = h()" "f\\(x1\\) := x1" NO_TRACE)
 add_repl_test(second_order-value_of_a_definition_element
 	"h(y:sbf) := y & {x1}:sbf. sat ex f:bf[1]<sbf> ex x:sbf f = h(x)"
 	"a definition gives an element that is no constant where a function stands"
@@ -549,7 +557,7 @@ add_repl_test(second_order-no_boolean_algebra
 	"sat ex f:bf[1]<qlt> f(0) = f(0)"
 	"over functions need a Boolean algebra: :qlt is none" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-no_boolean_algebra_solve
-	"solve ex f:bf[1]<qlt> f(0) = 0"
+	"solve f:bf[1]<qlt>(0) = 0"
 	"over functions need a Boolean algebra: :qlt is none" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-two_arities
 	"sat ex f (f(x) = 0 && f(x,y) = 0)" "f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
@@ -571,7 +579,7 @@ add_repl_test(second_order-algebra_unknown_below
 add_repl_test(second_order-algebra_known_first
 	"sat ex f (f({p}:sbf) = 1 && (all x f(x) != x))" ": T" NO_TRACE)
 add_repl_test(second_order-algebra_unknown_solve
-	"solve ex f f(0) = 1" "the algebra of the function f is not known"
+	"solve f(0) = 1" "the algebra of the function f is not known"
 	NO_FAIL_REGEX NO_TRACE)
 # the outer f is an element, of type tau when nothing types it
 add_repl_test(second_order-algebra_unknown_shadowed
@@ -592,12 +600,197 @@ add_repl_test(second_order-element_and_function
 	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
 	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-capture_and_function
-	"solve ex f:bf[1]<sbf> f = \\$a" "is an element, compared with a function"
+	"solve f:bf[1]<sbf> = \\$a" "is an element, compared with a function"
 	NO_FAIL_REGEX NO_TRACE)
-# an undefined call is no function to solve for
-add_repl_test(second_order-solve_undefined_call
-	"solve f(0) = 1:sbf" "unresolved function or predicate symbol"
+
+# In solve a name that is applied, that no quantifier binds and that has no
+# definition is a function to solve for, as a variable is.
+add_repl_test(second_order-free_everywhere
+	"solve all x:sbf f(x) = x'" "f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_everywhere_none
+	"solve all x:sbf f(x) = f(x)'" "no solution" NO_TRACE)
+add_repl_test(second_order-free_at_a_point
+	"solve f(0) = 1:sbf" "f\\(x1\\) := " NO_TRACE)
+# nothing gives the algebra: there is no default, and the message says what to
+# write, for the number of arguments that f has
+add_repl_test(second_order-free_without_an_algebra
+	"solve all x f(x) = x'"
+	"the algebra of the function f is not known: write it after an application, as in f\\(x1\\):sbf, or where ex or all binds f, as in ex f:bf\\[1\\]<sbf>"
 	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_without_an_algebra_two_arguments
+	"solve f(0, 1) = 1"
+	"as in f\\(x1, x2\\):sbf, or where ex or all binds f, as in ex f:bf\\[2\\]<sbf>"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_over_no_algebra
+	"solve x:qlt < f(y:qlt)" "need a Boolean algebra: :qlt is none"
+	NO_FAIL_REGEX NO_TRACE)
+# the option of solve gives the type of what the formula leaves open
+add_repl_test(second_order-free_algebra_from_the_option
+	"solve --sbf (f(0) = 1 && f(1) = 0)" "f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_no_algebra_from_the_option
+	"solve --qlt (f(0) = 1)" "need a Boolean algebra: :qlt is none"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_minimum
+	"solve --min (f(0):sbf = 1)"
+	"solve takes --min and --max only without functions" NO_FAIL_REGEX NO_TRACE)
+# a type written on two uses is one type
+add_repl_test(second_order-free_two_types
+	"solve f:bf[1]<sbf>(0) = 1 && f:bf[2]<sbf> = 1"
+	"f is written with the type bf\\[2\\]<sbf>, but also with the type bf\\[1\\]<sbf>"
+	NO_FAIL_REGEX NO_TRACE)
+
+# functions and elements together
+add_repl_test(second_order-free_function_beside_an_element
+	"solve (all x:sbf f(x) = x') && y = f(0)" "y := { 1 }:sbf"
+	FAIL_REGEX "Error|no solution" NO_TRACE)
+add_repl_test(second_order-free_element_beside_a_function
+	"solve (all x:sbf f(x) = x') && y = f(0)" "f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_function_and_element_none
+	"solve (all x:sbf f(x) = x') && y = f(0) && y = 0" "no solution" NO_TRACE)
+
+# what ex or all binds is not solved for, function or element
+add_repl_test(second_order-bound_function_is_not_printed
+	"solve ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))" "y := { 1 }:sbf"
+	FAIL_REGEX "Error|no solution|\\(x1\\) :=" NO_TRACE)
+add_repl_test(second_order-bound_function_none
+	"solve ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0) && y = 0)"
+	"no solution" NO_TRACE)
+add_repl_test(second_order-bound_function_nothing_to_solve
+	"solve ex f:bf[1]<sbf> f(0) = 1" "solution: \\{[ \r\n]+\\}"
+	FAIL_REGEX "Error|:=" NO_TRACE)
+add_repl_test(second_order-bound_element_nothing_to_solve
+	"solve ex x x:sbf = 0" "solution: \\{[ \r\n]+\\}" FAIL_REGEX "Error|:="
+	NO_TRACE)
+add_repl_test(second_order-bound_function_none_at_all
+	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(0) = 0)" "no solution" NO_TRACE)
+# the f of the quantifier is another one
+add_repl_test(second_order-free_function_shadowed
+	"solve f:bf[1]<sbf>(0) = 1 && f(1) = 0 && (ex f:bf[1]<sbf> f(0) = 0)"
+	"f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_function_not_shadowed
+	"solve f:bf[1]<sbf>(0) = 1 && f(1) = 0 && (ex g:bf[1]<sbf> f(0) = 0)"
+	"no solution" NO_TRACE)
+
+# several arguments
+add_repl_test(second_order-free_two_arguments
+	"solve all x, y f(x,y):sbf = x' & y"
+	"f\\(x1, ?x2\\) := (x1'[ &]*x2|x2[ &]*x1')" NO_TRACE)
+add_repl_test(second_order-free_two_arguments_typed
+	"solve f:bf[2]<bv[2]> = f && (all x, y f(x,y) = x & y')"
+	"f\\(x1, ?x2\\) := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
+add_repl_test(second_order-free_two_arguments_none
+	"solve all x, y (f(x,y):sbf = x & y' && f(y,x) = f(x,y))" "no solution"
+	NO_TRACE)
+add_repl_test(second_order-free_two_arities
+	"solve f(0):sbf = 1 && f(1, 0) = 0"
+	"f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
+	NO_FAIL_REGEX NO_TRACE)
+
+# two functions, each of which depends on the other
+add_repl_test(second_order-free_two_functions
+	"solve all x:sbf (f(x) = g(x)' && g(x) = f(x)' && g(x) = x)"
+	"f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_two_functions_second
+	"solve all x:sbf (f(x) = g(x)' && g(x) = f(x)' && g(x) = x)"
+	"g\\(x1\\) := x1" NO_TRACE)
+add_repl_test(second_order-free_two_functions_none
+	"solve all x:sbf (f(x) = g(x)' && g(x) = f(x))" "no solution" NO_TRACE)
+# a name that is compared with a function is one
+add_repl_test(second_order-free_function_compared
+	"solve (all x:sbf f(x) = x') && g = f'" "g\\(x1\\) := x1" NO_TRACE)
+add_repl_test(second_order-free_element_compared
+	"solve (all x:sbf f(x) = x') && g:sbf = f'"
+	"is an element, compared with a function" NO_FAIL_REGEX NO_TRACE)
+
+# a name that has a definition is called and not solved for
+add_repl_test(second_order-free_beside_a_definition
+	"h(x:sbf) := x'. solve all x:sbf f(x) = h(x)" "f\\(x1\\) := x1'"
+	FAIL_REGEX "Error|h\\(x1\\) :=" NO_TRACE)
+add_repl_test(second_order-free_beside_a_definition_none
+	"h(x:sbf) := x'. solve all x:sbf (f(x) = h(x) && f(x) = x)" "no solution"
+	NO_TRACE)
+add_repl_test(second_order-defined_is_called
+	"h(x:sbf) := x'. solve h(0) = 0" "no solution" NO_TRACE)
+add_repl_test(second_order-defined_with_a_type_of_functions
+	"h(x:sbf) := x'. solve h:bf[1]<sbf>(0) = 0"
+	"h has a definition, so it is called" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-defined_with_another_arity
+	"h(x:sbf) := x'. solve h(0, 1) = 1:sbf"
+	"a definition of this name takes 1 argument" NO_FAIL_REGEX NO_TRACE)
+# the commands of a line run in turn
+add_repl_test(second_order-defined_later
+	"solve all x:sbf f(x) = x'. f(x:sbf) := x" "f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-defined_before_a_reset
+	"f(x:sbf) := x. reset. solve all x:sbf f(x) = x'" "f\\(x1\\) := x1'"
+	NO_TRACE)
+add_repl_test(second_order-defined_and_not_reset
+	"f(x:sbf) := x. solve all x:sbf f(x) = x'" "no solution" NO_TRACE)
+# a free function in the body of a definition is one of the formula
+add_repl_test(second_order-free_in_a_definition
+	"q(x:sbf) := f(x) = x'. solve all x:sbf q(x)" "f\\(x1\\) := x1'" NO_TRACE)
+add_repl_test(second_order-free_in_a_definition_and_beside
+	"q(x:sbf) := f(x) = x'. solve (all x:sbf q(x)) && f(0) = 0" "no solution"
+	NO_TRACE)
+add_repl_test(second_order-free_in_a_definition_without_an_algebra
+	"q() := f(0) = 1. solve q()" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+# the option of solve says it, as it does for a function of the argument
+add_repl_test(second_order-free_in_a_definition_with_the_option
+	"q() := f(0) = 1 && f(1) = 0. solve --sbf q()" "f\\(x1\\) := x1'" NO_TRACE)
+# a capture has a default type, and a function beside it still has none
+add_repl_test(second_order-free_function_beside_a_capture
+	"solve f(0) = $a" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_function_beside_a_capture_typed
+	"solve f(0):sbf = $a && f(1) = 0" "f\\(x1\\) := " NO_TRACE)
+add_repl_test(second_order-solve_history_beside_a_capture
+	"f(y) = 1 && f(0):sbf = 0 && x:sbf = $a. solve %1"
+	"f\\(x1\\) := x1" NO_TRACE)
+# an operator is no function to solve for, and an element beside it keeps its
+# default type
+add_repl_test(second_order-free_function_below_an_operator
+	"solve hemi({p}:sbf -> {q}:sbf)(f(0)) = {q}:sbf && f(1) = 0"
+	"f\\(x1\\) := " NO_TRACE)
+add_repl_test(second_order-free_function_below_an_operator_none
+	"solve hemi({p}:sbf -> {q}:sbf)(f(0)) = {q}:sbf && f(0) = 0" "no solution"
+	NO_TRACE)
+add_repl_test(second_order-free_function_below_an_operator_defined
+	"r(x:sbf) := hemi({p}:sbf -> {q}:sbf)(f(x)) = {q}:sbf. solve r(0)"
+	"f\\(x1\\) := " NO_TRACE)
+add_repl_test(second_order-operator_of_a_definition
+	"h(x:sbf) := x'. solve hemi({p}:sbf -> {q}:sbf)(h(0)) = x && y = 0"
+	"x := { q }:sbf" FAIL_REGEX "Error|no solution|\\(x1\\) :=" NO_TRACE)
+
+# The other commands take no free function, as they take no free variable. Both
+# ways out are named, but for a predicate, which can only be defined.
+set(_no_free_function "no definition applies to it\\. Define f, or let a quantifier bind it as a function, with ex f or all f; only solve takes a free function")
+foreach(_command sat valid unsat realizable)
+	add_repl_test(second_order-free_function_${_command}
+		"${_command} f(0) = 1:sbf" "${_no_free_function}" NO_FAIL_REGEX NO_TRACE)
+endforeach()
+# a name of several letters is bound under charvar off only
+add_repl_test(second_order-sat_names_both_ways_out_of_a_long_name
+	"sat foo(0) = 1:sbf"
+	"Define foo, or let a quantifier bind it as a function, with ex foo or all foo under charvar off; only solve takes"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-sat_binds_a_long_name_under_charvar_off
+	"set charvar off. sat ex foo foo(0) = 1:sbf" ": T" NO_TRACE)
+add_repl_test(second_order-free_function_lgrs
+	"lgrs f(0:sbf) = 1" "${_no_free_function}" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_function_sat_bound
+	"sat ex f f(0) = 1:sbf" ": T" NO_TRACE)
+add_repl_test(second_order-free_function_sat_defined
+	"f(x:sbf) := x'. sat f(0) = 1" ": T" NO_TRACE)
+add_repl_test(second_order-free_function_sat_typed
+	"sat f:bf[1]<sbf>(0) = 1" "in front; only solve takes a free function"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_function_sat_compared
+	"sat all g:bf[1]<sbf> g = h"
+	"h is compared with a function but is not bound by ex or all; only solve takes a free function"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-free_predicate
+	"solve p(0:sbf)" "no definition applies to it \\(value=p\\(" NO_FAIL_REGEX
+	NO_TRACE)
 
 # A function type has two parts, the number of arguments and the base type.
 # It is printed in the answers and messages that name it, as here for a

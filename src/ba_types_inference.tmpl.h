@@ -5138,11 +5138,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						node>(tau::get(new_n).child(1)))
 					if (resolver.type_id_of(canonize<node>(h))
 						== untyped_type_id<node>()) open.push_back(h);
-				auto unknown = [](tref f) { return parse_error{ .element = f,
-					.type_id = 0,
+				auto unknown = [new_n](tref f) { return parse_error{
+					.element = f, .type_id = 0,
 					.message = second_order::is_operator_variable<node>(f)
 						? second_order::unknown_operator_algebra<node>(f)
-						: second_order::unknown_algebra<node>(f) }; };
+						: second_order::unknown_algebra<node>(f, new_n) }; };
 				if (const tref v = canonize<node>(tau::get(new_n).child(0));
 					std::ranges::any_of(open, [v](tref f) {
 						return tau::subtree_equals(canonize<node>(f), v); }))

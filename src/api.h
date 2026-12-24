@@ -1477,10 +1477,11 @@ struct api {
 	/// Solve a formula for its free variables.
 	/// Applies all definitions, then runs the solver.  Rejects formulas
 	/// containing temporal quantifiers.
-	/// @param formula  A quantifier-free wff. As a string it can start with
-	///                 `ex f` for Boolean functions f: they are solved for as
-	///                 well, and the value of one is a term in x1, x2, ...,
-	///                 its arguments.
+	/// @param formula  A wff. A name that it applies, that no quantifier binds
+	///                 and that has no definition is a free Boolean function,
+	///                 solved for as a free variable is: `f(0):sbf = 1`. The
+	///                 value of one is a term in x1, x2, ..., its arguments,
+	///                 under the key `f(x1, x2)`.
 	/// @param mode     Solver strategy: general, maximum or minimum (see
 	///                 `solver_mode`).
 	/// @return A map from variable names (or trefs/htrefs) to their

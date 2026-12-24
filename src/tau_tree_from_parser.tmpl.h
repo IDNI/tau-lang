@@ -1565,7 +1565,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// an algebra of the pack
 		TAU_TRY(transformed,
 			second_order::link_functions<node>(transformed,
-				options.asks_functions));
+				options.asks_functions, options.definition_heads));
 		if (written_like_applications)
 			transformed = second_order::plain_products<node>(transformed);
 
@@ -1618,21 +1618,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 			// a function that solve is asked for is bound by nothing, so
 			// the inference has left its algebra open
-			if (tref call = tau::get(transformed).find_top([](tref n) {
-				if (!second_order::is_application<node>(n)) return false;
-				tref f = second_order::applied_variable<node>(n);
-				return f && tau::get(f).get_ba_type()
-					== untyped_type_id<node>(); }))
+			if (const std::string wrong
+				= second_order::function_error<node>(transformed);
+				!wrong.empty())
 			{
-				r.error(code::type_error, second_order::unknown_algebra<node>(
-					second_order::applied_variable<node>(call)));
-				return r;
-			}
-			if (const std::string none
-				= second_order::no_boolean_algebra<node>(transformed);
-				!none.empty())
-			{
-				r.error(code::type_error, none);
+				r.error(code::type_error, wrong);
 				return r;
 			}
 			// the names of the values of operators are of this text

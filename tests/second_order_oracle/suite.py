@@ -4,13 +4,14 @@ A case is a Tau command with the expected outcome:
   verdict  `sat`/`valid` of a closed sentence; the expected T/F is computed by
            the oracle from the very text Tau receives (tauparse + oracle);
   refuse   a command Tau must refuse with an error and no verdict;
-  witness  `solve ex f ...`: the printed functions are substituted back by
+  witness  `solve` with free functions: the printed ones are substituted back by
            check_witness.sh, which asks Tau whether the formula then holds;
   none     `solve` of a sentence with no solution.
 Every case carries a one-line comment: what it checks, and how the expected
 answer was obtained.
 """
 
+import re
 import time
 
 import oracle as O
@@ -103,31 +104,35 @@ class Registry:
                               timeout=timeout, extra={'regex': regex}))
 
     def witness(self, group, slug, text, comment, timeout=60):
-        """`solve` of `ex f.. phi`: the front block binds functions only."""
+        """`solve` of the phi in `ex f.. phi`, whose front block binds functions
+        only: they are free in phi, and `solve` gives their values."""
         text = P.rewrite_orders(P.annotate(text))
         s = P.parse(text)
         expect = s.decide()
         funs, rest = s.front_functions()
         assert funs, slug
         how = describe(s)
-        if not expect:
-            return self._add(Case(group, slug, 'none', 'solve ' + text, comment,
-                                  expect=False, how=how, timeout=timeout))
         # the formula after the front block, as text
+        body, types = matrix_text(text, len(funs))
+        cmd = 'solve ' + free_text(body, types)
+        if not expect:
+            return self._add(Case(group, slug, 'none', cmd, comment,
+                                  expect=False, how=how, timeout=timeout))
         spec = []
         for b in funs:
             ft = b.ftype
             spec.append('%s:%d:%s' % (b.name, ft.k, ft.base.render()))
-        body = matrix_text(text, len(funs))
         # the body with the functions free must parse and hold for SOME f
-        return self._add(Case(group, slug, 'witness', 'solve ' + text, comment,
+        return self._add(Case(group, slug, 'witness', cmd, comment,
                               expect=True, how=how, timeout=timeout,
                               extra={'spec': ' '.join(spec), 'body': body}))
 
 
 def matrix_text(text, nfun):
-    """Strip the leading `ex f:T` binders (one function each) from text."""
+    """The text after its leading `ex f:T` binders (one function each), and the
+    list of their functions, each with its type as written."""
     toks = text.strip()
+    types = []
     for _ in range(nfun):
         assert toks.startswith('ex '), toks
         toks = toks[3:].lstrip()
@@ -135,7 +140,8 @@ def matrix_text(text, nfun):
         i = 0
         while toks[i].isalnum():
             i += 1
-        toks = toks[i:]
+        name, toks = toks[:i], toks[i:]
+        ftype = ''
         if toks.startswith(':'):
             # skip the type: balanced < > and [ ]
             j = 1
@@ -149,9 +155,27 @@ def matrix_text(text, nfun):
                 elif c == ' ' and depth == 0:
                     break
                 j += 1
-            toks = toks[j:]
+            ftype, toks = toks[1:j], toks[j:]
+        assert ftype, text
+        types.append((name, ftype))
         toks = toks.lstrip()
-    return toks
+    return toks, types
+
+
+def free_text(body, types):
+    """`body` with the type of each function of `types`, which nothing binds in
+    it: at the first application of one of one argument, `f:bf[1]<sbf>(0)`, and
+    in an equation of its own, `f:bf[2]<sbf> = f`, for more arguments and for
+    sbf[n], where the type cannot stand before the parenthesis."""
+    front = []
+    for name, ftype in types:
+        call = re.search(r'(?<![A-Za-z0-9])%s\(' % re.escape(name), body)
+        if ftype.startswith('bf[1]') and call:
+            at = call.end() - 1
+            body = '%s:%s%s' % (body[:at], ftype, body[at:])
+        else:
+            front.append('(%s:%s = %s)' % (name, ftype, name))
+    return ' && '.join(front + ['(%s)' % body]) if front else body
 
 
 def describe(s):

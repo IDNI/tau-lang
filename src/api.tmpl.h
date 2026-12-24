@@ -4825,6 +4825,76 @@ result<bool> api<node>::decide_valid(tref fm) {
 // Solving
 // ------------------------------------------------------------
 
+// @p fm, an argument of solve, with its free functions read as such: a name
+// that is applied and has no definition (second_order::link_functions). A text
+// that solve reads has them already. Here are those that show only now: in the
+// body of a definition that the argument calls, and in a formula that was read
+// for no solve, such as a history entry, where the name is a call. @p fm itself
+// when there are none.
+//
+// The definitions are applied without the default type of elements, so that a
+// function whose algebra nothing says is refused as in a text and gets no
+// default. With @p default_type, which an option of solve names, what is
+// untyped has this type, a function too.
+template <NodeType node>
+result<tref> read_free_functions(tref fm,
+	std::optional<size_t> default_type = std::nullopt)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !tau::get(fm).is(tau::wff)
+		|| !tau::get(fm).find_top(is<node, tau::ref>)) return r.with_value(fm);
+	const reads_as_written_scope values;
+	auto& defs = definitions<node>::instance();
+	const rewriter::rules registered = defs.get_sym_defs();
+	std::set<std::string> defined;
+	for (const auto& rule : registered)
+		if (tref head = unwrap_to_ref<node>(rule.first->get());
+			head && tau::get(head).child_is(tau::sym))
+				defined.insert(tau::get(head)[0].get_string());
+	// an operator is kept as a call of a reserved name, which starts with @
+	auto applies_other = [&defined](tref n) {
+		return tau::get(n).find_top([&defined](tref x) {
+			const auto& t = tau::get(x);
+			if (!t.is(tau::bf_ref) || !t.child_is(tau::ref)
+				|| !t[0].child_is(tau::sym)) return false;
+			const std::string& name = t[0][0].get_string();
+			return !name.starts_with('@') && !defined.contains(name);
+		}) != nullptr;
+	};
+	const rewriter::rules called =
+		registered_definitions_called<node>(fm, registered);
+	if (!applies_other(fm) && std::ranges::none_of(called,
+		[&](const rewriter::rule& rule) {
+			return applies_other(rule.second->get()); }))
+				return r.with_value(fm);
+	tref a = fm;
+	if (default_type) {
+		TAU_TRY(a, api<node>::infer(a, true, default_type));
+	}
+	if (!called.empty()) {
+		TAU_TRY(a, api<node>::simplify(
+			join_registered_definitions<node>(a), false));
+		TAU_TRY(a, api<node>::apply_all_defs(a));
+	}
+	use_hooks_guard<node> hooks_off(false);
+	TAU_TRY(tref linked, second_order::link_functions<node>(a, true,
+		defs.get_definition_heads()));
+	if (linked == a) return r.with_value(fm);
+	tref typed = infer_ba_types<node>(linked, defs.get_global_scope(),
+		defs.get_definition_heads(), {
+			.use_defaults = default_type.has_value(),
+			.default_type = default_type,
+			.diagnostics = &r.report() }).first;
+	if (!typed) {
+		if (!r.has_error()) r.error(code::type_error, "Type inference failed");
+		return r;
+	}
+	if (const std::string wrong = second_order::function_error<node>(typed);
+		!wrong.empty()) return r.with_error(code::type_error, wrong);
+	return r.with_value(canonize_quantifier_ids<node>(typed));
+}
+
 // The argument of solve and lgrs: a formula, simplified with the
 // registered definitions it calls (join_registered_definitions), with its
 // definitions applied, no symbol left without a definition, and no temporal
@@ -4867,6 +4937,15 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 		// counted as a coordinate of a minimum or maximum.
 		using tau = tree<node>;
 		const reads_as_written_scope values;
+		// The functions are read before the captures: a capture is typed
+		// with the default type, and a function has none.
+		const bool one = written == fm;
+		TAU_TRY(fm, read_free_functions<node>(fm, default_type));
+		if (one) written = fm;
+		else if (written) {
+			TAU_TRY(written,
+				read_free_functions<node>(written, default_type));
+		}
 		if (written && tau::get(written).is(tau::wff)
 			&& tau::get(written).find_top(is<node, tau::capture>)) {
 			trefs captures;
@@ -4914,6 +4993,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
 		LOG_TRACE << "solve/fm: " << LOG_FM(fm);
+		TAU_TRY(fm, read_free_functions<node>(fm));
 		TAU_TRY(tref a, formula_to_solve<node>(fm));
 		LOG_DEBUG << "Formula to solve, definitions applied: " << LOG_FM(a);
 		// The functions asked for are solved for as their coefficients.

@@ -3428,7 +3428,8 @@ written:
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
 `f:bf[1]<sbf>`, and 0 or 1 for `f:sbf[1]`. What cannot be read from the formula has
-to be written, as in `f:bf[2]<sbf>`: a command is refused when nothing gives the
+to be written, as in `ex f:bf[2]<sbf>` or after an application, as in
+`f(x, y):sbf`: a command is refused when nothing gives the
 number of arguments of a function or its algebra. A function has no default
 algebra, unlike an element, which is of type `tau` when nothing types it. Refused
 as well is a function that is applied to different numbers of arguments, compared
@@ -3439,7 +3440,8 @@ tuples: a tuple as an argument counts as its members.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
 `ex f` applies this f, also when there is a definition of the same name, and is
-refused where f is an element, as below `ex f:bv[2]`.
+refused where f is an element, as below `ex f:bv[2]`. Only `solve` takes a function
+that nothing binds, as only `solve` takes a free variable.
 
 ### Applying a function
 
@@ -3529,9 +3531,10 @@ the function:
 
 ### `solve`
 
-`solve` gives a value for each function that `ex` binds at the front of its
-argument. It is printed like a definition, with the arguments `x1`, `x2`, .... For
-example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
+`solve` gives values to what is free in its argument, to the variables and to the
+functions. A name that is applied, that no quantifier binds and that has no
+definition is a free function. Its value is printed like a definition, with the
+arguments `x1`, `x2`, .... For example, `solve all x:sbf f(x) = x'` prints
 
 ```
 solution: {
@@ -3541,10 +3544,29 @@ solution: {
 
 | Command | Value |
 |---|---|
-| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f(x1, x2) := x1 x2'` |
-| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f(x1) := { 2 }:bv[2] x1'` |
-| `solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))` | no solution |
-| `solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)` | `f := { p x1' }:sbf` |
+| `solve all x, y f(x,y):sbf = x & y'` | `f(x1, x2) := x1 x2'` |
+| `solve f({1}:bv[2]) = {2}:bv[2]` | `f(x1) := { 2 }:bv[2] x1'` |
+| `solve f:bf[1]<sbf>(0) = 1 && (all x f(x) = 0)` | no solution |
+| `solve f:sbf = f && f(0) = {p}:sbf && f(1) = 0` | `f := { p x1' }:sbf` |
+
+The number of arguments and the algebra are read from the formula, or written, as
+under a quantifier: at an application, `f(0):sbf`, or on the function itself,
+`f:bf[1]<sbf>(0)`. A function of more arguments has its type at an application,
+`f(x, y):sbf`, or where it stands alone, as in `f:bf[2]<sbf> = g`. When nothing
+says the algebra, as in `solve f(0) = 1`, the command is refused and says what to
+write.
+
+What `ex` or `all` binds is not solved for, a function as little as an element:
+
+| Command | Value |
+|---|---|
+| `solve (all x:sbf f(x) = x') && y = f(0)` | `y := { 1 }:sbf` and `f(x1) := x1'` |
+| `solve ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))` | `y := { 1 }:sbf` alone |
+| `solve ex f:bf[1]<sbf> f(0) = 1` | nothing to solve for: `solution: { }` |
+
+A name that has a definition is called and not solved for: after
+`h(x:sbf) := x'`, `solve all x:sbf f(x) = h(x)` gives `f` alone. A free function in
+the body of a definition is solved for as if it stood in the argument.
 
 When the values of a function are functions, their arguments are numbered after its
 own. Each value is put back into the formula and checked before it is printed.
@@ -4895,15 +4917,20 @@ first.
 
 A call that no definition applies to, such as a call of a name with no
 definition, has no meaning. Every command that decides a formula (`sat`,
-`unsat`, `valid`, `solve`, `lgrs`, `realizable`, `unrealizable`,
+`unsat`, `valid`, `lgrs`, `realizable`, `unrealizable`,
 `unrealizable_core`, `explain`, `ltl`, `run`, `tau gen` and `tau compile`, and
 the API's decisions, revisions and preferences) refuses it with
 `unresolved function or predicate symbol: no definition applies to it`,
 naming the call, before it decides anything:
 `realizable G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))` gives that error for
-`q(o1[t]:bv[8])`. The transformations (`normalize`, `qelim` and the normal
-forms) keep the call as it is, since a definition given later may still
-apply to it.
+`q(o1[t]:bv[8])`. For a call that stands as a value, as in `sat f(0) = 1:sbf`, the
+message names both ways out: define `f`, or bind it as a function with `ex f` or
+`all f`. `solve` refuses such a call only where the name has definitions of
+another form, where the call stands as a formula, and where it has an index, a
+fallback or no arguments; any other applied name without a definition is a free
+function there, one of the unknowns. The transformations
+(`normalize`, `qelim` and the normal forms) keep the call as it is, since a
+definition given later may still apply to it.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:
@@ -8359,7 +8386,8 @@ The cases not decided yet are named there too.
 
 * `solve [<options>] <repl_memory|tau>`: solves the given system of equations given
 by the well-formed formula, computing a single satisfying assignment for its free
-variables. The available options are:
+variables and its free functions, the applied names that have no definition (see
+[`solve`](#solve) under function quantifiers). The available options are:
 	* `--min|--minimum`: computes a minimum solution of the system,
 	* `--max|--maximum`: computes a maximum solution of the system. A bitvector
 	  variable gets its numerically least or greatest value, and several

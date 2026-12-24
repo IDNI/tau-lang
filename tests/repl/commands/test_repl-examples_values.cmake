@@ -446,6 +446,6 @@ add_repl_test(examples_values-function_over_a_finite_algebra
 
 # The complement is the only function with these two values.
 add_repl_test(examples_values-solution_of_a_stored_formula_is_a_function
-	"ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0). solve %1"
+	"f(0):sbf = 1 && f(1) = 0. solve %1"
 	"\\(x1\\) := x1'"
 	FAIL_REGEX "no solution|Error|Assertion|Aborted")
