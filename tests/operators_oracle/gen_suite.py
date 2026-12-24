@@ -274,7 +274,8 @@ refused('no_algebra_inferred', 'and where the type is that of the argument', 'sa
 # where two rules of what is accepted meet
 refused('axiom_and_bounds', 'g below a, h below c, and g not below h: x is bound by all in an argument of both',
         "sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))",
-        'is applied to an argument with the variable x')
+        # one number stands for x and for a value here, so the message has the number
+        'the operator g is applied to an argument with the variable ')
 refused('axiom_across_blocks', 'the inclusion of an operator in one that is bound outside its block',
         "valid all g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (h(x) & g(x)' = 0)) && h({p}:sbf) = g({p}:sbf))",
         'the operator h is applied to an argument with the variable x')
@@ -321,6 +322,23 @@ by_reason(N, 'definition_one_call_term', 'the same with terms: p & p is not 0 an
           f'J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). valid K({{p}}:sbf) = {{q}}:sbf', 'T')
 by_reason(N, 'definition_one_call_term_not', "p & p' is 0, which goes to 0",
           f"J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). sat K({{p'}}:sbf) != 0", 'F')
+NO_TYPE = 'sat ex h:hemi<bv[1],sbf> ex x ex y (h(x) = {a}:sbf && h(y) = {b}:sbf)'
+by_reason(N, 'argument_without_type', 'x and y are 0 or 1 and h(0) is 0, so h has one value that is not 0', NO_TYPE, 'F')
+by_reason(N, 'argument_without_type_overflow_off', 'and with widths kept', f'overflow off. {NO_TYPE}', 'F')
+by_reason(N, 'argument_without_type_overflow_off_valid', 'the same: x is 0 or 1',
+          'overflow off. valid all h:hemi<bv[1],sbf> all x (h(x) = 0 || h(x) = h(1))', 'T')
+by_reason(N, 'argument_cast_overflow_off', '01 + 01 is 10 in two bits',
+          'overflow off. sat ex h:hemi<bv[2],sbf> (h({#b10}:bv[2]) = {a}:sbf && h((bv[2]) ({#b01}:bv[2] + {#b01}:bv[2])) != {a}:sbf)', 'F')
+by_reason(N, 'argument_overflow_off_identity', 'h(x) = x is a hemimorphism',
+          'overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x', 'T')
+refused('overflow_off_argument', 'an argument of another width',
+        'overflow off. sat ex h:hemi<bv[2],sbf> h({#b001}:bv[3]) = 0', 'Incompatible type information')
+refused('overflow_off_argument_bound', 'and one that is bound',
+        'overflow off. sat ex h:hemi<bv[2],sbf> all x:bv[3] h(x) = 0', 'Incompatible type information')
+refused('overflow_off_argument_algebra', 'an argument of another algebra',
+        'overflow off. sat ex h:hemi<sbf,sbf> all x:tau h(x) = 0', 'Incompatible type information')
+refused('overflow_off_argument_sum', 'x + x has three bits, as in the argument of a function',
+        'overflow off. sat ex h:hemi<bv[2],sbf> ex x:bv[2] h(x + x) = {a}:sbf', 'has width 3')
 TWO = 'ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x)'
 FF = 'ff({#b1}:bv[1]) = {#b1}:bv[1]'
 by_reason(N, 'definitions_two', 'ff(1) = 1 holds; gg(x) is x, which has the type tau and is not only 0 or 1',
@@ -340,6 +358,9 @@ by_reason(N, 'definition_one_call_overflow_off', 'a goes to p, and p to q, with 
 refused('definition_repeated_parameter', 'the value of the operator is p, which its text does not show',
         'J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. K(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)({p}:sbf), {p}:sbf). '
         'valid K({p}:sbf)', 'which definition rule applies')
+refused('definition_repeated_parameter_recurrence', 'the same inside a recurrence, whose steps are expanded without a check',
+        'J(x:sbf, y:sbf) := F. J(x:sbf, x:sbf) := T. L(z:sbf) := J(hemi({p}:sbf -> {p}:sbf)(z), z). '
+        'K[0](z:sbf) := L(z). K[n](z:sbf) := K[n-1](z). valid K({p}:sbf)', 'which definition rule applies')
 refused('definition_two_algebras_one_call', 'a formula that is one call: the parentheses say that it is one',
         'J(x:sbf, z:sbf) := (z = x). K(z:sbf) := J(hemi({#b01}:bv[2] -> {a}:sbf)({#b01}:bv[2]), z). valid K({a}:sbf)',
         'stands in parentheses')
@@ -568,6 +589,14 @@ for g, name, note, command, ans, _ in list(cases):
     seen[g] = seen.get(g, 0) + 1
     if g in ('examples', 'constants', 'names', 'readme') or seen[g] % 4 == 1:
         cases.append((V, f'{g}_{name}', None, carried, ans, None))
+
+# without arithmetic a text means the same when widths are kept, where the types are found by other rules
+W, seen = 'overflow_off', {}
+for g, name, note, command, ans, _ in list(cases):
+    if not ans or g == V or re.search(r'overflow|set |[+*/%]|<<|>>', command): continue
+    seen[g] = seen.get(g, 0) + 1
+    if g in ('examples', 'readme') or seen[g] % 4 == 1:
+        cases.append((W, f'{g}_{name}', None, f'overflow off. {command}', ans, None))
 
 P, Q = ZERO.format(1), ZERO.format(2)
 NOT_P = '{o1[0]:sbf != 0}:tau'
