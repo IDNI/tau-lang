@@ -1934,6 +1934,22 @@ public:
 	/// the value the run chose.
 	result<tref> read_input_constants(tref value);
 
+	/// @brief The names of the constants of the run: those its text reads
+	/// and those it has a value for.
+	std::vector<std::string> held_constant_names() const;
+
+	/// @brief @p fm, an input of type tau or an update, with each comparison
+	/// of values in it that has no stream and reads a constant the run does
+	/// not hold written as the condition it places on that constant,
+	/// however the values are joined (`&`, `|`, `'`, `^`), compared (`=`,
+	/// `<=`, `!=`) or quantified, and in the values inside @p fm too. The
+	/// name has one value in the whole of an input or an update, so this
+	/// is asked before a step or a revision reads @p fm: there each
+	/// comparison would be decided with a value of the name of its own.
+	/// @p fm itself when no value in it reads such a constant; an error
+	/// when a condition cannot be given.
+	result<tref> with_conditions_on_constants(tref fm) const;
+
 	/// @brief The value the run has chosen for @p point, the uninterpreted
 	/// constant a named point is (`<:c>` of a point type, named_point_of):
 	/// what an input or an `output-prefer` value that names the point

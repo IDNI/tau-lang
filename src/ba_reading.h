@@ -16,9 +16,10 @@ namespace idni::tau_lang {
  * values it chose already (interpreter::read_input_constants,
  * plan_update); a constant left in them is one the run does not hold (a
  * label an input names), and as a condition it would be a free symbol the
- * step's solver tries to write. An input's own blocks over such constants
- * of finitely many values are read with their condition (run_values_lift):
- * it stays inside the input's value.
+ * step's solver tries to write. What an input says of such a constant is
+ * written as a condition before the step (run_values_lift,
+ * interpreter::with_conditions_on_constants): it stays inside the input's
+ * value.
  */
 inline thread_local unsigned run_values_depth = 0;
 

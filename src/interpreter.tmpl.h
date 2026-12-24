@@ -146,17 +146,13 @@ trefs constants_deep(tref fm);
 template <NodeType node>
 static std::pair<std::string, size_t> uconst_name_and_type(tref n);
 
-// The constants of the input @p text (as written) that the run does not
-// hold (not in @p held), when a `{ }` block of @p text reads one of them and
-// each of them has a type of finitely many values (bool, a bitvector of
-// fewer than 64 bits: the values tau_zero_condition reads one by one);
-// empty otherwise. Such an input is read with each of those blocks replaced
-// by the condition it places on the constants (read, run_values_lift), so an
-// update read from it chooses the constants with that condition
-// (plan_update).
+// The constants of @p text, an input as written or an update, that the run
+// does not hold (not in @p held), when a `{ }` block of @p text reads one of
+// them; empty otherwise. With @p finite_only, empty also where one of them has a
+// type of infinitely many values.
 template <NodeType node>
-std::vector<std::string> constants_read_by_condition(tref text,
-	const std::vector<std::string>& held)
+std::vector<std::string> constants_not_held(tref text,
+	const std::vector<std::string>& held, bool finite_only = false)
 {
 	std::vector<std::string> unheld;
 	if (!text) return unheld;
@@ -165,7 +161,7 @@ std::vector<std::string> constants_read_by_condition(tref text,
 		if (name.empty()
 			|| std::ranges::find(held, name) != held.end()) continue;
 		const size_t width = pack_modular_width<node>(type);
-		if (!is_bool_type<node>(type) && (width == 0
+		if (finite_only && !is_bool_type<node>(type) && (width == 0
 			|| width >= std::numeric_limits<size_t>::digits)) return {};
 		if (std::ranges::find(unheld, name) == unheld.end())
 			unheld.push_back(name);
@@ -173,6 +169,17 @@ std::vector<std::string> constants_read_by_condition(tref text,
 	if (unheld.empty() || !block_reading_constant<node>(text, &unheld))
 		return {};
 	return unheld;
+}
+
+// constants_not_held where each of them has a type of finitely many values
+// (bool, a bitvector of fewer than 64 bits: the values tau_zero_condition
+// reads one by one). An update read from such an input chooses the constants
+// with the conditions its blocks place on them (plan_update).
+template <NodeType node>
+std::vector<std::string> constants_read_by_condition(tref text,
+	const std::vector<std::string>& held)
+{
+	return constants_not_held<node>(text, held, true);
 }
 
 // The tau-typed input @p line as the user wrote it: its specification
@@ -348,10 +355,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// that cannot be built.
 		// the input as written, when the run has constants it could name
 		tref as_written = nullptr;
-		std::vector<std::string> names = constant_order_;
-		for (const auto& [c, _] : constants_)
-			if (tref u = tau::get(c->get()).find_top(is_uconst<node>))
-				names.push_back(tau::get(u).get_string());
+		const std::vector<std::string> names = held_constant_names();
 		if (!names.empty())
 			as_written = input_text_as_written<node>(line, type);
 		// A constant of the run's text that the input names and that has
@@ -381,8 +385,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// A `{ }` block of the input that reads a constant the run does not
 		// hold (one an update brings, or a label of the input) is replaced
 		// by the condition it places on the constant, as a block of the
-		// specification is, when every such constant has finitely many
-		// values (constants_read_by_condition). The condition stays inside
+		// specification is. Construction does so where the block stands
+		// alone in a comparison, and with_conditions_on_constants where it
+		// is joined with others. The condition stays inside
 		// the input's value, and an update read from it chooses the value
 		// with it (plan_update). The read is lifted out of any
 		// run_values_scope, inside which the block would be decided with
@@ -396,9 +401,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			: input_text_as_written<node>(line, type);
 		const std::vector<std::string> by_condition =
 			constants_read_by_condition<node>(written, names);
+		const std::vector<std::string> unheld
+			= constants_not_held<node>(written, names);
 		report condition_failure;
 		auto read_by_condition = [&](bool lifted, auto build) {
-			if (!lifted || by_condition.empty()) return build();
+			if (!lifted || unheld.empty()) return build();
 			report before = take_pending_report();
 			auto out = [&] { run_values_lift lift; return build(); }();
 			report during = take_pending_report();
@@ -408,19 +415,28 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			else note_pending_report(std::move(during));
 			return out;
 		};
+		// The value with the conditions of the blocks that are joined with
+		// others; as it is, and a failure, where one is not given.
+		auto with_conditions = [&](tref v) {
+			auto by_names = with_conditions_on_constants(v);
+			if (by_names.has_value()) return by_names.value();
+			condition_failure.append(std::move(by_names).report());
+			return v;
+		};
 		// an input one of whose blocks was given no condition is refused,
 		// and asked for again
 		auto condition_refused = [&] {
 			if (!condition_failure.has_error()) return false;
 			it->second->reject(stream_pos(time_step));
+			// a named point (`{c}:qlt`) is no constant in the text
+			tref undecided = block_reading_constant<node>(written, &unheld);
 			r.error(code::unsupported_operation,
 				"a `{ }` block of the input reads an uninterpreted "
 				"constant the run does not hold, and the condition the "
 				"block places on its value could not be given; the "
 				"input is refused",
-				{{label::value, truncate_for_message(TAU_TO_STR(
-					block_reading_constant<node>(written,
-						&by_condition)))},
+				{{label::value, truncate_for_message(undecided
+					? TAU_TO_STR(undecided) : line)},
 				 {label::name, get_var_name<node>(var)}});
 			r.append(std::move(condition_failure));
 			return true;
@@ -472,6 +488,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			it->second->reject(stream_pos(time_step));
 			return not_a_value_of_type<node>(r, type);
 		}
+		// a block that reads a constant of the run is built at the run's
+		// values below
+		if (!block) wrapped_const = with_conditions(wrapped_const);
+		if (condition_refused()) return r;
 		// A named point is the constant of its name, read at the run's
 		// value when the step reads its inputs (read_input_constants). A
 		// point the run cannot read (a name it has with another type, has
@@ -535,6 +555,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				tref main = tau::get(as_written).find_top(
 					is<node, tau::main>);
 				tref fm = main ? tau::trim(main) : nullptr;
+				at_values = with_conditions(at_values);
 				inputs_from_text_.emplace_back(tau::geth(at_values),
 					tau::geth(fm ? fm : as_written));
 				wrapped_const = at_values;
@@ -11302,6 +11323,80 @@ result<bool> interpreter<node>::check_input_stream_types(
 	return r.with_value(true);
 }
 
+/** @internal @copydoc interpreter::held_constant_names @endinternal */
+template <NodeType node>
+std::vector<std::string> interpreter<node>::held_constant_names() const {
+	std::vector<std::string> names = constant_order_;
+	for (const auto& [c, _] : constants_)
+		if (std::string name = uconst_name_and_type<node>(c->get()).first;
+			!name.empty() && std::ranges::find(names, name) == names.end())
+				names.push_back(std::move(name));
+	return names;
+}
+
+/** @internal @copydoc interpreter::with_conditions_on_constants @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::with_conditions_on_constants(tref fm) const {
+	using tau = tree<node>;
+	result<tref> r;
+	const std::vector<std::string> names
+		= constants_not_held<node>(fm, held_constant_names());
+	if (names.empty()) return r.with_value(fm);
+	// Decided as outside a run: in a step the names are free in each
+	// comparison, and two comparisons could read two values of one.
+	run_values_lift outside;
+	report before = take_pending_report();
+	// A comparison or a quantified formula without a stream, a step or a
+	// call has one truth value for the whole run, a condition on its names.
+	auto has_one_truth = [](tref n) {
+		const auto& t = tau::get(n);
+		return (is_atomic_fm<node>(n) || (t.is(tau::wff)
+				&& (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all))))
+			&& !t.find_top([](tref m) {
+				const auto& x = tau::get(m);
+				return is_io_var<node>(m) || is_temporal_quantifier<node>(m)
+					|| x.is(tau::wff_once) || x.is(tau::wff_historically)
+					|| x.is(tau::constraint) || x.is(tau::ref)
+					|| x.is(tau::capture); })
+			&& std::ranges::all_of(get_free_vars<node>(n), [](tref v) {
+				return tau::get(v).child_is(tau::uconst_name); });
+	};
+	// a part whose condition is not given
+	tref undecided = nullptr;
+	auto read = [&](const auto& self, tref f) -> tref {
+		if (undecided || !block_reading_constant<node>(f, &names)) return f;
+		subtree_map<node, tref> changes;
+		for (tref part : tau::get(f).select_top(has_one_truth)) {
+			if (!block_reading_constant<node>(part, &names)) continue;
+			auto condition = normalize_non_temp<node>(part);
+			if (!condition.has_value() || block_reading_constant<node>(
+				condition.value(), &names))
+			{
+				undecided = part;
+				note_pending_failure(std::move(condition));
+				return f;
+			}
+			changes.emplace(part, condition.value());
+		}
+		if (!changes.empty()) f = rewriter::replace<node>(f, changes);
+		changes.clear();
+		// a value is read as the formula that it is, at any depth
+		for (tref b : tau::get(f).select_top(is_child<node, tau::ba_constant>))
+			if (tref v = map_value_formulas<node>(b, [&](tref g) {
+				return self(self, g); }); v != b) changes.emplace(b, v);
+		return changes.empty() ? f : rewriter::replace<node>(f, changes);
+	};
+	tref given = read(read, fm);
+	report during = take_pending_report();
+	note_pending_report(std::move(before));
+	if (!undecided) return r.with_value(given);
+	r.append(std::move(during));
+	return r.with_error(code::unsupported_operation, "the condition that a "
+		"comparison of values places on an uninterpreted constant the run "
+		"does not hold could not be given",
+		{{label::value, truncate_for_message(TAU_TO_STR(undecided))}});
+}
+
 /** @internal @copydoc interpreter::input_with_definitions @endinternal */
 template <NodeType node>
 result<typename node::constant_with_type>
@@ -13248,6 +13343,20 @@ result<typename interpreter<node>::update_plan>
 			"of steps that do not exist decided: " << LOG_FM(reads.update);
 		update = reads.update;
 	}
+	// read() has put the conditions an input places on the constants it
+	// brings in its value; a formula handed to update() gets them here.
+	{
+		auto by_names = with_conditions_on_constants(update);
+		if (!by_names.has_value()) {
+			report why = std::move(by_names).report();
+			why.demote_errors_to_warnings();
+			r.append(std::move(why));
+			r.warning("no update was performed");
+			last_update.reason = update_refusal::constant;
+			return r;
+		}
+		update = by_names.value();
+	}
 	// A constant is one value for the whole run, chosen once: the update
 	// reads each constant the run has chosen at its value. An update that
 	// agrees with the value is applied; one that contradicts it finds no
@@ -13276,10 +13385,7 @@ result<typename interpreter<node>::update_plan>
 	// So is an update as given that still holds such a block (one that
 	// stands as a value, not compared with 0): no condition replaced it.
 	{
-		std::vector<std::string> run_names = constant_order_;
-		for (const auto& [k, _] : bound)
-			if (tref u = tau::get(k).find_top(is_uconst<node>))
-				run_names.push_back(tau::get(u).get_string());
+		const std::vector<std::string> run_names = held_constant_names();
 		std::vector<std::string> brought;
 		for (tref t : choice_texts)
 			for (tref c : constants_deep<node>(t))

@@ -119,9 +119,24 @@ to put their values in simultaneously. A program set specializes all its
 literals with one assignment before asking about the programs in them.
 An input to one program cannot stand for a parameter in another.
 
-Inside a step or an update of a run the walk stays outside the values. The run has put in the
-constants that it holds, so a name left in a value is a label of that value, and no unknown
-that the step may solve for.
+Inside a step or an update of a run the walk stays outside the values, since what it finds
+would become an unknown that the step solves for. So what a value says of a name has to be
+settled before. The run puts in the constants that it holds. A name that it does not hold has
+one value in the whole of the input or the update that brings it. Each comparison there that
+has no stream and reads such a name inside a value is written as the condition that it places
+on the name (`interpreter::with_conditions_on_constants`), however the values are joined,
+compared or quantified, and also in a value inside the value. This is done when an input is
+read, and for a formula that is handed to `update`. An input whose condition cannot be given
+is refused. An update chooses the constant with these conditions, and one that still holds the
+name inside a value is declined. A name that is then left in the value of an input is a label
+of that value: the step compares the value and does not look for the name.
+
+The construction hooks give this condition only where a value stands alone in a comparison,
+because they do not join constants (`fuse_constants` does, in the normalizer). Left to the
+step, `{A} & {B} != 0` would be decided with a value of the name of its own, and the rest of
+the input would read another one. A comparison through an output, as in
+`G (o3[t] != 0 && o3[t] <= {A} && o3[t] <= {B})`, is not written as a condition: the
+emptiness of such an input is still decided with the name free in each comparison.
 
 For an output-only condition at step zero, or one always clause reading
 only current outputs, eliminate the outputs with the parameters free.

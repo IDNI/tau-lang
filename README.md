@@ -5700,8 +5700,9 @@ such a block, or a block that reads a constant beside an output
 game of the specification: the game reads the condition the block places
 on the constant as the condition of a class, the run takes the values of
 the constants from those the game is won for, puts them into the blocks
-too, and plays the specification with them (here `<:c>:sbf := 0`). An update whose block reads
-a constant the update brings is declined. Neither is a condition given
+too, and plays the specification with them (here `<:c>:sbf := 0`). An update is declined when
+a block that reads a constant the update brings is compared with a stream, or when that
+constant has a type with infinitely many values. Neither is a condition given
 where the part with streams reads a constant of a type with infinitely
 many values, or a `qlt` constant whose
 order types are not listed: there the answer is `UNKNOWN` too. Any other
@@ -5752,7 +5753,13 @@ an input or update that names it with another type, `tau` when it gives
 none, is refused with a type error that names the constant and both types,
 such as `<:c>:tau in the input, <:c>:sbf in the run`. A `{ }` block of an input
 that reads a constant of the run is decided at the run's value, and so is
-a definition of the session that an input calls. A constant that an update
+a definition of the session that an input calls. A constant that the run does not
+hold has one value in the whole of the input that names it. A comparison of values, one of
+which reads it inside its braces, is the condition that it places on the constant, however
+the values are joined, unless it also reads a stream outside the braces. As an update,
+`{ G o3[t]:bv[2] = <:c>:bv[2] }:tau & { G o3[t]:bv[2] = {2} }:tau != 0 && G o2[t]:bv[2] = <:c>:bv[2]`
+gives `<:c>:bv[2] := { 2 }:bv[2]` and plays `o2 = 2`. An input for which such a condition
+cannot be given is refused, and asked for again. A constant that an update
 of a run of the game brings is chosen once, at the revision, in the same
 way, from the values the game of the revised specification, played from
 that step, is won for, and the run keeps it. An update whose game is lost
