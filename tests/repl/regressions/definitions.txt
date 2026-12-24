@@ -1382,3 +1382,55 @@ definition_that_compares_a_recurrence_at_a_variable_index
 	> p[n](x:sbf) := h(0:sbf, r[n](x))
 	> h(x:sbf, y:sbf) := F
 	> normalize p[3](0:sbf)
+
+# Every step of these is the same call again: the rule hands on what the call was given.
+fixed_point_of_a_rule_that_hands_on_the_constant_of_the_call
+	right T
+	> f[0](x:sbf):sbf := 1
+	> f[n](x:sbf):sbf := f[n-1](0:sbf)
+	> valid f(0:sbf) = 1
+
+fixed_point_of_a_rule_that_hands_on_a_term_equal_to_the_argument
+	right F
+	> f[0](x:sbf):sbf := x
+	> f[n](x:sbf):sbf := f[n-1](x & 1)
+	> valid f(0:sbf) = 1
+
+fixed_point_of_a_predicate_that_hands_on_the_number_of_the_call
+	right T
+	> p[0](x:bv[8]) := x = {3}
+	> p[n](x:bv[8]) := p[n-1]({3}:bv[8])
+	> sat p({3}:bv[8])
+
+fixed_point_at_its_own_constant_in_a_rule
+	right T
+	> f[0](x:sbf):sbf := x'
+	> f[n](x:sbf):sbf := f[n-1](1:sbf)
+	> realizable G (o1[t]:sbf = f(1:sbf))
+
+# valid p() is T, so the constant { p() } is realized by every program.
+definition_that_hands_on_a_constant_called_in_a_constant
+	right T
+	> q(x:sbf) := x = 0
+	> p() := q(0:sbf)
+	> valid {p()}:tau = 1
+
+definition_that_hands_on_a_compound_term_called_in_a_constant
+	right T
+	> q(x:sbf) := x = 0
+	> p(y:sbf) := q(y & 0)
+	> valid {p(0:sbf)}:tau = 1
+
+# A program writes o3 as it likes, and one of them writes 0 for ever.
+definition_that_hands_on_a_stream_called_in_a_constant
+	right F
+	> q(x:sbf) := x = 0
+	> p() := G q(o3[t]:sbf)
+	> valid {p()}:tau = 0
+
+# The update holds from the step after it came.
+definition_that_hands_on_a_stream_called_in_the_value_of_an_update
+	right o3 1 1 0 0
+	> q(x:bv[1]) := x = 0
+	> p() := G q(o3[t]:bv[1])
+	> run 4 steps G (o3[t]:bv[1] = 1) && G ([t = 1] -> u[t]:tau = {p()}:tau) && G ([t != 1] -> u[t]:tau = {T}:tau)
