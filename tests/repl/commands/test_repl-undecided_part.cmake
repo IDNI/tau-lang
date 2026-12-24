@@ -193,20 +193,25 @@ foreach(_case IN ITEMS
 	endforeach()
 endforeach()
 # In a file a constant is read while p is still a call, so the check of the text does
-# not see the quantifier: the decision of the constant refuses it. It took `sometimes
-# o1[t] = x` for a statement of its own, and each of these had the answer of the other
-# type turned round. With one bit x is written out: these say what is right.
+# not see the quantifier. The decision of the constant took `sometimes o1[t] = x` for a
+# statement of its own, and each of these had the answer of the other type turned
+# round. It is refused, or it has the right answer, which the decision by independent
+# parts can give. With one bit x is written out: these say what is right.
 # file_test(<name> <the specification, @T the type> <the answer with bv[1]>)
 function(file_test name spec right)
 	set(_spec "p(x:@T) := sometimes o1[t]:@T = x.\\n${spec}\\n")
 	set(_runs "Execution step: 0")
 	set(_unsat "Tau specification is unsat")
+	set(_wrong "${_unsat}")
+	if(right STREQUAL "unsat")
+		set(_wrong "${_runs}")
+	endif()
 	string(REPLACE "@T" "sbf" _sbf "${_spec}")
 	string(REPLACE "@T" "bv[1]" _bit "${_spec}")
 	add_raw_repl_test(undecided_part-file_${name}
 		"printf '${_sbf}' > undecided_${name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_${name}.tau; r=$?; rm -f undecided_${name}.tau; echo rc=$r"
-		"not decided yet|could not be decided"
-		FAIL_REGEX "${_unsat}|o5\\[0\\] :=|u\\[0\\] +:=|Assertion|Aborted"
+		"not decided yet|could not be decided|${_${right}}"
+		FAIL_REGEX "${_wrong}|Updated specification|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs)
 	add_raw_repl_test(undecided_part-file_${name}_bit
 		"printf '${_bit}' > undecided_${name}_bit.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_${name}_bit.tau; r=$?; rm -f undecided_${name}_bit.tau; echo rc=$r"
