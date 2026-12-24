@@ -2341,16 +2341,20 @@ static tref block_left_reading_constant(tref spec) {
 	return nullptr;
 }
 
-// The number nearest to 0 that @p c, a variable or constant of a number type,
-// can be with @p fm satisfiable, of two equally near the positive one; nullptr
+// The last whole number that is tried for a value of a float type, up and down.
+inline constexpr unsigned last_counted_float = 16;
+
+// The number that @p c, a variable or constant of a number type, takes with
+// @p fm satisfiable: the first of 0, 1, 2, ..., then -1, -2, ..., and of a float
+// type, where these are tried up to last_counted_float, else the value nearest
+// to 0, of two equally near the positive one. The caller has asked for 0. nullptr
 // when @p sat, which says whether a formula is satisfiable, leaves a question
 // open. @p fm is satisfiable.
 //
-// Read as one number, the bits of the values at most k away from 0 are the
-// first k + 1, and beside them the last k (int[n]) or the first k + 1 behind
-// the sign bit (float[e,p], where what is no number comes after the
-// infinities). The least such k is found by its length, then bit by bit from
-// the top.
+// Read as one number, the bits of 0 up to k are the first k + 1, those of the
+// numbers from -k to -1 of int[n] the last k, and those of -0.0 down to the
+// negative of the float with the bits k the first k + 1 behind the sign bit; what
+// is no number comes after the infinities.
 template <NodeType node, typename Sat>
 tref nearest_number(tref fm, tref c, const Sat& sat) {
 	using tau = tree<node>;
@@ -2366,14 +2370,30 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 	const tref bits = is_float ? tau::get(tau::bf, tau::get(
 			node(tau::bf_cast, cast_bits, 1, plain), c))
 		: is_signed ? build_bf_cast<node>(c, plain) : c;
-	auto number = [](const digits& k, size_t of) -> tref {
-		std::string text = "#b";
-		for (size_t i = k.size(); i-- > 0; ) text += k[i] ? '1' : '0';
+	auto constant = [](const std::string& text, size_t of) -> tref {
 		auto x = tau::get_ba_constant(text, get_ba_type_tree<node>(of));
 		if (!x.has_value() || !x.value()) return nullptr;
 		return tau::get(x.value()).is(tau::bf) ? x.value()
 			: tau::get(tau::bf, x.value());
 	};
+	auto number = [&](const digits& k, size_t of) {
+		std::string text = "#b";
+		for (size_t i = k.size(); i-- > 0; ) text += k[i] ? '1' : '0';
+		return constant(text, of);
+	};
+	auto fits = [&](tref value) {
+		return sat(rewriter::replace<node>(fm,
+			subtree_map<node, tref>{ { c, value } }));
+	};
+	if (is_float) for (const char* sign : { "", "-" })
+		for (unsigned k = 1; k <= last_counted_float; ++k) {
+			const tref value = constant(sign + std::to_string(k) + ".0", type);
+			// a small type does not hold it
+			if (!value) break;
+			const auto ok = fits(value);
+			if (!ok) return nullptr;
+			if (*ok) return value;
+		}
 	// the bits of -k
 	auto negative = [&](digits k) {
 		if (is_float) { k[width - 1] = true; return k; }
@@ -2382,57 +2402,63 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 			*i = !*i;
 		return k;
 	};
-	auto within = [&](const digits& k) -> std::optional<bool> {
-		const tref up_to = number(k, plain);
-		if (!up_to) return std::nullopt;
-		tref reach = build_bf_lteq<node>(bits, up_to);
-		if (is_signed) {
-			const tref bound = number(negative(k), plain),
-				sign = number(negative(digits(width)), plain);
-			if (!bound || !sign) return std::nullopt;
-			reach = tau::build_wff_or(reach, is_float
-				? tau::build_wff_and(build_bf_gteq<node>(bits, sign),
-					build_bf_lteq<node>(bits, bound))
-				: build_bf_gteq<node>(bits, bound));
-		}
-		return sat(tau::build_wff_and(fm, reach));
+	auto up_to = [&](const digits& k) {
+		return build_bf_lteq<node>(bits, number(k, plain)); };
+	auto down_to = [&](const digits& k) {
+		return build_bf_gteq<node>(bits, number(negative(k), plain)); };
+	auto up_or_down_to = [&](const digits& k) {
+		return tau::build_wff_or(up_to(k), tau::build_wff_and(
+			down_to(digits(width)),
+			build_bf_lteq<node>(bits, number(negative(k), plain))));
 	};
-	// k with every digit below @p i set
-	auto filled = [](digits k, size_t i) {
-		std::fill_n(k.begin(), i, true);
+	// The least k of at most `longest` digits with which `reach`(k) leaves an
+	// answer, found by its length and then digit by digit from the top; empty
+	// when there is none, nullopt when a question is open.
+	auto least = [&](size_t length, size_t longest, const auto& reach)
+		-> std::optional<digits>
+	{
+		auto reached = [&](digits k, size_t i) {
+			std::fill_n(k.begin(), i, true);
+			return sat(tau::build_wff_and(fm, reach(k)));
+		};
+		for (;; ++length) {
+			if (length > longest) return digits{};
+			const auto ok = reached(digits(width), length);
+			if (!ok) return std::nullopt;
+			if (*ok) break;
+		}
+		digits k(width);
+		if (length) k[length - 1] = true;
+		for (size_t i = length ? length - 1 : 0; i-- > 0; ) {
+			const auto ok = reached(k, i);
+			if (!ok) return std::nullopt;
+			k[i] = !*ok;
+		}
 		return k;
 	};
-	// the caller has asked for 0; -0.0 is another value
-	size_t length = is_float ? 0 : 1;
-	const size_t longest = is_float ? width - 1 : width;
-	for (; length < longest; ++length) {
-		const auto ok = within(filled(digits(width), length));
-		if (!ok) return nullptr;
-		if (*ok) break;
+	if (is_float) {
+		// -0.0 is another value than 0.0
+		const auto k = least(0, width - 1, up_or_down_to);
+		if (!k || k->empty()) return nullptr;
+		const tref value = number(*k, type);
+		const auto ok = fits(value);
+		return !ok ? nullptr : *ok ? value : number(negative(*k), type);
 	}
-	digits k(width);
-	if (length) k[length - 1] = true;
-	for (size_t i = length ? length - 1 : 0; i-- > 0; ) {
-		const auto ok = within(filled(k, i));
-		if (!ok) return nullptr;
-		k[i] = !*ok;
-	}
-	const tref up = number(k, type);
-	if (!is_signed || !up) return up;
-	const auto ok = sat(rewriter::replace<node>(fm,
-		subtree_map<node, tref>{ { c, up } }));
-	return !ok ? nullptr : *ok ? up : number(negative(k), type);
+	const auto k = least(1, is_signed ? width - 1 : width, up_to);
+	if (!k || !k->empty()) return k ? number(*k, type) : nullptr;
+	const auto down = least(1, width, down_to);
+	return down && !down->empty() ? number(negative(*down), type) : nullptr;
 }
 
 // THE ONE PLACE that chooses among the values which leave an answer: of the
 // uninterpreted constants of a run (choose_constant_values), and of the outputs
 // of a step (solve_step_outputs). @p what names one of them in a message.
 //
-// The values of @p order are chosen one after the other, each the nearest to 0
-// with which @p cond stays satisfiable, given the values taken before it:
-// - 0 wherever it does;
-// - a number: the nearest to 0, of two equally near the positive one
-//   (nearest_number);
+// The values of @p order are chosen one after the other, each the first with which
+// @p cond stays satisfiable, given the values taken before it:
+// - 0;
+// - a number: the first of 1, 2, 3, ..., then of -1, -2, -3, ..., else the
+//   nearest to 0 (nearest_number);
 // - a rational (a dense order), where no point need be the nearest: the simplest
 //   point, the least denominator, then the least magnitude: the endpoints of
 //   the constants of the condition cut the order into cells, every point of a
@@ -2440,7 +2466,8 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   simplest first, with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
-//   the first value in a fixed order that reads only the condition: the atoms
+//   the least value where there is one, else 1, else the first value in a
+//   fixed order that reads only the condition: the atoms
 //   of the type's constants in it (sbf: their variables), else those constants,
 //   sorted by their printed form, cut the type into rows (minterms), and
 //   the values are ordered as their rows are read, first atom first, its
@@ -2822,6 +2849,17 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				std::optional<tref> least = least_union(c, tid, gs))
 			{
 				value = *least;
+				// the first union is the least value where there is one
+				const tref one = tau::_1(tid);
+				const auto above = value ? sat(tau::build_wff_and(cur,
+					tau::build_wff_neg(build_bf_lteq<node>(value, c))))
+					: std::optional<bool>(true);
+				if (!above) return undecided(c);
+				if (*above) {
+					const auto ok = sat(with(cur, c, one));
+					if (!ok) return undecided(c);
+					if (*ok) value = one;
+				}
 				if (!value) {
 					// no union of the rows meets cur: the rows cut in two
 					// by a splitter of each, and values between them let

@@ -1894,7 +1894,7 @@
 ~ <:c>:bv[8] := { 1 }:bv[8]
 
 + run 1 steps (G o1[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != {a}:sbf
-~ <:c>:sbf := { a' }:sbf
+~ <:c>:sbf := 1
 
 + run 1 steps (G o1[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != 1
 ~ <:c>:sbf := { x1' }:sbf
@@ -3864,7 +3864,7 @@
 ~ o1[2] := 1
 
 + run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != 0 && <:c> != {a}:sbf }:tau != 0
-~ <:c>:sbf := { a' }:sbf
+~ <:c>:sbf := 1
 
 + run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != {0}:sbf }:tau != 0
 ~ <:c>:sbf := 1

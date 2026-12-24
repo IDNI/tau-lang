@@ -3357,25 +3357,28 @@ Where several values leave an answer, one rule says which one is taken, for the
 outputs of a step and for the uninterpreted constants of a run alike:
 
 > What the user wishes comes first; then, in the order of the names, each output
-> takes the value nearest to 0 that leaves an answer.
+> takes the first of 0, 1, 2, ..., and then -1, -2, ..., that leaves an answer,
+> and where no whole number does, the value nearest to 0; in a Boolean algebra 0,
+> else the least.
 
 * A wish is an entry of the option `output-prefer`.
 * Names are compared character by character, as for the inputs: `o1`, `o10`,
   `o2`.
-* In a Boolean algebra 0 comes first, then the least value.
-* Of two numbers equally near to 0 the positive one is taken. So
-  `G (o1[t]:int[8] < {0}:int[8])` writes -1, and `G (o1[t]:f32 + o1[t]:f32 > {1.5}:f32)`
-  writes 0.75000006. A NaN is taken only where no number leaves an answer.
+* `G (o1[t]:bv[8] > {2}:bv[8])` writes 3, and `G (o1[t]:int[8] < {0}:int[8])`
+  writes -1. For a float type the whole numbers are tried up to 16, and down to
+  -16: `G (o1[t]:f32 + o1[t]:f32 > {1.5}:f32)` writes 1.0. Of two values equally near
+  to 0 the positive one is taken, and a NaN only where no number leaves an answer.
 * A value leaves an answer when the specification can still be kept after it,
   whatever the inputs are. With a goal, such as `F`, it has to bring the goal
   nearer: a play that puts the goal off for ever is no answer.
-* Where no value is the nearest, the choice is fixed in another way. A `qlt`
-  output takes the simplest rational, the one with the least denominator, then
-  the nearest to 0. In an algebra with no least value above 0, such as `sbf`, the
-  first value in the order given for its constants is taken (see
-  [Uninterpreted constants](#uninterpreted-constants)). Strings have
-  [a rule of their own](docs/design/strings.md), and the update stream `u` takes
-  the greatest value.
+* A `qlt` output takes the fraction with the smallest denominator, and of those
+  the nearest to 0: between 0 and 1 it is 1/2.
+* Where a Boolean algebra has no least value left, as for `o1[t]:sbf != 0`, it is 1
+  if 1 leaves an answer. What is left then, such as `o1[t]:sbf != 0 && o1[t]:sbf != 1`,
+  takes the first value in the order given for constants (see
+  [Uninterpreted constants](#uninterpreted-constants)).
+* Strings have [a rule of their own](docs/design/strings.md), and the update stream
+  `u` takes the greatest value.
 
 
 ## **Boolean functions**
@@ -4142,8 +4145,8 @@ floating-point value.
 `solve --min` and `solve --max` give the least and the greatest signed number.
 A specification over `int[n]` streams is decided and run as one over `bv[n]`
 streams of the same width. An uninterpreted constant `<:c>` of type `int[n]`
-that a run must choose takes the number nearest to 0 that its condition
-allows, of two equally near the positive one.
+that a run must choose takes the first of 0, 1, 2, ..., and then -1, -2, ...,
+that its condition allows.
 
 ### Floating point
 
@@ -5751,19 +5754,21 @@ symbol: the game is decided for every value of the constants at once, and
 unrealizable, since no one value is both 0 and 1. `run` chooses the values
 before the first step, from those the game is won for, prints them
 (`<:c> := ...`) and plays the specification with them.
-The values are chosen in the order of the names, each the nearest to 0 that is
-allowed, with the conditions of the blocks of the
-specification in them: `run` of a specification with
-`{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the value nearest
-to 0 that is left, `{ 1 }:bv[8]`. Over `sbf` and `tau`, whose values have no order
+The values are chosen as those of the outputs are (see
+[Execution](#execution)), in the order of the names, with the conditions of the
+blocks of the specification in them: `run` of a specification with
+`{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the first number that is left,
+`{ 1 }:bv[8]`. Over `sbf` and `tau`, whose values have no order
 of their own, a constant takes its type's zero when the conditions allow
-it, else the least value they allow in a fixed order that reads only the
+it, else the least value they allow, and where none is the least, 1 when they
+allow it: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and so does
+the same block over `sbf`. What is left then has a fixed order that reads only the
 conditions: the atoms of the type's constants in them (for `sbf`, their
 variables, by name) cut the values into the rows of a truth table, and a
 value that leaves out the first row where two values differ comes first.
 Over `sbf` this is the canonical order of its values, so
-`<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c> := { a' }:sbf` in every
-session, and the same block over `sbf` gives 1. When no value made of those rows
+`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { a' }:sbf` in every
+session. When no value made of those rows
 is allowed, each row is cut in two by a new atom (`x1` when the
 conditions name no atom: `<:c>:sbf != 0 && <:c> != 1` gives `x1'`).
 The search reads the rows a block at a time and has no cap on the
