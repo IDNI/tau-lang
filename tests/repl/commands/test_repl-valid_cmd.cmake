@@ -200,13 +200,13 @@ add_repl_test(valid_cmd-iff_chain_with_one_lookback_negated
 # holds for every value chosen for the samples before step 0, as its
 # antecedent asks what its consequent does: T, which the interpreter may
 # refuse, naming the reads, since it bounds each occurrence of a read on
-# its own. In the equivalence the missing sample of o2 decides the verdict:
+# its own: the refusal is meant so, and asked for. In the equivalence the missing sample of o2 decides the verdict:
 # sat names the read, never answering.
 set(_unequal_open ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
 	"valid ((G (o1[t-1]:bv[1] = 0)) && (G (o2[t-2]:bv[1] = 0))) -> (G (o1[t-1]:bv[1] = 0))"
-	"before step 0|: T(\r|\n|$)"
-	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called" TIMEOUT 60)
+	"before step 0"
+	FAIL_REGEX "${_unequal_open}" TIMEOUT 60)
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
 	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
 	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)

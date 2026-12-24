@@ -414,7 +414,7 @@ add_repl_test(ltl_features-forward_reference_beside_a_called_since
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror")
 add_repl_test(ltl_features-forward_reference_beside_a_called_since_finite
 	"h() := (o2[t]:bv[1] = 1) S (o3[t]:bv[1] = 1). sat (G(o1[t]:bv[1] = o4[t+1]:bv[1] && h())) && (o3[0]:bv[1] = 0)"
-	"not supported|: F" FAIL_REGEX ": T"
+	": F" FAIL_REGEX ": T"
 	ENV TAU_LTL_SEMANTICS=finite)
 # the [t < 1] that excuses the steps the delay adds is read by the trigger
 # at earlier steps: no warning that it never holds

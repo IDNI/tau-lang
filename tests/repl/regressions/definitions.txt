@@ -1090,3 +1090,19 @@ fixed_point_beside_a_fixed_point_that_reads_a_stream
 	> g[n]() := g[n-3]()
 	> p[n]() := g[n]()
 	> valid p()
+
+# o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
+round_of_the_argument_of_its_caller_infinite
+	open
+	right F
+	needs ltlsynt
+	flags --ltl-semantics infinite
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
+
+# o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
+round_of_the_argument_of_its_caller_finite
+	open
+	right F
+	needs ltlsynt
+	flags --ltl-semantics finite
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)

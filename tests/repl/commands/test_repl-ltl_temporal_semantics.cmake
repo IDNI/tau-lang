@@ -49,7 +49,9 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
 	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
 	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
-	"reads? before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"reads? before step 0" FAIL_REGEX "%1: [TF]|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# the case above is refused today; F is right: the open question
+# `constraint_at_step_0_beside_a_goal_back` of ../regressions/time.txt
 # the instance of the step the clause starts at is asked (every statement
 # starts at step 0, so the clause is written with the forward read, whose
 # shift must not move the time constraint off step 0)
@@ -192,11 +194,10 @@ add_repl_test(ltl_temporal-false_until_does_not_imply_always
 # A past operator inside a clause that reads t-1: the clause starts at step 1,
 # so these agree with the same clause without `historically`.
 # Every statement starts at step 0, where no constraint covers the read back.
-# The first is F whatever o1[t-1] reads at step 0, so it is refused or F,
-# never T.
+# The first is F whatever o1[t-1] reads at step 0, and it is refused.
 add_repl_test(ltl_temporal-historically_in_lookback_clause_two_goals
 	"realizable (always (historically (o1[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)"
-	"reads? before step 0|: F" FAIL_REGEX ": T|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
+	"reads? before step 0" FAIL_REGEX ": [TF]|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-historically_in_lookback_clause_warm_up_goal
 	"realizable (always (historically (o1[t]:bv[1] = i1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1)"
 	"reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
@@ -619,8 +620,9 @@ past_over_future_case(finite_hidden_tester
 # wins it: uncovered_weak_until.) Every statement starts at step 0, where
 # i2[t-1] reads a missing sample under O: the rule gives T, as the formula
 # holds on every run whatever the value of that sample, but no constraint
-# covers the read. The cases of `_hidden_win` accept that refusal or the
-# rule's verdict, never F.
+# covers the read. The cases of `_hidden_win` ask for that refusal, which is
+# what comes today; T is right: the open questions
+# `past_over_a_future_that_holds_on_every_run*` of ../regressions/time.txt.
 set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
@@ -630,8 +632,8 @@ set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1
 # environment gives one from step 2 on exactly when o1[1] was 0.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	"set ltl-witness on. realizable ${_hidden_win}"
-	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
-	FAIL_REGEX "COUNTER-STRATEGY|UNKNOWN|%1: F|Assertion|Segmentation fault"
+	"reads? before step 0" NO_TRACE
+	FAIL_REGEX "COUNTER-STRATEGY|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
 	"set ltl-witness on. realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
@@ -663,13 +665,12 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
 # default self-check, `realizable` gave the internal error. Every statement
 # starts at step 0, where i2[t-1] reads a missing sample under O: the rule
 # gives T (the clause holds on every run), but no constraint covers the read,
-# which is refused, by realizable and run alike; never F, and the run takes no
-# step.
+# which is refused today, by realizable and run alike; the run takes no step.
 set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])")
 add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	"realizable ${_hidden_win_copy}"
-	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
-	FAIL_REGEX "contradicts itself|UNKNOWN|%1: F|Assertion|Segmentation fault"
+	"reads? before step 0" NO_TRACE
+	FAIL_REGEX "contradicts itself|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
 	"reads? before step 0"
@@ -704,8 +705,8 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 	"set ltl-export-strategy hoa. realizable ${_hidden_win}"
-	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
-	FAIL_REGEX "__hidden|__past|UNKNOWN|%1: F|Assertion|Segmentation fault"
+	"reads? before step 0" NO_TRACE
+	FAIL_REGEX "__hidden|__past|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 
 # `G((o2 = 1) || !O psi)` with psi `(i2[t-1] = 1) && G (i3 = 0)` is met by
@@ -716,20 +717,31 @@ add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 # step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
 # some step, or it stays 0 and o2 is 1 at every step.
 # Every statement starts at step 0 now, where no constraint covers i2[t-1]:
-# each case is refused or T (o2 = 1 at every step meets it whatever i2[t-1]
-# reads at step 0), and the run is refused or plays o2 = 1.
+# o2 = 1 at every step meets it whatever i2[t-1] reads at step 0; each case is
+# refused today, and the run is refused or plays o2 = 1.
 set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
 set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
 set(_pof_lookback "realizable ${_pof_clause}")
 set(_pof_revision "realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])) && (((!(H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0))) && ${_pof_clause}) || (H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)))")
-foreach(_case lookback revision)
-	foreach(_mode atoms subformulas hybrid)
-		add_repl_test(ltl_temporal-past_over_future_negated_${_case}_${_mode}
-			"${_pof_${_case}}" "reads? before step 0|%1: T(\r|\n|$)"
-			FLAGS --ltl-propositions ${_mode} NO_TRACE
-			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
-			REQUIRES ltlsynt bv)
-	endforeach()
+# The clause alone: on a trace with i3 = 0 throughout, what i2[t-1] reads at
+# step 0 changes its truth, so the refusal is right.
+foreach(_mode atoms subformulas hybrid)
+	add_repl_test(ltl_temporal-past_over_future_negated_lookback_${_mode}
+		"${_pof_lookback}" "reads? before step 0"
+		FLAGS --ltl-propositions ${_mode} NO_TRACE
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: [TF]"
+		REQUIRES ltlsynt bv)
+endforeach()
+# The clause as the revision decides it: its truth on a trace never hangs on
+# that value, so T is right; refused today: the open question
+# `clause_of_a_revision_that_no_value_before_step_0_changes` of
+# ../regressions/time.txt
+foreach(_mode atoms subformulas hybrid)
+	add_repl_test(ltl_temporal-past_over_future_negated_revision_${_mode}
+		"${_pof_revision}" "reads? before step 0"
+		FLAGS --ltl-propositions ${_mode} NO_TRACE
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: [TF]"
+		REQUIRES ltlsynt bv)
 endforeach()
 # `run` plays the system-owned tester: i2 is 1 at step 0, so from step 1 on
 # `O psi` holds while i3 stays 0, and o2 is 1.

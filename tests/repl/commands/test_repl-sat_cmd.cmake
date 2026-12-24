@@ -210,8 +210,8 @@ add_repl_test(sat_cmd-sometimes_inputs_two_goals "sat (always ([t > 0] -> (o2[t-
 # can hold only at step 0, where o2[t] = o1[t-1] and o1[t-1] = 1 read before
 # step 0: their values decide it, so it is refused
 add_repl_test(sat_cmd-warm_up_sometimes_first_step "sat (always (o1[t-1] = 1 && !(o2[t] = o1[t-1]))) && (sometimes o2[t] = 1)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
-add_repl_test(sat_cmd-warm_up_sometimes_output "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_realizable "realizable (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_sometimes_output "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_realizable "realizable (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_continuation "sat (always ((i2[t] = o1[t-2] || o1[t-1] = 0) && o1[t-1] = o1[t])) && (sometimes i1[t] != o1[t])" "%1: F(\r|\n|$)" FAIL_REGEX "%1: T|Assertion|Segmentation fault|terminate called")
 add_repl_test(sat_cmd-warm_up_same_lookback "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes (o2[t] = 1 && o1[t-1] = 1))" ": F")
 add_repl_test(sat_cmd-warm_up_none "sat (always o2[t] = 0) && (sometimes o2[t] = 1)" ": F")
@@ -225,7 +225,7 @@ add_repl_test(sat_cmd-warm_up_tautology_complement "sat (always (o2[t] = 1 && (o
 add_repl_test(sat_cmd-warm_up_tautology_disjunction "sat (always (o2[t] = 1 && (o1[t-2] = 0 || o1[t-2] != 0))) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_tautology_own_always "sat (always o2[t] = 1) && (always o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_absorbed "sat (always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0)" "reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
-add_repl_test(sat_cmd-warm_up_tautology_input "sat (always (o2[t] = 1 && i1[t-1] = i1[t-1])) && (sometimes o2[t] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_tautology_input "sat (always (o2[t] = 1 && i1[t-1] = i1[t-1])) && (sometimes o2[t] = 0)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_tautology_bv "sat (always (o2[t]:bv[1] = 1 && o1[t-2]:bv[1] = o1[t-2]:bv[1])) && (sometimes o2[t-1]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_tautology_realizable "realizable (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" "reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
@@ -241,7 +241,7 @@ add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always (o1[0] = 0 && o1[t]
 add_repl_test(sat_cmd-warm_up_tautology_valid_negation "valid !((always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_absorbed_valid_negation "valid !((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_tautology_valid_implied "valid (always o2[t] = 1) -> (always (o2[t] = 1 && o1[t-2] = o1[t-2]))" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
-add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)" "not supported|reads? before step 0|%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)" "%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 # o2[t-1] at step 0 decides the sometimes on the trace with o2 = 1 at every
 # step: refused
 add_repl_test(sat_cmd-warm_up_merged_always_valid_negation "valid !((always o2[t] = 1) && (always o2[t-1] != o1[t-1]) && (sometimes (o2[t-1] = o2[t]')))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
@@ -442,15 +442,15 @@ add_repl_test(sat_cmd-qlt_neq-inconsistent_symbolic_bounds "sat ex a, b, c (a:ql
 set(_hold "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-1]:sbf")
 set(_hold2 "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-2]:sbf")
 set(_hold3 "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-3]:sbf")
-add_repl_test(sat_cmd-warm_up_goal_lookback1 "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_lookback1_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_lookback2 "sat (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_lookback2_realizable "realizable (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_lookback3 "sat (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_lookback3_realizable "realizable (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback1 "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback1_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback2 "sat (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback2_realizable "realizable (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback3 "sat (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback3_realizable "realizable (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # the goal that holds during the warm-up and the one that holds after it
-add_repl_test(sat_cmd-warm_up_goal_both "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_both_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_both "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_both_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # a goal reading the past itself: o1[0] is still free
 add_repl_test(sat_cmd-warm_up_goal_past "sat (always (${_hold})) && (sometimes o1[t-1]:sbf = 0)" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_goal_past2 "sat (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" "o2\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
@@ -471,12 +471,12 @@ add_repl_test(sat_cmd-warm_up_goal_input_sometimes_realizable "realizable (alway
 add_repl_test(sat_cmd-warm_up_goal_input_no_lookback "sat (always o1[t]:sbf = i1[t]:sbf) && (sometimes o1[t]:sbf = 0)" ": F")
 add_repl_test(sat_cmd-warm_up_goal_input_same_lookback_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # other algebras
-add_repl_test(sat_cmd-warm_up_goal_bv "sat (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_bv_realizable "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_bv "sat (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_bv_realizable "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_bv_same_lookback "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes (o1[t]:bv[8] = 0 && o2[t-1]:bv[8] = 0))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_bv_no_lookback "sat (always o1[t]:bv[8] = 1) && (sometimes o1[t]:bv[8] = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_qint "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_goal_qint_realizable "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_qint "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_qint_realizable "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_qint_same_lookback "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes (o1[t]:qint = {[1, 2)}:qint && o2[t-1]:qint = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_goal_qint_no_lookback "sat (always o1[t]:qint = {[0, 1)}:qint) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": F")
 # The always statements of a clause form one always part, however they are
@@ -494,11 +494,11 @@ add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${
 # The start-at-zero cutover starts every clause at step 0 and answers F
 # for both.
 add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))"
-	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
 	REQUIRES ltlsynt)
 set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
-	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
 	REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
 # A clause is complete only where the temporal layer ends: an always statement
@@ -521,8 +521,8 @@ add_repl_test(sat_cmd-warm_up_partial_clause_dual_valid_outer "valid !(${_dual_o
 add_repl_test(sat_cmd-warm_up_partial_clause_dual_negated "sat !(!((G(o1[t] = 0) || G(o2[t] = 1)) && F(o1[t] != 0)) || !G(o2[t-1] = 0))" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
 # Without the self-check, which reads `G(o1[t] = 0) || G(o2[t] = 1)` on the
 # strategy's run from step 0 and answered UNKNOWN.
-add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable "realizable ${_dual_in}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0|: F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable_outer "realizable ${_dual_out}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0|: F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable "realizable ${_dual_in}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable_outer "realizable ${_dual_out}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback "sat ((G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && F(o1[t] != 0)) && G(o2[t] = 0)" ": F")
 add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback_outer "sat (G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && (F(o1[t] != 0) && G(o2[t] = 0))" ": F")
 set(_dual_or "((G(o1[t-1] = 0) || F(o1[t-1] != 0)) && F(o4[t] = 1)) && G(o2[t] = 0)")
@@ -532,13 +532,13 @@ add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives_same_lookback "sa
 set(_kept "((F(o3[t] = 1) || (F(o3[t] = 1) && G(o2[t-1] = 0))) && F(o4[t] = 1)) && G(o1[t] = 0)")
 add_repl_test(sat_cmd-warm_up_partial_clause_always_kept "sat (${_kept}) && o1[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_partial_clause_always_kept_one "sat ((F(o3[t] = 1) && G(o2[t-1] = 0)) && F(o4[t] = 1)) && G(o1[t] = 0) && o1[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" "not supported|is a read before step 0|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" "not supported|is a read before step 0|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" "%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" "%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 # the consequent reads o2[t-1] before step 0: T for every choice, which the
 # interpreter may refuse
 add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called")
-add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
-add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" "not supported|reads? before step 0|%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" "%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 
 # Two sometimes clauses with time constraints and no always: each clause owns
 # its flag streams.
@@ -570,7 +570,7 @@ set(_sat_acc_pin "o1[0]:bv[8] = {30}:bv[8] && o1[1]:bv[8] = {30}:bv[8] && o3[1]:
 add_repl_test(sat_cmd-accumulator_alone_is_constrained_at_step_1
 	"sat ${_sat_acc} && ${_sat_acc_pin}" "%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-accumulator_beside_a_t2_rule_starts_at_step_2
-	"sat ${_sat_acc} && ${_sat_acc_t2} && ${_sat_acc_pin}" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault" FLAGS -c false NO_TRACE REQUIRES bv)
+	"sat ${_sat_acc} && ${_sat_acc_t2} && ${_sat_acc_pin}" "%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-accumulator_warm_up_step_stated_outside_g
 	"sat ${_sat_acc} && ${_sat_acc_t2} && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8] && ${_sat_acc_pin}"
 	"%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
@@ -1046,11 +1046,10 @@ add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
 # control: a complement over inputs that is empty at c = 0 only (there
-# G(i1 & c = 0) holds on every trace) has no condition over sbf: F or the
-# refusal, never T.
+# G(i1 & c = 0) holds on every trace) has no condition over sbf: F.
 add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
 	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) }:tau' != 0"
-	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
+	"%[0-9]+: F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
 # These blocks held the old semantic negation `-` (a negated realizability
 # verdict) inside a constant of type tau. `-` is now the complement of a

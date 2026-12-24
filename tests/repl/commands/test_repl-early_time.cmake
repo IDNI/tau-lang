@@ -193,10 +193,9 @@ add_repl_test(early_time-explicit_valid_same_verdict
 	": F" NO_TRACE)
 # Every statement starts at step 0: the formula is A && B -> A, valid
 # whatever o2[t-1] reads at step 0 (it was F, o1[0] free on the left).
-# Refused for now beside the read back, never F.
 add_repl_test(early_time-valid_verdict_today
 	"valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))"
-	"not supported|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault" NO_TRACE)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault" NO_TRACE)
 
 # a read under a past operator: its own guard, read as if the system chose
 # the value before step 0
@@ -247,10 +246,10 @@ add_repl_test(early_time-explicit_refuses_negated_sometimes_beside_until
 # without such an operator the negated sometimes is an always statement:
 # rewritten, and the rewrite keeps the verdict T of today
 # Every statement starts at step 0: G o3 asks o3[0] = 0 against o3[0] = 1,
-# F whatever o1[t-2] reads before step 0 (it was T). Refused for now, never T.
+# F whatever o1[t-2] reads before step 0 (it was T).
 add_repl_test(early_time-negated_sometimes_alone_verdict_today
 	"sat !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
-	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
+	"%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
 add_repl_test(early_time-explicit_negated_sometimes_alone
 	"explicit !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
 	"!F \\(\\[t > 1\\] && o1\\[t-2\\] = 0\\) && always \\(\\[t > 1\\] -> o3\\[t\\] = 0\\)" NO_TRACE)
@@ -285,10 +284,9 @@ add_repl_test(early_time-explicit_split_initializer_kept
 # and gave F, so the shape is refused
 # Every statement starts at step 0, the alternatives too: o3[0] = 1 and
 # o2[0] = 1 refute both, F whatever o1[t-2] reads before step 0 (it was T).
-# Refused for now, never T.
 add_repl_test(early_time-alternative_beside_always_part_verdict_today
 	"sat ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
+	"%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
 # realizable starts the clauses as sat does, and the self-check reads the
 # program of its T from the same steps: `G o3` or `G o2` from step 2, the
 # witnesses at step 0
@@ -296,10 +294,10 @@ add_repl_test(early_time-alternative_beside_always_part_verdict_today
 # own for a missing sample, so the read at step 0 is refused, never T)
 add_repl_test(early_time-alternative_beside_always_part_realizable
 	"realizable ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"not supported|o1\\[t-2\\][^ ]* at step 0 is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
+	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-alternative_beside_always_part_realizable_bv
 	"realizable ((G o3[t]:bv[1] = 0) || (G o2[t]:bv[1] = 0)) && (G o1[t]:bv[1] = i1[t-2]:bv[1]) && (F ([t = 0] && o3[t]:bv[1] = 1)) && (F ([t = 0] && o2[t]:bv[1] = 1))"
-	"not supported|i1\\[t-2\\][^ ]* at step 0 is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
+	"i1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)

@@ -167,8 +167,8 @@ add_repl_test(ltl_decisions-ltl_merged_always_warm_up
 	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-realizable_merged_always_warm_up
 	"realizable (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	"o2\\[t-1\\] at step 0 is a read before step 0|: F(\r|\n|$)"
-	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"o2\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # with o2[t-1] = 0 read by the until, the value at step 0 decides it:
 # refused under the rule as well
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_input

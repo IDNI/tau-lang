@@ -297,8 +297,8 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	# with the default options: the route leaves a constant inside a value
 	add_raw_repl_test(fixpoint_route-disjunct_beside_a_constant_in_a_value_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"sat (G i2[t]:tau & { G (i9[t]:sbf & <:c>:sbf = 0) }:tau = o1[t]:tau) && (G o1[t] != 0) || i1[0]:sbf = 1\""
-		"configuration error: ltlsynt is neither in spot-bin|: F"
-		FAIL_REGEX "%[0-9]+: T")
+		": F"
+		FAIL_REGEX "%[0-9]+: T|configuration error")
 endif()
 # the steps between the named ones are read alike: one step that repeats
 add_repl_test(fixpoint_route-far_step
