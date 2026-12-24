@@ -683,6 +683,63 @@ add_repl_test(fixpoint_route-steps_2_apart_beside_an_undecided_one
 add_repl_test(fixpoint_route-steps_that_all_meet
 	"sat (G ([t > 6] -> (o1[t]:bv[1] = o1[t-7]:bv[1] && o1[t]:bv[1] != o1[t-5]:bv[1])))"
 	": F" REQUIRES bv)
+
+# A statement over fixed steps is read comparison by comparison, wherever it
+# stands: two of them in one letter were read at the later step, through a
+# window as long as the steps between them.
+function(add_fixed_steps_tests first second)
+	set(_a "o1[0]:sbf = 0")
+	set(_b "o1[${first}]:sbf = 0")
+	set(_c "o1[${second}]:sbf = 1")
+	set(_step "([t > 0] -> o1[t]:sbf = o1[t-1]:sbf')")
+	set(_i 0)
+	foreach(_case IN ITEMS
+		"realizable G(${_a} && ${_step} && ${_b} && ${_c})|T"
+		"realizable ${_a} && (G ${_step}) && ${_b} && ${_c}|T"
+		"realizable (G(${_a} && ${_step})) && ${_b} && ${_c}|T"
+		"realizable G(${_a} && (G ${_step}) && ${_b} && ${_c})|T"
+		"realizable (G(${_a} && ${_b} && ${_c})) && (G ${_step})|T"
+		"realizable ${_a} && (G ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf' && ${_b} && ${_c})))|T"
+		"realizable G((${_c} && ${_a}) && (${_b} && ${_step}))|T"
+		"realizable !(F(o1[0]:sbf != 0 OR !${_step} OR o1[${first}]:sbf != 0 OR o1[${second}]:sbf != 1))|T"
+		"sat G(${_a} && ${_step} && ${_b} && ${_c})|T"
+		"sat G(o1[t]:sbf = o2[t]:sbf && ${_b} && ${_c})|T"
+		"realizable G(${_a} && ${_step} && ${_b} && o1[${second}]:sbf = 0)|F")
+		math(EXPR _i "${_i} + 1")
+		string(REPLACE "|" ";" _case "${_case}")
+		list(GET _case 0 _question)
+		list(GET _case 1 _is)
+		string(REPLACE " OR " " || " _question "${_question}")
+		add_repl_test(fixpoint_route-fixed_steps_${first}_${second}_${_i}
+			"${_question}" "%[0-9]+: ${_is}[\r\n]" NO_TRACE
+			FAIL_REGEX "could not be decided|UNKNOWN|Error"
+			TIMEOUT 60 FLAGS --ltl-self-check-steps 0)
+	endforeach()
+endfunction()
+add_fixed_steps_tests(1000 2001)
+add_fixed_steps_tests(100000 200001)
+add_fixed_steps_tests(10000000 20000001)
+# Many statements over fixed steps that brackets hold together, beside one that
+# moves: each is taken out by its connectives, not by cases of its comparisons.
+set(_pairs "")
+set(_apart "o1[0]:bv[1] = 0")
+foreach(_i RANGE 0 38 2)
+	math(EXPR _j "${_i} + 1")
+	string(APPEND _pairs "(o1[${_i}]:bv[1] = 0 || o1[${_j}]:bv[1] = 1) && ")
+endforeach()
+foreach(_i RANGE 1 19)
+	set(_apart "(${_apart} ^^ o1[${_i}]:bv[1] = 0)")
+endforeach()
+add_repl_test(fixpoint_route-twenty_pairs_of_fixed_steps
+	"realizable G (${_pairs}o2[t]:bv[1] = i1[t]:bv[1])" ": T"
+	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+add_repl_test(fixpoint_route-twenty_fixed_steps_told_apart
+	"realizable G (${_apart} && o2[t]:bv[1] = i1[t]:bv[1])" ": T"
+	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+# two statements over one step that together hold always, below one that moves
+add_repl_test(fixpoint_route-fixed_steps_that_hold_together
+	"realizable G (o2[t]:bv[1] = i1[t]:bv[1] || (!(<:c>:bv[1] = 0 || o1[0]:bv[1] = 0) && !(!(<:c>:bv[1] = 0) || o1[0]:bv[1] = 1) && o2[t]:bv[1] = 0))"
+	": T" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
 add_repl_test(fixpoint_route-finite_many_requests_one_grant
 	"realizable ${_answered} && ${_one_at_a_time}" "%1: F"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)

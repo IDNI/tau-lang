@@ -413,7 +413,14 @@ private:
 		if (f_[x].k == k) operands(k, f_[x].a, out), operands(k, f_[x].b, out);
 		else out.insert(x);
 	}
-	// flat and sorted, its letters one, no operand another one implies
+	std::unordered_map<int, int> last_steps_; // of the letters over fixed steps
+	int last_step_of(int l) {
+		const auto [it, fresh] = last_steps_.try_emplace(l, 0);
+		if (fresh) it->second = l_.fixed_step(l);
+		return it->second;
+	}
+	// flat and sorted, its letters one, those over fixed steps one for each last
+	// step they read, no operand another one implies
 	int join(op k, int x, int y) {
 		const int unit = k == op::conj ? true_ : false_;
 		const int zero = k == op::conj ? false_ : true_;
@@ -430,10 +437,21 @@ private:
 		const op other = k == op::conj ? op::disj : op::conj;
 		std::set<int> xs;
 		int value = k == op::conj ? 1 : 0;
+		auto joined_with = [&](int a, int b) {
+			return k == op::conj ? l_.conj(a, b) : l_.disj(a, b); };
+		std::map<int, int> at_step;
 		for (int o : all) {
-			if (f_[o].k != op::letter) xs.insert(o);
-			else value = k == op::conj ? l_.conj(value, f_[o].a)
-				: l_.disj(value, f_[o].a);
+			const formula f = f_[o];
+			if (f.k == op::letter) value = joined_with(value, f.a);
+			else if (f.k != op::fixed) xs.insert(o);
+			else if (auto [it, fresh] = at_step.try_emplace(
+				last_step_of(f.a), f.a); !fresh)
+					it->second = joined_with(it->second, f.a);
+		}
+		for (const auto& [_, a] : at_step) {
+			const int o = fixed(a);
+			if (o == zero) return zero;
+			if (o != unit) xs.insert(o);
 		}
 		const int l = letter(value);
 		if (l == zero) return zero;
@@ -574,16 +592,20 @@ private:
 	int past_literal(about k, int p) {
 		return p == false_ ? bottom_ : p == true_ ? top_ : literal(k, p);
 	}
+	std::map<int, int> negated_; // of the connectives, which share operands
 	int negated(int e) {
 		if (e == top_) return bottom_;
 		if (e == bottom_) return top_;
 		expr x = e_[e];
 		if (x.j == junction::literal)
 			return x.holds = !x.holds, make_expr(x);
+		if (auto it = negated_.find(e); it != negated_.end())
+			return it->second;
 		std::vector<int> parts;
 		for (int p : x.parts) parts.push_back(negated(p));
-		return joined(x.j == junction::all ? junction::any
+		const int n = joined(x.j == junction::all ? junction::any
 			: junction::all, parts);
+		return negated_[e] = n;
 	}
 	int joined(junction j, const std::vector<int>& xs) {
 		const int unit = j == junction::all ? top_ : bottom_;
@@ -1615,7 +1637,7 @@ private:
 		switch (f.k) {
 		case op::letter: return x == true_ || x == false_;
 		case op::fixed: return true;
-		case op::neg: return f_[f.a].k == op::fixed;
+		case op::neg: return over_fixed(f.a);
 		case op::conj:
 		case op::disj: return stays(f.a) && stays(f.b);
 		case op::until: return f.a == true_ && stays(f.b);
@@ -1836,12 +1858,38 @@ private:
 		if (fresh) rows_.push_back(row);
 		return literal(k, it->second);
 	}
+	// whether x reads fixed steps alone: one value for the whole trace
+	mutable std::map<int, bool> over_fixed_;
+	bool over_fixed(int x) const {
+		const formula f = f_[x];
+		if (f.k == op::fixed) return true;
+		if (f.k != op::neg && f.k != op::conj && f.k != op::disj)
+			return false;
+		if (auto it = over_fixed_.find(x); it != over_fixed_.end())
+			return it->second;
+		const bool all = over_fixed(f.a) && (f.b < 0 || over_fixed(f.b));
+		return over_fixed_[x] = all;
+	}
+	// a part of x over fixed steps alone, as large as x has one among the
+	// operands of its connectives; -1 for none
 	int fixed_in(int x) const {
-		int found = -1;
 		std::set<int> seen;
-		each_node(x, seen, [&](int y) {
-			if (found < 0 && f_[y].k == op::fixed) found = y; });
-		return found;
+		auto in = [&](auto&& self, int y) -> int {
+			if (over_fixed(y)) return y;
+			const formula f = f_[y];
+			if (f.k == op::letter || f.k == op::now || f.k == op::before
+				|| f.a < 0 || !seen.insert(y).second) return -1;
+			std::set<int> xs;
+			if (f.k == op::conj || f.k == op::disj) operands(f.k, y, xs);
+			else {
+				xs.insert(f.a);
+				if (f.b >= 0) xs.insert(f.b);
+			}
+			for (int o : xs)
+				if (const int c = self(self, o); c >= 0) return c;
+			return -1;
+		};
+		return in(in, x);
 	}
 	int with_fixed(int x, int c, int value) {
 		return rebuilt(x, [&](int y) { return y == c ? value
@@ -1916,25 +1964,92 @@ private:
 		flags_[id] = std::move(s);
 		return id;
 	}
-	int placed(about k, int p, int start) {
-		if (refused_ || p == false_) return bottom_;
-		if (p == true_) return top_;
-		const formula f = f_[p];
+	// A formula over fixed steps alone is placed by its connectives, each
+	// comparison at its step.
+	std::map<int, int> placed_fixed_;
+	int placed_fixed(int x) {
+		// comparisons of one step, joined, can hold always or never
+		if (x == true_ || x == false_) return x == true_ ? top_ : bottom_;
+		if (auto it = placed_fixed_.find(x); it != placed_fixed_.end())
+			return it->second;
+		tick();
+		const formula f = f_[x];
+		int e;
 		if (f.k == op::fixed) {
 			int_vector<int> row(from_.size(), false_);
 			row[number_of(l_.fixed_step(f.a))] = letter(l_.fixed_instance(f.a));
-			return row_literal(about::event, row);
+			e = row_literal(about::event, row);
+		} else if (f.k == op::neg) e = negated(placed_fixed(f.a));
+		else {
+			const int a = placed_fixed(f.a), b = placed_fixed(f.b);
+			e = f.k == op::conj ? all({ a, b }) : any({ a, b });
 		}
-		if (const int c = fixed_in(p); c >= 0) {
-			if (f.k == op::disj) return any({ placed(k, f.a, start),
-				placed(k, f.b, start) });
-			// one value for the whole trace, by cases
-			const int v = placed(about::start, c, start);
-			return any({
-				all({ v, placed(k, with_fixed(p, c, true_), start) }),
-				all({ negated(v),
-					placed(k, with_fixed(p, c, false_), start) }) });
+		return placed_fixed_[x] = e;
+	}
+	// p as a connective and its operands, a negation moved to them; one
+	// operand where it is none
+	std::pair<op, std::set<int>> opened(int p) {
+		const bool no = f_[p].k == op::neg;
+		const int x = no ? f_[p].a : p;
+		const op k = f_[x].k;
+		if (k != op::conj && k != op::disj) return { k, { p } };
+		std::set<int> xs, turned;
+		operands(k, x, xs);
+		if (!no) return { k, xs };
+		for (int o : xs) turned.insert(neg(o));
+		return { k == op::conj ? op::disj : op::conj, turned };
+	}
+	std::map<std::array<int, 3>, int> placed_;
+	int placed(about k, int p, int start) {
+		if (refused_ || p == false_) return bottom_;
+		if (p == true_) return top_;
+		if (over_fixed(p)) return placed_fixed(p);
+		const std::array<int, 3> key{ static_cast<int>(k), p, start };
+		if (auto it = placed_.find(key); it != placed_.end())
+			return it->second;
+		tick();
+		const int e = fixed_in(p) < 0 ? placed_moving(k, p, start)
+			: placed_beside_fixed(k, p, start);
+		return placed_[key] = e;
+	}
+	// The parts over fixed steps have one value for the whole trace: they
+	// stand outside, by cases where they are operands of an operand.
+	int placed_beside_fixed(about k, int p, int start) {
+		const auto [o, xs] = opened(p);
+		if (o == op::conj || o == op::disj) {
+			std::vector<int> es;
+			std::set<int> rest;
+			for (int x : xs) {
+				if (over_fixed(x)) es.push_back(placed_fixed(x));
+				else if (o == op::disj && fixed_in(x) >= 0)
+					es.push_back(placed(k, x, start));
+				else rest.insert(x);
+			}
+			if (!es.empty()) {
+				if (!rest.empty())
+					es.push_back(placed(k, join(o, rest), start));
+				return o == op::conj ? all(es) : any(es);
+			}
+			for (int x : xs) {
+				const auto [q, ys] = opened(x);
+				if (q != op::disj) continue;
+				std::set<int> fixed, moving, others = xs;
+				for (int y : ys) (over_fixed(y) ? fixed : moving).insert(y);
+				if (fixed.empty()) continue;
+				others.erase(x);
+				const int v = placed_fixed(join(op::disj, fixed));
+				const int beside = join(op::conj, others);
+				return any({ all({ v, placed(k, beside, start) }),
+					all({ negated(v), placed(k, conj(beside,
+						join(op::disj, moving)), start) }) });
+			}
 		}
+		const int c = fixed_in(p), v = placed_fixed(c);
+		return any({ all({ v, placed(k, with_fixed(p, c, true_), start) }),
+			all({ negated(v),
+				placed(k, with_fixed(p, c, false_), start) }) });
+	}
+	int placed_moving(about k, int p, int start) {
 		int_vector<int> row(from_.size(), false_);
 		const int first = number_of(start);
 		const int from = k == about::recurrence ? last_ : first;
@@ -2003,7 +2118,14 @@ private:
 	}
 	// events of a disjunction as one event, the same of recurrences, and of
 	// their negations in a conjunction
+	std::map<int, int> merged_;
 	int merged(int e) {
+		if (auto it = merged_.find(e); it != merged_.end())
+			return it->second;
+		const int m = merged_new(e);
+		return merged_[e] = m;
+	}
+	int merged_new(int e) {
 		const expr x = e_[e];
 		if (x.j != junction::all && x.j != junction::any) return e;
 		std::vector<int> parts;
@@ -2058,6 +2180,7 @@ private:
 		// what is numbered by the steps of the game made before
 		first_steps_ = 0, from_.clear(), flags_.clear(), flag_ids_.clear();
 		rows_.clear(), row_ids_.clear(), instances_.clear();
+		placed_.clear(), placed_fixed_.clear(), merged_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
 		subjects_.clear();
 		decided_.clear(), renamed_.clear(), trees_.clear();

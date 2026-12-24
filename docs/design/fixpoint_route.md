@@ -200,6 +200,13 @@ program on every machine, in every session. Only a limit the user sets
 every step since 0 in the memory. A hidden output is kept equal to `o1[0]` instead,
 made only when a letter needs it.
 
+**A statement over fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
+o1[2001] = 1` says the same at every step, under `always` as beside it. A letter reads
+all its steps at the last one, so the two in one letter had a window of 1001 steps, and
+whether they shared one depended on the brackets. Now each comparison is a letter of its
+own, and those of a conjunction or disjunction with the same last step are one: their
+windows are no longer than they were. How far apart the steps are no longer matters.
+
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
 and the system chooses the end, as LTLf wants. Every clause is asked at step 0: a

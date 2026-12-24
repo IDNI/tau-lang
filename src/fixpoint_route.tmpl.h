@@ -483,17 +483,22 @@ class lowering {
 
 	int lower_new(tref n) {
 		const bool temporal = has_temporal_operator<node>(n);
+		bool over_fixed = false;
 		if (!temporal && !played_.empty())
 			n = rewriter::replace<node>(n, played_);
 		if (!temporal) {
-			// a formula over fixed positions says the same at every step
+			// A formula over fixed positions says the same at every step. It
+			// is read comparison by comparison: a letter reads all its steps
+			// at the last of them, so that one letter of `o1[10] = 0 &&
+			// o1[2010] = 1` would have a window of 2000 steps.
 			bool fixed = false, moving = tau::get(n)
 				.find_top(is<node, tau::constraint>) != nullptr;
 			for (tref v : tau::get(n).select_top(
 					is_child<node, tau::io_var>))
 				(is_io_initial<node>(v) ? fixed : moving) = true;
-			if (!moving) return f_.fixed(l_.number(n));
-			if (!fixed) return f_.letter(l_.number(n));
+			if (!fixed) return moving ? f_.letter(l_.number(n))
+				: f_.fixed(l_.number(n));
+			over_fixed = !moving;
 		}
 		const auto& t = tau::get(n)[0];
 		std::vector<int> x;
@@ -514,7 +519,8 @@ class lowering {
 		case tau::wff_trigger:
 			if (!operands()) return -1;
 			break;
-		default: return temporal ? -1 : f_.letter(l_.number(n));
+		default: return temporal ? -1 : over_fixed
+			? f_.fixed(l_.number(n)) : f_.letter(l_.number(n));
 		}
 		auto same = [&](int a, int b) {
 			return f_.disj(f_.conj(a, b), f_.conj(f_.neg(a), f_.neg(b)));

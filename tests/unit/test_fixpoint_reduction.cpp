@@ -272,9 +272,8 @@ int lowered(reduction& r, letters& l, const fm& f) {
 	if (!is_temporal(f)) {
 		const bool fixed = any_in(f, [](const fm& x) {
 			return x.op == "fixed"; });
-		const bool moves = any_in(f, [](const fm& x) {
-			return x.op == "read" || x.op == "time"; });
-		if (!fixed || f.of.empty() || !moves)
+		// a statement over fixed steps is read comparison by comparison
+		if (!fixed || f.of.empty())
 			return fixed ? r.fixed(as_letter(l, f)) : r.letter(as_letter(l, f));
 	}
 	const int a = lowered(r, l, f.of[0]);
@@ -1772,6 +1771,13 @@ TEST_SUITE("finite traces") {
 		CHECK(!wins("(G (| t>1000000000 i[1]))"));
 		CHECK(wins("(& (G (| t>1000000000 p)) (F t>1000000000))"));
 		CHECK(!wins("(& (G (| t>1000000000 i)) (F t>1000000000))"));
+		// two far steps in one statement, in any brackets
+		CHECK(wins("(G (& p (& p[1000] p[1000000])))"));
+		CHECK(wins("(G (& (& p p[1000]) p[1000000]))"));
+		CHECK(wins("(G (| t<1 (& p (& p[1000] p[1000000]))))"));
+		// the end of the trace is no way out: it would come before both
+		CHECK(!wins("(G (& p (& p[1000000] (! p[1000]))))"));
+		CHECK(!wins("(G (& p (& i[1000] p[1000000])))"));
 	}
 	// a plain read of an earlier step x@k is `t>=k & x@k`, a starred one
 	// `t<k | x@k`; on a trace of one step they are false and true
