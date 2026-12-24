@@ -724,7 +724,7 @@
 > solve x:sbf = $a && $a = 0
 ~ x := { 0 }:sbf
 
-[Functions as variables]
+[Quantifiers over Boolean functions]
 
 > sat ex f all x f(x):sbf = x'
 = T

@@ -25,7 +25,7 @@
     3. [Program-level combination of specifications](#program-level-combination-of-specifications)
     4. [Satisfiability and execution](#satisfiability-and-execution)
     5. [Boolean functions](#boolean-functions)
-    6. [Functions as variables](#functions-as-variables)
+    6. [Quantifiers over Boolean functions](#quantifiers-over-boolean-functions)
     7. [Operators between Boolean algebras](#operators-between-boolean-algebras)
     8. [Bitvectors](#bitvectors)
     9. [Functions and predicates](#functions-and-predicates)
@@ -3444,7 +3444,7 @@ For example, the following is a valid Boolean function of general type:
 
 where `x`, `y` and `z` are variables.
 
-## **Functions as variables**
+## **Quantifiers over Boolean functions**
 
 `ex` and `all` also range over Boolean functions. A variable stands for a
 function when it is applied to arguments:
@@ -5790,7 +5790,7 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 
 Variables bound by `ex` and `all`, and the unknowns of `solve`, can also be Boolean functions over one of the
 Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
-section [Functions as variables](#functions-as-variables). Variables bound by `ex` and `all` can be operators from one
+section [Quantifiers over Boolean functions](#quantifiers-over-boolean-functions). Variables bound by `ex` and `all` can be operators from one
 Boolean algebra to another as well, `hemi<bv[4],sbf>`; see section
 [Operators between Boolean algebras](#operators-between-boolean-algebras).
 
@@ -9447,7 +9447,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
   Boolean equations.
 * **General Boolean functions**: streams, constants and definitions with Boolean
   functions over an arbitrary base Boolean algebra as values. Today only variables bound
-  by `ex` and `all` and the unknowns of `solve` range over them (see [Functions as variables](#functions-as-variables)),
+  by `ex` and `all` and the unknowns of `solve` range over them (see [Quantifiers over Boolean functions](#quantifiers-over-boolean-functions)),
   and the values of streams are simple Boolean functions (`sbf`, functions over {0,1}).
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.

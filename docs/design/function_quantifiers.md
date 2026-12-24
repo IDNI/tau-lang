@@ -1,7 +1,7 @@
 # Quantifiers over Boolean functions
 
 Code: [`src/second_order/`](../../src/second_order). What the user writes is in
-the README, [Functions as variables](../../README.md#functions-as-variables).
+the README, [Quantifiers over Boolean functions](../../README.md#quantifiers-over-boolean-functions).
 
 ## What it does
 
