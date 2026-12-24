@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <functional>
 #include <random>
+#include <string>
 #include <utility>
+#include <vector>
 
 using namespace idni::tau_lang;
 
@@ -1016,6 +1018,102 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 		{
 			CAPTURE(spec);
 			CHECK(!asked(spec).has_value());
+		}
+	}
+
+	// Beside a rule that looks back, `[t = 0] -> ..` is a statement over step 0,
+	// as one with `o1[0]` beside the `always` is. In the writings below the work
+	// for a game does not double with each such rule: the first attempt makes it,
+	// inside the `always` and beside it.
+	TEST_CASE_FIXTURE(own_session, "rules about the first steps") {
+		namespace fr = fixpoint_route_detail;
+		// whether the first attempt, with @p work, makes the game of @p spec
+		auto at_once = [](const std::string& spec, size_t work) {
+			const size_t saved = std::exchange(ltl_route_verdict_work, work);
+			bool more = false;
+			auto g = fr::game_of<node_t>(prepared(spec.c_str()), 0, 0, false,
+				[&](const fr::game<node_t>&, size_t) {
+					more = true;
+					return std::optional<bool>();
+				}, false, false,
+				[&](const auto&) { return more = true; });
+			ltl_route_verdict_work = saved;
+			REQUIRE(g.has_value());
+			return !more && g.value().has_value();
+		};
+		// @p n of the rule, `#` its number, and one output that reads them all
+		auto rules = [](const std::string& rule, int n) {
+			std::string all, one;
+			for (int k = 1; k <= n; ++k) {
+				for (char c : rule)
+					all += c == '#' ? std::to_string(k) : std::string(1, c);
+				all += " && ";
+				one += (k == 1 ? "o" : " | o") + std::to_string(k)
+					+ "[t]:bv[1]";
+			}
+			return all + "(always o99[t]:bv[1] = (" + one + "))";
+		};
+		const std::string counts = "((o#[t]:bv[1] = 1"
+			" <-> (i#[t]:bv[1] = 1 && o5#[t-1]:bv[2] = {2}:bv[2]))"
+			" && ((i#[t]:bv[1] = 1 && o#[t]:bv[1] = 0)"
+			" -> o5#[t]:bv[2] = o5#[t-1]:bv[2] + {1}:bv[2])"
+			" && ((i#[t]:bv[1] = 0 || o#[t]:bv[1] = 1)"
+			" -> o5#[t]:bv[2] = o5#[t-1]:bv[2]))";
+		struct family { std::string rule; std::vector<int> sizes; };
+		for (const family& each : std::vector<family>{
+			// a remembered bit, its first step inside the always and beside it
+			{ "(always (([t = 0] -> (o#[t]:bv[1] = 1"
+				" <-> i#[t]:bv[1] = 0)) && ([t > 0] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 1)))))", { 5, 9 } },
+			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0)"
+				" && (always ([t > 0] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 1))))", { 5, 9 } },
+			// a counter, the same two ways
+			{ "(always (([t = 0] -> (o#[t]:bv[1] = 0"
+				" && (i#[t]:bv[1] = 1 -> o5#[t]:bv[2] = {1}:bv[2])"
+				" && (i#[t]:bv[1] = 0 -> o5#[t]:bv[2] = 0)))"
+				" && ([t > 0] -> " + counts + ")))", { 5 } },
+			{ "(o#[0]:bv[1] = 0"
+				" && (i#[0]:bv[1] = 1 -> o5#[0]:bv[2] = {1}:bv[2])"
+				" && (i#[0]:bv[1] = 0 -> o5#[0]:bv[2] = 0))"
+				" && (always ([t > 0] -> " + counts + "))", { 5 } },
+			// nothing remembered
+			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0)"
+				" && (always ([t > 0] -> (o#[t]:bv[1] = 1"
+				" <-> i#[t]:bv[1] = 1)))", { 5, 13 } },
+			// steps exactly as far apart as the rule looks back
+			{ "(always (([t = 1] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 0)))"
+				" && ([t > 1] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 || o#[t-1]:bv[1] = 1)))))", { 5 } },
+			// and one step further
+			{ "(o#[2]:bv[1] = 1 <-> (i#[2]:bv[1] = 0 && o#[0]:bv[1] = 0))"
+				" && (always ([t > 2] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 || o#[t-1]:bv[1] = 1))))", { 5, 8 } },
+			// the first step beside a rule that looks back two
+			{ "(always (([t = 0] -> (o#[t]:bv[1] = 1"
+				" <-> i#[t]:bv[1] = 0)) && ([t = 1] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 1)))"
+				" && ([t > 1] -> (o#[t]:bv[1] = 1"
+				" <-> (i#[t]:bv[1] = 0 && o#[t-2]:bv[1] = 1)))))", { 5 } } })
+		{
+			CAPTURE(each.rule);
+			for (int n : each.sizes) {
+				CAPTURE(n);
+				CHECK(at_once(rules(each.rule, n), 1000));
+			}
+		}
+		// far steps are read comparison by comparison, so that there is no
+		// window from one to the other
+		for (const char* spec : {
+			"always (o1[0]:sbf = 0 && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf')"
+				" && o1[100000]:sbf = 0 && o1[200001]:sbf = 1)",
+			"(always (o1[0]:sbf = 0 && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf')))"
+				" && o1[100000]:sbf = 0 && o1[200001]:sbf = 1" })
+		{
+			CAPTURE(spec);
+			CHECK(at_once(spec, 1000));
+			CHECK(verdict(spec) == fixpoint_verdict::realizable);
 		}
 	}
 

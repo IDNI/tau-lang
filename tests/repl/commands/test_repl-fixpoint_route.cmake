@@ -684,7 +684,7 @@ add_repl_test(fixpoint_route-steps_that_all_meet
 	"sat (G ([t > 6] -> (o1[t]:bv[1] = o1[t-7]:bv[1] && o1[t]:bv[1] != o1[t-5]:bv[1])))"
 	": F" REQUIRES bv)
 
-# A statement over fixed steps is read comparison by comparison, wherever it
+# A statement over far fixed steps is read comparison by comparison, wherever it
 # stands: two of them in one letter were read at the later step, through a
 # window as long as the steps between them.
 function(add_fixed_steps_tests first second)

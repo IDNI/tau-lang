@@ -478,6 +478,13 @@ class lowering {
 	letters<node>& l_;
 	fixpoint_reduction<letters<node>>& f_;
 	const subtree_map<node, tref>& played_;
+	const int_t lookback_; // the deepest of the formulas
+	// fixed steps so near to each other are read by one letter, even where
+	// nothing looks back so far. The number is measured, no law, and further
+	// ones were not tried: for eight rules, each about two steps that lie
+	// eight apart, one letter for each rule took 1280 units of work, and
+	// comparison by comparison 149000
+	static constexpr int_t near_steps = 8;
 	subtree_map<node, int> done_;
 	const bool hooks_ = tau::use_hooks;
 
@@ -487,17 +494,29 @@ class lowering {
 		if (!temporal && !played_.empty())
 			n = rewriter::replace<node>(n, played_);
 		if (!temporal) {
-			// A formula over fixed positions says the same at every step. It
-			// is read comparison by comparison: a letter reads all its steps
-			// at the last of them, so that one letter of `o1[10] = 0 &&
-			// o1[2010] = 1` would have a window of 2000 steps.
-			bool fixed = false, moving = tau::get(n)
+			// A formula over fixed positions says the same at every step. A
+			// letter reads all its steps at the last of them, so that one
+			// letter of `o1[10] = 0 && o1[2010] = 1` would have a window of
+			// 2000 steps: it is read comparison by comparison. Where its
+			// steps lie near to each other, or no further apart than the
+			// formulas look back anyway, it is one letter: the reduction goes
+			// through the cases of its letters, twice as many for each
+			// `[t = 0] -> (o1[t] = 1 <-> i1[t] = 0)`, which is one about
+			// step 0 where a rule looks back, and a window of a few steps
+			// costs less in nearly all that was measured.
+			bool moving = tau::get(n)
 				.find_top(is<node, tau::constraint>) != nullptr;
+			int_t first = std::numeric_limits<int_t>::max(), last = -1;
 			for (tref v : tau::get(n).select_top(
 					is_child<node, tau::io_var>))
-				(is_io_initial<node>(v) ? fixed : moving) = true;
-			if (!fixed) return moving ? f_.letter(l_.number(n))
-				: f_.fixed(l_.number(n));
+				if (is_io_initial<node>(v)) {
+					const int_t at = get_io_time_point<node>(v);
+					first = std::min(first, at), last = std::max(last, at);
+				} else moving = true;
+			if (last < 0 || (!moving
+				&& last - first <= std::max(lookback_, near_steps)))
+				return moving ? f_.letter(l_.number(n))
+					: f_.fixed(l_.number(n));
 			over_fixed = !moving;
 		}
 		const auto& t = tau::get(n)[0];
@@ -554,10 +573,11 @@ class lowering {
 	}
 public:
 	using clause_expr = fixpoint_reduction<letters<node>>::clause_expr;
-	/// The comparisons of @p played stand for what they are given there.
+	/// The comparisons of @p played stand for what they are given there; the
+	/// formulas read back @p lookback steps at most.
 	lowering(letters<node>& l, fixpoint_reduction<letters<node>>& f,
-		const subtree_map<node, tref>& played)
-		: l_(l), f_(f), played_(played) {}
+		const subtree_map<node, tref>& played, int_t lookback)
+		: l_(l), f_(f), played_(played), lookback_(lookback) {}
 
 	int operator()(tref n) {
 		if (auto it = done_.find(n); it != done_.end()) return it->second;
@@ -1278,7 +1298,8 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		reduction f(l, 64, program ? reduction::program_work
 			: ltl_route_verdict_work ? ltl_route_verdict_work
 			: reduction::verdict_work);
-		lowering<node> lower(l, f, played);
+		const int_t lookback = get_deepest_lookback<node>(fm);
+		lowering<node> lower(l, f, played, lookback);
 		auto clauses_of = [&](lowering<node>& lower) {
 			written_formulas<node> formulas(start_time, type);
 			typename lowering<node>::reading read(formulas, finite);
@@ -1308,7 +1329,8 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 				worst_l.emplace(start_time);
 				worst_f.emplace(*worst_l, 64, reduction::program_work);
 				const auto inputs = values_played<node>(fm, false, finite, r);
-				lowering<node> lower_worst(*worst_l, *worst_f, inputs);
+				lowering<node> lower_worst(*worst_l, *worst_f, inputs,
+					lookback);
 				if (!inputs.empty()) worst = clauses_of(lower_worst);
 				for (const auto& [c, _] : inputs)
 					at_worst.insert(get_var_name<node>(tau::get(c)
@@ -1934,7 +1956,10 @@ public:
 		reduction f(l_);
 		// every comparison is read as it stands
 		const subtree_map<node, tref> none{};
-		lowering<node> lower(l_, f, none);
+		int_t lookback = 0;
+		for (tref fm : fms) lookback = std::max(lookback,
+			get_deepest_lookback<node>(fm));
+		lowering<node> lower(l_, f, none, lookback);
 		clause_expr all{ clause_expr::kind::all };
 		for (tref fm : fms) {
 			TAU_TRY(auto c, clauses(fm, lower, why));

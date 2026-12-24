@@ -264,12 +264,17 @@ rounds was left undecided.
 every step since 0 in the memory. A hidden output is kept equal to `o1[0]` instead,
 made only when a letter needs it.
 
-**A statement over fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
+**A statement over far fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
 o1[2001] = 1` says the same at every step, under `always` as beside it. A letter reads
 all its steps at the last one, so the two in one letter had a window of 1001 steps, and
 whether they shared one depended on the brackets. Now each comparison is a letter of its
 own, and those of a conjunction or disjunction with the same last step are one: their
 windows are no longer than they were. How far apart the steps are no longer matters.
+A statement whose steps lie at most eight apart, or no further than the formula looks
+back anyway, stays one letter. Beside a rule that looks back,
+`[t = 0] -> (o1[t] = 1 <-> i1[t] = 0)` is one about step 0: comparison by comparison,
+each rule of that kind would give the reduction twice as many cases to go through. A
+window of a few steps costs less in nearly all that was measured; the eight is no law.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
