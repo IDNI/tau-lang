@@ -371,23 +371,23 @@ algebra longer than the game takes (`can_take_long`), so it is not asked, and th
 written out.
 
 **Where no `always` carries a value on there is no game** (`closed_question`). Without an
-input, and when each `always` reads one step, the steps fall into
-parts: every step owes the rules, a `sometimes` holds somewhere exactly when the steps it
-reads can have values that meet it and the rules, and the statements over fixed steps are
-one part. Each part is a question without time, and the numbers quantified over time stay
-in front: `ex n always (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
-The game of it had sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of
-`sometimes (o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits.
-Nothing is written out over the values of a type, and one `always` or several, in any
-order, give the same question. Where a rule says less at an early step, a `sometimes` may
-hold there and at no late step: a yes to the question is an answer then, a no is not, and
-the game decides. The parts are asked one by one: F where one part is F, also beside one
-the algebra leaves undecided, and T only where all are T. Where a part has a product of two
+input, and when each `always` reads one step, the steps fall into parts: every step owes
+the rules, a `sometimes` holds somewhere exactly when the steps it reads can have values
+that meet it and the rules, and the statements over fixed steps are one part. Each part is
+a question without time, and the numbers quantified over time stay in front: `ex n always
+(o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`. The game of it had
+sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of `sometimes
+(o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits. Nothing is
+written out over the values of a type, and one `always` or several, in any order, give the
+same question. Where a rule says less at an early step, a `sometimes` may hold there and
+at no late step: a yes to the question is an answer then, a no is not, and the game
+decides. The parts are asked one by one: F where one part is F, also beside one the
+algebra leaves undecided, and T only where all are T. Where a part has a product of two
 terms that vary, either way can be the long one: the algebra finds the values of `o1[t] *
 o1[t+1] * ... = { 77 }` at once and can search for hours for the factors of a prime. So a
-child process is asked the question while the game is played, and the first one through ends the other
-(`run_bounded`, `question_answered`). Both have one answer, so no clock chooses between
-them.
+child process is asked the question while the game is played, and the first one through
+ends the other (`run_bounded`, `question_answered`). Both have one answer, so no clock
+chooses between them.
 
 **A finite trace is ended where that wins.** Over finite traces the system ends the trace
 when it likes, and most formulas are won in the first steps. The game of a formula that

@@ -118,11 +118,10 @@ operations of the kind, the values satisfy*:
 | `hom` | sign patterns a | `t^a = 0  ->  y^a = 0`, where `t^a` is the meet of the t_i or t_i' |
 | `xhemi` | sets I | `S_I t_i = 0  ->  S_I y_i = 0`, S the ring sum |
 
-This is necessary, and it is enough in *every* pair of Boolean algebras, finite, atomless
-or other, which is why one piece of code serves all of them.
+This is necessary, and it is enough in *every* pair of Boolean algebras, finite, atomless or
+other, which is why one piece of code serves all of them.
 
-The condition has up to n 2^(n-1), 2^n and 2^n clauses. Those that others imply are left
-out, and
+The condition has up to n 2^(n-1), 2^n and 2^n clauses. Those that others imply are left out, and
 arguments that are 0, 1, equal, disjoint or below one another are used. Past
 `operator_options::written` clauses the index set I is a quantified variable instead: for
 each i a selector `s_i`, which is 0 or 1. The size then grows with n and not with 2^n. This
@@ -132,28 +131,27 @@ switch chooses a form and never refuses.
 
 For a closed sentence `ex h.. ex x.. phi` over atomless algebras the condition need not be
 written. A *type* says for each variable and each value h(t) of one algebra whether a point
-lies in it. Tau asks phi about sets of types and not about elements. It starts from all
-types and removes those that an equation or an operator rules out, until nothing changes.
-What is left decides the sentence. With a for the bits of the arguments t1 .. tn in a type
-of the domain, an operator allows these bits v of the values:
+lies in it. Tau asks phi about sets of types and not about elements. It starts from all types
+and removes those that an equation or an operator rules out, until nothing changes. What is
+left decides the sentence. With a for the bits of the arguments t1 .. tn in a type of the
+domain, an operator allows these bits v of the values:
 
 - a `hemi` the union of the a below v,
 - a `hom` one of the a,
 - an `xhemi` a sum modulo 2 of some a.
 
-The sets are decision diagrams, so the number of
-applications does not enter as 2^n. For `hemi` this is the usual decision of the description logic
-ALC with a set of axioms, whose problem is complete for exponential time: no method is
-fast on everything.
+The sets are decision diagrams, so the number of applications does not enter as 2^n. For `hemi`
+this is the usual decision of the description logic ALC with a set of axioms, whose problem is
+complete for exponential time: no method is fast on everything.
 
 A finite algebra has a fixed number of points, so the method is not used when one takes part.
 `ex h:hemi<sbf,bv[1]> ex a (h(a) != 0 && h(a)' != 0)` is false, and the sets would say true.
 
 ## Why it is done this way
 
-**What is refused cannot be decided.** With two operators of one kind from an atomless algebra to
-itself, a block in which a variable of `all` reaches an argument is undecidable. This holds for each
-kind.
+**What is refused cannot be decided.** With two operators of one kind from an atomless algebra
+to itself, a block in which a variable of `all` reaches an argument is undecidable. This holds
+for each kind.
 
 **The refusal looks at the shape of a block, never at its size or its surroundings.** What
 Tau accepts has to be closed under negation, `&&` and `||`, or values of type `tau` would

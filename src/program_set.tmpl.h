@@ -1660,8 +1660,8 @@ result<program_set_compiled<node>> compile_program_set(
 	// The universe of programs is fixed: a program may read every input
 	// stream, also one that no literal reads and no session declares. For k
 	// complements in one intersection ceil(log2 k) fresh inputs of the
-	// carrier, each taking 0 and 1, are added: without them `{o1[0] =
-	// 1}:tau' & {o1[0] != 1}:tau'` would be
+	// carrier, each taking 0 and 1, are added: without them
+	// `{o1[0] = 1}:tau' & {o1[0] != 1}:tau'` would be
 	// empty, yet nonempty beside a literal that reads an input (a program
 	// that copies an input to o1 realizes neither literal). An answer does
 	// not depend on the inputs the expression happens to name.

@@ -33,9 +33,9 @@ with strings kept from step to step.
 **Most operations that build or measure strings lose that.** With concatenation, with a
 function that fills a template and gives a string back, or with "is longer than" or "begins
 with" between two strings, whether a program exists is undecidable already for one step of
-lookback. A test
-against a fixed text, "begins with `a`", would lose nothing, since it only cuts the strings
-into finitely many parts. It is a test like those of the next paragraph and goes the same way.
+lookback. A test against a fixed text, "begins with `a`", would lose nothing, since it only
+cuts the strings into finitely many parts. It is a test like those of the next paragraph and
+goes the same way.
 
 **So what looks inside a string stays outside and hands in the answer.** Whether a reply is
 a number, which language a text is in, whether a signature fits: an ordinary function

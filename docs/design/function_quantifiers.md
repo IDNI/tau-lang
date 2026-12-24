@@ -91,8 +91,7 @@ single coefficient.
   (x != 1 || y != 1))` is true, and with `f(x)` for `y` and `ex f` in front it is
   false: the choices of `y` for the four `x` do not form a Boolean function. With
   equations and inequations mixed, the rule `inequations` states what is exact.
-- Naming a value *inside* a prefix is exact for a formula with one atom. With
-  more
+- Naming a value *inside* a prefix is exact for a formula with one atom. With more
   atoms only values named in front of the whole prefix are right.
 - Building a function out of values is wrong for `sbf[k]`, whose coefficients are 0
   or 1 only. Those functions go to their coefficients right after the first two

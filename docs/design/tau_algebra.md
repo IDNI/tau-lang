@@ -69,9 +69,9 @@ needs an input to tell them apart. When several complements meet, the compilatio
 adds as many hidden inputs as it takes to give each its own sequence.
 
 **The hidden streams can be left out of a verdict.** With `program-set-route runs`
-no stream is added. The *core* of `A` holds the runs some program of `A` makes. `A &
-C1' & ... & Cn'` holds a program exactly when `A` is realizable and, for each `j`
-alone, some run of the core breaks `Cj`. This rests on the fixed universe above.
+no stream is added. The *core* of `A` holds the runs some program of `A` makes.
+`A & C1' & ... & Cn'` holds a program exactly when `A` is realizable and, for each
+`j` alone, some run of the core breaks `Cj`. This rests on the fixed universe above.
 
 This is one game (`src/run_product.h`). The [direct route](fixpoint_route.md) gives
 a deterministic automaton of `A` and of each `Cj`; that of the runs that break `Cj` is
@@ -228,8 +228,7 @@ literals (`nnf_program_set`), a union is tried part by part, an intersection gro
 by group of outputs when the operands allow it, and `compile_program_set` gives the
 specification for the rest. An expression that reads no input, with at most one
 complement in each intersection, is a plain combination of formulas. With two
-complements it is not: see the fixed universe
-above (`decision_awaits_inputs`).
+complements it is not: see the fixed universe above (`decision_awaits_inputs`).
 
 An intersection whose operands share no output is nonempty when each of them is, so
 each is asked alone, and the zero test remembers the verdicts. A run of
@@ -238,16 +237,14 @@ of about `n` sets, a new question each time, with one new part. For the parts to
 same question at every step, a part is asked with the inputs of the fixed universe that
 it needs itself, not with those of the whole, whose number grows with the complements.
 
-With several complements, `X & Y1' & Y2'` is nonempty exactly when `X & Y1'` and
-`X & Y2'` are, so each complement is asked alone. This rests on the fixed universe
-again. The union of two sets is therefore 1 only when
-one of them is. It fails for what a program holds before it reads an input, a value
-before step 0 or a free constant, and such an intersection is decided whole:
-`{o1[-1] = 0}:tau' & {o1[-1] != 0}:tau'` is empty. A read back asks for such a value at
-its first steps, so it counts too, unless only one of the complements reads it. `solve
-x < y && y < z
-&& ..` is the reason: the values it tries hold more and more complements, each of which
-doubled a game.
+With several complements, `X & Y1' & Y2'` is nonempty exactly when `X & Y1'` and `X &
+Y2'` are, so each complement is asked alone. This rests on the fixed universe again. The
+union of two sets is therefore 1 only when one of them is. It fails for what a program
+holds before it reads an input, a value before step 0 or a free constant, and such an
+intersection is decided whole: `{o1[-1] = 0}:tau' & {o1[-1] != 0}:tau'` is empty. A read
+back asks for such a value at its first steps, so it counts too, unless only one of the
+complements reads it. `solve x < y && y < z && ..` is the reason: the values it tries
+hold more and more complements, each of which doubled a game.
 
 A literal may call definitions of the session, and is kept with the calls. A call shows
 no temporal operator, no lookback and no stream, and the operations read all three off
@@ -287,8 +284,8 @@ decides nothing except in that last case.
 - Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
   saves time and decides nothing the game would decide otherwise.
   Constants cannot hold and fail together where the meet of those that hold lies below
-  one that fails. What else makes a set of programs empty, as `{always a} & {always
-  !a}`, the game finds.
+  one that fails. What else makes a set of programs empty, as `{always a} & {always !a}`,
+  the game finds.
   Constants are read as Boolean functions of their statements for it, so it does not
   matter how the statements are put together, or in how many constants the side that
   holds is written: `{a || b} & {c || d}` lies below

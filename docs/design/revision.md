@@ -256,11 +256,11 @@ both where there are any, and else
 
     the answers of G that differ from some answer of U in as few outputs as possible
 
-where few is meant by inclusion (`keep_older_`). What comes out always lies in `R`. Where `R` leaves
-a choice, the older updates
-decide: an output stays as it was where it can. With `o2 = i1` and `o3 = o2` running and
-`i1 = 0`, the update `o2 = 1` leaves `o2 = 1, o3 = 0`, and `o3 = o2` after it plays `1, 1`. By the fewest
-changes alone `0, 0` would do as well, and the update `o2 = 1` would be lost.
+where few is meant by inclusion (`keep_older_`). What comes out always lies in `R`. Where `R`
+leaves a choice, the older updates decide: an output stays as it was where it can. With `o2 = i1`
+and `o3 = o2` running and `i1 = 0`, the update `o2 = 1` leaves `o2 = 1, o3 = 0`, and `o3 = o2`
+after it plays `1, 1`. By the fewest changes alone `0, 0` would do as well, and the update `o2 = 1`
+would be lost.
 
 The age counts where a later update ties outputs that were apart: after `o1 = 1`, `o2 = 1` and
 `o2 = 0`, one for each output, `o1 = o2` plays `0, 0`, since `o2 = 0` is newer than `o1 = 1`. The clauses of

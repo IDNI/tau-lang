@@ -1442,9 +1442,9 @@ bool of_outputs_alone(tref fm) {
 // - `ex x` over such a conjunction, with an `always` in it: a number in front.
 // Anything else gives nullptr here, and a game.
 //
-// The system wins such a formula exactly when its parts, asked one by one,
-// hold; where a rule says less at an early step than late, only a yes is an
-// answer. The trees have to say the same: one read is one tree
+// The system wins such a formula exactly when its parts, asked one by one, hold;
+// where a rule says less at an early step than late, only a yes is an answer.
+// The trees have to say the same: one read is one tree
 // (shift_io_vars and at_fixed spell them all), and each number in front is a
 // variable of its own (in_front_), or a binder around a `sometimes` could bind
 // it in the rules asked there.
@@ -1453,8 +1453,8 @@ bool of_outputs_alone(tref fm) {
 // - each step owes what the `always` bodies say, its rules: `ex v rules(v)`;
 // - a `sometimes` holds somewhere exactly when the steps it reads can have
 //   values that meet it and the rules: `ex w (A(w) && rules(w))`. One that
-//   stands in a
-//   disjunction or under a quantifier is replaced where it stands. Where a rule
+//   stands in a disjunction or under a quantifier is replaced where it stands.
+//   Where a rule
 //   says less at an early step, as `[t > 3] -> ..` does, an early window may do
 //   when no late one does: a yes is an answer then, a no is not;
 // - the statements over fixed steps are one part, with the rules there.

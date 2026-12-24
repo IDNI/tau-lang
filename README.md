@@ -2943,57 +2943,53 @@ sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
 # result: T, the run where i1 is 1
 ```
 
-What has
-no such game (a finite trace, a comparison of a fixed step with a moving one,
-more intersections than `program-set-max-disjuncts`) is answered by the compiled
-specification. With `streams`, the default, Tau searches the runs too where only
-`ltlsynt` could decide that specification: where a value reads an earlier step
-beside an input. With `both`, each way answers whether an expression is
-empty, and a difference is an internal error; the values of a constant for which
-it is empty are then found as with `streams`. A run, `explain` and `tau gen` always use the compiled
-specification, since they need the program itself.
+What has no such game (a finite trace, a comparison of a fixed step with a
+moving one, more intersections than `program-set-max-disjuncts`) is answered by
+the compiled specification. With `streams`, the default, Tau searches the runs
+too where only `ltlsynt` could decide that specification: where a value reads an
+earlier step beside an input. With `both`, each way answers whether an
+expression is empty, and a difference is an internal error; the values of a
+constant for which it is empty are then found as with `streams`. A run,
+`explain` and `tau gen` always use the compiled specification, since they need
+the program itself.
 
-A union in an expression with no `^` is decided part by part.
-The expression is brought to a union of intersections, with its
-complements at the literals, each read over the inputs of the whole
-expression. The set is nonempty when one of the intersections is, and empty
-when each of them is. So `(A ||| B) &&& C` is decided as `A &&& C`, then
-`B &&& C`, each a game with no selector. When one of them gives no verdict
-and none has a program, or the union has more than
+A union in an expression with no `^` is decided part by part. The expression is
+brought to a union of intersections, with its complements at the literals, each
+read over the inputs of the whole expression. The set is nonempty when one of
+the intersections is, and empty when each of them is. So `(A ||| B) &&& C` is
+decided as `A &&& C`, then `B &&& C`, each a game with no selector. When one of
+them gives no verdict and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), the whole compiled
 specification decides. An uninterpreted constant has one value for the whole
-set, which the system chooses: a value that gives the union a program gives
-one of the intersections one. An expression none of whose operands reads an input, with no two
-complements in one intersection, is then decided as the plain
-combination of the specifications: there `-` is
-the negation and `|||` the disjunction. The inputs a session declares and no operand reads change no
+set, which the system chooses: a value that gives the union a program gives one
+of the intersections one. An expression none of whose operands reads an input,
+with no two complements in one intersection, is then decided as the plain
+combination of the specifications: there `-` is the negation and `|||` the
+disjunction. The inputs a session declares and no operand reads change no
 answer, and cost nothing.
 
-An intersection, alone or one of those parts, whose operands fall into
-parts that share no output stream is decided part by part: it is nonempty
-when each part is. So
-`-(always o1[t] = 0) &&& -(always o2[t] = 0)` asks two small questions.
-Operands that share an uninterpreted constant, or a stream read before
-step 0, stay together: its one value is the same for all of them.
+An intersection, alone or one of those parts, whose operands fall into parts
+that share no output stream is decided part by part: it is nonempty when each
+part is. So `-(always o1[t] = 0) &&& -(always o2[t] = 0)` asks two small
+questions. Operands that share an uninterpreted constant, or a stream read
+before step 0, stay together: its one value is the same for all of them.
 
-An intersection that stays together is decided per group of
-output streams when its operands allow it: at most one is complemented,
-none reads an uninterpreted constant, each is a conjunction of `always`
-statements with no temporal operator in their bodies, and every stream of
-them is read at step `t` (no lookback, no fixed step, no time constraint).
-Every statement then starts at step 0, and `always (A && B)` is
-`always A && always B`. The conjuncts are grouped by the output streams
-they share; an input joins no group, and the conjuncts that write no output
-make one group. The set of an operand is the product of the sets of its groups.
-Hence
-`X &&& -Y` is nonempty when, on one group, the statements of `X` have a
-program outside those of `Y`, and on every other group the statements of
-`X` have a program: about two decisions per group, each over the inputs of
-the whole expression, and none on a group where the statements of `Y` are
-among those of `X`. Two spellings of one value made of many independent
-parts are compared so, with no decision over all their outputs at once.
-Over finite traces the system ends the trace once for all the groups, and
-the intersection is decided whole.
+An intersection that stays together is decided per group of output streams when
+its operands allow it: at most one is complemented, none reads an uninterpreted
+constant, each is a conjunction of `always` statements with no temporal operator
+in their bodies, and every stream of them is read at step `t` (no lookback, no
+fixed step, no time constraint). Every statement then starts at step 0, and
+`always (A && B)` is `always A && always B`. The conjuncts are grouped by the
+output streams they share; an input joins no group, and the conjuncts that write
+no output make one group. The set of an operand is the product of the sets of
+its groups. Hence `X &&& -Y` is nonempty when, on one group, the statements of
+`X` have a program outside those of `Y`, and on every other group the statements
+of `X` have a program: about two decisions per group, each over the inputs of
+the whole expression, and none on a group where the statements of `Y` are among
+those of `X`. Two spellings of one value made of many independent parts are
+compared so, with no decision over all their outputs at once. Over finite traces
+the system ends the trace once for all the groups, and the intersection is
+decided whole.
 
 `sometimes χ` has one reading: the programs that reach `χ` whatever the
 inputs do, which is `F χ` under the game. The programs with *some* input
@@ -3002,21 +2998,20 @@ sequence that reaches `χ` are `{ always !χ }:tau'`, written
 `realizable -(always ([t > 0] || i1[t]:sbf != 1))` is `T`.
 
 Two negations are available, and they mean different things. `!` negates a
-formula on each trace (`always !(o1[t] = 1)`, `{ !S }:tau`). `'` on a value
-of type tau, and `-` before a specification, are the complement of a set of
-programs. Every complement of
-a set over inputs adds one atom per input stream to the formula `ltlsynt`
-decides, and a union adds one, so the game grows with each of them: a union
-of eight complements of a copier already takes `ltlsynt` more than a
-minute. Whether a value is `0` or `1` needs no such formula when no two of its
-`{ }` constants share an output stream or an uninterpreted constant: it then
-follows from the constants one by one, however many complements there are. A
-verdict on an intersection with several complements, `X &&& -Y &&& -Z`, needs no
-such game either: it is nonempty exactly when `X &&& -Y` and `X &&& -Z`
+formula on each trace (`always !(o1[t] = 1)`, `{ !S }:tau`). `'` on a value of
+type tau, and `-` before a specification, are the complement of a set of
+programs. Every complement of a set over inputs adds one atom per input stream
+to the formula `ltlsynt` decides, and a union adds one, so the game grows with
+each of them: a union of eight complements of a copier already takes `ltlsynt`
+more than a minute. Whether a value is `0` or `1` needs no such formula when no
+two of its `{ }` constants share an output stream or an uninterpreted constant:
+it then follows from the constants one by one, however many complements there
+are. A verdict on an intersection with several complements, `X &&& -Y &&& -Z`,
+needs no such game either: it is nonempty exactly when `X &&& -Y` and `X &&& -Z`
 are, and each is asked alone. A value before step 0 and an uninterpreted
 constant are chosen before any input is read, so an intersection that reads one
-is decided whole, as is one whose program `explain` shows. No option changes
-the meaning of the operations. The former option `ba-complement` is an unknown
+is decided whole, as is one whose program `explain` shows. No option changes the
+meaning of the operations. The former option `ba-complement` is an unknown
 option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
@@ -3817,8 +3812,8 @@ These are refused with a message:
 with a condition on all arguments, as in `ex h:hemi<sbf,sbf> all x h(h(x)) = x'`: a
 variable in its argument is bound by `all` within the scope of `ex h`, or by `ex`
 within that of `all h`. Such formulas are undecidable in general. Accepted are those
-where some operators only
-have to be small, or only to be large, as in `all x h(x) <= a`, and two
+where some operators only have to be small, or only to be large, as in
+`all x h(x) <= a`, and two
 conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and
 `all x g(x) <= h(x)`,
 * a constant `<:r>` from an infinite algebra that is applied to a bound variable or to

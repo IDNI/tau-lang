@@ -310,8 +310,8 @@ result<program_set_compiled<node>> compile_program_set(
  * of the session (compile_program_set).
  *
  * The inputs no literal reads change no answer. With k > 1 complements in one
- * intersection the compilation adds inputs of the universe (`w_ps_u<j>`). A
- * complement predicts every input it
+ * intersection the compilation adds inputs of the universe (`w_ps_u<j>`).
+ * A complement predicts every input it
  * is compiled over, so a declared stream that nothing reads would add a
  * comparison of its width to the question.
  */

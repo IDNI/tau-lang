@@ -17,9 +17,8 @@
  *
  * With t^s (y_t + y_s) = 0 joined to the equation for two applications that
  * can meet, the result is equivalent to the block in every Boolean algebra.
- * For an inequation the same is met with
- * the complement. For a formula of more atoms this is false; only values
- * named in front of the prefix are then right.
+ * For an inequation the same is met with the complement. For a formula of more
+ * atoms this is false; only values named in front of the prefix are then right.
  *
  * OPENING. Where (1) or (2) fails, one application is opened on one variable,
  * f(t(v)) = v f(t(1)) | v' f(t(0)), which leaves the other applications of v

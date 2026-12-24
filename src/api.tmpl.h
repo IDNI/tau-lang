@@ -3484,13 +3484,12 @@ std::vector<program_set_expr<node>> program_set_intersected_literals(
 // again.
 //
 // Kept whole: what a program holds before it reads an input. That is the value
-// of a stream before step 0, which it
-// chooses once ({o1[-1] = 0}:tau' & {o1[-1] != 0}:tau' is empty, and neither
-// complement is). A read back is such a read, too: `o1[t-1]` at step 0 is
-// `o1[-1]`, so the literals are looked at as they start at step 0
-// (constant_at_step_zero). The intersection is split unless two of the
-// complements read the same value of the past, or X reads one. Kept whole are
-// also a free constant, which
+// of a stream before step 0, which it chooses once ({o1[-1] = 0}:tau' &
+// {o1[-1] != 0}:tau' is empty, and neither complement is). A read back is such
+// a read, too: `o1[t-1]` at step 0 is `o1[-1]`, so the literals are looked at
+// as they start at step 0 (constant_at_step_zero). The intersection is split
+// unless two of the complements read the same value of the past, or X reads
+// one. Kept whole are also a free constant, which
 // type inference writes as `<:c>` also where it was written `{c}:qlt`, the end
 // of finite traces, and a literal in which a walk does not see them: one that
 // calls a definition, or holds a capture, a value of type tau or `this`, or
@@ -3853,8 +3852,8 @@ result<bool> api<node>::program_set_realizable(
 		// read them all, and a complement predicts each of them. The
 		// universe inputs (compile_program_set) are not among them: they
 		// tell the input paths of the k complements of an intersection
-		// apart, and a part has its own k. The verdict of a part does not
-		// depend on them. A
+		// apart, and a part has its own k. The verdict of a part does
+		// not depend on them. A
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
@@ -4063,8 +4062,8 @@ result<bool> api<node>::program_set_realizable(
 		// One with several complements is nonempty when it is with each of
 		// them alone (program_set_single_complements), and then its other
 		// literals may share no output with that one. No program of the
-		// whole is built here: where a strategy is
-		// asked for, the intersection is decided whole.
+		// whole is built here: where a strategy is asked for, the
+		// intersection is decided whole.
 		auto single_complements = [](const set_expr& part) {
 			return ltlsynt_outputs_asked() ? std::vector<set_expr>{}
 				: api_detail::program_set_single_complements<node>(part);

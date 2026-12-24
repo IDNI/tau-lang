@@ -6,8 +6,7 @@
 // program that realizes A and breaks each Cj exists exactly when A is
 // realizable and, for each j on its own, some run of the core breaks Cj. This
 // rests on the fixed universe of programs (docs/design/tau_algebra.md). No
-// stream is added to write a run
-// or a choice into.
+// stream is added to write a run or a choice into.
 //
 // The game of A (fixpoint_reduction.h) reads each letter of a word in one way,
 // so it is a deterministic automaton of A. That of C, with who wins turned

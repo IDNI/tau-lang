@@ -6,14 +6,14 @@
  * quantifiers, where the h are operators between atomless algebras.
  *
  * A TYPE says of each element variable and each value h(t) whether a point
- * lies in it: it is a bitstring, and a term is a Boolean function of its bits.
- * phi is asked about sets of types and not about elements. For each clause of
- * its disjunctive form the decision starts from all types over the nonzero
- * minterms of the constants and removes those that an equation or an operator
- * rules out, until nothing changes. The clause holds iff the inequations and
- * the constants have a type left. With a = the bits of the arguments t_1 ..
- * t_n in a type of the domain, v = the bits of the values h(t_1) .. h(t_n) in
- * a type of the range, an operator allows the v that are
+ * lies in it: it is a bitstring, and a term is a Boolean function of its
+ * bits. phi is asked about sets of types and not about elements. For each
+ * clause of its disjunctive form the decision starts from all types over the
+ * nonzero minterms of the constants and removes those that an equation or an
+ * operator rules out, until nothing changes. The clause holds iff the
+ * inequations and the constants have a type left. With a = the bits of the
+ * arguments t_1 .. t_n in a type of the domain, v = the bits of the values
+ * h(t_1) .. h(t_n) in a type of the range, an operator allows the v that are
  *
  *   hemi    the union of the a below v,
  *   hom     equal to one of the a,

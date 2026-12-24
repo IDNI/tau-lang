@@ -4018,10 +4018,8 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
  *    as 1, or a test was undecided): `E & G` with the guard G =
  *    split_guard(E), `{ always o__split<n>[t]:tau = 0 }:tau`, whose output
  *    o__split<n> no literal of E reads. This one always exists, so the
- *    algebra stays atomless:
- *
- * Over the fixed universe of every input and output stream 0 < E & G < E for
- * every nonzero E. Of a zero E it is 0.
+ *    algebra stays atomless: over the fixed universe of every input and
+ *    output stream 0 < E & G < E for every nonzero E. Of a zero E it is 0.
  *
  * The split is an element like any other: of two input-free literals the
  * intersection is the literal of their conjunction (operator&), otherwise
