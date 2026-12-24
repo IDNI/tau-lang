@@ -321,6 +321,17 @@ by_reason(N, 'definition_one_call_term', 'the same with terms: p & p is not 0 an
           f'J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). valid K({{p}}:sbf) = {{q}}:sbf', 'T')
 by_reason(N, 'definition_one_call_term_not', "p & p' is 0, which goes to 0",
           f"J(x) := {TO_Q}(x). K(z) := J({TO_P}({{a}}:sbf) & z). sat K({{p'}}:sbf) != 0", 'F')
+TWO = 'ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x)'
+FF = 'ff({#b1}:bv[1]) = {#b1}:bv[1]'
+by_reason(N, 'definitions_two', 'ff(1) = 1 holds; gg(x) is x, which has the type tau and is not only 0 or 1',
+          f'{TWO}. sat {FF} && (all x (gg(x) = 0 || gg(x) = 1))', 'F')
+by_reason(N, 'definitions_two_valid', 'the negation of the second part',
+          f'{TWO}. valid {FF} -> (ex x (gg(x) != 0 && gg(x) != 1))', 'T')
+by_reason(N, 'definitions_two_overflow_off', 'the same where widths are kept',
+          f'overflow off. {TWO}. sat {FF} && (all x (gg(x) = 0 || gg(x) = 1))', 'F')
+by_reason(N, 'definitions_two_types', 'p goes to p, and x to x',
+          'ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). '
+          'valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]', 'T')
 refused('term_alone', 'the name of a value is bound in a formula, and a term alone has none',
         f'n {TO_Q}({{a}}:sbf)', 'in a term outside all formulas')
 refused('overflow_off_width', 'a value has no name that can be written: with overflow off the shift is wider than the value',

@@ -150,6 +150,11 @@ bool holds_operator_value(tref n);
 template <NodeType node>
 bool is_operator_call(tref n);
 
+/// Is @p n a call of apply_step? Calls of that name have nothing in common: each
+/// is an operator of its own, and its arguments and its value have one type.
+template <NodeType node>
+bool is_step_call(tref n);
+
 /// The variables of the domains and the ranges of the operators applied in @p n
 /// that are not bound in it. Bindings are read by name.
 template <NodeType node>

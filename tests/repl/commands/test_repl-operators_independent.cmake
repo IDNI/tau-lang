@@ -650,6 +650,18 @@ operators_answer(names-definition_one_call_term T
 # p & p' is 0, which goes to 0
 operators_answer(names-definition_one_call_term_not F
 	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). K(z) := J(hemi({a}:sbf -> {p}:sbf)({a}:sbf) & z). sat K({p'}:sbf) != 0")
+# ff(1) = 1 holds; gg(x) is x, which has the type tau and is not only 0 or 1
+operators_answer(names-definitions_two F
+	"ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). sat ff({#b1}:bv[1]) = {#b1}:bv[1] && (all x (gg(x) = 0 || gg(x) = 1))" REQUIRES bv)
+# the negation of the second part
+operators_answer(names-definitions_two_valid T
+	"ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). valid ff({#b1}:bv[1]) = {#b1}:bv[1] -> (ex x (gg(x) != 0 && gg(x) != 1))" REQUIRES bv)
+# the same where widths are kept
+operators_answer(names-definitions_two_overflow_off F
+	"overflow off. ff(x:bv[1]) := hemi({#b1}:bv[1] -> {#b1}:bv[1])(x). gg(x) := hemi(x -> x)(x). sat ff({#b1}:bv[1]) = {#b1}:bv[1] && (all x (gg(x) = 0 || gg(x) = 1))" REQUIRES bv)
+# p goes to p, and x to x
+operators_answer(names-definitions_two_types T
+	"ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]" REQUIRES bv)
 
 # --- refusals
 

@@ -94,6 +94,12 @@ bool is_operator_call(tref n) {
 }
 
 template <NodeType node>
+bool is_step_call(tref n) {
+	return is_operator_call<node>(n)
+		&& tree<node>::get(n)[0].get_string() == apply_step;
+}
+
+template <NodeType node>
 bool is_operator_atom(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);

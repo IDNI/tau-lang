@@ -60,6 +60,10 @@ command and the braces of its constants, definitions over finite traces. `value_
 gives each quantifier there a name of its own. Without it `sat %1 && (all y ..)` gave y the
 type `bv[1]` of a value in `%1`, and T where F is right.
 
+In the definition of a term a written operator is the call `@step(p, a, .., t)`. Calls of that
+name share nothing, so no type is recorded for the name: with `ff(x:bv[1]) := hemi(..)(x)` it
+would give its type to the operator in every other definition of the command.
+
 **A constant is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
