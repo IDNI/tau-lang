@@ -346,7 +346,6 @@ so_far_beside_a_missing_step_over_finite_traces
 # n = 3 and o1 = 3 at every step.
 bound_for_all_steps_of_four_bits
 	slow
-	open
 	right T
 	> sat ex n:bv[4] always (o1[t]:bv[4] <= n && o1[t] >= {3}:bv[4])
 
@@ -382,21 +381,18 @@ contradiction_beside_a_quantifier_over_a_goal
 # Each value leaves fifteen others for o1.
 output_that_never_takes_one_value_of_four_bits
 	slow
-	open
 	right T
 	> sat ex x:bv[4] always o1[t]:bv[4] != x
 
 # o1 = o2 = 0 at every step.
 constant_output_of_four_bits_that_another_one_meets
 	slow
-	open
 	right T
 	> sat ex x:bv[4] ((always o1[t]:bv[4] = x) && (sometimes o2[t]:bv[4] = x))
 
 # With x = 0 both outputs count the steps.
 value_of_eight_bits_in_a_sum_and_a_rule_ahead
 	slow
-	open
 	right T
 	> sat ex x:bv[8] always (o1[t]:bv[8] + x = o2[t]:bv[8] && o1[t+1]:bv[8] = x + {1}:bv[8])
 
@@ -412,7 +408,6 @@ rule_beside_a_goal_under_all_in_one_always
 
 alternation_at_steps_100000_and_200001_inside_the_always
 	slow
-	open
 	right T
 	> realizable G(o1[0]:bv[1] = 0 && ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[100000]:bv[1] = 0 && o1[200001]:bv[1] = 1)
 

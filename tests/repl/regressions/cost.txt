@@ -312,7 +312,6 @@ fifteen_outputs_defined_by_equivalences
 
 # Every output is defined.
 hundred_twenty_outputs_defined_by_equivalences
-	open
 	slow
 	right T
 	> q0 : bv[1] := in console
@@ -499,7 +498,6 @@ product_that_is_a_prime_of_127_bits_ends_in_time
 
 # 77 * 1 * 1 * 1 * 1, unless the limit of one second comes first.
 product_over_five_steps_keeps_its_time_limit
-	open
 	slow
 	flags --normalize-timeout 1
 	right text normalize-timeout, 1 s|: T\n
@@ -564,13 +562,11 @@ forty_plain_rules_about_one_output
 # With o1 = 0 at every step the comparisons hold at every step.
 look_back_of_48_steps_beside_a_time_constraint
 	slow
-	open
 	right F
 	> valid F ([t > 47] && !(o1[t]:bv[1] = o1[t-48]:bv[1] && (o1[t-24]:bv[1] & o1[t]:bv[1]) = 0))
 
 # o1 = i1, ..., o16 = i16.
 sixteen_differences_in_one_equation
 	slow
-	open
 	right T
 	> realizable always ((o1[t]:sbf ^ i1[t]:sbf) | (o2[t]:sbf ^ i2[t]:sbf) | (o3[t]:sbf ^ i3[t]:sbf) | (o4[t]:sbf ^ i4[t]:sbf) | (o5[t]:sbf ^ i5[t]:sbf) | (o6[t]:sbf ^ i6[t]:sbf) | (o7[t]:sbf ^ i7[t]:sbf) | (o8[t]:sbf ^ i8[t]:sbf) | (o9[t]:sbf ^ i9[t]:sbf) | (o10[t]:sbf ^ i10[t]:sbf) | (o11[t]:sbf ^ i11[t]:sbf) | (o12[t]:sbf ^ i12[t]:sbf) | (o13[t]:sbf ^ i13[t]:sbf) | (o14[t]:sbf ^ i14[t]:sbf) | (o15[t]:sbf ^ i15[t]:sbf) | (o16[t]:sbf ^ i16[t]:sbf)) = 0
