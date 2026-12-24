@@ -9300,38 +9300,6 @@ result<typename interpreter<node>::update_plan>
 			}
 		return m;
 	};
-	// A safety run keeps the values it played, and a stream
-	// absent from them at every step is new to the run.
-	auto from_memory = [&](const data_game_strategy<node>& g,
-		const assignment<node>& played, const unread_step& unread)
-		-> std::optional<std::vector<std::vector<tref>>>
-	{
-		std::vector<std::vector<tref>> prior(g.streams.size());
-		for (size_t s = 0; s < g.streams.size(); ++s) {
-			const auto& x = g.streams[s];
-			const bool known = std::ranges::any_of(played,
-				[&](const auto& kv) {
-					return get_var_name<node>(kv.first)
-						== x.name; });
-			for (size_t k = 1; k <= g.depth; ++k) {
-				const int_t at = (int_t)time_point - (int_t)k;
-				tref v = nullptr;
-				if (at >= 0) {
-					auto it = played.find(x.input
-						? build_in_var_at_n<node>(x.name, at, x.tid)
-						: build_out_var_at_n<node>(x.name, at, x.tid));
-					if (it != played.end()) v = it->second;
-				}
-				if (x.own) v = build_bf_f_type<node>(x.tid);
-				else if (!v && (!known || unread(x.name, at)))
-					v = input_before_start<node>(x.tid,
-						pack_type_is_dense_order<node>(x.tid));
-				if (!v) return std::nullopt;
-				prior[s].push_back(v);
-			}
-		}
-		return prior;
-	};
 	// The values before the revision step the game @p g of the candidate
 	// @p fm reads, @p fm on the game's clock. The game keeps every stream
 	// for as many steps as the deepest read of any, so it names steps of a
@@ -9398,8 +9366,7 @@ result<typename interpreter<node>::update_plan>
 		};
 		return comp ? comp->prior_values(g, played, (int_t)time_point,
 				unread)
-			: dg ? dg->prior_values(g, played, (int_t)time_point, unread)
-			: from_memory(g, played, unread);
+			: dg->prior_values(g, played, (int_t)time_point, unread);
 	};
 	// Whether the game @p g of the candidate @p fm, started from the values
 	// already played, could credit a running goal with a witness that reads a
@@ -10059,8 +10026,8 @@ result<typename interpreter<node>::update_plan>
 		if (time_point > 0 && !from_played) {
 			// A step the game reads before the revision and the run has no
 			// value of (one before step 0, or one older than the steps it
-			// keeps): the revised specification restarts, as it does in a
-			// safety run. The game with the warm-up of its lookbacks asks
+			// keeps): the revised specification restarts.
+			// The game with the warm-up of its lookbacks asks
 			// no clause at a step whose lookback reaches before the
 			// revision, and starts from values of its own.
 			auto prior = prior_of(*next, rebased);

@@ -1973,13 +1973,11 @@ private:
 	std::string update_cost_text(const update_plan& plan) const;
 	update_plan make_update_plan(candidate_streams&& cs,
 		std::string&& spec_str);
-	/// @brief Dry-run the pointwise revision of the running spec by
-	/// @p update: the first update clause that yields an entirely
-	/// executable revised spec (with its streams resolvable) wins. An
-	/// update that no clause plays (several paths, or a game operator) is
-	/// handed to plan_data_game_update.
-	/// @return The plan, or a structured error/warning report when no
-	///         clause does.
+	/// @brief What update() does before the revision is planned: the update
+	/// typed as the run types its streams, its conditions on constants put
+	/// in, the constants the run has chosen read at their values; then
+	/// plan_data_game_update.
+	/// @return The plan, or a structured error/warning report.
 	result<update_plan> plan_update(tref update);
 	/// @p update with each stream it leaves without a type at the one the run
 	/// gives it.
@@ -2005,10 +2003,8 @@ private:
 	/// no stream and no constant either.
 	bool plan_changes_run(const update_plan& plan) const;
 
-	/// @brief plan_update for a run of the data game's strategy, and for a
-	/// safety run whose update no clause plays: the running spec (the spec
-	/// partition of a safety run) is revised by @p update as in
-	/// plan_update, and the data game is solved again for the revised spec,
+	/// @brief The running spec (the one the players hold) is revised by
+	/// @p update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there,
 	/// which no comparison of the update depends on (decide_missing_reads_).
@@ -2022,10 +2018,8 @@ private:
 	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
-	/// A revision lost from those values is skipped. A revised spec the
-	/// game does not decide,
-	/// whose strategy another route gives as a safety formula of one
-	/// state, runs as that formula with the solve provider.
+	/// A revision lost from those values is skipped, and so is one the game
+	/// does not decide.
 	/// An uninterpreted constant the revision brings is chosen once,
 	/// before its game is played, from the values that game is won for
 	/// (ltl_constants_condition, choose_constant_values), and kept in the
@@ -2287,7 +2281,7 @@ public:
 	size_t run_input_texts_size() const { return run_input_texts_.size(); }
 private:
 
-	/// @brief Dump interpreter state (spec, step spec, memory) to @p os.
+	/// @brief Dump interpreter state (time point, streams, memory) to @p os.
 	std::ostream& dump(std::ostream& os) const;
 	/// @brief Dump interpreter state to a string.
 	std::string dump_to_str() const;
