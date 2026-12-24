@@ -144,11 +144,11 @@ def g_errors(g):
         lo, hi = O.rng(t)
         for k, v in (('below', lo - 1), ('above', hi + 1)):
             g.refuse('%s_%d' % (k, w), 'sat x:%s = %s' % (tname(t), lit(v, t)),
-                     'failed for its type[^\\n]*%s' % rx(':' + tname(t)))
-    g.refuse('fraction', 'sat x:int[8] = {1.5}:int[8]', 'failed for its type[^\\n]*:int\\[8\\]')
-    g.refuse('too_many_bits', 'sat x:int[4] = {#b11111}:int[4]', 'failed for its type[^\\n]*:int\\[4\\]')
-    g.refuse('minus_bits', 'sat x:int[4] = {-#b1}:int[4]', 'failed for its type[^\\n]*:int\\[4\\]')
-    g.refuse('minus_at_bv', 'sat x:bv[4] = {-1}:bv[4]', 'failed for its type[^\\n]*:bv\\[4\\]', '%[0-9]+:')
+                     'as a constant of type %s' % rx(tname(t)))
+    g.refuse('fraction', 'sat x:int[8] = {1.5}:int[8]', 'as a constant of type int\\[8\\]')
+    g.refuse('too_many_bits', 'sat x:int[4] = {#b11111}:int[4]', 'as a constant of type int\\[4\\]')
+    g.refuse('minus_bits', 'sat x:int[4] = {-#b1}:int[4]', 'as a constant of type int\\[4\\]')
+    g.refuse('minus_at_bv', 'sat x:bv[4] = {-1}:bv[4]', 'as a constant of type bv\\[4\\]', '%[0-9]+:')
     g.note('A bare 1 would be all ones, the number -1.')
     one = 'bare 1 at int\\[8\\]'
     for i, c in enumerate(('sat x:int[8] + 1 = {4}:int[8]', 'sat x:int[8] = 1', 'sat 1 = x:int[8]',

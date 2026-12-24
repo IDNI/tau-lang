@@ -11,75 +11,75 @@ include(add_repl_test)
 # A constant outside the range of its type.
 add_repl_test(numeric_int_errors-below_1
 	"sat <:x>:int[1] = {-2}:int[1]"
-	"failed for its type[^\n]*:int\\[1\\]"
+	"as a constant of type int\\[1\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_1
 	"sat <:x>:int[1] = {1}:int[1]"
-	"failed for its type[^\n]*:int\\[1\\]"
+	"as a constant of type int\\[1\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_2
 	"sat <:x>:int[2] = {-3}:int[2]"
-	"failed for its type[^\n]*:int\\[2\\]"
+	"as a constant of type int\\[2\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_2
 	"sat <:x>:int[2] = {2}:int[2]"
-	"failed for its type[^\n]*:int\\[2\\]"
+	"as a constant of type int\\[2\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_3
 	"sat <:x>:int[3] = {-5}:int[3]"
-	"failed for its type[^\n]*:int\\[3\\]"
+	"as a constant of type int\\[3\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_3
 	"sat <:x>:int[3] = {4}:int[3]"
-	"failed for its type[^\n]*:int\\[3\\]"
+	"as a constant of type int\\[3\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_4
 	"sat <:x>:int[4] = {-9}:int[4]"
-	"failed for its type[^\n]*:int\\[4\\]"
+	"as a constant of type int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_4
 	"sat <:x>:int[4] = {8}:int[4]"
-	"failed for its type[^\n]*:int\\[4\\]"
+	"as a constant of type int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_8
 	"sat <:x>:int[8] = {-129}:int[8]"
-	"failed for its type[^\n]*:int\\[8\\]"
+	"as a constant of type int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_8
 	"sat <:x>:int[8] = {128}:int[8]"
-	"failed for its type[^\n]*:int\\[8\\]"
+	"as a constant of type int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_32
 	"sat <:x>:int[32] = {-2147483649}:int[32]"
-	"failed for its type[^\n]*:int\\[32\\]"
+	"as a constant of type int\\[32\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_32
 	"sat <:x>:int[32] = {2147483648}:int[32]"
-	"failed for its type[^\n]*:int\\[32\\]"
+	"as a constant of type int\\[32\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-below_64
 	"sat <:x>:int[64] = {-9223372036854775809}:int[64]"
-	"failed for its type[^\n]*:int\\[64\\]"
+	"as a constant of type int\\[64\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-above_64
 	"sat <:x>:int[64] = {9223372036854775808}:int[64]"
-	"failed for its type[^\n]*:int\\[64\\]"
+	"as a constant of type int\\[64\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-fraction
 	"sat <:x>:int[8] = {1.5}:int[8]"
-	"failed for its type[^\n]*:int\\[8\\]"
+	"as a constant of type int\\[8\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-too_many_bits
 	"sat <:x>:int[4] = {#b11111}:int[4]"
-	"failed for its type[^\n]*:int\\[4\\]"
+	"as a constant of type int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-minus_bits
 	"sat <:x>:int[4] = {-#b1}:int[4]"
-	"failed for its type[^\n]*:int\\[4\\]"
+	"as a constant of type int\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-minus_at_bv
 	"sat <:x>:bv[4] = {-1}:bv[4]"
-	"failed for its type[^\n]*:bv\\[4\\]"
+	"as a constant of type bv\\[4\\]"
 	FAIL_REGEX "%[0-9]+:|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # A bare 1 would be all ones, the number -1.
