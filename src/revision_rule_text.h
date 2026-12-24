@@ -2,12 +2,13 @@
 
 // The rule of revision_rule.h on the texts of two rules: the bodies of `always`
 // statements in, the bodies of the revised ones out, one for each group of
-// outputs that belong together.
+// outputs that belong together. A run plays the bodies as they are.
 
 #ifndef __IDNI__TAU__REVISION_RULE_TEXT_H__
 #define __IDNI__TAU__REVISION_RULE_TEXT_H__
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -97,27 +98,70 @@ private:
 	}
 };
 
-/// The bodies of the rules that stay when the rule with the body @p by updates
-/// the one with the body @p older. nullopt when the formulas do not decide it;
-/// the report says why. @p by alone where no program can keep it.
+/// What stays when a rule is updated by a rule.
 template <NodeType node>
-result<std::optional<trefs>> rule_revised(tref older, tref by) {
-	result<std::optional<trefs>> r;
+struct rules_that_stay {
+	/// A rule of one group of outputs: the body of its always statement, and the
+	/// values played after which it has a step for every input.
+	struct one { tref body, after; };
+	std::vector<one> rules;
+	/// The bodies that met, the older one and the one of the update.
+	std::vector<std::pair<tref, tref>> met;
+
+	/// The rules as one formula.
+	tref statement() const {
+		trefs all;
+		for (const one& x : rules) all.push_back(x.body);
+		return tree<node>::build_wff_always(build_wff_and<node>(all));
+	}
+};
+
+/// What stays when the rule with the body @p by updates the one with the body
+/// @p older; the groups of @p by where @p older asks nothing. nullopt when the
+/// formulas do not decide it; the report says why. A rule that no program can
+/// keep stays alone, with no values to begin at.
+template <NodeType node>
+result<std::optional<rules_that_stay<node>>> rule_revised(tref older, tref by) {
+	result<std::optional<rules_that_stay<node>>> r;
 	const data_arena<node> no_game;
 	rule_formulas<node> formulas(no_game, { older, by });
-	revision_rule of(formulas);
+	using rule = revision_rule<rule_formulas<node>>;
+	rule of(formulas);
 	const auto update = formulas.said(by);
-	std::optional<trefs> bodies;
-	if (formulas.empty(of.lasting(update))) bodies = trefs{ by };
+	std::optional<rules_that_stay<node>> found(std::in_place);
+	if (formulas.empty(of.lasting(update)))
+		found->rules.push_back({ by, tree<node>::_F() });
 	else {
-		auto& found = bodies.emplace();
+		std::vector<typename rule::meeting> met;
 		for (const auto& p : of.revised(of.parts(formulas.said(older)),
-			of.parts(update))) found.push_back(p.asks.shown);
+			of.parts(update), &met)) found->rules.push_back(
+				{ p.asks.shown, of.answered(p.asks).shown });
+		for (const auto& m : met)
+			found->met.emplace_back(m.older.shown, m.by.shown);
 	}
-	if (formulas.failed) bodies.reset();
+	if (formulas.failed) found.reset();
 	formulas.rep.demote_errors_to_warnings();
 	r.append(std::move(formulas.rep));
-	return r.with_value(std::move(bodies));
+	return r.with_value(std::move(found));
+}
+
+/// The strategy that plays @p rule: at each step any outputs that its body
+/// allows.
+template <NodeType node>
+std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
+	const typename rules_that_stay<node>::one& rule)
+{
+	using tau = tree<node>;
+	using chooser = typename data_arena<node>::chooser;
+	data_arena<node> steps;
+	steps.v = { { 0, 1, chooser::inputs, { { tau::_T(), 1, false } } },
+		{ 1, 1, chooser::outputs, { { rule.body, 0, true } } } };
+	auto st = std::make_shared<formula_strategy<node>>();
+	describe_strategy<node>(*st, steps, { { rule.body, "" } });
+	st->labels = { { tau::geth(tau::_T()) }, { tau::geth(rule.body) } };
+	st->moves = { {}, { tau::geth(rule.body) } };
+	st->won_init = tau::geth(rule.after);
+	return st;
 }
 
 } // namespace idni::tau_lang

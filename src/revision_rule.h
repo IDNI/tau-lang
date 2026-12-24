@@ -69,6 +69,18 @@ public:
 
 	explicit revision_rule(R& regions) : r(regions) {}
 
+	/// What two rules ask of outputs that one of them ties together: the older
+	/// one and its update.
+	struct meeting {
+		group outputs;
+		region older, by;
+	};
+
+	/// The values played after which there is one of @p steps for every input.
+	region answered(const region& steps) {
+		return r.inputs(r.outputs(steps, true), false);
+	}
+
 	/// The steps of @p rule that lead to values after which it can be kept, for
 	/// all inputs to come.
 	region lasting(const region& rule) {
@@ -136,9 +148,9 @@ public:
 
 	/// The parts of the older rule revised by the parts of the update: those that
 	/// share no output with the update stay as they are, the others are revised
-	/// together with what ties them.
+	/// together with what ties them, and go to @p met as they were.
 	std::vector<part> revised(const std::vector<part>& older,
-		const std::vector<part>& by)
+		const std::vector<part>& by, std::vector<meeting>* met = nullptr)
 	{
 		struct joined { group outputs; region older, by; bool touched, asked; };
 		std::vector<joined> all;
@@ -169,6 +181,8 @@ public:
 			// what the update has tied can fall apart again
 			for (part& p : parts(revised(x.older, x.by)))
 				out.push_back(std::move(p));
+			if (met) met->push_back({ std::move(x.outputs),
+				std::move(x.older), std::move(x.by) });
 		}
 		std::ranges::sort(out, {}, &part::outputs);
 		return out;
@@ -192,11 +206,6 @@ private:
 		for (size_t i = 0; i < r.past_outputs(); ++i)
 			if (g.contains(r.past_of(i))) x = r.past(x, i);
 		return x;
-	}
-
-	// The values played after which there is one of `steps` for every input.
-	region answered(const region& steps) {
-		return r.inputs(r.outputs(steps, true), false);
 	}
 
 	// Per number, the steps that change no more outputs than that.

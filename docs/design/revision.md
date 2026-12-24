@@ -47,6 +47,12 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   now. What is alike stays, all of it.
 - **The result is a rule again.** It depends on the values played and not on when a rule
   was broken, so there is no list of older updates and no order of their age.
+- **The run plays the result as it stands.** Each group of outputs gets a player of its own
+  (`strategy_of_rule`): at a step it takes values that the body allows, one output after the
+  other. No game is solved: the body holds only steps after which it can be kept, and
+  the values played are asked once, whether it can begin there. The next update reads the
+  same bodies, so nothing is written down and read back in between. They are formulas and
+  no codes of a table: a constant that an update brings changes nothing in what is kept.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own.
