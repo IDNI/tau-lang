@@ -1138,11 +1138,8 @@ TEST_SUITE("satisfiability regression") {
 		REQUIRE( r.has_error() );
 	}
 
-	// Closes: the purely non-temporal branch at
-	// src/satisfiability.tmpl.h:1451-1466 was unpinned: with no always-part
-	// and no sometimes-part the decision is delegated to
-	// is_non_temp_nso_satisfiable, and the formula itself is returned when
-	// satisfiable.
+	// A clause without a temporal operator reads fixed steps, so it says the
+	// same at every step and is asked as an always part is.
 	TEST_CASE("transform_to_execution: non-temporal unsatisfiable formula returns F") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0] && o1[1] != 0.");
 		REQUIRE( fm != nullptr );
@@ -1153,14 +1150,34 @@ TEST_SUITE("satisfiability regression") {
 		CHECK( transform_to_execution<node_t>(fm).value() == tau::_F() );
 	}
 
-	TEST_CASE("transform_to_execution: non-temporal satisfiable formula is returned unchanged") {
+	TEST_CASE("transform_to_execution: non-temporal satisfiable formula gives an equivalent one") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0].");
 		REQUIRE( fm != nullptr );
 		tref res = transform_to_execution<node_t>(fm).value();
 		REQUIRE( res != nullptr );
 		CHECK( !tau::get(res).equals_F() );
-		// `elim_aw(fm)` is the identity here: there is no `wff_always` child
-		CHECK( res == fm );
+		CHECK( tau::get(res).find_top(
+			is_child<node_t, tau::wff_always>) == nullptr );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
+	}
+
+	// The inputs of a step are given before its outputs and before every later
+	// step, also in a clause without a temporal operator. It was asked for some
+	// value of each stream, inputs too.
+	TEST_CASE("transform_to_execution: a non-temporal clause has its inputs given") {
+		auto refused = [&](const char* text) {
+			tref fm = spec_or_fail(text);
+			REQUIRE( fm != nullptr );
+			auto res = transform_to_execution<node_t>(fm);
+			REQUIRE( res.has_value() );
+			return tau::get(res.value()).equals_F();
+		};
+		CHECK( refused("i1[0] = 1.") );
+		CHECK( refused("o2[0] = 0 && i1[2] != 0.") );
+		// the output of step 0 is chosen before the input of step 1
+		CHECK( refused("o1[0] = i1[1].") );
+		CHECK_FALSE( refused("o1[1] = i1[1].") );
+		CHECK_FALSE( refused("o1[1] = i1[0].") );
 	}
 }
 

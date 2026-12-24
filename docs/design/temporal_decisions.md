@@ -57,6 +57,12 @@ step and jumps the steps between two of them, where route 1 has a position for e
 comes after the last fixed step is a search through the values again, so it gets a few
 steps there and then leaves the clause to route 1.
 
+Route 2 asks every clause in one way: the inputs of a step before its outputs, one step
+after the other. A clause that reads fixed steps only, as the disjunct `i1[0] = 1` of a
+formula, says the same at every step, so it is asked as `always i1[0] = 1`
+(`scope_bare_conjuncts_of_clause`). There is no second question for it that would ask
+for some value of each stream and so choose the inputs as well.
+
 `run` of a specification made of plain `always` statements needs no game: there is
 no goal that could be put off, so each step takes any values from which the rest
 can go on. Any other specification is run by the strategy of the game that decided

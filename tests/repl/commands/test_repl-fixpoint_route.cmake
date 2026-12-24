@@ -270,6 +270,35 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 		"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"realizable F (o1[t]:bv[1] = i1[t]:bv[1])\""
 		"configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)"
 		FAIL_REGEX "%[0-9]+: [TF]")
+	# Without ltlsynt a disjunct that holds alone, whatever the inputs, decides.
+	# One that reads fixed steps only was asked for some value of its inputs.
+	set(_lost "(G (o1[t]:sbf = 1) && o1[0]:sbf = 0)")
+	foreach(_case IN ITEMS
+		"an_input#i1[0]:sbf = 1"
+		"a_later_input#o2[0]:sbf = i1[1]:sbf"
+		"an_input_beside_an_output#o2[0]:sbf = 0 && i1[2]:sbf != 0")
+		string(REGEX REPLACE "#.*" "" _name "${_case}")
+		string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
+		add_raw_repl_test(fixpoint_route-disjunct_of_${_name}_without_ltlsynt
+			"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"sat ${_lost} || ${_text}\""
+			"configuration error: ltlsynt is neither in spot-bin|: F"
+			FAIL_REGEX "%[0-9]+: T")
+	endforeach()
+	foreach(_case IN ITEMS
+		"an_answer#o2[0]:sbf = i1[0]:sbf"
+		"a_later_answer#o2[1]:sbf = i1[0]:sbf"
+		"outputs#o2[0]:sbf = 0 && o2[1]:sbf != 0")
+		string(REGEX REPLACE "#.*" "" _name "${_case}")
+		string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
+		add_raw_repl_test(fixpoint_route-disjunct_of_${_name}_without_ltlsynt
+			"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"sat ${_lost} || ${_text}\""
+			"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F")
+	endforeach()
+	# with the default options: the route leaves a constant inside a value
+	add_raw_repl_test(fixpoint_route-disjunct_beside_a_constant_in_a_value_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"sat (G i2[t]:tau & { G (i9[t]:sbf & <:c>:sbf = 0) }:tau = o1[t]:tau) && (G o1[t] != 0) || i1[0]:sbf = 1\""
+		"configuration error: ltlsynt is neither in spot-bin|: F"
+		FAIL_REGEX "%[0-9]+: T")
 endif()
 # the steps between the named ones are read alike: one step that repeats
 add_repl_test(fixpoint_route-far_step

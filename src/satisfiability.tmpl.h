@@ -3936,23 +3936,33 @@ static bool constant_input_prevents_event(tref fm) {
 	return false;
 }
 
-// The clause @p fm of always and sometimes statements with each conjunct
-// beside them that has no temporal operator (`o1[0] = 0`, which is written
-// without an always) in its always part. Such a conjunct reads fixed steps, so
-// it says the same at every step. The unrolling reads the statements of a
-// clause only, and a conjunct left beside them went unasked:
-// `o1[0] = 0 && F(o1[0] = 1)` had a program.
+// The clause @p fm with each conjunct that has no temporal operator (`o1[0] = 0`,
+// which is written without an always) in its always part, whether it stands
+// beside always and sometimes statements or is the whole clause. Such a conjunct
+// reads fixed steps, so it says the same at every step.
+//
+// So a clause is asked in one way: every input of a step before the outputs of
+// that step, and one step after the other. A conjunct left out of the always
+// part is not asked so. Beside a statement it went unasked, as the unrolling
+// reads the statements of a clause only: `o1[0] = 0 && F(o1[0] = 1)` had a
+// program. Alone it was asked for some value of each stream, its inputs
+// included, and `i1[0] = 1` had one as a disjunct of a formula, though no
+// program chooses an input.
+//
+// A clause that reads no stream has no step, and stays as it is written: its
+// constants are the only values there are to choose.
 template <NodeType node>
 tref scope_bare_conjuncts_of_clause(tref fm) {
 	using tau = tree<node>;
-	if (!tau::get(fm).child_is(tau::wff_and)
-		|| !tau::get(fm).find_top(is_temporal_quantifier<node>)) return fm;
+	auto stated = [](tref n) {
+		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
+	};
+	if (!stated(fm) && !tau::get(fm).find_top(is_io_var<node>)) return fm;
 	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
 	bool changed = false;
 	for (tref& c : conjuncts) {
 		const auto& t = tau::get(c);
-		if (t.equals_T() || t.equals_F()
-			|| t.find_top(is_temporal_quantifier<node>)) continue;
+		if (t.equals_T() || t.equals_F() || stated(c)) continue;
 		c = tau::build_wff_always(c);
 		changed = true;
 	}
@@ -4276,7 +4286,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 							fm, true, start_time));
 			// Check if there is a sometimes present
 			if (ev_t.first == fm) {
-				// Here we deal with a non-temporal formula
+				// A clause that reads no stream: one that does has an
+				// always part (scope_bare_conjuncts_of_clause), as
+				// this question knows no order of inputs and outputs.
+				DBG(assert(!tau::get(fm).find_top(is_io_var<node>));)
 				// Use aw_fm to store result
 				aw_fm = elim_aw(fm);
 				TAU_TRY_OR(bool sat,
@@ -4284,7 +4297,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					code::internal_error,
 					"Failed to determine non-temporal satisfiability");
 				if (!sat) aw_fm = tau::_F();
-				LOG_DEBUG << "Non-temporal formula, decided directly: "
+				LOG_DEBUG << "Clause without a stream, decided directly: "
 					<< "sat = " << LOG_VAL(sat);
 				LOG_TRACE << "transform_to_execution/result: "
 					<< LOG_FM(aw_fm);
