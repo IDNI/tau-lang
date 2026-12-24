@@ -520,16 +520,14 @@ TEST_CASE("S5: a positive whose zero form loses its last block variable") {
 
 TEST_CASE("S6: a tree that collapses while it is rewritten keeps its members") {
 	tref b = vr("b");
-	// `(s(a) ∪ s(p))·s(p)′·s(a)′` is 0, which only the sweep of the zero
+	// `(s(a)′ ∪ s(p)·s(q))·s(a)·s(p)′` is 0, which only the sweep of the zero
 	// form sees in its one leaf, so its literal folds to `F` there and the
 	// tree collapses to the conjunction `¬(a = 0) ∧ ¬(b = 0)`, whose members
 	// are negatives.
 	prepared_clause k({ b }, conj(neg(eq0(bf("b"))),
 		disj(conj(neg(eq0(bf("a"))), neg(eq0(bf("b")))),
-			neg(eq0(bf("(s(a)|s(p))&s(p)'&s(a)'"))))));
+			neg(eq0(bf("(s(a)'|(s(p)&s(q)))&s(a)&s(p)'"))))));
 	REQUIRE(k.conjuncts.size() == 2);
-	// Preparation folds the leaf already in some content orders; these
-	// names keep the tree.
 	REQUIRE(std::any_of(k.conjuncts.begin(), k.conjuncts.end(),
 		ap::is_negative_tree<node_t>));
 
@@ -644,11 +642,11 @@ TEST_CASE("NC1: O1 — a negative whose term is 1 says nothing beyond pos") {
 	REQUIRE(tau::get(g).equals_1());
 	CHECK(tau::get(ap::negative_condition<node_t>(g, s.comps, k.P, k.c))
 		.equals_T());
-	// O1 is the node test "one": `Q′` with `Q = (r ∪ s)·r′·s′·t` is one
+	// O1 is the node test "one": `Q′` with `Q = (r′ ∪ s·t)·r·s′` is one
 	// leaf the leaf product cannot decide, and the open test sweeps it to 1
 	const tref q = ap::quantify_over<node_t>(tb::all, sides(
-		ap::prepare_terms<node_t>(eq0(bf("x & (r(a) | s(a)) "
-			"| x' & r(a)' & s(a)' & t(a)")))).first, k.P);
+		ap::prepare_terms<node_t>(eq0(bf("x & (r(a)' | (s(a) & t(a))) "
+			"| x' & r(a) & s(a)'")))).first, k.P);
 	REQUIRE(!th::is_bdd_backed(q));
 	const tref qn = th::convert_to_tau_node_or_term(
 		th(tb::bdd_not(tb::build_bdd(q))), find_ba_type<node_t>(q));

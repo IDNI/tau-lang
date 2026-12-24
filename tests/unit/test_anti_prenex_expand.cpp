@@ -308,12 +308,12 @@ TEST_CASE("FD5: the probe variable is the innermost block variable") {
 }
 
 TEST_CASE("FD6: an open probe sweeps a residual the leaf product cannot see") {
-	// `x ∪ Q′ = 0` with `Q = (r(a) ∪ s(a))·r(a)′·s(a)′·t(a)`: the
+	// `x ∪ Q′ = 0` with `Q = (r(a)′ ∪ s(a)·t(a))·r(a)·s(a)′`: the
 	// cofactors on `x` are `Q′` and `1`, so the residual is the one leaf
 	// `Q′`. The node test sweeps `Q` to `0`, the residual is the nonzero
 	// constant `1`, and the atom is `F`.
-	fixture f = make("ex x ((x | (((r(a) | s(a)) & r(a)' & s(a)' "
-		"& t(a))')) = 0).");
+	fixture f = make("ex x ((x | (((r(a)' | (s(a) & t(a))) & r(a) "
+		"& s(a)')')) = 0).");
 	REQUIRE(ap::members<node_t>(f.clause).size() == 1);
 	CHECK(!folded(f).has_value());
 }

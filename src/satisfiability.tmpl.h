@@ -3269,8 +3269,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// same for both uses: it is kept under `head`, where a verdict request also
 	// looks, so an ordinary spec computes its continuation once for both.
 	// The hidden 0/1 streams are of the carrier of the whole specification,
-	// which a clause alone does not tell, so the carrier is part of the key too,
-	// and so is what the decision in progress has switched.
+	// which a clause alone does not tell, so the carrier is part of the key too.
+	// What the decision in progress has switched is read by the direct fixpoint
+	// route alone, whose answers are kept under `verdict`: only those rows
+	// name it, and a revision finds the continuation its first check computed.
 	using memo_key_t = std::tuple<int_t, int, size_t,
 		std::pair<unsigned, size_t>>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
@@ -3280,7 +3282,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		return std::make_pair(f, memo_key_t{ start_time,
 			static_cast<int>(u),
 			get_ba_type_id<node>(bool_carrier_type<node>()),
-			decision_reading() });
+			u == continuation_use::head
+				? std::pair<unsigned, size_t>{}
+				: decision_reading() });
 	};
 	// A walk that answered during this request (this clause's own or a
 	// nested one: either keeps the value under `verdict`, the safe side)

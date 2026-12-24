@@ -1167,10 +1167,16 @@ TEST_CASE("node_test: a product the leaf product cannot see is open, and its swe
 	// here r ∪ s is built as the complement of the product r′·s′, so the
 	// library meets the two as one node and its complement: 0 at once
 	CHECK(tau::get(q).equals_0());
-	// with a third member, (r ∪ s)·r′·s′·t(a) is a product the leaf
-	// product cannot see: the test "zero" is open, and the sweep folds it
-	tref g = sides(ap::prepare_terms<node_t>(wff(
+	// so they are with a third member: the factors of r′·s′ are among
+	// those of the product
+	tref third = sides(ap::prepare_terms<node_t>(wff(
 		"x & (r(a) | s(a)) | x' & r(a)' & s(a)' & t(a) = 0"))).first;
+	CHECK(tau::get(ap::quantify_over<node_t>(tb::all, third, X))
+		.equals_0());
+	// (r′ ∪ s·t)·r·s′ is a product the leaf product cannot see, since s·t
+	// has to be split: the test "zero" is open, and the sweep folds it
+	tref g = sides(ap::prepare_terms<node_t>(wff("x & (r(a)' "
+		"| (s(a) & t(a))) | x' & r(a) & s(a)' = 0"))).first;
 	REQUIRE(th::is_bdd_backed(g));
 	tref p = ap::quantify_over<node_t>(tb::all, g, X);
 	REQUIRE(!th::is_bdd_backed(p));

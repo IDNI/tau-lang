@@ -618,12 +618,23 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 		return std::binary_search(m.begin(), m.end(), t,
 			tau::subtree_less);
 	};
-	trefs of;
-	for (tref t : m) if (tau::get(t).child_is(tau::bf_neg)) {
-		of.clear();
-		get_leaves<node>(tau::trim2(t), tau::bf_and, of);
-		if (std::ranges::all_of(of, member)) return F;
-	}
+	// whether every member of the product n is one; ends at the first that
+	// is not
+	trefs todo;
+	auto all_members = [&](tref n) {
+		todo.assign(1, n);
+		while (!todo.empty()) {
+			const tref x = todo.back();
+			todo.pop_back();
+			if (!tau::get(x).child_is(tau::bf_and)) {
+				if (!member(x)) return false;
+			} else for (tref c : tau::get(x)[0].children())
+				todo.push_back(c);
+		}
+		return true;
+	};
+	for (tref t : m) if (tau::get(t).child_is(tau::bf_neg)
+		&& all_members(tau::trim2(t))) return F;
 	tref p = m[0];
 	for (size_t i = 1; i < m.size(); ++i) p = tau::build_bf_and(p, m[i]);
 	return add(tau::trim(p));

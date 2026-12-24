@@ -1722,10 +1722,10 @@ std::weak_ordering atomless_tree_order(tref a, tref b) {
 
 // The order of the atomless path: by the printed form. subtree_set goes by
 // the hash of the content, and by the place of a constant in the pool, which
-// follows the order the process met them in, where two hashes collide. Distinct terms can print alike (a
-// type the printout leaves out, an nlang atom spelled like a compound):
-// atomless_tree_order decides between those, so the result does not
-// depend on the order of xs. Scoped to the atomless entry point only.
+// follows the order the process met them in, where two hashes collide.
+// Distinct terms can print alike (a type the printout leaves out, an nlang
+// atom spelled like a compound): atomless_tree_order decides between those,
+// so the result does not depend on the order of xs. Scoped to the atomless entry point only.
 template <NodeType node>
 trefs atomless_stable_sort(trefs xs) {
 	using tau = tree<node>;

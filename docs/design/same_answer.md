@@ -32,11 +32,11 @@ itself, at every step on the way to an answer.
 **Order comes from the content.** `node::operator<=>` and `subtree_less` compare the hash
 first, then the value, then the children, and the hash is made of names, texts and values,
 never of an id or an address. A set of nodes that is walked is a `subtree_set` or a
-`subtree_map`, or a vector in the order of the formula. A `std::set<tref>`, and a `std::sort` of nodes without `subtree_less`, is in the order of
-the addresses, and an unordered container in the order of the standard library: both are
-for asking whether something is in them. An algebra gives its constants a `hash_constant`
-over their content (`ba_descriptor.h`); without it `std::hash` of the algebra decides, which
-is right only when that is the same everywhere.
+`subtree_map`, or a vector in the order of the formula. A `std::set<tref>` is in the order of
+the addresses, and so is a vector of nodes sorted without `subtree_less`; an unordered container
+is in the order of the standard library. These are for asking whether something is in them. An
+algebra gives its constants a `hash_constant` over their content (`ba_descriptor.h`); without it
+`std::hash` of the algebra decides, which is right only when that is the same everywhere.
 
 **A hash that can give an order is `tau_string_hash`**, since `std::hash<std::string>`
 differs between standard libraries. `tests/unit/test_hash_order.cpp` pins the values.
@@ -141,7 +141,7 @@ whole. That it is silent proves nothing.
   same.
 - **A constant of type `tau` that reads an uninterpreted constant** is read by its condition on
   that constant, but inside a step of a run as it stands (`run_values_depth`). The memos of the
-  normal forms do not tell the two apart. The hooks apply the reading when the atom is built,
+  normal forms and of the verdicts do not tell the two apart. The hooks apply the reading when the atom is built,
   before a memo is asked, so the two meet in one row only where a pass builds such an atom
   itself.
 - **Under a limit that the user sets** a route gets a share of the time or memory left, so the

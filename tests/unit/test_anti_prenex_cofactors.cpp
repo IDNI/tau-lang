@@ -102,11 +102,11 @@ TEST_CASE("C1: a strict pin — the spelled shape x + t = 0") {
 
 TEST_CASE("C1b: STRICT by an open node test — a residual the leaf product cannot see") {
 	tref x = vr("x");
-	// `x′·A ∪ x·B` with `A = r ∪ s` and `B = r′·s′·(r′ ∪ t)`, which is
-	// `A′` spelled otherwise: the union and the product are single leaves,
+	// `x′·A ∪ x·B` with `B = r·s·t` and `A = (r·(r′ ∪ s·t))′`, which is
+	// `B′` spelled otherwise: the union and the product are single leaves,
 	// `1` and `0` only once the sweep has been through them.
-	tref f = prepared(eq0(bf(
-		"x' & (r(a) | s(a)) | x & r(a)' & s(a)' & (r(a)' | t(a))")));
+	tref f = prepared(eq0(bf("x' & (r(a) & (r(a)' | (s(a) & t(a))))' "
+		"| x & r(a) & s(a) & t(a)")));
 	REQUIRE(th::is_bdd_backed(f));
 	const ap::cof_entry e = ap::cof<node_t>(f, x);
 	const tb::ref b0 = tb::build_bdd(e.f0), b1 = tb::build_bdd(e.f1);

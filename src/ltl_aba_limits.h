@@ -1223,8 +1223,7 @@ inline thread_local size_t data_game_most_work = 0;
  * Part of the key of a memo of verdicts: the same formula can be decided under
  * one of these readings and be left open, or refused, under another, so a row
  * made under one must not answer for the other. tau_ba_detail::own_question_scope
- * sets the same variables aside; one added here belongs there too. The game of
- * a revision without a warm-up is in ltl_verdict_budget_fingerprint.
+ * sets the same variables aside; one added here belongs there too.
  */
 inline std::pair<unsigned, size_t> decision_reading() {
 	unsigned on = 0;
