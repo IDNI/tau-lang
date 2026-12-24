@@ -4972,6 +4972,27 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// (values, unfolded_value), never a representative put in its place.
 	std::vector<trefs> reps(tmpl.size());
 	std::vector<subtree_map<node, size_t>> known(tmpl.size());
+	// Whether two formulas are the same round. are_nso_equivalent reads each
+	// stream as one value, also below `until`, `since`, `once` and their duals,
+	// where p and `q U p` are then equal: "different" holds, "equal" may not.
+	auto equal_rounds = [](tref v, tref w) -> result<bool> {
+		auto reads_other_steps = [](tref fm) {
+			return tau::get(fm).find_top(is<node>({ tau::wff_until,
+				tau::wff_release, tau::wff_weak_until, tau::wff_since,
+				tau::wff_trigger, tau::wff_once,
+				tau::wff_historically })) != nullptr;
+		};
+		auto same = are_nso_equivalent<node>(v, w);
+		if (!same.has_value() || !same.value()
+			|| (!reads_other_steps(v) && !reads_other_steps(w)))
+				return same;
+		result<bool> unknown;
+		return unknown.with_error(code::solver_error, "the equivalence "
+			"could not be decided: two rounds of a recurrence are equal "
+			"while no stream changes, and may differ below a temporal "
+			"operator", {{label::value, truncate_for_message(
+				TAU_TO_STR(v))}});
+	};
 	// A comparison left undecided is the error of the search: read as
 	// "not equivalent" it opened a class for a value already seen, so the
 	// states never repeated (a search that ended only at the user's limit)
@@ -4989,7 +5010,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		std::optional<result<bool>> undecided;
 		for (size_t c = reps[q].size(); c-- > 0; ) {
 			auto same = kinds[q] == tau::wff
-				? are_nso_equivalent<node>(v, reps[q][c])
+				? equal_rounds(v, reps[q][c])
 				: are_bf_equal<node>(v, reps[q][c]);
 			if (!same.has_value()) {
 				if (!undecided) undecided.emplace(std::move(same));
