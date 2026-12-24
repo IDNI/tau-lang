@@ -46,6 +46,16 @@ add_raw_repl_test(named_input_lines-beside_a_file_without_a_row
 	"printf '1\\n2\\n' > named_3.in; printf 'i1:bv[8] := in file(\"named_3.in\")\\nrun G(o1[t]:bv[8] = i1[t] && o2[t]:bv[8] = i2[t])\\n5\\n6\\n7\\n8\\n' | ${TAU_RUN} --color false 2>&1; rm -f named_3.in"
 	"o2\\[1\\] := 6\r?\n.*has no row for step 2.*no step has read what was typed[^\n]*7, 8"
 	FAIL_REGEX "cannot go on.*cannot go on|i2\\[2\\]|Assertion|Aborted" REQUIRES hostfs bv)
+# o1 is 0 from step 1 on and i1 is read no more, whatever comes: the value 3 waits for
+# nothing, and the run ends with its input. It played a hundred steps more.
+add_raw_repl_test(named_input_lines-a_value_no_step_will_read
+	"printf 'G ([t > 0] -> o1[t]:bv[2] = (o1[t-1]:bv[2] & i1[t]:bv[2])).\\n' > named_8.tau; printf '1\\n2\\n3\\n' | ${TAU_RUN} named_8.tau 2>&1; r=$?; rm -f named_8.tau; echo rc=$r"
+	"no step has read what was typed[^\n]*3.*rc=0"
+	FAIL_REGEX "o1\\[9\\]|Assertion|Aborted" REQUIRES hostfs bv)
+add_multiline_repl_test(named_input_lines-a_value_no_step_will_read_at_the_prompt
+	"no step has read what was typed[^\n]*3"
+	STDIN "run G ([t > 0] -> o1[t]:bv[2] = (o1[t-1]:bv[2] & i1[t]:bv[2])).\\n1\\n2\\n3\\n"
+	FAIL_REGEX "o1\\[9\\]|Assertion|Aborted" REQUIRES bv)
 # The run waits for i1[1] when its input ends, and i1[3] was given: it says so.
 add_multiline_repl_test(named_input_lines-left_when_the_run_waits_for_another
 	"o1\\[0\\] := 5\r?\n.*no step has read what was typed[^\n]*i1\\[3\\] := 7"

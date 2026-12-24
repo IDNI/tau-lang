@@ -5739,10 +5739,15 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 			stream_pos(running->interp.time_point)) : std::string{};
 	};
 	std::string unread = waits();
-	for (int_t idle = 0; !unread.empty() && pending
+	for (int_t idle = 0, reads_next = -1; !unread.empty() && pending
 		&& pending->kind == pending_request::continue_or_quit
 		&& !running->interp.input_ended && idle < unasked_steps; ++idle)
 	{
+		if (running->interp.time_point > reads_next) {
+			const auto next = running->interp.next_read(unasked_steps);
+			if (!next) break;
+			reads_next = *next;
+		}
 		auto went_on = eval("");
 		if (!went_on.has_value() || went_on.value() != 0) return went_on;
 		if (std::string left = waits(); left != unread)

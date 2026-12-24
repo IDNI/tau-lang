@@ -5443,8 +5443,8 @@ refused and asked for again, and the lines after it keep their steps.
 After a step that reads no console value a run without a number of steps asks whether to go on:
 Enter goes on, `q` ends the run, and any other line is kept as the value of the next read, in a run
 with an input that is typed. A value that waits for its read, with a name or without, is read
-although the input has ended, unless the run first asks for another one; a run that ends says what
-no step has read. A step reads its files before it asks, so a value is not taken by a step for
+although the input has ended, where one of the next hundred steps reads it and the run does not ask
+for another one first; a run that ends says what no step has read. A step reads its files before it asks, so a value is not taken by a step for
 which a file has no row. The first
 steps of a specification that has time constraints, such as `[t < 3]`, and no goal are not asked
 about, and `-q` does not end the run there.

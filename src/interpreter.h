@@ -1713,6 +1713,17 @@ public:
 	/// have one of them: the update is refused (update_refusal::history).
 	result<tref> with_steps_before(tref value);
 
+	/**
+	 * @brief The next step that reads an input, if it is one of the @p within steps
+	 * to come; nullopt when none of them does.
+	 *
+	 * A step that reads none has one outcome, so a copy of the run that reads and
+	 * writes nothing (detached) takes these steps ahead of it. Where the run may
+	 * update itself, or a step fails, the answer is the step to come: the run
+	 * finds out by itself. A limit that ends the search ends it without an answer.
+	 */
+	std::optional<int_t> next_read(int_t within) const;
+
 	/// Whether an input of the run is typed, on the console or at a prompt: only
 	/// then is a line that answers no question the value of a later read.
 	bool reads_typed() const;

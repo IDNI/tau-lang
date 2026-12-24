@@ -22795,6 +22795,29 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	return r.with_assert_check_value(std::move(intrprtr));
 }
 
+/** @internal @copydoc interpreter::next_read @endinternal */
+template <NodeType node>
+std::optional<int_t> interpreter<node>::next_read(int_t within) const {
+	using step_t = std::optional<int_t>;
+	for (const auto& [var, _] : outputs)
+		if (get_var_name<node>(var) == "u") return time_point;
+	// one command under the limits, which end the search as they end a step
+	auto found = limited_step<node>([&]() -> result<step_t> {
+		result<step_t> r;
+		TAU_TRY(auto ahead, detached());
+		// the steps ahead are not announced
+		ahead.announce_no_output = false;
+		fixpoint_trace_scope quiet(false);
+		for (int_t k = 0; k < within; ++k) {
+			const int_t at = ahead.announced_step_ = ahead.time_point;
+			if (!ahead.step().has_value()) return r.with_value(
+				step_t(ahead.input_ended ? at : time_point));
+		}
+		return r.with_value(step_t{});
+	});
+	return found.has_value() ? found.value() : step_t{};
+}
+
 /** @internal @copydoc interpreter::reads_typed @endinternal */
 template <NodeType node>
 bool interpreter<node>::reads_typed() const {
@@ -22847,10 +22870,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 	stdin_named_lines().clear();
-	// Whether the standard input ended, and the steps without input since, while
-	// something typed waits to be read.
+	// Whether the standard input ended, and then, while something typed waits to
+	// be read: the steps without input since, and the step that reads next.
 	bool ended = false;
-	int_t idle = 0;
+	int_t idle = 0, reads_next = -1;
 	// Says of a run that ends what was typed and no step has read.
 	auto tell_unread = [&] {
 		const auto& typed = stdin_named_lines();
@@ -22970,13 +22993,18 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					hand_over(std::move(nobody));
 				}
 			}
-			// what waits for a read is read although the input ended
-			if (ended && (values_that_wait(typed.values, typed,
-				stream_pos(time_point)).empty()
-				|| idle++ == unasked_steps))
-			{
-				tell_unread();
-				stop = true;
+			// what waits for a read is read although the input ended, where a
+			// step to come reads
+			if (ended && !stop) {
+				if (values_that_wait(typed.values, typed,
+					stream_pos(time_point)).empty()
+					|| idle++ == unasked_steps) stop = true;
+				else if (time_point > reads_next) {
+					const auto next = next_read(unasked_steps);
+					if (next) reads_next = *next;
+					else stop = true;
+				}
+				if (stop) tell_unread();
 			}
 			if (stop) {
 				taken.keep();
