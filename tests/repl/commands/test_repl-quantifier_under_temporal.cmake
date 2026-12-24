@@ -616,7 +616,7 @@ foreach(_case IN ITEMS
 endforeach()
 # also beside a part that nobody decides: two factors below 2^64 of the prime 2^127 - 1
 add_repl_test(quantifier_under_temporal-one_part_is_enough_beside_an_undecided_one
-	"sat (o1[0]:bv[128] * o1[2]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && (o1[0]:bv[128] >> {64}:bv[128]) = 0 && (o1[2]:bv[128] >> {64}:bv[128]) = 0) && (always o2[t]:bv[2] > {1}:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2])"
+	"sat (o1[0]:bv[128] * o1[2]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && (o1[0]:bv[128] >> {64}:bv[128]) = 0 && (o1[2]:bv[128] >> {64}:bv[128]) = 0) && (always o1[t]:bv[128] > {1}:bv[128]) && (sometimes o1[t]:bv[128] = {1}:bv[128])"
 	": F" FLAGS --bv-solve-timeout 1 --ltl-self-check-steps 0
 	TIMEOUT 120 REQUIRES bv)
 
