@@ -102,7 +102,7 @@ how the club votes, so this limit holds only as long as the club does not vote a
 
 | you write | Tau writes |
 | --- | --- |
-| `x == 1`, `x = 5` | `x = 1`, `x = { 5 }` |
+| `x == 5` | `x = 5` |
 | `and`, `or`, `not`, `=>` | `&&`, `\|\|`, `!`, `->` |
 | `if (a = 1) then b = 1` | `a = 1 -> b = 1` |
 | `n = (a = 1 ? 5 : 6)` | `(a = 1 ? n = { 5 } : n = { 6 })` |
