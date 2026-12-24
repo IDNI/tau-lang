@@ -338,7 +338,6 @@ time_constraint_that_holds_is_not_said_to_never_hold
 
 # At the last step o1[t+1] is not there, and "so far" asks that step too.
 so_far_beside_a_missing_step_over_finite_traces
-	open
 	flags --ltl-semantics finite
 	right F
 	> sat G (historically (o1[t-1*]:bv[1] = o1[t+1]:bv[1]))
