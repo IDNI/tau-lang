@@ -659,6 +659,9 @@ tref scope_bare_clauses(tref fm);
  * statement that holds it, reads k or more steps back with a plain read, so
  * that its clause starts at step k or later all the same; an error for any
  * other starred lookback, and for a starred negative position `x[-k*]`.
+ * A quantifier whose value a stream keeps, `ex x G (o1[t] = x)`, is replaced by
+ * that stream first, `G (o1[t+1] = o1[t])`, except for a command that gives the
+ * formula back as written (quantified_values_as_written).
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

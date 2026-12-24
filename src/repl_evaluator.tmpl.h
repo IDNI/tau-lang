@@ -144,9 +144,33 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 	const tt& n, bool silent) const
 {
 	auto found = history_retrieve(n, silent);
-	if (!found || !ltl_finite_routing()) return found;
+	if (!found) return found;
 	const size_t pos = found.value().second;
 	const bool typed = pos < H_before_shift.size() && H_before_shift[pos];
+	// An entry keeps its quantifiers as written (quantified_values_as_written).
+	// A command that gives no text back reads the value of one off the stream
+	// that keeps it, from the formula as typed, as a line is read: the entry
+	// has its reads ahead moved back already, and with them the read that names
+	// the value.
+	if (typed && !keeps_quantifiers_as_written()
+		&& history_infinite(pos) == !ltl_finite_routing()
+		&& !(ltl_finite_routing() && reads_as_written)
+		&& tau::get(H[pos]->get()).find_top(is_quantifier_over_time<node>))
+	{
+		use_hooks_guard<node> hooks_off(false);
+		const defer_past_forward_shift_scope defer;
+		const start_reads_at_zero_scope as_a_line;
+		auto line = shift_forward_references<node>(tau::get(tau::cli,
+			tau::get(tau::cli_command, tau::get(tau::history_store_cmd,
+				H_before_shift[pos]->get()))));
+		if (!line.has_value()) {
+			if (!silent) fail(line);
+			return {};
+		}
+		return { { tau::geth(canonize_quantifier_ids<node>(
+			tau::get(line.value())[0][0].first())), pos } };
+	}
+	if (!ltl_finite_routing()) return found;
 	if (reads_as_written) return { { tau::geth(typed
 		? strip_weak_marks<node>(H_before_shift[pos]->get())
 		: where_all_reads_exist<node>(H[pos]->get(), true)), pos } };
@@ -984,6 +1008,8 @@ tref repl_evaluator<BAs...>::nf_cmd(tref arg, F&& convert) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
+	// what is replaced is what was written
+	const quantified_values_as_written_scope as_written;
 	// children: [0] the command symbol, [1] the input expression, then one
 	// subst_group per bracket group (issue #99), each holding two children
 	// per comma separated match/replace pair. Groups compose sequentially
@@ -1640,6 +1666,7 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::subformulas_cmd(const tt& n) {
+	const quantified_values_as_written_scope as_written;
 	tref value = get_any(n[1].get());
 	if (!value) return;
 	size_t i = 0;
@@ -1656,6 +1683,8 @@ void repl_evaluator<BAs...>::subformulas_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::select_cmd(const tt& n) {
+	// as subst reads it, which puts an edited selection back
+	const quantified_values_as_written_scope as_written;
 	const uint64_t pos = (n | tau::num).value_tree().get_num();
 	tref value = get_any(n[2].get());
 	if (!value) return nullptr;
@@ -1712,6 +1741,7 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	// the formula is stored as it was given, for a later command to shift
 	// (also when its calls are expanded, nso_rr_apply)
 	defer_past_forward_shift_scope defer;
+	const quantified_values_as_written_scope as_written;
 	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
@@ -3950,6 +3980,9 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 		return true;
 	}
 	fm = unnest_nested_always<node>(fm);
+	// an entry is stored with its quantifiers as written, and the command
+	// reads them once the calls are expanded (shift_now)
+	const quantified_values_as_written_scope as_written;
 	auto missing = missing_temp_quants<node>(fm);
 	if (missing.has_value() && !missing.value()) {
 		warn(fm);

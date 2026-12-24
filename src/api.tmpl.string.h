@@ -215,6 +215,8 @@ template <NodeType node>
 result<tref> substitution_argument(const std::string& text) {
 	using tau = tree<node>;
 	result<tref> r;
+	// what is replaced is what was written
+	const quantified_values_as_written_scope quantifiers;
 	auto as_written = get_options<node>(tau::fm_or_term, true);
 	as_written.reget_with_hooks = false;
 	TAU_TRY(tref e, tau::get(text, as_written));

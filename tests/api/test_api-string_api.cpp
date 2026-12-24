@@ -156,6 +156,23 @@ TEST_SUITE("Tau API - string") {
 		CHECK(r.value() == "oright[t] = 0");
 	}
 
+	// `ex x always okept[t] = x` says that okept keeps its value. The stream is
+	// replaced in the formula as written, so that no read of it is left.
+	TEST_CASE_FIXTURE(api_fixture, "a stream that keeps a value is replaced") {
+		for (const std::string& text : { std::string(
+				"sometimes (ex x:sbf (always okept[t]:sbf = x))"),
+			std::string("ex x:sbf (always okept[t]:sbf = x)") })
+		{
+			CAPTURE(text);
+			auto r = tau_api::substitute(text, "okept[t]:sbf",
+				"oput[t]:sbf");
+			REQUIRE(r.has_value());
+			CAPTURE(r.value());
+			CHECK(r.value().find("oput[t]") != std::string::npos);
+			CHECK(r.value().find("okept") == std::string::npos);
+		}
+	}
+
 	// A decision on text answers its question and types no stream for the
 	// specifications after it, whatever its verdict is.
 	TEST_CASE("a decision leaves no stream type behind") {
