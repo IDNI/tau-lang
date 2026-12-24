@@ -3986,9 +3986,14 @@ post_normalization:
 			if (const tref played =
 				with_undecided_parts_as<node>(spec, false); played)
 		{
-			// as `realizable` asks ltlsynt about it (is_ltl_aba_realizable)
+			// Bounded as the question of `realizable` is
+			// (is_ltl_aba_realizable). The data game may do more work: it
+			// makes the program and not the verdict alone.
 			auto i = [&] {
 				const ltlsynt_question_scope small(ltlsynt_side_question);
+				const data_game_work_scope quick(size_t{1} << 25);
+				const undecided_parts_scope fewer(
+					undecided_parts<node>(spec));
 				return make_interpreter(played, given);
 			}();
 			if (i.has_value()) {
@@ -19818,6 +19823,34 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 	return nullptr;
 }
 
+// @p fm with each start that a marker keeps (pin_written_warm_ups) said by a time
+// constraint: the marker is a stream of Tau, which no text may name.
+template <NodeType node>
+static tref with_starts_written(tref fm) {
+	using tau = tree<node>;
+	subtree_map<node, tref> said;
+	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>))
+	{
+		tref shown = without_warm_up_marker<node>(s, 0);
+		if (shown == s) continue;
+		if (tau::get(s).child_is(tau::wff_always)) {
+			int_t start = 0;
+			for (tref v : tau::get(s).select_top(
+				is_child<node, tau::io_var>))
+					if (get_var_name<node>(v) == "o__warmup"
+						&& !is_io_initial<node>(v))
+							start = std::max<int_t>(start,
+								get_io_var_shift<node>(v));
+			shown = tau::build_wff_always(tau::build_wff_or(
+				tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+					tau::get_num(static_cast<size_t>(start))),
+				tau::trim2(shown)));
+		}
+		said.emplace(s, shown);
+	}
+	return said.empty() ? fm : rewriter::replace<node>(fm, said);
+}
+
 /** @internal @copydoc interpreter::current_spec_fm @endinternal */
 template <NodeType node>
 tref interpreter<node>::current_spec_fm() const {
@@ -19846,7 +19879,8 @@ std::string interpreter<node>::current_spec() const {
 	// shows as `this` shows it (spec_as_shown): as written, or why it has
 	// no exact written form; never a hidden name.
 	if (written_spec_) {
-		const tref given = with_played_values(written_spec_->get());
+		const tref given = with_played_values(
+			with_starts_written<node>(written_spec_->get()));
 		print_read_back_types_scope read_back;
 		return TAU_TO_STR(given);
 	}

@@ -1707,10 +1707,52 @@ static result<bool> decide_ltl_aba_realizable_by_cases(tref fm,
 	return r.with_value(*exact);
 }
 
+// The different comparisons of the formula @p n that read the value of a quantifier
+// across a temporal operator (with_undecided_parts_as), added to @p found. @p across
+// are the variables whose quantifier stands above a temporal operator above @p n,
+// @p here the others bound around it.
+template <NodeType node>
+static void gather_undecided_parts(tref n, trefs across, trefs here,
+	subtree_map<node, bool>& found)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (std::ranges::none_of(across, [n](tref v) {
+			return occurs_free<node>(v, n); })
+		&& !t.find_top(is_temporal_quantifier<node>)) return;
+	if (is_atomic_fm<node>(n)) {
+		found.emplace(n, true);
+		return;
+	}
+	if (is_child_quantifier<node>(n)) {
+		const tref var = t[0].first();
+		for (trefs* vars : { &across, &here })
+			std::erase_if(*vars, [var](tref v) {
+				return tau::subtree_equals(v, var); });
+		here.push_back(var);
+	} else if (is_child_temporal_quantifier<node>(n)) {
+		across.insert(across.end(), here.begin(), here.end());
+		here.clear();
+	}
+	for (tref c : t[0].get_children()) if (tau::get(c).is(tau::wff))
+		gather_undecided_parts<node>(c, across, here, found);
+}
+template <NodeType node>
+static size_t undecided_parts(tref fm) {
+	auto apart = eliminate_quantifiers_over_time<node>(fm);
+	subtree_map<node, bool> found;
+	if (apart.has_value()) gather_undecided_parts<node>(apart.value(), {}, {},
+		found);
+	return found.size();
+}
+
 // @p fm with each part that no road decides replaced by @p value, in the normal form
 // a run makes its program from: with true a formula that @p fm implies, with false
-// one that implies @p fm. nullptr when there is no such part, or one stands where it
-// cannot be replaced.
+// one that implies @p fm. nullptr when there is no such part, when one stands where it
+// cannot be replaced, and when there are no fewer than in the question this one is
+// asked for (undecided_parts_below): a quantifier alone is no part, as in
+// `ex x ((o1[t] = x) <-> F (o3[t] = 0))`, where nothing would be replaced and the
+// same formula be asked again without an end.
 //
 // A part is a comparison that reads the value of a quantifier across a temporal
 // operator, as `o1[t] = x` in `all x F (o1[t] = x)`: one value for the whole trace,
@@ -1749,6 +1791,8 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 	}
 	if (!tau::get(fm).find_top(over_time)
 		|| tau::get(fm).find_top(is<node, tau::ref>)) return nullptr;
+	if (const size_t parts = undecided_parts<node>(fm);
+		!parts || parts >= undecided_parts_below) return nullptr;
 	if (!value && tau::get(fm).find_top([](tref n) {
 		return is_child<node, tau::io_var>(n)
 			&& (get_var_name<node>(n) == "u"
@@ -1948,6 +1992,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			// same on every machine.
 			const ltlsynt_question_scope small(ltlsynt_side_question);
 			const data_game_work_scope quick(size_t{1} << 20);
+			const undecided_parts_scope fewer(undecided_parts<node>(fm));
 			ltl_witness_suppressed_scope quiet(true);
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);

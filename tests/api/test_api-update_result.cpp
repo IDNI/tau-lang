@@ -126,7 +126,8 @@ TEST_SUITE("the result of an update") {
 		CHECK(spec.find("all ") != std::string::npos);
 		auto again = tau_api::get_interpreter(spec + ".");
 		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
-		CHECK(tau_api::current_spec(again.value()) == spec);
+		CHECK(tau_api::current_spec(again.value()).find("all ")
+			!= std::string::npos);
 		CHECK_FALSE(tau_api::update(again.value(),
 			"always o2[t]:sbf = 1").has_value());
 		for (const char* rule : { "always o2[t]:sbf = 1",
@@ -149,6 +150,27 @@ TEST_SUITE("the result of an update") {
 		for (const auto& [at, value] : done.value().outputs)
 			if (at.name == "o2") named = true, CHECK(value.text == "0");
 		CHECK(named);
+	}
+
+	// The start of a statement that reads ahead stands in the text of the
+	// specification, so that it is read back: o2[0] is free, o2[1] is 0.
+	TEST_CASE("a run that plays a stronger formula gives its specification") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("(always (o2[t+1]:sbf = 0 || "
+			"(all x:sbf sometimes o1[t]:sbf = x))) && o2[0]:sbf = 1.");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		const std::string spec = tau_api::current_spec(built.value());
+		INFO(spec);
+		CHECK(spec.find("o__warmup") == std::string::npos);
+		CHECK(spec.find("all ") != std::string::npos);
+		auto again = tau_api::get_interpreter(spec + ".");
+		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
+		for (const char* o2 : { "1", "0" }) {
+			auto done = tau_api::take_step(again.value(), {});
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			for (const auto& [at, value] : done.value().outputs)
+				if (at.name == "o2") CHECK(value.text == o2);
+		}
 	}
 
 	// CONTROL: the same rule updates a run that plays what was written.

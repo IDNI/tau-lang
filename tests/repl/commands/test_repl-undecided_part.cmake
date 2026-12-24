@@ -213,6 +213,17 @@ function(file_test name spec right)
 		"${_${right}}" FAIL_REGEX "could not be decided|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs bv)
 endfunction()
+# the value that a constant stream keeps is no such part: it is read off the stream
+foreach(_case IN ITEMS "alone#o5[t] != 0"
+	"changes#o5[t] & {o1[0]:sbf = 0 && o1[1]:sbf = 1} = 0"
+	"meets#o5[t] & {o1[0]:sbf = 0} != 0")
+	string(REGEX REPLACE "#.*" "" _name "${_case}")
+	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
+	add_raw_repl_test(undecided_part-file_kept_value_${_name}
+		"printf 'p(x:sbf) := always o1[t]:sbf = x.\\nalways (o5[t] = {ex x:sbf p(x)} && ${_text}).\\n' > undecided_kept_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_kept_${_name}.tau; r=$?; rm -f undecided_kept_${_name}.tau; echo rc=$r"
+		"Execution step: 0" FAIL_REGEX "unsat|not decided|could not be decided|Assertion|Aborted"
+		TIMEOUT 60 REQUIRES hostfs)
+endforeach()
 set(_zero "{always o1[t]:@T = 0}")
 file_test(meet "always (o5[t] = {all x:@T p(x)} && o5[t] & ${_zero} = 0)." runs)
 file_test(both "(always o5[t] = {all x:@T p(x)}) && (always o6[t] = ${_zero}) && (always o5[t] & o6[t] != 0)."
@@ -228,6 +239,18 @@ file_test(update "(always ([t = 0] -> u[t] = {all x:@T p(x)})) && (always ([t > 
 add_repl_test(undecided_part-prompt_constant
 	"p(x:sbf) := sometimes o1[t]:sbf = x. sat (always o5[t] = {all x:sbf p(x)}) && (always o5[t] & {always o1[t]:sbf = 0} != 0)"
 	"not decided yet|could not be decided" FAIL_REGEX "%[0-9]: [TF][\r\n]" TIMEOUT 60)
+
+# No comparison reads x across an operator here, so there is nothing to replace: the
+# run asked for the same formula again without an end. It is refused, or it runs.
+foreach(_case IN ITEMS
+	"iff#(o1[t]:sbf = x) <-> (sometimes o3[t]:sbf = 0)"
+	"cases#(o1[t]:sbf = x || (sometimes o3[t]:sbf = 0)) && (o1[t]:sbf != x || (always o4[t]:sbf = 0))")
+	string(REGEX REPLACE "#.*" "" _name "${_case}")
+	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
+	add_repl_test(undecided_part-nothing_to_replace_${_name}
+		"run 2 steps always (ex x:sbf (${_text}))"
+		"not decided yet|o1\\[1\\] := " FAIL_REGEX "unsat|unrealizable" TIMEOUT 60)
+endforeach()
 
 # The two questions have a bounded work: these were refused at once before there were
 # any, and may not run on now. The answers are F and T.

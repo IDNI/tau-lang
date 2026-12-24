@@ -5281,6 +5281,20 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// would be skipped.  Doing it here too is idempotent and ensures
 	// every entry point sees a normalised conjunction-of-G shape.
 	fm = flatten_always_conjuncts<node>(fm);
+	// The reading of a constant takes the value of a quantifier off the stream
+	// that keeps it, `ex x G (o1[t] = x)` as `G (o1[t+1] = o1[t])`, but not of
+	// one that a call brings in later: that is done here, from step 0 on.
+	if (!start_time && !clause_aw_warm_up && !ltl_finite_routing()
+		&& tree<node>::get(fm).find_top(is_quantifier_kept_over_time<node>)
+		&& !tree<node>::get(fm).find_top(is<node, tree<node>::weak_mark>))
+	{
+		tref kept = strip_weak_marks<node>(
+			commute_quantifiers_over_time<node>(fm, true));
+		const tau_constant_shift_scope as_constant(true);
+		if (kept != fm && !reads_bare_time<node>(kept))
+			if (auto read = shift_forward_references_of_wff<node>(kept);
+				read.has_value()) fm = read.value();
+	}
 	// An input read before step 0 is the text of a Tau constant, whose
 	// past the system chooses, on every route below.
 	fm = inputs_before_start_as_outputs<node>(fm);

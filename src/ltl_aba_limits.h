@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1176,6 +1177,22 @@ inline void count_ltl_route(const char* route) { ++ltl_route_tally[route]; }
  * literal by it. The step guards of time constraints still count steps.
  */
 inline thread_local bool ltl_skeleton_without_warm_up = false;
+
+/// A formula is asked or played with its undecided parts replaced
+/// (with_undecided_parts_as) only when it has fewer of them than this. The question
+/// that replaces them sets it to their number, so each question inside another has
+/// fewer, and there is a last one. A constant of type tau is a question of its own
+/// (own_question_scope).
+inline thread_local size_t undecided_parts_below
+	= std::numeric_limits<size_t>::max();
+struct undecided_parts_scope {
+	const size_t outer = undecided_parts_below;
+	explicit undecided_parts_scope(size_t parts) {
+		undecided_parts_below = parts; }
+	~undecided_parts_scope() { undecided_parts_below = outer; }
+	undecided_parts_scope(const undecided_parts_scope&) = delete;
+	undecided_parts_scope& operator=(const undecided_parts_scope&) = delete;
+};
 
 /**
  * @brief Set while the game of a revision made after step 0 is built. Its
