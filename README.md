@@ -3529,7 +3529,9 @@ A definition that gives a constant stands for this constant: with
 
 The parenthesis follows without a space. A term that is a function can be applied
 to one argument in the same way: `(f | g)(x)` is `f(x) | g(x)`, `f'(x)` and `(f)(x)'`
-are `(f(x))'`, and `f(g)(0)` is the value of the function `f(g)` at 0. For elements
+are `(f(x))'`, and `f(g)(0)` is the value of the function `f(g)` at 0. The argument
+has the type it has without the parentheses, and a name in it is the one that is
+bound outside: `(fex x f)(x)` is `f(x)`. For elements
 this is the product, as everywhere in Tau: `(x)(y)` is `x & y`. With a space, as in
 `f (0)`, a function in front is refused.
 

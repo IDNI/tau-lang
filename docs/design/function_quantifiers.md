@@ -174,6 +174,9 @@ come back (free variables, streams) and accepted in closed formulas and in `solv
   `elimination_options`, so that a test can run it alone against the oracle.
 - Every binder of the representation introduces variables that no other binder
   has. Substitution never captures because of this, and only this.
+- A text has no such rule. When `so_link` applies a term, `(fex x f)(t)`, the argument moves
+  below the binders in the term, and one whose name t uses gets another name before
+  (`binder_apart`).
 - A function variable is never read as an element. It may hide in a term or an atom
   the translation does not read (arithmetic, a cast, a call); such a block is left
   to `expand_functions`, which writes the coefficients into the tree and is exact

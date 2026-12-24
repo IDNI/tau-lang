@@ -163,21 +163,41 @@ self_check_of_a_quantified_function_raises_no_alarm
 
 # x is bound only inside fex. Its body f does not mention x, so the join is f.
 function_argument_captured_by_fex
-	open
 	right T
 	> valid all f:bf[1]<sbf> all x:sbf (fex x f)(x) = f(x)
 
 # Likewise the meet is f. Elimination must leave the identity true for every x.
 function_argument_captured_by_fall_qelim
-	open
 	right T
 	> qelim all f:bf[1]<sbf> (fall x f)(x) = f(x)
 
 # The two sides are f at the same free x, whatever x and f are.
 function_argument_captured_in_solution_check
-	open
 	right text no solution
 	> solve (fex x f:bf[1]<sbf>)(x:sbf) != f(x)
+
+# At x = 0 this asks for f(0) = 1 and f(0) = 0.
+function_argument_captured_by_fex_has_no_solution
+	right F
+	> sat ex f:bf[1]<sbf> all x:sbf ((fex x f)(x) = 1 && f(0) = 0)
+
+# f(x) is x & f(1) when f(0) is 0, so x has to be 1.
+function_argument_captured_by_fex_keeps_the_condition
+	right text %1: x(:sbf)?' = 0
+	> qelim ex f:bf[1]<sbf> ((fex x f)(x) = 1 && f(0) = 0)
+
+function_argument_captured_by_two_binders
+	right T
+	> valid all f:bf[1]<sbf> all x:sbf (fex x (fall x f))(x) = f(x)
+
+# The g of g(0) is the function, not the element that fex binds.
+function_of_an_argument_captured_by_fex
+	right T
+	> valid all f:bf[1]<sbf> all g:bf[1]<sbf> (fex g f)(g(0)) = f(g(0))
+
+function_argument_captured_by_fex_in_a_substitution
+	right T
+	> valid all f:bf[1]<sbf> all x:sbf (x:sbf):gh(fex x f) = f(x)
 
 # Take h(x) = x & 01 and g the exchange of the bits. The meet is 10.
 hemi_polarity_under_another_map
@@ -193,9 +213,20 @@ hemi_polarity_loses_solutions
 
 # The element p does not belong to the four-element argument algebra of m.
 function_parentheses_skip_argument_algebra
-	open
 	right refused
 	> sat ex m:bf[1]<sbf[1]> (m)({p}:sbf) != 0
+
+function_parentheses_skip_the_type_of_an_argument
+	right refused
+	> sat ex m:bf[1]<sbf[1]> ex g:bf[1]<sbf> (m)(g) != 0
+
+function_that_is_a_union_skips_argument_algebra
+	right refused
+	> sat ex m:bf[1]<sbf[1]> (m | m)({p}:sbf) != 0
+
+function_in_parentheses_takes_an_element_of_its_algebra
+	right T
+	> sat ex m:bf[1]<sbf[1]> (m)({x1}:sbf) != 0
 
 # At (0,0) the kernel would give p. A coefficient of sbf[1] must be 0 or 1.
 written_kernel_outside_its_range

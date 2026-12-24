@@ -285,12 +285,7 @@ struct operator_syntax {
 		return tau::get(node(tau::type, dict(name)), ch);
 	}
 
-	/// Does @p n bind a variable, its first child?
-	static bool binds(tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fall)
-			|| t.is(tau::bf_fex);
-	}
+	static bool binds(tref n) { return binds_variable<node>(n); }
 	/// Is there a part of the term @p n that has no value for some of its
 	/// operands under `overflow off`? The mode is not known here.
 	static bool can_lack_value(tref n) {
@@ -300,17 +295,6 @@ struct operator_syntax {
 	/// The name that @p x applies, as in x(t), or that of a variable, or "".
 	static std::string used_name(tref x) {
 		return tau::get(x).is(tau::sym) ? tau::get(x).get_string() : name_of(x); }
-	/// @p n with the name @p now in place of @p old where it is not bound again.
-	static tref renamed(tref n, const std::string& old, const std::string& now) {
-		const auto& t = tau::get(n);
-		if (t.is(tau::var_name) && t.get_string() == old)
-			return tau::build_var_name(now);
-		if (t.is(tau::sym) && t.get_string() == old) return tau::build_sym(now);
-		if (!t.has_child() || (binds(n) && name_of(t.first()) == old)) return n;
-		trefs ch;
-		for (tref c : t.children()) ch.push_back(renamed(c, old, now));
-		return rebuilt(n, ch);
-	}
 
 	static tref rebuilt(tref n, const trefs& ch) {
 		const auto& t = tau::get(n);
@@ -871,8 +855,8 @@ struct axioms : operator_syntax<node> {
 			size_t i = 1;
 			while (used(name + "_" + std::to_string(i))) ++i;
 			const std::string now = name + "_" + std::to_string(i);
-			v = base::renamed(t.first(), name, now);
-			w = rebuilt(w, { v, base::renamed(t.second(), name, now) });
+			v = with_name<node>(t.first(), name, now);
+			w = rebuilt(w, { v, with_name<node>(t.second(), name, now) });
 		}
 		trefs ch;
 		for (tref c : tau::get(w).children()) ch.push_back(apart(c));

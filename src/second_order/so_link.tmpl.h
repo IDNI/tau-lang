@@ -232,6 +232,37 @@ std::string function_error(tref n) {
 
 namespace detail {
 
+/// Does @p n bind a variable, its first child?
+template <NodeType node>
+bool binds_variable(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fall)
+		|| t.is(tau::bf_fex);
+}
+
+/// @p n, before its functions are linked, with the name @p now in place of
+/// @p old, of a variable or of what is applied, where it is not bound again.
+template <NodeType node>
+tref with_name(tref n, const std::string& old, const std::string& now) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.is(tau::var_name) && t.get_string() == old)
+		return tau::build_var_name(now);
+	if (t.is(tau::sym) && t.get_string() == old) return tau::build_sym(now);
+	if (!t.has_child()) return n;
+	if (binds_variable<node>(n) && tau::get(t.first()).is(tau::variable)
+		&& tau::get(t.first()).child_is(tau::var_name)
+		&& tau::get(t.first())[0].get_string() == old) return n;
+	trefs ch;
+	bool same = true;
+	for (tref c : t.children()) {
+		ch.push_back(with_name<node>(c, old, now));
+		same = same && ch.back() == c;
+	}
+	return same ? n : tau::get_raw(t.value, ch.data(), ch.size());
+}
+
 template <NodeType node>
 struct linker {
 	using tau = tree<node>;
@@ -701,12 +732,37 @@ struct linker {
 			}
 			if (!f.empty()) return applied_at(t, f, d, z);
 		}
+		if (tref apart = binder_apart(t, z); apart != t) return at(apart, d, z);
 		const bool binds = enter_term_quantifier(c);
 		trefs ch;
 		for (tref x : c.children())
 			ch.push_back(tau::get(x).is(tau::bf) ? at(x, d, z) : x);
 		if (binds) scope.pop_back();
 		return rebuilt(t, { rebuilt(c.get(), ch) });
+	}
+	/// The term @p t, a `fall x u` or `fex x u` whose variable has a name that one
+	/// of the arguments @p z uses, with another name for it; any other term as it
+	/// is. The arguments go into u, and theirs is another x: in (fex x f)(x) the
+	/// second one is not bound.
+	tref binder_apart(tref t, const trefs& z) {
+		const auto& c = tau::get(t)[0];
+		if (z.empty() || !(c.is(tau::bf_fall) || c.is(tau::bf_fex))) return t;
+		const std::string x = name_of(c.first());
+		auto uses = [](tref n, const std::string& name) {
+			return tau::get(n).find_top([&](tref v) {
+				const auto& y = tau::get(v);
+				return (y.is(tau::var_name) || y.is(tau::sym))
+					&& y.get_string() == name; }) != nullptr; };
+		auto in_arguments = [&](const std::string& name) {
+			return std::ranges::any_of(z, [&](tref a) {
+				return uses(a, name); }); };
+		if (x.empty() || !in_arguments(x)) return t;
+		std::string now;
+		do now = x + "@" + std::to_string(++tuples);
+		while (in_arguments(now) || uses(t, now));
+		return rebuilt(t, { rebuilt(c.get(), {
+			with_name<node>(c.first(), x, now),
+			with_name<node>(c.second(), x, now) }) });
 	}
 	/// A call of a name that a quantifier or a definition binds to an element is
 	/// no call of a definition that has the same name.
@@ -718,6 +774,28 @@ struct linker {
 			+ type_text(e->type) : "") + ", but it is applied to arguments: a "
 			"function " + (e->asked ? "has" : "is bound by ex or all, with")
 			+ " a type as in " + e->name + ":bf[1]<sbf>");
+	}
+	/// A function in the term @p t, outside all arguments, that is over sbf[n]
+	/// once @p used of its levels have their arguments, or nullptr: the term
+	/// takes what this function takes.
+	const entry* takes_bits(tref t, size_t used = 0) {
+		const auto& b = tau::get(t);
+		if (!b.is(tau::bf) || !b.has_child()) return nullptr;
+		const auto& c = b[0];
+		if (c.is(tau::variable) || c.is(tau::bf_ref)) {
+			const bool call = c.is(tau::bf_ref);
+			const entry* e = !call ? lookup(name_of(c.get()))
+				: operator_value(c) ? nullptr : applied(c);
+			return e && e->fn && e->bits
+				&& e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
+		}
+		if (!applied_term(c).empty()) return takes_bits(c.first(), used + 1);
+		const std::string bound = binds_variable<node>(c.get())
+			? name_of(c.first()) : "";
+		for (tref x : c.children())
+			if (const entry* e = takes_bits(x, used); e && e->name != bound)
+				return e;
+		return nullptr;
 	}
 	/// The arguments of a function over sbf[n] are elements of it, which are
 	/// functions with the values 0 and 1 at the arguments 0 and 1.
@@ -780,6 +858,9 @@ struct linker {
 			+ " is a function of type " + shape(got) + ", not "
 			+ (inner.empty() ? "an element" : shape(inner)));
 		else {
+			// as in f(a): (f)(a) asks no less of a
+			if (const entry* e = takes_bits(c.first()); e)
+				check_argument(entry(*e), a);
 			trefs args{ at(a, inner, z) };
 			args.insert(args.end(), z.begin(), z.end());
 			tref value = at(c.first(), f, args);
