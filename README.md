@@ -3442,8 +3442,9 @@ tuples: a tuple as an argument counts as its members.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
 `ex f` applies this f, also when there is a definition of the same name, and is
-refused where f is an element, as below `ex f:bv[2]`. Only `solve` takes a function
-that nothing binds, as only `solve` takes a free variable.
+refused where f is an element, as below `ex f:bv[2]`. A function that nothing binds is
+one of the unknowns in `solve`. The commands that answer `T` or `F` refuse it, as they
+refuse a free variable.
 
 ### Applying a function
 
@@ -5608,9 +5609,9 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 7. `hsb`: the Boolean algebra of lex-half-open polyhedra in ℝ^d — generalizes `qint` from 1D to d dimensions using canonical halfspaces (see [hsb](#hsb--lex-half-open-polyhedra)), and
 8. `str`: strings of bytes, compared with `=` and `!=` only (see [str](#str--strings-compared-for-equality)).
 
-Variables bound by `ex` and `all` can also be Boolean functions over one of the
+Variables bound by `ex` and `all`, and the unknowns of `solve`, can also be Boolean functions over one of the
 Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
-section [Functions as variables](#functions-as-variables). They can be operators from one
+section [Functions as variables](#functions-as-variables). Variables bound by `ex` and `all` can be operators from one
 Boolean algebra to another as well, `hemi<bv[4],sbf>`; see section
 [Operators between Boolean algebras](#operators-between-boolean-algebras).
 
@@ -8416,7 +8417,7 @@ variables and its free functions, the applied names that have no definition (see
 	  `solve --min (x:sbf != 0 && x <= {a}:sbf)`, where every solution has a
 	  smaller one, tau says so instead of answering `no solution`,
 	* `--<type>`: uses the given type (`sbf`, `tau`, `bv[8]`, ...) for the
-	variables the formula leaves untyped. A constant other than `0` and `1`, with or
+	variables and functions the formula leaves untyped. A constant other than `0` and `1`, with or
 	without braces, and an arithmetic operation need a type in the formula: `solve --bv[8] (x > {3}:bv[8])`. A formula that names another type is refused, and so
 	is a quantified variable without its own annotation, which is `tau`.
 
@@ -9236,7 +9237,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
   Boolean equations.
 * **General Boolean functions**: streams, constants and definitions with Boolean
   functions over an arbitrary base Boolean algebra as values. Today only variables bound
-  by `ex` and `all` range over them (see [Functions as variables](#functions-as-variables)),
+  by `ex` and `all` and the unknowns of `solve` range over them (see [Functions as variables](#functions-as-variables)),
   and the values of streams are simple Boolean functions (`sbf`, functions over {0,1}).
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
