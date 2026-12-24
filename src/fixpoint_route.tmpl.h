@@ -1398,8 +1398,19 @@ bool of_outputs_alone(tref fm) {
 }
 
 // The question without time that a formula is where no `always` carries a value
-// from one step to the next. The steps fall into parts, each with a question of
-// its own:
+// from one step to the next.
+//
+// The condition: the formula reads no input and nothing chosen beforehand (a
+// constant, a function, a past operator), and once the numbers in front have
+// their values it is a conjunction of rules, `always` over conjuncts that each
+// read one step, of statements over fixed steps, and of combinations by `&&`
+// and `||` of `sometimes`. Anything else gives nullptr here, and a game.
+//
+// A run meets such a formula exactly when its parts hold. That one read is one
+// value in a part needs each
+// read to be one tree: shift_io_vars and at_fixed spell them all.
+//
+// The parts:
 // - each step owes what the `always` bodies say, its rules: `ex v rules(v)`;
 // - a `sometimes` holds somewhere exactly when the steps it reads can have
 //   values that meet it and the rules: `ex w (A(w) && rules(w))`. One that
