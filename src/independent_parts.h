@@ -11,12 +11,10 @@
  * with every `i` before every `o`, has a node for each of the 2^12 choices of
  * the `i`. Both are read as one form before a diagram is built.
  *
- * THE FORM. The solutions of an equation are a product in one finest way: if
- * the variables split into sets that do not restrict each other in two ways,
- * the common refinement of the two is such a splitting as well. The part of a
- * set `A` says what the equation says about `A` alone, `all` of the other
- * variables quantified in its term (Boole). So the finest splitting and its
- * parts are determined by the equation and not by its writing.
+ * THE FORM. The solutions of an equation are a product in one finest way. The
+ * part of a set `A` says what the equation says about `A` alone, `all` of the
+ * other variables quantified in its term (Boole). So the finest splitting and
+ * its parts are determined by the equation and not by its writing.
  *
  * FOR GIVEN OUTER VALUES. In `all s ex x, y ((x ^ s) | (y ^ s)) = 0` the
  * unknowns `x` and `y` do not restrict each other once `s` is given. The caller

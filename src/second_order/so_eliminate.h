@@ -18,8 +18,8 @@
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
  *   dropped       phi is all v psi, and v fills the same places of every
- *                 application of f and stands nowhere else: v is 0. The
- *                 function that ignores v is as good, whatever psi is.
+ *                 application of f and stands nowhere else: v is 0, whatever
+ *                 psi is.
  *   colouring     a conjunction of disjunctions of data f_k(a) = b with
  *                 closed a, b: choose one datum per disjunction so that the
  *                 data chosen for each function agree pairwise.
