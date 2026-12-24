@@ -62,7 +62,7 @@ struct left_values : code_strategy<node_t> {
 	static result<tref> of(code_strategy<node_t>& st, size_t i,
 		const std::vector<std::vector<tref>>& window, size_t s, tref x)
 	{
-		return (st.*&left_values::values_left)(i, window, s, x);
+		return (st.*&left_values::values_left)(i, window, s, x, 0);
 	}
 };
 

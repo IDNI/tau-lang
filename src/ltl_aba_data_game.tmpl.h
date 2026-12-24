@@ -4853,53 +4853,63 @@ struct data_game_strategy {
 		}
 		// at a sink the play is decided and every value keeps it won
 		const bool sink = v[at].picks != 1;
-		// the outputs of a move with the values `w` has for some of them
-		auto move = [&]() -> result<std::optional<values>> {
+		// what a move leaves to output `s` beside the values `w` has, and to the
+		// outputs after it, `wish` for s where that is no nullptr
+		auto left = [&](size_t s, tref wish) -> result<std::optional<values>> {
 			result<std::optional<values>> r;
-			if (sink) return r.with_value(values{});
-			TAU_TRY(tref c, constraint(at, w, t));
-			for (size_t s = 0; s < streams.size(); ++s)
-				if (!streams[s].input && w[s][0]) c = tau::build_wff_and(c,
-					tau::build_bf_eq(build_out_var_at_n<node>(
-						streams[s].name, t, streams[s].tid), w[s][0]));
-			return solve(c, t);
+			const tref x = build_out_var_at_n<node>(streams[s].name, t,
+				streams[s].tid);
+			TAU_TRY(tref open, values_left(at, w, s, x, t));
+			if (wish) open = tau::build_wff_and(open, tau::build_bf_eq(x, wish));
+			return solve(open, t);
 		};
-		std::optional<values> sol;
 		for (const auto& [name, x] : wishes) {
 			const auto it = index.find(name);
 			if (it == index.end()) continue;
 			const size_t s = it->second;
 			if (streams[s].input || streams[s].own || w[s][0]) continue;
+			if (!sink) {
+				TAU_TRY(const auto kept, left(s, x));
+				if (!kept) continue;
+			}
 			w[s][0] = x;
-			TAU_TRY(auto with, move());
-			if (with) sol = std::move(with);
-			else w[s][0] = nullptr;
 		}
-		if (!sol) {
-			TAU_TRY(auto any, move());
-			sol = std::move(any);
-		}
-		if (!sol) return r.with_error(code::internal_error,
-			"the data game strategy has no outputs in its move");
+		// in the order of the names, a stream of the strategy's own last
+		std::map<std::pair<bool, std::string>, size_t> outputs;
+		for (size_t s = 0; s < streams.size(); ++s) if (!streams[s].input)
+			outputs.emplace(std::pair{ streams[s].own, streams[s].name }, s);
 		values out;
+		for (const auto& [_, s] : outputs) {
+			if (w[s][0]) continue;
+			if (!sink) {
+				TAU_TRY(auto sol, left(s, nullptr));
+				if (!sol) return r.with_error(code::internal_error,
+					"the data game strategy has no outputs in its move");
+				for (const auto& [_, s2] : outputs) {
+					if (w[s2][0] || (s2 != s && !together())) continue;
+					const auto it = sol->find(build_out_var_at_n<node>(
+						streams[s2].name, t, streams[s2].tid));
+					if (it != sol->end()) w[s2][0] = it->second;
+					else w[s2][0] = free_output_value<node>(streams[s2].tid);
+				}
+				// what the formula names besides (an output of no stream)
+				for (const auto& [x, value] : *sol) out.emplace(x, value);
+			}
+			else w[s][0] = free_output_value<node>(streams[s].tid);
+		}
 		for (size_t s = 0; s < streams.size(); ++s) {
 			if (streams[s].input) continue;
 			tref key = build_out_var_at_n<node>(streams[s].name, t,
 				streams[s].tid);
-			auto it = sol->find(key);
-			tref x = w[s][0] ? w[s][0] : it != sol->end() ? it->second
-				: free_output_value<node>(streams[s].tid);
-			w[s][0] = x;
 			if (!streams[s].own) {
-				out.emplace(key, x);
+				out.insert_or_assign(key, w[s][0]);
 				continue;
 			}
 			auto& kept = p.kept[s];
-			kept.insert(kept.begin(), tau::geth(x));
+			kept.insert(kept.begin(), tau::geth(w[s][0]));
 			if (kept.size() > depth) kept.pop_back();
-			sol->erase(key);
+			out.erase(key);
 		}
-		for (const auto& [key, x] : *sol) out.emplace(key, x);
 		if (sink) return r.with_value(std::move(out));
 		for (size_t j = 0; j < v[at].dst.size(); ++j) {
 			TAU_TRY(auto holds, holds_move(at, j, w));
@@ -5075,10 +5085,14 @@ protected:
 	// whether move `j` of system vertex `i` holds
 	virtual result<std::optional<bool>> holds_move(size_t i, size_t j,
 		const window& w) = 0;
-	// a formula over the outputs of step `t` whose solutions are the
-	// moves of system vertex `i` with the values `w` gives for some of them;
-	// F where no move has those
-	virtual result<tref> constraint(size_t i, const window& w, int_t t) = 0;
+	// The values the moves of system vertex `i` leave to output `s` of step `t`,
+	// said of `x`, its variable at that step: some move is left for just these,
+	// the values `w` has, and some values of the outputs it has none for. Where
+	// the strategy speaks of the outputs `together`, the formula names the
+	// others too, and its solutions are the moves.
+	virtual result<tref> values_left(size_t i, const window& w, size_t s,
+		tref x, int_t t) = 0;
+	virtual bool together() const { return true; }
 	// fills `before`
 	virtual result<bool> choose_before(place& p, const solver_fn& solve) = 0;
 
@@ -5412,77 +5426,6 @@ protected:
 			}
 		}
 		return r.with_value(std::move(cells));
-	}
-
-	// The formula giving the outputs of group `g` at the step played the
-	// cells `bits` leaves not empty, next to the known values of `win`.
-	result<tref> set_moves(const code_window::set_group& g,
-		const std::vector<int>& bits, const window& win,
-		const std::vector<std::tuple<size_t, size_t, tref>>& slots)
-	{
-		result<tref> r;
-		const size_t from = g.cells.values[set_cells::inputs];
-		const size_t to = g.cells.values[set_cells::outputs];
-		TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
-		if (!known) return r.with_error(code::solver_error,
-			"the data game strategy cannot compare the values");
-		trefs outs;
-		for (size_t i = from; i < to; ++i)
-			for (const auto& [s, k, x] : slots)
-				if (g.slots[i - g.constants.size()] == std::pair{ s, k })
-					outs.push_back(x);
-		DBG(assert(outs.size() == to - from);)
-		// a cell that no output parts goes to each of them whole
-		trefs whole(outs.size(), build_bf_f_type<node>(
-			streams[g.slots[0].first].tid));
-		tref parted = tau::_T();
-		bool any = false;
-		for (size_t c = 0; c < known->size(); ++c) {
-			if (!(*known)[c]) continue;
-			std::vector<size_t> full;
-			for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q)
-				if (bits[g.cells.var(set_cells::outputs, c | q << from)] > 0)
-					full.push_back(q);
-			if (full.size() == 1) {
-				for (size_t i = 0; i < outs.size(); ++i)
-					if (full[0] >> i & 1) whole[i] = tau::build_bf_or(
-						whole[i], (*known)[c]);
-				continue;
-			}
-			any = true;
-			for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q) {
-				tref part = (*known)[c];
-				for (size_t i = 0; i < outs.size(); ++i)
-					part = tau::build_bf_and(part, q >> i & 1 ? outs[i]
-						: tau::build_bf_neg(outs[i]));
-				const bool some = std::ranges::find(full, q) != full.end();
-				parted = tau::build_wff_and(parted, some
-					? tau::build_bf_neq_0(part) : tau::build_bf_eq_0(part));
-			}
-		}
-		if (!any) {
-			tref f = tau::_T();
-			for (size_t i = 0; i < outs.size(); ++i) {
-				TAU_TRY(tref v, normalize_ba<node>(whole[i]));
-				f = tau::build_wff_and(f, tau::build_bf_eq(outs[i], v));
-			}
-			return r.with_value(f);
-		}
-		// beside a cell in parts, the other cells are asked one by one
-		for (size_t c = 0; c < known->size(); ++c) {
-			if (!(*known)[c]) continue;
-			for (size_t i = 0; i < outs.size(); ++i) {
-				size_t full = 0;
-				bool in = false;
-				for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q)
-					if (bits[g.cells.var(set_cells::outputs, c | q << from)] > 0)
-						++full, in = q >> i & 1;
-				if (full == 1) parted = tau::build_wff_and(parted,
-					tau::build_bf_eq_0(tau::build_bf_and((*known)[c],
-						in ? tau::build_bf_neg(outs[i]) : outs[i])));
-			}
-		}
-		return r.with_value(parted);
 	}
 
 	// The value of point p of the order relations in `win`, nullptr when
@@ -6197,7 +6140,10 @@ protected:
 	// `x` alone: some move is left for just these and some values of the
 	// outputs that `all` has no value for. A stream that the moves read bit by
 	// bit is said bit by bit.
-	result<tref> values_left(size_t i, const window& all, size_t s, tref x) {
+	bool together() const override { return false; }
+	result<tref> values_left(size_t i, const window& all, size_t s, tref x,
+		int_t) override
+	{
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
@@ -6230,41 +6176,6 @@ protected:
 			if (seen.insert(both).second) any = tau::build_wff_or(any, both);
 		}
 		return r.with_value(any);
-	}
-
-	result<tref> constraint(size_t i, const window& all, int_t t) override {
-		result<tref> r;
-		const window win = values_read(with_unread_sets(all), i);
-		TAU_TRY(auto bits, encode(win));
-		if (!bits) return r.with_error(code::solver_error,
-			"the data game strategy cannot compare the values");
-		std::vector<std::tuple<size_t, size_t, tref>> slots;
-		for (size_t s = 0; s < streams.size(); ++s)
-			// the outputs of a set share their cells
-			if (!streams[s].input
-				&& (!all[s][0] || w.streams[s].set != SIZE_MAX))
-				slots.emplace_back(s, 0, build_out_var_at_n<node>(
-					streams[s].name, t, streams[s].tid));
-		const data_bdd::id any = some_move(i);
-		auto known = [&](size_t s, size_t k) {
-			return win[s][k] != nullptr; };
-		// what start_from gives was played, by the run before this game
-		auto played = [&](size_t, size_t k) {
-			return (int_t)k <= t || this->before_given.has_value(); };
-		auto choose = [&](data_bdd::id rest, std::vector<int>& b) {
-			return pick_outputs(rest, b, known, played); };
-		const bool settled = settle(any, *bits, open_slots(win), choose);
-		if (bdd.full) return r.with_error(code::internal_error,
-			"the data game strategy has no room to choose a move");
-		if (!settled) return r.with_value(tau::_F());
-		TAU_TRY(tref d, decode(*bits, win, slots));
-		for (const auto& g : w.sets) {
-			if (g.cells.values[set_cells::outputs]
-				== g.cells.values[set_cells::inputs]) continue;
-			TAU_TRY(tref m, set_moves(g, *bits, win, slots));
-			d = tau::build_wff_and(d, m);
-		}
-		return r.with_value(d);
 	}
 
 	result<bool> choose_before(typename base::place& p,
@@ -7493,21 +7404,13 @@ protected:
 		return r.with_value(v);
 	}
 
-	result<tref> constraint(size_t i, const window& win, int_t t) override {
-		result<tref> r;
+	result<tref> values_left(size_t i, const window& win, size_t, tref,
+		int_t t) override
+	{
 		tref any = tau::_F();
 		for (const auto& m : moves[i])
 			any = tau::build_wff_or(any, m->get());
-		auto n = normalize_non_temp<node>(at_step(any, win, t));
-		if (!n.has_value() || !n.value()) {
-			r.merge(std::move(n));
-			return r.with_error(
-				code::solver_error, "the data game strategy cannot read "
-				"its move");
-		}
-		tref out = n.value();
-		r.merge(std::move(n));
-		return r.with_value(out);
+		return result<tref>{}.with_value(at_step(any, win, t));
 	}
 
 	result<bool> choose_before(typename base::place& p,
@@ -7673,43 +7576,6 @@ protected:
 		r.append(std::move(rep));
 		rep.clear();
 		return r.with_value(v);
-	}
-
-	// The outputs of step `t` as equalities to the values of a model of
-	// the moves of vertex `i`, which the caller's solver gives back as they
-	// are. An output the model leaves free takes the value a move leaves
-	// free, and the outputs chosen must keep the moves: the vertex is won,
-	// so some outputs do.
-	result<tref> constraint(size_t i, const window& win, int_t t) override {
-		result<tref> r;
-		tref any = tau::_F();
-		for (const auto& m : moves[i])
-			any = tau::build_wff_or(any, m->get());
-		tref q = this->at_step(any, win, t);
-		TAU_TRY(auto sol, model(q));
-		if (!sol) return r.with_value(tau::_F());
-		values chosen;
-		tref cube = tau::_T();
-		for (size_t j = 0; j < streams.size(); ++j) {
-			const auto& s = streams[j];
-			if (s.input || win[j][0]) continue;
-			tref key = build_out_var_at_n<node>(s.name, t, s.tid);
-			auto it = sol->find(key);
-			tref x = it != sol->end() ? it->second
-				: free_output_value<node>(s.tid);
-			chosen.emplace(key, x);
-			cube = tau::build_wff_and(cube, tau::build_bf_eq(key, x));
-		}
-		auto kept = decide(rewriter::replace<node>(q, chosen));
-		r.append(std::move(rep));
-		rep.clear();
-		if (!kept) return r.with_error(code::solver_error,
-			"the data game strategy cannot decide whether its outputs "
-			"keep the region it has won");
-		if (!*kept) return r.with_error(code::internal_error,
-			"the outputs the data game strategy chose leave the region "
-			"it has won");
-		return r.with_value(cube);
 	}
 
 	// The values before step 0: the inputs 0, as for formula_strategy,

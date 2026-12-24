@@ -5549,10 +5549,12 @@ result<std::optional<solution<node>>> nearest_step_outputs(tref fm, int_t t) {
 	}
 	trefs open;
 	for (tref v : get_free_vars<node>(fm)) open.push_back(tau::get(tau::bf, v));
+	// a bit in which a game remembers what is asked comes after the outputs
 	std::ranges::stable_sort(open, {}, [](tref x) {
 		const tref v = tau::trim(x);
-		return std::pair{ is_io_var<node>(v) ? get_io_time_point<node>(v) : 0,
-			get_var_name<node>(v) };
+		const std::string& name = get_var_name<node>(v);
+		return std::tuple{ is_io_var<node>(v) ? get_io_time_point<node>(v) : 0,
+			is_remembered_bit_name(name), name };
 	});
 	auto chosen = values_nearest_to_0<node>(fm, open, "an output");
 	if (!chosen.has_value() && report_refutes(chosen.report()))
@@ -5613,9 +5615,10 @@ struct data_game_step_provider : step_provider<node> {
 		: strategy(std::move(s)), at(opening()),
 		  spec(fm ? tree<node>::geth(fm) : nullptr), offset(start) {}
 
-	// The start of a play; one with wishes chooses among the moves.
+	// The start of a play. It chooses among the moves: the Mealy view of a
+	// strategy, which has one for each case, is there to be shown and written out.
 	typename data_game_strategy<node>::place opening() const {
-		return strategy->opening(!output_prefer_param.empty()); }
+		return strategy->opening(true); }
 
 	std::shared_ptr<step_provider<node>> clone() const override {
 		return std::make_shared<data_game_step_provider>(*this);
