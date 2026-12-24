@@ -160,3 +160,70 @@ self_check_of_a_quantified_function_raises_no_alarm
 	right no contradicts itself
 	flags --ltl-self-check-steps 64
 	> sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))
+
+# x is bound only inside fex. Its body f does not mention x, so the join is f.
+function_argument_captured_by_fex
+	open
+	right T
+	> valid all f:bf[1]<sbf> all x:sbf (fex x f)(x) = f(x)
+
+# Likewise the meet is f. Elimination must leave the identity true for every x.
+function_argument_captured_by_fall_qelim
+	open
+	right T
+	> qelim all f:bf[1]<sbf> (fall x f)(x) = f(x)
+
+# The two sides are f at the same free x, whatever x and f are.
+function_argument_captured_in_solution_check
+	open
+	right text no solution
+	> solve (fex x f:bf[1]<sbf>)(x:sbf) != f(x)
+
+# Take h(x) = x & 01 and g the exchange of the bits. The meet is 10.
+hemi_polarity_under_another_map
+	open
+	right T
+	> sat ex h:hemi<bv[2],bv[2]> ex g:hom<bv[2],bv[2]> (h(0')' & g(h(0')) & g(0)' != 0)
+
+# At a = 1 take h(x) = x & p and g exchanging p and its complement.
+hemi_polarity_loses_solutions
+	open
+	right text solution:
+	> solve ex h:hemi<sbf,sbf> ex g:hom<sbf,sbf> (h(a)' & g(h(a)) & g(0)' != 0)
+
+# The element p does not belong to the four-element argument algebra of m.
+function_parentheses_skip_argument_algebra
+	open
+	right refused
+	> sat ex m:bf[1]<sbf[1]> (m)({p}:sbf) != 0
+
+# At (0,0) the kernel would give p. A coefficient of sbf[1] must be 0 or 1.
+written_kernel_outside_its_range
+	open
+	right refused
+	> sat {p}:lh<sbf[1],sbf[1]>(1) = {p}:sbf
+
+# No constant-preserving substitution into sbf[1] can preserve the constant p.
+substitution_outside_its_range
+	open
+	right refused
+	> sat ex g:gh<bf[1]<sbf>,sbf[1]> g({p}:sbf) = {p}:sbf
+
+# The range has bit coefficients. An unrestricted sbf kernel can let p escape.
+kernel_ignores_the_coefficient_algebra_of_its_range
+	open
+	right refused
+	> sat ex h:lh<bf[1]<sbf>,sbf[1]> h(1) = {p}:sbf
+
+# x has the wrong type for h. Recognizing the inflation axiom cannot erase it.
+hemi_axiom_erases_argument_type
+	open
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:bv[2] x <= h(x)
+
+# Substituting for x1 keeps the nonzero coefficient x64 of this unary function.
+# The largest letter index was used as the width of a machine shift.
+gh_large_letter_erases_nonzero_constant
+	open
+	right F
+	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> s({x64}:sbf) = 0
