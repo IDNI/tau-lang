@@ -1888,3 +1888,51 @@ argument_with_the_name_of_a_quantified_variable_of_the_body_false
 	right F
 	> q(x:bv[2]) := all y:bv[2] y = x
 	> sat ex y:bv[2] q(y)
+
+# A body gets its scope where it is called: under this G every part of it is read at
+# each step. The definition was refused, though the text of the call is T.
+alternative_of_sometimes_in_a_body_under_always
+	right T
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat G (q())
+
+# o1 is never 0 and o2 never 1
+alternative_of_sometimes_in_a_body_under_always_against_it
+	right F
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat (G q()) && (G (o1[t]:sbf = 1)) && G (o2[t]:sbf = 0)
+
+alternative_of_sometimes_in_a_body_is_not_valid
+	right F
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> valid G (q())
+
+request_that_is_answered_as_a_definition
+	right T
+	> answered(x:bv[8]) := i1[t] = x -> F (o1[t] = x)
+	> realizable G answered({1}:bv[8])
+
+# after a request 1 that is the last one, i1 = 0 need not come
+request_that_only_the_input_can_answer
+	right F
+	> answered(x:bv[8]) := i1[t] = x -> F (o1[t] = x && i1[t] = 0)
+	> realizable G answered({1}:bv[8])
+
+# h[1](1) is o1 = 1 || F (1 = 0)
+alternative_of_sometimes_in_a_recurrence_under_always
+	right F
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := o1[t]:sbf = x || F (h[n-1](x))
+	> sat (G h[1](1:sbf)) && G (o1[t]:sbf = 0)
+
+alternative_of_sometimes_in_a_body_called_under_no_operator
+	right refused
+	right text Time t occurs outside a temporal operator
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat q()
+
+alternative_of_sometimes_in_a_body_called_beside_always
+	right refused
+	right text Time t occurs outside a temporal operator
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat q() && G (o3[t]:sbf = 0)

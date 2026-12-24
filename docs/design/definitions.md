@@ -24,6 +24,10 @@ and each has one place in the code that answers it:
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
 | what does a repeated state of a recurrence mean? | the end of `calculate_fixed_point` |
 
+A body gets its scope where it is called, and is checked there (`expand_calls_for_check`).
+So `q() := o1[t] = 0 || F (o2[t] = 1)` is taken, `sat G (q())` reads the first part at every
+step, and `sat q()` is refused, since `t` stands under no temporal operator.
+
 ## Which rule takes a call
 
 **With an index or without.** A definition `h(x)` and a recurrence `h[0](x)`, `h[n](x)` can both

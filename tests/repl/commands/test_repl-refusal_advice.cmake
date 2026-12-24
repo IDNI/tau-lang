@@ -247,7 +247,7 @@ add_multiline_repl_test(refusal_advice-reason_without_a_semantic_error_line
 	FAIL_REGEX "semantic error")
 add_multiline_repl_test(refusal_advice-part_beside_a_temporal_operator
 	"write `G [(][.][.][.][)]` around this part, or use an absolute step.*%1: T[\r\n].*%1: T[\r\n]"
-	"q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)" "sat G (q())" "reset"
+	"n o1[t]:sbf = 0 || F (o2[t]:sbf = 1)"
 	"sat (G o1[t]:sbf = 0) || F (o2[t]:sbf = 1)"
 	"sat o1[0]:sbf = 0 || F (o2[t]:sbf = 1)"
 	FAIL_REGEX "semantic error")
