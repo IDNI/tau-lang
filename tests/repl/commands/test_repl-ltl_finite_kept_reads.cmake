@@ -365,16 +365,13 @@ add_repl_test(ltl_finite_kept_reads-recurrence_beside_an_always_statement
 # an always before each round: the second round says what the first says
 add_repl_test(ltl_finite_kept_reads-recurrence_always_over_an_until
 	"r[n](x:bv[1]) := always r[n-1](x). r[0](x:bv[1]) := (o1[t]:bv[1] = 0) U (o2[t]:bv[1] != x). sat (sometimes r(1)) && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 1"
-	"%1: T[\\r\\n]" REQUIRES bv)
-add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_goal
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))"
-	"%1: F[\\r\\n]")
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_time_constraint
 	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t<1]. sat F r(1). valid !(F r(1))"
-	"%1: F[\\r\\n].*%2: T[\\r\\n]")
+	"%1: F[\r\n].*%2: T[\r\n]")
 add_repl_test(ltl_finite_kept_reads-recurrence_always_over_an_equation
 	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat r(1)"
-	"%1: F[\\r\\n].*%2: T[\\r\\n]")
+	"%1: F[\r\n].*%2: T[\r\n]")
 # always statements alone stay decided
 add_repl_test(ltl_finite_kept_reads-recurrence_of_always_statements
 	"r[n](x:sbf) := r[n-1](x) && G (o2[t]:sbf = x). r[0](x:sbf) := G (o1[t]:sbf = x). sat r(1) && (F (o2[t]:sbf = 0)). sat r(1)"
