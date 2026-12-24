@@ -822,3 +822,16 @@ input_compared_with_a_later_one_played
 	input i2 0 1 0 1 1 0 1
 	> i2 : bv[1] := in file("i2")
 	> run 7 steps G([t>0] -> (o1[t-1]:bv[1] = 1 || i2[t]:bv[1] = i2[5]:bv[1])) && o1[4]:bv[1] = 0
+
+# The equivalence holds whatever the streams are. Its negation is asked, on one road.
+valid_equivalence_of_statements
+	right T
+	> valid ((F [t > 2]) ^^ (G ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1]))) <-> (F (o1[t]:bv[1] != i1[t]:bv[1] || [t > 1]))
+
+valid_equivalence_of_a_formula_and_its_normal_form
+	right T
+	> valid ((sometimes ((1 = o1[t]:bv[1]) && ([t > 2]))) ^^ (!(always (([t <= 1]) && (i1[t]:bv[1] = o1[t]:bv[1]))))) <-> ((always (o1[t]:bv[1] != 1 || [t <= 2]) || always ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1])) && (always (o1[t]:bv[1] != 1 || [t <= 2]) || F ([t > 2] && o1[t]:bv[1]' = 0)) && (always ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1]) || F (o1[t]:bv[1] != i1[t]:bv[1] || [t > 1])) && (F ([t > 2] && o1[t]:bv[1]' = 0) || F (o1[t]:bv[1] != i1[t]:bv[1] || [t > 1])))
+
+valid_equivalence_that_does_not_hold
+	right F
+	> valid ((F [t > 2]) ^^ (G ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1]))) <-> (F (o1[t]:bv[1] != i1[t]:bv[1] && [t > 1]))

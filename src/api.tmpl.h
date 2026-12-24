@@ -4644,17 +4644,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 	});
 }
 
-// Whether a statement of @p fm, a formula or a spec root, reads another step.
-// One that reads ahead is delayed, and only a read back of its clause says that
-// it starts later (pin_written_warm_ups).
-template <NodeType node>
-bool statement_reads_other_step(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).find_top(is_temporal_quantifier<node>)
-		&& (get_deepest_lookback<node>(fm) > 0
-			|| tau::get(fm).find_top(is<node, tau::fwd_shift>));
-}
-
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
 	return with_budget<node>([&] {
@@ -4741,19 +4730,21 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// is "some trace satisfies". This keeps valid φ implying sat φ, which
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
-		// A formula with a statement that reads another step is decided so as
-		// well. The normal form below is one of φ, not of ¬φ, and can lose the
-		// start of a statement that reads ahead: `always (a || b)` and
-		// `always (a || !b)`, with a about the next step and b about this one,
-		// are joined to `always a`, and the read of b, which said that a is
-		// asked from step 1 on, is gone. Over finite traces every clause is
-		// asked from step 0 on, so none has such a start to lose.
+		// So is every formula with a temporal operator. The road below, by the
+		// normal form of φ, is for those without one: it writes φ out as a
+		// disjunction of clauses, negates that and writes it out again, which
+		// for an equivalence of a few statements takes thousands of clauses and
+		// does not end, where ¬φ is one question for the direct route. It can
+		// also lose the start of a statement that reads ahead: `always (a ||
+		// b)` and `always (a || !b)`, with a about the next step and b about
+		// this one, are joined to `always a`, and the read of b, which said
+		// that a is asked from step 1 on, is gone.
 		// So is one with the values of an operator that is a constant. That
 		// some operator has them is a premise of φ, a conjunction of up to
 		// 2^n - 1 implications for n arguments: ¬φ has them as conjuncts,
 		// where the normal form of φ writes their negation out.
-		if (sat_has_ltl_operators<node>(fm) || (!ltl_finite_semantics()
-			&& statement_reads_other_step<node>(fm))
+		if (sat_has_ltl_operators<node>(fm)
+			|| tau::get(fm).find_top(is_temporal_quantifier<node>)
 			|| second_order::holds_operator_value<node>(fm)) {
 			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
@@ -4812,7 +4803,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// no trace violates it. is_tau_impl checks unsat of the negation
 		// with the inputs quantified universally, which only says the
 		// system cannot force the negation; every input is read as an
-		// output, as in the full-LTL branch above.
+		// output, as in the branch above.
 		counterexample_scope scope;
 		nfm = inputs_as_outputs<node>(nfm,
 			definitions<node>::instance().get_io_context());

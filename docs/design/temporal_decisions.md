@@ -306,7 +306,9 @@ on and the user may.
   uninterpreted constants, one value of the constant serves the whole play.
 - `realizable` and `run` must agree: what is realizable has a program to run. The
   exceptions are named in the README.
-- `valid` of a formula is `sat` of its negation, and the negation has to be the one a
+- `valid` of a formula with a temporal operator is `sat` of its negation, on that one
+  road. A second one, by the normal form of the formula itself, wrote thousands of
+  clauses for an equivalence of a few statements and did not end. The negation has to be the one a
   user would type: `!p || !q` for `!(p && q)`, each part asked from step 0 on. A clause
   that begins with `!` is one clause with one start, its deepest lookback, and a
   statement in it that a forward reference delays loses the literal that says from which
