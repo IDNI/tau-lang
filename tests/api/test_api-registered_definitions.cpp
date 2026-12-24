@@ -1141,6 +1141,7 @@ TEST_SUITE("Tau API - registered definitions") {
 	// in: `x = x` with o1[t-1] for x is false at step 0, so nothing folds
 	// before the calls are expanded.
 	TEST_CASE("over finite traces a call is expanded before a comparison folds") {
+		tau_api::reset_definitions();
 		option_text_guard semantics("ltl-semantics", "finite");
 		const std::vector<std::pair<std::string, bool>> asked{
 			{ "rd_same(x:sbf) := x = x. G rd_same(o1[t-1]:sbf).", false },

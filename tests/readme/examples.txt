@@ -247,6 +247,7 @@
 
 > explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))
 ~ HOA: v1
+
 > explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1)
 ~ HOA: v1
 
@@ -388,10 +389,17 @@
 = T
 
 > realizable G(all x:sbf F(i1[t]:sbf = x))
-~ realizability could not be decided
-
-+ realizable ex x:sbf always (o1[t]:sbf = x)
 ~ not decided yet: a quantifier around this temporal operator
+
+# the formula names the value of x: it is o1[0], or i1[0]
++ realizable ex x:sbf always (o1[t]:sbf = x)
+= T
+
++ realizable ex x:sbf always (i1[t]:sbf = x)
+= F
+
++ realizable all x:sbf always (o1[t]:sbf = x)
+= F
 
 + run 3 steps (o1[t] = 1) W (O (G (i1[t] = 1)))
 ~ o1[0] := T
@@ -966,7 +974,8 @@
 
 + run 1 steps G(o1[t]:bv[8] = i1[t]:bv[8])
 < 256
-~ Error creating bitvector constant from string '256': the value does not fit in the width (width=8)
+~ 256: the value does not fit in the width (width=8)
+~ failed to parse the input value for the stream, which takes a number from 0 to 255
 ! o1[0] :=
 
 + sat ex x:bv[24] x = 300
@@ -1621,7 +1630,7 @@
 > f[0](x):sbf := 0
 > f[n](x):sbf := g[n](0) & g[n](1)'
 > normalize f(y:sbf)
-= g[0](0)g[0](1)'
+= g[0](0:sbf) g[0](1)'
 
 + sat G(o1[1073741824] = 0)
 ~ numeric literal is out of range
@@ -1840,7 +1849,7 @@
 [qlt — ω-categorical dense linear order]
 
 > n x:qlt < 1/2
-= x:qlt < 1/2
+= x < { 1/2 }:qlt
 
 > n {[0,1)}:qlt = x:qlt
 ~ A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
@@ -2054,14 +2063,17 @@
 > sat ex x:str all y:str (x = y)
 = F
 
+# the two may be printed in either order
 + solve x:str != y:str
 ~ x := { "" }:str
+
++ solve x:str != y:str
 ~ y := { #x00 }:str
 
 > run always (o1[t]:str = i1[t]:str)
 < "hello"
 < q
-~ i1[0] := "hello"
+~ i1[0] : str := "hello"
 ~ o1[0] := "hello"
 
 [nlang — Natural Language Boolean Algebra (experimental)]
@@ -2885,13 +2897,13 @@
 
 # the condition may be written in the other order
 + set revision-by-rules off
-+ run 3 steps u[t] = i1[t] && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
++ run 3 steps always (u[t] = i1[t]) && always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))
 < always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)
 < 0
 < q
 < q
 ~ the old rules of o1 and o2 give way to the new one: o2 is free there.
-@ Where i2[t] != 0 && i3[t] = 1, the old rules of o1 and o2 give way to the new one: o2 is free there.
+@ Where i3[t] = 1 && i2[t] != 0, the old rules of o1 and o2 give way to the new one: o2 is free there.
 
 [Which inputs a run asks for, and in what order]
 
@@ -3401,7 +3413,7 @@
 ~ Updated specification
 ~ o2[5] := 1
 
-# the first steps of an update that looks back further than the run keeps
+# an update that looks back further than the run keeps is refused
 + set revision-history-steps 5
 + run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
 < F
@@ -3419,11 +3431,56 @@
 < F
 < F
 < F
-~ o3[11] := 0
-~ o3[13] := 0
+~ the update reads step 3, before step 6, the oldest the run keeps
+~ guard the read, as in [t > 2] -> ...
+~ no update was performed
+! Updated specification
+! o3[11] :=
+
+# guarded, it reads the steps from 6 on, and the rule of o9 stays
++ set revision-history-steps 5
++ run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always ([t > 2] -> o3[t]:bv[1] = o9[t-8]:bv[1])
+< F
+< F
+< F
+< F
+~ Updated specification
 ~ o3[14] := 1
 ! o9[11] := 0
 ! o9[13] := 0
+
+# with the steps kept, it reads step 3 at its first step
++ set revision-history-steps 8
++ run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always o3[t]:bv[1] = o9[t-8]:bv[1]
+< F
+< F
+< F
+< F
+~ Updated specification
+~ o3[11] := 1
+~ o3[14] := 1
 
 [Examples in sentences]
 

@@ -5094,7 +5094,7 @@ meaning that they do not add to the general expressiveness.
   differ. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
-  `g[0](0)g[0](1)'`. Outside that fragment the comparison tries the
+  `g[0](0:sbf) g[0](1)'`. Outside that fragment the comparison tries the
   calls as values of their own, as constant functions and as projections
   onto one argument; when none of these settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
@@ -6725,7 +6725,7 @@ With `always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1
 where `o2` remembers whether `o1` was ever 1, the update `always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)` prints, with
 `revision-by-rules` off,
 ```
-Where i2[t] != 0 && i3[t] = 1, the old rules of o1 and o2 give way to the new one: o2 is free there.
+Where i3[t] = 1 && i2[t] != 0, the old rules of o1 and o2 give way to the new one: o2 is free there.
 ```
 (or the same condition written otherwise): at such a step `o2` can forget what it remembered. With the option
 on, as it is by default, nothing is free there: `o2` becomes 1 at such a step, as if `o1` had been 1. An update
