@@ -274,13 +274,11 @@ starred_read_ahead_on_a_trace_of_one_step
 
 # "Once" at step 0 is the statement itself: o2[0] is 0.
 once_an_always_beside_a_rule_that_reads_ahead
-	open
 	right F
 	> realizable (O (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = 0)
 
 # At step 0 the until needs o3 = 1 or o2 = 1.
 once_an_until_beside_a_rule_that_reads_ahead
-	open
 	right F
 	> realizable (O ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = 0)
 

@@ -116,7 +116,6 @@ join_over_a_variable_of_a_function_type
 
 # b is one of two values where the algebra is split, so g(0) and g(1) decide.
 quantifier_over_the_argument_of_a_free_function_is_gone
-	open
 	right no %1: [^\n]*(ex|fex) [a-z]
 	right text %1: [^\n]*g\(0
 	> qelim ex b:sbf (g(b):sbf = a)

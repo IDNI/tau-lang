@@ -544,7 +544,6 @@ constant_that_calls_another_definition_inside_a_definition
 
 # [t < 2] fails from step 2 on.
 recurrence_of_time_constraints_alone_under_always
-	open
 	right F
 	> w[0]() := [t < 2]
 	> w[n]() := w[n-1]() || [t < 2]
@@ -552,7 +551,6 @@ recurrence_of_time_constraints_alone_under_always
 
 # [t < 2] holds at step 0.
 recurrence_of_a_time_constraint_under_eventually
-	open
 	right T
 	> e[0]() := [t < 2]
 	> e[n]() := e[n-1]()
@@ -568,7 +566,6 @@ predicate_named_neg_defined_after_the_formula_that_calls_it
 
 # r(1) says o2 = 1 at every step, and o1 = 1.
 recurrence_that_repeats_one_operand
-	open
 	right T
 	> r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x)
 	> r[0](x:bv[1]) := G (o2[t]:bv[1] = x)
@@ -576,7 +573,6 @@ recurrence_that_repeats_one_operand
 
 # The two rounds say the same: o1 is 0 and 1 again and again.
 recurrence_that_exchanges_two_goals
-	open
 	right T
 	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
 	> r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)
