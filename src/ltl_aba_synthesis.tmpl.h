@@ -507,10 +507,10 @@ inline void ltlsynt_strategy_refusals_hidden(const report& rep) {
 // automaton it starts from can grow exponentially with the formula and with its
 // propositions, so the bound is on what it is asked. It holds before the cache of the
 // games is read, or the answer would depend on what the session asked before.
-struct ltlsynt_question_size { size_t characters = 0, propositions = 0; };
+struct ltlsynt_question_size { size_t parts = 0, propositions = 0; };
 // what a question about a formula with undecided parts is worth
 // (with_undecided_parts_as)
-inline constexpr ltlsynt_question_size ltlsynt_side_question{ 8192, 32 };
+inline constexpr ltlsynt_question_size ltlsynt_side_question{ 256, 32 };
 inline thread_local ltlsynt_question_size ltlsynt_largest_question{};
 struct ltlsynt_question_scope {
 	ltlsynt_question_size outer = ltlsynt_largest_question;
@@ -520,13 +520,46 @@ struct ltlsynt_question_scope {
 	ltlsynt_question_scope(const ltlsynt_question_scope&) = delete;
 	ltlsynt_question_scope& operator=(const ltlsynt_question_scope&) = delete;
 };
+// The number of different parts in parentheses of the LTL text @p formula, a part
+// being the names, operators and parts in it in any order. A rule written twice, the
+// order of two rules and the length of a name leave it as it is, or nearly, where
+// they change the length of the text.
+inline size_t ltl_formula_parts(const std::string& formula) {
+	std::map<std::vector<std::string>, size_t> known;
+	std::vector<std::vector<std::string>> open(1);
+	auto of_name = [](char c) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			|| (c >= '0' && c <= '9') || c == '_';
+	};
+	for (size_t i = 0; i < formula.size(); ) {
+		const char c = formula[i];
+		if (of_name(c)) {
+			const size_t from = i;
+			while (i < formula.size() && of_name(formula[i])) ++i;
+			open.back().push_back(formula.substr(from, i - from));
+			continue;
+		}
+		if (c == '(') open.emplace_back();
+		else if (c == ')' && open.size() > 1) {
+			std::vector<std::string> part = std::move(open.back());
+			open.pop_back();
+			std::ranges::sort(part);
+			const size_t id = known.size();
+			open.back().push_back("#" + std::to_string(
+				known.emplace(std::move(part), id).first->second));
+		}
+		else if (c != ' ') open.back().push_back(std::string(1, c));
+		++i;
+	}
+	return known.size();
+}
 inline bool ltlsynt_question_too_large(const std::string& formula,
 	const std::vector<std::string>& ins, const std::vector<std::string>& outs)
 {
 	const auto& most = ltlsynt_largest_question;
-	return (most.characters && formula.size() > most.characters)
-		|| (most.propositions
-			&& ins.size() + outs.size() > most.propositions);
+	return (most.propositions
+			&& ins.size() + outs.size() > most.propositions)
+		|| (most.parts && ltl_formula_parts(formula) > most.parts);
 }
 inline constexpr std::string_view ltlsynt_question_too_large_message =
 	"not decided: the formula ltlsynt would be asked is larger than this "
