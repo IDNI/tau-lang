@@ -962,3 +962,41 @@ exact_predicate_reuses_zero_between_positions
 	> p(x:bv[2],y:bv[3]) := x = 0 && y = 0
 	> overflow off
 	> sat p(0,0)
+
+# p(a, a) reads p at (a + 1, a): x + k = y + 3 for some k of 0, 1, ..., so it is true.
+# The binder of the rule and that of the question have the same number.
+fixed_point_at_one_bound_name_twice
+	right T
+	> p[0](x:bv[2], y:bv[2]) := x = y + {3}:bv[2]
+	> p[n](x:bv[2], y:bv[2]) := p[n-1](x, y) || (ex u:bv[2] (u = x + {1}:bv[2] && p[n-1](u, y)))
+	> normalize ex a:bv[2] (a = {1}:bv[2] && p(a, a))
+
+fixed_point_at_one_bound_name_twice_by_sat
+	right T
+	> p[0](x:bv[2], y:bv[2]) := x = y + {3}:bv[2]
+	> p[n](x:bv[2], y:bv[2]) := p[n-1](x, y) || (ex u:bv[2] (u - x = {1}:bv[2] && p[n-1](u, y)))
+	> q(y:bv[2]) := p(y, y)
+	> sat ex a:bv[2] q(a)
+
+fixed_point_at_a_bound_name_of_a_rule_with_a_quantifier
+	right T
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := (ex u:sbf (u != x && p[n-1](u))) || x = 0
+	> sat ex a:sbf p(a)
+
+# From the first step on p(x, y) is y != 3 || y = x + 1, so p(a, a) is true at a = 0.
+fixed_point_at_one_bound_name_twice_under_all
+	right F
+	> p[0](x:bv[2], y:bv[2]) := (x + {3}:bv[2]) = y
+	> p[n](x:bv[2], y:bv[2]) := ((ex u:bv[2] (({3}:bv[2] | x) != y && p[n-1](u, y))) || (x - {3}:bv[2]) = y)
+	> valid all a:bv[2] ((p(a, a) -> (a & a) != a))
+
+# A rule at a fixed first index calls one at an index that falls with the second.
+fixed_index_against_a_variable_less_one_at_1
+	right T
+	> g[0,0](x:sbf) := T. g[1,0](x:sbf) := F. g[1,n](x:sbf) := g[n-1,0](x)
+	> normalize g[1,1](0)
+
+fixed_index_against_a_variable_less_one_at_2
+	right F
+	> g[0,0](x:sbf) := T. g[1,0](x:sbf) := F. g[1,n](x:sbf) := g[n-1,0](x)
+	> normalize g[1,2](0)
