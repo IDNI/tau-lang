@@ -5067,6 +5067,19 @@ command, as its steps are: a recurrence whose calls reach back to ever more
 values, such as `g[n,m](x) := g[n,m-1](x)` read at `g[n,n](x)`, runs until one
 of them is reached.
 
+Two steps of a predicate repeat when they are equal at every time point of every
+trace, however they are written. With `r[0](x:sbf) := o1[t]:sbf = x` and
+`r[n](x:sbf) := once r[n-1](x)` the fixpoint is `once (o1[t] = x)`, the value from step 1
+on, and with `r[0]() := [t < 2]` and `r[n]() := r[n-1]() || [t < 2]` it is `[t < 2]`.
+Steps with a temporal operator or a time constraint are compared over the traces with a
+bounded amount of work, which is counted, not timed, so that the answer is the same on
+every machine. A rule that looks further at each step, such as
+`r[n](x:sbf) := F (o1[t]:sbf = 0 && F (o1[t]:sbf = x && r[n-1](x)))`, has no two equal
+steps at `x = 1`: the comparisons come to that bound, and the call is refused with
+"the equivalence could not be decided". Over infinite traces a comparison can read a value
+before time 0, as `o1[t-1] = x` does at time 0. Two steps that differ, but are equal when
+every such comparison is false there or when every one is true, are not decided either.
+
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
 
@@ -5074,8 +5087,8 @@ predicates. For example:
 normalize h(x,y,z,w) fallback last
 ```
 
-The enumeration of successive steps has no cap of its own: a recurrence whose
-steps reach neither a fixpoint nor a loop runs until the `time-limit` or the
+Apart from these comparisons over the traces the enumeration of successive steps has no
+cap of its own: a recurrence whose steps reach neither a fixpoint nor a loop runs until the `time-limit` or the
 `memory-limit` of the command is reached, and the answer names that limit (see
 [REPL options](#repl-options)).
 
@@ -9217,9 +9230,11 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * The satisfiability fixpoint search and the eventual-flag search have no
   step cap: on every built-in algebra but `nlang` they reach their fixpoint,
   and the time limit and the memory limit bound them. The fixpoint enumeration
-  of recurrence relations has no cap of its own either: a recurrence whose
+  of recurrence relations has no cap on its steps either: a recurrence whose
   steps keep changing without reaching a fixpoint or a loop runs until the
-  `time-limit` or the `memory-limit` of the command is reached.
+  `time-limit` or the `memory-limit` of the command is reached, or is refused as
+  undecided when comparing its steps over the traces takes too much work (see
+  [Functions and predicates](#functions-and-predicates)).
 * A fixpoint call of a recurrence relation with several offset indexes follows its
   first index only, the others at 0 (see
   [Functions and predicates](#functions-and-predicates)).

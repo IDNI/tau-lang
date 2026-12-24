@@ -467,6 +467,24 @@ template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	int_t start_time, int_t warm_up = 0, bool output = true);
 
+/**
+ * @brief The realizability of @p fm from step 0 as the direct fixpoint route
+ * finds it with a bounded amount of work, or `not_taken`: no other program is
+ * asked. The work is counted and not timed, so the same question ends the same way
+ * on every machine and under every load.
+ *
+ * One question to an algebra is not counted. Where it can take long
+ * (is_long_operation) the game is played on codes alone, whose table is counted, and
+ * where a value is too wide for a code the answer is `not_taken`.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param work Steps of the reduction the search for a game goes on for after the
+ * first work of a verdict, and what a game is played with.
+ * @return The verdict, or `not_taken`.
+ */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work);
+
 /// One intersection of literals of type tau (program_set_parts): the programs
 /// that realize each specification of `realized` and none of `broken`. Each is
 /// read as it is on its own, wherever it stands, so none starts later because
