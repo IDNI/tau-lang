@@ -5973,11 +5973,10 @@ struct data_game_step_provider : step_provider<node> {
 	fresh_element_ledger ledger;
 
 	std::optional<trefs> read_set(const trefs& vars) const override {
-		auto names = strategy->reads(at);
-		if (!names) return vars;
+		const auto names = strategy->reads(at);
 		trefs read;
 		for (tref v : vars)
-			if (names->contains(get_var_name<node>(v))) read.push_back(v);
+			if (names.contains(get_var_name<node>(v))) read.push_back(v);
 		return read;
 	}
 	std::optional<size_t> strategy_state() const override {

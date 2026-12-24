@@ -285,6 +285,12 @@ left (`data_game_strategy::step`). The moves are those that come nearer to the g
 preference puts a goal off for ever. A Mealy machine has one move for each case and nothing to
 choose from: there a preference reaches only what the case leaves open.
 
+**A step asks only for the inputs that something reads.** An input is asked for at a step
+where a label or a move depends on it, or where a vertex that the play can come to reads it
+later, as far back as the window goes (`data_game_strategy::direct_reads`). It is looked up on
+the vertices, not on the atoms of the formula: once a goal is met, the input it compares with
+is no longer asked for.
+
 **`ltlsynt` runs as a separate program and is never linked.** Spot has the GPL
 licence, which Tau does not. The wrapper in `backends/spot` therefore exchanges
 text. This also contains its failures: a crash or a time limit ends one call.

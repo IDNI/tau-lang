@@ -5098,10 +5098,9 @@ TEST_SUITE("Data game strategy") {
 		REQUIRE(full.has_value());
 		REQUIRE(data != nullptr);
 		REQUIRE(data->view != nullptr);
-		auto first = data->reads(data->opening());
-		REQUIRE(first.has_value());
-		CHECK(first->contains("i1"));
-		CHECK(first->contains("i2"));
+		const auto first = data->reads(data->opening());
+		CHECK(first.contains("i1"));
+		CHECK(first.contains("i2"));
 		bool without_i1 = false;
 		for (size_t q = 0; q < data->machine.size(); ++q) {
 			bool reads_i1 = false;
@@ -5112,6 +5111,48 @@ TEST_SUITE("Data game strategy") {
 			without_i1 = without_i1 || !reads_i1;
 		}
 		CHECK(without_i1);
+		// and so does a play of the moves without the view
+		data->view = nullptr;
+		size_t bv1 = 0;
+		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
+		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
+		auto at = data->opening();
+		CHECK(data->reads(at) == std::set<std::string>{ "i1", "i2" });
+		auto out = data->step(at,
+			[&](const std::string&, size_t, bool, int_t) { return one->get(); },
+			0, [&](tref c, int_t) {
+				return pack_solve<node_t, subtree_map<node_t, tref>>(bv1, c); });
+		REQUIRE(out.has_value());
+		CHECK(data->reads(at) == std::set<std::string>{ "i2" });
+	}
+
+	// A value that only a later step reads is asked for when it is there, and
+	// not before: o1 copies i1 of the step before from step 2 on.
+	TEST_CASE("an input is read where a step to come needs its value") {
+		tref fm = spec_main("(sometimes o2[t]:bv[1] = 1) && (always "
+			"([t < 2] || o1[t]:bv[1] = i1[t-1]:bv[1])).");
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> data;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
+		REQUIRE(full.has_value());
+		REQUIRE(data != nullptr);
+		data->view = nullptr;
+		size_t bv1 = 0;
+		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
+		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
+		auto at = data->opening();
+		std::map<int_t, bool> asked;
+		for (int_t t = 0; t < 4; ++t) {
+			asked[t] = data->reads(at).contains("i1");
+			auto out = data->step(at,
+				[&](const std::string&, size_t, bool input, int_t k) {
+					return input && !asked[k] ? nullptr : one->get(); },
+				t, [&](tref c, int_t) { return pack_solve<node_t,
+					subtree_map<node_t, tref>>(bv1, c); });
+			REQUIRE(out.has_value());
+		}
+		CHECK(asked == std::map<int_t, bool>{
+			{ 0, false }, { 1, true }, { 2, true }, { 3, true } });
 	}
 
 	// With a node table of one node the codes do not fit and the game is
@@ -5133,9 +5174,8 @@ TEST_SUITE("Data game strategy") {
 		CHECK(std::dynamic_pointer_cast<formula_strategy<node_t>>(data)
 			!= nullptr);
 		CHECK(data->view == nullptr);
-		auto first = data->reads(data->opening());
-		REQUIRE(first.has_value());
-		CHECK(*first == std::set<std::string>{ "i1", "i2", "i3" });
+		const auto first = data->reads(data->opening());
+		CHECK(first == std::set<std::string>{ "i1", "i2", "i3" });
 	}
 
 	// The attractor shifts and quantifies regions that share most of their
