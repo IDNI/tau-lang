@@ -981,14 +981,23 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	std::unordered_set<tref> operator_args, call_args;
 	auto is_argument = [&](tref ref, tref parent) {
 		return parent && get(ref).is(bf) && call_args.contains(parent); };
-	// whether @p ref, a child of @p parent, is an operand that the width rule
-	// gives a width of its own: not the amount of a shift, which is a number
+	auto is_signed = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !pack_ends_order<node>(ty);
+	};
+	// An annotation in the count of a signed shift gives no type to
+	// the shifted term, and conversely.
+	auto separate_amount = [&](tref ref, const tau& p) {
+		return (p.is(bf_shl) || p.is(bf_shr)) && p.children_size() == 2
+			&& p.second() == ref && is_signed(bf_type(p.first()));
+	};
+	// An operand with its own type scope. A count stored at the signed
+	// working type prints as a bare number and needs no scope.
 	auto is_exact_operand = [&](tref ref, tref parent) {
 		if (!parent || !get(ref).is(bf)) return false;
 		if (operator_args.contains(parent)) return true;
-		if (!off_text) return false;
 		const auto& p = get(parent);
-		return is_exact_op(p) && !((p.is(bf_shl) || p.is(bf_shr))
+		if (separate_amount(ref, p)) return !is_signed(bf_type(ref));
+		return off_text && is_exact_op(p) && !((p.is(bf_shl) || p.is(bf_shr))
 			&& p.children_size() == 2 && p[1].get() == ref);
 	};
 	// the operand (a bf) of the cast @p c
@@ -1023,11 +1032,6 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)
 			if (s[i] < '0' || s[i] > '9') return {};
 		return s == "-" ? std::string() : s;
-	};
-	// whether the values of the type @p ty are read as signed numbers (a
-	// type whose bottom and top are not the ends of its order)
-	auto is_signed = [](size_t ty) {
-		return ty && !is_untyped<node>(ty) && !pack_ends_order<node>(ty);
 	};
 	// Whether @p ref, a child of the operator @p p, is the written amount of a
 	// shift of a signed value. The tree gives it the type of that value, but it is
@@ -1534,7 +1538,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				bound.push_back(*nm);
 			for (tref c : n.children())
 				if ((!n.is(application) || !get(c).is(ref_args))
-					&& !is_bare_amount(c, n))
+					&& !separate_amount(c, n))
 						todo.push_back({ c, bound.size() });
 		}
 		return false;
@@ -2747,7 +2751,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					|| d.is(bf_cast) || exact || (d.is(variable)
 						&& d.has_child() && d[0].is(io_var))))
 							typed_part = true;
-				for (tref ch : d.children()) if (!is_bare_amount(ch, d))
+				for (tref ch : d.children()) if (!separate_amount(ch, d))
 					parts.push_back({ ch, in_cast || d.is(bf_cast)
 						|| exact });
 			}

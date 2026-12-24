@@ -572,7 +572,7 @@ struct off_typer {
 	/// Whether the values of the type @p t (a full type or a family) are
 	/// read as signed numbers.
 	static bool reads_signed(size_t t) {
-		return t && !is_untyped<node>(t) && !pack_ends_order<node>(t);
+		return has_signed_reading<node>(t);
 	}
 
 	/// Whether the term or atom @p a holds a signed type, by an annotation,
@@ -710,10 +710,7 @@ struct off_typer {
 				+ std::to_string(pack_type_max_width<node>(own)) + ")");
 			return false;
 		}
-		// one typed already was an amount in the text it was read from
-		if (reads_signed(own) && ((l.is(tau::ba_constant) && l.data() == 0)
-			|| l.is(tau::bf_t)))
-		{
+		if (reads_signed(own)) {
 			fail(signed_amount_message<node>(bfn));
 			return false;
 		}
@@ -1059,7 +1056,8 @@ struct off_typer {
 			tref k = key_of(inner);
 			size_t own = get_effective_ba_type<node>(inner);
 			if (bad_width(own, inner)) return -1;
-			if (own && type_needs_param<node>(own)) own = 0;
+			// A missing width leaves the family in force. The segment
+			// unifies it with the other readings of the variable.
 			segs[find(s)].nonzero_leaf = true;
 			if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
 			// a variable bound by a term quantifier of this term is its
@@ -1103,16 +1101,17 @@ struct off_typer {
 				}
 			}
 			segs[find(s)].nonzero_leaf = true;
-			if (own && !type_needs_param<node>(own)) set_type(s, own, inner);
-			else if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			set_type(s, own, inner);
+			if ((!own || type_needs_param<node>(own))
+				&& !segs[find(s)].culprit) segs[find(s)].culprit = inner;
 			return add_item(std::move(it));
 		}
 		case tau::bf_t: case tau::bf_f: {
 			it.kind = nt == tau::bf_t ? i_top : i_bottom;
 			size_t own = get_effective_ba_type<node>(inner);
 			if (bad_width(own, inner)) return -1;
+			set_type(s, own, inner);
 			if (own && !type_needs_param<node>(own)) {
-				set_type(s, own, inner);
 				segs[find(s)].nonzero_leaf = true;
 			} else if (nt == tau::bf_t) {
 				segs[find(s)].nonzero_leaf = true;
@@ -1291,8 +1290,7 @@ struct off_typer {
 					size_t own = get_effective_ba_type<node>(v);
 					if (bad_width(own, v)) return -1;
 					bound_map[k] = s;
-					if (own && !type_needs_param<node>(own))
-						set_type(s, own, v);
+					set_type(s, own, v);
 				}
 			// popped when the body is read (read_finish)
 			bound_stack.push_back(std::move(bound));

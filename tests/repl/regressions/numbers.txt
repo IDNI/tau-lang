@@ -338,6 +338,48 @@ shift_amount_with_the_type_int
 	right refused
 	> sat {1}:int[4] >> {2}:int[4] = 0
 
+# Zero is a natural number, but an amount written with a signed type
+# is refused even when its value is known. The width can be inferred.
+shift_by_a_signed_zero
+	right refused
+	> sat {1}:int[4] >> 0:int[4] = {1}
+
+shift_by_a_signed_literal_without_a_width
+	right refused
+	> sat {1}:int[4] >> {2}:int = 0
+
+# The outer cast gives the amount its type. A bv converted to int is
+# signed. An int converted to bv is an unsigned number of bits.
+shift_by_a_signed_cast_of_an_unsigned_value
+	right refused
+	> sat ex y:bv[4] (y = {2} && {1}:int[4] >> (int[4]) y = 0)
+
+shift_by_a_signed_cast_of_an_unsigned_constant
+	right refused
+	> sat {1}:int[4] << (int[4]) {2}:bv[4] = {4}
+
+shift_by_an_unsigned_cast_of_a_signed_value
+	right T
+	> sat ex y:int[4] (y = {2} && {1}:int[4] << (bv[4]) y = {4})
+
+# Each operand needs its own type when the text is read again. The
+# conversion used to evaluate the shift would give a signed count.
+right_shift_loses_the_unsigned_type_of_its_count
+	right text x:int\[4\]>>y:bv\[4\]
+	> dnf x:int[4] >> y:bv[4] = 0
+
+left_shift_prints_a_signed_count
+	right text x:int\[4\]<<y:bv\[4\]
+	> dnf x:int[4] << y:bv[4] = 0
+
+# Casting a signed variable to bv is precisely the conversion the
+# diagnostic suggests. The count stays unsigned through normalization.
+left_shift_loses_the_unsigned_cast_of_its_count
+	open
+	right ends
+	right text %1:
+	> n x:int[4] << (bv[4]) y:int[4] = 0
+
 shift_amount_cast_from_a_float
 	right refused
 	> sat {5}:int[8] >> (int[8]) {-1.0}:f16 = 0
@@ -389,6 +431,20 @@ float_order_with_itself_drops_the_variable_of_the_least_solution
 	right text x := .
 	> solve --min (x:f16 <= x)
 
+# Both pairs satisfy x < y. In written order x comes first, so the
+# minimum takes x = 1 and the maximum takes x = 2.
+float_order_reverses_the_coordinates_of_the_minimum
+	open
+	right text x := \{ 1[.]0 \}:f16
+	right text y := \{ 4[.]0 \}:f16
+	> solve --min ((x:f16 < y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
+float_order_reverses_the_coordinates_of_the_maximum
+	open
+	right text x := \{ 2[.]0 \}:f16
+	right text y := \{ 3[.]0 \}:f16
+	> solve --max ((x:f16 < y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
 # A variable renamed in an elimination is renamed in all conditions at once.
 # `x & z != 0` became `x' & z != 0`, which stood there still waiting for its
 # own turn, and was dropped as one that is there already.
@@ -417,6 +473,28 @@ float_on_right_becomes_integer_bits
 	right refused
 	> overflow off
 	> sat {1}:int[4] + {1.0}:f16 = {15361}:int[17]
+
+# Inferring a width cannot turn a member of an integer family into a float.
+float_sum_accepts_an_integer_without_a_width
+	right refused
+	> overflow off
+	> sat {1}:int + {1.0}:f16 = {2.0}:f16
+
+float_sum_accepts_an_unsigned_zero_without_a_width
+	right refused
+	> overflow off
+	> sat 0:bv + {1.0}:f16 = {1.0}:f16
+
+float_sum_accepts_an_integer_variable_without_a_width
+	right refused
+	> overflow off
+	> sat ex x (x:int + {1.0}:f16 = {2.0}:f16)
+
+# A floating-point operand does take its missing format from the other one.
+float_sum_infers_the_format_of_a_float
+	right T
+	> overflow off
+	> sat {1}:float + {1.0}:f16 = {2.0}:f16
 
 float_sum_on_the_right_takes_integer_width
 	right refused
@@ -459,6 +537,22 @@ exact_shift_accepts_float_amount
 	right refused
 	> overflow off
 	> sat {1}:bv[2] << {2}:f16 = {4}:bv[4]
+
+# A typed zero has the same restriction as any other typed count.
+exact_shift_by_a_signed_zero
+	right refused
+	> overflow off
+	> sat {1}:bv[4] << 0:int[4] = {1}:bv[4]
+
+exact_shift_by_a_floating_point_zero
+	right refused
+	> overflow off
+	> sat {1}:int[4] >> 0:f16 = {1}
+
+exact_shift_by_an_unsigned_zero
+	right T
+	> overflow off
+	> sat {1}:int[4] >> 0:bv[3] = {1}
 
 # Both ones satisfy the disjunction. That pair dominates every other
 # solution, so both coordinates belong in the maximum.
@@ -511,6 +605,29 @@ answer_that_counts_bits_says_the_width_of_its_difference
 	right text \(bv\[4\]\) \([^=]*-\{ 1 \}
 	> overflow off
 	> qelim ex x:bv[4] ((x & a:bv[4]) != 0 && (x' & b:bv[4]) != 0)
+
+# A function defined with wrapping arithmetic keeps that meaning. It
+# cannot change the width of a + 1 in an independent comparison. Both
+# sums need a cast to four bits when the answer is read with overflow off.
+modular_function_hides_the_width_of_an_unrelated_sum
+	open
+	right text \(bv\[4\]\) \(a[^)]*[+]\{ 1 \}
+	right text \(bv\[4\]\) \(c[^)]*[+]\{ 1 \}
+	> f(x:bv[4]) := x + {1}
+	> overflow off
+	> qelim (ex x:bv[4] (a < x && x < b)) && f(c:bv[4]) < d:bv[4]
+
+# The division in p was typed under overflow on, where division by zero
+# gives all ones. An exact addition beside it cannot make the history
+# entry usable under overflow off, where the same division has no value.
+exact_sum_hides_a_modular_division_in_history
+	open
+	right refused
+	right text holds arithmetic typed under
+	> p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]
+	> overflow off
+	> n p(<:a>:bv[2],<:b>:bv[2]) && <:u>:bv[3]+{1}:bv[3] = <:w>:bv[4]
+	> sat (%1) && <:b>:bv[2]=0
 
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.

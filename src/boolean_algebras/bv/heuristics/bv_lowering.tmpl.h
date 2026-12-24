@@ -750,6 +750,15 @@ struct raiser {
 	static bool is_unsigned(size_t type) {
 		return ts::width(type) && !is_read_apart<node>(type);
 	}
+	// An expression used as a count is typed as the operand of a cast.
+	// Print that boundary at the unsigned working width: the variables
+	// inside keep their types and a wide count is capped just once.
+	static tref shift_count(tref k, size_t type) {
+		if (ts::is_op(k, tau::variable) || ts::is_op(k, tau::bf_cast)
+			|| ts::value(k)) return k;
+		return raw(tau::bf_cast, { k }, bv_type_id<node>(ts::width(type)),
+			false);
+	}
 	static bool is_ring(tref t) {
 		return binary(t, tau::bf_add) || binary(t, tau::bf_sub); }
 	/// Whether @p t is a sum or a difference over `bv[n]`.
@@ -1026,7 +1035,7 @@ struct raiser {
 				tref a = bits(unsigned_first(arg(q, 0))[0], true);
 				if (a && take(rest, key, raw(nt, { a,
 					raw(tau::bf_cast, { k }, t, false) }, t, exact)))
-						return raw(nt, { a, k }, t, exact);
+						return raw(nt, { a, shift_count(k, t) }, t, exact);
 			}
 			if (is_xor(x)) continue;
 			// a shift by a written amount
@@ -1315,6 +1324,21 @@ tref raise_bv_readings(tref fm) {
 		if (!t.is(tau::bf) || t.children_size() != 1) return x;
 		const auto& o = t.first_tree();
 		const size_t type = ts::type_of(x);
+		// shift_counts_apart gives an unsigned count the working type
+		// of the shift. In the text the count must keep its own reading.
+		if ((o.is(tau::bf_shl) || o.is(tau::bf_shr))
+			&& o.children_size() == 2 && is_int_type_family<node>(type)
+			&& ts::is_op(o.second(), tau::bf_cast)
+			&& ts::type_of(o.second()) == type)
+		{
+			tref k = ts::op_of(o.second()).first();
+			if (raiser::is_unsigned(ts::type_of(k))) {
+				const trefs ch{ tau::trim_right_sibling(o.first()),
+					raiser::shift_count(k, type) };
+				tref shift = tau::get_raw(o.value, ch.data(), 2);
+				return tau::get_raw(t.value, &shift, 1);
+			}
+		}
 		if (is_opposite(o)) return raiser::opposite(
 			tau::trim_right_sibling(o.second()), type, o.value.ext != 0);
 		// the bits of an unsigned term read as a signed one

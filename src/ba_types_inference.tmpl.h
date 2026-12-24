@@ -2332,8 +2332,12 @@ std::string no_arithmetic_message(const std::string& type) {
 		+ number_type_note(node::ba::type_names());
 }
 
-// Why @p amount, a written amount of a shift that is negative or of a type whose
-// values are no natural numbers, is refused.
+// The numeric readings of int and float, including a family without a width.
+template <NodeType node>
+bool has_signed_reading(size_t type) {
+	return type && !is_untyped<node>(type) && !pack_ends_order<node>(type);
+}
+
 template <NodeType node>
 std::string signed_amount_message(tref amount) {
 	return "a shift count is a written number or an unsigned value, and `"
@@ -4089,36 +4093,33 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 // the value: it is cut down likewise, and one that this type does not hold as a
 // number (`x:int[3] >> {4}`) is spelled by its bits. A written amount that is
 // negative or has a signed type is none, and @p signed_amount receives it; once
-// typed here it cannot be told from the others. Any other signed amount is left
-// as it is, for lower_readings to refuse. @p n is changed in shifts of signed
+// typed here it cannot be told from the others. @p n is changed in shifts of signed
 // values only; the type of the value is the one of its atom (written_types).
 template <NodeType node>
 tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver,
 	tref& signed_amount)
 {
 	using tau = tree<node>;
-	auto is_signed = [](size_t ty) { return !pack_ends_order<node>(ty); };
 	auto is_shift = [](tref x) {
 		const auto& t = tau::get(x);
 		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
 			&& t.children_size() == 2 && t.get_ba_type() == 0; };
 	if (!n || !tau::get(n).find_top(is_shift)) return n;
-	// the amount @p k of the type @p own, 0 for none, beside a value of the
-	// signed type @p ty
+	// The amount @p k has type @p own, independent of the value of type
+	// @p ty. Either type can still be unknown.
 	auto apart = [&](tref k, size_t own, size_t ty) -> tref {
 		const auto& b = tau::get(k);
 		if (!b.is(tau::bf) || b.children_size() != 1) return k;
 		const auto& c = b.first_tree();
-		// a constant typed already was an amount in the text it was read from
-		const bool is_written = c.is(tau::ba_constant) && c.data() == 0;
+		// The class gives a complete type only. Even a family written without
+		// a width, as in `{2}:int`, settles the reading of the amount.
+		if (has_signed_reading<node>(own)
+			|| has_signed_reading<node>(get_effective_ba_type<node>(c.get())))
+				return signed_amount = k;
 		if (own) {
-			if (is_signed(own)
+			if (!has_signed_reading<node>(ty)
 				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
-			{
-				if (is_signed(own) && (is_written || c.is(tau::bf_t)))
-					signed_amount = k;
-				return k;
-			}
+					return k;
 			tref amount = tau::trim_right_sibling(k);
 			const size_t w = pack_modular_width<node>(ty);
 			if (const size_t from = pack_modular_width<node>(own);
@@ -4134,13 +4135,13 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver,
 			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
 				amount, ty));
 		}
-		if (!is_written || !c.has_child()) return k;
+		if (!c.is(tau::ba_constant) || c.data() || !c.has_child()) return k;
 		const std::string text = c.first_tree().get_string();
-		const auto bits = natural_bits::of_numeral(text);
-		if (const auto at = text.find_first_not_of(' '); !bits
-			&& at != std::string::npos && text[at] == '-'
-			&& natural_bits::of_numeral(text.substr(at + 1)))
+		if (const auto at = text.find_first_not_of(" \t\r\n");
+			at != std::string::npos && text[at] == '-')
 				return signed_amount = k;
+		if (!has_signed_reading<node>(ty)) return k;
+		const auto bits = natural_bits::of_numeral(text);
 		tref tt = ba_types<node>::type_tree_or_null(ty);
 		const size_t w = tt ? pack_type_width<node>(ty, tt).value_or(0) : 0;
 		if (!bits || !w) return k;
@@ -4155,9 +4156,8 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver,
 	};
 	written_types<node> types(n, resolver);
 	return types.rewritten([&](tref x, trefs& ch, size_t s, size_t amount) {
-		const size_t ty = is_shift(x) ? types.type_of(s) : 0;
-		if (!ty || !is_signed(ty)) return x;
-		tref k = apart(ch[1], types.type_of(amount), ty);
+		if (!is_shift(x)) return x;
+		tref k = apart(ch[1], types.type_of(amount), types.type_of(s));
 		if (k == ch[1]) return x;
 		ch[1] = k;
 		return tau::get_raw(tau::get(x).value, ch.data(), ch.size());

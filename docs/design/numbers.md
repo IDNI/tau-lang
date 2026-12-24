@@ -48,6 +48,12 @@ changed the meaning of `<` in place, and relied on having run once, would add `m
 twice when a typed tree is typed again (a definition, a history entry, an update),
 and answer wrongly without a message.
 
+**A shift reads its count separately.** Check the type of the count before giving
+it the working width of the shift. A signed cast, a typed zero and a literal
+marked only `:int` already have a reading. After conversion the cast that carries
+an unsigned count into a shift of an `int` can look like a signed cast in the
+source. A shift typed already keeps that conversion.
+
 **It happens in the construction hooks**, so a comparison that an engine builds itself
 is signed too. The printer goes the other way (`raise_bv_readings`) and shows the signed
 operators where it knows the shape. A shape it does not know stays under its casts and
@@ -127,6 +133,11 @@ out: libraries round them differently, so there is no one answer.
 `overflow on` wraps at the declared width. `overflow off` makes the width part of the
 type: a sum is one bit wider than its widest operand, and bits are dropped only by a cast
 that is written.
+
+An annotation such as `{1}:int` fixes the family even when its width is to be
+inferred. The segment that holds a variable, constant or binder keeps that
+family as a constraint. In particular, the format of a floating-point sum
+can supply the format of `{1}:float` but cannot turn `{1}:int` into a float.
 
 **The question behind every rule is: when does the formula have a model over the
 integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has
