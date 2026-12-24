@@ -1389,8 +1389,19 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				if (nt == tau_parser::ba_constant && !letters_warned
 					&& pretty_printer_charvar)
 				{
+					// the tree keeps neither the braces nor the colon
+					std::string inner, type;
+					for (tref c : ptr.children()) {
+						const auto& ct = parse_tree::get(c);
+						if (!ct.is_nt()) continue;
+						if (ct.get_nt() == tau_parser::source)
+							inner = ct.get_terminals();
+						else if (ct.get_nt() == tau_parser::typed)
+							type = ct.get_terminals();
+					}
 					if (std::string note = letters_constant_note(
-						unmarked(ptr.get_terminals())); !note.empty())
+						unmarked("{" + inner + "}:" + type));
+						!note.empty())
 					{
 						letters_warned = true;
 						r.warning(note);
