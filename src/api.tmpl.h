@@ -2768,7 +2768,8 @@ result<tref> api<node>::anti_prenex(tref fm) {
 			TAU_TRY(auto simplified, simplify(widened));
 			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
 				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(asked); }));
+					return anti_prenexing::anti_prenex<node>(
+						in_independent_parts<node>(asked)); }));
 			a = off_marked_as<node>(simplified,
 				decide_closed_functional_parts<node>(a));
 		}
@@ -2805,7 +2806,8 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 			TAU_TRY(auto applied, simplify(expanded));
 			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
 				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(asked); }));
+					return anti_prenexing::anti_prenex<node>(
+						in_independent_parts<node>(asked)); }));
 			e = off_marked_as<node>(applied,
 				decide_closed_functional_parts<node>(e));
 		}

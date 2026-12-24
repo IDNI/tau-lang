@@ -416,6 +416,7 @@ set(TAU_TEST_REQUIRES_test_normal_forms bv sbf)
 set(TAU_TEST_REQUIRES_test_self_check_routes bv)
 set(TAU_TEST_REQUIRES_test_so_cegar bv)
 set(TAU_TEST_REQUIRES_test_tau_bdd bv sbf)
+set(TAU_TEST_REQUIRES_test_independent_parts bv sbf)
 set(TAU_TEST_REQUIRES_test_tau_tree_printers bv)
 set(TAU_TEST_REQUIRES_test_variant_ba bv sbf)
 
