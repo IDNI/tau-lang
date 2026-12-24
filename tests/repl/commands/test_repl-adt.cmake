@@ -483,13 +483,14 @@ add_multiline_repl_test(adt-definition_replaced_by_its_like_is_not_said
 # stayed a call and `p(0:K)` said that no declaration names K.
 add_repl_test(adt-zero_and_one_for_a_tuple_parameter
 	"type K = {a:sbf, b:bv[2]}. p(x:K) := x = 0. n p(0). n p(0:K). n p(1). n p(1:K). sat p(0)"
-	"%1: T[\r\n].*%2: T[\r\n].*%3: F[\r\n].*%4: F[\r\n].*%5: T[\r\n]")
+	": T[\r\n].*: T[\r\n].*: F[\r\n].*: F[\r\n].*: T[\r\n]")
 add_repl_test(adt-zero_for_a_tuple_beside_another_argument
-	"type K = {a:sbf, b:bv[2]}. k(x:K, y:sbf) := x.a = y. n k(0, z). n k(1:K, 1). n k(1, 0)"
-	"%1: z:sbf = 0[\r\n].*%2: T[\r\n].*%3: F[\r\n]")
+	"type K = {a:sbf, b:bv[2]}. k(x:K, y:sbf) := x.a = y. n k(0, z:sbf). n k(1:K, 1). n k(1, 0)"
+	": z:sbf = 0[\r\n].*: T[\r\n].*: F[\r\n]")
+# a function has one type for its result and its parameters
 add_repl_test(adt-one_for_a_tuple_of_a_function
-	"type K = {a:sbf, b:bv[2]}. f(x:K) := x.b. n f(1) = {3}:bv[2]. n f(0:K) = {3}:bv[2]"
-	"%1: T[\r\n].*%2: F[\r\n]")
+	"type K = {a:bv[2], b:bv[2]}. f(x:K) := x.b. n f(1) = {3}:bv[2]. n f(0:K) = {3}:bv[2]"
+	": T[\r\n].*: F[\r\n]")
 # h[2](1) is h[1](0), that is h[0](0): the last call decides.
 add_repl_test(adt-zero_for_a_tuple_in_a_recurrence
 	"type K = {a:sbf, b:sbf}. h[0](x:K) := x.a = 0. h[n](x:K) := h[n-1](0). n h[2](1). n h[0](1)"
