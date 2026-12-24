@@ -5124,8 +5124,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		// variable to solve for, and `fex x f` and `fall x f` hold their bound
 		// variable there. Expand them by Boole's expansion first, as the
 		// normalizer does (exact for a Boolean body; one with arithmetic, a
-		// cast, min/max or a function reference keeps its quantifier and is
-		// refused below).
+		// cast, min/max or a call over the variable keeps its quantifier and
+		// is refused below).
 		a = eliminate_functional_quantifiers<node>(a);
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
 		// A formula that folds to T or F has no equation left to solve.

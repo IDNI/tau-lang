@@ -342,6 +342,10 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
         assumed, so a leaf-x makes f₀/f₁ not cofactors at all. A stuck
         chain's subscript hiding in such a leaf stays hidden there, the same
         hazard met by the chain's own quantification (§3, the stuck rule).
+        A call of a function that nobody defined is no such leaf over a type
+        without arithmetic: phase 3 has written it over the values of the
+        function at 0 and 1, which hold no block variable
+        (`CALLS_AT_CORNERS`, §3).
         The test is LEAF_FV(t) ∩ X ≠ ∅ (§3), read behind `usable` (COF) and
         the methods' `opaque?` (§7)
 
@@ -427,7 +431,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) — the ∨-join's entailment, merge and shrink make an ∨'s assembly depend on its grouping too, which costs such convergences, never soundness |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
 | `cof_memo` | `(term, x) → (f₀, f₁, p, usable, pin)`, GLOBAL. Filled and read by `COF` alone, which `SIMPLIFY`'s equality propagation calls on backed terms (§3) under `(TERM_OF(c), y)` — a free `y` of an `X`-free term, where every other caller asks about a block variable of a BDD-backed term; consumers of `COF`: the phase-4 pin matches — `TRY_WITNESS` in COF mode, the case pin — and `DECOMPOSE_ARMS`'s pin arm, the same test met at a decomposition's atom: pin iff `usable ∧ f₀ ∪ f₁ = 1`, witness `f₁′`, residual `p = 0`, STRICT when `p` folds to `0` (§3, `TRY_WITNESS`); and `FOLD_DECIDED`. Every consumer forms the key itself, `TERM_OF(·)`, before calling `COF`. Pure functions of the key — a chain the term carries is part of it |
-| `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 and 2 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. The substitution stops at an arithmetic operator or a cast, where no expansion holds (§7, the router): an occurrence below one stays, and the record is not usable. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf outside arithmetic, a restrict into none. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
+| `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 to 3 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. The substitution stops at an arithmetic operator or a cast, where no expansion holds (§7, the router): an occurrence below one stays, and the record is not usable. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf outside arithmetic, a restrict into none. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
 | `term_of_memo` | `equation → TERM_OF(equation)` (§3), the ring sum `l + r` as a BDD-backed term, the `¬` stripped from the key — GLOBAL. Not consulted in the plain regime when neither side is BDD-backed: the sum is then one XOR node built directly. Read BARE — `TERM_OF` has no ctx. Pure function of the key |
 | `mem_size_memo` | `term → ‖term‖` (§1), GLOBAL. Read by `TRY_WITNESS`'s tie-break, by `SIMPLIFY`'s weak-pin choice under `pin_admission = weak_too` and by its `propagate_growth` bound (§3). Read BARE. Pure function of the key |
 | `simplify_term_memo` | `plain term → SIMPLIFY_TERM(term)` (§3), GLOBAL. A backed term is the identity and a constant returns at once, so neither is recorded. Read BARE — `SIMPLIFY_TERM` has no ctx. Pure function of the key |
@@ -680,11 +684,12 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   SIMPLIFY_ATOM meet ONE spelling
                                        //   of every literal (inv. 4)
     φ ← TO_NNF(φ) ; φ ← SIMPLIFY(φ, ref_args = true)
-                                       // the ONE ref_args caller: canonical
-                                       //   entry state for reference
-                                       //   arguments; from here on only
-                                       //   substitution dirties one, and it
-                                       //   re-simplifies what it touched (§1)
+                                       // ref_args, here and in phase 3:
+                                       //   canonical entry state for
+                                       //   reference arguments; from here on
+                                       //   only substitution dirties one, and
+                                       //   it re-simplifies what it touched
+                                       //   (§1)
     if φ carries no quantifier:
         return FUSE_NEGATIONS(FUSE_CONSTANTS(DECIDE_LEFTOVERS(φ)))
                                        // neither a formula binder nor a
@@ -702,6 +707,19 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
  2. φ′ ← ELIMINATE_BY_SUBSTITUTION(φ) ; if φ′ ≠ φ: φ ← SIMPLIFY(φ′)
                                        // no witness fired: φ stands as
                                        //   phase 1 simplified it
+ 3. φ′ ← CALLS_AT_CORNERS(φ)
+    if φ′ ≠ φ: φ ← CANONICALISE_BINDER_IDS(φ′)
+        φ ← RESOLVE_FUNCTIONAL_PLAIN(φ, keep_functional)
+        φ ← TO_NNF(φ) ; φ ← SIMPLIFY(φ, ref_args = true)
+                                       // a call over a quantified element,
+                                       //   by the values of its function at
+                                       //   0 and 1 (§3): no leaf of a type
+                                       //   read so holds a block variable.
+                                       //   After the witnesses, which go
+                                       //   into a call as it is written; the
+                                       //   rest is phase 1's, for the chains
+                                       //   that were stuck on a call and for
+                                       //   the terms that changed
  4. φ ← PROCESS_ALL_BLOCKS(φ, keep_functional)
                                        // the push: binder ids
                                        //   re-canonicalised and one
@@ -737,8 +755,7 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
 
 Phase order is fixed as given. `NORMALIZE_OPERATORS` runs first in phase 1,
 so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
-(inv. 4), and every atom is spelled by `SIMPLIFY_ATOM` in that form. No step
-is numbered 3: the operator normalisation is part of phase 1.
+(inv. 4), and every atom is spelled by `SIMPLIFY_ATOM` in that form.
 
 **Without a quantifier.** A formula that carries no quantifier after phase 1
 leaves there through `DECIDE_LEFTOVERS`, which meets no unit in it and
@@ -1279,7 +1296,7 @@ minus, or with, its rewritten members. One IMPLICIT parameter, the block `X`
 in scope — bound by the caller (orientation, below) — one option,
 `pin_admission = strict_only`, the pins equality propagation substitutes,
 set to `weak_too` by phase 5's second call alone (below), and one flag,
-`ref_args = false`, set by phase 1 alone, which ESTABLISHES invariant 6: with
+`ref_args = false`, set by phases 1 and 3, which ESTABLISH invariant 6: with
 it every atom goes through `SIMPLIFY_ATOM`, and the traversal also descends
 into reference arguments, recursively, running each through `SIMPLIFY_TERM`
 — a reference's arguments are always terms, only the reference itself can be
@@ -1360,11 +1377,11 @@ So are the two aggressive normalisers of invariant 6:
   construction, and again only when a substitution rewrote it.
 
 The `order` these four carry is the global order (§1) from phase 4 on; the
-EMPTY order is the plain regime — phases 1 and 2. From phase 4 on every
+EMPTY order is the plain regime — phases 1 to 3. From phase 4 on every
 variable is a variable of the order, so on a backed term the sweep and the
 cofactor check find nothing the reduced BDD has not decided: `SIMPLIFY_TERM`
 is the IDENTITY. A leaf is simplified where it is made — inside its term by
-phases 1 and 2, by the argument hook after a substitution, by the
+phases 1 to 3, by the argument hook after a substitution, by the
 constructor for a chain — and never re-spelled after but by a node test
 (below), for an arithmetic leaf by the arithmetic spelling (below),
 or by the arithmetic isolation (§7), which fuses the BA constants of a
@@ -1555,7 +1572,7 @@ The remaining primitives are defined by their contracts alone:
   innermost lowest, at its bottom — and handed to THE CHAIN STEP: ONE
   quantification of the body's BDD by the prefix, one same-kind run at a
   time, innermost run first, each run one `bdd_ex`/`bdd_all`. What comes
-  back is spelled PLAIN before the pass moves on — phases 1 and 2 are the
+  back is spelled PLAIN before the pass moves on — phases 1 to 3 are the
   plain regime (§3) — and a chain nothing of which resolved is the node as
   written.
 
@@ -1574,7 +1591,61 @@ The remaining primitives are defined by their contracts alone:
 
   After this pass a chain in `φ` is a kept one or a stuck one, and both
   stay: no later step resolves a chain it finds in a leaf. The pass has no
-  memo of its own: it runs once.
+  memo of its own: it runs once, and once more after phase 3 took a call out
+  of the leaf that a chain was stuck on, where `kf` is asked again.
+- `CALLS_AT_CORNERS(φ)` — phase 3: no quantified element, of a formula binder or
+  of a chain, is left in an argument of a function that nobody defined.
+
+  THE FORM. A function `g` of `k` arguments is a Boolean function, so it is the
+  table of its values at the CORNERS `c ∈ {0,1}^k`:
+
+      g(t₁, …, t_k) = ⋃_c g(c) · t₁^c₁ ⋯ t_k^c_k
+
+  and the values may be any elements, chosen apart for each corner. A term over
+  the arguments and these values is a BDD whose decision variables are the
+  arguments' own and whose leaves are the values, and two terms are equal for
+  every `g` iff they are equal for all values of these leaves: `g(x)`,
+  `g(x ∪ c)`, `g(g(x))` and the same written out by hand are one kind of term.
+  Phase 4 finds the variable at a Boolean position, where it has cofactors.
+
+  BY ARGUMENT, not by element. `g(t)` over `n` elements in `t` has two values
+  this way and the term `t` once; expanded by the elements it has a value for
+  each of the up to `2^n` cofactors of `t`. What doubles the table is an
+  ARGUMENT, and a function with more than `max_corner_args` arguments to read
+  stays as it is, its variables surviving (inv. 3).
+
+  EVERY CALL. An argument that a quantified element reaches in one call of `g` is
+  read in every call of `g` in `φ`, its other arguments in none. The value at an
+  argument that holds no element is a value of the same table —
+  `g(x ∪ c) = g(1)·x ∪ g(c)·x′`, where `g(c)` is `g(1)·c ∪ g(0)·c′` — and as an
+  opaque leaf it would hide that. Two calls that differ in an argument no element
+  reaches stay two unknowns, as calls do in a formula without quantifiers.
+
+  WHAT IT ASSUMES. That `g` is Boolean in its arguments. A definition written
+  with `&`, `|`, `'`, `^`, `fex` and `fall` is. One that applies an operator to an
+  argument need not be, nor one by a recurrence that does not settle: it takes
+  its fallback, 0 when none is written, for a letter and not at 0 and 1, where it
+  settles. A formula eliminated so and read with such a definition LATER says something
+  else than the one with the quantifier. A definition given before is applied
+  before this phase, so nothing is assumed of it. The comparison of two values
+  with unresolved calls, and a call in a term that stands alone, assume the same.
+
+  WHICH CALLS. A function of a type whose algebra has a complement and no
+  arithmetic; `x + 1` is no Boolean function of `x`, so over a bitvector type a
+  call stays a leaf. A predicate is not given by its values at the corners and
+  stays, and a call in ITS argument is read all the same, though the quantifier
+  outside it stays. A call with a `fallback` stays: a recurrence takes it where
+  it does not settle, and that is not told by 0 and 1. The application of a free
+  variable of type sbf is a call, since replacing a letter is Boolean in what
+  replaces it; that of a bound function has left in phase 1. The arguments are
+  read inside out, so the inner call of `g(g(x))` is a table before the outer
+  one is, and SIMPLIFIED, since the outer table has it twice: `n` calls in each
+  other are `2^n` terms unfolded, and a term of a few letters when each is
+  simplified before the next.
+
+  A TERM. `fex x g(x)` that stands alone, as in `n fex x g(x)`, does not come
+  here: the normalizer asks for the same reading once no definition applies, and
+  evaluates the quantifier by its two cofactors.
 - `φ[x ← t]` and `φ[atm ↦ T/F]` — capture-aware substitution, each returning
   an untouched subtree by one cached test, `FV` and `atoms_memo` (§10);
   `[x ← t]` descends into units (§4) and re-simplifies what it touches

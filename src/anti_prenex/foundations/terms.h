@@ -21,7 +21,7 @@
  *
  * ONE ORDER, THE LIBRARY'S global comparator, for every call (§1): nothing
  * here takes or stores an order. The two simplifiers take the REGIME instead
- * (fwd.h), `plain` by default, the regime of phases 1 and 2, where nothing
+ * (fwd.h), `plain` by default, the regime of phases 1 to 3, where nothing
  * is BDD-backed (§3). Debug builds check at every BDD primitive's entry that
  * the reference passed in is a reduced ordered BDD
  * (`tau_term_bdd::is_ordered`).
@@ -197,7 +197,8 @@ std::pair<typename tau_term_bdd<node>::quants, tref> strip_chain(tref n);
  * is.
  *
  * After this pass a chain is a kept one or a stuck one, and both stay: no later
- * step resolves a chain it finds in a leaf.
+ * step resolves a chain it finds in a leaf. Phase 3 runs the pass again when it
+ * took a call out of a leaf.
  */
 template <NodeType node>
 tref resolve_functional_quantifiers_plain(tref n,

@@ -3,6 +3,10 @@
 A case is a Tau command with the expected outcome:
   verdict  `sat`/`valid` of a closed sentence; the expected T/F is computed by
            the oracle from the very text Tau receives (tauparse + oracle);
+  same     `n (left) <-> (right)` where functions and elements are free: T when the
+           two are the same for each of their values, as the oracle decides, else
+           neither T nor F;
+  gone     `qelim` of a formula that has to come back without a quantifier;
   refuse   a command Tau must refuse with an error and no verdict;
   witness  `solve` with free functions: the printed ones are substituted back by
            check_witness.sh, which asks Tau whether the formula then holds;
@@ -102,6 +106,29 @@ class Registry:
                 pass
         return self._add(Case(group, slug, 'refuse', cmd, comment, how=why,
                               timeout=timeout, extra={'regex': regex}))
+
+    def same(self, group, slug, sides, written, comment, doc, timeout=60):
+        """`n (left) <-> (right)` of the two `written` texts. The oracle decides
+        the `sides`, which have no types, over sbf, with the functions g and h
+        and the elements a and c bound in front of them. Every atomless algebra
+        gives the same answer."""
+        left, right = sides
+        arity = 2 if re.search(r'\bg\([^()]*,', left + right) else 1
+        front = '%%s g:bf[%d]<sbf> %%s h:bf[1]<sbf> %%s a:sbf %%s c:sbf ' % arity
+        body = '((%s) <-> (%s))' % sides
+        ask = lambda q: P.parse(P.annotate(front % (q, q, q, q) + body)).decide()
+        expect = ask('all')
+        if expect != doc:
+            raise AssertionError('%s: the oracle says %s: %s' % (slug, expect, body))
+        if not expect and not ask('ex'):
+            raise AssertionError('%s: never the same: %s' % (slug, body))
+        return self._add(Case(group, slug, 'same', 'n (%s) <-> (%s)' % written, comment,
+                              expect=expect, timeout=timeout,
+                              how='answer by quantifier elimination over the atomless sbf'))
+
+    def gone(self, group, slug, text, comment, timeout=60):
+        return self._add(Case(group, slug, 'gone', 'qelim ' + text, comment, timeout=timeout,
+                              how='no quantifier is left'))
 
     def witness(self, group, slug, text, comment, timeout=60):
         """`solve` of the phi in `ex f.. phi`, whose front block binds functions
@@ -233,6 +260,16 @@ def emit_case(c):
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))
         lines.append('\t"no solution" NO_TRACE TIMEOUT %d)' % c.timeout)
+    elif c.kind == 'same' and c.expect:
+        lines.append('add_repl_test(%s' % c.name)
+        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        lines.append('\t"%%1: T[\\r\\n]" NO_TRACE TIMEOUT %d)' % c.timeout)
+    elif c.kind in ('same', 'gone'):
+        lines.append('add_repl_test(%s' % c.name)
+        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        lines.append('\t"%%1: " NO_TRACE TIMEOUT %d' % c.timeout)
+        lines.append('\tFAIL_REGEX "%s(ex|all|fex|fall) b|Error|%s")' % (
+            '%1: [TF][\\r\\n]|' if c.kind == 'same' else '', CRASH))
     elif c.kind == 'refuse':
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))

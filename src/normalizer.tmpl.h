@@ -836,10 +836,11 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 // For a Boolean function f, Boole's expansion f(x) = x f(1) | x' f(0) makes
 // the join of f over all x (`fex x f`) f(0) | f(1) and the meet (`fall x f`)
 // f(0) & f(1). The rewrite is exact only for a Boolean body; arithmetic,
-// casts, min/max and function references (whose bodies are not visible here)
-// keep the quantifier. Over bitvectors the solver then decides it bit by bit
-// (bv_eval_node); a function reference left in the body declines there, and
-// a closed residue over one is reported undecided.
+// casts, min/max and calls over x (whose bodies are not visible here) keep the
+// quantifier. A call that does not hold x is a constant for it. Over
+// bitvectors the solver then decides it bit by bit (bv_eval_node); a function
+// reference left in the body declines there, and a closed residue over one is
+// reported undecided.
 // Post-order, so an inner fex/fall is gone before its enclosing one is checked.
 /** @internal @copydoc eliminate_functional_quantifiers @endinternal */
 template <NodeType node>
@@ -877,7 +878,12 @@ tref eliminate_functional_quantifiers(tref fm) {
 		const bool ex = q.is(tau::bf_fex);
 		if (!ex && !q.is(tau::bf_fall)) return n;
 		tref var = q.first(), body = q.second();
-		if (tau::get(body).find_top(is_non_boolean)) {
+		auto keeps = [&](tref m) {
+			return is_non_boolean(m) && (!tau::get(m).is(tau::bf_ref)
+				|| tau::get(m).find_top([var](tref v) {
+					return tau::get(v) == tau::get(var); }));
+		};
+		if (tau::get(body).find_top(keeps)) {
 			// Only a name that also occurs free in the formula can be
 			// captured; leaving the rest alone keeps the pass idempotent.
 			// select_all cannot count it: it visits equal subtrees once,
@@ -1654,13 +1660,13 @@ struct fixed_point_patterned_scope {
 //   so each function and corner is one fresh variable of its type. It is
 //   made when every call is of a function (no predicate) of an algebra
 //   with a complement (no order), on arguments of its own type that hold
-//   no call, at most max_corner_args of them, when no binder gives a call
-//   another value at each binding, and when the meaning is free (no
-//   fixed_point_patterned relation). Each of its valuations is a meaning,
-//   so its "different" is exact; its "same" is exact too where no type
-//   called has arithmetic (corner_same), whose functions need not be
-//   Boolean. Where it is not exact, inexact names why, for the error of a
-//   question nothing else settles.
+//   no call, at most anti_prenexing::max_corner_args of them, when no
+//   binder gives a call another value at each binding, and when the meaning
+//   is free (no fixed_point_patterned relation). Each of its valuations is a
+//   meaning, so its "different" is exact; its "same" is exact too where no
+//   type called has arithmetic (corner_same), whose functions need not be
+//   Boolean (anti_prenex/normalisers/corners.h). Where it is not exact,
+//   inexact names why, for the error of a question nothing else settles.
 // A call a registered definition rewrites is no unresolved call: then no
 // reading is made (has_calls false).
 template <NodeType node>
@@ -1676,9 +1682,6 @@ struct unresolved_call_readings {
 	const char* inexact = nullptr;
 	std::vector<std::pair<tref, tref>> meanings;
 };
-
-// The most arguments of one call read by its corners: 2^k corners each.
-inline constexpr size_t max_corner_args = 6;
 
 template <NodeType node>
 unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
@@ -1761,13 +1764,6 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	cr.a_by_call = rewriter::replace<node>(n1, by_call);
 	cr.b_by_call = rewriter::replace<node>(n2, by_call);
 	// the reading by corners, where it is made (see above)
-	auto corner_type = [](size_t t) {
-		// a type a BA of the pack owns (atomless or atomic) with a
-		// complement
-		return t && (pack_type_is_atomless<node>(t)
-				|| pack_type_is_atomic<node>(t))
-			&& !pack_type_is_non_aba_omcat<node>(t);
-	};
 	if (cr.binders) cr.inexact = "a quantifier or a temporal operator "
 		"binds a variable the calls may read";
 	else if (!free_meaning) cr.inexact = "a rule fixes the relation "
@@ -1776,10 +1772,11 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 		const call_info& ci = info[i];
 		if (ci.predicate) cr.inexact = "a predicate is called, and a "
 			"predicate is not fixed by its values at 0 and 1";
-		else if (!corner_type(ci.type)) cr.inexact = "a call is of a "
-			"type whose terms have no complement";
-		else if (ci.args.size() > max_corner_args) cr.inexact = "a call "
-			"has more than 6 arguments";
+		else if (!anti_prenexing::has_corners<node>(ci.type))
+			cr.inexact = "a call is of a type whose terms have no "
+				"complement";
+		else if (ci.args.size() > anti_prenexing::max_corner_args)
+			cr.inexact = "a call has more than 6 arguments";
 		else for (tref arg : ci.args) {
 			if (!arg || tau::get(arg).find_top(is_call)
 				|| !(tau::get(arg).equals_0()
@@ -1797,22 +1794,15 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 		subtree_map<node, tref> by_corner;
 		for (size_t i = 0; i != calls.size(); ++i) {
 			const call_info& ci = info[i];
-			const size_t k = ci.args.size();
-			tref value = nullptr;
-			for (size_t c = 0; c != (size_t{1} << k); ++c) {
-				tref& v = corner_value[{ ci.constant, c }];
-				if (!v) v = fresh(ci.type);
-				tref term = v;
-				for (size_t j = 0; j != k; ++j)
-					term = tau::build_bf_and(term, (c >> j) & 1
-						? ci.args[j]
-						: tau::build_bf_neg(ci.args[j]));
-				value = value ? tau::build_bf_or(value, term) : term;
-			}
-			by_corner.emplace(calls[i], value);
-			// a function of a type with arithmetic need not be Boolean:
-			// the reading's "same" does not range over its meanings
-			if (pack_type_has_arith_ops<node>(ci.type))
+			by_corner.emplace(calls[i], anti_prenexing::over_corners<
+				node>(ci.args, [&](size_t c) {
+					tref& v = corner_value[{ ci.constant, c }];
+					if (!v) v = fresh(ci.type);
+					return v;
+				}));
+			// a function of such a type need not be Boolean: the
+			// reading's "same" does not range over its meanings
+			if (!anti_prenexing::is_read_at_corners<node>(ci.type))
 				cr.corner_same = false;
 		}
 		cr.a_by_corner = rewriter::replace<node>(n1, by_corner);
@@ -5299,6 +5289,18 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 			return bf_reduced_dnf<node>(fuse_constants<node>(
 				eliminate_functional_quantifiers<node>(n)));
 		}));
+
+	// No definition applies any more, so a call that is left is read by the
+	// values of its function, as anti_prenex() reads it in a formula.
+	if (tree<node>::get(expanded).find_top(is_functional_quantifier<node>))
+		if (tref read = anti_prenexing::calls_at_corners<node>(expanded);
+			read != expanded)
+		{
+			TAU_TRY(expanded, bf_reduced_dnf<node>(fuse_constants<node>(
+				eliminate_functional_quantifiers<node>(read))));
+			LOG_DEBUG << "Calls under fex and fall read at 0 and 1: "
+				<< LOG_FM(expanded);
+		}
 
 	LOG_TRACE << "bf_normalizer_without_rec_relation/expanded: "
 		<< LOG_FM(expanded);

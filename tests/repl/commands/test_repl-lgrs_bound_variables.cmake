@@ -46,8 +46,8 @@ add_repl_test(lgrs_bound-bv_fex "lgrs (fex x x:bv[2] & y:bv[2]) = {1}:bv[2]"
 add_repl_test(lgrs_bound-bv_fall "lgrs (fall x x:bv[2] | y:bv[2]) = {3}:bv[2]"
 	"solution: \\{[\r\n]+[^\r\n]*y := \\{ 3 \\}:bv\\[2\\][\r\n]+\\}" NO_TRACE FAIL_REGEX "${_lgrs_fq_fail}")
 
-# A quantifier over a function reference keeps its binder (README): refused,
-# as a quantifier over arithmetic is. devel solved for it as a variable
+# lgrs keeps the binder of a quantifier over a call: refused, as a quantifier
+# over arithmetic is. devel solved for it as a variable
 # (`fex x h(x) := ...`); a Devel build stopped on the assertion above.
 add_repl_test(lgrs_bound-sbf_fex_function_reference "lgrs (fex x h(x:sbf)) & y:sbf = 0:sbf"
 	"unresolved function or predicate symbol: no definition applies to it" NO_TRACE

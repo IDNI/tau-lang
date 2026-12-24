@@ -3326,9 +3326,12 @@ quantifiers. Unlike `all` and `ex`, which build a formula, these build a Boolean
 function: `fall x f` denotes the meet and `fex x f` the join of `f` over all
 values of `x`. Over a Boolean body in an atomic formula, normalization evaluates them through Boole's
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
-`f[x:=0] & f[x:=1]`, innermost first. A body with arithmetic, a cast,
-`min`/`max`, a function reference or a quantifier that remains keeps the functional
-quantifier as an atomic term. Over bitvectors the solver decides such a term bit
+`f[x:=0] & f[x:=1]`, innermost first. So it does over a call of a function that has
+no definition, `fex x h(x)` is `h(0) | h(1)`, where the call is read by the values of
+the function (see [Functions and predicates](#functions-and-predicates)). A body with
+arithmetic, a cast, `min`/`max`, a call that holds `x` over a type with arithmetic or a
+quantifier that remains keeps the functional quantifier as an atomic term, and the
+commands `dnf`, `cnf`, `mnf` and `lgrs` keep it over every call that holds `x`. Over bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
 and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
 is unsatisfiable, since `x + y` takes every value as `x` does. A decision
@@ -4946,6 +4949,21 @@ fallback or no arguments; any other applied name without a definition is a free
 function there, one of the unknowns. The transformations
 (`normalize`, `qelim` and the normal forms) keep the call as it is, since a
 definition given later may still apply to it.
+
+`normalize` and `qelim` eliminate a quantified element from the arguments of such a
+call. A function is read as a Boolean function of its arguments, which is given by its
+values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
+The answer then holds for every later definition that is a Boolean function too. One
+that applies an operator to an argument, as in
+`g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or a recurrence that does not settle
+need not be: give it before the question.
+So `qelim ex b:sbf g(b) = a` gives `a g(0)' g(1)' | a' g(0) g(1) = 0`: a lies between
+the meet and the join of the two values. In a formula where this is done, every call
+of the function is written so, at the arguments that a quantified element reaches in
+one of them. A call stays as it is, and its quantifier with it, when it is of a
+predicate, which its values at 0 and 1 do not give, of a function of a type with
+arithmetic such as `bv[n]` or without a complement such as `qlt`, or of a function
+with quantified elements in more than 6 arguments, or when it has a `fallback`.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:

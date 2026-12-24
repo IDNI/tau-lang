@@ -6,7 +6,7 @@
  * `ANTI_PRENEX`, each one call into the module below, in the order the spec
  * fixes.
  *
- * Phases 1 and 2 run in the PLAIN regime, phase 5's `simplify` in the BACKED
+ * Phases 1 to 3 run in the PLAIN regime, phase 5's `simplify` in the BACKED
  * one: every equation side is backed from phase 4's conversion to phase 5's
  * spelling (§1). No block is in scope in either, so `simplify`'s propagation
  * guard is vacuous.
@@ -192,7 +192,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	phi = canonicalise_binder_ids<node>(phi);
 	// 1. The operator normalisation precedes NNF, so NEG, the joins and every
 	//    atom's simplification meet one spelling of each literal (invariant
-	//    4); the one `ref_args` simplification gives invariant 6 (§3).
+	//    4); the `ref_args` simplification gives invariant 6 (§3).
 	phi = resolve_functional_quantifiers_plain<node>(phi, kf);
 	phi = normalize_operators<node>(phi);
 	//    The quantifiers over Boolean functions leave here, before any
@@ -222,6 +222,17 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// Nothing rewritten, nothing to clean up after phase 1's
 	// simplification.
 	if (phi != pre_witness) phi = simplify<node>(phi);
+	// 3. The calls that a quantified element is still an argument of, by
+	//    the values of their functions at 0 and 1 (normalisers/corners.h):
+	//    no block variable is left in such a leaf, where no cofactor
+	//    reaches it. After the witnesses, which go into a call as it is
+	//    written. A chain that was stuck on a call is resolved now.
+	if (const tref read = calls_at_corners<node>(phi); read != phi) {
+		phi = resolve_functional_quantifiers_plain<node>(
+			canonicalise_binder_ids<node>(read), kf);
+		phi = to_canonically_factored_nnf<node>(phi);
+		phi = simplify<node>(phi, regime::plain, {}, true);
+	}
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
 	phi = process_all_blocks<node>(phi, kf);

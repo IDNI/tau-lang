@@ -13,6 +13,7 @@ set(TESTS
 	anti_prenex_joins
 	anti_prenex_nnf
 	anti_prenex_simplify
+	anti_prenex_corners
 	anti_prenex_layer1
 	anti_prenex_witness
 	anti_prenex_layer2

@@ -170,7 +170,7 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y);
  * `y ∉ FV(f₀) ∪ FV(f₁)`. A WEAK pin counts as none (the file header says
  * why); among several strict pins the first free variable scanned wins.
  *
- * @p rg is the regime (fwd.h). In the plain one (phases 1 and 2) nothing
+ * @p rg is the regime (fwd.h). In the plain one (phases 1 to 3) nothing
  * is BDD-backed, the `X` guard is vacuous, the OBVIOUS pin — `y` or `y′`
  * alone an operand of the ring sum `f`, `y` free in no other — is taken
  * before any cofactor is formed, and the cofactors are substitutions; in
@@ -212,12 +212,12 @@ std::optional<pin<node>> find_pin_for(tref atom, tref x,
  *
  * @param phi      a `wff` node (a `bf` term is handed straight to the sweep,
  *                 which has nothing to propagate)
- * @param rg       the regime (fwd.h): `plain` in phases 1 and 2, where
+ * @param rg       the regime (fwd.h): `plain` in phases 1 to 3, where
  *                 every term is plain, `backed` in phases 4 and 5
  * @param X        the block in scope, bound by the caller: the component's
- *                 block inside a push or an elimination, empty in phases 1, 2
+ *                 block inside a push or an elimination, empty in phases 1 to 3
  *                 and 5, which makes the propagation guard vacuous
- * @param ref_args phase 1's entry state, which ESTABLISHES invariant 6: every
+ * @param ref_args for phases 1 and 3, which ESTABLISH invariant 6: every
  *                 atom goes through `SIMPLIFY_ATOM` whether the environment
  *                 changed it or not, and every reference argument through
  *                 `SIMPLIFY_TERM`
