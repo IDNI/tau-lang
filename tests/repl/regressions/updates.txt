@@ -2773,3 +2773,47 @@ update_that_compares_an_input_with_a_later_one_and_has_no_program
 	> F
 	> F
 	> F
+
+# The goals of o1 cannot be promised beside `always o1[t] = 1`, so they give way. The
+# update stream passes on what i1 says at every step, and the second update leaves the
+# first in force.
+update_of_a_goal_keeps_the_update_stream
+	right o1 x x x 1 1 1 1
+	right o3 x x x x x 1 1
+	right text u\[2\] +:= always o1\[t\]:sbf = 1\n
+	right text u\[4\] +:= always o3\[t\]:sbf = 1\n
+	> run (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).
+	> F.
+	> F.
+	> always o1[t]:sbf = 1.
+	> F.
+	> always o3[t]:sbf = 1.
+	> F.
+	> F.
+	> q
+
+# o1 goes on differing from the step before it after the update, which has rules of its
+# own: twice o4 is 8, and o5 or the input is 15.
+update_with_arithmetic_beside_a_rule_that_looks_back
+	right o1 0 1 0 1 0
+	right o4 x x x 4 4
+	right o5 x x x 15 15
+	> run 5 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).
+	> F.
+	> always ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).
+	> F.
+	> {0}:bv[4]
+	> F.
+	> {0}:bv[4]
+
+# The same rule goes on over an update that says nothing of it.
+update_beside_a_rule_that_looks_back
+	right o1 0 1 0 1 0 1
+	right o4 x x x 1 1 1
+	> run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).
+	> F.
+	> always o4[t]:bv[1] = 1.
+	> F.
+	> F.
+	> F.
+	> F.

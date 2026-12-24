@@ -972,3 +972,11 @@ run_whose_rule_on_an_input_always_holds
 	right ends
 	right text Execution step: 1
 	> run 2 steps G ([t > 0] -> i1[t]:bv[1] <= 1)
+
+# o1 is 1 where the input is, else 0, and o2 is 1 at some step.
+rule_on_an_input_beside_a_goal
+	right o1 1 0
+	right text o2\[[01]\] := 1\n
+	> run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).
+	> 1
+	> 0
