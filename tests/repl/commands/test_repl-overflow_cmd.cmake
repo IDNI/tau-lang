@@ -1652,3 +1652,36 @@ add_repl_test(overflow_cmd-signed_extension_under_on_keeps_its_casts
 add_repl_test(overflow_cmd-constants_merge_below_a_quotient
 	"n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])" "%1: \\{ 1 \\}:bv\\[3\\][\r\n]"
 	REQUIRES bv)
+# The text of a constant that has no type of its own yet, `1/2` of a rational and
+# `2 + 3` of a sentence, is no arithmetic of the command: it was refused, "the
+# width of `1` in `1/{ 2 }` is not determined".
+add_repl_test(overflow_cmd-fraction_beside_a_typed_one
+	"overflow off. sat {1/2}:qlt < {3/4}. sat {3/4}:qlt < {1/2}. n {1/2} < x:qlt"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: \\{ 1/2 \\}:qlt < x[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
+add_repl_test(overflow_cmd-fraction_beside_a_variable
+	"overflow off. n x:qlt < {1/2}. sat all x x:qlt < {1/2}. sat all x ex y x:qlt < {1/2} || y > x"
+	"%1: x < \\{ 1/2 \\}:qlt[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
+add_repl_test(overflow_cmd-fraction_beside_a_stream
+	"overflow off. n o1[t]:qlt < {1/2}. sat G(o1[t]:qlt > {1/2} && o1[t] < {3/4}). sat G(o1[t]:qlt > {3/4} && o1[t] < {1/2})"
+	"%1: always o1\\[t\\]:qlt < \\{ 1/2 \\}:qlt[\r\n].*%2: T[\r\n].*%3: F[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
+add_repl_test(overflow_cmd-fraction_beside_a_sum
+	"overflow off. sat ex x, y (x:qlt < {1/2} && y:bv[4] + {1}:bv[4] = {16}:bv[5]). sat ex x, y (x:qlt < {1/2} && y:bv[4] + {1}:bv[4] = {17}:bv[5])"
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
+add_repl_test(overflow_cmd-fraction_in_a_definition_and_a_value
+	"overflow off. f(x:qlt) := x < {1/2}. n f({1/4}). n f({3/4}). sat { o1[t]:qlt < {1/2} } != 0"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
+# ... nor under `overflow on`, inside a value of type tau: "The type :tau has no
+# arithmetic operations"
+add_repl_test(overflow_cmd-fraction_in_a_value_under_on
+	"sat { o1[t]:qlt < {1/2} } != 0. sat { ex x x:qlt < {2/3} } != 0. sat { o1[t]:qlt < {1/2} && o1[t] > {2/3} } != 0"
+	"%[0-9]: T[\r\n].*%[0-9]: T[\r\n].*%[0-9]: F[\r\n]"
+	FAIL_REGEX "no arithmetic|Error" REQUIRES bv qlt)
+add_repl_test(overflow_cmd-sentence_of_numbers
+	"overflow off. n x:nlang = {2 + 3}"
+	"%1: x = \\{ 2 \\+ 3 \\}:nlang[\r\n]"
+	FAIL_REGEX "is not determined|Error" REQUIRES bv nlang)
