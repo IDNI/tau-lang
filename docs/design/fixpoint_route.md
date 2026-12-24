@@ -200,6 +200,13 @@ program on every machine, in every session. Only a limit the user sets
 every step since 0 in the memory. A hidden output is kept equal to `o1[0]` instead,
 made only when a letter needs it.
 
+**A statement over fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
+o1[2001] = 1` says the same at every step, under `always` as beside it. A letter reads
+all its steps at the last one, so the two in one letter had a window of 1001 steps, and
+whether they shared one depended on the brackets. Now each comparison is a letter of its
+own, and those of a conjunction or disjunction with the same last step are one: their
+windows are no longer than they were. How far apart the steps are no longer matters.
+
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
 and the system chooses the end, as LTLf wants. Every clause is asked at step 0: a
@@ -265,6 +272,45 @@ an input took a gigabyte as one game.
 The route plays the parts only when it has a game for each of them. Otherwise the
 pipeline decides a formula with a game operator part by part, and asks the route again
 for each.
+
+**A number that one value stands for is no number to remember** (`dominated_number`).
+`ex n S(n)` picks n once, for every step, so in general it stays in front of the game, one
+copy of S for each value. But where some value m does at each step all that any other
+does, whatever the streams are, `ex n S(n)` is `S(m)`, and each part of it is asked with
+an `ex n` of its own at its step: `ex n always (o1[t] <= n && o1[t] >= i1[t])` is `always
+ex n (o1[t] <= n && o1[t] >= i1[t])`. Whether there is such an m is one question without
+time. It is asked for every type and width, with inputs too, and what it gives is the
+formula of a program as well. Its limit of ten seconds is only there for a question the
+algebra cannot answer: then the values are written out as before.
+
+**Where no `always` carries a value on there is no game** (`closed_question`). Without an
+input, and when each `always` reads one step, the steps fall into
+parts: every step owes the rules, a `sometimes` holds somewhere exactly when the steps it
+reads can have values that meet it and the rules, and the statements over fixed steps are
+one part. Each part is a question without time, and the numbers quantified over time stay
+in front: `ex n always (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
+The game of it had sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of
+`sometimes (o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits.
+Nothing is written out over the values of a type, and one `always` or several, in any
+order, give the same question. Where a rule says less at an early step, a `sometimes` may
+hold there and at no late step: a yes to the question is an answer then, a no is not, and
+the game decides. The parts are asked one by one: F where one part is F, also beside one
+the algebra leaves undecided, and T only where all are T. They have ten seconds
+together and one second each at least, after which the game is made as well.
+
+**Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
+game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
+window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps
+t-24 and t-48 alone. The distances between the steps that one conjunct reads have a
+greatest common divisor, 24 here, and steps with another remainder never meet: the formula
+is 24 formulas, one for each remainder, that share no value of a stream. Each is the same
+one with a window of 2 bits. The conjuncts of a body are taken one by one, so that one
+`always` or several give the same copies, and where a conjunct alone would start earlier
+the start of its body is kept as a time constraint. Copies that a time constraint or a
+fixed step tells apart are different games; equal ones are played once. With inputs it
+holds as well, since each copy reads inputs of its own steps only.
+Only a verdict is found so. A program has to play the copies in turn, which no part of the
+interpreter does, so `run` still needs the whole game.
 
 ## What must stay true
 

@@ -718,6 +718,34 @@ template <NodeType node>
 trefs ltl_played_parts(tref fm);
 
 /**
+ * @brief The copies that a conjunction of `always` statements falls into over
+ * time: parts that share no value of a stream at a step.
+ *
+ * The distances between the steps that one conjunct of a statement reads have a
+ * greatest common divisor g over all conjuncts. Two steps whose numbers differ
+ * modulo g then never meet in a comparison, so the statements are g
+ * conjunctions, one for each remainder, each over the steps with that
+ * remainder: the same statements with the steps looked back at divided by g.
+ * `G (o1[t] = o1[t-48] && o1[t-24] & o1[t] = 0)` is 24 times
+ * `G (o1[t] = o1[t-2] && o1[t-1] & o1[t] = 0)`. The copies share no output,
+ * and what one reads of the inputs no other reads, so the conjunction is
+ * realizable exactly when each copy is. They differ in what a time constraint
+ * says of their steps, and in the fixed steps that belong to them; equal ones
+ * are given once. g comes from the steps that are read together, not from the
+ * text, so one statement or several, in any order, give the same copies. Streams
+ * that are only compared at different steps are not moved against each other:
+ * `G (o1[t] = o2[t-3])` reads steps 3 apart, though each o1 meets one o2 alone.
+ * @tparam node Tree node type.
+ * @param fm Formula asked from step 0, reads ahead already moved back.
+ * @return The different copies, or none when g is 0 or 1, or when @p fm has
+ * another temporal operator than `always` (or `!` of `sometimes`), a value that
+ * all steps share (a constant chosen beforehand, a call), a comparison that
+ * joins a fixed step and a relative one, or fixed steps of two copies.
+ */
+template <NodeType node>
+trefs ltl_copies_over_time(tref fm);
+
+/**
  * @brief Whether the parts of @p fm that share no output go before the whole
  * formula: with ltl-compositional, when it reads points of an order, or when it
  * reads more than ltl_split_verdict_above stream positions (streams at steps).

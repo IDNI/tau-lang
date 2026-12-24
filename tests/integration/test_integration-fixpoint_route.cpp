@@ -38,7 +38,8 @@ bool answer(result<bool> r) {
 size_t routed() {
 	size_t n = 0;
 	for (const char* by : { "direct fixpoints",
-		"ltlsynt beside the direct fixpoints" })
+		"ltlsynt beside the direct fixpoints",
+		"a question without time" })
 		if (auto it = ltl_route_tally.find(by);
 			it != ltl_route_tally.end()) n += it->second;
 	return n;

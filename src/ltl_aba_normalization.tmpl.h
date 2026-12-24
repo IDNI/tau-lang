@@ -2787,11 +2787,15 @@ result<std::string> apply_step_counter_encoding(
 // Every relative io_var of `fm` moved `delta` steps later (x[t-j] becomes
 // x[t-j+delta]), rebuilt in one spelling so that equal formulas compare
 // equal; each variable keeps its input or output side. The caller keeps
-// every shift >= 0.
+// every shift >= 0. The variables are built with the hooks on whatever the
+// caller has: only then does the node of the offset take the type of what is
+// in it, and a read with that type is another tree than one without. The rest
+// of the formula is rebuilt as the caller has it.
 template <NodeType node>
 tref shift_io_vars(tref fm, int_t delta) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
 		int_t sh = get_io_var_shift<node>(v) - delta;
@@ -2806,6 +2810,7 @@ tref shift_io_vars(tref fm, int_t delta) {
 				? tau::build_in_var_at_t_minus(name, (size_t)sh, tid)
 				: tau::build_out_var_at_t_minus(name, (size_t)sh, tid));
 	}
+	one_spelling.reset();
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 

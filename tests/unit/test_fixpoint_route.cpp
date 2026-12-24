@@ -327,6 +327,59 @@ TEST_SUITE("fixpoint route: verdicts") {
 		CHECK(!wins("o1[0]:sbf = i1[1]:sbf."));
 	}
 
+	// The event is asked with the rules at the steps it reads: an answer that
+	// forgets them there says yes to an event the rules forbid. Asked as the
+	// question without time and, by `wins`, as the game of the other player.
+	TEST_CASE_FIXTURE(own_session, "an event beside rules") {
+		const size_t before = ltl_route_tally["a question without time"];
+		size_t asked = 0, won = 0;
+		for (const std::string event : {
+			"o1[t]:bv[2] = {1}:bv[2]",
+			"(o1[t]:bv[2] & {1}:bv[2]) = 0",
+			"o1[t]:bv[2] > {1}:bv[2]",
+			"o1[t]:bv[2] = {1}:bv[2] && o1[t+1]:bv[2] = {2}:bv[2]",
+			"o1[t]:bv[2] * o1[t+1]:bv[2] = {3}:bv[2]",
+			"o1[t]:bv[2] != o1[t+1]:bv[2]",
+			"o1[t]:bv[2] < o2[t+1]:bv[2]" }) for (const std::string rule : {
+			"o1[t]:bv[2] = 0",
+			"o1[t]:bv[2] >= {2}:bv[2]",
+			"(o1[t]:bv[2] & {1}:bv[2]) = 0",
+			"o1[t]:bv[2] != {1}:bv[2]",
+			"o1[t]:bv[2] = {3}:bv[2]",
+			"[t > 1] -> o1[t]:bv[2] = 0",
+			"o1[t]:bv[2] <= o2[t]:bv[2]" }) for (const std::string& both : {
+			"(F (" + event + ")) && (always (" + rule + "))",
+			"(always (" + rule + ")) && !(always !(" + event + "))",
+			"(F (" + event + ")) && (always (" + rule
+				+ ")) && o1[1]:bv[2] = {2}:bv[2]" })
+		{
+			CAPTURE(both);
+			++asked;
+			won += wins(both.c_str());
+		}
+		CHECK(won == 83);
+		// all but some of those whose rule says less at the first steps
+		CHECK(ltl_route_tally["a question without time"]
+			>= before + asked - asked / 7);
+	}
+
+	// Formulas are compared by their trees: a read built with the hooks off
+	// has to be the one built with them on.
+	TEST_CASE_FIXTURE(own_session, "a read has one spelling") {
+		const tref fm = prepared("G (o1[t]:bv[2] = i1[t-1]:bv[2]"
+			" && o1[t]:bv[2] != o1[t-2]:bv[2])");
+		auto reads = [&fm](bool hooks) {
+			const use_hooks_guard<node_t> as_asked(hooks);
+			return tau::get(shift_io_vars<node_t>(fm, 0)).select_top(
+				is_child<node_t, tau::io_var>);
+		};
+		const trefs on = reads(true), off = reads(false);
+		REQUIRE(on.size() == off.size());
+		CHECK(on.size() >= 3);
+		for (size_t i = 0; i < on.size(); ++i)
+			CHECK(tau::subtree_equals(on[i], off[i]));
+	}
+
 	TEST_CASE_FIXTURE(own_session, "a specification with a definition") {
 		CHECK(wins("f(x:sbf):sbf := x'."
 			" (always o1[t]:sbf = f(i1[t]:sbf))"

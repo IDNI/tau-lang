@@ -1037,13 +1037,16 @@ result<tref> normalize_non_temp(tref fm) {
 	// A quantifier left after a cut-off may be one an answer would have
 	// removed: the unit of work ends undecided. With none left, another
 	// route decided the formula.
-	if (!cut_off.empty() && tau::get(result).find_top(
-		is_logical_or_functional_quant<node>))
-			note_time_budget_exhausted(cut_off);
+	const bool undecided = !cut_off.empty() && tau::get(result).find_top(
+		is_logical_or_functional_quant<node>);
+	if (undecided) note_time_budget_exhausted(cut_off);
 #ifdef TAU_CACHE
-	cache.emplace(fm, result);
-	keep_messages_for_hits(report_cache, fm, r.report());
-	cache.emplace(result, result);
+	// one left undecided is asked again: the next question may have more time
+	if (!undecided) {
+		cache.emplace(fm, result);
+		keep_messages_for_hits(report_cache, fm, r.report());
+		cache.emplace(result, result);
+	}
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);

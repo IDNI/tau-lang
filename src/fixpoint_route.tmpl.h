@@ -1,8 +1,10 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <map>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -481,17 +483,22 @@ class lowering {
 
 	int lower_new(tref n) {
 		const bool temporal = has_temporal_operator<node>(n);
+		bool over_fixed = false;
 		if (!temporal && !played_.empty())
 			n = rewriter::replace<node>(n, played_);
 		if (!temporal) {
-			// a formula over fixed positions says the same at every step
+			// A formula over fixed positions says the same at every step. It
+			// is read comparison by comparison: a letter reads all its steps
+			// at the last of them, so that one letter of `o1[10] = 0 &&
+			// o1[2010] = 1` would have a window of 2000 steps.
 			bool fixed = false, moving = tau::get(n)
 				.find_top(is<node, tau::constraint>) != nullptr;
 			for (tref v : tau::get(n).select_top(
 					is_child<node, tau::io_var>))
 				(is_io_initial<node>(v) ? fixed : moving) = true;
-			if (!moving) return f_.fixed(l_.number(n));
-			if (!fixed) return f_.letter(l_.number(n));
+			if (!fixed) return moving ? f_.letter(l_.number(n))
+				: f_.fixed(l_.number(n));
+			over_fixed = !moving;
 		}
 		const auto& t = tau::get(n)[0];
 		std::vector<int> x;
@@ -512,7 +519,8 @@ class lowering {
 		case tau::wff_trigger:
 			if (!operands()) return -1;
 			break;
-		default: return temporal ? -1 : f_.letter(l_.number(n));
+		default: return temporal ? -1 : over_fixed
+			? f_.fixed(l_.number(n)) : f_.letter(l_.number(n));
 		}
 		auto same = [&](int a, int b) {
 			return f_.disj(f_.conj(a, b), f_.conj(f_.neg(a), f_.neg(b)));
@@ -829,6 +837,209 @@ result<tref> widened(tref fm) {
 	return pack_widen_arithmetic<node>(fuse_constants<node>(fm));
 }
 
+// A number quantified over time that one value stands for. `ex n S(n)` picks n
+// once, for every step, so `ex n always A(n)` is not `always ex n A(n)`: unless
+// some value m does at each step all that any other does, A(n) -> A(m) whatever
+// the streams are. `ex n S(n)` is then S(m), and each part A(m) of it is
+// `ex n A(n)`, asked at its step alone: no value is written out, and the game
+// remembers none. A limit above all outputs is such a number, the highest of its
+// type. `all` is the dual. Whether there is an m is one question without time, for
+// every type and any width. It holds with inputs, and for a program.
+template <NodeType node>
+class dominated_number {
+	using tau = tree<node>;
+	// a part without temporal operator, and whether S grows with it
+	using part = std::pair<tref, bool>;
+	tref var_;
+	bool mixed_ = false; // a part stands where S may do both
+	std::map<part, tref> done_;
+
+	bool reads_it(tref n) const {
+		return std::ranges::any_of(tau::get(n).get_free_vars(),
+			[&](tref v) { return tau::subtree_equals(v, var_); });
+	}
+	// @p n with by(p) for each part p that reads the number
+	tref each_part(tref n, bool grows, const auto& by) {
+		if (mixed_ || !reads_it(n)) return n;
+		if (auto it = done_.find({ n, grows }); it != done_.end())
+			return it->second;
+		tref out = n;
+		if (!has_temporal_operator<node>(n)) out = by(n, grows);
+		else {
+			const auto& t = tau::get(n)[0];
+			trefs of;
+			switch (t.value.nt) {
+			case tau::wff_parenthesis: case tau::wff_and: case tau::wff_or:
+			case tau::wff_always: case tau::wff_sometimes:
+			case tau::wff_until: case tau::wff_release:
+			case tau::wff_weak_until: case tau::wff_once:
+			case tau::wff_historically: case tau::wff_since:
+			case tau::wff_trigger: case tau::wff_neg:
+			case tau::wff_imply: case tau::wff_rimply:
+			case tau::wff_ex: case tau::wff_all: break;
+			default: mixed_ = true; return n;
+			}
+			for (size_t i = 0; i < t.children_size(); ++i) {
+				const tref c = t.child(i);
+				const bool turned = t.is(tau::wff_neg)
+					|| (t.is(tau::wff_imply) && i == 0)
+					|| (t.is(tau::wff_rimply) && i == 1);
+				of.push_back(tau::get(c).is(tau::wff)
+					? each_part(c, grows != turned, by) : c);
+			}
+			out = tau::get(tau::wff, tau::get(t.value, of));
+		}
+		return done_[{ n, grows }] = out;
+	}
+	static tref joined(const trefs& of) {
+		return of.empty() ? tau::_T() : tau::build_wff_and(of);
+	}
+	// The conjuncts of @p n as it is written: the parts of `!(A || B)` would
+	// start each at its own step.
+	static void conjuncts_of(tref n, trefs& out) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_and))
+			for (tref c : t[0].get_children()) conjuncts_of(c, out);
+		else out.push_back(n);
+	}
+	// @p n with `always A` for the `always` statements among its conjuncts
+	// that start together: `(always A) && (always B)` is `always (A && B)`
+	static tref always_together(tref n) {
+		trefs all, out;
+		conjuncts_of(n, all);
+		std::map<int_t, trefs> bodies;
+		for (tref c : all) {
+			const auto& t = tau::get(c);
+			if (t.child_is(tau::wff_always)
+				&& !has_temporal_operator<node>(t[0].first()))
+					bodies[body_max_lookback<node>(t[0].first())]
+						.push_back(t[0].first());
+			else out.push_back(c);
+		}
+		for (const auto& [_, of] : bodies)
+			out.push_back(tau::build_wff_always(joined(of)));
+		return joined(out);
+	}
+	// What the time constraints of @p n make of it at some step.
+	static trefs at_steps(tref n) {
+		std::set<int64_t> steps{ 0 };
+		for (tref c : tau::get(n).select_top(is<node, tau::constraint>))
+			for (int64_t i = -1; i <= 1; ++i)
+				steps.insert(int64_t{ constraint_numeral<node>(c) } + i);
+		trefs of;
+		for (int64_t t : steps) if (t >= 0)
+			of.push_back(constraints_at<node>(n, static_cast<int_t>(t)));
+		return of;
+	}
+	explicit dominated_number(tref var) : var_(var) {}
+
+	// `ex var scope` without the number; nullptr where no value stands for it
+	template <typename R>
+	tref without(tref scope, R& r) {
+		scope = always_together(scope);
+		// what it asks of the number alone holds for m, and need not be
+		// done for a number it does not hold for
+		trefs conjuncts, own;
+		conjuncts_of(scope, conjuncts);
+		for (tref c : conjuncts) if (reads_it(c)
+			&& !has_temporal_operator<node>(c) && !tau::get(c).find_top(
+				[](tref x) { return is_child<node, tau::io_var>(x)
+					|| tau::get(x).is(tau::constraint); }))
+						own.push_back(c);
+		std::vector<part> parts;
+		each_part(scope, true, [&](tref n, bool grows) {
+			parts.emplace_back(n, grows);
+			return n;
+		});
+		if (mixed_ || parts.empty()) return nullptr;
+		const tref m = tau::build_variable(std::to_string(
+			find_biggest_var_id<node>(scope) + 1),
+			tau::get(var_).get_ba_type());
+		auto of_m = [&](tref n) {
+			return quantifiers_over_time_detail::put_value<node>(n, var_, m); };
+		// chosen before the number: it may depend on them
+		trefs before;
+		for (tref v : tau::get(scope).get_free_vars())
+			if (!tau::get(v).child_is(tau::io_var)
+				&& !tau::subtree_equals(v, var_)) before.push_back(v);
+		trefs does_all;
+		for (const auto& [p, grows] : parts) for (tref n : at_steps(p)) {
+			const tref does = grows ? tau::build_wff_imply(n, of_m(n))
+				: tau::build_wff_imply(of_m(n), n);
+			trefs any;
+			for (tref v : tau::get(does).get_free_vars())
+				if (!tau::subtree_equals(v, var_)
+					&& !tau::subtree_equals(v, m)
+					&& std::ranges::none_of(before, [&](tref b) {
+						return tau::subtree_equals(v, b); }))
+							any.push_back(v);
+			does_all.push_back(any.empty() ? does
+				: tau::build_wff_all_many(any, does));
+		}
+		const tref allowed = joined(own);
+		tref question = tau::build_wff_ex(m, tau::build_wff_and(
+			of_m(allowed), tau::build_wff_all(var_,
+				tau::build_wff_imply(allowed, joined(does_all)))));
+		if (!before.empty())
+			question = tau::build_wff_all_many(before, question);
+		time_budget_handled budget(time_for_dominated_number);
+		if (budget.outer_deadline) shared_deadline()
+			= std::min(*budget.outer_deadline, *shared_deadline());
+		const auto met = decided_satisfiability<node>(question, r);
+		if (budget.ran_out() || !met || !*met) return nullptr;
+		done_.clear();
+		return each_part(scope, true, [&](tref n, bool grows) {
+			return grows ? tau::build_wff_ex(var_,
+					tau::build_wff_and(allowed, n))
+				: tau::build_wff_all(var_,
+					tau::build_wff_imply(allowed, n)); });
+	}
+public:
+	// far more than the question takes: only so that one the algebra cannot
+	// answer does not stand before the game
+	static constexpr std::chrono::seconds time_for_dominated_number{ 10 };
+
+	/// @p fm, read over infinite traces, without the quantifiers over time
+	/// whose number one value stands for.
+	template <typename R>
+	static tref eliminated(tref fm, R& r) {
+		fm = commute_quantifiers_over_time<node>(fm);
+		if (!tau::get(fm).find_top(is_quantifier_over_time<node>)
+			|| has_weak_read<node>(fm)
+			|| tau::get(fm).find_top([](tref n) {
+				return tau::get(n).is(tau::ref)
+					|| tau::get(n).is(tau::capture); })) return fm;
+		// a name inside a constant, which the question cannot bind
+		auto names = rigid_names<node>(fm);
+		if (!names) return fm;
+		for (tref v : tau::get(fm).get_free_vars())
+			names->erase(tau::get(v).to_str());
+		for (tref u : tau::get(fm).select_all(is_uconst<node>))
+			names->erase(tau::get(u).to_str());
+		if (!names->empty()) return fm;
+		const use_hooks_guard<node> hooks(true);
+		bool changed = false;
+		auto without_number = [&](tref n) -> tref {
+			if (!is_quantifier_over_time<node>(n)) return n;
+			const auto& q = tau::get(n)[0];
+			const bool all = q.is(tau::wff_all);
+			const tref var = q.first();
+			if (is_spec_type<node>(tau::get(var).get_ba_type())) return n;
+			const tref out = dominated_number(var).without(all
+				? to_nnf<node>(tau::build_wff_neg(q.second()))
+				: q.second(), r);
+			if (!out) return n;
+			changed = true;
+			LOG_DEBUG << "Fixpoint route: one value stands for the number "
+				"of " << LOG_FM(n);
+			return all ? to_nnf<node>(tau::build_wff_neg(out)) : out;
+		};
+		const tref out = post_order<node>(fm).apply_unique(without_number,
+			while_is_formula<node>);
+		return changed ? canonize_quantifier_ids<node>(out) : fm;
+	}
+};
+
 // A formula as a game of the route reads it.
 struct readable_formula {
 	tref fm;
@@ -851,6 +1062,12 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 		why = reason;
 		return std::move(r).with_value({ nullptr, 0, finite, 0 });
 	};
+	// over a finite trace a comparison of a missing step is no comparison of
+	// its values
+	// A clause asked with a warm-up keeps its quantifier: the `always` below it
+	// starts by its own reads, and as a statement of its own would start later.
+	if (!finite && warm_up == 0)
+		fm = dominated_number<node>::eliminated(fm, r);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
@@ -1150,6 +1367,375 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	return r.with_value(std::nullopt);
 }
 
+// Whether the system chooses all that @p fm speaks of, stream by stream and from
+// step 0 on, as the question below reads it: no input, no constant chosen
+// beforehand, no call, no value of type tau, no stream of the engine's own, no
+// read before step 0 and none that a missing step makes true, and no past
+// operator, which sees the first steps.
+template <NodeType node>
+bool of_outputs_alone(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (!t.is(tau::wff) || has_past_operators<node>(fm)
+		|| has_weak_read<node>(fm) || t.find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::ref) || is_uconst<node>(n)
+				|| ((x.is_ba_constant() || x.is(tau::variable))
+					&& is_spec_type<node>(x.get_ba_type())); }))
+		return false;
+	const trefs reads = t.select_top(is_child<node, tau::io_var>);
+	if (reads.empty()) return false;
+	for (tref v : reads) {
+		const std::string name = get_var_name<node>(v);
+		if (io_var_direction<node>(tau::trim(v)) == 0
+			|| is_input_stream<node>(v) || is_ltl_guard_stream(name)
+			|| is_program_set_stream(name)
+			|| (is_io_initial<node>(v)
+				&& get_io_time_point<node>(v) < 0)) return false;
+	}
+	return std::ranges::all_of(t.get_free_vars(), [](tref v) {
+		return tau::get(v).child_is(tau::io_var); });
+}
+
+// The question without time that a formula is where no `always` carries a value
+// from one step to the next.
+//
+// The condition, on the formula in negation normal form with its quantifiers
+// moved in where they commute. The system chooses all it reads, from step 0 on
+// (of_outputs_alone), nothing is read ahead and no constant holds a name. It is
+// a disjunction of such formulas, or `ex x` over one, or a conjunction of
+// - rules: `always` over conjuncts that each read one step `t-k`, or none;
+// - statements over fixed steps, also below an `always`, asked at late steps;
+// - combinations by `&&`, `||`, `ex x` and `all x` of conditions on numbers
+//   alone and of `sometimes` that hold no temporal operator, read no fixed step
+//   and have time constraints, if any, that hold late;
+// - `ex x` over such a conjunction, with an `always` in it: a number in front.
+// Anything else gives nullptr here, and a game.
+//
+// The system wins such a formula exactly when its parts, asked one by one,
+// hold; where a rule says less at an early step than late, only a yes is an
+// answer. The trees have to say the same: one read is one tree
+// (shift_io_vars and at_fixed spell them all), and each number in front is a
+// variable of its own (in_front_), or a binder around a `sometimes` could bind
+// it in the rules asked there.
+//
+// The parts:
+// - each step owes what the `always` bodies say, its rules: `ex v rules(v)`;
+// - a `sometimes` holds somewhere exactly when the steps it reads can have
+//   values that meet it and the rules: `ex w (A(w) && rules(w))`. One that
+//   stands in a
+//   disjunction or under a quantifier is replaced where it stands. Where a rule
+//   says less at an early step, as `[t > 3] -> ..` does, an early window may do
+//   when no late one does: a yes is an answer then, a no is not;
+// - the statements over fixed steps are one part, with the rules there.
+// Quantifiers over time stay in front of the parts, or around a `sometimes`:
+// `ex n always (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >=
+// { 3 })`. Nothing is written out over the values of a type, and one `always`
+// or several, in any order, are the same rules.
+template <NodeType node>
+class closed_question {
+	using tau = tree<node>;
+	// `rules_` are the `always` bodies, each reading one step, the current one
+	trefs rules_, fixed_, sometimes_, in_front_;
+	int64_t late_ = 0; // a step after every change of a time constraint
+	int_t ids_ = 0; // of the numbers taken in front, above all of the sentence
+
+	static trefs reads(tref n) {
+		return tau::get(n).select_top(is_child<node, tau::io_var>);
+	}
+	static bool timed(tref n) {
+		return tau::get(n).find_top(is<node, tau::constraint>) != nullptr;
+	}
+	static std::set<int_t> steps_back(tref n) {
+		std::set<int_t> back;
+		for (tref v : reads(n)) if (!is_io_initial<node>(v))
+			back.insert(get_io_var_shift<node>(v));
+		return back;
+	}
+	static bool reads_fixed(tref n) {
+		return std::ranges::any_of(reads(n), [](tref v) {
+			return is_io_initial<node>(v); });
+	}
+	// @p n with a value for each read
+	static tref some(tref n) {
+		const trefs vars = tau::get(n).get_free_vars();
+		trefs of;
+		for (tref v : vars) if (tau::get(v).child_is(tau::io_var))
+			of.push_back(v);
+		return of.empty() ? n : tau::build_wff_ex_many(of, n);
+	}
+	static tref all_of(const trefs& of) {
+		return of.empty() ? tau::_T() : tau::build_wff_and(of);
+	}
+	// What the rules say of step @p step, in the reads of the current step.
+	trefs rules_at(int64_t step) const {
+		trefs of;
+		for (tref x : rules_) of.push_back(constraints_at<node>(x,
+			static_cast<int_t>(step)));
+		return of;
+	}
+	// @p n, whose reads are of the current step or fixed, at step @p step.
+	static tref at_fixed(tref n, int_t step) {
+		subtree_map<node, tref> m;
+		for (tref v : reads(n)) m[v] = tau::trim(
+			tau::build_out_var_at_n(get_var_name<node>(v),
+				is_io_initial<node>(v) ? get_io_time_point<node>(v)
+					: step, find_ba_type<node>(v)));
+		return m.empty() ? n : rewriter::replace<node>(n, m);
+	}
+	// Whether each time constraint in @p n, in negation normal form, makes n
+	// weakest at a late step: then a window where n holds can lie late.
+	bool weakest_late(tref n, bool yes = true) const {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !timed(n)) return true;
+		if (t.child_is(tau::constraint)) return yes == ctn_holds_at<node>(
+			t.first(), static_cast<int_t>(late_));
+		if (t.child_is(tau::wff_neg))
+			return weakest_late(t[0].first(), !yes);
+		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or },
+			size_t{ tau::wff_parenthesis } }) if (t.child_is(nt))
+				return std::ranges::all_of(t[0].get_children(),
+					[&](tref c) { return weakest_late(c, yes); });
+		return false;
+	}
+	// @p n, a `sometimes` or `always` free combination of them, with each
+	// replaced by whether a window meets it and the rules; nullptr for
+	// anything else.
+	tref somewhere(tref n) const {
+		const auto& t = tau::get(n);
+		if (!has_temporal_operator<node>(n))
+			return reads(n).empty() && !timed(n) ? n : nullptr;
+		if (t.child_is(tau::wff_parenthesis)) return somewhere(t[0].first());
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			trefs of;
+			for (tref c : t[0].get_children()) {
+				of.push_back(somewhere(c));
+				if (!of.back()) return nullptr;
+			}
+			return t.child_is(tau::wff_and) ? tau::build_wff_and(of)
+				: tau::build_wff_or(of);
+		}
+		if (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all)) {
+			const tref body = somewhere(t[0].second());
+			if (!body) return nullptr;
+			return t.child_is(tau::wff_ex)
+				? tau::build_wff_ex(t[0].first(), body)
+				: tau::build_wff_all(t[0].first(), body);
+		}
+		if (!t.child_is(tau::wff_sometimes)) return nullptr;
+		tref asked = t[0].first();
+		while (tau::get(asked).child_is(tau::wff_parenthesis))
+			asked = tau::get(asked)[0].first();
+		// `sometimes sometimes A` is `sometimes A`
+		if (tau::get(asked).child_is(tau::wff_sometimes))
+			return somewhere(asked);
+		if (has_temporal_operator<node>(asked) || reads_fixed(asked)
+			|| !weakest_late(asked)) return nullptr;
+		trefs window{ constraints_at<node>(asked,
+			static_cast<int_t>(late_)) };
+		for (int_t back : steps_back(asked)) for (tref x : rules_at(late_))
+			window.push_back(shift_io_vars<node>(x, -back));
+		return some(all_of(window));
+	}
+	// The conjunct @p c of a statement asked from step @p start on; false where
+	// it carries a value on.
+	bool says(tref c, bool always, int_t start) {
+		const auto back = steps_back(c);
+		if (reads_fixed(c) || !always) {
+			// the same at every step
+			if (!back.empty() || timed(c)) return false;
+			fixed_.push_back(c);
+			return true;
+		}
+		if (back.size() > 1) return false;
+		const int_t at = back.empty() ? 0 : *back.begin();
+		if (at < start) c = tau::build_wff_or(tau::build_wff_ctn_lt(
+			tau::get(tau::ctnvar, "t"),
+			tau::get_num(static_cast<uint64_t>(start))), c);
+		// counted from the step it reads
+		subtree_map<node, tref> m;
+		for (tref x : tau::get(c).select_top(is<node, tau::constraint>))
+			m[x] = tau::trim(constraint_on_copy<node>(x, at, 1));
+		rules_.push_back(shift_io_vars<node>(m.empty() ? c
+			: rewriter::replace<node>(c, m), at));
+		return true;
+	}
+	// Sorts the conjuncts of @p n; false where one carries a value on, or is
+	// none of the parts above.
+	bool sort(tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis)) return sort(t[0].first());
+		if (t.child_is(tau::wff_and)) return std::ranges::all_of(
+			t[0].get_children(), [&](tref c) { return sort(c); });
+		const bool always = t.child_is(tau::wff_always);
+		if (always || !has_temporal_operator<node>(n)) {
+			const tref body = always ? t[0].first() : n;
+			// a time constraint alone is asked at the first step
+			if (has_temporal_operator<node>(body)
+				|| (!always && timed(body))) return false;
+			const auto all = steps_back(body);
+			const int_t start = all.empty() ? 0 : *all.rbegin();
+			trefs of;
+			conjuncts_under_time<node>(body, {}, of);
+			return std::ranges::all_of(of, [&](tref c) {
+				return says(c, always, start); });
+		}
+		// A value chosen for the rules is chosen in front of all parts. Two
+		// binders beside each other may have one id: it gets a new one, or
+		// the other would bind it in the rules asked there.
+		if (t.child_is(tau::wff_ex) && tau::get(n).find_top(
+			is_child<node, tau::wff_always>))
+		{
+			const tref var = t[0].first();
+			in_front_.push_back(tau::build_variable(std::to_string(++ids_),
+				tau::get(var).get_ba_type()));
+			const subtree_map<node, tref> m{ { var, in_front_.back() } };
+			auto shadows = [&var](tref x) {
+				return is_logical_or_functional_quant<node>(x)
+					&& tau::subtree_equals(tau::trim(x), var); };
+			return sort(rewriter::replace_until<node, decltype(shadows)>(
+				t[0].second(), m, shadows));
+		}
+		sometimes_.push_back(n);
+		return true;
+	}
+	tref parts() {
+		const trefs late = rules_at(late_);
+		trefs of{ some(all_of(late)) };
+		std::set<int_t> steps;
+		for (tref x : fixed_) for (tref v : reads(x))
+			steps.insert(get_io_time_point<node>(v));
+		// The steps where a rule says something of its own: before, at and
+		// after each numeral.
+		std::set<int64_t> early{ 0 };
+		for (tref x : rules_) for (tref c : tau::get(x).select_top(
+			is<node, tau::constraint>))
+				for (int64_t i = -1; i <= 1; ++i) early.insert(
+					int64_t{ constraint_numeral<node>(c) } + i);
+		for (int64_t step : early) if (step >= 0 && step < late_
+			&& !steps.contains(static_cast<int_t>(step)))
+				of.push_back(some(all_of(rules_at(step))));
+		trefs window;
+		for (tref x : fixed_) window.push_back(at_fixed(x, 0));
+		for (int_t step : steps) for (tref x : rules_at(step))
+			window.push_back(at_fixed(x, step));
+		if (!window.empty()) of.push_back(some(all_of(window)));
+		for (tref x : sometimes_) {
+			of.push_back(somewhere(x));
+			if (!of.back()) return nullptr;
+		}
+		tref whole = tau::build_wff_and(of);
+		for (tref var : in_front_ | std::views::reverse)
+			whole = tau::build_wff_ex(var, whole);
+		return whole;
+	}
+	static tref of_normal_form(tref n, int64_t late, int_t ids, bool& exact) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis))
+			return of_normal_form(t[0].first(), late, ids, exact);
+		// a run meets A || B, or `ex x A`, when one meets A for some x
+		if (t.child_is(tau::wff_or)) {
+			trefs of;
+			for (tref c : t[0].get_children()) {
+				of.push_back(of_normal_form(c, late, ids, exact));
+				if (!of.back()) return nullptr;
+			}
+			return tau::build_wff_or(of);
+		}
+		if (t.child_is(tau::wff_ex) && has_temporal_operator<node>(n)) {
+			const tref body = of_normal_form(t[0].second(), late, ids,
+				exact);
+			return body ? tau::build_wff_ex(t[0].first(), body) : nullptr;
+		}
+		closed_question q;
+		q.late_ = late, q.ids_ = ids;
+		if (!q.sort(n)) return nullptr;
+		if (!q.sometimes_.empty()) exact &= std::ranges::all_of(q.rules_,
+			[&](tref x) { return q.weakest_late(x); });
+		return q.parts();
+	}
+public:
+	/// The question that @p fm is, asked from step 0 over infinite traces;
+	/// nullptr where it is none: with an input or a constant chosen
+	/// beforehand, or where a value is carried on. @p exact is false where
+	/// only a yes to the question is an answer.
+	static tref of(tref fm, bool& exact) {
+		if (!of_outputs_alone<node>(fm)) return nullptr;
+		// a name inside a constant is one value for all parts
+		if (const auto rigid = rigid_names<node>(fm);
+			!rigid || !rigid->empty()) return nullptr;
+		for (tref v : reads(fm)) if (!is_io_initial<node>(v)
+			&& forward_offset<node>(v) > 0) return nullptr;
+		// every read spelled one way: the rules and what they are asked
+		// beside speak of the same value where they read the same step, and
+		// a parsed `t` is another tree than a built one
+		{
+			// no hook folds what keeps the start of a statement
+			const use_hooks_guard<node> as_written(false);
+			fm = shift_io_vars<node>(fm, 0);
+		}
+		fm = to_nnf<node>(commute_quantifiers_over_time<node>(fm));
+		const int64_t late = last_constraint_numeral<node>(fm)
+			+ int64_t{ 2 } + body_max_lookback<node>(fm);
+		if (late > std::numeric_limits<int_t>::max()) return nullptr;
+		exact = true;
+		return of_normal_form(fm, late, find_biggest_var_id<node>(fm), exact);
+	}
+};
+
+// The verdict of @p fm by the question without time that it is (closed_question),
+// when it is one and the algebra answers it. The game decides otherwise, so the
+// question has a time of its own, or what is left of a shorter one around it,
+// and a budget that runs out here is none of the command.
+inline constexpr std::chrono::seconds time_for_closed_question{ 10 };
+// what one part of it may take of that, so that the others are asked as well
+inline constexpr std::chrono::seconds time_for_one_part{ 5 };
+// and what is left to it at least: a part before it can end long after its time
+inline constexpr std::chrono::seconds least_time_for_one_part{ 1 };
+// Whether the closed formula @p q holds, by its parts: a conjunction does not
+// where one operand does not, also beside one the algebra leaves undecided, and
+// it does only where all do. A disjunction is the dual.
+template <NodeType node, typename R>
+std::optional<bool> decided_by_parts(tref q,
+	std::chrono::steady_clock::time_point until, R& r)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(q);
+	if (t.child_is(tau::wff_parenthesis))
+		return decided_by_parts<node>(t[0].first(), until, r);
+	const bool all = t.child_is(tau::wff_and);
+	if (!all && !t.child_is(tau::wff_or)) {
+		time_budget_handled budget(time_for_one_part);
+		until = std::min(std::max(until, std::chrono::steady_clock::now()
+			+ least_time_for_one_part), *shared_deadline());
+		if (budget.outer_deadline)
+			until = std::min(until, *budget.outer_deadline);
+		shared_deadline() = until;
+		const auto holds = decided_satisfiability<node>(q, r);
+		return budget.ran_out() ? std::nullopt : holds;
+	}
+	std::optional<bool> out = all;
+	for (tref c : t[0].get_children()) {
+		const auto holds = decided_by_parts<node>(c, until, r);
+		if (holds && *holds != all) return holds;
+		if (!holds) out = std::nullopt;
+	}
+	return out;
+}
+template <NodeType node, typename R>
+std::optional<bool> asked_without_time(tref fm, R& r) {
+	if (ltl_skeleton_without_warm_up) return std::nullopt;
+	bool exact = true;
+	const tref question = closed_question<node>::of(fm, exact);
+	if (!question) return std::nullopt;
+	LOG_DEBUG << "Fixpoint route: no step carries a value on, the question "
+		"without time: " << LOG_FM(question);
+	const auto met = decided_by_parts<node>(question,
+		std::chrono::steady_clock::now() + time_for_closed_question, r);
+	if (met && !*met && !exact) return std::nullopt;
+	return met;
+}
+
 // The report of a game of @p fm that failed, as a rejected candidate: the
 // pipeline answers, and says itself what it finds missing.
 template <NodeType node, typename T>
@@ -1169,6 +1755,47 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::optional<game<node>>* played = nullptr)
 {
 	result<fixpoint_verdict> r;
+	// Where no step carries a value on there is no game. Steps that never
+	// meet in a comparison are games of their own, and the
+	// window of each is that much smaller. A program would have to play them
+	// in turn: for one the whole game is made.
+	if (ltl_fixpoint_route_param && !strategy && !needs_machine && !played
+		&& start_time == 0
+		&& warm_up == 0 && !ltl_finite_routing()
+		&& !ltlsynt_outputs_asked())
+	{
+		TAU_TRY(tref written, widened<node>(fm));
+		if (const auto met = asked_without_time<node>(written, r)) {
+			count_ltl_route("a question without time");
+			return r.with_value(*met ? fixpoint_verdict::realizable
+				: fixpoint_verdict::unrealizable);
+		}
+		const trefs copies = ltl_copies_over_time<node>(fm);
+		// lost where one copy is, also beside one that is left undecided,
+		// and won only where all are
+		fixpoint_verdict v = copies.empty() ? fixpoint_verdict::not_taken
+			: fixpoint_verdict::realizable;
+		std::string spent;
+		bool own_bound = false;
+		for (tref c : copies) {
+			// a time limit that ends the questions of one copy says
+			// nothing of the others
+			time_budget_handled budget;
+			TAU_TRY(fixpoint_verdict one,
+				play<node>(c, 0, 0, nullptr, false));
+			if (budget.ran_out()) {
+				one = fixpoint_verdict::not_taken;
+				if (spent.empty()) own_bound = budget.own_bound(),
+					spent = time_budget_exhausted();
+			}
+			if (one != fixpoint_verdict::realizable) v = one;
+			if (one == fixpoint_verdict::unrealizable) break;
+		}
+		if (v == fixpoint_verdict::not_taken && !spent.empty())
+			note_time_budget_exhausted(std::move(spent), diag::report{},
+				own_bound);
+		if (v != fixpoint_verdict::not_taken) return r.with_value(v);
+	}
 	std::optional<report> undecided;
 	std::optional<bool> by_ltlsynt;
 	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
