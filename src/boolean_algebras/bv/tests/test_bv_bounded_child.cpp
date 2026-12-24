@@ -32,10 +32,11 @@ cvc5::Term bv_value(uint32_t w, uint64_t v) {
 }
 
 // the verdict of @p q in this process, as bv_check_sat asks it
-bv_sat_status in_process(const cvc5::Term& q, bool alternating) {
+bv_sat_status in_process(const cvc5::Term& q, bool alternating,
+	cvc5_option_set set = cvc5_options)
+{
 	cvc5::Solver solver(cvc5_term_manager);
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver, true);
+	config_cvc5_solver(solver, true, alternating, set);
 	solver.assertFormula(q);
 	auto r = solver.checkSat();
 	return r.isSat() ? bv_sat_status::sat
@@ -79,23 +80,6 @@ TEST_SUITE("bounded child") {
 
 	// Bit-blasting a product of two open values is factoring: a nonlinear
 	// question is bounded with binders or without, a linear one is not.
-	TEST_CASE("a question is bounded when it is nonlinear") {
-		auto& tm = cvc5_term_manager;
-		using K = cvc5::Kind;
-		cvc5::Term x = tm.mkConst(bv_sort(48), "x");
-		cvc5::Term y = tm.mkConst(bv_sort(48), "y");
-		cvc5::Term product = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_MULT, { x, y }), bv_value(48, 77) });
-		CHECK(bv_needs_bound(product));
-		cvc5::Term scaled = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_MULT, { x, bv_value(48, 3) }),
-			bv_value(48, 77) });
-		CHECK_FALSE(bv_needs_bound(scaled));
-		cvc5::Term sum = tm.mkTerm(K::EQUAL, {
-			tm.mkTerm(K::BITVECTOR_ADD, { x, y }), bv_value(48, 77) });
-		CHECK_FALSE(bv_needs_bound(sum));
-	}
-
 	TEST_CASE("a cvc5 term built again from its text is the same term") {
 		for (const auto& [q, alternating] : questions()) {
 			auto text = cvc5_term_to_text(q);
@@ -160,6 +144,21 @@ TEST_SUITE("bounded child") {
 			REQUIRE( v.has_value() );
 			CHECK( static_cast<bv_sat_status>(*v) == verdict );
 		}
+	}
+
+	TEST_CASE("the child job decides under the set of its request") {
+		const auto set = cvc5_option_set::ext_rewrite_no_models;
+		const auto before = cvc5_options;
+		for (const auto& [q, alternating] : questions()) {
+			auto request = bv_check_sat_request(q, alternating, false, set);
+			REQUIRE( request.has_value() );
+			CHECK( request->starts_with("10 ") );
+			auto v = bv_check_sat_child(*request);
+			REQUIRE( v.has_value() );
+			CHECK( static_cast<bv_sat_status>(*v)
+				== in_process(q, alternating, set) );
+		}
+		CHECK( cvc5_options == before );
 	}
 
 	TEST_CASE("a question is decided in a new process of this program") {

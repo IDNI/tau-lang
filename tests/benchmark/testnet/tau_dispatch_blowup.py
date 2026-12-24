@@ -45,7 +45,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 AMOUNT, ID_STREAM, KEY_STREAM = 1, 12, 18
 CHAIN_THRESHOLDS = (1000, 10000, 100000)
 BASE_RULE = "always ( o1[t]:bv[24] = i1[t]:bv[24] ).\n"
-ROUTER = "((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1).\n"
+ROUTER = "always ( (!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1 ).\n"
 FIRST_PROMPT = "Execution step: 0"
 POLL_SECONDS = 0.5
 
@@ -72,8 +72,13 @@ class Ids:
             return "#x" + ("%02x%04x" % (tag, count)) * 16
         return str(small)
 
+    def typed(self, c: Const) -> str:
+        """The value as typed at a prompt: the braces make 1 the number one
+        where a bare 1 is the value with every bit set."""
+        return "{ %s }" % self.lit(c)
+
     def text(self, c: Const) -> str:
-        return "{ %s }:bv[%d]" % (self.lit(c), self.bits)
+        return "%s:bv[%d]" % (self.typed(c), self.bits)
 
 
 @dataclass
@@ -129,9 +134,9 @@ class Workload:
 
 
 def key_checks(ids: Ids, br: Branch, name: str) -> List[Check]:
-    bare = {AMOUNT: "1001", ID_STREAM: ids.lit(br.ident)}
+    bare = {AMOUNT: "1001", ID_STREAM: ids.typed(br.ident)}
     keyed = dict(bare)
-    keyed[KEY_STREAM] = ids.lit(br.keys[0])
+    keyed[KEY_STREAM] = ids.typed(br.keys[0])
     return [Check("%s, no key" % name, 0, bare), Check("%s, key on i18" % name, 1, keyed)]
 
 
@@ -155,9 +160,9 @@ def terms_workload(k: int, width: int) -> Workload:
     ids = Ids(width, k + 1)
     br = terms_branch(k)
     body = nested(ids, [br])
-    base = {AMOUNT: str(1000 * k + 1), ID_STREAM: ids.lit(br.ident)}
+    base = {AMOUNT: str(1000 * k + 1), ID_STREAM: ids.typed(br.ident)}
     every = dict(base)
-    every.update({KEY_STREAM + j: ids.lit(br.keys[j]) for j in range(k)})
+    every.update({KEY_STREAM + j: ids.typed(br.keys[j]) for j in range(k)})
     short = dict(every)
     del short[KEY_STREAM + k - 1]
     return Workload(
@@ -248,7 +253,7 @@ class Run:
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TIMING = re.compile(r"^\s*([A-Za-z_][A-Za-z_ ]*):\s*([0-9.]+(?:[eE][+-]?[0-9]+)?)\s*ms\s*$", re.M)
-O5_LINE = re.compile(r"\bo5\[(\d+)\]\s*:=\s*(\S+)")
+O5_LINE = re.compile(r"\bo5\[(\d+)\]\s*:=\s*(\{[^}]*\}|\S+)")
 STEP_MARK = re.compile(r"Execution step: (\d+)")
 UPDATED = re.compile(r"^Updated specification(?: \(\d+ chars\))?: (.*)$", re.M)
 
@@ -362,7 +367,7 @@ def timings(run: Run) -> Dict[str, List[float]]:
 def o5_values(out: str) -> Dict[int, Optional[int]]:
     seen: Dict[int, Optional[int]] = {}
     for m in O5_LINE.finditer(out):
-        tok = m.group(2)
+        tok = m.group(2).strip("{} ")  # the number one prints as 1 or { 1 }
         try:
             val: Optional[int] = int(tok[2:], 16) if tok.startswith("#x") else int(tok)
         except ValueError:

@@ -321,11 +321,31 @@ TEST_SUITE("bv solver budgets and declines") {
 		bv_solve_timeout = 60;
 		const auto bounded = bv_question_deadline();
 		bv_solve_timeout = saved;
-		if (bounded_calls_available() || bounded_children_available()) {
-			CHECK( none == std::chrono::steady_clock::time_point::max() );
-			CHECK( bounded < std::chrono::steady_clock::time_point::max() );
-		} else
-			CHECK( bounded == std::chrono::steady_clock::time_point::max() );
+		CHECK( none == std::chrono::steady_clock::time_point::max() );
+		CHECK( bounded < std::chrono::steady_clock::time_point::max() );
+	}
+
+	TEST_CASE("a question ends by the earlier of the shared deadline and "
+		"bv-solve-timeout") {
+		using namespace std::chrono;
+		const size_t saved = bv_solve_timeout;
+		{
+			time_budget_handled distant(hours(1));
+			bv_solve_timeout = 2;
+			const auto before = steady_clock::now();
+			const auto capped = bv_question_deadline();
+			const auto after = steady_clock::now();
+			CHECK( capped >= before + seconds(2) );
+			CHECK( capped <= after + seconds(2) );
+			bv_solve_timeout = 0;
+			CHECK( bv_question_deadline() == *shared_deadline() );
+		}
+		{
+			time_budget_handled close(seconds(1));
+			bv_solve_timeout = 60;
+			CHECK( bv_question_deadline() == *shared_deadline() );
+		}
+		bv_solve_timeout = saved;
 	}
 
 	// More seconds than the clock counts in nanoseconds is no bound, up to
@@ -382,6 +402,27 @@ TEST_SUITE("bv solver budgets and declines") {
 		CHECK( !st.has_value() );
 	}
 
+	TEST_CASE("the linear decision takes the quantifier-free decision like the plain one") {
+		struct restore_option {
+			const bool saved = bv_quantifier_free_decision;
+			~restore_option() { bv_quantifier_free_decision = saved; }
+		} restore;
+		bv_quantifier_free_decision = true;
+		auto agree = [](const char* src, bv_sat_status expected) {
+			tref fm = closed_form(src);
+			CHECK( bv_formula_sat_status<node_t>(fm).value() == expected );
+			CHECK( bv_formula_sat_status<node_t>(fm,
+				closed_decision::linear).value() == expected );
+		};
+		agree("ex x:bv[8] (x + { 7 }:bv[8] = { 9 }:bv[8]).",
+			bv_sat_status::sat);
+		agree("ex x:bv[8] (x + x = { 3 }:bv[8]).", bv_sat_status::unsat);
+		agree("all x:bv[8] (x + { 6 }:bv[8] = { 6 }:bv[8] + x).",
+			bv_sat_status::sat);
+		agree("all x:bv[8] (x + { 6 }:bv[8] = { 7 }:bv[8]).",
+			bv_sat_status::unsat);
+	}
+
 	// An undecided question has no definite status: neither sat, unsat,
 	// valid nor invalid.
 	TEST_CASE("an untranslatable formula is neither unsat nor valid") {
@@ -395,7 +436,6 @@ TEST_SUITE("bv solver budgets and declines") {
 	}
 
 	TEST_CASE("an unknown verdict is neither unsat nor valid") {
-		if (!bounded_calls_available()) return;
 		tref fm = closed_form("ex x:bv[8] (x + { 1 }:bv[8] = { 2 }:bv[8]).");
 		{
 			time_budget_handled scope(std::chrono::seconds(0));
@@ -412,7 +452,6 @@ TEST_SUITE("bv solver budgets and declines") {
 	// formula is decided again once the scope closes, and nothing of the
 	// scope's budget reaches a later question.
 	TEST_CASE("a shared budget already spent leaves the question unknown") {
-		if (!bounded_calls_available()) return;
 		tref fm = closed_form(
 			"ex x:bv[8] (x + { 3 }:bv[8] = { 5 }:bv[8]).");
 		{

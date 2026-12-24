@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__
+#define __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -753,8 +756,8 @@ tref adt_flatten_close_quantifier(size_t nt, const std::vector<tref>& member_var
 		switch (nt) {
 		case tau::wff_all: subformula = tau::build_wff_all(*it, subformula, false); break;
 		case tau::wff_ex:  subformula = tau::build_wff_ex(*it, subformula, false); break;
-		case tau::bf_fall: subformula = tau::build_bf_fall(*it, subformula); break;
-		default:           subformula = tau::build_bf_fex(*it, subformula); break;
+		case tau::bf_fall: subformula = tau::build_bf_fall(*it, subformula, false); break;
+		default:           subformula = tau::build_bf_fex(*it, subformula, false); break;
 		}
 	}
 	return tau::get(subformula).first(); // unwrap: caller rewraps
@@ -1956,3 +1959,5 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__

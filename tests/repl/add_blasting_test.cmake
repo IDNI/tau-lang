@@ -1,6 +1,6 @@
 include(tau_repl_pack)
 
-# include(add_blasting_test) to register blasting checks on open scopes.
+# include(add_blasting_test) to register elimination checks on open blocks.
 
 # Per-test timeout (s).
 set(TAU_BLASTING_TEST_TIMEOUT 1200)
@@ -9,17 +9,13 @@ set(TAU_BLASTING_TEST_TIMEOUT 1200)
 set(TAU_BLASTING_CHECKER "${CMAKE_CURRENT_LIST_DIR}/compare_blasting.sh")
 
 # add_blasting_equiv_test(<name> <variable> <width> <formula>
-#	[NO_QUANTIFIER] [NO_DEFINITIONAL_ELIMINATION]
-#	[REQUIRES ltlsynt|hostfs|<ba-id> ...])
-# <formula> leaves <variable>:bv[<width>] free; the checker compares the
-# blasted residual with the formula at each of its 2^<width> values.
-# NO_QUANTIFIER also requires a residual without a quantifier.
-# NO_DEFINITIONAL_ELIMINATION blasts with the definitional elimination off:
-# a block whose equation defines its variable is eliminated by it before
-# the blaster sees the block.
+#	[NO_QUANTIFIER] [REQUIRES ltlsynt|hostfs|<ba-id> ...])
+# <formula> leaves <variable>:bv[<width>] free; the checker compares its
+# normal form with the formula at each of its 2^<width> values.
+# NO_QUANTIFIER also requires a normal form without a quantifier.
 function(add_blasting_equiv_test test_name variable width formula)
 	cmake_parse_arguments(PARSE_ARGV 4 _tau
-		"NO_QUANTIFIER;NO_DEFINITIONAL_ELIMINATION" "" REQUIRES)
+		"NO_QUANTIFIER" "" REQUIRES)
 	tau_repl_gate_case("test_repl-${test_name}" formula)
 	if(NOT width MATCHES "^[1-4]$")
 		message(FATAL_ERROR "test_repl-${test_name}: the free variable "
@@ -33,9 +29,6 @@ function(add_blasting_equiv_test test_name variable width formula)
 	set(_tau_checks)
 	if(_tau_NO_QUANTIFIER)
 		list(APPEND _tau_checks no-quantifier)
-	endif()
-	if(_tau_NO_DEFINITIONAL_ELIMINATION)
-		list(APPEND _tau_checks no-defelim)
 	endif()
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND ${TAU_REPL_BASH} "${TAU_BLASTING_CHECKER}"

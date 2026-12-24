@@ -146,16 +146,17 @@ solve x:bv[8] = y:bv[8] && y:bv[8] = z:bv[8]
 set lgrs-max-vars 8
 
 # bv-definitional-elimination (on) replaces a quantified variable that an
-# equation defines, here x = y + 1, by its definition before the case split.
-# It changes the route, not the answer. bv-solve-timeout caps in seconds a
+# equation defines, here x = i1[0] + 1, by its definition before the case
+# split, where the scope of the quantifier holds a temporal operator. It
+# changes the route, not the answer. bv-solve-timeout caps in seconds a
 # bitvector question with quantifiers decided on its bits, and one that
 # multiplies or divides two values that are not constants, which cvc5 then
 # runs in a separate process; a question stopped there gives no answer and
 # reports the limit (0 by default, which is no limit):
 
-valid all y:bv[8] ex x:bv[8] (x:bv[8] = y:bv[8] + {1}:bv[8] && x:bv[8] - y:bv[8] = {1}:bv[8])
+n G(ex x:bv[8] (x = i1[0]:bv[8] + {1}:bv[8] && F(o1[t]:bv[8] = x)))
 set bv-definitional-elimination off
-valid all y:bv[8] ex x:bv[8] (x:bv[8] = y:bv[8] + {1}:bv[8] && x:bv[8] - y:bv[8] = {1}:bv[8])
+n G(ex x:bv[8] (x = i1[0]:bv[8] + {1}:bv[8] && F(o1[t]:bv[8] = x)))
 set bv-definitional-elimination on
 set bv-solve-timeout 10
 get bv-solve-timeout

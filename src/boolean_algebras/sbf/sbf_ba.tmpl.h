@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_TMPL_H__
+
 #include <unordered_set>
 
 #include "boolean_algebras/sbf/sbf_ba.h"
@@ -175,3 +178,5 @@ result<typename node<BAs...>::constant_with_type> parse_sbf(
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_TMPL_H__

@@ -148,7 +148,7 @@ add_repl_test(negated_temporal_disjunction-constant_exclusive_or_kept_whole
 	NO_TRACE FAIL_REGEX "%1: [^\n]*!always o1|Error" REQUIRES ltlsynt bv)
 add_repl_test(negated_temporal_disjunction-constant_conditional_kept_whole
 	"n { ((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) ? (G (o4[t]:bv[1] = 1)) : (G (o5[t]:bv[1] = 1)) }:tau"
-	"%1: \\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) && always o5\\[t\\]:bv\\[1\\] = 1 \\|\\| always o4\\[t\\]:bv\\[1\\] = 1 && always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| always o4\\[t\\]:bv\\[1\\] = 1 && T U o3\\[t\\]:bv\\[1\\] = 1 \\|\\| always o4\\[t\\]:bv\\[1\\] = 1 && always o5\\[t\\]:bv\\[1\\] = 1 \\}:tau"
+	"%1: \\{ always o1\\[t\\]:bv\\[1\\] = 1 && always o4\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1 && always o4\\[t\\]:bv\\[1\\] = 1 \\|\\| !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) && always o5\\[t\\]:bv\\[1\\] = 1 \\}:tau"
 	NO_TRACE FAIL_REGEX "%1: [^\n]*!always o1|Error" REQUIRES ltlsynt bv)
 
 # The operations of the algebra on such a constant. With N for

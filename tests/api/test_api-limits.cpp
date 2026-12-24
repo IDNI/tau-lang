@@ -70,7 +70,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			{ &tau_api::set_max_enum_steps,      &max_enum_steps },
 			{ &tau_api::set_max_probe_steps,     &max_probe_steps },
 			{ &tau_api::set_max_rewrite_rounds,  &max_rewrite_rounds },
-			{ &tau_api::set_max_simplify_rounds, &max_simplify_rounds },
 		};
 		for (const row& r : rows) {
 			const size_t saved = *r.global;
@@ -1062,14 +1061,14 @@ TEST_SUITE("Tau API - runtime limits") {
 		static cache_t& cache = tau::template create_cache<cache_t>();
 		tref key = tau::_T();
 		auto fill = [&] { cache.clear(); cache.emplace(key, key); };
-		const size_t saved_sr = max_simplify_rounds;
+		const size_t saved = tau_api::get_normalize_timeout();
 
 		fill();
-		tau_api::set_max_simplify_rounds(saved_sr);
+		tau_api::set_normalize_timeout(saved);
 		CHECK( cache.contains(key) );
-		tau_api::set_max_simplify_rounds(saved_sr + 1);
+		tau_api::set_normalize_timeout(saved + 600);
 		CHECK_FALSE( cache.contains(key) );
-		tau_api::set_max_simplify_rounds(saved_sr);
+		tau_api::set_normalize_timeout(saved);
 
 		fill();
 		auto& repo = idni::options();
@@ -1116,7 +1115,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			"program_set_max_disjuncts",
 			"ltl_max_observations", "time_limit", "memory_limit",
 			"bf_dependence_max_nodes", "max_blast_reentry_depth",
-			"log_max_nodes" })
+			"log_max_nodes", "normalize_timeout" })
 		{
 			CAPTURE( n );
 			CHECK( seen.contains(n) );

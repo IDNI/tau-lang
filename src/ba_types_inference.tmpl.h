@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
+#define __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
+
 #include <map>
 #include <memory>
 #include <vector>
@@ -18,6 +21,8 @@
 #define LOG_CHANNEL_NAME "inference"
 
 namespace idni::tau_lang {
+
+template <NodeType node> tref fold_constants(tref fm);
 
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
@@ -765,8 +770,8 @@ tref update_bf_ref(tref n, const subtree_map<node, size_t>& types) {
 
 // Returns the type to assign to @p n: if @p n is already typed, the
 // unification of its effective type with the scope's entry (nullopt on
-// conflict); otherwise the scope's entry itself, or the default tau
-// type when that entry is still untyped and defaults are enabled.
+// conflict); otherwise the scope's entry itself, or the default type
+// when that entry is still untyped and defaults are enabled.
 // Precondition: @p types contains @p canonized.
 template<NodeType node>
 result<size_t> get_inferred_type(tref n,	tref canonized,
@@ -783,7 +788,7 @@ result<size_t> get_inferred_type(tref n,	tref canonized,
 	}
 	return r.with_value(
 		(types.at(canonized) == untyped_type_id<node>()) && options.use_defaults
-		? options.default_type.value_or(tau_type_id<node>())
+		? options.default_type.value_or(default_type_id<node>())
 		: types.at(canonized));
 }
 
@@ -1220,8 +1225,8 @@ const std::vector<size_t>* find_definition_parameters(
 // annotation (`0:sbf`) is not bare: it keeps its type, and a disagreement
 // stays the call check's to report, as `x:sbf = 1:bv[4]` is refused. The
 // rebuilt argument wrapper is untyped, as a parsed one is. A parameter that
-// is untyped, tau or a family without its parameter leaves the argument
-// as it is.
+// is untyped, of the default type or a family without its parameter leaves
+// the argument as it is.
 template <NodeType node>
 tref type_bare_call_arguments(tref ref, tref written,
 	const std::vector<size_t>& params)
@@ -1237,7 +1242,8 @@ tref type_bare_call_arguments(tref ref, tref written,
 	bool changed = false;
 	for (size_t i = 0; i < ch.size() && i < params.size(); ++i) {
 		const size_t type = params[i];
-		if (!type || is_untyped<node>(type) || is_tau_type<node>(type)
+		if (!type || is_untyped<node>(type)
+			|| is_default_type<node>(type)
 			|| type_needs_param<node>(type)) continue;
 		// ref_arg > bf > bf_t | bf_f, none of them typed as written
 		const auto& a = wa[i];
@@ -1853,8 +1859,8 @@ namespace idni::tau_lang {
 
 // Infers the types of variables and constants in the tree n. It assumes that
 // the types of the scoped variables are known when closing the scope.
-// If a variable or constant remains unassigned, it is assigned to tau when
-// options.use_defaults holds.
+// If a variable or constant remains unassigned, it is assigned the default
+// type when options.use_defaults holds.
 // We assume that the types of the constants could also be propagated across
 // scopes (in the future we will restrict it to equations)
 // If conflicting type information is found, the function returns nullptr.
@@ -2094,7 +2100,7 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 	const type_inference_options& options)
 {
 	const size_t default_type = options.default_type.value_or(
-		tau_type_id<node>());
+		default_type_id<node>());
 	bool ok = true;
 	for_each_uconst<node>(typed, [&](tref occ, bool in_value) {
 		if (!ok) return;
@@ -2283,7 +2289,7 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 			std::make_pair(rule.first, rule.second) });
 	}
 	const size_t default_type = options.default_type.value_or(
-		tau_type_id<node>());
+		default_type_id<node>());
 	while (!todo.empty()) {
 		const off_signature s = todo.back();
 		todo.pop_back();
@@ -3067,7 +3073,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			read_only);
 		if (off->final_round && options.use_defaults)
 			ty.default_type = options.default_type.value_or(
-				tau_type_id<node>());
+				default_type_id<node>());
 		return ty;
 	};
 	// What to do with a term the width rule could not type yet.
@@ -3117,11 +3123,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					continue;
 				}
 				if (zero) continue;
-				// the hooks fold the constant operators and the
-				// comparison; a condition they leave open is taken
-				// as one that can be false
+				// the constant operators and the comparison fold; a
+				// condition they leave open is taken as one that can
+				// be false
 				use_hooks_guard<node> hooks_on(true);
-				const auto& v = tau::get(tau::reget(g));
+				const auto& v = tau::get(
+					fold_constants<node>(tau::reget(g)));
 				if (v.equals_F()) zero = true;
 				else if (!v.equals_T()) open = true;
 			}
@@ -3786,9 +3793,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
 				if (!take_update(n, updated)) break;
 				// Nothing outside its scope can type a bound variable, so
-				// one still untyped when the scope closes is tau even with
-				// defaults off, and so is every free variable unified with
-				// it: a later type other than tau for one is a mismatch.
+				// one still untyped when the scope closes gets the pack's
+				// default type even with defaults off, and so does every free
+				// variable unified with it: a later different type is a mismatch.
 				// Assigned after the update, the scope's own nodes stay as
 				// they are, to be typed with the defaults.
 				if (!options.use_defaults) {
@@ -3800,7 +3807,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							if (error.has_value()
 								|| resolver.type_id_of(v) != untyped_type_id<node>())
 								continue;
-							auto a = resolver.assign(v, tau_type_id<node>());
+							auto a = resolver.assign(v, default_type_id<node>());
 							if (std::holds_alternative<inference_error>(a))
 								error = std::get<inference_error>(a);
 						}
@@ -4209,7 +4216,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			default: {
 				tref new_n = update_default<node>(n, transformed);
-				// For the root node, we type untyped variables with tau.
+				// For the root node, we type untyped variables with the default type.
 				if (!parent) {
 					auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 					if (take_error(error, updated)) break;
@@ -4452,3 +4459,5 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__

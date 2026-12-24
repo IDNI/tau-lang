@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SPLITTER_TMPL_H__
+#define __IDNI__TAU__SPLITTER_TMPL_H__
+
 #include "splitter.h"
 
 #undef LOG_CHANNEL_NAME
@@ -141,7 +144,7 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 		return splits.has_value() && splits.value();
 	};
 	tref s = split_path<BAs...>(func, true, check_splitter);
-	if (tau::get(s) != tau::get(func)) return r.with_value(new_clause);
+	if (s && tau::get(s) != tau::get(func)) return r.with_value(new_clause);
 	// Find possible coefficient in each disjunct of f
 	tref curr_path = nullptr;
 	auto remove_path = [&](tref path) {
@@ -177,7 +180,7 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	};
 	tref nfunc = expression_paths<node>(func).apply_only_if(remove_path, split_coeff);
 	if (r.has_error()) return r;
-	if (tau::get(nfunc) != tau::get(func))
+	if (nfunc && tau::get(nfunc) != tau::get(func))
 		return r.with_value(new_clause);
 	return r.with_value(clause);
 }
@@ -209,17 +212,12 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	};
 	auto reverse_split_coeff = [&](tref coeff) {
 		// Split the negated constant; a failed split keeps the
-		// coefficient as it is.
-		const auto& literal = tau::get(coeff)[0];
-		const size_t type = literal.get_ba_type();
-		// Tau keeps the complement as syntax in the tree. Its algebra
-		// can still complement the value. For a deferred-width or
-		// non-Boolean literal only a folded, typed complement is usable.
-		if (!type) return coeff;
-		tref neg = is_spec_type<node>(type)
-			? tau::get_ba_constant(~literal.get_ba_constant(), type)
-			: tau::trim(tau::build_bf_neg(coeff));
-		if (!neg || !tau::get(neg).is_ba_constant()) return coeff;
+		// coefficient as it is. A literal of a deferred width and a point
+		// of a type that is no Boolean algebra have no complement constant.
+		if (!tau::get(coeff)[0].get_ba_type()) return coeff;
+		tref neg = tau::trim(fuse_constants<node>(
+			tau::build_bf_neg(coeff)));
+		if (!tau::get(neg).is_ba_constant()) return coeff;
 		auto s_opt = r.merge_take(tau_splitter<BAs...>(tau::get(neg), st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter
@@ -714,3 +712,5 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SPLITTER_TMPL_H__

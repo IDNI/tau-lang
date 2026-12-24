@@ -27,13 +27,13 @@ namespace idni::tau_lang {
 inline const option_set bv_option_set{ {
 	{ "bv-blasting", "bv", bool{ bv_blasting },
 		"enable bv predicate blasting (the global `preprocessing` switch "
-		"gates it too -- both must be on for bv to blast)" },
+		"gates it too -- both must be on for bv to blast) (no effect)" },
 	{ "bv-blastdepth", "bv", std::size_t{ max_blast_reentry_depth },
 		"cap blast-block re-entry nesting in anti-prenexing "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "bv-case-split", "bv", bool{ bv_case_split },
-		"bitvector case split of quantified variables tested against "
-		"constants" },
+		"bitvector case split of a quantified variable tested against "
+		"constants, where its scope holds a temporal operator" },
 	{ "bv-case-split-max-tests", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_case_split_max_tests),
 		"cap the constants a quantified bitvector variable may be tested "
@@ -45,7 +45,8 @@ inline const option_set bv_option_set{ {
 	{ "bv-definitional-elimination", "bv",
 		bool{ bv_definitional_elimination },
 		"eliminate existentially quantified bitvector variables that a "
-		"total definition determines, before the case split" },
+		"total definition determines, before the case split and like it "
+		"where the scope holds a temporal operator" },
 	{ "bv-defelim-max-clauses", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_clauses),
 		"cap the clauses a conjunct is flattened into for the "
@@ -67,7 +68,7 @@ inline const option_set bv_option_set{ {
 		"kind quantifier-free" },
 	{ "bv-blasting-max-nodes", "bv", std::size_t{ bv_blasting_max_nodes },
 		"cap the BDD nodes one bv predicate blasting may build before it "
-		"declines (0 = unlimited)" },
+		"declines (0 = unlimited) (no effect)" },
 	{ "bv-bitblast-max-width", "bv", std::size_t{ bv_bitblast_max_width },
 		"widest bit-vector a formula may hold to be decided on its bits "
 		"instead of by cvc5; a formula with fex or fall is tried on its "
@@ -82,11 +83,9 @@ inline const option_set bv_option_set{ {
 		"of a closed bitvector formula is decided on its bits, before "
 		"cvc5's quantifier-free solver takes it (0 = always cvc5)" },
 	{ "bv-solve-timeout", "bv", std::size_t{ bv_solve_timeout },
-		"cap in seconds each bitvector question cvc5 may not decide "
-		"quickly (a product, quotient or remainder of two unknown values), "
-		"run in a separate process; past it the command gives no answer "
-		"and reports this limit (0 = unbounded, in the process; the "
-		"default)" },
+		"cap in seconds each bitvector question, on its bits and in cvc5; "
+		"past it the command gives no answer and reports this limit "
+		"(0 = no limit, the default)" },
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },

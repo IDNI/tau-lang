@@ -570,10 +570,10 @@ add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 # hashes collide are ordered by value, not by which was interned first.
 add_repl_test(ba_qlt-deterministic_after_12
 	"n {12}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
-	"x := \\{ 11 \\}:qlt" NO_TRACE)
+	"x := \\{ 3509372271 \\}:qlt" NO_TRACE)
 add_repl_test(ba_qlt-deterministic_after_7018744543_2
 	"n {7018744543/2}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
-	"x := \\{ 11 \\}:qlt" NO_TRACE)
+	"x := \\{ 3509372271 \\}:qlt" NO_TRACE)
 # A one-point interval of a name `top` is no value: refused, so no `top`
 # can be written to an output file.
 add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step G (o[t]={[top,top]}:qlt)."

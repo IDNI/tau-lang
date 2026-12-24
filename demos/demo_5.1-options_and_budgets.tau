@@ -37,17 +37,16 @@ n xyzvw
 n count' | count
 set charvar on
 
-# Three options steer how bitvector and tau-algebra atoms are decided without
-# changing what they mean. bv-blasting rewrites bitvector predicates into
-# quantified bit formulas before the solver sees them, and acts only under
-# preprocessing, which is off by default; bv-case-split (on) eliminates a
-# quantified bitvector variable that is only ever compared against constants
-# by one witness per cell those constants cut its domain into;
-# ba-component-factoring (on) decides a tau-algebra constant whose clauses
-# share no variables one support component at a time, remembering each
-# decision across steps. All have command line twins (--preprocessing,
-# --bv-blasting, --bv-case-split, --ba-component-factoring) that apply in both
-# REPL and specification-file mode:
+# Two options steer how bitvector and tau-algebra atoms are decided without
+# changing what they mean. bv-case-split (on) eliminates a quantified bitvector
+# variable that is only ever compared against constants by one witness per cell
+# those constants cut its domain into, where a temporal operator is in the
+# scope of the quantifier; ba-component-factoring (on) decides a tau-algebra
+# constant whose clauses share no variables one support component at a time,
+# remembering each decision across steps. preprocessing and bv-blasting are
+# still accepted and have no effect. All have command line twins
+# (--preprocessing, --bv-blasting, --bv-case-split, --ba-component-factoring)
+# that apply in both REPL and specification-file mode:
 
 get preprocessing
 get bv-blasting
@@ -114,8 +113,8 @@ get bv-max-width
 # table says otherwise, and get shows each default. They exist because several
 # procedures search rather than compute: a search that does not converge is better cut off loudly than
 # left running. Reaching a budget is a bound on the search, never an answer
-# about the input. Every budget has a command line twin (--block-max-rounds,
-# --max-simplify-rounds, ... -- see the README).
+# about the input. Every budget has a command line twin (--lgrs-max-vars,
+# --normalize-timeout, ... -- see the README).
 
 # The fixpoint enumeration of recurrence relations (demo_1.3) and the
 # expansion of definitions have no budget: they end with their answer, with an
@@ -137,15 +136,15 @@ g2(x):sbf := h2(g2(x))
 h2(x):sbf := x'
 n g2(0:sbf)
 
-# The remaining budgets follow the same pattern on other searches:
-# block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
-# anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
-# max-simplify-rounds bounds bitvector rewriting,
-# bv-case-split-max-tests bounds the bitvector
-# case split, ba-decision-pins pins decided tau-algebra rows across the step
-# sweep, and spec-size-warn guards the updatable runs of demo_3.5. gc-min-size
-# and gc-growth-factor tune the interpreter's tree garbage collector and keep
-# their defaults unless set.
+# Of the other numeric options, normalize-timeout bounds the seconds of one
+# quantifier elimination, past which a normalization that still holds a
+# quantifier answers unknown, block-squeeze-cap bounds the pieces a block of
+# quantifiers is split into at once, ba-decision-pins pins decided tau-algebra
+# rows across the step sweep, and spec-size-warn guards the updatable runs of
+# demo_3.5. gc-min-size and gc-growth-factor tune the interpreter's tree garbage
+# collector and keep their defaults unless set. (block-max-splits,
+# block-max-rounds, cqe-max-clauses and bv-blastdepth are still accepted and
+# bound nothing.)
 
 # The bitvector decision has budgets of its own, and here they pick the path
 # rather than bound the search: the answers are the same whichever path

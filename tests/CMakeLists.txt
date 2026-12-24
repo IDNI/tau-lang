@@ -70,8 +70,10 @@ endif ()
 add_library(doctest INTERFACE)
 # A char pointer in a check or a message prints as its text, not as its
 # address, and a check comparing two char pointers compares their text.
+# doctest falls back to __LINE__ from clang 22 on, which collides when one line
+# registers several cases, so its counter is named here.
 target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST
-	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
+	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING DOCTEST_COUNTER=__COUNTER__)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# -Wno-c2y-extensions only exists in newer clang. Probe the positive form:
 	# clang accepts an unknown -Wno-* silently, so -Wno- cannot be probed.
@@ -129,7 +131,6 @@ set(TAU_SLOW_TESTS
 	test_repl-ba_compile-nlang
 	test_repl-ba_hsb-fold_of_two_constants
 	test_integration-heuristics-bv_predicate_blasting
-	test_integration-heuristics-bv_ba_custom_simplification_equivalence
 	test_integration-program_set_crosscheck)
 option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 
@@ -298,6 +299,11 @@ endfunction()
 set(TAU_TEST_REQUIRES_test_adt_flatten bv sbf)
 set(TAU_TEST_REQUIRES_test_adt_parsing bv sbf)
 set(TAU_TEST_REQUIRES_test_adt_types bv sbf)
+set(TAU_TEST_REQUIRES_test_anti_prenex_bool bv sbf)
+set(TAU_TEST_REQUIRES_test_anti_prenex_finite bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_blast bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_pure_finite bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_layer7 bv)
 set(TAU_TEST_REQUIRES_test_antiprenexing bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_constants bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_descriptor_pack sbf)
@@ -319,6 +325,7 @@ set(TAU_TEST_REQUIRES_test_integration-bf_hooks sbf)
 set(TAU_TEST_REQUIRES_test_integration-bf_normalization sbf)
 set(TAU_TEST_REQUIRES_test_integration-bv_case_split bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_definitional_elimination bv)
+set(TAU_TEST_REQUIRES_test_integration-definitional_existentials bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_quantifier_free_decision bv)
 set(TAU_TEST_REQUIRES_test_integration-ctl_star bv)
 set(TAU_TEST_REQUIRES_test_integration-far_run bv)

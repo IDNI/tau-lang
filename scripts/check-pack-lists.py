@@ -17,6 +17,9 @@ Checks (file:line reported):
     - entry names a template that is not declared in src (gone/renamed)
     - entry's parameter count matches no declaration of that template
       (signature drift: the extern declaration would match nothing)
+    - entry of the test list names a class or function that one algebra's
+      plugin alone declares, outside the guard on that algebra (a pack
+      without it does not compile)
 """
 import re, sys, os, glob, collections
 
@@ -131,7 +134,7 @@ class Index:
     that follow a `template` header; also class/struct template names."""
     def __init__(self, root):
         self.fn = collections.defaultdict(list)
-        self.cls = set()
+        self.cls = collections.defaultdict(set)     # name -> files defining it
         files = []
         for d in ("src", "src/boolean_algebras", "src/parser"):
             for e in ("*.h", "*.hpp", "*.cpp"):
@@ -149,7 +152,7 @@ class Index:
     def _scan(self, f, root):
         t = strip_comments(read(f))
         for m in re.finditer(r"\b(?:struct|class)\s+(\w+)\b[^;{(]*[{:]", t):
-            self.cls.add(m.group(1))
+            self.cls[m.group(1)].add(os.path.relpath(f, root))
         for m in re.finditer(r"\b(\w+)\s*(?:<[^;(){}]*>)?\s*\(", t):
             name = m.group(1)
             # needs a `template` header within the preceding ~600 chars with no `;`/`}` between
@@ -174,6 +177,17 @@ class Index:
                 if any(p.startswith("...") or p.endswith("...") or "..." in p for p in ps):
                     hi = 99
             self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1, lo, hi))
+
+    def plugin_of(self, name):
+        """The algebra whose plugin alone declares `name`, or None: core
+        includes the plugin of tau itself, whatever the pack."""
+        files = self.cls.get(name, set()) | {d[0] for d in self.fn.get(name, ())}
+        owners = set()
+        for f in files:
+            m = re.match(r"src/boolean_algebras/(\w+)/", f.replace(os.sep, "/"))
+            owners.add(m.group(1) if m else "core")
+        owners.discard("_template")
+        return owners.pop() if len(owners) == 1 and not owners & {"core", "tau"} else None
 
 # ---------------------------------------------------------------- A
 GUARD_RX = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$")
@@ -245,6 +259,16 @@ def check_mirror(root):
                     err(f, 0, "includes pack_core.def but does not define " + u)
 
 # ---------------------------------------------------------------- B
+def asked_algebras(path):
+    """The algebras each line's #if context asks for, in upper case."""
+    out, stack = [], []
+    for line in read(path).split("\n"):
+        if re.match(r"\s*#\s*if", line):
+            stack.append(set(re.findall(r"\bTAU_PACK_HAS_BA_(\w+)", line)))
+        elif re.match(r"\s*#\s*endif\b", line) and stack: stack.pop()
+        out.append(set().union(*stack))
+    return out
+
 def check_lists(root):
     lib = os.path.join(root, "src/pack_instances.def")
     tst = os.path.join(root, "src/test_pack_instances.def")
@@ -269,6 +293,7 @@ def check_lists(root):
         if dup: err("src/pack_instances.def", 0, "duplicate ids (shard ownership ambiguous): %s" % dup[:5])
     if os.path.exists(tst):
         seen = {}
+        asked = asked_algebras(tst)
         for ln, mac, a in def_rows(tst, r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
             try: sh = int(a[0])
             except ValueError: err("src/test_pack_instances.def", ln, "non-numeric shard"); continue
@@ -282,6 +307,10 @@ def check_lists(root):
                 err("src/test_pack_instances.def", ln, "_LIB row has no row in pack_instances.def (layered build: no owner => link error): " + sig[:80])
             if mac == "TAU_TEST_PACK_INST" and in_lib:
                 err("src/test_pack_instances.def", ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
+            for w in sorted(set(re.findall(r"\w+", sig))):
+                p = idx.plugin_of(w)
+                if p and p.upper() not in asked[ln - 1]:
+                    err("src/test_pack_instances.def", ln, "'%s' is declared by the plugin %s alone, but the row is outside TAU_PACK_HAS_BA_%s: %s" % (w, p, p.upper(), sig[:70]))
             check_entry(idx, "src/test_pack_instances.def", ln, sig)
 
 def check_entry(idx, f, ln, sig):

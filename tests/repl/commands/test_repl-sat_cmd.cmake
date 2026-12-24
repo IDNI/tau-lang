@@ -257,8 +257,8 @@ add_repl_test(sat_cmd-bv_falling_output "sat always ([t > 0] -> (o1[t]:bv[8] < o
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
-# Products of two 16-bit values under an until and of two 8-bit values of
-# different steps: questions that stop on their time budget, not hang.
+# Products of two 16-bit values under an until: a question that stops on its
+# time budget, not hang.
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
 	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
 set(_bv_product_of_steps "sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
@@ -269,6 +269,12 @@ add_repl_test(sat_cmd-bv_product_command_limit "${_bv_product_of_steps}"
 	"time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|bitvector time limit reached" TIMEOUT 30
 	FLAGS --time-limit 2 --bv-solve-timeout 6 REQUIRES bv)
+# The normalization that eliminates its quantifiers stops on its own time
+# budget as well, and the command names it.
+add_repl_test(sat_cmd-bv_product_normalize_timeout "${_bv_product_of_steps}"
+	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 3 s"
+	FLAGS --normalize-timeout 3 NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120 REQUIRES bv)
 unset(_bv_product_of_steps)
 add_repl_test(sat_cmd-bv_history_win
 	"sat G ([t > 0] -> (((o1[t]:bv[1] & i1[t]:bv[1]) = o1[t-1]:bv[1]) || ((i1[t]:bv[1] * o1[t]:bv[1]) != i1[t-1]:bv[1]))) && F ([t > 0] && ((o1[t-1]:bv[1] ^ i1[t-1]:bv[1]) < {1}:bv[1])) && F ([t > 0] && ((o1[t-1]:bv[1] ^ o1[t]:bv[1]) = {0}:bv[1]))"

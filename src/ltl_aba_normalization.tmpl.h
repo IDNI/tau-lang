@@ -3,6 +3,9 @@
 // ltl_aba_normalization.tmpl.h - Guard-to-ABA, feasibility, oracle, consistency, S/T compile
 // Split from ltl_aba.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -1037,7 +1040,7 @@ static int_t max_atom_lookback(
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	int_t m = 0;
-	for (auto& [a, _] : atoms) m = std::max(m, body_max_shift<node>(a));
+	for (auto& [a, _] : atoms) m = std::max(m, get_deepest_lookback<node>(a));
 	return m;
 }
 
@@ -4191,3 +4194,5 @@ compile_since_trigger(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__

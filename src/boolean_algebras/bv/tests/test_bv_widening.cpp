@@ -2736,6 +2736,38 @@ TEST_SUITE("bv widening - folds before the pass") {
 		CHECK(widen_bv_arithmetic<node_t>(wide).value_or(nullptr) == wide);
 	}
 
+	TEST_CASE("the complement of a constant waits for its width") {
+		bv_widening_scope widen;
+		tref sum = parse_bf_or_fail("x:bv[3] + { 4 }:bv[3]'");
+		CHECK(fuse_constants<node_t>(sum) == sum);
+		CHECK(fold_constants<node_t>(sum) == sum);
+		{
+			// 3 is the complement of 4 at the 3 bits of the type
+			const settled_widths_scope settled;
+			CHECK(fuse_constants<node_t>(sum)
+				== parse_bf_or_fail("x:bv[3] + { 3 }:bv[3]"));
+		}
+		// The sum runs at 4 bits, where 4' is 11.
+		tref fm = fuse_constants<node_t>(parse_wff_or_fail(
+			"{ 3 }:bv[3] + { 4 }:bv[3]' <= { 6 }:bv[3]"));
+		CHECK(bv_unsat<node_t>(
+			widen_bv_arithmetic<node_t>(fm).value_or(nullptr)));
+	}
+
+	TEST_CASE("the argument of a call keeps the complement of a constant") {
+		bv_widening_scope widen;
+		tref call = parse_wff_or_fail("q({ 4 }:bv[3]')");
+		CHECK(normalizer<node_t>(call).value_or(nullptr) == call);
+		// After the pass the comparison is settled and the call is not, so the
+		// two calls stay apart.
+		CHECK(matches_wff_mod_and_or(
+			anti_prenexing::fused<node_t>(parse_wff_or_fail(
+				"x:bv[3] = y:bv[3] & { 4 }:bv[3]'"
+				" && q({ 4 }:bv[3]') && !q({ 3 }:bv[3])")),
+			"x:bv[3] = y:bv[3] & { 3 }:bv[3]"
+			" && q({ 4 }:bv[3]') && !q({ 3 }:bv[3])"));
+	}
+
 	TEST_CASE("x | x' is the top of the width the atom runs at") {
 		// (x + x) needs 9 bits: x + x | (x + x)' is 511 > 255
 		bv_widening_scope widen;

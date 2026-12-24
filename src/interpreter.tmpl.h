@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__INTERPRETER_TMPL_H__
+#define __IDNI__TAU__INTERPRETER_TMPL_H__
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -3982,17 +3985,17 @@ struct solve_step_provider : step_provider<node> {
 			trefs state_parts;
 			bool state_far = false;
 			for (size_t i = 0; i < parts.size(); ++i) {
-				const bool far = far_parts && far_notes
+				const bool is_far = far_parts && far_notes
 					&& i < far_parts->size() && (*far_parts)[i];
 				if (parts[i].size() == 1
 					&& mentions_ltl_state_var<node>(parts[i][0]))
 				{
 					state_parts.push_back(parts[i][0]);
-					state_far = state_far || far;
+					state_far = state_far || is_far;
 				} else {
 					solve_parts.push_back(parts[i]);
 					solve_part_index.push_back(i);
-					solve_far.push_back(far);
+					solve_far.push_back(is_far);
 				}
 			}
 			// State choice must be committed before conjuncts reading it.
@@ -4259,6 +4262,10 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 					x[0].first()), var) && !tau::subtree_equals(
 					tau::trim(x[0].second()), var))
 						return r.with_value(std::nullopt);
+				// `x = x | a` holds the variable on both sides and
+				// names no value of it
+				if (!get_free_vars<node>(other).empty())
+					return r.with_value(std::nullopt);
 				value = other;
 			} else sys.insert(g);
 		}
@@ -5385,17 +5392,17 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// formula_time_point its constraint decides nothing here; up
 			// to its last fixed position it is its window-sized formula,
 			// with the same solutions at this step.
-			const far_entry* far = far_of_(part);
-			if (far) raw_atoms.push_back(tau::_T());
+			const far_entry* registered = far_of_(part);
+			if (registered) raw_atoms.push_back(tau::_T());
 			else flatten_and(h->get(), raw_atoms);
-			if (far && time_point < formula_time_point) continue;
+			if (registered && time_point < formula_time_point) continue;
 			tref basis = h->get();
 			// what the part's own question notes is the attempt's only
 			std::optional<far_only_notes> aside;
-			if (far && demote) aside.emplace(far_only_notes_);
-			if (far && time_point < highest_initial_pos) {
+			if (registered && demote) aside.emplace(far_only_notes_);
+			if (registered && time_point < highest_initial_pos) {
 				basis = far_injected_() ? nullptr
-					: far_surrogate_(*far, time_point);
+					: far_surrogate_(*registered, time_point);
 				if (!basis) {
 					far_gave_up = true;
 					direct_decode_ok = false;
@@ -5405,7 +5412,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// The interpreter's own memoized member, not the free
 			// template -- the member shadows it inside the class.
 			auto ground_r = update_to_time_point(basis, time_point);
-			if (far && !ground_r.has_value()) {
+			if (registered && !ground_r.has_value()) {
 				far_gave_up = true;
 				direct_decode_ok = false;
 				break;
@@ -5437,8 +5444,8 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// the general solve()'s unbounded growth on a repeated disequality
 			// system. Eligibility is checked on the raw, still-symbolic atom
 			// (grounding is pure substitution and preserves the bf_neq shape,
-			// but normalize_non_temp's boole-normal-form pass on direct_conj
-			// above can reshape it), so the fast path grounds its own copy.
+			// but normalize_non_temp on direct_conj above can reshape it),
+			// so the fast path grounds its own copy.
 			if (std::ranges::all_of(raw_atoms,
 					[](tref a) { return atomless_disequality_shaped<node>(a); })) {
 				trefs grounded_atoms;
@@ -5976,8 +5983,8 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	// maps hold htrefs — gc() preserves their nodes via M's non-expired
 	// weak_ptr entries, no explicit walk needed. Caches made with
 	// tree<node>::create_cache<>() are filtered by gc_callbacks, and
-	// (under TAU_CACHE) tau_term_bdd's ex_memo/quant_memo by its own
-	// gc_callback -- see tau_term_bdd::prune_caches.
+	// (under TAU_CACHE) tau_term_bdd's operation tables are cleared by its
+	// own gc_callback.
 	bintree<node>::gc(keep);
 
 	const size_t m_post = tau::m_size();
@@ -6225,7 +6232,7 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 	// solutions as its executable under the values the run played. What
 	// gives up there is the formula's, not the specification's: the
 	// caller takes the step-by-step executable back and asks again.
-	const far_entry* far = demote ? far_of_(part) : nullptr;
+	const far_entry* registered = demote ? far_of_(part) : nullptr;
 	auto give_up = [&]() {
 		*demote = true;
 		return r.with_value(trefs{});
@@ -6244,19 +6251,20 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// a question the step-by-step executable never leads to: what
 		// it notes is the attempt's only (far_attempt_)
 		std::optional<far_only_notes> aside;
-		if (far) aside.emplace(far_only_notes_);
-		if (far) {
-			basis = far_injected_() ? nullptr : far_surrogate_(*far, t);
+		if (registered) aside.emplace(far_only_notes_);
+		if (registered) {
+			basis = far_injected_() ? nullptr
+				: far_surrogate_(*registered, t);
 			if (!basis) return give_up();
 		}
 		auto grounded = update_to_time_point(basis, ut);
-		if (far && !grounded.has_value()) return give_up();
+		if (registered && !grounded.has_value()) return give_up();
 		TAU_TRY(tref step_ubt_ctn, std::move(grounded));
 		// a time constraint held as written that reads differently at
 		// t than at ut: the step t of the continuation is asked as well
 		auto own = written_clock_step<node>(basis, t, ut,
 			formula_time_point - lookback, memory);
-		if (far && !own.has_value()) return give_up();
+		if (registered && !own.has_value()) return give_up();
 		TAU_TRY(tref own_step, std::move(own));
 		if (own_step)
 			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
@@ -6267,8 +6275,8 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// back keeps the start of the whole revised specification. A
 		// registered part keeps its window-sized formula. The free
 		// function grounds it, so the memo of the step ut is kept.
-		const bool revision_warm_up = !far && revision_start_ >= 0
-			&& t >= revision_start_ && ut > t;
+		const bool revision_warm_up = !registered
+			&& revision_start_ >= 0 && t >= revision_start_ && ut > t;
 		if (revision_warm_up && !own_step
 			&& reads_its_step_only<node>(basis, t))
 		{
@@ -6322,8 +6330,9 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// Eliminate added quantifiers (a failure is the normalizer's,
 		// e.g. a bv-widening cap violation, already logged by the pass).
 		auto normalized = normalize_non_temp<node>(step_ubt_ctn);
-		if (far && (!normalized.has_value() || tau::get(normalized.value())
-			.find_top(is_quantifier<node>))) return give_up();
+		if (registered && (!normalized.has_value()
+			|| tau::get(normalized.value())
+				.find_top(is_quantifier<node>))) return give_up();
 		if (!normalized.has_value()) {
 			LOG_DEBUG << "Alternative failed to normalize: "
 				<< LOG_FM(step_ubt_ctn);
@@ -7006,10 +7015,10 @@ template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
 	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up,
-	std::shared_ptr<const far_run<node>>* far)
+	std::shared_ptr<const far_run<node>>* far_walk)
 {
 	result<tref> r;
-	if (far) far->reset();
+	if (far_walk) far_walk->reset();
 	if (!clause) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -7028,7 +7037,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// written. A bitvector time budget that ran out in the attempt drops
 	// it, as any other miss does: the step-by-step build below then runs
 	// on the state it would have had.
-	if (far && start_time == 0
+	if (far_walk && start_time == 0
 		&& continuation_run_mode != continuation_schedule_setting::off
 		&& !tau::get(clause).find_top(is<node, tau::uconst_name>)
 		&& !mentions_ltl_state_var<node>(clause)
@@ -7086,7 +7095,7 @@ result<tref> interpreter<node>::get_executable_spec(
 			}
 			if (built.executable) {
 				executable = built.executable;
-				*far = built.run;
+				*far_walk = built.run;
 				print_fixpoint_info("Temporal normalization of G "
 					"specification reached fixpoint after "
 					+ std::to_string(built.steps) + " steps, yielding "
@@ -7153,7 +7162,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// its condition, asked at a step of its run, is the run's verdict:
 	// true, as its walk found.
 	tref constraints = tau::_T();
-	if (!far || !*far) {
+	if (!far_walk || !*far_walk) {
 		TAU_TRY(constraints, get_uninterpreted_constants_constraints<node>(
 			executable, io_vars, at));
 	}
@@ -7889,24 +7898,40 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 		std::ranges::sort(out);
 		return out;
 	};
-	if (const auto fm_shapes = shapes(fm); !fm_shapes.empty())
+	auto streams_and_constants = [](tref f) {
+		std::pair<std::set<std::string>, std::set<std::string>> out;
+		for (tref v : tau::get(f).select_all(is_child<node, tau::io_var>))
+			out.first.insert(get_var_name<node>(v));
+		for (tref u : tau::get(f).select_all(is_uconst<node>))
+			out.second.insert(tau::get(u).get_string());
+		return out;
+	};
+	// The text of the latest input with the @p key of the update.
+	auto latest = [&](auto&& key) -> tref {
+		const auto of_fm = key(fm);
 		for (auto it = run_input_texts_.rbegin();
 			it != run_input_texts_.rend(); ++it)
-			if (shapes(it->first->get()) == fm_shapes) {
+			if (key(it->first->get()) == of_fm) {
 				LOG_DEBUG << "The update's text: the input "
 					<< LOG_FM(it->first->get());
-				return { it->second->get() };
+				return it->second->get();
 			}
+		return nullptr;
+	};
+	if (tau::get(fm).find_top(is_atomic_fm<node>))
+		if (tref text = latest(shapes)) return { text };
+	const std::set<std::string> names = streams_and_constants(fm).second;
+	trefs out;
+	if (names.empty()) return out;
+	// The normalization of the value can put one side of an equation in
+	// the other comparisons (`o = c && c != d` is `o = c && o != d`): then
+	// the input is the latest one over the same streams and constants.
+	if (tref text = latest(streams_and_constants)) return { text };
 	LOG_DEBUG << "No input has the comparisons of the update "
 		<< LOG_FM(fm) << "; its constants take the order of the inputs "
 		"that name them";
 	// An update built from several inputs: the inputs that name one of its
 	// constants are its sources, in the order they were read.
-	std::set<std::string> names;
-	for (tref u : tau::get(fm).select_all(is_uconst<node>))
-		names.insert(tau::get(u).get_string());
-	trefs out;
-	if (names.empty()) return out;
 	for (const auto& [_, text] : run_input_texts_)
 		if (tau::get(text->get()).find_top([&](tref n) {
 			return is_uconst<node>(n)
@@ -14023,3 +14048,5 @@ std::string interpreter<node>::dump_to_str() const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__INTERPRETER_TMPL_H__

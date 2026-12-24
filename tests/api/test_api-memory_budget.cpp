@@ -42,9 +42,9 @@ struct budget_guard {
 // formulas, and more until the store takes three quarters of a memory
 // limit of @p mb megabytes. Returns the live node count then.
 size_t build_garbage(size_t n, size_t mb) {
-	const uint64_t near = (uint64_t{ mb } << 20) / 4 * 3;
+	const uint64_t full = (uint64_t{ mb } << 20) / 4 * 3;
 	for (size_t k = 0; k < 200000; ++k) {
-		if (k >= n && tree_store_bytes<node_t>() >= near) break;
+		if (k >= n && tree_store_bytes<node_t>() >= full) break;
 		(void)tau_api::get_formula("x" + std::to_string(k) + " = 0",
 			false);
 	}

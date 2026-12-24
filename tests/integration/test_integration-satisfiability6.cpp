@@ -342,11 +342,10 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( are_tau_equivalent<node_t>(f1, f2).value() );
 	}
 
-	// The check of (a = 0 || b1 = 0) && ... && (a = 0 || b4 = 0) against
-	// a = 0 || (b1 = 0 && ... && b4 = 0) normalizes to a conjunction whose
-	// eight expression paths each hold a literal and its negation; the
-	// equivalence decides none of them.
-	TEST_CASE("are_tau_equivalent: contradictory paths are not decided") {
+	// (a = 0 || b1 = 0) && ... && (a = 0 || b4 = 0) is
+	// a = 0 || (b1 = 0 && ... && b4 = 0) by distributivity, so the
+	// negated equivalence normalizes to F.
+	TEST_CASE("are_tau_equivalent: distributed pair normalizes to F") {
 		tref f1 = parse_wff_or_fail("(a = 0 || b1 = 0) && (a = 0 || b2 = 0)"
 			" && (a = 0 || b3 = 0) && (a = 0 || b4 = 0)");
 		tref f2 = parse_wff_or_fail("a = 0 || (b1 = 0 && b2 = 0 && b3 = 0"
@@ -356,13 +355,7 @@ TEST_SUITE("satisfiability public API") {
 		auto check = normalize_with_temp_simp<node_t>(
 			tau::build_wff_neg(tau::build_wff_equiv(f1, f2)));
 		REQUIRE( check.has_value() );
-		size_t raw = 0, walked = 0;
-		for ([[maybe_unused]] tref c : expression_paths<node_t>(
-			check.value())) ++raw;
-		for_each_path<node_t>(check.value(),
-			[&](tref) { ++walked; return true; });
-		CHECK( raw == 8 );
-		CHECK( walked == 0 );
+		CHECK( tau::get(check.value()).equals_F() );
 		auto eq = are_tau_equivalent<node_t>(f1, f2);
 		REQUIRE( eq.has_value() );
 		CHECK( eq.value() );
@@ -401,6 +394,52 @@ TEST_SUITE("satisfiability public API") {
 				CHECK( report_has_code(r.report(), code::solver_error) );
 			}
 		}
+	}
+
+	// The paths of a static formula can be exponentially many: it is asked as
+	// one question once `paths_before_whole` of them were refuted. The paths
+	// of a formula over streams are the clauses its unrolling reads, so each
+	// one is asked.
+	TEST_CASE("some_path_sat asks a static formula of many paths as a whole") {
+		// 32 paths
+		std::string rules, over_streams;
+		for (const char* v : { "a", "b", "c", "d", "e" }) {
+			const std::string s(v), sep(rules.empty() ? "" : " && ");
+			rules += sep + "(" + s + "1 = 0 || " + s + "2 = 0)";
+			over_streams += sep + "(" + s + "1 o1[t] = 0 || "
+				+ s + "2 o1[t] = 0)";
+		}
+		size_t calls = 0, undecided = 0;
+		auto refute = [&](tref) {
+			result<tref> v;
+			if (++calls <= undecided)
+				return v.with_error(code::solver_error, "no verdict");
+			return v.with_value(tau::_F());
+		};
+		auto ask = [&](const std::string& fm, size_t without_verdict) {
+			calls = 0, undecided = without_verdict;
+			return some_path_sat<node_t>(parse_wff_or_fail(fm), refute);
+		};
+		auto r = ask(rules, 0);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( calls == paths_before_whole );
+		// x = 0 contradicts x y != 0 on every path
+		r = ask("x = 0 && x y != 0 && " + rules, 0);
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		CHECK( calls == paths_before_whole );
+		// a path without a verdict refutes nothing, and its error is a
+		// warning once the whole formula decides
+		r = ask("x = 0 && x y != 0 && " + rules, 2);
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		CHECK( calls == paths_before_whole + 2 );
+		CHECK( !r.report().has_error() );
+		r = ask(over_streams, 0);
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		CHECK( calls == 32 );
 	}
 
 	TEST_CASE("are_tau_equivalent: non-equivalent pair") {

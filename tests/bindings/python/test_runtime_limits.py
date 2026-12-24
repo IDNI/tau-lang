@@ -19,7 +19,7 @@ COUNT_SETTERS = (
 	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_def_passes",
 	"set_max_enum_steps",
 	"set_max_probe_steps", "set_max_rewrite_rounds",
-	"set_max_simplify_rounds", "set_gc_min_size", "set_spec_size_warn",
+	"set_gc_min_size", "set_spec_size_warn",
 	"set_revision_history_steps",
 	"set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products",
@@ -32,8 +32,8 @@ COUNT_SETTERS = (
 	"set_ba_decision_pins", "set_ltl_max_observations",
 	"set_ltl_mealy_max_states", "set_ltl_mealy_max_edges",
 	"set_compile_max_table_edges", "set_compile_build_timeout",
-	"set_bf_dependence_max_nodes", "set_max_blast_reentry_depth",
-	"set_log_max_nodes",
+	"set_normalize_timeout", "set_bf_dependence_max_nodes",
+	"set_max_blast_reentry_depth", "set_log_max_nodes",
 )
 
 # The shipped default of each count setter, restored after the round trip.

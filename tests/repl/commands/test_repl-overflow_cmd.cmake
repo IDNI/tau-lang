@@ -143,7 +143,7 @@ add_repl_test(overflow_cmd-shift_by_a_constant_sum_refused
 	"Write the amount as one number" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_variable_under_on_unchanged
 	"n (bv[16]) (x:bv[8] << y:bv[8]) = z:bv[16]"
-	"%1: [(]bv\\[16\\][)] [(]x(:bv\\[8\\])?<<y(:bv\\[8\\])?[)] = z[\r\n]" REQUIRES bv)
+	"%1: z = [(]bv\\[16\\][)] [(]x(:bv\\[8\\])?<<y(:bv\\[8\\])?[)][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-term_quantifier
 	"overflow off. normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])."
 	"%1: T[\r\n]" REQUIRES bv)
@@ -497,7 +497,7 @@ add_repl_test(overflow_cmd-review2_alternating_binders
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_cast_down
 	"overflow off. n fex x:bv[8] ((bv[8]) ((bv[16]) x:bv[8] * (bv[16]) y:bv[8]))"
-	"%1: fex x(:bv\\[8\\])? \\(bv\\[8\\]\\)" REQUIRES bv)
+	"%1: fex b1(:bv\\[8\\])? \\(bv\\[8\\]\\)" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_wider_than_binder
 	"overflow off. n fex x:bv[16] ((bv[16]) ((bv[8]) x:bv[16]) * (bv[16]) y:bv[8])"
 	"has width 32, but its position needs width 16" ${_err} REQUIRES bv)
@@ -563,7 +563,7 @@ add_repl_test(overflow_cmd-c06_01_qelim_is_exact
 	REQUIRES bv)
 add_repl_test(overflow_cmd-c06_01_qelim_keeps_the_sum_exact
 	"overflow off. qelim ex x:bv[9] (x = y:bv[8] + z:bv[8] && x > {5}:bv[9])"
-	"%1: [{] 5 [}]:bv\\[9\\] < y(:bv\\[8\\])?\\+z(:bv\\[8\\])?" REQUIRES bv)
+	"%1: y(:bv\\[8\\])?\\+z(:bv\\[8\\])? !< [{] 6 [}]:bv\\[9\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"overflow off. valid all x all y (y != {0}:bv[3] -> (x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -1474,7 +1474,7 @@ add_repl_test(overflow_cmd-fallback_in_a_sum
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_a_stored_call
 	"overflow off. ${_g_alternates}. g({1}:bv[2]) fallback {3}:bv[2]. g({1}:bv[2]) fallback ({2}:bv[2] & x). g({1}:bv[2]) fallback (fex x:bv[2] x). n g({1}:bv[2]) fallback {3}:bv[2]"
-	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex x:bv\\[2\\] x[\r\n].*%4: 1:bv\\[2\\][\r\n]"
+	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex b1:bv\\[2\\] b1[\r\n].*%4: 1:bv\\[2\\][\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_another_type_refused
 	"overflow off. h(x:bv[2]) := x'. h({1}:bv[2]) fallback {3}:bv[3]"

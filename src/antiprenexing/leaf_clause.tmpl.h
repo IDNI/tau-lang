@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__
+#define __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__
+
 // `solver_placement`/`solver_site` and the preprocessing-placement knobs
 // (`preprocessing`, `preprocess_placement`, `preprocess_site`,
 // `preprocess_method`, `preprocess_mode`): a dependency-free core header,
@@ -61,12 +64,10 @@ bool is_squeezable_conjunct(tref conj) {
 /** @internal @copydoc eliminate_block_over_clause @endinternal */
 template <NodeType node>
 result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
-	const block_eliminability<node>& elim,
-	const typename term_handle<node>::order& order)
+	const block_eliminability<node>& elim)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	(void) order; // reserved: the squeezes below build their own orders
 
 	if (tau::get(clause).equals_T() || tau::get(clause).equals_F())
 		return r.with_value(clause);
@@ -743,3 +744,5 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__

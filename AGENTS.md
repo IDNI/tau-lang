@@ -618,6 +618,10 @@ for iterating.
 
 Checks whether a Tau specification is satisfiable. `solver.h` handles the underlying decision procedures. `normal_forms.h` / `normalizer.h` transform specs into normal forms required by the solver.
 
+### Quantifier elimination (`src/anti_prenex/`)
+
+`anti_prenex.h` eliminates the quantifiers of a formula and pushes inward the ones it cannot eliminate. `anti_prenex.md` at the root is its specification: a `§` or an upper-case name such as `PUSH_BLOCK` in a comment there refers to it, so change the two together. Its folders: `foundations/` (context, limits, memo tables, terms), `normalisers/` (simplification and the joins), `witness/` (elimination by substitution), `push/` (one block pushed inward, with its fast paths), `eliminate/` (one block over one kind of type: atomless, finite, ω-categorical), `shared/` (cofactors and connected parts, which several of them use) and `driver/` (the pass over a whole formula). An algebra takes part through its capabilities (`docs/adding_base_bas.md`). `src/antiprenexing/` is an older elimination that no command uses; the new one reads its `block-squeeze-cap` option.
+
 ### LTL(ABA) realizability and synthesis (`src/ltl_aba*.h`)
 
 Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_synth_game.h` (the synthesis game reader the data game plays on), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). ω-categorical types such as qlt are decided by the data game of the default path.
@@ -635,6 +639,7 @@ Optimization passes applied before/during solving. Everything here works on
 generic formula trees and names no BA — a pass belonging to one algebra lives
 in that plugin instead (see below):
 - `ex_subs_based_elimination.h` — existential substitution elimination
+- `normalize_arith.h` — NORMALIZE_ARITH, the one spelling of a term of an arithmetic type; bv simplifies its terms with it
 - `simplify_using_equality.h` — congruence-closure simplification
 - `syntactic_path_simplification.h` — path-wise syntactic simplification
 - `trivial_skolem.h` — trivially skolemizable existential blocks
@@ -642,7 +647,6 @@ in that plugin instead (see below):
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:
 - `bv_predicate_blasting.h` — blast bitvector operations to Boolean formulas with predicates (implementation split into `bv_predicate_blasting{,_logic,_comparisons,_arithmetic,_helpers}.tmpl.h`)
-- `bv_ba_simplification.h`, `bv_ba_cvc5_simplification.tmpl.h`, `bv_ba_custom_simplification.tmpl.h` — simplification passes
 
 ### Parsers
 

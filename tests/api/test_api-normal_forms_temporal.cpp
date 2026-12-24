@@ -3,8 +3,10 @@
 // The normal forms of formulas with temporal operators. Every operator, its
 // negation and a few nestings go through nnf, dnf, cnf, mnf and the
 // normalizer; `valid` then checks that the result is equivalent to the
-// input, so the check does not depend on the printed shape. Only outputs
-// occur, so `valid` reads every stream as the system's. The negation forms
+// input, so the check does not depend on the printed shape. A formula with
+// past operators alone holds under an implicit always, which the normalizer
+// writes out, so there both are compared under one. Only outputs occur, so
+// `valid` reads every stream as the system's. The negation forms
 // (nnf, dnf, cnf) must also leave no negation above an atom: the dualities
 // U/R, S/T, G/F and W carry it down to the comparisons.
 
@@ -68,6 +70,14 @@ const normal_form normal_forms[] = {
 	{ "normalize", &tau_api::normalize_formula, false },
 };
 
+// Whether f holds an operator that reads the steps to come.
+bool has_future_operator(const std::string& f) {
+	auto fm_r = tau_api::get_formula(f);
+	REQUIRE(fm_r.has_value());
+	return tau::get(fm_r.value()).find_top(
+		is_future_temporal_quantifier<node_t>) != nullptr;
+}
+
 bool is_temporal_or_connective(tref n) {
 	switch (tau::get(n).value.nt) {
 	case tau::wff_neg: case tau::wff_and: case tau::wff_or:
@@ -107,8 +117,10 @@ TEST_SUITE("normal forms of temporal formulas") {
 				auto nf_r = nf.fn(f);
 				REQUIRE(nf_r.has_value());
 				CAPTURE(nf_r.value());
+				const std::string g = std::string(nf.name) == "normalize"
+					&& !has_future_operator(f) ? "G " : "";
 				auto eq_r = tau_api::valid(
-					p(f) + " <-> " + p(nf_r.value()));
+					g + p(f) + " <-> " + g + p(nf_r.value()));
 				REQUIRE(eq_r.has_value());
 				CHECK(eq_r.value());
 			}

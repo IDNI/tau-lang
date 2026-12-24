@@ -176,7 +176,6 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "block-max-splits", { "", 'p' } }, { "block-max-rounds", { "", 'r' } },
 	{ "cqe-max-clauses", { "", 'Q' } }, { "lgrs-max-vars", { "", 'g' } },
 	{ "block-squeeze-cap", { "", 'z' } },
-	{ "max-simplify-rounds", { "", 'm' } },
 	{ "max-def-passes", { "", 'P' } }, { "max-probe-steps", { "", 'M' } },
 	{ "max-enum-steps", { "", 'E' } }, { "max-rewrite-rounds", { "", 'R' } },
 	{ "max-consistency-subsets", { "", 'j' } },

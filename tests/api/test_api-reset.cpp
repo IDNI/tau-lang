@@ -79,26 +79,27 @@ TEST_SUITE("Tau API - reset") {
 	// distinct query keeps memory for the life of the process.
 	TEST_CASE("a reset frees the term BDDs and atoms nothing holds") {
 		using bdd = tau_term_bdd<node_t>;
+		using bdd_store = bintree<tau_bdd_node<node_t>>;
 		using handle = term_handle<node_t>;
 		const size_t type = sbf_type_id<node_t>();
 		auto var = [&](const std::string& name) {
 			return tau::build_variable(name, type);
 		};
 		tau_api::reset();
-		const size_t bdd_nodes = bdd::node_count();
+		const size_t bdd_nodes = bdd_store::node_count();
 		const size_t tau_nodes = tau_api::tref_count();
 		for (size_t i = 0; i != 16; ++i) {
 			{
 				handle disposable(bdd::add(var("rd" + std::to_string(i)),
-					bdd::T, bdd::add(var("re" + std::to_string(i)))));
+					bdd::T, bdd::from_bit(var("re" + std::to_string(i)))));
 				REQUIRE( handle::get_free_tau_vars(
 					disposable.get().b).size() == 2 );
 				REQUIRE( handle::convert_to_tau_node(disposable, type)
 					!= nullptr );
 			}
-			REQUIRE( bdd::node_count() > bdd_nodes );
+			REQUIRE( bdd_store::node_count() > bdd_nodes );
 			tau_api::reset();
-			CHECK( bdd::node_count() == bdd_nodes );
+			CHECK( bdd_store::node_count() == bdd_nodes );
 			CHECK( tau_api::tref_count() <= tau_nodes );
 		}
 	}
@@ -113,12 +114,12 @@ TEST_SUITE("Tau API - reset") {
 			return tau::build_variable(name, type);
 		};
 		handle held(bdd::bdd_not(
-			bdd::add(var("rh"), bdd::add(var("rk")), bdd::F)));
+			bdd::add(var("rh"), bdd::from_bit(var("rk")), bdd::F)));
 		const std::string expected =
 			tau::get(held.to_tau_term(type)).to_str();
 		REQUIRE( handle::get_free_tau_vars(held.get().b).size() == 2 );
 		for (size_t i = 0; i != 4; ++i) {
-			bdd::add(var("rt" + std::to_string(i)));
+			bdd::from_bit(var("rt" + std::to_string(i)));
 			tau_api::reset();
 			CHECK( tau::get(held.to_tau_term(type)).to_str() == expected );
 			const auto& vars = handle::get_free_tau_vars(held.get().b);

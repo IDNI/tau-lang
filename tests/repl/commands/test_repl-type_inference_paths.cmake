@@ -9,7 +9,7 @@ include(add_repl_test)
 
 add_repl_test(type_inference_paths-bare_leaves_of_a_cast_operand
 	"n (bv[8]) x:bv = y:bv[8]. n (bv[8]) {5}:bv = y:bv[8]"
-	"%1: x:bv\\[8\\] = y[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
+	"%1: y:bv\\[8\\] = x[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
 add_repl_test(type_inference_paths-bare_constant_of_a_cast_operand_too_wide_refused
 	"n (bv[2]) {5}:bv = y:bv[2]"
 	"Unable to parse [{] 5 [}] as a constant of type bv\\[2\\]"

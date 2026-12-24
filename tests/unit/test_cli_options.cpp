@@ -57,8 +57,8 @@ TEST_SUITE("cli_options") {
 		idni::diagnostics::report rep;
 		rep.error(code::invalid_argument, "Unknown escape: '\\q' (loc=5)");
 		rep.error(code::invalid_argument, "The option does not take the value",
-			{ { label::name, "nlang-api-key" },
-				{ label::value, "\"sk-secret_4\\q\"" } });
+			{ { idni::tau_lang::label::name, "nlang-api-key" },
+				{ idni::tau_lang::label::value, "\"sk-secret_4\\q\"" } });
 		redact_secret_option_values(rep);
 		std::ostringstream os;
 		rep.print(os);
@@ -72,7 +72,8 @@ TEST_SUITE("cli_options") {
 		idni::diagnostics::report other;
 		other.error(code::invalid_argument,
 			"The option does not take the value",
-			{ { label::name, "severity" }, { label::value, "bogus" } });
+			{ { idni::tau_lang::label::name, "severity" },
+				{ idni::tau_lang::label::value, "bogus" } });
 		redact_secret_option_values(other);
 		CHECK(has_text(other, "bogus"));
 	}

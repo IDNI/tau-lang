@@ -77,9 +77,7 @@ struct base_ba_dispatcher<bv, sbf_ba, Bool> {
 	// Mirrors ba_descriptor<BA, node>::normalize per alternative -- bv's
 	// complement/arithmetic hooks can intern a constant non-canonically
 	// (e.g. ~{5}:bv[8] as a symbolic bvnot Term rather than the equal
-	// VALUE {250}), so callers that fold at construction time (cte_neg
-	// et al. in hooks_bf.tmpl.h) route every constant through this before
-	// it is pooled.
+	// VALUE {250}), so normalize_ba routes every constant through this.
 	static result<std::variant<bv, sbf_ba, Bool>> normalize(
 		const std::variant<bv, sbf_ba, Bool>& elem)
 	{

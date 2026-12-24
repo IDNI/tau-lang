@@ -430,12 +430,13 @@ add_multiline_repl_test(run_cmd-bv_widened_subtraction_keeps_its_width
 	FAIL_REGEX "o1\\[0\\] := 1|Error"
 	FLAGS --bv-widening REQUIRES bv
 	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n255\\n254\\nq\\n")
-# modular: (0 - 3) + 1 = 254 at 8 bits, and 255 << 8 is 0, so 254 <= 254
+# modular: (0 - 3) + 1 = 254 at 8 bits, and i4 << 8 is 0 for every i4, which
+# the run does not read, so 254 <= 254
 add_multiline_repl_test(run_cmd-bv_modular_subtraction
 	"o1\\[0\\] := 0"
 	FAIL_REGEX "o1\\[0\\] := 1|Error"
 	FLAGS --bv-widening=false REQUIRES bv
-	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n255\\n254\\nq\\n")
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n254\\nq\\n")
 # An interval over streams is one atom, at one width: for i1 = 0 and i2 = 3
 # the three bits of 3 + i2 read 2 <= 5 <= 6, so o1 is 0. Its two comparisons
 # used to be widened apart, the lower one at two bits, where 0 - 3 is 1.
@@ -991,26 +992,20 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 
 # A step keeps the report of each path and probe it rejected on its way to
 # its values, but none of their messages reaches the user: they go to the
-# debug log. With preprocessing each step of this bitvector run rejects
-# paths whose solver answers "No solution found". The run prints its
-# outputs and nothing of those, with the benchmarks off (warnings go to
-# stderr) and on (the step reports go to stdout, and the report of a step
-# after the first names a rejected candidate). The relation of two
-# consecutive steps is written forward, o1[t+1] from o1[t], and holds from
-# step 0 on. Written back, as [t > 0] -> ... o1[t] from o1[t-1], it holds
-# from the same step and the run takes no other values, but each step
-# eliminates the quantifier beside the flag of the time constraint: a
-# Devel build took 270 s for one step over bv[3] and over 600 s over bv[4],
-# the forward form 8 s for three steps.
+# debug log. Each step of this bitvector run rejects the path of the first
+# clause, since 3 is no square modulo 16, and its solver answers "No
+# solution found". The run prints its outputs and nothing of that, with the
+# benchmarks off (warnings go to stderr) and on (the step reports go to
+# stdout, and name a rejected candidate).
 add_repl_test(run_cmd-rejected_candidates_print_nothing
-	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
-	FLAGS --preprocessing true --benchmarks false NO_TRACE
+	"run 3 steps G(o1[t]:bv[4] * o1[t]:bv[4] = { 3 }:bv[4] || o1[t]:bv[4] = { 5 }:bv[4])"
+	"o1\\[0\\] := 5[^0-9].*o1\\[1\\] := 5[^0-9].*o1\\[2\\] := 5[^0-9]"
+	FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
-	"run 2 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := 4[^0-9].*rejected candidate"
-	FLAGS --preprocessing true NO_TRACE
+	"run 2 steps G(o1[t]:bv[4] * o1[t]:bv[4] = { 3 }:bv[4] || o1[t]:bv[4] = { 5 }:bv[4])"
+	"o1\\[0\\] := 5[^0-9].*rejected candidate"
+	NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 
 # A finite decision: x + c takes every value of bv[4] as x does, so the
@@ -1093,6 +1088,17 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 	"o2\\[0\\] := 1"
 	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
+
+# An equation that holds the output on both sides names no value for it: the
+# step looks for one among the values the other comparisons leave.
+add_multiline_repl_test(run_cmd-equation_with_its_output_on_both_sides
+	"o1\\[0\\] := 1[\r\n]"
+	STDIN "run 1 step always (o1[t]:sbf != 0) && F (o1[t]:sbf = i2[t]:sbf | o1[t]:sbf).\\na & b\\nq\\n"
+	FAIL_REGEX "No Boolean algebra element|o1\\[0\\] := 0" REQUIRES ltlsynt sbf)
+add_multiline_repl_test(run_cmd-equation_with_its_output_on_both_sides_of_a_meet
+	"o1\\[0\\] := a[\r\n]"
+	STDIN "run 1 step (always (o1[t]:sbf != 1)) && F (i2[t]:sbf = 1 || o1[t]:sbf = i2[t]:sbf & o1[t]:sbf).\\na\\nq\\n"
+	FAIL_REGEX "No Boolean algebra element|unrealizable" REQUIRES ltlsynt sbf)
 
 # A part with one alternative is solved once a step, by the step provider:
 # the selection of alternatives does not solve it first.

@@ -1713,15 +1713,15 @@ private:
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
-	/// @param far When not null, the part may be built on the run side of
-	/// far fixed steps (build_far_run): its walk is put there, or null when
+	/// @param far_walk When not null, the part may be built on the run side
+	/// of far fixed steps (build_far_run): its walk is put there, or null when
 	/// the part took the step-by-step build. Only the first build of a
 	/// part (prepare_safety_clause) passes it.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
 		const int_t aw_warm_up = 0,
-		std::shared_ptr<const far_run<node>>* far = nullptr);
+		std::shared_ptr<const far_run<node>>* far_walk = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives, each by the executability transform. Alternatives that

@@ -19,6 +19,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "test_init.h"
 #include "tau.h"
@@ -180,6 +181,8 @@ void check_classification() {
 
 	static_assert(!(desc::atomless && desc::non_aba_omcat),
 		"a BA is atomless or non-ABA omcat, never both");
+	static_assert(!(desc::atomless && ba_has_modular_bits<node_t, BA>),
+		"a finite BA has atoms");
 
 	// doctest cannot decompose && inside its macros, so a predicate compared
 	// here is named first rather than written inline
@@ -194,6 +197,8 @@ void check_classification() {
 	// declares, so an algebra cannot declare a capability core never sees
 	const bool atomless_fold = pack_type_is_atomless<node_t>(ba_type);
 	CHECK(atomless_fold == desc::atomless);
+	const bool finite_fold = pack_type_is_finite<node_t>(ba_type);
+	CHECK(finite_fold == ba_has_modular_bits<node_t, BA>);
 	const bool oas_fold = pack_type_output_always_satisfiable<node_t>(ba_type);
 	CHECK(oas_fold == ba_output_always_satisfiable_v<node_t, BA>);
 	const bool witness_fold = pack_type_has_codegen_witness<node_t>(ba_type);
@@ -205,6 +210,8 @@ void check_classification() {
 	const bool literal_fold =
 		pack_literal_incomplete<node_t>(desc::type_tree(), "").has_value();
 	CHECK(literal_fold == ba_has_literal_incomplete<node_t, BA>);
+	const bool modular_fold = pack_modular_width<node_t>(ba_type) > 0;
+	CHECK(modular_fold == ba_has_modular_bits<node_t, BA>);
 }
 
 // Atomlessness is the claim that between any two distinct elements a third
@@ -247,6 +254,82 @@ void check_splitter() {
 
 		tref s = desc::splitter_one(type);
 		CHECK(s != nullptr);
+	}
+}
+
+// A modular algebra reads back the digits of every constant it builds, at
+// each width it has; an unparameterized one has its own width only. It reads
+// its one as every atom and its zero as none, whichever shape core gives the
+// constant (a canonicalized one is a typed bf_t).
+template <typename BA>
+void check_modular_bits() {
+	using desc = ba_descriptor<BA, node_t>;
+	if constexpr (ba_has_modular_bits<node_t, BA>) {
+		tref type = desc::type_tree();
+		const size_t ba_type = ba_types<node_t>::id(type);
+		const size_t width = desc::modular_width(ba_type);
+		REQUIRE(width > 0);
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		auto zero = parsed_literal<BA>(desc::literal_zero(type), type);
+		REQUIRE(one.has_value());
+		REQUIRE(zero.has_value());
+		auto read = [&](const BA& x) {
+			return desc::modular_bits(ba_type, tau::get(tau::bf,
+				tau::get_ba_constant(typename node_t::constant(x),
+					ba_type)));
+		};
+		using bits_t = std::optional<std::string>;
+		CHECK(read(one.value()) == bits_t{ std::string(width, '1') });
+		CHECK(read(zero.value()) == bits_t{ std::string(width, '0') });
+
+		std::vector<size_t> types{ ba_type };
+		if constexpr (ba_has_type_tree_for<node_t, BA>) {
+			constexpr unsigned short widths[] = { 1, 8, 64, 65, 128 };
+			for (unsigned short w : widths) {
+				const size_t t = ba_types<node_t>::id(desc::type_tree_for(w));
+				CHECK(desc::modular_width(t) == w);
+				types.push_back(t);
+			}
+		}
+		for (size_t t : types) {
+			const size_t n = desc::modular_width(t);
+			INFO("width ", n);
+			REQUIRE(n > 0);
+			std::string alternating(n, '0');
+			for (size_t i = 0; i < n; i += 2) alternating[i] = '1';
+			std::string ends(n, '0');
+			ends.front() = ends.back() = '1';
+			for (const std::string& bits : { std::string(n, '0'),
+				std::string(n, '1'), alternating, ends })
+			{
+				tref c = pack_modular_constant<node_t>(t, bits);
+				REQUIRE(c != nullptr);
+				CHECK(desc::modular_bits(t, c)
+					== std::optional<std::string>{ bits });
+				CHECK(pack_modular_bits<node_t>(t, c)
+					== std::optional<std::string>{ bits });
+			}
+			CHECK(desc::modular_constant(t, std::string(n + 1, '0'))
+				== nullptr);
+		}
+	}
+}
+
+// A variable denotes a value of its own type in every algebra, and in one
+// that does not declare the capability every term does.
+template <typename BA>
+void check_domain_elements() {
+	using desc = ba_descriptor<BA, node_t>;
+	tref type = desc::type_tree();
+	const size_t ba_type = ba_types<node_t>::id(type);
+	CHECK(pack_term_is_domain_element<node_t>(ba_type,
+		tau::build_bf_variable("x", ba_type)));
+	if constexpr (!ba_has_term_is_domain_element<node_t, BA>) {
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		REQUIRE(one.has_value());
+		CHECK(pack_term_is_domain_element<node_t>(ba_type,
+			tau::get(tau::bf, tau::get_ba_constant(
+				typename node_t::constant(one.value()), ba_type))));
 	}
 }
 
@@ -387,6 +470,28 @@ void check_options() {
 	}
 }
 
+// An algebra's decision for linear content agrees with its closed decision,
+// on an alternation each way over its own type.
+template <typename BA>
+void check_closed_decisions() {
+	if constexpr (ba_has_closed_linear_decision<node_t, BA>) {
+		const size_t t = ba_types<node_t>::id(
+			ba_descriptor<BA, node_t>::type_tree());
+		const tref eq = tau::build_bf_eq(tau::build_bf_variable("x", t),
+			tau::build_bf_variable("y", t));
+		const tref x = tau::build_variable("x", t);
+		const tref y = tau::build_variable("y", t);
+		for (tref f : { tau::build_wff_all(x, tau::build_wff_ex(y, eq)),
+			tau::build_wff_ex(x, tau::build_wff_all(y, eq)) })
+		{
+			CHECK(pack_decide_closed<node_t>(t, f, closed_decision::linear)
+				.value_or(std::nullopt)
+				== pack_decide_closed<node_t>(t, f)
+					.value_or(std::nullopt));
+		}
+	}
+}
+
 template <typename BA>
 void check_ba() {
 	using desc = ba_descriptor<BA, node_t>;
@@ -395,8 +500,11 @@ void check_ba() {
 		check_literals_and_predicates<BA>();
 		check_classification<BA>();
 		check_constant_builders<BA>();
+		check_modular_bits<BA>();
+		check_domain_elements<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
+		check_closed_decisions<BA>();
 		if constexpr (!ba_uses_oracle_v<node_t, BA>) {
 			check_boolean_laws<BA>();
 			check_splitter<BA>();

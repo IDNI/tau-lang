@@ -33,6 +33,11 @@ add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1
 add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T")
 add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F")
 
+# at width 1 `x >> y` is `x & y'`, so the quantifier over x is eliminated
+add_repl_test(normalize_cmd-bv1_shift_quantifier_eliminated
+	"normalize ex x:bv[1] (x >> y:bv[1] = z:bv[1] && x & w:bv[1] = v:bv[1])"
+	": v:bv\\[1\\] \\(w'\\|y\\^z'\\)\\|v'&\\(wz\\|w'yz\\) = 0")
+
 # AP-N3 regression: get_type_and_arg() used to deref a null child. A call
 # with several indexes follows its first, the others at 0: g[i, 0](Y) is
 # Y = 0 at every i. It was refused as not supported.
@@ -969,8 +974,8 @@ add_repl_test(normalize_cmd-qlt_named_ground_either
 # variables (it was F); sat answers F (test_repl-qlt_named_points.cmake,
 # qlt_named-order_cycle).
 add_repl_test(normalize_cmd-qlt_named_ground_both
-	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: [^TF]"
-	FAIL_REGEX "%1[^%]*: [TF][\r\n]|Error")
+	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: F[\r\n]"
+	FAIL_REGEX "Error")
 add_repl_test(normalize_cmd-qlt_named_ground_kept
 	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: <:c>:qlt < <:d>:qlt[\r\n]")
 # A point between two names exists when they are in order: a formula over the
@@ -1245,3 +1250,41 @@ add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"
 	"%1: always \\(o1\\[t\\]:tau = 0 && \\[t >= 1\\]\\)" TIMEOUT 60)
+
+# Each equation leaves the next one alone in its disjunction.
+add_repl_test(normalize_cmd-equations_found_one_after_the_other
+	"n a:sbf = 0 && (a:sbf' = 0 || b:sbf = 0) && (b:sbf' = 0 || c:sbf = 0) && (c:sbf' = 0 || d:sbf = 0)"
+	"%1: [a-d]:sbf = 0 && [a-d]:sbf = 0 && [a-d]:sbf = 0 && [a-d]:sbf = 0[\r\n]" NO_TRACE)
+
+# Two equations over shared variables are never rewritten by each other: the
+# normal form still says b = c|d, which b = 1 and c = d = 0 break.
+add_repl_test(normalize_cmd-equations_do_not_answer_for_each_other
+	"n ((d:sbf | c:sbf) = b:sbf) && ((b:sbf ^ d:sbf) = a:sbf). valid (%1) -> b:sbf = (c:sbf | d:sbf). valid (%1) -> (b:sbf ^ d:sbf) = a:sbf"
+	"%2: T[\r\n](.*[\r\n])?%[23]: T[\r\n]" NO_TRACE FAIL_REGEX "%[23]: F|Error")
+add_repl_test(normalize_cmd-bitvector_equations_do_not_answer_for_each_other
+	"n ((d:bv[4] | c:bv[4]) = b:bv[4]) && ((b:bv[4] ^ d:bv[4]) = a:bv[4]). valid (%1) -> b:bv[4] = (c:bv[4] | d:bv[4])"
+	"%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F|Error" REQUIRES bv)
+
+# A comparison of another type inside a quantified bitvector formula is read by
+# no question about bitvectors. Once nothing else in the formula is free it is
+# decided over that comparison: with z = 0 the value 0 serves as u, without it
+# u has to be above 4, the largest square.
+add_repl_test(normalize_cmd-comparison_of_another_type_among_bitvector_quantifiers
+	"n ex u:bv[3] all a:bv[3] (u < { 5 }:bv[3] && ((a * a) < u || z:sbf = 0 && a !< u))"
+	"%1: z:sbf = 0[\r\n]" NO_TRACE REQUIRES bv)
+add_repl_test(normalize_cmd-comparison_of_another_type_decided_with_its_quantifier
+	"n ex z:sbf ex u:bv[3] all a:bv[3] (u < { 5 }:bv[3] && ((a * a) < u || z = 0 && a !< u))"
+	"%1: T[\r\n]" NO_TRACE REQUIRES bv)
+
+# A tau constant that reads an uninterpreted constant is 0 for some of its
+# values and not for others. An elimination that compares two constants keeps
+# that condition, and simplifies the rest with it.
+add_repl_test(normalize_cmd-eliminated_comparison_of_a_constant_is_its_condition
+	"n ex x:tau (x = {always <:c>:sbf = 0 && o1[t]:sbf = 0}:tau && x = 0)"
+	"%1: <:c>:sbf != 0[\r\n]" NO_TRACE)
+add_repl_test(normalize_cmd-eliminated_disequation_of_a_constant_is_its_condition
+	"n ex y:tau ({always <:c>:sbf = 0}:tau = y && y != 0)"
+	"%1: <:c>:sbf = 0[\r\n]" NO_TRACE)
+add_repl_test(normalize_cmd-condition_of_a_constant_meets_the_other_conjuncts
+	"n ex z:sbf (z = <:c>:sbf && {always <:c>:sbf = 0}:tau != 0 && z != 0)"
+	"%1: F[\r\n]" NO_TRACE)
