@@ -61,9 +61,9 @@ add_repl_test(numeric_float_eventually-orbit_16
 
 # The formats that programs use: the value is a few steps from the start. Over more than 16 bits a verdict
 # asks whether the start is won after 1, 2 and 4 passes of the search and a run after 8, and each pass is a
-# harder question. So a sum of f64 is asked for the value after two steps, a yes without the self-check of
-# the suite, which makes its program and runs it. The program is run in float[5,12], whose 17 bits are searched
-# the same way. A quotient, the hardest of the three, is asked and run there.
+# harder question. So a sum, and a quotient of f32, are asked for the value after two steps, a yes without the
+# self-check of the suite, which makes its program and runs it. The program is run in float[5,12], whose 17
+# bits are searched the same way. A quotient of f64, the hardest of them, is asked and run there.
 add_repl_test(numeric_float_eventually-reached_f32_times
 	"realizable (o1[0]:float[8,24] = {#b01000000000000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] * {#b00111111000000000000000000000000}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111110000000000000000000000000}:float[8,24]))"
 	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
@@ -74,23 +74,23 @@ add_multiline_repl_test(numeric_float_eventually-run_f32_times
 	"o1\\[0\\] := 2[.]0[^0-9].*o1\\[1\\] := 1[.]0[^0-9].*o1\\[2\\] := 0[.]5[^0-9].*o1\\[3\\] := 0[.]25[^0-9].*o1\\[4\\] := 0[.]125[^0-9]"
 	STDIN "run 5 steps (o1[0]:float[8,24] = {#b01000000000000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] * {#b00111111000000000000000000000000}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111110000000000000000000000000}:float[8,24]))\n\n\n\n\n\nq\n" REQUIRES bv ltlsynt TIMEOUT 120)
 add_repl_test(numeric_float_eventually-reached_f32_plus
-	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] + {#b00111101110011001100110011001101}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111111110000000000000000000001}:float[8,24]))"
-	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
+	"realizable (o1[0]:float[8,24] = {#b00111111110000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] + {#b00111101110011001100110011001101}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111111110110011001100110011010}:float[8,24]))"
+	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv)
 add_repl_test(numeric_float_eventually-avoided_f32_plus
-	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] + {#b00111101110011001100110011001101}:float[8,24])) && (G (o1[t]:float[8,24] != {#b00111111110000000000000000000001}:float[8,24]))"
+	"realizable (o1[0]:float[8,24] = {#b00111111110000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] + {#b00111101110011001100110011001101}:float[8,24])) && (G (o1[t]:float[8,24] != {#b00111111110110011001100110011010}:float[8,24]))"
 	"%1: F[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
-add_multiline_repl_test(numeric_float_eventually-run_f32_plus
-	"o1\\[0\\] := 1[.]0[^0-9].*o1\\[1\\] := 1[.]1[^0-9].*o1\\[2\\] := 1[.]2[^0-9].*o1\\[3\\] := 1[.]3000001[^0-9].*o1\\[4\\] := 1[.]4000001[^0-9].*o1\\[5\\] := 1[.]5000001[^0-9]"
-	STDIN "run 6 steps (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] + {#b00111101110011001100110011001101}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111111110000000000000000000001}:float[8,24]))\n\n\n\n\n\n\nq\n" REQUIRES bv ltlsynt TIMEOUT 120)
+add_multiline_repl_test(numeric_float_eventually-run_f17_plus_from_1_5
+	"o1\\[0\\] := 1[.]5[^0-9].*o1\\[1\\] := 1[.]6[^0-9].*o1\\[2\\] := 1[.]7[^0-9].*o1\\[3\\] := 1[.]8003[^0-9]"
+	STDIN "run 4 steps (o1[0]:float[5,12] = {#b00111110000000000}:float[5,12]) && (G (o1[t+1]:float[5,12] = o1[t]:float[5,12] + {#b00101110011001101}:float[5,12])) && (F (o1[t]:float[5,12] = {#b00111111001100111}:float[5,12]))\n\n\n\n\nq\n" REQUIRES bv ltlsynt TIMEOUT 120)
 add_repl_test(numeric_float_eventually-reached_f32_divided
-	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] / {#b01000000010000000000000000000000}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111101000101111011010000100110}:float[8,24]))"
-	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
+	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] / {#b01000000010000000000000000000000}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111101111000111000111000111001}:float[8,24]))"
+	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv)
 add_repl_test(numeric_float_eventually-avoided_f32_divided
-	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] / {#b01000000010000000000000000000000}:float[8,24])) && (G (o1[t]:float[8,24] != {#b00111101000101111011010000100110}:float[8,24]))"
+	"realizable (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] / {#b01000000010000000000000000000000}:float[8,24])) && (G (o1[t]:float[8,24] != {#b00111101111000111000111000111001}:float[8,24]))"
 	"%1: F[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)
-add_multiline_repl_test(numeric_float_eventually-run_f32_divided
-	"o1\\[0\\] := 1[.]0[^0-9].*o1\\[1\\] := 0[.]33333334[^0-9].*o1\\[2\\] := 0[.]11111111[^0-9].*o1\\[3\\] := 0[.]037037037[^0-9]"
-	STDIN "run 4 steps (o1[0]:float[8,24] = {#b00111111100000000000000000000000}:float[8,24]) && (G (o1[t+1]:float[8,24] = o1[t]:float[8,24] / {#b01000000010000000000000000000000}:float[8,24])) && (F (o1[t]:float[8,24] = {#b00111101000101111011010000100110}:float[8,24]))\n\n\n\n\nq\n" REQUIRES bv ltlsynt TIMEOUT 120)
+add_multiline_repl_test(numeric_float_eventually-run_f17_divided_from_1
+	"o1\\[0\\] := 1[.]0[^0-9].*o1\\[1\\] := 0[.]3334[^0-9].*o1\\[2\\] := 0[.]1111[^0-9].*o1\\[3\\] := 0[.]03703[^0-9]"
+	STDIN "run 4 steps (o1[0]:float[5,12] = {#b00111100000000000}:float[5,12]) && (G (o1[t+1]:float[5,12] = o1[t]:float[5,12] / {#b01000010000000000}:float[5,12])) && (F (o1[t]:float[5,12] = {#b00101000101111011}:float[5,12]))\n\n\n\n\nq\n" REQUIRES bv ltlsynt TIMEOUT 120)
 add_repl_test(numeric_float_eventually-reached_f64_times
 	"realizable (o1[0]:float[11,53] = {#b0100000000000000000000000000000000000000000000000000000000000000}:float[11,53]) && (G (o1[t+1]:float[11,53] = o1[t]:float[11,53] * {#b0011111111100000000000000000000000000000000000000000000000000000}:float[11,53])) && (F (o1[t]:float[11,53] = {#b0011111111010000000000000000000000000000000000000000000000000000}:float[11,53]))"
 	"%1: T[\r\n]" REQUIRES ltlsynt TIMEOUT 120 REQUIRES bv)

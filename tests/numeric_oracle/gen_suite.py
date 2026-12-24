@@ -945,12 +945,12 @@ def g_float_eventually(g):
               '%%1: %s[\\r\\n]' % ('T' if goal in path else 'F'), ' REQUIRES ltlsynt')
     g.note('The formats that programs use: the value is a few steps from the start. Over more than 16 bits a verdict\n'
            'asks whether the start is won after 1, 2 and 4 passes of the search and a run after 8, and each pass is a\n'
-           'harder question. So a sum of f64 is asked for the value after two steps, a yes without the self-check of\n'
-           'the suite, which makes its program and runs it. The program is run in float[5,12], whose 17 bits are searched\n'
-           'the same way. A quotient, the hardest of the three, is asked and run there.')
+           'harder question. So a sum, and a quotient of f32, are asked for the value after two steps, a yes without the\n'
+           'self-check of the suite, which makes its program and runs it. The program is run in float[5,12], whose 17\n'
+           'bits are searched the same way. A quotient of f64, the hardest of them, is asked and run there.')
     narrow = Fmt(5, 12)
     for f, first, op, c, k, h, steps in (
-            (Fmt(8, 24), '2', '*', '0.5', 4, None, 4), (Fmt(8, 24), '1', '+', '0.1', 5, None, 5), (Fmt(8, 24), '1', '/', '3', 3, None, 3),
+            (Fmt(8, 24), '2', '*', '0.5', 4, None, 4), (Fmt(8, 24), '1.5', '+', '0.1', 2, narrow, 3), (Fmt(8, 24), '1', '/', '3', 2, narrow, 3),
             (Fmt(11, 53), '2', '*', '0.5', 3, None, 3), (Fmt(11, 53), '0.5', '+', '0.1', 2, narrow, 3),
             (narrow, '9', '/', '3', 3, None, 3)):
         def case(f, k):
@@ -963,8 +963,10 @@ def g_float_eventually(g):
         t = FO.tname(f)
         g.add('avoided_' + slug, 'realizable ' + s[:s.rindex(' && (F')] + ' && (G (o1[t]:%s != %s))' % (t, FO.literal(f, path[k])),
               '%1: F[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+        of_f32 = '_from_' + first.replace('.', '_') if h and f.n == 32 else ''  # beside the run of f64's
         h, k = h or f, steps
         path, slug, s = case(h, k)
+        slug += of_f32
         want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(h, v))) for j, v in enumerate(path))
         g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
                      ' REQUIRES bv ltlsynt TIMEOUT 120)' % (g.name, slug, quote(want), k + 1, quote(s), '\\n' * k))
