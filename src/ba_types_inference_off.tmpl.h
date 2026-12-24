@@ -679,6 +679,13 @@ struct off_typer {
 				+ std::to_string(pack_type_max_width<node>(own)) + ")");
 			return false;
 		}
+		// one typed already was an amount in the text it was read from
+		if (reads_signed(own) && ((l.is(tau::ba_constant) && l.data() == 0)
+			|| l.is(tau::bf_t)))
+		{
+			fail(signed_amount_message<node>(bfn));
+			return false;
+		}
 		if (!off_arith_type<node>(own)) {
 			fail("Incompatible type information in " + off_str<node>(l.get())
 				+ ": a shift amount is a bitvector, found "

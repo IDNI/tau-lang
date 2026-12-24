@@ -2332,6 +2332,15 @@ std::string no_arithmetic_message(const std::string& type) {
 		+ number_type_note(node::ba::type_names());
 }
 
+// Why @p amount, a written amount of a shift that is negative or of a type whose
+// values are no natural numbers, is refused.
+template <NodeType node>
+std::string signed_amount_message(tref amount) {
+	return "a shift count is a written number or an unsigned value, and `"
+		+ truncate_for_message(TAU_TO_STR(amount)) + "` is neither: write "
+		"the number without a type, as in `x >> {2}`";
+}
+
 } // namespace idni::tau_lang
 
 #include "ba_types_inference_off.tmpl.h"
@@ -4074,12 +4083,17 @@ tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
 // shift reads. A type of fewer bits than the amount would keep the low ones
 // only, and `x:int[4] >> {16}:bv[8]` would shift by 0; so such an amount is
 // first cut down to the width of the value, beyond which every amount shifts
-// all bits out. And a written amount that this type does not hold as a number
-// (`x:int[3] >> {4}`) is spelled by its bits. A signed amount is left as it
-// is, for lower_readings to refuse. @p n is changed in shifts of signed
+// all bits out. A written amount is a natural number and not one of the type of
+// the value: it is cut down likewise, and one that this type does not hold as a
+// number (`x:int[3] >> {4}`) is spelled by its bits. A written amount that is
+// negative or has a signed type is none, and @p signed_amount receives it; once
+// typed here it cannot be told from the others. Any other signed amount is left
+// as it is, for lower_readings to refuse. @p n is changed in shifts of signed
 // values only; the type of the value is the one of its atom (written_types).
 template <NodeType node>
-tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
+tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver,
+	tref& signed_amount)
+{
 	using tau = tree<node>;
 	auto is_signed = [](size_t ty) { return !pack_ends_order<node>(ty); };
 	auto is_shift = [](tref x) {
@@ -4093,10 +4107,16 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
 		const auto& b = tau::get(k);
 		if (!b.is(tau::bf) || b.children_size() != 1) return k;
 		const auto& c = b.first_tree();
+		// a constant typed already was an amount in the text it was read from
+		const bool is_written = c.is(tau::ba_constant) && c.data() == 0;
 		if (own) {
 			if (is_signed(own)
 				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
-					return k;
+			{
+				if (is_signed(own) && (is_written || c.is(tau::bf_t)))
+					signed_amount = k;
+				return k;
+			}
 			tref amount = tau::trim_right_sibling(k);
 			const size_t w = pack_modular_width<node>(ty);
 			if (const size_t from = pack_modular_width<node>(own);
@@ -4112,22 +4132,24 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
 			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
 				amount, ty));
 		}
-		if (!c.is(tau::ba_constant) || c.data() != 0 || !c.has_child())
-			return k;
-		const auto bits = natural_bits::of_numeral(
-			c.first_tree().get_string());
+		if (!is_written || !c.has_child()) return k;
+		const std::string text = c.first_tree().get_string();
+		const auto bits = natural_bits::of_numeral(text);
+		if (const auto at = text.find_first_not_of(' '); !bits
+			&& at != std::string::npos && text[at] == '-'
+			&& natural_bits::of_numeral(text.substr(at + 1)))
+				return signed_amount = k;
 		tref tt = ba_types<node>::type_tree_or_null(ty);
 		const size_t w = tt ? pack_type_width<node>(ty, tt).value_or(0) : 0;
-		if (!bits || bits->size() < w) return k;
-		std::string padded((4 - bits->size() % 4) % 4, '0'), hex = "#x";
-		padded += *bits;
-		for (size_t i = 0; i < padded.size(); i += 4) {
-			size_t d = 0;
-			for (size_t j = 0; j < 4; ++j) d = 2 * d + (padded[i + j] == '1');
-			hex += "0123456789abcdef"[d];
-		}
-		tref spelled = tau::get(c.value, trefs{ tau::get(tau::source, hex) });
-		return tau::get(tau::bf, spelled);
+		if (!bits || !w) return k;
+		// (w bits hold the number w, a signed type of w bits for w > 3 only)
+		const size_t amount = std::min(w,
+			natural_bits::to_size(*bits).value_or(w));
+		const auto digits = natural_bits::of_size(amount);
+		if (digits == *bits && digits.size() < w) return k;
+		return tau::get(tau::bf, tau::get(c.value, trefs{ tau::get(tau::source,
+			digits.size() < w ? std::to_string(amount)
+				: "#b" + digits) }));
 	};
 	written_types<node> types(n, resolver);
 	return types.rewritten([&](tref x, trefs& ch, size_t s, size_t amount) {
@@ -4173,7 +4195,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	n = typed_tops_as_constants<node>(n);
 	const bool bare_ones = options.diagnostics && writes_bare_one<node>(n);
 	// (under `overflow off` an amount is a written number, read as one)
-	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
+	tref signed_amount = nullptr;
+	if (!options.off_state)
+		n = shift_counts_apart<node>(n, resolver, signed_amount);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -4288,6 +4312,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			error = e.value();
 			report(error.value());
 		}
+	if (signed_amount && !error) {
+		error = width_error{ signed_amount_message<node>(signed_amount) };
+		report(error.value());
+	}
 
 	// The top level terms whose scope is open, innermost last: the bf case
 	// of enter_node opens one and that of leave_node closes it.

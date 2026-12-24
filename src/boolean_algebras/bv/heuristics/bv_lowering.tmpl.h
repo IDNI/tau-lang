@@ -387,17 +387,18 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		const auto& o = tau::get(x);
 		if (std::string why = float_refusal<node>(o); !why.empty())
 			return r.with_error(code::type_error, why);
-		// A negative amount has no meaning, so an amount is a written
-		// number or an unsigned value; beside an `int[n]` it is cast to that
-		// type, which keeps its bits.
+		// A negative amount has no meaning, and a float is no number of bits,
+		// so an amount is a written number or an unsigned value; beside an
+		// `int[n]` it is cast to that type, which keeps its bits. A written one
+		// was looked at when it was read (shift_counts_apart).
 		if (is_shift(o)) {
 			tref k = o.second();
 			if (!is_int_type_family<node>(ts::type_of(k)) || ts::value(k)
-				|| (ts::is_op(k, tau::bf_cast) && !is_int_type_family<node>(
+				|| (ts::is_op(k, tau::bf_cast) && !is_read_apart<node>(
 					ts::type_of(ts::op_of(k).first())))) continue;
 			return r.with_error(code::type_error, "a shift count is a "
 				"written number or an unsigned value, and `"
-				+ truncate_for_message(TAU_TO_STR(k)) + "` is signed: "
+				+ truncate_for_message(TAU_TO_STR(k)) + "` is neither: "
 				"cast it, as in `x >> (bv[n]) k`");
 		}
 		if (o.is(tau::bf_max) && is_written_call<node>(o)) {

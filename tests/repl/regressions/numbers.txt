@@ -254,15 +254,39 @@ sign_extension_prevents_widening_the_surrounding_sum
 
 # A negative int is not a shift distance.
 signed_negative_literal_treated_as_unsigned_shift_amount
-	open
 	right refused
 	> sat {1}:int[4] >> {-1}:int[4] = 0
 
 # The count is a written natural. It shifts out every bit of positive 1.
 written_shift_amount_restricted_to_the_width_of_the_signed_value
-	open
 	right T
 	> sat {1}:int[4] >> {16} = 0
+
+written_shift_amount_wider_than_a_negative_value
+	right T
+	> sat {-1}:int[4] >> {16} = {-1}
+
+written_shift_amount_of_nine_bits
+	right T
+	> sat {1}:int[4] >> {300} = 0
+
+negative_shift_amount_without_a_type
+	right refused
+	> sat {1}:int[4] >> {-1} = 0
+
+# An amount is a number of its own, never an int, a positive one neither.
+shift_amount_with_the_type_int
+	right refused
+	> sat {1}:int[4] >> {2}:int[4] = 0
+
+shift_amount_cast_from_a_float
+	right refused
+	> sat {5}:int[8] >> (int[8]) {-1.0}:f16 = 0
+
+# Printed with a type, the amount could not be read back.
+shift_amount_of_a_signed_value_prints_without_a_type
+	right text >>\{ 1 \} =
+	> n x:int[8] >> {1} = {3}
 
 # Float division is total. At x = 1 the quotient has a set bit, so the join does too.
 float_division_treated_as_partial_inside_fex
@@ -322,14 +346,12 @@ float_on_right_becomes_integer_bits
 
 # A written amount annotated as int is still signed. Shift counts are unsigned.
 exact_shift_accepts_signed_amount
-	open
 	right refused
 	> overflow off
 	> sat {1}:bv[2] << {2}:int[4] = {4}:bv[4]
 
 # A floating point value cannot be the distance of a shift.
 exact_shift_accepts_float_amount
-	open
 	right refused
 	> overflow off
 	> sat {1}:bv[2] << {2}:f16 = {4}:bv[4]

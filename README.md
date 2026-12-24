@@ -4101,7 +4101,10 @@ The amount of a shift is a written number or a `bv`, never an `int`:
 `x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused. The
 amount of a shift of an `int` may have another width than the value (that of a
 `bv[n]` is a `bv[n]` too, a cast changes its width), and counts as the number it
-is: by the width of `x` or more, `x << y` is 0 and `x >> y` is 0 or -1.
+is: by the width of `x` or more, `x << y` is 0 and `x >> y` is 0 or -1. A
+written amount has no type, so `x:int[4] >> {16}` shifts by 16, which is no
+number of `int[4]`; `{-1}` and `{2}:int[4]` are refused as amounts, and so is a
+floating-point value.
 
 `solve --min` and `solve --max` give the least and the greatest signed number.
 A specification over `int[n]` streams is decided and run as one over `bv[n]`

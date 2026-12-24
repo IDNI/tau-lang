@@ -228,7 +228,7 @@ ok	w	overflow off.	min(x:int[3] / { 2 }:int[3], y:int[4]) < z:int[4]
 ok	w		x:int[4] / y = 0
 ok	w		x:int[4] / { 3 }:int[4] = y
 ok	w		{ 3 }:int[4] % y:int[4] = z
-ok	w		x:int[4] >> { 1 }:int[4] = y
+ok	w		x:int[4] >> { 1 } = y
 ok	w		(int[6]) x:int[4] + z = { 5 }:int[6]
 ok	w		abs(x:int[4] - y) + z = { 2 }:int[4]
 ok	w	overflow off.	x:int[3] + y:int[3] = z:int[4]

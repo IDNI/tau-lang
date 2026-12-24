@@ -1029,6 +1029,29 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	auto is_signed = [](size_t ty) {
 		return ty && !is_untyped<node>(ty) && !pack_ends_order<node>(ty);
 	};
+	// Whether @p ref, a child of the operator @p p, is the written amount of a
+	// shift of a signed value. The tree gives it the type of that value, but it is
+	// the number its bits say (shift_counts_apart) and prints as that, without a
+	// type: with one it would read as a signed amount, which is refused.
+	auto is_bare_amount = [&](tref ref, const tau& p) {
+		const auto& a = get(ref);
+		return (p.is(bf_shl) || p.is(bf_shr)) && p.children_size() == 2
+			&& p[1].get() == ref && a.is(bf) && a.has_child()
+			&& (a[0].is(ba_constant) || a[0].is(bf_t))
+			&& is_signed(a[0].get_ba_type());
+	};
+	// The text of the constant @p c of such an amount.
+	auto amount_text = [&](const tau& c) {
+		std::string s = c.is(bf_t) ? "-1" : decimal_text(c);
+		const auto w = type_width(c.get_ba_type());
+		if (s.starts_with("-") && w && *w < 64 && s.size() < 20)
+			// (4 over int[3] has the bits of -4)
+			s = std::to_string((uint64_t{ 1 } << *w)
+				- std::stoull(s.substr(1)));
+		else if (tref src = tt(c.get()) | source | tt::ref; s.empty() && src)
+			s = get(src).get_string();
+		return "{ " + s + " }";
+	};
 	// The least width a type like @p ty needs to hold the number written
 	// @p s: a signed type takes one bit for the sign, but for -2^k, whose
 	// magnitude alone has k + 1 bits.
@@ -1343,7 +1366,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (ty && !is_untyped<node>(ty)
 					&& !is_tau_type<node>(ty)) return true;
 			}
-			for (tref c : n.children()) todo.push_back(c);
+			for (tref c : n.children())
+				if (!is_bare_amount(c, n)) todo.push_back(c);
 		}
 		return false;
 	};
@@ -1367,6 +1391,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			}
 			if (!n.has_child()) return false;
 			r = n.get_children().back();
+			if (is_bare_amount(r, n)) return false;
 		}
 		return false;
 	};
@@ -1508,8 +1533,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			if (const std::string* nm = quant_binder(n))
 				bound.push_back(*nm);
 			for (tref c : n.children())
-				if (!n.is(application) || !get(c).is(ref_args))
-					todo.push_back({ c, bound.size() });
+				if ((!n.is(application) || !get(c).is(ref_args))
+					&& !is_bare_amount(c, n))
+						todo.push_back({ c, bound.size() });
 		}
 		return false;
 	};
@@ -1886,6 +1912,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	const bool has_functions = second_order::has_application<node>(this->get());
 	std::unordered_map<tref, std::string> function_binders;
 	std::unordered_set<tref> not_printed;
+	// The constant of the written amount being entered (is_bare_amount).
+	tref bare_amount = nullptr;
 	auto on_enter = [&](tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
@@ -1938,6 +1966,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		}
 		if (off_text && nt == bf)
 			arith_frames.push_back(arith_frame_of(ref, parent));
+		if (nt == bf && parent && is_bare_amount(ref, get(parent)))
+			bare_amount = t.first();
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1946,6 +1976,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		switch (nt) {
 			case bf_f:              out('0'); break;
 			case bf_t:
+				if (ref == bare_amount) {
+					bare_amount = nullptr;
+					out(amount_text(t));
+					break;
+				}
 				// all ones of a type that reads it as a number (-1 in
 				// int[n]) prints as that number, never as a bare 1
 				if (const size_t ty = t.get_ba_type(); is_signed(ty)) {
@@ -2006,6 +2041,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				// prints as its term, without braces or type: braces
 				// around a term of type tau are a syntax error. The
 				// constant `1` or `0` written so is a literal.
+				if (ref == bare_amount) {
+					bare_amount = nullptr;
+					out(amount_text(t));
+					break;
+				}
 				tref src = tt(ref) | source | tt::ref;
 				bool expression = false;
 				if (!src && is_tau_type<node>(t.get_ba_type()))
@@ -2707,7 +2747,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					|| d.is(bf_cast) || exact || (d.is(variable)
 						&& d.has_child() && d[0].is(io_var))))
 							typed_part = true;
-				for (tref ch : d.children())
+				for (tref ch : d.children()) if (!is_bare_amount(ch, d))
 					parts.push_back({ ch, in_cast || d.is(bf_cast)
 						|| exact });
 			}
