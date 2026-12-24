@@ -106,6 +106,49 @@ TEST_SUITE("data game: the codes built again") {
 		CHECK(verdict(s, false) == data_game_verdict::realizable);
 		CHECK(verdict(s, true) == data_game_verdict::realizable);
 	}
+
+	// A quantifier over the values of a modular type inside a proposition is
+	// read on the bits of its variable, so the codes decide the game alone and
+	// give a machine. It left them, and formula regions decided it, which give
+	// none. The normalizer keeps each of these quantifiers: o1 * x takes every
+	// value where o1 is odd, only even ones where it is even.
+	TEST_CASE("a proposition with a quantifier has codes and a machine"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string odd = "(ex x:bv[6] (o1[t]:bv[6] * x = {3}:bv[6]))";
+		// y + y is o1 * x for every x
+		const std::string even = "(all x:bv[6] ex y:bv[6] "
+			"(y * {2}:bv[6] = o1[t]:bv[6] * x))";
+		auto won = [](const std::string& spec) {
+			CAPTURE(spec);
+			std::shared_ptr<data_game_strategy<node_t>> strategy;
+			const bool yes = verdict(solution_of(spec.c_str()), false,
+				&strategy) == data_game_verdict::realizable;
+			if (yes) {
+				CHECK(std::dynamic_pointer_cast<code_strategy<node_t>>(
+					strategy) != nullptr);
+				REQUIRE(strategy != nullptr);
+				CHECK(strategy->view != nullptr);
+			}
+			return yes;
+		};
+		CHECK(won("G(F" + odd + ") && G(F(o1[t]:bv[6] = {2}:bv[6]))."));
+		CHECK_FALSE(won("G(F(" + odd + " && o1[t]:bv[6] = {2}:bv[6]))."));
+		CHECK(won("G(F(" + odd + " && o1[t]:bv[6] = {5}:bv[6]))."));
+		CHECK(won("G(F" + even + ") && G(F" + odd + ")."));
+		CHECK_FALSE(won("G(F(" + even + " && " + odd + "))."));
+		// the environment can keep i1 even
+		CHECK_FALSE(won("G(F(ex x:bv[6] (i1[t]:bv[6] * x = {3}:bv[6] "
+			"&& o1[t]:bv[6] * x = {1}:bv[6])))."));
+		// two streams that nothing ties, below quantifiers of one name
+		CHECK(won("G(F" + odd + ") && G(F(ex x:bv[6] "
+			"(o2[t]:bv[6] * x = {5}:bv[6])))."));
+		// the variable is read without a stream too: 3 is no square
+		CHECK(won("G(F(ex x:bv[6] (o1[t]:bv[6] * x = {3}:bv[6] "
+			"&& x * x = {9}:bv[6])))."));
+		CHECK_FALSE(won("G(F(ex x:bv[6] (o1[t]:bv[6] * x = {3}:bv[6] "
+			"&& x * x = {3}:bv[6])))."));
+	}
 #endif // TAU_PACK_HAS_BA_BV
 
 	// Five distinct comparisons read o1 alone, one more than a class code

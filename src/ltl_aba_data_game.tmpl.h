@@ -1054,6 +1054,18 @@ struct formula_regions {
 // a constant together with another stream or another step of its stream
 // gives no class code: such a game is left to the formula regions.
 //
+// A quantifier over the values of a modular type inside an atom
+// (`ex x (o1[t] * x = {3})`) reads as any operation on bits does: the bits of its
+// variable are variables of the BDD too, side by side with those of the streams
+// of its atom, and the diagram of its scope is quantified over them
+// (code_regions::quantified). So such an atom is one more function of the codes,
+// for the verdict, a run and a machine alike, and no elimination and no solver
+// is asked. No region reads the bits of a bound variable, and two quantifiers of
+// one variable share them, in one group, as the inner one has taken them out
+// before the outer one is read. A quantifier over a type that takes no bits
+// leaves its atom one comparison whole, of which a class code can tell the values
+// apart (is_data_letter).
+//
 // Streams of an atomless Boolean algebra that some comparison reads through
 // `&`, `|`, `'` or a constant beside other values (`o1[t] = o1[t-1] | i1[t]`)
 // take no bits of their own either: with the streams that comparisons relate
@@ -1138,7 +1150,16 @@ struct code_window {
 				- slots.begin());
 		}
 	};
+	// The variable of a quantifier over a modular type inside an atom, see
+	// above: its bits stand in the layers of the group of `stream`, a stream
+	// its atom reads.
+	struct bound_value {
+		htref var;
+		size_t width = 0, stream = 0;
+		uint32_t base = 0, across = 0, layers = 0, column = 0;
+	};
 	std::vector<stream> streams;
+	std::vector<bound_value> bound;
 	std::vector<set_group> sets;
 	std::map<std::string, size_t> index;
 	// per equality-only type, the points of codes 0, 1, 2, ..., the ones
@@ -1220,7 +1241,24 @@ struct code_window {
 		const size_t layer = highest_first ? x.layers - 1 - b : b;
 		return (uint32_t)(x.base + layer * x.across + x.column + k);
 	}
-	// The stream and the step back of a code bit variable.
+	// The place in `bound` of the variable `v` of a quantifier in an atom that
+	// reads the group `g`; SIZE_MAX when it has no bits.
+	template <NodeType node>
+	size_t bound_at(size_t g, tref v) const {
+		for (size_t i = 0; i < bound.size(); ++i)
+			if (streams[bound[i].stream].group == g
+				&& tree<node>::subtree_equals(bound[i].var->get(), v))
+					return i;
+		return SIZE_MAX;
+	}
+	// The variable of bit b of the bound variable at place i.
+	uint32_t bound_var(size_t i, size_t b) const {
+		const auto& x = bound[i];
+		return (uint32_t)(x.base + (highest_first ? x.layers - 1 - b : b)
+			* x.across + x.column);
+	}
+	// The stream and the step back of a code bit variable; none of a bit of a
+	// bound variable, which no region reads.
 	std::pair<size_t, size_t> slot(uint32_t x) const {
 		return slot_of[x];
 	}
@@ -1264,6 +1302,11 @@ struct code_window {
 			auto& [layers, across] = groups[x.group];
 			layers = std::max(layers, uint64_t{ x.width });
 			across += depth + 1;
+		}
+		for (const auto& x : bound) {
+			auto& [layers, across] = groups[streams[x.stream].group];
+			layers = std::max(layers, uint64_t{ x.width });
+			++across;
 		}
 		uint64_t n = cell_count() + conditions.size();
 		for (const auto& [_, g] : groups) n += g.first * g.second;
@@ -1343,18 +1386,35 @@ struct code_window {
 					members.push_back(s);
 					layers = std::max(layers, streams[s].width);
 				}
+			std::vector<size_t> within;
+			for (size_t i = 0; i < bound.size(); ++i)
+				if (streams[bound[i].stream].group == g) {
+					within.push_back(i);
+					layers = std::max(layers, bound[i].width);
+				}
+			const size_t steps = members.size() * (depth + 1);
 			const uint32_t base = code_vars();
 			for (size_t i = 0; i < members.size(); ++i) {
 				auto& x = streams[members[i]];
 				x.base = base;
-				x.across = (uint32_t)(members.size() * (depth + 1));
+				x.across = (uint32_t)(steps + within.size());
 				x.layers = (uint32_t)layers;
 				x.column = (uint32_t)(i * (depth + 1));
 			}
-			for (size_t l = 0; l < layers; ++l)
+			for (size_t i = 0; i < within.size(); ++i) {
+				auto& x = bound[within[i]];
+				x.base = base;
+				x.across = (uint32_t)(steps + within.size());
+				x.layers = (uint32_t)layers;
+				x.column = (uint32_t)(steps + i);
+			}
+			for (size_t l = 0; l < layers; ++l) {
 				for (size_t s : members)
 					for (size_t k = 0; k <= depth; ++k)
 						slot_of.emplace_back(s, k);
+				slot_of.insert(slot_of.end(), within.size(),
+					{ SIZE_MAX, 0 });
+			}
 		}
 		// a pair is oriented by (step back, stream) of its points, a slot
 		// before a constant; the key orders the relations so that moving
@@ -1883,7 +1943,8 @@ static std::optional<tref> class_condition(tref f, tref ph, size_t tid,
 }
 
 // Gives stream `s` of `w` a class code over the comparisons of `atoms`
-// that read it; false when one also reads another stream or another step
+// that read it, a quantifier in an atom one of them whole (is_data_letter);
+// false when one also reads another stream or another step
 // back, when the solver leaves a valuation open, or, in the first window
 // (`preferred`), when more than max_class_shapes distinct comparisons read
 // it. A comparison may read uninterpreted constants: a class is then a
@@ -1902,7 +1963,7 @@ bool class_code(code_window& w, size_t s,
 		x.tid);
 	trefs shapes;
 	for (auto& [atom, _] : atoms)
-		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+		for (tref c : tau::get(atom).select_top(is_data_letter<node>)) {
 			tref slot = nullptr;
 			bool alone = true;
 			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
@@ -2085,6 +2146,16 @@ static size_t order_point(const code_window& w, tref operand) {
 	return SIZE_MAX;
 }
 
+// Whether the comparison @p c, in the scope of a quantifier, reads the variable
+// of one.
+template <NodeType node>
+static bool reads_bound_value(tref c) {
+	using tau = tree<node>;
+	return std::ranges::any_of(tau::get(c).get_free_vars(), [](tref v) {
+		return !tau::get(v).child_is(tau::io_var)
+			&& !tau::get(v).child_is(tau::uconst_name); });
+}
+
 // The code window of `atoms`, when every stream has a two-element type, is
 // read only through equalities and complements, has few elements, a
 // modular type of at most max_blasted_width bits, a dense order read
@@ -2163,6 +2234,43 @@ std::optional<code_window> make_code_window(
 					else value_types.insert(s.tid);
 				}
 			} else if (flip) orbit_types.insert(find_ba_type<node>(vars[0]));
+		}
+	// The variables of the quantifiers in the atoms. The streams of such an
+	// atom take their bits where the first window gives any, also those that
+	// the rest of it reads through equalities alone.
+	for (auto& [atom, _] : atoms)
+		for (tref q : tau::get(atom).select_top(is_child_quantifier<node>)) {
+			std::vector<size_t> read;
+			for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
+				read.push_back(w.index.at(get_var_name<node>(v)));
+			const trefs qs = tau::get(q).select_all(is_quantifier<node>);
+			auto width = [&](size_t tid) {
+				const size_t n = pack_modular_width<node>(tid);
+				return !widening && pack_type_has_arith_ops<node>(tid)
+					&& n <= max_code_width ? n : 0;
+			};
+			size_t widest = 0, least = SIZE_MAX;
+			auto take = [&](size_t n) {
+				widest = std::max(widest, n), least = std::min(least, n); };
+			for (tref x : qs) take(width(find_ba_type<node>(
+				tau::get(x).first())));
+			// a two-element stream has its one bit, whatever its type
+			for (size_t s : read) if (!w.streams[s].two)
+				take(width(w.streams[s].tid));
+			if (read.empty() || !least
+				|| (preferred && widest > max_blasted_width)) continue;
+			w.tie(read);
+			if (widest <= max_blasted_width) for (size_t s : read)
+				if (!w.streams[s].two)
+					modular_types.insert(w.streams[s].tid);
+			for (tref x : qs) {
+				tref v = tau::get(x).first();
+				if (w.template bound_at<node>(w.streams[read[0]].group, v)
+					== SIZE_MAX) w.bound.push_back({ .var = tau::geth(v),
+						.width = pack_modular_width<node>(
+							find_ba_type<node>(v)),
+						.stream = read[0] });
+			}
 		}
 	// A dense order has no element for the codes of 0 and 1 to stand
 	// for: its streams take order-type codes even when only equalities
@@ -2253,6 +2361,7 @@ std::optional<code_window> make_code_window(
 		return true;
 	};
 	for (size_t tid : value_types) {
+		if (modular_types.contains(tid)) continue;
 		auto els = finite_elements<node>(tid, 16, rep);
 		if (!els) {
 			code_window before = w;
@@ -2395,12 +2504,16 @@ std::optional<code_window> make_code_window(
 			continue;
 		}
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
-			if (is_constant_comparison<node>(c)) {
+			// one that reads the variable of a quantifier has no one
+			// truth value, and reads all that its atom does
+			const bool bound = reads_bound_value<node>(c);
+			if (!bound && is_constant_comparison<node>(c)) {
 				w.constants = true;
 				condition(c);
 				continue;
 			}
-			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
+			auto vars = tau::get(bound ? atom : c)
+				.select_top(is_child<node, tau::io_var>);
 			if (vars.empty() || !reads_constant<node>(c)) continue;
 			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
 			if (!s.modular) continue;
@@ -2766,9 +2879,12 @@ struct code_regions {
 	// the most value combinations `tabulate` substitutes for a comparison
 	size_t tabulate_max;
 	// a bound of the route gave the codes up: a comparison of more value
-	// combinations than tabulate_max, or a product or a quotient past its
-	// share of the table
+	// combinations than tabulate_max, or a product, a quotient or a quantifier
+	// past its share of the table
 	bool bounded_out = false;
+	// while a quantifier in an atom is read (quantified), the group whose
+	// layers hold the bits of its variable
+	std::optional<size_t> bound_group;
 
 	// 0 for either cap is no bound; for the nodes, as many as an id names.
 	// With `on_route`, formula regions follow, a comparison of more than
@@ -3172,7 +3288,9 @@ struct code_regions {
 			auto it = w.index.find(get_var_name<node>(v));
 			if (it == w.index.end()) return std::nullopt;
 			const auto& x = w.streams[it->second];
-			if (x.modular != n) return std::nullopt;
+			// a value of one bit is its code
+			if ((x.two ? pack_modular_width<node>(x.tid) : x.modular) != n)
+				return std::nullopt;
 			const size_t k = (size_t)get_io_var_shift<node>(v);
 			bits out(n);
 			for (size_t i = 0; i < n; ++i)
@@ -3181,6 +3299,18 @@ struct code_regions {
 		}
 		const auto& op = tau::get(b.first());
 		const auto nt = op.value.nt;
+		// the variable of a quantifier around the comparison
+		if (op.is(tau::variable) && bound_group) {
+			const size_t i = w.template bound_at<node>(*bound_group,
+				b.first());
+			if (i != SIZE_MAX) {
+				if (w.bound[i].width != n) return std::nullopt;
+				bits out(n);
+				for (size_t j = 0; j < n; ++j)
+					out[j] = bdd.var(w.bound_var(i, j));
+				return out;
+			}
+		}
 		// an uninterpreted constant: the variables of its bits' conditions
 		if (op.is(tau::variable) && op.child_is(tau::uconst_name)) {
 			for (const auto& [c, cs] : w.constant_bits) {
@@ -3296,18 +3426,23 @@ struct code_regions {
 	std::optional<region> blast_comparison(tref cmp) {
 		const auto& t = tau::get(cmp);
 		auto vars = t.select_top(is_child<node, tau::io_var>);
-		if (vars.empty()) return std::nullopt;
-		const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
+		if (vars.empty() && !bound_group) return std::nullopt;
 		const auto& op = t[0];
+		size_t tid = 0, n = 0;
+		if (!vars.empty()) {
+			const auto& s = w.streams[w.index.at(
+				get_var_name<node>(vars[0]))];
+			tid = s.tid, n = s.modular;
+		}
 		// The sides have a type of their own where a cast stands over the
 		// streams.
-		size_t tid = s.tid, n = s.modular;
 		for (tref side : op.children())
 			if (const size_t own = tau::get(side).get_ba_type(); own)
 				if (const size_t m = pack_modular_width<node>(own); m) {
 					tid = own, n = m;
 					break;
 				}
+		if (!n) return std::nullopt;
 		std::vector<bits> xs;
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			auto x = blast(op.child(i), tid, n);
@@ -3374,7 +3509,57 @@ struct code_regions {
 		}
 	}
 
-	// A label: a Boolean combination of comparisons.
+	// The atom, or the part of one, `f` whose head is a quantifier over the
+	// values of a modular type: its scope read with the bits of the variable as
+	// variables of the BDD, and quantified over them; nullopt when the variable
+	// has no bits, or the scope is no combination of comparisons the circuits
+	// read. What the scope reads of such a variable is remembered while the
+	// outermost quantifier of an atom is read and no longer: the same text in an
+	// atom over another group reads other bits.
+	//
+	// Where formula regions follow, one that grows past a bound is left to them:
+	// a product of two bound values, say, which a solver may see through at once.
+	std::optional<region> quantified(tref f) {
+		if (w.bound.empty()) return std::nullopt;
+		if (!bound_group) {
+			tref v = tau::get(f).find_top(is_child<node, tau::io_var>);
+			if (!v) return std::nullopt;
+			struct atom_scope {
+				code_regions& c;
+				subtree_unordered_map<node, region> read;
+				size_t limit;
+				~atom_scope() {
+					c.bound_group.reset();
+					c.parts_read = std::move(read);
+					c.bdd.limit = limit;
+				}
+			} scope{ *this, std::exchange(parts_read, {}), bdd.limit };
+			bound_group = w.streams[w.index.at(get_var_name<node>(v))].group;
+			if (route) bdd.limit = std::min(bdd.limit, bdd.size()
+				+ (formulas_next ? size_t{1} << 18 : bdd.max_nodes / 4));
+			const bool was_full = bdd.full;
+			auto r = quantified(f);
+			if (bdd.full && !was_full && bdd.limit < bdd.max_nodes
+				&& bdd.size() >= bdd.limit)
+			{
+				bdd.full = false;
+				bounded_out = true;
+				return std::nullopt;
+			}
+			return r;
+		}
+		const auto& q = tau::get(f)[0];
+		const size_t i = w.template bound_at<node>(*bound_group, q.first());
+		if (i == SIZE_MAX) return std::nullopt;
+		auto scope = eval(q.second());
+		if (!scope || bdd.full) return std::nullopt;
+		std::vector<bool> chosen(w.vars(), false);
+		for (size_t b = 0; b < w.bound[i].width; ++b)
+			chosen[w.bound_var(i, b)] = true;
+		return bdd.quantify(*scope, chosen, q.is(tau::wff_ex));
+	}
+
+	// A label: a Boolean combination of comparisons and of quantifiers.
 	std::optional<region> eval(tref f) {
 		const auto& t = tau::get(f);
 		if (t.equals_T()) return data_bdd::T;
@@ -3393,6 +3578,7 @@ struct code_regions {
 		const auto nt = t[0].value.nt;
 		const auto& op = t[0];
 		auto sub = [&](size_t i) { return eval(op.child(i)); };
+		if (nt == tau::wff_parenthesis) return sub(0);
 		if (nt == tau::wff_neg) {
 			auto x = sub(0);
 			if (!x) return std::nullopt;
@@ -3437,7 +3623,21 @@ struct code_regions {
 				bdd.conj(bdd.neg(*x), bdd.neg(*y)));
 			return nt == tau::wff_equiv ? same : bdd.neg(same);
 		}
+		if (nt == tau::wff_conditional) {
+			auto c = sub(0), x = sub(1), y = sub(2);
+			if (!c || !x || !y) return std::nullopt;
+			return bdd.ite(*c, *x, *y);
+		}
 		++data_game_comparisons_read;
+		// what a bound gives up here the values below may still tabulate
+		const bool bounded = bounded_out;
+		if (nt == tau::wff_ex || nt == tau::wff_all) {
+			if (auto r = quantified(f)) return r;
+			if (bdd.full) return std::nullopt;
+		}
+		// the circuits alone read the variable of a quantifier
+		if (bound_group && reads_bound_value<node>(f))
+			return blast_comparison(f);
 		auto vars = t.select_top(is_child<node, tau::io_var>);
 		// a comparison of constants alone is the variable of its condition
 		if (vars.empty() && reads_constant<node>(f)) {
@@ -3456,8 +3656,10 @@ struct code_regions {
 				get_var_name<node>(v))].set; g != SIZE_MAX)
 					return compare_sets(f, w.sets[g]);
 		if (all([](const auto& s) { return s.finite(); })) {
-			const bool bounded = bounded_out;
-			if (all([](const auto& s) { return s.modular > 0; }))
+			// the bits of a modular type, a value of one bit among them
+			auto has_bits = [](const auto& s) { return s.modular > 0
+				|| (s.two && pack_modular_width<node>(s.tid) == 1); };
+			if (all(has_bits) && !all([](const auto& s) { return s.two; }))
 				if (auto r = blast_comparison(f)) return r;
 			if (bdd.full) return std::nullopt;
 			auto r = tabulate(f);

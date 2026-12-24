@@ -2527,9 +2527,10 @@ inline void export_machines(report& rep, std::vector<std::string>&& machines) {
 		ltl_pending_strategy_exports.push_back(std::move(m));
 }
 
-// What a report says of a realizable part whose strategy has no machine.
+// What a report says of a realizable part without a machine. The strategy may need
+// more than finitely many values, or have a machine that the game does not build.
 inline constexpr std::string_view strategy_without_machine =
-	"the strategy is not exported: it has no finite machine";
+	"the strategy is not exported: no finite machine was found for it";
 
 // The label @p n of an edge, its atoms by the names @p name_of gives them.
 template <NodeType node>
@@ -2880,8 +2881,8 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 			text << "\nThe environment wins\n";
 		else if (strategy && strategy->view)
 			fr::print_machine<node>(*strategy->view, text);
-		else text << "\nThe system wins, by a strategy that is no finite "
-			"machine\n";
+		else text << "\nThe system wins, by a strategy that no finite "
+			"machine was found for\n";
 	}
 	if (traced) out << text.str();
 	LOG_TRACE << "fixpoint_route_trace/result: " << LOG_VAL(traced);

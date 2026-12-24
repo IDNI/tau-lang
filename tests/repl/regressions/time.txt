@@ -706,3 +706,25 @@ quantifier_over_a_fixed_step_over_finite_traces_without_a_value
 	flags --ltl-semantics finite
 	right F
 	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[0]:bv[4] * x = {1}))) && (F (o1[t]:bv[4] = {2}))
+
+# An odd o1 meets the first goal, and 2 the second one: two states.
+machine_of_a_goal_with_a_quantifier
+	right T
+	right text HOA: v1
+	right text States: 2
+	right no not exported
+	> set ltl-export-strategy hoa
+	> realizable (G F (ex x:bv[6] (o1[t]:bv[6] * x = {3}))) && (G F (o1[t]:bv[6] = {2}))
+
+# With 32 bits its values are told apart by the comparisons alone.
+machine_of_a_goal_with_a_quantifier_over_wide_numbers
+	right T
+	right text States: 2
+	right no not exported
+	> set ltl-export-strategy hoa
+	> realizable (G F (ex x:bv[32] (o1[t]:bv[32] * x = {3}))) && (G F (o1[t]:bv[32] = {2}))
+
+# The constant can be 3, not 2.
+goal_with_a_quantifier_over_a_constant
+	right F
+	> realizable (G F (ex x:bv[4] (o1[t]:bv[4] * x = <:c>:bv[4] && x * <:c>:bv[4] = {9}))) && (G (o1[t]:bv[4] = {2}))

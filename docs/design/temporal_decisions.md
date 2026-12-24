@@ -113,6 +113,17 @@ is ever needed. It also adds what would multiply. With the bits of all streams
 in common layers, "each of `n` streams changes" has to remember in every layer which of them
 did already: 3834 nodes for six 8-bit streams, against 144 group by group.
 
+A letter can hold a quantifier over the values of a bitvector that no elimination takes
+away, as in "o has a product with some x that is 3". The bits of x are variables of the
+diagram like those of `o`, in the same layers, and the quantifier takes them out as a step
+back takes out the values of a step. So the letter is one more function of the codes, and
+the game has a verdict, a run and a finite machine as any other. Letters used to have codes only where the
+values of their streams could be listed (4 bits). From 5 bits on such a game went to
+formulas that keep their quantifiers, which give no machine. Where formulas can follow, the
+diagram of such a letter gets room for 260 thousand nodes: some letters multiply several
+bound values, and a solver can see through those at once. Two letters that share the name
+of a bound variable have bits of their own, each beside the streams of its own group.
+
 A dense order has no codes for its values. A position says how each two of the last
 values and constants of a group compare, and only those comparisons are variables of the
 diagram. The number of ways to order `n` points grows like a factorial (13, 75, 541, 4683

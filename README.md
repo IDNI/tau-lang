@@ -1579,9 +1579,10 @@ explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1).
 
 At step 0 a read of the step before it can have any value. Over finite traces
 the system also picks the end of the trace, with a hidden output `o__ltl_alive`
-that is 1 at each step of the trace and 0 after it. A strategy has no
-such automaton when it needs more than finitely many values or states; the line
-printed in its place says so, and the verdict stands.
+that is 1 at each step of the trace and 0 after it. A strategy that needs more than
+finitely many values or states has no such automaton, and one over wide numbers can
+have one that Tau does not build. A line printed in its place says that none was
+found, and the verdict stands.
 
 The parts of a formula that share no output are decided as games of their own
 (over infinite traces). A run plays them so when `ltl-compositional` is on, when
@@ -1683,8 +1684,9 @@ uninterpreted constants from that strategy, adds 1 to the count
    scope, is one proposition whole, its quantifier kept inside, when its
    streams and variables are all bitvectors (`bv[1]` among them): in
    `F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` the proposition is
-   the whole quantifier. Such a proposition is never split, and the data
-   game decides it on formulas that keep their quantifiers (step 6).
+   the whole quantifier. Such a proposition is never split. The data game
+   (step 6) reads it on the bits of its values, those of `x` among them, and,
+   where that takes too much room, on formulas that keep their quantifiers.
 2. Each data atom is replaced by a propositional variable `d_i`; the result is a
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
@@ -1737,7 +1739,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    `bv[16]`, `int[n]` as `bv[n]` and a floating-point type of `n` bits as
    well, each value its bits, and the comparisons, bitwise operators, `+`,
    `-`, shifts, `min`, `max` and, while they stay small, `*`, `/`, `%` and
-   every floating-point operation circuits over them), or has a dense
+   every floating-point operation circuits over them, and a quantifier inside a
+   proposition ranges over the bits of its variable), or has a dense
    order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
@@ -1747,7 +1750,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    codes even when only equalities read it, since the order has no
    element for the codes of `0` and `1` to stand for), or, whatever its
    type, is read alone at one step back against constants by at most four
-   distinct comparisons (`o2[t]:sbf = {X}:sbf`: a code stands for one
+   distinct comparisons, a quantifier around some counting as one
+   (`o2[t]:sbf = {X}:sbf`: a code stands for one
    satisfiable valuation of those comparisons, its *class*, and an output
    takes any value of its class; a comparison may read uninterpreted
    constants, also inside a `{ }` block, as in
