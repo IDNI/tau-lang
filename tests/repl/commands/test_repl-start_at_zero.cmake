@@ -866,6 +866,28 @@ add_repl_test(start_at_zero-always_statements_beside_an_until
 	"realizable (i1[t]:bv[1] = 1 until i2[t]:bv[1] = 1) || ((always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0))"
 	"%1: T" REQUIRES bv)
 
+# ── a rule under a quantifier that reads ahead ─────────────────────────────
+
+# The normalizer takes the always statement out of the quantifier, so it is
+# one of the always statements and they are delayed together: `always o3[t] =
+# 0` keeps its first steps.
+foreach(_cmd realizable sat)
+	add_repl_test(start_at_zero-${_cmd}_ahead_under_ex_keeps_step_0
+		"${_cmd} (ex x always o1[t+1]:bv[1] = x) && (always o3[t]:bv[1] = 0) && o3[0]:bv[1] = 1"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror" REQUIRES bv)
+endforeach()
+add_repl_test(start_at_zero-two_ahead_under_ex_keeps_step_1
+	"realizable (ex x always o1[t+2]:bv[1] = x) && (always o3[t]:bv[1] = 0) && o3[1]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror" REQUIRES bv)
+# the statement under the quantifier says nothing about o1[0]
+add_repl_test(start_at_zero-ahead_under_ex_leaves_step_0_free
+	"realizable (ex x always o1[t+1]:bv[1] = x) && (always o3[t]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES bv)
+# `all x always (x = 1 || b)` is `always b`
+add_repl_test(start_at_zero-all_beside_a_rule_that_reads_ahead
+	"realizable (all x always (x:bv[1] = 1 || o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = o1[t]:bv[1])"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror" REQUIRES bv)
+
 # ── a TLSF import has no free time ──────────────────────────────────────────
 
 # TLSF has no time variable: a guarantee outside every temporal operator is

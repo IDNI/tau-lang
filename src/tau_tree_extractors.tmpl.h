@@ -6131,8 +6131,15 @@ result<tref> shift_forward_references_of_wff(tref fm,
 				todo.emplace_back(op.child(1), read);
 				todo.emplace_back(op.child(2), read);
 				break;
-			// a temporal operator, a quantifier or a comparison: what is
-			// below it does not join the always part of the clause
+			// The normalizer takes an always statement out of a quantifier
+			// that does not bind in it, and one under `all` with it: `all x
+			// always (x = 1 || o2[t] = 1)` is `always o2[t] = 1`.
+			case tau::wff_all:
+			case tau::wff_ex:
+				todo.emplace_back(op.second(), read);
+				break;
+			// a temporal operator or a comparison: what is below it does
+			// not join the always part of the clause
 			default: break;
 			}
 		}
