@@ -967,18 +967,6 @@ inline bv_sat_status bv_status_of(const cvc5::Result& r) {
 		: r.isUnknown() ? bv_sat_status::unknown : bv_sat_status::unsat;
 }
 
-/// The verdict of @p solver's single checkSat; nullopt when it was cut off
-/// after @p slice.
-inline std::optional<bv_sat_status> bv_check_sat_slice(cvc5::Solver& solver,
-	std::chrono::milliseconds slice)
-{
-	solver.setOption("tlimit-per", std::to_string(slice.count()));
-	const auto r = solver.checkSat();
-	if (r.isUnknown() && r.getUnknownExplanation()
-		== cvc5::UnknownExplanation::TIMEOUT) return std::nullopt;
-	return bv_status_of(r);
-}
-
 /// The fixed part of the tolerance between the two clocks of a bounded check.
 inline constexpr std::chrono::milliseconds bv_clock_tolerance_floor{ 10 };
 /// The tolerance grows by the turn of the check divided by this.
@@ -1008,13 +996,36 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
 		|| gap > bv_clock_tolerance(turn);
 }
 
+/// The verdict of @p solver's single checkSat in a turn of @p turn; nullopt when it
+/// was cut off, also where cvc5 says something: a search it stops in the middle can
+/// end in a plain `sat` of a question that has no model. So the check runs under a
+/// `tlimit-per` of the turn plus twice `bv_clock_tolerance`, and is judged by
+/// `bv_check_cut_off`. Every check of cvc5 with a bound is made here.
+inline std::optional<bv_sat_status> bv_check_sat_within(cvc5::Solver& solver,
+	std::chrono::milliseconds turn)
+{
+	using namespace std::chrono;
+	if (turn <= milliseconds::zero()) return std::nullopt;
+	const auto limit = ceil<milliseconds>(turn + 2 * bv_clock_tolerance(turn));
+	solver.setOption("tlimit-per", std::to_string(limit.count()));
+	const auto steady_start = steady_clock::now();
+	const auto system_start = system_clock::now();
+	const auto r = solver.checkSat();
+	const auto system_end = system_clock::now();
+	const auto steady_end = steady_clock::now();
+	if (bv_check_cut_off(steady_end - steady_start, system_end - system_start,
+			turn)
+		|| (r.isUnknown() && r.getUnknownExplanation()
+			== cvc5::UnknownExplanation::TIMEOUT)) return std::nullopt;
+	return bv_status_of(r);
+}
+
 /**
  * @brief The verdict of @p solver's single checkSat, cut off at @p deadline.
  *
- * A check with a deadline runs under cvc5's `tlimit-per` of its turn plus
- * twice `bv_clock_tolerance`, and is judged by `bv_check_cut_off`. A check cut
- * off gives unknown, sets @p ran_out and notes the budget for the boundary of
- * the unit of work (`note_time_budget_exhausted`).
+ * A check with a deadline is made by `bv_check_sat_within`. One cut off gives
+ * unknown, sets @p ran_out and notes the budget for the boundary of the unit of
+ * work (`note_time_budget_exhausted`).
  * @param solver Solver holding the asserted question.
  * @param deadline When the check is cut off; `time_point::max()` leaves it
  * unbounded. The deadline of a limit of the command (global_limits.h)
@@ -1044,7 +1055,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 		&& at - steady_clock::now() > bv_cancel_slice)
 	{
 		// one the solver decides at once pays no child
-		if (auto v = bv_check_sat_slice(solver, bv_cancel_slice))
+		if (auto v = bv_check_sat_within(solver, bv_cancel_slice))
 			return *v;
 		check_limits();
 		LOG_DEBUG << "Bitvector check not decided in its first slice: "
@@ -1068,26 +1079,8 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	}
 	if (at == steady_clock::time_point::max())
 		return verdict(solver.checkSat());
-	const auto turn = duration_cast<milliseconds>(
-		at - steady_clock::now());
-	bool cut = turn <= milliseconds::zero();
-	bv_sat_status status = bv_sat_status::unknown;
-	if (!cut) {
-		const auto limit = ceil<milliseconds>(
-			turn + 2 * bv_clock_tolerance(turn));
-		solver.setOption("tlimit-per", std::to_string(limit.count()));
-		const auto steady_start = steady_clock::now();
-		const auto system_start = system_clock::now();
-		const auto r = solver.checkSat();
-		const auto system_end = system_clock::now();
-		const auto steady_end = steady_clock::now();
-		cut = bv_check_cut_off(steady_end - steady_start,
-			system_end - system_start, turn)
-			|| (r.isUnknown() && r.getUnknownExplanation()
-				== cvc5::UnknownExplanation::TIMEOUT);
-		status = verdict(r);
-	}
-	if (!cut) return status;
+	if (auto v = bv_check_sat_within(solver, duration_cast<milliseconds>(
+		at - steady_clock::now()))) return *v;
 	// past the deadline of the command, its limit ends it
 	check_limits();
 	LOG_DEBUG << "Bitvector check cut off at its turn: unknown";
@@ -1123,7 +1116,7 @@ inline bv_sat_status bv_check_sat_in_slices(
 		for (milliseconds slice = bv_cancel_slice;
 			at - steady_clock::now() > slice; slice *= 2)
 		{
-			if (auto v = bv_check_sat_slice(*solver, slice)) return *v;
+			if (auto v = bv_check_sat_within(*solver, slice)) return *v;
 			check_limits();
 			solver = again();
 		}
