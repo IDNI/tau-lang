@@ -271,6 +271,18 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 				"member, as in `x:K = x && x.a = 0`",
 				{{label::value, adt_flatten_head_str<node>(head)}});
 		}
+		// `x.a:K` with a tuple type K of an earlier line: no type of the
+		// inference has that name, which would then ask to declare it
+		if (const size_t of_member = typed_node && !path_sids.empty()
+			? (tt(typed_node) | tau::type | tt::data) : 0;
+			of_member && reg.defines(of_member)
+			&& !reg.is_alias(of_member))
+				return rep.with_error(code::type_error,
+					"the type after a member is that of the member, not "
+					"of its tuple: write the type of its value, or none",
+					{{label::value,
+						adt_flatten_describe_var<node>(var_node)},
+					 {label::type_name, dict(of_member)}});
 		r.kind = adt_resolution<node>::k_not_adt;
 		return rep.with_value(std::move(r));
 	}
