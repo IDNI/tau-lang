@@ -757,3 +757,25 @@ value_typed_for_the_first_step_that_asks
 	> 5
 	> 6
 	> 7
+
+# The start of o1 is an input of its own step, and later values are means of three: one
+# output had two texts, whose equality was asked of the solver.
+moving_average_beside_a_second_output
+	right o1 10 10 11 12 13
+	right o2 0 0 1 0 1
+	input i1 0 1 0 1 0
+	input i2 10 11 12 13 14
+	> i1:bv[1] := in file("i1")
+	> i2:bv[16] := in file("i2")
+	> run 5 steps (always (o2[t+2]:bv[1] = i1[t+1]:bv[1] && o1[t+2]:bv[16] = (i2[t+2]:bv[16] + i2[t+1] + i2[t]) / {3})) && o2[0] = 0 && o2[1] = 0 && o1[0] = i2[0] && o1[1] = (i2[1] + i2[0]) / {2}
+
+# The same with the names of input and output in the other order.
+moving_average_whose_output_comes_first
+	right a1 10 10 11 12 13
+	input z2 10 11 12 13 14
+	input i1 0 1 0 1 0
+	> z2:bv[16] := in file("z2")
+	> i1:bv[1] := in file("i1")
+	> a1:bv[16] := out console
+	> b1:bv[1] := out console
+	> run 5 steps (always (b1[t+2] = i1[t+1] && a1[t+2] = (z2[t+2] + z2[t+1] + z2[t]) / {3})) && b1[0] = 0 && b1[1] = 0 && a1[0] = z2[0] && a1[1] = (z2[1] + z2[0]) / {2}

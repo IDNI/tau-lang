@@ -168,7 +168,9 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y);
  * `f = TERM_OF(atom)` a free `y` is pinned iff `usable ∧ f₀ ∪ f₁ = 1` on the
  * cofactors `f₀ = f[y←0]` and `f₁ = f[y←1]`, where `usable` is
  * `y ∉ FV(f₀) ∪ FV(f₁)`. A WEAK pin counts as none (the file header says
- * why); among several strict pins the first free variable scanned wins.
+ * why); among several strict pins the first free variable scanned wins. Where
+ * all reads stand at fixed steps a plain variable is scanned first, then an
+ * output, then an input, so that of two reads set equal the input stays.
  *
  * @p rg is the regime (fwd.h). In the plain one (phases 1 to 3) nothing
  * is BDD-backed, the `X` guard is vacuous, the OBVIOUS pin — `y` or `y′`
@@ -183,8 +185,8 @@ std::optional<pin<node>> find_strict_pin(tref atom, const block& X,
 
 /**
  * @brief The WEAK pin of an `X`-free atom with the smallest witness (`‖·‖`,
- * the first scanned on a tie), or `nullopt`: the match `find_strict_pin`
- * makes, asked of weak pins.
+ * the first in the order of `find_strict_pin` on a tie), or `nullopt`: the
+ * match `find_strict_pin` makes, asked of weak pins.
  */
 template <NodeType node>
 std::optional<pin<node>> find_weak_pin(tref atom, const block& X,

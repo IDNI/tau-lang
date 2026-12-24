@@ -207,6 +207,40 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y) {
 	return e;
 }
 
+namespace detail {
+
+/// The free variables of @p f in the order in which a pin is looked for. Where
+/// every read of @p f stands at a fixed step, as in `o1[0] = i2[0]`: plain
+/// variables, then output streams, then input streams, then uninterpreted
+/// constants. It is the order of the representatives of
+/// `simplify_using_equality_term_comp`, read from its end: of two reads that
+/// an atom sets equal the input stays and stands for both, whatever their
+/// names are. Inside a class, and for an @p f with a read relative to `t`, the
+/// order of `get_free_vars` stays: a rule for every step keeps the streams it
+/// names, by which an update finds the rules it touches.
+template <NodeType node>
+trefs pin_candidates(tref f) {
+	using tau = tree<node>;
+	auto rank = [](tref y) {
+		const tau& v = tau::get(y);
+		if (v.has_child() && v[0].is(tau::uconst_name)) return 0;
+		return v.is_input_variable() ? 1
+			: v.is_output_variable() ? 2 : 3;
+	};
+	// By value: the callers build nodes, and a reference into
+	// `get_free_vars`' table does not survive a collection (dag.h).
+	trefs vars = get_free_vars<node>(f);
+	const bool fixed = std::ranges::all_of(vars, [](tref y) {
+		const tau& v = tau::get(y);
+		return !(v.is_input_variable() || v.is_output_variable())
+			|| is_io_initial<node>(y);
+	});
+	if (fixed) std::ranges::stable_sort(vars, std::ranges::greater{}, rank);
+	return vars;
+}
+
+} // namespace detail
+
 template <NodeType node>
 std::optional<pin<node>> find_strict_pin(tref atom, const block& X,
 	regime rg)
@@ -214,9 +248,7 @@ std::optional<pin<node>> find_strict_pin(tref atom, const block& X,
 	using tau = tree<node>;
 	const tref f = detail::pin_term<node>(atom, X, rg);
 	if (f == nullptr) return {};
-	// By value: the loop builds nodes, and a reference into
-	// `get_free_vars`' table does not survive a collection (dag.h).
-	const trefs vars = get_free_vars<node>(f);
+	const trefs vars = detail::pin_candidates<node>(f);
 	// The plain match: the obvious pin first, then the cofactors. A strict
 	// pin makes the cofactors complements, a Boolean identity that holds
 	// under every assignment of the leaves: one assignment breaking it rules
@@ -242,7 +274,7 @@ template <NodeType node>
 std::optional<pin<node>> find_weak_pin(tref atom, const block& X, regime rg) {
 	const tref f = detail::pin_term<node>(atom, X, rg);
 	if (f == nullptr) return {};
-	const trefs vars = get_free_vars<node>(f);
+	const trefs vars = detail::pin_candidates<node>(f);
 	std::optional<pin<node>> best;
 	size_t best_size = 0;
 	// An obvious pin is strict, so the cofactors alone can give a weak one.
