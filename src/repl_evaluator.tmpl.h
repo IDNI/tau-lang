@@ -4118,6 +4118,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	const io_context<node> io_before = *defs.get_io_context();
 	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
 	adt_formals_before_ = io_before.adt_formals;
+	// the types and the time of the whole line are checked here
+	const typed_text_scope about_line(filt, &is_declared_stream<node>);
 	limit_kind stopped;
 	tref bound = r.merge_take(within_reading_deadline(reading_deadline_,
 		stopped, [&] { return tau::get(tau_parser::tree::get(t), opts); }))
