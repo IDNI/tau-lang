@@ -228,9 +228,6 @@ record_uconst_types Bool
 record_uconst_types bv_Bool
 record_uconst_types bv_sbf
 record_uconst_types sbf_Bool
-refuse_undecided_calls bv_Bool
-refuse_undecided_calls bv_sbf
-refuse_undecided_calls sbf_Bool
 resimplify_rewritten Bool
 resolve_plain_chains Bool
 same_definition_head Bool

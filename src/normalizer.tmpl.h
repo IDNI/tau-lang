@@ -3895,15 +3895,19 @@ struct index_relation {
 
 	// The calls that the call @p s makes by the rule that surely takes it: none
 	// where a head that repeats a parameter comes first, since the arguments
-	// select the rule there.
-	std::vector<state_t> calls_of(const state_t& s) const {
+	// select the rule there. With @p any those it makes by each rule that may take
+	// it, and a call has no numbers there where one of its indexes is none.
+	std::vector<state_t> calls_of(const state_t& s, bool any = false) const {
 		std::vector<state_t> out;
 		auto it = of.find(s.first);
 		if (it == of.end()) return out;
+		const bool open = any && s.second.size() != s.first.offset_arity;
 		for (size_t i : it->second) {
-			const auto v = variables(rules[i], s.second);
+			const auto v = open ? variables_t{}
+				: variables(rules[i], s.second);
 			if (!v) continue;
-			if (rules[i].any_arguments) for (const call& c : rules[i].calls) {
+			const bool sure = rules[i].any_arguments;
+			if (any || sure) for (const call& c : rules[i].calls) {
 				numbers_t at;
 				for (const call_index& k : c.at) {
 					if (k.kind == call_index::number)
@@ -3915,8 +3919,9 @@ struct index_relation {
 				}
 				if (at.size() == c.at.size())
 					out.emplace_back(c.sig, std::move(at));
+				else if (any) out.emplace_back(c.sig, numbers_t{});
 			}
-			break;
+			if (!any || (sure && !open)) break;
 		}
 		return out;
 	}
@@ -3956,7 +3961,6 @@ struct index_relation {
 // not every later command of the session (`n x = 0` was refused with it).
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
-	using tau = tree<node>;
 	result<bool> r;
 	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
@@ -3970,16 +3974,7 @@ result<bool> is_valid(const rr<node>& all_rules) {
 			{{label::value,
 				truncate_for_message(TAU_TO_STR(ref))}});
 	}
-	for (tref main_offsets : tau::get(nso_rr.main)
-		.select_all(is<node,tau::offsets>)) if (tau::get(main_offsets)
-			.find_top(is<node, tau::capture>))
-	{
-		return r.with_error(code::type_error,
-			"an index in a formula is a number, as in f[3](x): a letter "
-			"counts only in a definition, which binds it in its head",
-			{{label::value,
-				truncate_for_message(TAU_TO_STR(main_offsets))}});
-	}
+	TAU_TRY_VOID(refuse_letter_index<node>(nso_rr.main->get()));
 	for (const auto& rule : nso_rr.rec_relations)
 		if (tref h = get_ref<node>(rule.first->get()); h
 			&& std::ranges::any_of(indexes_of_ref<node>(h),
@@ -3997,34 +3992,31 @@ result<bool> is_valid(const rr<node>& all_rules) {
 	return r.with_value(true);
 }
 
-// Whether the rules @p rules, with captures, make the call @p ref again at the
-// same numbers, themselves or through others, whatever its arguments:
-// `f[n](x) := f[n](x - {1})`, or `g[n](x) := p(x)` with `p(x) := g[0](x')` at
-// `g[0]`. Written out with nothing folded such a call has no end. False for a
-// call at an index that is no number.
+// Whether a call in the main formula of @p defs can come back to itself by the
+// rules, as far as names and indexes tell: `p(x) := x = 0 || p(x - {1})` does,
+// `f[n](x) := f[n-1](x)` at `f[3]` does not. A definition that calls such a one is
+// read before any argument tells whether it ends.
 template <NodeType node>
-bool comes_back_at_its_numbers(const rewriter::rules& rules, tref ref) {
+bool calls_can_come_back(const rr<node>& defs) {
+	using tau = tree<node>;
 	using relation_t = index_relation<node>;
 	using state = typename relation_t::state_t;
-	typename relation_t::numbers_t at;
-	for (const call_index& i : indexes_of_ref<node>(ref)) {
-		if (i.kind != call_index::number) return false;
-		at.push_back(i.value);
-	}
-	const relation_t relation(rules);
-	const state start{ get_rr_sig<node>(ref), std::move(at) };
-	std::set<state> seen;
-	std::vector<state> todo{ start };
-	while (!todo.empty()) {
-		check_limits();
-		const state s = std::move(todo.back());
-		todo.pop_back();
-		for (state& c : relation.calls_of(s)) {
-			if (c == start) return true;
-			if (seen.insert(c).second) todo.push_back(std::move(c));
-		}
-	}
-	return false;
+	const rr<node> captured = transform_ref_args_to_captures<node>(defs);
+	const relation_t relation(captured.rec_relations);
+	std::map<state, bool> done;
+	return std::ranges::any_of(
+		tau::get(captured.main->get()).select_all(is<node, tau::ref>),
+		[&](tref ref) {
+			state start{ get_rr_sig<node>(ref), {} };
+			const auto at = indexes_of_ref<node>(ref);
+			if (std::ranges::all_of(at, [](const call_index& i) {
+				return i.kind == call_index::number; }))
+					for (const call_index& i : at)
+						start.second.push_back(i.value);
+			return relation_t::circle_from(start, done,
+				[&relation](const state& s) {
+					return relation.calls_of(s, true); });
+		});
 }
 
 // Whether the head of @p rule has a variable for an index.

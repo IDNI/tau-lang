@@ -1,6 +1,7 @@
 # Definitions and recurrences
 
-Code: `src/nso_rr.*` (which rule takes a call, and the rounds of an expansion),
+Code: `src/nso_rr.*` (which rule takes a call, the text of a formula with calls, and the
+rounds of an expansion),
 `src/normalizer.tmpl.h` (which recurrences are allowed, fixed points and loops). What the
 user writes is in the README,
 [Functions and predicates](../../README.md#functions-and-predicates).
@@ -19,6 +20,7 @@ and each has one place in the code that answers it:
 | question | place |
 |---|---|
 | which rule takes this call? | `expansion_rules::rule_of` |
+| what is the text of a formula with calls? | `call_writer` |
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
 | what does a repeated state of a recurrence mean? | the end of `calculate_fixed_point` |
 
@@ -65,17 +67,58 @@ The function is the only place that knows what equal means.
 algebra, and a recurrence would unfold both cases at every step. The message says how to
 write the case split in the body.
 
+## The text of a formula with calls
+
+```
+p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})).
+
+p({1})      {1} = {0} || (o1[t-1]:sbf = 0 && ({0} = {0} || (o1[t-1]:sbf = 0 && T)))
+```
+
+A call means the definition that its name had where the call was written, and it is short for
+the body. So a formula with calls means the text a user would type who writes each body in
+place of its call. `calls_written_out` gives this text. The checks of time and the start at
+step 0 read it, and say of a formula with calls what they say of the text.
+
+**Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
+reads a step before step 0. The same read behind a call has to be refused as well, and a fold
+on the way would take it away. Only an index and an argument without a variable get their
+value: `{1} - {1}` is `{0}`.
+
+**What falls away needs no body.** In the text above the call after `{0} = {0}` has no say, and
+nobody could write it out: its recursion has no end. So a copy of the formula is folded beside
+the text. The calls that are gone from the copy get `T`, or `0` where a value stands. A read
+inside such a call does not matter: by hand nobody could write that text, since it has no end,
+so there is nothing to compare with.
+
+**No text.** A call that keeps its say and comes back to itself is refused. So is one that
+comes back with nothing but another bound variable, as `p(x) := ex y p(y)`: such a call can
+have a value, as `p({1})` of `p(x) := x = {0} || ex y (y < x && p(y))` has, but no text. A call that asks for
+a fixed point stays as it is, and so does one without a rule. A recursion that goes on to new
+arguments for ever runs until a limit of the user. So does one that comes back only inside a
+growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each round has a longer
+text, and that the same call stands in it is not noticed.
+
+**Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
+bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
+the call. The binder is renamed where it would. The binders of elements are kept apart by
+their numbers.
+
+**A definition is read before its arguments are known.** Whether `p(x)` in the body of another
+definition ends, only a command can tell. So the check of a definition, and of a command that
+stores a formula, leaves a call that can come back to itself as it stands
+(`calls_can_come_back`, by names and indexes alone).
+
+The rounds go from the outside in, and each writes out only what the round before brought in.
+The evaluation expands the same calls a second time, with folding (`expand_until_settled`).
+
 ## Which recurrences are allowed
 
 Every index of a body is bound by the head, and no head shifts an index (`is_valid`). Beyond
 that a rule may call what it likes, a later index too. An index of a call is a number, an
 index of the head, or one less a number. A call at numbers has a value unless it comes back
-to itself with the same arguments. With other arguments it may still end where a comparison folds:
-`f[n](x) := x = {0} || f[n](x - {1})` at `f[5]({3})`. The check of a text writes calls out with
-nothing folded (`calls_end_statically`), and there such a call has no end. So it asks
-`comes_back_at_its_numbers` when a call at numbers stands below itself, and leaves the call
-as it is. A call below itself is not enough: in `g[0](g[0](y))` one is the argument of the
-other.
+to itself with the same arguments. With other arguments it may still end where a comparison
+folds: `f[n](x) := x = {0} || f[n](x - {1})` at `f[5]({3})`.
 
 That no rule calls a later index would be enough for an end, and is not needed for one:
 `g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
@@ -104,15 +147,17 @@ repeat says is told before any value is chosen:
 
 - Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
   one head alone.
-- The body of a rule is put in by `expansion_pass` alone (a round, or `take_call` for one
-  call). It moves the numbers of the bound variables out of the way first: `ex 1` of a body and
-  `ex 1` around the call are the same name.
+- The body of a rule is put in by `expansion_pass` alone (a round, or one call for `take_call`
+  and `call_writer`). It moves the numbers of the bound variables out of the way first: `ex 1`
+  of a body and `ex 1` around the call are the same name.
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
 - Indexes need not fall. Whatever needs an end of the calls asks `index_relation` for it.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
+- The folded copy of `call_writer` decides which calls have a say, and nothing else. What it
+  folds never reaches the text.
 - A new way to tell two arguments apart belongs into `arguments_equal`, and "not decided"
   must stay without an answer there.
 

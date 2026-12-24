@@ -824,3 +824,130 @@ TEST_SUITE("definition expansion and construction hooks") {
 			"m4(x,y) := x = y. G m4(o4[t-1],o4[t-1]).", false, false);
 	}
 }
+
+// A call is short for its body, so the text of a formula with calls is the one that
+// writes each body in place of its call. Nothing in it is folded, and a call that has
+// no say gets no body (call_writer).
+TEST_SUITE("the text of a formula with calls") {
+
+	static result<tref> written(const std::string& sample) {
+		use_hooks_guard<node_t> hooks_off(false);
+		auto spec = get_nso_rr(sample.c_str());
+		REQUIRE_MESSAGE(spec.has_value(), sample);
+		return calls_written_out<node_t>(spec.value());
+	}
+
+	// The text of @p sample as it prints, or "refused". A formula without
+	// calls is its own text.
+	static std::string text(const std::string& sample) {
+		const auto fm = written(sample);
+		return fm.has_value() ? tau::get(fm.value()).to_str() : "refused";
+	}
+
+	// What is said instead of a text of @p sample.
+	static std::string refusal(const std::string& sample) {
+		const auto fm = written(sample);
+		REQUIRE_FALSE(fm.has_value());
+		std::ostringstream message;
+		fm.print(message);
+		return message.str();
+	}
+
+	static bool can_come_back(const std::string& sample) {
+		auto spec = get_nso_rr(sample.c_str());
+		REQUIRE_MESSAGE(spec.has_value(), sample);
+		return calls_can_come_back<node_t>(spec.value());
+	}
+
+	TEST_CASE("a body stands in place of its call, and nothing is folded") {
+		CHECK(text("pa(x) := x = 0 || x = x. pa(y).")
+			== text("y = 0 || y = y."));
+		CHECK(text("fa(x) := x'. pb(x) := x = 0. pb(fa(y)).")
+			== text("y' = 0."));
+		CHECK(text("ga[0](x) := x = 0. ga[n](x) := x = 1 || ga[n-1](x). "
+			"ga[2](y).") == text("y = 1 || (y = 1 || y = 0)."));
+		// the z of the body is not the z around the call
+		CHECK(text("pc(x) := ex z z != x. all z pc(z).")
+			== text("all z ex w w != z."));
+	}
+
+	TEST_CASE("a call without a say gets no body") {
+		const std::string l = "la(x) := la(x'). ra(x) := x = 1. ";
+		CHECK(text(l + "ra(0) && la(y).") == text("0 = 1 && T."));
+		CHECK(text(l + "ra(0) || la(y).") == "refused");
+		// the body does not hold the first argument
+		CHECK(text("lb(x) := lb(x)'. ub(x, y) := y = 0. ub(lb(z), 0).")
+			== text("0 = 0."));
+		// the first body says it, whatever the call in it does
+		CHECK(text("lc(x) := lc(x) && x = 1. lc(0).")
+			== text("T && 0 = 1."));
+	}
+
+	TEST_CASE("a call that comes back to itself has no text") {
+		for (const char* sample : { "ld(x) := ld(x). ld(y).",
+			"ld(x) := !ld(x). ld(y).", "ld(x) := ld(x'). ld(y).",
+			"ld(x) := ld(x) && x = 0. ld(y).",
+			"ld(x) := le(x) || x = 0. le(x) := ld(x) && x = 1. ld(y).",
+			"ld(x) := ld(x). ex y ld(y)." })
+		{
+			CAPTURE(sample);
+			CHECK(refusal(sample).find("with the same arguments, "
+				"so it has no value") != std::string::npos);
+		}
+		// the same but for the name of a bound variable
+		for (const char* sample : { "ld(x) := ex z ld(z). ld(y).",
+			"ld(x) := x = 1 || (ex z (z != x && ld(z))). ld(y)." })
+		{
+			CAPTURE(sample);
+			CHECK(refusal(sample).find("with another bound variable "
+				"in its arguments, so writing it out has no end")
+					!= std::string::npos);
+		}
+	}
+
+	TEST_CASE("the arguments of a call tell its rule once they are written out") {
+		const std::string h = "ha(x, x) := T. ha(x, y) := F. fb(z) := z. ";
+		CHECK(text(h + "ha(fb(0), 0).") == text("T."));
+		CHECK(text(h + "ha(fb(1), 0).") == text("F."));
+		CHECK(text(h + "ha(fb(y), 0).") == "refused");
+		CHECK(text(h + "0 = 1 && ha(y, 0).") == text("0 = 1 && T."));
+		// the loop falls away in the argument, and the rule is told then
+		CHECK(text(h + "lf(x) := lf(x)'. ha(0 & lf(y), 0).") == text("T."));
+		// in the argument of another call as well
+		CHECK(text("hc(x, x) := x. hc(x, y) := y. hc(hc(y, 0), 0) = 0.")
+			== "refused");
+	}
+
+	// Each call waits for the one in its argument, however deep they stand.
+	TEST_CASE("calls that nest in their arguments") {
+		std::string calls = "0";
+		for (size_t i = 0; i < 40; ++i) calls = "hd(" + calls + ", 0)";
+		CHECK(text("hd(x, x) := x. hd(x, y) := x'. " + calls + " = 0.")
+			== text("0 = 0."));
+	}
+
+	TEST_CASE("a call that asks for a fixed point stays") {
+		CHECK(text("gb[0](x) := x. gb[n](x) := gb[n-1](x). fc(x) := x'. "
+			"gb(fc(y)) = 0.") == text("gb(y') = 0."));
+	}
+
+	// Each round has a call per index, however often the bodies make it.
+	TEST_CASE("calls that two bodies share are written out once") {
+		CHECK(written("fd[n](x) := ex y (fd[n-1](y) && fd[n-2](y)). "
+			"fd[0](x) := x = 0. fd[1](x) := x = 1. fd[40](0).")
+				.has_value());
+	}
+
+	TEST_CASE("names and indexes tell which calls can come back") {
+		CHECK(can_come_back("pd(x) := x = 0 || pd(x'). pd(0)."));
+		CHECK(can_come_back("pd(x) := x = 0 || pd(x'). qd(x) := pd(x). qd(0)."));
+		CHECK(can_come_back("gc[n](x) := gc[n](x'). gc[3](0)."));
+		CHECK(can_come_back("gc[n](x) := pe(x). pe(x) := gc[0](x'). gc[1](0)."));
+		CHECK(can_come_back("hb(x, x) := hb(x, x). hb(0, 1)."));
+		// a letter for an index has no smallest value
+		CHECK(can_come_back("gc[n](x) := gc[n-1](x). gc[k](0)."));
+		CHECK_FALSE(can_come_back("gc[n](x) := x = 0 || gc[n-1](x). gc[3](0)."));
+		CHECK_FALSE(can_come_back("gc[n](x) := gc[n-1](x). gc[0](x) := x = 0. "
+			"qe(x) := gc[2](x). qe(0)."));
+	}
+}

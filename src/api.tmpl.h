@@ -5194,10 +5194,17 @@ result<bool> check_spec_time(tref input) {
 					|| tau::get(n).is(tau::ba_constant);
 			})) return r.with_value(true);
 			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
-			// A recursion whose expansion grows without end with
-			// nothing folded: its call is read as written, an atom,
-			// as the scoping check reads it (expand_calls_for_check).
-			if (!calls_recur_growing<node>(defs)) {
+			// first the fixed points, as in the evaluation: a call
+			// beside one can have no say then
+			if (!ltl_finite_routing()) {
+				TAU_TRY(fm, calculate_all_fixed_points<node>(
+					transform_ref_args_to_captures<node>(defs)));
+				defs.main = tau::geth(fm);
+			}
+			TAU_TRY(fm, calls_written_out<node>(defs));
+			// a fixed point that a body asks for
+			if (tau::get(fm).find_top(is_definition_call<node>)) {
+				defs.main = tau::geth(fm);
 				TAU_TRY(fm, nso_rr_apply<node>(defs));
 				if (!fm) return r.with_value(true);
 			}
