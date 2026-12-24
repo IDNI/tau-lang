@@ -1515,6 +1515,11 @@ inline bool report_refutes(const report& rep) {
 	return found;
 }
 
+// The most steps a run without a number of steps goes on for unasked while they
+// read no input: its first steps (interpreter::compute_lookback_and_initial), and
+// those after its input ended while a typed value waits (interpreter::run_loop).
+inline constexpr int_t unasked_steps = 100;
+
 // The step a run at @p time_point that looks @p lookback steps back first
 // decides its whole specification at: their sum, made in 64 bits, or
 // last_time_point when the sum is past it. interpreter::step refuses every
@@ -7125,8 +7130,9 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 		auto_continue = true;
 		++time_point;
 	} else {
-		// auto continue until highest initial position
-		if (time_point < highest_initial_pos)
+		// auto continue until highest initial position, and through the
+		// first steps of a spec with time constraints
+		if (time_point < std::max(highest_initial_pos, first_steps_until_))
 			auto_continue = true;
 		++time_point;
 		formula_time_point = time_point;
@@ -9664,6 +9670,25 @@ void interpreter<node>::compute_lookback_and_initial() {
 	highest_initial_pos = get_max_initial<node>(io_vars);
 	if (provider_) highest_initial_pos = std::max(highest_initial_pos,
 		provider_->highest_fixed_step());
+	if (time_point == 0) {
+		// the last step at which a time constraint changes, its numeral or
+		// the step after it
+		int_t last_change = -1;
+		bool goal = false;
+		for (const htrefs& part : ubt_ctn) for (const auto& h : part) {
+			goal = goal || mentions_ltl_state_var<node>(h->get());
+			for (tref c : tau::get(h->get()).select_all(
+				is<node, tau::constraint>))
+				if (const int_t k = fixpoint_route_detail
+					::constraint_numeral<node>(c); k < last_time_point)
+						last_change = std::max(last_change, k
+							+ (ctn_holds_at<node>(c, k)
+							!= ctn_holds_at<node>(c, k + 1) ? 1 : 0));
+		}
+		first_steps_until_ = goal || last_change < 0 ? 0
+			: run_reach(last_change, std::max<int_t>(1, lookback));
+		if (first_steps_until_ > unasked_steps) first_steps_until_ = 0;
+	}
 	fixed_inputs_.clear();
 	for (tref v : io_vars)
 		if (is_io_initial<node>(v) && tau::get(v).is_input_variable())
@@ -22764,6 +22789,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 	stdin_named_lines().clear();
+	// Whether the standard input ended, and the steps without input since, while
+	// a value that was kept waits to be read.
+	bool ended = false;
+	int_t idle = 0;
 
 	// Continuously perform execution step until user quits. Each step, the
 	// writing of its outputs and an update of the spec it makes are each a
@@ -22832,29 +22861,60 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
 			if (quit_on_idle) { taken.keep(); break; }
-			LOG_INFO << "No input provided."
-				<< " q or quit to terminate."
-				<< " Press ENTER to continue.";
+			auto& typed = stdin_named_lines();
 			std::string line;
-			term::enable_getline_mode();
-			if (idle_hook) idle_hook(true);
-			limits_pause waiting;
-			std::getline(std::cin, line);
-			if (idle_hook) idle_hook(false);
-			term::disable_getline_mode();
-			// On closed/exhausted stdin, getline never sets line to "q"/
-			// "quit" and keeps returning immediately, spinning this loop
-			// forever; stop the same way repl_evaluator::run_cmd does.
-			const bool closed = std::cin.eof() || std::cin.fail();
-			if (closed) std::cin.clear();
-			if (closed || line == "q" || line == "quit") {
+			if (!ended) {
+				LOG_INFO << "No input provided."
+					<< " q or quit to terminate."
+					<< " Press ENTER to continue.";
+				term::enable_getline_mode();
+				if (idle_hook) idle_hook(true);
+				limits_pause waiting;
+				std::getline(std::cin, line);
+				if (idle_hook) idle_hook(false);
+				term::disable_getline_mode();
+				trim_typed_line(line);
+				// On closed/exhausted stdin, getline never sets line to
+				// "q"/"quit" and keeps returning immediately, spinning
+				// this loop forever; stop the same way
+				// repl_evaluator::run_cmd does.
+				if (std::cin.eof() || std::cin.fail()) {
+					ended = line.empty();
+					std::cin.clear();
+				}
+			} else if (!ctx.console_output_factory) std::cout << "\n";
+			// Any other line than these is no answer but the next value:
+			// one given by name before its step asks for it, or one that
+			// the next step to read an input takes.
+			bool stop = line == "q" || line == "quit";
+			if (auto named = typed.read(line)) typed.keep(std::move(*named));
+			else if (!stop && !line.empty())
+				typed.values.push_back(std::move(line));
+			// a value that waits is read although the input ended
+			if (ended && (typed.values.empty()
+				|| idle++ == unasked_steps))
+			{
+				std::string unread;
+				for (const std::string& v : typed.values)
+					unread += (unread.empty() ? "" : ", ") + v;
+				if (!unread.empty()) {
+					report left;
+					left.warning("the run ends: its input ended, and no "
+						"step has read what was typed",
+						{{label::value, truncate_for_message(unread)},
+						{label::time_point, time_point - 1}});
+					hand_over(std::move(left));
+				}
+				stop = true;
+			}
+			if (stop) {
 				taken.keep();
 				break;
 			}
-			// a value given by name before its step asks for it
-			if (auto named = stdin_named_lines().read(line))
-				stdin_named_lines().keep(std::move(*named));
-		} else if (!ctx.console_output_factory) std::cout << "\n";
+		} else {
+			idle = 0;
+			if (!ctx.console_output_factory) std::cout << "\n";
+		}
 
 		// Update interpreter in case the output stream u is present and unequal to 0
 		bool fired = false;

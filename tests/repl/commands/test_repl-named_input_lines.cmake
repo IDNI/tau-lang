@@ -23,10 +23,10 @@ add_multiline_repl_test(named_input_lines-in_any_order
 	STDIN "run 2 steps G(o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = i2[t]:sbf).\\ni2[1] := 0\\ni1[1] : sbf := 1\\ni2[0] := 1\\ni1[0] := 0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 # A run without a number of steps pauses where nothing is read: a named line
-# there goes on, and its value is kept.
+# there goes on, and its value is kept. The toggle o3 opens i2 at steps 2 and 4.
 add_multiline_repl_test(named_input_lines-at_the_pause
-	"i2\\[1\\] : sbf := 1\r?\n.*o2\\[1\\] := 1\r?\n"
-	STDIN "run G(o1[t]:sbf = 0 && ([t > 0] -> o2[t]:sbf = i2[t]:sbf)).\\ni2[1] := 1\\nq\\nq\\nq\\n"
+	"o3\\[3\\] := 1\r?\n.*continue\\?.*i2\\[4\\] : sbf := 1\r?\n.*o2\\[4\\] := 1\r?\n"
+	STDIN "run o3[0]:sbf = 0 && G([t > 0] -> o3[t]:sbf = o3[t-1]:sbf') && G([t > 0] -> ((o3[t-1]:sbf = 1 -> o2[t]:sbf = i2[t]:sbf) && (o3[t-1]:sbf = 0 -> o2[t]:sbf = 0))).\\n0\\ni2[4] := 1\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 # A value given by name that the stream does not take is asked for again.
 add_multiline_repl_test(named_input_lines-a_wrong_value_is_asked_again

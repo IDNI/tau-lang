@@ -29,8 +29,21 @@ inline std::shared_ptr<serialized_constant_input_stream>
 	return std::make_shared<console_input_stream>();
 }
 
+// The line @p line as it was typed: without the "\r" of a CRLF text, and empty
+// when it holds blanks only.
+inline void trim_typed_line(std::string& line) {
+	if (!line.empty() && line.back() == '\r') line.pop_back();
+	if (line.find_first_not_of(" \t\r\v\f") == std::string::npos)
+		line.clear();
+}
+
 inline std::optional<std::string> console_input_stream::get() {
 	std::string line;
+	if (auto& kept = stdin_named_lines().values; !kept.empty()) {
+		line = std::move(kept.front());
+		kept.pop_front();
+		return line;
+	}
 	term::enable_getline_mode();
 	{
 		// the wait for the user is no time of the command
@@ -56,9 +69,7 @@ inline std::optional<std::string> console_input_stream::get() {
 	// (interpreter::read ends the input only on ""). Unlike a file, stdin
 	// cannot be looked ahead without blocking on the user, so a blank row
 	// ends the input here at once.
-	if (!line.empty() && line.back() == '\r') line.pop_back();
-	if (line.find_first_not_of(" \t\r\v\f") == std::string::npos)
-		line.clear();
+	trim_typed_line(line);
 	return line;
 }
 
@@ -177,8 +188,11 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	auto& named = stdin_named_lines();
 	std::optional<std::string> result = named.take(name, time_point);
 	const bool given_before = result.has_value();
+	bool shown = term::is_tty();
 	if (given_before) std::cout << *result << "\n";
 	else while (true) {
+		// a kept value was typed at another place
+		if (!named.values.empty()) shown = false;
 		result = this->get();
 		auto line = result ? named.read(*result) : std::nullopt;
 		if (!line) break;
@@ -201,7 +215,7 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 		// and a value that went to another stream than its writer meant
 		// cannot be seen. It is flushed, since an error about the value
 		// goes to the standard error.
-		if (!given_before && !term::is_tty())
+		if (!given_before && !shown)
 			std::cout << *result << std::endl;
 	}
 

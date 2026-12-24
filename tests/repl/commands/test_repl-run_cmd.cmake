@@ -1200,3 +1200,14 @@ add_multiline_repl_test(run_cmd-typed_one_in_a_rule_with_memory
 	STDIN "run 3 steps (G ([t > 1] -> o3[t]:tau = ((i2[t-2]:tau & o3[t-2]:tau) ^ i2[t-1]:tau))) && (G ([t > 0] -> o2[t]:tau = i2[t-1]:tau')) && (G (i2[t]:tau != 0:tau -> F o5[t]:tau = 1:tau)) && o3[0]:tau = 0\n1\n1\n1\nq\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no outputs in its move"
 	REQUIRES ltlsynt bv)
+# A value typed at `continue?` is the value of the next read, also the last one when the
+# input ends: the toggle o2 opens the read of i1 at steps 2, 4 and 6.
+add_multiline_repl_test(run_cmd-value_typed_at_continue_is_the_next_value
+	"o1\\[2\\][^\n]*:= 5\n.*o1\\[4\\][^\n]*:= 6\n.*o1\\[6\\][^\n]*:= 7\n"
+	STDIN "i1 : bv[8] := in console\\no1 : bv[8] := out console\\nrun (always ([t >= 1] -> (o2[t-1]:bv[1] = 1 ? o1[t] = i1[t] : o1[t] = 0))) && o1[0] = 0 && o2[0] = 0 && (always ([t >= 1] -> o2[t] = o2[t-1]'))\\n5\\n6\\n7\\n"
+	REQUIRES bv)
+# One that its type refuses is followed by the next one, at the same step.
+add_multiline_repl_test(run_cmd-value_typed_at_continue_after_a_refused_one
+	"o1\\[2\\][^\n]*:= 6\n.*o1\\[4\\][^\n]*:= 7\n"
+	STDIN "i1 : bv[8] := in console\\no1 : bv[8] := out console\\nrun (always ([t >= 1] -> (o2[t-1]:bv[1] = 1 ? o1[t] = i1[t] : o1[t] = 0))) && o1[0] = 0 && o2[0] = 0 && (always ([t >= 1] -> o2[t] = o2[t-1]'))\\nx y z\\n6\\n7\\n"
+	NO_FAIL_REGEX REQUIRES bv)

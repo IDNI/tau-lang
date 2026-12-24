@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cctype>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -159,8 +160,9 @@ struct console_input_stream : public serialized_constant_input_stream {
 	virtual bool asks_again() const override { return true; }
 	/** @brief Rebuild by returning a new `console_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read one line from stdin; "" at end of input, nullopt (with a
-	 *  pending report) when the read itself failed. */
+	/** @brief The oldest value that was kept (console_named_lines::values),
+	 *  else one line from stdin; "" at end of input, nullopt (with a pending
+	 *  report) when the read itself failed. */
 	virtual std::optional<std::string> get() override;
 };
 
@@ -227,8 +229,14 @@ private:
 /// line but a value.
 struct console_named_lines : named_input_lines {
 	std::set<std::string> streams;
+	/// Values without a name that came where the run asked for none, at the
+	/// question whether to go on after a step without input: the next reads take
+	/// them, the oldest first (console_input_stream::get).
+	std::deque<std::string> values;
 	/// @p line as the value of one of `streams`; nullopt for any other.
 	std::optional<named_input_line> read(const std::string& line) const;
+	/// Forgets every line.
+	void clear() { named_input_lines::clear(); values.clear(); }
 };
 inline console_named_lines& stdin_named_lines();
 

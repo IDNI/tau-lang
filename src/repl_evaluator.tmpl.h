@@ -2068,6 +2068,19 @@ typename repl_evaluator<BAs...>::pending_request
 		type_tree };
 }
 
+/** @internal @copydoc repl_evaluator::read_history_refs @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::read_history_refs(const pending_request& asked,
+	std::string& value)
+{
+	if (!asked.type_tree || !is_tau_type<node>(asked.type_tree)
+		|| value.find('%') == std::string::npos) return;
+	if (auto read = expand_formula_history_refs(value, tau::spec))
+		value = std::move(*read);
+	expanded_history_refs_.clear();
+}
+
 /** @internal @copydoc repl_evaluator::take_value @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2148,9 +2161,10 @@ void repl_evaluator<BAs...>::continue_preview() {
 			auto rp = find_repl_pending_input<node>(stream);
 			if (!rp) continue;
 			pending_request asked = request_for(var, rp, need.time_point);
-			if (auto given = running->named.take(asked.name,
+			if (auto given = running->take_given(asked.name,
 				asked.time_point))
 			{
+				read_history_refs(asked, *given);
 				out << asked.label << *given << "\n";
 				take_value(asked, *given);
 				return continue_preview();
@@ -2254,9 +2268,10 @@ void repl_evaluator<BAs...>::continue_running(
 				if (!rp || !rp->awaiting()) continue;
 				pending_request asked = request_for(var, rp,
 					rp->awaiting_time_point());
-				if (auto given = running->named.take(asked.name,
+				if (auto given = running->take_given(asked.name,
 					asked.time_point))
 				{
+					read_history_refs(asked, *given);
 					out << asked.label << *given << "\n";
 					take_value(asked, *given);
 					// a value it does not take is asked for again
@@ -2315,6 +2330,15 @@ void repl_evaluator<BAs...>::continue_running(
 									retry->time_point);
 								break;
 							}
+				// the next value that waits is the second try
+				if (auto given = running->take_given(retry->name,
+					retry->time_point))
+				{
+					read_history_refs(*retry, *given);
+					out << retry->label << *given << "\n";
+					take_value(*retry, *given);
+					continue;
+				}
 				// somebody who types a command here has not noticed that
 				// the run still reads values
 				if (!running->exit_told || command_head_of(answer_).argument)
@@ -5129,6 +5153,11 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
+			// any other line than an empty one is no answer to the question
+			// whether to go on, but the value of the next read
+			if (running && req.kind == pending_request::continue_or_quit
+				&& src.find_first_not_of(" \t\r\n") != std::string::npos)
+					running->kept.push_back(src);
 			if (running && running->preview) continue_preview();
 			else if (req.kind == pending_request::stream_value)
 				continue_running(req);
@@ -5689,6 +5718,30 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 {
 	if (!incomplete_.empty())
 		return eval_whole(std::exchange(incomplete_, std::string{}));
+	// a value that waits is read although the input ended, as in a run of a
+	// specification file (interpreter::run_loop)
+	for (int_t idle = 0; pending && running && !running->kept.empty()
+		&& pending->kind == pending_request::continue_or_quit; )
+	{
+		const size_t waiting = running->kept.size();
+		if (idle++ == unasked_steps) {
+			std::string unread;
+			for (const std::string& v : running->kept)
+				unread += (unread.empty() ? "" : ", ") + v;
+			idni::diagnostics::result<void> r;
+			r.warning("the run ends: its input ended, and no step has "
+				"read what was typed",
+				{{label::value, truncate_for_message(unread)},
+				{label::time_point, running->interp.time_point - 1}});
+			print_warnings(r.report());
+			pending.reset();
+			finish_running();
+			break;
+		}
+		auto went_on = eval("");
+		if (!went_on.has_value() || went_on.value() != 0) return went_on;
+		if (running && running->kept.size() != waiting) idle = 0;
+	}
 	if (console_values || !end_unanswerable_run())
 		return idni::diagnostics::result<int>(0);
 	return idni::diagnostics::result<int>(opt.error_quits ? 1 : 0);

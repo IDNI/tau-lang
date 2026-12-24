@@ -799,3 +799,59 @@ add_raw_repl_test(cli-help_retired_options_apart
 	"${TAU_RUN} --help"
 	"--version\t-v[^\n]*\n\nRetired options, accepted for older command lines[^\n]*:\n[^:]*--max-def-passes[^:]*\nCommands:"
 	FAIL_REGEX "[(]no effect[)]|\tno effect")
+
+# A value typed or piped in where the run asks for none is the value of the next
+# read. The rule of these files reads i1 from step 1 or 3 on; the first steps are
+# not asked about, and no line is lost.
+function(cli_typed_values name spec lines regex)
+	cmake_parse_arguments(PARSE_ARGV 4 _c "" "FLAGS;NOT" "")
+	if(_c_NOT)
+		string(PREPEND _c_NOT "|")
+	endif()
+	set(_f "cli_typed_${name}.tau")
+	add_raw_repl_test(cli-typed_values_${name}
+		"printf 'i1 : bv[8] := in console.\\no1 : bv[8] := out console.\\n${spec}.\\n' > ${_f}; printf '${lines}' | ${TAU_RUN} ${_c_FLAGS} ${_f} 2>&1"
+		"${regex}" FAIL_REGEX "Error|Assertion|Aborted${_c_NOT}" REQUIRES bv hostfs)
+endfunction()
+set(_cli_back "(always ([t >= 1] -> o1[t] = i1[t])) && o1[0] = 0")
+set(_cli_late "always ([t < 3] ? o1[t] = 0 : o1[t] = i1[t])")
+set(_cli_later "(always ([t >= 1] -> (o2[t-1]:bv[1] = 1 ? o1[t] = i1[t] : o1[t] = 0))) && o1[0] = 0 && o2[0] = 0 && (always ([t >= 1] -> o2[t] != o2[t-1]))")
+cli_typed_values(from_step_1 "${_cli_back}" "5\\n6\\n7\\n"
+	"o1\\[1\\] *:= 5\n.*o1\\[2\\] *:= 6\n.*o1\\[3\\] *:= 7\n")
+cli_typed_values(from_step_3 "${_cli_late}" "5\\n6\\n7\\n"
+	"o1\\[3\\] *:= 5\n.*o1\\[4\\] *:= 6\n.*o1\\[5\\] *:= 7\n")
+cli_typed_values(from_step_3_with_q "${_cli_late}" "5\\n6\\n"
+	"o1\\[3\\] *:= 5\n.*o1\\[4\\] *:= 6\n" FLAGS -q)
+# A toggle opens the read at every other step. The run asks at the steps between, and
+# takes what comes there for the next read; the last value is read although the
+# input ended.
+cli_typed_values(at_steps_without_input "${_cli_later}" "5\\n6\\n7\\n"
+	"o1\\[2\\] *:= 5\n.*o1\\[4\\] *:= 6\n.*o1\\[6\\] *:= 7\n")
+cli_typed_values(after_an_empty_line "${_cli_later}" "5\\n\\n6\\n"
+	"o1\\[2\\] *:= 5\n.*o1\\[4\\] *:= 6\n")
+
+# Nothing reads i1 from step 2 on: the run ends and names what was not read.
+cli_typed_values(that_no_step_reads "always ([t < 2] ? o1[t] = i1[t] : o1[t] = 0)"
+	"5\\n6\\n7\\n"
+	"o1\\[1\\] *:= 6\n.*no step has read what was typed[^\n]*7")
+
+# The first steps of a far time constraint are asked about: q ends the run after one.
+cli_typed_values(beside_a_far_constraint "always ([t < 1000] ? o1[t] = 0 : o1[t] = i1[t])"
+	"q\\n" "o1\\[0\\] *:= 0\n" NOT "o1\\[1\\]")
+
+# With the standard input closed a run whose input is a file plays all its rows, also
+# where the first steps read none, in each writing of the start. FRONT is the rows of
+# the steps before the first read.
+function(cli_file_with_closed_input name front spec regex)
+	set(_f "cli_file_${name}")
+	add_raw_repl_test(cli-file_with_closed_input_${name}
+		"printf '${front}5\\n6\\n7\\n' > ${_f}.in; printf 'i1 : bv[8] := in file(\"${_f}.in\").\\no1 : bv[8] := out console.\\n${spec}.\\n' > ${_f}.tau; ${TAU_RUN} ${_f}.tau < /dev/null"
+		"${regex}.*the run cannot go on: the file \"${_f}.in\" of `i1` has no row for step [46] "
+		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv hostfs)
+endfunction()
+cli_file_with_closed_input(from_step_1 "0\\n" "${_cli_back}"
+	"o1\\[1\\] *:= 5\n.*o1\\[2\\] *:= 6\n.*o1\\[3\\] *:= 7\n")
+cli_file_with_closed_input(one_step_later "0\\n" "(always o1[t+1] = i1[t+1]) && o1[0] = 0"
+	"o1\\[1\\] *:= 5\n.*o1\\[2\\] *:= 6\n.*o1\\[3\\] *:= 7\n")
+cli_file_with_closed_input(from_step_3 "0\\n0\\n0\\n" "${_cli_late}"
+	"o1\\[3\\] *:= 5\n.*o1\\[4\\] *:= 6\n.*o1\\[5\\] *:= 7\n")

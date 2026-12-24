@@ -5418,6 +5418,11 @@ can name its stream and step instead, as the run prints them: `i2[0] := {3}`, or
 in any order and ahead of its step, and it is left unused when the step does not read the stream.
 Such a line ends a value above it that is not finished, one that misses a bracket: that value is
 refused and asked for again, and the lines after it keep their steps.
+
+After a step that reads no console value a run without a number of steps asks whether to go on:
+Enter goes on, `q` ends the run, and any other line is kept as the value of the next read. The first
+steps of a specification that has time constraints, such as `[t < 3]`, and no goal are not asked
+about, and `-q` does not end the run there.
 A program that uses Tau as a library gives the inputs by name already (`take_step`).
 
 A row that is no value of the stream's type, a blank one before the last value included, ends the

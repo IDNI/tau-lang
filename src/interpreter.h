@@ -995,6 +995,11 @@ struct run_revision {
 	std::shared_ptr<const later_rules> later_rules_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
+	/// The last of the first steps of a spec with time constraints: as many
+	/// steps after the last change of one as it looks back, one at least. Such a
+	/// step without input is no sign that the run is idle. 0 without a time
+	/// constraint, for a spec that plays a goal, and past unasked_steps.
+	int_t first_steps_until_ = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
 	int_t lookback = 0;
 	/// Inputs the spec names at a fixed time position, by name and time.
@@ -1309,6 +1314,7 @@ private:
 	using run_revision<node>::written_rules_;
 	using run_revision<node>::later_rules_;
 	using run_revision<node>::highest_initial_pos;
+	using run_revision<node>::first_steps_until_;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
 	using run_revision<node>::quoted_inputs_;
@@ -1723,10 +1729,11 @@ public:
 	 * When @p steps == 0 and a step needed no input (auto_continue is
 	 * false), the loop is idle: with @p quit_on_idle false (the default)
 	 * it logs a prompt and waits on stdin for ENTER (continue) or q/quit
-	 * (stop), invoking @p idle_hook(true) before and @p idle_hook(false)
-	 * after the wait so a caller (e.g. a measuring wrapper) can pause and
-	 * resume its own timing around the human wait; with @p quit_on_idle
-	 * true it stops immediately instead of prompting.
+	 * (stop); any other line is kept as the value of the next read. It
+	 * invokes @p idle_hook(true) before and @p idle_hook(false) after the
+	 * wait so a caller (e.g. a measuring wrapper) can pause and resume its
+	 * own timing around the human wait; with @p quit_on_idle true it stops
+	 * immediately instead of prompting.
 	 *
 	 * @param quit_on_idle Stop instead of prompting when idle (steps == 0
 	 *   and no input was needed this step).

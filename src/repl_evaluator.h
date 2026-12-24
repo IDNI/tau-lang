@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <deque>
 #include <iostream>
 #include <memory>
 #include <ostream>
@@ -163,9 +164,10 @@ struct repl_evaluator {
 	 * has no more of it.
 	 *
 	 * A command the input left incomplete is evaluated as the whole input,
-	 * so it runs or is a syntax error like any other. With
-	 * @p console_values false (`tau -e`, which reads no value of a console
-	 * input), a run that waits for such a value is an error, and ends.
+	 * so it runs or is a syntax error like any other. A run that asks
+	 * whether to go on does so while a value given there waits for its read.
+	 * With @p console_values false (`tau -e`, which reads no value of a
+	 * console input), a run that waits for such a value is an error, and ends.
 	 * @param console_values Whether the input could give the value of a
 	 * console input stream.
 	 * @return The REPL code of eval_whole(), or 1 when the run that waits
@@ -231,6 +233,19 @@ private:
 		bool exit_told = false;
 		/// The values given by name for reads that have not come yet.
 		named_input_lines named;
+		/// The values given at the question whether to go on, for the next
+		/// reads, the oldest first.
+		std::deque<std::string> kept;
+		/// The value given before for the read @p name at @p step, taken out.
+		std::optional<std::string> take_given(const std::string& name,
+			size_t step)
+		{
+			auto given = named.take(name, step);
+			if (given || kept.empty()) return given;
+			given = std::move(kept.front());
+			kept.pop_front();
+			return given;
+		}
 		/// The preview that waits for the values of its step.
 		std::optional<held_preview> preview;
 		/// The values given at the prompts of one step, by the name of the
@@ -404,6 +419,9 @@ private:
 	/// @brief Give the stream @p req asks for the value @p value, and keep it
 	/// for a preview of the same step.
 	void take_value(const pending_request& req, const std::string& value);
+	/// @brief Reads the history references in @p value, a value given before
+	/// @p asked asked for it, as those of an answer.
+	void read_history_refs(const pending_request& asked, std::string& value);
 	/// @brief Answer the preview of the running session, or ask for a value of
 	/// its step first.
 	void continue_preview();
