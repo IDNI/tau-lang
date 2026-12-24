@@ -309,10 +309,13 @@ struct data_bdd {
 	}
 	// Every variable v of `a` renamed to[v]; false in `ok` when to[v] is
 	// `leaf`. The renaming must keep the order of the variables it meets.
+	// It ends with the first variable that fails and with a full table: the
+	// result has no meaning then, and nothing more is remembered of the
+	// nodes walked, so the walk would take each path to a node again.
 	id rename(id a, const std::vector<uint32_t>& to, bool& ok) {
 		std::unordered_map<id, id> seen;
 		std::function<id(id)> go = [&](id n) -> id {
-			if (n <= T) return n;
+			if (n <= T || full || !ok) return n <= T ? n : F;
 			if (auto it = seen.find(n); it != seen.end()) return it->second;
 			++walks;
 			const nd x = nodes[n];
@@ -391,7 +394,7 @@ struct data_bdd {
 	{
 		if (!keep_walks) return rename(a, to, ok);
 		std::function<id(id)> go = [&](id n) -> id {
-			if (n <= T) return n;
+			if (n <= T || full || !ok) return n <= T ? n : F;
 			if (const id* r = recall(op, n, F)) return *r;
 			++walks;
 			const nd x = nodes[n];

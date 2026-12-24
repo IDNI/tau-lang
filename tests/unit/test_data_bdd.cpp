@@ -485,6 +485,29 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( !bdd.recall(mine, gone, data_bdd::F) );
 	}
 
+	// The parity of 40 variables has two nodes for each and 2^40 paths. A
+	// renaming that fills the table remembers nothing more, and it ends there.
+	TEST_CASE("a renaming ends with a full table") {
+		constexpr uint32_t many = 40;
+		data_bdd bdd(size_t{1} << 16);
+		id p = data_bdd::F;
+		for (uint32_t v = many; v-- > 0; ) p = bdd.exor(bdd.var(v), p);
+		std::vector<uint32_t> up(many);
+		for (uint32_t v = 0; v < many; ++v) up[v] = v + 1;
+		for (const bool kept : { true, false }) {
+			bdd.grow_at_most(10);
+			bool ok = true;
+			const size_t before = data_bdd::walks;
+			(void)(kept ? bdd.rename_kept(p, up, ok)
+				: bdd.rename(p, up, ok));
+			CHECK( bdd.full );
+			CHECK( data_bdd::walks - before <= 4 * many );
+			bdd.grow_freely();
+			bdd.collect([&](auto&& keep) { keep(p); });
+			CHECK( !bdd.full );
+		}
+	}
+
 	// A renaming that meets a variable it does not rename fails, also when
 	// asked again, and remembers no result for the nodes above it.
 	TEST_CASE("a failed renaming is not remembered") {
