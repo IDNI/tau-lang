@@ -1299,3 +1299,13 @@ add_repl_test(normalize_cmd-equations_rewritten_one_way
 	"n always (${_two_rules})"
 	"%1: always .*o2\\[t\\]:bv\\[1\\] = i[23]\\[t\\]:bv\\[1\\] i[23]\\[t\\]:bv\\[1\\] ?[&)]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\\^o2|o2\\[t\\]:bv\\[1\\]\\^" REQUIRES bv)
+
+add_repl_test(normalize_cmd-comparison_of_another_type_decided_with_its_quantifier
+	"n ex z:sbf ex u:bv[3] all a:bv[3] (u < { 5 }:bv[3] && ((a * a) < u || z = 0 && a !< u))"
+	"%1: T[\r\n]" NO_TRACE REQUIRES bv)
+add_repl_test(normalize_cmd-eliminated_disequation_of_a_constant_is_its_condition
+	"n ex y:tau ({always <:c>:sbf = 0}:tau = y && y != 0)"
+	"%1: <:c>:sbf = 0[\r\n]" NO_TRACE)
+add_repl_test(normalize_cmd-condition_of_a_constant_meets_the_other_conjuncts
+	"n ex z:sbf (z = <:c>:sbf && {always <:c>:sbf = 0}:tau != 0 && z != 0)"
+	"%1: F[\r\n]" NO_TRACE)

@@ -45,3 +45,8 @@ add_repl_test(normal_forms-bound_part_beside_always
 add_repl_test(normal_forms-relative_part_beside_sometimes_refused
 	"n o2[t] = 0 && F o1[t] = 0"
 	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: ")
+
+# Only the binders move: a complement in a term stays as written, and an
+# operator over constants alone is computed.
+add_repl_test(normal_forms-pnf_wff_keeps_a_complement
+	"pnf (ex z z = x) && (x y)' = 0" "%1: ex b1 [^\r\n]*\\(xy\\)' = 0" NO_TRACE)

@@ -358,3 +358,47 @@ add_repl_test(bv_widening-run_of_a_value_needed_a_step_later
 	"run 3 steps o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t] = o8[t-1]:bv[1])) && o1[2] = 1"
 	"o8.1. +:= 1.*o1.2. +:= 1" FAIL_REGEX "No solution|Error"
 	FLAGS --bv-widening REQUIRES bv)
+
+# An operator over constants alone is computed at the width the widening gave
+# it, also where the elimination of x made it: x + x is 2 under x = 1 and 18
+# under x = 9, and the complement of x * x is taken at 4 bits.
+add_repl_test(bv_widening-constant_sum_made_by_the_elimination
+	"n ex x:bv[4] (x = {1}:bv[4] && x + x < {6}:bv[4])" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-constant_sum_past_the_declared_width
+	"n ex x:bv[4] (x = {9}:bv[4] && x + x < {6}:bv[4])" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_product
+	"n ex x:bv[4] (x = {1}:bv[4] && (x * x)' = z:bv[4])"
+	"%1: z(:bv\\[4\\])? = \\{ 14 \\}:bv\\[4\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# A difference below 0 has no value in its type and stays written; the closed
+# comparison around it is decided.
+add_repl_test(bv_widening-constant_difference_below_zero
+	"qelim ex x:bv[4] (x = {9}:bv[4] && x - {10}:bv[4] < {3}:bv[4])"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+# The complement of a constant is taken at the width the widening gives its
+# comparison: beside a sum of 4 bits 4' is 11, not the 3 of 3 bits. A bare term
+# has the width of its type.
+add_repl_test(bv_widening-complement_of_a_constant_in_a_sum
+	"n ({3}:bv[3] + ({4}:bv[3])') <= {6}:bv[3]" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_beside_a_variable
+	"n ({3}:bv[3] + ({4}:bv[3])') <= u:bv[3]"
+	"%1: \\(bv\\[4\\]\\) u(:bv\\[3\\])? !< \\{ 14 \\}:bv\\[4\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_bare_constant
+	"n ({5}:bv[3])'" "%1: \\{ 2 \\}:bv\\[3\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# The argument of a call gets its width from the comparisons of the definition:
+# 4' + 1 is 12 there, so p(4') is false, and a call without a definition keeps
+# the complement as written.
+add_repl_test(bv_widening-complement_in_the_argument_of_a_call
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. n p({4}:bv[3]') && y:bv[3] = 1"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_in_the_argument_of_an_eliminated_call
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. qelim ex x:bv[3] p(x') && x = {4}"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-calls_apart_by_the_width_of_a_complement
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. qelim ex x:bv[3] (x * x < {2}:bv[3] && p({3}:bv[3]) && !p({4}:bv[3]'))"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)

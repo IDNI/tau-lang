@@ -336,3 +336,20 @@ add_repl_test(ba_paths-bv_width_missing
 add_repl_test(ba_paths-hsb_constant_prints_every_digit
 	"n o1[t]:hsb = {x[0] < 1.0000001}:hsb && o2[t]:hsb = {x[0] < 1.0000002}:hsb"
 	"x\\[0\\] - 1\\.0000001 < 0 .*x\\[0\\] - 1\\.0000002 < 0|x\\[0\\] - 1\\.0000002 < 0 .*x\\[0\\] - 1\\.0000001 < 0" NO_TRACE)
+
+# the all-ones constant, which the hooks print as 1, is a divisor like any
+# other: the quotient is 1 at 7 and 0 below it
+add_repl_test(ba_paths-bv_all_ones_divisor
+	"normalize ex x:bv[3] (x / {7}:bv[3] = y:bv[3] && x > {6}:bv[3])"
+	"%1: y = \\{ 1 \\}:bv\\[3\\][\r\n]" FAIL_REGEX "Error"
+	FLAGS --bv-widening false)
+# Over inputs no program forces `G i1 = 0` nor its complement, so both are 0 of
+# type tau and their join is 1: that the difference of two terms is 0 does not
+# order them, and q does not leave as a variable that only raises or lowers the
+# truth.
+add_repl_test(ba_paths-tau_join_with_a_constant_over_an_input
+	"n all q:tau (q | {always i1[t]:sbf = 0}:tau) = 0" "%1: F[\r\n]")
+add_repl_test(ba_paths-tau_ring_sum_with_a_constant_over_an_input
+	"n ex q:tau ({always i1[t]:sbf = 0}:tau ^ q:tau) != 0" "%1: T[\r\n]")
+add_repl_test(ba_paths-tau_meet_with_a_constant_over_an_input
+	"n all q:tau (q & {always i1[t]:sbf = 0}:tau) = 0" "%1: T[\r\n]")

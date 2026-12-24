@@ -153,3 +153,13 @@ add_repl_test(path_simplification_under_temporal-reference_defined_before_simpli
 add_repl_test(path_simplification_under_temporal-reference_simplified_at_its_step
 	"normalize (k():sbf = 0 && k():sbf != 0) || x = 0"
 	"%1: x = 0[\r\n]" NO_TRACE)
+
+# An atom over a fixed step is kept below F too. `o1[0] = 0 && F(o1[0] != 0)`
+# is F, which the decision still finds.
+add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_eventually
+	"normalize G((o1[0]:sbf = 0 && F(o1[0]:sbf != 0)) || o1[0]:sbf != 0)"
+	"%1: always \\(o1\\[0\\]:sbf != 0 \\|\\| o1\\[0\\]:sbf = 0 && F o1\\[0\\]:sbf != 0\\)[\r\n]" NO_TRACE)
+# Controls. A definition given before is expanded.
+add_repl_test(path_simplification_under_temporal-reference_defined_before_expanded
+	"k() := o1[0]:sbf. normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0)"
+	"%1: always \\(o1\\[0\\]:sbf != 0 \\|\\| o1\\[0\\]:sbf = 0 && F o1\\[0\\]:sbf != 0\\)[\r\n]" NO_TRACE)

@@ -592,3 +592,10 @@ foreach(_o "o1" "o17")
 		"valid ${_set} <= { always o5[t]:sbf = 0 }:tau"
 		"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|UNKNOWN|could not" REQUIRES ltlsynt)
 endforeach()
+
+# Such a quantifier leaves where its scope reads the step alone, also beside a
+# conjunct whose quantifier the simplification of comparisons has already taken
+# away: `o1[t] = x` holds for some x at every step.
+add_repl_test(ltl_decisions-quantifier_beside_one_that_folds_leaves
+	"sat (G (all x:sbf (o1[t]:sbf != 0))) && (G (F (ex x:sbf (o1[t]:sbf = x))))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|has no proposition|Error")

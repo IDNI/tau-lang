@@ -115,3 +115,13 @@ add_repl_test(qelim_cmd-call_with_seven_elements_stays
 add_repl_test(qelim_cmd-one_bit_alternatives_nested
 	"n ex x1:bv[1] ex x2:bv[1] ex x3:bv[1] ex x4:bv[1] ex x5:bv[1] ex x6:bv[1] (x1:bv[1]' = x2:bv[1] && ((x3:bv[1] = 0 || x1:bv[1] = 1 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x3:bv[1] = 1 || x1:bv[1] = 0 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x1:bv[1] = 0 || x3:bv[1] = 0 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x3:bv[1] = 1 || x1:bv[1] = 1 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) || (x3:bv[1] = 1 || x1:bv[1] = 0) && (x1:bv[1] = 0 || x3:bv[1] = 0) && (x3:bv[1] = 0 || x1:bv[1] = 1) && (x3:bv[1] = 1 || x1:bv[1] = 1)))"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 20)
+
+# block-max-rounds has no effect: the elimination takes every block.
+add_repl_test(qelim_cmd-block_max_rounds_one_block
+	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)"
+	"%1: a:sbf' b != 0[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
+add_repl_test(qelim_cmd-block_max_rounds_nested_blocks
+	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && all y:sbf (x y = 0 || y != 0))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
