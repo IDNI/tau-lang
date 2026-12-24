@@ -522,7 +522,10 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			run);
 		check && !tau::get(check.value().second).find_top(
 			is<node, tau::ref>))
+	{
+		print_warnings(as_written_failure);
 		return shift_now(check.value().second);
+	}
 	if (as_written_failure.has_error()) {
 		// the benchmarks show the rejected reading, not its messages
 		report rep;
@@ -919,14 +922,16 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 		else fail(applied_r);
 		return nullptr;
 	}
+	const tref applied = applied_r.value();
 	// The warnings of reading and applying the definitions reach the user
 	// as those of any command do; a caller that collects failures (it
-	// tries alternatives) reads them from its own attempt instead.
-	if (!failure) {
+	// tries alternatives) prints those of applying them when it takes the
+	// result.
+	if (failure) failure->append(std::move(applied_r).report());
+	else {
 		print_warnings(maybe_nso_rr.report());
 		print_warnings(applied_r.report());
 	}
-	tref applied = applied_r.value();
 	TAU_LOG_TRACE << "get_applied/applied: " << TAU_LOG_FM(applied);
 	return applied;
 }

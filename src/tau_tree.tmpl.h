@@ -706,6 +706,8 @@ struct trace_guards {
 	/// bits already and has no constraint: of a formula read over infinite
 	/// traces, where no comparison gets one.
 	bool refuse_orders_over_bits = false;
+	/// Name the plain reads whose missing step decides the answer.
+	bool warn = false;
 };
 
 /**
@@ -758,12 +760,6 @@ tref reget_read_now(tref fm);
 /// reget_read_now(@p fm) with canonical quantifier ids.
 template <NodeType node>
 tref reget_canonized(tref fm);
-
-/// Warns through @p r of the plain reads in @p fm that can fall outside a
-/// finite trace where that decides the answer.
-template <NodeType node, typename R>
-void warn_reads_outside_trace(tref fm, R& r, bool past_end,
-	bool lookbacks);
 
 /**
  * @brief The formula @p fm of a run, started at step 0, with its always

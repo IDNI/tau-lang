@@ -1151,3 +1151,21 @@ once_of_an_input_that_holds_an_always_beside_that_always_is_valid
 	right T
 	needs ltlsynt
 	> realizable G(!O([t > 1] && (i2[t-2]:sbf = 1) && G(i3[t]:sbf = 0)) || G(i3[t]:sbf = 0))
+
+# The argument is read by the comparison in the definition, which is false at the
+# last step of every trace: the warning says so, as for the formula in place.
+read_ahead_given_to_a_predicate_gets_the_warning
+	flags --ltl-semantics finite
+	right F
+	right text o1\[t\+1\][^\n]* is asked at every step here
+	> p(x:bv[1]) := x = 1
+	> sat always p(o1[t+1]:bv[1])
+
+# What is denied is `always`: one step where `o1[t+1] = 1` fails is enough, so no
+# missing step takes an answer away.
+definition_that_reads_ahead_gets_no_warning_where_it_is_denied
+	flags --ltl-semantics finite
+	right T
+	right no is asked at every step here
+	> p() := always o1[t+1]:bv[1] = 1
+	> sat !p()

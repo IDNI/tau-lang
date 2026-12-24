@@ -2060,7 +2060,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		&& !calls_definition<node>(new_main))
 	{
 		trace_guards<node> guards;
-		guards.past_end = calls;
+		guards.past_end = guards.warn = calls;
 		// a definition read over infinite traces; those of a session that
 		// keeps its definitions as typed are none
 		std::set<rr_sig> of_session;
