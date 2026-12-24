@@ -85,14 +85,6 @@ struct serialized_constant_input_stream {
 	virtual void reject(size_t /*time_point*/) {}
 	/// Whether a refused value can be asked for again, as a console can.
 	virtual bool asks_again() const { return false; }
-	/**
-	 * @brief The specification reads the stream at @p time_point and at no
-	 * step before, whatever the run plays; no value need be asked for there.
-	 * A stream with a row for each step begins its rows at that step; one
-	 * that hands out a value for each read has nothing to do.
-	 * @param time_point Simulation step number.
-	 */
-	virtual void rows_begin_at(size_t /*time_point*/) {}
 };
 
 /**
@@ -344,16 +336,18 @@ struct file_input_stream : public serialized_constant_input_stream {
 	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
 	 *  file never opened, a read fails or a blank row comes before a value. */
 	virtual std::optional<std::string> get() override;
-	/** @brief Read the row of @p time_point: the first row is that of the
-	 *  step rows_begin_at() named, of the first read when none is named, and
-	 *  each step after it has a row of its own, skipped when the
-	 *  step reads nothing; as `get()`. A step entered again for the same
+	/** @brief Read the row of step @p time_point, as `get()`: the first row
+	 *  is that of step 0, and a step that reads nothing leaves its row
+	 *  unread, also before the first read. So files written side by side
+	 *  stay side by side, whichever of them a step reads and whenever an
+	 *  update brings one in. A step entered again for the same
 	 *  @p time_point, as the REPL does after prompting for a console value,
-	 *  reads the row it already read. */
+	 *  reads the row it already read; an earlier step, as after `restore`,
+	 *  reads the file again from its start, and is an error where the file
+	 *  cannot be (a pipe). A blank row before a value is the row of its
+	 *  step, with no value: an error, also when the step is asked for again.
+	 *  The row behind it is that of the next step. */
 	virtual std::optional<std::string> get(size_t time_point) override;
-	/** @brief Give the first row to @p time_point, unless the rows have a
-	 *  first step already. */
-	virtual void rows_begin_at(size_t time_point) override;
 	/** @brief The path of the file this stream reads. */
 	const std::string& path() const { return filename; }
 protected:
@@ -367,9 +361,8 @@ protected:
 	std::optional<std::string> held_row;
 	/// The blank rows between the last one read and `held_row`.
 	size_t blank_rows = 0;
-	/// The step the next row belongs to, once rows_begin_at() or a read has
-	/// set it.
-	std::optional<size_t> next_row;
+	/// The step the next row belongs to: the number of rows read so far.
+	size_t next_row = 0;
 	/// The row last read by `get(time_point)`, and its step.
 	std::optional<std::string> delivered;
 	size_t delivered_time_point = 0;
@@ -778,11 +771,6 @@ struct adt_tuple_reader {
 	 * again reads the next row, a correction, for every member.
 	 */
 	void reject(size_t time_point);
-	/** @brief The rows of the group begin at @p time_point, unless they have
-	 *  a first step already. */
-	void rows_begin_at(size_t time_point) {
-		physical->rows_begin_at(time_point);
-	}
 	/**
 	 * @brief The group's single physical stream.
 	 *
@@ -854,8 +842,6 @@ struct adt_member_input_stream : public serialized_constant_input_stream {
 	virtual void reject(size_t time_point) override;
 	virtual bool asks_again() const override {
 		return reader->physical_stream()->asks_again(); }
-	/** @brief Route to the reader: the members of a step share its row. */
-	virtual void rows_begin_at(size_t time_point) override;
 private:
 	size_t next_time_point = 0;
 };

@@ -338,7 +338,7 @@ inline std::optional<std::string> file_input_stream::get() {
 			"before a value", {{label::name, filename}});
 		note_pending_report(std::move(rep));
 		// a row of a step like any other, with no value
-		if (next_row) ++*next_row;
+		++next_row;
 		return std::nullopt;
 	};
 	if (blank_rows) return --blank_rows, blank_row();
@@ -383,7 +383,7 @@ inline std::optional<std::string> file_input_stream::get() {
 		return end_of_input();
 	}
 	LOG_TRACE << "get/line: " << line;
-	if (next_row) ++*next_row;
+	++next_row;
 	return line;
 }
 
@@ -392,14 +392,29 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 	// value, and the REPL enters the step again once it has one: the row of
 	// this step was read then, and the next row belongs to the next step
 	if (delivered && delivered_time_point == time_point) return delivered;
-	// a read before the step the rows were said to begin at begins them
-	if (!next_row || (first_row && *next_row > time_point))
-		next_row = time_point;
-	while (*next_row < time_point) {
-		const size_t at = *next_row;
+	if (time_point < next_row) {
+		// the row of an earlier step: the run was put back to it, or
+		// another run reads the same stream
+		file.clear();
+		if (!file.seekg(0)) {
+			file.clear();
+			report rep;
+			rep.error(code::io_error, "the input file cannot be read again "
+				"from its start, for the row of an earlier step",
+				{{label::name, filename}, {label::time_point, time_point}});
+			note_pending_report(std::move(rep));
+			return std::nullopt;
+		}
+		first_row = true;
+		held_row.reset();
+		blank_rows = 0;
+		next_row = 0;
+	}
+	while (next_row < time_point) {
+		const size_t at = next_row;
 		auto skipped = get();
 		// the row of a step that did not read it need not hold a value
-		if (!skipped && *next_row != at) (void) take_pending_report();
+		if (!skipped && next_row != at) (void) take_pending_report();
 		else if (!skipped || skipped->empty()) return skipped;
 	}
 	auto line = get();
@@ -408,10 +423,6 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 		delivered_time_point = time_point;
 	}
 	return line;
-}
-
-inline void file_input_stream::rows_begin_at(size_t time_point) {
-	if (!next_row) next_row = time_point;
 }
 
 // -- file_output_stream --
@@ -1186,7 +1197,7 @@ typename adt_tuple_reader<node>::read_status
 	// consume a fresh value from a sequential physical stream whose
 	// get(time_point) doesn't actually key off time_point (the default
 	// serialized_constant_input_stream::get(time_point) just delegates to
-	// get(), e.g. vector_input_stream/file_input_stream).
+	// get(), e.g. vector_input_stream).
 	//
 	// A FAILED time_point is deliberately NOT short-circuited the same
 	// way: re-consulting `physical` below is what lets a REPL retry's
@@ -1349,11 +1360,6 @@ std::optional<std::string> adt_member_input_stream<node>::get() {
 template <NodeType node>
 void adt_member_input_stream<node>::reject(size_t time_point) {
 	reader->reject(time_point);
-}
-
-template <NodeType node>
-void adt_member_input_stream<node>::rows_begin_at(size_t time_point) {
-	reader->rows_begin_at(time_point);
 }
 
 // -----------------------------------------------------------------------------

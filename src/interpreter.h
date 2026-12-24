@@ -1042,6 +1042,9 @@ struct run_step {
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.
 	bool input_ended = false;
+	/// The stream that had no more values then, empty where input_ended is
+	/// unset.
+	std::string ended_stream;
 	/// The stream whose value the last read() could not take, empty after
 	/// a read that took every value or ended the input. A driver tells by
 	/// it whether a failed step can ask the value again (a console) or not
@@ -1251,6 +1254,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_revision<node>::cached_solution_stale_;
 	using run_revision<node>::strategy_start_;
 	using run_step<node>::input_ended;
+	using run_step<node>::ended_stream;
 	using run_step<node>::failed_read_stream;
 	using run_step<node>::last_update;
 	using typename run_step<node>::offered_rule;
@@ -1457,7 +1461,7 @@ public:
 	 * that is taken again the value it gave it before.
 	 *
 	 * What failed work says of itself stays as well: the refusal of its
-	 * update (last_update), the input it stopped at (input_ended,
+	 * update (last_update), the input it stopped at (input_ended, ended_stream,
 	 * failed_read_stream), the step it announced, and the failure of a build
 	 * that would fail again (demote_failure_).
 	 *
@@ -1696,6 +1700,13 @@ public:
 	/// @return The value, or nullptr with a warning when the run does not
 	/// have one of them: the update is refused (update_refusal::history).
 	result<tref> with_steps_before(tref value);
+
+	/**
+	 * @brief Where the run stopped at a step that has no row in an input file,
+	 * the sentence that names the file and the step and says which row a step
+	 * reads; empty where it did not stop there.
+	 */
+	std::string file_without_row() const;
 
 	/**
 	 * @brief The interactive stepping loop run() drives after construction.
@@ -2092,16 +2103,6 @@ public:
 	/// of the run with its definitions applied and not normalized, as its
 	/// rules as written (rules_written_).
 	void keep_written_rules(tref applied);
-
-	/// @brief Tell every input stream of the run the first step from @p from
-	/// on at which @p fm reads it, so that the rows of an input file belong
-	/// to the same steps whatever the run plays (first_step_read). A stream
-	/// that has a first step already keeps it. Members of a tuple share
-	/// their rows, which begin at the earliest step that reads one of them.
-	/// @param fm The specification the run is made from, or an update on
-	/// the clock of the run.
-	/// @param from The step @p fm is asked from.
-	void begin_input_rows(tref fm, int_t from);
 
 private:
 	/// Prepare the execution state of one safety clause at step zero.
@@ -3406,6 +3407,12 @@ tref run_input_of(tref input);
  */
 template <NodeType node>
 std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
+	const std::shared_ptr<serialized_constant_input_stream>& stream);
+
+/// The file that @p stream reads, by itself or as the stream of a tuple's
+/// member; `nullptr` where it reads none.
+template <NodeType node>
+std::shared_ptr<file_input_stream> find_file_input(
 	const std::shared_ptr<serialized_constant_input_stream>& stream);
 
 } // namespace idni::tau_lang

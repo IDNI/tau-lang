@@ -2284,9 +2284,15 @@ void repl_evaluator<BAs...>::continue_running(
 						return true;
 				return false;
 			};
+			// A file with no row for the step. No value typed at a prompt
+			// gives it one, so the console value typed last is not asked
+			// for again, and the file is named: without it a run that
+			// stops before its number of steps gives no reason.
+			const std::string file_ended = running->interp.file_without_row();
+			if (!file_ended.empty()) out << file_ended << "\n", out.flush();
 			// no awaiting stream: a rejected value is asked again, with or
 			// without a step budget
-			if (first && retry && !file_read_failed()) {
+			if (first && retry && file_ended.empty() && !file_read_failed()) {
 				// a diagnostic: standard error, as in the file runner,
 				// after the lines the run already wrote; the timings
 				// only with the benchmarks, as fail() prints them

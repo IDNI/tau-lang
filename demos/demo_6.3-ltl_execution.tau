@@ -34,10 +34,9 @@ stop
 run 8 steps G (o1[t]:tau = i1[t]:tau)
 stop
 
-# A file stream is read once and never rewound, so reading the same file
-# again needs a fresh stream. This one is consumed with a delay of one
-# step: every statement starts at step 0, and the time constraint leaves
-# step 0 to the input alone:
+# Each run reads its files from their first row, the row of step 0. This
+# stream reads the same file, with a delay of one step: every statement
+# starts at step 0, and the time constraint leaves step 0 to the input alone:
 
 i2:tau := in file("../tests/integration/test_files/tau-alternating_zeros_and_ones-length_10.in").
 run 7 steps G ([t > 0] -> o1[t]:tau = i2[t-1]:tau)

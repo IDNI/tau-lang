@@ -81,8 +81,8 @@ q
 # to another one instead of to the console, so check the result with
 # `cat /tmp/tau_demo_3.1.out` afterwards.
 
-# Note that a file stream is read once and is not rewound, so the run above has
-# already consumed i2. Reading the file again needs a fresh stream:
+# Each run reads its files from their first row, which is the row of step 0, so
+# the run above has used up nothing. Another stream may read the same file:
 
 i3:sbf := in file("../tests/integration/test_files/sbf-alternating_zeros_and_ones-length_10.in").
 o2:sbf := out file("/tmp/tau_demo_3.1.out").

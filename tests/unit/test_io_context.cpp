@@ -22,6 +22,9 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#ifdef __linux__
+#include <unistd.h> // pipe, write, close
+#endif
 
 namespace {
 
@@ -426,9 +429,9 @@ TEST_SUITE("file streams") {
 		CHECK(!report_has_code(take_pending_report(), code::io_error));
 	}
 
-	// The error for a blank row looks ahead to the value row after it. A
-	// caller that goes on after the error must read that row, not the one
-	// after it.
+	// The error for a blank row looks ahead to the value row after it. That is
+	// the row of the next step, and the blank one stays that of its own step,
+	// also when the step is asked for again.
 	TEST_CASE("a blank row error keeps the value row after it") {
 		temp_path tf("blank_keeps_next");
 		std::ofstream(tf.path) << "1\n\n0\n1\n";
@@ -440,9 +443,11 @@ TEST_SUITE("file streams") {
 		report rep = take_pending_report();
 		CHECK(report_has_code(rep, code::parse_error));
 		CHECK(!report_has_code(rep, code::io_error));
-		CHECK(in.get(1) == std::optional<std::string>("0"));
-		CHECK(in.get(2) == std::optional<std::string>("1"));
-		CHECK(in.get(3) == std::optional<std::string>(""));
+		CHECK(!in.get(1).has_value());
+		CHECK(report_has_code(take_pending_report(), code::parse_error));
+		CHECK(in.get(2) == std::optional<std::string>("0"));
+		CHECK(in.get(3) == std::optional<std::string>("1"));
+		CHECK(in.get(4) == std::optional<std::string>(""));
 	}
 
 	TEST_CASE("each blank row is a row") {
@@ -469,7 +474,61 @@ TEST_SUITE("file streams") {
 		CHECK(!report_has_code(take_pending_report(), code::io_error));
 	}
 
+	// Row k belongs to step k, also for the first read.
+	TEST_CASE("the first read of a file takes the row of its step") {
+		temp_path tf("first_read_late");
+		std::ofstream(tf.path) << "a\nb\nc\nd\n";
+		file_input_stream in(tf.str());
+		CHECK(in.get(2) == std::optional<std::string>("c"));
+		CHECK(in.get(2) == std::optional<std::string>("c"));
+		CHECK(in.get(3) == std::optional<std::string>("d"));
+		CHECK(in.get(4) == std::optional<std::string>(""));
+	}
+
+	TEST_CASE("a first read past the last row ends the input") {
+		temp_path tf("first_read_past_end");
+		std::ofstream(tf.path) << "a\nb\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(5) == std::optional<std::string>(""));
+		CHECK(!report_has_code(take_pending_report(), code::io_error));
+	}
+
+	// A run put back to an earlier step reads the row of that step, also
+	// after the end of the file; the byte order mark is dropped again.
+	TEST_CASE("an earlier step reads its own row again") {
+		temp_path tf("earlier_step");
+		std::ofstream(tf.path) << "\xEF\xBB\xBF" "a\nb\nc\n";
+		file_input_stream in(tf.str());
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(in.get(2) == std::optional<std::string>("c"));
+		CHECK(in.get(3) == std::optional<std::string>(""));
+		CHECK(in.get(1) == std::optional<std::string>("b"));
+		CHECK(in.get(2) == std::optional<std::string>("c"));
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(in.get(1) == std::optional<std::string>("b"));
+	}
+
 #if defined(__linux__) && defined(__GLIBCXX__)
+	// A pipe is read once: an earlier step is an error, not another row.
+	TEST_CASE("an earlier step of a pipe is an error") {
+		int fd[2];
+		REQUIRE(::pipe(fd) == 0);
+		const std::string rows = "a\nb\nc\n";
+		REQUIRE(::write(fd[1], rows.data(), rows.size())
+			== static_cast<ssize_t>(rows.size()));
+		::close(fd[1]);
+		{
+			file_input_stream in("/dev/fd/" + std::to_string(fd[0]));
+			(void)take_pending_report();
+			CHECK(in.get(1) == std::optional<std::string>("b"));
+			CHECK(!in.get(0).has_value());
+			CHECK(report_has_code(take_pending_report(), code::io_error));
+			CHECK(in.get(2) == std::optional<std::string>("c"));
+		}
+		::close(fd[0]);
+	}
+
 	// A read that fails answers nullopt with a pending report naming the
 	// file, as get() promises. A directory opens here, and reading it sets
 	// badbit: get() left no report, and a run said only "failed to read

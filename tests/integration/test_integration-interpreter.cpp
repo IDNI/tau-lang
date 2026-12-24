@@ -94,14 +94,14 @@ TEST_SUITE("Execution: revision stream continuity") {
 	}
 
 	// i1 is read at the steps after i2 was 1 only, here at step 3 alone; its
-	// rows are those of steps 1, 2 and 3 all the same, since the specification
-	// can read it from step 1 on.
+	// rows are those of steps 0 to 3 all the same: a file has a row for each
+	// step, read or not.
 	TEST_CASE("the rows of an input file do not depend on another input") {
 		std::string file_1 = random_file(".in");
 		std::string file_2 = random_file(".in");
 		{
 			std::ofstream f(file_1);
-			f << "0\n" << "0\n" << "1\n";
+			f << "0\n" << "0\n" << "0\n" << "1\n";
 		}
 		{
 			std::ofstream f(file_2);

@@ -5382,16 +5382,28 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
 file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line). The first row of an
-input file is that of the first step at which the specification (or the update that brings
-the stream) can read the stream, also when the values of this run leave it unread there:
-in `G ([t >= 3] -> (i1[t-1] = 1 -> o1[t] = i2[t]))`, step 2 for `i1` and step 3 for `i2`.
-Each step after it has a row of its own,
-skipped when the step does not read the stream. A step reads a stream only when
-its value can matter at that step or at a later one, judged by the values of the steps
-before it (another input of the same step does not count), so a file needs rows only
-up to the last step that reads it; the run ends at a step that reads a stream
-whose file has ended. A run refuses an output on the file of an input.
+holds no `"`, so several file stream definitions fit on one line).
+
+**Row k of an input file is the value of step k**, counted from 0: the first row belongs to step 0, the
+next one to step 1, and so on. A step that does not read the stream leaves its row unread, and so does
+every step before the first one that reads it, so the files of several streams stay side by side.
+With `5`, `6`, `7`, `8` in the rows of `samples.in`, this run gives `o1` the values 0, 0, 7
+and 8:
+```
+i1 : bv[8] := in file("samples.in")
+run 4 steps always ([t < 2] ? o1[t]:bv[8] = 0 : o1[t]:bv[8] = i1[t])
+```
+The same holds for a stream that an update brings in: an update that takes effect at step
+5 begins with the sixth row. A step reads a stream only when its value can matter at that
+step or at a later one, judged by the values of the steps before it (another input of the
+same step does not count), so a file needs rows only up to the last step that reads it, and
+those before it must be there also when nothing reads them. The run ends at a step that
+reads a stream whose file has no row for it, and names the file and the step. A run at the prompt
+without a number of steps still asks `continue? [Enter]/[q]:` there; `q` leaves it. A run refuses an
+output on the file of an input.
+
+A line typed or piped in at the console is not counted that way: it is the value of the step that asks
+for it, and a step that asks for nothing takes no line.
 
 The console inputs a step reads are asked one after the other in the order of their
 names, compared character by character (`A`, `b`, `i10`, `i2`), not in the order of
@@ -8642,9 +8654,9 @@ stream reads `q` as the variable `q`, and there `quit.` ends the run.
   `[t > 0]` has no line for step 0, and one that is read in
   `o1[t] = i1[t] || ([t > 0] && o2[t-1] = 1)` has none for the step after an
   `o2 = 1`. An input with a file of its own (`in file(<filename>)`) does not
-  depend on the order. The first line of the file belongs to the first step that
-  reads the stream, and every step after it has a line of its own, also one that
-  does not read the stream: its line is skipped.
+  depend on the order. The first line of the file belongs to step 0, and every
+  step after it has a line of its own, also one that does not read the stream:
+  its line is skipped.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more
@@ -9025,7 +9037,8 @@ writes no file or console; `interpreter_options` gives it streams of its own.
 `checkpoint_of` keeps the state a run is in, and `restore` puts the run back into it,
 any number of times: the step, the specification with its revisions, and the values
 it remembers. The streams of the run are not put back: what was written stays
-written, and an input file goes on from the row it is at. A run takes a checkpoint
+written, while an input file gives each step its own row again (one that can be read
+only once, a pipe, ends the run with an error there). A run takes a checkpoint
 of itself or of a clone of itself. To apply several updates together or not at all,
 apply them to a clone, and `restore` the run from a checkpoint of the clone when each
 was accepted.
