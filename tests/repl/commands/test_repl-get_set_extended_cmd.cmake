@@ -267,9 +267,6 @@ add_repl_test(toggle_cmd-step_definitional_propagation           "toggle step-de
 add_repl_test(help_set_lists_step_definitional_propagation       "help set"               "step-definitional-propagation")
 # A revision that keeps the rules of a specification one by one is an option, off
 # by default.
-add_repl_test(get_cmd-revision_by_rule "get revision-by-rule" "revision-by-rule: *false")
-add_repl_test(set_cmd-revision_by_rule_on "set revision-by-rule on" "revision-by-rule: *true")
-add_repl_test(help_set_lists_revision_by_rule "help set" "revision-by-rule")
 # Whether updates made of rules are kept as rules is a Boolean option, on by default.
 add_repl_test(get_cmd-ltl_falling_quantity    "get ltl-falling-quantity"    "ltl-falling-quantity: *false")
 add_repl_test(set_cmd-ltl_falling_quantity_on "set ltl-falling-quantity on" "ltl-falling-quantity: *true")

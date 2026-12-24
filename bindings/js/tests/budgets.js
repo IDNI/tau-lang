@@ -50,7 +50,6 @@ const COUNT_SETTERS = {
 const FLAG_SETTERS = {
 	set_preprocessing: true, set_ba_component_factoring: true,
 	set_pwr_semantic_fallback: false, set_step_definitional_propagation: true,
-	set_revision_by_rule: false,
 };
 
 // The api setters of the ltlsynt route, and of the data game

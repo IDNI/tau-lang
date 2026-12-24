@@ -2243,7 +2243,6 @@ The limits of the engine:
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
 | `revision-history-steps` | 32 (0 = every step) |
-| `revision-by-rule` | off |
 | `block-max-splits` | 0 (unlimited). Has no effect. |
 | `block-max-rounds` | 0 (unlimited). Has no effect. |
 | `ba-decision-pins` | 4096 (0 = none) |
@@ -6931,12 +6930,9 @@ To make `o2` follow the new `o1`, say the rule of `o2` again in the update.
 Where the rules cannot be compared this way (see
 [Pointwise revision details](#pointwise-revision-details)), those that share outputs give way together,
 so an update can leave an output free that it does not name; the line says so.
-The condition is left out when it is long, and, with the option `revision-by-rule` off, when the rules it is about
+The condition is left out when it is long, and when the rules it is about
 read or give a value of a type such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the
-line then begins with "At a step where they contradict the new rule". With the option
-`revision-by-rule` on, the line
-also says when nothing settles what an output is where its rule gives way: a counter that is never to be 2
-(`always o1[t]:bv[2] != {2}`) needs a rule for what comes after 1, or it goes on from any other value.
+line then begins with "At a step where they contradict the new rule".
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 For a program that uses Tau as a library, the step that carried the update is then not taken, and
@@ -7236,25 +7232,6 @@ are the output streams of the step:
 at a step where the current input lets `update` and the old specification hold together, both are
 executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
 The guard formula itself is never built.
-
-With the option `revision-by-rule` on (off by default), a part with one alternative that defines its
-outputs one after the other is revised rule by rule instead. An output's rule is the conjuncts that
-say what it is given the outputs before it; the last output of the order is one whose conjuncts have
-a solution for it whatever the others are, and the outputs before it are found the same way. In
-`always (o1[t] = i1[t] && ([t > 0] -> o2[t] = (o2[t-1] | o1[t])))`, `o2` is defined from `o1` and not
-the other way round. Each conjunct of `aw_update` speaks of the last output it reads, `x` say, and the
-rule `D` of `x` becomes `B && ((ex x. B && D) -> D)`, with `B` the conjuncts that speak of it. The
-rules of the other outputs stay as they are: they read the new value of `x`, and always have a
-solution. So `always (i2[t] = 1 -> o1[t] = 0)` changes `o1`, and `o2` goes on from what it remembers
-and the new `o1`. Where a rule in conflict reads an output that is itself left several values, `update`
-with the whole part is tried first at the step, as without the option. The parts that are not
-written so (a relation such as `o1[t] < o2[t]`, which has no solution for either output at some values
-of the other, a condition on inputs alone, a goal), and the updates that bind an output through another one or have a goal, are
-revised as above. An update about one step, such as `o1[0] = 0` ("not tomorrow"), is a rule of that step: the same as
-`always ([t = 0] -> o1[t] = 0)`. This depends on how the specification is written, not only
-on its programs: with the rule of `o1` put in the place of `o1` in the rule of `o2`, `o2` no longer
-follows `o1`. The rules are read as they were written, with definitions applied, and a part whose
-written rules are not shown to say what it plays is revised as above.
 
 A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
 counting from the step they did. This is not so when `update` issues again an `F` statement the part
@@ -7626,7 +7603,6 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
-|     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
@@ -8107,11 +8083,6 @@ sweeps. A store that takes three quarters of `memory-limit` still sweeps.
 
 * `spec-size-warn`: warn when an updated specification exceeds this many
 printed characters. 0 (off) by default.
-
-* `revision-by-rule`: Can be on/off. A revision keeps the rules of a specification one by
-one, where it defines its outputs one after the other (see
-[Pointwise revision details](#pointwise-revision-details)). It is
-off by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update

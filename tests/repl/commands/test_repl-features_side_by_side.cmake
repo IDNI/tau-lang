@@ -1,6 +1,6 @@
 #
 # Questions that need two features at once: the past of a constant of type tau
-# beside complements, strings and operators; the revision rule by rule beside
+# beside complements, strings and operators; an update beside
 # strings; an update that reads an input no step has read. Every answer is derived by
 # hand from the definitions, as the comment above it says.
 #
@@ -77,15 +77,12 @@ side_test(hemi_of_the_past
 	"valid {always ex h:hemi<sbf,sbf> o2[t]:sbf = h(o1[t-1]:sbf)}:tau & {o1[-1]:sbf = 1}:tau <= {o2[0]:sbf = 1}:tau"
 	F T REQUIRES ltlsynt sbf)
 
-# Rule by rule: the update takes the place of the rule of o1, and o2 follows its
-# own rule. Strings know only `=` and `!=`.
-add_multiline_repl_test(features_side_by_side-rule_by_rule_over_strings
-	"o1\\[1\\] := \"b\"[\r\n].*o2\\[1\\] := \"b\"[\r\n]"
-	STDIN "set revision-by-rule on\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:str = { \"a\" }:str && o2[t]:str = o1[t]:str)\\nG(o1[t]:str = { \"b\" }:str)\\nF\\nq\\nq\\n"
-	FAIL_REGEX "no update was performed|o[12]\\[1\\] := \"a\"|Error|Assertion|Aborted"
+# Strings know only `=` and `!=`: o1 is "b", and o2 stays what the rules together said, "a".
+add_multiline_repl_test(features_side_by_side-an_update_over_strings
+	"o1\\[1\\] := \"b\"[\r\n].*o2\\[1\\] := \"a\"[\r\n]"
+	STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:str = { \"a\" }:str && o2[t]:str = o1[t]:str)\\nG(o1[t]:str = { \"b\" }:str)\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|Error|Assertion|Aborted"
 	REQUIRES str)
-# Still, o2 is "a" at step 1.
-tau_repl_open(features_side_by_side-rule_by_rule_over_strings)
 
 # No step has read i3[0], as nothing depended on it. The update can be kept
 # whatever it was, with o1[1] = 1; the old rule gives way there. i3[1] is 1.

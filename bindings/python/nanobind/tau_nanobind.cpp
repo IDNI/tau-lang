@@ -893,14 +893,6 @@ NB_MODULE(tau, m) {
 			"Propagate the constants a step formula determines "
 			"before its paths are enumerated "
 			"(--step-definitional-propagation); on by default." },
-		{ "set_revision_by_rule",
-			&tau_api::set_revision_by_rule,
-			"get_revision_by_rule",
-			&tau_api::get_revision_by_rule,
-			"Let an update take the place of the rules of the outputs "
-			"it speaks of alone, in a specification that defines its "
-			"outputs one after the other (--revision-by-rule); off by "
-			"default." },
 	};
 	for (const flag_setter& s : flag_setters) {
 		m.def(s.name, [set = s.set](bool state) {
