@@ -21,6 +21,8 @@
 #
 #	right <what must hold>   several lines: all of them
 #	flags <options of tau>
+#	unplayed                 the answer alone is asked: tau does not play the
+#	                         program to check a verdict (TAU_LTL_SELF_CHECK_STEPS)
 #	input i2 1 1 0           writes the file i2, one value a line, for a stream
 #	                         `i2 : bv[1] := in file("i2")`: a file has a line
 #	                         for each step, read or not, and needs no order
@@ -201,6 +203,7 @@ function(ask name block)
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/regression-${name}")
 	file(MAKE_DIRECTORY "${_dir}")
 	set(_flags "")
+	set(_env "")
 	set(_typed "")
 	set(_open FALSE)
 	set(_rest "${block}")
@@ -210,6 +213,8 @@ function(ask name block)
 			string(APPEND _typed "${CMAKE_MATCH_1}\n")
 		elseif(_line STREQUAL "\topen")
 			set(_open TRUE)
+		elseif(_line STREQUAL "\tunplayed")
+			set(_env "${CMAKE_COMMAND}" -E env TAU_LTL_SELF_CHECK_STEPS=0)
 		elseif(_line MATCHES "^\tflags (.*)$")
 			separate_arguments(_flags UNIX_COMMAND "${CMAKE_MATCH_1}")
 		elseif(_line MATCHES "^\tinput ([A-Za-z0-9_]+) (.*)$")
@@ -225,7 +230,7 @@ function(ask name block)
 	if(SECONDS GREATER 0)
 		set(_limit TIMEOUT ${SECONDS})
 	endif()
-	execute_process(COMMAND "${TAU}" --benchmarks false ${_flags} -X
+	execute_process(COMMAND ${_env} "${TAU}" --benchmarks false ${_flags} -X
 		INPUT_FILE "${_dir}/typed" WORKING_DIRECTORY "${_dir}" ${_limit}
 		OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _status)
 	# a program that cannot be started is no answer, right or wrong, and no

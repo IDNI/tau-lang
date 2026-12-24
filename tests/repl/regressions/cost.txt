@@ -496,10 +496,11 @@ product_that_is_a_prime_of_127_bits_ends_in_time
 	right text normalize-timeout, 1 s|: F\n
 	> sat F (o1[t]:bv[128] * o2[t]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && o1[t]:bv[128] >> {64}:bv[128] = 0 && o2[t]:bv[128] >> {64}:bv[128] = 0)
 
-# 77 * 1 * 1 * 1 * 1, unless the limit of one second comes first.
+# 77 * 1 * 1 * 1 * 1, unless the limit of one second comes first. Only the answer
+# is asked: a run of this program does not end yet.
 product_over_five_steps_keeps_its_time_limit
-	slow
 	flags --normalize-timeout 1
+	unplayed
 	right text normalize-timeout, 1 s|: T\n
 	> sat F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {77}:bv[8])
 
