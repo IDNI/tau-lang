@@ -80,7 +80,10 @@ Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Ove
 where the members share no operator), then takes the first of these that applies:
 
 1. *One direction.* Every application of a `hemi` only helps when it shrinks: h is 0. Or
-   only when it grows: h is 1 at every argument but 0.
+   only when it grows: h is 1 at every argument but 0. The direction is read with each
+   application that is in no argument of another one as an element of its own. In
+   `h(1)' & g(h(1))` the first h(1) wants to be small and the one inside wants to be large,
+   and g can move its value anywhere, so replacing both at once would show neither.
 2. *Values.* No variable bound by an inner quantifier sits in an argument. The values
    h(t1), .., h(tn) get names y1, .., yn, and h is replaced by the condition that some
    operator has these values.

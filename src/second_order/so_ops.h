@@ -336,6 +336,25 @@ struct ops {
 		return 0;
 	}
 
+	/// t with each application that is in no argument of another one as an
+	/// element of its own, by the application. What one of them does to t is
+	/// then read apart from what it does inside the argument of another one,
+	/// where an operator can move it anywhere: in P' & g(P) the first P is an
+	/// element, and g(P) is another one.
+	struct opened { tid t; std::map<tid, tid> element; };
+	std::optional<opened> open_applications(tid t, const std::vector<tid>& outer) {
+		opened o{ t, {} };
+		substitution s;
+		for (tid a : outer) {
+			const vid x = g.fresh("p", g.vars[g.t(a).a].sort);
+			o.element[a] = s.apps[a] = g.var(x);
+		}
+		auto r = subst(t, s);
+		if (!r) return std::nullopt;
+		o.t = *r;
+		return o;
+	}
+
 private:
 	std::unordered_map<tid, std::optional<bool>> zero_memo;
 

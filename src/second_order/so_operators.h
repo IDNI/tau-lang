@@ -613,8 +613,12 @@ private:
 		std::set<std::tuple<tid, bool, bool>> seen;
 		std::function<void(tid, bool, bool)> read = [&](tid t, bool up, bool down) {
 			if (!seen.insert({ t, up, down }).second) return;
-			for (tid a : outer_apps(t)) {
-				const int d = op.polarity(t, a);
+			const std::vector<tid> outer = outer_apps(t);
+			const auto opened = op.open_applications(t, outer);
+			for (tid a : outer) {
+				// nothing is known of a term that is not opened
+				const int d = opened ? op.polarity(opened->t,
+					opened->element.at(a)) : 0;
 				if (d == 2) continue;
 				const bool u = d == 1 ? up : d == -1 ? down : true;
 				const bool w = d == 1 ? down : d == -1 ? up : true;

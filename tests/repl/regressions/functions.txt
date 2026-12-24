@@ -201,15 +201,27 @@ function_argument_captured_by_fex_in_a_substitution
 
 # Take h(x) = x & 01 and g the exchange of the bits. The meet is 10.
 hemi_polarity_under_another_map
-	open
 	right T
 	> sat ex h:hemi<bv[2],bv[2]> ex g:hom<bv[2],bv[2]> (h(0')' & g(h(0')) & g(0)' != 0)
 
 # At a = 1 take h(x) = x & p and g exchanging p and its complement.
 hemi_polarity_loses_solutions
-	open
 	right text solution:
 	> solve ex h:hemi<sbf,sbf> ex g:hom<sbf,sbf> (h(a)' & g(h(a)) & g(0)' != 0)
+
+hemi_polarity_under_another_map_has_its_condition
+	right text %1: a(:sbf)? != 0
+	> qelim ex h:hemi<sbf,sbf> ex g:hom<sbf,sbf> (h(a)' & g(h(a)) & g(0)' != 0)
+
+# h and g as above: g is a hemi as well.
+hemi_polarity_under_another_hemi
+	right T
+	> sat ex h:hemi<bv[2],bv[2]> ex g:hemi<bv[2],bv[2]> (h(0')' & g(h(0')) & g(0)' != 0)
+
+# h(h(1)) lies below h(1).
+hemi_polarity_under_itself
+	right F
+	> sat ex h:hemi<bv[2],bv[2]> (h(0')' & h(h(0')) & h(0)' != 0)
 
 # The element p does not belong to the four-element argument algebra of m.
 function_parentheses_skip_argument_algebra
