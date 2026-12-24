@@ -1565,8 +1565,9 @@ std::variant<tref, inference_error, parse_error> type_constant_arguments(
 		for (tref c : tau::get(wa[i]).select_all(is<node>({
 			tau::ba_constant, tau::bf_t, tau::bf_f })))
 				types.insert_or_assign(canonize<node>(c), type);
-		// a scope of its own, as an argument has
-		resolver.open();
+		// a scope of its own that holds the constants: the same text may
+		// stand in another argument, of a parameter of another type
+		resolver.open(types);
 		auto typed = update<node>(resolver, wa[i], std::set<size_t>{
 			tau::ba_constant, tau::bf_t, tau::bf_f }, types, options);
 		(void) resolver.close();
