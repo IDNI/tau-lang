@@ -119,7 +119,10 @@ endif()
 # first, so none of them is left to run alone at the end. A push to a feature
 # or issue branch configures with TAU_TEST_SKIP_SLOW=ON: the C++ suites of
 # the list are not built and the other entries register disabled.
+# regression_slow stands for the questions of tests/repl/regressions marked
+# `slow`.
 set(TAU_SLOW_TESTS
+	regression_slow
 	test_repl-ltl_sweep
 	test_repl-ltl_env-slow_ltlsynt_waited_for
 	test_repl-run_cmd-quoted_spec_compared_each_step

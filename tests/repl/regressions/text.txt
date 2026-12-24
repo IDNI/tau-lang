@@ -1,0 +1,124 @@
+# What Tau prints.
+# ../check_regressions.cmake says how a question is written and asked.
+
+result_without_wrap_around_can_be_used_again
+	right text %1: x:bv.*%1: x:bv\[3\] ?\+ ?y:bv\[3\] < z
+	> overflow off
+	> n x:bv[3] + y:bv[3] < z:bv[4]
+	> n %1
+
+call_of_an_unknown_function_keeps_the_type_of_its_argument
+	right text h\(x:int\[4\]\) = 0
+	> n h(x:int[4]) = 0
+
+call_of_an_unknown_function_keeps_the_width_of_its_argument
+	right text h\(x:bv\[8\]\) = 0
+	> n h(x:bv[8]) = 0
+
+sum_without_wrap_around_prints_its_types
+	right text %1: x:bv\[2\] ?\+ ?y:bv\[2\] = \{ 3 \}:bv\[3\]
+	> overflow off
+	> n x:bv[2] + y:bv[2] = {3}:bv[3]
+
+explain_names_only_what_was_written
+	right no __past_s0
+	> explain (always ((once (i1[t]:bv[1] = 1)) -> (o1[t]:bv[1] = 1))) && (always ((o1[t]:bv[1] = 1) -> (sometimes (i1[t]:bv[1] = 0))))
+
+# The colon after the type belongs to the conditional.
+conditional_with_a_type_before_its_colon
+	right ends
+	right text %1: .
+	> n q:bv[2] = {1}:bv[2] ? r:bv[2] = {2}:bv[2] : r = {3}:bv[2]
+
+# x lies between z and y'.
+quantifier_over_a_meet_and_a_part_is_gone
+	right text %1: .
+	right no %1: [^\n]*ex [a-z]
+	> n ex x:sbf ((x & y:sbf) = 0 && (x' & z:sbf) = 0)
+
+# The algebra has no atoms: any y other than 0 can be split.
+quantifier_over_two_meets_is_gone
+	right text %1: [^\n]*y(:sbf)? != 0
+	right no %1: [^\n]*ex [a-z]
+	> n ex x:sbf ((x & y:sbf) != 0 && (x' & y:sbf) != 0)
+
+explain_of_a_rule_about_a_later_input_ends_without_an_error
+	right no internal error
+	> explain always o1[t]:bv[1] = i1[1]:bv[1]
+
+result_that_is_one_variable_keeps_its_type
+	right text %1: x:sbf\n
+	> n x:sbf | x
+
+# The rule of o2 says o2 = o1, which gives way at the step of the update.
+run_says_which_rule_gives_way
+	open
+	right o1 1 0 0
+	right no rules? of [^\n]*o2[^\n]* holds? at every step
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = o1[t]:bv[1])
+	> G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)
+	> F
+	> F
+
+largest_number_prints_with_its_type
+	right text %1: 1:bv\[2\]
+	> n {#b11}:bv[2]
+
+zero_prints_with_its_type
+	right text %1: 0:sbf
+	> n 0:sbf
+
+# A line q quits, so the variable q is printed in another way.
+variable_q_prints_as_something_that_does_not_quit
+	right text %1: [^\n]*q
+	right no %1: q\n
+	> n q | 0
+
+# The message about the constant is enough.
+wrong_number_is_reported_once
+	right no no tree
+	> n { nonsense }:bv[8]
+
+# The name x is typed as an element of sbf, the other x is a bit.
+bound_variable_with_the_name_of_a_free_one
+	right text %1: .
+	right no %1: [^\n]*fex x
+	> n x:bv[1] = 0 && (fex x:sbf x) != 0
+
+mistyped_command_is_hinted
+	right text [^a-z]sat[^a-z]
+	> sta !F
+
+wrong_input_value_prints_no_time
+	right no µs
+	right text o1\[0\] := ([{] )?1
+	> i1:bv[2] := in console
+	> run 1 steps G o1[t]:bv[2] = i1[t]:bv[2]
+	> zz
+	> {1}
+
+# Both equations that have x are solved for it.
+output_form_solves_every_equation_of_a_variable
+	right text y = 0
+	right no x\|z = 1|z:sbf\|x
+	> onf x x:sbf & y:sbf = 0 && x | z:sbf = 1 && y = 0
+
+# Both reads of o1 are replaced.
+substitution_in_a_result_replaces_every_read
+	right no %[0-9]+: [^\n]*o4[^\n]*o1\[t|%[0-9]+: [^\n]*o1\[t[^\n]*o4
+	right text %[0-9]+: [^\n]*o4
+	> whatis zz() := G(o2[t]:sbf = 0). zz() && (ex x:sbf (G(o1[t]:sbf = x)))
+	> subst %1 [o1[t]:sbf / o4[t]:sbf]
+
+# Both sides say that c is not 1.
+one_equation_written_in_two_ways_is_one_equation
+	open
+	right T
+	> n (c:sbf != 1) <-> (c' != 0)
+
+# Both sides say that c and d differ.
+difference_written_in_two_ways_is_one_equation
+	open
+	right T
+	> n (c:sbf != d) <-> ((c ^ d) != 0)

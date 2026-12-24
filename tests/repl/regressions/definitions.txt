@@ -1,0 +1,607 @@
+# Definitions, recurrences, names and types that were once read as something else.
+# ../check_regressions.cmake says how a question is written and asked.
+
+predicate_named_neg_holds_where_it_says
+	right T
+	> neg(x:bv[8]) := x = {3}:bv[8]
+	> sat neg({3}:bv[8])
+
+predicate_named_neg_fails_elsewhere
+	right F
+	> neg(x:bv[8]) := x = {3}:bv[8]
+	> sat neg({4}:bv[8])
+
+predicate_named_abs_holds_where_it_says
+	right T
+	> abs(x:bv[8]) := x = {3}:bv[8]
+	> sat abs({3}:bv[8])
+
+predicate_named_abs_fails_elsewhere
+	right F
+	> abs(x:bv[8]) := x = {3}:bv[8]
+	> sat abs({4}:bv[8])
+
+predicate_named_sqrt_holds_where_it_says
+	right T
+	> sqrt(x:bv[8]) := x = {3}:bv[8]
+	> sat sqrt({3}:bv[8])
+
+predicate_named_sqrt_fails_elsewhere
+	right F
+	> sqrt(x:bv[8]) := x = {3}:bv[8]
+	> sat sqrt({4}:bv[8])
+
+predicate_named_floor_holds_where_it_says
+	right T
+	> floor(x:bv[8]) := x = {3}:bv[8]
+	> sat floor({3}:bv[8])
+
+predicate_named_floor_fails_elsewhere
+	right F
+	> floor(x:bv[8]) := x = {3}:bv[8]
+	> sat floor({4}:bv[8])
+
+predicate_named_ceil_holds_where_it_says
+	right T
+	> ceil(x:bv[8]) := x = {3}:bv[8]
+	> sat ceil({3}:bv[8])
+
+predicate_named_ceil_fails_elsewhere
+	right F
+	> ceil(x:bv[8]) := x = {3}:bv[8]
+	> sat ceil({4}:bv[8])
+
+predicate_named_trunc_holds_where_it_says
+	right T
+	> trunc(x:bv[8]) := x = {3}:bv[8]
+	> sat trunc({3}:bv[8])
+
+predicate_named_trunc_fails_elsewhere
+	right F
+	> trunc(x:bv[8]) := x = {3}:bv[8]
+	> sat trunc({4}:bv[8])
+
+predicate_named_round_holds_where_it_says
+	right T
+	> round(x:bv[8]) := x = {3}:bv[8]
+	> sat round({3}:bv[8])
+
+predicate_named_round_fails_elsewhere
+	right F
+	> round(x:bv[8]) := x = {3}:bv[8]
+	> sat round({4}:bv[8])
+
+predicate_named_rint_holds_where_it_says
+	right T
+	> rint(x:bv[8]) := x = {3}:bv[8]
+	> sat rint({3}:bv[8])
+
+predicate_named_rint_fails_elsewhere
+	right F
+	> rint(x:bv[8]) := x = {3}:bv[8]
+	> sat rint({4}:bv[8])
+
+predicate_named_bits_holds_where_it_says
+	right T
+	> bits(x:bv[8]) := x = {3}:bv[8]
+	> sat bits({3}:bv[8])
+
+predicate_named_bits_fails_elsewhere
+	right F
+	> bits(x:bv[8]) := x = {3}:bv[8]
+	> sat bits({4}:bv[8])
+
+predicate_named_frombits_holds_where_it_says
+	right T
+	> frombits(x:bv[8]) := x = {3}:bv[8]
+	> sat frombits({3}:bv[8])
+
+predicate_named_frombits_fails_elsewhere
+	right F
+	> frombits(x:bv[8]) := x = {3}:bv[8]
+	> sat frombits({4}:bv[8])
+
+predicate_named_rem_holds_where_it_says
+	right T
+	> rem(x:bv[8], y:bv[8]) := x = y
+	> sat rem({3}:bv[8], {3}:bv[8])
+
+predicate_named_rem_fails_elsewhere
+	right F
+	> rem(x:bv[8], y:bv[8]) := x = y
+	> sat rem({3}:bv[8], {4}:bv[8])
+
+predicate_named_copysign_holds_where_it_says
+	right T
+	> copysign(x:bv[8], y:bv[8]) := x = y
+	> sat copysign({3}:bv[8], {3}:bv[8])
+
+predicate_named_copysign_fails_elsewhere
+	right F
+	> copysign(x:bv[8], y:bv[8]) := x = y
+	> sat copysign({3}:bv[8], {4}:bv[8])
+
+predicate_named_fma_holds_where_it_says
+	right T
+	> fma(x:bv[8], y:bv[8], z:bv[8]) := x = y && y = z
+	> sat fma({3}:bv[8], {3}:bv[8], {3}:bv[8])
+
+predicate_named_fma_fails_elsewhere
+	right F
+	> fma(x:bv[8], y:bv[8], z:bv[8]) := x = y && y = z
+	> sat fma({3}:bv[8], {3}:bv[8], {4}:bv[8])
+
+# x and the stream are of type sbf, and o1[0] = 0 can be played.
+predicate_named_neg_without_a_type
+	right T
+	> neg(x:sbf) := x = 0
+	> sat neg(o1[0]:sbf)
+
+# The argument is a number and the definition has the type tau: refused, not
+# answered by the built-in neg.
+function_without_types_calls_a_later_neg
+	right refused
+	> g(x) := neg(x). neg(x) := x + {3}. n g({2}:bv[8])
+
+# g calls the neg that is defined after it: 2 + 3 = 5, where the built-in neg
+# gives 254.
+call_typed_before_its_own_neg
+	right T
+	> g(x:bv[8]):bv[8] := neg(x)
+	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]
+	> sat g({2}:bv[8]) = {5}:bv[8]
+
+# 2 + 3 = 5.
+own_neg_beside_a_stream
+	right T
+	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. o1[0]:bv[8] = neg({2}:bv[8]) && o1[0]:bv[8] = {5}:bv[8]
+
+# 254 is what the built-in neg gives.
+own_neg_beside_a_stream_is_not_the_built_in
+	right F
+	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. o1[0]:bv[8] = neg({2}:bv[8]) && o1[0]:bv[8] = {254}:bv[8]
+
+# 2 + 1 = 3.
+own_round_beside_a_stream
+	right T
+	> sat round(x:bv[8]):bv[8] := x + {1}:bv[8]. o1[0]:bv[8] = round({2}:bv[8]) && o1[0]:bv[8] = {3}:bv[8]
+
+# abs is the complement here, and the complement of 0 is 1.
+own_abs_over_sbf
+	right T
+	> sat abs(x:sbf):sbf := x'. o1[0]:sbf = abs(0:sbf) && o1[0]:sbf = 1
+
+# 7 modulo 4 is 3.
+own_rem_beside_a_stream
+	right T
+	> sat rem(x:bv[8],y:bv[8]):bv[8] := x % y. o1[0]:bv[8] = rem({7}:bv[8],{4}:bv[8]) && o1[0]:bv[8] = {3}:bv[8]
+
+# 2 + 3 = 5.
+own_neg_alone
+	right text \{ 5 \}
+	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]
+	> n neg({2}:bv[8])
+
+# The call in the braces is worked out with the definition beside it.
+own_neg_inside_braces
+	right T
+	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]. valid { o1[0]:bv[8] = neg({2}:bv[8]) }:tau = { o1[0]:bv[8] = {5}:bv[8] }:tau
+
+# o1 is always 2 + 3 = 5, so it is never different from 5.
+own_neg_under_always_inside_braces
+	right F
+	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] != {5}:bv[8] }:tau != 0
+
+# -2 in eight bits.
+built_in_neg_alone_gets_its_type
+	right text %1: \{ -2 \}:int\[8\]
+	> n neg({2}:int[8])
+
+# 256 - 2 = 254.
+built_in_neg_of_a_bit_vector_alone
+	right text %1: \{ 254 \}:bv\[8\]
+	> n neg({2}:bv[8])
+
+built_in_abs_alone
+	right text %1: \{ 3 \}:int\[8\]
+	> n abs({-3}:int[8])
+
+# 1 <= 2 as numbers; as sets of bits 1 is not below 2.
+untyped_order_in_a_definition_is_the_order_of_numbers
+	right T
+	> p() := G o1[t] <= o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+# 2 <= 1 is false.
+untyped_order_in_a_definition_that_does_not_hold
+	right F
+	> p() := G o1[t] <= o2[t]. sat { p() && o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2] }:tau != 0
+
+untyped_order_in_a_definition_of_equal_numbers
+	right T
+	> p() := G o1[t] <= o2[t]. sat { p() && o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+# 1 < 2.
+untyped_strict_order_in_a_definition
+	right T
+	> p() := G o1[t] < o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+untyped_strict_order_in_a_definition_that_does_not_hold
+	right F
+	> p() := G o1[t] < o2[t]. sat { p() && o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2] }:tau != 0
+
+# o1[0] = 0 can be played, so the value is not 0.
+definition_of_the_same_line_inside_braces
+	right T
+	> p() := o1[t]:sbf = 0. sat { p() }:tau != 0
+
+untyped_definition_inside_braces_is_its_body
+	right T
+	> p() := G o1[t] = 0
+	> valid { p() }:tau = { G o1[t] = 0 }:tau
+
+# k() is 1, and o1 = 1 can be played.
+untyped_function_inside_braces
+	right T
+	> k() := 1
+	> sat { G o1[t] = k() }:tau != 0
+
+# o1 = 1 at every step leaves no step with o1 = 0.
+definition_of_the_same_command_inside_braces
+	right F
+	> sat dim(x:sbf) := G o1[t]:sbf = x. { dim(1:sbf) && F o1[t]:sbf = 0 }:tau != 0
+
+# A conjunction lies below each of its parts.
+untyped_definition_beside_a_rule_inside_braces
+	right T
+	> p() := G o1[t] = 0. valid { p() && (G o2[t] = 1) }:tau <= { G o1[t] = 0 }:tau
+
+# A run where the call holds infinitely often need not have it always.
+always_eventually_a_call_inside_braces
+	right F
+	> p() := o1[t]:bv[1] = 0
+	> valid { G F p() }:tau <= { always p() }:tau
+
+# f is the function whose value is x1.
+function_equal_to_a_defined_constant_function
+	right T
+	> h() := {x1}:sbf
+	> sat ex f:sbf[1] f = h()
+
+# 1 = 1, whatever the definition before says.
+definition_with_a_signed_shift_leaves_the_session_usable
+	right T
+	> h(w:int[4]) := w >> {1}
+	> sat {1}:sbf = 1
+
+# 1 = 1, whatever the definitions before say.
+redefinition_at_another_type_leaves_the_session_usable
+	right T
+	> h(y:bv[2]) := y = 0
+	> g(z:bv[2]) := h(z)
+	> h(y:sbf) := y = 0
+	> sat {1}:sbf = 1
+
+# start({4}) is a value like any other: o1[0] = 5.
+call_at_step_0_beside_an_always
+	right T
+	> sat start(x:bv[4]):bv[4] := x + {1}:bv[4]. o1[0]:bv[4] = start({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])
+
+# o1[0] = 5, and o1 is always 0.
+call_at_step_0_against_an_always
+	right F
+	> sat start(x:bv[4]):bv[4] := x + {1}:bv[4]. o1[0]:bv[4] = start({4}:bv[4]) && (G o1[t]:bv[4] = {0}:bv[4])
+
+# k(1) = 0.
+untyped_call_at_step_0_beside_an_always
+	right T
+	> sat k(x) := x'. o7[0] = k(1) && (G o9[t] = 0)
+
+call_of_an_input_at_step_0_beside_an_always
+	right T
+	> sat inc(x:bv[4]):bv[4] := x + {1}:bv[4]. o1[0]:bv[4] = inc(i1[0]:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])
+
+# h(0) says o7[0] = 0 and 0 = 0.
+recurrence_with_a_fixed_step_beside_an_always
+	right T
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := o7[0]:sbf = x && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)
+
+# The body reads o7[t] under no temporal operator.
+call_that_reads_t_outside_an_always
+	right refused
+	> sat k(x:sbf):sbf := x & o7[t]:sbf. o8[0]:sbf = k(1:sbf) && (G o9[t]:sbf = 0)
+
+call_with_an_argument_that_reads_t_outside_an_always
+	right refused
+	> sat k(x:sbf):sbf := x'. o8[0]:sbf = k(o7[t]:sbf) && (G o9[t]:sbf = 0)
+
+# r() speaks of steps 1, 2, ...; o1[0] = 0 is free.
+name_that_reads_ahead_beside_a_semantic_conjunct
+	right T
+	> r() := always o1[t+1]:bv[1] = 1
+	> realizable r() &&& (o1[0]:bv[1] = 0)
+
+# h(0) says that o1 was 1 at every step so far.
+recurrence_named_with_historically_in_its_body
+	right F
+	> h(n) := H (o1[t]:bv[1] = 1)
+	> sat h(0) && o1[0]:bv[1] = 0
+
+# v = 1 and o1 = 1 at every step.
+typed_call_beside_an_always_under_one_quantifier
+	right T
+	> f(v:sbf) := v = 1
+	> sat ex v:sbf (f(v) && G (o1[t]:sbf = v))
+
+# Any v other than 0 can be kept.
+call_that_restricts_a_value_kept_by_an_always
+	right T
+	> p(x:sbf) := x != 0. realizable ex v:sbf (p(v) && G(o1[t]:sbf = v))
+
+# r(x) keeps o3 equal to the input of the step, for ever, and the input
+# changes.
+named_always_under_ex_over_the_value_of_a_step
+	right F
+	> r(x:sbf) := G(o3[t]:sbf = x). realizable G(ex x:sbf (x = i1[t]:sbf && r(x) && G(o2[t]:sbf = 0)))
+
+named_always_under_all_over_the_value_of_a_step
+	right F
+	> r(x:sbf) := G(o3[t]:sbf = x). realizable G(all x:sbf (x = i1[t]:sbf -> (r(x) && G(o2[t]:sbf = 0))))
+
+two_named_always_under_ex_over_values_of_a_step
+	right F
+	> r(x:sbf) := G(o3[t]:sbf = x). realizable G(ex x:sbf ex y:sbf (x = i1[t]:sbf && y = i2[t]:sbf && r(x) && r(y) && G(o2[t]:sbf = 0)))
+
+# o3 = 0 for ever.
+named_always_under_ex_over_a_fixed_value
+	right T
+	> r(x:sbf) := G(o3[t]:sbf = x). realizable G(ex x:sbf (x = 0 && r(x) && G(o2[t]:sbf = 0)))
+
+# o3 keeps the first input.
+named_always_under_ex_over_the_first_input
+	right T
+	> r(x:sbf) := G(o3[t]:sbf = x). realizable ex x:sbf (x = i1[0]:sbf && r(x) && G(o2[t]:sbf = 0))
+
+# p(x) says x = 1 from the first round on.
+recurrence_with_a_quantifier_on_an_element_that_fails
+	right F
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x) && ex a:sbf (a = x && a = 1). sat ex x:sbf (x = 0 && p(x))
+
+recurrence_with_a_quantifier_on_an_element_that_holds
+	right T
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x) && ex a:sbf (a = x && a = 1). sat ex x:sbf (x = 1 && p(x))
+
+# p(0, b) says that b is not 1.
+recurrence_with_all_and_two_parameters
+	right T
+	> p[0](x:sbf, y:sbf) := y != 1. p[n](x:sbf, y:sbf) := all u:sbf p[n-1](u, y). sat ex b:sbf p(0, b)
+
+# p(0, 0) holds, and 0 & 0 is 0.
+recurrence_with_ex_and_two_parameters
+	right F
+	> p[0](x:bv[2], y:bv[2]) := (x + {3}:bv[2]) = y. p[n](x:bv[2], y:bv[2]) := ((ex u:bv[2] (({3}:bv[2] | x) != y && p[n-1](u, y))) || (x - {3}:bv[2]) = y). valid all a:bv[2] ((p(a, a) -> (a & a) != a))
+
+# p(1, 1) holds, and 1 is not different from itself.
+recurrence_with_ex_on_two_equal_arguments
+	right F
+	> p[0](x:bv[1], y:bv[1]) := ex w:bv[1] (({1}:bv[1] - x) <= {0}:bv[1] && (x + {1}:bv[1]) < w). p[n](x:bv[1], y:bv[1]) := ex u:bv[1] ((u - y) < y && p[n-1](u, u)). valid all a:bv[1] (p(a, a) -> a != a)
+
+# {1}' is 2 in two bits, so o1 = 2 at every step.
+call_of_a_recurrence_under_always_inside_braces
+	open
+	right T
+	> r[0]() := o1[t] = {1}'
+	> r[n]() := r[n-1]()
+	> sat { (G r()) && o1[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+# Every round says [t < 1], so the answer is T. It may be refused, but it is
+# never F.
+recurrence_that_negates_its_call_beside_time_constraints
+	right no %1: F
+	> r[n](x:sbf) := [t < 1] && (!r[n-1](x) || [t < 2]) && (o1[t]:sbf = 0 || o1[t]:sbf = 1). r[0](x:sbf) := T. sat F r(1)
+
+# The rounds settle at [t < 1] || x = 0, so the answer is T. It may be refused,
+# but it is never F.
+recurrence_whose_round_holds_a_time_constraint
+	right no %1: F
+	> s[n](x:sbf) := s[n-1](x) && ([t<1] || x=0). s[0](x:sbf) := T. sat F s(1)
+
+# f(1) says o1[0] = 1.
+recurrence_two_rounds_back_at_a_fixed_step
+	right T
+	> f[n](x:sbf) := f[n-2](x). f[0](x:sbf) := o1[0]:sbf = x. f[1](x:sbf) := G o1[0]:sbf = x. sat f(1)
+
+# r(1) keeps o1 = 1 from some step on, against o1 = 0 infinitely often.
+recurrence_always_over_a_goal
+	right F
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))
+
+# x + 1 + 1 ... comes back after 256 rounds.
+recurrence_that_adds_one_at_each_round_ends
+	flags --time-limit 20
+	right ends
+	> f[0](x:bv[8]):bv[8] := x
+	> f[n](x) := f[n-1](x) + {1}:bv[8]
+	> normalize f(x:bv[8]) = 0
+
+chain_of_50_type_names
+	right T
+	> type t0 = t1. type t1 = t2. type t2 = t3. type t3 = t4. type t4 = t5. type t5 = t6. type t6 = t7. type t7 = t8. type t8 = t9. type t9 = t10. type t10 = t11. type t11 = t12. type t12 = t13. type t13 = t14. type t14 = t15. type t15 = t16. type t16 = t17. type t17 = t18. type t18 = t19. type t19 = t20. type t20 = t21. type t21 = t22. type t22 = t23. type t23 = t24. type t24 = t25. type t25 = t26. type t26 = t27. type t27 = t28. type t28 = t29. type t29 = t30. type t30 = t31. type t31 = t32. type t32 = t33. type t33 = t34. type t34 = t35. type t35 = t36. type t36 = t37. type t37 = t38. type t38 = t39. type t39 = t40. type t40 = t41. type t41 = t42. type t42 = t43. type t43 = t44. type t44 = t45. type t45 = t46. type t46 = t47. type t47 = t48. type t48 = t49. type t49 = t50. type t50 = sbf
+	> sat ex x:t0 x = 1
+
+chain_of_100_type_names
+	right T
+	> type t0 = t1. type t1 = t2. type t2 = t3. type t3 = t4. type t4 = t5. type t5 = t6. type t6 = t7. type t7 = t8. type t8 = t9. type t9 = t10. type t10 = t11. type t11 = t12. type t12 = t13. type t13 = t14. type t14 = t15. type t15 = t16. type t16 = t17. type t17 = t18. type t18 = t19. type t19 = t20. type t20 = t21. type t21 = t22. type t22 = t23. type t23 = t24. type t24 = t25. type t25 = t26. type t26 = t27. type t27 = t28. type t28 = t29. type t29 = t30. type t30 = t31. type t31 = t32. type t32 = t33. type t33 = t34. type t34 = t35. type t35 = t36. type t36 = t37. type t37 = t38. type t38 = t39. type t39 = t40. type t40 = t41. type t41 = t42. type t42 = t43. type t43 = t44. type t44 = t45. type t45 = t46. type t46 = t47. type t47 = t48. type t48 = t49. type t49 = t50. type t50 = t51. type t51 = t52. type t52 = t53. type t53 = t54. type t54 = t55. type t55 = t56. type t56 = t57. type t57 = t58. type t58 = t59. type t59 = t60. type t60 = t61. type t61 = t62. type t62 = t63. type t63 = t64. type t64 = t65. type t65 = t66. type t66 = t67. type t67 = t68. type t68 = t69. type t69 = t70. type t70 = t71. type t71 = t72. type t72 = t73. type t73 = t74. type t74 = t75. type t75 = t76. type t76 = t77. type t77 = t78. type t78 = t79. type t79 = t80. type t80 = t81. type t81 = t82. type t82 = t83. type t83 = t84. type t84 = t85. type t85 = t86. type t86 = t87. type t87 = t88. type t88 = t89. type t89 = t90. type t90 = t91. type t91 = t92. type t92 = t93. type t93 = t94. type t94 = t95. type t95 = t96. type t96 = t97. type t97 = t98. type t98 = t99. type t99 = t100. type t100 = sbf
+	> sat ex x:t0 x = 1
+
+chain_of_200_type_names
+	slow
+	right T
+	> type t0 = t1. type t1 = t2. type t2 = t3. type t3 = t4. type t4 = t5. type t5 = t6. type t6 = t7. type t7 = t8. type t8 = t9. type t9 = t10. type t10 = t11. type t11 = t12. type t12 = t13. type t13 = t14. type t14 = t15. type t15 = t16. type t16 = t17. type t17 = t18. type t18 = t19. type t19 = t20. type t20 = t21. type t21 = t22. type t22 = t23. type t23 = t24. type t24 = t25. type t25 = t26. type t26 = t27. type t27 = t28. type t28 = t29. type t29 = t30. type t30 = t31. type t31 = t32. type t32 = t33. type t33 = t34. type t34 = t35. type t35 = t36. type t36 = t37. type t37 = t38. type t38 = t39. type t39 = t40. type t40 = t41. type t41 = t42. type t42 = t43. type t43 = t44. type t44 = t45. type t45 = t46. type t46 = t47. type t47 = t48. type t48 = t49. type t49 = t50. type t50 = t51. type t51 = t52. type t52 = t53. type t53 = t54. type t54 = t55. type t55 = t56. type t56 = t57. type t57 = t58. type t58 = t59. type t59 = t60. type t60 = t61. type t61 = t62. type t62 = t63. type t63 = t64. type t64 = t65. type t65 = t66. type t66 = t67. type t67 = t68. type t68 = t69. type t69 = t70. type t70 = t71. type t71 = t72. type t72 = t73. type t73 = t74. type t74 = t75. type t75 = t76. type t76 = t77. type t77 = t78. type t78 = t79. type t79 = t80. type t80 = t81. type t81 = t82. type t82 = t83. type t83 = t84. type t84 = t85. type t85 = t86. type t86 = t87. type t87 = t88. type t88 = t89. type t89 = t90. type t90 = t91. type t91 = t92. type t92 = t93. type t93 = t94. type t94 = t95. type t95 = t96. type t96 = t97. type t97 = t98. type t98 = t99. type t99 = t100. type t100 = t101. type t101 = t102. type t102 = t103. type t103 = t104. type t104 = t105. type t105 = t106. type t106 = t107. type t107 = t108. type t108 = t109. type t109 = t110. type t110 = t111. type t111 = t112. type t112 = t113. type t113 = t114. type t114 = t115. type t115 = t116. type t116 = t117. type t117 = t118. type t118 = t119. type t119 = t120. type t120 = t121. type t121 = t122. type t122 = t123. type t123 = t124. type t124 = t125. type t125 = t126. type t126 = t127. type t127 = t128. type t128 = t129. type t129 = t130. type t130 = t131. type t131 = t132. type t132 = t133. type t133 = t134. type t134 = t135. type t135 = t136. type t136 = t137. type t137 = t138. type t138 = t139. type t139 = t140. type t140 = t141. type t141 = t142. type t142 = t143. type t143 = t144. type t144 = t145. type t145 = t146. type t146 = t147. type t147 = t148. type t148 = t149. type t149 = t150. type t150 = t151. type t151 = t152. type t152 = t153. type t153 = t154. type t154 = t155. type t155 = t156. type t156 = t157. type t157 = t158. type t158 = t159. type t159 = t160. type t160 = t161. type t161 = t162. type t162 = t163. type t163 = t164. type t164 = t165. type t165 = t166. type t166 = t167. type t167 = t168. type t168 = t169. type t169 = t170. type t170 = t171. type t171 = t172. type t172 = t173. type t173 = t174. type t174 = t175. type t175 = t176. type t176 = t177. type t177 = t178. type t178 = t179. type t179 = t180. type t180 = t181. type t181 = t182. type t182 = t183. type t183 = t184. type t184 = t185. type t185 = t186. type t186 = t187. type t187 = t188. type t188 = t189. type t189 = t190. type t190 = t191. type t191 = t192. type t192 = t193. type t193 = t194. type t194 = t195. type t195 = t196. type t196 = t197. type t197 = t198. type t198 = t199. type t199 = t200. type t200 = sbf
+	> sat ex x:t0 x = 1
+
+chain_of_400_type_names
+	slow
+	right T
+	> type t0 = t1. type t1 = t2. type t2 = t3. type t3 = t4. type t4 = t5. type t5 = t6. type t6 = t7. type t7 = t8. type t8 = t9. type t9 = t10. type t10 = t11. type t11 = t12. type t12 = t13. type t13 = t14. type t14 = t15. type t15 = t16. type t16 = t17. type t17 = t18. type t18 = t19. type t19 = t20. type t20 = t21. type t21 = t22. type t22 = t23. type t23 = t24. type t24 = t25. type t25 = t26. type t26 = t27. type t27 = t28. type t28 = t29. type t29 = t30. type t30 = t31. type t31 = t32. type t32 = t33. type t33 = t34. type t34 = t35. type t35 = t36. type t36 = t37. type t37 = t38. type t38 = t39. type t39 = t40. type t40 = t41. type t41 = t42. type t42 = t43. type t43 = t44. type t44 = t45. type t45 = t46. type t46 = t47. type t47 = t48. type t48 = t49. type t49 = t50. type t50 = t51. type t51 = t52. type t52 = t53. type t53 = t54. type t54 = t55. type t55 = t56. type t56 = t57. type t57 = t58. type t58 = t59. type t59 = t60. type t60 = t61. type t61 = t62. type t62 = t63. type t63 = t64. type t64 = t65. type t65 = t66. type t66 = t67. type t67 = t68. type t68 = t69. type t69 = t70. type t70 = t71. type t71 = t72. type t72 = t73. type t73 = t74. type t74 = t75. type t75 = t76. type t76 = t77. type t77 = t78. type t78 = t79. type t79 = t80. type t80 = t81. type t81 = t82. type t82 = t83. type t83 = t84. type t84 = t85. type t85 = t86. type t86 = t87. type t87 = t88. type t88 = t89. type t89 = t90. type t90 = t91. type t91 = t92. type t92 = t93. type t93 = t94. type t94 = t95. type t95 = t96. type t96 = t97. type t97 = t98. type t98 = t99. type t99 = t100. type t100 = t101. type t101 = t102. type t102 = t103. type t103 = t104. type t104 = t105. type t105 = t106. type t106 = t107. type t107 = t108. type t108 = t109. type t109 = t110. type t110 = t111. type t111 = t112. type t112 = t113. type t113 = t114. type t114 = t115. type t115 = t116. type t116 = t117. type t117 = t118. type t118 = t119. type t119 = t120. type t120 = t121. type t121 = t122. type t122 = t123. type t123 = t124. type t124 = t125. type t125 = t126. type t126 = t127. type t127 = t128. type t128 = t129. type t129 = t130. type t130 = t131. type t131 = t132. type t132 = t133. type t133 = t134. type t134 = t135. type t135 = t136. type t136 = t137. type t137 = t138. type t138 = t139. type t139 = t140. type t140 = t141. type t141 = t142. type t142 = t143. type t143 = t144. type t144 = t145. type t145 = t146. type t146 = t147. type t147 = t148. type t148 = t149. type t149 = t150. type t150 = t151. type t151 = t152. type t152 = t153. type t153 = t154. type t154 = t155. type t155 = t156. type t156 = t157. type t157 = t158. type t158 = t159. type t159 = t160. type t160 = t161. type t161 = t162. type t162 = t163. type t163 = t164. type t164 = t165. type t165 = t166. type t166 = t167. type t167 = t168. type t168 = t169. type t169 = t170. type t170 = t171. type t171 = t172. type t172 = t173. type t173 = t174. type t174 = t175. type t175 = t176. type t176 = t177. type t177 = t178. type t178 = t179. type t179 = t180. type t180 = t181. type t181 = t182. type t182 = t183. type t183 = t184. type t184 = t185. type t185 = t186. type t186 = t187. type t187 = t188. type t188 = t189. type t189 = t190. type t190 = t191. type t191 = t192. type t192 = t193. type t193 = t194. type t194 = t195. type t195 = t196. type t196 = t197. type t197 = t198. type t198 = t199. type t199 = t200. type t200 = t201. type t201 = t202. type t202 = t203. type t203 = t204. type t204 = t205. type t205 = t206. type t206 = t207. type t207 = t208. type t208 = t209. type t209 = t210. type t210 = t211. type t211 = t212. type t212 = t213. type t213 = t214. type t214 = t215. type t215 = t216. type t216 = t217. type t217 = t218. type t218 = t219. type t219 = t220. type t220 = t221. type t221 = t222. type t222 = t223. type t223 = t224. type t224 = t225. type t225 = t226. type t226 = t227. type t227 = t228. type t228 = t229. type t229 = t230. type t230 = t231. type t231 = t232. type t232 = t233. type t233 = t234. type t234 = t235. type t235 = t236. type t236 = t237. type t237 = t238. type t238 = t239. type t239 = t240. type t240 = t241. type t241 = t242. type t242 = t243. type t243 = t244. type t244 = t245. type t245 = t246. type t246 = t247. type t247 = t248. type t248 = t249. type t249 = t250. type t250 = t251. type t251 = t252. type t252 = t253. type t253 = t254. type t254 = t255. type t255 = t256. type t256 = t257. type t257 = t258. type t258 = t259. type t259 = t260. type t260 = t261. type t261 = t262. type t262 = t263. type t263 = t264. type t264 = t265. type t265 = t266. type t266 = t267. type t267 = t268. type t268 = t269. type t269 = t270. type t270 = t271. type t271 = t272. type t272 = t273. type t273 = t274. type t274 = t275. type t275 = t276. type t276 = t277. type t277 = t278. type t278 = t279. type t279 = t280. type t280 = t281. type t281 = t282. type t282 = t283. type t283 = t284. type t284 = t285. type t285 = t286. type t286 = t287. type t287 = t288. type t288 = t289. type t289 = t290. type t290 = t291. type t291 = t292. type t292 = t293. type t293 = t294. type t294 = t295. type t295 = t296. type t296 = t297. type t297 = t298. type t298 = t299. type t299 = t300. type t300 = t301. type t301 = t302. type t302 = t303. type t303 = t304. type t304 = t305. type t305 = t306. type t306 = t307. type t307 = t308. type t308 = t309. type t309 = t310. type t310 = t311. type t311 = t312. type t312 = t313. type t313 = t314. type t314 = t315. type t315 = t316. type t316 = t317. type t317 = t318. type t318 = t319. type t319 = t320. type t320 = t321. type t321 = t322. type t322 = t323. type t323 = t324. type t324 = t325. type t325 = t326. type t326 = t327. type t327 = t328. type t328 = t329. type t329 = t330. type t330 = t331. type t331 = t332. type t332 = t333. type t333 = t334. type t334 = t335. type t335 = t336. type t336 = t337. type t337 = t338. type t338 = t339. type t339 = t340. type t340 = t341. type t341 = t342. type t342 = t343. type t343 = t344. type t344 = t345. type t345 = t346. type t346 = t347. type t347 = t348. type t348 = t349. type t349 = t350. type t350 = t351. type t351 = t352. type t352 = t353. type t353 = t354. type t354 = t355. type t355 = t356. type t356 = t357. type t357 = t358. type t358 = t359. type t359 = t360. type t360 = t361. type t361 = t362. type t362 = t363. type t363 = t364. type t364 = t365. type t365 = t366. type t366 = t367. type t367 = t368. type t368 = t369. type t369 = t370. type t370 = t371. type t371 = t372. type t372 = t373. type t373 = t374. type t374 = t375. type t375 = t376. type t376 = t377. type t377 = t378. type t378 = t379. type t379 = t380. type t380 = t381. type t381 = t382. type t382 = t383. type t383 = t384. type t384 = t385. type t385 = t386. type t386 = t387. type t387 = t388. type t388 = t389. type t389 = t390. type t390 = t391. type t391 = t392. type t392 = t393. type t393 = t394. type t394 = t395. type t395 = t396. type t396 = t397. type t397 = t398. type t398 = t399. type t399 = t400. type t400 = sbf
+	> sat ex x:t0 x = 1
+
+# int is a base type.
+type_named_like_a_base_type
+	right refused
+	> type int = sbf
+
+tuples_of_two_types_compare_member_by_member
+	right T
+	> type P = {a:sbf, b:sbf}
+	> type Q = {a:sbf, b:sbf}
+	> sat ex x:P ex y:Q x = y
+
+listing_of_definitions_shows_the_types
+	right text type P
+	> type P = {a:sbf, b:sbf}
+	> defs
+
+# o1.a and o1.b are both 1 at every step.
+tuple_type_inside_braces
+	open
+	right T
+	> type P = {a:sbf, b:sbf}
+	> sat { G o1[t]:P = 1 }:tau != 0
+
+quantified_variable_named_like_historically
+	right T
+	> set charvar off
+	> sat ex historically2:sbf historically2 = 1
+
+quantified_variables_that_begin_with_a_temporal_letter
+	right T
+	> set charvar off
+	> sat ex Gun:sbf ex Hash:sbf ex Op:sbf (Gun = 1 && Hash = 1 && Op = 0)
+
+# G2 is a name, not always 2.
+quantified_variable_named_g2
+	right T
+	> sat ex G2:bv[8] ex x:bv[8] (G2 = x && x = {7}:bv[8])
+
+variable_named_g2_is_no_operator
+	right ends
+	right no x(:bv\[8\])? = \{ 2 \}|= \{ 2 \}
+	> n G2:bv[8] = x
+
+number_without_braces
+	right T
+	> sat ex x:bv[8] x = 5
+
+fraction_without_braces
+	right T
+	> sat ex x:qlt x < 1/2
+
+# x 5 is not a formula.
+two_terms_side_by_side_are_no_formula
+	right refused
+	> n x 5
+
+# 13 & 5 = 5.
+number_without_braces_beside_a_meet
+	right T
+	> sat ex x:bv[8] (x = {13}:bv[8] && (x & 5) = 5)
+
+# The comparison is about x alone.
+definition_that_cannot_be_kept_leaves_the_session_usable
+	right T
+	> g[0,0](x) := g[0,1](x)
+	> sat ex x x = 0
+
+later_definition_with_another_parameter_replaces_the_first
+	right T
+	> f(x:sbf) := x
+	> f(y:sbf) := y'
+	> sat f(0) = 1
+
+# The second declaration has no type, and keeps that of the first.
+second_declaration_without_a_type_keeps_the_type
+	right text %1: F.*%2: T
+	> o : bv[1] := out console
+	> o := out console
+	> sat G (o[t] != 0 && o[t] != 1)
+	> valid o[0] = 0 || o[0] = 1
+
+# gb[2](x) says x + 2 = 0 and x is not 0.
+call_of_a_recurrence_whose_argument_changes
+	right T
+	> ga[0](x:bv[8]) := x = 0
+	> ga[n](x:bv[8]) := ga[n-1](x + {1}:bv[8])
+	> gb[n](x:bv[8]) := ga[n](x) && x != 0
+	> valid all x:bv[8] (gb[2](x) <-> x = {254}:bv[8])
+
+# p(0) holds, so the value of the constant is 1.
+constant_that_calls_another_definition_inside_a_definition
+	open
+	right T
+	> p(x:bv[4]) := x = {0}:bv[4]
+	> q(x) := x = { p({0}:bv[4]) }:tau
+	> valid q(1)
+
+# [t < 2] fails from step 2 on.
+recurrence_of_time_constraints_alone_under_always
+	open
+	right F
+	> w[0]() := [t < 2]
+	> w[n]() := w[n-1]() || [t < 2]
+	> sat G w()
+
+# [t < 2] holds at step 0.
+recurrence_of_a_time_constraint_under_eventually
+	open
+	right T
+	> e[0]() := [t < 2]
+	> e[n]() := e[n-1]()
+	> sat F e()
+
+# neg(0) says 0 = 0.
+predicate_named_neg_defined_after_the_formula_that_calls_it
+	open
+	right T
+	> G o1[t]:sbf = 0 && neg(0)
+	> neg(x:sbf) := x = 0
+	> sat %1
+
+# r(1) says o2 = 1 at every step, and o1 = 1.
+recurrence_that_repeats_one_operand
+	open
+	right T
+	> r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x)
+	> r[0](x:bv[1]) := G (o2[t]:bv[1] = x)
+	> sat G r(1)
+
+# The two rounds say the same: o1 is 0 and 1 again and again.
+recurrence_that_exchanges_two_goals
+	open
+	right T
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
+	> r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)
+	> sat G r(0, 1)
+
+# With o2 = 0 at step 0 every round holds, so F is wrong; a refusal is not.
+recurrence_that_exchanges_arguments_over_a_since
+	open
+	right no %[0-9]+: F
+	right ends
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
+	> r[0](x:bv[1], y:bv[1]) := (o1[t]:bv[1] = 1) || ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0))
+	> sat (always r(1, 0)) && o1[0]:bv[1] = 0
+
+# foo(0) says 0 = 0.
+formula_that_calls_a_predicate_defined_on_a_later_line
+	open
+	right T
+	> G o1[t]:sbf = 0 && foo(0)
+	> foo(x:sbf) := x = 0
+	> sat %1
+
+# Hot is declared in the same text, so the capital is no operator there.
+output_with_a_capital_declared_behind_its_use
+	open
+	right text Hot\[1\] := 1
+	right no \not\[
+	> run 2 steps G Hot[t]:sbf = 1. Hot:sbf := out console

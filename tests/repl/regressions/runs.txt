@@ -1,0 +1,219 @@
+# What a program plays without updates.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# The rule says o1[t+1] = 0 at every step, so its negation needs a 1 after step
+# 0.
+negated_rule_that_reads_ahead_is_run
+	right o1 1
+	right text o1\[[123]\] := 1
+	> run 4 steps !(always (o1[t+1]:bv[1] ^ o1[t]:bv[1]) = o1[t]:bv[1]) && o1[0]:bv[1] = 1
+
+# The rule says o1[t+1] = 0 at every step, so its negation needs a 1 after step
+# 0.
+negated_plain_rule_that_reads_ahead_is_run
+	right o1 1
+	right text o1\[[123]\] := 1
+	> run 4 steps !(always o1[t+1]:bv[1] = 0) && o1[0]:bv[1] = 1
+
+# The constant is 1, so the value is the union of "o1 = 1" and "o1 = 0",
+# neither 0 nor 1.
+union_of_values_that_reads_a_constant
+	right text o5\[0\] :=
+	right text o5\[1\] :=
+	right no o5\[0\] := [01TF]\n
+	right ends
+	> run 2 steps o5[0]:tau = ({ o1[t]:bv[1] = <:c>:bv[1] }:tau | { o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1
+
+# The value below which o1 lies can be played itself.
+value_below_one_that_reads_a_constant
+	right text o1\[0\] :=
+	right text o1\[1\] :=
+	right no o1\[0\] := [01TF]\n
+	right ends
+	> run 2 steps G(o1[t]:tau <= { always o3[t]:bv[1] = <:d>:bv[1] }:tau && o1[t]:tau != 0) && <:d>:bv[1] = 1
+
+# o1[0] is 0 as the input is, and from step 1 on o1 is 1.
+choice_at_step_0_beside_a_rule_from_step_1
+	right o1 0 1
+	input i1 0 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps (i1[0]:bv[1] = 0 -> o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1))
+
+# The run reaches step 4 and prints the value.
+word_that_compares_this_with_values
+	slow
+	flags --ltl-self-check-steps 0
+	right text u\[4\] +:= \(
+	right ends
+	input i1 {1} 2 0 2 3
+	> i1:bv[2] := in file("i1")
+	> run 5 steps G((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[2] = 1 -> u[t] = o2[t]:tau)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)
+
+# The input is 4 or more at steps 0 and 4, and u is 0 there.
+word_that_ends_in_a_value_that_is_0
+	slow
+	right u 0 x x x 0
+	input i1 7 2 0 2 4
+	> i1:bv[3] := in file("i1")
+	> run 5 steps G((i1[t]:bv[3] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[3] = {1}:bv[3] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && (i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)
+
+# Both values of a bit are at most 1.
+output_whose_rule_is_always_true_is_played
+	right ends
+	right text o1\[0\] := [01]
+	right text o1\[1\] := [01]
+	> run 2 steps G (o1[t]:bv[1] <= 1)
+
+output_equal_to_a_constant_with_a_value
+	right o1 2 2
+	> run 2 steps G(o1[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = {2}:bv[2]
+
+# No value may be 0 or 1, and each is another one than before.
+values_different_from_the_one_before
+	right text o1\[3\] +:=
+	right no o1\[[0-9]\] +:= [TF01]\n
+	> run 4 steps G (([t = 0] || o1[t]:tau != o1[t-1]:tau) && o1[t]:tau != 0 && o1[t]:tau != 1 && o1[t]:tau != i1[t]:tau)
+	> <:a1> != 0
+	> <:a2> != 0
+	> <:a3> != 0
+	> <:a1> != 0
+
+# Hot is a declared name, not H of ot.
+output_whose_name_begins_with_a_temporal_letter
+	right Hot x 1
+	> Hot : bv[1] := out console
+	> run 2 steps G(Hot[t]:bv[1] = 1)
+
+# Each output keeps the first input of its own part.
+fixed_inputs_of_two_parts_played_apart
+	right o1 5 5 5 5
+	right o2 9 9 9 9
+	input i1 5 1 2 3
+	input i2 9 4 6 7
+	> i1:bv[4] := in file("i1")
+	> i2:bv[4] := in file("i2")
+	> set ltl-compositional on
+	> run 4 steps G(o1[t]:bv[4] = i1[0]:bv[4]) && G(o2[t]:bv[4] = i2[0]:bv[4]) && (G F o1[t]:bv[4] = i1[t]:bv[4] || G F o1[t] != i1[t]) && (G F o2[t]:bv[4] = i2[t]:bv[4] || G F o2[t] != i2[t])
+
+# All inputs are 0.
+eleven_outputs_defined_by_equations
+	right w0 0 0 0
+	right w10 0 0 0
+	input ask 0 0 0
+	input busy 0 0 0
+	input plain 0 0 0
+	input stuck 0 0 0
+	input proof 0 0 0
+	input opt 0 0 0
+	input batch 0 0 0
+	input building 0 0 0
+	input linked 0 0 0
+	input gated 0 0 0
+	> ask:bv[32] := in file("ask")
+	> busy:bv[32] := in file("busy")
+	> plain:bv[32] := in file("plain")
+	> stuck:bv[32] := in file("stuck")
+	> proof:bv[32] := in file("proof")
+	> opt:bv[32] := in file("opt")
+	> batch:bv[32] := in file("batch")
+	> building:bv[32] := in file("building")
+	> linked:bv[32] := in file("linked")
+	> gated:bv[32] := in file("gated")
+	> w0 : bv[32] := out console
+	> w1 : bv[32] := out console
+	> w2 : bv[32] := out console
+	> w3 : bv[32] := out console
+	> w4 : bv[32] := out console
+	> w5 : bv[32] := out console
+	> w6 : bv[32] := out console
+	> w7 : bv[32] := out console
+	> w8 : bv[32] := out console
+	> w9 : bv[32] := out console
+	> w10 : bv[32] := out console
+	> run 3 steps (always w0[t]:bv[32] = ((ask[t]:bv[32] & {520207}:bv[32]) | (stuck[t]:bv[32] & opt[t]:bv[32]))) && (always ([t > 0] -> w1[t]:bv[32] = (w1[t-1]:bv[32] | busy[t]:bv[32]) & w0[t]:bv[32])) && (always w2[t]:bv[32] = ((plain[t]:bv[32] & {520207}:bv[32]) | (opt[t]:bv[32] & building[t]:bv[32]))) && (always ([t > 0] -> w3[t]:bv[32] = (w3[t-1]:bv[32] | stuck[t]:bv[32]) & w2[t]:bv[32])) && (always w4[t]:bv[32] = ((proof[t]:bv[32] & {520207}:bv[32]) | (building[t]:bv[32] & gated[t]:bv[32]))) && (always ([t > 0] -> w5[t]:bv[32] = (w5[t-1]:bv[32] | opt[t]:bv[32]) & w4[t]:bv[32])) && (always w6[t]:bv[32] = ((batch[t]:bv[32] & {520207}:bv[32]) | (gated[t]:bv[32] & busy[t]:bv[32]))) && (always ([t > 0] -> w7[t]:bv[32] = (w7[t-1]:bv[32] | building[t]:bv[32]) & w6[t]:bv[32])) && (always w8[t]:bv[32] = ((linked[t]:bv[32] & {520207}:bv[32]) | (busy[t]:bv[32] & stuck[t]:bv[32]))) && (always ([t > 0] -> w9[t]:bv[32] = (w9[t-1]:bv[32] | gated[t]:bv[32]) & w8[t]:bv[32])) && (always w10[t]:bv[32] = ((ask[t]:bv[32] & {520207}:bv[32]) | (stuck[t]:bv[32] & opt[t]:bv[32])))
+
+# All inputs are 0.
+eleven_outputs_that_read_each_other
+	slow
+	right w0 0 0
+	right w10 0 0
+	input ask 0 0
+	input busy 0 0
+	input plain 0 0
+	input stuck 0 0
+	input proof 0 0
+	input opt 0 0
+	input batch 0 0
+	input building 0 0
+	input linked 0 0
+	input gated 0 0
+	> ask:bv[32] := in file("ask")
+	> busy:bv[32] := in file("busy")
+	> plain:bv[32] := in file("plain")
+	> stuck:bv[32] := in file("stuck")
+	> proof:bv[32] := in file("proof")
+	> opt:bv[32] := in file("opt")
+	> batch:bv[32] := in file("batch")
+	> building:bv[32] := in file("building")
+	> linked:bv[32] := in file("linked")
+	> gated:bv[32] := in file("gated")
+	> w0 : bv[32] := out console
+	> w1 : bv[32] := out console
+	> w2 : bv[32] := out console
+	> w3 : bv[32] := out console
+	> w4 : bv[32] := out console
+	> w5 : bv[32] := out console
+	> w6 : bv[32] := out console
+	> w7 : bv[32] := out console
+	> w8 : bv[32] := out console
+	> w9 : bv[32] := out console
+	> w10 : bv[32] := out console
+	> run 2 steps always (w0[t]:bv[32] = (ask[t]:bv[32] & {520207}:bv[32]) | (busy[t]:bv[32] & plain[t]:bv[32]) && w1[t]:bv[32] = (busy[t]:bv[32] & {520207}:bv[32]) | (proof[t]:bv[32] & gated[t]:bv[32]) && w2[t]:bv[32] = ((w1[t]:bv[32] & plain[t]:bv[32]') | (w0[t]:bv[32] & building[t]:bv[32]) | batch[t]:bv[32]) && ([t = 0] -> w3[t]:bv[32] = ((w2[t]:bv[32] & stuck[t]:bv[32]') | (w1[t]:bv[32] & ask[t]:bv[32]) )) && ([t > 0] -> w3[t]:bv[32] = ((w2[t]:bv[32] & stuck[t]:bv[32]') | (w1[t]:bv[32] & ask[t]:bv[32]) | (w3[t-1]:bv[32] & w2[t]:bv[32]))) && w4[t]:bv[32] = ((w3[t]:bv[32] & proof[t]:bv[32]') | (w2[t]:bv[32] & stuck[t]:bv[32]) | ask[t]:bv[32]) && w5[t]:bv[32] = ((w4[t]:bv[32] & opt[t]:bv[32]') | (w3[t]:bv[32] & batch[t]:bv[32]) | building[t]:bv[32]) && ([t = 0] -> w6[t]:bv[32] = ((w5[t]:bv[32] & batch[t]:bv[32]') | (w4[t]:bv[32] & gated[t]:bv[32]) )) && ([t > 0] -> w6[t]:bv[32] = ((w5[t]:bv[32] & batch[t]:bv[32]') | (w4[t]:bv[32] & gated[t]:bv[32]) | (w6[t-1]:bv[32] & w5[t]:bv[32]))) && w7[t]:bv[32] = ((w6[t]:bv[32] & building[t]:bv[32]') | (w5[t]:bv[32] & plain[t]:bv[32]) | busy[t]:bv[32]) && w8[t]:bv[32] = ((w7[t]:bv[32] & linked[t]:bv[32]') | (w6[t]:bv[32] & opt[t]:bv[32]) | linked[t]:bv[32]) && ([t = 0] -> w9[t]:bv[32] = ((w8[t]:bv[32] & gated[t]:bv[32]') | (w7[t]:bv[32] & linked[t]:bv[32]) )) && ([t > 0] -> w9[t]:bv[32] = ((w8[t]:bv[32] & gated[t]:bv[32]') | (w7[t]:bv[32] & linked[t]:bv[32]) | (w9[t-1]:bv[32] & w8[t]:bv[32]))) && w10[t]:bv[32] = ((w9[t]:bv[32] & ask[t]:bv[32]') | (w8[t]:bv[32] & busy[t]:bv[32]) | plain[t]:bv[32]))
+
+# o1 is the input of the step before.
+input_of_16_bits_one_step_back_beside_a_goal
+	right o1 0 200 7 129 0 86
+	input i1 200 7 129 0 86 1
+	> i1:bv[16] := in file("i1")
+	> run 6 steps G ([t > 0] -> o1[t]:bv[16] = i1[t-1]:bv[16]) && G (F (o2[t]:bv[16] = {2}:bv[16]))
+
+# A number may stand behind a blank.
+input_value_behind_a_blank
+	right o1 5
+	> i1:bv[8] := in console
+	> run 1 steps G o1[t]:bv[8] = i1[t]:bv[8]
+	>  0x05
+
+# No x is bound in the input, so the join over x is the input.
+join_over_a_variable_the_input_does_not_have
+	right text o1\[0\] := (x y|y x)
+	> i1:sbf := in console
+	> run 1 steps G o1[t]:sbf = fex x i1[t]:sbf
+	> x & y
+
+# The wrong value is asked for again, and the run goes on.
+wrong_input_value_is_asked_again
+	right text o1\[1\] := 1
+	> i1:sbf := in console
+	> run 2 steps G(o1[t]:sbf = i1[t]:sbf)
+	> 0
+	> )(
+	> 1
+
+# No program makes an input 0, and the value is not F for that.
+value_of_type_tau_is_played_as_given
+	right text o1\[0\] := [^\n]*i9
+	> i1:tau := in console
+	> run 1 steps G o1[t]:tau = i1[t]:tau
+	> always i9[t]:bv[1] = 0
+
+# Each output copies its own input.
+values_of_type_tau_beside_a_goal_are_not_mixed_up
+	right text o3\[0\] := [^\n]*o8.*o3\[1\] := [^\n]*o7
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G(o1[t]:tau = i2[t]:tau) && G(o3[t]:tau = i1[t]:tau) && F(o2[t]:sbf = 1)
+	> G o8[t]:sbf = 1
+	> G o7[t]:sbf = 1
+	> G o7[t]:sbf = 0
+	> G o8[t]:sbf = 0

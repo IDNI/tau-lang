@@ -1,0 +1,478 @@
+# Values of type tau, specifications in braces: when two are equal, one lies
+# below another, or a value is 0.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# In exact arithmetic o1 + 1 is never 0, so x lies below 0.
+value_below_an_empty_one_with_widening
+	right F
+	> set bv-widening on
+	> sat ex x:tau (x != 0 && x <= { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau && (x & { always o2[t]:sbf = i1[t]:sbf }:tau) = 0)
+
+# One stream has one type, and o1 = 0 can be played.
+overflow_line_in_one_of_two_constants
+	right T
+	> sat ({ overflow off. G(o1[t]:bv[8] = 0) }:tau & { G(o1[t] = 0) }:tau) != 0
+
+# After a past with o2[-1] = 0 the value has a program.
+equal_only_after_every_past
+	right F
+	> normalize { (always o2[t] = 1) && (sometimes o2[t-1] = 0) }:tau = 0
+
+# The first alternative contains the second, so the bodies are equivalent.
+equivalent_bodies_with_a_deeper_look_back
+	needs ltlsynt
+	right T
+	> sat { always (((o1[t]:bv[1] = 1 until o2[t]:bv[1] = 1) -> i2[0]:bv[1] = 0) || (o3[t-2]:bv[1] = 0 && ((o1[t]:bv[1] = 1 until o2[t]:bv[1] = 1) -> i2[0]:bv[1] = 0))) }:tau = { always ((o1[t]:bv[1] = 1 until o2[t]:bv[1] = 1) -> i2[0]:bv[1] = 0) }:tau
+
+# o1[0] = o1[-1] fails for 0 and 1.
+value_reads_the_past_at_its_first_step
+	right F
+	> sat {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau & {o1[0]:bv[1] = 0 && o1[-1]:bv[1] = 1}:tau != 0
+
+# 0 = 0 asks nothing.
+call_inside_a_constant_over_finite_traces
+	right T
+	> set ltl-semantics finite
+	> K(x:sbf) := x = 0
+	> sat { K(0:sbf) }:tau != 0
+
+call_inside_a_constant_of_an_element
+	right T
+	> K(x:sbf) := x = 0
+	> sat { K(0:sbf) }:tau != 0
+
+# A plain statement keeps its step 0 beside one that looks back.
+conjunction_in_braces_is_the_meet_of_its_parts
+	right T
+	> valid { (always o1[t]:bv[1] = 1) && (always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])) }:tau = { always o1[t]:bv[1] = 1 }:tau & { always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau
+
+# A value contains its meet with any other.
+absorption_of_a_join_of_values
+	right T
+	> valid ({ always o1[t]:bv[1] = 0 }:tau | { always o2[t]:bv[1] = 0 }:tau) & { always o1[t]:bv[1] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau
+
+# o3 = o1 at every step, step 0 among them.
+value_with_a_look_back_implies_its_step_0
+	right T
+	> valid {always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t]:bv[1])}:tau <= {o3[0]:bv[1] = o1[0]:bv[1]}:tau
+
+# o3[0] = 1 and o1[0] = 0 break o3 = o1.
+value_with_a_look_back_against_step_0
+	right F
+	> realizable {always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t]:bv[1])}:tau & {o3[0]:bv[1] = 1 && o1[0]:bv[1] = 0}:tau
+
+# o2[t-1] is 0 or it is not: the two values are equal.
+sometimes_and_always_below_the_same_split_in_two
+	right T
+	> valid {sometimes (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)}:tau & {always o3[t]:bv[1] = 1}:tau <= {sometimes (((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] = 0) || ((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] != 0))}:tau
+
+# Only the body of one statement is written in another way.
+join_of_always_and_sometimes_with_a_rewritten_body
+	right T
+	> valid {((always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)) && (always (((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))))}:tau <= {((always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)) || (sometimes o1[t]:bv[1] = o1[t-1]:bv[1])) && (always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)))}:tau
+
+# t + 1 for t.
+two_reads_under_one_guard
+	right T
+	> valid {always (o1[t-1]:bv[1] = 1 && o3[t+1]:bv[1] = 1)}:tau = {always ([t > 0] -> (o1[t-2]:bv[1] = 1 && o3[t]:bv[1] = 1))}:tau
+
+# a || b is !(!a && !b).
+two_rules_ahead_with_a_rewritten_body
+	right T
+	> valid {(always o1[t+1]:bv[1] = o2[t]:bv[1]) && (always (o3[t+1]:bv[1] = 1 || o2[t]:bv[1] = 1))}:tau = {(always o1[t+1]:bv[1] = o2[t]:bv[1]) && (always !(o3[t+1]:bv[1] != 1 && o2[t]:bv[1] != 1))}:tau
+
+# o1[0] = 1 and o1[0] = 0.
+look_back_beside_two_rules_against_each_other_at_step_0
+	right F
+	> sat ({ always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (o1[t]:sbf = 1 || [t > 0]) }:tau & { always (o1[t]:sbf = 0 || [t > 0]) }:tau) != 0
+
+look_back_beside_two_rules_against_each_other_is_0
+	right T
+	> sat ({ always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (o1[t]:sbf = 1 || [t > 0]) }:tau & { always (o1[t]:sbf = 0 || [t > 0]) }:tau) = 0
+
+the_same_two_rules_against_each_other_in_one_constant
+	right F
+	> sat { (always o1[t]:sbf = o1[t-1]:sbf) && (always (o1[t]:sbf = 1 || [t > 0])) && (always (o1[t]:sbf = 0 || [t > 0])) }:tau != 0
+
+# a -> (b && c) is (a -> b) && (a -> c).
+condition_over_two_rules_one_ahead_distributed
+	right T
+	> valid { always (!(o1[t]:sbf = 1) || (o2[t-1]:sbf = 1 && o3[t+1]:sbf = 1)) }:tau = { always ((!(o1[t]:sbf = 1) || o2[t-1]:sbf = 1) && (!(o1[t]:sbf = 1) || o3[t+1]:sbf = 1)) }:tau
+
+# At step 0 the since needs o2[0] = 0.
+three_values_since_look_back_and_step_0
+	needs ltlsynt
+	right T
+	> valid {always (o1[t]:bv[1] = 0 S o2[t]:bv[1] = 0)}:tau & {always o3[t]:bv[1] = o3[t-1]:bv[1]}:tau & {o2[0]:bv[1] = 1}:tau = 0
+
+constant_and_a_once_in_one_value
+	right T
+	> sat { (o1[0]:bv[1] = <:c>) && (O o2[t]:bv[1] = 1) }:tau != 0
+
+# At step 0 the until itself needs o3 = 0 or o2 = 0, so the first value lies in
+# the one whose complement is met.
+three_values_once_until_against_step_0
+	right T
+	> valid {once ((o3[t]:sbf = 0) U (o2[t]:sbf = 0))}:tau & {o2[0]:sbf = 0 || o3[0]:sbf = 0}:tau' & {sometimes ([t > 0] && o2[t]:sbf != o2[t-1]:sbf)}:tau' = 0
+
+# o1[0] = 1 and o2[0] = 1 break both sides of the or.
+three_values_or_of_rules_look_ahead_and_step_0
+	needs ltlsynt
+	right T
+	> valid ({ (always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0) }:tau & { always o3[t+1]:bv[1] = (o1[t]:bv[1] & i1[t]:bv[1]) }:tau & { o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1 }:tau) = 0
+
+# o1[0] = 1 breaks the until.
+value_with_an_until_is_not_everything
+	right F
+	> valid { ((o1[t]:bv[1] = 0) until ([t > 0])) && ((always o3[t]:bv[1] = o3[t-1]:bv[1]) || (sometimes o3[t]:bv[1] != o3[t-1]:bv[1])) }:tau = 1
+
+# o5[0] = 1 and o6[0] = 1 break both sides of the third or.
+six_outputs_in_ors_beside_a_look_back_of_three
+	needs ltlsynt
+	flags --ltl-self-check-steps 0
+	right T
+	> valid {(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau & {(always o3[t]:bv[1] = 0) || (always o4[t]:bv[1] = 0)}:tau & {(always o5[t]:bv[1] = 0) || (always o6[t]:bv[1] = 0)}:tau & {always ([t > 2] -> o7[t]:bv[1] = (i1[t-3]:bv[1] & o1[t-3]:bv[1] & o3[t-3]:bv[1] & o5[t-3]:bv[1]))}:tau & {o5[0]:bv[1] = 1 && o6[0]:bv[1] = 1 && i1[-1]:bv[1] = 1}:tau = 0
+
+# o5[0] = 1 and o6[0] = 1 break both sides of the third or.
+six_outputs_in_ors_beside_a_look_back_and_ahead
+	needs ltlsynt
+	flags --ltl-self-check-steps 0
+	right T
+	> valid {(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau & {(always o3[t]:bv[1] = 0) || (always o4[t]:bv[1] = 0)}:tau & {(always o5[t]:bv[1] = 0) || (always o6[t]:bv[1] = 0)}:tau & {always ([t > 2] -> o7[t+1]:bv[1] = (i1[t-3]:bv[1] & o1[t-3]:bv[1] & o3[t-3]:bv[1] & o5[t-3]:bv[1]))}:tau & {o5[0]:bv[1] = 1 && o6[0]:bv[1] = 1 && i1[-1]:bv[1] = 1}:tau = 0
+
+# o1 is 0 at every step, and o1[0] = 1.
+three_values_look_back_in_an_or_and_step_0
+	right T
+	> valid {always o1[t]:bv[1] = 0}:tau & {(always o3[t+1]:bv[1] = (o1[t]:bv[1] & i1[t]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau & {o1[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0
+
+two_rules_lie_below_one_of_them
+	right T
+	> valid { always (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau <= { always o1[t]:bv[1] = 0 }:tau
+
+# The algebra has no atoms: below every value other than 0 lies another.
+element_between_0_and_a_value_of_4_rules
+	right T
+	> sat ex x:tau (x != 0 && x < { (always o1[t]:sbf = i1[t]:sbf) && (always o2[t]:sbf = i2[t]:sbf) && (always o3[t]:sbf = i3[t]:sbf) && (always o4[t]:sbf = i4[t]:sbf) }:tau)
+
+element_between_0_and_a_value_of_8_rules
+	right T
+	> sat ex x:tau (x != 0 && x < { (always o1[t]:sbf = i1[t]:sbf) && (always o2[t]:sbf = i2[t]:sbf) && (always o3[t]:sbf = i3[t]:sbf) && (always o4[t]:sbf = i4[t]:sbf) && (always o5[t]:sbf = i5[t]:sbf) && (always o6[t]:sbf = i6[t]:sbf) && (always o7[t]:sbf = i7[t]:sbf) && (always o8[t]:sbf = i8[t]:sbf) }:tau)
+
+meet_with_a_look_back_lies_below_its_part
+	right T
+	> valid ({G o1[t]:bv[1] = 0}:tau & {G o2[t-1]:bv[1] = 0}:tau) <= {G o1[t]:bv[1] = 0}:tau
+
+# After a past with o1[-1] = 1 every program is in the value.
+past_value_an_output_chooses
+	right F
+	> sat { o1[-1]:bv[1] = 1 }:tau = 0
+
+# After a past with i1[-1] = 1 every program is in the value.
+past_value_of_an_input
+	right F
+	> sat { i1[-1]:bv[1] = 1 }:tau = 0
+
+# Half of the programs, told apart by another output.
+element_between_0_and_a_value_that_reads_an_input
+	right T
+	> sat ex x:tau (x != 0 && x < { G o1[t]:bv[1] = i1[t]:bv[1] }:tau)
+
+# No program makes an input differ from 0.
+goal_about_an_input_is_0
+	right T
+	> sat {sometimes i1[t]:bv[1] != 0}:tau = 0
+
+# x = 0 and x' = 0 cannot both hold.
+element_that_is_0_with_its_complement
+	right F
+	> sat ex x:tau (x = {sometimes i1[t]:bv[1] != 0}:tau && x' = {sometimes i1[t]:bv[1] != 0}:tau)
+
+two_spellings_of_4_rules
+	right T
+	> sat { (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) }:tau = { (always (o4[t]:bv[1] & i4[t]:bv[1]) | (o4[t]:bv[1]' & i4[t]:bv[1]') = 1) && (always (o3[t]:bv[1] & i3[t]:bv[1]) | (o3[t]:bv[1]' & i3[t]:bv[1]') = 1) && (always (o2[t]:bv[1] & i2[t]:bv[1]) | (o2[t]:bv[1]' & i2[t]:bv[1]') = 1) && (always (o1[t]:bv[1] & i1[t]:bv[1]) | (o1[t]:bv[1]' & i1[t]:bv[1]') = 1) }:tau
+
+two_spellings_of_8_rules
+	right T
+	> sat { (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) }:tau = { (always (o8[t]:bv[1] & i8[t]:bv[1]) | (o8[t]:bv[1]' & i8[t]:bv[1]') = 1) && (always (o7[t]:bv[1] & i7[t]:bv[1]) | (o7[t]:bv[1]' & i7[t]:bv[1]') = 1) && (always (o6[t]:bv[1] & i6[t]:bv[1]) | (o6[t]:bv[1]' & i6[t]:bv[1]') = 1) && (always (o5[t]:bv[1] & i5[t]:bv[1]) | (o5[t]:bv[1]' & i5[t]:bv[1]') = 1) && (always (o4[t]:bv[1] & i4[t]:bv[1]) | (o4[t]:bv[1]' & i4[t]:bv[1]') = 1) && (always (o3[t]:bv[1] & i3[t]:bv[1]) | (o3[t]:bv[1]' & i3[t]:bv[1]') = 1) && (always (o2[t]:bv[1] & i2[t]:bv[1]) | (o2[t]:bv[1]' & i2[t]:bv[1]') = 1) && (always (o1[t]:bv[1] & i1[t]:bv[1]) | (o1[t]:bv[1]' & i1[t]:bv[1]') = 1) }:tau
+
+two_spellings_of_16_rules
+	right T
+	> sat { (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o13[t]:bv[1] = i13[t]:bv[1]) && (always o14[t]:bv[1] = i14[t]:bv[1]) && (always o15[t]:bv[1] = i15[t]:bv[1]) && (always o16[t]:bv[1] = i16[t]:bv[1]) }:tau = { (always (o16[t]:bv[1] & i16[t]:bv[1]) | (o16[t]:bv[1]' & i16[t]:bv[1]') = 1) && (always (o15[t]:bv[1] & i15[t]:bv[1]) | (o15[t]:bv[1]' & i15[t]:bv[1]') = 1) && (always (o14[t]:bv[1] & i14[t]:bv[1]) | (o14[t]:bv[1]' & i14[t]:bv[1]') = 1) && (always (o13[t]:bv[1] & i13[t]:bv[1]) | (o13[t]:bv[1]' & i13[t]:bv[1]') = 1) && (always (o12[t]:bv[1] & i12[t]:bv[1]) | (o12[t]:bv[1]' & i12[t]:bv[1]') = 1) && (always (o11[t]:bv[1] & i11[t]:bv[1]) | (o11[t]:bv[1]' & i11[t]:bv[1]') = 1) && (always (o10[t]:bv[1] & i10[t]:bv[1]) | (o10[t]:bv[1]' & i10[t]:bv[1]') = 1) && (always (o9[t]:bv[1] & i9[t]:bv[1]) | (o9[t]:bv[1]' & i9[t]:bv[1]') = 1) && (always (o8[t]:bv[1] & i8[t]:bv[1]) | (o8[t]:bv[1]' & i8[t]:bv[1]') = 1) && (always (o7[t]:bv[1] & i7[t]:bv[1]) | (o7[t]:bv[1]' & i7[t]:bv[1]') = 1) && (always (o6[t]:bv[1] & i6[t]:bv[1]) | (o6[t]:bv[1]' & i6[t]:bv[1]') = 1) && (always (o5[t]:bv[1] & i5[t]:bv[1]) | (o5[t]:bv[1]' & i5[t]:bv[1]') = 1) && (always (o4[t]:bv[1] & i4[t]:bv[1]) | (o4[t]:bv[1]' & i4[t]:bv[1]') = 1) && (always (o3[t]:bv[1] & i3[t]:bv[1]) | (o3[t]:bv[1]' & i3[t]:bv[1]') = 1) && (always (o2[t]:bv[1] & i2[t]:bv[1]) | (o2[t]:bv[1]' & i2[t]:bv[1]') = 1) && (always (o1[t]:bv[1] & i1[t]:bv[1]) | (o1[t]:bv[1]' & i1[t]:bv[1]') = 1) }:tau
+
+# At step 0 the since needs o4[1] = 1.
+once_and_since_against_two_fixed_steps
+	right F
+	> sat { (((((((o3[t]:bv[1] = 0) -> (o4[t]:bv[1] = 0)) W (o4[t]:bv[1] = 0)) && (((o3[t]:bv[1] = 0) || ([t >= 1] && (o2[t-1]:bv[1] = 1))) S (o4[t+1]:bv[1] = 1))) && (o4[1]:bv[1] = 0)) && (o1[1]:bv[1] = 1)) && (o4[2]:bv[1] = 0)) }:tau != 0
+
+# o2 = 0 at every step is in the first value and not in the second.
+xor_of_two_values_with_until_and_goals
+	right T
+	> sat (({ ((([t < 1] || (o3[t-1]:bv[1] = 1)) U ((o2[t+2]:bv[1] = 0) -> (o2[t]:bv[1] = 0))) && (always ((o3[t]:bv[1] = 1) T (o2[t]:bv[1] = 0)))) }:tau | { ((always (sometimes (o3[t]:bv[1] = 0))) && (always (o2[t+2]:bv[1] = 1))) }:tau) ^ ({ (always ((o4[t]:bv[1] = 0) && (o2[t]:bv[1] = 1))) }:tau & { ((([t < 1] || (o3[t-1]:bv[1] = 1)) U ((o2[t+2]:bv[1] = 0) -> (o2[t]:bv[1] = 0))) && (always ((o3[t]:bv[1] = 1) T (o2[t]:bv[1] = 0)))) }:tau)) != 0
+
+# o2 = 0 and o3 = 0 at every step is in neither value.
+complement_of_a_join_with_since_and_release
+	right T
+	> sat (({ ((!(!((sometimes ((o2[t]:bv[1] = 1) && (o2[t]:bv[1] = 1))) || (((o2[t]:bv[1] = 1) && (o1[t]:bv[1] = 1)) S (o4[t]:bv[1] = 1))))) && (o2[0]:bv[1] = 1)) }:tau | { (((o2[t+1]:bv[1] = 1) R (([t < 1] || (o3[t-1]:bv[1] = 1)) || (o4[t+1]:bv[1] = 0))) && (always ((o2[t+2]:bv[1] = 0) S (o3[t]:bv[1] = 1)))) }:tau))' != 0
+
+# At step 0 the since and the trigger of the first value ask nothing of the
+# outputs, and o1[1] = 0 can be played.
+join_of_two_meets_with_since_and_goals
+	right T
+	> sat (({ ((((o1[t]:bv[1] = 1) S ([t < 1] || (o1[t-1]:bv[1] = 1))) && (!(((o3[t+1]:bv[1] = 0) -> (o2[t]:bv[1] = 0)) T (([t >= 1] && (o2[t-1]:bv[1] = 0)) && (o4[t+1]:bv[1] = 1))))) && (o1[1]:bv[1] = 0)) }:tau & { ((always ((o2[t]:bv[1] = 0) -> (o1[t+2]:bv[1] = 1))) && (always (sometimes ((o4[t+1]:bv[1] = 0) -> ([t >= 1] && (o2[t-1]:bv[1] = 0)))))) }:tau) | ({ ((((o1[t]:bv[1] = 1) S ([t < 1] || (o1[t-1]:bv[1] = 1))) && (!(((o3[t+1]:bv[1] = 0) -> (o2[t]:bv[1] = 0)) T (([t >= 1] && (o2[t-1]:bv[1] = 0)) && (o4[t+1]:bv[1] = 1))))) && (o1[1]:bv[1] = 0)) }:tau & { ((((o1[t]:bv[1] = 1) S ([t < 1] || (o1[t-1]:bv[1] = 1))) && (!(((o3[t+1]:bv[1] = 0) -> (o2[t]:bv[1] = 0)) T (([t >= 1] && (o2[t-1]:bv[1] = 0)) && (o4[t+1]:bv[1] = 1))))) && (o1[1]:bv[1] = 0)) }:tau)) != 0
+
+# o3 = 1 and o4[0] = 0 and o2 = 1 is a run of all three.
+meet_of_three_values_with_since_of_itself
+	right T
+	> sat (({ ((always ((o3[t]:bv[1] = 1) S (o3[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0)) }:tau & { ((always (([t < 1] || (o2[t-1]:bv[1] = 1)) || (o2[t]:bv[1] = 1))) && (always (o3[t]:bv[1] = 1))) }:tau) & { ((always ((o3[t]:bv[1] = 1) S (o3[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0)) }:tau) != 0
+
+# o3 = 1 and o2 = 1 at every step.
+meet_of_two_values_with_since_of_itself
+	right T
+	> sat ({ always (o3[t]:bv[1] = 1 S o3[t]:bv[1] = 1) }:tau & { always (([t < 1] || o2[t-1]:bv[1] = 1) || o2[t]:bv[1] = 1) }:tau) != 0
+
+# (a && b) || a is a.
+rule_that_holds_twice_sbf
+	right T
+	> valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o1[t]:sbf = 1)}:tau = {always o1[t]:sbf = 1}:tau
+
+# (a && b) || a is a.
+rule_that_holds_twice_lies_below_sbf
+	right T
+	> valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o1[t]:sbf = 1)}:tau <= {always o1[t]:sbf = 1}:tau
+
+# Each side says the same in other words.
+below_a_sometimes_beside_a_rule_split_in_two_bits
+	right T
+	> valid ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o1[t-2]:bv[1])))}:tau & {always (((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1])))}:tau) <= ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o2[t]:bv[1] = 0)))}:tau & {always (((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (o2[t-1]:bv[1] = 0)) || ((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (!(o2[t-1]:bv[1] = 0))))}:tau)
+
+below_a_sometimes_beside_a_rule_joined_again_bits
+	right T
+	> valid ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o2[t]:bv[1] = 0)))}:tau & {always (((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (o2[t-1]:bv[1] = 0)) || ((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (!(o2[t-1]:bv[1] = 0))))}:tau) <= ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o1[t-2]:bv[1])))}:tau & {always (((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1])))}:tau)
+
+equal_sometimes_beside_a_rule_split_in_two_bits
+	right T
+	> valid ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o1[t-2]:bv[1])))}:tau & {always (((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1])))}:tau) = ({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o2[t]:bv[1] = 0)))}:tau & {always (((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (o2[t-1]:bv[1] = 0)) || ((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (!(o2[t-1]:bv[1] = 0))))}:tau)
+
+below_a_sometimes_absorbed_beside_a_distributed_rule
+	right T
+	> valid ({sometimes (((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1]))}:tau & {always ((o1[t-1]:bv[1] = 1) || ((o2[t-2]:bv[1] = 1) && (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau) <= ({sometimes ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) && ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) || ((o2[t]:bv[1] = 0) || (o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau & {always (((o1[t-1]:bv[1] = 1) || (o2[t-2]:bv[1] = 1)) && ((o1[t-1]:bv[1] = 1) || (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)
+
+below_a_sometimes_beside_a_rule_undistributed
+	right T
+	> valid ({sometimes ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) && ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) || ((o2[t]:bv[1] = 0) || (o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau & {always (((o1[t-1]:bv[1] = 1) || (o2[t-2]:bv[1] = 1)) && ((o1[t-1]:bv[1] = 1) || (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau) <= ({sometimes (((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1]))}:tau & {always ((o1[t-1]:bv[1] = 1) || ((o2[t-2]:bv[1] = 1) && (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)
+
+equal_sometimes_absorbed_beside_a_distributed_rule
+	right T
+	> valid ({sometimes (((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1]))}:tau & {always ((o1[t-1]:bv[1] = 1) || ((o2[t-2]:bv[1] = 1) && (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau) = ({sometimes ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) && ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) || ((o2[t]:bv[1] = 0) || (o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau & {always (((o1[t-1]:bv[1] = 1) || (o2[t-2]:bv[1] = 1)) && ((o1[t-1]:bv[1] = 1) || (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)
+
+below_a_sometimes_split_in_two_beside_a_rule_sbf
+	right T
+	> valid ({sometimes (((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1)))}:tau & {always ((o1[t-2]:sbf = 1) && ((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)))}:tau) <= ({sometimes (((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && ((o2[t-1]:sbf = o2[t]:sbf) && (o2[t-1]:sbf = 1))) || ((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && (!((o2[t-1]:sbf = o2[t]:sbf) && (o2[t]:sbf = 1)))))}:tau & {always (((((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (o1[t]:sbf = 0)) && (((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (!(o1[t]:sbf = 0)))) && ((o1[t-2]:sbf = 1) && ((o1[t-2]:sbf = 1) || ((o2[t]:sbf = 1) && (o1[t-2]:sbf = o1[t-1]:sbf)))))}:tau)
+
+below_a_sometimes_joined_again_beside_a_rule_sbf
+	right T
+	> valid ({sometimes (((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && ((o2[t-1]:sbf = o2[t]:sbf) && (o2[t-1]:sbf = 1))) || ((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && (!((o2[t-1]:sbf = o2[t]:sbf) && (o2[t]:sbf = 1)))))}:tau & {always (((((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (o1[t]:sbf = 0)) && (((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (!(o1[t]:sbf = 0)))) && ((o1[t-2]:sbf = 1) && ((o1[t-2]:sbf = 1) || ((o2[t]:sbf = 1) && (o1[t-2]:sbf = o1[t-1]:sbf)))))}:tau) <= ({sometimes (((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1)))}:tau & {always ((o1[t-2]:sbf = 1) && ((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)))}:tau)
+
+equal_sometimes_split_in_two_beside_a_rule_sbf
+	right T
+	> valid ({sometimes (((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1)))}:tau & {always ((o1[t-2]:sbf = 1) && ((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)))}:tau) = ({sometimes (((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && ((o2[t-1]:sbf = o2[t]:sbf) && (o2[t-1]:sbf = 1))) || ((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && (!((o2[t-1]:sbf = o2[t]:sbf) && (o2[t]:sbf = 1)))))}:tau & {always (((((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (o1[t]:sbf = 0)) && (((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (!(o1[t]:sbf = 0)))) && ((o1[t-2]:sbf = 1) && ((o1[t-2]:sbf = 1) || ((o2[t]:sbf = 1) && (o1[t-2]:sbf = o1[t-1]:sbf)))))}:tau)
+
+# (v || w) && (v || !w) is v.
+rule_of_two_cases_beside_a_kept_value
+	right T
+	> valid ({always (((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))}:tau & {always ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])}:tau) = ({always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))}:tau & {always ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])}:tau)
+
+# (v || w) && (v || !w) is v.
+rule_of_two_cases_beside_a_kept_value_in_one_constant
+	right T
+	> valid {always ((((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))) && ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]))}:tau = {always ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) && ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]))}:tau
+
+# (v || w) && (v || !w) is v.
+rule_of_two_cases_beside_a_since
+	right T
+	> valid ({always (((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))}:tau & {always (o3[t]:bv[1] = 1 || (o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))}:tau) = ({always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))}:tau & {always (o3[t]:bv[1] = 1 || (o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))}:tau)
+
+# o3 keeps its own value on one side and follows o4 on the other.
+rule_of_two_cases_beside_another_look_back
+	right F
+	> valid ({always (((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))}:tau & {always ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])}:tau) = ({always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))}:tau & {always ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])}:tau)
+
+# o2[t-1] is 0 or it is not.
+sometimes_below_itself_split_in_two
+	right T
+	> valid {sometimes (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)}:tau <= {sometimes (((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] = 0) || ((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] != 0))}:tau
+
+sometimes_beside_a_kept_value_below_itself_split_in_two
+	right T
+	> valid ({sometimes (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)}:tau & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau) <= {sometimes (((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] = 0) || ((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] != 0))}:tau
+
+# A run with o2[t-1] = 1 wherever the condition holds is in the left value
+# only.
+sometimes_below_only_one_of_two_cases
+	right F
+	> valid ({sometimes (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)}:tau & {always o3[t]:bv[1] = 1}:tau) <= {sometimes ((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] = 0)}:tau
+
+# (a || b) && ((a || b) || c) is a || b.
+two_sometimes_with_a_rewritten_body
+	right T
+	> valid {(sometimes ((o2[t-1]:sbf = o1[t-2]:sbf) || (o1[t]:sbf = 0))) && (sometimes ((o2[t]:sbf = 1) || ((o1[t-1]:sbf = 1) && (o1[t]:sbf = 1))))}:tau = {(sometimes (((o1[t]:sbf = 0) || (o2[t-1]:sbf = o1[t-2]:sbf)) && (((o1[t]:sbf = 0) || (o2[t-1]:sbf = o1[t-2]:sbf)) || ((o2[t]:sbf = o1[t-1]:sbf) || (o1[t-1]:sbf = 1))))) && (sometimes ((((o2[t]:sbf = 1) && ((o2[t]:sbf = o3[t-1]:sbf) || (o1[t]:sbf = o3[t-1]:sbf))) || ((o2[t]:sbf = 1) && (!((o2[t]:sbf = o3[t-1]:sbf) || (o1[t]:sbf = o3[t-1]:sbf))))) || ((o1[t-1]:sbf = 1) && (o1[t]:sbf = 1))))}:tau
+
+two_sometimes_below_a_rewritten_body
+	right T
+	> valid {(sometimes ((o2[t-1]:sbf = o1[t-2]:sbf) || (o1[t]:sbf = 0))) && (sometimes ((o2[t]:sbf = 1) || ((o1[t-1]:sbf = 1) && (o1[t]:sbf = 1))))}:tau <= {(sometimes (((o1[t]:sbf = 0) || (o2[t-1]:sbf = o1[t-2]:sbf)) && (((o1[t]:sbf = 0) || (o2[t-1]:sbf = o1[t-2]:sbf)) || ((o2[t]:sbf = o1[t-1]:sbf) || (o1[t-1]:sbf = 1))))) && (sometimes ((((o2[t]:sbf = 1) && ((o2[t]:sbf = o3[t-1]:sbf) || (o1[t]:sbf = o3[t-1]:sbf))) || ((o2[t]:sbf = 1) && (!((o2[t]:sbf = o3[t-1]:sbf) || (o1[t]:sbf = o3[t-1]:sbf))))) || ((o1[t-1]:sbf = 1) && (o1[t]:sbf = 1))))}:tau
+
+always_and_sometimes_with_a_body_split_in_two
+	right T
+	> valid {(always ((o1[t]:sbf = 0) || (o1[t-2]:sbf = 1))) && (sometimes (((o1[t-1]:sbf = o3[t]:sbf) || (o1[t-1]:sbf = o1[t]:sbf)) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (o1[t]:sbf = o2[t-2]:sbf))))}:tau = {(always ((o1[t]:sbf = 0) || (o1[t-2]:sbf = 1))) && (sometimes ((((((o1[t-1]:sbf = o1[t]:sbf) && ((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))) || ((o1[t-1]:sbf = o1[t]:sbf) && (!((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))))) || (o1[t-1]:sbf = o3[t]:sbf)) && (((((o1[t-1]:sbf = o1[t]:sbf) && ((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))) || ((o1[t-1]:sbf = o1[t]:sbf) && (!((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))))) || (o1[t-1]:sbf = o3[t]:sbf)) || (o1[t]:sbf = o3[t]:sbf))) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (((o1[t]:sbf = o2[t-2]:sbf) || (o2[t-1]:sbf = 0)) && ((o1[t]:sbf = o2[t-2]:sbf) || (!(o2[t-1]:sbf = 0)))))))}:tau
+
+always_and_sometimes_below_a_body_split_in_two
+	right T
+	> valid {(always ((o1[t]:sbf = 0) || (o1[t-2]:sbf = 1))) && (sometimes (((o1[t-1]:sbf = o3[t]:sbf) || (o1[t-1]:sbf = o1[t]:sbf)) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (o1[t]:sbf = o2[t-2]:sbf))))}:tau <= {(always ((o1[t]:sbf = 0) || (o1[t-2]:sbf = 1))) && (sometimes ((((((o1[t-1]:sbf = o1[t]:sbf) && ((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))) || ((o1[t-1]:sbf = o1[t]:sbf) && (!((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))))) || (o1[t-1]:sbf = o3[t]:sbf)) && (((((o1[t-1]:sbf = o1[t]:sbf) && ((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))) || ((o1[t-1]:sbf = o1[t]:sbf) && (!((o2[t]:sbf = 1) || (o2[t-1]:sbf = o3[t-2]:sbf))))) || (o1[t-1]:sbf = o3[t]:sbf)) || (o1[t]:sbf = o3[t]:sbf))) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (((o1[t]:sbf = o2[t-2]:sbf) || (o2[t-1]:sbf = 0)) && ((o1[t]:sbf = o2[t-2]:sbf) || (!(o2[t-1]:sbf = 0)))))))}:tau
+
+sometimes_beside_a_plain_rule_in_two_constants
+	right T
+	> valid {(sometimes ((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf))) && (always (o2[t]:sbf = 0))}:tau = ({sometimes ((((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf)) && ((o2[t]:sbf = 1) || (o2[t]:sbf = 1))) || (((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf)) && (!((o2[t]:sbf = 1) || (o2[t]:sbf = 1)))))}:tau & {always (o2[t]:sbf = 0)}:tau)
+
+sometimes_beside_a_plain_rule_below_two_constants
+	right T
+	> valid {(sometimes ((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf))) && (always (o2[t]:sbf = 0))}:tau <= ({sometimes ((((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf)) && ((o2[t]:sbf = 1) || (o2[t]:sbf = 1))) || (((o1[t-1]:sbf = 1) || (o1[t-2]:sbf = o3[t-1]:sbf)) && (!((o2[t]:sbf = 1) || (o2[t]:sbf = 1)))))}:tau & {always (o2[t]:sbf = 0)}:tau)
+
+plain_rule_beside_a_look_back_lies_below_the_rule
+	right T
+	> sat { (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (always o3[t]:bv[1] = 1) }:tau <= { always (o3[t]:bv[1] = 1) }:tau
+
+plain_rule_beside_a_look_back_is_the_meet
+	right T
+	> sat { (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (always o3[t]:bv[1] = 1) }:tau = { always o3[t]:bv[1] = 1 }:tau & { always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau
+
+absorption_of_a_meet_of_values
+	right T
+	> sat {always o1[t]:bv[1] = 0}:tau | ({always o1[t]:bv[1] = 0}:tau & {always o2[t]:bv[1] = 0}:tau) = {always o1[t]:bv[1] = 0}:tau
+
+# o4 = 1 and o2 = 1 at every step.
+once_beside_a_guarded_look_back
+	right T
+	> sat ({ always (O (o4[t]:bv[1] = 1)) }:tau & { always ([t < 1] || o2[t-1]:bv[1] = 1) }:tau) != 0
+
+# o1[t-1] cannot be 1 and 0, so o1 = 1 remains.
+look_back_that_can_never_hold
+	right T
+	> valid {always ((o1[t-1]:sbf = 1 && o1[t-1]:sbf = 0) || o1[t]:sbf = 1)}:tau = {always o1[t]:sbf = 1}:tau
+
+# The added condition holds of every value.
+look_back_that_matters_in_two_forms
+	right T
+	> valid {always (o1[t]:sbf = o1[t-1]:sbf)}:tau = {always (o1[t-1]:sbf = o1[t]:sbf && (o1[t]:sbf = 1 || o1[t]:sbf != 1))}:tau
+
+look_back_that_matters_is_not_everything
+	right F
+	> valid {always (o1[t]:sbf = o1[t-1]:sbf)}:tau = 1
+
+# (a && b) || a is a.
+rule_with_a_past_input_that_adds_nothing
+	right T
+	> valid { G ((o1[t]:bv[1] = 0 && i1[t-1]:bv[1] = 1) || o1[t]:bv[1] = 0) }:tau = { G (o1[t]:bv[1] = 0) }:tau
+
+rule_with_a_past_input_that_adds_nothing_below
+	right T
+	> valid { G ((o1[t]:bv[1] = 0 && i1[t-1]:bv[1] = 1) || o1[t]:bv[1] = 0) }:tau <= { G (o1[t]:bv[1] = 0) }:tau
+
+two_reads_of_one_step_back_together_and_apart
+	right T
+	> valid {always (o1[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o1[t-1]:sbf)}:tau = ({always o1[t]:sbf = o1[t-1]:sbf}:tau & {always o3[t]:sbf = o1[t-1]:sbf}:tau)
+
+# o1[0] and o3[0] are both o1[-1].
+two_reads_of_one_step_back_start_alike
+	right F
+	> sat ({always o1[t]:sbf = o1[t-1]:sbf}:tau & {always o3[t]:sbf = o1[t-1]:sbf}:tau) & {o1[0]:sbf = 0 && o3[0]:sbf = 1}:tau != 0
+
+# (a && b) || c is (a || c) && (b || c).
+equal_rules_beside_a_named_constant
+	right T
+	> valid {always (((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1) && o3[t]:sbf = <:c>:sbf)}:tau = {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1) && o3[t]:sbf = <:c>:sbf)}:tau
+
+# x' ^ x is 1.
+complement_of_equal_rules
+	right T
+	> valid ({always (((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1))}:tau' ^ {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau) = 1
+
+both_or_neither_of_equal_rules
+	right T
+	> valid (({always (((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1))}:tau & {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau) | ({always (((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1))}:tau' & {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau')) = 1
+
+two_cases_that_ask_the_same
+	right T
+	> valid {always ((o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1) && (o1[t-1]:bv[1] != 1 -> o1[t]:bv[1] = 1))}:tau = {always o1[t]:bv[1] = 1}:tau
+
+# With wrap-around 255 + 1 is 0; without it no x + 1 is 0.
+one_text_in_two_number_modes
+	right T
+	> sat { all x:bv[8] x + {1}:bv[8] != 0 }:tau = 0 && { overflow off. { all x:bv[8] x + {1}:bv[8] != 0 }:tau = 1 }:tau = 1
+
+equal_sometimes_beside_a_kept_value_on_both_sides
+	right T
+	> valid {sometimes (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)}:tau & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau = {sometimes (((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] = 0) || ((o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1) && o2[t-1]:bv[1] != 0))}:tau & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau
+
+or_of_always_and_sometimes_distributed_below
+	right T
+	> valid {((always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)) || (sometimes o1[t]:bv[1] = o1[t-1]:bv[1])) && (always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)))}:tau <= {((always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)) && (always (((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0)) || !(o1[t]:bv[1] = o2[t-1]:bv[1]))))) || ((sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || o1[t]:bv[1] = o2[t-1]:bv[1]) && ((o1[t]:bv[1] = o1[t-1]:bv[1]) || !(o1[t]:bv[1] = o2[t-1]:bv[1])))) && (always (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))))}:tau
+
+# o1 = 0 and o2 = 0 at step 0, and from step 1 on o1 copies i1.
+so_far_a_release_beside_a_look_back
+	right F
+	> valid { historically ((o2[t]:bv[1] = 0) release (o1[t]:bv[1] = 0)) }:tau & { always ([t >= 2] -> o1[t-1]:bv[1] = i1[t-1]:bv[1]) }:tau = 0
+
+# o1 is 0 at every step, whatever stands beside it.
+rule_and_step_0_beside_a_look_back_in_one_constant
+	right F
+	> sat { (G o1[t]:sbf = 0) && (G ([t > 0] -> o2[t-1]:sbf = 0)) && o1[0]:sbf = 1 }:tau != 0
+
+rule_and_step_0_beside_a_named_look_back_in_one_constant
+	right F
+	> q(x) := o2[t-1]:sbf = x. sat { (G o1[t]:sbf = 0) && (G ([t > 0] -> q(0))) && o1[0]:sbf = 1 }:tau != 0
+
+rule_beside_a_guarded_look_back_and_step_0
+	right F
+	> sat ({ G o1[t]:sbf = 0 }:tau & { (G ([t > 0] -> o2[t-1]:sbf = 0)) && o1[0]:sbf = 1 }:tau) != 0
+
+rule_beside_a_named_look_back_in_another_constant
+	right T
+	> q(x) := o2[t-1]:sbf = x. sat ({ G o1[t]:sbf = 0 }:tau & { G ([t > 0] -> q(0)) }:tau) != 0
+
+# The starred read holds at the last step, and the program may end the trace.
+starred_read_ahead_in_a_constant_over_finite_traces
+	right T
+	> set ltl-semantics finite. realizable { always o1[t]:bv[1] = i1[t+1*]:bv[1] }:tau & { always o2[t]:bv[1] = 0 }:tau'
+
+# Neither value holds the program that copies an input, so the union is not 1.
+union_of_two_values_before_and_after_a_declaration
+	right F
+	right no %[0-9]+: T
+	> sat ({o1[0]:bv[1] = 1}:tau | {o1[0]:bv[1] != 1}:tau) = 1
+	> i7:bv[1] := in console
+	> sat ({o1[0]:bv[1] = 1}:tau | {o1[0]:bv[1] != 1}:tau) = 1
+
+# The program that copies the input is in neither set.
+declared_input_counts_for_the_complement_of_a_set
+	right text %1: F.*%2: T
+	> i1:bv[1] := in console
+	> sat ({o1[0]:bv[1] = 1}:tau | {o1[0]:bv[1] != 1}:tau) = 1
+	> realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1)
+
+declared_types_reach_the_operands_of_a_set
+	right F
+	> i1:sbf := in console
+	> o1:sbf := out console
+	> realizable (o1[0] = 0) &&& (i1[0] = 1)
+
+# The verdict does not move with earlier commands.
+complements_after_a_command_with_another_input
+	right T
+	right no %[0-9]+: F
+	> realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1)
+	> sat G i5[t]:bv[1] = i5[t]:bv[1]
+	> realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1)
+
+constant_inside_a_literal_of_type_tau
+	right F
+	> sat { always o1[t]:tau = { always o2[t]:sbf = 0 }:tau }:tau = 0
