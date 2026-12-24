@@ -9,7 +9,8 @@ The same program and inputs give the same answer in every run
 (docs/design/same_answer.md). This lists the places of src where that can
 break, and compares them with tests/lint/walk_order.txt, which gives the
 reason why each one there is harmless:
-  ADDR     a walk over a set or map ordered or hashed by an address
+  ADDR     a walk over a set or map ordered or hashed by an address, or a sort
+           of a list of nodes without a comparator
   HASH     a walk over an unordered container with another key: its order is
            the one of the standard library
   COUNTER  a number of the process or the thread that is counted up
@@ -197,6 +198,26 @@ class Names:
         return kind
 
 
+NODES = (r"\b(?:trefs|std::vector\s*<(?:[^;{}()<>]|<[^;{}()<>]*>)*"
+         r"\bh?trefs?\b(?:[^;{}()<>]|<[^;{}()<>]*>)*>)\s*&{0,2}\s*")
+SORT = re.compile(
+    r"\b(?:stable_)?sort\s*\(\s*(?:(?:\w+(?:\.|->))*(\w+)\s*(?:\.|->)\s*begin"
+    r"\s*\(\s*\)\s*,[^,;()]*\(\s*\)|(?:\w+(?:\.|->))*(\w+))\s*"
+    r"(?:,\s*(?:std::(?:ranges::)?)?less\s*<[\w\s]*>\s*(?:\{\s*\}|\(\s*\)))?\s*\)")
+
+
+def sorts(s):
+    """The lines that sort a list of nodes by their addresses."""
+    for m in SORT.finditer(s):
+        name = re.escape(m.group(1) or m.group(2))
+        above = [d for d in re.finditer(
+            r"(?:" + NODES + r"|[\w>]\s*[&*]*\s+)(" + name
+            + r")\s*[;={(,)\[:]", s[:m.start()])
+            if not re.match(r"(?:return|else|case|in)\b", d.group())]
+        if above and re.match(NODES + name, above[-1].group()):
+            yield s.count("\n", 0, m.start())
+
+
 def walks(f, s, names):
     """(line, kind) of every walk of the file over such a container."""
     hits = {}
@@ -221,6 +242,8 @@ def walks(f, s, names):
         kind = names.kind(f, s, m.group(1), m.start())
         if kind:
             hits.setdefault(s.count("\n", 0, m.start()), kind)
+    for ln in sorts(s):
+        hits.setdefault(ln, "ADDR")
     return hits.items()
 
 

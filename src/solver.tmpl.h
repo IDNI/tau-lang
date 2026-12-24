@@ -1720,10 +1720,9 @@ std::weak_ordering atomless_tree_order(tref a, tref b) {
 	}
 }
 
-// Deterministic order for the atomless path: subtree_set's own hash-first
-// order folds in a ba_constant's storage-table index, an allocation-order
-// artifact that differs run to run for the same logical value, so re-sort
-// by the pretty-printed form instead. Distinct terms can print alike (a
+// The order of the atomless path: by the printed form. subtree_set goes by
+// the hash of the content, and by the place of a constant in the pool, which
+// follows the order the process met them in, where two hashes collide. Distinct terms can print alike (a
 // type the printout leaves out, an nlang atom spelled like a compound):
 // atomless_tree_order decides between those, so the result does not
 // depend on the order of xs. Scoped to the atomless entry point only.

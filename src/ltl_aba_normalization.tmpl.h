@@ -628,7 +628,7 @@ struct guard_lit { tref lit; tref atom; bool pure_input; };
 template <NodeType node>
 struct guard_product {
 	std::vector<guard_lit<node>> lits;
-	trefs input_lits;     // pure-input literals (sorted for subset tests)
+	trefs input_lits;     // pure-input literals, in content order
 	bool feasible = false;
 };
 
@@ -799,7 +799,9 @@ result<std::vector<guard_product<node>>> build_guard_live_products(
 			p.lits, [](const guard_lit<node>&) {
 				return true; }, single_type, /*proven=*/true));
 		p.feasible = feasible;
-		std::sort(p.input_lits.begin(), p.input_lits.end());
+		// conjunctions are built in this order, and the subset test needs it
+		std::sort(p.input_lits.begin(), p.input_lits.end(),
+			tau::subtree_less);
 		live.push_back(std::move(p));
 	}
 	return r.with_value(std::move(live));
@@ -933,7 +935,8 @@ static result<bool> guard_is_aba_feasible(
 		for (auto& pj : live) {
 			if (!pj.feasible) continue;
 			if (std::includes(pk.input_lits.begin(), pk.input_lits.end(),
-			                  pj.input_lits.begin(), pj.input_lits.end())) {
+			                  pj.input_lits.begin(), pj.input_lits.end(),
+			                  tau::subtree_less)) {
 				covered = true;
 				break;
 			}

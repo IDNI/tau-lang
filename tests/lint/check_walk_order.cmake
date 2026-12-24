@@ -29,6 +29,12 @@ sample(address_set
 	"void f(std::set<tref> s) {\n\tfor (tref x : s) g(x);\n}" "ADDR")
 sample(address_map
 	"std::unordered_map<tref, int> m;\nauto i = m.begin();" "ADDR")
+sample(address_sort
+	"void f(trefs& v) {\n\tstd::sort(v.begin(), v.end());\n\tstd::ranges::sort(v, std::less<>{});\n}"
+	"ADDR;ADDR")
+sample(content_sort
+	"void f(trefs& v, std::vector<int>& w) {\n\tstd::sort(v.begin(), v.end(), tau::subtree_less);\n\tstd::sort(w.begin(), w.end());\n}"
+	"")
 sample(alias
 	"using seen_t = std::unordered_set<htref>;\nseen_t seen;\nvoid f() { for (auto& x : seen) g(x); }"
 	"ADDR")

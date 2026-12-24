@@ -32,7 +32,7 @@ itself, at every step on the way to an answer.
 **Order comes from the content.** `node::operator<=>` and `subtree_less` compare the hash
 first, then the value, then the children, and the hash is made of names, texts and values,
 never of an id or an address. A set of nodes that is walked is a `subtree_set` or a
-`subtree_map`, or a vector in the order of the formula. A `std::set<tref>` is in the order of
+`subtree_map`, or a vector in the order of the formula. A `std::set<tref>`, and a `std::sort` of nodes without `subtree_less`, is in the order of
 the addresses, and an unordered container in the order of the standard library: both are
 for asking whether something is in them. An algebra gives its constants a `hash_constant`
 over their content (`ba_descriptor.h`); without it `std::hash` of the algebra decides, which
@@ -105,7 +105,8 @@ the numbers of its terms go on counting from one question to the next.
 ## The check
 
 `scripts/check-walk-order.py` (ctest `test_walk_order`) lists every place of `src` that walks a
-container in the order of addresses or of a hash table, counts something for the life of the
+container in the order of addresses or of a hash table, sorts a list of nodes without a
+comparator, counts something for the life of the
 process, or reads a clock, and compares the list with `tests/lint/walk_order.txt`, where each
 place has the reason why it is harmless. When it fails on a new place:
 
