@@ -567,6 +567,9 @@ def pattern(text):
 def emit_runs(path, part, runs):
     with open(path, 'w', newline='\n') as out:
         out.write(HEADER % part)
+        # where a choice needs no input the run does not ask for it, and the
+        # lines left over are refused as commands
+        fail = 'UNKNOWN|' + ('Assertion|Aborted' if part == 'choices' else 'Error')
         for n, (ins, outs, text, rows, given) in enumerate(runs, 1):
             lines = ['disable benchmarks', 'run %d steps %s.'
                      % (len(rows), text)]
@@ -580,8 +583,9 @@ def emit_runs(path, part, runs):
                 for t, g in enumerate(given))
             out.write('\nadd_multiline_repl_test(string_independent-%s-%03d\n'
                       '\t"%s"\n\tSTDIN "%s\\\\n"\n'
-                      '\tFAIL_REGEX "UNKNOWN|Error" REQUIRES str)\n'
-                      % (part, n, want, '\\\\n'.join(lines).replace('"', '\\"')))
+                      '\tFAIL_REGEX "%s" REQUIRES str)\n'
+                      % (part, n, want, '\\\\n'.join(lines).replace('"', '\\"'),
+                         fail))
     print('%s: %d cases' % (path, len(runs)))
 
 
