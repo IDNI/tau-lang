@@ -253,6 +253,21 @@ The route plays the parts only when it has a game for each of them. Otherwise th
 pipeline decides part by part, and asks the
 route again for each.
 
+**Where no `always` carries a value on there is no game** (`closed_question`). Without an
+input, and when each `always` reads one step, the steps fall into
+parts: every step owes the rules, a `sometimes` holds somewhere exactly when the steps it
+reads can have values that meet it and the rules, and the statements over fixed steps are
+one part. Each part is a question without time, and the numbers quantified over time stay
+in front: `ex n always (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
+The game of it had sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of
+`sometimes (o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits.
+Nothing is written out over the values of a type, and one `always` or several, in any
+order, give the same question. Where a rule says less at an early step, a `sometimes` may
+hold there and at no late step: a yes to the question is an answer then, a no is not, and
+the game decides. The parts are asked one by one: F where one part is F, also beside one
+the algebra leaves undecided, and T only where all are T. They have ten seconds
+together and one second each at least, after which the game is made as well.
+
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
 game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
 window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps

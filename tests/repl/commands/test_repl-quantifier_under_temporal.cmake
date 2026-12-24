@@ -506,3 +506,88 @@ foreach(_case IN ITEMS
 	add_repl_test(quantifier_under_temporal-kept_from_the_next_step_${_name}
 		"${_question}" "%1: ${_is}[\r\n]" REQUIRES bv)
 endforeach()
+
+# Where no `always` carries a value from one step to the next, the verdict is one
+# question without time: a value above which nothing comes is one above which one
+# value lies. The writings of a sentence are the same question. Made as games they
+# differed: of the first ten, five had no answer in ten seconds, and none of the
+# products had one. The verdicts are asked without a program to check them by,
+# which is still the game.
+foreach(_case IN ITEMS
+	"limit_1|sat ex n:bv[4] always (o1[t]:bv[4] <= n && o1[t]:bv[4] >= {3}:bv[4])|T"
+	"limit_2|sat ex n:bv[4] ((always o1[t]:bv[4] <= n) && (always o1[t]:bv[4] >= {3}:bv[4]))|T"
+	"limit_3|sat ex n:bv[4] always (o1[t]:bv[4] >= {3}:bv[4] && o1[t]:bv[4] <= n)|T"
+	"limit_4|sat ex n:bv[4] always (n >= o1[t]:bv[4] && {3}:bv[4] <= o1[t]:bv[4])|T"
+	"limit_5|sat ex n:bv[4] always (!(o1[t]:bv[4] > n) && !(o1[t]:bv[4] < {3}:bv[4]))|T"
+	"limit_6|sat ex n:bv[4] always !(o1[t]:bv[4] > n OR o1[t]:bv[4] < {3}:bv[4])|T"
+	"limit_7|sat ex n:bv[4] !(sometimes (o1[t]:bv[4] > n OR o1[t]:bv[4] < {3}:bv[4]))|T"
+	"limit_8|sat !(all n:bv[4] sometimes (o1[t]:bv[4] > n OR o1[t]:bv[4] < {3}:bv[4]))|T"
+	"limit_9|sat (always o1[t]:bv[4] >= {3}:bv[4]) && (ex n:bv[4] always o1[t]:bv[4] <= n)|T"
+	"limit_10|sat ex n:bv[4] ((always o1[t]:bv[4] >= {3}:bv[4]) && !(sometimes o1[t]:bv[4] > n))|T"
+	"limit_not_reached_1|sat ex n:bv[4] always (o1[t]:bv[4] < n && o1[t]:bv[4] >= {15}:bv[4])|F"
+	"limit_not_reached_2|sat ex n:bv[4] ((always o1[t]:bv[4] < n) && (always o1[t]:bv[4] >= {15}:bv[4]))|F"
+	"limit_not_reached_3|sat ex n:bv[4] always !(o1[t]:bv[4] >= n OR o1[t]:bv[4] < {15}:bv[4])|F"
+	"limit_not_reached_4|sat !(all n:bv[4] sometimes (o1[t]:bv[4] >= n OR o1[t]:bv[4] < {15}:bv[4]))|F"
+	"limit_not_reached_5|sat (always o1[t]:bv[4] >= {15}:bv[4]) && (ex n:bv[4] always o1[t]:bv[4] < n)|F"
+	"product_1|sat F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {77}:bv[8])|T"
+	"product_2|sat F ({77}:bv[8] = o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8])|T"
+	"product_3|sat F (o1[t+4]:bv[8] * o1[t+3]:bv[8] * o1[t+2]:bv[8] * o1[t+1]:bv[8] * o1[t]:bv[8] = {77}:bv[8])|T"
+	"product_4|sat F ((o1[t]:bv[8] * o1[t+1]:bv[8]) * (o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8]) = {77}:bv[8])|T"
+	"product_5|sat F (o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] * o1[t]:bv[8] * o1[t+1]:bv[8] = {77}:bv[8])|T"
+	"product_6|sat !(G o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] != {77}:bv[8])|T"
+	"product_7|sat !(G !(o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {77}:bv[8]))|T"
+	"product_8|sat F F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {77}:bv[8])|T"
+	"product_9|sat F ([t > 3] && o1[t]:bv[8] * o1[t-1]:bv[8] * o1[t-2]:bv[8] * o1[t-3]:bv[8] * o1[t-4]:bv[8] = {77}:bv[8])|T"
+	"product_10|sat F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] <= {77}:bv[8] && o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] >= {77}:bv[8])|T"
+	"limit_wide_1|sat ex n:bv[8] always (o1[t]:bv[8] <= n && o1[t]:bv[8] >= {200}:bv[8])|T"
+	"limit_wide_2|sat ex n:bv[8] ((always o1[t]:bv[8] <= n) && (always o1[t]:bv[8] >= {200}:bv[8]))|T"
+	"limit_wide_3|sat ex n:bv[8] always (o1[t]:bv[8] >= {200}:bv[8] && o1[t]:bv[8] <= n)|T"
+	"limit_wide_4|sat ex n:bv[8] always (n >= o1[t]:bv[8] && {200}:bv[8] <= o1[t]:bv[8])|T"
+	"limit_not_reached_wide_1|sat ex n:bv[8] always (o1[t]:bv[8] < n && o1[t]:bv[8] >= {255}:bv[8])|F"
+	"limit_not_reached_wide_2|sat ex n:bv[8] ((always o1[t]:bv[8] < n) && (always o1[t]:bv[8] >= {255}:bv[8]))|F"
+	"product_of_ten_1|sat F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] * o1[t+5]:bv[8] * o1[t+6]:bv[8] * o1[t+7]:bv[8] * o1[t+8]:bv[8] * o1[t+9]:bv[8] = {77}:bv[8])|T"
+	"product_of_ten_2|sat F ({77}:bv[8] = o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] * o1[t+5]:bv[8] * o1[t+6]:bv[8] * o1[t+7]:bv[8] * o1[t+8]:bv[8] * o1[t+9]:bv[8])|T"
+	"product_of_ten_3|sat F (o1[t+9]:bv[8] * o1[t+8]:bv[8] * o1[t+7]:bv[8] * o1[t+6]:bv[8] * o1[t+5]:bv[8] * o1[t+4]:bv[8] * o1[t+3]:bv[8] * o1[t+2]:bv[8] * o1[t+1]:bv[8] * o1[t]:bv[8] = {77}:bv[8])|T"
+	"product_of_ten_4|sat F ((o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8]) * (o1[t+5]:bv[8] * o1[t+6]:bv[8] * o1[t+7]:bv[8] * o1[t+8]:bv[8] * o1[t+9]:bv[8]) = {77}:bv[8])|T"
+	"product_wide_1|sat F (o1[t]:bv[16] * o1[t+1]:bv[16] * o1[t+2]:bv[16] * o1[t+3]:bv[16] * o1[t+4]:bv[16] = {77}:bv[16])|T"
+	"product_wide_2|sat F ({77}:bv[16] = o1[t]:bv[16] * o1[t+1]:bv[16] * o1[t+2]:bv[16] * o1[t+3]:bv[16] * o1[t+4]:bv[16])|T"
+	"even_product_1|sat (F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {3}:bv[8])) && (always (o1[t]:bv[8] & {1}:bv[8]) = 0)|F"
+	"even_product_2|sat !((G o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] != {3}:bv[8]) OR (sometimes (o1[t]:bv[8] & {1}:bv[8]) != 0))|F"
+	"one_of_two_products_1|sat (F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {3}:bv[8] OR o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {32}:bv[8])) && (always (o1[t]:bv[8] & {1}:bv[8]) = 0)|T"
+	"one_of_two_products_2|sat ((F o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {3}:bv[8]) OR (F o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = {32}:bv[8])) && (always (o1[t]:bv[8] & {1}:bv[8]) = 0)|T"
+	"five_streams|sat F (o1[t]:bv[8] * o2[t+1]:bv[8] * o3[t+2]:bv[8] * o4[t+3]:bv[8] * o5[t+4]:bv[8] = {77}:bv[8])|T"
+	"a_value_never_comes|sat (ex x:bv[4] always o1[t]:bv[4] != x)|T"
+	"a_value_never_comes_changing|sat (ex x:bv[4] always o1[t]:bv[4] != x) && o1[1]:bv[4] != o1[2]:bv[4]|T"
+	"every_value_comes|valid (ex x:bv[4] always o1[t]:bv[4] != x)|F"
+	"two_streams|sat (ex x:bv[4] ((always o1[t]:bv[4] = x) && (sometimes o2[t]:bv[4] = x)))|T"
+	"two_streams_changing|sat (ex x:bv[4] ((always o1[t]:bv[4] = x) && (sometimes o2[t]:bv[4] = x))) && o1[1]:bv[4] != o1[2]:bv[4]|F"
+	"after_the_first_step|sat (ex x:bv[4] always ([t > 0] -> o1[t]:bv[4] = x))|T"
+	"after_the_first_step_changing|sat (ex x:bv[4] always ([t > 0] -> o1[t]:bv[4] = x)) && o1[1]:bv[4] != o1[2]:bv[4]|F"
+	"after_the_first_step_from_another|sat (ex x:bv[4] always ([t > 0] -> o1[t]:bv[4] = x)) && o1[0]:bv[4] != o1[2]:bv[4]|T"
+	"one_more|sat (ex x:bv[8] always o1[t+1]:bv[8] = x + {1}:bv[8])|T"
+	"distance|sat (ex x:bv[8] always o1[t]:bv[8] + x = o2[t]:bv[8])|T"
+	"two_values|sat ex a:bv[8] ex b:bv[8] (a < b && (always (o1[t]:bv[8] >= a && o1[t]:bv[8] <= b)) && (F o1[t]:bv[8] = a) && (F o1[t]:bv[8] = b))|T"
+	"two_values_crossed|sat ex a:bv[8] ex b:bv[8] (a < b && (always o1[t]:bv[8] >= b) && (F o1[t]:bv[8] = a))|F"
+	"before_the_rule|sat (F o1[t]:bv[2] = {1}:bv[2]) && (G ([t > 3] -> o1[t]:bv[2] != {1}:bv[2]))|T"
+	"never_before_the_rule|sat (F ([t > 3] && o1[t]:bv[2] = {1}:bv[2])) && (G ([t > 3] -> o1[t]:bv[2] != {1}:bv[2]))|F"
+	"the_rule_limits_the_event|sat (always o1[t]:bv[2] >= {1}:bv[2]) && (sometimes o1[t]:bv[2] = 0)|F"
+	"numbers_beside_each_other_1|sat (ex n:bv[2] always (o1[t]:bv[2] <= n && o1[t]:bv[2] >= n)) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|F"
+	"numbers_beside_each_other_2|sat (ex n:bv[2] always (o1[t]:bv[2] <= n && n >= {1}:bv[2])) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|F"
+	"numbers_beside_each_other_3|sat (ex n:bv[2] always o1[t]:bv[2] <= n) && (ex m:bv[2] always o1[t]:bv[2] >= m) && (all m:bv[2] sometimes o1[t]:bv[2] = m)|T"
+	"a_fixed_step_inside|sat (G (o1[t]:bv[4] >= {3}:bv[4] && o1[5]:bv[4] = {2}:bv[4]))|F"
+	"a_fixed_step_beside|sat (G o1[t]:bv[4] >= {3}:bv[4]) && o1[5]:bv[4] = {2}:bv[4]|F"
+	"a_shared_constant|sat (always o1[t]:bv[2] = <:c>:bv[2]) && (sometimes o2[t]:bv[2] != <:c>:bv[2]) && (always o2[t]:bv[2] = o1[t]:bv[2])|F"
+	"one_part_is_enough|sat (always o1[t]:bv[2] = 0) && (sometimes o1[t]:bv[2] = {1}:bv[2])|F")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _question)
+	list(GET _case 2 _is)
+	string(REPLACE " OR " " || " _question "${_question}")
+	value_test(without_time_${_name} "${_question}" ${_is}
+		FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+endforeach()
+# also beside a part that nobody decides: two factors below 2^64 of the prime 2^127 - 1
+add_repl_test(quantifier_under_temporal-one_part_is_enough_beside_an_undecided_one
+	"sat (o1[0]:bv[128] * o1[2]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && (o1[0]:bv[128] >> {64}:bv[128]) = 0 && (o1[2]:bv[128] >> {64}:bv[128]) = 0) && (always o2[t]:bv[2] > {1}:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2])"
+	": F" FLAGS --bv-solve-timeout 1 --ltl-self-check-steps 0
+	TIMEOUT 120 REQUIRES bv)
