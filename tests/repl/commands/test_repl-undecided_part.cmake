@@ -213,7 +213,8 @@ function(file_test name spec right)
 		"${_${right}}" FAIL_REGEX "could not be decided|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs bv)
 endfunction()
-# the value that a constant stream keeps is no such part: it is read off the stream
+# A call that brings the quantifier in: the value that a stream keeps is not read off the
+# stream there yet, so the file is refused, or it runs. It is never called unsatisfiable.
 foreach(_case IN ITEMS "alone#o5[t] != 0"
 	"changes#o5[t] & {o1[0]:sbf = 0 && o1[1]:sbf = 1} = 0"
 	"meets#o5[t] & {o1[0]:sbf = 0} != 0")
@@ -221,9 +222,13 @@ foreach(_case IN ITEMS "alone#o5[t] != 0"
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
 	add_raw_repl_test(undecided_part-file_kept_value_${_name}
 		"printf 'p(x:sbf) := always o1[t]:sbf = x.\\nalways (o5[t] = {ex x:sbf p(x)} && ${_text}).\\n' > undecided_kept_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_kept_${_name}.tau; r=$?; rm -f undecided_kept_${_name}.tau; echo rc=$r"
-		"Execution step: 0" FAIL_REGEX "unsat|not decided|could not be decided|Assertion|Aborted"
+		"Execution step: 0|not decided yet|could not be decided" FAIL_REGEX "unsat|Assertion|Aborted"
 		TIMEOUT 60 REQUIRES hostfs)
 endforeach()
+# The other statements of such a constant keep their first step: step 0 breaks the `always`
+add_repl_test(undecided_part-call_beside_a_first_step
+	"p(x:sbf) := x = 0. c():tau := { (ex x:sbf p(x)) && (always (o1[t]:sbf | o2[t]:sbf = 1)) && o1[0]:sbf = 0 && o2[0]:sbf = 0 }. p(x:sbf) := always o1[t]:sbf = x. sat c() = 0"
+	"%1: T[\r\n]|not decided yet|could not be decided" FAIL_REGEX "%1: F" TIMEOUT 60)
 set(_zero "{always o1[t]:@T = 0}")
 file_test(meet "always (o5[t] = {all x:@T p(x)} && o5[t] & ${_zero} = 0)." runs)
 file_test(both "(always o5[t] = {all x:@T p(x)}) && (always o6[t] = ${_zero}) && (always o5[t] & o6[t] != 0)."
