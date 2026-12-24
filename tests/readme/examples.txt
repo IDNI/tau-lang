@@ -394,6 +394,32 @@
 > realizable G(all x:sbf F(i1[t]:sbf = x))
 ~ not decided yet: a quantifier around this temporal operator
 
+# o2 = 0 meets it, whatever the quantifier says
+> sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
+= T
+
++ run 2 steps always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
+~ o2[0] := 0
+~ o2[1] := 0
+
+# o1[3] is 0 and 1, whatever the quantifier says
+> sat (always (all x:sbf sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && o1[3]:sbf = 1
+= F
+
++ run 2 steps always (u[t] = i1[t]) && always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
+< F
+< F
+~ not decided yet: a quantifier around this temporal operator
+! o2[0] :=
+
+> (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
++ sat (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
+~ not decided yet: a quantifier around this temporal operator
+
+> G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf)
++ sat (always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))) && (G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf))
+~ not decided yet: a quantifier around this temporal operator
+
 # the formula names the value of x: it is o1[0], or i1[0]
 + realizable ex x:sbf always (o1[t]:sbf = x)
 = T
@@ -658,8 +684,10 @@
 + n 1:bv[8] = {255}:bv[8]
 = T
 
+# which of x and y is 0 is left to Tau
 > solve x & y | z = 0
-~ solution: { y := { T }:tau z := { F }:tau x := { F }:tau }
+~ solution: {
+~ z := { F }:tau
 
 > solve x:sbf = $a && $a = 0
 ~ x := { 0 }:sbf

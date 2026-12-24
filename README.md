@@ -1317,7 +1317,8 @@ Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input 
 Any other name can be used once it is declared, as `lamp:sbf := out console`. It
 may start like an operator: where `Hot` is declared, `G Hot[t] = 1`, and `GHot[t] = 1`
 too, reads the stream `Hot`, and `G H ot[t] = 1`, with a space after the `H`, is the
-operator `H` over the stream `ot`.
+operator `H` over the stream `ot`. The declaration has to stand before the formula
+that reads the stream.
 
 #### Finite traces (LTLf)
 
@@ -2022,9 +2023,11 @@ Two options bound a whole command, `time-limit` and `memory-limit`, and
 
 A command that reaches a limit stops and answers `time limit reached` or
 `memory limit reached`, as an error, in place of its answer, with the option
-and its value: `time limit reached (time-limit, 3 s)`. Such a limit never
-makes it answer UNKNOWN (`normalize-timeout`, the bound of one quantifier
-elimination, does; `bv-solve-timeout` bounds one bitvector question), and it never ends tau: the session goes on, and the
+and its value: `time limit reached (time-limit, 3 s)`. These two limits never
+make a command answer UNKNOWN, and they never end tau: the session goes on. Two
+more options bound a single question inside a command: `bv-solve-timeout` one
+question about bitvectors, and `normalize-timeout` one quantifier elimination,
+which can leave the command with UNKNOWN. After a limit the
 caches the interrupted command filled are emptied once, in the REPL after
 its answer is written and before the next line is read. A tau in which a
 command reached a limit ends without destroying the store it built, so that
@@ -2552,17 +2555,23 @@ it then has no effect.
   no procedure decides it yet, and the report stands in for a verdict
   until one is added, so that no wrong answer is given meanwhile.
   The formula around such a quantifier is answered where the answer does not
-  hang on it. With `all x:sbf sometimes o1[t] = x` in it, a formula that has no
-  program even if this held at every step is `F`, as beside
-  `(always o1[t+1] = 0) && o1[3] = 1`, and one that has a program even if it
-  held at none is `T`, as `always (o2[t] = 0 || (all x:sbf sometimes o1[t] = x))`
-  is: `run` plays `o2 = 0`. A specification with the update stream `u` or with
-  `this` gets no `T` this way, as an update revises what was written, and the API
-  refuses to update a run that plays such an answer. This is for
-  a quantifier under a temporal operator, or one that can be moved there, as
-  `all x:sbf always ...` can. Outside every temporal operator, as in
-  `(all x:sbf sometimes o1[t] = x) && ...`, it is refused whatever stands beside
-  it, and so is a formula with a read back that writes it out for step 0.
+  depend on it. `sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))`
+  is `T`, since a program with `o2 = 0` meets it whatever the quantifier says, and
+  `run` plays that program.
+  `sat (always (all x:sbf sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && o1[3]:sbf = 1`
+  is `F`, since the other two parts contradict each other. Three things do not
+  work yet:
+  - `run` refuses such a specification when it has the update stream `u` or reads
+    `this`, also where `realizable` is `T`: an update revises what was written, and
+    the program that is played says less. For the same reason the API refuses to
+    update a run of such a specification.
+  - A quantifier outside every temporal operator is refused, whatever stands beside
+    it, as in `(all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)`. One that
+    can be moved under an operator, as `all x:sbf always ...` can, is not.
+  - A statement of its own that reads an earlier step, such as
+    `G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf)` beside the first example, has the same
+    effect: Tau then writes out step 0 of the formula, and the quantifier stands
+    outside every operator there.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
@@ -3258,10 +3267,12 @@ an elimination stopped by it answers UNKNOWN too, naming that limit. A call of a
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).
-A formula with such a part may get no verdict even where another disjunct of it is
-satisfiable: ask for the disjuncts one by one. If one of them is `T`, so is the formula. If all are `F`,
-the formula can still be `T`: `sat i1[0] = 0` and `sat i1[0] != 0` are `F`, and their disjunction is `T`. The node table for `sbf` decision
-diagrams grows as needed.
+A formula with a part that is not decided yet may get no verdict even where
+another disjunct of it is satisfiable. Then ask for the disjuncts one by one. If
+one of them is `T`, so is the formula. If all are `F`, the formula can still be
+`T`: `sat i1[0] = 0` and `sat i1[0] != 0` are `F`, and their disjunction is `T`.
+
+The node table for `sbf` decision diagrams grows as needed.
 The memory limit of the command, when set, also applies while building the diagram.
 
 ### Execution
@@ -3343,7 +3354,8 @@ no definition, `fex x h(x)` is `h(0) | h(1)`, where the call is read by the valu
 the function (see [Functions and predicates](#functions-and-predicates)). A body with
 arithmetic, a cast, `min`/`max`, a call that holds `x` over a type with arithmetic or a
 quantifier that remains keeps the functional quantifier as an atomic term, and the
-commands `dnf`, `cnf`, `mnf` and `lgrs` keep it over every call that holds `x`. Over bitvectors the solver decides such a term bit
+commands `dnf`, `cnf` and `mnf` keep it over every call that holds `x`. Over
+bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
 and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
 is unsatisfiable, since `x + y` takes every value as `x` does. A decision
@@ -4827,7 +4839,7 @@ Quantified nonlinear arithmetic is a different story: doubling the width of
 a product inside a quantifier can turn a query that is answered into an
 intractable one, e.g.
 `valid all x all y ((x:bv[64]*y:bv[64])/y = x || y = {0}:bv[64])` answers in
-about half a minute in the default mode but does not finish in five minutes
+a few seconds in the default mode but does not finish in five minutes
 once widened to bv[128]. The mode is at its best for executable specs and
 ground or lightly-quantified reasoning; deep quantified nonlinear
 arithmetic may need the cap, or restructuring the specification, to stay
@@ -5478,10 +5490,10 @@ quantifier, or write `<:x>` for an uninterpreted constant. In a formula over tim
 In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
 and `all x sometimes ...`, one value for all steps, are decided for a type with
-finitely many values, such as `bv[2]` (every value is tried, so a type of 16 values
-or more can take minutes), and for any type where the formula names the
-value: in `ex x (x != 0 && always o1[t] = x)` it is the value of `o1`, which keeps it
-from step 0 on.
+finitely many values, such as `bv[2]` (where Tau finds no shorter way it tries every
+value, which can take minutes for a type of 16 values or more), and for any type
+where the formula names the value: in `ex x (x != 0 && always o1[t] = x)` it is
+the value of `o1`, which keeps it from step 0 on.
 
 | Command | Answer |
 |---|---|
@@ -6762,12 +6774,14 @@ which outputs no rule speaks of there; when none does, nothing more is printed.
 
 An update made of rules leaves an output that it does not name at the value the old rules give it. Where
 the old rule reads another output of the same step, that is the value with the old output, not with the new
-one: with `always (o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = o1[t]:sbf)` running, the update
+one. With `always (o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = o1[t]:sbf)` running, the update
 `always o1[t]:sbf = 0` leaves `o2` equal to `i2`, and no longer to `o1`. (The line that says which rules hold
-at every step names `o2` there: it means `o2[t] = i2[t]`, which is what the old rules together say of `o2`.) To make `o2` follow the new `o1`,
-say the rule of `o2` again in the update, or turn on the option `revision-by-rule`, which goes before
-`revision-by-rules` and keeps the rule of `o2` as it is written. With the option
-`revision-by-rules` off, and for an update that is not kept as rules (see
+at every step names `o2` there: it means `o2[t] = i2[t]`, which is what the old rules together say of `o2`.)
+There are two ways to make `o2` follow the new `o1`: say the rule of `o2` again in the update, or turn on the
+option `revision-by-rule`. That option goes before `revision-by-rules` and keeps the rule of `o2` as it is
+written.
+
+With the option `revision-by-rules` off, and for an update that is not kept as rules (see
 [Pointwise revision details](#pointwise-revision-details)), the rules that share outputs give way together,
 so an update can leave an output free that it does not name.
 With `always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))` running,
