@@ -1849,7 +1849,7 @@
 [qlt — ω-categorical dense linear order]
 
 > n x:qlt < 1/2
-= x:qlt < 1/2
+= x < { 1/2 }:qlt
 
 > n {[0,1)}:qlt = x:qlt
 ~ A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
