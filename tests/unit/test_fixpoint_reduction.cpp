@@ -36,9 +36,11 @@ decltype(auto) nth(C& c, int i) { return c[static_cast<size_t>(i)]; }
 
 // A formula over the streams i, p and q. `p@1` is p one step back, `p[2]` p at
 // step 2, `t>1` a time constraint. On a finite trace `p+1` is p one step ahead,
-// and a star after a read makes it true past the end.
+// and a star after a read makes it true past the end. `(ex x)` is x as one
+// literal, as a comparison under a quantifier is with the time constraint in its
+// scope: `(ex (& t>=1 p@1))` is false at step 0.
 struct fm {
-	std::string op;     // read fixed time true false ! & | -> <-> G F U R W O H S T
+	std::string op;     // read fixed time true false ex ! & | -> <-> G F U R W O H S T
 	int name = 0;       // of a read; the comparison of a time constraint
 	int num = 0;        // steps back, the fixed step or the numeral
 	std::vector<fm> of;
@@ -59,8 +61,8 @@ bool compares(int c, int t, int n) {
 	}
 }
 
-const std::set<std::string> operators = { "!", "&", "|", "->", "<->", "G", "F",
-	"U", "R", "W", "O", "H", "S", "T" };
+const std::set<std::string> operators = { "ex", "!", "&", "|", "->", "<->", "G",
+	"F", "U", "R", "W", "O", "H", "S", "T" };
 
 // `(op x y)`, or an atom
 fm parse(std::istringstream& in) {
@@ -261,6 +263,7 @@ int as_letter(letters& l, const fm& f) {
 	if (f.op == "fixed") return l.fixed(f.name, f.num);
 	if (f.op == "time") return l.time(f.name, f.num);
 	const int a = as_letter(l, f.of[0]);
+	if (f.op == "ex") return a;
 	if (f.op == "!") return l.neg(a);
 	const int b = as_letter(l, f.of[1]);
 	if (f.op == "<->")
@@ -364,10 +367,13 @@ public:
 		return r;
 	}
 	int later(int n, int d) {
-		fm f = formula(n);
-		if (f.op == "read" || f.op == "time") f.num += d;
-		f.starred = false;
-		return number(f);
+		auto moved = [d](auto& self, fm f) -> fm {
+			if (f.op == "read" || f.op == "time") f.num += d;
+			f.starred = false;
+			for (fm& x : f.of) x = self(self, x);
+			return f;
+		};
+		return number(moved(moved, formula(n)));
 	}
 	bool constant(int n) const {
 		return !any_read(formula(n), "read") && !any_read(formula(n), "time");
@@ -676,6 +682,7 @@ struct trace {
 			return end && f.num >= (int) n ? f.starred
 				: nth(nth(w.steps, f.num), f.name); });
 		const fm& x = f.of[0], & y = f.of.back();
+		if (f.op == "ex") return of(x, at);
 		const place no{ !at.positive, at.asked };
 		if (f.op == "!") {
 			const auto a = of(x, no);
@@ -1051,6 +1058,8 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 				const bool star = g.to(2) == 0;
 				const fm since{ "time", star ? 0 : 3, f.num, {} };
 				f = { star ? "|" : "&", 0, 0, { since, f } };
+				// one literal with its constraint, or two
+				if (g.to(3) == 0) f = { "ex", 0, 0, { f } };
 				return;
 			}
 		}
@@ -1741,6 +1750,18 @@ TEST_SUITE("finite traces") {
 		CHECK(wins("p[2]"));
 		CHECK(!wins("i[2]"));
 		CHECK(wins("i[2]*"));
+	}
+	// The constraint that says what a read before the first step is stands in
+	// the literal. With a past operator beside it and a read ahead, which makes
+	// the clause late, the literal was given a value of its own there.
+	TEST_CASE("a literal that holds its own time constraint") {
+		CHECK(!wins("(G (& (ex (& t>=1 p@1)) (O p+1*)))"));
+		CHECK(!wins("(G (& (& t>=1 p@1) (O p+1*)))"));
+		CHECK(wins("(G (& (ex (| t<1 p@1)) (O p+1*)))"));
+		CHECK(!wins("(& (G (H p+1*)) (G (ex (& t>=1 i@1))))"));
+		CHECK(wins("(G (-> (ex (& t>=1 p@1)) (O p+1*)))"));
+		CHECK(wins("(F (& (ex (& t>=1 p@1)) (O p+1)))"));
+		CHECK(!wins("(G (O (& (ex (& t>=1 p@1)) p+1*)))"));
 	}
 	TEST_CASE("what is asked at the end is all of a formula") {
 		// read over infinite traces their goals recur in too many ways

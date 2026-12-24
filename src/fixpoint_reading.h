@@ -17,9 +17,13 @@
 // true). One that reads d steps ahead is known d steps later, so its clause is
 // read D steps late, D the furthest it reads ahead. D steps after the end
 // every until is false and every weak until true, so that nothing is asked
-// of the steps from there on. Every clause starts at the first step: a literal
-// that reads k steps back stands beside a time constraint that keeps it from
-// the steps before k (guard_reads_outside_trace), and has any value there.
+// of the steps from there on. Every clause starts at the first step, and the
+// steps before k are steps of the trace for a literal that reads k steps back
+// too. What it says there the formula says itself (guard_reads_outside_trace):
+// by a time constraint beside a comparison, which has any value there, and
+// inside a quantifier by one in its scope, where the literal has the value the
+// constraint gives. So a literal is given a value only where it is read late,
+// at the D steps before the trace begins, and never for its lookback.
 //
 // The formulas are nodes of the caller, whose class F gives them a meaning:
 //   using node                       ordered, copied freely
@@ -186,7 +190,13 @@ private:
 			? r.fixed_starred : 0)) x = f_.disj(f_.neg(*e), x);
 		if (const auto e = inside(r.ahead, r.fixed)) x = f_.conj(*e, x);
 		const int back = f_.back(n);
-		return back < 0 ? x : literal(x, back + late_, at);
+		return back < 0 ? x : literal(x, before_trace(back), at);
+	}
+	// the first steps of a clause at which a subformula that starts @p start
+	// steps after it says nothing: over a finite trace only those the clause is
+	// read late
+	int before_trace(int start) const {
+		return late_ + (finite_ ? 0 : start);
 	}
 	// an operand of a past operator: it reads the steps of the trace from the
 	// first one on, and where it holds a past operator over an infinite trace,
@@ -194,7 +204,7 @@ private:
 	node past_operand(node n, const place& at, bool every) {
 		const node x = read(n, at.of(every));
 		if (!written_) return x;
-		return guarded(x, late_ + (!finite_ && has_past(n)
+		return guarded(x, before_trace(has_past(n)
 			? std::max(f_.back(n), 0) : 0), every);
 	}
 	bool reads_back(node n) {

@@ -406,6 +406,11 @@ interpreter does, so `run` still needs the whole game.
   the value is known (`instance`, `last_fixed`).
 - `gen` needs a finite machine. A stretch that repeats has none, so the finished game
   gets a vertex for each of its steps there (`step_by_step`).
+- Over finite traces a literal gets a value of its own only at the steps before the
+  trace, which the lateness of its clause adds, and never for its look back. Step 0 is a
+  step of the trace, and what a read before it means is written in the formula: beside
+  a comparison, and inside a quantifier. A literal `ex x (o1[t-1] * x = 3)` made true at
+  step 0, because it looks back one step, overrules the constraint in its scope.
 - Every loop that can be long calls `tick`, for the limits of the user, for the
   count of work and for the question whether `ltlsynt` has answered. Work that is not
   counted breaks the shares above.

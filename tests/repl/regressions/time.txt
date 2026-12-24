@@ -573,3 +573,28 @@ explanation_over_finite_traces_names_only_what_was_written
 strategy_for_the_steps_where_the_input_is_0
 	right text \nREALIZABLE
 	> ltl G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 0) || F G (i1[t]:bv[1] = 1)
+
+# There is no step before step 0, so `o1[t-1] * x = 3` holds for no x there. Beside a
+# past operator and a read ahead the quantifier was taken to hold at step 0.
+quantified_read_back_beside_a_past_operator_over_finite_traces
+	flags --ltl-semantics finite
+	right F
+	> sat G ((ex x:bv[4] (o1[t-1]:bv[4] * x = {3})) && (once (o2[t+1*]:bv[1] = 1)))
+
+# A starred read is true there.
+quantified_starred_read_back_beside_a_past_operator_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> sat G ((ex x:bv[4] (o1[t-1*]:bv[4] * x = {3})) && (once (o2[t+1*]:bv[1] = 1)))
+
+# The second statement is false at step 0. The two are one clause.
+quantified_read_back_of_an_input_beside_a_past_statement_over_finite_traces
+	flags --ltl-semantics finite
+	right F
+	> realizable (G (historically (ex x:bv[4] (o2[t+1*]:bv[4] * x = {3})))) && (G (ex x:bv[4] (i1[t-1]:bv[4] * x = {3})))
+
+# From step 1 on o1 = 1 and x = 3 meet it, and at step 0 nothing is asked.
+quantified_read_back_under_a_guard_beside_a_past_operator_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> sat G (([t > 0] -> (ex x:bv[4] (o1[t-1]:bv[4] * x = {3}))) && (once (o2[t+1*]:bv[1] = 1)))
