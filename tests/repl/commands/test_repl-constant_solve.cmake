@@ -410,7 +410,7 @@ foreach(_order "a b c d" "b a c d")
 		string(APPEND _primer "n {${_n}}:sbf.\\n")
 	endforeach()
 	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
-		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*<:x2>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x3>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x4>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x5>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*%5: T[\r\n]"
+		"<:x>[:a-z]*\\[?[0-9]*\\]? := \\{ b \\}:sbf[\r\n].*<:x2>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x3>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x4>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x5>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*%5: T[\r\n]"
 		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt sbf bv)

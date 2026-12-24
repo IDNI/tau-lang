@@ -21,7 +21,7 @@ include(add_repl_test)
 # keep: at step 2 psi1 leaves 2 of {1,2,3}. Only then the preferred value counts
 # (output-prefer): 1 of {1,3} at step 3.
 add_multiline_repl_test(revision_pointwise-updates_in_a_row
-	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
+	"o1\\[1\\] *:= [{]? ?0 ?[}]?\n.*o1\\[2\\] *:= [{]? ?2 ?[}]?\n.*o1\\[3\\] *:= [{]? ?1 ?[}]?\n.*o1\\[4\\] *:= [{]? ?1 ?[}]?\n.*o1\\[5\\] *:= [{]? ?1 ?[}]?\n"
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nalways (o1[t]:bv[2] = 0 || o1[t]:bv[2] = { 2 }:bv[2])\\n0\\nalways o1[t]:bv[2] != 0\\n0\\nalways o1[t]:bv[2] != { 2 }:bv[2]\\n0\\nalways o1[t]:bv[2] != { 3 }:bv[2]\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=1"
 	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|o1\\[[345]\\] *:= (\\{ )?[023]|no solvable alternative|Error|Assertion|Aborted"
@@ -162,7 +162,7 @@ add_multiline_repl_test(revision_pointwise-lookback_clause_holds_at_the_first_st
 #   a solution at every step (one of 1 and 2 is not o1[t-1]), so o1 is 1 or 2
 #   from step 2 on and changes at each step.
 add_multiline_repl_test(revision_pointwise-update_holds_with_a_running_lookback_from_its_first_step
-	"(o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?2( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n|o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?2( \\})?\n)"
+	"(o1\\[2\\] *:= [{]? ?1 ?[}]?\n.*o1\\[3\\] *:= [{]? ?2 ?[}]?\n.*o1\\[4\\] *:= [{]? ?1 ?[}]?\n|o1\\[2\\] *:= [{]? ?2 ?[}]?\n.*o1\\[3\\] *:= [{]? ?1 ?[}]?\n.*o1\\[4\\] *:= [{]? ?2 ?[}]?\n)"
 	STDIN "run 5 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))\\nF\\nalways (o1[t]:bv[2] != 0 && o1[t]:bv[2] != { 3 }:bv[2])\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=3"
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[03]|Error|Assertion|Aborted"
@@ -176,7 +176,7 @@ add_multiline_repl_test(revision_pointwise-update_holds_with_a_running_lookback_
 #   psi1 && psi2 has a solution at every step, so o1 is 2 or 3 from step 3 on
 #   and changes at each step.
 add_multiline_repl_test(revision_pointwise-earlier_update_holds_at_the_first_steps
-	"(o1\\[3\\] *:= (\\{ )?2( \\})?\n.*o1\\[4\\] *:= (\\{ )?3( \\})?\n.*o1\\[5\\] *:= (\\{ )?2( \\})?\n|o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?2( \\})?\n.*o1\\[5\\] *:= (\\{ )?3( \\})?\n)"
+	"(o1\\[3\\] *:= [{]? ?2 ?[}]?\n.*o1\\[4\\] *:= [{]? ?3 ?[}]?\n.*o1\\[5\\] *:= [{]? ?2 ?[}]?\n|o1\\[3\\] *:= [{]? ?3 ?[}]?\n.*o1\\[4\\] *:= [{]? ?2 ?[}]?\n.*o1\\[5\\] *:= [{]? ?3 ?[}]?\n)"
 	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))\\nF\\nalways o1[t]:bv[2] != { 1 }:bv[2]\\nalways o1[t]:bv[2] != 0\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=1"
 	FAIL_REGEX "o1\\[[345]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
@@ -187,7 +187,7 @@ add_multiline_repl_test(revision_pointwise-earlier_update_holds_at_the_first_ste
 # o1[t-1]) && o1 != 1 (bv[2]); at step 1 psi = o1 != 0, in effect from step
 # 2: o1 is 2 or 3 from step 2 on and changes at each step.
 add_multiline_repl_test(revision_pointwise-running_clause_holds_at_the_first_steps
-	"(o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?2( \\})?\n|o1\\[2\\] *:= (\\{ )?3( \\})?\n.*o1\\[3\\] *:= (\\{ )?2( \\})?\n.*o1\\[4\\] *:= (\\{ )?3( \\})?\n)"
+	"(o1\\[2\\] *:= [{]? ?2 ?[}]?\n.*o1\\[3\\] *:= [{]? ?3 ?[}]?\n.*o1\\[4\\] *:= [{]? ?2 ?[}]?\n|o1\\[2\\] *:= [{]? ?3 ?[}]?\n.*o1\\[3\\] *:= [{]? ?2 ?[}]?\n.*o1\\[4\\] *:= [{]? ?3 ?[}]?\n)"
 	STDIN "run 5 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]) && o1[t]:bv[2] != { 1 }:bv[2])\\nF\\nalways o1[t]:bv[2] != 0\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=1"
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
@@ -222,7 +222,7 @@ add_multiline_repl_test(revision_pointwise-union_update
 	FAIL_REGEX "w_ps[^\\n]*:=|o1\\[[123]\\] *:= (\\{ )?0|no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 add_multiline_repl_test(revision_pointwise-union_update_chooses_once
-	"(o2\\[1\\] *:= (\\{ )?0( \\})?\n.*o2\\[2\\] *:= (\\{ )?0( \\})?\n.*o2\\[3\\] *:= (\\{ )?0( \\})?\n|o3\\[1\\] *:= (\\{ )?0( \\})?\n.*o3\\[2\\] *:= (\\{ )?0( \\})?\n.*o3\\[3\\] *:= (\\{ )?0( \\})?\n)"
+	"(o2\\[1\\] *:= [{]? ?0 ?[}]?\n.*o2\\[2\\] *:= [{]? ?0 ?[}]?\n.*o2\\[3\\] *:= [{]? ?0 ?[}]?\n|o3\\[1\\] *:= [{]? ?0 ?[}]?\n.*o3\\[2\\] *:= [{]? ?0 ?[}]?\n.*o3\\[3\\] *:= [{]? ?0 ?[}]?\n)"
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n{ always o2[t]:bv[1] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
 	REQUIRES bv)
@@ -3092,7 +3092,7 @@ add_multiline_repl_test(revision_pointwise-definitions_of_three_updates_read_bac
 # then one that ties its output to another, over rules that were said before both.
 # a rule about the step before, and a tie said again after it
 add_multiline_repl_test(revision_pointwise-older_statement_kept_beside_value_that_turns_every_step
-	"o1\\[0\\] := (\\{ )?0.*o2\\[0\\] := (\\{ )?0.*o1\\[1\\] := (\\{ )?0.*o2\\[1\\] := (\\{ )?0.*o1\\[2\\] := (\\{ )?1.*o2\\[2\\] := (\\{ )?1.*o1\\[3\\] := (\\{ )?0.*o2\\[3\\] := (\\{ )?0.*o1\\[4\\] := (\\{ )?1.*o2\\[4\\] := (\\{ )?1.*o1\\[5\\] := (\\{ )?0.*o2\\[5\\] := (\\{ )?0"
+	"o1\\[0\\] := [{]? ?0.*o2\\[0\\] := [{]? ?0.*o1\\[1\\] := [{]? ?0.*o2\\[1\\] := [{]? ?0.*o1\\[2\\] := [{]? ?1.*o2\\[2\\] := [{]? ?1.*o1\\[3\\] := [{]? ?0.*o2\\[3\\] := [{]? ?0.*o1\\[4\\] := [{]? ?1.*o2\\[4\\] := [{]? ?1.*o1\\[5\\] := [{]? ?0.*o2\\[5\\] := [{]? ?0"
 	STDIN "run 6 steps ${_u_takes} && G (o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = o2[t]:bv[1])\\nG ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]')\\nG (o1[t]:bv[1] = o2[t]:bv[1])\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
@@ -3110,7 +3110,7 @@ add_multiline_repl_test(revision_pointwise-older_statement_kept_beside_one_step_
 	REQUIRES bv)
 # the tie of the program said again after its other rule was replaced
 add_multiline_repl_test(revision_pointwise-older_statement_kept_beside_value_of_another_input
-	"o2\\[0\\] := (\\{ )?0.*o3\\[0\\] := (\\{ )?0.*o2\\[1\\] := (\\{ )?3.*o3\\[1\\] := (\\{ )?3.*o2\\[2\\] := (\\{ )?0.*o3\\[2\\] := (\\{ )?0.*o2\\[3\\] := (\\{ )?1.*o3\\[3\\] := (\\{ )?1.*o2\\[4\\] := (\\{ )?3.*o3\\[4\\] := (\\{ )?3"
+	"o2\\[0\\] := [{]? ?0.*o3\\[0\\] := [{]? ?0.*o2\\[1\\] := [{]? ?3.*o3\\[1\\] := [{]? ?3.*o2\\[2\\] := [{]? ?0.*o3\\[2\\] := [{]? ?0.*o2\\[3\\] := [{]? ?1.*o3\\[3\\] := [{]? ?1.*o2\\[4\\] := [{]? ?3.*o3\\[4\\] := [{]? ?3"
 	STDIN "run 5 steps ${_u_takes} && G (o2[t]:bv[2] = i2[t]:bv[2]) && G (o3[t]:bv[2] = o2[t]:bv[2])\\nG (o2[t]:bv[2] = i1[t]:bv[2])\\n0\\nG (o3[t]:bv[2] = o2[t]:bv[2])\\n3\\n3\\nF\\n0\\n1\\nF\\n1\\n2\\nF\\n3\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
