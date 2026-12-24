@@ -716,7 +716,7 @@ strong_read_test(named_value_under_a_guard
 strong_read_test(named_value_ahead_infinite
 	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o3[t]:sbf = 0)))" T infinite)
 strong_read_test(named_value_ahead_in_the_scope_infinite
-	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o2[t]:sbf = x)))" T infinite)
+	"sat always (ex x:bv[1] ((o1[t+1]:bv[1] = x) && (sometimes o2[t]:bv[1] = x)))" T infinite)
 # Over infinite traces the formula depends on a read before step 0, as with the read
 # written in for x, and is refused; under a guard, or starred, nothing is missing.
 add_repl_test(ltl_finite_strong_reads-named_value_before_infinite
