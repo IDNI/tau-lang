@@ -434,16 +434,38 @@ float_order_with_itself_drops_the_variable_of_the_least_solution
 # Both pairs satisfy x < y. In written order x comes first, so the
 # minimum takes x = 1 and the maximum takes x = 2.
 float_order_reverses_the_coordinates_of_the_minimum
-	open
 	right text x := \{ 1[.]0 \}:f16
 	right text y := \{ 4[.]0 \}:f16
 	> solve --min ((x:f16 < y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
 
 float_order_reverses_the_coordinates_of_the_maximum
-	open
 	right text x := \{ 2[.]0 \}:f16
 	right text y := \{ 3[.]0 \}:f16
 	> solve --max ((x:f16 < y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
+# The same comparison, as a negation: x is written first.
+negated_float_order_reverses_the_coordinates_of_the_minimum
+	right text x := \{ 1[.]0 \}:f16
+	right text y := \{ 4[.]0 \}:f16
+	> solve --min (!(x:f16 >= y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
+# Here y is written first: the least y is 3.
+float_test_reverses_the_coordinates_of_the_minimum
+	right text x := \{ 2[.]0 \}:f16
+	right text y := \{ 3[.]0 \}:f16
+	> solve --min (fgt(y:f16, x:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
+float_order_written_the_other_way_keeps_its_coordinates
+	right text x := \{ 2[.]0 \}:f16
+	right text y := \{ 3[.]0 \}:f16
+	> solve --min (y:f16 > x:f16 && ((x = {1} && y = {4}) || (x = {2} && y = {3})))
+
+# A history entry holds the comparison as it was typed.
+float_order_in_history_reverses_the_coordinates_of_the_minimum
+	right text x := \{ 1[.]0 \}:f16
+	right text y := \{ 4[.]0 \}:f16
+	> (x:f16 < y:f16) && ((x = {1} && y = {4}) || (x = {2} && y = {3}))
+	> solve --min %1
 
 # A variable renamed in an elimination is renamed in all conditions at once.
 # `x & z != 0` became `x' & z != 0`, which stood there still waiting for its

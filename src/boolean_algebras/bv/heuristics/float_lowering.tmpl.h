@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "boolean_algebras/bv/float/float_words.h"
@@ -75,11 +76,24 @@ struct builder {
 	word least_normal() const {
 		return float_core::numbers::power(f.width(), f.fraction()); }
 
-	/// Whether the bits @p a are before the bits @p b in the total order.
-	tref before(tref a, tref b) const {
+	/// Whether the bits @p a are after the bits @p b in the total order.
+	///
+	/// This and `before` name a first, so that a comparison names its
+	/// operands in the order in which they are written: that order is the one
+	/// of the coordinates of `solve --min` and `--max`, which are read from the
+	/// typed tree, also from that of a history entry.
+	tref after(tref a, tref b) const {
 		const word m = k.sign_mask();
-		return either(both(below(b, m), either(from(a, m), less(a, b))),
-			both(from(b, m), less(b, a)));
+		return either(both(below(a, m), either(from(b, m), less(b, a))),
+			both(from(a, m), less(a, b)));
+	}
+	/// Whether the bits @p a are before the bits @p b in the total order. Beside
+	/// a constant there is no order to keep, and `after` has the shorter form.
+	tref before(tref a, tref b) const {
+		if (ts::value(a) || ts::value(b)) return after(b, a);
+		const word m = k.sign_mask();
+		return either(both(from(a, m), either(below(b, m), less(b, a))),
+			both(less(a, b), below(b, m)));
 	}
 
 	tref is_nan(tref a) const {
@@ -100,7 +114,13 @@ struct builder {
 	tref less_number(tref a, tref b, bool or_equal) const {
 		tref zeros = both(is_zero(a), is_zero(b));
 		return both(both(no(is_nan(a)), no(is_nan(b))), or_equal
-			? either(zeros, no(before(b, a))) : both(no(zeros), before(a, b)));
+			? either(zeros, no(after(a, b))) : both(no(zeros), before(a, b)));
+	}
+	/// The same with a after b.
+	tref greater_number(tref a, tref b, bool or_equal) const {
+		tref zeros = both(is_zero(a), is_zero(b));
+		return both(both(no(is_nan(a)), no(is_nan(b))), or_equal
+			? either(zeros, no(before(a, b))) : both(no(zeros), after(a, b)));
 	}
 
 	/// The formula of the test @p op of @p x.
@@ -112,8 +132,8 @@ struct builder {
 			either(same(a, b), both(is_zero(a), is_zero(b))));
 		case operation::flt: return less_number(a, b, false);
 		case operation::fle: return less_number(a, b, true);
-		case operation::fgt: return less_number(b, a, false);
-		case operation::fge: return less_number(b, a, true);
+		case operation::fgt: return greater_number(a, b, false);
+		case operation::fge: return greater_number(a, b, true);
 		case operation::isnan: return is_nan(a);
 		case operation::isinf: return either(same(a, constant(k.infinity())),
 			same(a, constant(minus(k.infinity()))));
@@ -265,10 +285,10 @@ tref lower_float_atom(const tree<node>& o) {
 	switch (o.value.nt) {
 	case tau::bf_lt: case tau::bf_ngteq: return b.before(x[0], x[1]);
 	case tau::bf_nlt: case tau::bf_gteq: return b.no(b.before(x[0], x[1]));
-	case tau::bf_gt: case tau::bf_nlteq: return b.before(x[1], x[0]);
-	case tau::bf_ngt: case tau::bf_lteq: return b.no(b.before(x[1], x[0]));
-	case tau::bf_interval: return b.both(b.no(b.before(x[1], x[0])),
-		b.no(b.before(x[2], x[1])));
+	case tau::bf_gt: case tau::bf_nlteq: return b.after(x[0], x[1]);
+	case tau::bf_ngt: case tau::bf_lteq: return b.no(b.after(x[0], x[1]));
+	case tau::bf_interval: return b.both(b.no(b.after(x[0], x[1])),
+		b.no(b.after(x[1], x[2])));
 	default: return b.test(float_core::call::unpack(o.value.data), x);
 	}
 }
@@ -639,16 +659,25 @@ struct float_raiser {
 		for (tref a : values) for (tref b : values) {
 			if (a == b || (ts::value(a) && ts::value(b))) continue;
 			if (open == 2 && (ts::value(a) || ts::value(b))) continue;
-			for (size_t nt : { size_t{ tau::bf_lt }, size_t{ tau::bf_lteq } })
+			// `a < b` and `b > a` are one comparison of two forms, as each
+			// names its operands as written
+			using nodes = std::pair<size_t, size_t>;
+			for (auto [nt, turned] : { nodes{ tau::bf_lt, tau::bf_gt },
+				nodes{ tau::bf_lteq, tau::bf_gteq } })
 			{
 				tref o = raw(nt, 0, { a, b }, 0, tau::wff);
-				if (is_x(tau::get(o)[0])) return o;
+				if (is_x(tau::get(o)[0]) || is_x(tau::get(
+					raw(turned, 0, { b, a }, 0, tau::wff))[0])) return o;
 			}
-			for (operation op : { operation::flt, operation::fle,
-				operation::feq })
+			using tests = std::pair<operation, operation>;
+			for (auto [op, turned] : {
+				tests{ operation::flt, operation::fgt },
+				tests{ operation::fle, operation::fge },
+				tests{ operation::feq, operation::feq } })
 			{
 				tref o = test(op, { a, b });
-				if (is_x(tau::get(o)[0])) return o;
+				if (is_x(tau::get(o)[0]) || is_x(tau::get(
+					test(turned, { b, a }))[0])) return o;
 			}
 		}
 		return nullptr;
