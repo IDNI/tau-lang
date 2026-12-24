@@ -157,12 +157,12 @@ block expansion_order(const block& P, tref body,
 		std::optional<std::array<size_t, 5>> best;
 		for (size_t i = 0; i < n; ++i) {
 			if (retired[i]) continue;
-			size_t left = frontier + (open[i] > 0), near = 0;
+			size_t left = frontier + (open[i] > 0), near_by = 0;
 			for (size_t j = 0; j < n; ++j)
 				if (retired[j] && linked[i][j])
-					near = 1, left -= open[j] == 1;
+					near_by = 1, left -= open[j] == 1;
 			const std::array<size_t, 5> key{
-				arithmetic.contains(P[i]), left, 1 - near,
+				arithmetic.contains(P[i]), left, 1 - near_by,
 				open[i], i };
 			if (!best || key < *best) best = key;
 		}

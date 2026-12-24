@@ -834,15 +834,15 @@ TEST_SUITE("bounded bitvector decision") {
 		REQUIRE( hard );
 		{
 			// bv-solve-timeout ends first; cvc5 does not decide it in a second
-			time_budget_handled far(hours(1));
+			time_budget_handled far_off(hours(1));
 			bv_solve_timeout = 1;
 			bool own = false;
 			bv_question_deadline(&own);
 			CHECK( own );
 			CHECK( bv_formula_sat_status<node_t>(hard).value()
 				== bv_sat_status::unknown );
-			CHECK( far.ran_out() );
-			CHECK( far.own_bound() );
+			CHECK( far_off.ran_out() );
+			CHECK( far_off.own_bound() );
 		}
 		{
 			// the shared deadline ends first, spent: cvc5 is not asked

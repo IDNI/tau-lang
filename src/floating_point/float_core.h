@@ -532,12 +532,12 @@ struct core {
 			power = O::pick(at(d, i), O::urem(O::shl(power,
 				O::number(ww, 1)), m), power);
 		}
-		const word far = O::extract(O::urem(O::mul(power,
+		const word far_off = O::extract(O::urem(O::mul(power,
 			O::zext(a.sig, ww)), m), w - 1, 0);
 		// one exponent below that of y, x is less than y: the unit is
 		// halved, and x itself is what is left
 		const bit next = O::eq(d, minus(ew(), 1));
-		const word left = O::pick(shorter, O::zext(a.sig, w), far);
+		const word left = O::pick(shorter, O::zext(a.sig, w), far_off);
 		const word Y = O::pick(shorter, twice, unit);
 		// left = q Y + r with q 0 or 1: the parity of the quotient
 		const bit q = O::ule(Y, left);

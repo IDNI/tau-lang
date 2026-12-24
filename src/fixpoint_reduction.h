@@ -253,13 +253,13 @@ public:
 		typename Beside = nothing_beside>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won,
 		Other other, size_t small, On_bits on_bits, bool follow = false,
-		bool near = true, Beside beside = {})
+		bool near_by = true, Beside beside = {})
 	{
 		const int_vector<asked_clause> written = starts_;
 		// making a game costs far less a step than playing one, and
 		// without @p near its own game is the only other answer
 		auto own = [&](size_t work) {
-			return game_within(c, near ? work : 64 * work); };
+			return game_within(c, near_by ? work : 64 * work); };
 		// what is taken instead of the expression's own game: that one is not
 		// small, or not made with this work; nullopt when it needs more
 		auto instead = [&](size_t work, std::optional<reduced_arena> large)
@@ -274,7 +274,7 @@ public:
 							: reduced_arena::environment_wins;
 						return out;
 					}
-			if (!near || other_ended_ || (large && follow)) return large;
+			if (!near_by || other_ended_ || (large && follow)) return large;
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
 					large ? large->v.size() / 2 : no_limit);

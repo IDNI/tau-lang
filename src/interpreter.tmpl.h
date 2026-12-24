@@ -5248,17 +5248,17 @@ struct solve_step_provider : step_provider<node> {
 			trefs state_parts;
 			bool state_far = false;
 			for (size_t i = 0; i < parts.size(); ++i) {
-				const bool far = far_parts && far_notes
+				const bool far_off = far_parts && far_notes
 					&& i < far_parts->size() && (*far_parts)[i];
 				if (parts[i].size() == 1
 					&& mentions_ltl_state_var<node>(parts[i][0]))
 				{
 					state_parts.push_back(parts[i][0]);
-					state_far = state_far || far;
+					state_far = state_far || far_off;
 				} else {
 					solve_parts.push_back(parts[i]);
 					solve_part_index.push_back(i);
-					solve_far.push_back(far);
+					solve_far.push_back(far_off);
 				}
 			}
 			// State choice must be committed before conjuncts reading it.
@@ -6849,17 +6849,17 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// formula_time_point its constraint decides nothing here; up
 			// to its last fixed position it is its window-sized formula,
 			// with the same solutions at this step.
-			const far_entry* far = far_of_(part);
-			if (far) raw_atoms.push_back(tau::_T());
+			const far_entry* far_off = far_of_(part);
+			if (far_off) raw_atoms.push_back(tau::_T());
 			else flatten_and(h->get(), raw_atoms);
-			if (far && time_point < formula_time_point) continue;
+			if (far_off && time_point < formula_time_point) continue;
 			tref basis = h->get();
 			// what the part's own question notes is the attempt's only
 			std::optional<far_only_notes> aside;
-			if (far && demote) aside.emplace(far_only_notes_);
-			if (far && time_point < highest_initial_pos) {
+			if (far_off && demote) aside.emplace(far_only_notes_);
+			if (far_off && time_point < highest_initial_pos) {
 				basis = far_injected_() ? nullptr
-					: far_surrogate_(*far, time_point);
+					: far_surrogate_(*far_off, time_point);
 				if (!basis) {
 					far_gave_up = true;
 					direct_decode_ok = false;
@@ -6869,7 +6869,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// The interpreter's own memoized member, not the free
 			// template -- the member shadows it inside the class.
 			auto ground_r = update_to_time_point(basis, time_point);
-			if (far && !ground_r.has_value()) {
+			if (far_off && !ground_r.has_value()) {
 				far_gave_up = true;
 				direct_decode_ok = false;
 				break;
@@ -8859,7 +8859,7 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 	// solutions as its executable under the values the run played. What
 	// gives up there is the formula's, not the specification's: the
 	// caller takes the step-by-step executable back and asks again.
-	const far_entry* far = demote ? far_of_(part) : nullptr;
+	const far_entry* far_off = demote ? far_of_(part) : nullptr;
 	auto give_up = [&]() {
 		*demote = true;
 		return r.with_value(trefs{});
@@ -8878,9 +8878,9 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// a question the step-by-step executable never leads to: what
 		// it notes is the attempt's only (far_attempt_)
 		std::optional<far_only_notes> aside;
-		if (far) aside.emplace(far_only_notes_);
-		if (far) {
-			basis = far_injected_() ? nullptr : far_surrogate_(*far, t);
+		if (far_off) aside.emplace(far_only_notes_);
+		if (far_off) {
+			basis = far_injected_() ? nullptr : far_surrogate_(*far_off, t);
 			if (!basis) return give_up();
 		}
 		tref step_ubt_ctn = nullptr;
@@ -8900,14 +8900,14 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 				<< LOG_FM(step_ubt_ctn);
 		} else {
 			auto grounded = update_to_time_point(basis, ut);
-			if (far && !grounded.has_value()) return give_up();
+			if (far_off && !grounded.has_value()) return give_up();
 			TAU_TRY(step_ubt_ctn, std::move(grounded));
 			// a time constraint held as written that reads differently
 			// at t than at ut: the step t of the continuation is asked
 			// as well
 			auto own = written_clock_step<node>(basis, t, ut, start,
 				memory);
-			if (far && !own.has_value()) return give_up();
+			if (far_off && !own.has_value()) return give_up();
 			TAU_TRY(tref own_step, std::move(own));
 			if (own_step) step_ubt_ctn = tau::build_wff_and(
 				step_ubt_ctn, own_step);
@@ -8917,7 +8917,7 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// Eliminate added quantifiers (a failure is the normalizer's,
 		// e.g. a bv-widening cap violation, already logged by the pass).
 		auto normalized = normalize_non_temp<node>(step_ubt_ctn);
-		if (far && (!normalized.has_value() || tau::get(normalized.value())
+		if (far_off && (!normalized.has_value() || tau::get(normalized.value())
 			.find_top(is_quantifier<node>))) return give_up();
 		if (!normalized.has_value()) {
 			LOG_DEBUG << "Alternative failed to normalize: "
@@ -9756,11 +9756,11 @@ template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
 	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up,
-	std::shared_ptr<const far_run<node>>* far, const own_step_use own,
+	std::shared_ptr<const far_run<node>>* far_off, const own_step_use own,
 	bool* own_steps)
 {
 	result<tref> r;
-	if (far) far->reset();
+	if (far_off) far_off->reset();
 	if (own_steps) *own_steps = false;
 	if (!clause) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -9829,7 +9829,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// written. A bitvector time budget that ran out in the attempt drops
 	// it, as any other miss does: the step-by-step build below then runs
 	// on the state it would have had.
-	if (far && start_time == 0 && !executable
+	if (far_off && start_time == 0 && !executable
 		&& continuation_run_mode != continuation_schedule_setting::off
 		&& !tau::get(clause).find_top(is<node, tau::uconst_name>)
 		&& !mentions_ltl_state_var<node>(clause)
@@ -9887,7 +9887,7 @@ result<tref> interpreter<node>::get_executable_spec(
 			}
 			if (built.executable) {
 				executable = built.executable;
-				*far = built.run;
+				*far_off = built.run;
 				print_fixpoint_info("Temporal normalization of G "
 					"specification reached fixpoint after "
 					+ std::to_string(built.steps) + " steps, yielding "
@@ -9954,7 +9954,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// its condition, asked at a step of its run, is the run's verdict:
 	// true, as its walk found. So is that of a part asked at each step alone.
 	tref constraints = tau::_T();
-	if (!alone && (!far || !*far)) {
+	if (!alone && (!far_off || !*far_off)) {
 		TAU_TRY(constraints, get_uninterpreted_constants_constraints<node>(
 			executable, io_vars, at));
 	}
@@ -21912,13 +21912,13 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 				// A registered part is asked at a step before its last
 				// fixed position on its window-sized formula, which tells
 				// what the step will read (part_at_).
-				if (const far_entry* far = far_of_(part)) {
-					if (!far->reads_input) continue;
+				if (const far_entry* far_off = far_of_(part)) {
+					if (!far_off->reads_input) continue;
 					tref z = t < highest_initial_pos
-						? far->run->surrogate(t) : nullptr;
+						? far_off->run->surrogate(t) : nullptr;
 					if (z) {
 						if (!r.merge_take(check(rename_flag_streams<
-							node>(z, far->renames), t, ut, false))
+							node>(z, far_off->renames), t, ut, false))
 								.value_or(false)) return r;
 						continue;
 					}

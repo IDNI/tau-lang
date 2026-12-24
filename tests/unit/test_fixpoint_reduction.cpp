@@ -924,14 +924,14 @@ struct generator {
 	int fixed = 0, times = 0; // per cent of the atoms
 	int past_depth = 0;
 	int past_over = 0;        // per cent of the operators: past over any other
-	size_t far = 0;           // half of the steps named are up to this later
+	size_t far_off = 0;           // half of the steps named are up to this later
 	int same = 0;             // per cent of the operators: `<->`
 
 	size_t to(size_t n) { return rng() % n; }
 	template <size_t N>
 	std::string pick(const std::array<const char*, N>& xs) { return xs[to(N)]; }
 	int step() {
-		return static_cast<int>(far && to(2) ? 3 + to(far) : to(3));
+		return static_cast<int>(far_off && to(2) ? 3 + to(far_off) : to(3));
 	}
 	fm atom() {
 		const int r = static_cast<int>(to(100)), name = static_cast<int>(to(3));
@@ -985,10 +985,10 @@ struct generator {
 
 // whether the game accepts the random words that the formula holds on
 bool agrees(const game& g, const spec& s, std::mt19937& rng, size_t words,
-	size_t far = 0)
+	size_t far_off = 0)
 {
 	while (words--) {
-		const word w = random_word(rng, 8 + far);
+		const word w = random_word(rng, 8 + far_off);
 		if (accepts(g, w) != meaning(s, w)) return false;
 	}
 	return true;
@@ -1004,13 +1004,13 @@ size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
 		game built(s, longest);
 		if (!built.arena) continue;
 		++reduced;
-		if (!agrees(built, s, g.rng, words, g.far)) {
+		if (!agrees(built, s, g.rng, words, g.far_off)) {
 			CHECK_MESSAGE(false, "the game and the meaning differ");
 			return reduced;
 		}
 		if (built.arena->layers.empty()) continue;
 		built.arena = step_by_step(*built.arena, [] {});
-		if (!agrees(built, s, g.rng, words, g.far)) {
+		if (!agrees(built, s, g.rng, words, g.far_off)) {
 			CHECK_MESSAGE(false, "step by step the game differs");
 			return reduced;
 		}
@@ -1034,11 +1034,11 @@ std::pair<size_t, size_t> check_bits(generator g, size_t specs, size_t words,
 		REQUIRE(whole.arena.has_value() == built.arena.has_value());
 		if (!whole.arena) continue;
 		++reduced, with += whole.r.flags() > 0;
-		if (!agrees(built, s, g.rng, words, g.far)) {
+		if (!agrees(built, s, g.rng, words, g.far_off)) {
 			CHECK_MESSAGE(false, "the game with bits and the meaning differ");
 			return { reduced, with };
 		}
-		if (!g.far) CHECK(realizable(built) == realizable(whole));
+		if (!g.far_off) CHECK(realizable(built) == realizable(whole));
 	}
 	return { reduced, with };
 }
@@ -1119,7 +1119,7 @@ std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
 		CHECK(realizable(built) == won);
 		bool other = false;
 		for (size_t n = 0; n < words; ++n) {
-			const word w = random_word(g.rng, 8 + g.far);
+			const word w = random_word(g.rng, 8 + g.far_off);
 			const bool in = accepts(built, w), means = meaning(s, w);
 			other = other || in != means;
 			if (won ? in && !means : means && !in) {
@@ -1467,7 +1467,7 @@ set_counts check_sets(generator g, const std::function<spec(generator&)>& next,
 					CHECK(!meaning(c, w));
 					CHECK(r.in_core(solved, w));
 				} else for (size_t k = 0; k < words; ++k) {
-					const word w = random_word(g.rng, 8 + g.far);
+					const word w = random_word(g.rng, 8 + g.far_off);
 					if (!meaning(a, w) || meaning(c, w)) continue;
 					CHECK(!r.in_core(solved, w));
 				}
@@ -1515,7 +1515,7 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		CHECK(reduced == 400);
 		CHECK(with > 100);
 		// stretches of steps that read alike
-		g.far = 12;
+		g.far_off = 12;
 		CHECK(check_bits(g, 200, 60, 1).first == 200);
 	}
 	TEST_CASE("a stronger or a weaker formula with the same winner") {
@@ -1820,7 +1820,7 @@ TEST_SUITE("finite traces") {
 TEST_SUITE("steps far away") {
 	TEST_CASE("a stretch of steps that read alike is one that repeats") {
 		generator g{ std::mt19937(31), 1, 20, 20 };
-		g.far = 12;
+		g.far_off = 12;
 		CHECK(check_words(g, 400, 40, 1) == 400);
 		g.past_over = 25;
 		CHECK(check_words(g, 300, 40, 1) == 300);
@@ -2020,7 +2020,7 @@ TEST_SUITE("sets of programs, by the runs of the core") {
 			REQUIRE(built.arena);
 			built.arena = complement(step_by_step(*built.arena, [] {}));
 			for (int k = 0; k < 40; ++k) {
-				const word w = random_word(g.rng, 8 + g.far);
+				const word w = random_word(g.rng, 8 + g.far_off);
 				const bool means = meaning(s, w);
 				++(means ? in : out);
 				CHECK(accepts(built, w) == !means);

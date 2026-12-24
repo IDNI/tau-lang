@@ -494,16 +494,16 @@ std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find) {
 	const bool below = a->shape != constant_atom::above;
 	// t < k: T when h < k, or h = k strict; F when k ≤ l.
 	// k < t: T when k < l, or k = l strict; F when h ≤ k.
-	const order_bound* near = below ? r->upper : r->lower;
-	const order_bound* far = below ? r->lower : r->upper;
-	if (near) {
-		const auto c = below ? compare<node>(r->type, near->at, *k)
-			: compare<node>(r->type, *k, near->at);
-		if (c && (*c < 0 || (*c == 0 && near->strict))) return !top;
+	const order_bound* near_by = below ? r->upper : r->lower;
+	const order_bound* far_off = below ? r->lower : r->upper;
+	if (near_by) {
+		const auto c = below ? compare<node>(r->type, near_by->at, *k)
+			: compare<node>(r->type, *k, near_by->at);
+		if (c && (*c < 0 || (*c == 0 && near_by->strict))) return !top;
 	}
-	if (far) {
-		const auto c = below ? compare<node>(r->type, *k, far->at)
-			: compare<node>(r->type, far->at, *k);
+	if (far_off) {
+		const auto c = below ? compare<node>(r->type, *k, far_off->at)
+			: compare<node>(r->type, far_off->at, *k);
 		if (c && *c <= 0) return top;
 	}
 	return std::nullopt;

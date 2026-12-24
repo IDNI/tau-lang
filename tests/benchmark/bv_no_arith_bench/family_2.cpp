@@ -45,10 +45,10 @@ std::vector<instance> family_2(const grid& g) {
 
 	std::vector<instance> out;
 	for (unsigned n : widths) {
-		std::vector<unsigned> near;
+		std::vector<unsigned> near_by;
 		for (unsigned k = n < 2 ? 1 : n - 1; k <= n + 1; ++k)
-			near.push_back(k);
-		const auto ks = g.values("k", near, near);
+			near_by.push_back(k);
+		const auto ks = g.values("k", near_by, near_by);
 		if (std::ranges::count(ks, 0u))
 			throw std::invalid_argument("family 2 needs k >= 1");
 		for (unsigned k : ks) for (unsigned T : steps)

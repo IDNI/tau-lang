@@ -1345,7 +1345,7 @@ private:
 	/// then the oldest.
 	std::optional<vid> choose(const vidset& F, fid phi) {
 		const vidset bound = bound_in(phi);
-		struct score { size_t apps = 0; vidset near{}; };
+		struct score { size_t apps = 0; vidset near_by{}; };
 		std::map<vid, score> cand;
 		for (tid a : op.apps_of(phi, F)) {
 			varset vs;
@@ -1355,14 +1355,14 @@ private:
 			}
 			for (vid v : vs) if (bound.contains(v) && !g.is_fn(v)) {
 				++cand[v].apps;
-				cand[v].near.insert(vs.begin(), vs.end());
+				cand[v].near_by.insert(vs.begin(), vs.end());
 			}
 		}
 		std::optional<vid> best;
 		for (auto& [v, s] : cand) {
 			if (op.hidden_in_leaf(phi, { v })) continue;
-			if (!best || std::make_pair(s.apps, s.near.size())
-				< std::make_pair(cand[*best].apps, cand[*best].near.size()))
+			if (!best || std::make_pair(s.apps, s.near_by.size())
+				< std::make_pair(cand[*best].apps, cand[*best].near_by.size()))
 				best = v;
 		}
 		return best;

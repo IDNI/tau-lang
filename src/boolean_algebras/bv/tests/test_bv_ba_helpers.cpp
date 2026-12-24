@@ -330,7 +330,7 @@ TEST_SUITE("bv solver budgets and declines") {
 		using namespace std::chrono;
 		const size_t saved = bv_solve_timeout;
 		{
-			time_budget_handled far(hours(1));
+			time_budget_handled far_off(hours(1));
 			bv_solve_timeout = 2;
 			const auto before = steady_clock::now();
 			const auto capped = bv_question_deadline();
@@ -341,7 +341,7 @@ TEST_SUITE("bv solver budgets and declines") {
 			CHECK( bv_question_deadline() == *shared_deadline() );
 		}
 		{
-			time_budget_handled near(seconds(1));
+			time_budget_handled near_by(seconds(1));
 			bv_solve_timeout = 60;
 			CHECK( bv_question_deadline() == *shared_deadline() );
 		}

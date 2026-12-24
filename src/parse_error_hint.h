@@ -1870,13 +1870,13 @@ inline std::string classify_parse_error(const std::string& formula,
 			if (std::ranges::find(known_types, t) == known_types.end()
 				&& std::ranges::find(declared, t) == declared.end())
 			{
-				std::string near = near_type(t, declared);
-				if (near.empty()) near = near_type(t, known_types);
+				std::string near_by = near_type(t, declared);
+				if (near_by.empty()) near_by = near_type(t, known_types);
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")"
-				     + (near.empty() ? foreign_type_note(t)
-					: "; did you mean " + near + "?");
+				     + (near_by.empty() ? foreign_type_note(t)
+					: "; did you mean " + near_by + "?");
 			}
 		}
 	}
