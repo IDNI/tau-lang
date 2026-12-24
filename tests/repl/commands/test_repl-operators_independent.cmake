@@ -665,9 +665,48 @@ operators_answer(names-argument_cast_overflow_off F
 # h(x) = x is a hemimorphism
 operators_answer(names-argument_overflow_off_identity T
 	"overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x" REQUIRES bv)
+# the value is 0 or p where x is not 0
+operators_answer(names-divisor_argument F
+	"overflow off. sat !(all x:bv[2] (x = 0 || hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / x) <= {p}:sbf))" REQUIRES bv)
+# the same for a remainder in the block
+operators_answer(names-divisor_block F
+	"overflow off. sat !(all x:bv[2] (x = 0 || hemi({#b10}:bv[2] % x -> {p}:sbf)({#b01}:bv[2]) <= {p}:sbf))" REQUIRES bv)
+# an atom with a divisor 0 is false, also where the block does not meet the argument
+operators_answer(names-divisor_value F
+	"overflow off. sat ex c:bv[2] (c = 0 && hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2]) = 0)" REQUIRES bv)
+# and its negation true
+operators_answer(names-divisor_value_negated T
+	"overflow off. sat ex c:bv[2] (c = 0 && !(hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2]) = 0))" REQUIRES bv)
+# every division has a value there, and 10 does not meet 01
+operators_answer(names-divisor_value_overflow_on T
+	"sat ex c:bv[2] (c = 0 && hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2]) = 0)" REQUIRES bv)
+# 10 / 01 is 10, and 10 meets 11
+operators_answer(names-divisor_value_not_zero T
+	"overflow off. sat ex c:bv[2] (c = {#b01}:bv[2] && hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b11}:bv[2]) = {#b10}:bv[2])" REQUIRES bv)
+# the call is an atom
+operators_answer(names-divisor_in_predicate F
+	"P(x:bv[2]) := x = x. overflow off. sat ex c:bv[2] (c = 0 && P(hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2])))" REQUIRES bv)
+# the input can be 0
+operators_answer(names-divisor_stream F
+	"overflow off. realizable always (o1[t]:bv[2] = hemi({#b10}:bv[2] -> {#b10}:bv[2] / i1[t]:bv[2])({#b01}:bv[2]))" REQUIRES bv)
+# and is asked only where it is not
+operators_answer(names-divisor_stream_guarded T
+	"overflow off. realizable always (i1[t]:bv[2] = 0 || o1[t]:bv[2] = hemi({#b10}:bv[2] -> {#b10}:bv[2] / i1[t])({#b01}:bv[2]))" REQUIRES bv)
+# 1 is the largest argument
+operators_answer(names-divisor_constant_operator T
+	"overflow off. valid all x:bv[2] (x = 0 || <:r>:hemi<bv[2],sbf>({#b10}:bv[2] / x) <= <:r>({#b11}:bv[2]))" REQUIRES bv)
+# no number is meant by nan, so the atom is false
+operators_answer(names-cast_without_value T
+	"overflow off. sat !(hemi({#b10}:bv[2] -> {p}:sbf)((bv[2]) {nan}:float[3,3]) = 0)" REQUIRES bv)
+# the same
+operators_answer(names-cast_without_value_in_a_pair F
+	"overflow off. sat hemi({#b10}:bv[2] -> (bv[2]) {nan}:float[3,3])({#b01}:bv[2]) = 0" REQUIRES bv)
 
 # --- refusals
 
+# r(..) is a constant there, which does not say that its argument has no value
+operators_refused(refusals-divisor_constant_operator "which can have no value"
+	"overflow off. sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)" REQUIRES bv)
 # they are not looked for in the formula where widths are kept
 operators_refused(refusals-overflow_off_algebras "is not known: write both"
 	"overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf" REQUIRES bv)
