@@ -110,10 +110,16 @@ inline constexpr uint64_t no_bound_ms = UINT64_MAX;
  * never reach the caller (except with no process model).
  * @param timeout_ms Wall-clock bound in milliseconds, counted from the call;
  * @ref no_bound_ms for none.
+ * @param meanwhile Another way to the answer, on the calling thread while the child
+ * works, as spawn_options::meanwhile is: it is given a question to ask now and then,
+ * whether the child is through, and returns true when the child's answer is not needed
+ * any more. The child is killed then, and the status is `failed`. With no process
+ * model it is not called.
  * @return The outcome, with the answer in `value` when `status == done`.
  */
 inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
-	uint64_t timeout_ms)
+	uint64_t timeout_ms,
+	const std::function<bool(const std::function<bool()>&)>& meanwhile = {})
 {
 	using clock = std::chrono::steady_clock;
 	const auto start = clock::now();
@@ -187,6 +193,28 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	}
 	::close(fd[1]);
 	live_child listed(pid);
+	if (meanwhile) {
+		auto end_child = [&] {
+			::close(fd[0]);
+			::kill(pid, SIGKILL);
+			listed.release();
+			int st = 0;
+			while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		};
+		bool needed = true;
+		try {
+			needed = !meanwhile([&] {
+				pollfd p{ fd[0], POLLIN, 0 };
+				return ::poll(&p, 1, 0) > 0; });
+		} catch (...) {
+			end_child();
+			throw;
+		}
+		if (!needed) {
+			end_child();
+			return finish(bounded_outcome::failed);
+		}
+	}
 	bool answered = false, timed_out = false;
 	limit_kind stopped = limit_kind::none;
 	for (;;) {
@@ -268,7 +296,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		"an answer", {{ label::exit_code, status }});
 	return finish(bounded_outcome::failed);
 #else
-	(void)timeout_ms;
+	(void)timeout_ms, (void)meanwhile;
 	out.value = work();
 	return finish(bounded_outcome::done);
 #endif

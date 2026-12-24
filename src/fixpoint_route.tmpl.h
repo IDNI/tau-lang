@@ -857,6 +857,17 @@ result<tref> widened(tref fm) {
 	return pack_widen_arithmetic<node>(fuse_constants<node>(fm));
 }
 
+// Whether one question of the closed formula @p q to an algebra can take long: it has a
+// long operation (long_operations) on words of more than four bits. Read off the
+// formula, so it is the same on every machine.
+template <NodeType node>
+bool can_take_long(tref q) {
+	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
+		const auto type = get_ba_type_name<node>(find_ba_type<node>(n));
+		return type.has_value() && type.value().starts_with("bv[")
+			&& std::stoi(type.value().substr(3)) <= 4; });
+}
+
 // A number quantified over time that one value stands for. `ex n S(n)` picks n
 // once, for every step, so `ex n always A(n)` is not `always ex n A(n)`: unless
 // some value m does at each step all that any other does, A(n) -> A(m) whatever
@@ -1002,9 +1013,10 @@ class dominated_number {
 				tau::build_wff_imply(allowed, joined(does_all)))));
 		if (!before.empty())
 			question = tau::build_wff_all_many(before, question);
-		time_budget_handled budget(time_for_dominated_number);
-		if (budget.outer_deadline) shared_deadline()
-			= std::min(*budget.outer_deadline, *shared_deadline());
+		// one that can take the algebra longer than the game takes is not
+		// asked, on any machine
+		if (can_take_long<node>(question)) return nullptr;
+		time_budget_handled budget; // of a question, where the user set one
 		const auto met = decided_satisfiability<node>(question, r);
 		if (budget.ran_out() || !met || !*met) return nullptr;
 		done_.clear();
@@ -1015,10 +1027,6 @@ class dominated_number {
 					tau::build_wff_imply(allowed, n)); });
 	}
 public:
-	// far more than the question takes: only so that one the algebra cannot
-	// answer does not stand before the game
-	static constexpr std::chrono::seconds time_for_dominated_number{ 10 };
-
 	/// @p fm without the quantifiers over time whose number one value stands for.
 	/// Over finite traces its comparisons have their guards in the text
 	/// (guard_reads_outside_trace). A guard is a comparison of the hidden stream or
@@ -1705,57 +1713,34 @@ public:
 	}
 };
 
-// The verdict of @p fm by the question without time that it is (closed_question),
-// when it is one and the algebra answers it. The game decides otherwise, so the
-// question has a time of its own, or what is left of a shorter one around it,
-// and a budget that runs out here is none of the command.
-inline constexpr std::chrono::seconds time_for_closed_question{ 10 };
-// what one part of it may take of that, so that the others are asked as well
-inline constexpr std::chrono::seconds time_for_one_part{ 5 };
-// and what is left to it at least: a part before it can end long after its time
-inline constexpr std::chrono::seconds least_time_for_one_part{ 1 };
 // Whether the closed formula @p q holds, by its parts: a conjunction does not
 // where one operand does not, also beside one the algebra leaves undecided, and
-// it does only where all do. A disjunction is the dual.
+// it does only where all do. A disjunction is the dual. The operands that can take
+// long are asked last.
 template <NodeType node, typename R>
-std::optional<bool> decided_by_parts(tref q,
-	std::chrono::steady_clock::time_point until, R& r)
-{
+std::optional<bool> decided_by_parts(tref q, R& r) {
 	using tau = tree<node>;
 	const auto& t = tau::get(q);
 	if (t.child_is(tau::wff_parenthesis))
-		return decided_by_parts<node>(t[0].first(), until, r);
+		return decided_by_parts<node>(t[0].first(), r);
 	const bool all = t.child_is(tau::wff_and);
 	if (!all && !t.child_is(tau::wff_or)) {
-		time_budget_handled budget(time_for_one_part);
-		until = std::min(std::max(until, std::chrono::steady_clock::now()
-			+ least_time_for_one_part), *shared_deadline());
-		if (budget.outer_deadline)
-			until = std::min(until, *budget.outer_deadline);
-		shared_deadline() = until;
+		// a budget of a question that the user set and that runs out here is
+		// none of the command
+		time_budget_handled budget;
 		const auto holds = decided_satisfiability<node>(q, r);
 		return budget.ran_out() ? std::nullopt : holds;
 	}
+	trefs of = t[0].get_children();
+	std::ranges::stable_partition(of, [](tref c) {
+		return !can_take_long<node>(c); });
 	std::optional<bool> out = all;
-	for (tref c : t[0].get_children()) {
-		const auto holds = decided_by_parts<node>(c, until, r);
+	for (tref c : of) {
+		const auto holds = decided_by_parts<node>(c, r);
 		if (holds && *holds != all) return holds;
 		if (!holds) out = std::nullopt;
 	}
 	return out;
-}
-template <NodeType node, typename R>
-std::optional<bool> asked_without_time(tref fm, R& r) {
-	if (ltl_skeleton_without_warm_up) return std::nullopt;
-	bool exact = true;
-	const tref question = closed_question<node>::of(fm, exact);
-	if (!question) return std::nullopt;
-	LOG_DEBUG << "Fixpoint route: no step carries a value on, the question "
-		"without time: " << LOG_FM(question);
-	const auto met = decided_by_parts<node>(question,
-		std::chrono::steady_clock::now() + time_for_closed_question, r);
-	if (met && !*met && !exact) return std::nullopt;
-	return met;
 }
 
 // The truth of the closed formula @p q by the algebra that decides it whole;
@@ -1818,7 +1803,7 @@ inline constexpr size_t most_comparisons_split = 8;
 
 // Who wins @p fm, true for the system, where every step is played for itself
 // (each_step_alone); nullopt where it is not, or where the question stays
-// undecided in the time of the question without time.
+// undecided.
 //
 // The system has to meet A at each step after it has seen the inputs there, and
 // what it answers changes nothing later. So `always A` is won exactly when `all i
@@ -1849,9 +1834,9 @@ std::optional<bool> decided_by_one_step(tref fm, R& r) {
 		})) beside.insert(tau::trim_right_sibling(c));
 	}
 	if (beside.size() > most_comparisons_split) return std::nullopt;
-	time_budget_handled budget(time_for_closed_question);
-	if (budget.outer_deadline) shared_deadline()
-		= std::min(*budget.outer_deadline, *shared_deadline());
+	// It is asked without a bound: the first region of the game that would be played
+	// without it holds the same question.
+	time_budget_handled budget; // of a question, where the user set one
 	std::optional<bool> won = true;
 	for (size_t truths = 0; truths < size_t{ 1 } << beside.size(); ++truths) {
 		subtree_map<node, tref> values;
@@ -1930,25 +1915,22 @@ std::optional<bool> winner_of(const game<node>& g, size_t work,
 template <NodeType node>
 result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
-	std::optional<game<node>>* played = nullptr)
+	std::optional<game<node>>* played = nullptr);
+
+// play() of a formula that is no question without time, or whose question has no
+// answer yet.
+template <NodeType node>
+result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
+	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
+	std::optional<game<node>>* played, bool verdict_alone)
 {
 	result<fixpoint_verdict> r;
-	// Where no step carries a value on there is no game. Steps that never
-	// meet in a comparison are games of their own, and the
+	// Steps that never meet in a comparison are games of their own, and the
 	// window of each is that much smaller. A program would have to play them
 	// in turn: for one the whole game is made.
 	data_game_question one_step;
-	if (ltl_fixpoint_route_param && !strategy && !needs_machine && !played
-		&& start_time == 0
-		&& warm_up == 0 && !ltl_finite_routing()
-		&& !ltlsynt_outputs_asked())
-	{
+	if (verdict_alone && !ltl_finite_routing()) {
 		TAU_TRY(tref written, widened<node>(fm));
-		if (const auto met = asked_without_time<node>(written, r)) {
-			count_ltl_route("a question without time");
-			return r.with_value(*met ? fixpoint_verdict::realizable
-				: fixpoint_verdict::unrealizable);
-		}
 		// asked by the game, and only where it would be left to regions
 		// that keep their quantifiers
 		one_step = [written, &r] {
@@ -1990,9 +1972,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	// nothing. The second is the LTL pipeline with a bounded question. The game goes on
 	// while ltlsynt runs, and both ways have one winner. The work is counted
 	// and not timed: a clock chooses no answer.
-	const bool finite_verdict = ltl_finite_routing() && !strategy && !needs_machine
-		&& !played && start_time == 0 && warm_up == 0
-		&& !ltlsynt_outputs_asked() && ltl_fixpoint_route_param;
+	const bool finite_verdict = verdict_alone && ltl_finite_routing();
 	std::optional<bool> beside_game;
 	const size_t decision_depth = ltl_decision_depth;
 	const bool finite_decision = ltl_finite_decision;
@@ -2147,6 +2127,70 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	LOG_DEBUG << "Fixpoint route: the data game leaves the game undecided "
 		"or gives no strategy to play; the LTL pipeline decides";
 	return r.with_value(fixpoint_verdict::not_taken);
+}
+
+template <NodeType node>
+result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
+	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
+	std::optional<game<node>>* played)
+{
+	result<fixpoint_verdict> r;
+	const bool verdict_alone = ltl_fixpoint_route_param && !strategy
+		&& !needs_machine && !played && start_time == 0 && warm_up == 0
+		&& !ltlsynt_outputs_asked();
+	auto by_game = [&] { return play_game<node>(fm, start_time, warm_up,
+		strategy, needs_machine, played, verdict_alone); };
+	if (!verdict_alone || ltl_finite_routing()
+		|| ltl_skeleton_without_warm_up) return by_game();
+	// Where no step carries a value on there is no game, and a question without
+	// time decides.
+	TAU_TRY(tref written, widened<node>(fm));
+	bool exact = true;
+	const tref question = closed_question<node>::of(written, exact);
+	if (!question) return by_game();
+	LOG_DEBUG << "Fixpoint route: no step carries a value on, the question "
+		"without time: " << LOG_FM(question);
+	auto told = [&](std::optional<bool> met) {
+		return met && (*met || exact); };
+	auto verdict = [&](bool met) {
+		count_ltl_route("a question without time");
+		return std::move(r).with_value(met ? fixpoint_verdict::realizable
+			: fixpoint_verdict::unrealizable);
+	};
+	if (!can_take_long<node>(question)) {
+		const auto met = decided_by_parts<node>(question, r);
+		return told(met) ? verdict(*met) : by_game();
+	}
+	// With a product of two terms that vary either way can be the long one, and no
+	// count tells which. So a child process is asked the question while the game is
+	// played here, and the first one through ends the other: both have one winner.
+	std::optional<result<fixpoint_verdict>> game;
+	auto won = [&] { return game && game->has_value()
+		&& game->value() != fixpoint_verdict::not_taken; };
+	auto ask = [&]() -> std::optional<bool> {
+		report aside;
+		return decided_by_parts<node>(question, aside);
+	};
+	if (!bounded_calls_available()) {
+		game.emplace(by_game());
+		if (won()) return std::move(*game);
+		const auto met = ask();
+		return told(met) ? verdict(*met) : std::move(*game);
+	}
+	const auto asked = run_bounded([&]() -> uint8_t {
+		const auto met = ask();
+		return met ? *met ? 1 : 0 : 2;
+	}, no_bound_ms, [&](const std::function<bool()>& ended) {
+		try {
+			const question_answered_scope stop(ended);
+			game.emplace(by_game());
+		} catch (const question_answered&) { game.reset(); }
+		return won();
+	});
+	if (won()) return std::move(*game);
+	if (asked.status == bounded_outcome::done && asked.value < 2
+		&& told(asked.value == 1)) return verdict(asked.value == 1);
+	return game ? std::move(*game) : by_game();
 }
 
 // The automata of specifications over the same letters: the game of each, step

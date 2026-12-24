@@ -47,6 +47,46 @@ TEST_SUITE("bounded_call") {
 			== 300 );
 	}
 
+	// Two ways to one answer: the child has one, the caller the other.
+	TEST_CASE("work beside the child ends when the child is through") {
+		if (!bounded_calls_available()) return;
+		bool stopped = false;
+		auto out = run_bounded([] { return uint8_t{ 1 }; }, no_bound_ms,
+			[&](const std::function<bool()>& ended) {
+				const question_answered_scope stop(ended);
+				try { for (;;) check_limits(); }
+				catch (const question_answered&) { stopped = true; }
+				return false;
+			});
+		CHECK( stopped );
+		CHECK( out.status == bounded_outcome::done );
+		CHECK( out.value == 1 );
+		// the scope is over: a check of the limits ends nothing
+		check_limits();
+	}
+
+	TEST_CASE("the child ends when the work beside it is through") {
+		if (!bounded_calls_available()) return;
+		auto out = run_bounded([] {
+			for (;;) std::this_thread::sleep_for(
+				std::chrono::seconds(1));
+			return uint8_t{ 0 };
+		}, no_bound_ms, [](const std::function<bool()>&) { return true; });
+		CHECK( out.status == bounded_outcome::failed );
+		CHECK( out.seconds < 5 );
+	}
+
+	TEST_CASE("an exception of the work beside the child ends the child") {
+		if (!bounded_calls_available()) return;
+		struct own {};
+		CHECK_THROWS_AS( run_bounded([] {
+			for (;;) std::this_thread::sleep_for(
+				std::chrono::seconds(1));
+			return uint8_t{ 0 };
+		}, no_bound_ms, [](const std::function<bool()>&) -> bool {
+			throw own{}; }), own );
+	}
+
 	TEST_CASE("a child that dies gives no answer") {
 		if (!bounded_calls_available()) return;
 		auto out = run_bounded([]() -> uint8_t { std::_Exit(3); },

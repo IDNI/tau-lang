@@ -364,8 +364,11 @@ an `ex n` of its own at its step: `ex n always (o1[t] <= n && o1[t] >= i1[t])` i
 ex n (o1[t] <= n && o1[t] >= i1[t])`. Whether there is such an m is one question without
 time. It is asked for every type and width, with inputs too, and what it gives is the
 formula of a program as well. Over finite traces the guards of the reads stand in the text
-(`guard_reads_outside_trace`), and the question asks for every value of them. Its limit of ten seconds is only there for a question the
-algebra cannot answer: then the values are written out as before.
+(`guard_reads_outside_trace`), and the question asks for every value of them. It has no
+limit of time, since the formula that is played hangs on the answer and has to be the same on
+every machine. One with a product of two terms that vary, of more than four bits, can take the
+algebra longer than the game takes (`can_take_long`), so it is not asked, and the values are
+written out.
 
 **Where no `always` carries a value on there is no game** (`closed_question`). Without an
 input, and when each `always` reads one step, the steps fall into
@@ -379,8 +382,12 @@ Nothing is written out over the values of a type, and one `always` or several, i
 order, give the same question. Where a rule says less at an early step, a `sometimes` may
 hold there and at no late step: a yes to the question is an answer then, a no is not, and
 the game decides. The parts are asked one by one: F where one part is F, also beside one
-the algebra leaves undecided, and T only where all are T. They have ten seconds
-together and one second each at least, after which the game is made as well.
+the algebra leaves undecided, and T only where all are T. Where a part has a product of two
+terms that vary, either way can be the long one: the algebra finds the values of `o1[t] *
+o1[t+1] * ... = { 77 }` at once and can search for hours for the factors of a prime. So a
+child process is asked the question while the game is played, and the first one through ends the other
+(`run_bounded`, `question_answered`). Both have one answer, so no clock chooses between
+them.
 
 **A finite trace is ended where that wins.** Over finite traces the system ends the trace
 when it likes, and most formulas are won in the first steps. The game of a formula that

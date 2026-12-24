@@ -190,6 +190,27 @@ TEST_SUITE("spawn_capture child processes") {
 			std::chrono::steady_clock::now() - start).count() < 10 );
 	}
 
+	TEST_CASE("the work of a question goes on beside each tool it starts") {
+		size_t calls = 0;
+		const std::function<bool(const std::function<bool()>&)> work =
+			[&](const std::function<bool()>& answered) {
+				++calls;
+				// a tool that the work starts has none beside it
+				CHECK( spawn_capture({ "true" }).has_value() );
+				while (!answered()) std::this_thread::sleep_for(
+					std::chrono::milliseconds(1));
+				return false;
+			};
+		{
+			const work_beside_tools_scope beside(work);
+			CHECK( spawn_capture({ "true" }).has_value() );
+			CHECK( spawn_capture({ "true" }).has_value() );
+		}
+		CHECK( calls == 2 );
+		CHECK( spawn_capture({ "true" }).has_value() );
+		CHECK( calls == 2 );
+	}
+
 	TEST_CASE("the named files still reach the child") {
 		const std::string dir = "/tmp/tau-spawn-files-"
 			+ std::to_string(::getpid());
