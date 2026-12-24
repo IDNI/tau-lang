@@ -1630,7 +1630,7 @@
 > f[0](x):sbf := 0
 > f[n](x):sbf := g[n](0) & g[n](1)'
 > normalize f(y:sbf)
-= g[0](0)g[0](1)'
+= g[0](0:sbf) g[0](1)'
 
 + sat G(o1[1073741824] = 0)
 ~ numeric literal is out of range

@@ -5094,7 +5094,7 @@ meaning that they do not add to the general expressiveness.
   differ. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
-  `g[0](0)g[0](1)'`. Outside that fragment the comparison tries the
+  `g[0](0:sbf) g[0](1)'`. Outside that fragment the comparison tries the
   calls as values of their own, as constant functions and as projections
   onto one argument; when none of these settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
