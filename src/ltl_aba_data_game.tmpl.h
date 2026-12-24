@@ -7661,6 +7661,44 @@ void describe_strategy(data_game_strategy<node>& st,
 	st.init = arena.init;
 }
 
+// The machine of @p sol as a strategy that plays its moves. A state is two
+// vertices: the one a step starts at, whatever the inputs are, and the one the
+// outputs are chosen at, whose moves are the edges of the state. For an exact
+// abstraction (abstraction_is_exact): each proposition tests a stream of its
+// own at the step played, so every edge has outputs, and the start is won
+// whatever came before it.
+template <NodeType node>
+result<std::shared_ptr<data_game_strategy<node>>> strategy_of_machine(
+	const ltl_aba_solution<node>& sol)
+{
+	using tau = tree<node>;
+	result<std::shared_ptr<data_game_strategy<node>>> r;
+	auto st = std::make_shared<formula_strategy<node>>();
+	describe_strategy<node>(*st, data_arena<node>{}, sol.atoms);
+	const htref any = tau::geth(tau::_T());
+	const auto& edges = sol.aut.edges;
+	// a machine without a state asks nothing of any step
+	const size_t states = std::max<size_t>(edges.size(), 1);
+	st->v.resize(2 * states);
+	st->labels.resize(2 * states), st->moves.resize(2 * states);
+	for (size_t q = 0; q < states; ++q) {
+		const size_t outputs = states + q;
+		st->v[q] = { 0, { outputs } }, st->v[outputs].picks = 1;
+		st->labels[q].push_back(any);
+		if (edges.empty()) st->v[outputs].dst.push_back(q),
+			st->moves[outputs].push_back(any);
+		else for (const auto& e : edges[q]) {
+			TAU_TRY(tref move, guard_to_aba<node>(e.guard_label,
+				sol.aut.aps, sol.atoms));
+			st->v[outputs].dst.push_back(e.dst);
+			st->moves[outputs].push_back(tau::geth(move));
+		}
+	}
+	st->init = edges.empty() ? 0 : sol.aut.initial_state;
+	st->won_init = any;
+	return r.with_value(std::move(st));
+}
+
 // Gives the strategy `st` of `arena`, whose vertices, labels and moves are
 // those of the arena, the vertices of the steps in layers, with their moves
 // in `won` as `kept` keeps them.

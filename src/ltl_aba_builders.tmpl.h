@@ -3335,6 +3335,20 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 	r.merge(std::move(refined));
 
+	// Over independent propositions the machine is the strategy. It chooses an
+	// edge by the data alone, so every proposition of the environment has to
+	// be one of the data, which a past tester of it is not.
+	if (data_strategy
+		&& (exact || sol.atoms.empty() || !sol.aut.num_states)
+		&& std::ranges::all_of(sol.input_props, [&](const auto& p) {
+			return std::ranges::contains(sol.atoms, p,
+				&std::pair<tref, std::string>::second); }))
+	{
+		TAU_TRY(*data_strategy, strategy_of_machine<node>(sol));
+		plays_abstraction();
+		return nothing();
+	}
+
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty()) {
 		plays_abstraction();
