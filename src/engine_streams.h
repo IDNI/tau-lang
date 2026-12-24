@@ -106,14 +106,6 @@ inline bool is_universe_input_name(std::string_view name) {
 	return is_numbered_stream_name(name, "_u");
 }
 
-/// Whether @p name is a stream Tau makes for itself that a value it prints
-/// can name (`o__split<n>`, `o__chk<n>`): an ordinary output stream, which
-/// a user may name too (the file comment).
-inline bool is_engine_printed_stream_name(std::string_view name) {
-	return is_numbered_stream_name(name, "o__split")
-		|| is_numbered_stream_name(name, "o__chk");
-}
-
 /// Whether @p name is a bit in which a game of the direct fixpoint route
 /// remembers what is asked.
 inline bool is_remembered_bit_name(std::string_view name) {
@@ -128,12 +120,6 @@ inline bool is_engine_hidden_stream_name(std::string_view name) {
 		|| name == "o__class" || is_remembered_bit_name(name)
 		|| (name.size() > 12 && name.starts_with("o__dg_before"))
 		|| is_program_set_stream_name(name);
-}
-
-/// Whether @p name is a stream Tau makes for itself, of any family above.
-inline bool is_engine_stream_name(std::string_view name) {
-	return is_engine_printed_stream_name(name)
-		|| is_engine_hidden_stream_name(name);
 }
 
 /// Depth of the engine_stream_names_scope in force on this thread.

@@ -91,7 +91,6 @@ struct typed_constants : constants, algebras {
 		return add(pack_modular_constant<node>(types[s], bits), s);
 	}
 	sid of_constant(cid c) override { return table[c].first; }
-	sid of_leaf(uint32_t l) override { return leaf_sorts[l]; }
 };
 
 /// The translation of one formula with operators, there and back.

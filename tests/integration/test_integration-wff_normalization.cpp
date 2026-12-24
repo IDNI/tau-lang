@@ -219,30 +219,24 @@ TEST_SUITE("replace_at_current_step") {
 	}
 
 	TEST_CASE("how far a value carries") {
-		CHECK( reach_of_value<node_t>(atom_of("G(x:sbf = 0)."))
-			== value_reach::every_path );
-		CHECK( reach_of_value<node_t>(atom_of("G(o1[0]:sbf = 0)."))
-			== value_reach::one_path );
-		CHECK( reach_of_value<node_t>(atom_of("G(o1[t]:sbf = 0)."))
-			== value_reach::one_step );
-		CHECK( reach_of_value<node_t>(atom_of("G(o1[t-1]:sbf = 0)."))
-			== value_reach::one_step );
+		CHECK( !reads_current_step<node_t>(atom_of("G(x:sbf = 0).")) );
 		CHECK( !reads_current_step<node_t>(atom_of("G(o1[0]:sbf = 0).")) );
 		CHECK( reads_current_step<node_t>(atom_of("G(o1[t]:sbf = 0).")) );
+		CHECK( reads_current_step<node_t>(atom_of("G(o1[t-1]:sbf = 0).")) );
 		// A reference has no body here, and its definition may be given
 		// later as a read at the current step: `k() := o1[t]`.
-		CHECK( reach_of_value<node_t>(atom_of("G(k():sbf = 0)."))
-			== value_reach::one_step );
-		CHECK( reach_of_value<node_t>(atom_of("G(k(y:sbf):sbf = 0)."))
-			== value_reach::one_step );
-		CHECK( reach_of_value<node_t>(parse("G(p() || x:sbf = 0)."))
-			== value_reach::one_step );
+		CHECK( reads_current_step<node_t>(atom_of("G(k():sbf = 0).")) );
+		CHECK( reads_current_step<node_t>(atom_of("G(k(y:sbf):sbf = 0).")) );
+		CHECK( reads_current_step<node_t>(parse("G(p() || x:sbf = 0).")) );
+		// A time constraint holds at some steps and not at others.
+		CHECK( reads_current_step<node_t>(
+			parse("G([t > 3] || x:sbf = 0).")) );
 		// A stream term built without an offset names no step.
 		for (tref v : { build_out_var<node_t>(build_var_name<node_t>("o1"),
 				tau_type_id<node_t>()),
 			build_in_var<node_t>(build_var_name<node_t>("i1"),
 				tau_type_id<node_t>()) })
-			CHECK( reach_of_value<node_t>(v) == value_reach::one_step );
+			CHECK( reads_current_step<node_t>(v) );
 	}
 
 	// One formula with the operator that reads elsewhere: F at other
@@ -263,19 +257,7 @@ TEST_SUITE("replace_at_current_step") {
 		CHECK( !contains<node_t>(f, rigid) );
 	}
 
-	TEST_CASE("a set of keys, each replaced as far as its value carries") {
-		const tref relative = atom_of("G(o1[t]:sbf = 0).");
-		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
-		const tref rigid = atom_of("G(x:sbf = 0).");
-		subtree_map<node_t, tref> changes;
-		for (tref key : { relative, fixed, rigid })
-			changes.emplace(key, tau::_F());
-		const tref fm = parse(everywhere());
-		check_everywhere(replace_at_current_step<node_t>(fm, changes),
-			relative, fixed, rigid);
-	}
-
-	TEST_CASE("one key at a time") {
+	TEST_CASE("each key is replaced as far as its value carries") {
 		const tref relative = atom_of("G(o1[t]:sbf = 0).");
 		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
 		const tref rigid = atom_of("G(x:sbf = 0).");
@@ -290,10 +272,9 @@ TEST_SUITE("replace_at_current_step") {
 		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
 		const tref fm = tau::build_wff_and(
 			tau::build_wff_or(relative, fixed), atom_of("G(y:sbf = 0)."));
-		subtree_map<node_t, tref> changes;
+		tref res = fm;
 		for (tref key : { relative, fixed })
-			changes.emplace(key, tau::_F());
-		const tref res = replace_at_current_step<node_t>(fm, changes);
+			res = replace_at_current_step<node_t>(res, key, tau::_F());
 		CHECK( !contains<node_t>(res, relative) );
 		CHECK( !contains<node_t>(res, fixed) );
 		CHECK( !contains<node_t>(

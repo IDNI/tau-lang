@@ -153,20 +153,6 @@ inline std::vector<int_t> sbf_canonical_atoms(const sbf_ba& x) {
 }
 
 /**
- * @brief The clauses of @p x in canonical form: its irredundant cover
- * computed with the atoms in canonical order, each clause a list of signed
- * variable ids (canonical_cover). The printed form of an sbf value is these
- * clauses, literals and clauses sorted as text. nullopt for a value of more
- * than 12 atoms whose covers have more than 256 clauses, or when the node
- * table ran full: those print the engine's own text instead.
- */
-inline std::optional<std::vector<std::vector<int_t>>> sbf_canonical_clauses(
-	const sbf_ba& x)
-{
-	return canonical_cover(x);
-}
-
-/**
  * @brief The canonical total order of sbf values: -1, 0 or 1 as @p x comes
  * before, equals or comes after @p y (canonical_compare). It extends the
  * Boolean order (x <= y implies a result <= 0) and depends only on the

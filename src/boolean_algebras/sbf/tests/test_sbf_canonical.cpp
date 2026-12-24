@@ -93,18 +93,18 @@ TEST_SUITE("sbf canonical form") {
 
 	TEST_CASE("the canonical clauses are the cover in name order") {
 		sbf_ba z = cf_var("z"), a = cf_var("a");
-		REQUIRE(sbf_canonical_clauses(a | z).has_value());
-		auto clauses = *sbf_canonical_clauses(a | z);
+		REQUIRE(canonical_cover(a | z).has_value());
+		auto clauses = *canonical_cover(a | z);
 		const int_t ia = var_dict("a"), iz = var_dict("z");
 		REQUIRE(clauses.size() == 2);
 		CHECK(clauses[0] == std::vector<int_t>{ ia });
 		CHECK(clauses[1] == std::vector<int_t>{ iz });
-		auto c2 = *sbf_canonical_clauses(~a & z);
+		auto c2 = *canonical_cover(~a & z);
 		REQUIRE(c2.size() == 1);
 		CHECK(c2[0] == std::vector<int_t>{ -ia, iz });
-		CHECK(sbf_canonical_clauses(cf_zero())->empty());
-		REQUIRE(sbf_canonical_clauses(cf_one())->size() == 1);
-		CHECK((*sbf_canonical_clauses(cf_one()))[0].empty());
+		CHECK(canonical_cover(cf_zero())->empty());
+		REQUIRE(canonical_cover(cf_one())->size() == 1);
+		CHECK((*canonical_cover(cf_one()))[0].empty());
 	}
 
 	TEST_CASE("the cover is the value and irredundant") {
@@ -116,7 +116,7 @@ TEST_SUITE("sbf canonical form") {
 			return r;
 		};
 		for (const sbf_ba& f : cf_all_functions(vs)) {
-			auto cover = *sbf_canonical_clauses(f);
+			auto cover = *canonical_cover(f);
 			sbf_ba all = cf_zero();
 			for (auto& c : cover) all = all | cube(c);
 			CHECK(all == f);
@@ -190,8 +190,8 @@ TEST_SUITE("sbf canonical form") {
 		sbf_ba one_block = block("a", "b", "c", "d");
 		CHECK(cf_text(one_block) == "a b c | a b' d' | a' b d' | a' b' c'");
 		sbf_ba two = one_block & block("e", "f", "g", "h");
-		REQUIRE(sbf_canonical_clauses(two).has_value());
-		CHECK(sbf_canonical_clauses(two)->size() == 16);
+		REQUIRE(canonical_cover(two).has_value());
+		CHECK(canonical_cover(two)->size() == 16);
 	}
 
 	// Values of 7 to 12 atoms exercise the word-level cofactors of the
@@ -225,7 +225,7 @@ TEST_SUITE("sbf canonical form") {
 					}
 				f = f | c;
 			}
-			auto cover = sbf_canonical_clauses(f);
+			auto cover = canonical_cover(f);
 			REQUIRE(cover.has_value());
 			sbf_ba all = cf_zero();
 			for (auto& c : *cover) all = all | cube(c);
@@ -269,11 +269,11 @@ TEST_SUITE("sbf canonical form") {
 		sbf_ba twelve = cf_zero();
 		for (size_t k = 0; k < 12; k += 2) twelve = twelve | (v[k] & v[k + 1]);
 		REQUIRE(sbf_canonical_atoms(twelve).size() == 12);
-		REQUIRE(sbf_canonical_clauses(twelve).has_value());
+		REQUIRE(canonical_cover(twelve).has_value());
 		CHECK(cf_text(twelve) == "ta tb | tc td | te tf | tg th | ti tj | tk tl");
 		sbf_ba thirteen = twelve | (v[12] & v[0]);
 		REQUIRE(sbf_canonical_atoms(thirteen).size() == 13);
-		REQUIRE(sbf_canonical_clauses(thirteen).has_value());
+		REQUIRE(canonical_cover(thirteen).has_value());
 		const std::string canonical =
 			"ta tb | tc td | te tf | tg th | ti tj | tk tl | tl tm";
 		CHECK(cf_text(thirteen) == canonical);
@@ -329,7 +329,7 @@ TEST_SUITE("sbf canonical form") {
 				fr = fr | cr, fs = fs | cs;
 			}
 			CHECK(cf_text(fs) == as_s(cf_text(fr)));
-			auto cover = sbf_canonical_clauses(fr);
+			auto cover = canonical_cover(fr);
 			REQUIRE(cover.has_value());
 			sbf_ba all = cf_zero();
 			for (auto& c : *cover) all = all | cube(c);
@@ -352,7 +352,7 @@ TEST_SUITE("sbf canonical form") {
 			"xh", "xi", "xj", "xk", "xl", "xm" })
 			f = f ^ cf_var(n);
 		REQUIRE(sbf_canonical_atoms(f).size() == 13);
-		CHECK_FALSE(sbf_canonical_clauses(f).has_value());
+		CHECK_FALSE(canonical_cover(f).has_value());
 		const std::string t = cf_text(f);
 		CHECK_FALSE(t.empty());
 		CHECK(t.size() < 1000);

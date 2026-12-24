@@ -3520,26 +3520,6 @@ inline std::optional<after_question> after_question_of(tref n,
 	return q;
 }
 
-/// The parse-tree nodes of the commands of @p n, in order.
-inline void collect_cli_commands(tref n, std::vector<tref>& out) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return;
-	if (t.get_nt() == tau_parser::cli_command) { out.push_back(n); return; }
-	for (tref c : t.get_children()) collect_cli_commands(c, out);
-}
-
-/// Whether the command @p c of a parse tree is a command of the kind @p nt.
-template <typename NT>
-inline bool cli_command_is(tref c, NT nt) {
-	const auto& t = tau_parser::tree::get(c);
-	if (!t.is_nt() || t.get_nt() != tau_parser::cli_command) return false;
-	for (tref x : t.get_children()) {
-		const auto& xt = tau_parser::tree::get(x);
-		if (xt.is_nt() && xt.get_nt() == nt) return true;
-	}
-	return false;
-}
-
 /// Whether the byte @p c continues a UTF-8 sequence (10xxxxxx).
 inline bool utf8_continuation_byte(char c) {
 	return (static_cast<unsigned char>(c) & 0xC0) == 0x80;

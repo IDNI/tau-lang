@@ -26,11 +26,14 @@ tref wff_of(const std::string& src) {
 	return aw ? tau::get(aw).find_top(is<node_t, tau::wff>) : nullptr;
 }
 
+// The first step at which `src` can be true (`holds`) or false, as far as its
+// time constraints say; `never` when it cannot be, 0 when nothing is known.
 size_t bound(const std::string& src, bool holds = true) {
 	tref w = wff_of(src);
 	CAPTURE(src);
 	REQUIRE( w != nullptr );
-	return early_time_guard_bound<node_t>(w, holds);
+	const auto [T, F] = early_time_detail::truth_steps<node_t>(w);
+	return (holds ? T : F).min();
 }
 
 std::vector<early_time_read> uncovered(const std::string& src) {
@@ -132,7 +135,7 @@ tref many_conjuncts_written(size_t n) {
 
 } // namespace
 
-TEST_SUITE("early_time_guard_bound") {
+TEST_SUITE("the steps where a formula can be true or false") {
 
 	TEST_CASE("each constraint form, either side, true") {
 		CHECK( bound("[t >= 3]") == 3 );

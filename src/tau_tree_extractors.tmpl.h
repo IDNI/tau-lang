@@ -3993,9 +3993,14 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 			!= nullptr; });
 }
 
-// always_of_bare_conjuncts, leaving a conjunct as written when it calls a
-// definition of @p defs with a future temporal operator in its body: the call
-// is expanded later, and an `always` around it would turn that `F` into `GF`.
+// Wraps in `always` every top-level conjunct of the wff `fm` that has no
+// future temporal operator (a bare formula, or one whose only temporal
+// operators are S/T), and returns `fm` unchanged when there is nothing to wrap.
+// A conjunct that calls a definition of `defs` with a future temporal operator
+// in its body stays as written: the call is expanded later, and an `always`
+// around it would turn that `F` into `GF`. No command reads a formula through
+// it (no implicit always: such a conjunct is read at step 0); the scoping check
+// of a definition body, which gets its scope at each call, uses it.
 template <NodeType node>
 static tref always_of_bare_conjuncts_with(tref fm,
 	const call_definitions<node>& defs)
@@ -4016,12 +4021,6 @@ static tref always_of_bare_conjuncts_with(tref fm,
 	for (size_t i = 1; i < conjuncts.size(); ++i)
 		out = tau::build_wff_and(out, conjuncts[i]);
 	return out;
-}
-
-/** @internal @copydoc always_of_bare_conjuncts @endinternal */
-template <NodeType node>
-tref always_of_bare_conjuncts(tref fm) {
-	return always_of_bare_conjuncts_with<node>(fm, {});
 }
 
 // A conjunct reads as `always` beside a future temporal one as it does

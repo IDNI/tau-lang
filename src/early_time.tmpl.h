@@ -207,8 +207,8 @@ step_set constraint_steps(tref constraint) {
 }
 
 // The steps where w may be true and where it may be false, as far as its
-// time constraints say: exact for a Boolean combination of constraints,
-// every step for anything else.
+// time constraints say: exact for a Boolean combination of constraints
+// (`[t != 0] && [t != 1]` holds from step 2 on), every step for anything else.
 template <NodeType node>
 std::pair<step_set, step_set> truth_steps(tref w) {
 	using tau = tree<node>;
@@ -1268,13 +1268,6 @@ std::string early_refusal_of(tref spec) {
 }
 
 } // namespace early_time_detail
-
-template <NodeType node>
-size_t early_time_guard_bound(tref fm, bool holds) {
-	using namespace early_time_detail;
-	auto [T, F] = truth_steps<node>(fm);
-	return (holds ? T : F).min();
-}
 
 template <NodeType node>
 std::string early_time_str(tref n) {

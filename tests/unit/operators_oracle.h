@@ -55,7 +55,6 @@ struct sorted_masks : constants, algebras {
 	cid atom(sid s, unsigned p) override { return make(s, 1u << p); }
 	/// A leaf stands for x + 1, of the one variable x recorded in it.
 	std::vector<sid> leaf_sorts{};
-	sid of_leaf(uint32_t l) override { return leaf_sorts[l]; }
 };
 
 struct operator_oracle {

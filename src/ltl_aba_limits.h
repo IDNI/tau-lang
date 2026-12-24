@@ -861,20 +861,6 @@ struct tau_stream_typing_scope {
 		= delete;
 };
 
-/// The extent of a parse of a value, where semantic_operators_allowed is
-/// false.
-struct semantic_operators_refused_scope {
-	bool saved = semantic_operators_allowed;
-	semantic_operators_refused_scope() { semantic_operators_allowed = false; }
-	~semantic_operators_refused_scope() {
-		semantic_operators_allowed = saved;
-	}
-	semantic_operators_refused_scope(
-		const semantic_operators_refused_scope&) = delete;
-	semantic_operators_refused_scope& operator=(
-		const semantic_operators_refused_scope&) = delete;
-};
-
 /// The extent of a parse that sets tau_constant_shift: on for a constant,
 /// off for a stream value, which is decided from step 0 as it is even when
 /// it is parsed inside a constant's parse.

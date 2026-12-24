@@ -159,13 +159,6 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	return true;
 }
 
-std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text)
-{
-	qlt_rational r;
-	if (!qlt_rational::parse(text, r) || !r.is_finite()) return std::nullopt;
-	return r;
-}
-
 // The greatest integer not above r (r.q > 0).
 static qlt_rational qlt_floor_int(const qlt_rational& r) {
 	return qlt_rational(qlt_floor_div(r.p, r.q), 1);

@@ -816,7 +816,7 @@ struct run_revision {
 	/// the hidden streams of that compilation (`w_ps` for the run's own,
 	/// `w_psup<n>_` for an update). A `this` value and the printed
 	/// specification take such a term in place of the clauses that read
-	/// its hidden streams (this_as_written).
+	/// its hidden streams (written_form).
 	std::vector<std::pair<std::string, htref>> written_terms_;
 	/// The step each term of written_terms_ took effect at, by prefix (the
 	/// run's own: 0): its literals' fixed steps and time constraints are
@@ -831,7 +831,7 @@ struct run_revision {
 	/// By prefix, the clauses of a term of written_terms_ that read no
 	/// hidden stream, as the specification the run first played with the
 	/// term held them (the run's own: those of the specification it
-	/// started with). this_as_written shows the term whole, so each must
+	/// started with). written_form shows the term whole, so each must
 	/// stay a clause of the specification while it reads the term's
 	/// hidden streams; update() checks it at every later revision.
 	std::map<std::string, std::vector<htref>> written_term_clauses_;
@@ -2174,32 +2174,6 @@ private:
 	/// @p fm with each candidate of choices_written_ in it as written:
 	/// the hidden choices of the last revision as constants again.
 	tref with_choices_written(tref fm) const;
-	/// this_as_written: the value, or nullptr with @p why set to the
-	/// reason there is no exact written form (nullptr with @p why empty:
-	/// @p fm cannot be packed). The reason names nothing hidden.
-	tref written_form(tref fm, std::string& why) const;
-	/// The text of spec_as_shown(@p fm), or of why it has none: what the
-	/// "Updated specification" line and current_spec() print when @p fm
-	/// reads something hidden.
-	std::string shown_spec_text(tref fm) const;
-public:
-	/// @p fm, a specification the run plays, as `this` shows it and the
-	/// printed specification of a compiled value of type tau: the hidden
-	/// choices of the last revision as constants again
-	/// (with_choices_written), the values the run played at its fixed
-	/// steps (with_played_values), re-wrapped in always, then
-	/// this_as_written. The one path for all of them, so `this` and the
-	/// printed specification agree. nullptr with @p why set when there is
-	/// no exact written form (see written_form).
-	tref spec_as_shown(tref fm, std::string& why) const;
-	/// Whether the running specification, the hidden choices of the last
-	/// revision as constants again, reads a hidden stream or a hidden
-	/// choice constant of a compiled union or complement: then it is
-	/// printed only as current_spec() prints it (spec_as_shown).
-	bool spec_reads_hidden() const;
-	/// @brief Whether a part of the specification is kept as choices: its
-	/// text is then the one of current_spec().
-	bool spec_has_choices() const { return !choice_parts_.empty(); }
 	/// @p fm, a specification the run plays (with_choices_written applied
 	/// first), as a value of type tau that names nothing hidden: the set
 	/// of programs it admits, its hidden streams projected away.
@@ -2218,14 +2192,37 @@ public:
 	///   clauses of @p fm (update() checks both at every revision): the
 	///   programs of those clauses, the hidden outputs projected away,
 	///   are Tk's, so the value is exact.
-	/// An error, naming the reason, when no exact written form is known:
+	/// nullptr with @p why set to the reason when no exact written form is
+	/// known:
 	/// a revision combined a term's clauses with others inside one
 	/// statement, fixed the first value of the path a complement
 	/// predicts or changed a clause of a term (written_term_unwritable_,
 	/// choices_unwritable_), or a clause reads hidden streams of no
 	/// written term or of two. The reason names no hidden stream or
-	/// constant. nullptr when @p fm cannot be packed.
-	result<tref> this_as_written(tref fm) const;
+	/// constant. nullptr with @p why empty when @p fm cannot be packed.
+	tref written_form(tref fm, std::string& why) const;
+	/// The text of spec_as_shown(@p fm), or of why it has none: what the
+	/// "Updated specification" line and current_spec() print when @p fm
+	/// reads something hidden.
+	std::string shown_spec_text(tref fm) const;
+public:
+	/// @p fm, a specification the run plays, as `this` shows it and the
+	/// printed specification of a compiled value of type tau: the hidden
+	/// choices of the last revision as constants again
+	/// (with_choices_written), the values the run played at its fixed
+	/// steps (with_played_values), re-wrapped in always, then
+	/// written_form. The one path for all of them, so `this` and the
+	/// printed specification agree. nullptr with @p why set when there is
+	/// no exact written form (see written_form).
+	tref spec_as_shown(tref fm, std::string& why) const;
+	/// Whether the running specification, the hidden choices of the last
+	/// revision as constants again, reads a hidden stream or a hidden
+	/// choice constant of a compiled union or complement: then it is
+	/// printed only as current_spec() prints it (spec_as_shown).
+	bool spec_reads_hidden() const;
+	/// @brief Whether a part of the specification is kept as choices: its
+	/// text is then the one of current_spec().
+	bool spec_has_choices() const { return !choice_parts_.empty(); }
 private:
 	/// The copy of @p run that whole_or_nothing puts back: its state without
 	/// what the run was built with and without its provider.
@@ -2316,7 +2313,7 @@ private:
 		std::optional<io_context<node>> ctx;
 		/// A candidate that brought hidden choice constants
 		/// (is_hidden_choice_constant_name): as played, their values put
-		/// in, and as written, them left as constants (this_as_written).
+		/// in, and as written, them left as constants (written_form).
 		htref played_choices, written_choices;
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
@@ -2732,7 +2729,7 @@ private:
 	/// (is_hidden_choice_constant_name) stays a constant: its value is
 	/// the program's choice, kept for running only, and never shown or
 	/// compared as part of the specification (with_choices_written,
-	/// this_as_written).
+	/// written_form).
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,

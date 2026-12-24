@@ -364,12 +364,6 @@ inline bool tau_constant_is_value(const qlt& q) {
 std::ostream& operator<<(std::ostream& os, const qlt& q);
 
 // --- parsing helpers (called from templates in qlt.tmpl.h) ---
-/// The rational a numeral stands for: an integer, a fraction `p/q`, a
-/// decimal or an exponent form, with an optional sign, exact at any size
-/// (`3`, `-1/2`, `0.45`, `2e-3`); nullopt for any other text, a name or an
-/// infinity included. The entry point for a numeral written without braces.
-std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
-
 /// The point the qlt solvers give a variable strictly inside (lo, hi),
 /// either side optional, that is not in @p used: the first integer past
 /// lo (or, with hi alone, the last one before hi; 0 with neither) that is

@@ -1473,12 +1473,6 @@ struct off_typer {
 		return std::nullopt;
 	}
 
-	/// The family of the arithmetic of segment @p s, if known.
-	size_t family_hint(size_t s) {
-		s = find(s);
-		return segs[s].type;
-	}
-
 	/// Whether a type of the family of @p like has the width @p w, which the
 	/// term @p where needs; else that is the error of @p where. Asked before
 	/// a width becomes the narrower number a type is named by.

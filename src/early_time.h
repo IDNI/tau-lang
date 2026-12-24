@@ -32,7 +32,7 @@
  *   the branches of `c ? a : b` only where `c` holds, resp. fails. What a
  *   sibling's truth (or falsity) says about t is computed with a polarity
  *   bit through `!`, `&&`, `||`, `->`, `<-`, `<->`, `^^`, `?:`, `all`,
- *   `ex`, `T` and `F` (early_time_guard_bound). `!` itself does not
+ *   `ex`, `T` and `F` (truth_steps). `!` itself does not
  *   change where its operand matters, so it passes L on.
  * - the future operators (`G`, `F`, `U`, `R`, `W`) and the
  *   quantifiers pass L on: their operands are asked at the step they are
@@ -106,15 +106,6 @@ struct early_time_read {
 	size_t lookback = 0;      ///< k of `x[t-k]`
 	size_t bound = 0;         ///< the earliest step the read may be asked at
 };
-
-/**
- * @brief The first step at which @p fm can be true (@p holds) or false
- * (`!holds`) as far as its time constraints say; @ref early_time_never
- * when it cannot be, 0 when nothing is known. @p fm is a `wff` node. The
- * steps are computed as sets, so `[t != 0] && [t != 1]` gives 2.
- */
-template <NodeType node>
-size_t early_time_guard_bound(tref fm, bool holds = true);
 
 /**
  * @brief The uncovered reads of @p spec, in tree order. @p spec is a `spec`,

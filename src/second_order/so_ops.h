@@ -309,8 +309,6 @@ struct ops {
 		zero_memo[t] = ans;
 		return ans;
 	}
-	/// t ≢ 0 for certain (a nonzero coefficient was found).
-	bool surely_nonzero(tid t) { auto z = is_zero(t); return z && !*z; }
 	bool surely_zero(tid t) { auto z = is_zero(t); return z && *z; }
 
 	/// Are the two argument tuples LINKED, t^s ≢ 0? Undecided counts as

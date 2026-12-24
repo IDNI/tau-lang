@@ -46,7 +46,6 @@ struct algebras {
 	virtual unsigned atoms(sid) = 0;
 	virtual cid atom(sid, unsigned) = 0;
 	virtual sid of_constant(cid) = 0;
-	virtual sid of_leaf(uint32_t) = 0;
 };
 
 /// The values of one operator: value[i] stands for h(at[i]).

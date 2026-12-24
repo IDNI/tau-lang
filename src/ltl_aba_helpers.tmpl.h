@@ -14,12 +14,11 @@ namespace idni::tau_lang {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-// The text @p x read @p n steps later: @p n nested operators @p op, each
+// The text @p x read @p n steps later: @p n nested operators `X`, each
 // with its parenthesis (`X(X(x))`), built in one piece. Wrapping the text
 // once per step copies all of it each time, which is quadratic in a delay.
-inline std::string nested_next(std::string_view x, int_t n,
-	std::string_view op = "X(")
-{
+inline std::string nested_next(std::string_view x, int_t n) {
+	constexpr std::string_view op = "X(";
 	std::string s;
 	if (n > 0) s.reserve(static_cast<size_t>(n) * (op.size() + 1) + x.size());
 	for (int_t i = 0; i < n; ++i) s += op;

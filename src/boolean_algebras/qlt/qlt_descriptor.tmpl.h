@@ -232,18 +232,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return point_constant(ba_type, qlt_rational(one ? 1 : 0, 1));
 	}
 
-	/**
-	 * @brief The point a numeral written without braces stands for in a
-	 * qlt position (`x:qlt < 1/2`), as a ba_constant node typed @p ba_type:
-	 * an integer, a fraction, a decimal or an exponent form, exact at any
-	 * size (qlt_rational_from_numeral). nullptr for any other text, a name
-	 * or an infinity included.
-	 */
-	static tref point_from_numeral(size_t ba_type, const std::string& text) {
-		auto v = qlt_rational_from_numeral(text);
-		return v ? point_constant(ba_type, *v) : nullptr;
-	}
-
 	/// @brief The ba_constant node of the point @p v, typed @p ba_type.
 	static tref point_constant(size_t ba_type, const qlt_rational& v) {
 		qlt z;

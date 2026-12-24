@@ -1801,7 +1801,7 @@ std::set<std::string> hidden_prefixes(tref fm) {
 }
 
 // The clauses of @p fm that read something hidden (hidden_prefixes), cut
-// as this_as_written cuts them: a top-level conjunct, or `always b` for a
+// as written_form cuts them: a top-level conjunct, or `always b` for a
 // conjunct b of the body of an always conjunct. Each stands alone, without its
 // right sibling, so that a clause is one node wherever the conjunction has it:
 // the callers look the clauses of one formula up among those of another.
@@ -3715,7 +3715,7 @@ result<interpreter<node>>
 	// in the session until the run is built
 	std::optional<run_session_scope<node>> session;
 	// the run's term as written, which `this` and a printed specification
-	// show in place of its compiled clauses (this_as_written)
+	// show in place of its compiled clauses (written_form)
 	std::vector<std::pair<std::string, htref>> written_terms;
 	// A term of type tau is a program-set expression (program_set.h): the
 	// run plays its compiled specification, whose hidden prediction and
@@ -6560,7 +6560,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// A compiled value of type tau (a run of a term, an update
 			// that is a union or a complement) is fed back as written:
 			// its hidden streams only decide realizability and enter no
-			// value (this_as_written).
+			// value (written_form).
 			// The hidden choices of the last revision are read back as
 			// constants first (with_choices_written): the value is the
 			// union over them. A specification with no exact written
@@ -17052,7 +17052,7 @@ result<typename interpreter<node>::update_plan>
 		tref alt = played(given);
 		// alt with the values of the constants it brings put in, those of
 		// the hidden choices (is_hidden_choice_constant_name) left as
-		// constants: set when it brings one (this_as_written)
+		// constants: set when it brings one (written_form)
 		tref alt_written = nullptr;
 		// These alternatives have a fixed preference order. A later
 		// occurrence of the update alone can be removed by deduplication,
@@ -17829,7 +17829,7 @@ result<bool> interpreter<node>::update(tref update) {
 		return r;
 	}
 	// A compiled update shows, and is fed back as `this`, as written
-	// (this_as_written): its term stands for the clauses that read its
+	// (written_form): its term stands for the clauses that read its
 	// hidden streams, which only decide realizability and are never shown.
 	const bool term_added = compiled_update && pending_term_;
 	// its literals' fixed steps and time constraints count from the step
@@ -17844,7 +17844,7 @@ result<bool> interpreter<node>::update(tref update) {
 		: spec_partition_fm(plan->spec);
 	// The planned specification with the hidden choices of this revision
 	// as constants again (update_plan::written_choices), as `this` reads
-	// it (this_as_written).
+	// it (written_form).
 	tref written = planned;
 	std::string choices_unreadable;
 	if (planned && plan->played_choices && plan->written_choices) {
@@ -17857,7 +17857,7 @@ result<bool> interpreter<node>::update(tref update) {
 			"plays, so the union over its values cannot be written";
 	}
 	// Whether each term of written_terms_ still stands for the clauses
-	// that read its hidden streams (this_as_written): every such clause
+	// that read its hidden streams (written_form): every such clause
 	// of the planned specification must be one of the running
 	// specification (as written, or with the values it played) or one of
 	// the update as the revision read it, so kept whole by the revision.
@@ -17898,7 +17898,7 @@ result<bool> interpreter<node>::update(tref update) {
 				unwritable.emplace(prefix, why);
 		}
 	}
-	// this_as_written shows each term whole, its clauses that read
+	// written_form shows each term whole, its clauses that read
 	// nothing hidden too: each of those must still be a clause of the
 	// planned specification (as written, or with the values the run
 	// played, or met by them), or the term shows a statement a revision
@@ -17961,7 +17961,7 @@ result<bool> interpreter<node>::update(tref update) {
 				"and the value is shown as written");
 		}
 	}
-	// What `this` reads (this_as_written) from the next step on, set now
+	// What `this` reads (written_form) from the next step on, set now
 	// so that the "Updated specification" line below is the
 	// specification as `this` will show it (spec_as_shown): the terms that
 	// no longer stand for their clauses, the clauses of the new term, the
@@ -20922,7 +20922,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 	// Not a hidden choice constant of a compiled union or complement: its
 	// value is the program's choice, which the run plays with and no shown
 	// or compared specification holds (with_choices_written put it back
-	// as a constant, and this_as_written takes the union over it).
+	// as a constant, and written_form takes the union over it).
 	assignment<node> chosen;
 	for (const auto& [c, v] : constants_) {
 		tref u = tau::get(c->get()).find_top(is_uconst<node>);
@@ -22518,19 +22518,6 @@ tref interpreter<node>::with_choices_written(tref fm) const {
 	for (const auto& [played, written] : choices_written_)
 		back.emplace(played->get(), written->get());
 	return rewriter::replace<node>(fm, back);
-}
-
-/** @internal @copydoc interpreter::this_as_written @endinternal */
-template <NodeType node>
-result<tref> interpreter<node>::this_as_written(tref fm) const {
-	result<tref> r;
-	std::string why;
-	tref value = written_form(fm, why);
-	if (!why.empty())
-		return r.with_error(code::unsupported_operation,
-			"the specification the run plays, read as `this`, has no "
-			"exact written form: " + why);
-	return r.with_value(value);
 }
 
 /** @internal @copydoc interpreter::spec_as_shown @endinternal */
