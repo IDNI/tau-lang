@@ -18,6 +18,7 @@
 #include "normal_forms.h"
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
+#include "independent_parts.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -1008,8 +1009,10 @@ result<tref> normalize_non_temp(tref fm) {
 		// The atoms are widened: from here on they are computed at the
 		// width of their types.
 		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+		// `x | y = 0` and `x = 0 && y = 0` are one question from here on.
 		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
-			return anti_prenexing::anti_prenex<node>(asked); });
+			return anti_prenexing::anti_prenex<node>(
+				in_independent_parts<node>(asked)); });
 		for (const auto& n : pushed.report().nodes()) {
 			if (n.tag != code::warning) continue;
 			if (node_attr_value(pushed.report(), n, label::limit)) {

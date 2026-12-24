@@ -130,6 +130,7 @@ set(TESTS
 	refuses_like_run
 	product_ba
 	tau_bdd
+	independent_parts
 	tau_diagnostics
 	tau_tree
 	tau_tree_from_parser
