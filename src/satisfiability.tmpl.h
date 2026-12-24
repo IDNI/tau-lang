@@ -2117,23 +2117,24 @@ int_t last_fixed_input(tref fm) {
 
 // The continuation @p fm of an always part with @p lookback, asked from
 // @p start_time, as one that asks nothing before the time point @p from:
-// `[t < from] || fm`. The constraint is a flag stream, as those of the body are
-// (transform_ctn_to_streams), since no reader of a continuation decides one. The
-// rule of a flag reads two steps, so a continuation that reads one is moved one
-// step on, as a body is (head_continuation_frame).
+// `[t < from] || fm`. A run decides the constraint at each step. The search for the
+// step of a goal does not (to_unbounded_continuation), but its always part looks a step
+// back, and there the constraint is a flag stream, as those of the body are
+// (transform_ctn_to_streams): the rule of the flag reads the step before too. A part
+// that looks no step back keeps the constraint, since with a lookback of one it
+// would first be asked at step 1, and with it each part beside it.
 template <NodeType node>
 result<tref> asked_from_time_point(tref fm, const int_t from,
 	const int_t lookback, const int_t start_time)
 {
 	using tau = tree<node>;
 	result<tref> r;
+	fm = tau::build_wff_or(tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+		tau::get_num(static_cast<uint64_t>(from))), fm);
+	if (lookback == 0) return r.with_value(fm);
 	tref initials = tau::_T(), rules = tau::_T();
-	TAU_TRY(fm, transform_ctn_to_streams<node>(tau::build_wff_or(
-			tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
-				tau::get_num(static_cast<uint64_t>(from))), fm),
-		initials, rules, lookback, start_time, false));
-	const trefs vs = tau::get(fm).select_top(is_child<node, tau::io_var>);
-	if (get_max_shift<node>(vs) == 0) fm = shift_io_vars_in_fm<node>(fm, vs, 1);
+	TAU_TRY(fm, transform_ctn_to_streams<node>(fm, initials, rules, lookback,
+		start_time, false));
 	return r.with_value(tau::build_wff_and(fm,
 		tau::build_wff_and(rules, initials)));
 }

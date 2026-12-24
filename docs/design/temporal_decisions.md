@@ -69,7 +69,9 @@ in it. Where a rule reads an input at a fixed step still ahead, as `i1[t] = i1[5
 of step 5 would stand in it twice, once as that constant and once as the next input, and the
 fixed point would ask for an answer to both. So it is asked from step 5 on, and the steps
 before by the rules themselves (`last_fixed_input`). The value that a run plays holds
-the same: a flag says from which step on the fixed point is part of it. An output at a
+the same: `[t < 5] ||` in front of the fixed point says from which step on it is part of the
+value. The constraint does not make the value look a step back. A part that looks further
+back than it is written is asked a step later, and so is each part beside it. An output at a
 fixed step needs none of this, as the program can take one value for both.
 
 `run` of a specification made of plain `always` statements needs no game: there is

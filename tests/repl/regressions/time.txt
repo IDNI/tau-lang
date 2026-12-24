@@ -926,3 +926,17 @@ order_at_a_missing_step_beside_a_read_ahead_as_typed
 	flags --ltl-semantics finite
 	right T
 	> sat (G [t = 0]) && G (historically ((o1[1]:bv[1] <= 0) && (o2[t+1*]:bv[1] = 1)))
+
+# Before step 5 nobody knows its input, so o1 is 1. After it o1 is 1 where the input is
+# another one.
+input_compared_with_a_later_one_played_past_it
+	right o1 1 1 1 1 1 x 1 x x
+	input i1 1 0 1 0 0 0 1 0 0
+	> i1 : bv[1] := in file("i1")
+	> run 9 steps G (o1[t]:bv[1] = 1 || i1[t]:bv[1] = i1[5]:bv[1])
+
+input_compared_with_a_later_one_beside_a_rule_of_step_0
+	right o2 1 1 1
+	input i1 1 0 1
+	> i1 : bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] != 0) && G (o1[4]:bv[1] != i1[1]:bv[1] || i1[t]:bv[1] = i1[5]:bv[1])
