@@ -3269,7 +3269,6 @@ result<interpreter<node>>
 		if (view) i.cached_solution = std::move(view);
 		i.provider_ = std::move(provider);
 		i.compute_lookback_and_initial();
-		i.note_quoted_update_inputs(spec);
 		subtree_map<node, size_t> output_streams, input_streams;
 		if (auto collected = r.merge_take(
 			i.collect_output_streams(spec, output_streams));
@@ -5859,6 +5858,28 @@ void interpreter<node>::compute_lookback_and_initial() {
 	formula_time_point = run_reach(time_point, lookback);
 	highest_initial_pos = provider_ ? provider_->highest_fixed_step() : 0;
 	quoted_inputs_.clear();
+	const tref fm = provider_spec_fm<node>(provider_);
+	if (time_point == 0) {
+		// the last step at which a time constraint changes, its numeral or
+		// the step after it
+		int_t last_change = -1;
+		bool goal = false;
+		if (fm) {
+			goal = tau::get(fm).find_top(
+				is_child<node, tau::wff_sometimes>) != nullptr;
+			for (tref c : tau::get(fm).select_all(
+				is<node, tau::constraint>))
+				if (const int_t k = fixpoint_route_detail
+					::constraint_numeral<node>(c); k < last_time_point)
+						last_change = std::max(last_change, k
+							+ (ctn_holds_at<node>(c, k)
+							!= ctn_holds_at<node>(c, k + 1) ? 1 : 0));
+		}
+		first_steps_until_ = goal || last_change < 0 ? 0
+			: run_reach(last_change, std::max<int_t>(1, lookback));
+		if (first_steps_until_ > unasked_steps) first_steps_until_ = 0;
+	}
+	if (fm) note_quoted_update_inputs(fm);
 }
 
 // The I3/B10 semantic no-op checks in update()/pointwise_revision are
