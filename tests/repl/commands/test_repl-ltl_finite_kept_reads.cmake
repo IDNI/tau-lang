@@ -338,12 +338,37 @@ add_repl_test(ltl_finite_kept_reads-recurrence_always_is_not_the_round_before
 add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_goal
 	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))"
 	"%1: F[\r\n]")
-# `q U p` is not p: the two are equal only while no stream changes
-foreach(_op U S)
-	add_repl_test(ltl_finite_kept_reads-recurrence_below_${_op}_is_not_the_round_before
-		"r[n](x:sbf) := (o2[t]:sbf = 0) ${_op} r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0"
-		"could not be decided" FAIL_REGEX "%1: [TF]")
+# Two rounds that are equal only while no stream changes are not taken for one: `sometimes p` and
+# `q U p` are not p. The search goes on to a round that repeats letter for letter; where none
+# comes, the question is left undecided. The second answer of each case is the wrong one.
+foreach(_case IN ITEMS
+	"until|(o2[t]:sbf = 0) U r[n-1](x)|T|F" "since|(o2[t]:sbf = 0) S r[n-1](x)|F|T"
+	"once|O r[n-1](x)|F|T" "sometimes|F r[n-1](x)|T|F" "historically|H r[n-1](x)|F|T"
+	"beside|r[n-1](x) && (H (o1[t]:sbf = x))|F|T" "always|G r[n-1](x)|F|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _round)
+	list(GET _case 2 _is)
+	list(GET _case 3 _not)
+	add_repl_test(ltl_finite_kept_reads-recurrence_below_${_name}
+		"r[n](x:sbf) := ${_round}. r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0"
+		"%1: ${_is}[\r\n]|could not be decided|could not decide" FAIL_REGEX "%1: ${_not}[\r\n]")
 endforeach()
+# a goal over always statements
+add_repl_test(ltl_finite_kept_reads-recurrence_sometimes_over_always
+	"r[n]() := F r[n-1](). r[0]() := G (o1[t]:bv[1] = 1). valid (G r()) -> o1[0]:bv[1] = 1"
+	"%1: F[\r\n]|could not be decided|could not decide" FAIL_REGEX "%1: T[\r\n]" REQUIRES bv)
+# an always statement beside the call: `o1 = 0 && G (o1 = 0)` is reached at the second round
+add_repl_test(ltl_finite_kept_reads-recurrence_beside_an_always_statement
+	"r[n]() := r[n-1]() && (G (o1[t]:bv[1] = 0)). r[0]() := o1[t]:bv[1] = 0. sat (G (F r())) && (G (F (o1[t]:bv[1] = 1)))"
+	"%1: F[\r\n]|could not be decided|could not decide" FAIL_REGEX "%1: T[\r\n]" REQUIRES bv)
+# always statements alone stay decided
+add_repl_test(ltl_finite_kept_reads-recurrence_of_always_statements
+	"r[n](x:sbf) := r[n-1](x) && G (o2[t]:sbf = x). r[0](x:sbf) := G (o1[t]:sbf = x). sat r(1) && (F (o2[t]:sbf = 0)). sat r(1)"
+	"%1: F[\r\n].*%2: T[\r\n]")
+add_repl_test(ltl_finite_kept_reads-recurrence_always_beside_a_rule
+	"r[n]() := (G r[n-1]()) && (o1[t]:bv[1] = 0). r[0]() := o1[t]:bv[1] = 0. sat r() && (F (o1[t]:bv[1] = 1))"
+	"%1: F[\r\n]" REQUIRES bv)
 kept_read_test(recurrence_argument_of_a_function_now
 	"f(y:sbf) := o3[t]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" T)
 

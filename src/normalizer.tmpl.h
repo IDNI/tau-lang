@@ -4972,54 +4972,71 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// (values, unfolded_value), never a representative put in its place.
 	std::vector<trefs> reps(tmpl.size());
 	std::vector<subtree_map<node, size_t>> known(tmpl.size());
-	// Whether two formulas are the same round. are_nso_equivalent reads each
-	// stream as one value, also below `until`, `since`, `once` and their duals,
-	// where p and `q U p` are then equal: "different" holds, "equal" may not.
-	auto equal_rounds = [](tref v, tref w) -> result<bool> {
-		auto reads_other_steps = [](tref fm) {
-			return tau::get(fm).find_top(is<node>({ tau::wff_until,
-				tau::wff_release, tau::wff_weak_until, tau::wff_since,
-				tau::wff_trigger, tau::wff_once,
-				tau::wff_historically })) != nullptr;
-		};
-		// whether a formula reads its step outside every `always`
-		auto reads_own_step = [](tref fm) {
-			trefs todo{ fm };
-			std::set<tref> seen;
-			while (!todo.empty()) {
-				tref n = todo.back();
-				todo.pop_back();
-				const auto& t = tau::get(n);
-				if (t.is(tau::wff_always) || !seen.insert(n).second)
-					continue;
-				if (t.is(tau::constraint)) return true;
-				if (is_child<node>(n, tau::io_var)) {
-					if (!is_io_initial<node>(n)) return true;
-					continue;
-				}
-				for (tref c : t.get_children()) todo.push_back(c);
+	// are_nso_equivalent reads each stream as one value, the same at every
+	// step: "different" holds, "equal" only where that decides it. Below a
+	// temporal operator it does not: p is then equal to `sometimes p` and to
+	// `q until p`. Two such rounds stay apart, and the search goes on to a
+	// round that is the one before letter for letter. Whether a formula reads
+	// its step outside every `always`:
+	auto reads_own_step = [](tref fm) {
+		trefs todo{ fm };
+		std::set<tref> seen;
+		while (!todo.empty()) {
+			tref n = todo.back();
+			todo.pop_back();
+			const auto& t = tau::get(n);
+			if (t.is(tau::wff_always) || !seen.insert(n).second) continue;
+			if (t.is(tau::constraint)) return true;
+			if (is_child<node>(n, tau::io_var)) {
+				if (!is_io_initial<node>(n)) return true;
+				continue;
 			}
-			return false;
-		};
-		// `always p` is another round than p, which are_nso_equivalent
-		// reads both as p, unless p reads fixed steps only
-		const bool v_always = is_child<node>(v, tau::wff_always);
-		if (v_always != is_child<node>(w, tau::wff_always)
-			&& reads_own_step(v_always ? w : v))
-		{
-			result<bool> different;
-			return different.with_value(false);
+			for (tref c : t.get_children()) todo.push_back(c);
 		}
-		auto same = are_nso_equivalent<node>(v, w);
-		if (!same.has_value() || !same.value()
-			|| (!reads_other_steps(v) && !reads_other_steps(w)))
-				return same;
-		result<bool> unknown;
-		return unknown.with_error(code::solver_error, "the equivalence "
-			"could not be decided: two rounds of a recurrence are equal "
-			"while no stream changes, and may differ below a temporal "
-			"operator", {{label::value, truncate_for_message(
-				TAU_TO_STR(v))}});
+		return false;
+	};
+	// whether a temporal operator of a formula reads other steps: one over
+	// fixed steps says the same at every step
+	auto reads_other_steps = [](tref fm) {
+		return tau::get(fm).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (is_child_temporal_quantifier<node>(n)
+				|| t.child_is(tau::wff_once)
+				|| t.child_is(tau::wff_historically))
+				&& t.find_top([](tref x) {
+					return tau::get(x).is(tau::constraint)
+						|| (is_child<node>(x, tau::io_var)
+							&& !is_io_initial<node>(x));
+				}) != nullptr;
+		}) != nullptr;
+	};
+	// `always p` is another round than p, which are_nso_equivalent reads both
+	// as p, unless p reads fixed steps only
+	auto one_is_always = [&](tref v, tref w) {
+		const bool v_always = is_child<node>(v, tau::wff_always);
+		return v_always != is_child<node>(w, tau::wff_always)
+			&& reads_own_step(v_always ? w : v);
+	};
+	// Whether "equal" decides two formulas: neither has a temporal operator
+	// that reads other steps, or both are `always p` with none in p.
+	auto equal_decides = [&](tref v, tref w) {
+		auto plain = [&](tref fm) {
+			return !reads_other_steps(is_child<node>(fm, tau::wff_always)
+				? tau::trim2(fm) : fm);
+		};
+		return plain(v) && plain(w);
+	};
+	// The rounds of each template that were kept apart so. A search that
+	// makes more of them than this, or that ends in a loop with one, is
+	// undecided.
+	std::vector<size_t> kept_apart(tmpl.size(), 0);
+	static constexpr size_t most_kept_apart = 4;
+	auto undecided_rounds = [](tref v) {
+		result<size_t> er;
+		return er.with_error(code::solver_error, "the equivalence could not "
+			"be decided: two rounds of a recurrence are equal while no "
+			"stream changes, and may differ below a temporal operator",
+			{{label::value, truncate_for_message(TAU_TO_STR(v))}});
 	};
 	// A comparison left undecided is the error of the search: read as
 	// "not equivalent" it opened a class for a value already seen, so the
@@ -5036,15 +5053,23 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// of their own (read_unresolved_calls)
 		fixed_point_patterned_scope calls_of_values(&patterned);
 		std::optional<result<bool>> undecided;
+		bool apart = false;
 		for (size_t c = reps[q].size(); c-- > 0; ) {
+			if (kinds[q] == tau::wff && one_is_always(v, reps[q][c]))
+				continue;
 			auto same = kinds[q] == tau::wff
-				? equal_rounds(v, reps[q][c])
+				? are_nso_equivalent<node>(v, reps[q][c])
 				: are_bf_equal<node>(v, reps[q][c]);
 			if (!same.has_value()) {
 				if (!undecided) undecided.emplace(std::move(same));
 				continue;
 			}
 			if (*cr.merge_take(std::move(same))) {
+				if (kinds[q] == tau::wff && !equal_decides(v, reps[q][c]))
+				{
+					apart = true;
+					continue;
+				}
 				known[q].emplace(v, c);
 				return cr.with_value(c);
 			}
@@ -5053,6 +5078,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			cr.merge(std::move(*undecided));
 			return cr;
 		}
+		if (apart && ++kept_apart[q] > most_kept_apart)
+			return undecided_rounds(v);
 		reps[q].push_back(v);
 		known[q].emplace(v, reps[q].size() - 1);
 		return cr.with_value(reps[q].size() - 1);
@@ -5205,6 +5232,12 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			LOG_TRACE << "calculate_fixed_point/result: "
 				<< LOG_FM(before);
 			return r.with_value(before);
+		}
+		if (std::ranges::any_of(kept_apart, [](size_t n) { return n > 0; })) {
+			TAU_TRY(tref now, unfolded_value(i));
+			auto er = undecided_rounds(now);
+			r.merge(std::move(er));
+			return r;
 		}
 		if (last) {
 			TAU_TRY(tref before, unfolded_value(i - 1));
