@@ -69,6 +69,41 @@ tref stored_fragments_under_always(tref fm) {
 	return changed ? tau::get(tau::cli, commands) : fm;
 }
 
+// The REPL line @p shifted, whose forward references are shifted, with each
+// command that gives its formula back or stores it read again from @p typed, the
+// line before the shift, with its quantifiers as written
+// (quantified_values_as_written). The checks of the parse are made on the line
+// shifted whole, so such a command is refused as the others are. Commands are
+// rebuilt by position: the same formula as an argument of a decision is left as
+// is.
+template <NodeType node>
+result<tref> with_quantifiers_given_back(tref typed, tref shifted) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!tau::get(typed).is(tau::cli)) return r.with_value(shifted);
+	const defer_past_forward_shift_scope defer;
+	const start_reads_at_zero_scope zero;
+	const quantified_values_as_written_scope as_written;
+	const auto gives_back = is<node>({ tau::history_store_cmd,
+		tau::subst_cmd, tau::inst_cmd, tau::select_cmd,
+		tau::subformulas_cmd, tau::whatis_cmd });
+	trefs commands = tau::get(shifted).get_children();
+	bool changed = false;
+	for (size_t i = 0; i < commands.size(); ++i) {
+		const auto& cmd = tau::get(typed)[i];
+		if (!cmd.has_child() || !gives_back(cmd.first())
+			|| !cmd.find_top(is_quantifier_over_time<node>)
+			|| cmd.find_top(is<node, tau::spec>)) continue;
+		auto again = shift_forward_references<node>(
+			tau::get(tau::cli, trefs{ cmd.get() }));
+		// its warnings are those of the line shifted whole
+		if (!again.has_value()) return again;
+		commands[i] = tau::get(again.value()).first();
+		changed = true;
+	}
+	return r.with_value(changed ? tau::get(tau::cli, commands) : shifted);
+}
+
 /// The parse-tree wrappers for a formula, including operands of a disjunction.
 inline bool is_parsed_wff(size_t nt) {
 	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
@@ -1701,6 +1736,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			*options.before_shift = as_typed && as_typed != before_scope
 				? scoped(unnest_nested_always<node>(as_typed))
 				: transformed;
+		const tref unshifted = transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
@@ -1731,6 +1767,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			r.error(code::type_error,
 				messages::formula_has_semantic_error);
 			return r;
+		}
+
+		if (options.history_lookup) {
+			TAU_TRY(transformed, with_quantifiers_given_back<node>(
+				unshifted, transformed));
 		}
 
 		// A stored formula can acquire its temporal scope at the use of %1.

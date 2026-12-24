@@ -128,6 +128,9 @@
 > realizable F(all x:bv[8] G(o1[t]:bv[8] = x))
 = F
 
+> subst F(ex x:sbf G(o1[t]:sbf = x)) [o1[t]:sbf / o2[t]:sbf]
+= F (ex b1 always o2[t]:sbf = b1)
+
 > realizable G(ex y:bv[1] (y = i1[t]:bv[1] && F(o1[t]:bv[1] = y)))
 = T
 

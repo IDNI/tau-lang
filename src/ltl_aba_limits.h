@@ -891,6 +891,38 @@ struct tau_constant_shift_scope {
 		const tau_constant_shift_scope&) = delete;
 };
 
+/// True while a REPL command that gives its formula back or stores it reads the
+/// formula: subst, inst, select, subformulas, whatis, and a formula typed alone.
+/// shift_forward_references then leaves a quantifier whose value a stream keeps
+/// where it is. For a decision, a run or a normal form `ex x G (o1[t] = x)` is
+/// `G (o1[t+1] = o1[t])`, but a stream put in the place of o1[t] there would
+/// leave the other read of o1, which nobody wrote. Such a command decides nothing,
+/// so the scope check reads the quantifier as its scope (missing_temp_quants).
+inline thread_local bool quantified_values_as_written = false;
+
+/// The extent that sets quantified_values_as_written.
+struct quantified_values_as_written_scope {
+	bool saved = quantified_values_as_written;
+	quantified_values_as_written_scope() {
+		quantified_values_as_written = true;
+	}
+	~quantified_values_as_written_scope() {
+		quantified_values_as_written = saved;
+	}
+	quantified_values_as_written_scope(
+		const quantified_values_as_written_scope&) = delete;
+	quantified_values_as_written_scope& operator=(
+		const quantified_values_as_written_scope&) = delete;
+};
+
+/// Whether the formula read now keeps its quantifiers so. A constant of type tau
+/// that is read, or a set of programs that is decided, while such a command runs
+/// is not the formula it gives back.
+inline bool keeps_quantifiers_as_written() {
+	return quantified_values_as_written && !tau_constant_shift
+		&& !tau_value_shift && program_set_decision_depth == 0;
+}
+
 /// True while the parser shifts the forward references of a formula that a
 /// decision or a run takes (get_options::check_spec_time, unless
 /// get_options::start_at_zero is cleared, as for a revision an update

@@ -3282,10 +3282,16 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 		return r.with_value(false);
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
-	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
-		auto scope_of = [](tref n) {
-			return is_finite_quantifier_over_time<node>(n)
-				? tau::get(n)[0].second() : n;
+	// a command that gives fm back as written decides nothing: there every
+	// quantifier over time is read as its scope (quantified_values_as_written)
+	const bool as_written = keeps_quantifiers_as_written();
+	auto as_its_scope = [as_written](tref n) {
+		return as_written ? is_quantifier_over_time<node>(n)
+			: is_finite_quantifier_over_time<node>(n);
+	};
+	if (tau::get(fm).find_top(as_its_scope)) {
+		auto scope_of = [&as_its_scope](tref n) {
+			return as_its_scope(n) ? tau::get(n)[0].second() : n;
 		};
 		auto visit = [](tref x) { return while_is_formula<node>(x); };
 		fm = post_order<node>(fm).apply_unique(scope_of, visit);
@@ -8583,7 +8589,8 @@ result<tref> shift_forward_references(tref fm) {
 		const std::set<tref> zero = zero_starts(fm, &calls);
 		fm = zero_write_out_calls<node>(fm, zero, calls, stated_of(fm));
 	}
-	fm = keep_quantified_values<node>(fm, zero_starts(fm));
+	if (!keeps_quantifiers_as_written())
+		fm = keep_quantified_values<node>(fm, zero_starts(fm));
 	// The starred lookbacks of an update, and of the formulas that start at
 	// step 0. Elsewhere one reads as a plain read where its clause starts at
 	// its step all the same, and any other is refused. The constants an
