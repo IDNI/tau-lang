@@ -2558,9 +2558,9 @@ it then has no effect.
   expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  where none of this applies (`G(all x:sbf F(i1[t]:sbf = x))`), or
-  reading a fixed step or an uninterpreted constant, it has no proposition,
-  and no verdict is given: the command reports what is "not decided yet", a
+  where none of this applies (`G(all x:sbf F(i1[t]:sbf = x))`), or, with
+  `ltl-fixpoint-route off`, reading an uninterpreted constant, it has no
+  proposition, and no verdict is given: the command reports what is "not decided yet", a
   quantifier around this temporal operator or, for one with none in its scope,
   a quantifier over streams under a temporal operator. This is
   a gap in Tau, not an error in the formula: such a quantifier keeps its
@@ -2630,7 +2630,9 @@ it then has no effect.
   program would have to know `i1[3]` at step 0. A comparison that reads a
   fixed step and step `t` together, such as `F(o2[t] = 1 && o3[t] = i1[0])`,
   reads a hidden copy that takes the value of the fixed step at its step and
-  keeps it, and before that step the value ahead. Over infinite traces it
+  keeps it, and before that step the value ahead. So does a quantifier that reads
+  both, as in `G(ex x:bv[4] (o1[t]:bv[4] * x = {3} && i1[0]:bv[4] * x = {1}))`. Over
+  infinite traces it
   does so in a formula with `S` or `T` too, where the value ahead delays
   its clause (see the forward references under
   [Full LTL operators](#full-ltl-operators)). Over finite traces no clause

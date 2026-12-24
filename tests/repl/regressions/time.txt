@@ -677,3 +677,32 @@ value_kept_so_far_changes
 value_kept_so_far_under_a_negated_once
 	right F
 	> sat (G (ex x:sbf (!(once (o1[t]:sbf != x)) && o2[t]:sbf = x))) && (F (o1[t]:sbf = 0)) && (F (o2[t]:sbf = 1))
+
+# o1[t] * 3 = 9 and 3 * 11 = 33, which is 1 with four bits.
+quantifier_over_a_fixed_step_beside_the_current_one
+	right T
+	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {9} && o2[0]:bv[4] * x = {1}))) && (G F (o1[t]:bv[4] = {3}))
+
+# x would be 1 / 2.
+quantifier_over_a_fixed_step_beside_the_current_one_without_a_value
+	right F
+	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[0]:bv[4] * x = {1}))) && (G F (o1[t]:bv[4] = {2}))
+
+# The input can be 0.
+quantifier_over_a_fixed_input_beside_the_current_step
+	right F
+	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && i1[0]:bv[4] * x = {1}))) && (G F (o1[t]:bv[4] = {3}))
+
+quantifier_over_a_later_fixed_step_beside_the_current_one
+	right T
+	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[2]:bv[4] * x = {1}))) && (G F (o1[t]:bv[4] = {3}))
+
+quantifier_over_a_fixed_step_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> realizable G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[0]:bv[4] * x = {1}))
+
+quantifier_over_a_fixed_step_over_finite_traces_without_a_value
+	flags --ltl-semantics finite
+	right F
+	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[0]:bv[4] * x = {1}))) && (F (o1[t]:bv[4] = {2}))

@@ -1389,13 +1389,22 @@ static bool past_operands_read_future(const tree<node>& op) {
 			is_future_temporal_quantifier<node>);
 }
 
-// Whether the comparison @p c reads step t beside a fixed step later than
-// step 0, such as `o1[t] = i1[2]`. Before that step it reads the stream
-// ahead (hold_fixed_steps_beside_relative).
+// Whether @p n says one thing of the values of the streams at a step: a
+// comparison, or a data quantifier without a temporal operator in its scope,
+// whose comparisons read its variable and say nothing apart from each other.
+template <NodeType node>
+static bool is_data_letter(tref n) {
+	return is_aba_comparison<node>(n) || (is_child_quantifier<node>(n)
+		&& !tree<node>::get(n).find_top(is_temporal_quantifier<node>));
+}
+
+// Whether the letter @p c (is_data_letter) reads step t beside a fixed step
+// later than step 0, such as `o1[t] = i1[2]`. Before that step it reads the
+// stream ahead (hold_fixed_steps_beside_relative).
 template <NodeType node>
 static bool reads_later_fixed_step_beside_relative(tref c) {
 	using tau = tree<node>;
-	if (!is_aba_comparison<node>(c)) return false;
+	if (!is_data_letter<node>(c)) return false;
 	bool later = false, relative = false;
 	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
 		if (!is_io_initial<node>(v)) relative = true;
@@ -1417,9 +1426,9 @@ static int_t read_bv_width(tref v) {
 	return (int_t) std::stoi(type.substr(4, type.size() - 5));
 }
 
-// Whether every fixed step the comparison @p c reads is a bitvector of at
+// Whether every fixed step the letter @p c reads is a bitvector of at
 // most ltl-fixed-step-split-max-bits bits: over finite traces, inside a
-// since or trigger, such a comparison is split into the values of its fixed
+// since or trigger, such a letter is split into the values of its fixed
 // steps (hold_fixed_steps_beside_relative), and reads no stream ahead.
 template <NodeType node>
 bool fixed_steps_split_into_values(tref c) {
@@ -1449,7 +1458,7 @@ bool past_operands_read_ahead(const tree<node>& op) {
 	if (past_operands_read_future<node>(op)) return true;
 	if (!ltl_finite_reading()) return false;
 	auto ahead = [](tref n) {
-		if (!is_aba_comparison<node>(n)) return false;
+		if (!is_data_letter<node>(n)) return false;
 		return observation_delay<node>(n) > 0
 			|| (reads_later_fixed_step_beside_relative<node>(n)
 				&& !fixed_steps_split_into_values<node>(n));

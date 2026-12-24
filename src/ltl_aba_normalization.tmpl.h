@@ -2045,6 +2045,9 @@ result<tref> get_built_text(const std::string& txt, size_t start) {
 // ── held copies of fixed steps read beside step t ─────────────────────────
 // A comparison reading a fixed step x[k] and step t together, such as
 // o3[t] = i1[0], compares data of two steps, so no bit can stand for x[k].
+// Neither can one where a quantifier reads both in comparisons of their own, as
+// in ex x (o1[t] * x = 3 && i1[0] * x = 1): its variable ties them, and the
+// whole of it is one letter (is_data_letter), read as such a comparison is.
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
@@ -2077,13 +2080,14 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto mixed = [](tref n) {
-		if (!is_aba_comparison<node>(n)) return false;
+		if (!is_data_letter<node>(n)) return false;
 		bool fixed = false, relative = false;
 		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
 			(is_io_initial<node>(v) ? fixed : relative) = true;
 		return fixed && relative;
 	};
-	trefs comparisons = tau::get(fm).select_all(mixed);
+	// the outermost ones: a comparison in the scope of a letter is part of it
+	trefs comparisons = tau::get(fm).select_top(mixed);
 	if (comparisons.empty()) return r.with_value(fm);
 
 	auto parse = [&](const std::string& txt, size_t start) -> result<tref> {
