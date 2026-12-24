@@ -28,6 +28,24 @@ add_multiline_repl_test(named_input_lines-at_the_pause
 	"o3\\[3\\] := 1\r?\n.*continue\\?.*i2\\[4\\] : sbf := 1\r?\n.*o2\\[4\\] := 1\r?\n"
 	STDIN "run o3[0]:sbf = 0 && G([t > 0] -> o3[t]:sbf = o3[t-1]:sbf') && G([t > 0] -> ((o3[t-1]:sbf = 1 -> o2[t]:sbf = i2[t]:sbf) && (o3[t-1]:sbf = 0 -> o2[t]:sbf = 0))).\\n0\\ni2[4] := 1\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
+# The input ends and a line with a name still waits for step 7: the run goes on
+# until its read, over steps that ask for nothing, as it does for a bare line.
+# c counts 0 1 2 3 and opens i2 at steps 3 and 7.
+set(_opened_at_3 "c[0]:bv[2] = 0 && G([t > 0] -> c[t]:bv[2] = c[t-1] + {1}) && G([t > 0] -> ((c[t-1] = {2} -> o2[t]:sbf = i2[t]:sbf) && (c[t-1] != {2} -> o2[t]:sbf = 0)))")
+add_multiline_repl_test(named_input_lines-after_the_input_ended
+	"o2\\[3\\] := 1\r?\n.*i2\\[7\\] : sbf := 1\r?\n.*o2\\[7\\] := 1\r?\n"
+	STDIN "c:bv[2] := out console.\\nrun ${_opened_at_3}.\\ni2[3] := 1\\ni2[7] := 1\\n"
+	FAIL_REGEX "Error|o2\\[11\\]|Assertion|Aborted" REQUIRES sbf bv)
+add_raw_repl_test(named_input_lines-after_the_input_of_a_file_run_ended
+	"printf 'c : bv[2] := out console.\\n${_opened_at_3}.\\n' > named_2.tau; printf 'i2[3] := 1\\ni2[7] := 1\\n' | ${TAU_RUN} named_2.tau; r=$?; rm -f named_2.tau; echo rc=$r"
+	"o2\\[3\\] := 1\r?\n.*i2\\[7\\] := 1\r?\n.*o2\\[7\\] := 1\r?\n.*rc=0"
+	FAIL_REGEX "o2\\[11\\]|Assertion|Aborted" REQUIRES hostfs sbf bv)
+# Nothing can read it: the file of i1 has no row for step 2. The run says so, and what
+# was not read, once each; it said the first a hundred times.
+add_raw_repl_test(named_input_lines-beside_a_file_without_a_row
+	"printf '1\\n2\\n' > named_3.in; printf 'i1:bv[8] := in file(\"named_3.in\")\\nrun G(o1[t]:bv[8] = i1[t])\\n5\\n' | ${TAU_RUN} --color false 2>&1; rm -f named_3.in"
+	"o1\\[1\\] := 2\r?\n.*has no row for step 2.*no step has read what was typed[^\n]*5"
+	FAIL_REGEX "cannot go on.*cannot go on.*cannot go on|Assertion|Aborted" REQUIRES hostfs bv)
 # A value given by name that the stream does not take is asked for again.
 add_multiline_repl_test(named_input_lines-a_wrong_value_is_asked_again
 	"o1\\[0\\] := 2\r?\n.*o1\\[1\\] := 3\r?\n"

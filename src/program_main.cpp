@@ -132,6 +132,7 @@ public:
 		};
 		auto made = make();
 		if (!made.has_value()) {
+			prepare_for_print(made.report());
 			made.print_pending(std::cerr);
 			rep.append(std::move(made).report());
 			return finish(1);

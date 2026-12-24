@@ -21,7 +21,9 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "tau_tree.h"
 
@@ -217,6 +219,9 @@ struct named_input_lines {
 	std::optional<std::string> take(const std::string& stream, size_t step);
 	/// Keeps @p line until its read asks for it; the last one given counts.
 	void keep(named_input_line line);
+	/// The lines that no read has taken yet and that one from step @p step on
+	/// can still take, as they are typed.
+	std::vector<std::string> left_from(size_t step) const;
 	/// Forgets every line.
 	void clear() { waiting_.clear(); }
 private:
@@ -239,6 +244,16 @@ struct console_named_lines : named_input_lines {
 	void clear() { named_input_lines::clear(); values.clear(); }
 };
 inline console_named_lines& stdin_named_lines();
+
+/// What was typed for reads from step @p step on and waits for them, separated by
+/// commas: the values of @p kept, the oldest first, and the lines of @p named. Empty
+/// when nothing waits. A run whose input ended goes on while something does.
+inline std::string values_that_wait(const std::deque<std::string>& kept,
+	const named_input_lines& named, size_t step);
+
+/// Whether @p line, typed where a run asks for something, is the answer that ends
+/// it: `q` or `quit`, with blanks around it and the period that ends a command.
+inline bool is_quit_answer(std::string_view line);
 
 /**
  * @brief Input stream that prompts the user before reading from stdin.

@@ -3402,18 +3402,24 @@ template <NodeType node>
 tref run_input_of(tref input);
 
 /**
- * @brief Find the `repl_pending_input_stream` at the bottom of @p stream's
- * wrapper chain, if any.
+ * @brief The stream at the bottom of @p stream's wrapper chain, @p stream
+ * itself where nothing wraps it.
  *
  * Sees through the ADT grouping wrappers `interpreter<node>::rebuild_inputs`
  * can put between an io var's entry in `interpreter::inputs` and its
  * physical stream -- `adt_member_input_stream`'s shared `adt_tuple_reader`,
  * and this library's own ownership-bridging physical-stream wrapper used
- * when a stream's source (a caller's remap, or `io_context::
- * console_input_factory`) can only hand back a `shared_ptr` -- so a caller
- * that needs to introspect the actual physical stream (the REPL's
- * `continue_running`, scanning for an awaiting console stream to prompt
- * for) doesn't need to know those wrapper types exist.
+ * where a stream can only be handed back as a `shared_ptr` -- so whoever
+ * asks what a stream reads doesn't need to know those wrapper types exist.
+ * @param stream Any input stream, as stored in `interpreter::inputs`.
+ */
+template <NodeType node>
+std::shared_ptr<serialized_constant_input_stream> physical_input(
+	std::shared_ptr<serialized_constant_input_stream> stream);
+
+/**
+ * @brief The `repl_pending_input_stream` that @p stream reads (physical_input),
+ * if any: the REPL's `continue_running` scans for the one that awaits a value.
  * @param stream Any input stream, as stored in `interpreter::inputs`.
  * @return The underlying `repl_pending_input_stream`, or `nullptr` if
  * @p stream isn't (transitively) one.

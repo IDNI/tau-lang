@@ -270,6 +270,10 @@ add_compile_same_test(compile_types-malformed_row_sometimes
 	"i1:bv[1] := in file(\"data.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
 	DATA "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
 	ERROR "failed to parse the input value")
+# A start that fails says what run says of it.
+add_compile_same_test(compile_types-missing_file
+	"i1:bv[8] := in file(\"no_such_file.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
+	KIND SOLVING ERROR "failed to open file")
 # What run says about the specification a table says as well, in the same order.
 add_compile_same_test(compile_types-warnings_sometimes
 	"(always ([t < 0] -> o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[8] = 1)."

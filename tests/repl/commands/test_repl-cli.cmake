@@ -853,5 +853,10 @@ cli_file_with_closed_input(from_step_1 "0\\n" "${_cli_back}"
 	"o1\\[1\\] *:= 5\n.*o1\\[2\\] *:= 6\n.*o1\\[3\\] *:= 7\n")
 cli_file_with_closed_input(one_step_later "0\\n" "(always o1[t+1] = i1[t+1]) && o1[0] = 0"
 	"o1\\[1\\] *:= 5\n.*o1\\[2\\] *:= 6\n.*o1\\[3\\] *:= 7\n")
+# The row of a tuple is one of its file as well.
+add_raw_repl_test(cli-file_with_closed_input_of_a_tuple
+	"printf '{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\n' > cli_file_tuple.in; printf 'type Point = {a: sbf, b: sbf}.\\ni : Point := in file(\"cli_file_tuple.in\").\\no : Point := out console.\\nalways o[t] = i[t].\\n' > cli_file_tuple.tau; ${TAU_RUN} cli_file_tuple.tau < /dev/null"
+	"o\\[1\\] := { a: \"0\", b: \"1\" }.*the run cannot go on: the file \"cli_file_tuple.in\" of `i` has no row for step 2 "
+	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf hostfs)
 cli_file_with_closed_input(from_step_3 "0\\n0\\n0\\n" "${_cli_late}"
 	"o1\\[3\\] *:= 5\n.*o1\\[4\\] *:= 6\n.*o1\\[5\\] *:= 7\n")

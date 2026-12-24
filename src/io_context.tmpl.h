@@ -147,6 +147,36 @@ inline void named_input_lines::keep(named_input_line line) {
 		std::move(line.value));
 }
 
+inline std::vector<std::string> named_input_lines::left_from(size_t step) const {
+	std::vector<std::string> left;
+	for (const auto& [read, value] : waiting_)
+		if (read.second >= step) left.push_back(read.first + "["
+			+ std::to_string(read.second) + "] := " + value);
+	return left;
+}
+
+inline std::string values_that_wait(const std::deque<std::string>& kept,
+	const named_input_lines& named, size_t step)
+{
+	std::string all;
+	auto add = [&](const std::string& v) {
+		all += (all.empty() ? "" : ", ") + v; };
+	for (const std::string& v : kept) add(v);
+	for (const std::string& v : named.left_from(step)) add(v);
+	return all;
+}
+
+inline bool is_quit_answer(std::string_view line) {
+	auto trim = [](std::string_view s) {
+		const size_t b = s.find_first_not_of(" \t\r\n");
+		return b == std::string_view::npos ? std::string_view{}
+			: s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+	};
+	line = trim(line);
+	if (line.ends_with('.')) line = trim(line.substr(0, line.size() - 1));
+	return line == "q" || line == "quit";
+}
+
 inline std::optional<named_input_line> console_named_lines::read(
 	const std::string& line) const
 {

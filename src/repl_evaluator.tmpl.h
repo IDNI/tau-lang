@@ -5064,16 +5064,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		}
 		// q or quit, with spaces around it and the period that ends a
 		// command
-		const bool quit_answer = [&src] {
-			auto trim = [](std::string_view s) {
-				const size_t b = s.find_first_not_of(" \t\r\n");
-				return b == std::string_view::npos ? std::string_view{}
-					: s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
-			};
-			std::string_view a = trim(src);
-			if (a.ends_with('.')) a = trim(a.substr(0, a.size() - 1));
-			return a == "q" || a == "quit";
-		}();
+		const bool quit_answer = is_quit_answer(src);
 		// A tuple-typed console stream prompts for whole wire literals
 		// ({ ... }); q or quit can never be one (req.type_tree is null
 		// exactly for tuple prompts -- see continue_running), so accept it
@@ -5718,29 +5709,31 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 {
 	if (!incomplete_.empty())
 		return eval_whole(std::exchange(incomplete_, std::string{}));
-	// a value that waits is read although the input ended, as in a run of a
-	// specification file (interpreter::run_loop)
-	for (int_t idle = 0; pending && running && !running->kept.empty()
-		&& pending->kind == pending_request::continue_or_quit; )
+	// What waits for a read is read although the input ended, as in a run of a
+	// specification file (interpreter::run_loop). No step reads it any more once
+	// a file has no row for the step.
+	auto waits = [&] {
+		return running ? values_that_wait(running->kept, running->named,
+			stream_pos(running->interp.time_point)) : std::string{};
+	};
+	std::string unread;
+	for (int_t idle = 0; pending && running
+		&& pending->kind == pending_request::continue_or_quit
+		&& !(unread = waits()).empty(); )
 	{
-		const size_t waiting = running->kept.size();
-		if (idle++ == unasked_steps) {
-			std::string unread;
-			for (const std::string& v : running->kept)
-				unread += (unread.empty() ? "" : ", ") + v;
+		if (running->interp.input_ended || idle++ == unasked_steps) {
 			idni::diagnostics::result<void> r;
 			r.warning("the run ends: its input ended, and no step has "
 				"read what was typed",
 				{{label::value, truncate_for_message(unread)},
-				{label::time_point, running->interp.time_point - 1}});
+				{label::time_point, running->interp.time_point}});
 			print_warnings(r.report());
-			pending.reset();
 			finish_running();
 			break;
 		}
 		auto went_on = eval("");
 		if (!went_on.has_value() || went_on.value() != 0) return went_on;
-		if (running && running->kept.size() != waiting) idle = 0;
+		if (waits() != unread) idle = 0;
 	}
 	if (console_values || !end_unanswerable_run())
 		return idni::diagnostics::result<int>(0);

@@ -90,27 +90,40 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
+// The stream that the writer of a tuple writes, without the bridges above: kept
+// from one plan to the next, it would get one more with each update.
+inline std::shared_ptr<serialized_constant_output_stream> physical_output(
+	std::shared_ptr<serialized_constant_output_stream> stream)
+{
+	while (auto shared = std::dynamic_pointer_cast<
+		adt_shared_physical_output_stream>(stream)) stream = shared->inner;
+	return stream;
+}
+
+/** @internal @copydoc physical_input @endinternal */
+template <NodeType node>
+std::shared_ptr<serialized_constant_input_stream> physical_input(
+	std::shared_ptr<serialized_constant_input_stream> stream)
+{
+	while (stream) {
+		if (auto member = std::dynamic_pointer_cast<
+			adt_member_input_stream<node>>(stream))
+				stream = member->reader->physical_stream();
+		else if (auto shared = std::dynamic_pointer_cast<
+			adt_shared_physical_input_stream>(stream))
+				stream = shared->inner;
+		else break;
+	}
+	return stream;
+}
+
 /** @internal @copydoc find_repl_pending_input @endinternal */
 template <NodeType node>
 std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 	const std::shared_ptr<serialized_constant_input_stream>& stream)
 {
-	if (!stream) return nullptr;
-	if (auto rp = std::dynamic_pointer_cast<repl_pending_input_stream>(stream))
-		return rp;
-	// The ADT-group ownership bridge (above): unwrap to whatever it holds,
-	// which may itself be a repl_pending_input_stream (the REPL's own
-	// console_input_factory, repl_evaluator.tmpl.h) or something else.
-	if (auto wrapped = std::dynamic_pointer_cast<
-		adt_shared_physical_input_stream>(stream))
-			return find_repl_pending_input<node>(wrapped->inner);
-	// A flattened tuple member: drill through its shared reader to the
-	// group's one physical stream and try again.
-	if (auto member = std::dynamic_pointer_cast<
-		adt_member_input_stream<node>>(stream))
-			return find_repl_pending_input<node>(
-				member->reader->physical_stream());
-	return nullptr;
+	return std::dynamic_pointer_cast<repl_pending_input_stream>(
+		physical_input<node>(stream));
 }
 
 /** @internal @copydoc find_file_input @endinternal */
@@ -118,11 +131,8 @@ template <NodeType node>
 std::shared_ptr<file_input_stream> find_file_input(
 	const std::shared_ptr<serialized_constant_input_stream>& stream)
 {
-	if (auto member = std::dynamic_pointer_cast<
-		adt_member_input_stream<node>>(stream))
-			return find_file_input<node>(
-				member->reader->physical_stream());
-	return std::dynamic_pointer_cast<file_input_stream>(stream);
+	return std::dynamic_pointer_cast<file_input_stream>(
+		physical_input<node>(stream));
 }
 
 template <NodeType node>
@@ -803,7 +813,7 @@ result<bool> interpreter<node>::build_inputs(
 						if (auto m = std::dynamic_pointer_cast<
 							adt_member_input_stream<node>>(pv->second))
 						{
-							old_physical = m->reader->physical_stream();
+							old_physical = physical_input<node>(m);
 							break;
 						}
 					}
@@ -834,8 +844,7 @@ result<bool> interpreter<node>::build_inputs(
 							adt_member_input_stream<node>>(
 								pv->second))
 						{
-							old_physical = m->reader
-								->physical_stream();
+							old_physical = physical_input<node>(m);
 							break;
 						}
 					}
@@ -1142,7 +1151,8 @@ result<bool> interpreter<node>::build_outputs(
 						if (auto m = std::dynamic_pointer_cast<
 							adt_member_output_stream<node>>(pv->second))
 						{
-							old_physical = m->writer->physical_stream();
+							old_physical = physical_output(
+								m->writer->physical_stream());
 							break;
 						}
 					}
@@ -1192,8 +1202,8 @@ result<bool> interpreter<node>::build_outputs(
 							adt_member_output_stream<node>>(
 								pv->second))
 						{
-							old_physical = m->writer
-								->physical_stream();
+							old_physical = physical_output(
+								m->writer->physical_stream());
 							break;
 						}
 					}
@@ -22783,14 +22793,19 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 template <NodeType node>
 std::string interpreter<node>::file_without_row() const {
 	if (!input_ended) return {};
-	for (const auto& [var, stream] : inputs)
-		if (get_var_name<node>(var) == ended_stream)
-			if (const auto file = find_file_input<node>(stream))
-				return "the run cannot go on: the file \"" + file->path()
-					+ "\" of `" + ended_stream + "` has no row for step "
-					+ std::to_string(time_point) + " (the first row of a "
-					"file is for step 0, the next one for step 1, and a "
-					"step that does not read it has its row too)";
+	for (const auto& [var, stream] : inputs) {
+		if (get_var_name<node>(var) != ended_stream) continue;
+		const auto file = find_file_input<node>(stream);
+		if (!file) continue;
+		// the stream as it is declared, not a member of it
+		const auto* tuple = find_adt_stream_for_member<node>(ctx, var);
+		return "the run cannot go on: the file \"" + file->path()
+			+ "\" of `" + (tuple ? dict(tuple->root_name_sid)
+				: ended_stream) + "` has no row for step "
+			+ std::to_string(time_point) + " (the first row of a "
+			"file is for step 0, the next one for step 1, and a "
+			"step that does not read it has its row too)";
+	}
 	return {};
 }
 
@@ -22820,9 +22835,22 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 	stdin_named_lines().clear();
 	// Whether the standard input ended, and the steps without input since, while
-	// a value that was kept waits to be read.
+	// something typed waits to be read.
 	bool ended = false;
 	int_t idle = 0;
+	// Says of a run that ends what was typed and no step has read.
+	auto tell_unread = [&] {
+		const auto& typed = stdin_named_lines();
+		const std::string unread = values_that_wait(typed.values, typed,
+			stream_pos(time_point));
+		if (unread.empty()) return;
+		report left;
+		left.warning("the run ends: its input ended, and no step has read "
+			"what was typed",
+			{{label::value, truncate_for_message(unread)},
+			{label::time_point, time_point}});
+		hand_over(std::move(left));
+	};
 
 	// Continuously perform execution step until user quits. Each step, the
 	// writing of its outputs and an update of the spec it makes are each a
@@ -22848,6 +22876,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					<< intrprtr.time_point << ": the run stops";
 				if (const std::string why = file_without_row(); !why.empty())
 					LOG_INFO << why;
+				tell_unread();
 				break;
 			}
 			// a value the user can give again: the step is entered
@@ -22916,25 +22945,16 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// Any other line than these is no answer but the next value:
 			// one given by name before its step asks for it, or one that
 			// the next step to read an input takes.
-			bool stop = line == "q" || line == "quit";
+			bool stop = is_quit_answer(line);
 			if (auto named = typed.read(line)) typed.keep(std::move(*named));
 			else if (!stop && !line.empty())
 				typed.values.push_back(std::move(line));
-			// a value that waits is read although the input ended
-			if (ended && (typed.values.empty()
+			// what waits for a read is read although the input ended
+			if (ended && (values_that_wait(typed.values, typed,
+				stream_pos(time_point)).empty()
 				|| idle++ == unasked_steps))
 			{
-				std::string unread;
-				for (const std::string& v : typed.values)
-					unread += (unread.empty() ? "" : ", ") + v;
-				if (!unread.empty()) {
-					report left;
-					left.warning("the run ends: its input ended, and no "
-						"step has read what was typed",
-						{{label::value, truncate_for_message(unread)},
-						{label::time_point, time_point - 1}});
-					hand_over(std::move(left));
-				}
+				tell_unread();
 				stop = true;
 			}
 			if (stop) {
