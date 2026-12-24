@@ -389,7 +389,7 @@
 = T
 
 > realizable G(all x:sbf F(i1[t]:sbf = x))
-~ realizability could not be decided
+~ not decided yet: a quantifier around this temporal operator
 
 + realizable ex x:sbf always (o1[t]:sbf = x)
 ~ not decided yet: a quantifier around this temporal operator
