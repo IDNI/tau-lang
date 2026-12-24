@@ -692,7 +692,6 @@ run_of_a_quantified_value_beside_a_goal
 
 # One value x for all steps: o1 keeps it, and o2 takes it once.
 run_of_one_value_for_all_steps
-	open
 	slow
 	right ends
 	right text o1\[2\] := [{0-9]

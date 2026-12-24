@@ -986,7 +986,7 @@ void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
 	// stdout is block-buffered when piped and stderr is not: what the step
 	// wrote reaches the stream before its diagnostics do
 	out.flush();
-	if (!opt.print_benchmarks) rep.print(idni::diagnostics::sinks{
+	rep.print_pending(idni::diagnostics::sinks{
 		.error = {}, .warning = &err, .info = {} });
 }
 
@@ -5754,11 +5754,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 			unread = std::move(left), idle = -1;
 	}
 	if (!unread.empty()) {
-		idni::diagnostics::result<void> r;
-		r.warning(messages::typed_and_not_read,
+		print_warning(messages::typed_and_not_read,
 			{{label::value, truncate_for_message(unread)},
 			{label::time_point, running->interp.time_point}});
-		print_warnings(r.report());
 		if (pending && pending->kind == pending_request::continue_or_quit)
 			finish_running();
 	}

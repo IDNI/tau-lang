@@ -854,8 +854,9 @@ private:
 	void print_benchmarks(const result<T>& res) const;
 	/// @brief Print @p rep to the error stream, if benchmarking is on.
 	void print_benchmarks(const report& rep) const;
-	/// @brief Print the warnings of @p rep, a command that succeeded, while
-	/// benchmarks are off; with them on, the benchmark tree carries them.
+	/// @brief Print the warnings of @p rep, a command that succeeded, that no
+	/// print wrote yet: with the benchmarks on, their tree has them already where
+	/// the command prints it (print_benchmarks).
 	void print_warnings(const report& rep) const;
 
 	/// @brief Structural equality of @p a and @p b ignoring type
