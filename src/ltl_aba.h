@@ -450,8 +450,8 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
  * The route tells the strategy of the winner too when it is asked for: the
  * winning strategy (strategy_export_asked), or the one of the environment
  * against @p fm (counter_strategy_asked). Parts of @p fm that share no output
- * have a game each (ltl_played_parts), with a strategy told beside the verdict
- * only where a run plays them so (ltl_parts_first), and the route answers only
+ * have a game each (ltl_output_groups), with a strategy told beside the verdict
+ * those of a run (ltl_played_parts, ltl_parts_first), and the route answers only
  * when it has one for every part.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
@@ -689,7 +689,8 @@ tref root_past_over_future_at_always_start(tref fm);
  * A clause is a top-level conjunct. The always clauses form one always
  * part, which starts at the deepest lookback k of any of them (README
  * "Lookback initialization"). An always clause is split conjunct by
- * conjunct, each conjunct under an always of its own with the literal
+ * conjunct, also below a time constraint (`[t > 0] -> (A && B)`), each
+ * conjunct under an always of its own with the literal
  * `x[t-k] = x[t-k]` on one of its streams, so it starts with the always
  * part. Every piece joins the part of its outputs; inputs join no parts.
  * The Tau fixpoints fold that literal, so a part they decide has its

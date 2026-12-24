@@ -243,15 +243,28 @@ k = 1..4 took more than 3 s, for k = 1..5 it took 0.2 s. A run splits only above
 bound or with `ltl-compositional`, since the program of the parts may print other values
 than the program of the whole.
 
-Plain `always` parts need no strategy and are one game together, unless a part reads
-points of a dense order (`qlt`): the data game tells apart every order its points can
-stand in, and points of two parts, which are never compared, would stand in all of them.
-Such parts are always games of their own, in a run too: five outputs that each copy an
-input took a gigabyte as one game.
+The parts are a normal form: the system wins `A && B`, which share no output, exactly
+when it wins both, since each sees the same inputs, and there is one finest way to
+divide the conjuncts so. How the rules are ordered, or whether they stand under one
+`always` or several, does not count. What is chosen once for all joins parts as an output
+does: a constant, an operator, a hidden stream, and an input where one sequence of
+inputs is asked for (the negation `valid` decides), which is an output there. T takes all
+parts, and one lost part is F, also beside one that is played and left undecided. One
+`always` that looks back is started as a whole,
+`[t > 0] -> (A && B)`, and is read as `([t > 0] -> A) && ([t > 0] -> B)`
+(`conjuncts_under_time`). As one game, ten requests of three outputs, which is what a
+program of definitions looks like, took 1.4 s in one order of writing, 7 s in another,
+and in a third had no answer in 9 s and 700 MB. Inside one part the order still counts.
+
+In a run plain `always` parts need no strategy and are one game together, unless a part
+reads points of a dense order (`qlt`): the data game tells apart every order its points
+can stand in, and points of two parts, which are never compared, would stand in all of
+them. Such parts are always games of their own, in a run too: five outputs that each copy
+an input took a gigabyte as one game.
 
 The route plays the parts only when it has a game for each of them. Otherwise the
-pipeline decides part by part, and asks the
-route again for each.
+pipeline decides a formula with a game operator part by part, and asks the route again
+for each.
 
 ## What must stay true
 
@@ -283,6 +296,14 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
   finite trace asked from a later step;
 - over finite traces, a comparison of `tau` constants under no temporal operator;
 - calls that cannot be written out (a recursion that does not end).
+
+A conjunction is not always divided as far as it could be, which costs time or leaves
+an answer to another way: one where a rule beside a look back speaks of the time alone,
+asks a fixed step at early steps only, or joins fixed steps by `||` under a time
+constraint, is one game. Where one part has no game of the route, none is played, and
+the pipeline divides the conjunction only when it has a game operator.
+`fixpoint_route_constants` stops at the first part it leaves undecided, though a later
+one may be F.
 
 For very deep nestings (eleven temporal operators and more, most of them untils in
 untils) `ltlsynt` can still be faster, and is not asked where the comparisons depend on

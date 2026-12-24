@@ -1432,17 +1432,21 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 }
 
 // The parts of @p fm that play a game each, one after the other: one game over
-// all of them grows exponentially with the parts. @p fm alone where it has no
-// such parts, and over finite traces, whose end the parts share. With
-// @p program, for what a run plays or prints, a formula of few stream
-// positions stays whole too (ltl_parts_first), as its run plays it.
+// all of them grows exponentially with the parts, and by how much depends on
+// the order they are written in. @p fm alone where it has no such parts, and
+// over finite traces, whose end the parts share. A verdict plays each part. With
+// @p program, for what a run plays or prints, those of the run are played
+// (ltl_played_parts), and a formula of few stream positions stays whole
+// (ltl_parts_first).
 template <NodeType node>
 trefs games_of(tref fm, bool program) {
-	if (fm && !ltl_compositional_part && !ltl_finite_routing()
-		&& (!program || ltl_parts_first<node>(fm)))
-		if (trefs parts = ltl_played_parts<node>(fm); !parts.empty())
-			return parts;
-	return { fm };
+	trefs parts;
+	if (fm && !ltl_compositional_part && !ltl_finite_routing()) {
+		if (!program) parts = ltl_output_groups<node>(fm);
+		else if (ltl_parts_first<node>(fm))
+			parts = ltl_played_parts<node>(fm);
+	}
+	return parts.empty() ? trefs{ fm } : parts;
 }
 
 // Whether each of @p games has a game of the route, as far as the first work on
@@ -1856,9 +1860,12 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 			v = fixpoint_verdict::not_taken;
 	}
 	std::vector<std::string> machines;
-	// the conjunction is realizable exactly when every part is
+	// the conjunction is realizable exactly when every part is, so a lost part
+	// decides it, also behind one the route leaves
+	const bool played = v == fixpoint_verdict::realizable;
+	bool left = !played;
 	for (tref part : games) {
-		if (v != fixpoint_verdict::realizable) break;
+		if (!played || v == fixpoint_verdict::unrealizable) break;
 		std::shared_ptr<data_game_strategy<node>> strategy;
 		TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
 			exported ? &strategy : nullptr, exported));
@@ -1876,7 +1883,10 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		if (v == fixpoint_verdict::unrealizable && told)
 			TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time,
 				warm_up));
+		left = left || v == fixpoint_verdict::not_taken;
 	}
+	if (left && v == fixpoint_verdict::realizable)
+		v = fixpoint_verdict::not_taken;
 	if (v == fixpoint_verdict::realizable)
 		fr::export_machines(r.report(), std::move(machines));
 	if (games.size() > 1 && v != fixpoint_verdict::not_taken)

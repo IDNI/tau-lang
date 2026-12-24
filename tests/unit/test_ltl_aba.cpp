@@ -2228,6 +2228,25 @@ TEST_SUITE("compositional output groups of a long always body") {
 		CHECK(groups(4) == 2);
 		CHECK(groups(200000) == 2);
 	}
+
+	// `always (A && B)` that looks back is started as `[t > 0] -> (A && B)`
+	TEST_CASE("a body under a time constraint splits as its conjuncts do") {
+		auto groups = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		CHECK(groups("G ([t <= 0] || o1[t] = o1[t-1]) && "
+			"G ([t <= 0] || o2[t] = o2[t-1])") == 2);
+		CHECK(groups("G ([t <= 0] || (o1[t] = o1[t-1] && o2[t] = o2[t-1]))")
+			== 2);
+		CHECK(groups("G ([t <= 0] || ([t = 1] || o3[t] = 1) && "
+			"(o1[t] = o1[t-1] && o2[t] = o2[t-1]))") == 3);
+		// a fixed step is asked at late steps too, under no constraint
+		CHECK(groups("G ([t <= 0] || (o1[t] = o1[t-1] && o2[t] = o2[t-1] "
+			"&& o3[0] = 1))") == 3);
+		// one of two sides that speak of outputs is no constraint
+		CHECK(groups("G (o3[t] = 1 || (o1[t] = o1[t-1] && o2[t] = o2[t-1]))")
+			== 0);
+	}
 }
 
 TEST_SUITE("Compositional parts keep the start of their clause") {

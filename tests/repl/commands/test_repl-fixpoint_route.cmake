@@ -598,3 +598,70 @@ add_repl_test(fixpoint_route-finite_many_requests
 add_repl_test(fixpoint_route-finite_many_requests_one_grant
 	"realizable ${_answered} && ${_one_at_a_time}" "%1: F"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+
+# A program that defines each output once by its equivalence, twenty requests
+# with three outputs each: whether one is asked, whether it is new, and the bit
+# that remembers it. Each output has one definition, by the inputs and the step
+# before, so it is realizable. How the rules are ordered and grouped says nothing,
+# so it may cost nothing either: as one game ten requests took five times as long
+# sorted by kind as one after the other. No self-check, whose program is one game.
+function(defined_outputs name rules verdict)
+	set(_other T)
+	if(verdict STREQUAL "T")
+		set(_other F)
+	endif()
+	add_multiline_repl_test(fixpoint_route-${_outputs}_outputs_${name}
+		": ${verdict}[\r\n]" FAIL_REGEX ": ${_other}[\r\n]|UNKNOWN|Error"
+		STDIN "${_streams}realizable ${rules}\\nq\\n"
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT ${_limit} REQUIRES bv)
+endfunction()
+# @p rules, each under its own `always`, and all under one
+function(defined_outputs_by name rules)
+	list(JOIN rules ")) && (always (" _each)
+	defined_outputs(${name} "(always (${_each}))" T)
+	list(JOIN rules ") && (" _one)
+	defined_outputs(${name}_under_one_always "always ((${_one}))" T)
+endfunction()
+foreach(_n 20 40)
+	set(_streams "")
+	set(_asked "")
+	set(_new "")
+	set(_kept "")
+	set(_written "")
+	set(_swapped "")
+	foreach(_i RANGE 1 ${_n})
+		string(APPEND _streams "q${_i} : bv[1] := in console\\nd${_i} : bv[1] := out console\\nn${_i} : bv[1] := out console\\nk${_i} : bv[1] := out console\\n")
+		set(_d "d${_i}[t] = 1 <-> q${_i}[t] = 1")
+		set(_e "n${_i}[t] = 1 <-> (d${_i}[t] = 1 && k${_i}[t] = 0)")
+		set(_k "k${_i}[t] = 1 <-> ([t > 0] && d${_i}[t-1] = 1)")
+		list(APPEND _asked "${_d}")
+		list(APPEND _new "${_e}")
+		list(APPEND _kept "${_k}")
+		list(APPEND _written "${_d}" "${_e}" "${_k}")
+		list(APPEND _swapped "q${_i}[t] = 1 <-> d${_i}[t] = 1"
+			"(k${_i}[t] = 0 && d${_i}[t] = 1) <-> n${_i}[t] = 1"
+			"(d${_i}[t-1] = 1 && [t > 0]) <-> k${_i}[t] = 1")
+	endforeach()
+	math(EXPR _outputs "3 * ${_n}")
+	math(EXPR _limit "${_n} + 10")
+	defined_outputs_by(as_written "${_written}")
+	defined_outputs_by(sides_swapped "${_swapped}")
+	defined_outputs_by(by_kind "${_asked};${_new};${_kept}")
+	set(_backwards "${_written}")
+	list(REVERSE _backwards)
+	defined_outputs_by(backwards "${_backwards}")
+	# every seventh rule, round and round: 7 divides neither number of rules
+	set(_mixed "")
+	foreach(_i RANGE 1 ${_outputs})
+		math(EXPR _at "(7 * ${_i}) % ${_outputs}")
+		list(GET _written ${_at} _rule)
+		list(APPEND _mixed "${_rule}")
+	endforeach()
+	defined_outputs_by(mixed "${_mixed}")
+	list(JOIN _mixed ")) && (always (" _rules)
+	# against the first definition at step 0, and only where a request came before
+	defined_outputs(one_defined_twice
+		"(always (${_rules})) && (always (n1[t] = 1 <-> q1[t] = 0))" F)
+	defined_outputs(one_never_kept
+		"(always (${_rules})) && (always ([t > 0] -> k1[t] = 0))" F)
+endforeach()
