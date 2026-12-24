@@ -622,3 +622,13 @@ kernel_range_can_supply_its_base
 kernel_use_can_supply_its_base
 	right T
 	> sat {3}:lh<bf[1],bf[1]>(1:bv[2]) = 1:bv[2]
+
+# The join of y & x over all y is x.
+quantified_term_as_operand_of_a_bitvector_sum
+	right T
+	> valid all x:bv[2] (fex y:bv[2] (y & x)) + { 1 }:bv[2] = x + { 1 }:bv[2]
+
+# The meet of y | x over all y is x, and the join of z & x is x.
+quantified_terms_as_both_operands_of_a_bitvector_sum
+	right T
+	> valid all x:bv[3] (fall y:bv[3] (y | x)) + (fex z:bv[3] (z & x)) = x + x

@@ -1106,3 +1106,70 @@ round_of_the_argument_of_its_caller_finite
 	needs ltlsynt
 	flags --ltl-semantics finite
 	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
+
+# Each step complements, so 301 steps give x'.
+recurrence_far_beyond_a_hundred_steps_is_unfolded
+	right T
+	> f[0](x:sbf) := x. f[n](x:sbf) := f[n-1](x)'. valid all x:sbf f[301](x) = x'
+
+# Each step exchanges the two, so 257 steps end in y.
+recurrence_far_beyond_a_hundred_steps_with_two_arguments
+	right T
+	> f[0](x:bv[3], y:bv[3]) := x. f[n](x:bv[3], y:bv[3]) := f[n-1](y, x). valid all x:bv[3] all y:bv[3] f[257](x, y) = y
+
+# The step passes an sbf where g takes two bits.
+recurrence_called_with_an_argument_of_another_type_is_refused
+	right refused
+	> g[0](y:bv[2]) := y. f[0](x:sbf) := x. f[n](x:sbf) := g[n-1](x). n f[1](x:sbf) = 0
+
+# f[1](x) is g(x), and that is x.
+recurrence_called_with_an_argument_of_its_own_type_is_worked_out
+	right T
+	> g[0](y:sbf) := y. f[0](x:sbf) := x. f[n](x:sbf) := g[n-1](x). valid all x:sbf f[1](x) = x
+
+# g[0](0) is true, so the set holds the programs that write 1. It is not empty.
+recurrence_that_calls_the_one_below_inside_a_program_does_not_crash
+	open
+	slow
+	right F
+	> g[0](x:tau) := x = 0. g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau. sat g[1](0:tau)
+
+# f is read when p is there: p(0) is the term 0, and G 0 = 0 holds of every
+# program.
+constant_that_calls_a_name_defined_afterwards_waits
+	open
+	right T
+	> f() := { G p(0:sbf) = 0 }:tau != 0
+	> p(x:sbf) := x
+	> valid f()
+
+# f[1](y) = y and f[2](y) = y, so f(y) is y.
+fixed_point_reached_through_a_definition
+	right T
+	> f[0](y:sbf) := 1. f[n](y:sbf) := f[n-1](y) & y. h(y:sbf) := f(y). valid all y:sbf h(y) = y
+
+# f(y, z) is y | z, and y | y' is 1.
+fixed_point_reached_through_a_definition_of_two_arguments
+	right T
+	> f[0](y:sbf, z:sbf) := 0. f[n](y:sbf, z:sbf) := f[n-1](y, z) | y | z. h(y:sbf) := f(y, y'). valid all y:sbf h(y) = 1
+
+# z has no value, so nothing can be run.
+free_variable_of_a_recurrence_is_reported
+	right refused
+	> f[0](x:sbf) := z:sbf = 0. f[n](x:sbf) := f[n-1](x). run 1 steps G (o1[t]:sbf = 0 && f[1](o1[t]))
+
+# y has no value, so nothing can be run.
+free_variable_in_a_predicate_body_is_refused_by_run
+	right refused
+	> p(x:sbf) := x = y:sbf
+	> run 1 steps G p(o1[t]:sbf)
+
+# g[1](y) is y y', which is 0, and stays 0.
+recurrence_that_repeats_its_operand_reaches_0
+	right T
+	> g[0](x:sbf) := x. g[n](x:sbf) := g[n-1](x) x'. valid all y:sbf g(y) = 0
+
+# The recurrence is stated last, so h(x) is its fixed point x'.
+recurrence_typed_after_a_definition_of_its_name_counts
+	right F
+	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). valid all x:sbf h(x) = x

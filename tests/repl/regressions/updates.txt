@@ -2773,3 +2773,39 @@ update_that_compares_an_input_with_a_later_one_and_has_no_program
 	> F
 	> F
 	> F
+
+# The newest update holds, and each older one is kept where it can be, newer
+# first: 0, then 2, then 1 or 3, then 1.
+four_updates_in_a_row_each_keep_what_still_fits
+	right o1 0 0 2 x 1
+	input i3 0 0 0 0 0
+	> i1 : tau := in console
+	> i3 : bv[2] := in file("i3")
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t])
+	> G(o1[t]:bv[2] = {0}:bv[2] || o1[t]:bv[2] = {2}:bv[2])
+	> G(o1[t]:bv[2] != {0}:bv[2])
+	> G(o1[t]:bv[2] != {2}:bv[2])
+	> G(o1[t]:bv[2] != {3}:bv[2])
+	> F
+
+# o2 is 1 from step 1 on, so its complement a step later is 0 from step 2 on.
+rule_of_an_update_that_looks_back_at_a_stream_another_update_added
+	right o2 x 1 1 1 1
+	right o3 x x 0 0 0
+	> i1 : tau := in console
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
+	> G(o2[t]:sbf = 1)
+	> G(o3[t]:sbf = o2[t-1]')
+	> F
+	> F
+	> F
+
+# The quoted specification holds its own always: the user wrote none that is
+# missing.
+update_that_quotes_the_running_specification_warns_of_no_implicit_always
+	right no (this[^\n]*implicit|implicit[^\n]*this)
+	> i1 : tau := in console
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
+	> this[t] && G(o2[t]:sbf = 1)
+	> F
+	> F

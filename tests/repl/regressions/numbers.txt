@@ -750,3 +750,96 @@ quantifiers_over_numbers_leave_the_comparison_of_another_type
 quantifiers_over_numbers_stay_where_another_number_is_free
 	right text %1: .*all
 	> qelim all a:bv[3] (a * a < v || z:sbf = 0 && a !< v)
+
+# Over two bits, x != 0 and x' != 0 leave the values 1 and 2.
+solve_over_bitvectors_finds_a_value_that_is_neither_0_nor_all_ones
+	right text x := \{ [12] \}
+	right ends
+	> solve x:bv[2] != 0 && x' != 0
+
+# 1 and 2, for one, are not 0 and share no bit.
+solve_over_bitvectors_finds_two_such_values_that_are_disjoint
+	right text x := \{ [1-9]
+	right text y := \{ [1-9]
+	right ends
+	> solve x:bv[4] != 0 && y:bv[4] != 0 && x & y = 0
+
+# The amount passes the width, so every bit leaves; it is not read modulo
+# 2^64.
+shift_by_two_to_the_64_of_a_wide_bitvector_gives_0
+	right T
+	> valid all x:bv[65] (x << {18446744073709551616}:bv[65]) = 0
+
+# As above, downwards.
+shift_down_by_two_to_the_64_of_a_wider_bitvector_gives_0
+	right T
+	> valid all x:bv[128] (x >> {18446744073709551616}:bv[128]) = 0
+
+# Quotient times divisor plus remainder is the number divided.
+division_identity_at_a_small_width
+	right T
+	> valid all x:bv[8] all y:bv[8] (y != 0 -> (x / y) * y + x % y = x)
+
+# The capture takes the type of the bitvector, and nothing of two bits is
+# above 3.
+untyped_capture_left_of_the_largest_bitvector_is_typed_by_it
+	right F
+	> sat $x > {3}:bv[2]
+
+# Nothing of three bits is above 7.
+untyped_capture_right_of_a_bitvector_is_typed_by_it
+	right F
+	> sat {7}:bv[3] < $x
+
+# o1 = 1 at every step is such a program.
+two_bitvector_constants_under_widening_are_decided
+	right T
+	> set bv-widening on
+	> sat { always (o1[t]:bv[2] = {1}:bv[2] || o1[t]:bv[2] = {2}:bv[2]) }:tau != 0
+
+# One value is not both 1 and 2, so no program is in the set.
+two_bitvector_constants_under_widening_that_exclude_each_other
+	right F
+	> set bv-widening on
+	> sat { always (o1[t]:bv[4] = {1}:bv[4] && o1[t]:bv[4] = {2}:bv[4]) }:tau != 0
+
+# x = 1 and y = 1, for one.
+clause_over_two_bitvector_widths_is_decided
+	right T
+	> sat ex x:bv[2] ex y:bv[4] ((bv[4]) x = y && y != 0)
+
+# Two bits widened to four are at most 3.
+clause_over_two_bitvector_widths_without_a_solution
+	right F
+	> sat ex x:bv[2] ex y:bv[4] ((bv[4]) x = y && y > {3}:bv[4])
+
+# Under widening x + 1 does not wrap, so it is never 0.
+widening_reaches_the_body_of_a_definition_before_elimination
+	right F
+	> set bv-widening on
+	> f(x:bv[2]) := x + {1}:bv[2]
+	> qelim ex x:bv[2] f(x) = {0}:bv[2]
+
+# 3 + 3 is 6 under widening.
+sum_of_a_value_with_itself_passes_the_largest_value_under_widening
+	right T
+	> set bv-widening on
+	> sat ex x:bv[2] (x + x) > {3}:bv[2]
+
+# 7 + 7 is 14 under widening.
+sum_of_a_value_with_itself_passes_a_typed_constant_under_widening
+	right T
+	> set bv-widening on
+	> sat ex x:bv[3] (x + x) > {7}:bv[3]
+
+# o1 = i1 keeps both: under widening i1 + 1 is above i1.
+widening_specification_that_is_won_is_played_without_an_alarm
+	right T
+	> set bv-widening on
+	> realizable G(o1[t]:bv[2] >= i1[t]:bv[2] && o1[t] + {1}:bv[2] > i1[t])
+
+# Under widening x + 1 does not wrap, so it is never 0.
+widening_reaches_a_formula_written_out_before_elimination
+	right F
+	> set bv-widening on
+	> qelim ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]

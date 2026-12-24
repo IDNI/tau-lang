@@ -1078,3 +1078,76 @@ union_with_one_side_that_holds
 	right F
 	needs ltlsynt
 	> valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))
+
+# A stream that changes from one step to the next breaks it.
+past_invariant_that_looks_back_is_not_valid
+	right F
+	> valid always ([t > 0] -> o1[t]:sbf = o1[t-1])
+
+# Every value is 0 or not 0.
+past_invariant_that_looks_back_and_holds_of_every_stream_is_valid
+	right T
+	> valid always ([t > 0] -> (o1[t-1]:bv[2] = 0 || o1[t-1]:bv[2] != 0))
+
+# o1 = 1 at every step keeps it.
+since_the_start_of_an_always_beside_an_always_does_not_crash
+	right T
+	> sat G ((O (G (o1[t]:bv[1] = 1))) -> G (o1[t]:bv[1] = 1))
+
+# o1 = 1 and o2 = 0 at every step keep it.
+once_of_an_always_beside_an_always_on_two_outputs
+	right T
+	> sat G ((O (G (o1[t]:sbf = 1 && o2[t]:sbf = 0))) -> G (o2[t]:sbf = 0))
+
+# o1 is never 1, so it is not 1 at any step.
+goal_against_a_rule_that_forbids_it
+	right F
+	> sat (F o1[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)
+
+# As above, with two bits.
+goal_against_a_rule_that_forbids_it_on_two_bits
+	right F
+	> sat (F o1[t]:bv[2] = {2}:bv[2]) && (always o1[t]:bv[2] != {2}:bv[2])
+
+# Over finite traces o1[t+1] asks for a next step, and the last one has none.
+finite_traces_step_that_is_asked_to_exist
+	right F
+	> set ltl-semantics finite
+	> sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o3[t]:sbf = 0)))
+
+# A starred read past the end leaves the comparison true, and o3 = 0
+# throughout does the rest.
+finite_traces_starred_step_that_may_be_missing
+	right T
+	> set ltl-semantics finite
+	> sat always (ex x:sbf ((o1[t+1*]:sbf = x) && (sometimes o3[t]:sbf = 0)))
+
+# The constant is fixed before the input of step 1 is read, which may be
+# another value.
+finite_traces_input_at_a_later_step_is_no_constant
+	right F
+	> set ltl-semantics finite
+	> realizable G (i1[1]:bv[1] = <:c>)
+
+# If at an earlier step G(i3 = 0) held, it holds from there on.
+always_over_a_past_that_holds_an_always_is_valid
+	right T
+	needs ltlsynt
+	> realizable G(!O([t > 0] && (i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
+
+# H says at every step so far, and a stream that is 1 once breaks it.
+past_operator_that_not_every_stream_keeps_is_not_valid
+	right F
+	> valid H (o1[t]:sbf = 0)
+
+# An output may take the constant at every step.
+finite_traces_input_beside_a_constant_that_the_output_takes
+	right T
+	> set ltl-semantics finite
+	> realizable G (o1[t]:bv[1] = <:c>)
+
+# If at an earlier step G(i3 = 0) held, it holds from there on.
+once_of_an_input_that_holds_an_always_beside_that_always_is_valid
+	right T
+	needs ltlsynt
+	> realizable G(!O([t > 1] && (i2[t-2]:sbf = 1) && G(i3[t]:sbf = 0)) || G(i3[t]:sbf = 0))

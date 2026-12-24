@@ -817,3 +817,49 @@ moving_average_whose_output_comes_first
 	> a1:bv[16] := out console
 	> b1:bv[1] := out console
 	> run 5 steps (always (b1[t+2] = i1[t+1] && a1[t+2] = (z2[t+2] + z2[t+1] + z2[t]) / {3})) && b1[0] = 0 && b1[1] = 0 && a1[0] = z2[0] && a1[1] = (z2[1] + z2[0]) / {2}
+
+# 0 < 1 holds, and o1 can copy i1.
+comparison_of_two_rationals_without_a_stream_holds_under_atoms
+	right T
+	> set ltl-propositions atoms
+	> realizable G(o1[t]:qlt = i1[t]:qlt && {0}:qlt < {1}:qlt)
+
+# 1 < 0 does not hold.
+comparison_of_two_rationals_without_a_stream_fails_under_atoms
+	right F
+	> set ltl-propositions atoms
+	> realizable G(o1[t]:qlt = i1[t]:qlt && {1}:qlt < {0}:qlt)
+
+# o1 = 1 at every step answers every request, and o2 copies it a step later.
+later_answer_beside_a_stream_that_reads_the_step_before
+	right T
+	needs ltlsynt
+	> realizable (always (i1[t]:bv[1] = 1 -> sometimes o1[t]:bv[1] = 1)) && (always ([t > 0] -> o2[t]:bv[1] = o1[t-1]))
+
+# o1 = 2 at every step, and o2 copies it two steps later.
+later_answer_beside_a_stream_that_reads_two_steps_back
+	right T
+	needs ltlsynt
+	> realizable (always (i1[t]:bv[2] = 1 -> sometimes o1[t]:bv[2] = {2}:bv[2])) && (always ([t > 1] -> o2[t]:bv[2] = o1[t-2]))
+
+# The rule asks for the input; a preference never outweighs it.
+preference_that_would_make_the_rules_impossible_is_dropped
+	right o1 1 1
+	flags --output-prefer o1=0
+	input i1 1 1
+	> i1 : bv[1] := in file("i1")
+	> run 2 steps G(o1[t]:bv[1] = i1[t])
+
+# o1 has to copy the input, and 0 is below every value.
+preference_that_one_of_two_outputs_can_keep
+	right o1 3 3
+	right o2 0 0
+	flags --output-prefer o1=0,o2=0
+	input i1 3 3
+	> i1 : bv[2] := in file("i1")
+	> run 2 steps G(o1[t]:bv[2] = i1[t] && o2[t]:bv[2] <= o1[t])
+
+# Both alternatives ask o2 = 1.
+output_no_rule_names_beside_a_second_alternative_keeps_the_rule
+	right o2 1 1
+	> run 2 steps G((o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) || (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
