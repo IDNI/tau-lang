@@ -260,6 +260,16 @@ The route plays the parts only when it has a game for each of them. Otherwise th
 pipeline decides part by part, and asks the
 route again for each.
 
+**A number that one value stands for is no number to remember** (`dominated_number`).
+`ex n S(n)` picks n once, for every step, so in general it stays in front of the game, one
+copy of S for each value. But where some value m does at each step all that any other
+does, whatever the streams are, `ex n S(n)` is `S(m)`, and each part of it is asked with
+an `ex n` of its own at its step: `ex n always (o1[t] <= n && o1[t] >= i1[t])` is `always
+ex n (o1[t] <= n && o1[t] >= i1[t])`. Whether there is such an m is one question without
+time. It is asked for every type and width, with inputs too, and what it gives is the
+formula of a program as well. Its limit of ten seconds is only there for a question the
+algebra cannot answer: then the values are written out as before.
+
 **Where no `always` carries a value on there is no game** (`closed_question`). Without an
 input, and when each `always` reads one step, the steps fall into
 parts: every step owes the rules, a `sometimes` holds somewhere exactly when the steps it

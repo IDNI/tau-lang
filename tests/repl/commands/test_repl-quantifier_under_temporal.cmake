@@ -591,3 +591,44 @@ add_repl_test(quantifier_under_temporal-one_part_is_enough_beside_an_undecided_o
 	"sat (o1[0]:bv[128] * o1[2]:bv[128] = {170141183460469231731687303715884105727}:bv[128] && (o1[0]:bv[128] >> {64}:bv[128]) = 0 && (o1[2]:bv[128] >> {64}:bv[128]) = 0) && (always o2[t]:bv[2] > {1}:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2])"
 	": F" FLAGS --bv-solve-timeout 1 --ltl-self-check-steps 0
 	TIMEOUT 120 REQUIRES bv)
+
+# A number that one value stands for, the highest one here, is no number the game
+# remembers, also with an input and for a program.
+foreach(_case IN ITEMS
+	"1|realizable ex n:bv[4] always (o1[t]:bv[4] <= n && o1[t]:bv[4] >= i1[t]:bv[4])|T"
+	"2|realizable ex n:bv[4] ((always o1[t]:bv[4] >= i1[t]:bv[4]) && (always o1[t]:bv[4] <= n))|T"
+	"3|realizable ex n:bv[4] always !(o1[t]:bv[4] > n OR i1[t]:bv[4] > o1[t]:bv[4])|T"
+	"4|realizable !(all n:bv[4] sometimes (o1[t]:bv[4] > n OR o1[t]:bv[4] < i1[t]:bv[4]))|T"
+	"5|realizable ex n:bv[4] always (n >= o1[t]:bv[4] && i1[t]:bv[4] <= o1[t]:bv[4])|T"
+	"6|realizable ex n:bv[8] always (o1[t]:bv[8] <= n && o1[t]:bv[8] >= i1[t]:bv[8])|T"
+	"7|realizable ex n:bv[4] always (o1[t]:bv[4] < n && o1[t]:bv[4] >= i1[t]:bv[4])|F"
+	"8|realizable ex n:bv[8] always (o1[t]:bv[8] < n && o1[t]:bv[8] >= i1[t]:bv[8])|F"
+	"9|realizable ex n:bv[4] (n <= {7}:bv[4] && always (o1[t]:bv[4] <= n && o1[t]:bv[4] >= i1[t]:bv[4]))|F"
+	"10|realizable ex n:bv[4] (n <= {7}:bv[4] && always (o1[t]:bv[4] <= n && o1[t]:bv[4] >= (i1[t]:bv[4] & {7}:bv[4])))|T"
+	"11|realizable ex n:bv[4] always (o1[t]:bv[4] >= n && o1[t]:bv[4] <= i1[t]:bv[4])|T"
+	"12|realizable all n:bv[4] sometimes (o1[t]:bv[4] >= n && o1[t]:bv[4] >= i1[t]:bv[4])|T"
+	"13|realizable ex n:bv[2] always (o1[t]:bv[2] <= n && n <= <:c>:bv[2] && o1[t]:bv[2] >= i1[t]:bv[2])|T"
+	"14|realizable (ex n:bv[2] always (o1[t]:bv[2] <= n && n <= <:c>:bv[2] && o1[t]:bv[2] >= i1[t]:bv[2])) && <:c>:bv[2] != {3}:bv[2]|F"
+	"15|realizable G(ex x:sbf (G(o1[t]:sbf & x = 0)))|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _question)
+	list(GET _case 2 _is)
+	string(REPLACE " OR " " || " _question "${_question}")
+	value_test(one_stands_for_all_${_name} "${_question}" ${_is}
+		FLAGS --ltl-self-check-steps 0 REQUIRES bv)
+endforeach()
+add_repl_test(quantifier_under_temporal-one_stands_for_all_runs
+	"run 3 steps ex n:bv[4] always (o1[t]:bv[4] <= n && o1[t]:bv[4] >= {14}:bv[4])"
+	"o1\\[2\\] := 1[45]" FAIL_REGEX "could not be decided|UNKNOWN|Error"
+	TIMEOUT 60 REQUIRES bv)
+# a program chooses what two parts share once as well: a constant, and what a past
+# operator remembers
+add_repl_test(quantifier_under_temporal-one_stands_for_all_runs_beside_a_shared_constant
+	"run 3 steps (ex n:bv[2] always (o1[t]:bv[2] <= n && n <= <:c>:bv[2] && o1[t]:bv[2] >= {3}:bv[2])) && (always o2[t]:bv[2] = <:c>:bv[2])"
+	"o2\\[2\\] := 3" FAIL_REGEX "could not be decided|UNKNOWN|Error"
+	TIMEOUT 60 REQUIRES bv)
+add_repl_test(quantifier_under_temporal-one_stands_for_all_runs_beside_a_past_operator
+	"run 3 steps ex n:bv[2] always (o1[t]:bv[2] <= n && ((o1[t]:bv[2] >= {2}:bv[2]) S (o1[t]:bv[2] = {3}:bv[2])))"
+	"o1\\[0\\] := 3" FAIL_REGEX "could not be decided|UNKNOWN|Error"
+	TIMEOUT 60 REQUIRES bv)
