@@ -888,6 +888,24 @@ add_repl_test(start_at_zero-all_beside_a_rule_that_reads_ahead
 	"realizable (all x always (x:bv[1] = 1 || o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && (always o1[t+1]:bv[1] = o1[t]:bv[1])"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror" REQUIRES bv)
 
+# Beside a rule that reads further ahead both are delayed by more than the statement under the
+# quantifier reads: o1[0] stays free. The start is a time constraint there.
+foreach(_case IN ITEMS
+	"one|(ex x:bv[1] always o1[t+1]:bv[1] = x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1|T"
+	"goal|(ex x:bv[1] always o1[t+1]:bv[1] = x) && (always sometimes o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1|T"
+	"two|(ex x:bv[1] always o1[t+1]:bv[1] = x) && (ex y:bv[1] always o2[t+2]:bv[1] = y) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1|T"
+	"unequal|(ex x:bv[1] always o1[t+1]:bv[1] != x) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0|T"
+	"negated|!(all x:bv[1] sometimes o1[t+1]:bv[1] != x) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0|T"
+	"goal_inside|(ex x:bv[1] ((always o1[t+1]:bv[1] = x) && sometimes o2[t]:bv[1] = x)) && (always o3[t+2]:bv[1] = 0) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0|T"
+	"kept|(ex x always o1[t+1]:bv[1] = x) && (always o3[t+2]:bv[1] = 0) && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 1|F"
+	"left_of_implies|(all x ((always o1[t+1]:bv[1] = x) -> o2[0]:bv[1] = x)) && (always o1[t+1]:bv[1] = 1) && o2[0]:bv[1] = 0|F")
+	string(REGEX MATCH "^[a-z_]+" _name "${_case}")
+	string(REGEX MATCH "[TF]$" _is "${_case}")
+	string(REGEX REPLACE "^[a-z_]+[|](.*)[|][TF]$" "\\1" _question "${_case}")
+	add_repl_test(start_at_zero-ahead_under_a_quantifier_${_name} "sat ${_question}"
+		"%1: ${_is}[\r\n]" FAIL_REGEX "not supported|rror" REQUIRES bv)
+endforeach()
+
 # ── a TLSF import has no free time ──────────────────────────────────────────
 
 # TLSF has no time variable: a guarantee outside every temporal operator is

@@ -6219,6 +6219,19 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			}
 	// one anchor on the first member that reads a relative stream
 	const bool one_anchor = old_grouping || !joint_always;
+	// Under a quantifier a statement can lose the literal that keeps its
+	// start: the normalizer splits it by the values of the variable, takes it
+	// out and joins it with the always statements beside it, and nothing looks
+	// after the literal there (pin_written_warm_ups leaves a quantifier as
+	// written). A formula with a quantifier around a temporal operator writes
+	// every start as a time constraint, as a constant does (constant_start).
+	// One that looks back needs none: the start at step 0 has written it
+	// (start_reads_at_zero).
+	const bool start_in_text = !constrained && joint_always
+		&& !ltl_finite_reading() && zero_lookback<node>(fm) == 0
+		&& std::ranges::any_of(conjuncts, [](tref c) {
+			return tau::get(c).find_top(is_quantifier_over_time<node>)
+				!= nullptr; });
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
@@ -6226,7 +6239,8 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref c : conjuncts)
 			if (delay_of(c) > 0 && has_past(c))
 				return r.with_value(fm);
-	// In a constant of type tau (tau_constant_shift) a delayed statement
+	// In a constant of type tau (tau_constant_shift), and beside a quantifier
+	// around a temporal operator (start_in_text), a delayed statement
 	// keeps its start with a time constraint, which the construction hooks
 	// keep, where anchor_at_now writes a literal they fold away. The bound
 	// is written at 0 and delay_part moves it to the delay: `always ([t <
@@ -6327,11 +6341,13 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		// step 0. With fixed steps only, it says the same at every step
 		// and needs none.
 		const char* refused = nullptr;
-		tref started = constrained ? constant_start(c, aw, refused) : c;
+		const bool by_constraint = constrained
+			|| (start_in_text && is_temporal(c));
+		tref started = by_constraint ? constant_start(c, aw, refused) : c;
 		if (refused && tau_constant_shift)
 			return r.with_error(code::unsupported_operation,
 				refused, {{label::value, as_written(c)}});
-		if (constrained && !refused) c = started;
+		if (by_constraint && !refused) c = started;
 		else if (aw && one_anchor) {
 			if (!always_now && c == always_reader)
 				c = anchor_at_now<node>(c, 0, true);
