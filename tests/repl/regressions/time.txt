@@ -957,3 +957,13 @@ value_a_program_names_at_step_0_beside_a_rule_that_reads_back
 number_that_serves_every_step_in_a_value_that_reads_back
 	right T
 	> sat { (ex x:sbf always (o1[t]:sbf | x) = 1) && (always o2[t]:sbf = o2[t-1]:sbf) }:tau != 0
+
+quantifier_beside_a_constant_under_a_goal
+	right T
+	> realizable G F (all x:bv[8] (o1[t]:bv[8] * x = <:c>:bv[8] * x))
+
+quantifier_beside_a_constant_under_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off
+	right text set ltl-fixpoint-route on
+	right no %1: [TF]|not decided yet
+	> realizable G F (all x:bv[8] (o1[t]:bv[8] * x = <:c>:bv[8] * x))

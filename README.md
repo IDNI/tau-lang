@@ -2574,7 +2574,9 @@ it then has no effect.
   So there are rules for some of these formulas, and for the others the report stands
   in for a verdict, so that no wrong answer is given.
   With `ltl-fixpoint-route off` a quantifier that has no temporal operator in its scope
-  and reads an uninterpreted constant has no proposition either: that is "not decided yet".
+  has no proposition either where it reads an uninterpreted constant or, over finite
+  traces, an earlier step. The message names the option: with the direct route on such a
+  formula is answered.
   These rules settle a formula with such a quantifier:
   - The answer does not depend on the quantifier.
     `sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))`

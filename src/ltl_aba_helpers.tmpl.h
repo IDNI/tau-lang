@@ -1363,17 +1363,19 @@ result<std::string> guarded_proposition(tref n, const std::string& p,
 	for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
 		const std::string g = step_guard_prop(*it);
 		tref v = inactive_variant<node>(n, *it, value);
-		if (!v) return r.with_error(code::unsupported_operation,
-			"not decided yet: under this operator the comparisons of one "
-			"part of the formula read different numbers of steps back",
+		// every node of a data proposition is one inactive_variant crosses
+		if (!v) return r.with_error(code::internal_error,
+			"a part of the formula whose comparisons read different "
+			"numbers of steps back has no reading at the first steps",
 			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 		TAU_TRY(tref nv, normalize_non_temp<node>(v));
 		if (tau::get(nv).equals_T()) { out = "(" + g + " -> " + out + ")"; continue; }
 		if (tau::get(nv).equals_F()) { out = "(" + g + " & " + out + ")"; continue; }
 		std::string q = proposition_for<node>(v, atoms);
-		if (q.empty()) return r.with_error(code::unsupported_operation,
-			"not decided yet: the comparisons of one part of the formula "
-			"read different numbers of steps back",
+		// the walk that builds the skeleton collects what it adds
+		if (q.empty()) return r.with_error(code::internal_error,
+			"no proposition was added for the first steps of a part of the "
+			"formula whose comparisons read different numbers of steps back",
 			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 		out = "((" + g + " & " + out + ") | (!" + g + " & " + q + "))";
 	}
@@ -1775,9 +1777,9 @@ result<std::string> skeleton_wff_with_testers(
 			// a rewrite after the extraction can leave a group the
 			// extraction did not see; it joins the propositions then
 			auto name = proposition_for<node>(group, atoms);
-			if (name.empty()) return r.with_error(code::unsupported_operation,
-				"not decided yet: this group of comparisons of streams "
-				"under a temporal operator",
+			if (name.empty()) return r.with_error(code::internal_error,
+				"no proposition was added for a group of comparisons of "
+				"streams under a temporal operator",
 				{{label::value, truncate_for_message(TAU_TO_STR(group))}});
 			TAU_TRY(out, guarded_proposition<node>(group, name, c, atoms));
 		}
@@ -1789,9 +1791,9 @@ result<std::string> skeleton_wff_with_testers(
 				tref j = join_operands<node>(n, g);
 				auto name = proposition_for<node>(j, atoms);
 				if (name.empty()) return r.with_error(
-					code::unsupported_operation,
-					"not decided yet: this group of comparisons without "
-					"streams under a temporal operator",
+					code::internal_error,
+					"no proposition was added for a group of comparisons "
+					"without streams under a temporal operator",
 					{{label::value, truncate_for_message(TAU_TO_STR(j))}});
 				TAU_TRY(auto sj, guarded_proposition<node>(j, name, c,
 					atoms));
@@ -1959,9 +1961,17 @@ result<std::string> skeleton_wff_with_testers(
 					messages::quantifier_around_time,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(n))}});
+			// A data quantifier that reads an uninterpreted constant, or a
+			// time constraint, is no proposition here. The direct fixpoint
+			// route reads it, so this is met with that route off.
 			return r.with_error(code::unsupported_operation,
-				"not decided yet: a " + skeleton_kind_word<node>(nt)
-				+ " over streams under a temporal operator",
+				"the LTL pipeline has no proposition for a "
+				+ skeleton_kind_word<node>(nt)
+				+ " over streams under a temporal operator that reads "
+				"an uninterpreted constant or a time constraint"
+				+ (ltl_fixpoint_route_param ? ""
+					: "; the direct fixpoint route reads it "
+						"(set ltl-fixpoint-route on)"),
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(n))}});
 		}
