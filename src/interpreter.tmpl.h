@@ -6649,7 +6649,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// there; its place in step_spec holds the whole body, for the readers
 	// that come before the inputs do.
 	std::vector<trefs> with_rules;
-	if (!rule_parts_.empty() || !choice_parts_.empty())
+	if (!rule_parts_.empty() || !choice_parts_.empty()) {
 		for (size_t i = 0; i < step_spec.size() && i < ubt_ctn.size(); ++i)
 			if (const auto* of = rules_of_(ubt_ctn[i])) {
 				if (with_rules.empty()) with_rules = step_spec;
@@ -6666,6 +6666,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 					"updates leave: " << LOG_FM(left);
 				with_rules[i] = { left };
 			}
+	}
 	const std::vector<trefs>& asked = with_rules.empty() ? step_spec
 		: with_rules;
 
@@ -12587,7 +12588,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	{
 		typename update_plan::revised_part part;
 		if (rules > most_rules_told) part.by_rule.emplace(1,
-			rules_given_way{ .rules = names });
+			rules_given_way{ .rules = names, .free = {} });
 		else {
 			part.before = { tau::geth(tau::build_wff_always(before)) };
 			part.by = tau::geth(tau::build_wff_always(by));

@@ -208,7 +208,7 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 		if (quoted || text[i] != '.' || !is_digit(text[i + 1])) continue;
 		size_t at = i;
 		while (at > 0 && in_word(text[at - 1])) --at;
-		if (at < i && std::all_of(text.begin() + at, text.begin() + i, is_digit)
+		if (at < i && std::all_of(text.data() + at, text.data() + i, is_digit)
 			&& !(at > 0 && out[at - 1] == decimal_point))
 				out[i] = decimal_point;
 	}
