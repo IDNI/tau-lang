@@ -174,11 +174,20 @@ float_cast_guard_leaves_the_variable_of_fex_free
 	> overflow off
 	> sat (fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]
 
-# The largest finite value has significand 1.5 and exponent 3, hence is 12.
-decimal_past_largest_finite_float_rounds_back_instead_of_being_refused
-	open
-	right refused
+# The largest value has significand 1.5 and exponent 3, hence is 12, and the next one would
+# be 16: 13 rounds to 12, and 14, halfway, past it.
+decimal_that_rounds_to_the_largest_value
+	right T
 	> sat {13}:float[3,2] = {12}
+
+decimal_that_rounds_past_the_largest_value
+	right refused
+	> sat {14}:float[3,2] = {12}
+
+# What Tau prints for the largest f32 lies above it, and reads back as it.
+largest_value_reads_back
+	right T
+	> sat {3.4028235e38}:f32 = {#x7f7fffff}
 
 # 0.01563 rounds to 2^-6. No decimal with three significant digits does.
 float_printer_misses_the_shorter_decimal_above_a_power_of_two

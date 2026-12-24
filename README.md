@@ -4114,7 +4114,8 @@ in force (below). `{inf}`, `{-inf}` and `{nan}` are the infinities and the NaN
 hexadecimal notation, here 3.0, and is refused when the type does not hold it
 exactly. `{#x3fc00000}:f32` gives the bits, here those of 1.5: every pattern can
 be written so. A decimal without sign and exponent needs no braces, `1.5:f32` or
-`x + 0.25`. A decimal beyond the largest value is refused: write `{inf}`. `0`
+`x + 0.25`. A decimal that rounds past the largest
+value is refused: write `{inf}`; one that rounds to it is that value, as `{3.4028235e38}:f32`, which Tau prints for it. `0`
 is `+0.0`. A bare `1` would be all ones, a NaN, and is refused: write `{1.0}`. A
 value prints as the shortest decimal that reads back as itself, and a NaN other
 than `{nan}` as its bits.
