@@ -249,10 +249,11 @@ add_repl_test(tau_constant_reads_before_start-decided_term_output
 	"realizable { always o2[t]:sbf = o2[-1]:sbf }:tau"
 	": T\n" NO_TRACE
 	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+# A program is asked for all pasts, a run begins at step 0: nobody plays the step before it.
 add_multiline_repl_test(tau_constant_reads_before_start-run_of_term
-	"o2\\[0\\] := 1[\r\n].*o2\\[1\\] := 1[\r\n]"
+	"i1\\[-1\\]:sbf is before step 0, which no run plays"
 	STDIN "run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau.\\n0\\n0\\nq\\n"
-	FAIL_REGEX "no specification|which no run plays|ssert|Segmentation|Aborted" REQUIRES sbf)
+	FAIL_REGEX "o2\\[0\\] :=|ssert|Segmentation|Aborted" REQUIRES sbf)
 # The input-free spelling: the system chooses o2[-1] = 1, so it is not 0
 # (FLIPPED from the refusal).
 add_repl_test(tau_constant_reads_before_start-input_free_value_floats

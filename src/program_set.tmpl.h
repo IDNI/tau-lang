@@ -499,8 +499,8 @@ void distinct_literals(const program_set_expr<node>& e, std::set<tref>& out) {
 // 0 as a value of the past the system chooses (README "Pointwise revision
 // details"). The condition of such a constant on its uninterpreted
 // constants (tau_zero_condition) decides it as the literal of a set of
-// programs; that literal keeps the reading of the zero test, whose past is no
-// constant of the compiled formula (past_as_constants).
+// programs; that literal keeps the reading of the zero test, and is not
+// refused as one that a program plays from step 0 (prepare_literal).
 // Every decision of a value of type tau sets it (floating_literals_scope),
 // `realizable x` as `x != 0` does.
 inline thread_local bool zero_test_literal = false;
@@ -508,8 +508,8 @@ inline thread_local bool zero_test_literal = false;
 // The extent of a decision of a value of type tau, whose literals are read
 // as a constant of type tau is under its zero test: a stream read at a
 // fixed step before step 0 is a value of the past the system chooses once,
-// not a constant of the compiled formula (zero_test_literal,
-// past_as_constants): values of type tau float. A specification is anchored at step 0, and
+// not a read the compilation refuses (zero_test_literal, prepare_literal):
+// values of type tau float. A specification is anchored at step 0, and
 // the operands of `A ||| B` are refused such a read before they become
 // constants (desugar_semantic_operators).
 struct floating_literals_scope {
@@ -631,9 +631,22 @@ result<tref> prepare_literal(tref spec, const bool in_run = false) {
 	// walk below looks inside a constant, which is compared as written.
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
-	// A read at a fixed step before step 0 is a value of the past, which a
-	// program that plays the literal from step 0 chooses once, before its
-	// first input (past_as_constants).
+	// A program of the set plays the literal from step 0, so the literal
+	// is anchored there, as a specification is, and a read at a fixed step
+	// before step 0 is refused as there (stream_before_start_message): no
+	// program plays that step. The emptiness of a set is no zero test of a
+	// constant of type tau, whose past the system chooses: such a test
+	// keeps its reading (zero_test_literal).
+	for (tref v : tau::get(spec).select_top(is_child<node, tau::io_var>))
+		if (!zero_test_literal && !in_run && is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) < 0)
+			return r.with_error(code::unsupported_operation, "a "
+				+ std::string(messages::
+					program_set_literal_before_start_refused)
+				+ ": the stream position "
+				+ tau::get(v).to_str() + " is before step 0, which no "
+				"run plays", {{label::value, truncate_for_message(
+					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
 	if (in_run) {

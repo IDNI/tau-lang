@@ -54,6 +54,9 @@ struct messages {
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
+	static constexpr sv program_set_literal_before_start_refused
+		= "program-set literal is a specification its programs play "
+		  "from step 0";
 	static constexpr sv tau_constant_condition_refused
 		= "depends on the value of an uninterpreted constant it reads "
 		  "together with streams; this condition on the constant is not "
@@ -189,18 +192,37 @@ void note_pending_failure(result<T>&& r) {
 	if (r.has_error()) note_pending_report(std::move(r).report());
 }
 
-/// @brief The message waiting in @ref pending_report, if one does, that
-/// refuses a condition on an uninterpreted constant that a tau constant reads
-/// (messages::tau_constant_condition_refused), which the comparison hooks
-/// leave there when they keep the atom; its lines are then marked printed, as
-/// the caller's own error carries the message in their place.
+/// @brief Whether @p msg refuses a tau constant: a set of programs whose
+/// literal reads a stream before step 0
+/// (messages::program_set_literal_before_start_refused).
+inline bool names_tau_constant_refusal(std::string_view msg) {
+	return msg.find(messages::program_set_literal_before_start_refused)
+		!= std::string::npos;
+}
+
+/// @brief Whether @p rep holds the error of a refused tau constant
+/// (names_tau_constant_refusal).
+inline bool has_nested_tau_refusal(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)
+			&& names_tau_constant_refusal(rep.str(n.key))) return true;
+	return false;
+}
+
+/// @brief The message of the tau constant refusal waiting in
+/// @ref pending_report, if one does (names_tau_constant_refusal), or of the
+/// refusal of a condition on an uninterpreted constant that a tau constant
+/// reads (messages::tau_constant_condition_refused), which the comparison
+/// hooks leave there when they keep the atom; its lines are then marked
+/// printed, as the caller's own error carries the message in their place.
 inline std::optional<std::string> take_nested_tau_refusal_message() {
 	std::optional<std::string> msg;
 	for (auto& n : pending_report().nodes())
 		if (diag::is_error(n.tag)
-			&& pending_report().str(n.key).find(
-				messages::tau_constant_condition_refused)
-					!= std::string::npos)
+			&& (names_tau_constant_refusal(pending_report().str(n.key))
+				|| pending_report().str(n.key).find(
+					messages::tau_constant_condition_refused)
+						!= std::string::npos))
 		{
 			if (!msg) msg = std::string(pending_report().str(n.key));
 			n.printed = true;
@@ -591,7 +613,9 @@ inline void append_node_alone(report& out, const report& rep, size_t i) {
 }
 
 /// @brief Notes in @ref pending_report why @p r leaves the atom of its
-/// caller undecided, when the answer must give the reason: a tool or a setting
+/// caller undecided, when the answer must give the reason: the refusal of a
+/// tau constant (has_nested_tau_refusal), so that the undecided answer says
+/// it (nested_tau_refusal_message) and not UNKNOWN, or a tool or a setting
 /// the user has not set up (missing_configuration), without which the atom
 /// stays undecided whoever asks about it next. Another failure is not noted:
 /// the decision that reaches the atom meets it again and reports it. Only
@@ -601,7 +625,7 @@ template <typename T>
 void note_pending_undecided_reason(result<T>&& r) {
 	if (!r.has_error()) return;
 	const report rep = std::move(r).report();
-	if (!missing_configuration(rep)) return;
+	if (!has_nested_tau_refusal(rep) && !missing_configuration(rep)) return;
 	std::set<std::string> told;
 	const auto& waiting = pending_report();
 	for (size_t i = 0; i < waiting.nodes().size(); ++i)
