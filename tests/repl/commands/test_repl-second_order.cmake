@@ -805,9 +805,9 @@ add_repl_test(second_order-type_of_a_free_function_over_bv_is_printed
 # equation of the path is not joined to them. The program ended there.
 add_repl_test(second_order-solve_one_function_applied_to_the_other
 	"solve (f:sbf[1] = f) && (g:sbf[1] = g) && f(g(0)) = 0 && f(g(1)) = 1"
-	"f\\(x1\\) := x1'?[\r\n ]+g\\(x1\\) := x1'?" NO_TRACE
+	"f\\(x1\\) := x1'?[\r\n\t ]+g\\(x1\\) := x1'?" NO_TRACE
 	FAIL_REGEX "Segmentation fault|dumped core|no solution|rror")
 add_repl_test(second_order-solve_one_function_undoes_the_other
 	"solve (f:sbf[1] = f) && (g:sbf[1] = g) && (all x:sbf f(g(x)) = x)"
-	"f\\(x1\\) := x1'?[\r\n ]+g\\(x1\\) := x1'?" NO_TRACE
+	"f\\(x1\\) := x1'?[\r\n\t ]+g\\(x1\\) := x1'?" NO_TRACE
 	FAIL_REGEX "Segmentation fault|dumped core|no solution|rror")
