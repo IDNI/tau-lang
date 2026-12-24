@@ -858,7 +858,9 @@ template <NodeType node>
 bool writes_bare_one(tref n) {
 	return tree<node>::get(n).find_top([](tref x) {
 		const auto& t = tree<node>::get(x);
-		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0;
+		// the type written with it, as in `1:bv[3]`, is its child
+		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0
+			&& !t.has_child();
 	}) != nullptr;
 }
 
@@ -1329,6 +1331,20 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				"type, so its body must be a term; remove the head type "
 				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
+	// The type written at a call without arguments, `b():sbf := c()`, is on
+	// no node of the relation yet: it stands in the annotation of the head,
+	// or in that of the body.
+	if (is_untyped<node>(type))
+		for (size_t i : { size_t{ 0 }, size_t{ 1 } })
+			if (tref r = unwrap_to_ref<node>(tau::get(
+					std::get<tref>(updated)).child(i)); r)
+				if (const size_t written = get_effective_ba_type<node>(r);
+					written && !is_untyped<node>(written)
+					&& !type_needs_param<node>(written))
+				{
+					type = written;
+					break;
+				}
 	// A function that is only an alias of another (`b() := c()`, or `c()
 	// := 0` called only from such a body) has no type of its own: it takes
 	// the type its symbol got from a call or from the definition that
@@ -1549,8 +1565,9 @@ std::variant<tref, inference_error, parse_error> type_constant_arguments(
 		for (tref c : tau::get(wa[i]).select_all(is<node>({
 			tau::ba_constant, tau::bf_t, tau::bf_f })))
 				types.insert_or_assign(canonize<node>(c), type);
-		// a scope of its own, as an argument has
-		resolver.open();
+		// a scope of its own that holds the constants: the same text may
+		// stand in another argument, of a parameter of another type
+		resolver.open(types);
 		auto typed = update<node>(resolver, wa[i], std::set<size_t>{
 			tau::ba_constant, tau::bf_t, tau::bf_f }, types, options);
 		(void) resolver.close();
@@ -3309,8 +3326,12 @@ tref streams_annotated_in(const std::string& source) {
 	tref all = nullptr;
 	for (tref v : tau::get(parsed.value()).select_all([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& t[0].child_is(tau::io_var) && t[0].get_ba_type()
+		if (!t.is(tau::bf) || !t.child_is(tau::variable)
+			|| !t[0].child_is(tau::io_var)) return false;
+		// before the inference a type stands beside the name as written
+		for (tref c : t[0].children())
+			if (tau::get(c).is(tau::typed)) return true;
+		return t[0].get_ba_type()
 			&& !is_untyped<node>(t[0].get_ba_type()); }))
 	{
 		tref eq = tau::build_bf_eq(v, v);

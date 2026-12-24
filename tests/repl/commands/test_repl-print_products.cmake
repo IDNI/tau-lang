@@ -23,7 +23,7 @@ add_repl_test(print_products-cast_and_name "((bv[8]) y:bv[4]) x = 0"
 	"%1: [(]bv\\[8\\][)] y(:bv\\[4\\])?&x = 0[\r\n]")
 # the history reference reads the printed text back
 add_repl_test(print_products-history_reads_the_product
-	"a & 0 = 0. valid all a ((%1) <-> ((a & 0) = 0))" "%2: T")
+	"a & 0 = 0. n (%1) <-> ((a & 0) = 0)" "%2: T")
 add_repl_test(print_products-history_reads_the_stream
 	"G (o & i[t]:sbf = 0). n (%1) <-> (G (o & i[t]:sbf = 0))" "%2: T")
 # a name and a parenthesis meet through any complements: a call of z
@@ -39,7 +39,7 @@ add_repl_test(print_products-complement_and_twice_complemented_parenthesis
 add_repl_test(print_products-binder_word_and_stream
 	"e & x & i[0]:tau & y = 0" "%1: ex&i\\[0\\]:tau y = 0[\r\n]")
 add_repl_test(print_products-binder_word_and_stream_reads_back
-	"e & x & i[0]:tau & y = 0. valid all e, x, y ((%1) <-> (e & x & i[0]:tau & y = 0))"
+	"e & x & i[0]:tau & y = 0. n (%1) <-> (e & x & i[0]:tau & y = 0)"
 	"%2: T[\r\n]")
 add_repl_test(print_products-all_and_stream
 	"a & l & l & i[0]:tau = 0" "%1: all&i\\[0\\]:tau = 0[\r\n]")

@@ -483,13 +483,14 @@ add_multiline_repl_test(adt-definition_replaced_by_its_like_is_not_said
 # stayed a call and `p(0:K)` said that no declaration names K.
 add_repl_test(adt-zero_and_one_for_a_tuple_parameter
 	"type K = {a:sbf, b:bv[2]}. p(x:K) := x = 0. n p(0). n p(0:K). n p(1). n p(1:K). sat p(0)"
-	"%1: T[\r\n].*%2: T[\r\n].*%3: F[\r\n].*%4: F[\r\n].*%5: T[\r\n]")
+	": T[\r\n].*: T[\r\n].*: F[\r\n].*: F[\r\n].*: T[\r\n]")
 add_repl_test(adt-zero_for_a_tuple_beside_another_argument
-	"type K = {a:sbf, b:bv[2]}. k(x:K, y:sbf) := x.a = y. n k(0, z). n k(1:K, 1). n k(1, 0)"
-	"%1: z:sbf = 0[\r\n].*%2: T[\r\n].*%3: F[\r\n]")
+	"type K = {a:sbf, b:bv[2]}. k(x:K, y:sbf) := x.a = y. n k(0, z:sbf). n k(1:K, 1). n k(1, 0)"
+	": z:sbf = 0[\r\n].*: T[\r\n].*: F[\r\n]")
+# a function has one type for its result and its parameters
 add_repl_test(adt-one_for_a_tuple_of_a_function
-	"type K = {a:sbf, b:bv[2]}. f(x:K) := x.b. n f(1) = {3}:bv[2]. n f(0:K) = {3}:bv[2]"
-	"%1: T[\r\n].*%2: F[\r\n]")
+	"type K = {a:bv[2], b:bv[2]}. f(x:K) := x.b. n f(1) = {3}:bv[2]. n f(0:K) = {3}:bv[2]"
+	": T[\r\n].*: F[\r\n]")
 # h[2](1) is h[1](0), that is h[0](0): the last call decides.
 add_repl_test(adt-zero_for_a_tuple_in_a_recurrence
 	"type K = {a:sbf, b:sbf}. h[0](x:K) := x.a = 0. h[n](x:K) := h[n-1](0). n h[2](1). n h[0](1)"
@@ -1226,6 +1227,12 @@ add_repl_test(adt-nested_member_at_a_fixed_step_beside_step_t
 	"type Q = {c: bv[1]}. type P = {a: bv[1], q: Q}. o : P := out console. realizable (G F (o[t].a = o[1].q.c) && o[1].q.c = 1 && G ([t >= 1] -> o[t].a = 0))"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" NO_TRACE
+	REQUIRES bv ltlsynt)
+# o.b and o_b are two streams, and so are the copies of their step 1
+add_repl_test(adt-member_and_a_stream_named_alike_at_a_fixed_step
+	"${_adt_pair} o_b : bv[1] := out console. realizable (G F (o[t].a = o[1].b) && G F (o[t].a = o_b[1]) && o[1].b = 1 && o_b[1] = 0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" NO_TRACE
 	REQUIRES bv ltlsynt)
 # The run plays it: o.b is 1 at step 1, o.a is 0 until step 1 and then
 # equal to that 1 at some step, at every step from 2 on by the last clause.

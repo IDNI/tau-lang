@@ -1003,6 +1003,15 @@ inline std::string trailing_operator(const std::string& text) {
 	return m[1].str();
 }
 
+/// Whether the operands of the operator @p op (trailing_operator) are formulas.
+inline bool takes_formulas(std::string_view op) {
+	static constexpr auto formula_ops = std::to_array<std::string_view>({
+		"&&", "||", "^^", "->", "<->", "<-", "[]", "<>", "until", "release",
+		"weak_until", "since", "trigger", "always", "sometimes", "once",
+		"historically" });
+	return std::ranges::find(formula_ops, op) != formula_ops.end();
+}
+
 inline bool is_blank(char c) {
 	return std::isspace(static_cast<unsigned char>(c)) != 0;
 }
@@ -1217,9 +1226,12 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	{
 		size_t k = stop + 1;
 		while (k < t.size() && is_blank(t[k])) ++k;
-		if (k < t.size() && (word_char(t[k]) || t[k] == '{' || t[k] == '('
-			|| t[k] == '<')) return "the opposite of a value is written "
-				"`neg(x)`, and a negative number of a signed type `{-5}`";
+		// `x = 0 && -(...)` is the semantic operator below a connective,
+		// which the caller names
+		if (k < t.size() && (word_char(t[k]) || t[k] == '{' || t[k] == '<'
+			|| (t[k] == '(' && !takes_formulas(sign))))
+				return "the opposite of a value is written `neg(x)`, and a "
+					"negative number of a signed type `{-5}`";
 	}
 	// `y = !x[t]`, `~x[t]`
 	const size_t behind = t.find_first_not_of(" \t\r\n", stop + 1);
@@ -1886,14 +1898,9 @@ inline std::string classify_parse_error(const std::string& formula,
 		if (const std::string op = trailing_operator(code.substr(0, stop));
 			!op.empty())
 		{
-			static constexpr auto formula_ops = std::to_array<
-				std::string_view>({ "&&", "||", "^^", "->", "<->", "<-",
-				"[]", "<>", "until", "release", "weak_until", "since",
-				"trigger", "always", "sometimes", "once", "historically" });
 			static constexpr auto binder_ops = std::to_array<
 				std::string_view>({ "ex", "all", "fex", "fall" });
-			const bool logical = std::ranges::find(formula_ops, op)
-				!= formula_ops.end();
+			const bool logical = parse_hint_detail::takes_formulas(op);
 			const bool binder = std::ranges::find(binder_ops, op)
 				!= binder_ops.end();
 			// A semantic operator as the operand of a formula operator,

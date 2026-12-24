@@ -80,7 +80,7 @@ add_multiline_repl_test(refusal_advice-hsb_constant
 	"sat ex x x = {3}:hsb" "sat ex x x = {x[0] < 1}:hsb"
 	FAIL_REGEX "failed for its type|%1: F" REQUIRES hsb)
 add_multiline_repl_test(refusal_advice-number_read_as_a_specification
-	"a constant of another type is written with its type, as in { 3 }:bv\\[8\\].*%1: T[\r\n]"
+	"The number 3 is no constant of type tau.*write one, as in 3:bv\\[8\\].*%1: T[\r\n]"
 	"sat ex x x = {3}" "sat ex x x = {3}:bv[8]"
 	FAIL_REGEX "failed for its type|%1: F" REQUIRES bv)
 
@@ -117,16 +117,16 @@ add_multiline_repl_test(refusal_advice-formula_called_as_a_value
 # The call of a function was read as a formula: sat, valid and realizable
 # said UNKNOWN, and normalize gave `y = 0 && y'`.
 add_multiline_repl_test(refusal_advice-value_called_as_a_formula
-	"is a value, and a formula compares values, as in.*%1: T[\r\n]"
+	"takes a formula, and a value follows it: compare the value, as in.*%1: T[\r\n]"
 	"f(x:sbf) := x'" "sat ex y:sbf f(y)" "sat ex y:sbf f(y) = 0"
 	FAIL_REGEX "UNKNOWN|%1: F")
 add_multiline_repl_test(refusal_advice-value_called_as_a_formula_valid
-	"is a value, and a formula compares values, as in.*%1: F[\r\n]"
+	"takes a formula, and a value follows it: compare the value, as in.*%1: F[\r\n]"
 	"f(x:sbf) := x'" "valid all y:sbf (f(y) -> y = 0)"
 	"valid all y:sbf (f(y) = 0 -> y = 0)"
 	FAIL_REGEX "UNKNOWN|%1: T")
 add_multiline_repl_test(refusal_advice-value_called_as_a_formula_realizable
-	"is a value, and a formula compares values, as in.*%1: T[\r\n]"
+	"takes a formula, and a value follows it: compare the value, as in.*%1: T[\r\n]"
 	"f(x:sbf) := x'" "realizable G f(o1[t]:sbf)"
 	"realizable G f(o1[t]:sbf) = 0"
 	FAIL_REGEX "UNKNOWN|%1: F")
@@ -147,7 +147,8 @@ add_multiline_repl_test(refusal_advice-value_as_a_set_of_programs
 
 add_multiline_repl_test(refusal_advice-quantifier_around_time
 	"inside the operator, as in `G [(]ex x [.][.][.][)]`, x may differ from step to step, and <:x> in place of `ex x` is one value.*%1: T[\r\n].*%1: T[\r\n]"
-	"sat ex x:sbf G o1[t] = x" "sat G (ex x:sbf o1[t] = x)"
+	"sat all x:sbf ((G o1[t] = x) || (F o2[t] = x))"
+	"sat G (ex x:sbf o1[t] = x)"
 	"sat G o1[t]:sbf = <:x>"
 	FAIL_REGEX "UNKNOWN|%1: F")
 

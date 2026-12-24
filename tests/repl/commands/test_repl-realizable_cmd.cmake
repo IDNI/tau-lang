@@ -1060,12 +1060,13 @@ add_repl_test(realizable_cmd-data_check_observed_until_past_input
 	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T" REQUIRES ltlsynt)
 # The claim o1[t] = i1[t-1] cannot be forced whenever its edge fires, since
 # the history has decided i1[t-1]: it gets an observation, and the observed
-# pass decides what the data game on codes alone
-# (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests) leaves open
+# pass decides what the data game on a small table of codes alone
+# (TAU_TEST_DATA_GAME_NO_FORMULAS and _MAX_NODES, hooks of the tests) leaves open
 add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
 	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|data game"
-	REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_NO_FORMULAS=1
+		TAU_TEST_DATA_GAME_MAX_NODES=16)
 
 # The synthesis game played on the data decides what the abstraction over
 # the atoms leaves open or rejects: inputs are picked by the environment at
@@ -1725,7 +1726,8 @@ add_repl_test(realizable_cmd-constant_member_is_a_constant
 # the tuple type after a member path is not the member's type
 add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refused
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
-	"Incompatible type information in <:c>[.]a, expected :sbf, found :Pair" NO_FAIL_REGEX)
+	"the type after a member is that of the member, .*<:c>[.]a.*Pair"
+	FAIL_REGEX "declare it first")
 
 # Review of round 2. The value of a constant is a
 # function of the specification alone: the same after either primer, and

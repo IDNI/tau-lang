@@ -182,7 +182,7 @@ add_repl_test(bv_widening-qelim_successor_of_a_value
 	"qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[8])" ": F"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(bv_widening-qelim_keeps_the_truncation
-	"qelim ex x:bv[8] (x = y:bv[8] + z:bv[8] && x > {5}:bv[8]). sat ex y, z ((%1) && y = {128}:bv[8] && z = {128}:bv[8])"
+	"qelim ex x:bv[8] (x = <:y>:bv[8] + <:z>:bv[8] && x > {5}:bv[8]). sat (%1) && <:y> = {128}:bv[8] && <:z> = {128}:bv[8]"
 	"%2: F" FLAGS --bv-widening REQUIRES bv)
 add_repl_test(bv_widening-qelim_successor_of_a_value_modular
 	"qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[8])" ": T" REQUIRES bv)

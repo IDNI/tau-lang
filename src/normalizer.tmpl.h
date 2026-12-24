@@ -4987,9 +4987,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// of their own (read_unresolved_calls)
 		fixed_point_patterned_scope calls_of_values(&patterned);
 		std::optional<result<bool>> undecided;
+		// a time constraint is a truth value of its own: values equal for
+		// each are equal at every step
 		for (size_t c = reps[q].size(); c-- > 0; ) {
 			auto same = kinds[q] == tau::wff
-				? are_nso_equivalent<node>(v, reps[q][c])
+				? are_nso_equivalent<node>(
+					constraints_as_values<node>(v),
+					constraints_as_values<node>(reps[q][c]))
 				: are_bf_equal<node>(v, reps[q][c]);
 			if (!same.has_value()) {
 				if (!undecided) undecided.emplace(std::move(same));

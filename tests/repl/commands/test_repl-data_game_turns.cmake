@@ -6,6 +6,10 @@
 # formula sizes, so a case reads which way answered, whatever the time it took.
 #
 
+# The direct fixpoint route decides these formulas before a data game starts, and
+# the self-check asks the game for its strategy, for which it takes no turns.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_SELF_CHECK_STEPS=0)
+
 function(turns_test name formula regex)
 	add_repl_test(data_game_turns-${name} "realizable ${formula}" "${regex}"
 		${ARGN})
@@ -56,7 +60,8 @@ function(small_turns_test name formula verdict)
 		"data_game_codes_gave_up:.*data_game_formulas_gave_up:.*data_game_(codes|formulas)_decided:.*: ${verdict}"
 		ENV TAU_TEST_DATA_GAME_TURNS=4,4,2)
 endfunction()
-small_turns_test(order_won "always sometimes o1[t]:qlt > i1[t]:qlt" T)
+small_turns_test(order_won
+	"(always o1[t+1]:qlt > o1[t]:qlt) && (always sometimes o1[t] > i1[t]:qlt)" T)
 small_turns_test(order_lost
 	"(always o1[t+1]:qlt > o1[t]:qlt) && (always sometimes o1[t] < {0}:qlt) && o1[0] = {1}:qlt"
 	F)

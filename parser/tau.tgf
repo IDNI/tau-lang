@@ -606,8 +606,13 @@ onf_cmd_arg            => history | wff | bf.
 # TODO (MEDIUM) check if we could simplify this as ref give us a bf or a wff
 spec_arg               => history | spec | expr_ref | wff | bf.
 # `1 steps ...` also reads as a spec over the variables s, t, e, p; the
-# run command takes it as a step count
-steps_lead             => num __ ("steps" | "step") [__ (printable | space)*].
+# run command takes it as a step count. The rest of the text can hold the marks
+# of names, numbers and types (below).
+steps_lead             => num __ ("steps" | "step") [__ (printable | space
+                           | '\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
+                           | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x18' | '\x19' | '\x1a' | '\x1c' | '\x1d')*].
 # one '[ match / replace, ... ]' group of the subst command; the group node is
 # kept in the tree (not inlined) so the evaluator sees the group boundaries
 subst_group            => '[' _ nf_cmd_arg _ '/' _ nf_cmd_arg

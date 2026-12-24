@@ -4118,6 +4118,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	const io_context<node> io_before = *defs.get_io_context();
 	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
 	adt_formals_before_ = io_before.adt_formals;
+	// the types and the time of the whole line are checked here
+	const typed_text_scope about_line(filt, &is_declared_stream<node>);
 	limit_kind stopped;
 	tref bound = r.merge_take(within_reading_deadline(reading_deadline_,
 		stopped, [&] { return tau::get(tau_parser::tree::get(t), opts); }))
@@ -4788,6 +4790,7 @@ repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 	if (this->opt.experimental) out << "\n!!! Experimental features "
 		"enabled (expect unstable behavior) !!!\n\n";
 	update_charvar(this->opt.charvar);
+	definitions<node>::instance().as_typed = true; // register_session_defs
 	// console input streams resolve through the REPL cycle, never blocking
 	definitions<node>::instance().get_io_context()->console_input_factory =
 		[](const std::string&) {
@@ -4802,6 +4805,7 @@ repl_evaluator<BAs...>::~repl_evaluator() {
 	// with the default
 	arith_overflow_off = !overflow_on_by_default;
 	rounding_mode = float_core::rounding::even;
+	definitions<node>::instance().as_typed = false;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
@@ -5468,12 +5472,16 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	const std::string& src, const std::set<std::string>& kept)
 {
 	if (!cli) return;
+	const size_t standard = default_type_id<node>();
 	std::map<std::string, size_t> types;
 	auto collect = [&](tref v) {
 		const auto& t = tau::get(v);
-		if (t.is(tau::variable) && is_io_var<node>(v) && t.get_ba_type()
-			&& !is_untyped<node>(t.get_ba_type()))
-				types.emplace(get_var_name<node>(v), t.get_ba_type());
+		if (!t.is(tau::variable) || !is_io_var<node>(v)) return true;
+		// one that the line leaves without a type gets the default one
+		// when its command runs
+		const size_t type = t.get_ba_type();
+		types.emplace(get_var_name<node>(v), type
+			&& !is_untyped<node>(type) ? type : standard);
 		return true;
 	};
 	pre_order<node>(cli).visit(collect);
@@ -5482,7 +5490,6 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	for (const auto* defs : { &io_defs, &rr_defs })
 		for (const htref& d : *defs)
 			for (const auto& n : stored_stream_names(d)) session.insert(n);
-	const size_t standard = default_type_id<node>();
 	for (const auto& [name, type] : types) {
 		if (is_reserved_stream_name(name) || session.contains(name)
 			|| session.contains(name.substr(0, name.find('.')))) continue;

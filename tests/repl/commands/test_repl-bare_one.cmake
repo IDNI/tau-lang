@@ -25,12 +25,12 @@ endforeach()
 # the verdict is the one of the top: 4 shifted by 7
 add_repl_test(bare_one-shift_by_all_bits_set
 	"sat {4}:bv[3] >> 1 = 0. sat {4}:bv[3] >> {1}:bv[3] = {2}:bv[3]"
-	"${_one_note}.*%1: T[\r\n].*%2: T" REQUIRES bv)
+	"${_one_note}.*: T[\r\n].*: T" REQUIRES bv)
 add_repl_test(bare_one-wide
 	"n x:bv[100] = 1" "all bits set [(]2\\^100 - 1[)]" REQUIRES bv)
 
 # the top is meant: a Boolean combination, all bits set by 0' or with the type
-foreach(_case "excluded_middle|valid x:bv[3] | x' = 1"
+foreach(_case "excluded_middle|valid all x:bv[3] x | x' = 1"
 		"complement|n x:bv[3]' = 1" "union|n x:bv[3] | y = 1"
 		"complement_of_0|n x:bv[3] = 0'" "typed|n x:bv[3] = 1:bv[3]"
 		"zero|n x:bv[3] = 0" "one_bit|n x:bv[1] = 1" "sbf|n x:sbf = 1"
@@ -46,8 +46,8 @@ endforeach()
 # Said where the text is typed, and not again with the commands after it, which
 # read the definition and the history entry again.
 add_repl_test(bare_one-said_once_for_a_definition
-	"h(w:bv[3]) := w + 1. sat y = 0. sat h({1}:bv[3]) = 0. n %1"
-	"${_one_note}.*%2: T" REQUIRES bv
+	"h(w:bv[3]) := w + 1. sat ex y y = 0. sat h({1}:bv[3]) = 0. n %1"
+	"${_one_note}.*: T[\r\n].*: T[\r\n].*: T" REQUIRES bv
 	FAIL_REGEX "Error|top element.*top element")
 add_repl_test(bare_one-said_once_for_two_ones
 	"n x:bv[3] = 1 && y:bv[3] + 1 = 0" "${_one_note}" REQUIRES bv

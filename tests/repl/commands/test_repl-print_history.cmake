@@ -18,7 +18,7 @@ add_repl_test(print_history-sbf_variable
 	"<:x>:sbf = { a }:sbf && <:x>:sbf != { a }:sbf. sat (%1)" "%2: F")
 # control: a variable of tau means the same in the entry and the command
 add_repl_test(print_history-tau_variable_unchanged
-	"x = 0. valid all x ((%1) <-> (x = 0))" "%2: T")
+	"x = 0. n (%1) <-> (x = 0)" "%2: T")
 
 # The display options do not change what a reference stands for: with
 # colours and highlighting both on, the escape codes of the printed entry
@@ -47,12 +47,14 @@ add_repl_test(print_history-free_variable_not_captured
 # the entry there, though not at the right of a connective, so that the
 # answer changed with the order of the operands.
 add_repl_test(print_history-not_captured_at_the_left
-	"x:sbf = 1. n ex x:sbf (%1 && x = 0)" "%2: x:sbf = 1[\r\n]")
+	"x:sbf = 1. n ex x:sbf (%1 && x = 0)"
+	": x:sbf = 1[\r\n].*: x:sbf = 1[\r\n]")
 add_repl_test(print_history-not_captured_in_the_middle
 	"x:sbf = 1. n ex x:sbf (y:sbf = 0 && %1 && x = 0)"
 	"%2: (x:sbf = 1 && y:sbf = 0|y:sbf = 0 && x:sbf = 1)[\r\n]")
 add_repl_test(print_history-not_captured_as_the_whole_body
-	"x:sbf = 1. n all x:sbf (%1)" "%2: x:sbf = 1[\r\n]")
+	"x:sbf = 1. n all x:sbf (%1)"
+	": x:sbf = 1[\r\n].*: x:sbf = 1[\r\n]")
 # all x all y (%1) and all y all x (%1) both leave x and y free: only the
 # inner of the two quantifiers bound its variable
 add_repl_test(print_history-not_captured_by_nested_quantifiers

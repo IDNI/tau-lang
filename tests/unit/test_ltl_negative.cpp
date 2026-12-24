@@ -655,6 +655,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		for (const char* line : { "sat x[@-1] = 0", "sat o1[t - @-1] = 0",
 			"sat x = @-> y = 0", "sat x-@-", "sat x = @-", "sat x = @- = y" })
 				CHECK(hint_at(line) != minus);
+		// below a connective a `-` before a bracket is the semantic operator
+		CHECK(hint_at("sat x = 0 && @-(y = 0)")
+			.contains("allowed only at the top level"));
 		// `ex x -x` is a product, less x
 		const typed_text_scope typed("sat ex x:int[8] -x = {5}");
 		CHECK(free_variable_word_note({ "e", "x" }) == "The opposite of a "

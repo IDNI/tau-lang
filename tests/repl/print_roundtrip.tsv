@@ -21,6 +21,12 @@
 # formula with a temporal operator, or sat of a tautology, which the bound
 # of sat does not decide). The texts echo prints for a forward read hold
 # the anchor x[t-1] = x[t-1], such a read.
+# known undefined-call: n reorders the operands of a formula that calls a
+# function with no definition. No verdict is given on such a call, so valid
+# cannot compare the two texts; it answers only where they are the same.
+# known exact-width: under `overflow off` the casts n writes around a
+# difference of signed values keep its value, and the text read again is
+# printed without them. valid finds the two texts equivalent.
 ok	w		a & 0 = 0
 ok	b		i & o1[0]:tau
 ok	b		x & 1
@@ -223,7 +229,7 @@ ok	w		x:int[4] >> { 1 }:int[4] = y
 ok	w		(int[6]) x:int[4] + z = { 5 }:int[6]
 ok	w		abs(x:int[4] - y) + z = { 2 }:int[4]
 ok	w	overflow off.	x:int[3] + y:int[3] = z:int[4]
-ok	w	overflow off.	x:int[3] - y:int[3] = z:int[4]
+known exact-width n:reprint n:tree	w	overflow off.	x:int[3] - y:int[3] = z:int[4]
 # neg is an operator of the atom, not a call whose definition gives the type
 ok	w		neg(x:int[4]) < 0
 ok	w		ex x neg(x:int[4]) < 0
@@ -235,12 +241,12 @@ ok	w		h(x:bv[8]) = 0
 ok	w		h(x:sbf) = 0
 ok	w		h(x:sbf) = y
 ok	w		h(x:sbf) = h(y)
-ok	w		h(x:sbf & y) & h(z) = 1
+known undefined-call n:equiv	w		h(x:sbf & y) & h(z) = 1
 ok	w		h(1:sbf) = 0
 ok	w		h({ a }:sbf) = 0
 ok	w		h(h(x:int[4])) = 0
 ok	w		p(x:sbf)
-ok	w		p(x:sbf, y:bv[4]) && y = 0
+known undefined-call n:equiv	w		p(x:sbf, y:bv[4]) && y = 0
 ok	w		p(1:bv[4])
 ok	w		p(h(x:bv[4]))
 ok	w		ex x p(x:sbf)

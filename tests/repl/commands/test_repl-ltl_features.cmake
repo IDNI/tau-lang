@@ -385,10 +385,11 @@ add_repl_test(ltl_features-forward_reference_with_since_infinite_same_line
 	"set ltl-semantics infinite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
 	ENV TAU_LTL_SEMANTICS=finite)
-# whatis stores the formula as it was given, to be read by a later command
+# an entry stored under infinite traces is not read again over finite ones when
+# it reads ahead: such a read can miss its step there
 add_repl_test(ltl_features-forward_reference_with_since_finite_whatis
 	"whatis (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics finite. sat %"
-	": F" FAIL_REGEX "not supported|: T")
+	"is not reused over finite traces, .*type the formula again" FAIL_REGEX "not supported|: T|: F")
 # it is substituted as any other formula, and a run follows infinite traces
 add_repl_test(ltl_features-forward_reference_with_since_finite_subst
 	"set ltl-semantics finite. s G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)) [o1[t+1]:bv[1] / o3[t+1]:bv[1]]"

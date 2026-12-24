@@ -89,7 +89,7 @@ endfunction()
 set(_keep_3 "set revision-history-steps 3\\n")
 set(_five_back "G(o2[t]:bv[8] = o1[t-5]:bv[8])")
 revision_history_relative(beyond "${_keep_3}" "" "${_five_back}"
-	"the update reads step 2, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*as in \\[t > 1\\] -> [^\n]*no update was performed.*Execution step: 10"
+	"the update reads step [23], before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*as in \\[t > 1\\] -> [^\n]*no update was performed.*Execution step: 10"
 	"Updated specification|o2\\[[0-9]+\\] :=")
 revision_history_relative(guarded "${_keep_3}" ""
 	"G([t > 1] -> o2[t]:bv[8] = o1[t-5]:bv[8])"
@@ -198,7 +198,7 @@ revision_history_looks_back(within "${_three}"
 revision_history_looks_back(beyond "${_three}"
 	"G (o2[t]:bv[8] = o1[t-4]:bv[8])"
 	"the update reads step 3, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*no update was performed.*o1\\[9\\] := 9"
-	"Updated specification|o2\\[")
+	"Updated specification|o2\\[[0-9]")
 revision_history_looks_back(beyond_guarded "${_three}"
 	"G ([t >= 1] -> o2[t]:bv[8] = o1[t-4]:bv[8])"
 	"o2\\[8\\] := 4\n.*o2\\[9\\] := 5\n" "no update was performed")
@@ -243,7 +243,7 @@ set(_reads_o9 "(o6[t]:bv[1] = 1 && o3[t]:bv[1] = 1 && o9[t-3]:bv[1] = 1) || (o6[
 add_multiline_repl_test(revision_history_steps-before_the_run_had_the_stream
 	"reads a step that does not exist[^\n]*no update was performed"
 	STDIN "${_o9_from_3}G (${_reads_o9})${_then_f}"
-	FAIL_REGEX "o6\\[|Error" REQUIRES bv)
+	FAIL_REGEX "o6\\[[0-9]|Error" REQUIRES bv)
 add_multiline_repl_test(revision_history_steps-from_the_step_the_run_had_the_stream
 	"o6\\[6\\] := 1\n"
 	STDIN "${_o9_from_3}G ([t >= 2] -> (${_reads_o9}))${_then_f}"

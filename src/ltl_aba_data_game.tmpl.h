@@ -4874,7 +4874,8 @@ struct code_strategy : data_game_strategy<node> {
 	using base::rep;
 
 	code_window w;
-	data_bdd bdd;
+	// direct_reads() asks it questions, which add nodes
+	mutable data_bdd bdd;
 	slot_quantifiers taken_out;
 	std::vector<std::vector<data_bdd::id>> labels, moves;
 	data_bdd::id won_init = data_bdd::F;
@@ -4906,6 +4907,156 @@ protected:
 	// s * (depth + 1) + k
 	std::map<size_t, std::vector<bool>> slots_read;
 
+	// The functions of `which`.
+	std::vector<data_bdd::id> functions(size_t which) const {
+		std::vector<data_bdd::id> out;
+		auto add = [&](const std::vector<data_bdd::id>& fs) {
+			out.insert(out.end(), fs.begin(), fs.end()); };
+		if (which == before_start || which == anywhere)
+			out.push_back(won_init);
+		if (which == anywhere) {
+			for (const auto& fs : labels) add(fs);
+			for (const auto& fs : moves) add(fs);
+		} else if (which != before_start) {
+			if (which < labels.size()) add(labels[which]);
+			if (which < moves.size()) add(moves[which]);
+		}
+		return out;
+	}
+
+	// The variables the functions of `which` read, each node walked once.
+	std::set<uint32_t> variables_read(size_t which) const {
+		std::set<uint32_t> out;
+		std::vector<bool> seen(bdd.nodes.size(), false);
+		std::vector<data_bdd::id> todo = functions(which);
+		while (!todo.empty()) {
+			const data_bdd::id n = todo.back();
+			todo.pop_back();
+			if (n <= data_bdd::T || seen[n]) continue;
+			seen[n] = true;
+			const auto& x = bdd.nodes[n];
+			out.insert(x.var);
+			todo.push_back(x.lo), todo.push_back(x.hi);
+		}
+		return out;
+	}
+
+	// Calls say(s, k) for the slots variable `x` of the codes or of the
+	// relations tells about.
+	template <typename Say>
+	void slots_of(uint32_t x, Say&& say) const {
+		if (x < w.code_vars()) {
+			auto [s, k] = w.slot(x);
+			say(s, k);
+		} else if (x < w.cell_vars()) {
+			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
+			for (size_t i : { p, q }) if (w.points[i].slot())
+				say(w.points[i].s, w.points[i].k);
+		}
+	}
+
+	// Whether `f` depends on value `i` of group `g`, one of an input of the
+	// step. The cells `f` reads are cut by that value too, so the variables
+	// do not tell. With 0 in place of the value a cell inside it is empty and
+	// the one beside it takes what it had; `f` does not depend on the value
+	// when that changes `f` for no cells that are parts of each other.
+	bool depends_on(data_bdd::id f, const code_window::set_group& g, size_t i)
+		const
+	{
+		const size_t inside = size_t{ 1 } << i;
+		std::vector<bool> one(w.vars(), false);
+		auto given = [&](data_bdd::id h, uint32_t x, bool holds) {
+			one[x] = true;
+			const data_bdd::id r = bdd.quantify(
+				bdd.conj(h, bdd.var(x, holds)), one, true);
+			one[x] = false;
+			return r;
+		};
+		data_bdd::id without = f;
+		for (auto st : { set_cells::inputs, set_cells::outputs }) {
+			if (st == set_cells::outputs && g.cells.values[st]
+				== g.cells.values[set_cells::inputs]) continue;
+			for (size_t c = 0; c < g.cells.cells(st); ++c) {
+				if (c & inside) continue;
+				const uint32_t in = g.cells.var(st, c | inside);
+				const data_bdd::id empty = given(without, in, false);
+				without = bdd.ite(bdd.var(in),
+					given(empty, g.cells.var(st, c), true), empty);
+			}
+		}
+		const data_bdd::id cells = bdd.conj(
+			g.cells.parts(bdd, set_cells::inputs),
+			g.cells.parts(bdd, set_cells::outputs));
+		const data_bdd::id apart = bdd.conj(cells, bdd.exor(f, without));
+		return bdd.full || apart != data_bdd::F;
+	}
+
+	// by vertex, whether its labels or moves depend on the value of stream s
+	// at the step played, an input
+	mutable std::map<size_t, std::vector<bool>> inputs_read;
+	const std::vector<bool>& inputs_at(size_t i) const {
+		auto [at, fresh] = inputs_read.try_emplace(i);
+		if (!fresh) return at->second;
+		auto& read = at->second;
+		read.assign(streams.size(), false);
+		for (uint32_t x : variables_read(i))
+			slots_of(x, [&](size_t s, size_t k) {
+				if (k == 0 && streams[s].input) read[s] = true; });
+		const auto fs = functions(i);
+		for (const auto& g : w.sets) for (auto [s, k] : g.slots)
+			if (k == 0 && streams[s].input && !read[s])
+				for (auto f : std::set<data_bdd::id>(fs.begin(), fs.end()))
+					if (depends_on(f, g, g.value(s, k))) {
+						read[s] = true;
+						break;
+					}
+		return read;
+	}
+
+	// The step that is played through the cells of sets has no view. It
+	// reads the outputs before it, the inputs its own labels and moves depend
+	// on, and those before it that some function of the strategy has.
+	mutable std::optional<std::vector<size_t>> inputs_back;
+	std::optional<typename base::slot_reads> direct_reads(
+		const typename base::place& p) const override
+	{
+		if (w.sets.empty()) return std::nullopt;
+		if (!inputs_back) {
+			std::vector<size_t> back(streams.size(), 0);
+			auto say = [&](size_t s, size_t k) {
+				back[s] = std::max(back[s], k); };
+			for (uint32_t x : variables_read(anywhere)) slots_of(x, say);
+			for (const auto& g : w.sets)
+				for (auto [s, k] : g.slots) say(s, k);
+			for (size_t s = 0; s < streams.size(); ++s)
+				if (!streams[s].input) back[s] = this->depth;
+			inputs_back = std::move(back);
+		}
+		typename base::slot_reads d{ std::vector<bool>(streams.size(), false),
+			*inputs_back };
+		auto add = [&](size_t i) {
+			const auto& read = inputs_at(i);
+			for (size_t s = 0; s < streams.size(); ++s)
+				if (read[s]) d.now[s] = true;
+		};
+		const size_t at = this->now_at(p);
+		if (this->v[at].picks >= 0) add(at);
+		if (this->v[at].picks == 0)
+			for (size_t x : this->v[at].dst)
+				if (const size_t n = this->follow(x); this->v[n].picks == 1)
+					add(n);
+		return d;
+	}
+
+	// `win` with 0 for each input of a set that the step does not read
+	// (direct_reads): no answer depends on it, and the cells need a value.
+	window with_unread_sets(window win) const {
+		for (const auto& g : w.sets) for (auto [s, k] : g.slots)
+			if (k == 0 && streams[s].input && !win[s][k])
+				win[s][k] = build_bf_f_type<node>(streams[s].tid);
+		return win;
+	}
+
 	// `win` without the values of type tau that no function of `which` reads.
 	// Whether such a value is 0, 1 or equal to another is a question about all
 	// runs of a specification, which can take any time: the updates a run was
@@ -4920,30 +5071,9 @@ protected:
 		auto [at, fresh] = slots_read.try_emplace(which);
 		if (fresh) {
 			at->second.assign(streams.size() * row, false);
-			std::vector<bool> seen(bdd.nodes.size(), false);
-			std::vector<data_bdd::id> todo;
-			auto ask = [&](const std::vector<data_bdd::id>& fs) {
-				todo.insert(todo.end(), fs.begin(), fs.end()); };
-			if (which == before_start || which == anywhere)
-				todo.push_back(won_init);
-			if (which == anywhere) {
-				for (const auto& fs : labels) ask(fs);
-				for (const auto& fs : moves) ask(fs);
-			} else if (which != before_start) {
-				if (which < labels.size()) ask(labels[which]);
-				if (which < moves.size()) ask(moves[which]);
-			}
-			while (!todo.empty()) {
-				const data_bdd::id n = todo.back();
-				todo.pop_back();
-				if (n <= data_bdd::T || seen[n]) continue;
-				seen[n] = true;
-				const auto& x = bdd.nodes[n];
-				if (x.var < w.code_vars()) {
-					auto [s, k] = w.slot(x.var);
-					at->second[s * row + k] = true;
-				}
-				todo.push_back(x.lo), todo.push_back(x.hi);
+			for (uint32_t x : variables_read(which)) if (x < w.code_vars()) {
+				auto [s, k] = w.slot(x);
+				at->second[s * row + k] = true;
 			}
 			// a value read further back at a later step is kept until then
 			if (which == anywhere)
@@ -5685,7 +5815,7 @@ protected:
 		override
 	{
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(values_read(win, i)));
+		TAU_TRY(auto bits, encode(values_read(with_unread_sets(win), i)));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(labels[i][j], *bits));
 	}
@@ -5694,14 +5824,14 @@ protected:
 		override
 	{
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(values_read(win, i)));
+		TAU_TRY(auto bits, encode(values_read(with_unread_sets(win), i)));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
 	result<tref> constraint(size_t i, const window& all, int_t t) override {
 		result<tref> r;
-		const window win = values_read(all, i);
+		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto bits, encode(win));
 		if (!bits) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");

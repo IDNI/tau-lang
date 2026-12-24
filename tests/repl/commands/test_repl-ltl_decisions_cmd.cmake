@@ -235,7 +235,8 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
 add_repl_test(ltl_decisions-ltl_constant_stays_free
 	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
 	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
-	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
+	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # ltl explains a formula whose only temporal operators are past ones as
 # realizable decides it, at step 0, where H and O of an input agree. Under G
@@ -244,11 +245,13 @@ add_repl_test(ltl_decisions-ltl_constant_stays_free
 add_repl_test(ltl_decisions-ltl_past_only_read_at_step_0
 	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
 	"LTL skeleton: [^\n]*__past_s0[^\n]*\n.*\n\nREALIZABLE\n"
-	FAIL_REGEX "UNREALIZABLE|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "UNREALIZABLE|Error" REQUIRES ltlsynt bv
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(ltl_decisions-ltl_past_under_always_held_at_every_step
 	"ltl G ((H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1)))"
 	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
-	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # normal forms keep U / R / W / S / T as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until

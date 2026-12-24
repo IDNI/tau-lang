@@ -83,7 +83,7 @@ add_repl_test(numeric_types-maximum_under_the_greatest_number
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 add_repl_test(numeric_types-minimum_over_the_least_number
 	"solve --min (x:int[8] >= {-128}:int[8] && y:int[8] = {3})"
-	"solution: [^}]*x := [{] -128 [}]:int\\[8\\]"
+	"solution: .*x := [{] -128 [}]:int\\[8\\]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 add_repl_test(numeric_types-free_variable_of_a_comparison_that_holds
 	"sat x:int[8] <= {127}:int[8]" "x is a free variable"

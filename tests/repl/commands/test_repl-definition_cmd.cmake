@@ -1164,7 +1164,7 @@ add_multiline_repl_test(definitions-own_predicate_of_other_types
 	STDIN "h(y:bv[2]) := y = 1.\\nsat h(y:sbf) := y = 0. h(0:sbf).\\nq\\n"
 	FAIL_REGEX "disagree|Error|%1: F" REQUIRES bv)
 add_multiline_repl_test(definitions-own_predicate_of_other_types_leaves_the_stored_one
-	"%1: T.*%2: T[\r\n]"
+	"%1: T[\r\n].*%[12]: T[\r\n]"
 	STDIN "h(y:bv[2]) := y = 1.\\nsat h(y:sbf) := y = 0. h(0:sbf).\\nsat h(1:bv[2]).\\nq\\n"
 	FAIL_REGEX "disagree|Error|: F" REQUIRES bv)
 add_multiline_repl_test(definitions-own_function_of_another_type

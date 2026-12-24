@@ -208,10 +208,11 @@ if(NOT EMSCRIPTEN)
 		"d=$(mktemp -d) && printf '${_pay_file}' > $d/s.tau && printf '1\\n5\\n0\\n6\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
 		"ask\\[0\\] := 1\npay\\[0\\] := 5\nok\\[0\\] *:= 5\n.*ask\\[1\\] := 0\npay\\[1\\] := 6\nok\\[1\\] *:= 0\n"
 		FAIL_REGEX "Assertion|Segmentation fault" REQUIRES hostfs bv)
+	# asked again, and the next line is read: 1
 	add_raw_repl_test(first_program-piped_value_that_does_not_fit_is_shown
 		"d=$(mktemp -d) && printf '${_pay_file}' > $d/s.tau && printf '5\\n1\\n' | ${TAU_RUN} --quit $d/s.tau 2>&1; rm -rf $d"
-		"ask\\[0\\] := 5\n.*the value does not fit in the width"
-		FAIL_REGEX "pay\\[0\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
+		"ask\\[0\\] := 5\n.*the value does not fit in the width.*ask\\[0\\] := 1\n"
+		FAIL_REGEX "Assertion|Segmentation fault" REQUIRES hostfs bv)
 endif()
 
 # ── the examples of docs/first_hour.md ─────────────────────────────────────

@@ -237,15 +237,15 @@ add_data_game_run_test(revision_starts_from_value_codes
 	"o1\\[3\\] := [0-3]\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
-# values played, and o2 stays below the last i1 (at step 3 the value the
-# splitter gives, with its fresh atom x1, in its canonical text). Over
+# values played, and o2 stays strictly below the last i1, X or Y, and is not Z
+# (0, or a part of i1 the splitter gives). Over
 # atoms: with a subformula per proposition the abstraction decides the spec,
 # and a safety run restarts at a revision instead of playing on from the
 # values played. The goal is met at step 0 (o1[0] = X x2'), so the revision
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y' \\| X Z'|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := (0|X' Y \\| Y Z')\n.*o2\\[5\\] := (0|X Y' \\| X Z')\n.*o2\\[6\\] := (0|X' Y \\| Y Z')"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
@@ -512,10 +512,14 @@ add_multiline_repl_test(ltl_data_game-sets_run_split
 	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
 	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
 # A quantity that only falls or only grows ends its game in one step of the
-# attractor, not in one for each of its values (ltl-falling-quantity).
+# attractor, not in one for each of its values (ltl-falling-quantity). A safety
+# formula is played as a game only with ltl-safety-route game, and one that
+# reads no input is decided by its satisfiability, a value at a time. The case
+# checks the verdict: without the option the game gives it too.
 add_repl_test(ltl_data_game-falling_grows_for_ever
-	"realizable always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32])" "%1: F[\r\n]" REQUIRES bv
-	ENV TAU_LTL_FALLING_QUANTITY=on)
+	"realizable o1[0]:bv[32] = i1[0]:bv[32] && (always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32]))"
+	"%1: F[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on TAU_LTL_SAFETY_ROUTE=game)
 add_repl_test(ltl_data_game-falling_may_rest
 	"realizable always ([t > 0] -> o1[t]:bv[32] >= o1[t-1]:bv[32])" "%1: T[\r\n]" REQUIRES bv
 	ENV TAU_LTL_FALLING_QUANTITY=on)

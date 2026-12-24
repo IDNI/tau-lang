@@ -1198,20 +1198,21 @@ result<tref> widen_atom(tref atom) {
 				bv_type_id<node>(base_w));
 			tref l = bare0 ? sides[0] : truncated;
 			tref rhs = bare0 ? truncated : sides[1];
-			return r.with_value(settled(tau::get(n.get_type(), l, rhs)));
+			return r.with_value(settled(tau::get_typed(n.get_type(), l, rhs,
+				atom_type)));
 		}
 	}
 
 	// Step 5: comparisons, bf_interval, and both-compound equality --
 	// extend every side exactly, no truncation.
+	// The atom is given its type: with the hooks off none is taken from its
+	// sides, and keep_bv_side_widths would leave an atom without one alone.
 	trefs new_sides;
 	new_sides.reserve(nsides);
 	for (size_t i = 0; i < nsides; ++i)
 		new_sides.push_back(widen_term<node>(sides[i], base_w, W));
-	if (is_interval)
-		return r.with_value(settled(tau::get(n.get_type(), new_sides)));
-	return r.with_value(settled(
-		tau::get(n.get_type(), new_sides[0], new_sides[1])));
+	return r.with_value(settled(tau::get_typed(n.get_type(),
+		new_sides.data(), new_sides.size(), bv_type_id<node>(W))));
 }
 
 /**
@@ -1382,8 +1383,8 @@ result<tref> keep_bv_side_widths(tref atom, bool elaborated) {
 		sides.push_back(side);
 	}
 	if (!kept) return r.with_value(atom);
-	if (is_interval) return r.with_value(tau::get(n.get_type(), sides));
-	return r.with_value(tau::get(n.get_type(), sides[0], sides[1]));
+	return r.with_value(tau::get_typed(n.get_type(), sides.data(),
+		sides.size(), n.get_ba_type()));
 }
 
 template <NodeType node>

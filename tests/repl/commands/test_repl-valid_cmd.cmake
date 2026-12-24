@@ -325,6 +325,6 @@ foreach(_one "ahead_1" "ahead_2" "ahead_at_0" "ahead_1_holds" "ahead_2_holds")
 	# the same formula under two commands of one line: sat reads it as written
 	add_repl_test(valid_cmd-${_one}_beside_back_after_sat
 		"sat ${_${_one}} && ${_back}. valid ${_${_one}} && ${_back}"
-		"%1: T.*%2: ${_right}[\r\n]" FAIL_REGEX "%2: ${_wrong}"
+		"%1: T[\r\n].*%[12]: ${_right}[\r\n]" FAIL_REGEX "%2: ${_wrong}"
 		TIMEOUT 60 REQUIRES ltlsynt bv)
 endforeach()

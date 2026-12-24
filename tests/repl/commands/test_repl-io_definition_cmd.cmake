@@ -154,7 +154,7 @@ foreach(_out lamp Hot)
 		STDIN "${_out}:sbf := out console\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG ${_out}[t] = 1\\nF\\nq\\nq\\n"
 		FAIL_REGEX "undefined|no update was performed" REQUIRES ltlsynt)
 	add_multiline_repl_test(io_definition-declared_name_printed_is_read_back_${_out}
-		"always ${_out}\\[t\\].*%2: T[\r\n]"
+		"always [(]?${_out}\\[t\\].*%2: T[\r\n]"
 		STDIN "${_out}:sbf := out console\\nn G ${_out}[t] = 1\\nvalid %1 <-> (G ${_out}[t] = 1)\\nq\\n"
 		FAIL_REGEX "rror|undefined|%2: F" REQUIRES ltlsynt)
 	add_multiline_repl_test(io_definition-operator_with_a_space_beside_${_out}
@@ -166,6 +166,14 @@ foreach(_out lamp Hot)
 		STDIN "${_out}:sbf := out console\\nsat G ${_out}[t] = = 1\\nq\\n"
 		FAIL_REGEX "%1:")
 endforeach()
+# behind a count of steps a decimal number and a bound name that starts like an
+# operator leave the text one reading, as such a stream does
+add_repl_test(io_definition-count_of_steps_before_a_decimal
+	"run 1 step G o1[t]:qlt = 0.5" "o1\\[0\\] := 1/2[\r\n]"
+	FAIL_REGEX "rror|too open")
+add_repl_test(io_definition-count_of_steps_before_a_bound_name
+	"run 1 step G ex G2 (G2 = o1[t]:sbf && G2 = 1)" "o1\\[0\\] := 1[\r\n]"
+	FAIL_REGEX "rror|too open")
 # where no such name is declared the operator needs no space
 add_repl_test(io_definition-operator_without_a_space
 	"sat Go1[t]:sbf = 1 && Fo1[t]:sbf = 0" "%1: F" FAIL_REGEX "rror|%1: T" NO_TRACE)

@@ -282,12 +282,12 @@ add_multiline_repl_test(interpreter_paths-spec_update_of_run_type_applied
 	FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted" TIMEOUT 120)
 
 # A stream the run never had takes 0 at the steps before the revision. The
-# update of step 0 asks o2 = 0 at step 1 and a goal on o2 by step 4; the
+# update of step 0 asks o2 = 0 at step 1 and o2 = 1 by step 2; the
 # update G(o2 = o1) of step 1 names o1, new to the run, from step 2 on. No
 # step chooses a value of o1 at step 0 or 1, which were played before it.
 add_multiline_repl_test(interpreter_paths-revision_new_stream_zero_before
 	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o2\\[2\\] *:= 1"
-	STDIN "run 4 steps G(u[t]=i1[t]) && o2[0]:sbf=1.\\no2[0]:sbf=0 && F([t<=3] && o2[t-1]:sbf=1).\\nG(o2[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t]=i1[t]) && o2[0]:sbf=1.\\no2[0]:sbf=0 && F([t<=1] && o2[t]:sbf=1).\\nG(o2[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "Error|o1\\[[01]\\] :=|Assertion|Aborted|no update was performed")
 
@@ -595,11 +595,11 @@ add_multiline_repl_test(interpreter_paths-compositional_revision_new_lookback_ou
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
 # The second revision reads i2 two steps back, before the first revised
-# part started and before the run read i2: the values that part started
-# from stand in for them, and o4 follows i2 two steps later.
+# part started, and is guarded for the step before the run read i2: o4
+# follows i2 two steps later.
 add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_input
 	"Updated specification[^\n]*i2\\[t-2\\].*o4\\[6\\] := 1\n"
-	STDIN "run 7 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways ([t > 0] -> o4[t]:bv[1] = i2[t-1]:bv[1]).\\nalways o4[t]:bv[1] = i2[t-2]:bv[1].\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	STDIN "run 7 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways ([t > 0] -> o4[t]:bv[1] = i2[t-1]:bv[1]).\\nalways ([t > 0] -> o4[t]:bv[1] = i2[t-2]:bv[1]).\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|reads values the run does not keep"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 

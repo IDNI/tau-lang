@@ -1699,7 +1699,7 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 	rr<node> out = rules_reached_from_main<node>(nso_rr);
 	for (auto& [head, body] : out.rec_relations) {
 		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain,
-			body->get()));
+			typed_by_operands<node>(body->get())));
 		if (expanded != body->get())
 			body = tau::geth(canonize_quantifier_ids<node>(expanded));
 	}
@@ -1977,13 +1977,23 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	{
 		trace_guards<node> guards;
 		guards.past_end = calls;
-		// a definition read over infinite traces
+		// a definition read over infinite traces; those of a session that
+		// keeps its definitions as typed are none
+		std::set<rr_sig> of_session;
+		if (const auto& registry = definitions<node>::instance();
+			calls && registry.as_typed)
+			for (const auto& rule : registry.get_sym_defs())
+				if (tref h = unwrap_to_ref<node>(rule.first->get()))
+					of_session.insert(get_rr_sig<node>(h));
 		guards.refuse_orders_over_bits = calls && !nso_rr.as_typed
 			&& std::ranges::any_of(nso_rr.rec_relations,
-				[](const rewriter::rule& rule) {
-					return tau::get(rule.second->get()).find_top(
-						pack_is_lowered_comparison<node>)
-							!= nullptr; });
+				[&of_session](const rewriter::rule& rule) {
+					tref h = unwrap_to_ref<node>(rule.first->get());
+					return !(h && of_session.contains(
+							get_rr_sig<node>(h)))
+						&& tau::get(rule.second->get()).find_top(
+							pack_is_lowered_comparison<node>)
+								!= nullptr; });
 		if (typed_next) {
 			if (guards.refuse_orders_over_bits && !r.merge_ok(
 				refuse_orders_over_bits<node>(new_main))) return r;
