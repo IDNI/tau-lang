@@ -2606,6 +2606,9 @@ tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const 
 	// solve, and of the definitions that are called. They are read here, before
 	// get_any gives what is untyped the default type of an element.
 	std::optional<size_t> type;
+	if (tref t = get_solver_cmd_type<node>(n.value()); t)
+		if (const size_t id = get_ba_type_id<node>(t);
+			pack_owns_ba_type<node>(id)) type = id;
 	tref read = arg;
 	if (tau::get(arg).is(tau::history)) {
 		auto entry = history_read_now(tt(arg), true);
@@ -2614,9 +2617,6 @@ tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const 
 			return nullptr;
 		read = entry.value().first->get();
 	}
-	else if (tref t = get_solver_cmd_type<node>(n.value()); t)
-		if (const size_t id = get_ba_type_id<node>(t);
-			pack_owns_ba_type<node>(id)) type = id;
 	auto functions = read_free_functions<node>(read, type);
 	if (!functions.has_value()) {
 		fail(functions);

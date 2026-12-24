@@ -135,6 +135,14 @@ join_over_the_parts_of_a_sum
 	right T
 	> valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)
 
+# The type an option of solve names is that of a function in the history as well: it
+# was asked for only where the entry stood in parentheses.
+solve_with_a_type_reads_a_function_of_the_history
+	right text f\(x1\) := x1'
+	right no is not known
+	> f(0) = 1
+	> solve --sbf %1
+
 # The constant function {p}.
 function_with_a_given_value_exists
 	right text %1: T
