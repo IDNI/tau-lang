@@ -7087,27 +7087,39 @@ at the end of an execution step in which a Tau specification, let's call it `upd
 into the output stream `u`. First, it is checked that `update` is realizable: whatever the inputs are,
 there are outputs at every step that keep it. If there are none, no update is applied.
 
-**What is played after updates.** Take a step with its inputs and its past, and the outputs that the
-statements tie together. The first specification allows some answers for them. Each update leaves
-those that it allows too, or, where there are none, all that it allows itself. Where this leaves a
-choice, the run prefers the answer that keeps the older rules, the newer of them first.
+**What is played after updates.** There is one running specification, and an update leaves one:
+older updates are not kept beside it. The update holds at every step. How much of the running
+specification stays beside it is told by what the two ask of a step, for its input and the values
+played before, and not by how they are written:
 
-| the specification and the updates | what is played |
-|---|---|
-| `always` statements that leave every later step an answer, whatever was played before | exactly this, but for the case below |
-| `always` statements that can lead to a step without an answer | this among the answers after which the run can go on; the update looks ahead, which can take long |
-| goals, such as `F` | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
-| outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | mostly this: a statement that still fits can be lost, and the older of two can win. Outputs of a rule that gives way are all free, those the update does not name included |
+1. The outputs fall into the smallest groups that neither the running specification nor the update
+   ties together. A group the update says nothing about plays on as it did.
+2. In a group, a step at which the running rules can hold as well comes before every other.
+3. Where there is none, or several, the step comes first after which the fewest outputs have to
+   change, counted over this step and all steps to come, whatever the inputs will be. An output
+   changes where the step differs from one that the running rules allow. Where no number is enough,
+   as when an output has to change again and again, the fewest changes at this step count.
+4. What is equally good stays, all of it: the run chooses there as it does in any specification.
 
-The first row has one exception. What an update says again counts as new when it is said in the
-same words. In other words it does not. Where a later update ties outputs that had nothing to do
-with each other, an older statement can then win over it.
+| running, with `bv[2]` values | the update | what is played |
+|---|---|---|
+| `o1[t] = i2[t] && o8[t] = i2[t]` | `o1[t] = 0` | `o1 = 0`, and `o8 = i2` as before: the two are equal but not tied |
+| `o1[t] = i3[t]` | `o1[t] != 3` | `o1 = i3` wherever `i3` is not 3, and 0, 1 or 2 where it is |
+| `o1[t] = 0` | `i2[t] = 1 -> o1[t] = 1`, then `i2[t] = 1 -> o1[t] = 3` | 3 where `i2` is 1, and 0 elsewhere |
+| `o1[t] = i2[t] && o2[t] = o1[t]` | `o1[t] = 0` | `o1 = 0`, and `o2 = i2`: that is what the rules together say of `o2`. For an `o2` that follows the new `o1`, say `o2[t] = o1[t]` in the update again |
+| `o4[t] = 3 && o1[t] != 0` | `o4[t] = o1[t-1]` | `o1 = 3` from the first step on: at the next one nothing has to change |
 
-A rule can read an earlier step of an output that has a choice. Then the run looks for a program
-that keeps the update and every rule for good, and plays it if there is one. With `o4[t]:bv[2] = 3`
-running, take the updates `o1[t] != 0`, then `o4[t] = o1[t-1]`: the program with `o1 = 3` keeps
-all three. The update `o1[t] != 3 && o1[t] != 2` ends that. Every rule is revised by itself from
-there on: `o1` is 1, since `o1[t] != 0` still fits, and so is `o4` one step later.
+The result is a specification like any other. So what an earlier update took away does not come back by
+itself, and what a rule said beside others is no longer told apart: in the last row `o1 = 3` runs then, and
+the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was asked at first. Say in the
+update what is to hold.
+
+This is so for `always` statements about a step and the values before it. An update with a goal, such as `F`, a
+statement with a time constraint or about a fixed step, `(always A) || (always B)`, and rules that Tau
+cannot compare this way are revised by the steps below. The goals of the update are met there, and older goals
+stay, one at a time in the order written, when they can still be met. A goal of the running
+specification beside an update that is a rule stays where it can be met beside what the rules
+leave. How much of the old is kept beside a goal may change.
 
 The following steps are performed:
 
@@ -7138,64 +7150,9 @@ unchanged. The clauses of
 rule of `o7` and leaves that of `o5` in force. Parts that share an output with one such group of
 clauses are merged first.
 
-   **Rules that give outputs their values** need no alternatives. A rule is `condition -> output =
-   term`, where the condition and the term read inputs, earlier steps and time constraints, however it
-   is written: `G (i2[t] = 1 -> o1[t] = i3[t])`, `G (i2[t] != 1 || o1[t] = i3[t])` and two outputs in
-   one clause, `G (i2[t] = 1 -> (o1[t] = 0 && o2[t] = 1))`, which is a rule for each. When `update` is
-   made of such rules and so are the parts it shares an output with, each output is a part of its own
-   that keeps its rules in order. At a step the newest rule whose condition holds gives the output its
-   value, and where the condition of none holds the output is free. With `o1 = 0` running, the updates
-   `i2 = 1 -> o1 = 1`, `i2 = 2 -> o1 = 2` and `i2 = 1 -> o1 = 3` play 3 where `i2` is 1, 2 where it is 2
-   and 0 elsewhere. An update of `o1` leaves the rules of every other output, those of the same clause
-   and those that read earlier values of `o1` included. The revised specification writes each rule once.
-   A rule about steps that are over leaves it with the next update of its output, and so do all the
-   older rules once the rules of one update give the output a value at every step.
-
-   **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
-   in order in the same way, also where they read earlier steps. At a step the newest holds, and each
-   older one, from the newest on, is kept where it can hold with those kept before it; where it
-   cannot, as few outputs as possible differ from what it allowed.
-   With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
-   `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. An output stays also where the
-   rule that gave it its value is about both: with `o1` and `o2` never 1 together running, and `o1 = 1` where
-   both `i1` and `i2` ask, the update "where both ask, `o2 = 1`" leaves `o1 = 1`, so both are 1 there. Say in the
-   update again that they are never 1 together, or keep updates from breaking it in the rule of `u`.
-
-   A rule or a choice that fits what came after it at a step is played at that step, also when it
-   cannot fit at every later one: with `o1[0]:bv[3] = 0` and `o1[t] = o1[t-1] + 1` running, the update
-   `o1[t] != 5` plays 0, 1, 2, 3, 4, and gives the counting up at the one step where it would be 5. The
-   next step counts on from the value played there. The revised specification is
-   printed as definitions, one or two for each update, that speak of each other and read back:
-
-   ```
-   r1(o1:bv[2]) := (o1 != 0). r2(o1:bv[2]) := r1(o1) && ((o1 = i2[t]) || !(ex y1:bv[2] (r1(y1) && (y1 = i2[t])))). always r2(o1[t]:bv[2])
-   ```
-
-   `r1` is the newest. `r2` says: what `r1` asks, and `o1 = i2[t]` unless nothing meets both. Where the
-   specification reads an earlier step, each value read is an argument: `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)`
-   is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. There a definition with a time constraint is printed, but
-   refused as input (see [Lookback initialization](#lookback-initialization)). An update that gives every output of
-   the choice its value at every step ends it.
-
-   A statement about fixed steps, such as `o1[2] = 3` or `o1[2] = i1[1]`, is a rule for that step:
-   `o1` is 3 there, and what ran before gives the other steps their values.
-
-   The steps below revise everything else: an update or a part that has `F` statements, asks something
-   of the inputs alone, names an uninterpreted constant, or has streams of type `tau`;
-   and an update after which a program can keep every rule at every step by what it chooses at an
-   earlier one, since that program is the one to run. The option `revision-by-rules` turns all
-   of this off.
-3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
-first alternative that has a solution for the current inputs and memory is executed. Where a rule
-reads an earlier step of an output, and the part has no `F` statement, this is the first alternative that also keeps what the
-newest statements ask, the older ones as far as they fit beside them. What an update needs to go on counts as
-a part of it: a step does not keep an old rule where the update by itself would then have no answer at the
-next one. With `o5[t] = i2[t]` running, the update `o7[t] = o5[t-1] && (o7[t] = 0 || i2[t] = 0)` needs `o5 = 0`,
-since `o5 = 1` would break it at the next step, so `o5` is 0 also where `i2` is 1. What only two statements
-together would need takes no step from an old rule. After `o7[t] = o5[t-1]` and then `o7[t] = 0` each of the two
-can go on whatever `o5` is, so `o5[t] = i2[t]` stays, and where `o5` was 1 the older of the two gives way. When Tau cannot
-decide whether an alternative has a solution, the step stops with the reason instead of executing a
-weaker alternative. Let `aw_update`
+3) A part is an ordered list of **alternatives**, strongest first. The run takes the first
+that has a program from the values played, and else the revision operator below. When Tau cannot
+decide whether an alternative has a program, no update is performed: a weaker one does not take its place. Let `aw_update`
 denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
 alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken.
