@@ -668,6 +668,9 @@ operators_answer(names-argument_overflow_off_identity T
 
 # --- refusals
 
+# they are not looked for in the formula where widths are kept
+operators_refused(refusals-overflow_off_algebras "is not known: write both"
+	"overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf" REQUIRES bv)
 # an argument of another width
 operators_refused(refusals-overflow_off_argument "Incompatible type information"
 	"overflow off. sat ex h:hemi<bv[2],sbf> h({#b001}:bv[3]) = 0" REQUIRES bv)
@@ -1552,10 +1555,6 @@ operators_answer(overflow_off-examples_into_finite T
 	"overflow off. sat ex h:hom<sbf,bv[1]> (h({p}:sbf) = 1 && h({q}:sbf) = 0)" REQUIRES bv)
 operators_answer(overflow_off-examples_no_atoms_kept F
 	"overflow off. sat ex h:hom<sbf,bv[1]> (h({p}:sbf) = 0 && h({p}:sbf') = 0)" REQUIRES bv)
-operators_answer(overflow_off-examples_inferred T
-	"overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf" REQUIRES bv)
-operators_answer(overflow_off-examples_inferred_in_part T
-	"overflow off. valid all x:bv[2] all h:hemi (h(x) = {p}:sbf -> x != 0)" REQUIRES bv)
 operators_answer(overflow_off-examples_onto T
 	"overflow off. sat ex h:hemi<bv[3],bv[2]> all y ex x h(x) = y" REQUIRES bv)
 operators_answer(overflow_off-examples_onto_larger F
@@ -1708,18 +1707,6 @@ operators_answer(overflow_off-with_axioms_13 T
 	"overflow off. valid ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (((all x:sbf (x & g(x)' = 0)) || (1 & g({q}:sbf)) = {q}:sbf) || g(1) = 0)")
 operators_answer(overflow_off-with_axioms_17 F
 	"overflow off. sat all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> (((all x:sbf (x & h(x)' = 0)) && (h({q}:sbf) ^ h({q}:sbf)) = ({q}:sbf & {p}:sbf)) && {p}:sbf != {p}:sbf')")
-operators_answer(overflow_off-points_01 T
-	"overflow off. sat ex a:sbf ex b:sbf all h:hemi all x:sbf (b'' = 0 -> (h(x) ^ b) = (b | x))")
-operators_answer(overflow_off-points_05 F
-	"overflow off. sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ex g:hemi (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
-operators_answer(overflow_off-points_09 T
-	"overflow off. sat ex a:sbf ex b:sbf all h:hemi all x:sbf all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
-operators_answer(overflow_off-points_13 F
-	"overflow off. valid all a:sbf all b:sbf ex h:hemi ex x:sbf (h(x)' = (a | b) && ((1 ^ b) | (a | 0)) != 1)")
-operators_answer(overflow_off-points_17 T
-	"overflow off. valid ex a:sbf ex b:sbf all h:xhemi all x:sbf (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
-operators_answer(overflow_off-points_21 T
-	"overflow off. valid all a:sbf all b:sbf ex h:xhemi ex x:sbf (h((x | x)) != (x | a) || h(a') != 1)")
 operators_answer(overflow_off-mixed_01 F
 	"overflow off. sat ex h:hemi<bv[2],sbf> all x ex y ({p}:sbf != h(x) <-> h((x ^ x)) = 1)" REQUIRES bv)
 operators_answer(overflow_off-mixed_05 T

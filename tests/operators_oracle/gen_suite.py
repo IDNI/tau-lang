@@ -331,6 +331,8 @@ by_reason(N, 'argument_cast_overflow_off', '01 + 01 is 10 in two bits',
           'overflow off. sat ex h:hemi<bv[2],sbf> (h({#b10}:bv[2]) = {a}:sbf && h((bv[2]) ({#b01}:bv[2] + {#b01}:bv[2])) != {a}:sbf)', 'F')
 by_reason(N, 'argument_overflow_off_identity', 'h(x) = x is a hemimorphism',
           'overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x', 'T')
+refused('overflow_off_algebras', 'they are not looked for in the formula where widths are kept',
+        'overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf', 'is not known: write both')
 refused('overflow_off_argument', 'an argument of another width',
         'overflow off. sat ex h:hemi<bv[2],sbf> h({#b001}:bv[3]) = 0', 'Incompatible type information')
 refused('overflow_off_argument_bound', 'and one that is bound',
@@ -594,6 +596,7 @@ for g, name, note, command, ans, _ in list(cases):
 W, seen = 'overflow_off', {}
 for g, name, note, command, ans, _ in list(cases):
     if not ans or g == V or re.search(r'overflow|set |[+*/%]|<<|>>', command): continue
+    if re.search(r':(x?hemi|hom)\b(?![<(])', command): continue  # the algebras have to be written there
     seen[g] = seen.get(g, 0) + 1
     if g in ('examples', 'readme') or seen[g] % 4 == 1:
         cases.append((W, f'{g}_{name}', None, f'overflow off. {command}', ans, None))
