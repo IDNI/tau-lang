@@ -486,3 +486,23 @@ add_repl_test(quantifier_under_temporal-beside_normal_form_after_a_verdict
 	"realizable ${_beside}. normalize ${_beside}"
 	"%2: always o1\\[t\\]:bv\\[1\\] = 1[\r\n]"
 	NO_TRACE FAIL_REGEX "o1\\[0\\]|must be scoped|Error" REQUIRES bv)
+# A value that a stream keeps from its next step on is read off that stream, also over a wide type:
+# `ex x G (o1[t+1] = x)` is `G (o1[t+2] = o1[t+1])`. Written out over the values of x it takes too long.
+foreach(_case IN ITEMS
+	"alone|sat ex x:bv[8] always o1[t+1]:bv[8] = x|T"
+	"beside_a_rule|sat (ex x:bv[8] always o1[t+1]:bv[8] = x) && (always o3[t]:bv[1] = 0)|T"
+	"beside_a_rule_further_ahead|sat (ex x:bv[8] always o1[t+1]:bv[8] = x) && (always o3[t+2]:bv[1] = 0)|T"
+	"kept|sat (ex x:bv[8] always o1[t+1]:bv[8] = x) && o1[1]:bv[8] = {3} && o1[2]:bv[8] = {4}|F"
+	"first_step_free|sat (ex x:bv[8] always o1[t+1]:bv[8] = x) && o1[0]:bv[8] = {3} && o1[1]:bv[8] = {4}|T"
+	"two_streams|sat (ex x:bv[8] always (o1[t+1]:bv[8] = x && o2[t]:bv[8] = x)) && o2[0]:bv[8] = {3} && o1[1]:bv[8] = {4}|F"
+	"all_sometimes|sat (all x:bv[2] sometimes o1[t+1]:bv[2] != x) && o1[1]:bv[2] = {3} && o1[2]:bv[2] = {2}|T"
+	"all_sometimes_constant|valid all x:bv[8] sometimes o1[t+1]:bv[8] != x|F"
+	"sum|sat (ex x:bv[8] always o1[t+1]:bv[8] + o1[t]:bv[8] = x) && o1[0]:bv[8] = {1} && o1[1]:bv[8] = {2} && o1[2]:bv[8] = {1}|T"
+	"sum_that_changes|sat (ex x:bv[8] always o1[t+1]:bv[8] + o1[t]:bv[8] = x) && o1[0]:bv[8] = {1} && o1[1]:bv[8] = {2} && o1[2]:bv[8] = {2}|F")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _question)
+	list(GET _case 2 _is)
+	add_repl_test(quantifier_under_temporal-kept_from_the_next_step_${_name}
+		"${_question}" "%1: ${_is}[\r\n]" REQUIRES bv)
+endforeach()

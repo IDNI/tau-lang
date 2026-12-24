@@ -2007,24 +2007,40 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	return nullptr;
 }
 
-// The term @p v one step later. Its latest relative read is at the current
-// step, and is weak there: over finite traces no comparison with the result is
-// false for want of a next step.
+// How far ahead of the current step the read @p x of a stream at a relative
+// step is, negative for a step back.
+template <NodeType node>
+int_t steps_ahead(tref x) {
+	using tau = tree<node>;
+	const auto& at = tau::get(io_var_node<node>(x))[1][0];
+	return at.is(tau::fwd_shift) ? static_cast<int_t>(at[1].get_num())
+		: -get_io_var_shift<node>(x);
+}
+
+// The term @p v one step later. Its latest relative read, at the current step
+// or ahead of it, is weak there: over finite traces no comparison with the
+// result is false for want of a next step.
 template <NodeType node>
 tref one_step_later(tref v) {
 	using tau = tree<node>;
+	int_t latest = 0;
+	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(x))
+			latest = std::max(latest, steps_ahead<node>(x));
 	subtree_map<node, tref> m;
 	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(x)) continue;
 		const auto& io = tau::get(io_var_node<node>(x));
 		const auto& at = io[1][0];
-		const int_t back = get_io_var_shift<node>(x);
-		const tref t = at.is(tau::shift) ? at.first() : at.get();
-		trefs offset{ back == 0
-			? tau::get(tau::fwd_shift, t, tau::get_num(size_t{ 1 }))
-			: back == 1 ? t : tau::get(tau::shift, t,
-				tau::get_num(static_cast<size_t>(back - 1))) };
-		if (back == 0) offset.push_back(tau::get(tau::weak_mark));
+		const int_t ahead = steps_ahead<node>(x);
+		const tref t = at.is(tau::shift) || at.is(tau::fwd_shift)
+			? at.first() : at.get();
+		trefs offset{ ahead >= 0
+			? tau::get(tau::fwd_shift, t,
+				tau::get_num(static_cast<size_t>(ahead + 1)))
+			: ahead == -1 ? t : tau::get(tau::shift, t,
+				tau::get_num(static_cast<size_t>(-ahead - 1))) };
+		if (ahead == latest) offset.push_back(tau::get(tau::weak_mark));
 		trefs ch = tau::get(x).get_children();
 		ch[0] = tau::get(io.value, get_var_name_node<node>(x),
 			tau::get(tau::offset, offset));
@@ -2040,7 +2056,9 @@ tref one_step_later(tref v) {
 // value is read off the current step anywhere in it. The v is one that
 // one_step_later takes, and the rest reads x at no earlier step and in no
 // predicate call, or it does not change in time, as every one must without
-// @p keep. nullptr without one.
+// @p keep. A v that reads ahead is taken over infinite traces: `ex x G (o1[t+1]
+// = x)` is `G (o1[t+2] = o1[t+1])`, which is delayed as any rule is, where the
+// quantifier would be written out over the values of x. nullptr without one.
 template <NodeType node>
 tref kept_value(tref scope, tref var, bool some, bool keep, trefs& rest) {
 	using tau = tree<node>;
@@ -2055,15 +2073,14 @@ tref kept_value(tref scope, tref var, bool some, bool keep, trefs& rest) {
 		if (!keep) continue;
 		const trefs reads = tau::get(v).select_top(
 			is_child<node, tau::io_var>);
-		auto at = [](tref x) -> decltype(auto) {
-			return tau::get(io_var_node<node>(x))[1][0]; };
-		const bool ahead = std::any_of(reads.begin(), reads.end(),
-			[&](tref x) { return at(x).is(tau::fwd_shift); });
-		const bool now = std::any_of(reads.begin(), reads.end(),
-			[&](tref x) { return !is_io_initial<node>(x)
-				&& get_io_var_shift<node>(x) == 0; });
-		if (ahead || !now || tau::get(v).find_top(is<node, tau::ref>))
-			continue;
+		// the latest step v reads
+		std::optional<int_t> latest;
+		for (tref x : reads) if (!is_io_initial<node>(x))
+			latest = std::max(latest.value_or(steps_ahead<node>(x)),
+				steps_ahead<node>(x));
+		if (!latest || *latest < 0
+			|| (*latest > 0 && ltl_finite_routing())
+			|| tau::get(v).find_top(is<node, tau::ref>)) continue;
 		if (std::none_of(rest.begin(), rest.end(), [&](tref p) {
 			return occurs_below<node>(var, p, [](tref n) {
 				const tau& t = tau::get(n);
