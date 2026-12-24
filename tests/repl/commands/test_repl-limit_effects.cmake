@@ -339,3 +339,12 @@ if(TEST test_repl-limit_effects-time_limit_holds_where_polls_are_sparse)
 	set_tests_properties(test_repl-limit_effects-time_limit_holds_where_polls_are_sparse
 		PROPERTIES DISABLED TRUE)
 endif()
+
+# Whether the value of u asks for an update is decided before the update is
+# planned, and that decides the whole specification sent: under the limit of a
+# step too, and once. Two factors above 1 of every number of 24 bits: read and
+# played at once, and undecided for much longer than the limit. The update is
+# refused, and the run takes the next line.
+add_raw_repl_test(limit_effects-an_update_not_decided_is_asked_once
+	"d=$(mktemp -d) && cd \"$d\" && printf 'always (o3[t]:bv[24] * o4[t]:bv[24] = i3[t]:bv[24] && o3[t]:bv[24] > {1}:bv[24] && o4[t]:bv[24] > {1}:bv[24])\\nF\\n' > a.in && printf 'i1 : tau := in file(\"a.in\").\\nalways u[t] = i1[t].\\n' > s.tau && ${TAU_RUN} s.tau --time-limit 8 </dev/null; echo rc=$?; rm -rf \"$d\""
+	"time limit reached[^~]*the update was not decided and is refused[^~]*u\\[1\\] := F" TIMEOUT 60 NO_FAIL_REGEX REQUIRES hostfs bv)

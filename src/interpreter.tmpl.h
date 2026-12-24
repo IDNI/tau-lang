@@ -22908,6 +22908,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
+		bool fired = false;
 		auto update_stream = build_out_var_at_n<node>(
 			"u", intrprtr.time_point - 1, get_ba_type_id<node>(tau_type<node>()));
 		// Update only if u is of type tau
@@ -22939,12 +22940,14 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				last_update = update_result::refused(spec_revision(),
 					update_refusal::failed);
 			};
-			if (spec_r.has_error())
+			if (spec_r.has_error()) {
+				fired = true;
 				refuse_undecided(std::move(spec_r).report());
-			else if (spec_r.has_value())
+			} else if (spec_r.has_value())
 			{
 				if (tref update = spec_r.value(); update != nullptr)
 				{
+					fired = true;
 					LOG_DEBUG << "Output u carries a spec update: "
 						<< LOG_FM(update);
 					// An update with a time t outside every
@@ -22999,7 +23002,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				}
 			}
 		}
-		warn_if_update_dropped(intrprtr, output.value());
+		// It asks again whether u is 0, under no limit, so only of a value
+		// the zero test above has decided to be: one it could not decide in
+		// the time of a step would hold the run here, after it was refused.
+		if (!fired) warn_if_update_dropped(intrprtr, output.value());
 		taken.keep();
 		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
 	}
