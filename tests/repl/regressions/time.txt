@@ -738,3 +738,33 @@ machine_of_a_goal_with_a_quantifier_over_wide_numbers
 goal_with_a_quantifier_over_a_constant
 	right F
 	> realizable (G F (ex x:bv[4] (o1[t]:bv[4] * x = <:c>:bv[4] && x * <:c>:bv[4] = {9}))) && (G (o1[t]:bv[4] = {2}))
+
+# A trace of one step has no step 1, so `i1[1] = 1` is false there and `!=` true: the system ends
+# the trace, and the value is not 0. Over one bit `!=` was written as an equation without its guard.
+unequal_at_a_missing_step_below_once_in_a_value
+	flags --ltl-semantics finite
+	right F
+	> valid { O (i1[1]:bv[1] != 1) }:tau = 0
+
+unequal_at_a_missing_step_below_once_after_a_normal_form
+	flags --ltl-semantics finite
+	right T
+	> n G (O (i1[1]:bv[1] != 1))
+	> sat %
+
+unequal_to_a_missing_step_below_once_in_a_value
+	flags --ltl-semantics finite
+	right F
+	> valid { O (o1[t]:bv[1] != i1[1]:bv[1]) }:tau = 0
+
+negated_order_at_a_missing_step_below_since_after_a_normal_form
+	flags --ltl-semantics finite
+	right T
+	> n G ((o2[t]:bv[1] = 0) S (i1[1]:bv[1] >= 1))
+	> sat %
+
+# The equation itself is false where step 1 is missing, and the input can be 1 where it is not.
+equal_at_a_missing_step_below_once_in_a_value
+	flags --ltl-semantics finite
+	right T
+	> valid { O (i1[1]:bv[1] = 0) }:tau = 0

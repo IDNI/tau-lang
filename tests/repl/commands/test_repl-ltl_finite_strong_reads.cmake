@@ -162,8 +162,15 @@ strong_read_test(past_operand_other_occurrence_starred
 # so it was not strong there. Its left operand reads o1, not a third
 # stream: its data game took 11 s and takes 1.5 s in an optimized build.
 set(_p "o1[t]:bv[2] = o2[1]:bv[2]")
-strong_read_test(kept_in_since
-	"sat G([t = 0]) && G((${_p}) && ((o1[t]:bv[2] = {1}:bv[2]) S (${_p})))" F)
+# With its guard the comparison inside the since is a game ltlsynt takes minutes
+# for over bv[2], so the pipeline is asked over bv[1].
+add_repl_test(ltl_finite_strong_reads-kept_in_since
+	"sat G([t = 0]) && G((${_p}) && ((o1[t]:bv[2] = {1}:bv[2]) S (${_p})))"
+	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_strong_fail}" REQUIRES bv)
+set(_p1 "o1[t]:bv[1] = o2[1]:bv[1]")
+strong_read_test(kept_in_since_one_bit
+	"sat G([t = 0]) && G((${_p1}) && ((o1[t]:bv[1] = 1) S (${_p1})))" F)
 strong_read_test(kept_fixed_input_step_three
 	"realizable G(i1[3]:bv[1] = 1)" F)
 strong_read_test(kept_fixed_input_step_one_guarded
@@ -527,18 +534,20 @@ strong_read_test(read_finite_decided_infinite
 # From the fourth review: a fold that drops some of a comparison's reads
 # (`o1[t+2] * 0 = o2[t+1]` to `o2[t+1] = 0`) keeps how far it reads; two
 # comparisons over one value fold together only within one temporal
-# operator, so a since operand reading the value of a clause beside it
-# gets no guard; a run follows infinite traces also for a formula read
+# operator; a run follows infinite traces also for a formula read
 # under finite semantics.
 strong_read_test(fold_drops_farther_read
 	"sat G([t <= 1]) && F(o1[t+2]:bv[2] * 0 = o2[t+1]:bv[2])" F)
 strong_read_test(fold_drops_farther_fixed_read
 	"sat G([t <= 1]) && F([t = 1]) && G(o1[3]:bv[2] * 0 = o2[1]:bv[2])" F)
-# The since case keeps bv[2]: over bv[1] ltlsynt solves the guarded since in
-# time, so it would pass without the fix. Its left operand reads o1, as in
-# kept_in_since.
-strong_read_test(one_value_beside_since_operand
-	"sat G([t = 0]) && G((o1[t]:bv[2] = o2[1]:bv[2]) && ((o1[t]:bv[2] = {1}:bv[2]) S (o2[1]:bv[2] = o1[t]:bv[2])))" F)
+# The since operand reads the value of the clause beside it. The pipeline is asked
+# over bv[1], as in kept_in_since.
+add_repl_test(ltl_finite_strong_reads-one_value_beside_since_operand
+	"sat G([t = 0]) && G((o1[t]:bv[2] = o2[1]:bv[2]) && ((o1[t]:bv[2] = {1}:bv[2]) S (o2[1]:bv[2] = o1[t]:bv[2])))"
+	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_strong_fail}" REQUIRES bv)
+strong_read_test(one_value_beside_since_operand_one_bit
+	"sat G([t = 0]) && G((o1[t]:bv[1] = o2[1]:bv[1]) && ((o1[t]:bv[1] = 1) S (o2[1]:bv[1] = o1[t]:bv[1])))" F)
 add_repl_test(ltl_finite_strong_reads-run_of_formula_read_finite
 	"G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1). set ltl-semantics infinite. run 3 steps %1"
 	"is unsat" NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_SEMANTICS=finite
@@ -557,12 +566,22 @@ strong_read_test(one_value_two_operators_valid
 strong_read_test(one_value_two_operators_sat
 	"sat !F(o1[t+1]:bv[1] = 0) && !F(o1[t+1]:bv[1] = 1)" T)
 
-# From the sixth review. Open: a fold the normalizer makes inside S, T, O
-# or H (`o1[1] + 1 - 1 = o1[1]`, absorption) can lose a fixed read there,
-# since a guard inside a past operator is a game ltlsynt does not solve in
-# time (the PR text lists the cases). A formula normalized under finite
-# semantics that reads ahead is a history entry a command derived from such
-# a formula: over infinite traces it is refused, never decided.
+# From the sixth review: a fold the normalizer makes inside S, T, O or H keeps
+# the read as well, since the comparison has its guard there too. Over one bit a
+# normal form writes `x != 1` as `x = 0`. The trace of one step has no step 1.
+strong_read_test(fold_in_normalizer_inside_once
+	"sat G([t = 0]) && G(O (o1[1]:bv[2] + {1}:bv[2] - {1}:bv[2] = o1[1]:bv[2]))" F)
+strong_read_test(unequal_inside_once
+	"sat G([t = 0]) && G(O (o1[1]:bv[1] != 1))" T)
+add_repl_test(ltl_finite_strong_reads-unequal_inside_historically_normalized
+	"n G([t = 0]) && G(H (o1[1]:bv[1] != 1 && o2[t]:bv[1] != o1[1]:bv[1])). sat %1"
+	"%2: T[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "%2: F|UNKNOWN|not decided yet|ssertion|Aborted" REQUIRES bv)
+strong_read_test(equal_inside_once
+	"sat G([t = 0]) && G(O (o1[1]:bv[1] = 0))" F)
+# A formula normalized under finite semantics that reads ahead is a history
+# entry a command derived from such a formula: over infinite traces it is
+# refused, never decided.
 add_repl_test(ltl_finite_strong_reads-normalized_read_finite_refused_infinite
 	"n G(o1[t+1]:bv[1] != 0). set ltl-semantics infinite. sat %1 && G(o1[t]:bv[1] = 0)"
 	"derived from a formula that reads ahead or back" NO_TRACE

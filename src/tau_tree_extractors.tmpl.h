@@ -4942,24 +4942,28 @@ static tref past_reads_ahead(tref fm) {
 // @p fm over finite traces, where an atomic comparison (`=`, `<`, `<=`,
 // `>`, `>=`) is false where it reads outside the trace, a starred read
 // makes it true there, and a negated one (`!=`, `!<`, ...) is its
-// negation. At an occurrence outside S, T, O and H every comparison that
-// can read outside the trace is guarded, so that whatever the hooks and
-// the normalizer fold afterwards its value there stays fixed: a forward
+// negation. Every comparison that can read outside the trace is guarded, so that
+// its value there stays whatever the hooks and the normalizer make of it: a forward
 // read `x[t+d]` by `o__ltl_alive[t+d] = 1` (a hidden stream, 1 at every
 // step of the trace), a fixed read `x[k]` under a future operator by
 // `F([t >= k])` (the trace reaches step k: a formula, so the system
 // chooses the end as it plays, and quicker to decide beside a since than
 // the fixed read of the hidden stream), elsewhere by `o__ltl_alive[k] = 1`
 // (a formula under no temporal operator takes no time constraint, and the
-// engine reads no future operator inside a past one). A forward read has its
-// guard inside a past operator too.
+// engine reads no future operator inside a past one).
 // An atomic comparison A becomes `E && (W -> A')`, a negated one
 // `!E || (W && A')`, E the plain reads' guard, W the starred reads', A'
 // the comparison (as the hooks fold it, where they keep its operator and
-// its reads). Inside a past operator a guard is a game ltlsynt does not
-// solve in time, so a comparison there is guarded only where a fold is in
-// sight (see `form`); a fold the normalizer makes later inside a past
-// operator (`o1[1] + 1 - 1 = o1[1]`) can still lose a fixed read there.
+// its reads).
+//
+// So is one inside S, T, O and H. A read of a fixed step stood there without its
+// guard, unless a fold was in sight here, since ltlsynt does not end on some
+// games with it. But nothing here can foresee what a normal form writes: over
+// one bit it has `x = 0` for `x != 1`, which is false past the end, where the
+// first is true. The direct fixpoint route decides these games with the guard
+// as fast as without it, in 0.3 s or less. With `ltl-fixpoint-route off`, 14 of
+// the 16 questions of this kind in the tests take no longer either; two over
+// bv[2] take 19 s for 10 s and more than 45 s for 1 s.
 //
 // A step before 0 is outside the trace too. A read `x[t-k]` says that there is
 // a step t-k, so its guard is the time constraint `[t >= k]`, inside a past
@@ -5009,44 +5013,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		return is_negated_comparison<node>(c, g.types); };
 	// the first comparison that can not be guarded any more
 	tref refused = nullptr;
-	trefs comparisons;
-	// the comparisons under a quantifier of data (ex x, all x): its
-	// elimination folds them (`ex x (o1[t+1] = x)` to T) before any hook
-	subtree_set<node> quantified;
-	// the nearest temporal operator around each occurrence: comparisons
-	// fold together only within one, at one step
-	std::map<tref, std::set<tref>> contexts;
-	auto is_temporal = [](const tau& t) {
-		return t.is(tau::wff) && (t.child_is(tau::wff_always)
-			|| t.child_is(tau::wff_sometimes)
-			|| t.child_is(tau::wff_until)
-			|| t.child_is(tau::wff_weak_until)
-			|| t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_since)
-			|| t.child_is(tau::wff_trigger)
-			|| t.child_is(tau::wff_once)
-			|| t.child_is(tau::wff_historically));
-	};
-	std::set<std::tuple<tref, bool, tref>> collected;
-	std::function<void(tref, bool, tref)> collect = [&](tref n, bool under_q,
-		tref ctx)
-	{
-		const auto& t = tau::get(n);
-		if (!collected.insert({ n, under_q, ctx }).second || left_alone(n))
-			return;
-		if (tref both = halves(n)) return collect(both, under_q, ctx);
-		if (is_read_comparison<node>(n)) {
-			comparisons.push_back(n);
-			contexts[n].insert(ctx);
-			if (under_q) quantified.insert(n);
-			return;
-		}
-		const bool q = under_q || t.is(tau::wff_ex) || t.is(tau::wff_all);
-		const tref c = is_temporal(t) ? n : ctx;
-		for (size_t i = 0; i < t.children_size(); ++i)
-			collect(t.child(i), q, c);
-	};
-	collect(fm, false, fm);
 	const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 	auto alive_at = [&](tref off) {
 		return tau::build_bf_eq(build_io_var_at<node>(
@@ -5076,12 +5042,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	};
 	auto join = [](tref a, tref b) {
 		return a ? tau::build_wff_and(a, b) : b; };
-	// the reads of each stream that can lie outside the trace, by the
-	// comparison and the offset: two of them can be one value (`x = 0 ||
-	// x = 1` over bv[1]; `o1[1]` and `o1[t+1]` at step 0) and fold
-	// together with no hook in sight, so each gets a guard
-	std::map<std::pair<std::string, tref>,
-		std::set<std::pair<std::string, std::string>>> readers;
 	auto outside = [](const auto& off) {
 		return off.is(tau::fwd_shift)
 			|| (off.is_integer() && off.get_integer() > 0);
@@ -5096,41 +5056,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		}
 		return out;
 	};
-	for (tref c : comparisons) {
-		if (!g.past_end || !reads_outside_trace<node>(c, false)) continue;
-		tref sc = strip_weak_marks<node>(c);
-		for (tref v : tau::get(sc).select_top(is_child<node, tau::io_var>)) {
-			const auto& off = tau::get(io_var_node<node>(v))[1][0];
-			if (!outside(off)) continue;
-			// by text: one comparison standing in two places is one
-			for (tref ctx : contexts[c])
-				readers[{ get_var_name<node>(v), ctx }].emplace(
-					TAU_TO_STR(sc), TAU_TO_STR(off.get()));
-		}
-	}
-	auto shares = [&](tref c) {
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
-			const auto& off = tau::get(io_var_node<node>(v))[1][0];
-			if (!outside(off)) continue;
-			for (tref ctx : contexts[c]) {
-				auto it = readers.find({ get_var_name<node>(v), ctx });
-				if (it != readers.end() && it->second.size() > 1)
-					return true;
-			}
-		}
-		return false;
-	};
-	// The form of comparison @p c at an occurrence outside a past operator
-	// (@p past false) and inside one. Outside, every comparison that can
-	// read outside the trace is guarded: the normalizer folds comparisons
-	// in many ways (`x + y - y`, absorption, two comparisons under one
-	// negation in two operators) and any fold may drop a read, while the
-	// guard fixes the value outside the trace whatever is folded. Inside
-	// S, T, O and H the operands are read at the step itself and a guard
-	// of a fixed step there is a game ltlsynt does not solve: a comparison
-	// is read as it stands where the hooks keep it, it shares no value
-	// with another comparison of that operator, no quantifier of data is
-	// around it, and no starred fixed read lies past its plain ones.
+	// The form of the comparison @p c, whose place says how step k is guarded:
 	// where an occurrence stands: 0 under no temporal operator, 1 under a
 	// future one (outside past operators), 2 inside S, T, O or H
 	//
@@ -5157,7 +5083,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	// @p known: the steps that exist wherever the comparison is asked
 	std::map<std::tuple<tref, int, known_steps>, tref> forms;
 	auto form = [&](tref c, int ctx, const known_steps& known) -> tref {
-		const bool past = ctx == 2;
 		// how far back and ahead the plain and the starred reads reach, and
 		// their last fixed step
 		int_t bs = 0, bw = 0, ds = 0, dw = 0, ks = 0, kw = 0;
@@ -5220,39 +5145,27 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt
 			&& outside_reads(folded)
 				== outside_reads(strip_weak_marks<node>(c));
-		tref res;
-		if (past && kept && ds == 0 && dw == 0 && kw == 0 && bw == 0
-			&& !shares(c) && !quantified.contains(c)
-			&& !lowers(c))
-		{
-			res = from_start(c, strip_weak_marks<node>(c), bs, false, tv);
+		if (kept) folded = strip_weak_marks<node>(c);
+		tref plain_guard = nullptr, weak_guard = nullptr;
+		if (ds > 0) plain_guard = join(plain_guard, alive(ds, false, tv));
+		if (ks > 0) plain_guard = join(plain_guard,
+			ctx == 1 ? has(ks, tv) : alive(ks, true, tv));
+		if (dw > 0) weak_guard = join(weak_guard, alive(dw, false, tv));
+		if (kw > 0) weak_guard = join(weak_guard,
+			ctx == 1 ? has(kw, tv) : alive(kw, true, tv));
+		// of several reads in one comparison the plain ones decide
+		// first, whichever way out of the trace they read
+		if (bs > 0) plain_guard = join(plain_guard, since(bs, tv));
+		if (bw > 0) weak_guard = join(weak_guard, since(bw, tv));
+		tref res = folded;
+		if (!negated(c)) {
+			if (weak_guard) res = tau::build_wff_or(
+				tau::build_wff_neg(weak_guard), res);
+			if (plain_guard) res = tau::build_wff_and(plain_guard, res);
 		} else {
-			if (kept) folded = strip_weak_marks<node>(c);
-			tref plain_guard = nullptr, weak_guard = nullptr;
-			if (ds > 0) plain_guard = join(plain_guard,
-				alive(ds, false, tv));
-			if (ks > 0) plain_guard = join(plain_guard,
-				ctx == 1 ? has(ks, tv) : alive(ks, true, tv));
-			if (dw > 0) weak_guard = join(weak_guard,
-				alive(dw, false, tv));
-			if (kw > 0) weak_guard = join(weak_guard,
-				ctx == 1 ? has(kw, tv) : alive(kw, true, tv));
-			// of several reads in one comparison the plain ones decide
-			// first, whichever way out of the trace they read
-			if (bs > 0) plain_guard = join(plain_guard, since(bs, tv));
-			if (bw > 0) weak_guard = join(weak_guard, since(bw, tv));
-			res = folded;
-			if (!negated(c)) {
-				if (weak_guard) res = tau::build_wff_or(
-					tau::build_wff_neg(weak_guard), res);
-				if (plain_guard) res = tau::build_wff_and(
-					plain_guard, res);
-			} else {
-				if (weak_guard) res = tau::build_wff_and(
-					weak_guard, res);
-				if (plain_guard) res = tau::build_wff_or(
-					tau::build_wff_neg(plain_guard), res);
-			}
+			if (weak_guard) res = tau::build_wff_and(weak_guard, res);
+			if (plain_guard) res = tau::build_wff_or(
+				tau::build_wff_neg(plain_guard), res);
 		}
 		return forms[key] = res;
 	};
