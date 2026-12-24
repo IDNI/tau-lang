@@ -78,6 +78,16 @@ values_different_from_the_one_before
 	> <:a3> != 0
 	> <:a1> != 0
 
+# The names in a typed value are labels of it, also in a value inside it. The
+# step chooses o1 beside them and does not solve for them.
+value_different_from_one_with_a_name_inside_a_value
+	right text o1\[2\] :=
+	right no not an io variable
+	> run 3 steps G (o1[t]:tau != i1[t]:tau && o1[t]:tau != 0)
+	> { o3[0]:tau = { o2[0]:bv[1] = <:b>:bv[1] }:tau }:tau
+	> <:c> != 0
+	> <:c> = 0
+
 # Hot is a declared name, not H of ot.
 output_whose_name_begins_with_a_temporal_letter
 	right Hot x 1

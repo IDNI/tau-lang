@@ -4,6 +4,7 @@
 #define __IDNI__TAU__VALUE_PARAMETERS_H__
 
 #include "tau_tree.h"
+#include "ba_reading.h"
 #include "boolean_algebras/ba_descriptor.h"
 
 namespace idni::tau_lang {
@@ -48,18 +49,27 @@ tref map_value_formulas(tref b, const Transform& transform) {
 // A value is a leaf of the surrounding syntax tree. Only named constants
 // cross that boundary. Visit or replace their terms simultaneously, using
 // the same walk for a decision, a program set and a solution.
+//
+// Inside a run's step or update (run_values_depth) the walk stays outside
+// the values: the run has put in the constants it holds, and a name left in
+// a value is a label of that value. As an unknown of the question it would
+// be a symbol the step's solver tries to write. With @p labels these names
+// are visited too, for a caller that asks only whether a value holds one.
 template <NodeType node, typename Visit>
-tref map_parameters(tref fm, const Visit& visit, bool inside = false) {
+tref map_parameters(tref fm, const Visit& visit, bool inside = false,
+	bool labels = false)
+{
 	using tau = tree<node>;
 	if (!fm) return fm;
+	const bool enter = labels || run_values_depth == 0;
 	subtree_map<node, tref> changes;
 	for (tref b : tau::get(fm).select_top([](tref n) {
 		return is_parameter_constant<node>(n)
 			|| tau::get(n).child_is(tau::ba_constant); }))
 	{
 		tref mapped = is_parameter_constant<node>(b) ? visit(b, inside)
-			: map_value_formulas<node>(b, [&](tref inner) {
-				return map_parameters<node>(inner, visit, true);
+			: !enter ? b : map_value_formulas<node>(b, [&](tref inner) {
+				return map_parameters<node>(inner, visit, true, labels);
 			});
 		if (mapped != b) changes.emplace(b, mapped);
 	}
@@ -67,13 +77,13 @@ tref map_parameters(tref fm, const Visit& visit, bool inside = false) {
 }
 
 template <NodeType node>
-subtree_set<node> parameters_in_values(tref fm) {
+subtree_set<node> parameters_in_values(tref fm, bool labels = false) {
 	using tau = tree<node>;
 	subtree_set<node> params;
 	map_parameters<node>(fm, [&](tref b, bool inside) {
 		if (inside) params.insert(tau::get(tau::bf, tau::trim(b)));
 		return b;
-	});
+	}, false, labels);
 	return params;
 }
 
@@ -95,11 +105,13 @@ tref bind_parameters(tref fm, const subtree_map<node, tref>& values,
 
 // With no truth value, find a rigid predicate on the parameters inside a
 // coefficient. With a truth value, specialize every such occurrence while
-// keeping its original temporal and quantifier scopes.
+// keeping its original temporal and quantifier scopes. A label has none
+// (map_parameters).
 template <NodeType node>
 tref parameter_guard(tref fm, tref& guard, tref truth,
 	bool inside = false) {
 	using tau = tree<node>;
+	if (run_values_depth > 0) return fm;
 	if (inside && !truth && !guard) {
 		guard = tau::get(fm).find_top([](tref n) {
 			const auto& t = tau::get(n);

@@ -72,7 +72,7 @@ static bool reads_constant(tref n) {
 // not bind them.
 template <NodeType node>
 bool reads_constant_in_block(tref n) {
-	return !parameters_in_values<node>(n).empty();
+	return !parameters_in_values<node>(n, true).empty();
 }
 
 // A comparison that reads constants and no stream, such as `<:c> = 0`: a

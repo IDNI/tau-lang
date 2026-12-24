@@ -1457,14 +1457,17 @@ result<tref> normalize_parameter_closure(tref fm, bool universal) {
 		return tau::build_wff_all_many(vars, f);
 	};
 	if (!tau::get(fm).find_top(is_child<node, tau::ba_constant>)
-		|| parameters_in_values<node>(fm).empty())
+		|| parameters_in_values<node>(fm, true).empty())
 		return normalize_non_temp<node>(close(fm, true));
 
 	result<tref> r;
 	TAU_TRY(tref projected, normalize_non_temp<node>(close(fm, false)));
 	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
 		return r.with_value(projected);
-	if (!parameters_in_values<node>(projected).empty()) {
+	if (!parameters_in_values<node>(projected, true).empty()) {
+		// a label of a value, in a run's step (map_parameters)
+		if (run_values_depth > 0)
+			return normalize_non_temp<node>(close(fm, true));
 		tref exposed = expose_closure_guards<node>(projected);
 		if (exposed != projected) {
 			TAU_TRY(projected, normalize_non_temp<node>(exposed));

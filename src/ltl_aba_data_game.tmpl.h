@@ -258,8 +258,9 @@ tref close_over_constants(tref f, bool exists) {
 	using tau = tree<node>;
 	// Renaming the visible occurrences alone would give the game a
 	// second choice of the same name. Leave the question undecided if
-	// a parameter is still hidden after the case split.
-	if (reads_constant_in_block<node>(f)) {
+	// a parameter is still hidden after the case split. In a run's step
+	// the hidden ones are labels (map_parameters).
+	if (run_values_depth == 0 && reads_constant_in_block<node>(f)) {
 		f = expose_closure_guards<node>(f);
 		if (reads_constant_in_block<node>(f)) return nullptr;
 	}

@@ -119,6 +119,10 @@ to put their values in simultaneously. A program set specializes all its
 literals with one assignment before asking about the programs in them.
 An input to one program cannot stand for a parameter in another.
 
+Inside a step or an update of a run the walk stays outside the values. The run has put in the
+constants that it holds, so a name left in a value is a label of that value, and no unknown
+that the step may solve for.
+
 For an output-only condition at step zero, or one always clause reading
 only current outputs, eliminate the outputs with the parameters free.
 The comparisons of the values written to those outputs still need their

@@ -2410,7 +2410,7 @@ bool reads_uconst(tref t) {
 	map_parameters<node>(t, [&](tref b, bool) {
 		found = true;
 		return b;
-	});
+	}, false, true);
 	return found;
 }
 
