@@ -304,8 +304,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			failed_read_stream.clear();
 			return r.with_assert_check_value(read_result{ value, true });
 		}
+		// Whatever refuses the value also rejects it on the stream: a step
+		// entered again would read it again otherwise.
 		size_t type = ctx.type_of(vn);
 		if (type == 0) {
+			it->second->reject(stream_pos(time_step));
 			return r.with_assert_check_error(code::missing_type_information,
 				"failed to find the type for the stream",
 				{{label::name, get_var_name<node>(var)}});
@@ -330,10 +333,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// default now, the value setup gives a constant no part
 		// constrains, so that the input reads it.
 		if (as_written)
-			for (tref c : constants_deep<node>(as_written)) {
-				TAU_TRY(bool chosen, value_text_constant(c));
-				(void) chosen;
-			}
+			for (tref c : constants_deep<node>(as_written))
+				if (!r.merge_take(value_text_constant(c))) {
+					it->second->reject(stream_pos(time_step));
+					return r;
+				}
 		tref block = block_reading_constant<node>(as_written, &names);
 		// The constants the input names, in its local definitions too: a
 		// name is one constant of one type, and a constant the
@@ -456,8 +460,13 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			}
 
 		// Check that the input is a closed formula
-		TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
-		if (is_open) {
+		const auto is_open = r.merge_take(
+			has_open_tau_fm_in_constant<node>(wrapped_const));
+		if (!is_open) {
+			it->second->reject(stream_pos(time_step));
+			return r;
+		}
+		if (*is_open) {
 			LOG_DEBUG << "Input for " << LOG_FM(var)
 				<< " is an open Tau formula, rejected: "
 				<< LOG_FM(wrapped_const);
