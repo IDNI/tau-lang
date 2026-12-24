@@ -2044,6 +2044,12 @@ public:
 	/// Its Mealy view, when it has one, is then `cached_solution`.
 	bool plays_data_game() const;
 
+	/// @brief The last step before which the run asks nobody whether to go
+	/// on: the last fixed step of the specification it plays, or the last of
+	/// the first steps of its time constraints.
+	int_t last_unasked_step() const {
+		return std::max(highest_initial_pos, first_steps_until_); }
+
 	/// @brief Return `true` if @p var is an internal output a host never
 	/// sees: an auxiliary LTL state bit, a program-set stream, a clause warm-up or
 	/// an `_e`/`_f` output. Input variables are never excluded.

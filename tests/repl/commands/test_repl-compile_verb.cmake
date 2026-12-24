@@ -144,6 +144,17 @@ add_compile_run_test(compile_verb-prints_every_output 6
 # it is rebuilt with the hooks on.
 add_compile_run_test(compile_verb-prints_output_of_a_tautology 4
 	"((o3[t]:bv[1] = 0) U (o3[t]:bv[1] = 1)) && (always o1[t]:bv[1] <= 1)")
+# The program waits for ENTER at the steps at which `run` waits. The value of <:c>
+# settles the part with o3[4], and `run` waits from step 0 on; the program went on
+# to step 4 by itself.
+add_compile_same_test(compile_verb-waits_as_run_beside_a_constant
+	"(G F (o1[t]:bv[1] = 1)) && (o3[4]:bv[1] = 1 || <:c>:bv[1] = 0)."
+	KIND TABLE REQUIRES bv)
+# A set of programs keeps its fixed step inside a constant: `run` goes on to step 4
+# by itself, and the program waited from step 0 on.
+add_compile_same_test(compile_verb-waits_as_run_in_a_set_of_programs
+	"{ (G F (o1[t]:bv[1] = 1)) && o3[4]:bv[1] = 1 }:tau."
+	KIND TABLE REQUIRES bv)
 # `run` executes each of these specs by solving each step, with no
 # strategy, and so does the program. It used to play the abstraction's
 # strategy, which broke the specification at step 1,

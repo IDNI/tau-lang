@@ -1174,6 +1174,8 @@ result<codegen_result> gen_spec(
 	// the output streams `run` prints and the input streams it opens, with
 	// their types
 	std::vector<std::pair<std::string, size_t>> run_outputs, run_inputs;
+	// the last step before which `run` asks nobody whether to go on
+	std::optional<int_t> run_unasked;
 	// the uninterpreted constants at the values `run` chose
 	result<std::vector<program_desc::chosen_constant>> constants(
 		std::vector<program_desc::chosen_constant>{});
@@ -1223,6 +1225,7 @@ result<codegen_result> gen_spec(
 				&& !reads_itself && max_edges > 0 && edges <= max_edges)
 			{
 				sol = *run.cached_solution;
+				run_unasked = run.last_unasked_step();
 				constants = compile_detail::constants_of_run<Node>(
 					run, written);
 			} else {
@@ -1384,12 +1387,15 @@ result<codegen_result> gen_spec(
 		const auto& ctx = *definitions<Node>::instance().get_io_context();
 		complete(d.output_streams, run_outputs, ctx.outputs);
 		complete(d.input_streams, run_inputs, ctx.inputs);
-		// `run` asks nobody whether to go on before the last fixed step the
-		// spec names (compute_lookback_and_initial). A machine names none:
-		// its atoms read the step played.
-		d.highest_initial_pos = std::max(d.highest_initial_pos,
-			static_cast<int>(get_max_initial<Node>(tree<Node>::get(fm)
-				.select_top(is_child<Node, tree<Node>::io_var>))));
+		// `run` asks nobody whether to go on before the last fixed step of
+		// the spec it plays, which the run tells: fm still names the fixed
+		// steps that the values of the constants settle, and a set of
+		// programs keeps its own inside a constant. A machine names none: its
+		// atoms read the step played. Without a run fm has to tell.
+		d.highest_initial_pos = run_unasked ? static_cast<int>(*run_unasked)
+			: std::max(d.highest_initial_pos, static_cast<int>(
+				get_max_initial<Node>(tree<Node>::get(fm).select_top(
+					is_child<Node, tree<Node>::io_var>))));
 	}
 
 	// Every flag output field must key its stream on a single variable --
