@@ -5102,8 +5102,8 @@ static tref past_reads_ahead(tref fm) {
 // step 0 covers these reads.
 //
 // Left as they are over infinite traces, for strip_covered_weak_lookbacks to refuse:
-// a starred negative position `x[-k*]` outside an update, or beside a plain read
-// that can be missing, and a read of an update past zero_start_max_lookback.
+// a starred negative position `x[-k*]` outside an update, and a read of an update
+// past zero_start_max_lookback.
 template <NodeType node>
 result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	using tau = tree<node>;
@@ -5201,7 +5201,6 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			if (off.is(tau::shift) || off.is(tau::fwd_shift))
 				s.at.time = get_var_name<node>(off.first());
 		}
-		s.left = s.left || (s.starred.never && !s.plain.none());
 		s.starred.but_for(s.plain);
 		s.starred.but_for(known);
 		s.plain.but_for(known);
@@ -5216,8 +5215,21 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		}
 		return s;
 	};
-	auto bare = [](tref x) {
-		return conditions_unmarked<node>(strip_weak_marks<node>(x)); };
+	// @p x without its marks. A starred read of a step that never is has any
+	// value: it is asked only where a plain one is missing, which decides first.
+	auto bare = [&g](tref x) {
+		subtree_map<node, tref> m;
+		if (g.update) for (tref b : tau::get(x).select_all([&g](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& t[0].child_is(tau::io_var)
+				&& is_weak_read<node>(t.first())
+				&& is_io_initial<node>(t.first())
+				&& (*g.update)(t.first(), 0); }))
+			m[b] = tau::_0(tau::get(b).get_ba_type());
+		if (!m.empty()) x = rewriter::replace<node>(x, m);
+		return conditions_unmarked<node>(strip_weak_marks<node>(x));
+	};
 	// `a step is missing that decides the comparison`, nullptr where none can be
 	auto decided = [&](needed s) -> tref {
 		if (!g.infinite) {
@@ -5225,7 +5237,9 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			return s.plain.none() ? nullptr : do_not_exist(s.plain, s.at);
 		}
 		if (s.starred.none()) return nullptr;
-		const tref e = exist(s.plain, s.at), no_w = do_not_exist(s.starred, s.at);
+		const tref e = exist(s.plain, s.at);
+		if (s.starred.never) return e;
+		const tref no_w = do_not_exist(s.starred, s.at);
 		return e ? tau::build_wff_and(e, no_w) : no_w;
 	};
 
@@ -5239,7 +5253,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!refused && g.refuse_orders_over_bits
 			&& pack_is_lowered_comparison<node>(a)) refused = c;
 		const bool negated = is_negated_comparison<node>(a, g.types);
-		if (s.starred.never) return negated ? tau::_F() : tau::_T();
+		if (s.starred.never && s.plain.none())
+			return negated ? tau::_F() : tau::_T();
 		if (g.infinite) return negated
 			? tau::build_wff_and(tau::build_wff_neg(decided(s)), x)
 			: tau::build_wff_or(decided(s), x);
@@ -5258,7 +5273,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	{
 		const needed s = needed_by(of, ctx, known);
 		if (s.left) return left = true, c;
-		if (s.starred.never) return tau::_T();
+		if (s.starred.never && s.plain.none()) return tau::_T();
 		const tref by_step = decided(s);
 		return by_step ? tau::build_wff_or(by_step, bare(c)) : bare(c);
 	};

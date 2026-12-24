@@ -2807,5 +2807,28 @@ update_that_quotes_the_running_specification_warns_of_no_implicit_always
 	> i1 : tau := in console
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
 	> this[t] && G(o2[t]:sbf = 1)
+
+# There is no step 5 before the update, so the starred read makes the comparison
+# true, but where the plain read beside it has no step either, that one decides
+# first. That is at step 0 of the run alone: from step 1 on it holds, and once does.
+update_with_a_starred_step_before_the_run_holds_once
+	right o6 x x 1 1
+	> i1 : tau := in console
+	> run 4 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2])
+	> F
+	> always ((o6[t]:bv[1] = 1) <-> (once (o2[-5*]:bv[2] = o2[t-1]:bv[2])))
+	> F
+	> F
+
+# Historically depends on step 0 of the run too, where o2[t-1] has no value and
+# decides first, starred read or not. So the update is refused, as with
+# `o2[t-1] = 1` alone.
+update_with_a_starred_step_before_the_run_does_not_hold_ever_since
+	right text no update was performed
+	right no o6\[
+	> i1 : tau := in console
+	> run 4 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2])
+	> F
+	> always ((o6[t]:bv[1] = 1) <-> (historically (o2[-5*]:bv[2] = o2[t-1]:bv[2])))
 	> F
 	> F
