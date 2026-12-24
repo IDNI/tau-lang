@@ -4550,7 +4550,11 @@ An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
 under `overflow off` it is refused, as a whole command argument (`sat %1`)
 and inside a formula (`sat (%1) && ...`), with a message that says to use
 it under `overflow on` or to write the formula again. `min` and `max` mean
-the same in both modes.
+the same in both modes. An answer given under `overflow off` about a
+definition made under `overflow on` is usable where its operators mean the
+same in both: an unsigned sum or product, which prints under a cast to its
+width, as in `(bv[4]) (x+y)`, or an unsigned shift. With a `/` or `%`, or a
+signed `+ - * <<`, from that definition it is refused as well.
 
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the

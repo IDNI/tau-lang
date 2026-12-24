@@ -163,6 +163,16 @@ extend.
   in the width table of `overflow off`.
 - Lowering is idempotent.
 - The operators the lowering adds carry the exact mark (`ext`), so that `bv-widening`
+**A definition from the other mode brings its own operators into an answer.** The mark
+(`ext`) says that an operator computes at the width of its type. For an unsigned sum,
+product or shift that is right in either mode, so an answer under `overflow off` marks
+them all, and they print under a cast to their width. A quotient or a remainder has a
+value for the divisor 0 under `overflow on` only, and a signed sum that leaves its type
+has one there only. Those keep what they have, whatever stands beside them
+(`off_marked_as`). Marking or not marking the whole answer by what the question holds
+was the first form, and wrong both ways: one exact sum made such a quotient look exact,
+and one wrapping sum left the others without their widths.
+
   does not widen them a second time. The mark speaks of the operator alone: like one over
   `int[n]`, it keeps its own width, and what stands around it is widened as if it were a
   cast (`bv_keeps_own_width`).

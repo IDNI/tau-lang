@@ -223,15 +223,6 @@ bool off_bad_width(size_t type) {
 		&& pack_type_family_incomplete<node>(type, tt.value());
 }
 
-/// True when @p t holds a node marked exact: arithmetic typed by the width
-/// rule under `overflow off`.
-template <NodeType node>
-bool off_is_exact(tref t) {
-	using tau = tree<node>;
-	return tau::get(t).find_top([](tref x) {
-		return tau::get(x).value.ext != 0; }) != nullptr;
-}
-
 /// True when @p t holds a typed arithmetic operator whose value depends on
 /// the mode (`+ - * / % << >>`) and that is not marked exact: arithmetic
 /// typed under `overflow on`, which can wrap. min and max cannot: they mean
@@ -256,9 +247,9 @@ bool off_arith_type(size_t type) {
 
 /**
  * @brief @p answer, what an elimination or normalization gave about @p fm,
- * with its arithmetic marked exact under `overflow off`; @p answer itself when
- * the arithmetic of @p fm is all of `overflow on`, from a definition made there,
- * or under `overflow on`.
+ * with its arithmetic marked exact under `overflow off`, but for operators
+ * that @p fm has from a definition made under `overflow on` and that mean
+ * something else here; @p answer itself under `overflow on`.
  *
  * The engines build their arithmetic anew (`x + y = z` as `z = y + x`, a
  * written shift as a product), and write some where the question held none
@@ -273,6 +264,18 @@ bool off_arith_type(size_t type) {
  * of an operator, and one of a quotient, remainder or right shift, is marked
  * too: the rule builds both again, so the text leaves them out where it can.
  *
+ * How an operator was typed belongs to it, not to the answer: a definition
+ * made under `overflow on` brings its own, which have no mark, beside those of
+ * the question and those that an engine writes. The mark is right for an
+ * unsigned sum, product or shift of either mode, as each computes at the width
+ * of its type. It is wrong for a quotient or a remainder, which has a value
+ * for the divisor 0 under `overflow on` alone, and for a signed operator
+ * whose result may leave its type, since the cast that would say so has no
+ * value there under `overflow off`. No engine says whether such an operator
+ * is new. So where @p fm holds one without a mark, those of its kind keep what
+ * they have, and the answer is refused as any entry of the other mode is
+ * (off_has_modular_arith).
+ *
  * Under `overflow on` the answer stays as it is: the bits of a signed value
  * are read through a few exact nodes in both modes (lower_bv_readings), which
  * say nothing of the arithmetic around them, and `overflow on` reads each cast
@@ -282,13 +285,31 @@ template <NodeType node>
 tref off_marked_as(tref fm, tref answer) {
 	using tau = tree<node>;
 	if (!arith_overflow_off || !fm || !answer) return answer;
-	if (!off_is_exact<node>(fm) && off_has_modular_arith<node>(fm))
-		return answer;
 	auto is_op = [](const tau& t) {
 		return off_detail::is_arith_nt(t.get_type(), tau::bf_add,
 			tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
 			tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max)
 			&& off_arith_type<node>(t.get_ba_type());
+	};
+	auto is_quotient = [](const tau& t) {
+		return t.is(tau::bf_div) || t.is(tau::bf_mod); };
+	auto may_leave_type = [](const tau& t) {
+		return (t.is(tau::bf_add) || t.is(tau::bf_sub)
+				|| t.is(tau::bf_mul) || t.is(tau::bf_shl))
+			&& has_signed_reading<node>(t.get_ba_type());
+	};
+	// whether the question holds such an operator without a mark
+	auto brings = [&](auto&& kind) {
+		return tau::get(fm).find_top([&](tref x) {
+			const auto& t = tau::get(x);
+			return !t.value.ext && is_op(t) && kind(t); }) != nullptr;
+	};
+	const bool quotients = brings(is_quotient);
+	const bool leaving = brings(may_leave_type);
+	// whether the operator @p t of the answer is computed as marked
+	auto marks = [&](const tau& t) {
+		return t.value.ext || !((quotients && is_quotient(t))
+			|| (leaving && may_leave_type(t)));
 	};
 	auto built = [](node v, const trefs& ch, bool mark) {
 		return tau::get_raw(mark ? node(v.nt, v.data, v.term, v.ba_type, 1)
@@ -317,7 +338,7 @@ tref off_marked_as(tref fm, tref answer) {
 	subtree_map<node, tref> changes;
 	auto f = [&](tref x) {
 		const auto& t = tau::get(x);
-		const bool op = is_op(t);
+		const bool op = is_op(t) && marks(t);
 		trefs ch;
 		bool changed = op && !t.value.ext;
 		for (tref c : t.children()) {
@@ -331,8 +352,8 @@ tref off_marked_as(tref fm, tref answer) {
 		tref n = changed ? built(t.value, ch, op) : x;
 		if (const tref o = under_cast(n)) {
 			const auto& cut = tau::get(o);
-			if (cut.child_is(tau::bf_div) || cut.child_is(tau::bf_mod)
-				|| cut.child_is(tau::bf_shr))
+			if ((cut.child_is(tau::bf_div) || cut.child_is(tau::bf_mod)
+				|| cut.child_is(tau::bf_shr)) && cut[0].value.ext)
 					n = mark_cast(n), changed = true;
 		}
 		if (changed) changes.insert_or_assign(x, n);
@@ -2181,8 +2202,7 @@ struct off_typer {
 	/// The node @p nt of type @p t marked exact (its `ext` bit): built by
 	/// the width rule under `overflow off`. The mark is part of the node,
 	/// so an exact tree never shares a node with a modular one, and the
-	/// legacy widening pass and the history leave it as it is
-	/// (off_is_exact).
+	/// legacy widening pass and the history leave it as it is.
 	static tref exact(size_t nt, const trefs& ch, size_t t) {
 		const node v = node::ba_typed(static_cast<typename node::type>(nt), t);
 		return tau::get(node(v.nt, v.data, v.term, v.ba_type, 1), ch);
