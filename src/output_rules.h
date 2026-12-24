@@ -271,7 +271,8 @@ struct output_rules_reader {
 				for (size_t i = 0; !ask && i < j; ++i)
 					ask = !told(of.rules[i], of.rules[j]);
 		if (!ask) return r.with_value(true);
-		const auto from = of.rules.begin() + std::max(first, size_t{ 1 });
+		const auto from = of.rules.begin() + static_cast<std::ptrdiff_t>(
+			std::max(first, size_t{ 1 }));
 		output_rules<node> before;
 		before.stream = of.stream;
 		before.rules.assign(of.rules.begin(), from);

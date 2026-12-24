@@ -196,6 +196,70 @@ orders depends on the formula alone, so the same specification gives the same
 program on every machine, in every session. Only a limit the user sets
 (`memory-limit`, `bv-solve-timeout`) can change which program is found.
 
+**Two rounds of a recurrence are one when no trace tells them apart at any step.** The
+search for the fixed point of a recurrence (`calculate_fixed_point`) has to know whether a
+new round is an earlier one. Its text does not say: `r || p` and `r || p || p` are one
+round, and `p`, `once p` and `q until p` are three. So the question is
+`sometimes !(f <-> g)`, with each free variable as a constant of its own
+(`are_equal_at_every_step`), and a loss of its game says that the two are one, however they
+are written. No normal form is needed: the pair is decided, not each formula.
+
+Five cheaper answers come first, each only where it is exact (`are_rounds_equal`):
+- the same tree;
+- "different" by a trace whose steps repeat, one by one or two by two
+  (`repeated_steps_tell_apart`). At a late step of such a trace `always p` is p at the two
+  steps, `p until q` is q, or p now and q at the other one, and so on, which leaves a
+  formula over the values of the streams at two steps, and the normalizer compares it.
+  Over finite traces the late step is the last one or the one before it, so that what is
+  said of the end counts. A past operator sees the first steps too: rounds where one
+  reads back or holds a time constraint are left to the game, and where one stands below
+  another only steps that repeat one by one are tried. `once historically p` and
+  `historically once p` are both p at step 0, and would differ where p comes and goes.
+  In 5,600 random pairs, 3,000 of them with many past operators, checked against all
+  short traces, no answer was wrong;
+- "different" for two `always` statements over infinite traces where one can go on alone
+  (`goes_on_alone`): it holds at a step where the other does not, and wherever it holds
+  the next step can be such that it holds again. No trace that repeats after two steps
+  has `o1[t+1] = o1[t] + {1}`. In 12,000 random pairs no answer was wrong;
+- "equal" for two `always` statements with no other time in them that the normalizer finds
+  equal, which reads `o1[t]` and `o1[t+1]` as variables;
+- "equal" for the same comparison with a name for each outermost temporal part.
+
+The two that say "different" also keep long loops cheap: a loop of sixteen rounds has 120
+pairs, each of them different, and would take as many games.
+
+A round is compared for every argument it can be called with. Where some call of the
+recurrence hands in a term that reads the step it stands at, an argument is a stream:
+`F (o1[0] = y)` is `o1[0] = y` for a constant y, and not for `o2[t]`. Where none does, it is
+one value, and more rounds are one.
+
+This question alone has a bound on its work (`fixpoint_route_verdict_within`). Where the
+rounds of a recurrence never repeat, as those of
+`r[n](x) := F (o1[t] = 0 && F (o1[t] = x && r[n-1](x)))`, each game is larger than the last
+one, so the search would have no end. The bound is 2^17 steps for a game and 64 games for a
+search, one without an answer counting as 8, and past it the call is refused as undecided.
+Over finite traces a question begins with 2^19 steps, as every verdict there does, and the
+bound counts what follows. Of 1,500 random pairs all games were made within it.
+Where the arguments change places at each step, and are compared as streams, about one
+random recurrence in eight does not end within it; four times the work decides one in fifty
+more.
+
+What is counted are the steps of the reduction, the entries of the table of the codes and
+the sizes of the formulas in the formula regions, but not the time of one question to the
+algebra. Some operations make one such question take minutes (`is_long_operation`): a
+product or a shift by what is no constant (`o1[t-1] * o1[t] = 5` beside `= 6` over 12 bits
+and more), and a quotient of a term with two variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over
+24 bits). Games with one of them are played on the codes alone, whose table is counted
+whole, and above 16 bits, where a value has no code, there is none: such rounds are one of
+the five cases above, or undecided. `goes_on_alone` asks no quantifier over such an
+operation either: the next value there is the one two steps before it. For the other games of
+arithmetic the formula regions stay: of 70 with sums and orders over 8 and 16 bits a third
+were decided there only, and with the bound none took more than four seconds.
+
+A loop has a value only where that is sure:
+the fallback where two of its rounds surely differ, `first` and `last` where no pair of
+rounds was left undecided.
+
 **A fixed step read at every step is held.** `always o1[t] = o1[0]` would need
 every step since 0 in the memory. A hidden output is kept equal to `o1[0]` instead,
 made only when a letter needs it.
@@ -328,6 +392,9 @@ interpreter does, so `run` still needs the whole game.
   counted breaks the shares above.
 - What is asked beside the route has to decide the same question. An answer that is
   only a bound (a loss on an abstraction that is not exact) is none.
+- The comparison of two rounds never guesses. A wrong "equal" ends the search a round
+  early, and a wrong "different" makes a loop, and so the fallback, where there is a fixed
+  point.
 
 ## What is missing
 
@@ -365,6 +432,9 @@ there, which was not enough to pay for it.
   solver and finds an error in a rule within seconds. Run it first after a change.
 - `tests/unit/test_fixpoint_route.cpp`, `tests/integration/test_integration-fixpoint_route.cpp`,
   `test_repl-fixpoint_route.cmake`: verdicts, programs, constants, far steps.
+- `test_repl-ltl_finite_kept_reads.cmake` (`round_*`, `recurrence_*`) and
+  `test_integration-satisfiability6.cpp`: rounds of recurrences, one meaning in many
+  writings among them.
 - `tests/temporal_oracle/`: verdicts from a solver that shares no code with it.
 - `ltl_route_verdict_work = 1` starts `ltlsynt` at once in a test, so that both ways
   meet small formulas too.

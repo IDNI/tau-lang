@@ -1230,7 +1230,7 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 // @p program is to be read off, and before those the game that remembers what
 // is asked in bits, which is played with at most the work given. With
 // @p asks_only the game is empty: there is one. @p beside is another way to the
-// winner over infinite traces, started when the first work does not make the
+// winner, or a bound on the work, started when the first work does not make the
 // game (fixpoint_reduction::game); when it is the first one through, there is
 // no game.
 template <NodeType node>
@@ -1335,12 +1335,11 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			// a program follows the formula's own game where there is one,
 			// and a finite trace has no other
 			program, !finite,
-			// the other way reads fm over infinite traces
 			[&](const auto& rest) {
-				return answered = !finite && beside && beside(rest); });
+				return answered = beside && beside(rest); });
 		if (answered) {
-			LOG_DEBUG << "Fixpoint route: ltlsynt answered before the game "
-				"was made";
+			LOG_DEBUG << "Fixpoint route: no game is made, what was asked "
+				"beside it came first";
 			return r.with_value(std::nullopt);
 		}
 		if (a) {
@@ -1746,6 +1745,32 @@ void reject_game(result<T>& r, const char* why, tref fm, report&& tried) {
 		std::move(tried));
 }
 
+// Who wins @p g, true for the system; nullopt when the data game does not tell
+// with @p work, counted in steps of the reduction (0 is no bound). With @p formulas
+// the regions may be formulas too, where one question to the algebra is not counted.
+// @p undecided receives the report of a game that failed.
+template <NodeType node>
+std::optional<bool> winner_of(const game<node>& g, size_t work,
+	bool needs_machine, bool formulas, std::optional<report>& undecided)
+{
+	// each step of the reduction is worth some of the play
+	const data_game_work_scope most(work * 8);
+	const infinite_traces_scope infinite;
+	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
+	auto v = solve_data_game_once<node>(std::string{}, g.atoms, {}, {},
+		formulas, nullptr, nullptr, nullptr, false, false,
+		!needs_machine, &g.arena);
+	if (!v.has_value()) {
+		if (!undecided) undecided.emplace();
+		undecided->append(std::move(v).report());
+		return std::nullopt;
+	}
+	return v.value() == data_game_verdict::realizable ? std::optional(true)
+		: v.value() == data_game_verdict::unrealizable
+			? std::optional(false) : std::nullopt;
+}
+
 // Plays the game of @p fm. With @p strategy, a verdict of realizable comes
 // with the strategy there; with @p needs_machine too, with one that has a
 // machine. @p played receives the game.
@@ -1803,30 +1828,15 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
 	auto made = game_of<node>(fm, start_time, warm_up, needs_machine,
-		[&](const game<node>& g, size_t work) -> std::optional<bool> {
-			// each step of the reduction is worth some of the play
-			const data_game_work_scope most(work * 8);
-			const infinite_traces_scope infinite;
-			ltl_verdict_scope verdict_scope;
-			ltl_undecided_checks_scope undecided_checks;
-			auto v = solve_data_game_once<node>(std::string{}, g.atoms, {},
-				{}, !needs_machine, nullptr, nullptr, nullptr, false, false,
-				!needs_machine, &g.arena);
-			if (!v.has_value()) {
-				if (!undecided) undecided.emplace();
-				undecided->append(std::move(v).report());
-				return std::nullopt;
-			}
-			return v.value() == data_game_verdict::realizable
-				? std::optional(true)
-				: v.value() == data_game_verdict::unrealizable
-				? std::optional(false) : std::nullopt;
+		[&](const game<node>& g, size_t work) {
+			return winner_of<node>(g, work, needs_machine,
+				!needs_machine, undecided);
 		}, false, strategy != nullptr,
 		// A program comes from the game alone, so that it is the same each
 		// time it is made. An output asked for beside the verdict is told
-		// here too, not by ltlsynt.
+		// here too, not by ltlsynt, which reads fm over infinite traces.
 		strategy || needs_machine || start_time > 0 || warm_up > 0
-			|| ltlsynt_outputs_asked()
+			|| ltl_finite_routing() || ltlsynt_outputs_asked()
 			? std::function<bool(const rest_of_game&)>{}
 			: [&](const rest_of_game& rest) {
 				by_ltlsynt = ltlsynt_verdict_beside<node>(fm, rest);
@@ -2459,6 +2469,48 @@ bool fixpoint_route_plays(tref fm) {
 		flatten_always_conjuncts<node>(fm)), true);
 	const ltl_part_scope parts(games.size() > 1);
 	return fr::every_game_made<node>(games, true);
+}
+
+/** @internal @copydoc fixpoint_route_verdict_within @endinternal */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
+	using tau = tree<node>;
+	result<fixpoint_verdict> r;
+	LOG_TRACE << "fixpoint_route_verdict_within/fm: " << LOG_FM(fm);
+	namespace fr = fixpoint_route_detail;
+	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
+	const bool_carrier_scope<node> carrier(fm);
+	std::optional<report> undecided;
+	// A formula region is asked of the algebra whole, which no count ends, so a game
+	// where that can take long is played on codes alone, which a full table ends. Where
+	// a value is too wide for a code there is no answer.
+	const bool formulas
+		= !tau::get(fm).find_top(is_long_operation<node>);
+	// The reduction gives no work, which is no bound, for a game it takes to be
+	// quickly played.
+	auto won = [&](const fr::game<node>& g, size_t most) {
+		return fr::winner_of<node>(g, most ? std::min(most, work) : work,
+			false, formulas, undecided);
+	};
+	auto made = fr::game_of<node>(fm, 0, 0, false, won, false, false,
+		[work](const rest_of_game& rest) {
+			// asked once in 64 steps of the reduction (fixpoint_reduction)
+			size_t asked = 0;
+			return !rest([&] { return ++asked > work / 64; });
+		});
+	fixpoint_verdict v = fixpoint_verdict::not_taken;
+	if (!made.has_value()) fr::reject_game<node>(r, "the game of the direct "
+		"fixpoint route could not be built", fm, std::move(made).report());
+	else if (const auto g = r.merge_take(std::move(made)).value())
+		if (const auto wins = won(*g, work)) v = *wins
+			? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable;
+	if (undecided) fr::reject_game<node>(r, "a game of the direct fixpoint "
+		"route could not be decided", fm, std::move(*undecided));
+	LOG_DEBUG << "Fixpoint route within " << work << " steps of work: "
+		<< (v == fixpoint_verdict::not_taken ? "no verdict"
+			: v == fixpoint_verdict::realizable ? "realizable"
+			: "unrealizable");
+	return r.with_value(v);
 }
 
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
