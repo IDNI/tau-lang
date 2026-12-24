@@ -1165,8 +1165,8 @@ of a stream at every step, that stream keeps the value:
 one constant stream. `ex x:sbf G(o1[t]:sbf = x)`, a constant output, is
 `G(o1[t+1*]:sbf = o1[t]:sbf)`, and `all x:sbf F(o1[t]:sbf != x)` is its negation.
 A decision, a run and a normal form read the quantifier so. A formula typed alone,
-`subst`, `inst`, `select`, `subformulas` and `whatis` keep it as you wrote it, so that a
-stream is replaced in what you wrote:
+`subst`, `inst`, `select`, `subformulas` and `whatis` (without a definition in its
+argument) keep it as you wrote it, so that a stream is replaced in what you wrote:
 `subst F(ex x:sbf G(o1[t]:sbf = x)) [o1[t]:sbf / o2[t]:sbf]` is
 `F (ex b1 always o2[t]:sbf = b1)`.
 
@@ -7340,7 +7340,11 @@ an equation with `u`, directly or through other tau streams) is an update the ru
 that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does,
 unless it is 0 or 1 whatever the run played: the step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
 it `F` or `T`, as it makes `x & x'`, and two such values are equal only when their difference
-rewrites to `F`. Any other tau value is data and is decided as a specification is, from step 0:
+rewrites to `F`. A value that the specification holds itself is not read so yet: with
+`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau` in the program, `u` shows the
+update, but it is decided from step 0, has no program there, and is not performed, without a
+message. Typed as the value of `i1` in `u[t] = i1[t]` it is performed. Any other tau value is
+data and is decided as a specification is, from step 0:
 with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) && O(i2[t] = 1))`
 on `i1` has no program, and `o1 = 1`.
 
