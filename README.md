@@ -4472,7 +4472,9 @@ width that gives its operator its width when its value fits there,
 `{ 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
 computes at another width than its text gives prints under a cast to its
 own width, `z = (bv[9]) (y:bv[8]+{ 300 }:bv[9])`. `n` of that text has
-the same meaning, and over `bv[n]` the same text.
+the same meaning, and over `bv[n]` the same text. So it is where only the answer
+has arithmetic: some `x:bv[4]` lies between `a` and `b` where `a < b` and
+`(bv[4]) (a+{ 1 }:bv[4]) < b`.
 
 A function is a Boolean function: one type for its result and all its
 parameters, as under `overflow on`, and a type written on the head,

@@ -2799,11 +2799,12 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// as one, so the constants are merged first.
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
-		tref e = nullptr;
+		tref e = nullptr, question = nullptr;
 		{
 			// the widened atoms are computed at the width of their types
 			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 			TAU_TRY(auto applied, simplify(expanded));
+			question = applied;
 			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
 				[](tref asked) {
 					return anti_prenexing::anti_prenex<node>(
@@ -2816,7 +2817,8 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// only for competing inequations over a bitvector type leaves by
 		// a count of bits. After the widths are pinned, so that its
 		// subtraction, which never wraps where it matters, is not widened.
-		e = anti_prenexing::count_competing<node>(e);
+		e = off_marked_as<node>(question,
+			anti_prenexing::count_competing<node>(e));
 		// A quantifier the elimination could not remove stays in the
 		// result, which is still equivalent to the input; without a word
 		// the result reads as quantifier-free when it is not. Each kept

@@ -256,11 +256,14 @@ bool off_arith_type(size_t type) {
 
 /**
  * @brief @p answer, what an elimination or normalization gave about @p fm,
- * with its arithmetic marked exact under `overflow off` when @p fm holds a
- * node marked exact; @p answer itself otherwise.
+ * with its arithmetic marked exact under `overflow off`; @p answer itself when
+ * the arithmetic of @p fm is all of `overflow on`, from a definition made there,
+ * or under `overflow on`.
  *
  * The engines build their arithmetic anew (`x + y = z` as `z = y + x`, a
- * written shift as a product) without the marks of the width rule: left so,
+ * written shift as a product), and write some where the question held none
+ * (`ex x:bv[4] (a < x && x < b)` as `a + 1 < b` beside `a < b`), without the
+ * marks of the width rule: left so,
  * the answer prints as arithmetic of `overflow on`, which `overflow off`
  * reads as another formula or refuses, and cannot be used there. An operator
  * of the answer computes at the width of its type, which is what the mark
@@ -278,7 +281,8 @@ bool off_arith_type(size_t type) {
 template <NodeType node>
 tref off_marked_as(tref fm, tref answer) {
 	using tau = tree<node>;
-	if (!arith_overflow_off || !fm || !answer || !off_is_exact<node>(fm))
+	if (!arith_overflow_off || !fm || !answer) return answer;
+	if (!off_is_exact<node>(fm) && off_has_modular_arith<node>(fm))
 		return answer;
 	auto is_op = [](const tau& t) {
 		return off_detail::is_arith_nt(t.get_type(), tau::bf_add,

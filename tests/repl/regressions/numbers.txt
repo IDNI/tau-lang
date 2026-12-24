@@ -470,6 +470,29 @@ shifted_zero_loses_exact_difference
 	> overflow off
 	> sat ((0 << {3}) + {1}:bv[2])' - {2}:bv[2] = {12}:int[5]
 
+# 0 << 3 is three bits wide beside a minus too.
+shifted_zero_in_a_difference_has_its_width
+	right T
+	> overflow off
+	> sat (0 << {3}) - {1}:bv[2] = {-1}:int[4] && (0 << {3}) * {2}:bv[2] - {1}:bv[1] = {-1}:int[6]
+
+# With typed widths the sum a + 1 is five bits wide. An answer says how wide
+# the sum is that it means, so that it can be typed as a question.
+answer_with_a_sum_says_its_width
+	right text \(bv\[4\]\) \(a[^)]*[+]\{ 1 \}
+	> overflow off
+	> qelim ex x:bv[4] (a < x && x < b)
+
+normal_form_with_a_sum_says_its_width
+	right text \(bv\[4\]\) \(a[^)]*[+]\{ 1 \}
+	> overflow off
+	> n ex x:bv[4] (a < x && x < b)
+
+answer_that_counts_bits_says_the_width_of_its_difference
+	right text \(bv\[4\]\) \([^=]*-\{ 1 \}
+	> overflow off
+	> qelim ex x:bv[4] ((x & a:bv[4]) != 0 && (x' & b:bv[4]) != 0)
+
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.
 minimum_omits_other_disjunct_coordinate
