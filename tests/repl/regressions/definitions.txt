@@ -1434,3 +1434,17 @@ definition_that_hands_on_a_stream_called_in_the_value_of_an_update
 	> q(x:bv[1]) := x = 0
 	> p() := G q(o3[t]:bv[1])
 	> run 4 steps G (o3[t]:bv[1] = 1) && G ([t = 1] -> u[t]:tau = {p()}:tau) && G ([t != 1] -> u[t]:tau = {T}:tau)
+
+# `sat F (o1[t-2]:sbf = 0)` is refused: the formula can depend on a step before step 0.
+# A call is short for its body.
+stated_definition_that_reads_before_step_0
+	open
+	right refused
+	> sat p() := F (o1[t-2]:sbf = 0). p()
+
+# The body does not hold x, so nothing reads i1.
+read_before_step_0_in_an_argument_that_the_body_does_not_use
+	open
+	right T
+	> a(x:sbf, y:sbf) := y = 0
+	> sat G a(i1[t-1]:sbf, 0:sbf)
