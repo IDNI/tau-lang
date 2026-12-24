@@ -44,7 +44,15 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   counts: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
 - **Within a group** a step that keeps the older rule comes first, then the one after
   which the fewest outputs have to change in all, then the one that changes the fewest
-  now. What is alike stays, all of it.
+  now, then at the next step, and so on. What is alike in all of this stays, all of it. The
+  numbers are found only as far as they tell steps apart: where the update leaves one
+  answer, as in a counter that runs down, none is asked for.
+- **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
+  first steps. A rule is then a list of what it asks at each of them, the last one for
+  ever, and all of the above goes from the last one back to the first. A list has an entry for
+  each step, so a rule with more than 1000 of them is left to the rest of this page.
+- **What the update says after every value stays,** also after one from which it cannot be
+  kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule
   was broken, so there is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own
@@ -57,9 +65,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own.
 
-An update with a goal, a rule that a step and the values before it do not tell (a time
-constraint, a fixed step, `(G a) || (G b)`), and formulas whose quantifiers do not go
-away are revised as the rest of this page says.
+An update with a goal, a rule that a step and the values before it do not tell (a fixed
+step that is read again and again, `(G a) || (G b)`), and formulas whose quantifiers do not
+go away are revised as the rest of this page says.
 
 ## Why this operator
 
@@ -72,7 +80,7 @@ drops the old clause when it conflicts anywhere. In the example `o1 = i3` would 
 gone because of one value of `i3`. Specifications here grow by many small updates of
 people who do not know each other; each of them would delete the work of others.
 
-**For plain `always` specifications nothing better exists.** Among all step formulas that
+**At a single step nothing keeps more.** Among all step formulas that
 imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more inputs.
 
 ## How it is put together
@@ -394,20 +402,17 @@ leaves the revision number alone.
 
 ## What is missing
 
-- A choice on the step, `[t = 0] ? (A && B) : (C && D)`, is one clause, `[t = 0] && A && B || [t != 0] && C && D`,
-  whose two operands both read streams, so `clauses_behind_guard` finds no guard in it. An update of
-  the output of A and C revises B and D as well. With one `? :` for each output they are parts of
-  their own.
-- An update that names no step and refutes a rule with memory for good ends the rule.
-  With `o1[t] = o1[t-1] + 1` over two bits running, `always o1[t] != 0` leaves only itself,
-  although the two agree at three steps of four.
+- The groups are asked over all values from which a rule can be kept, also those that no
+  program comes to. With `o1 = 1 && o2[t] = o1[t-1]` running, `o2` is always 1, but the two
+  outputs are one group, and the update `o1 = 0` takes `o2` along.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
 - The steps the running rules name are cut as well, which gives a form with more cases. Where
   that form cannot be decided, the clause is planned again without those steps
   (`plan_update`), so a rule can give way at more steps than it has to.
-- A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
-  `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
+- Beside a goal of the update a body is kept or dropped whole. With `o1 = i2 && o2 = o1`
+  running, such an update with `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although
+  `o2 = o1` would still fit.
 - An update that looks back to an input the run did not read is applied. Its clause is asked
   for every value of it, and not kept at a step where no output fits them all. (A step the run
   no longer keeps is no such value: an update that can depend on one is refused. Its clause was

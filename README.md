@@ -7086,8 +7086,9 @@ played before, and not by how they are written:
 2. In a group, a step at which the running rules can hold as well comes before every other.
 3. Where there is none, or several, the step comes first after which the fewest outputs have to
    change, counted over this step and all steps to come, whatever the inputs will be. An output
-   changes where the step differs from one that the running rules allow. Where no number is enough,
-   as when an output has to change again and again, the fewest changes at this step count.
+   changes where the step differs from one that the running rules allow. Where that leaves several,
+   or no number is enough, as when an output has to change again and again, the fewest changes at
+   this step come first, then those at the next step, and so on.
 4. What is equally good stays, all of it: the run chooses there as it does in any specification.
 
 | running, with `bv[2]` values | the update | what is played |
@@ -7097,15 +7098,18 @@ played before, and not by how they are written:
 | `o1[t] = 0` | `i2[t] = 1 -> o1[t] = 1`, then `i2[t] = 1 -> o1[t] = 3` | 3 where `i2` is 1, and 0 elsewhere |
 | `o1[t] = i2[t] && o2[t] = o1[t]` | `o1[t] = 0` | `o1 = 0`, and `o2 = i2`: that is what the rules together say of `o2`. For an `o2` that follows the new `o1`, say `o2[t] = o1[t]` in the update again |
 | `o4[t] = 3 && o1[t] != 0` | `o4[t] = o1[t-1]` | `o1 = 3` from the first step on: at the next one nothing has to change |
+| `o1[t] = o1[t-1] + {1}` | `o1[t] != 0` | 1, 2, 3, 1, 2, 3: after 3 every value is a change, and after 1 the next one is the furthest away |
 
 The result is a specification like any other. So what an earlier update took away does not come back by
 itself, and what a rule said beside others is no longer told apart: in the last row `o1 = 3` runs then, and
 the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was asked at first. Say in the
 update what is to hold.
 
-This is so for `always` statements about a step and the values before it. An update with a goal, such as `F`, a
-statement with a time constraint or about a fixed step, `(always A) || (always B)`, and rules that Tau
-cannot compare this way are revised by the steps below. The goals of the update are met there, and older goals
+This is so for `always` statements about a step and the values before it, also where they ask something
+else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update with a goal, such as `F`, a
+statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`, `(always A) || (always B)`, a
+time constraint about a step more than 1000 steps ahead, and rules that Tau cannot compare this way are
+revised by the steps below. The goals of the update are met there, and older goals
 stay, one at a time in the order written, when they can still be met. A goal of the running
 specification beside an update that is a rule stays where it can be met beside what the rules
 leave. How much of the old is kept beside a goal may change.

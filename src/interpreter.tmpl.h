@@ -13391,9 +13391,9 @@ result<typename interpreter<node>::update_plan>
 	std::optional<rules_that_stay<node>> stay;
 	tref rules_left = nullptr;
 	trefs goals_beside;
-	// the bodies of the always statements of @p fm, together; nullptr where a
-	// step and the values before it do not tell what one asks
-	auto rule_body = [](tref fm, trefs* goals) -> tref {
+	// what the always statements of @p fm ask at each step from now on; nullopt
+	// where a step and the values before it do not tell it
+	auto rule_steps = [&](tref fm, trefs* goals) -> std::optional<trefs> {
 		trefs statements, bodies;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
 		for (tref c : statements) {
@@ -13406,23 +13406,20 @@ result<typename interpreter<node>::update_plan>
 			tref body = t.child_is(tau::wff_always) ? tau::trim2(c)
 				: nullptr;
 			if (!body || goal_body_nests_temporal<node>(body)
-				|| tau::get(body).find_top([](tref n) {
-					return tau::get(n).is(tau::constraint)
-						|| is_uconst<node>(n)
-						|| (is_child<node, tau::io_var>(n)
-							&& is_io_initial<node>(n)); }))
-				return nullptr;
+				|| tau::get(body).find_top(is_uconst<node>))
+				return std::nullopt;
 			bodies.push_back(body);
 		}
 		// goals alone leave every step open
-		return bodies.empty() && !goals ? nullptr
-			: build_wff_and<node>(bodies);
+		if (bodies.empty() && !goals) return std::nullopt;
+		return asked_from<node>(played(build_wff_and<node>(bodies)),
+			(int_t)time_point);
 	};
 	{
-		const tref older = rule_body(revised_part, &goals_beside),
-			by = older ? rule_body(shifted_update, nullptr) : nullptr;
+		const auto older = rule_steps(revised_part, &goals_beside),
+			by = older ? rule_steps(shifted_update, nullptr) : std::nullopt;
 		if (by) {
-			TAU_TRY(stay, rule_revised<node>(older, by));
+			TAU_TRY(stay, rule_revised<node>(*older, *by, (int_t)time_point));
 			if (stay) rules_left = stay->statement();
 			else if (!nothing_to_revise)
 				r.info("what the running rules leave to the update is not "
@@ -14445,8 +14442,9 @@ result<typename interpreter<node>::update_plan>
 	if (stay && goals_beside.empty()) {
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
-			if (tref body = rule_body(part, nullptr)) {
-				TAU_TRY(alone, rule_revised<node>(tau::_T(), body));
+			if (const auto asks = rule_steps(part, nullptr)) {
+				TAU_TRY(alone, rule_revised<node>({ tau::_T() }, *asks,
+					(int_t)time_point));
 			}
 			if (!alone) { stay.reset(); break; }
 			stay->rules.insert(stay->rules.end(), alone->rules.begin(),
@@ -14457,7 +14455,8 @@ result<typename interpreter<node>::update_plan>
 		if (stay) for (const auto& rule : stay->rules) {
 			const tref text = build_wff_always<node>(rule.body);
 			auto strategy = strategy_of_rule<node>(rule);
-			const auto before = prior_of(*strategy, text);
+			const auto before = prior_of(*strategy,
+				shift_time_constraints<node>(text, -(int_t)time_point));
 			if (!before) { stay.reset(); break; }
 			TAU_TRY(const bool won, strategy->start_from(*before));
 			lost = lost || !won;

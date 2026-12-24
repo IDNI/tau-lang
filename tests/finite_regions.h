@@ -86,6 +86,11 @@ struct finite_regions {
 			return a.from == b.from && a.in == b.in
 				&& others(a.to, i) == others(b.to, i); });
 	}
+	region other(const region& x, size_t i) const {
+		return over(x, true, [&](const step& a, const step& b) {
+			return a.from == b.from && a.in == b.in && a.to != b.to
+				&& others(a.to, i) == others(b.to, i); });
+	}
 	size_t past_outputs() const { return step_outputs(); }
 	size_t past_of(size_t i) const { return i; }
 	region past(const region& x, size_t i) const {

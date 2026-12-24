@@ -8,9 +8,14 @@
 // 1. those the older rule allows, and can be kept after, where there are any;
 // 2. else, or among them, those after which the fewest outputs have to change in
 //    all, whatever the inputs will be;
-// 3. where no number is enough, those that change the fewest outputs now.
-// What is alike in this stays, all of it. The result is a rule again: it depends
+// 3. of those that are left, or where no number is enough, those that change the
+//    fewest outputs now, then at the next step, and so on, for the worst inputs.
+// What is alike in all of this stays, all of it. The result is a rule again: it depends
 // on the values played and on nothing else.
+//
+// A rule may ask something else at each of its first steps ("from step 3 on", "at
+// step 2"). It is then a list of what it asks, one step after another, and the last
+// one holds from there on.
 //
 // The outputs a step changes are those with another value than in the nearest
 // step the older rule allows for these inputs: after the values played where it
@@ -40,6 +45,7 @@
 //                            read, each output at each step for itself
 //   size_t past_of(i)        the output that the i-th of these is a value of
 //   region past(x, i)        for some value of the i-th of these
+//   region other(x, i)       for another value of the i-th output of the step
 //   void   tick()            called in every loop that can be long
 //   bool   failed            a question had no answer: nothing found counts
 
@@ -60,11 +66,14 @@ public:
 	using region = typename R::region;
 
 	using group = std::set<size_t>;
+	/// What a rule asks at its first step, at the next, and so on; the last holds
+	/// at every step from there on.
+	using steps = std::vector<region>;
 	/// What a rule asks of the outputs of a group, while the others are as it
 	/// wants them.
 	struct part {
 		group outputs;
-		region asks;
+		steps asks;
 	};
 
 	explicit revision_rule(R& regions) : r(regions) {}
@@ -73,61 +82,82 @@ public:
 	/// one and its update.
 	struct meeting {
 		group outputs;
-		region older, by;
+		steps older, by;
 	};
 
-	/// The values played after which there is one of @p steps for every input.
-	region answered(const region& steps) {
-		return r.inputs(r.outputs(steps, true), false);
+	/// The values played after which there is a step of @p x for every input.
+	region answered(const region& x) {
+		return r.inputs(r.outputs(x, true), false);
 	}
 
 	/// The steps of @p rule that lead to values after which it can be kept, for
 	/// all inputs to come.
-	region lasting(const region& rule) {
-		region steps = rule;
+	steps lasting(steps rule) {
+		region& last = rule.back();
+		const region always = last;
 		while (!r.failed) {
-			region next = r.conj(rule, r.later(answered(steps)));
-			if (r.empty(r.minus(steps, next))) break;
-			steps = std::move(next);
+			region next = r.conj(always, r.later(answered(last)));
+			if (r.empty(r.minus(last, next))) break;
+			last = std::move(next);
 		}
-		return steps;
+		for (size_t i = rule.size() - 1; i--; )
+			rule[i] = r.conj(rule[i], r.later(answered(rule[i + 1])));
+		return rule;
 	}
 
-	/// The steps that stay when @p by updates @p older, for the values played
-	/// after which @p by can be kept.
-	region revised(const region& older, const region& by) {
-		const region allowed = lasting(older), steps = lasting(by),
-			keeps = r.conj(steps, allowed);
-		const std::vector<region> now = changed(allowed),
-			ever = in_all(steps, now);
-		region left = r.disj(keeps, r.minus(steps, r.outputs(keeps, true))),
-			stays = r.bottom();
-		for (const auto* order : { &ever, &now }) for (const region& x : *order) {
-			region best = r.conj(left, x);
-			left = r.minus(left, r.outputs(best, true));
-			stays = r.disj(stays, best);
+	/// The steps that stay when @p by updates @p older, two rules about @p outputs.
+	/// Also after values from which @p by cannot be kept, where it has a step: a
+	/// later update can lead there.
+	steps update(const steps& older, const steps& by, const group& outputs) {
+		const steps allowed = lasting(older), can = lasting(by);
+		steps out(std::max(older.size(), by.size()), r.bottom());
+		std::vector<numbers> of(out.size());
+		// steps that differ in other outputs alone are followed by the same
+		group read_back;
+		for (const steps* x : { &allowed, &can }) for (const region& y : *x)
+			for (size_t k = 0; k < r.past_outputs(); ++k)
+				if (!r.empty(r.minus(r.past(y, k), y)))
+					read_back.insert(r.past_of(k));
+		for (size_t i = out.size(); i-- && !r.failed; ) {
+			const region &old = at(allowed, i), &all = at(can, i),
+				keeps = r.conj(all, old), stays = r.disj(keeps,
+					r.minus(all, r.outputs(keeps, true)));
+			of[i].steps = all, of[i].allowed = old;
+			region left = several(stays, outputs);
+			out[i] = r.minus(stays, left);
+			// no number is asked for where nothing is left to choose
+			if (r.empty(left)) continue;
+			for (size_t j = i; j < of.size() && of[j].now.empty(); ++j)
+				weigh(of[j]);
+			region least = r.bottom();
+			auto take = [&](const region& x) {
+				region best = r.conj(left, x);
+				left = r.minus(left, r.outputs(best, true));
+				least = r.disj(least, best);
+			};
+			for (size_t n = 0; !r.empty(left) && more(of, i); ++n)
+				take(of[i].ever[n]);
+			left = r.disj(least, left);
+			do {
+				least = r.bottom();
+				for (const region& x : of[i].words) take(x);
+				left = several(least, read_back);
+				out[i] = r.disj(out[i], r.minus(least, left));
+			} while (!r.empty(left) && further(of, i));
+			out[i] = r.disj(out[i], left);
 		}
-		return r.conj(stays, answered(steps));
+		return out;
 	}
 
 	/// The parts of @p rule that ask something, in the order of their first
 	/// outputs.
-	std::vector<part> parts(const region& rule) {
-		const region leads = lasting(rule), kept = answered(leads),
-			steps = r.conj(kept, leads);
-		// The outputs come in one after the other. The groups of those before stay
-		// groups or are joined by the new one: what of them is independent beside
-		// it was so without it.
+	std::vector<part> parts(const steps& rule) {
+		const steps leads = lasting(rule);
 		std::vector<group> found;
-		group later = all(), so_far;
-		for (size_t k : all()) {
-			later.erase(k), so_far.insert(k);
-			const region known = for_some(steps, later);
-			group own{ k };
+		for (const region& x : leads) for (group& own : apart(x)) {
 			std::erase_if(found, [&](const group& g) {
-				r.tick();
-				if (r.empty(r.minus(r.conj(for_some(known, g),
-					for_some(known, without(so_far, g))), known))) return false;
+				if (std::ranges::none_of(g, [&](size_t k) {
+					return own.contains(k); })) return false;
 				own.insert(g.begin(), g.end());
 				return true;
 			});
@@ -137,11 +167,21 @@ public:
 		std::vector<part> out;
 		for (group& g : found) {
 			const group others = without(all(), g);
-			// a step that broke this part changes nothing in what it asks next,
-			// so its own values before need not be such that it can be kept
-			region asks = for_some(r.conj(for_some(kept, g), leads), others);
-			if (!r.empty(r.minus(for_some(kept, others), asks)))
-				out.push_back({ std::move(g), std::move(asks) });
+			steps asks;
+			bool some = false;
+			for (const region& x : leads) {
+				const region kept = answered(x);
+				// a step that broke this part changes nothing in what it asks
+				// next, so its own values before need not be such that it can be
+				// kept
+				asks.push_back(for_some(r.conj(for_some(kept, g), x), others));
+				some = some || !r.empty(r.minus(for_some(kept, others),
+					asks.back()));
+			}
+			while (asks.size() > 1 && r.empty(r.minus(asks.back(),
+				asks[asks.size() - 2])) && r.empty(r.minus(
+				asks[asks.size() - 2], asks.back()))) asks.pop_back();
+			if (some) out.push_back({ std::move(g), std::move(asks) });
 		}
 		return out;
 	}
@@ -152,24 +192,24 @@ public:
 	std::vector<part> revised(const std::vector<part>& older,
 		const std::vector<part>& by, std::vector<meeting>* met = nullptr)
 	{
-		struct joined { group outputs; region older, by; bool touched, asked; };
+		struct joined { group outputs; steps older, by; bool touched, asked; };
 		std::vector<joined> all;
 		auto put = [&](joined one) {
 			std::erase_if(all, [&](const joined& x) {
 				if (std::ranges::none_of(x.outputs, [&](size_t k) {
 					return one.outputs.contains(k); })) return false;
 				one.outputs.insert(x.outputs.begin(), x.outputs.end());
-				one.older = r.conj(one.older, x.older);
-				one.by = r.conj(one.by, x.by);
+				one.older = both(one.older, x.older);
+				one.by = both(one.by, x.by);
 				one.touched |= x.touched, one.asked |= x.asked;
 				return true;
 			});
 			all.push_back(std::move(one));
 		};
 		for (const part& p : older)
-			put({ p.outputs, p.asks, r.top(), false, true });
+			put({ p.outputs, p.asks, { r.top() }, false, true });
 		for (const part& p : by)
-			put({ p.outputs, r.top(), p.asks, true, false });
+			put({ p.outputs, { r.top() }, p.asks, true, false });
 		std::ranges::sort(all, {}, &joined::outputs);
 		std::vector<part> out;
 		for (joined& x : all) {
@@ -179,7 +219,7 @@ public:
 				continue;
 			}
 			// what the update has tied can fall apart again
-			for (part& p : parts(revised(x.older, x.by)))
+			for (part& p : parts(update(x.older, x.by, x.outputs)))
 				out.push_back(std::move(p));
 			if (met) met->push_back({ std::move(x.outputs),
 				std::move(x.older), std::move(x.by) });
@@ -208,6 +248,51 @@ private:
 		return x;
 	}
 
+	// The steps of @p x beside which it has another one, with another value of one
+	// of `g`, for the same values before and the same inputs.
+	region several(const region& x, const group& g) {
+		region out = r.bottom();
+		for (size_t k : g) {
+			region one = x;
+			for (size_t j : without(all(), { k })) one = r.output(one, j, true);
+			out = r.disj(out, r.conj(x, r.other(one, k)));
+		}
+		return out;
+	}
+
+	static const region& at(const steps& x, size_t i) {
+		return x[std::min(i, x.size() - 1)]; }
+	steps both(const steps& x, const steps& y) {
+		steps out;
+		for (size_t i = 0; i < std::max(x.size(), y.size()); ++i)
+			out.push_back(r.conj(at(x, i), at(y, i)));
+		return out;
+	}
+
+	// The finest groups of outputs that are independent in the steps @p leads. The
+	// outputs come in one after the other. The groups of those before stay groups or
+	// are joined by the new one: what of them is independent beside it was so
+	// without it.
+	std::vector<group> apart(const region& leads) {
+		const region steps = r.conj(answered(leads), leads);
+		std::vector<group> found;
+		group later = all(), so_far;
+		for (size_t k : all()) {
+			later.erase(k), so_far.insert(k);
+			const region known = for_some(steps, later);
+			group own{ k };
+			std::erase_if(found, [&](const group& g) {
+				r.tick();
+				if (r.empty(r.minus(r.conj(for_some(known, g),
+					for_some(known, without(so_far, g))), known))) return false;
+				own.insert(g.begin(), g.end());
+				return true;
+			});
+			found.push_back(std::move(own));
+		}
+		return found;
+	}
+
 	// Per number, the steps that change no more outputs than that.
 	std::vector<region> changed(const region& allowed) {
 		region close = allowed, pasts = allowed;
@@ -228,28 +313,89 @@ private:
 		return out;
 	}
 
-	// Per number, the steps after which, with what they change themselves, no more
-	// outputs than that have to change, up to the last number that adds a step.
-	std::vector<region> in_all(const region& steps, const std::vector<region>& now)
+	// How many outputs the steps change, for one step of the rule.
+	struct numbers {
+		region steps, allowed;
+		// per number, those that change no more now; empty as long as none is asked
+		std::vector<region> now;
+		// per number, those after which, with what they change themselves, no more
+		// have to change; the last ones are the same when it has `ended`
+		std::vector<region> ever;
+		bool ended = false;
+		// the steps in the order of what they and those after them change, step by
+		// step, as far as it was asked: each region holds those before it
+		std::vector<region> words;
+	};
+
+	void weigh(numbers& x) {
+		x.now = changed(x.allowed);
+		for (const region& y : x.now) x.words.push_back(r.conj(x.steps, y));
+		x.words.push_back(x.steps);
+	}
+
+	// The steps of @p x that change `least` outputs or more and no more than `most`
+	// in all, when `ever` says it of the steps after them.
+	region no_more(const numbers& x, size_t least, size_t most,
+		const std::vector<region>& ever)
 	{
-		std::vector<region> out;
-		for (size_t same = 0; same < now.size() && !r.failed; ) {
-			region dear = r.bottom();
-			for (size_t k = 1; k < now.size() && k <= out.size(); ++k)
-				dear = r.disj(dear, r.conj(now[k],
-					r.later(answered(out[out.size() - k]))));
-			region all = steps;
-			while (!r.failed) {
-				region next = r.conj(steps, r.disj(dear,
-					r.conj(now[0], r.later(answered(all)))));
-				if (r.empty(r.minus(all, next))) break;
-				all = std::move(next);
-			}
-			same = out.empty() || !r.empty(r.minus(all, out.back()))
-				? 1 : same + 1;
-			out.push_back(std::move(all));
+		region out = r.bottom();
+		for (size_t k = least; k < x.now.size() && k <= most; ++k)
+			out = r.disj(out, r.conj(x.now[k], r.later(answered(
+				ever[std::min(most - k, ever.size() - 1)]))));
+		return r.conj(x.steps, out);
+	}
+
+	// Finds the steps for one number more; false when no other step has a number.
+	bool more(std::vector<numbers>& of, size_t i) {
+		numbers& x = of[i];
+		if (x.ended || r.failed) return false;
+		const size_t n = x.ever.size();
+		if (i + 1 < of.size()) {
+			const numbers& next = of[i + 1];
+			while (next.ever.size() <= n && more(of, i + 1));
+			x.ended = next.ended && n + 2 > x.now.size() + next.ever.size();
+			if (!x.ended) x.ever.push_back(no_more(x, 0, n, next.ever));
+			return !x.ended;
 		}
-		return out;
+		// the steps after these are steps like them
+		x.ended = n >= x.now.size() && r.empty(r.minus(x.ever[n - 1],
+			x.ever[n - x.now.size()]));
+		if (x.ended) return false;
+		const region dear = no_more(x, 1, n, x.ever);
+		region all = x.steps;
+		while (!r.failed) {
+			region next = r.disj(dear, r.conj(x.steps,
+				r.conj(x.now[0], r.later(answered(all)))));
+			if (r.empty(r.minus(all, next))) break;
+			all = std::move(next);
+		}
+		x.ever.push_back(std::move(all));
+		return true;
+	}
+
+	// Compares the words from step `i` on by one step more; false when that tells
+	// no two steps apart.
+	bool further(std::vector<numbers>& of, size_t i) {
+		bool told = false;
+		for (; i < of.size() && !r.failed; ++i) {
+			std::vector<region> after, finer;
+			for (const region& x : of[std::min(i + 1, of.size() - 1)].words)
+				after.push_back(r.later(answered(x)));
+			region before = r.bottom();
+			for (const region& x : of[i].words) {
+				const size_t had = finer.size();
+				for (const region& y : after) {
+					region upto = r.disj(before, r.conj(x, y));
+					if (r.empty(r.minus(upto,
+						finer.empty() ? before : finer.back()))) continue;
+					finer.push_back(std::move(upto));
+				}
+				told |= finer.size() > had + 1;
+				before = x;
+			}
+			of[i].words = std::move(finer);
+		}
+		return told && !r.failed;
 	}
 };
 
