@@ -49,7 +49,13 @@
  *                     (operator_linker, "operators on functions").
  *   all x (g(x) & h(x)' = 0), all x (x & h(x)' = 0)
  *                     for hemis g, h of one block of quantifiers: rewritten
- *                     (detail::axioms).
+ *                     (detail::axioms). The block stays beside the result as it
+ *                     was written, `(block || T) && ..`, until its types are
+ *                     inferred (without_typing).
+ *
+ * The name of a value stands for a term of the comparison that uses it. The
+ * conjunction that binds it carries a mark (condition_of_comparison), by which
+ * what is read to get the value is known as a read of that comparison.
  *
  * <:c>(t) is an application when <:c> has the type of an operator somewhere in
  * the command, and the product <:c> & (t) otherwise.
@@ -195,6 +201,11 @@ bool uses_operators(tref n);
 template <NodeType node>
 result<tref> constant_operators(tref n,
 	typename tree<node>::facts_place facts);
+
+/// @p n, whose types are known, without the formulas that link_operators left in
+/// it for their types alone.
+template <NodeType node>
+tref without_typing(tref n);
 
 /// The rest of the pass: operators that are bound or written.
 template <NodeType node>

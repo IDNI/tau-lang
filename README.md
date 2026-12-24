@@ -3782,7 +3782,10 @@ valid all x:sbf (x <= J(x) && J(J(x)) = J(x))
 
 It answers `T`. A `gh` is written as the functions it puts in the place of the
 arguments `x1`, `x2`, .... An `lh` is written as a relation, a function of the
-argument and then of the result:
+argument and then of the result. In a constant only the letters of the arguments
+are replaced, and the others stay: every `s:gh<bf[1]<sbf>,bf[1]<sbf>>` gives
+`{x3}` at `{x3}`. An `lh` between `sbf[k]` and `sbf[m]` relates their points, so it
+is written in the letters `x1` to `x(k+m)` alone:
 
 | Command | Answer | Why |
 |---|---|---|
@@ -3822,6 +3825,11 @@ a cast. Operators from `bv[n]`, and those that are written, can be applied to an
 * one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
 choose the operator at each step,
 * constants of type `gh` and `lh`, and constants from or to functions,
+* a `gh` or an `lh` to functions over another algebra, as in
+`gh<bf[1]<sbf>,sbf[1]>`: both keep the elements that the functions are over, and
+`{p}` is none of `sbf[1]`,
+* an operator of another kind between functions with more than 16 arguments together,
+except a `hom` from `sbf[k]` to `sbf[m]`,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,

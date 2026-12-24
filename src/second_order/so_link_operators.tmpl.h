@@ -270,6 +270,20 @@ struct operator_syntax {
 					"values are functions, which is not supported yet");
 		return s;
 	}
+	/// A gh and an lh keep the elements that the functions are over: h(c & f) is
+	/// c & h(f). So the values of @p name from D to C are functions over the
+	/// algebra of its arguments, and over 0 and 1 only when these are.
+	void check_scalars(const std::string& name, const std::string& kind,
+		const shape& D, const shape& C)
+	{
+		const bool other = !D.bits && D.base && C.base
+			&& type_text(D.base) != type_text(C.base);
+		if (D.functions && ((C.bits && !D.bits) || other)) fail("the operator "
+			+ name + " of type " + kind + " maps functions over "
+			+ (D.base ? type_text(D.base) : std::string("an algebra")) + " and "
+			"keeps its elements, so its values are functions over the same "
+			"algebra, not of type " + type_text(C.type));
+	}
 	static bool inner_number(tref type) {
 		for (tref c : tau::get(type).children())
 			if (tau::get(c).is(tau::subtype)) return true;
@@ -952,6 +966,7 @@ struct operator_linker : operator_syntax<node> {
 	struct value { tref v, says; bool here; };
 	std::vector<value> values;
 	bool in_function = false; // in the body of the definition of a function
+	bool as_written = false;  // in a block that `axioms` rewrites, for its types
 	size_t named = 0;
 
 	entry* lookup(const std::string& name) {
@@ -1047,6 +1062,16 @@ struct operator_linker : operator_syntax<node> {
 			fail("the operator " + e.name + " of type " + e.kind + " is one on "
 				"functions, and its type says which: write it as in " + e.name
 				+ ":" + e.kind + "<bf[1]<sbf>,bf[1]<sbf>>");
+			return { out, nullptr };
+		}
+		if (e.kind == "gh" || e.kind == "lh")
+			this->check_scalars(e.name, e.kind, D, C);
+		// a table of the others has a value for each pair of points
+		else if (!by_substitution(e) && D.n + C.n > max_arguments) {
+			fail("the functions in the type of the operator " + e.name + " have "
+				+ std::to_string(D.n + C.n) + " arguments together, those it "
+				"takes and those it gives: they are at most "
+				+ std::to_string(max_arguments));
 			return { out, nullptr };
 		}
 		if (by_substitution(e)) {
@@ -1145,6 +1170,13 @@ struct operator_linker : operator_syntax<node> {
 			trefs args{ rec(c.second()) };
 			for (tref g : c[0].children())
 				if (tau::get(g).is(tau::bf)) args.push_back(rec(g));
+			if (args.size() - 1 > max_arguments) {
+				fail("a function has at most " + std::to_string(max_arguments)
+					+ " arguments, and " + text(t) + " puts "
+					+ std::to_string(args.size() - 1) + " functions in their "
+					"place");
+				return t;
+			}
 			return fn::build(term_tuple, args.size() - 1, 0, args);
 		}
 		if (c.child_is(tau::lh_op)) {
@@ -1162,7 +1194,17 @@ struct operator_linker : operator_syntax<node> {
 					"{x1 & x2}:lh<sbf[1],sbf[1]>");
 				return t;
 			}
-			return fn::build(term_kernel, D.n, C.n, { bf(tau::get(
+			this->check_scalars(name, "lh", D, C);
+			if (D.n + C.n > max_arguments) {
+				fail("the kernel " + name + " takes " + std::to_string(D.n + C.n)
+					+ " arguments: a function has at most "
+					+ std::to_string(max_arguments));
+				return t;
+			}
+			// over 0 and 1 on both sides it is a relation of points: the
+			// linker of functions checks it (operator_term)
+			return fn::build(D.bits && C.bits ? term_relation : term_kernel,
+				D.n, C.n, { bf(tau::get(
 				tau::ba_constant, tau::get(tau::source,
 					tau::get(source).get_string()),
 				tau::get(tau::typed, base::named_type("sbf")))),
@@ -1290,7 +1332,19 @@ struct operator_linker : operator_syntax<node> {
 
 	/// The quantifier @p n, over an operator or not.
 	tref quantifier(tref n) {
-		if (tref m = axioms<node>(n).run(); m) return rec(m);
+		if (!as_written) if (tref m = axioms<node>(n).run(); m) {
+			// In m the sentences about all elements are gone, and with them
+			// what they say of types. So n stands beside m as it was written,
+			// where it says nothing, until the types are known
+			// (without_typing).
+			const size_t from = values.size();
+			as_written = true;
+			tref w = quantifier(n);
+			as_written = false;
+			if (!tau::get(w).is(tau::wff)) w = tau::get(tau::wff, w);
+			w = make(tau::wff_or, with_all_values(w, from), tau::_T());
+			return make(tau::wff_and, w, rec(m));
+		}
 		const auto& t = tau::get(n);
 		entry e{ .name = name_of(t.first()) };
 		tref type = annotation(t.first());
@@ -1452,6 +1506,28 @@ bool uses_operators(tref n) {
 		return t.is(tau::op_call) || (t.is(tau::type)
 			&& detail::operator_syntax<node>::is_operator_type(x));
 	}) != nullptr;
+}
+
+template <NodeType node>
+tref without_typing(tref n) {
+	using tau = tree<node>;
+	// a formula that applies something, `|| T`, and so one that says nothing
+	// wherever it was written
+	auto is_typing = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::wff) && t.child_is(tau::wff_or)
+			&& tau::get(t[0].second()).equals_T()
+			&& tau::get(t[0].first()).find_top([](tref y) {
+				return is_operator_call<node>(y)
+					|| is_application<node>(y); }); };
+	if (!n || !tau::get(n).find_top(is_typing)) return n;
+	use_hooks_guard<node> hooks_off(false);
+	auto without = [&](tref x) -> tref {
+		const auto& t = tau::get(x);
+		return t.is(tau::wff) && t.child_is(tau::wff_and)
+			&& is_typing(t[0].first()) ? tau::trim_right_sibling(
+				t[0].second()) : x; };
+	return post_order<node>(n).apply_unique(without);
 }
 
 template <NodeType node>

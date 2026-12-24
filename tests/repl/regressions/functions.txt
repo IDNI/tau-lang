@@ -242,31 +242,52 @@ function_in_parentheses_takes_an_element_of_its_algebra
 
 # At (0,0) the kernel would give p. A coefficient of sbf[1] must be 0 or 1.
 written_kernel_outside_its_range
-	open
 	right refused
 	> sat {p}:lh<sbf[1],sbf[1]>(1) = {p}:sbf
 
+# Here the values are functions over sbf, and {p} is a constant one.
+written_kernel_with_an_element_in_its_range
+	right T
+	> sat {p}:lh<sbf[1],bf[1]<sbf>>(1) = {p}:sbf
+
 # No constant-preserving substitution into sbf[1] can preserve the constant p.
 substitution_outside_its_range
-	open
 	right refused
 	> sat ex g:gh<bf[1]<sbf>,sbf[1]> g({p}:sbf) = {p}:sbf
 
 # The range has bit coefficients. An unrestricted sbf kernel can let p escape.
 kernel_ignores_the_coefficient_algebra_of_its_range
-	open
 	right refused
 	> sat ex h:lh<bf[1]<sbf>,sbf[1]> h(1) = {p}:sbf
 
+kernel_ignores_the_base_of_its_range
+	right refused
+	> sat ex h:lh<bf[1]<bv[2]>,bf[1]<sbf>> h(1) = 0
+
 # x has the wrong type for h. Recognizing the inflation axiom cannot erase it.
 hemi_axiom_erases_argument_type
-	open
 	right refused
 	> sat ex h:hemi<sbf,sbf> all x:bv[2] x <= h(x)
+
+hemi_axiom_of_two_erases_argument_type
+	right refused
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:bv[2] (g(x) & h(x)' = 0)
 
 # Substituting for x1 keeps the nonzero coefficient x64 of this unary function.
 # The largest letter index was used as the width of a machine shift.
 gh_large_letter_erases_nonzero_constant
-	open
 	right F
 	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> s({x64}:sbf) = 0
+
+gh_written_large_letter_erases_nonzero_constant
+	right F
+	> valid (0,0):gh({x64}:sbf) = 0
+
+# x20 is no argument, so this asks for no function of twenty of them.
+gh_written_large_letter_in_the_place_of_an_argument
+	right T
+	> valid ({x20}:sbf):gh({x1}:sbf) = {x20}:sbf
+
+gh_keeps_the_letters_past_its_arguments
+	right T
+	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> (s({x64}:sbf) = {x64}:sbf && s({x3}:sbf) = {x3}:sbf)

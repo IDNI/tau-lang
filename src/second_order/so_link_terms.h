@@ -19,6 +19,8 @@
  *   @kernel/k,m(K, f)                at z the union over the points a of 0 and 1
  *                                    of K(a, z) & f(a)
  *   @ring_kernel/k,m(K, f)           and the ring sum
+ *   @relation/k,m(K, f)              the first for a K that is written, checked to
+ *                                    be an element of sbf[k + m]
  *
  * A third number is 1 when the functions are elements of sbf[k]: f is then checked
  * to be one, and the values of a table are known to be 0 and 1.
@@ -45,6 +47,7 @@ inline constexpr const char* term_subst = "@subst/";
 inline constexpr const char* term_tuple = "@tuple/";
 inline constexpr const char* term_kernel = "@kernel/";
 inline constexpr const char* term_ring_kernel = "@ring_kernel/";
+inline constexpr const char* term_relation = "@relation/";
 
 template <NodeType node>
 struct operator_term {
@@ -86,7 +89,9 @@ struct operator_term {
 		return tau::get(tau::bf, tau::get(one ? tau::bf_t : tau::bf_f)); }
 
 	/// How many arguments the term @p t takes as a function: those of its type,
-	/// or in a constant of type sbf up to its last letter x1, x2, ...
+	/// or in a constant of type sbf up to its last letter x1, x2, ... that can be
+	/// one. A letter past the most arguments a function has is a part of the
+	/// coefficients, like any other letter.
 	static size_t letters(auto& linker, tref t) {
 		if (const dims_t d = linker.type_of(t); !d.empty())
 			return linker.points(d);
@@ -103,7 +108,8 @@ struct operator_term {
 				while (j < s.size()
 					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
 				if (s[i] == 'x' && j > i + 1 && j < i + 5)
-					n = std::max(n, size_t(std::stoul(s.substr(i + 1, j - i - 1))));
+					if (const size_t x = std::stoul(s.substr(i + 1, j - i - 1));
+						x <= max_arguments) n = std::max(n, x);
 				i = j;
 			}
 		}
@@ -116,13 +122,20 @@ struct operator_term {
 			n = std::max(n, letters(linker, args[i]));
 		return n;
 	}
+	/// How many arguments the function f takes that the others are put in. An
+	/// operator that has a type says how many: a constant is then a function of
+	/// k arguments, and its other letters stay in the value.
+	size_t outer(auto& linker) const {
+		const bool typed = !linker.type_of(args[0]).empty();
+		return kind == term_tuple || typed ? std::max(typed ? 0 : k,
+			letters(linker, args[0])) : k;
+	}
 	/// The type of the term as a function; empty for an element.
 	dims_t type(auto& linker) const {
 		if (kind == term_point) return {};
 		size_t n = inner(linker);
 		if (kind == term_subst || kind == term_tuple)
-			if (const size_t f = letters(linker, args[0]); f > k)
-				n = std::max(n, f);
+			if (const size_t f = outer(linker); f > k) n = std::max(n, f);
 		return n ? dims_t{ n } : dims_t{};
 	}
 	/// Is it known to be an element of sbf[n]?
@@ -154,9 +167,7 @@ struct operator_term {
 		}
 		if (kind == term_subst || kind == term_tuple) {
 			const dims_t d = linker.type_of(args[0]);
-			// a constant is a function of k arguments too
-			const size_t f = d.empty() ? std::max(k, letters(linker, args[0]))
-				: linker.points(d);
+			const size_t f = outer(linker);
 			if (f < k) {
 				linker.fail(linker.text(args[0]) + " takes "
 					+ std::to_string(f) + " argument(s), but " + std::to_string(k)
@@ -192,6 +203,14 @@ struct operator_term {
 		}
 		const dims_t d = argument(linker, args[1]);
 		if (d.empty()) return args[1];
+		if (kind == term_relation && !linker.in_bits(args[0], k + m)) {
+			linker.fail("the kernel " + linker.text(args[0]) + " of an operator "
+				"between sbf[" + std::to_string(k) + "] and sbf["
+				+ std::to_string(m) + "] is a relation of their points: it is "
+				"written in the letters x1 to x" + std::to_string(k + m)
+				+ " only");
+			return args[1];
+		}
 		for (size_t p = 0; p < (size_t(1) << k); ++p) {
 			trefs a;
 			for (size_t i = 0; i < k; ++i) a.push_back(bit(p >> i & 1));

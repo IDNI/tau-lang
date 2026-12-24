@@ -182,7 +182,9 @@ and are accepted for the hemis of one block. They rewrite away: the hemis above 
 the unions `g(x) | b(x)`, those above the identity the unions `x | b(x)`. The block is split on the
 truth of each such sentence, and one that fails is about some x. This doubles the block for each of
 them. They are looked for before anything else, on the text as written, because the shape is
-what is recognized.
+what is recognized. The types are known later, and a sentence that is gone says nothing of
+them: `all x:bv[2] x <= h(x)` was accepted for an h on `sbf`. So the block as it was written
+stands beside its cases, `(block || T) && ..`, until its types are inferred (`without_typing`).
 
 **Written operators are defined where they stand.** `hemi(p -> a, ..)(t)` is the union of the a
 whose block meets t: for each pair a name z with `p & t != 0 && z = a || p & t = 0 && z = 0`.
