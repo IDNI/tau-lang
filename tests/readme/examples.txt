@@ -722,6 +722,9 @@
 > sat ex f:bf[1]<sbf> f(0) = {x1}:sbf
 = T
 
+> sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))
+= T
+
 > n ex f:sbf f(0) = a
 ~ Write its number of arguments: f:sbf[n]
 

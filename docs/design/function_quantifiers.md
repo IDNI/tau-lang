@@ -155,9 +155,9 @@ bitvector values are compared as unsigned numbers, as single values are.
 **`f:sbf` without a number is an element that can be applied.** Its letters `x1`,
 `x2`, ... are the arguments and other letters stay, which is what applying a
 written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
-`ex f:sbf f(0) = a` says of `a` that it does not hold it. No formula without `f`
-says that, so this case is refused where a formula has to come back (free
-variables, streams) and accepted in closed formulas and in `solve`.
+`ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
+Such a formula is not worked out yet, so this case is refused where one has to
+come back (free variables, streams) and accepted in closed formulas and in `solve`.
 
 ## What must stay true
 
