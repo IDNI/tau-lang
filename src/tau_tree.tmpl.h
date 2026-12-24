@@ -680,9 +680,16 @@ bool is_condition_of_comparison(tref c);
 template <NodeType node>
 tref conditions_unmarked(tref fm);
 
+struct step_missing;
+
 /// Which reads guard_reads_outside_trace guards, and what it is told of them.
 template <NodeType node>
 struct trace_guards {
+	/// Over infinite traces: only a starred read back is decided. A plain one of a
+	/// step that does not exist is left open, and there is no end.
+	bool infinite = false;
+	/// Of an update, read over infinite traces: the steps that do not exist.
+	const step_missing* update = nullptr;
 	/// The reads past the end of the trace too, not only those before step 0.
 	bool past_end = true;
 	/// Only the comparisons that pack_lower_readings writes otherwise.
