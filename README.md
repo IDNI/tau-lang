@@ -3861,7 +3861,7 @@ act on the bits and are the same in all. The table gives the new operators for
 | `(bv)`            | cast of a term to the width its atom gives             |
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
-| `neg(x)`          | the opposite, `0 - x`                                  |
+| `neg(x)`          | the opposite, `0 - x`; `-x` will replace it            |
 | `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
