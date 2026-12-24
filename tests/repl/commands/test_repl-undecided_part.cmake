@@ -24,7 +24,8 @@ function(undecided_part_tests group commands answer)
 		foreach(_command IN LISTS commands)
 			add_repl_test(undecided_part-${group}_${_name}_${_command}
 				"${_command} ${_text}" "%1: ${answer}[\r\n]"
-				FAIL_REGEX "%1: ${_other}|${_refused}" TIMEOUT 60)
+				FAIL_REGEX "%1: ${_other}|${_refused}" TIMEOUT 60
+				${_verdict_alone})
 		endforeach()
 	endforeach()
 endfunction()
@@ -181,9 +182,12 @@ undecided_part_tests(first_move_of_the_inputs "sat;realizable" F
 	"alone#all x:sbf (sometimes i1[t]:sbf = x)"
 	"negated#!(ex x:sbf (always i1[t]:sbf != x))")
 # T: the values of a type can be counted, so a program can write them all in turn. It needs
-# a memory without an end, so there is none to run.
+# a memory without an end, so there is none to run, and the verdict is asked without the
+# check that plays it.
+set(_verdict_alone ENV TAU_LTL_SELF_CHECK_STEPS=0)
 undecided_part_tests(every_value_in_turn "sat;realizable" T
 	"alone#all x:sbf (sometimes o1[t]:sbf = x)")
+unset(_verdict_alone)
 # T: a program names the x at step 0
 undecided_part_tests(first_move_of_the_program "sat;realizable" T
 	"beside_an_input#ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)"
