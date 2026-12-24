@@ -2,14 +2,19 @@ cmake_minimum_required(VERSION 3.22.1)
 
 # `tau compile --machine`: compiles a spec, requires the table main, runs the
 # program with no ltlsynt reachable (PATH empty, TAU_SPOT_BIN unset) on the
-# given input lines (or on STEPS steps of seeded random bits), requires each
+# given input values (or on STEPS steps of seeded random bits), requires each
 # EXPECT line among its outputs and the outputs to match EXPECT_REGEX, and
 # checks the trace against the spec: `sat` of the spec, its inputs renamed
 # to outputs, and the trace's values at their fixed positions must be T. A
 # trace that breaks a clause no continuation repairs gives F. The spec names
 # its streams i<N> and o<N>.
+# INPUT holds the values of the inputs from step 0 on, those of a step in the
+# order of their names: `0|1|0` with i1 alone is i1[0] = 0, i1[1] = 1, i1[2] = 0.
+# The program gets each by name, as `i1[1] := 1`. A machine reads an input only
+# at the steps where its strategy needs the value, and a bare line would be the
+# value of the next read, whatever step that is.
 # Usage: cmake -DTAU=<tau-binary> -DSPEC=<spec text> -DTMP=<scratch>
-#               -DEXE_SUFFIX=<.exe|> [-DINPUT=<line|line|...>]
+#               -DEXE_SUFFIX=<.exe|> [-DINPUT=<value|value|...>]
 #               [-DSTEPS=<n> [-DSEED=<n>]]
 #               [-DEXPECT=<line|line|...>] [-DEXPECT_REGEX=<re>] -P this.
 if(NOT TAU OR NOT SPEC OR NOT TMP)
@@ -20,10 +25,14 @@ endif()
 
 string(REPLACE "|" ";" INPUT "${INPUT}")
 string(REPLACE "|" ";" EXPECT "${EXPECT}")
+# the names of the inputs; a bracket keeps a CMake list from being taken apart
+string(REPLACE "[" "<" _ins "${SPEC}")
+string(REGEX MATCHALL "i[0-9]+<" _ins "${_ins}")
+string(REPLACE "<" "" _ins "${_ins}")
+list(REMOVE_DUPLICATES _ins)
+list(SORT _ins)
+list(LENGTH _ins _nin)
 if(STEPS)
-	string(REGEX MATCHALL "i[0-9]+\\[" _ins "${SPEC}")
-	list(REMOVE_DUPLICATES _ins)
-	list(LENGTH _ins _nin)
 	math(EXPR _bits "${STEPS} * ${_nin}")
 	if(NOT DEFINED SEED)
 		set(SEED 1)
@@ -54,10 +63,18 @@ if(NOT _main MATCHES "program::run_table\\(")
 	message(FATAL_ERROR "FAIL: the program is not the table of the machine")
 endif()
 
-file(WRITE "${TMP}/program_in" "")
-foreach(_line IN LISTS INPUT)
-	file(APPEND "${TMP}/program_in" "${_line}\n")
+set(_lines "")
+set(_trace "")
+set(_k 0)
+foreach(_v IN LISTS INPUT)
+	math(EXPR _step "${_k} / ${_nin}")
+	math(EXPR _at "${_k} % ${_nin}")
+	list(GET _ins ${_at} _name)
+	string(APPEND _lines "${_name}[${_step}] := ${_v}\n")
+	string(APPEND _trace " && o${_name}[${_step}]:bv[1] = ${_v}")
+	math(EXPR _k "${_k} + 1")
 endforeach()
+file(WRITE "${TMP}/program_in" "${_lines}")
 execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=TAU_SPOT_BIN
 		"PATH=${TMP}/empty_path" "${_exe}"
 	INPUT_FILE "${TMP}/program_in"
@@ -85,20 +102,7 @@ if(DEFINED EXPECT_REGEX AND NOT _shown MATCHES "${EXPECT_REGEX}")
 	message("program:\n${_shown}")
 	message(FATAL_ERROR "FAIL: the outputs do not match ${EXPECT_REGEX}")
 endif()
-# the trace: each input prompt took the next input line
-string(REGEX MATCHALL "i[0-9]+\\[[0-9]+\\] := " _prompts "${_clean}")
-set(_trace "")
-set(_k 0)
-list(LENGTH INPUT _nlines)
-foreach(_p IN LISTS _prompts)
-	if(_k GREATER_EQUAL _nlines)
-		break()
-	endif()
-	list(GET INPUT ${_k} _v)
-	string(REGEX REPLACE "^i([0-9]+\\[[0-9]+\\]) := $" "oi\\1" _pos "${_p}")
-	string(APPEND _trace " && ${_pos}:bv[1] = ${_v}")
-	math(EXPR _k "${_k} + 1")
-endforeach()
+# the trace: every input as it was given, read or not, and every output
 foreach(_o IN LISTS _outputs)
 	string(REGEX REPLACE "^(o[0-9]+\\[[0-9]+\\]) := (.*)$" "\\1:bv[1] = \\2"
 		_atom "${_o}")

@@ -5,13 +5,14 @@
 # Usage: cmake -DTAU=<tau> -DSPEC=<specification> -DTMP=<scratch>
 #               -DEXE_SUFFIX=<.exe|> [-DINPUT=<line~line...>] [-DEXPECT=<line~line...>]
 #               [-DDATA=<line~line...>] [-DKIND=TABLE|SOLVING] [-DERROR=<text>]
-#               -P check_compile_same.cmake
+#               [-DSAYS=<text>] -P check_compile_same.cmake
 # INPUT holds the values the console streams read, in the order run asks for
 # them; a spec without inputs runs three steps. DATA is the content of the file
 # data.in, which the spec may read; what it writes to data.out is compared.
 # KIND is the program expected: the table of a machine, or one that solves each
 # step. ERROR is a part of the error that ends the run; without it the run ends
-# with 0. A `~` parts the lines, since CMake's `;` and an interval's bracket both
+# with 0. SAYS is a part of what the program says beside its outputs, a warning
+# or why it asks for a value again. A `~` parts the lines, since CMake's `;` and an interval's bracket both
 # mean something in a list.
 if(NOT TAU OR NOT SPEC OR NOT TMP)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DSPEC=<specification> "
@@ -107,6 +108,13 @@ elseif(NOT _program_rc STREQUAL "0"
 		OR NOT "${_program}${_program_file}" MATCHES ":=")
 	message("program (exit ${_program_rc}):\n${_program}${_program_err}")
 	message(FATAL_ERROR "FAIL: the program fails or prints no output")
+endif()
+if(DEFINED SAYS AND NOT SAYS STREQUAL "")
+	string(FIND "${_program_err}" "${SAYS}" _at)
+	if(_at EQUAL -1)
+		message("program (exit ${_program_rc}):\n${_program}${_program_err}")
+		message(FATAL_ERROR "FAIL: the program does not say: ${SAYS}")
+	endif()
 endif()
 if(DEFINED EXPECT AND NOT EXPECT STREQUAL "")
 	matches_of("${_program_out}" "${_outputs}" _program_outputs)

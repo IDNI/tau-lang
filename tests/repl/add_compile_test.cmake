@@ -110,15 +110,16 @@ function(add_compile_run_test test_name steps spec)
 endfunction()
 
 # add_compile_same_test(<name> <spec> [INPUT <line~line...>] [EXPECT <line~line...>]
-#     [DATA <line~line...>] [KIND TABLE|SOLVING] [ERROR <text>]
+#     [DATA <line~line...>] [KIND TABLE|SOLVING] [ERROR <text>] [SAYS <text>]
 #     [REQUIRES <capability>...])
 #
 # `tau compile` against `tau <spec.tau>` over the same input: the program asks
 # and prints what the interpreter does, and each EXPECT line; DATA fills the
-# file data.in, KIND is the program expected (check_compile_same.cmake).
+# file data.in, KIND is the program expected, ERROR ends the run and SAYS does
+# not (check_compile_same.cmake).
 function(add_compile_same_test test_name spec)
-	cmake_parse_arguments(PARSE_ARGV 2 _tau "" "INPUT;EXPECT;DATA;KIND;ERROR"
-		"REQUIRES")
+	cmake_parse_arguments(PARSE_ARGV 2 _tau ""
+		"INPUT;EXPECT;DATA;KIND;ERROR;SAYS" "REQUIRES")
 	list(APPEND _tau_REQUIRES subprocess)
 	tau_repl_gate_case("test_repl-${test_name}" spec)
 	add_test(NAME "test_repl-${test_name}"
@@ -128,7 +129,7 @@ function(add_compile_same_test test_name spec)
 			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
 			"-DINPUT=${_tau_INPUT}" "-DEXPECT=${_tau_EXPECT}"
 			"-DDATA=${_tau_DATA}" "-DKIND=${_tau_KIND}"
-			"-DERROR=${_tau_ERROR}"
+			"-DERROR=${_tau_ERROR}" "-DSAYS=${_tau_SAYS}"
 			-P "${TAU_COMPILE_SAME_CHECKER}")
 	set_tests_properties("test_repl-${test_name}" PROPERTIES
 		PASS_REGULAR_EXPRESSION "SAME: "
@@ -137,13 +138,14 @@ function(add_compile_same_test test_name spec)
 	tau_repl_disable_skipped("test_repl-${test_name}")
 endfunction()
 
-# add_compile_machine_test(<name> <spec> [INPUT <line|line|...>]
+# add_compile_machine_test(<name> <spec> [INPUT <value|value|...>]
 #     [STEPS <n> [SEED <n>]] [EXPECT <line|line|...>] [EXPECT_REGEX <re>])
 #
 # `tau compile --machine` of a bv[1] spec: the program is the table of the
-# machine, runs without ltlsynt on the INPUT lines (or STEPS steps of seeded
-# random bits), prints each EXPECT line, matches EXPECT_REGEX, and its trace
-# satisfies the spec (check_compile_machine.cmake).
+# machine, runs without ltlsynt on the INPUT values, which are those of step 0,
+# then of step 1 and so on (or on STEPS steps of seeded random bits), prints
+# each EXPECT line, matches EXPECT_REGEX, and its trace satisfies the spec
+# (check_compile_machine.cmake).
 function(add_compile_machine_test test_name spec)
 	cmake_parse_arguments(PARSE_ARGV 2 _tau ""
 		"INPUT;STEPS;SEED;EXPECT;EXPECT_REGEX" "")

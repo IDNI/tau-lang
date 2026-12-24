@@ -141,10 +141,11 @@ add_compile_same_test(compile_types-tau_untyped_stream_sometimes
 add_compile_same_test(compile_types-tau_declared_stream_sometimes
 	"i7:bv[1] := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1)) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "{always i7[t] = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
+# (a value refused for its type is asked for again, as every console value is)
 add_compile_same_test(compile_types-tau_dropped_stream_sometimes
 	"(always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always i2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."
-	INPUT "{always i2[t]:sbf = 0.}" KIND TABLE
-	ERROR "a stream has another type than the run gives it")
+	INPUT "{always i2[t]:sbf = 0.}~F" EXPECT "o2[0] := 1" KIND TABLE
+	SAYS "a stream has another type than the run gives it")
 add_compile_same_test(compile_types-tau_tuple_member_sometimes
 	"type P = {a: bv[8], b: sbf}. o:P := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always o[t].a = 1)) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "{always o[t].b = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
@@ -186,8 +187,15 @@ add_compile_same_test(compile_types-tuple
 add_compile_same_test(compile_types-two_types
 	"(always o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8]) && (always o2[t]:qlt > i2[t]:qlt)."
 	INPUT "5~1~250~1/2~7~-3" EXPECT "o1[0] := 6~o1[1] := 251~o1[2] := 8")
+# Outputs over qlt that share nothing with the others are a game of their own in
+# run, and two games have no machine for a table; with a goal over both outputs
+# it is one game.
 add_compile_same_test(compile_types-two_types_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND SOLVING)
+add_compile_same_test(compile_types-two_types_of_one_goal_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes (o1[t]:bv[1] = 1 && o2[t]:qlt > {4}:qlt || o3[t]:bv[1] = 1))."
 	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
 	KIND TABLE)
 
@@ -236,15 +244,25 @@ add_compile_same_test(compile_types-files
 add_compile_same_test(compile_types-files_sometimes
 	"i1:bv[1] := in file(\"data.in\"). o1:bv[1] := out file(\"data.out\"). (always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])) && (sometimes o2[t]:bv[1] = 1)."
 	DATA "0~1" EXPECT "o3[0] := 0~o3[1] := 1" KIND TABLE)
-# A value that is none of the type, and an input that ends within a step.
+# A value that is none of the type: the console asks for it again, and a row of a
+# file, which belongs to its step, ends the run.
 add_compile_same_test(compile_types-malformed_input
 	"always o1[t]:bv[8] = i1[t]:bv[8]."
-	INPUT "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING
-	ERROR "failed to parse the input value")
+	INPUT "5~zz~7" EXPECT "o1[0] := 5~o1[1] := 7" KIND SOLVING
+	SAYS "failed to parse the input value")
 add_compile_same_test(compile_types-malformed_input_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
-	INPUT "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
+	INPUT "1~zz~0" EXPECT "o1[0] := 1~o1[1] := 0" KIND TABLE
+	SAYS "failed to parse the input value")
+add_compile_same_test(compile_types-malformed_row
+	"i1:bv[8] := in file(\"data.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
+	DATA "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING
 	ERROR "failed to parse the input value")
+add_compile_same_test(compile_types-malformed_row_sometimes
+	"i1:bv[1] := in file(\"data.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
+	DATA "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
+	ERROR "failed to parse the input value")
+# An input that ends within a step.
 add_compile_same_test(compile_types-input_ends_within_a_step
 	"(always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "1~0~1" EXPECT "o1[0] := 1~o2[0] := 0" KIND TABLE)

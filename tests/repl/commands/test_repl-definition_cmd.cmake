@@ -1556,7 +1556,7 @@ foreach(_name dim neg abs sqrt round bits frombits)
 		"%1: F[\r\n]" STDIN "${_f}\\nsat ${_other}\\nq\\n"
 		FAIL_REGEX "%1: T|rror|failed|Incompatible")
 	add_raw_repl_test(${_t}_in_a_file
-		"d=$(mktemp -d) && printf '${_f}.\\nG o1[t]:tau = { G o2[t]:bv[8] = ${_name}({2}:bv[8]) }:tau.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf '${_f}.\\nG o1[t]:tau = { G o2[t]:bv[8] = ${_name}({2}:bv[8]) }:tau.\\n' > $d/s.tau && ${TAU_RUN} --benchmarks false --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 		"o1\\[0\\] := .*o2\\[t\\]:bv\\[8\\] = [{] 5 [}]" FAIL_REGEX "rror|failed|254" REQUIRES hostfs ltlsynt)
 	add_multiline_repl_test(${_t}_in_an_update
 		"o2\\[1\\] +:= 5[\r\n]"
