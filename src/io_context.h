@@ -86,7 +86,8 @@ struct serialized_constant_input_stream {
 	 * @param time_point Simulation step number.
 	 */
 	virtual void reject(size_t /*time_point*/) {}
-	/// Whether a refused value can be asked for again, as a console can.
+	/// Whether its values are typed: one that is refused can be asked for again,
+	/// and a step reads the streams whose values are not before it asks.
 	virtual bool asks_again() const { return false; }
 };
 
@@ -292,6 +293,7 @@ struct repl_pending_input_stream : public serialized_constant_input_stream {
 	/// An empty stream with no value set.
 	repl_pending_input_stream() = default;
 	virtual ~repl_pending_input_stream() = default;
+	virtual bool asks_again() const override { return true; }
 	/** @brief Rebuild by returning a new `repl_pending_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief Same as `get(0)`. */

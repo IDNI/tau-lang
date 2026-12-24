@@ -989,9 +989,12 @@ private:
 	/// no line will give, and report the stream and step as an error.
 	/// @return Whether a run was ended.
 	bool end_unanswerable_run();
-	// The text of the command the last eval() found incomplete, which the
-	// next line continues; end_input() evaluates it when none comes.
+	// The text of the command or value the last eval() found incomplete, which
+	// the next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
+	// Whether the text eval() gets next stood behind the name of its read: it is
+	// a value then, and never the answer that ends the run.
+	bool given_by_name_ = false;
 	// The front of the text a run waits to have finished that is answered
 	// already: the unfinished value a line with a name ended. The next line
 	// comes with all of it again.

@@ -5007,6 +5007,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
+		const bool given_by_name = std::exchange(given_by_name_, false);
+		incomplete_.clear();
 		// Such a line begins a value of its own, also below a value that is
 		// not finished. That one is read as it stands, refused and asked
 		// again: missing a bracket, it would take every line after it, and
@@ -5044,9 +5046,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			if (pending->kind == pending_request::stream_value
 				&& pending->name == line->stream
 				&& pending->time_point == line->step)
-					return eval(line->value);
-			if (stream_value_incomplete(line->value, *type))
+			{
+				given_by_name_ = true;
+				return eval(line->value);
+			}
+			if (stream_value_incomplete(line->value, *type)) {
+				incomplete_ = src;
 				return idni::diagnostics::result<int>(2);
+			}
 			if (*type && is_tau_type<node>(*type)
 				&& line->value.find('%') != std::string::npos)
 			{
@@ -5064,7 +5071,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		}
 		// q or quit, with spaces around it and the period that ends a
 		// command
-		const bool quit_answer = is_quit_answer(src);
+		const bool quit_answer = !given_by_name && is_quit_answer(src);
 		// A tuple-typed console stream prompts for whole wire literals
 		// ({ ... }); q or quit can never be one (req.type_tree is null
 		// exactly for tuple prompts -- see continue_running), so accept it
@@ -5086,7 +5093,10 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		if (!run_abort_ && pending->kind == pending_request::stream_value
 			&& !(quit_answer && no_value_of(pending->type_tree))
 			&& stream_value_incomplete(src, pending->type_tree))
-					return idni::diagnostics::result<int>(2);
+		{
+			incomplete_ = src;
+			return idni::diagnostics::result<int>(2);
+		}
 		auto req = *pending;
 		pending.reset();
 		error = false;
@@ -5145,13 +5155,23 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		if (stop) finish_running();
 		else {
 			// any other line than an empty one is no answer to the question
-			// whether to go on, but the value of the next read
+			// whether to go on, but the value of the next read, in a run
+			// that has an input for it
 			if (running && req.kind == pending_request::continue_or_quit
 				&& src.find_first_not_of(" \t\r\n") != std::string::npos)
+			{
+				if (running->interp.reads_typed())
 					running->kept.push_back(src);
+				else print_warning(messages::typed_for_no_input,
+					{{label::value, truncate_for_message(src)}});
+			}
 			if (running && running->preview) continue_preview();
 			else if (req.kind == pending_request::stream_value)
 				continue_running(req);
+			// no answer gives a step the row its file does not have
+			else if (running
+				&& !running->interp.file_without_row().empty())
+					pending = req, reprompt();
 			else continue_running();
 			if (take_bdd_node_table_exhausted<node>()) {
 				print_error(code::runtime_error,
@@ -5707,33 +5727,35 @@ requires BAsPack<BAs...>
 idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 	bool console_values)
 {
-	if (!incomplete_.empty())
-		return eval_whole(std::exchange(incomplete_, std::string{}));
+	if (!incomplete_.empty()) {
+		auto last = eval_whole(std::exchange(incomplete_, std::string{}));
+		if (!running || !last.has_value() || last.value() != 0) return last;
+	}
 	// What waits for a read is read although the input ended, as in a run of a
-	// specification file (interpreter::run_loop). No step reads it any more once
-	// a file has no row for the step.
+	// specification file (interpreter::run_loop), while a step can be taken. Of
+	// what no step has read the run says so, whatever it asks for now.
 	auto waits = [&] {
 		return running ? values_that_wait(running->kept, running->named,
 			stream_pos(running->interp.time_point)) : std::string{};
 	};
-	std::string unread;
-	for (int_t idle = 0; pending && running
+	std::string unread = waits();
+	for (int_t idle = 0; !unread.empty() && pending
 		&& pending->kind == pending_request::continue_or_quit
-		&& !(unread = waits()).empty(); )
+		&& !running->interp.input_ended && idle < unasked_steps; ++idle)
 	{
-		if (running->interp.input_ended || idle++ == unasked_steps) {
-			idni::diagnostics::result<void> r;
-			r.warning("the run ends: its input ended, and no step has "
-				"read what was typed",
-				{{label::value, truncate_for_message(unread)},
-				{label::time_point, running->interp.time_point}});
-			print_warnings(r.report());
-			finish_running();
-			break;
-		}
 		auto went_on = eval("");
 		if (!went_on.has_value() || went_on.value() != 0) return went_on;
-		if (waits() != unread) idle = 0;
+		if (std::string left = waits(); left != unread)
+			unread = std::move(left), idle = -1;
+	}
+	if (!unread.empty()) {
+		idni::diagnostics::result<void> r;
+		r.warning(messages::typed_and_not_read,
+			{{label::value, truncate_for_message(unread)},
+			{label::time_point, running->interp.time_point}});
+		print_warnings(r.report());
+		if (pending && pending->kind == pending_request::continue_or_quit)
+			finish_running();
 	}
 	if (console_values || !end_unanswerable_run())
 		return idni::diagnostics::result<int>(0);

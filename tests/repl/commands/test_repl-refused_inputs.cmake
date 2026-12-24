@@ -48,8 +48,8 @@ add_raw_repl_test(refused_inputs-the_console_of_a_file_asks_again
 # next line is read, and not the refused one again and again.
 add_raw_repl_test(refused_inputs-an_undecided_value_is_not_read_again
 	"printf 'always (u[t] = i1[t] && o1[t]:bv[1] = 1).\\n' > ref_8.tau; printf 'k(x:sbf) := x = 0 && k(x). always k(o3[t]:sbf).\\nF.\\n' | ${TAU_RUN} ref_8.tau 2>&1 | head -n 300; rm -f ref_8.tau"
-	"Failed to read step input[^~]*i1\\[0\\] := F\\.[^~]*o1\\[0\\] := 1"
-	FAIL_REGEX "Failed to read step input[^~]*Failed to read step input|${_stopped}" REQUIRES hostfs bv)
+	"without reaching a normal form[^~]*i1\\[0\\] := F\\.[^~]*o1\\[0\\] := 1"
+	FAIL_REGEX "without reaching a normal form[^~]*without reaching a normal form|Failed to read step input|${_stopped}" REQUIRES hostfs bv)
 
 # An update that is a union and reads the step before it: the values the run
 # played, as in an update that is one specification. It stopped the run.

@@ -273,6 +273,13 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 
 	trefs sorted_in_vars = in_vars;
 	std::ranges::sort(sorted_in_vars, constant_io_comp<node>);
+	// The files before the console, so that no typed value goes to a step for
+	// which a file has no row; among those that are typed the names decide.
+	std::ranges::stable_partition(sorted_in_vars, [&](tref v) {
+		const auto it = inputs.find(canonize<node>(v));
+		return it != inputs.end() && it->second
+			&& !it->second->asks_again();
+	});
 	// // For formatting, get the maximal length of an output stream name with type information
 	// int_t max_length = 0;
 	// for (tref var : in_vars)
@@ -7219,8 +7226,7 @@ interpreter<node>::step()
 	TAU_TRY(const bool initial_ok, calculate_initial_spec());
 	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
 		"Failed to calculate initial spec");
-	// after what the step starts from, which a step that waits for an input
-	// would compute again each time it is entered
+	// what the step starts from is kept where nobody around has opened one
 	whole_or_nothing taken(*this);
 	if (announced_step_ != time_point) { // announce only once
 		LOG_INFO << "Execution step: " << time_point << "\n";
@@ -22789,6 +22795,13 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	return r.with_assert_check_value(std::move(intrprtr));
 }
 
+/** @internal @copydoc interpreter::reads_typed @endinternal */
+template <NodeType node>
+bool interpreter<node>::reads_typed() const {
+	return std::ranges::any_of(inputs, [](const auto& in) {
+		return in.second && in.second->asks_again(); });
+}
+
 /** @internal @copydoc interpreter::file_without_row @endinternal */
 template <NodeType node>
 std::string interpreter<node>::file_without_row() const {
@@ -22845,8 +22858,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			stream_pos(time_point));
 		if (unread.empty()) return;
 		report left;
-		left.warning("the run ends: its input ended, and no step has read "
-			"what was typed",
+		left.warning(messages::typed_and_not_read,
 			{{label::value, truncate_for_message(unread)},
 			{label::time_point, time_point}});
 		hand_over(std::move(left));
@@ -22890,6 +22902,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				&& !report_has_code(step_r.report(), code::io_error))
 			{
 				report refused_value = std::move(step_r).report();
+				prepare_for_print(refused_value);
 				demote_errors(refused_value);
 				hand_over(std::move(refused_value));
 				continue;
@@ -22919,7 +22932,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
-			if (quit_on_idle) { taken.keep(); break; }
+			if (quit_on_idle) { tell_unread(), taken.keep(); break; }
 			auto& typed = stdin_named_lines();
 			std::string line;
 			if (!ended) {
@@ -22944,11 +22957,19 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			} else if (!ctx.console_output_factory) std::cout << "\n";
 			// Any other line than these is no answer but the next value:
 			// one given by name before its step asks for it, or one that
-			// the next step to read an input takes.
+			// the next step to read an input takes, in a run that has one.
 			bool stop = is_quit_answer(line);
 			if (auto named = typed.read(line)) typed.keep(std::move(*named));
-			else if (!stop && !line.empty())
-				typed.values.push_back(std::move(line));
+			else if (!stop && !line.empty()) {
+				if (reads_typed())
+					typed.values.push_back(std::move(line));
+				else {
+					report nobody;
+					nobody.warning(messages::typed_for_no_input,
+						{{label::value, truncate_for_message(line)}});
+					hand_over(std::move(nobody));
+				}
+			}
 			// what waits for a read is read although the input ended
 			if (ended && (values_that_wait(typed.values, typed,
 				stream_pos(time_point)).empty()

@@ -112,6 +112,11 @@ struct messages {
 		= "Execution stopped on a failed step";
 	static constexpr sv failed_to_read_step_input
 		= "Failed to read step input";
+	static constexpr sv typed_and_not_read
+		= "the run ends, and no step has read what was typed";
+	static constexpr sv typed_for_no_input
+		= "no input of this run is typed, so nothing reads this line; "
+		  "`q` ends the run";
 	static constexpr sv part_without_temporal_operator
 		= "write `G (...)` around this part, or use an absolute step: beside "
 		  "a temporal operator it must be scoped by a temporal quantifier";

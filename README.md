@@ -5425,8 +5425,11 @@ Such a line ends a value above it that is not finished, one that misses a bracke
 refused and asked for again, and the lines after it keep their steps.
 
 After a step that reads no console value a run without a number of steps asks whether to go on:
-Enter goes on, `q` ends the run, and any other line is kept as the value of the next read. A value
-that waits for its read, with a name or without, is read although the input has ended. The first
+Enter goes on, `q` ends the run, and any other line is kept as the value of the next read, in a run
+with an input that is typed. A value that waits for its read, with a name or without, is read
+although the input has ended, unless the run first asks for another one; a run that ends says what
+no step has read. A step reads its files before it asks, so a value is not taken by a step for
+which a file has no row. The first
 steps of a specification that has time constraints, such as `[t < 3]`, and no goal are not asked
 about, and `-q` does not end the run there.
 A program that uses Tau as a library gives the inputs by name already (`take_step`).

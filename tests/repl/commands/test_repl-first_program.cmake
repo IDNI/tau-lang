@@ -234,15 +234,15 @@ add_raw_repl_test(first_program-a_file_at_its_end_is_not_named_where_all_rows_ar
 	"d=$(mktemp -d) && printf '1\\n0\\n0\\n1\\n1\\n' > $d/ask && printf '0\\n1\\n0\\n' > $d/pay && printf 'ask : bv[1] := in file(\"%s/ask\")\\npay : bv[1] := in file(\"%s/pay\")\\nok : bv[1] := out console\\nrun 3 steps always (ask[t] = 1 ? ok[t] = pay[t] : ok[t] = 0)\\nvalid T\\nq\\n' $d $d | ${TAU_RUN}; rm -rf $d"
 	"ok\\[2\\] *:= 0\n.*%1: T"
 	FAIL_REGEX "cannot go on|Assertion|Segmentation fault" REQUIRES hostfs bv)
-# The value typed for the console is good: it is not asked for again, for the file ends the run.
+# A step reads its files first: where one has no row, no value is asked for, and none is taken.
 add_raw_repl_test(first_program-a_console_value_beside_a_file_at_its_end
-	"d=$(mktemp -d) && printf '1\\n0\\n' > $d/b && printf 'a : bv[1] := in console\\nb : bv[1] := in file(\"%s/b\")\\no : bv[1] := out console\\nrun always o[t] = a[t] & b[t]\\n1\\n1\\n1\\nq\\nvalid T\\nq\\n' $d | ${TAU_RUN}; rm -rf $d"
-	"a\\[2\\][^\r\n]*[\r\n]+the run cannot go on: the file \"[^\"]*/b\" of `b` has no row for step 2[^\r\n]*[\r\n].*continue.*%1: T"
-	FAIL_REGEX "a\\[2\\].*a\\[2\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
+	"d=$(mktemp -d) && printf '1\\n0\\n' > $d/b && printf 'a : bv[1] := in console\\nb : bv[1] := in file(\"%s/b\")\\no : bv[1] := out console\\nrun always o[t] = a[t] & b[t]\\n1\\n1\\nq\\nvalid T\\nq\\n' $d | ${TAU_RUN}; rm -rf $d"
+	"a\\[1\\].*the run cannot go on: the file \"[^\"]*/b\" of `b` has no row for step 2[^\r\n]*[\r\n].*continue.*%1: T"
+	FAIL_REGEX "a\\[2\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
 add_raw_repl_test(first_program-a_console_value_beside_a_file_at_its_end_in_five_steps
-	"d=$(mktemp -d) && printf '1\\n0\\n' > $d/b && printf 'a : bv[1] := in console\\nb : bv[1] := in file(\"%s/b\")\\no : bv[1] := out console\\nrun 5 steps always o[t] = a[t] & b[t]\\n1\\n1\\n1\\nvalid T\\nq\\n' $d | ${TAU_RUN}; rm -rf $d"
-	"a\\[2\\][^\r\n]*[\r\n]+the run cannot go on: the file \"[^\"]*/b\" of `b` has no row for step 2[^\r\n]*[\r\n].*%1: T"
-	FAIL_REGEX "a\\[2\\].*a\\[2\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
+	"d=$(mktemp -d) && printf '1\\n0\\n' > $d/b && printf 'a : bv[1] := in console\\nb : bv[1] := in file(\"%s/b\")\\no : bv[1] := out console\\nrun 5 steps always o[t] = a[t] & b[t]\\n1\\n1\\nvalid T\\nq\\n' $d | ${TAU_RUN}; rm -rf $d"
+	"a\\[1\\].*the run cannot go on: the file \"[^\"]*/b\" of `b` has no row for step 2[^\r\n]*[\r\n].*%1: T"
+	FAIL_REGEX "a\\[2\\]|Assertion|Segmentation fault" REQUIRES hostfs bv)
 # read only where asked: a line that is passed over does not go to the next step
 add_raw_repl_test(first_program-a_line_that_is_passed_over_is_not_kept
 	"d=$(mktemp -d) && printf '1\\n0\\n0\\n1\\n1\\n' > $d/ask && printf '0\\n1\\n1\\n1\\n0\\n' > $d/pay && printf 'ask : bv[1] := in file(\"%s/ask\")\\npay : bv[1] := in file(\"%s/pay\")\\nok : bv[1] := out console\\nrun 5 steps always (ask[t] = 1 ? ok[t] = pay[t] : ok[t] = 0)\\nq\\n' $d $d | ${TAU_RUN}; rm -rf $d"

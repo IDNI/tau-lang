@@ -40,12 +40,50 @@ add_raw_repl_test(named_input_lines-after_the_input_of_a_file_run_ended
 	"printf 'c : bv[2] := out console.\\n${_opened_at_3}.\\n' > named_2.tau; printf 'i2[3] := 1\\ni2[7] := 1\\n' | ${TAU_RUN} named_2.tau; r=$?; rm -f named_2.tau; echo rc=$r"
 	"o2\\[3\\] := 1\r?\n.*i2\\[7\\] := 1\r?\n.*o2\\[7\\] := 1\r?\n.*rc=0"
 	FAIL_REGEX "o2\\[11\\]|Assertion|Aborted" REQUIRES hostfs sbf bv)
-# Nothing can read it: the file of i1 has no row for step 2. The run says so, and what
-# was not read, once each; it said the first a hundred times.
+# Nothing can read it: the file of i1 has no row for step 2. The run says so once, however
+# many lines come, tries the step no more, and says at its end what was not read.
 add_raw_repl_test(named_input_lines-beside_a_file_without_a_row
-	"printf '1\\n2\\n' > named_3.in; printf 'i1:bv[8] := in file(\"named_3.in\")\\nrun G(o1[t]:bv[8] = i1[t])\\n5\\n' | ${TAU_RUN} --color false 2>&1; rm -f named_3.in"
-	"o1\\[1\\] := 2\r?\n.*has no row for step 2.*no step has read what was typed[^\n]*5"
-	FAIL_REGEX "cannot go on.*cannot go on.*cannot go on|Assertion|Aborted" REQUIRES hostfs bv)
+	"printf '1\\n2\\n' > named_3.in; printf 'i1:bv[8] := in file(\"named_3.in\")\\nrun G(o1[t]:bv[8] = i1[t] && o2[t]:bv[8] = i2[t])\\n5\\n6\\n7\\n8\\n' | ${TAU_RUN} --color false 2>&1; rm -f named_3.in"
+	"o2\\[1\\] := 6\r?\n.*has no row for step 2.*no step has read what was typed[^\n]*7, 8"
+	FAIL_REGEX "cannot go on.*cannot go on|i2\\[2\\]|Assertion|Aborted" REQUIRES hostfs bv)
+# The run waits for i1[1] when its input ends, and i1[3] was given: it says so.
+add_multiline_repl_test(named_input_lines-left_when_the_run_waits_for_another
+	"o1\\[0\\] := 5\r?\n.*no step has read what was typed[^\n]*i1\\[3\\] := 7"
+	STDIN "run G(o1[t]:bv[8] = i1[t]:bv[8]).\\n5\\ni1[3] := 7\\n"
+	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+# Behind its name a word is a value, also the one that ends a run where it stands alone.
+add_multiline_repl_test(named_input_lines-a_name_before_q
+	"i1\\[0\\] : bv\\[8\\] := .*failed to parse the input value.*o1\\[0\\] := 5\r?\n"
+	STDIN "run 1 step G(o1[t]:bv[8] = i1[t]:bv[8]).\\ni1[0] := q\\n5\\nq\\n"
+	FAIL_REGEX "Assertion|Aborted" REQUIRES bv)
+# No input of the run is typed: a line is no value of a later read, and the run does not
+# go on for it. It played a hundred steps more.
+add_multiline_repl_test(named_input_lines-in_a_run_that_reads_none
+	"nothing reads this line[^\n]*5"
+	STDIN "run G(o1[t]:bv[8] = {1}:bv[8]).\\n5\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[3\\]|no step has read|Assertion|Aborted" REQUIRES bv)
+add_raw_repl_test(named_input_lines-in_a_run_of_a_file_that_reads_none
+	"printf 'o1 : bv[8] := out console.\\nalways o1[t] = 1.\\n' > named_4.tau; printf 'n x\\n' | ${TAU_RUN} named_4.tau 2>&1; r=$?; rm -f named_4.tau; echo rc=$r"
+	"nothing reads this line[^\n]*n x.*rc=0"
+	FAIL_REGEX "o1\\[3\\]|no step has read|Assertion|Aborted" REQUIRES hostfs bv)
+# The input ends below a value that misses a bracket: it is read as it stands and refused.
+add_raw_repl_test(named_input_lines-an_unfinished_value_at_the_end
+	"printf 'run G(o1[t]:tau = i1[t]:tau)\\nalways (o5[t]:sbf = 0\\n' | ${TAU_RUN} --color false 2>&1; echo rc=$?"
+	"failed to parse the input value.*rc=0" NO_FAIL_REGEX REQUIRES hostfs sbf)
+# The run of a file: a period after q, and a refused value, which is said once.
+add_raw_repl_test(named_input_lines-q_with_a_period_in_a_run_of_a_file
+	"printf 'c : bv[2] := out console.\\n${_opened_at_3}.\\n' > named_5.tau; printf 'q.\\n' | ${TAU_RUN} named_5.tau 2>&1; r=$?; rm -f named_5.tau; echo rc=$r"
+	"o2\\[2\\] := 0\r?\n.*rc=0"
+	FAIL_REGEX "i2\\[3\\]|no step has read|Assertion|Aborted" REQUIRES hostfs sbf bv)
+add_raw_repl_test(named_input_lines-a_wrong_value_in_a_run_of_a_file
+	"printf 'always o1[t]:bv[8] = i1[t]:bv[8].\\n' > named_6.tau; printf 'zz\\n5\\n' | ${TAU_RUN} named_6.tau 2>&1; r=$?; rm -f named_6.tau; echo rc=$r"
+	"failed to parse the input value.*o1\\[0\\] := 5.*rc=0"
+	FAIL_REGEX "Failed to read step input|Assertion|Aborted" REQUIRES hostfs bv)
+# -q ends the run at its first step that reads nothing, before the read at step 4.
+add_raw_repl_test(named_input_lines-left_in_a_run_that_stops_when_idle
+	"printf 'c : bv[2] := out console.\\nc[0] = 0 && o2[0]:sbf = i2[0]:sbf && G([t > 0] -> c[t] = c[t-1] + {1}) && G([t > 0] -> ((c[t-1] = {3} -> o2[t]:sbf = i2[t]:sbf) && (c[t-1] != {3} -> o2[t]:sbf = 0))).\\n' > named_7.tau; printf 'i2[4] := 1\\n1\\n' | ${TAU_RUN} -q named_7.tau 2>&1; r=$?; rm -f named_7.tau; echo rc=$r"
+	"o2\\[0\\] := 1\r?\n.*no step has read what was typed[^\n]*i2\\[4\\] := 1.*rc=0"
+	FAIL_REGEX "Assertion|Aborted" REQUIRES hostfs sbf bv)
 # A value given by name that the stream does not take is asked for again.
 add_multiline_repl_test(named_input_lines-a_wrong_value_is_asked_again
 	"o1\\[0\\] := 2\r?\n.*o1\\[1\\] := 3\r?\n"

@@ -1713,6 +1713,10 @@ public:
 	/// have one of them: the update is refused (update_refusal::history).
 	result<tref> with_steps_before(tref value);
 
+	/// Whether an input of the run is typed, on the console or at a prompt: only
+	/// then is a line that answers no question the value of a later read.
+	bool reads_typed() const;
+
 	/**
 	 * @brief Where the run stopped at a step that has no row in an input file,
 	 * the sentence that names the file and the step and says which row a step
