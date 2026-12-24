@@ -271,7 +271,7 @@ add_compile_same_test(compile_types-malformed_row_sometimes
 	DATA "1~zz~0" EXPECT "o1[0] := 1" KIND TABLE
 	ERROR "failed to parse the input value")
 # A start that fails says what run says of it.
-add_compile_same_test(compile_types-missing_file
+add_compile_same_test(compile_types-no_such_file
 	"i1:bv[8] := in file(\"no_such_file.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
 	KIND SOLVING ERROR "failed to open file")
 # What run says about the specification a table says as well, in the same order.
