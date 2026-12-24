@@ -1331,6 +1331,20 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				"type, so its body must be a term; remove the head type "
 				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
+	// The type written at a call without arguments, `b():sbf := c()`, is on
+	// no node of the relation yet: it stands in the annotation of the head,
+	// or in that of the body.
+	if (is_untyped<node>(type))
+		for (size_t i : { size_t{ 0 }, size_t{ 1 } })
+			if (tref r = unwrap_to_ref<node>(tau::get(
+					std::get<tref>(updated)).child(i)); r)
+				if (const size_t written = get_effective_ba_type<node>(r);
+					written && !is_untyped<node>(written)
+					&& !type_needs_param<node>(written))
+				{
+					type = written;
+					break;
+				}
 	// A function that is only an alias of another (`b() := c()`, or `c()
 	// := 0` called only from such a body) has no type of its own: it takes
 	// the type its symbol got from a call or from the definition that

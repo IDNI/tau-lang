@@ -200,6 +200,11 @@ add_repl_test(examples_values-definition_that_is_a_call
 	"b():sbf := c(). c():sbf := 0. sat b() = 0"
 	": T")
 
+# its written type is the one of a typed comparison
+add_repl_test(examples_values-definition_that_is_a_call_typed_side
+	"b():bv[4] := c(). c():bv[4] := 0. sat b() = 0:bv[4]"
+	": T")
+
 # <:c> = 1.
 add_repl_test(examples_values-constant_in_a_definition
 	"p(x:sbf) := x = <:c>:sbf. sat p(1:sbf) && <:c>:sbf = <:c>:sbf"
