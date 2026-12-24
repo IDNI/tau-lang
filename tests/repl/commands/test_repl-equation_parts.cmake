@@ -59,6 +59,13 @@ equation_parts_case(outer_variable
 equation_parts_case(equality
 	"valid all x:sbf ex y:sbf ((y & x') | (y' & x)) = 0" T)
 
+# parts that the writing does not show as a union: x ^ y = x & y is x | y = 0
+equation_parts_case(difference_that_is_a_meet
+	"valid all x:sbf all y:sbf ((x ^ y = x & y) <-> (x = 0 && y = 0))" T)
+equation_parts_case(union_written_as_a_sum
+	"valid all x:sbf all y:sbf all z:sbf all w:sbf (((x ^ y) ^ (z ^ w) ^ ((x ^ y) & (z ^ w))) = 0 <-> (x ^ y = 0 && z ^ w = 0))"
+	T)
+
 # What two parts share is one thing for both. Taken apart without it, each of
 # these has a value for x and one for y.
 equation_parts_case(shared_input

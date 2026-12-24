@@ -23,18 +23,15 @@
  *
  * HOW IT IS FOUND. From the parts up, since the diagram of the whole is what
  * is too large. The members of the union, read through complements and De
- * Morgan's laws, are grouped by the variables they share: that is linear, and
- * it is all that is done where no diagram exists yet (@ref part_search). A
- * diagram built ahead of an elimination can be exponential where the one built
- * after it is small: in `(a1 & b1) | (a2 & b2) | ... = 1` the values of the
- * `a` may be given by other equations. Who has a diagram, or needs one in any
- * case, splits each group on it as well (@ref diagram_parts), which finds the
- * parts no union shows.
+ * Morgan's laws, are grouped by the variables they share: that is linear. The
+ * members are not split on their diagrams, which would find the parts that no
+ * union shows: a diagram built ahead of an elimination can be exponential where
+ * the one built after it is small, as in `(a1 & b1) | (a2 & b2) | ... = 1`,
+ * where the values of the `a` may be given by other equations.
  *
  * WHAT STAYS WITH THE WRITING. Members joined by a common unknown stay one
- * part. Without the diagram, so do parts that no union shows, as in
- * `x ^ y ^ (x & y) = 0`, which is `x | y = 0`; with it, such parts are found
- * where they share no variable at all, an outer one included.
+ * part, and so do parts that no union shows, as in `x ^ y ^ (x & y) = 0`, which
+ * is `x | y = 0`.
  *
  * WHY NOT A CUT AT EVERY `|`. `(x & y') | (x' & y) = 0` is `x = y`, which
  * the elimination of a quantifier substitutes. Cut in two it is a pair of
@@ -53,7 +50,6 @@
 #include <vector>
 
 #include "tau_tree.h"
-#include "tau_bdd.h"
 #include "second_order/so_link_operators.h"
 
 namespace idni::tau_lang {
@@ -74,10 +70,6 @@ struct joining {
 
 /// The @ref joining of a `variable` node.
 using joins_fn = std::function<joining(tref)>;
-
-/// Where parts are looked for: among the members of a union, which costs a walk
-/// over the term, or on the diagram of each group of them as well.
-enum class part_search { members, diagram };
 
 namespace independent_parts_detail {
 
@@ -170,105 +162,33 @@ std::vector<trefs> joined_members(const trefs& ms, const joins_fn& joins) {
 } // namespace independent_parts_detail
 
 /**
- * @brief The finest splitting of a term's diagram into a union of diagrams of
- * which no two read a common decision variable.
- *
- * On a node `v ? h : l`, with `f = g | p` where only `g` reads `v`, the
- * cofactors are `h = g1 | p` and `l = g0 | p`: the parts of `p` are parts of
- * both. A part of both reads no variable of the rest of either, so it can be
- * split off. So the parts of `f` are the common parts of `h` and `l`, and one
- * part `v ? (rest of h) : (rest of l)`. Where `h` is 1, `f = v | l`, and `v`
- * is a part beside those of `l`; dually where `l` is 1.
- *
- * One pass, each node once. The union of the parts is the term whatever its
- * leaves are. A leaf, such as `f(x)`, may read a variable that another part
- * decides on: who needs parts that share none groups them again, as
- * @ref condition_parts does.
- */
-template <NodeType node>
-struct diagram_parts {
-	using tbdd = tau_term_bdd<node>;
-	using ref = typename tbdd::ref;
-	using refs = typename tbdd::refs;
-
-	/// The parts of @p f: none of 0, and @p f itself where it is a leaf.
-	refs of(ref f) {
-		if (f == tbdd::F) return {};
-		if (tbdd::leaf(f)) return { f };
-		if (const auto it = memo.find(f); it != memo.end())
-			return it->second;
-		const tref v = tbdd::get_var(f);
-		const ref h = tbdd::child(f, true), l = tbdd::child(f, false);
-		refs r;
-		if (h == tbdd::T) {
-			r = of(l);
-			r.push_back(tbdd::add(v, tbdd::T, tbdd::F));
-		} else if (l == tbdd::T) {
-			r = of(h);
-			r.push_back(tbdd::add(v, tbdd::F, tbdd::T));
-		} else {
-			const refs hs = of(h), ls = of(l);
-			refs rest_h, rest_l;
-			for (ref p : hs)
-				(holds(ls, p) ? r : rest_h).push_back(p);
-			for (ref p : ls)
-				if (!holds(hs, p)) rest_l.push_back(p);
-			r.push_back(tbdd::add(v,
-				tbdd::bdd_or_many(std::move(rest_h)),
-				tbdd::bdd_or_many(std::move(rest_l))));
-		}
-		return memo.emplace(f, std::move(r)).first->second;
-	}
-
-private:
-	static bool holds(const refs& ps, ref p) {
-		return std::ranges::find(ps, p) != ps.end();
-	}
-	std::unordered_map<ref, refs> memo;
-};
-
-/**
  * @brief The independent parts of the equation @p eq, a `wff` over a `bf_eq`:
  * equations whose conjunction is @p eq, under the joining @p joins.
  *
  * An equation of one part comes back as it is written, and so does a member
- * of a union that is a part. A part found on a diagram is spelled from it.
+ * of a union that is a part.
  */
 template <NodeType node>
-trefs equation_parts(tref eq, const joins_fn& joins,
-	part_search search = part_search::members)
-{
+trefs equation_parts(tref eq, const joins_fn& joins) {
 	using namespace independent_parts_detail;
 	using tau = tree<node>;
-	using tbdd = tau_term_bdd<node>;
 	DBG(assert(tau::get(eq).child_is(tau::bf_eq));)
 	const tref l = tau::trim_right_sibling(tau::get(eq)[0].first());
 	const tref r = tau::trim_right_sibling(tau::get(eq)[0].second());
 	const size_t type = find_ba_type<node>(l);
 	if (get_free_vars<node>(eq).size() < 2 || !has_parts<node>(eq, type))
 		return { eq };
-	const bool on_diagram = search == part_search::diagram;
-	const bool is_0 = tau::get(r).child_is(tau::bf_f),
-		is_1 = tau::get(r).child_is(tau::bf_t);
+	const bool is_1 = tau::get(r).child_is(tau::bf_t);
 	// Two terms that are compared show no union.
-	if (!is_0 && !is_1 && !on_diagram) return { eq };
-	const auto groups = joined_members<node>(is_0 || is_1
-		? members_of<node>(l, is_1)
-		: trefs{ build_bf_xor<node>(l, r) }, joins);
-	if (groups.size() == 1 && !on_diagram) return { eq };
+	if (!is_1 && !tau::get(r).child_is(tau::bf_f)) return { eq };
+	const auto groups = joined_members<node>(members_of<node>(l, is_1), joins);
+	if (groups.size() == 1) return { eq };
 	trefs parts;
 	for (const trefs& g : groups) {
 		tref t = g.front();
 		for (size_t i = 1; i < g.size(); ++i)
 			t = tau::build_bf_or(t, g[i]);
-		typename tbdd::refs ps;
-		if (on_diagram && get_free_vars<node>(t).size() > 1)
-			ps = diagram_parts<node>{}.of(tbdd::build_bdd(t));
-		if (ps.size() > 1) for (const auto& p : ps) parts.push_back(
-			tau::build_bf_eq(tbdd::to_tau_term(p, type),
-				_0<node>(type)));
-		else if (groups.size() == 1) return { eq };
-		else parts.push_back(tau::build_bf_eq(t, _0<node>(type)));
+		parts.push_back(tau::build_bf_eq(t, _0<node>(type)));
 	}
 	return parts;
 }
@@ -304,78 +224,6 @@ tref atom_in_parts(tref atom, const joins_fn& joins) {
 			? tau::build_wff_or(r, p) : tau::build_wff_and(r, p);
 	}
 	return r;
-}
-
-/**
- * @brief @p fm with every equation and disequation outside a quantifier in its
- * parts under @p joins (@ref atom_in_parts).
- */
-template <NodeType node>
-tref equations_in_parts(tref fm, const joins_fn& joins) {
-	using tau = tree<node>;
-	auto down = [&joins](tref n) -> tref {
-		return tau::get(n).is(tau::wff)
-			? atom_in_parts<node>(n, joins) : n;
-	};
-	auto enters = [](tref n) {
-		return while_is_formula<node>(n) && !is_quantifier<node>(n);
-	};
-	return pre_order<node>(fm).apply_unique_until_change(down, enters);
-}
-
-/**
- * @brief The independent parts of the condition @p fm, a formula without a
- * temporal operator: formulas whose conjunction is @p fm, of which no two
- * share a group of @p joins at the highest level they read.
- *
- * Read are the conjunctions of @p fm, those below a negation among them, and
- * its equations. Any other conjunct stays whole. A condition that does not
- * split comes back as one entry.
- */
-template <NodeType node>
-trefs condition_parts(tref fm, const joins_fn& joins,
-	part_search search = part_search::members)
-{
-	using tau = tree<node>;
-	trefs conjuncts;
-	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
-	while (!todo.empty()) {
-		const bool negated = todo.back().second;
-		const tref n = tau::trim_right_sibling(todo.back().first);
-		todo.pop_back();
-		const tau& t = tau::get(n);
-		if (t.child_is(tau::wff_neg))
-			todo.emplace_back(t[0].first(), !negated);
-		else if (t.child_is(negated ? tau::wff_or : tau::wff_and))
-			for (tref c : t[0].children())
-				todo.emplace_back(c, negated);
-		else if (t.child_is(negated ? tau::bf_neq : tau::bf_eq)) {
-			const tref eq = negated ? tau::build_bf_eq(
-				t[0].first(), t[0].second()) : n;
-			// `x = x` and the like fold when they are built.
-			if (tau::get(eq).child_is(tau::bf_eq)) {
-				const trefs ps = equation_parts<node>(
-					eq, joins, search);
-				// The conjuncts are collected from the last on.
-				conjuncts.insert(conjuncts.end(),
-					ps.rbegin(), ps.rend());
-			}
-			else conjuncts.push_back(eq);
-		}
-		else conjuncts.push_back(
-			negated ? tau::build_wff_neg(n) : n);
-	}
-	std::ranges::reverse(conjuncts);
-	trefs parts;
-	for (const trefs& g : independent_parts_detail
-		::joined_members<node>(conjuncts, joins))
-	{
-		tref p = g.front();
-		for (size_t i = 1; i < g.size(); ++i)
-			p = tau::build_wff_and(p, g[i]);
-		parts.push_back(p);
-	}
-	return parts;
 }
 
 namespace independent_parts_detail {
@@ -451,8 +299,8 @@ private:
  * a question is handed to the elimination of quantifiers.
  *
  * The unknowns of an equation are the variables of the innermost block it
- * reads. The parts are members of unions (`part_search::members`): variables
- * may still be substituted, so no diagram is built here.
+ * reads. The parts are members of unions: variables may still be substituted,
+ * so no diagram is built here.
  *
  * A formula without a quantifier comes back as it is: nothing is eliminated
  * from it. The step of a run is such a formula, and its clauses are taken in

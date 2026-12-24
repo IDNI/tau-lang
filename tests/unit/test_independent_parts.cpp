@@ -10,6 +10,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "independent_parts.h"
+#include "tau_bdd.h"
 
 #include <memory>
 #include <set>
@@ -123,20 +124,6 @@ TEST_SUITE("independent parts of an equation") {
 		}
 	}
 
-	TEST_CASE("parts that no union shows are found on the diagram") {
-		bdd_init<Bool>();
-		// a | b as a ^ b ^ (a & b), with a = x ^ y and b = z ^ w
-		const trefs ps = equation_parts<node_t>(parse(
-			"((x:sbf ^ y:sbf) ^ (z:sbf ^ w:sbf)"
-			" ^ ((x:sbf ^ y:sbf) & (z:sbf ^ w:sbf))) = 0."),
-			by_variable(), part_search::diagram);
-		CHECK(diagrams(ps) == diagrams({ parse("(x:sbf ^ y:sbf) = 0."),
-			parse("(z:sbf ^ w:sbf) = 0.") }));
-		// x ^ y = x & y is x = 0 and y = 0
-		CHECK(equation_parts<node_t>(parse("x:sbf ^ y:sbf = x:sbf & y:sbf."),
-			by_variable(), part_search::diagram).size() == 2);
-	}
-
 	TEST_CASE("an equation of one part comes back as it is written") {
 		bdd_init<Bool>();
 		for (const char* w : {
@@ -148,14 +135,9 @@ TEST_SUITE("independent parts of an equation") {
 		{
 			CAPTURE(w);
 			const tref eq = parse(w);
-			for (part_search s : { part_search::members,
-				part_search::diagram })
-			{
-				const trefs ps = equation_parts<node_t>(
-					eq, by_variable(), s);
-				REQUIRE(ps.size() == 1);
-				CHECK(tau::subtree_equals(ps[0], eq));
-			}
+			const trefs ps = equation_parts<node_t>(eq, by_variable());
+			REQUIRE(ps.size() == 1);
+			CHECK(tau::subtree_equals(ps[0], eq));
 		}
 	}
 
@@ -172,23 +154,7 @@ TEST_SUITE("independent parts of an equation") {
 		CHECK(equation_parts<node_t>(eq, unknowns).size() == 2);
 	}
 
-	TEST_CASE("the parts of a condition join its equations and its conjuncts") {
-		bdd_init<Bool>();
-		const joins_fn all = by_variable();
-		const trefs one = condition_parts<node_t>(parse(
-			"(x:sbf | y:sbf) = 0 && (y:sbf | z:sbf) = 0 && w:sbf = 0."), all);
-		const trefs many = condition_parts<node_t>(parse(
-			"x:sbf = 0 && y:sbf = 0 && z:sbf = 0 && w:sbf = 0."), all);
-		CHECK(one.size() == 4);
-		CHECK(many.size() == 4);
-		// a conjunction below a negation, and a disjunction that stays whole
-		CHECK(condition_parts<node_t>(parse(
-			"!(x:sbf != 0 || (y:sbf & z:sbf') != 0)."), all).size() == 2);
-		CHECK(condition_parts<node_t>(parse(
-			"x:sbf = 0 || y:sbf = 0."), all).size() == 1);
-	}
-
-	TEST_CASE("no diagram is built where only members are asked for") {
+	TEST_CASE("no diagram is built") {
 		bdd_init<Bool>();
 		// The diagram of this one part has 2^40 nodes.
 		std::string t = "(a1:sbf & b1:sbf)";
