@@ -1165,7 +1165,16 @@ of a stream at every step, that stream keeps the value:
 `G(o1[t]:sbf = o2[t]:sbf && G(o2[t+1*]:sbf = o2[t]:sbf))`, so `o1` and `o2` are
 one constant stream. `ex x:sbf G(o1[t]:sbf = x)`, a constant output, is
 `G(o1[t+1*]:sbf = o1[t]:sbf)`, and `all x:sbf F(o1[t]:sbf != x)` is its negation.
-A decision, a run and a normal form read the quantifier so. A formula typed alone,
+While the stream keeps the value, every part of the formula that asks `x` from this
+step on reads it off the stream: `all x:sbf ((G(i1[t]:sbf = x)) -> F(o1[t]:sbf = x))`
+is `F(i1[t+1*]:sbf != i1[t]:sbf) || F(o1[t]:sbf = i1[t]:sbf)`. A `historically` names a
+value as a `G` does, for the steps so far.
+
+The value is found under any connective: `!`, `->`, `<-`, `<->`, `^^` and `? :` say it
+as `&&` and `||` do, and `!F(o1[t]:sbf != x)` says that `o1` keeps `x`. Where the
+formula has several cases and names the value in each, each case is asked for itself:
+`all x:sbf ((G(o1[t]:sbf = x) || G(o3[t]:sbf = x)) -> G(o2[t]:sbf = x))` is one such
+rule for `o1` and one for `o3`. A decision, a run and a normal form read the quantifier so. A formula typed alone,
 `subst`, `inst`, `select`, `subformulas` and `whatis` keep it as you wrote it, so that a
 stream is replaced in what you wrote:
 `subst F(ex x:sbf G(o1[t]:sbf = x)) [o1[t]:sbf / o2[t]:sbf]` is
@@ -2542,7 +2551,8 @@ it then has no effect.
   [Realizability algorithm](#realizability-algorithm)):
   `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
   `o1[t] = i1[t]` meets it. One with a temporal operator in its scope is
-  moved under that operator, replaced by the value the formula names, decided
+  moved under that operator, replaced by the value the formula names (under any
+  connective, and in each of its cases), decided
   for both truth values of a part that does not read its variable (as in
   `G(ex x:sbf (o1[t]:sbf = x <-> F(o3[t]:sbf = 0)))`), or
   expanded over the values of a `bv[n]`

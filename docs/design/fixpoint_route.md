@@ -426,7 +426,11 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 
 - a temporal operator under a quantifier over infinitely many values, unless the
   formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
-  (then `x` is `o1[t]` there, and `o1` keeps it). In general `x` may be chosen after
+  (then `x` is `o1[t]` there, and `o1` keeps it). The value is looked for with every
+  negation moved inward and `<->`, `^^` and `? :` written as the cases they are
+  (`commute_quantifiers_over_time`), so it does not hang on the writing: before,
+  `all x (F(o1[t] != x) || G(o2[t] = x))` had an answer and the same with
+  `G(o1[t] = x) -> G(o2[t] = x)` had none. In general `x` may be chosen after
   seeing the whole trace, and whether a formula of this kind is realizable is
   undecidable;
 - a decision that reads a step before its start whose value is not known, and a

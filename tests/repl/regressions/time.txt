@@ -605,3 +605,75 @@ disjunct_that_asks_an_input_at_step_0
 	flags --ltl-fixpoint-route off
 	right F
 	> sat (G (o1[t]:sbf = 1) && o1[0]:sbf = 0) || i1[0]:sbf = 1
+
+# At each step x is the value of o1 from there on or it is not, and o2 = o1 meets it.
+value_kept_under_a_negated_always
+	right T
+	> realizable G (all x:sbf (!(G (o1[t]:sbf = x)) || G (o2[t]:sbf = x)))
+
+value_kept_under_an_implication
+	right T
+	> realizable G (all x:sbf ((G (o1[t]:sbf = x)) -> G (o2[t]:sbf = x)))
+
+value_kept_under_an_implication_from_the_right
+	right T
+	> realizable G (all x:sbf ((G (o2[t]:sbf = x)) <- G (o1[t]:sbf = x)))
+
+value_kept_under_an_equivalence
+	right T
+	> realizable G (all x:sbf ((G (o1[t]:sbf = x)) <-> G (o2[t]:sbf = x)))
+
+value_kept_under_an_equivalence_for_some_value
+	right T
+	> realizable G (ex x:sbf ((G (o1[t]:sbf = x)) <-> G (o2[t]:sbf = x)))
+
+# At most two values are kept, and for any other neither side holds.
+value_kept_under_an_exclusive_or
+	right F
+	> sat G (all x:sbf ((G (o1[t]:sbf = x)) ^^ G (o2[t]:sbf = x)))
+
+value_kept_under_a_conditional
+	right T
+	> realizable G (all x:sbf ((G (o1[t]:sbf = x)) ? G (o2[t]:sbf = x) : F (o3[t]:sbf != x)))
+
+# o1 stays 0, so o2 has to.
+value_kept_under_an_implication_is_kept
+	right F
+	> sat (G (all x:sbf ((G (o1[t]:sbf = x)) -> G (o2[t]:sbf = x)))) && (G (o1[t]:sbf = 0)) && (F (o2[t]:sbf != 0))
+
+# The same three rules with o1 = 0 from step 1 on alone: o2[0] is free.
+value_kept_under_an_implication_from_a_later_step
+	right T
+	> sat (G (all x:sbf ((G (o1[t]:sbf = x)) -> G (o2[t]:sbf = x)))) && (G (o1[t+1]:sbf = 0)) && o1[0]:sbf = 1 && o2[0]:sbf = 1
+
+# Two premises are two implications: o2 would be 0 and 1.
+value_kept_in_one_of_two_premises
+	right F
+	> sat (G (all x:sbf ((G (o1[t]:sbf = x) || G (o3[t]:sbf = x)) -> G (o2[t]:sbf = x)))) && (G (o1[t]:sbf = 0)) && (G (o3[t]:sbf = 1))
+
+value_kept_in_one_of_two_premises_alone
+	right T
+	> realizable G (all x:sbf ((G (o1[t]:sbf = x) || G (o3[t]:sbf = x)) -> G (o2[t]:sbf = x)))
+
+# o1 takes the value of i1 at each step, which is the one i1 keeps where it keeps one.
+value_an_input_keeps_is_met_once
+	right T
+	> realizable G (all x:sbf ((G (i1[t]:sbf = x)) -> F (o1[t]:sbf = x)))
+
+# The value is 0, and o1 never is.
+value_an_input_keeps_is_never_met
+	right F
+	> realizable (G (all x:sbf ((G (i1[t]:sbf = x)) -> F (o1[t]:sbf = x)))) && (G (o1[t]:sbf != 0))
+
+# o1 has had one value so far at every step, so it is constant.
+value_kept_so_far
+	right T
+	> realizable G (ex x:sbf (historically (o1[t]:sbf = x)))
+
+value_kept_so_far_changes
+	right F
+	> sat (G (ex x:sbf (historically (o1[t]:sbf = x)))) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))
+
+value_kept_so_far_under_a_negated_once
+	right F
+	> sat (G (ex x:sbf (!(once (o1[t]:sbf != x)) && o2[t]:sbf = x))) && (F (o1[t]:sbf = 0)) && (F (o2[t]:sbf = 1))
