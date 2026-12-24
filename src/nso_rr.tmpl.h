@@ -281,7 +281,7 @@ enum class rule_fit {
 	open   // the arguments are equal for some values of theirs and not for all
 };
 
-// Whether @p a and @p b, two arguments at which a head repeats a parameter, are
+// Whether the arguments of each of @p pairs, at which a head repeats a parameter, are
 // equal: for every value of what they read (true), for none (false), or for
 // some (no value). A head `h(x, x)` takes the call where they are equal, by
 // their meaning and not by their text: a call is short for its body, so
@@ -289,7 +289,8 @@ enum class rule_fit {
 // apart, or would depend on what is written out first. This is the one place
 // that says so. In normalizer.tmpl.h.
 template <NodeType node>
-std::optional<bool> arguments_equal(tref a, tref b);
+std::optional<bool> arguments_equal(
+	const std::vector<std::pair<tref, tref>>& pairs);
 
 // The rules of an expansion, by the calls they take.
 //
@@ -448,17 +449,16 @@ private:
 	}
 
 	rule_fit fits(const std::vector<std::pair<tref, tref>>& equated) const {
-		bool waits = false, open = false;
-		for (const auto& [a, b] : equated) {
-			if (is_written_out(a) && is_written_out(b)) {
-				const std::optional<bool> equal =
-					arguments_equal<node>(a, b);
-				if (!equal) open = true;
-				else if (!*equal) return rule_fit::no;
-			} else waits = true;
-		}
-		return waits ? rule_fit::waits : open ? rule_fit::open
-			: rule_fit::takes;
+		if (equated.empty()) return rule_fit::takes;
+		std::vector<std::pair<tref, tref>> written;
+		for (const auto& [a, b] : equated)
+			if (is_written_out(a) && is_written_out(b))
+				written.emplace_back(a, b);
+		// arguments that differ are enough, whatever the others will be
+		const std::optional<bool> equal = arguments_equal<node>(written);
+		if (equal && !*equal) return rule_fit::no;
+		return written.size() != equated.size() ? rule_fit::waits
+			: equal ? rule_fit::takes : rule_fit::open;
 	}
 
 	// Whether @p argument holds no call that still gets a value, and no

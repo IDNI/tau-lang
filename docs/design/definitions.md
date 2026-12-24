@@ -47,9 +47,10 @@ One case is left to the order of the definitions: two heads that fit a call and 
 index variables and as many repeated parameters, `h(x, x, y)` beside `h(x, y, y)` at
 `h(0, 0, 0)`. The one defined first takes it.
 
-**Equal is a matter of value.** `arguments_equal` asks `a = b` for every value, then
-`a != b`, and gives no answer when neither holds. The text of an argument would not do: it
-depends on what has been written out and simplified, and `{1} + {1}` and `{2}` are one value.
+**Equal is a matter of value.** `arguments_equal` asks for every value whether the arguments
+of each repeated parameter are equal, then whether they never are all equal, and gives no
+answer when neither holds. The text of an argument would not do: it depends on what has been
+written out and simplified, and `{1} + {1}` and `{2}` are one value.
 The function is the only place that knows what equal means.
 
 **Refused, and not split into cases.** A call `h(a, b)` could be written out as

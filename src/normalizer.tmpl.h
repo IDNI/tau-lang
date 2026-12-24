@@ -2755,46 +2755,55 @@ result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
 	return r.with_value(false);
 }
 
-// Whether two arguments of a call are one value. The question is the comparison a
-// user would write, `a = b`: true for every value, false for every value, or
+// Whether the two arguments of each pair are one value. The question is the comparison
+// a user would write, `a = b && c = d`: true for every value, false for every value, or
 // neither. An uninterpreted constant and a stream stand for any value, as a
 // variable does. A call that no definition applies to leaves it open, since a
 // definition given later may still give it a value. So does an operator between
 // algebras, which is put in its values only once every call is written out
-// (second_order::eliminate_operators). A comparison that is not decided is open
+// (second_order::eliminate_operators). A pair with one is left out of the question, and
+// the others can then say no and not yes. A comparison that is not decided is open
 // too: a call is refused rather than given to a rule that may not be its own.
 template <NodeType node>
-std::optional<bool> arguments_equal(tref a, tref b) {
+std::optional<bool> arguments_equal(
+	const std::vector<std::pair<tref, tref>>& pairs)
+{
 	using tau = tree<node>;
-	if (tau::subtree_equals(a, b)) return true;
 	auto opaque = [](tref n) {
 		return is_definition_call<node>(n)
 			|| second_order::is_step_call<node>(n);
 	};
-	if (tau::get(a).find_top(opaque) || tau::get(b).find_top(opaque))
-		return {};
 	use_hooks_guard<node> hooks_on(true);
+	bool all = true; // whether every pair is in the question
+	tref same = tau::_T();
+	for (const auto& [a, b] : pairs) {
+		if (tau::subtree_equals(a, b)) continue;
+		if (tau::get(a).find_top(opaque) || tau::get(b).find_top(opaque))
+			all = false;
+		else same = tau::build_wff_and(same, tau::build_bf_eq(a, b));
+	}
+	auto answer = [all](std::optional<bool> equal) {
+		return equal && *equal && !all ? std::nullopt : equal;
+	};
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, tref>, std::optional<bool>>;
+	using cache_t = subtree_map<node, std::optional<bool>>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	const std::pair<tref, tref> key{ tau::trim_right_sibling(a),
-		tau::trim_right_sibling(b) };
-	if (auto it = cache.find(key); it != cache.end()) return it->second;
+	if (auto it = cache.find(same); it != cache.end())
+		return answer(it->second);
 #endif // TAU_CACHE
 	auto always = [](tref fm) {
 		const auto closed = normalize_universal_closure<node>(fm);
 		return closed.has_value() && tau::get(closed.value()).equals_T();
 	};
-	const tref same = tau::build_bf_eq(a, b);
 	std::optional<bool> equal;
 	if (always(same)) equal = true;
 	else if (always(tau::build_wff_neg(same))) equal = false;
-	LOG_DEBUG << "Arguments " << LOG_FM(a) << " and " << LOG_FM(b)
-		<< (equal ? *equal ? " are equal" : " differ" : " may be equal");
+	LOG_DEBUG << "Equal arguments " << LOG_FM(same) << ": "
+		<< (equal ? *equal ? "always" : "never" : "for some values");
 #ifdef TAU_CACHE
-	cache.emplace(key, equal);
+	cache.emplace(same, equal);
 #endif // TAU_CACHE
-	return equal;
+	return answer(equal);
 }
 
 /** @internal @copydoc is_untyped_term @endinternal */

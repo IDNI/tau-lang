@@ -1348,7 +1348,6 @@ index_written_twice_before_two_indexes_at_numbers_that_differ
 
 # No a is both 0 and 1.
 parameter_repeated_three_times_at_arguments_that_are_never_all_equal
-	open
 	right T
 	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
 	> valid all a !h(a:sbf, 0, 1)
