@@ -53,6 +53,13 @@ applies to.
 around the smallest formula that uses it. There is exactly one such value, so `ex` is
 right under a negation, too.
 
+The type of `@vN` can be told by the formula around its quantifier, so the type inference
+opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
+But the inference also reads several texts as one tree: `%1` and the formula it stands in, a
+command and the braces of its constants, definitions over finite traces. `value_names_apart`
+gives each quantifier there a name of its own. Without it `sat %1 && (all y ..)` gave y the
+type `bv[1]` of a value in `%1`, and T where F is right.
+
 **A constant is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.

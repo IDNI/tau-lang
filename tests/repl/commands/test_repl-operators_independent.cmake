@@ -641,6 +641,36 @@ operators_answer(names-definition_formula_both F
 # an operator that is not applied to the variable of fex: the join of x & J over all x is J
 operators_answer(names-fex_beside T
 	"valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf")
+# not every y is 0 or 1
+operators_answer(names-history_all F
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# the same with the formula in the place of %1
+operators_answer(names-history_all_written F
+	"sat (ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]) && (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# the premise is true
+operators_answer(names-history_valid F
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. valid %1 -> (all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# some x is neither
+operators_answer(names-history_ex T
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && ex x (hemi({p}:sbf -> x)({p}:sbf) = x && x != 0 && x != 1)" REQUIRES bv)
+# a formula beside itself
+operators_answer(names-history_twice T
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. sat %1 && %1 && !(all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))" REQUIRES bv)
+# two formulas with values of two types
+operators_answer(names-history_two T
+	"ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]. ex h:hemi<sbf,sbf> h({p}:sbf) = {q}:sbf. sat %1 && %2" REQUIRES bv)
+# o1 can start with an element that is neither, and the constant is 1
+operators_answer(names-braces_value T
+	"sat (hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1) && ({ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]}:tau = 1)" REQUIRES bv)
+# so not every run is without one
+operators_answer(names-braces_value_not F
+	"valid ({ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]}:tau = 1) -> !(hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1)" REQUIRES bv)
+# a value of type bv[2], and one of type sbf in the braces
+operators_answer(names-braces_two_types T
+	"sat (ex h:hemi<sbf,bv[2]> h({p}:sbf) = {#b01}:bv[2]) && {ex g:hemi<sbf,sbf> g({p}:sbf) = {q}:sbf}:tau = 1" REQUIRES bv)
+# over finite traces a definition keeps the names of its text
+operators_answer(names-definitions_finite T
+	"set ltl-semantics finite. J(z:sbf) := (ex h:hemi<sbf,bv[2]> h(z) = {#b01}:bv[2]). L(z:sbf) := (ex h:hemi<sbf,sbf> h(z) = {q}:sbf). sat J({p}:sbf) && L({p}:sbf)" REQUIRES bv)
 
 # --- refusals
 

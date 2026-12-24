@@ -314,6 +314,24 @@ by_reason(N, 'definition_formula_both', 'and #b11 to a | b, which is not a',
           f'J(x:bv[2], y:sbf) := (y = {TABLE}). sat J({{#b11}}:bv[2], {{a}}:sbf)', 'F')
 by_reason(N, 'fex_beside', 'an operator that is not applied to the variable of fex: the join of x & J over all x is J',
           'valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf', 'T')
+# Several texts typed as one: the values of their operators have types of their own. y, x and o1 are of type tau,
+# which has elements other than 0 and 1; bv[1], the type of the value in the other text, has none.
+ONE = 'ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]'
+ALL = '(all y (hemi({p}:sbf -> y)({p}:sbf) = y && (y = 0 || y = 1)))'
+START = '(hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1)'
+by_reason(N, 'history_all', 'not every y is 0 or 1', f'{ONE}. sat %1 && {ALL}', 'F')
+by_reason(N, 'history_all_written', 'the same with the formula in the place of %1', f'sat ({ONE}) && {ALL}', 'F')
+by_reason(N, 'history_valid', 'the premise is true', f'{ONE}. valid %1 -> {ALL}', 'F')
+by_reason(N, 'history_ex', 'some x is neither', f'{ONE}. sat %1 && ex x (hemi({{p}}:sbf -> x)({{p}}:sbf) = x && x != 0 && x != 1)', 'T')
+by_reason(N, 'history_twice', 'a formula beside itself', f'{ONE}. sat %1 && %1 && !{ALL}', 'T')
+by_reason(N, 'history_two', 'two formulas with values of two types', f'{ONE}. ex h:hemi<sbf,sbf> h({{p}}:sbf) = {{q}}:sbf. sat %1 && %2', 'T')
+by_reason(N, 'braces_value', 'o1 can start with an element that is neither, and the constant is 1', f'sat {START} && ({{{ONE}}}:tau = 1)', 'T')
+by_reason(N, 'braces_value_not', 'so not every run is without one', f'valid ({{{ONE}}}:tau = 1) -> !{START}', 'F')
+by_reason(N, 'braces_two_types', 'a value of type bv[2], and one of type sbf in the braces',
+          'sat (ex h:hemi<sbf,bv[2]> h({p}:sbf) = {#b01}:bv[2]) && {ex g:hemi<sbf,sbf> g({p}:sbf) = {q}:sbf}:tau = 1', 'T')
+by_reason(N, 'definitions_finite', 'over finite traces a definition keeps the names of its text',
+          'set ltl-semantics finite. J(z:sbf) := (ex h:hemi<sbf,bv[2]> h(z) = {#b01}:bv[2]). '
+          'L(z:sbf) := (ex h:hemi<sbf,sbf> h(z) = {q}:sbf). sat J({p}:sbf) && L({p}:sbf)', 'T')
 refused('bound_in_constant', 'the argument of a constant is given with it, so it holds no name that is bound',
         'sat ex r:hemi<sbf,sbf> (r({a}:sbf) = 0 && <:s>:hemi<sbf,sbf>(r({a}:sbf)) = 1)', 'with the variable r')
 refused('stream_in_definition', 'also not a stream that a definition reads',

@@ -122,6 +122,14 @@ struct operator_constants {
 template <NodeType node>
 bool names_value(tref v);
 
+/// @p n with each quantifier over the name of an operator's value binding a name
+/// of its own. The names count from 1 in each text, and @p n can hold several: an
+/// entry of the history, the bodies of constants beside the command that has
+/// them, the definitions it calls. The type inference opens no scope for such a
+/// name, so two values of one name would take one type.
+template <NodeType node>
+tref value_names_apart(tref n);
+
 /// Is the variable @p v the domain or the range of an operator?
 template <NodeType node>
 bool is_operator_variable(tref v);
