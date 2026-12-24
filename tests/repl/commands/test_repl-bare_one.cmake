@@ -46,7 +46,7 @@ endforeach()
 # Said where the text is typed, and not again with the commands after it, which
 # read the definition and the history entry again.
 add_repl_test(bare_one-said_once_for_a_definition
-	"h(w:bv[3]) := w + 1. sat ex y y = 0. sat h({1}:bv[3]) = {2}:bv[3]. n %1"
+	"h(w:bv[3]) := w + 1. sat ex y y = 0. sat h({1}:bv[3]) = 0. n %1"
 	"${_one_note}.*: T[\r\n].*: T[\r\n].*: T" REQUIRES bv
 	FAIL_REGEX "Error|top element.*top element")
 add_repl_test(bare_one-said_once_for_two_ones

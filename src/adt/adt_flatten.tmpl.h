@@ -278,8 +278,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			of_member && reg.defines(of_member)
 			&& !reg.is_alias(of_member))
 				return rep.with_error(code::type_error,
-					"the type after a member is that of the member, not "
-					"of its tuple: write the type of its value, or none",
+					"a member of a variable that has no tuple type here "
+					"is given a tuple type: the type after a member is "
+					"that of the member, and the type of the tuple is "
+					"written beside the variable, as in `x:K = x`",
 					{{label::value,
 						adt_flatten_describe_var<node>(var_node)},
 					 {label::type_name, dict(of_member)}});

@@ -1726,7 +1726,7 @@ add_repl_test(realizable_cmd-constant_member_is_a_constant
 # the tuple type after a member path is not the member's type
 add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refused
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
-	"the type after a member is that of the member.*<:c>[.]a.*Pair"
+	"the type after a member is that of the member, .*<:c>[.]a.*Pair"
 	FAIL_REGEX "declare it first")
 
 # Review of round 2. The value of a constant is a

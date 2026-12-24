@@ -139,8 +139,9 @@ add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function
 add_repl_test(normalize_cmd-fixed_point_of_a_function_renamed_twice
 	"g[0](x:sbf) := x. g[n](x:sbf) := g[n-1](x). h[n](x:sbf) := g[n](x). k[n](x:sbf) := h[n](x). n k(v:sbf):sbf = w"
 	": (v:sbf = w|w:sbf = v)[\r\n]")
-# A fixed point along the diagonal of a recurrence of two indexes is not found:
-# its value at a step is made of calls no earlier step made.
+# The fixed point along the diagonal, h[n] := g[n,n], gets no answer: its value at
+# a step is made of calls no earlier step made, and the search for it goes on until
+# the memory is used up.
 add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function_of_two_indexes
 	"g[0, m](x:sbf) := x. g[n, m](x:sbf) := g[n-1,m](x). h[n](x:sbf) := g[n,2](x). n h(v:sbf):sbf = w"
 	": (v:sbf = w|w:sbf = v)[\r\n]")

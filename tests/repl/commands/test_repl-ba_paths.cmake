@@ -69,8 +69,8 @@ add_repl_test(ba_paths-nlang_open_constant_without_a_key_names_the_key
 add_repl_test(ba_paths-nlang_contradiction_without_a_key_names_the_key
 	"sat {it rains and it does not rain}:nlang != 0"
 	"${_nlang_no_key}" FAIL_REGEX "%1: T|UNKNOWN" ENV ${_ba_paths_no_key})
-# asked many times, said at most once by each of the two routes that ask
-add_raw_repl_test(ba_paths-nlang_missing_key_printed_once
+# asked many times, said by each of the two routes that ask and not more often
+add_raw_repl_test(ba_paths-nlang_missing_key_printed_by_a_route_once
 	"env TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT= ${TAU_RUN} -c false -B false -e 'sat {it rains and it does not rain}:nlang != 0' 2>&1 | grep -c 'has no API key'; echo end"
 	"^[12]\nend" NO_FAIL_REGEX REQUIRES nlang)
 add_repl_test(ba_paths-nlang_stronger_statement_without_a_key

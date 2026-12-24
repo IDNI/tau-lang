@@ -514,7 +514,8 @@ add_multiline_repl_test(ltl_data_game-sets_run_split
 # A quantity that only falls or only grows ends its game in one step of the
 # attractor, not in one for each of its values (ltl-falling-quantity). A safety
 # formula is played as a game only with ltl-safety-route game, and one that
-# reads no input is decided by its satisfiability, a value at a time.
+# reads no input is decided by its satisfiability, a value at a time. The case
+# checks the verdict: without the option the game gives it too.
 add_repl_test(ltl_data_game-falling_grows_for_ever
 	"realizable o1[0]:bv[32] = i1[0]:bv[32] && (always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32]))"
 	"%1: F[\r\n]" REQUIRES bv
