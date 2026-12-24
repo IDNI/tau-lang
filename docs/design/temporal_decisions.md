@@ -278,6 +278,13 @@ satisfied by never meeting it. So a strategy keeps the distance to the goal
 no distance, a program does. Whoever changes the solver should run
 `tests/unit/test_fixpoint_route.cpp` for goals that conflict at every step.
 
+**A preference is asked among the winning moves.** `output-prefer` cannot be asked after
+the strategy has chosen, since by then every output has one value. So the step of a strategy
+takes the preferred values one after the other and keeps each with which a winning move is
+left (`data_game_strategy::step`). The moves are those that come nearer to the goal, so no
+preference puts a goal off for ever. A Mealy machine has one move for each case and nothing to
+choose from: there a preference reaches only what the case leaves open.
+
 **`ltlsynt` runs as a separate program and is never linked.** Spot has the GPL
 licence, which Tau does not. The wrapper in `backends/spot` therefore exchanges
 text. This also contains its failures: a crash or a time limit ends one call.

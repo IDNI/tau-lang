@@ -4803,36 +4803,27 @@ result<tref> propagate_step_definitions(tref part_at_t,
 	return r.with_assert_check_value(part_at_t);
 }
 
-// The `output-prefer` atoms on the outputs free in `fm` at `step`, in the
-// order the option lists them: `o[step] = value`, or `o[step]` equal to
-// the value `memory` holds for `o` at the step before. `memory` keys its
-// streams `offset` steps later than `fm`. A `prev` entry with no value in
-// `memory` has no atom.
+// The values `output-prefer` asks of the outputs `outs` (name, type) at
+// `step`, in the order the option lists them: its value, or for `prev` the
+// value `memory` holds for the output at the step before. A `prev` entry with
+// no value in `memory` asks nothing.
 template <NodeType node>
-result<trefs> output_preference_atoms(tref fm, int_t step,
-	const assignment<node>& memory, int_t offset)
+result<std::vector<std::pair<std::string, tref>>> preferred_outputs(
+	const std::vector<std::pair<std::string, size_t>>& outs, int_t step,
+	const assignment<node>& memory)
 {
-	using tau = tree<node>;
-	result<trefs> r;
-	trefs atoms;
-	if (output_prefer_param.empty()) return r.with_value(std::move(atoms));
+	result<std::vector<std::pair<std::string, tref>>> r;
+	std::vector<std::pair<std::string, tref>> wishes;
+	if (output_prefer_param.empty()) return r.with_value(std::move(wishes));
 	auto prefs = parse_output_preferences(output_prefer_param);
-	if (!prefs || prefs->empty()) return r.with_value(std::move(atoms));
-	trefs outs;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (tau::get(v).is_input_variable() || !is_io_initial<node>(v)
-			|| get_io_time_point<node>(v) != step) continue;
-		if (std::none_of(outs.begin(), outs.end(), [&](tref w) {
-			return tau::subtree_equals(v, w); })) outs.push_back(v);
-	}
+	if (!prefs) return r.with_value(std::move(wishes));
 	for (const auto& p : *prefs)
-		for (tref v : outs) {
-			if (get_var_name<node>(v) != p.stream) continue;
-			const size_t tid = find_ba_type<node>(v);
+		for (const auto& [name, tid] : outs) {
+			if (name != p.stream) continue;
 			tref value = nullptr;
 			if (p.value == "prev") {
 				auto it = memory.find(build_out_var_at_n<node>(p.stream,
-					step - 1 + offset, tid));
+					step - 1, tid));
 				if (it != memory.end()) value = it->second;
 			} else {
 				auto cnst = r.merge_take(ba_constants<node>::get_input(p.value,
@@ -4854,15 +4845,42 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 				if (!value) return not_a_value_of_type<node>(r, tid);
 				// A named point is the constant of its name, as in an
 				// input: the run's value of it. A point the run cannot
-				// read gives no atom; interpreter::step has warned that
+				// read gives no value; interpreter::step has warned that
 				// the preference is dropped.
 				if (tref point = named_point_of<node>(value))
 					value = value_of_constant<node>(point,
 						output_prefer_constants<node>());
 			}
-			if (value) atoms.push_back(
-				build_bf_eq<node>(tau::get(tau::bf, v), value));
+			if (value) wishes.emplace_back(name, value);
 		}
+	return r.with_value(std::move(wishes));
+}
+
+// preferred_outputs of the outputs free in `fm` at `step`, as the atoms
+// `o[step] = value`. `memory` keys its streams `offset` steps later than `fm`.
+template <NodeType node>
+result<trefs> output_preference_atoms(tref fm, int_t step,
+	const assignment<node>& memory, int_t offset)
+{
+	using tau = tree<node>;
+	result<trefs> r;
+	if (output_prefer_param.empty()) return r.with_value(trefs{});
+	std::vector<std::pair<std::string, size_t>> outs;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (tau::get(v).is_input_variable() || !is_io_initial<node>(v)
+			|| get_io_time_point<node>(v) != step) continue;
+		const std::pair out(get_var_name<node>(v), find_ba_type<node>(v));
+		if (!std::ranges::contains(outs, out)) outs.push_back(out);
+	}
+	TAU_TRY(const auto wishes, preferred_outputs<node>(outs, step + offset,
+		memory));
+	trefs atoms;
+	for (const auto& [name, value] : wishes) {
+		const size_t tid = std::ranges::find(outs, name,
+			&std::pair<std::string, size_t>::first)->second;
+		atoms.push_back(build_bf_eq<node>(
+			build_out_var_at_n<node>(name, step, tid), value));
+	}
 	return r.with_value(std::move(atoms));
 }
 
@@ -5859,12 +5877,20 @@ struct data_game_step_provider : step_provider<node> {
 			auto it = memory.find(key);
 			return it == memory.end() ? nullptr : it->second;
 		};
+		// the strategy keeps the preferences among its moves; a Mealy view
+		// leaves them to the solver
 		auto solve = [&](tref fm, int_t t) {
-			return solve_step_outputs<node>(fm, t, found, ledger,
-				memory, offset);
+			return strategy->view ? solve_step_outputs<node>(fm, t, found,
+				ledger, memory, offset)
+				: solve_step_outputs_as_given<node>(fm, t, found, ledger);
 		};
 		const int_t t = (int_t)time_point - offset;
-		TAU_TRY(auto out, strategy->step(at, get, t, solve));
+		std::vector<std::pair<std::string, size_t>> outs;
+		for (const auto& x : strategy->streams)
+			if (!x.input && !x.own) outs.emplace_back(x.name, x.tid);
+		TAU_TRY(const auto wishes, preferred_outputs<node>(outs,
+			(int_t)time_point, memory));
+		TAU_TRY(auto out, strategy->step(at, get, t, solve, wishes));
 		if (!offset) return r.with_value(
 			std::optional<solution<node>>(std::move(out)));
 		// the strategy keys the outputs by its own steps

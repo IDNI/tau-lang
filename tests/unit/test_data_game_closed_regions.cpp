@@ -366,25 +366,38 @@ TEST_SUITE("data game: closed regions") {
 		auto solve = [&](tref fm, int_t) {
 			return pack_solve<node_t, subtree_map<node_t, tref>>(bv2, fm);
 		};
-		auto at = strategy->opening();
-		for (int_t t = 0; t < 6; ++t) {
-			auto out = strategy->step(at, get, t, solve);
-			REQUIRE(out.has_value());
-			tref o[2] = { nullptr, nullptr };
-			for (const char* name : { "o2", "o3" }) {
-				auto it = out.value().find(build_out_var_at_n<node_t>(
-					name, t, types.at(name)));
-				REQUIRE(it != out.value().end());
-				played[{ name, t }] = tau::geth(it->second);
-				o[name[1] == '2' ? 0 : 1] = it->second;
+		// without a wish, and with one for o3 that asks o2 to keep the
+		// until at every step; o2 = 2, whose square is 0, is wished after it
+		using wish_list = std::vector<std::pair<std::string, tref>>;
+		const htref one1 = tau::geth(build_bf_t_type<node_t>(
+			types.at("o3")));
+		const htref two = tau::geth(pack_value_constant<node_t>(bv2, 2));
+		for (const wish_list& wishes : { wish_list{},
+			wish_list{ { "o3", one1->get() }, { "o2", two->get() } } }) {
+			played.clear();
+			auto at = strategy->opening();
+			for (int_t t = 0; t < 6; ++t) {
+				auto out = strategy->step(at, get, t, solve, wishes);
+				REQUIRE(out.has_value());
+				tref o[2] = { nullptr, nullptr };
+				for (const char* name : { "o2", "o3" }) {
+					auto it = out.value().find(build_out_var_at_n<node_t>(
+						name, t, types.at(name)));
+					REQUIRE(it != out.value().end());
+					played[{ name, t }] = tau::geth(it->second);
+					o[name[1] == '2' ? 0 : 1] = it->second;
+				}
+				auto kept = normalize_non_temp<node_t>(tau::build_wff_or(
+					tau::build_bf_lt(tau::build_bf_mul(o[0], o[0]),
+						three->get()),
+					tau::build_bf_eq(o[1], zero1->get())));
+				REQUIRE(kept.has_value());
+				REQUIRE(kept.value() != nullptr);
+				CHECK(tau::get(kept.value()).equals_T());
+				if (wishes.empty()) continue;
+				CHECK(tau::subtree_equals(o[1], one1->get()));
+				CHECK(tau::subtree_equals(o[0], two->get()));
 			}
-			auto kept = normalize_non_temp<node_t>(tau::build_wff_or(
-				tau::build_bf_lt(tau::build_bf_mul(o[0], o[0]),
-					three->get()),
-				tau::build_bf_eq(o[1], zero1->get())));
-			REQUIRE(kept.has_value());
-			REQUIRE(kept.value() != nullptr);
-			CHECK(tau::get(kept.value()).equals_T());
 		}
 	}
 
