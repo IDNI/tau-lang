@@ -8864,8 +8864,15 @@ result<bool> interpreter<node>::alternative_plays_(tref alt, tref update,
 	TAU_TRY(bool kept, std::move(plays));
 	LOG_DEBUG << "A program from the values the run played keeps the running "
 		"rule at every step the update names: " << text;
-	if (kept && continuations) *continuations = form;
-	return r.with_value(kept);
+	if (!kept || !continuations) return r.with_value(kept);
+	// Played alone, with no alternative after it, @p alt also has to hold where
+	// it reads played steps only: `o1[t] = o2[t-1]` beside `o1[t] = 1` asks for
+	// a 1 that o2 played.
+	tref whole = alts.empty() ? alt : alts.front()->get();
+	TAU_TRY(const bool alone,
+		plays_from_here_(alts, form, {}, whole, ut, values));
+	if (alone) *continuations = form;
+	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::part_at_ @endinternal */

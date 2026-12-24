@@ -3275,3 +3275,14 @@ add_multiline_repl_test(revision_pointwise-update_against_the_value_played_two_s
 	"o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1.*o1\\[4\\] *:= 1.*o1\\[5\\] *:= 1"
 	STDIN "run 6 steps ${_by_rules_run} && G ([t > 1] -> o1[t]:bv[1] = o2[t-2]:bv[1])\\nF\\nF\\nG (o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# The same with an update said twice, and with a rule that reads a step ahead.
+add_multiline_repl_test(revision_pointwise-update_said_twice_against_the_value_played_before
+	"o2\\[2\\] *:= 0.*o2\\[3\\] *:= 0.*o2\\[4\\] *:= 0"
+	STDIN "run 5 steps ${_by_rules_run} && G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]')\\nF\\nG (o2[t]:bv[1] = 0)\\nG (o2[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+add_multiline_repl_test(revision_pointwise-update_against_the_value_a_rule_gave_ahead
+	"o1\\[3\\] *:= 1.*o1\\[4\\] *:= 1.*o1\\[5\\] *:= 1"
+	STDIN "run 6 steps ${_by_rules_run} && G (o1[t+1]:bv[1] = o2[t]:bv[1])\\nF\\nF\\nG (o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)

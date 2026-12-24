@@ -2821,7 +2821,8 @@ private:
 	/// at every step from time_point on, whatever the inputs. False for one
 	/// that holds for some inputs only.
 	/// @param aw_warm_up As in pointwise_revision.
-	/// @param continuations Set to those of @p alt where the answer is yes.
+	/// @param continuations Set to those of @p alt where the answer is yes and
+	/// they can play from time_point on with no alternative after them.
 	result<bool> alternative_plays_(tref alt, tref update,
 		int_t aw_warm_up, htrefs* continuations = nullptr) const;
 
