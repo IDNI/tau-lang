@@ -27,6 +27,54 @@ bool names_value(tref v) {
 }
 
 template <NodeType node>
+tref value_names_apart(tref n) {
+	using tau = tree<node>;
+	if (!n || !tau::get(n).find_top(names_value<node>)) return n;
+	std::set<std::string> taken;
+	for (tref v : tau::get(n).select_all(names_value<node>))
+		taken.insert(get_var_name<node>(v));
+	std::set<std::string> bound;            // by a quantifier read before
+	std::map<std::string, std::string> now; // the names in the scope being read
+	subtree_unordered_set<node> plain;      // without a name of a value
+	size_t last = 0, met = 0;
+	std::function<tref(tref)> rec = [&](tref x) -> tref {
+		x = tau::trim_right_sibling(x);
+		if (plain.contains(x)) return x;
+		const auto& t = tau::get(x);
+		if (names_value<node>(x)) {
+			++met;
+			auto it = now.find(get_var_name<node>(x));
+			if (it == now.end() || it->second == it->first) return x;
+			trefs ch = t.get_children();
+			ch[0] = tau::build_var_name(it->second);
+			return tau::get(t.value, ch);
+		}
+		const size_t before = met;
+		std::string name, outer;
+		if (is_logical_or_functional_quant<node>(x)
+			&& names_value<node>(t.first()))
+		{
+			name = get_var_name<node>(t.first());
+			std::string own = name;
+			if (!bound.insert(name).second) do own = value_prefix
+				+ std::to_string(++last); while (!taken.insert(own).second);
+			outer = std::exchange(now[name], own);
+		}
+		trefs ch;
+		bool same = true;
+		for (tref c : t.get_children()) {
+			ch.push_back(rec(c));
+			same = same && ch.back() == tau::trim_right_sibling(c);
+		}
+		if (outer.size()) now[name] = outer;
+		else if (name.size()) now.erase(name);
+		if (met == before) plain.insert(x);
+		return same ? x : tau::get(t.value, ch);
+	};
+	return rec(n);
+}
+
+template <NodeType node>
 bool is_operator_variable(tref v) {
 	using tau = tree<node>;
 	const auto& t = tau::get(v);

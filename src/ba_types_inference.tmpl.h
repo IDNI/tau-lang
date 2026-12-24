@@ -4136,6 +4136,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The variable of a fall or fex whose name clashes is typed under a
 	// name of its own; the result and the messages carry the written names.
 	std::map<size_t, size_t> written;
+	n = second_order::value_names_apart<node>(n);
 	n = functional_binders_apart<node>(n, written);
 	n = bits_widths_written<node>(n, resolver);
 	n = typed_tops_as_constants<node>(n);
@@ -4694,7 +4695,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto quantified_vars_map = std::get<typeables_type_id_map<node>>(quantified_vars);
 				// the name of an operator's value has the type of the
 				// operator's range, which the formula around may tell:
-				// it lives in the scope around, its name is unique
+				// it lives in the scope around, and no other quantifier
+				// binds its name (value_names_apart)
 				if (second_order::names_value<node>(t.child(0))) {
 					take_error(error, insert<node>(resolver,
 						quantified_vars_map));

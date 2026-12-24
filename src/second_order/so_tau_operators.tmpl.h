@@ -309,8 +309,8 @@ struct operator_translation {
 					return c.is(tau::wff_ex) ? g.ex({ x }, m) : g.all({ x }, m);
 				}
 			// a variable that occurs nowhere says nothing, since no algebra is
-			// empty; one of time occurs where nothing is free, and such a block
-			// is not read
+			// empty; so does the t of `all t`, which is a number by now and not
+			// the t in o1[t], here as in a formula without operators
 			if (!tau::get(c.first()).is(tau::variable)) return opaque(w);
 			if (const std::string x = get_var_name<node>(c.first());
 				tau::get(c.second()).find_top([&x](tref n) {
