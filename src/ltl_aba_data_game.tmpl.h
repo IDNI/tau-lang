@@ -4710,7 +4710,8 @@ struct data_game_strategy {
 		size_t played = 0; // the steps played
 		// whether the values before the first step are known
 		bool ready = false;
-		size_t state = 0; // of the Mealy view
+		// of the Mealy view, where the play goes by it
+		std::optional<size_t> state;
 		// before[s][k-1]: the value of stream s at step -k
 		std::vector<std::vector<htref>> before;
 		// kept[s][k-1]: the value of a stream of its own k steps back
@@ -4718,10 +4719,12 @@ struct data_game_strategy {
 	};
 
 	// Where a play starts: at the initial vertex, from the values start_from
-	// was given, or, without them, from values the first step chooses.
-	place opening() const {
-		return { init, 0, before_given.has_value(),
-			view ? view->aut.initial_state : 0,
+	// was given, or, without them, from values the first step chooses. It goes
+	// by the Mealy view, when there is one and not @p by_moves: the view has one
+	// move for each case, so a play with wishes chooses among the moves.
+	place opening(bool by_moves = false) const {
+		return { init, 0, before_given.has_value(), view && !by_moves
+				? std::optional(view->aut.initial_state) : std::nullopt,
 			before_given.value_or(std::vector<std::vector<htref>>{}), {} };
 	}
 
@@ -4766,7 +4769,6 @@ struct data_game_strategy {
 
 	// The state of the Mealy view at `p`, when the strategy plays one.
 	std::optional<size_t> state(const place& p) const {
-		if (!view) return std::nullopt;
 		return p.state;
 	}
 
@@ -4775,7 +4777,7 @@ struct data_game_strategy {
 	std::set<std::string> reads(const place& p) const {
 		using tau = tree<node>;
 		std::set<std::string> names;
-		if (!view) {
+		if (!p.state) {
 			const auto d = direct_reads(p);
 			for (size_t s = 0; s < streams.size(); ++s)
 				if (streams[s].input && d.asked[s])
@@ -4784,7 +4786,7 @@ struct data_game_strategy {
 		}
 		// many edges read few atoms
 		std::vector<bool> read(view->atoms.size());
-		for (const auto& e : machine[p.state]) {
+		for (const auto& e : machine[*p.state]) {
 			for (auto [a, _] : e.guard) read[a] = true;
 			for (size_t a : e.out) read[a] = true;
 		}
@@ -4803,13 +4805,12 @@ struct data_game_strategy {
 	// played from `p`, which moves on. After an error `p` can be anywhere
 	// between: the player goes back to a copy. `wishes` are values for
 	// outputs of the step: each is taken where a move is left with it and
-	// with those before it. A Mealy view has one move for each case and
-	// leaves the wishes to `solve`.
+	// with those before it. A play by the Mealy view takes none (opening).
 	result<values> step(place& p, const value_fn& get, int_t t,
 		const solver_fn& solve,
 		const std::vector<std::pair<std::string, tref>>& wishes = {})
 	{
-		if (view) return play(p, get, t, solve);
+		if (p.state) return play(p, get, t, solve);
 		result<values> r;
 		size_t& at = p.at;
 		auto& before = p.before;
@@ -4989,7 +4990,7 @@ protected:
 			return rewriter::replace<node>(f, m);
 		};
 		std::map<size_t, bool> truth;
-		for (const auto& e : machine[p.state]) {
+		for (const auto& e : machine[*p.state]) {
 			bool holds = true;
 			for (auto [a, sign] : e.guard) {
 				auto it = truth.find(a);

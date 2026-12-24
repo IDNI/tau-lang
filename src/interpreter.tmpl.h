@@ -5610,8 +5610,12 @@ struct data_game_step_provider : step_provider<node> {
 	explicit data_game_step_provider(
 		std::shared_ptr<data_game_strategy<node>> s, tref fm = nullptr,
 		int_t start = 0)
-		: strategy(std::move(s)), at(strategy->opening()),
+		: strategy(std::move(s)), at(opening()),
 		  spec(fm ? tree<node>::geth(fm) : nullptr), offset(start) {}
+
+	// The start of a play; one with wishes chooses among the moves.
+	typename data_game_strategy<node>::place opening() const {
+		return strategy->opening(!output_prefer_param.empty()); }
 
 	std::shared_ptr<step_provider<node>> clone() const override {
 		return std::make_shared<data_game_step_provider>(*this);
@@ -5652,13 +5656,8 @@ struct data_game_step_provider : step_provider<node> {
 			auto it = memory.find(key);
 			return it == memory.end() ? nullptr : it->second;
 		};
-		// the strategy keeps the preferences among its moves; a Mealy view
-		// leaves them to the solver
-		auto solve = [&](tref fm, int_t t) {
-			return strategy->view
-				? solve_step_outputs<node>(fm, t, memory, offset)
-				: nearest_step_outputs<node>(fm, t);
-		};
+		auto solve = [](tref fm, int_t t) {
+			return nearest_step_outputs<node>(fm, t); };
 		const int_t t = (int_t)time_point - offset;
 		std::vector<std::pair<std::string, size_t>> outs;
 		for (const auto& x : strategy->streams)
@@ -5819,7 +5818,7 @@ struct data_game_step_provider : step_provider<node> {
 			reset_report = std::move(full).report();
 		}
 		offset = 0;
-		if (!unsolved_after_reset) at = strategy->opening();
+		if (!unsolved_after_reset) at = opening();
 		return encoding;
 	}
 };

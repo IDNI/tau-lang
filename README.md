@@ -8184,13 +8184,11 @@ names, so raising it during a run brings back no step already dropped.
 is written as in an input file (commas inside brackets, braces,
 parentheses or double quotes do not separate entries), and `prev` asks for the value
 the stream took at the step before. A step keeps all of them when it can, otherwise each one
-in order that still leaves a move. Only the outputs the step solves for are
-chosen this way; an output the strategy fixes, or a stream the step does not
-solve, keeps its value. An output that the inputs of a step leave free drops
-out of the step formula and takes 0, whatever its preference. Every move a step can make keeps the spec, so a
+in order that still leaves a move. Every move a step can make keeps the spec, so a
 preference never changes a verdict or whether a step runs. It applies to `run`
 and to programs `tau gen` builds, which read `TAU_OUTPUT_PREFER` when they
-run. An entry without `=`, a name that is not an identifier, or an empty value
+run; a program that plays a table prefers only among the values that the edge
+it takes leaves open. An entry without `=`, a name that is not an identifier, or an empty value
 is an error; a value the stream's type does not parse is an error of the run.
 In the REPL the value needs double quotes:
 `set output-prefer "o1=1,o2=prev"`. Empty by default.
@@ -9457,10 +9455,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
     it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`
     parses, but `realizable`, `run` and the other specification commands
     refuse it ("i1, o1 are free variables").
-* `output-prefer` does not reach an output that the inputs leave free at a
-  step: such an output takes 0, whatever its preference
-  (`always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)` with `i1` at 1 and
-  `--output-prefer o1=1` writes `o1` as 0).
 * The WebAssembly build has no `bv`, `hsb` or `nlang` type, cannot run
   `ltlsynt`, and its `tau compile` builds no program.
 
