@@ -3768,7 +3768,7 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
  *  offsets, and that no rule's head contains a shift offset. A rule may call
  *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): a call
  *  at numbers has a value unless it comes back to itself. That the expansion
- *  tells (`expand_once`), and for a fixed point `has_dependency_cycle`.
+ *  tells (`expand_once`), and for a fixed point calculate_fixed_point.
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation to validate.
  * @return `true` if all validity conditions are satisfied, or a
@@ -3914,24 +3914,32 @@ struct index_relation {
 		return out;
 	}
 
-	// Calls @p f with each tuple of one number of each of @p values, the
-	// smallest first, while it returns true.
-	static void each_tuple(const std::vector<numbers_t>& values, auto&& f) {
-		if (std::ranges::any_of(values, [](const numbers_t& v) {
-			return v.empty(); })) return;
-		std::vector<size_t> pos(values.size(), 0);
-		numbers_t at;
-		for (const auto& v : values) at.push_back(v[0]);
-		while (f(std::as_const(at))) {
-			size_t k = values.size();
-			while (k && ++pos[k - 1] == values[k - 1].size()) {
-				pos[k - 1] = 0;
-				at[k - 1] = values[k - 1][0];
-				--k;
+	// Whether the calls that @p next gives of a call lead from @p start into a
+	// circle. @p done holds the calls known to lead into none; a call that the walk
+	// is below has false there.
+	static bool circle_from(const state_t& start, std::map<state_t, bool>& done,
+		auto&& next)
+	{
+		std::vector<std::pair<state_t, std::vector<state_t>>> path;
+		auto enter = [&](const state_t& s) {
+			check_limits();
+			done.emplace(s, false);
+			path.emplace_back(s, next(s));
+		};
+		if (!done.contains(start)) enter(start);
+		while (!path.empty()) {
+			auto& [at, todo] = path.back();
+			if (todo.empty()) {
+				done[at] = true;
+				path.pop_back();
+				continue;
 			}
-			if (!k) return;
-			at[k - 1] = values[k - 1][pos[k - 1]];
+			const state_t s = std::move(todo.back());
+			todo.pop_back();
+			if (auto it = done.find(s); it == done.end()) enter(s);
+			else if (!it->second) return true;
 		}
+		return false;
 	}
 };
 
@@ -3982,97 +3990,6 @@ result<bool> is_valid(const rr<node>& all_rules) {
 	return r.with_value(true);
 }
 
-/**
- * @internal
- * @brief True when the rules of @p nso_rr call each other in a circle: a call
- * at some numbers comes back to itself (index_relation), as `f[n]` calling
- * `g[n]` does while `g[n]` calls `f[n]`.
- *
- *  Only the rule that surely takes a call is followed (index_relation::calls_of),
- *  and no call of a definition without an index: there the expansion tells
- *  whether it ends. `p[0] := q[0]` and `q[1] := p[1]` make no
- *  circle, and neither do `g[n,0] := g[n-1,1]` and `g[n,1] := g[n-1,0]`, whose
- *  first index falls. The starts are the tuples of numbers up to a step above the
- *  largest one written in the rules, with a number more for each index. A
- *  relation with so many indexes that these are too many is left to the
- *  expansion, which refuses a call it comes back to.
- * @endinternal
- */
-template <NodeType node>
-bool has_dependency_cycle(const rr<node>& nso_rr) {
-	using relation_t = index_relation<node>;
-#ifdef TAU_CACHE
-	// asked at every fixed point of the same relations
-	using cache_t = std::map<rewriter::rules, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	if (auto it = cache.find(nso_rr.rec_relations); it != cache.end())
-		return it->second;
-	auto answer = [&nso_rr](bool cycle) {
-		return cache.emplace(nso_rr.rec_relations, cycle).first->second;
-	};
-#else
-	auto answer = [](bool cycle) { return cycle; };
-#endif // TAU_CACHE
-	const relation_t relation(nso_rr.rec_relations);
-	int_t largest = 0, step = 0;
-	for (const auto& rule : relation.rules) {
-		auto note = [&](const std::vector<call_index>& at) {
-			for (const call_index& i : at)
-				if (i.kind == call_index::number)
-					largest = std::max(largest, i.value);
-				else step = std::max(step, i.value);
-		};
-		note(rule.at);
-		for (const auto& c : rule.calls) note(c.at);
-	}
-	using state = typename relation_t::state_t;
-	std::map<state, bool> done; // false while the walk is below it
-	struct frame { state at; std::vector<state> todo; };
-	auto circle_from = [&](const state& start) {
-		std::vector<frame> path;
-		auto enter = [&](const state& s) {
-			check_limits();
-			done.emplace(s, false);
-			auto todo = relation.calls_of(s);
-			std::erase_if(todo, [](const state& c) {
-				return c.second.empty(); });
-			path.push_back({ s, std::move(todo) });
-		};
-		if (!done.contains(start)) enter(start);
-		while (!path.empty()) {
-			if (path.back().todo.empty()) {
-				done[path.back().at] = true;
-				path.pop_back();
-				continue;
-			}
-			const state next = std::move(path.back().todo.back());
-			path.back().todo.pop_back();
-			if (auto it = done.find(next); it == done.end()) enter(next);
-			else if (!it->second) return true;
-		}
-		return false;
-	};
-	constexpr size_t most_starts = 100000;
-	for (const auto& [sig, _] : relation.of) {
-		typename relation_t::numbers_t numbers;
-		for (int_t n = 0; n <= largest + 2 * step
-			+ static_cast<int_t>(sig.offset_arity); ++n)
-				numbers.push_back(n);
-		size_t starts = 1;
-		for (size_t k = 0; k != sig.offset_arity; ++k)
-			if (starts <= most_starts) starts *= numbers.size();
-		if (!sig.offset_arity || starts > most_starts) continue;
-		bool circle = false;
-		relation_t::each_tuple(std::vector<typename relation_t::numbers_t>(
-			sig.offset_arity, numbers), [&](const auto& at) {
-				circle = circle_from({ sig, at });
-				return !circle;
-			});
-		if (circle) return answer(true);
-	}
-	return answer(false);
-}
-
 // Whether the rules @p rules, with captures, make the call @p ref again at the
 // same numbers, themselves or through others, whatever its arguments:
 // `f[n](x) := f[n](x - {1})`, or `g[n](x) := p(x)` with `p(x) := g[0](x')` at
@@ -4109,57 +4026,6 @@ bool is_relative_rule(const rewriter::rule& rule) {
 	return std::ranges::any_of(
 		indexes_of_ref<node>(get_ref<node>(rule.first->get())),
 		[](const call_index& i) { return i.kind == call_index::relative; });
-}
-
-/// Why a recurrence relation without a relative rule is not well-founded.
-inline constexpr std::string_view only_initial_rules
-	= "the recurrence relation has no rules other than initial conditions";
-
-/**
- * @internal
- * @brief Checks that a recurrence relation is well-founded.
- *
- *  Requires at least one relative (capture-offset) rule and verifies that the
- *  rules have no circular dependency at one index (has_dependency_cycle).
- * @tparam node Tree node type.
- * @param nso_rr The recurrence relation to check.
- * @param why When not null and the relation is not well-founded, receives
- * the reason.
- * @return `true` if the relation is well-founded, `false` otherwise.
- *
- * @par Example
- * @code{.cpp}
- * // Must run after transform_ref_args_to_captures (as nso_rr_apply does)
- * // so the relative-offset variable "n" is recognized as a capture offset;
- * // without it, has_relative_rule stays false and this returns false.
- * auto nso_rr = get_bf_nso_rr(
- *     "h[n](X):tau := h[n - 1](X)'."
- *     "h[0](X):tau := X.", "h[8](Y)").value();
- * auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
- * CHECK( is_well_founded<node_t>(rr_captures) );
- * @endcode
- * @endinternal
- */
-template <NodeType node>
-bool is_well_founded(const rr<node>& nso_rr,
-	std::string* why = nullptr)
-{
-	LOG_TRACE << "is_well_founded/nso_rr: " << LOG_RR(nso_rr);
-	if (std::ranges::none_of(nso_rr.rec_relations, is_relative_rule<node>)) {
-		LOG_DEBUG << "Recurrence relation is not well founded: it has only "
-			"initial conditions";
-		if (why) *why = only_initial_rules;
-		return false;
-	}
-	if (has_dependency_cycle<node>(nso_rr)) {
-		LOG_DEBUG << "Recurrence relation is not well founded: its "
-			"dependency graph is cyclic at one index";
-		if (why) *why = "the recurrence relation is cyclic";
-		return false;
-	}
-	LOG_DEBUG << "Recurrence relation is well founded: it has a relative "
-		"rule and an acyclic dependency graph";
-	return true;
 }
 
 /**
@@ -4281,7 +4147,8 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  * Absent (the default), every rule of @p defs is used.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
- * relation that is not well-founded, a call no rule applies to
+ * relation with initial conditions alone, a value that needs itself, a call no
+ * rule applies to
  * past the fixed-offset rules, a residual reference a type mismatch blocks, or a failed normalization
  * of a step.
  *
@@ -4357,27 +4224,20 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				truncate_for_message(TAU_TO_STR(form))}});
 	}
 
-	// `h(1)` of a relation with initial conditions alone
-	const std::string index_is_missing = "write the index of the call, as in "
-		"f[0](x): without one it asks for a fixed point, and "
-		+ std::string(only_initial_rules);
-	if (std::string why; !is_well_founded<node>(nso_rr, &why)) {
-		if (why == only_initial_rules) why = index_is_missing;
-		return r.with_error(code::type_error, why,
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
-	}
 	// The relative rule must be one of the called relation: with initial
 	// conditions alone it has nothing to enumerate, whatever the relations
 	// it reaches have.
 	auto is_own_relative_rule = [&call_sig](const rewriter::rule& rule) {
-		return get_rr_sig<node>(tau::trim(rule.first->get()))
-				== call_sig.value()
+		return (!call_sig || get_rr_sig<node>(tau::trim(rule.first->get()))
+				== call_sig.value())
 			&& is_relative_rule<node>(rule);
 	};
-	if (call_sig && std::ranges::none_of(nso_rr.rec_relations,
-		is_own_relative_rule))
-			return r.with_error(code::type_error, index_is_missing,
-				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	if (std::ranges::none_of(nso_rr.rec_relations, is_own_relative_rule))
+		return r.with_error(code::type_error, "write the index of the "
+			"call, as in f[0](x): without one it asks for a fixed point, "
+			"and the recurrence relation has no rules other than initial "
+			"conditions",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 
 	// `nt` (the call site's type) must match every rule of this call's
 	// signature, not every rule in `nso_rr` -- the latter is the whole
@@ -4974,6 +4834,29 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			{{label::value, truncate_for_message(TAU_TO_STR(call))},
 			 {label::name, truncate_for_message(TAU_TO_STR(form))}});
 	};
+	// Whether template @p q at index @p i leads to a call that comes back to itself, as
+	// far as names and indexes tell. A call of a definition without an index is not
+	// followed: the expansion tells whether it ends.
+	using relation_t = index_relation<node>;
+	const relation_t relation(nso_rr.rec_relations);
+	std::map<typename relation_t::state_t, bool> done;
+	auto in_circle = [&](size_t q, size_t i) {
+		typename relation_t::state_t at{
+			get_rr_sig<node>(tau::get(tmpl[q])[0][0].get()), {} };
+		for (const auto& [mv, d] : pattern[q])
+			at.second.push_back(mv ? static_cast<int_t>(i) - d : d);
+		return relation_t::circle_from(at, done, [&relation](const auto& s) {
+			auto calls = relation.calls_of(s);
+			std::erase_if(calls, [](const auto& c) {
+				return c.second.empty(); });
+			return calls;
+		});
+	};
+	auto cyclic = [&]() {
+		return r.with_error(code::type_error,
+			"the recurrence relation is cyclic",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	};
 	using key_t = std::tuple<rr_sig, pattern_t, trefs>;
 	std::map<key_t, size_t> by_args;
 	std::map<std::pair<rr_sig, pattern_t>, size_t> generic;
@@ -5011,6 +4894,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				wider = spread[q];
 				break;
 			}
+			if (in_circle(q, discover)) return cyclic();
 			// One step: the body of the rule that takes the template. An argument
 			// can be a bound variable of the formula the call stands in, with
 			// the number of one of the body.
@@ -5134,6 +5018,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	std::vector<size_t> first_index(tmpl.size());
 	for (size_t q = 0; q != tmpl.size(); ++q)
 		first_index[q] = q ? compare_from + 1 - depth[q] : start;
+	// The indexes past compare_from are like `discover`.
+	for (size_t q = 0; q != tmpl.size(); ++q)
+		for (size_t i = first_index[q]; i <= compare_from; ++i)
+			if (in_circle(q, i)) return cyclic();
 	LOG_DEBUG << "Recurrence state: " << LOG_VAL(tmpl.size())
 		<< " templates, compared from "
 		<< LOG_VAL(compare_from) << ", enumerated from " << LOG_VAL(start);

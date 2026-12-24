@@ -1301,16 +1301,31 @@ circle_through_a_later_second_index_at_a_fixed_point
 
 # g(0) asks g[i,0], which is T at every i. The circle is at g[1,1].
 fixed_point_beside_a_circle_it_does_not_reach
-	open
 	right T
 	> g[0,0](x:sbf) := T. g[n,0](x:sbf) := g[n-1,0](x). g[n,m](x:sbf) := g[m,n](x)
 	> normalize g(0)
 
 fixed_point_that_calls_beside_a_circle
-	open
 	right T
 	> g[1,0](x:sbf) := T. g[n,m](x:sbf) := g[m,n](x)
 	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[1,0](x)
+	> normalize f(0)
+
+# The steps of g go down without end in n - m, and each needs itself.
+circle_beside_indexes_that_move_apart
+	right refused
+	> h[n](x:sbf) := g[n,n](x). g[n,0](x:sbf) := T
+	> g[n,m](x:sbf) := g[n,m-1](x) || g[n,m](x)
+	> normalize h(0)
+
+fixed_point_past_a_very_large_index
+	right F
+	> f[1000000000](x:sbf) := T. f[n](x:sbf) := F
+	> normalize f(0)
+
+fixed_point_from_a_very_large_index
+	right T
+	> f[1000000000](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
 	> normalize f(0)
 
 # Every f[i](3) is T: the argument comes to 0.

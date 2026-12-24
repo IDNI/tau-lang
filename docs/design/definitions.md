@@ -73,10 +73,11 @@ That no rule calls a later index would be enough for an end, and is not needed f
 `g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
 all the same. Nor does a fixed point need it.
 
-`has_dependency_cycle` walks from every tuple of small numbers to the tuples its rule
-calls, for a fixed point. It follows only the rule that surely takes the call. Where the
-arguments select the rule, or where the tuples are too many, the expansion tells, as it does
-for every call at numbers: it refuses a formula it comes back to.
+A fixed point is refused when a call at an index it is calculated from comes back to itself
+(`circle_from`, asked by `calculate_fixed_point`). Relations and indexes that it does not
+reach do not count. Only the rule that surely takes a call is followed. Where the arguments
+select the rule the expansion tells, as it does for every call at numbers: it refuses a
+formula it comes back to.
 
 ## Fixed points and loops
 
