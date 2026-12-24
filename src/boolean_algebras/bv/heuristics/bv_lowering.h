@@ -91,8 +91,8 @@ tref lower_int_extension(tref t, size_t target, bool exact = false);
  * tests stay as they are, and so do the operators over `int[n]`: `min(x, y)`
  * with the least value for y folds to it, and no longer says that it reads x.
  * An operator over `float[e,p]` takes the rounding mode in force now.
- * @return @p fm itself when it has no such operator; a type_error for a
- * shift by a signed amount and for `abs` of an unsigned value.
+ * @return @p fm itself when it has no such operator; a type_error for `abs`
+ * of an unsigned value.
  */
 template <NodeType node>
 result<tref> lower_bv_readings(tref fm, bool all = true);

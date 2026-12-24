@@ -2338,11 +2338,16 @@ bool has_signed_reading(size_t type) {
 	return type && !is_untyped<node>(type) && !pack_ends_order<node>(type);
 }
 
+// Why @p amount, a count of a shift that is negative or signed, is refused.
 template <NodeType node>
 std::string signed_amount_message(tref amount) {
+	const auto& a = tree<node>::get(amount);
+	const bool number = a.has_child() && (a[0].is(tree<node>::ba_constant)
+		|| a[0].is(tree<node>::bf_t) || a[0].is(tree<node>::bf_f));
 	return "a shift count is a written number or an unsigned value, and `"
-		+ truncate_for_message(TAU_TO_STR(amount)) + "` is neither: write "
-		"the number without a type, as in `x >> {2}`";
+		+ truncate_for_message(TAU_TO_STR(amount)) + "` is neither: "
+		+ (number ? "write the number without a type, as in `x >> {2}`"
+			: "cast it, as in `x >> (bv[n]) k`");
 }
 
 } // namespace idni::tau_lang
@@ -2992,15 +2997,51 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	return r;
 }
 
-// The typed tree of the inference @p r with the operators whose meaning
-// depends on how a type reads its bits written over the types the engines
+// The count of a shift that @p typed, the tree @p n with its types, holds and that is
+// a signed value; nullptr for none. A negative count has no meaning, so a count is
+// a written number or an unsigned value. Beside an `int[n]` an unsigned one is
+// under a cast to that type, which keeps its bits (shift_counts_apart).
+//
+// It is asked when a shift gets its type and never again. The cast folds with one
+// that is written, `(bv[4]) y` for a y of int[4], as they keep the bits, and what
+// is left is y: read again, in a normal form or in the call of a definition, the
+// count would look signed.
+template <NodeType node>
+tref signed_shift_count(tref n, tref typed) {
+	using tau = tree<node>;
+	auto is_shift = [](tref x) {
+		const auto& t = tau::get(x);
+		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			&& t.children_size() == 2; };
+	if (!tau::get(typed).find_top(is_shift)) return nullptr;
+	std::unordered_set<tref> before;
+	for (tref x : tau::get(n).select_all(is_shift))
+		if (tau::get(x).get_ba_type()) before.insert(x);
+	for (tref x : tau::get(typed).select_all(is_shift)) {
+		if (before.contains(x)) continue;
+		tref k = tau::get(x).second();
+		// a written number was looked at when it was read
+		if (!has_signed_reading<node>(find_ba_type<node>(k))
+			|| tau::get(k).child_is(tau::ba_constant)
+			|| tau::get(k).child_is(tau::bf_t)
+			|| tau::get(k).child_is(tau::bf_f)) continue;
+		if (const auto& c = tau::get(k)[0]; c.is(tau::bf_cast)
+			&& c.has_child() && !has_signed_reading<node>(
+				find_ba_type<node>(c.first()))) continue;
+		return k;
+	}
+	return nullptr;
+}
+
+// The typed tree @p r that the inference gave of @p n, with the operators whose
+// meaning depends on how a type reads its bits written over the types the engines
 // read. The typing runs with the hooks off, which build them so. A tree
 // lowered already is left as it is. Over finite traces a comparison is
 // constrained first (comparisons_over_finite), here or, with
 // type_inference_options::comparisons_wait, by the caller. Over infinite ones
 // the caller decides the starred reads first (shift_forward_references).
 template <NodeType node>
-std::pair<tref, subtree_map<node, size_t>> lower_inferred(
+std::pair<tref, subtree_map<node, size_t>> lower_inferred(tref n,
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
@@ -3011,6 +3052,12 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 			&& tree<node>::get(r.first).find_top(
 				is<node, tree<node>::weak_mark>));
 	auto lowered = pack_lower_readings<node>(r.first, !wait);
+	if (lowered.has_value())
+		if (tref count = signed_shift_count<node>(n, r.first); count) {
+			inference_error_message<node>(width_error{
+				signed_amount_message<node>(count) }, options.diagnostics);
+			return { nullptr, {} };
+		}
 	if (options.as_typed && lowered.has_value()) {
 		*options.as_typed = lowered.value();
 		if (!wait) if (auto typed = pack_lower_readings<node>(r.first, false);
@@ -3129,7 +3176,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// for this part
 		type_inference_options here = options;
 		here.in_parts = true;
-		r = lower_inferred<node>(std::move(r), here);
+		r = lower_inferred<node>(c, std::move(r), here);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -3743,7 +3790,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
-	return lower_inferred<node>(std::move(r), options);
+	return lower_inferred<node>(n, std::move(r), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope

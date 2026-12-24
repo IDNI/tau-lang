@@ -375,10 +375,39 @@ left_shift_prints_a_signed_count
 # Casting a signed variable to bv is precisely the conversion the
 # diagnostic suggests. The count stays unsigned through normalization.
 left_shift_loses_the_unsigned_cast_of_its_count
-	open
 	right ends
-	right text %1:
+	right text x[^\n]*<<\(bv\[4\]\) y:int\[4\]
 	> n x:int[4] << (bv[4]) y:int[4] = 0
+
+# The definition is typed once. In its call the count is b, whose cast to
+# bv[4] was written in the definition: 1 << 2 = 4.
+left_shift_in_a_definition_loses_the_unsigned_cast_of_its_count
+	right T
+	> f(x:int[4], y:int[4]) := x << (bv[4]) y
+	> sat ex a:int[4] ex b:int[4] (a = {1} && b = {2} && f(a, b) = {4})
+
+# 3 << 2 = 12, which is -4 over int[4].
+left_shift_with_a_cast_count_in_history
+	right T
+	> n <:a>:int[4] << (bv[4]) <:b>:int[4] = {-4}
+	> sat (%1) && <:a>:int[4] = {3} && <:b>:int[4] = {2}
+
+# The bits of -1 are the count 15, and all bits of x are shifted out.
+left_shift_by_the_bits_of_a_negative_number
+	right F
+	> f(x:int[4], y:int[4]) := x << (bv[4]) y
+	> sat ex a:int[4] ex b:int[4] (b = {-1} && f(a, b) != 0)
+
+# Nothing gives y a type of its own, so it has the one of x, a signed one.
+shift_by_an_untyped_variable_beside_a_signed_value
+	right refused
+	right text cast it, as in
+	> sat ex x:int[4] ex y (x << y = 0)
+
+# Here the second comparison says that y is unsigned.
+shift_by_a_variable_typed_in_another_comparison
+	right T
+	> sat ex x:int[4] ex y (x << y = 0 && y = {2}:bv[4])
 
 shift_amount_cast_from_a_float
 	right refused

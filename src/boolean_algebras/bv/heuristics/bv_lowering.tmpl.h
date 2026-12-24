@@ -371,36 +371,18 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 	using ts = bv_lowering_detail::terms<node>;
 	using namespace bv_lowering_detail;
 	result<tref> r;
-	auto is_shift = [](const tau& o) {
-		return o.is(tau::bf_shl) || o.is(tau::bf_shr); };
 	auto is_marked = [](const tau& o) {
 		return o.is(tau::bf_cast) && o.value.data != cast_lowered; };
 	auto concerns = [&](tref x) {
 		const auto& o = tau::get(x);
 		return lowers_bv_reading<node>(x)
-			|| !float_refusal<node>(o).empty()
-			|| (is_shift(o) && o.children_size() == 2
-				&& is_int_type_family<node>(ts::type_of(o.second())));
+			|| !float_refusal<node>(o).empty();
 	};
 	if (!fm || !tau::get(fm).find_top(concerns)) return r.with_value(fm);
 	for (tref x : tau::get(fm).select_all(concerns)) {
 		const auto& o = tau::get(x);
 		if (std::string why = float_refusal<node>(o); !why.empty())
 			return r.with_error(code::type_error, why);
-		// A negative amount has no meaning, and a float is no number of bits,
-		// so an amount is a written number or an unsigned value; beside an
-		// `int[n]` it is cast to that type, which keeps its bits. A written one
-		// was looked at when it was read (shift_counts_apart).
-		if (is_shift(o)) {
-			tref k = o.second();
-			if (!is_int_type_family<node>(ts::type_of(k)) || ts::value(k)
-				|| (ts::is_op(k, tau::bf_cast) && !is_read_apart<node>(
-					ts::type_of(ts::op_of(k).first())))) continue;
-			return r.with_error(code::type_error, "a shift count is a "
-				"written number or an unsigned value, and `"
-				+ truncate_for_message(TAU_TO_STR(k)) + "` is neither: "
-				"cast it, as in `x >> (bv[n]) k`");
-		}
 		if (o.is(tau::bf_max) && is_written_call<node>(o)) {
 			const size_t type = ts::type_of(o.first());
 			if (type && is_bv_type_family<node>(type)
@@ -1269,10 +1251,19 @@ tref raise_bv_readings(tref fm) {
 			&& ts::is_op(o.first(), tau::bf_f)
 			&& is_int_type_family<node>(ts::type_of(o.second()));
 	};
+	// The count of a shift is unsigned. One of the type `int[n]` that is no
+	// number stands for its bits: the cast that was written over it, as in
+	// `x << (bv[n]) y`, folded with the one to the type of the shift.
+	auto has_signed_count = [](const tau& o) {
+		return (o.is(tau::bf_shl) || o.is(tau::bf_shr))
+			&& o.children_size() == 2
+			&& is_int_type_family<node>(ts::type_of(o.second()))
+			&& !ts::value(o.second());
+	};
 	// a cast between bv[n] and int[n] is in every tree the lowering changed
 	auto is_reading_cast = [&](tref x) {
 		const auto& o = tau::get(x);
-		if (is_opposite(o)) return true;
+		if (is_opposite(o) || has_signed_count(o)) return true;
 		if (!o.is(tau::bf_cast) || !o.has_child()) return false;
 		const size_t to = o.get_ba_type(), from = ts::type_of(o.first());
 		return ts::width(to) && ts::width(from)
@@ -1326,18 +1317,17 @@ tref raise_bv_readings(tref fm) {
 		const size_t type = ts::type_of(x);
 		// shift_counts_apart gives an unsigned count the working type
 		// of the shift. In the text the count must keep its own reading.
-		if ((o.is(tau::bf_shl) || o.is(tau::bf_shr))
-			&& o.children_size() == 2 && is_int_type_family<node>(type)
-			&& ts::is_op(o.second(), tau::bf_cast)
-			&& ts::type_of(o.second()) == type)
-		{
-			tref k = ts::op_of(o.second()).first();
-			if (raiser::is_unsigned(ts::type_of(k))) {
-				const trefs ch{ tau::trim_right_sibling(o.first()),
-					raiser::shift_count(k, type) };
-				tref shift = tau::get_raw(o.value, ch.data(), 2);
-				return tau::get_raw(t.value, &shift, 1);
-			}
+		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
+			tref k = tau::trim_right_sibling(o.second());
+			tref of = ts::is_op(k, tau::bf_cast)
+				? tau::trim_right_sibling(ts::op_of(k).first()) : nullptr;
+			const trefs ch{ tau::trim_right_sibling(o.first()),
+				of && raiser::is_unsigned(ts::type_of(of))
+					? raiser::shift_count(of, type)
+					: raiser::raw(tau::bf_cast, { k },
+						bv_type_id<node>(ts::width(type)), false) };
+			tref shift = tau::get_raw(o.value, ch.data(), 2);
+			return tau::get_raw(t.value, &shift, 1);
 		}
 		if (is_opposite(o)) return raiser::opposite(
 			tau::trim_right_sibling(o.second()), type, o.value.ext != 0);

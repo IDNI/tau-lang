@@ -52,7 +52,18 @@ and answer wrongly without a message.
 it the working width of the shift. A signed cast, a typed zero and a literal
 marked only `:int` already have a reading. After conversion the cast that carries
 an unsigned count into a shift of an `int` can look like a signed cast in the
-source. A shift typed already keeps that conversion.
+source. A shift typed already keeps that conversion. So the question whether a count
+is signed is asked when the shift gets its type, and never again
+(`signed_shift_count`). In `x << (bv[4]) y` over `int[4]` the two casts keep the bits
+and fold, the count of the typed shift is `y` itself, and a normal form or the call of
+a definition that asked again would refuse what was right. The printer writes the cast
+over such a count.
+
+**A comparison names its operands as they are written.** The order of floating-point
+numbers is written with five unsigned comparisons, in two forms: `x < y` speaks of `x`
+first, and so does `x > y`. `solve --min` and `--max` read the order of the unknowns
+from the typed tree. Reading it from the source instead would not serve a history
+entry, nor a tree that a program gives, since both are lowered already.
 
 **It happens in the construction hooks**, so a comparison that an engine builds itself
 is signed too. The printer goes the other way (`raise_bv_readings`) and shows the signed
@@ -152,6 +163,16 @@ line. A typed tree holds its widths and no mode. A text does not say its mode: o
 can stand in two modes in one command, so whatever keeps a value by its text has the mode
 and the rounding in the key.
 
+**A definition from the other mode brings its own operators into an answer.** The mark
+(`ext`) says that an operator computes at the width of its type. For an unsigned sum,
+product or shift that is right in either mode, so an answer under `overflow off` marks
+them all, and they print under a cast to their width. A quotient or a remainder has a
+value for the divisor 0 under `overflow on` only, and a signed sum that leaves its type
+has one there only. Those keep what they have, whatever stands beside them
+(`off_marked_as`). Marking or not marking the whole answer by what the question holds
+was the first form, and wrong both ways: one exact sum made such a quotient look exact,
+and one wrapping sum left the others without their widths.
+
 The older option `bv-widening` computes the arithmetic of an atom at a sufficient width
 and cuts the result once. The two do not combine, and `overflow off` is the one to
 extend.
@@ -163,16 +184,6 @@ extend.
   in the width table of `overflow off`.
 - Lowering is idempotent.
 - The operators the lowering adds carry the exact mark (`ext`), so that `bv-widening`
-**A definition from the other mode brings its own operators into an answer.** The mark
-(`ext`) says that an operator computes at the width of its type. For an unsigned sum,
-product or shift that is right in either mode, so an answer under `overflow off` marks
-them all, and they print under a cast to their width. A quotient or a remainder has a
-value for the divisor 0 under `overflow on` only, and a signed sum that leaves its type
-has one there only. Those keep what they have, whatever stands beside them
-(`off_marked_as`). Marking or not marking the whole answer by what the question holds
-was the first form, and wrong both ways: one exact sum made such a quotient look exact,
-and one wrapping sum left the others without their widths.
-
   does not widen them a second time. The mark speaks of the operator alone: like one over
   `int[n]`, it keeps its own width, and what stands around it is widened as if it were a
   cast (`bv_keeps_own_width`).
