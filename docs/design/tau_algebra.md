@@ -237,6 +237,17 @@ decides nothing except in that last case.
   0, an input too (`program_set_independent_parts`).
 - Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
   saves time and decides nothing the game would decide otherwise.
+  Constants cannot hold and fail together where the meet of those that hold lies below
+  one that fails. What else makes a set of programs empty, as `{always a} & {always
+  !a}`, the game finds.
+  Constants are read as Boolean functions of their statements for it, so it does not
+  matter how the statements are put together, or in how many constants the side that
+  holds is written: `{a || b} & {c || d}` lies below
+  `{(a && c) || (a && d) || (b && c) || (b && d)}`, though neither union does, and so does
+  `{(a || b) && (c || d)}`. It does not lie below the union of `{a && c}`, `{a && d}`,
+  `{b && c}` and `{b && d}`: a program with a trace in the first and one in the last is
+  in none of them. Comparing two constants at a time misses the first, and so does
+  comparing their statements one by one.
 - A constant is one value: it is read over the traces `ltl-semantics` names wherever it
   is asked. A decision reads infinite traces in the checks of its own strategies, so
   every operation of the algebra opens a `tau_constant_traces_scope`. Without it a

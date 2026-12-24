@@ -515,6 +515,83 @@ foreach(_q "${_three} <= ${_eight}" "${_eight} <= ${_three}")
 		ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 15
 		FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]" REQUIRES ltlsynt bv)
 endforeach()
+# Unions of two statements lie below their intersections, one statement of each. How
+# that is written says nothing: in which order, in one constant or in one for each
+# union, as `<=` or as an empty meet, with the intersections put together in part. A
+# program in all the unions and outside the other side has a trace that is so too.
+foreach(_n 3 6)
+	set(_unions "")
+	set(_swapped "")
+	set(_others "")
+	set(_meets "")
+	foreach(_i RANGE 1 ${_n})
+		math(EXPR _a "2 * ${_i} - 1")
+		math(EXPR _b "2 * ${_i}")
+		set(_g "(always (o${_a}[t-1]:bv[1] = 1 || o${_b}[t]:bv[1] = 1))")
+		set(_s "(sometimes o${_a}[t]:bv[1] = o${_a}[t-1]:bv[1])")
+		list(APPEND _unions "(${_g} || ${_s})")
+		list(APPEND _swapped "((sometimes o${_a}[t-1]:bv[1] = o${_a}[t]:bv[1]) || (always (o${_b}[t]:bv[1] = 1 || o${_a}[t-1]:bv[1] = 1)))")
+		if(_i EQUAL 1)
+			set(_meets "${_g}" "${_s}")
+			set(_g1 "${_g}")
+			set(_s1 "${_s}")
+		else()
+			list(APPEND _others "(${_g} || ${_s})")
+			set(_longer "")
+			foreach(_m IN LISTS _meets)
+				list(APPEND _longer "${_m} && ${_g}" "${_m} && ${_s}")
+			endforeach()
+			set(_meets "${_longer}")
+		endif()
+	endforeach()
+	list(JOIN _unions " && " _all)
+	list(JOIN _swapped " && " _all_swapped)
+	list(JOIN _unions "}:tau & {" _each)
+	list(JOIN _others " && " _rest)
+	list(JOIN _meets ") || (" _below)
+	set(_backwards "${_unions}")
+	list(REVERSE _backwards)
+	list(JOIN _backwards " && " _all_backwards)
+	set(_backwards "${_meets}")
+	list(REVERSE _backwards)
+	list(JOIN _backwards ") || (" _below_backwards)
+	set(_x "{${_all}}:tau")
+	set(_y "{(${_below})}:tau")
+	foreach(_q
+		"as_written|${_x} <= ${_y}"
+		"unions_backwards|{${_all_backwards}}:tau <= ${_y}"
+		"intersections_backwards|${_x} <= {(${_below_backwards})}:tau"
+		"sides_swapped|{${_all_swapped}}:tau <= ${_y}"
+		"a_constant_each|{${_each}}:tau <= ${_y}"
+		"one_union_left|${_x} <= {(${_g1} && ${_rest}) || (${_s1} && ${_rest})}:tau"
+		"as_empty|${_x} & ${_y}' = 0"
+		"as_empty_a_constant_each|{${_each}}:tau & ${_y}' = 0"
+		"as_equal|${_x} | ${_y} = ${_y}"
+		"as_complements|${_y}' <= ${_x}'"
+		"the_other_way|${_y} <= ${_x}")
+		string(FIND "${_q}" "|" _at)
+		string(SUBSTRING "${_q}" 0 ${_at} _name)
+		math(EXPR _at "${_at} + 1")
+		string(SUBSTRING "${_q}" ${_at} -1 _q)
+		add_repl_test(tau_constant_reads_before_start-${_n}_unions_${_name}
+			"valid ${_q}" "%1: T[\r\n]" NO_TRACE
+			ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 15
+			FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]"
+			REQUIRES ltlsynt bv)
+	endforeach()
+endforeach()
+# In a constant each the intersections are less: a program can have one trace in the
+# first and one in the last. A statement alone beside them is not below the unions.
+set(_either_1 "(always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1))")
+set(_either_2 "(always (o3[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1))")
+set(_same_1 "(sometimes o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_same_2 "(sometimes o3[t]:bv[1] = o3[t-1]:bv[1])")
+same_statement_test(intersections_and_a_statement_not_below_unions
+	"valid {(${_either_1} && ${_either_2}) || (${_either_1} && ${_same_2}) || (${_same_1} && ${_either_2}) || (${_same_1} && ${_same_2}) || ${_same_2}}:tau <= {(${_either_1} || ${_same_1}) && (${_either_2} || ${_same_2})}:tau" F T)
+same_statement_test(unions_not_below_a_constant_for_each_intersection
+	"valid {(${_either_1} || ${_same_1}) && (${_either_2} || ${_same_2})}:tau <= {${_either_1} && ${_either_2}}:tau | {${_either_1} && ${_same_2}}:tau | {${_same_1} && ${_either_2}}:tau | {${_same_1} && ${_same_2}}:tau" F T)
+same_statement_test(a_constant_each_not_below_fewer_intersections
+	"valid {${_either_1} || ${_same_1}}:tau & {${_either_2} || ${_same_2}}:tau <= {(${_either_1} && ${_either_2}) || (${_either_1} && ${_same_2}) || (${_same_1} && ${_either_2})}:tau" F T)
 # without a temporal operator `a || b` is asked at every step as one
 same_statement_test(union_at_every_step
 	"valid {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
