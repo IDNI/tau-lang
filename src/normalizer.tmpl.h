@@ -3766,9 +3766,8 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
  *  Checks that no rule's body uses a relative offset its head does not bind
  *  (`get_unbindable_relative_offset`), that the main formula has no relative
  *  offsets, and that no rule's head contains a shift offset. A rule may call
- *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): no
- *  call adds to an index, so a call at numbers reaches finitely many others,
- *  and it has a value unless it comes back to itself. That the expansion
+ *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): a call
+ *  at numbers has a value unless it comes back to itself. That the expansion
  *  tells (`expand_once`), and for a fixed point `has_dependency_cycle`.
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation to validate.
@@ -3993,12 +3992,10 @@ result<bool> is_valid(const rr<node>& all_rules) {
  *  and no call of a definition without an index: there the expansion tells
  *  whether it ends. `p[0] := q[0]` and `q[1] := p[1]` make no
  *  circle, and neither do `g[n,0] := g[n-1,1]` and `g[n,1] := g[n-1,0]`, whose
- *  first index falls. Past the largest number written in the rules, and a step
- *  above it, the rules are the same at every index. So the tuples of numbers up
- *  to there are the starts, with a number more for each index, since rules can
- *  tell equal indexes from different ones. A relation with so many indexes that
- *  these are too many is left to the expansion, which refuses a call it comes
- *  back to.
+ *  first index falls. The starts are the tuples of numbers up to a step above the
+ *  largest one written in the rules, with a number more for each index. A
+ *  relation with so many indexes that these are too many is left to the
+ *  expansion, which refuses a call it comes back to.
  * @endinternal
  */
 template <NodeType node>

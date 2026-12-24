@@ -61,9 +61,8 @@ write the case split in the body.
 
 Every index of a body is bound by the head, and no head shifts an index (`is_valid`). Beyond
 that a rule may call what it likes, a later index too. An index of a call is a number, an
-index of the head, or one less a number. No call adds to an index, so a call at numbers
-reaches finitely many others, and it has a value unless it comes back to itself with the
-same arguments. With other arguments it may still end where a comparison folds:
+index of the head, or one less a number. A call at numbers has a value unless it comes back
+to itself with the same arguments. With other arguments it may still end where a comparison folds:
 `f[n](x) := x = {0} || f[n](x - {1})` at `f[5]({3})`. The check of a text writes calls out with
 nothing folded (`calls_end_statically`), and there such a call has no end. So it asks
 `comes_back_at_its_numbers` when a call at numbers stands below itself, and leaves the call
@@ -72,8 +71,7 @@ other.
 
 That no rule calls a later index would be enough for an end, and is not needed for one:
 `g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
-all the same. Nor does a fixed point need it. That a repeated state decides rests on every index of a call standing still or
-moving with the step, which holds for a later index as well.
+all the same. Nor does a fixed point need it.
 
 `has_dependency_cycle` walks from every tuple of small numbers to the tuples its rule
 calls, for a fixed point. It follows only the rule that surely takes the call. Where the
@@ -83,7 +81,7 @@ for every call at numbers: it refuses a formula it comes back to.
 ## Fixed points and loops
 
 `calculate_fixed_point` enumerates the call at 0, 1, 2 and so on until the state of the
-recurrence repeats; its comment says what the state is and why a repeat decides. What the
+recurrence repeats; its comment says what the state is. What the
 repeat says is told before any value is chosen:
 
 1. one value over the whole repeat: the fixed point;

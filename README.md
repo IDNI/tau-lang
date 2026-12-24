@@ -5099,9 +5099,9 @@ read as a set of programs, has a program that keeps `o1` at 0.
 As can be seen, recurrence relations can also refer to other recurrence relations.
 A rule may call any index, of its own relation or of another, a later one too: with
 `g[n,1](x) := T` the rule `g[n,0](x) := g[n,1](x)` gives `n g[2,0](x)` the value `T`. An
-index of a call is a number, an index of the head, or such an index less a number. So a
-call at given numbers reaches only finitely many others, and it has a value unless one
-of them comes back to itself with the same arguments. With `g[1,n](x) := g[n-1,0](x)`, `g[1,1](x)` is `g[0,0](x)`,
+index of a call is a number, an index of the head, or such an index less a number. A
+call at given numbers has a value unless one that it leads to comes back to itself with
+the same arguments. With `g[1,n](x) := g[n-1,0](x)`, `g[1,1](x)` is `g[0,0](x)`,
 and `g[1,3](x)` is `g[2,0](x)`, which stays as it is where no rule gives it. No index of a
 rule's head may be shifted (`g[0,n-1](x)` is refused). Such a definition is kept, and a
 command that calls it is refused with the error; a command that calls none of these
