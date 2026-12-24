@@ -512,44 +512,17 @@ struct step_provider {
 
 	/**
 	 * @brief Produce the (unfiltered) solution for the current step.
-	 * @param step_spec Spec parts to satisfy this step.
+	 * @param step_spec Unused: the interpreter passes none, and a strategy
+	 * holds its specification.
 	 * @param memory Committed memory so far this step (inputs already merged in).
 	 * @param time_point Current execution time point.
 	 * @param formula_time_point Time point the running formula is phrased at.
-	 * @return The solution, or `std::nullopt` when the step has none (for
-	 * the default provider: some part of @p step_spec has no solvable
-	 * path); the report carries the probes tried along the way.
+	 * @return The solution, or `std::nullopt` when the step has none; the
+	 * report carries what was tried along the way.
 	 */
 	virtual result<std::optional<solution<node>>> produce(
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) = 0;
-
-	/**
-	 * @brief produce() for a step whose parts have alternatives: in each
-	 * part the provider takes the first alternative it solves, so each part
-	 * is solved once. The interpreter asks only a provider that
-	 * chooses_alternatives(), and only for a step with no part whose weaker
-	 * alternatives were cut off; otherwise it probes the alternatives
-	 * itself and calls produce() with the chosen ones. An alternative
-	 * whose solve gives up leaves its part undecided, an error.
-	 * @param parts The alternatives of each part, in order.
-	 * @param memory Committed memory so far this step (inputs already merged in).
-	 * @param time_point Current execution time point.
-	 * @param formula_time_point Time point the running formula is phrased at.
-	 * @param chosen Set to the index of the alternative each part takes.
-	 * @return As produce(); an error when no alternative of some part
-	 * solves.
-	 */
-	virtual result<std::optional<solution<node>>> produce_choosing(
-		const std::vector<trefs>& parts, const assignment<node>& memory,
-		int_t time_point, int_t formula_time_point,
-		std::vector<size_t>& chosen)
-	{
-		trefs first;
-		for (const auto& alts : parts) first.push_back(alts.front());
-		chosen.assign(parts.size(), 0);
-		return produce(first, memory, time_point, formula_time_point);
-	}
 
 	/**
 	 * @brief The answers produce() may give at a step, at most @p most of
@@ -567,10 +540,6 @@ struct step_provider {
 			"at a step cannot be listed for this run; use step to get the "
 			"ones it plays");
 	}
-
-	/// @brief True when the provider chooses the alternative of each part
-	/// itself (produce_choosing).
-	virtual bool chooses_alternatives() const { return false; }
 
 	/**
 	 * @brief The inputs of a step the provider reads.
@@ -614,11 +583,6 @@ struct step_provider {
 		(void)keep;
 	}
 };
-
-/// @brief Default step_provider: re-runs the general solver every step. Full
-/// definition in interpreter.tmpl.h; forward-declared for make_interpreter's use.
-template <NodeType node>
-struct solve_step_provider;
 
 /// @brief step_provider playing a strategy of the data game; defined in
 /// interpreter.tmpl.h.
@@ -1152,7 +1116,9 @@ public:
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
 	 *
-	 * The step formula keeps the clauses of its conditionals, and a guard
+	 * For the outputs that are solved for from a formula at a step
+	 * (solve_step_outputs, a compiled program's table). The step formula
+	 * keeps the clauses of its conditionals, and a guard
 	 * reading a value the same step's definitions determine is not folded
 	 * by the syntactic simplification, so `expression_paths` enumerates one
 	 * path per open guard -- 2^k for k of them -- and each is normalized
@@ -2076,12 +2042,6 @@ private:
 	/// update reads a step below 0, a step older than oldest_kept_step(),
 	/// or a value neither memory nor the history holds.
 	result<tref> prepare_update_at_time_point(tref update);
-
-	/// @brief Thin wrapper over the free solution_with_max_update,
-	/// supplying this interpreter's own time_point.
-	/// @param spec The formula to solve.
-	/// @return As the free solution_with_max_update.
-	result<assignment<node>> solution_with_max_update(tref spec);
 
 	/// @brief @p fm with the value the run played at each of its fixed
 	/// steps: one before `time_point`, or an input of `time_point` the step
