@@ -104,16 +104,16 @@ add_repl_test(quantifier_under_temporal-control_bv_same_step_sat
 # every step, so it is substituted under the inner operator as well.
 add_repl_test(quantifier_under_temporal-control_constant_witness
 	"normalize G(ex x:bv[8] (x = {3}:bv[8] && G(o2[t]:bv[8] = x)))"
-	"%1: always always o2\\[t\\]:bv\\[8\\] = { 3 }:bv\\[8\\]" NO_TRACE)
+	"%1: always o2\\[t\\]:bv\\[8\\] = { 3 }:bv\\[8\\]" NO_TRACE)
 add_repl_test(quantifier_under_temporal-control_fixed_step_witness
 	"normalize G(ex x:bv[8] (x = o1[0]:bv[8] && G(o2[t]:bv[8] = x)))"
-	"%1: always always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
+	"%1: always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
 	NO_TRACE)
 # The same under `all`, and beside a part that does not name the value: one
 # instance, not one for each of the 256 values.
 add_repl_test(quantifier_under_temporal-control_fixed_step_witness_all
 	"normalize G(all x:bv[8] (x != o1[0]:bv[8] || G(o2[t]:bv[8] = x)))"
-	"%1: always always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
+	"%1: always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
 	NO_TRACE)
 
 # These formulas held the old semantic negation `-` (a negated

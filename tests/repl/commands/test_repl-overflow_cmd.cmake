@@ -451,7 +451,7 @@ add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 # match the head ({255}+{1} is 0 under overflow off) to become T
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
-	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: f\\(0\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: f\\(0:bv\\[8\\]\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
 	FAIL_REGEX "%[0-9]+: [TF][\r\n]|%2:" REQUIRES bv)
 # in the next one the definition does not type, and the call after it runs
 # (see review1_function_with_arithmetic)
@@ -1254,7 +1254,7 @@ add_repl_test(overflow_cmd-review11_directive_refused_after_set
 # as on a line of its own. (Before #373 the reset started a run typed with
 # o1's old width: T.)
 add_multiline_repl_test(overflow_cmd-review11_reset_from_off_forgets_the_stream
-	"Unable to parse [{] 1 [}] as a constant of type tau"
+	"The number 1 is no constant of type tau"
 	"o1:bv[2] := out console"
 	"overflow off"
 	"reset. sat o1[0] + {1} = 0"
@@ -1643,11 +1643,10 @@ add_repl_test(overflow_cmd-complement_to_zero_keeps_its_width
 	"overflow off. n (bv[4]) ((bv[3]) ({0}:bv[2] - y:bv[2])) = z:bv[4]. valid all y:bv[2] all z:bv[4] ((bv[4]) ((bv[3]) ({0}:bv[2] - y)) = z <-> z = (bv[4]) (bv[3]) (0:bv[2]-y:bv[2]))"
 	"%1: z = \\(bv\\[4\\]\\) \\(bv\\[3\\]\\) \\(0:bv\\[2\\]-y:bv\\[2\\]\\)[\r\n].*%2: T[\r\n]"
 	FAIL_REGEX "Error" REQUIRES bv)
-# Under `overflow on` a signed value that is widened is read through exact
-# operators, but its result is text of `overflow on`: each cast is written.
+# Under `overflow on` a signed value that is widened keeps its cast as written.
 add_repl_test(overflow_cmd-signed_extension_under_on_keeps_its_casts
 	"n (int[6]) x:int[4] = z. n (int[6]) x:int[4] - z < 0"
-	"%1: z = [(]int\\[6\\][)] [^\r\n]*[(]bv\\[6\\][)] [^\r\n]*:bv\\[6\\]"
+	"%1: z = [(]int\\[6\\][)] x:int\\[4\\][\r\n].*%2: [(]int\\[6\\][)] x:int\\[4\\]-z < 0[\r\n]"
 	FAIL_REGEX "bv\\[5\\]|Error" REQUIRES bv)
 # the constants of a Boolean operator merge below an arithmetic one
 add_repl_test(overflow_cmd-constants_merge_below_a_quotient

@@ -138,8 +138,8 @@ add_repl_test(path_simplification_under_temporal-reference_defined_later_sat
 # (#257 keeps it as written otherwise); `F k() != 0` stays.
 add_repl_test(path_simplification_under_temporal-reference_keeps_eventually_operand
 	"normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0 || o1[t-1]:sbf = 0) && F(o1[t]:sbf = 0)"
-	"%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0 \\|\\| (k\\(\\) = 0 && )?F k\\(\\) != 0\\) && F o1\\[t\\]:sbf = 0[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0\\) && " "Error")
+	"%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0(:sbf)? \\|\\| (k\\(\\) = 0(:sbf)? && )?F k\\(\\) != 0(:sbf)?\\) && F o1\\[t\\]:sbf = 0[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0(:sbf)?\\) && " "Error")
 # The same with a parameter.
 add_repl_test(path_simplification_under_temporal-reference_with_parameter_defined_later_sat
 	"normalize G((k(<:y>:sbf):sbf = 0 && F(k(<:y>:sbf):sbf != 0)) || k(<:y>:sbf):sbf != 0) && F(o1[t]:sbf = 0). k(y:sbf) := y & o1[t]:sbf. sat %1"
