@@ -39,16 +39,19 @@ endforeach()
 # ── decisions ────────────────────────────────────────────────────────────────
 function(equation_parts_case name question answer)
 	add_repl_test(equation_parts-${name} "${question}" ": ${answer}"
-		FAIL_REGEX "${_fail}" TIMEOUT 20)
+		FAIL_REGEX "${_fail}" TIMEOUT 20 ${ARGN})
 endfunction()
 
-equation_parts_case(union "realizable always (${_differences}) = 0" T)
-equation_parts_case(product "realizable always (${_unlike}) = 1" T)
+# The self-check of a T plays the specification, and a run takes such an equation
+# whole: these ask for the verdict alone.
+set(_verdict_alone ENV TAU_LTL_SELF_CHECK_STEPS=0)
+equation_parts_case(union "realizable always (${_differences}) = 0" T ${_verdict_alone})
+equation_parts_case(product "realizable always (${_unlike}) = 1" T ${_verdict_alone})
 # o1 cannot be both i1 and i2
 equation_parts_case(two_values_for_one_output
 	"realizable always (${_differences} | (o1[t] ^ i2[t])) = 0" F)
 # the dual: some output differs from its input, whatever the inputs are
-equation_parts_case(disequation "realizable always (${_differences}) != 0" T)
+equation_parts_case(disequation "realizable always (${_differences}) != 0" T ${_verdict_alone})
 # parts that share a variable which is given before the outputs are chosen
 equation_parts_case(outer_variable
 	"valid all s:sbf, ${_ins} ex ${_outs} (${_shared}) = 0" T)

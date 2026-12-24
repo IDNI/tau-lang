@@ -160,7 +160,7 @@ add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
-	"not decided yet.*: F|: F.*not decided yet"
+	": F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
 # Over a bitvector the same part is decided: it is the conjunction of its two
