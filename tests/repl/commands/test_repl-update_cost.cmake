@@ -20,7 +20,7 @@ set(_machine "always ( u[t] = i1[t] && ([t = 0] -> o1[t]:bv[1] = 0 && o2[t]:bv[1
 # time constraints are settled by then, and u shares one of them with the
 # others, so u is without a rule at such a step too, and an update given there is lost.
 add_multiline_repl_test(update_cost-memory_left_free
-	"Where (i2\\[t\\] = { 3 } && o3\\[t-1\\] = 0|o3\\[t-1\\] = 0 && i2\\[t\\] = { 3 }), the old rules of u, o1, o2 and o3 give way to the new one: u, o2 and o3 are free there\\. An update given at such a step is lost\\."
+	"At a step where they contradict the new rule, the old rules of o1, o2 and o3 give way to the new one: o2 and o3 are free there\\.\r?\nThe rule of u holds at every step\\."
 	STDIN "set revision-by-rules off\\nrun 4 steps ${_machine}\\nT\\nT\\n1\\nalways (i2[t]:bv[3] = {3}:bv[3] -> o1[t]:bv[1] = 0)\\n0\\nT\\n3\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 
