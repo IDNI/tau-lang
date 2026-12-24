@@ -512,10 +512,12 @@ TEST_SUITE("Normalizer reads no implicit always") {
 	}
 
 	// Nothing names the value here, and one value for all steps is not a
-	// value for each step: the text is refused.
-	TEST_CASE("a binder free in a temporal member is refused when read") {
-		CHECK( !get_nso_rr("p(y) := always (o1[t] = y | i1[t]). "
-			"ex y (y != 0 && p(y)).").has_value() );
+	// value for each step: the quantifier stays around the always.
+	TEST_CASE("a binder free in a temporal member stays around it") {
+		auto r = normalize<node_t>(applied("p(y) := always (o1[t] = y | i1[t]). "
+			"ex y (y != 0 && p(y))."));
+		REQUIRE( r.has_value() );
+		CHECK( tau::get(r.value()).child_is(tau::wff_ex) );
 	}
 }
 

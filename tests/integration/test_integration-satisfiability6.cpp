@@ -1798,19 +1798,21 @@ TEST_SUITE("solver entry points") {
 		CHECK( report_has_code(f.report(), code::unsat) );
 	}
 
-	// x = 0 || y' = 0: the first path leaves y at its extreme, the
-	// second pins y to 1; only one of them is extreme in each mode.
+	// x = 0 || y' = 0: with x = 0 y is free, so it is 0 in the least
+	// solution; the greatest has x = 1, which y = 1 allows.
 	TEST_CASE("solve keeps the extreme solution over all paths") {
 		tref fm = spec_or_fail("x = 0 || y' = 0.");
 		REQUIRE( fm != nullptr );
 		auto mn = solve<node_t>(fm, { .mode = solver_mode::minimum });
 		REQUIRE( mn.has_value() );
 		CHECK( as_strings(mn.value())
-			== std::map<std::string, std::string>{ { "x", "0" } } );
+			== std::map<std::string, std::string>{
+				{ "x", "0" }, { "y", "0" } } );
 		auto mx = solve<node_t>(fm, { .mode = solver_mode::maximum });
 		REQUIRE( mx.has_value() );
 		CHECK( as_strings(mx.value())
-			== std::map<std::string, std::string>{ { "y", "1" } } );
+			== std::map<std::string, std::string>{
+				{ "x", "1" }, { "y", "1" } } );
 	}
 
 	TEST_CASE("solve reads through a sometimes") {
