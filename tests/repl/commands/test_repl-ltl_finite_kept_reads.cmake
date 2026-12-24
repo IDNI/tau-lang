@@ -332,6 +332,14 @@ foreach(_sem finite infinite)
 		"set ltl-semantics ${_sem}. r[n](x:sbf) := r[n-1](x) && ([t < 1] || o1[t]:sbf = x). r[0](x:sbf) := T. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0"
 		"%1: T[\r\n].*%2: F[\r\n]" REQUIRES ltlsynt)
 endforeach()
+# ... also where no stream is read; the fixed point holds at the step it is asked
+# at, and `sat F s(1)` was F
+add_repl_test(ltl_finite_kept_reads-recurrence_of_a_time_constraint_alone
+	"s[n](x:sbf) := s[n-1](x) && ([t < 1] || x = 0). s[0](x:sbf) := T. sat F s(1). sat G s(1). sat G s(0)"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]" FAIL_REGEX "undecided")
+add_repl_test(ltl_finite_kept_reads-recurrence_from_a_step_on
+	"s[n](x:sbf) := s[n-1](x) && [t >= 1]. s[0](x:sbf) := T. sat F s(1). sat G s(1)"
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "undecided")
 kept_read_test(recurrence_argument_of_a_function_now
 	"f(y:sbf) := o3[t]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" T)
 
