@@ -1211,6 +1211,11 @@ struct ltl_part_scope {
 /// ways and changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
+/// Not 0 while the games of a decision are given up past so much work, memo
+/// entries of the codes or nodes of the formula regions: a game asked for its
+/// winner only where that is quickly known (data_game_work_scope).
+inline thread_local size_t data_game_most_work = 0;
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_LIMITS_H__

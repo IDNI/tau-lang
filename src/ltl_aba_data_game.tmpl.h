@@ -2958,9 +2958,7 @@ struct data_game_bdd_size {
 	// whether a full memo gives the codes up instead (data_game_work_scope)
 	bool memo_bound = false;
 };
-// While alive, a game on this thread is given up past so much work, memo entries
-// of the codes or nodes of the formula regions: a game asked for its winner only where that is quickly known.
-inline thread_local size_t data_game_most_work = 0;
+// Sets data_game_most_work while it lives.
 struct data_game_work_scope {
 	size_t outer = data_game_most_work;
 	explicit data_game_work_scope(size_t most) { data_game_most_work = most; }

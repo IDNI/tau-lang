@@ -1311,4 +1311,34 @@ TEST_CASE("the reading of a constant leaves the decision as it was") {
 	CHECK(ltl_decision_depth == depth);
 }
 
+// The memos of the answers name the constant alone, so a constant asked while
+// a game around it is bounded, or built for a revision, is decided as one asked
+// at the command. A bound of one unit of work gives every game up.
+TEST_CASE("is_zero: not under the bound of the game around it"
+	* doctest::skip(!ltlsynt_available()))
+{
+	const test_ba k = both_values_recur("o75");
+	const data_game_work_scope bound(1);
+	auto zero = k.is_zero();
+	REQUIRE(zero.has_value());
+	CHECK_FALSE(zero.value());
+	CHECK(data_game_most_work == 1);
+}
+
+TEST_CASE("a question of its own leaves the decision around it as it was") {
+	struct switches {
+		bool* const all[7] = { &ltl_past_testers_by_environment,
+			&ltl_past_from_start_time, &ltl_observed_abstraction,
+			&ltl_input_twins, &ltl_played_from_later_step,
+			&ltl_revision_planned, &ltl_compositional_part };
+		switches() { for (bool* s : all) *s = true; }
+		~switches() { for (bool* s : all) *s = false; }
+	} around;
+	{
+		const tau_ba_detail::own_question_scope<node_t> own_question;
+		for (const bool* s : around.all) CHECK_FALSE(*s);
+	}
+	for (const bool* s : around.all) CHECK(*s);
+}
+
 } // TEST_SUITE a constant is read the same inside a decision
