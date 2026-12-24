@@ -707,6 +707,16 @@ quantifier_over_a_fixed_step_over_finite_traces_without_a_value
 	right F
 	> realizable (G (ex x:bv[4] (o1[t]:bv[4] * x = {3} && o2[0]:bv[4] * x = {1}))) && (F (o1[t]:bv[4] = {2}))
 
+# o2 = 0 meets it, whatever the quantifier says.
+undecided_quantifier_in_a_negated_until_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	> sat always (o2[t]:sbf = 0 || !((all x:sbf sometimes o1[t]:sbf = x) until (o3[t]:sbf = 0)))
+
+undecided_quantifier_below_a_past_operator
+	right T
+	> sat always (o2[t]:sbf = 0 || (once (all x:sbf sometimes o1[t]:sbf = x)))
+
 # An odd o1 meets the first goal, and 2 the second one: two states.
 machine_of_a_goal_with_a_quantifier
 	right T

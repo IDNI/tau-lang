@@ -327,6 +327,10 @@ on and the user may.
     program would have to foretell it, and `P <-> D`, with a D about the inputs that
     means the same, would come out F; as an input the program would know it too early,
     and an F could come out T.
+  - *Every operator is monotone in its operands*, the past ones too, so a part is
+    replaced below any of them. The duals that move a negation through `until`,
+    `release` and `weak_until` hold on a finite trace as well, where a comparison is
+    negated as a whole.
   - *The start of a statement stays.* A comparison put to true or false leaves
     `x = x`, or its negation, on its deepest read, so the statement is asked from the
     step it was asked from.

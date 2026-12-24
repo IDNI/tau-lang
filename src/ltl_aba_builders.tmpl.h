@@ -1776,10 +1776,11 @@ static size_t undecided_parts(tref fm) {
 // foretell it as an output, and would know them too early from an input.
 //
 // A replaced comparison leaves `x = x`, or its negation, on its deepest read, so that
-// each statement keeps the step it is asked from (pin_written_warm_ups). A part below
-// a past operator, whose operands start each for itself, is not replaced. A program
-// that reads the update stream or its own text plays @p fm, not a formula that
-// implies it: an update revises what was written.
+// each statement keeps the step it is asked from (pin_written_warm_ups). A past
+// operator is monotone in its operands as well. Over infinite traces an operand that
+// reads back starts for itself, so a part below one that does is not replaced. A
+// program that reads the update stream or its own text plays @p fm, not a formula
+// that implies it: an update revises what was written.
 template <NodeType node>
 static tref with_undecided_parts_as(tref fm, bool value) {
 	using tau = tree<node>;
@@ -1893,6 +1894,11 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 			return neg ? tau::build_wff_and(a, b)
 				: tau::build_wff_or(a, b);
 		}
+		case tau::wff_rimply: {
+			const tref a = at(0, neg), b = at(1, !neg);
+			return neg ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
 		case tau::wff_equiv:
 		case tau::wff_xor: {
 			// (a && b) || (!a && !b), or (a && !b) || (!a && b)
@@ -1914,8 +1920,9 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 		case tau::wff_until:
 		case tau::wff_release:
 		case tau::wff_weak_until: {
-			// the duals of zero_nnf, which hold over infinite traces
-			if (neg && finite) break;
+			// The duals hold on every trace. Over a finite one a
+			// comparison and its negation are complements only as a
+			// whole, which the leaves keep (above).
 			const tref a = later(0, neg), b = later(1, neg);
 			if (op.is(tau::wff_weak_until)) return neg
 				? tau::build_wff_until(b, tau::build_wff_and(a, b))
@@ -1923,6 +1930,16 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 			return op.is(tau::wff_until) != neg
 				? tau::build_wff_until(a, b)
 				: tau::build_wff_release(a, b);
+		}
+		case tau::wff_since:
+		case tau::wff_trigger: {
+			// Over infinite traces an operand that reads back starts for
+			// itself, at its own lookback, which the part may be all of.
+			if (!finite && body_max_lookback<node>(n) > 0) break;
+			const tref a = later(0, neg), b = later(1, neg);
+			return op.is(tau::wff_since) != neg
+				? tau::build_wff_since(a, b)
+				: tau::build_wff_trigger(a, b);
 		}
 		case tau::wff_all:
 		case tau::wff_ex: {
