@@ -974,7 +974,8 @@
 
 + run 1 steps G(o1[t]:bv[8] = i1[t]:bv[8])
 < 256
-~ Error creating bitvector constant from string '256': the value does not fit in the width (width=8)
+~ 256: the value does not fit in the width (width=8)
+~ failed to parse the input value for the stream, which takes a number from 0 to 255
 ! o1[0] :=
 
 + sat ex x:bv[24] x = 300
