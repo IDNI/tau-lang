@@ -307,3 +307,8 @@ renamed_variable_keeps_both_conditions
 renamed_variable_keeps_both_conditions_in_solve
 	right text no solution
 	> solve z:bv[2] = {1} && (ex x:bv[2] ((x ^ z) + y:bv[2] = 0 && x & z != 0 && x' & z != 0))
+
+# The same with `x + z` in place of `x`.
+renamed_sum_keeps_both_conditions
+	right T
+	> valid G ((i1[t]:bv[2] = {2} && i2[t]:bv[2] = {3}) -> !(ex x:bv[2] (x + i2[t] < i1[t] && x + i2[t] + i2[t] != 0 && x + i2[t] != 0)))
