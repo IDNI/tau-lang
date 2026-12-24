@@ -4974,9 +4974,25 @@ protected:
 		result<window> r;
 		auto& before = p.before;
 		if (!p.ready) {
-			TAU_TRY(bool chosen, choose_before(p, solve));
-			if (!chosen) return r.with_error(code::internal_error,
-				"the data game strategy found no values before step 0");
+			// each value before step 0 is 0 where that leaves an answer, so
+			// they are chosen one by one only where 0 for all does not
+			window zeros(streams.size(), std::vector<tref>(depth + 1, nullptr));
+			for (size_t s = 0; s < streams.size(); ++s)
+				std::fill(zeros[s].begin() + 1, zeros[s].end(),
+					input_before_start<node>(streams[s].tid,
+						pack_type_is_dense_order<node>(streams[s].tid)));
+			TAU_TRY(const auto won, won_from(zeros));
+			if (won && *won) {
+				before.assign(streams.size(), {});
+				for (size_t s = 0; s < streams.size(); ++s)
+					for (size_t k = 1; k <= depth; ++k)
+						before[s].push_back(tau::geth(zeros[s][k]));
+			} else {
+				TAU_TRY(bool chosen, choose_before(p, solve));
+				if (!chosen) return r.with_error(code::internal_error,
+					"the data game strategy found no values before "
+					"step 0");
+			}
 			p.ready = true;
 		}
 		p.at = now_at(p.at, p.played);
