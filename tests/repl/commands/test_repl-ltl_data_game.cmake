@@ -512,10 +512,13 @@ add_multiline_repl_test(ltl_data_game-sets_run_split
 	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
 	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
 # A quantity that only falls or only grows ends its game in one step of the
-# attractor, not in one for each of its values (ltl-falling-quantity).
+# attractor, not in one for each of its values (ltl-falling-quantity). A safety
+# formula is played as a game only with ltl-safety-route game, and one that
+# reads no input is decided by its satisfiability, a value at a time.
 add_repl_test(ltl_data_game-falling_grows_for_ever
-	"realizable always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32])" "%1: F[\r\n]" REQUIRES bv
-	ENV TAU_LTL_FALLING_QUANTITY=on)
+	"realizable o1[0]:bv[32] = i1[0]:bv[32] && (always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32]))"
+	"%1: F[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on TAU_LTL_SAFETY_ROUTE=game)
 add_repl_test(ltl_data_game-falling_may_rest
 	"realizable always ([t > 0] -> o1[t]:bv[32] >= o1[t-1]:bv[32])" "%1: T[\r\n]" REQUIRES bv
 	ENV TAU_LTL_FALLING_QUANTITY=on)
