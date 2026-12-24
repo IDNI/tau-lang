@@ -681,3 +681,62 @@ strong_read_test(delayed_read_with_fixed_step
 	"sat (o1[1]:bv[8] = o2[0]:bv[8]) && G(o1[t+1*]:bv[8] = o2[t]:bv[8])" T)
 strong_read_test(delayed_read_against_fixed_step_infinite
 	"sat (o1[1]:bv[8] = o2[0]:bv[8] + {1}:bv[8]) && G(o1[t+1*]:bv[8] = o2[t]:bv[8])" F infinite)
+
+# A comparison that names the value of a quantifier says as well that the step it
+# reads exists: at the last step no x is o1[t+1], and at the first none is o1[t-1].
+# `all` is the dual, and a starred read asks for no step.
+strong_read_test(named_value_ahead
+	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o3[t]:sbf = 0)))" F)
+strong_read_test(named_value_ahead_bv
+	"sat always (ex x:bv[1] ((o1[t+1]:bv[1] = x) && (sometimes o1[t]:bv[1] = 1)))" F)
+strong_read_test(named_value_ahead_all
+	"sat always (all x:sbf ((o1[t+1]:sbf = x) -> (sometimes o3[t+1]:sbf = 0)))" T)
+strong_read_test(named_value_ahead_all_unequal
+	"sat always (all x:sbf ((o1[t+1]:sbf != x) || (sometimes o3[t+1]:sbf = 0)))" T)
+strong_read_test(named_value_before
+	"sat always (ex x:sbf ((o1[t-1]:sbf = x) && (sometimes o3[t]:sbf = 0)))" F)
+# by the direct route alone: the pipeline refuses a quantifier that stands beside every
+# temporal operator
+add_repl_test(ltl_finite_strong_reads-named_value_at_a_fixed_step
+	"sat (ex x:sbf ((o1[1]:sbf = x) && (always o3[t]:sbf = 0))) && !(sometimes o3[t+1]:sbf = 0)"
+	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_strong_fail}" REQUIRES bv)
+strong_read_test(named_value_ahead_in_the_scope
+	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o2[t]:sbf = x)))" F)
+strong_read_test(named_value_ahead_in_a_constant
+	"sat { always (ex x:sbf (o1[t+1]:sbf = x && (sometimes o3[t]:sbf = 0))) }:tau != 0" F)
+strong_read_test(named_value_by_a_call
+	"p(x:sbf) := o1[t+1]:sbf = x. sat always (ex x:sbf (p(x) && (sometimes o3[t]:sbf = 0)))" F)
+strong_read_test(named_value_starred
+	"sat always (ex x:sbf ((o1[t+1*]:sbf = x) && (sometimes o3[t]:sbf = 0)))" T)
+strong_read_test(named_value_now
+	"sat always (ex x:sbf ((o1[t]:sbf = x) && (sometimes o3[t]:sbf = 0)))" T)
+strong_read_test(named_value_under_a_guard
+	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o3[t]:sbf = 0)) || o4[t]:sbf = 1)" T)
+strong_read_test(named_value_ahead_infinite
+	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o3[t]:sbf = 0)))" T infinite)
+strong_read_test(named_value_ahead_in_the_scope_infinite
+	"sat always (ex x:sbf ((o1[t+1]:sbf = x) && (sometimes o2[t]:sbf = x)))" T infinite)
+# Over infinite traces the formula depends on a read before step 0, as with the read
+# written in for x, and is refused; under a guard, or starred, nothing is missing.
+add_repl_test(ltl_finite_strong_reads-named_value_before_infinite
+	"sat always (ex x:sbf ((o1[t-1]:sbf = x) && (sometimes o3[t]:sbf = 0)))"
+	"is a read before step 0" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+	FAIL_REGEX "%1: [TF]" REQUIRES bv)
+strong_read_test(named_value_before_guarded_infinite
+	"sat always ([t > 0] -> (ex x:sbf ((o1[t-1]:sbf = x) && (sometimes o3[t]:sbf = 0))))" T infinite)
+strong_read_test(named_value_before_starred_infinite
+	"sat always (ex x:sbf ((o1[t-1*]:sbf = x) && (sometimes o3[t]:sbf = 0)))" T infinite)
+# Where a starred read is missing its comparison holds of every x, so the read is no
+# value for what else is said of x: at the last step x is any value but 0.
+strong_read_test(named_value_starred_in_the_scope
+	"sat always (ex x:sbf ((o1[t+1*]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))" T)
+strong_read_test(named_value_starred_before_in_the_scope_infinite
+	"sat always (ex x:sbf ((o1[t-1*]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))" T infinite)
+add_repl_test(ltl_finite_strong_reads-named_value_starred_kept_infinite
+	"sat (ex x:sbf (always ((o1[t]:sbf & o1[t-1*]:sbf) = x && o2[t]:sbf = x))) && o2[0]:sbf = 0 && o2[1]:sbf = 1"
+	"%1: F|not decided yet" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+	FAIL_REGEX "%1: T" REQUIRES bv)
+# a kept value with a starred read two steps back: a trace of one step has it
+strong_read_test(named_value_starred_two_steps_back
+	"sat ex x:sbf (always (o1[t]:sbf & o1[t-2*]:sbf) = x)" T)

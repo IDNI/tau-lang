@@ -2017,6 +2017,23 @@ int_t steps_ahead(tref x) {
 		: -get_io_var_shift<node>(x);
 }
 
+// Whether the term @p s reads, starred with @p weak and plainly without, a step that
+// can be missing: one before the first, or over finite traces after the last. A call
+// can read any step plainly.
+template <NodeType node>
+bool can_miss_a_step(tref s, bool weak) {
+	using tau = tree<node>;
+	const bool finite = ltl_finite_reading();
+	return tau::get(s).find_top([finite, weak](tref v) {
+		if (tau::get(v).is(tau::ref)) return !weak;
+		if (!is_child<node, tau::io_var>(v) || is_weak_read<node>(v) != weak)
+			return false;
+		const int_t at = is_io_initial<node>(v)
+			? get_io_time_point<node>(v) : steps_ahead<node>(v);
+		return at < 0 || (finite && at > 0);
+	}) != nullptr;
+}
+
 // The term @p v one step later. Its latest relative read, at the current step
 // or ahead of it, is weak there: over finite traces no comparison with the
 // result is false for want of a next step.
@@ -2040,7 +2057,9 @@ tref one_step_later(tref v) {
 				tau::get_num(static_cast<size_t>(ahead + 1)))
 			: ahead == -1 ? t : tau::get(tau::shift, t,
 				tau::get_num(static_cast<size_t>(-ahead - 1))) };
-		if (ahead == latest) offset.push_back(tau::get(tau::weak_mark));
+		// a starred read that still lies before the current step keeps its star
+		if (ahead == latest || (ahead < -1 && is_weak_read<node>(x)))
+			offset.push_back(tau::get(tau::weak_mark));
 		trefs ch = tau::get(x).get_children();
 		ch[0] = tau::get(io.value, get_var_name_node<node>(x),
 			tau::get(tau::offset, offset));
@@ -2069,6 +2088,10 @@ tref kept_value(tref scope, tref var, bool some, bool keep, trefs& rest) {
 		if (!v || changes_in_time<node>(v) == constant) continue;
 		rest.clear();
 		for (tref p : ops) if (p != o) rest.push_back(p);
+		// where the starred read is missing every value fits, not v
+		if (can_miss_a_step<node>(v, true) && std::any_of(rest.begin(),
+			rest.end(), [var](tref p) {
+				return occurs_free<node>(var, p); })) continue;
 		if (constant) return v;
 		if (!keep) continue;
 		const trefs reads = tau::get(v).select_top(
@@ -2132,7 +2155,8 @@ tref with_value_now(tref fm, tref var, tref s, bool keep) {
 	const bool some = head == tau::wff_sometimes;
 	trefs rest;
 	const tref v = kept_value<node>(t[0].first(), var, some, keep, rest);
-	if (!v) return nullptr;
+	if (!v || (can_miss_a_step<node>(v, true) && !tau::subtree_equals(s, v)))
+		return nullptr;
 	auto compare = [some](tref l, tref r) {
 		return some ? tau::build_bf_neq(l, r) : tau::build_bf_eq(l, r); };
 	auto join = [some](const trefs& ops) {
@@ -2153,7 +2177,11 @@ tref with_value_now(tref fm, tref var, tref s, bool keep) {
 // without the quantifier when an operand says what the value is: `var = s`, or
 // a `G` that keeps it (kept_value); dually for `all`. nullptr otherwise. The
 // `G` operands are read as one, so that what they say of each other's values
-// stays in the scope of a `G`. @p keep as for kept_value.
+// stays in the scope of a `G`. Two things hang on a step that s reads and that can be
+// missing: read plainly, the operand says as well that the step exists, and
+// `ex var (var = s)` stands in its place; read with a star, any value fits where the
+// step is missing, so the quantifier stays when another operand reads @p var.
+// @p keep as for kept_value.
 template <NodeType node>
 tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 	using tau = tree<node>;
@@ -2170,9 +2198,16 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 		? tau::build_wff_sometimes(join(kept))
 		: tau::build_wff_always(join(kept)));
 	const tref scope = join(ops);
-	auto with = [&](tref s, tref said) -> tref {
+	// the value @p s that the operand @p by gives, by a comparison or in a `G`
+	auto with = [&](tref s, tref by, bool kept_in_g) -> tref {
+		if (can_miss_a_step<node>(s, true) && std::any_of(ops.begin(),
+			ops.end(), [&](tref o) { return o != by
+				&& occurs_free<node>(var, o); })) return nullptr;
 		trefs out;
-		for (tref o : ops) if (o != said) {
+		if (!kept_in_g && can_miss_a_step<node>(s, false)) out.push_back(all
+			? tau::build_wff_all(var, by, false)
+			: tau::build_wff_ex(var, by, false));
+		for (tref o : ops) if (kept_in_g || o != by) {
 			out.push_back(with_value_now<node>(o, var, s, keep));
 			if (!out.back()) return nullptr;
 		}
@@ -2182,14 +2217,14 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 	for (const bool constant : { true, false }) for (tref o : ops)
 		if (const tref s = value_of<node>(o, var, all, scope);
 			s && changes_in_time<node>(s) != constant)
-				if (const tref out = with(s, o)) return out;
+				if (const tref out = with(s, o, false)) return out;
 	for (tref o : ops) {
 		if (!keeps(o)) continue;
 		trefs rest;
 		const tref s = kept_value<node>(tau::get(o)[0].first(), var, all,
 			keep, rest);
 		if (!s || !can_replace<node>(s, var, scope)) continue;
-		if (const tref out = with(s, nullptr)) return out;
+		if (const tref out = with(s, o, true)) return out;
 	}
 	return nullptr;
 }
