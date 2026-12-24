@@ -385,6 +385,13 @@ std::string off_str(tref t) {
 	for (const std::string& u : { std::string(":untyped") })
 		for (size_t p; (p = s.find(u)) != std::string::npos; )
 			s.erase(p, u.size());
+	// no text can write the name of an operator's value
+	const std::string name = second_order::value_prefix;
+	for (size_t p; (p = s.find(name)) != std::string::npos; ) {
+		const size_t end = s.find_first_not_of("0123456789", p + name.size());
+		s.replace(p, end == std::string::npos ? end : end - p,
+			"the value of an operator");
+	}
 	return s;
 }
 
