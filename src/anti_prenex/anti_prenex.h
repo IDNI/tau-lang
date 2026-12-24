@@ -60,6 +60,7 @@
 // the driver
 #include "driver/block.h"
 #include "driver/driver.h"
+#include "driver/foreign.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -76,6 +77,11 @@ namespace idni::tau_lang::anti_prenexing {
  * `CANONICALISE_BINDER_IDS`. A formula without a quantifier after phase 1 is
  * returned there, simplified, its constant-only pieces decided
  * (`DECIDE_LEFTOVERS`) and its BA constants fused (`FUSE_CONSTANTS`).
+ *
+ * Where a quantifier is left after that, the phases run once more over the
+ * formula with its units split over their FOREIGN PARTS (§5
+ * `SPLIT_FOREIGN_PARTS`), and again while a split is left to make. What comes
+ * out counts only when it holds no quantifier; else the first result stands.
  *
  * @param phi a `wff` node
  * @param kf  §1 `keep_functional` (fwd.h `keep_functional_fn`): a yes allows

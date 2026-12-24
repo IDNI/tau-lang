@@ -37,7 +37,7 @@ std::optional<bool> solver_verdict(tref q) {
 // --- opaque? ----------------------------------------------------------------------
 
 template <NodeType node>
-bool finite_opaque(tref conjunct, std::optional<size_t> owner) {
+bool finite_opaque(tref conjunct, std::optional<size_t> owner, bool in_unit) {
 	using tau = tree<node>;
 	using namespace finite_detail;
 	auto chain_or_reference = [](tref n) {
@@ -45,7 +45,7 @@ bool finite_opaque(tref conjunct, std::optional<size_t> owner) {
 			|| tau::get(n).is(tau::ref);
 	};
 	if (is_child_temporal_quantifier<node>(conjunct)) return true;
-	if (is_child_quantifier<node>(conjunct)) {
+	if (in_unit || is_child_quantifier<node>(conjunct)) {
 		finite_types<node> readable(owner);
 		return holds_anywhere<node>(conjunct, [&](tref n) {
 			return chain_or_reference(n)

@@ -362,7 +362,7 @@ TAU_TEST_PACK_INST(2, arith_form const* anti_prenexing::arith_form_of<test_node_
 TAU_TEST_PACK_INST(4, bool anti_prenexing::atomless_opaque<test_node_t>(tref, std::vector<tref, std::allocator<tref>> const&))
 TAU_TEST_PACK_INST(6, bool anti_prenexing::call_should_stop<test_node_t>())
 TAU_TEST_PACK_INST(6, bool anti_prenexing::evaluates_true<test_node_t>(tref, anti_prenexing::key_env<test_node_t> const&))
-TAU_TEST_PACK_INST(4, bool anti_prenexing::finite_opaque<test_node_t>(tref, std::optional<size_t>))
+TAU_TEST_PACK_INST(4, bool anti_prenexing::finite_opaque<test_node_t>(tref, std::optional<size_t>, bool))
 TAU_TEST_PACK_INST(2, bool anti_prenexing::fv_meets<test_node_t>(tref, std::vector<tref, std::allocator<tref>> const&))
 TAU_TEST_PACK_INST(4, bool anti_prenexing::has_atom<test_node_t>(tref, tref))
 TAU_TEST_PACK_INST(2, bool anti_prenexing::is_accepted_linear<test_node_t>(tref, std::vector<tref, std::allocator<tref>> const&))

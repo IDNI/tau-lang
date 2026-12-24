@@ -75,6 +75,12 @@ tref decide_ground_formula(tref fm) {
 	return *v ? tau::_T() : tau::_F();
 }
 
+/// The phases of §3 over @p phi, once. @p cut is set when a limit cut them
+/// short, which the report says too.
+template <NodeType node>
+result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
+	std::chrono::steady_clock::duration time_limit, bool& cut);
+
 } // namespace anti_prenex_detail
 
 template <NodeType node>
@@ -170,6 +176,34 @@ template <NodeType node>
 result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	std::chrono::steady_clock::duration time_limit)
 {
+	using namespace anti_prenex_detail;
+	auto binds = [](tref f) { return tree<node>::get(f).find_top(
+		is_child_quantifier<node>) != nullptr; };
+	// The phases that run again share the limit of the first.
+	const call_scope call(time_limit);
+	bool cut = false;
+	auto r = run_phases<node>(phi, kf, time_limit, cut);
+	if (!r.has_value() || cut) return r;
+	size_t worlds = 0;
+	for (tref left = r.value(); binds(left); ) {
+		const tref split = split_foreign_parts<node>(
+			to_canonically_factored_nnf<node>(
+				normalize_operators<node>(left)), worlds);
+		if (!split) break;
+		auto again = run_phases<node>(split, kf, time_limit, cut);
+		if (cut) r.append(std::move(again).report());
+		if (cut || !again.has_value()) break;
+		left = again.value();
+		if (!binds(left)) return again;
+	}
+	return r;
+}
+
+template <NodeType node>
+result<tref> anti_prenex_detail::run_phases(tref phi,
+	const keep_functional_fn<node>& kf,
+	std::chrono::steady_clock::duration time_limit, bool& cut)
+{
 	result<tref> r;
 	DBG(assert(phi != nullptr);)
 	// Every chain built below relies on the construction hooks: a neutral
@@ -177,9 +211,10 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	DBG(assert(tree<node>::use_hooks);)
 	phi = tree<node>::trim_right_sibling(phi);
 	const call_scope call(time_limit);
-	auto warn_if_expired = [&r, time_limit] {
-		if (time_limit_expired())
-			r.warning("anti-prenexing hit its time limit; the result is "
+	auto warn_if_expired = [&r, &cut, time_limit] {
+		if (!time_limit_expired()) return;
+		cut = true;
+		r.warning("anti-prenexing hit its time limit; the result is "
 				"partly pushed", {{ label::limit, size_t(std::chrono::
 					duration_cast<std::chrono::seconds>(time_limit)
 					.count()) }});
@@ -263,8 +298,10 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	phi = tau_lang::to_nnf<node>(phi);
 	warn_if_expired();
 	// The tag marks the cut-off for callers; its value is unused.
-	if (!call_cut_off().empty())
+	if (!call_cut_off().empty()) {
+		cut = true;
 		r.warning(call_cut_off(), {{ label::timeout, size_t{0} }});
+	}
 	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
 }
 

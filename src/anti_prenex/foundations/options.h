@@ -83,6 +83,12 @@ inline size_t expand_case_max = 1024;
 /// knob: read bare, here. Precision, never soundness.
 inline size_t absorb_occ_max = 32;
 
+/// §1 `split_world_max`: the WORLDS `SPLIT_FOREIGN_PARTS` (§5) may look at in
+/// one `anti_prenex` call; a formula that needs more keeps the units as they
+/// are, and so does every formula at 0. Not a component knob: read bare, here.
+/// Precision, never soundness.
+inline size_t split_world_max = 256;
+
 /// §1 `guard_size_max`: size limit `|g|` of a COMPOUND GUARD, an ∧- or ∨-node
 /// the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census
 /// treat as one unit with its `neg(g)`. Not a component knob: read bare,

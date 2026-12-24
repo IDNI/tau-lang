@@ -72,9 +72,12 @@ namespace idni::tau_lang::anti_prenexing {
  *
  * @param owner the block's algebra, its position in the pack
  *        (`pack_owner_index`)
+ * @param in_unit read @p conjunct as a part of a unit's body, whose types
+ *        count
  */
 template <NodeType node>
-bool finite_opaque(tref conjunct, std::optional<size_t> owner);
+bool finite_opaque(tref conjunct, std::optional<size_t> owner,
+	bool in_unit = false);
 
 /**
  * @brief §7 `ELIMINATE_FINITE_CLAUSE(clause, X, ctx)`: a formula

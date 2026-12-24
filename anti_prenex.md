@@ -423,6 +423,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's entailment and shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, an entailment test and a shrink each EXAMINE at most this many candidates — per visit and per conjunct —, GUARD SHAPE asks at most this many non-literal parts and walks at most this many live entries of the occurrence list it reads for a conjunct, a changed member queues at most this many through its handles, and a member that leaves or changes queues at most this many whose drop it refused. An index walk counts live entries only. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join as that of a conjunct its shrink drops, of a member its handle index files — every prover of its entailment and of its shrink, local or by resolution, is one — and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
+| `split_world_max` | the WORLDS `SPLIT_FOREIGN_PARTS` (§5) may look at in one call of `ANTI_PRENEX`; a formula that needs more keeps its units as they are, and so does every formula at 0. `256`. Read BARE, outside every push. In no key: nothing that is stored depends on it |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
@@ -751,6 +752,16 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   read; nothing inside the call
                                        //   sees it
     return CANONICALISE_BINDER_IDS(φ)
+
+WHERE A QUANTIFIER IS LEFT, and no limit cut the call short:
+    ψ ← the φ returned
+    while ψ holds a formula binder, and SPLIT_FOREIGN_PARTS (§5) splits
+            TO_NNF(NORMALIZE_OPERATORS(ψ)):
+        ψ ← phases 0 to 5 over the split
+        if ψ holds no formula binder: return ψ
+    return φ                           // the first result: a split that does
+                                       //   not end every quantifier counts for
+                                       //   nothing
 ```
 
 Phase order is fixed as given. `NORMALIZE_OPERATORS` runs first in phase 1,
@@ -2352,6 +2363,51 @@ PUSH_EX_BLOCK(body, X, kf):
         //   for phase 5 (§3)
     return body
 ```
+
+**Foreign parts.** A finite query reads the finite types of one algebra and no
+reference (§7). A unit over a finite block that holds anything else is opaque
+to it: it freezes every clause it sits in, and stays, closed or not. A FOREIGN
+PART of a unit `U = Q Y.ψ` is a part that no such query reads and that holds no
+variable bound in `U`: the members of one ∧ or one ∨ of `ψ` that are so, taken
+together, at any depth, below the inner binders too. It has one truth for the
+whole of `U`, hence over any BA
+
+    U  ≡  (p ∧ U[p ↦ T]) ∨ (¬p ∧ U[p ↦ F])
+
+and a query reads what is left once no foreign part is.
+
+```
+SPLIT_FOREIGN_PARTS(φ):                           // φ: what the phases left (§3)
+    if φ holds a reference or a temporal operator: give up
+    for each unit U = Q X.ψ of φ, the units below a binder that no query of
+            its algebra reads first:
+        Y ← the variables of X of one finite algebra ; Z ← the others
+        if U holds no foreign part:
+            if U is closed and an engine reads it: give up
+                                                  // it was asked and has no
+                                                  //   answer
+            keep it
+        if a variable free in φ stands in U outside its foreign parts: give up
+                                                  // its questions would stay
+                                                  //   open
+        replace U by Q Z. ⋁ over the worlds of (E ∧ Q Y.R)
+    return φ, every junction above a replaced unit joined again (§3)
+
+the worlds of ψ:
+    E ∧ R ← ψ, with E the conjuncts that hold no variable bound in U
+    if R holds no foreign part: one world
+    p ← the foreign part of R in the most junctions, of several the
+        content-first
+    the worlds of SIMPLIFY(E ∧ p ∧ R[p ↦ T]) and those of
+        SIMPLIFY(E ∧ NEG(p) ∧ R[p ↦ F]) ; one that folds to F is left out
+```
+
+It runs outside the push, on what a whole call left with a quantifier in it, and
+the phases then run over what it gives (§3). So nothing is done or asked where
+the push alone removes every quantifier. Giving up is for the whole formula: a
+result is kept only when it holds no quantifier, and one unit that has to stay
+makes the rest of the work useless. At most `split_world_max` worlds are looked
+at in one call.
 
 **Size acceptance.** One component's push can return a result whose tree
 count sits orders beyond its input while the DAG stays small — DETONATION:
