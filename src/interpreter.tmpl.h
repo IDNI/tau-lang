@@ -3995,7 +3995,7 @@ post_normalization:
 				LOG_DEBUG << "The run plays the specification with its "
 					"undecided parts false: " << LOG_FM(played);
 				auto kept = i.value().keep_written_outputs(spec, played);
-				i.value().plays_stronger_ = true;
+				i.value().written_spec_ = tau::geth(spec_as_given);
 				if (kept.has_value()) return i;
 			}
 		}
@@ -13153,7 +13153,7 @@ result<typename interpreter<node>::update_plan>
 	// Revised, the played formula would lose what it implies: beside `always
 	// (o2[t] = 0 || (all x F (o1[t] = x)))`, played as `always o2[t] = 0`, an
 	// update to `always o2[t] = 1` leaves `all x F (o1[t] = x)` to be met.
-	if (plays_stronger_)
+	if (written_spec_)
 		return r.with_error(code::unsupported_operation, "this run takes no "
 			"update: its specification holds a quantifier around a temporal "
 			"operator that is not decided, and the run plays a formula that "
@@ -19845,6 +19845,11 @@ std::string interpreter<node>::current_spec() const {
 	// compiled union or complement (its last choices as constants again)
 	// shows as `this` shows it (spec_as_shown): as written, or why it has
 	// no exact written form; never a hidden name.
+	if (written_spec_) {
+		const tref given = with_played_values(written_spec_->get());
+		print_read_back_types_scope read_back;
+		return TAU_TO_STR(given);
+	}
 	if (original_spec.empty()) {
 		if (tref fm = provider_spec_fm<node>(provider_)) {
 			if (reads_hidden<node>(with_choices_written(fm)))

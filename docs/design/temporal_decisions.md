@@ -322,10 +322,12 @@ on and the user may.
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
   - *Outside every temporal operator* the quantifier is refused when the text is read
-    (`missing_temp_quants`), before a decision could answer: the road over paths
-    (`is_tau_formula_sat`) does not read a quantifier around a temporal operator, and
-    would have to refuse it before the text may pass. The start at step 0 of a formula
-    with a read back writes such a part too.
+    (`missing_temp_quants`), before a decision could answer. The start at step 0 of a
+    formula with a read back writes such a part too. A constant in a file is read while
+    its definitions are still calls, `{all x p(x)}`, so there the decision meets the
+    quantifier: it goes to the game (`is_quantifier_kept_over_time`), which refuses it,
+    or answers as above. The road over paths (`transform_to_execution`) has no reading of
+    a quantifier around a temporal operator and refuses it, whoever asks.
   - *An update* revises what was written, so a specification with `u`, or one that
     reads itself, is not played by a formula that implies it. Through the API any run
     can be updated: one that plays such a formula refuses, since the revision works on

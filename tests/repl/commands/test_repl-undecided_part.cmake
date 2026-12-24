@@ -192,6 +192,43 @@ foreach(_case IN ITEMS
 			FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
 	endforeach()
 endforeach()
+# In a file a constant is read while p is still a call, so the check of the text does
+# not see the quantifier: the decision of the constant refuses it. It took `sometimes
+# o1[t] = x` for a statement of its own, and each of these had the answer of the other
+# type turned round. With one bit x is written out: these say what is right.
+# file_test(<name> <the specification, @T the type> <the answer with bv[1]>)
+function(file_test name spec right)
+	set(_spec "p(x:@T) := sometimes o1[t]:@T = x.\\n${spec}\\n")
+	set(_runs "Execution step: 0")
+	set(_unsat "Tau specification is unsat")
+	string(REPLACE "@T" "sbf" _sbf "${_spec}")
+	string(REPLACE "@T" "bv[1]" _bit "${_spec}")
+	add_raw_repl_test(undecided_part-file_${name}
+		"printf '${_sbf}' > undecided_${name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_${name}.tau; r=$?; rm -f undecided_${name}.tau; echo rc=$r"
+		"not decided yet|could not be decided"
+		FAIL_REGEX "${_unsat}|o5\\[0\\] :=|u\\[0\\] +:=|Assertion|Aborted"
+		TIMEOUT 60 REQUIRES hostfs)
+	add_raw_repl_test(undecided_part-file_${name}_bit
+		"printf '${_bit}' > undecided_${name}_bit.tau && printf '\\n\\nq\\n' | ${TAU_RUN} undecided_${name}_bit.tau; r=$?; rm -f undecided_${name}_bit.tau; echo rc=$r"
+		"${_${right}}" FAIL_REGEX "could not be decided|Assertion|Aborted"
+		TIMEOUT 60 REQUIRES hostfs bv)
+endfunction()
+set(_zero "{always o1[t]:@T = 0}")
+file_test(meet "always (o5[t] = {all x:@T p(x)} && o5[t] & ${_zero} = 0)." runs)
+file_test(both "(always o5[t] = {all x:@T p(x)}) && (always o6[t] = ${_zero}) && (always o5[t] & o6[t] != 0)."
+	unsat)
+file_test(below "always (o5[t] = {all x:@T p(x)} && o5[t] <= ${_zero}\\x27)." runs)
+file_test(join "always (o5[t] = {all x:@T p(x)} && (o5[t] | ${_zero}\\x27) = ${_zero}\\x27)."
+	runs)
+file_test(complement "always (o5[t] = {all x:@T p(x)}\\x27 && o5[t] & ${_zero} = ${_zero})."
+	runs)
+file_test(update "(always ([t = 0] -> u[t] = {all x:@T p(x)})) && (always ([t > 0] -> u[t] = 0)) && (always o1[t]:@T = 0)."
+	runs)
+# at the prompt the text is refused
+add_repl_test(undecided_part-prompt_constant
+	"p(x:sbf) := sometimes o1[t]:sbf = x. sat (always o5[t] = {all x:sbf p(x)}) && (always o5[t] & {always o1[t]:sbf = 0} != 0)"
+	"not decided yet|could not be decided" FAIL_REGEX "%[0-9]: [TF][\r\n]" TIMEOUT 60)
+
 # The two questions have a bounded work: these were refused at once before there were
 # any, and may not run on now. The answers are F and T.
 add_repl_test(undecided_part-bounded_many_propositions

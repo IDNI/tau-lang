@@ -121,7 +121,14 @@ TEST_SUITE("the result of an update") {
 			"(all x:sbf sometimes o1[t]:sbf = x)).");
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		auto& i = built.value();
+		// what was written, so that a run made from it is this one again
 		const std::string spec = tau_api::current_spec(i);
+		CHECK(spec.find("all ") != std::string::npos);
+		auto again = tau_api::get_interpreter(spec + ".");
+		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
+		CHECK(tau_api::current_spec(again.value()) == spec);
+		CHECK_FALSE(tau_api::update(again.value(),
+			"always o2[t]:sbf = 1").has_value());
 		for (const char* rule : { "always o2[t]:sbf = 1",
 			"always o3[t]:sbf = 1" })
 		{
