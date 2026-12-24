@@ -9207,8 +9207,9 @@ a failed initialization the decisions, the interpreter calls and the options
 by name raise `RuntimeError`. `get_interpreter` and `step` return a
 `tau.result`: `unwrap()` gives its value or raises with its report. An
 interpreter also takes revisions (`update`, `can_extend`, `preview`) and tells its
-state (`current_spec`, `spec_revision`, `time_point`,
-`admissible_outputs`), and `last_update` tells what became of the last update.
+state (`current_spec`, `spec_revision`, `time_point`), `admissible_outputs(n)` lists
+up to `n` answers that keep the specification at the current step, the first the one
+`step` gives without `output-prefer`, and `last_update` tells what became of the last update.
 `interpreter.step(inputs)` takes one step with the inputs by stream name. Its
 value has the `outputs` by name, the inputs that are `missing`, when no step was
 taken, and the `update` of the step:

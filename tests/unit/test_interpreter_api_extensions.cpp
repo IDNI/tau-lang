@@ -1068,31 +1068,43 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// A run the data game plays keeps its constraints in the strategy, so
-	// the interpreter has no step spec of its own. Listing no admissible
-	// output for it said that the run has none, while the strategy
-	// answers at every step.
-	TEST_CASE("[IAX-PWR-18] admissible_outputs of a data game run is refused, "
-		"not empty" * doctest::skip(!ltlsynt_available()))
+	// The answers of a run that the data game plays come from its strategy: all that
+	// its moves leave, in the order of choice, so the first is what step() plays.
+	TEST_CASE("[IAX-PWR-18] admissible_outputs lists what the moves of a data game "
+		"leave" * doctest::skip(!ltlsynt_available()))
 	{
-		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
-			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).");
-		REQUIRE(i.has_value());
-		REQUIRE(i->plays_data_game());
-		auto admissible = i->admissible_outputs(10);
-		CHECK_FALSE(admissible.has_value());
-		CHECK(report_text(admissible).find("strategy's choice")
-			!= std::string::npos);
-		// the run itself still answers
-		CHECK(i->step().has_value());
-
-		// a run the solver plays keeps its admissible outputs
-		auto solved = make("(always o2[t]:bv[1] = 1).");
-		REQUIRE(solved.has_value());
-		REQUIRE_FALSE(solved->plays_data_game());
-		auto kept = solved->admissible_outputs(10);
-		REQUIRE_MESSAGE(kept.has_value(), report_text(kept));
-		CHECK_FALSE(kept.value().empty());
+		// the values of @p name in the answers, as Tau prints them
+		auto listed = [](const char* spec, const std::string& name, size_t most)
+		{
+			std::vector<std::string> values;
+			auto i = make(spec);
+			REQUIRE(i.has_value());
+			REQUIRE(i->plays_data_game());
+			auto all = i->admissible_outputs(most);
+			REQUIRE_MESSAGE(all.has_value(), report_text(all));
+			for (const auto& one : all.value()) for (const auto& [x, v] : one)
+				if (get_var_name<node_t>(tau::trim(x)) == name)
+					values.push_back(tau::get(v).to_str());
+			// nothing was played: the step comes now, and takes the first
+			auto step = i->step();
+			REQUIRE(step.has_value());
+			REQUIRE(step.value().first.has_value());
+			for (const auto& [x, v] : *step.value().first)
+				if (get_var_name<node_t>(tau::trim(x)) == name)
+					CHECK(values.at(0) == tau::get(v).to_str());
+			return values;
+		};
+		using all_of = std::vector<std::string>;
+		CHECK(listed("(sometimes o1[t]:bv[1] = 0) && (sometimes ([t > 0] && "
+			"o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).", "o1", 10).size() >= 1);
+		CHECK(listed("(always o2[t]:bv[1] = 1).", "o2", 10) == all_of{ "1" });
+		CHECK(listed("(always o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
+			"o2", 10).size() == 3);
+		CHECK(listed("(always o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
+			"o2", 2).size() == 2);
+		// o1 = 0 leaves o2 one value and o1 = 1 leaves it two
+		CHECK(listed("(always o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1).", "o2", 10)
+			== all_of{ "1", "0", "1" });
 	}
 #endif
 

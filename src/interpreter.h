@@ -19,6 +19,7 @@
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
 #include "early_time.h"
+#include "engine_streams.h"
 #include "pointwise_revision.h"
 
 #include <array>
@@ -48,24 +49,6 @@ struct rules_given_way {
 	/// Those of them no rule speaks of there.
 	std::set<std::string> free;
 };
-
-/**
- * @brief True for a stream name the interpreter keeps for its own outputs,
- * which it solves every step and never writes: the LTL state bits, the
- * hidden streams `w_<...>` of a compiled program set, the step counter bits, a clause's warm-up, and the `_e`
- * and `_f` streams, and the marks `o__zero_<n>` of a read before step 0
- * (zero_open_mark). A specification may not use one.
- */
-inline bool is_reserved_stream_name(const std::string& name) {
-	return (name.size() > 8 && name.starts_with("o__ltl_s"))
-		|| (name.size() > 8 && name.starts_with("o__zero_"))
-		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
-		|| (name.size() > 10 && name.starts_with("o__ltl_ctr"))
-		|| name == "o__warmup"
-		|| (name.size() > 2 && name.starts_with("w_"))
-		|| (name.size() > 1 && (name.starts_with("_e")
-			|| name.starts_with("_f")));
-}
 
 /**
  * @brief The input stream a run feeds to an input of the universe of
@@ -566,6 +549,23 @@ struct step_provider {
 		for (const auto& alts : parts) first.push_back(alts.front());
 		chosen.assign(parts.size(), 0);
 		return produce(first, memory, time_point, formula_time_point);
+	}
+
+	/**
+	 * @brief The answers produce() may give at a step, at most @p most of
+	 * them, the first the one it gives. The provider stays where it is.
+	 * @param memory Committed memory; an input of the step that the provider
+	 * reads and that has no value there is named in each answer.
+	 * @param time_point Current execution time point.
+	 */
+	virtual result<std::vector<solution<node>>> admissible(
+		const assignment<node>& memory, int_t time_point, size_t most)
+	{
+		(void)memory, (void)time_point, (void)most;
+		return result<std::vector<solution<node>>>{}.with_error(
+			code::unsupported_operation, "the outputs that are admissible "
+			"at a step cannot be listed for this run; use step to get the "
+			"ones it plays");
 	}
 
 	/// @brief True when the provider chooses the alternative of each part
@@ -1798,22 +1798,11 @@ public:
 	/// @brief Enumerate output assignments admissible at the current step
 	/// without advancing time.
 	///
-	/// Blocking-clause enumeration over `solve()`:
-	///   1. solve(step_spec) → assignment s_1; record.
-	///   2. block_1 = ∨_i ((s_1[var_i] ⊕ var_i) ≠ 0); conjunct.
-	///   3. solve(step_spec ∧ block_1) → s_2; record.
-	///   4. ... loop until UNSAT or max_results.
-	///
-	/// For Mealy-synthesised specs, the strategy is already encoded into
-	/// `step_spec` via `o__ltl_ms<i>__` aux bits (encode_mealy_as_safety),
-	/// so a single uniform path covers both safety and Mealy cases. The
-	/// returned assignments drop the outputs `is_excluded_output` names
-	/// (auxiliary state bits and internal outputs).
-	///
-	/// IN-M2: for a part with several revision alternatives the constraint
-	/// is the FIRST alternative that is solvable under the current memory
-	/// -- the one step() would execute -- not the disjunction of all of
-	/// them (which admitted outputs step() never emits).
+	/// They come in the order in which a run chooses, so the first is what step()
+	/// plays without a wish (option `output-prefer`). An output that nothing asks
+	/// for runs through its values like any other. An input that the step reads
+	/// and memory has no value of is named in the assignments, at one value after
+	/// the other. The outputs `is_excluded_output` names are left out.
 	///
 	/// Non-const because it may compute step_spec lazily
 	/// (`calculate_initial_spec()`).

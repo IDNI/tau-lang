@@ -4827,45 +4827,9 @@ struct data_game_strategy {
 	{
 		if (p.state) return play(p, get, t, solve);
 		result<values> r;
+		TAU_TRY(window w, known_at(p, get, t, solve));
+		TAU_TRY_VOID(take_inputs(p, w));
 		size_t& at = p.at;
-		auto& before = p.before;
-		if (!p.ready) {
-			TAU_TRY(bool chosen, choose_before(p, solve));
-			if (!chosen) return r.with_error(code::internal_error,
-				"the data game strategy found no values before step 0");
-			p.ready = true;
-		}
-		at = now_at(at, p.played);
-		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
-		const auto d = direct_reads(p);
-		for (size_t s = 0; s < streams.size(); ++s)
-			for (size_t k = 0; k <= depth; ++k) {
-				const int_t time = t - (int_t)k;
-				if (k == 0 && !streams[s].input) continue;
-				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
-					: streams[s].own ? p.kept[s].size() < k ? nullptr
-						: p.kept[s][k - 1]->get()
-					: get(streams[s].name, streams[s].tid,
-						streams[s].input, time);
-				if (!x && !d.slots[s * (depth + 1) + k]) continue;
-				if (!x) return r.with_error(code::internal_error,
-					"the data game strategy reads the unknown value of "
-					+ streams[s].name + " at step "
-					+ std::to_string(time));
-				w[s][k] = x;
-			}
-		if (v[at].picks == 0) {
-			std::optional<size_t> next;
-			for (size_t j = 0; j < v[at].dst.size() && !next; ++j) {
-				TAU_TRY(auto holds, holds_label(at, j, w));
-				if (!holds) return r.with_error(code::solver_error,
-					"the data game strategy cannot read an edge label");
-				if (*holds) next = follow(v[at].dst[j]);
-			}
-			if (!next) return r.with_error(code::internal_error,
-				"the data game strategy has no edge for the inputs");
-			at = *next;
-		}
 		// at a sink the play is decided and every value keeps it won
 		const bool sink = v[at].picks != 1;
 		// what a move leaves to output `s` beside the values `w` has, and to the
@@ -4940,10 +4904,118 @@ struct data_game_strategy {
 			"the outputs take no move of the data game strategy");
 	}
 
+	// The outputs that the moves leave at step `t` to a play that stands at `p`,
+	// at most `most` answers. Each output that a user can see runs through its
+	// values in the order of choice, the one with the last name first, so the first
+	// answer is the one step() plays without a wish. An input that the step reads and
+	// `get` has no value of runs through its values as well, before the outputs.
+	result<std::vector<values>> admissible(place p, const value_fn& get, int_t t,
+		const solver_fn& solve, size_t most)
+	{
+		result<std::vector<values>> r;
+		std::vector<size_t> open;
+		TAU_TRY(window w, known_at(p, get, t, solve, &open));
+		const size_t inputs = open.size();
+		std::map<std::string, size_t> outputs;
+		for (size_t s = 0; s < streams.size(); ++s)
+			if (!streams[s].input && !streams[s].own
+				&& !is_reserved_stream_name(streams[s].name))
+					outputs.emplace(streams[s].name, s);
+		for (const auto& [_, s] : outputs) open.push_back(s);
+		std::vector<values> all;
+		values chosen;
+		// the values of open[i] and of those after it
+		const std::function<result<void>(size_t, place)> from =
+			[&](size_t i, place at) -> result<void>
+		{
+			result<void> r;
+			if (i == inputs) TAU_TRY_VOID(take_inputs(at, w));
+			if (i == open.size()) return all.push_back(chosen), r.with_value();
+			const auto& of = streams[open[i]];
+			tref& value = w[open[i]][0];
+			const tref x = of.input
+				? build_in_var_at_n<node>(of.name, t, of.tid)
+				: build_out_var_at_n<node>(of.name, t, of.tid);
+			tref rest = tau::_T();
+			if (!of.input && v[at.at].picks == 1) {
+				TAU_TRY(rest, values_left(at.at, w, open[i], x, t));
+			}
+			while (all.size() < most) {
+				poll_limits();
+				TAU_TRY(const auto sol, solve(rest, t));
+				if (!sol) break;
+				const auto it = sol->find(x);
+				value = it != sol->end() ? it->second
+					: free_output_value<node>(of.tid);
+				chosen.insert_or_assign(x, value);
+				rest = tau::build_wff_and(rest, tau::build_wff_neg(
+					tau::build_bf_eq(x, value)));
+				TAU_TRY_VOID(from(i + 1, at));
+			}
+			value = nullptr;
+			return r.with_value();
+		};
+		TAU_TRY_VOID(from(0, std::move(p)));
+		return r.with_value(std::move(all));
+	}
+
 protected:
 	// w[s][k]: the value of stream s at step t-k, nullptr for an output of
 	// step t before it is chosen
 	using window = std::vector<std::vector<tref>>;
+
+	// The values a play at `p` knows at step `t` before an output is chosen, `p`
+	// moved to the vertex the step is played from. An input of the step that is
+	// read and has no value goes to `unknown`, and is an error where nobody asks
+	// for it.
+	result<window> known_at(place& p, const value_fn& get, int_t t,
+		const solver_fn& solve, std::vector<size_t>* unknown = nullptr)
+	{
+		result<window> r;
+		auto& before = p.before;
+		if (!p.ready) {
+			TAU_TRY(bool chosen, choose_before(p, solve));
+			if (!chosen) return r.with_error(code::internal_error,
+				"the data game strategy found no values before step 0");
+			p.ready = true;
+		}
+		p.at = now_at(p.at, p.played);
+		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
+		const auto d = direct_reads(p);
+		for (size_t s = 0; s < streams.size(); ++s)
+			for (size_t k = 0; k <= depth; ++k) {
+				const int_t time = t - (int_t)k;
+				if (k == 0 && !streams[s].input) continue;
+				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
+					: streams[s].own ? p.kept[s].size() < k ? nullptr
+						: p.kept[s][k - 1]->get()
+					: get(streams[s].name, streams[s].tid,
+						streams[s].input, time);
+				if (!x && !d.slots[s * (depth + 1) + k]) continue;
+				if (!x && !k && unknown) { unknown->push_back(s); continue; }
+				if (!x) return r.with_error(code::internal_error,
+					"the data game strategy reads the unknown value of "
+					+ streams[s].name + " at step "
+					+ std::to_string(time));
+				w[s][k] = x;
+			}
+		return r.with_value(std::move(w));
+	}
+
+	// Moves `p` along the edge that the inputs in `w` take.
+	result<void> take_inputs(place& p, const window& w) {
+		result<void> r;
+		if (v[p.at].picks != 0) return r.with_value();
+		for (size_t j = 0; j < v[p.at].dst.size(); ++j) {
+			TAU_TRY(auto holds, holds_label(p.at, j, w));
+			if (!holds) return r.with_error(code::solver_error,
+				"the data game strategy cannot read an edge label");
+			if (*holds) return p.at = follow(v[p.at].dst[j]), r.with_value();
+		}
+		return r.with_error(code::internal_error,
+			"the data game strategy has no edge for the inputs");
+	}
+
 	// the values before the first step start_from was given, as
 	// place::before
 	std::optional<std::vector<std::vector<htref>>> before_given;

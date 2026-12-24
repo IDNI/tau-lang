@@ -5663,10 +5663,9 @@ struct data_game_step_provider : step_provider<node> {
 		return std::make_shared<data_game_step_provider>(*this);
 	}
 
-	result<std::optional<solution<node>>> produce(const trefs&,
-		const assignment<node>& memory, int_t time_point, int_t) override
-	{
-		result<std::optional<solution<node>>> r;
+	// Why no step can be played, where a reset left it so.
+	result<void> played_after_reset() {
+		result<void> r;
 		// the first step after a reset carries what solving again reported
 		r.append(std::move(reset_report));
 		reset_report = {};
@@ -5689,7 +5688,13 @@ struct data_game_step_provider : step_provider<node> {
 				"after the reset, the data game does not decide the "
 				"revised specification from step 0");
 		}
-		auto get = [&](const std::string& name, size_t tid, bool input,
+		return r.with_value();
+	}
+
+	// The values of @p memory by the strategy's own steps, and the choice
+	// among those left at a step.
+	auto values_of(const assignment<node>& memory) const {
+		return [&memory, this](const std::string& name, size_t tid, bool input,
 			int_t time) -> tref
 		{
 			tref key = input
@@ -5698,26 +5703,51 @@ struct data_game_step_provider : step_provider<node> {
 			auto it = memory.find(key);
 			return it == memory.end() ? nullptr : it->second;
 		};
-		auto solve = [](tref fm, int_t t) {
-			return nearest_step_outputs<node>(fm, t); };
+	}
+	static result<std::optional<solution<node>>> chosen(tref fm, int_t t) {
+		return nearest_step_outputs<node>(fm, t); }
+
+	// @p out, keyed by the strategy's own step, keyed by step @p time_point.
+	solution<node> at_run_step(solution<node> out, int_t time_point) const {
+		if (!offset) return out;
+		const int_t t = time_point - offset;
+		solution<node> moved;
+		for (const auto& x : strategy->streams) {
+			auto var = [&](int_t at) { return x.input
+				? build_in_var_at_n<node>(x.name, at, x.tid)
+				: build_out_var_at_n<node>(x.name, at, x.tid); };
+			if (auto it = out.find(var(t)); it != out.end())
+				moved.emplace(var(time_point), it->second);
+		}
+		return moved;
+	}
+
+	result<std::optional<solution<node>>> produce(const trefs&,
+		const assignment<node>& memory, int_t time_point, int_t) override
+	{
+		result<std::optional<solution<node>>> r;
+		TAU_TRY_VOID(played_after_reset());
 		const int_t t = (int_t)time_point - offset;
 		std::vector<std::pair<std::string, size_t>> outs;
 		for (const auto& x : strategy->streams)
 			if (!x.input && !x.own) outs.emplace_back(x.name, x.tid);
 		TAU_TRY(const auto wishes, preferred_outputs<node>(outs,
 			(int_t)time_point, memory));
-		TAU_TRY(auto out, strategy->step(at, get, t, solve, wishes));
-		if (!offset) return r.with_value(
-			std::optional<solution<node>>(std::move(out)));
-		// the strategy keys the outputs by its own steps
-		solution<node> moved;
-		for (const auto& x : strategy->streams) {
-			if (x.input) continue;
-			auto it = out.find(build_out_var_at_n<node>(x.name, t, x.tid));
-			if (it != out.end()) moved.emplace(build_out_var_at_n<node>(
-				x.name, (int_t)time_point, x.tid), it->second);
-		}
-		return r.with_value(std::optional<solution<node>>(std::move(moved)));
+		TAU_TRY(auto out, strategy->step(at, values_of(memory), t, chosen,
+			wishes));
+		return r.with_value(std::optional<solution<node>>(
+			at_run_step(std::move(out), time_point)));
+	}
+
+	result<std::vector<solution<node>>> admissible(
+		const assignment<node>& memory, int_t time_point, size_t most) override
+	{
+		result<std::vector<solution<node>>> r;
+		TAU_TRY_VOID(played_after_reset());
+		TAU_TRY(auto all, strategy->admissible(at, values_of(memory),
+			time_point - offset, chosen, most));
+		for (auto& one : all) one = at_run_step(std::move(one), time_point);
+		return r.with_value(std::move(all));
 	}
 
 	// The values before `time_point` a strategy `next` over the same or
@@ -5898,6 +5928,30 @@ struct composite_step_provider : step_provider<node> {
 			for (auto& [var, value] : *out) all.emplace(var, value);
 		}
 		return r.with_value(std::optional<solution<node>>(std::move(all)));
+	}
+
+	// The parts share no output, so each answer of one stands beside each of
+	// the others that has the same inputs.
+	result<std::vector<solution<node>>> admissible(
+		const assignment<node>& memory, int_t time_point, size_t most) override
+	{
+		result<std::vector<solution<node>>> r;
+		std::vector<solution<node>> all(1);
+		for (auto& part : parts) {
+			TAU_TRY(const auto some, part->admissible(memory, time_point, most));
+			std::vector<solution<node>> beside;
+			for (const auto& x : all) for (const auto& y : some) {
+				if (beside.size() == most) break;
+				if (std::ranges::any_of(y, [&](const auto& of) {
+					const auto it = x.find(of.first);
+					return it != x.end() && !tree<node>::subtree_equals(
+						it->second, of.second); })) continue;
+				beside.push_back(x);
+				beside.back().insert(y.begin(), y.end());
+			}
+			all = std::move(beside);
+		}
+		return r.with_value(std::move(all));
 	}
 
 	// The values before `time_point` of the streams of `next`, read as
@@ -18056,19 +18110,11 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
 		"Failed to calculate initial spec");
 	if (step_spec.empty()) {
-		// A data game or table run keeps its constraints in its provider,
-		// so step_spec is empty by construction. An empty answer would
-		// claim no output is admissible; asking the provider for a step
-		// here would advance the strategy's state.
+		// what a provider plays is not in step_spec: it lists its answers
 		if (provider_ && !std::dynamic_pointer_cast<
 			solve_step_provider<node>>(provider_))
-		{
-			return r.with_error(code::unsupported_operation,
-				"the admissible outputs of a run played by a data "
-				"game or a table are the strategy's choice at each "
-				"step and cannot be listed; use step to get the "
-				"strategy's output");
-		}
+				return provider_->admissible(memory, time_point,
+					max_results);
 		return r.with_assert_check_value(results);
 	}
 
