@@ -111,7 +111,7 @@ add_repl_test(tau_boolean_laws-route_option
 	FAIL_REGEX "${_tbl_fail}")
 add_repl_test(tau_boolean_laws-route_option_refuses_another_word
 	"set program-set-route sideways"
-	"does not take the value \\(name=program-set-route value=sideways\\)"
+	"does not take the value \\(name=program-set-route value=sideways( expected=[^)]*)?\\)"
 	NO_FAIL_REGEX)
 add_repl_test(tau_boolean_laws-both_ways_of_a_copier_outside_a_constant
 	"set program-set-route both. sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0"
