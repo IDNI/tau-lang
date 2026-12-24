@@ -60,7 +60,7 @@ using quantifier = typename tau_term_bdd<node>::Quantifier;
 enum class answer { sat, unsat, unknown };
 
 /// §3 the REGIME of `SIMPLIFY_TERM`, `SIMPLIFY_ATOM` and `SIMPLIFY`, the
-/// spec's empty or global `order`: `plain` in phases 1 and 2, where no term
+/// spec's empty or global `order`: `plain` in phases 1 to 3, where no term
 /// is BDD-backed, `backed` in phases 4 and 5, under the BDD library's one
 /// global order (§1).
 enum class regime { plain, backed };
@@ -72,7 +72,8 @@ using prio_map = subtree_unordered_map<node, int_t>;
 
 /// §1 `keep_functional`: the ONE callback `ANTI_PRENEX` takes, a pure
 /// predicate on a NODE, asked once per site. Per CHAIN — every chain present
-/// at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and every chain §7 `DISCHARGE`
+/// at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), again where phase 3 read a call in
+/// the formula, and every chain §7 `DISCHARGE`
 /// emits in keep mode — it is handed the canonical chain's term node, prefix
 /// outermost first with the kinds, body below it, both read off with
 /// `strip_chain` (terms.h); a yes allows keeping the chain, never forces it.

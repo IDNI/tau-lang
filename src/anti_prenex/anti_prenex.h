@@ -43,6 +43,7 @@
 #include "normalisers/joins.h"
 #include "normalisers/nnf.h"
 #include "normalisers/simplify.h"
+#include "normalisers/corners.h"
 // witness
 #include "witness/witness.h"
 // the elimination core
@@ -69,7 +70,8 @@ namespace idni::tau_lang::anti_prenexing {
  * Phases, in this fixed order: 0 `CANONICALISE_BINDER_IDS`; 1
  * `RESOLVE_FUNCTIONAL_PLAIN`, `NORMALIZE_OPERATORS`, `TO_NNF` then
  * `SIMPLIFY(φ, ref_args = true)`; 2 `ELIMINATE_BY_SUBSTITUTION` then
- * `SIMPLIFY`; 4 `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `DECIDE_LEFTOVERS`,
+ * `SIMPLIFY`; 3 `CALLS_AT_CORNERS`, then phase 1 again on what it read; 4
+ * `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `DECIDE_LEFTOVERS`,
  * `FINISH_TERMS`, `FUSE_CONSTANTS`, `FOLD_DEGENERATE_BINDERS`,
  * `CANONICALISE_BINDER_IDS`. A formula without a quantifier after phase 1 is
  * returned there, simplified, its constant-only pieces decided

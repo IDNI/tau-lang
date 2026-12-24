@@ -138,7 +138,12 @@ could be accepted alone and refused in a conjunction.
 to what is free, so `solve f(0):sbf = 0` gives an f, and `solve ex f:bf[1]<sbf> f(0) = 0`
 has nothing to give, as `solve ex x x = 0` has not. Everywhere else a free function
 is refused, as a free element is: `sat f(0) = 0` would mean "some f" and
-`valid f(0) = 0` "every f", and the text says neither.
+`valid f(0) = 0` "every f", and the text says neither. `n` and `qelim` decide nothing
+and keep the calls. What they have to do is take a quantified element out of the
+arguments, `ex b g(b) = a`, and that needs no quantifier over g: its values at 0 and 1
+are the free unknowns of the answer. The elimination of elements does it, for calls and
+for free variables of type sbf that are applied (`CALLS_AT_CORNERS` in
+[anti_prenex.md](../../anti_prenex.md)).
 
 **A name with a definition is called, never solved for.** This holds for any number of
 arguments, so that `f(x)` has one meaning in a session. A call with the wrong number
