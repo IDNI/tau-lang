@@ -176,7 +176,7 @@ inline thread_local std::vector<std::pair<std::string, std::string>>
 	written_binders;
 
 /// Keeps the names of the text @p written, whose bound variables are numbered in
-/// @p numbered.
+/// @p numbered. A specification without a formula leaves those of the text before.
 template <NodeType node>
 void keep_written_names(tref written, tref numbered);
 

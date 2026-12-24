@@ -1402,6 +1402,11 @@ std::vector<std::string> bound_names(tref n, size_t most) {
 
 template <NodeType node>
 void keep_written_names(tref written, tref numbered) {
+	using tau = tree<node>;
+	// a specification put together from trees reads a text without a formula,
+	// between the text that has the names and the decision
+	if (numbered && tau::get(numbered).is(tau::spec)
+		&& !tau::get(numbered).find_top(is<node, tau::wff>)) return;
 	written_binders.clear();
 	if (!written || !numbered || !has_operator<node>(numbered)) return;
 	const size_t all = std::numeric_limits<size_t>::max() - 1;
