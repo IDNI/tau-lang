@@ -20,6 +20,7 @@ is known to be missing.
 | [strings.md](strings.md) | the type `str`: strings compared for equality only | `src/boolean_algebras/str` |
 | [generated_programs.md](generated_programs.md) | `tau gen` and `tau compile`: a program is data for the library | `src/program_main.*`, `src/tau_compile.*`, `src/cpp_codegen.*` |
 | [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |
+| [same_answer.md](same_answer.md) | the same answer in every run: orders, fresh names, memos | `src/tau_tree.h`, `src/tau_tree_builders.*`, `scripts/check-walk-order.py` |
 | [messages.md](messages.md) | errors, warnings and hints: what each one owes its reader | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |
 
@@ -63,8 +64,8 @@ refusal may depend on *which* features a formula has. It never depends on whethe
 stand under a negation, how often they occur, or how hard the formula is.
 
 **The same input gives the same output**, on every machine and in every session. See
-[library.md](library.md) for what this asks of the code. The one exception is `nlang`,
-whose answers come from a language model outside.
+[same_answer.md](same_answer.md) for what this asks of the code and where it does not hold
+yet. `nlang` is the exception by nature: its answers come from a language model outside.
 
 **What is ambiguous is refused, not guessed**: a `t` under no temporal operator, a read
 before step 0 that decides something, a function whose algebra nothing gives. People add

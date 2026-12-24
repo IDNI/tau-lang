@@ -1,0 +1,132 @@
+# The same answer in every run
+
+Code: everywhere; the parts that serve it are the order of nodes (`src/tau_tree.h`),
+`fresh_name_scope` (`src/tau_tree_builders.h`), `own_question_scope`
+(`src/boolean_algebras/tau/tau_ba.tmpl.h`), `tau_string_hash` (`src/tau_string_hash.h`)
+and the check `scripts/check-walk-order.py`.
+
+## What it means
+
+The same program on the same inputs gives the same outputs, on every machine and in every
+session.
+
+```
+run o1[t]:sbf != 0 && o1[t]:sbf != 1.
+```
+
+Every value strictly between 0 and 1 is right here, and Tau may take any of them. It has to
+take the same one tomorrow, on another computer, and after a thousand other commands. Two
+nodes that run one specification and exchange nothing but the inputs agree only then.
+
+So a choice may be arbitrary, and need not be the least or the shortest. It has to follow
+from the program, the inputs and the options, and from nothing else: not from what the
+process did before, not from an address, the time, the load, the order of threads, or from
+which answers happen to be in a memo.
+
+**A value that means the same is not enough.** Two formulas that are equivalent and spelled
+differently lead the solver to different solutions. So what has to be the same is the tree
+itself, at every step on the way to an answer.
+
+## How the code keeps it
+
+**Order comes from the content.** `node::operator<=>` and `subtree_less` compare the hash
+first, then the value, then the children, and the hash is made of names, texts and values,
+never of an id or an address. A set of nodes that is walked is a `subtree_set` or a
+`subtree_map`, or a vector in the order of the formula. A `std::set<tref>` is in the order of
+the addresses, and an unordered container in the order of the standard library: both are
+for asking whether something is in them. An algebra gives its constants a `hash_constant`
+over their content (`ba_descriptor.h`); without it `std::hash` of the algebra decides, which
+is right only when that is the same everywhere.
+
+**A hash that can give an order is `tau_string_hash`**, since `std::hash<std::string>`
+differs between standard libraries. `tests/unit/test_hash_order.cpp` pins the values.
+
+**Names are counted from the formula.** A pass that needs new variables opens a
+`fresh_name_scope` over the formulas it works on and takes `_X<n>` from it, n counting from
+the first number none of them uses. The flags of the unrolling (`transform_ctn_to_streams`)
+and the bits of the blasting are numbered by their place in the question in the same way. A
+counter of the process would do for being fresh, and it did not do for the rest: the name
+enters the hash and the hash the order, so the same question took its variables in another
+order the second time it was asked.
+
+**A memo holds a function of its key.** The tree store may drop any row at any time, by how
+many nodes the process holds, so whether a row is found is history already. It must make no
+difference. Three things follow:
+
+- What the value depends on is in the key, or the rows are dropped when it changes
+  (`verdict_budget_fingerprint`, `drop_rows_of_other_budgets`).
+- A row says what was computed. A pass that gave g for f does not know that it would give g
+  for g, so it stores no row g → g. A pass may change its own result once more, and then what
+  it gives for g would depend on whether f was asked before.
+- A result found under a limit of the user, or after a failed step, is not stored.
+
+**A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
+is a decision of its own, asked in the middle of another one, and its answer is kept.
+`own_question_scope`, which every operation of the algebra holds, sets aside what the
+decision around it switched on: bounds on the work of a quick attempt, readings of the first
+steps, widths. Without it the first one to ask would decide what the memo says to all others.
+
+**A bound of the engine is counted from the question alone**, before a memo is asked, or it
+chooses among methods that give one and the same answer.
+
+**Tools and threads.** Threads only stop subprocesses. Where two methods run beside each
+other, the clock decides which one gives the *verdict*, and both give the same; the program
+comes from the game alone. `ltlsynt` is given the same text. A question whose model is used
+gets a cvc5 solver of its own and makes its variables in the order of the formula, which is
+what the model follows: measured on 703 questions, and not proved for the inside of cvc5, as
+the numbers of its terms go on counting from one question to the next.
+
+## What else was considered
+
+- **The least solution everywhere.** It would settle every choice, and it costs a search where
+  taking the first one found costs nothing. It is taken where it is easy.
+- **Renaming all variables to numbers by place, at the end of every pass.** It makes the names
+  equal, but the pass has then already walked its nodes in the order of the old names.
+- **A mode that starts every counter at a random place, for tests.** It is the right tool for a
+  counter that has to stay. None that gives a name or an order did, and an assert in
+  `fresh_name_scope` fails when a name is asked outside a scope. The addresses are at a random
+  place already, by the operating system.
+- **Comparing two runs.** `test_integration-heuristics-bv_predicate_blasting` asks one question
+  before and after others and compares the trees. It finds what somebody thought of. Whether a memo
+  row, an address or a counter can matter has to be read in the code, and the check below is
+  for that.
+
+## The check
+
+`scripts/check-walk-order.py` (ctest `test_walk_order`) lists every place of `src` that walks a
+container in the order of addresses or of a hash table, counts something for the life of the
+process, or reads a clock, and compares the list with `tests/lint/walk_order.txt`, where each
+place has the reason why it is harmless. When it fails on a new place:
+
+1. Walk in the order of the content or of the formula, or take the number from the question.
+2. Where the order cannot matter (a sum, a set that is filled, a flag for each), add the row
+   with the reason. "It is only a message" is no reason: a message is output.
+
+It reads text, so it can miss a walk, for instance by an algorithm that takes the container
+whole. That it is silent proves nothing.
+
+## What must stay true
+
+- Nothing that is chosen, printed, hashed or handed to a solver follows from an address, an id
+  of the process, a counter of the process, a clock, or what a memo holds.
+- A new switch of a decision (a `thread_local`) is in the fingerprint of the memos below it, or
+  is set aside by `own_question_scope`.
+- A new memo stores nothing but the value of its key.
+- Moving a counter inside work that a memo may skip, and reading the difference outside, is
+  right only where a missed count is harmless.
+
+## What is known to be missing
+
+- **An `sbf` value over more than 12 names with more than 256 clauses is printed in the order in
+  which the session met the names.** Its hash, its place in an order and what is chosen from it
+  go by the names and do not depend on it. Building the diagram again in the order of the names
+  can make it exponentially larger, so that a value that prints today would not.
+- **The open sweep of quantifiers over finite types** (`src/anti_prenex/eliminate/blast.tmpl.h`)
+  counts its bound of nodes over a table that earlier questions filled. At the bound a formula
+  is left standing in one session and eliminated in another. Both mean the same.
+- **Under a limit that the user sets** a route gets a share of the time or memory left, so the
+  load of the machine can decide which of two routes gives the program. Without a limit a
+  clock decides only which of two exact methods gives a verdict first.
+- **Another version of `ltlsynt` or cvc5** may give another program. They belong to the build, as
+  do the algebras of the pack.
+- **`nlang`** asks a language model.

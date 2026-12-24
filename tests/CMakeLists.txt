@@ -1276,6 +1276,20 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
+# Nothing new in src lets an answer depend on the run it is given in: a walk in
+# the order of addresses or of a hash table, a counter, a clock
+# (docs/design/same_answer.md; textual, no build, half a minute).
+#
+if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_walk_order
+		COMMAND ${CMAKE_COMMAND}
+			"-DPYTHON=${TAU_PACK_CHECK_PYTHON}"
+			"-DROOT=${PROJECT_SOURCE_DIR}"
+			"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/walk_order"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_walk_order.cmake")
+endif ()
+
+#
 # README.md and the table of its examples fit together: every example the table
 # says is in the README stands there, and the blocks, the table rows and the
 # sentences that give an example its T or F agree with the entries (textual, no

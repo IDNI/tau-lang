@@ -236,7 +236,11 @@ the public-domain MurmurHash64A of the parser, which gives the 64-bit libstdc++
 benchmarks. Do not use `std::hash<std::string>` for a hash that can give an
 order: libstdc++, libc++ and MSVC give different values. Hash order is
 observable in printed output. `tests/unit/test_hash_order.cpp` pins tree hashes
-and printed orders, so a platform that orders differently fails there. Every
+and printed orders, so a platform that orders differently fails there.
+Never walk a `std::set<tref>`, a `std::map<tref, …>` or an unordered container
+where the order can be seen, and take no name or number from a counter of the
+process: `test_walk_order` (`scripts/check-walk-order.py`) lists such places,
+and `docs/design/same_answer.md` has the rule. Every
 other test compares with `matches_wff_mod_and_or` / `matches_bf_mod_and_or`
 (`tests/test_helpers.h`) rather than pinning a spelling. They compare trees up
 to the order and the grouping of the operands of one and/or connective; the
@@ -520,6 +524,7 @@ same commit.**
 | the type `str`, equality only | [`strings.md`](docs/design/strings.md) | `src/boolean_algebras/str` |
 | generated programs | [`generated_programs.md`](docs/design/generated_programs.md) | `src/program_main.*`, `src/tau_compile.*`, `src/cpp_codegen.*` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
+| the same answer in every run | [`same_answer.md`](docs/design/same_answer.md) | `src/tau_tree.h`, `src/tau_tree_builders.*`, `scripts/check-walk-order.py` |
 | errors, warnings, hints | [`messages.md`](docs/design/messages.md) | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
 

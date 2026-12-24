@@ -104,7 +104,8 @@ waits and works, always in the order "release Python's lock, then take the engin
 two threads could wait for each other.
 
 **The same outputs on every machine and in every session**, but for `nlang`, whose
-answers come from a language model outside.
+answers come from a language model outside. The rule and how the code keeps it are in
+[same_answer.md](same_answer.md); in short:
 
 - Orders come from a hash of names and values that Tau computes itself. `std::hash`
   differs between standard libraries, and hash order shows in printed output and in the

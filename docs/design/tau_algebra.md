@@ -305,6 +305,8 @@ decides nothing except in that last case.
   is asked. A decision reads infinite traces in the checks of its own strategies, so
   every operation of the algebra opens a `tau_constant_traces_scope`. Without it a
   constant was 0 at the command and not 0 inside a decision, and memos kept either.
+  For the same reason it holds an `own_question_scope`, which sets aside the bounds and
+  readings of the decision around it ([same_answer.md](same_answer.md)).
   The values of `<:c>` at which a constant is 0 over finite traces come from the game
   that gives the verdict there (`fixpoint_route_constants`), never from one over
   infinite traces; where it gives none, the condition is refused.

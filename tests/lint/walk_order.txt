@@ -1,0 +1,140 @@
+# The places of src that scripts/check-walk-order.py finds, and why each one is
+# harmless: the answer is the same in every run (docs/design/same_answer.md).
+# A row, apart by tabs: kind, number of places, file, code (- for the whole
+# file), reason. `python3 -I scripts/check-walk-order.py . --list` prints the
+# rows without the reasons.
+HASH	1	src/adt/adt_types.tmpl.h	f.claimed.insert(names.begin(), names.end());	into a set
+RANDOM	1	src/aiger_export.h	-	a check with a fixed seed
+HASH	1	src/anti_prenex/driver/block.tmpl.h	for (const block& Q :	connected_components gives a vector, in the order of the block
+CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	whose turn it is among exact methods, which give one verdict
+HASH	1	src/anti_prenex/eliminate/conditions.tmpl.h	for (tref x : k.vars) vars.insert(x);	into a set of content order
+COUNTER	1	src/anti_prenex/foundations/ctx.tmpl.h	static size_t count = 0;	read as a difference, before and after a piece of work
+CLOCK	1	src/anti_prenex/foundations/ctx.tmpl.h	-	a limit the user sets
+HASH	1	src/anti_prenex/normalisers/joins.tmpl.h	for (const auto& [d, j] : s.signatures.find(lp.signature)->second) {	the parts found under one signature are a vector, in the order they were met
+HASH	1	src/anti_prenex/normalisers/nnf.tmpl.h	for (tref x : Q) if (!in_G.contains(x)) rest_Q.push_back(x);	Q is a vector in the order of the formula
+HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [v, i] : env.entry)	the positions are sorted by content after the walk
+HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [t, i] : value_of)	each entry found is suspended on its own; what is held is put back as a set
+COUNTER	1	src/antiprenexing/antiprenexing.tmpl.h	static size_t depth = 0;	a depth: back to its value when the scope ends
+HASH	1	src/antiprenexing/eliminability.tmpl.h	for (const auto& [m, v] :	into a map; two verdicts on one node are joined, in any order
+HASH	1	src/antiprenexing/eliminability.tmpl.h	for (tref n : seen) {	each node gets its own verdict, joined in any order
+CLOCK	1	src/api.tmpl.h	-	a limit the user sets
+STDHASH	1	src/api.tmpl.h	-	a fingerprint of options, compared for equality only
+HASH	1	src/api.tmpl.h	for (size_t i : group.at(key.first)) {	a vector of positions, in the order of the rules
+ADDR	1	src/api.tmpl.h	for (auto [raw_that, raw_with] : that_with) {	into a map of content order
+ADDR	1	src/api.tmpl.h	rules.insert(rules.end(), defs.begin(), defs.end());	the definitions are a vector, in the order they were written
+HASH	1	src/api.tmpl.h	for (tref v : solve_variables<node>(typed.first))	a vector in the order of the formula
+ADDR	1	src/api.tmpl.h	defs.begin(), defs.end());	the definitions are a vector, in the order they were written
+ADDR	1	src/api.tmpl.htref.h	for (htref def : defs) if (def) tdefs.insert(def->get());	into a set of content order
+ADDR	1	src/api.tmpl.htref.h	for (auto [that, with] : that_with) {	into the map the tree overload takes, which orders by content
+CLOCK	1	src/api.tmpl.string.h	-	a limit the user sets
+COUNTER	1	src/ba_constants.h	inline static size_t collects = 0;	for tests and reports only
+ADDR	1	src/ba_constants.tmpl.h	for (tref t : survivors) {	sets a flag for each constant
+HASH	1	src/ba_constants.tmpl.h	for (auto it = index_().begin(); it != index_().end(); )	deletes entries, each by its own test
+COUNTER	1	src/ba_reading.h	inline thread_local unsigned run_values_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ba_reading.h	inline thread_local unsigned run_update_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ba_types.tmpl.h	static size_t id = ba_types<node>::id(tau_type<node>());	a fixed type, named once; the id of a type orders nothing that is printed
+COUNTER	1	src/ba_types.tmpl.h	static size_t id = ba_types<node>::id(nat_type<node>());	a fixed type, named once; the id of a type orders nothing that is printed
+COUNTER	1	src/ba_types.tmpl.h	static size_t id = ba_types<node>::id(untyped_type<node>());	a fixed type, named once; the id of a type orders nothing that is printed
+COUNTER	1	src/ba_types.tmpl.h	static size_t id = ba_types<node>::id(node::ba::default_type());	a fixed type, named once; the id of a type orders nothing that is printed
+COUNTER	1	src/ba_types.tmpl.h	static size_t id = 0;	the ids of the types, in the order of first use; types are compared and hashed by name
+ADDR	1	src/ba_types_inference.tmpl.h	for (const auto& [key, k] : binders)	into a set that is asked for membership only
+ADDR	1	src/ba_types_inference.tmpl.h	for (const auto& [_, vars] : std::get<typeables_type_id_map<node>>(bound))	gives each untyped variable the same default type
+COUNTER	1	src/backends/bdds/babdd.h	inline static uint64_t and_many_bytes = 0;	a budget of one operation, set to 0 when it starts
+COUNTER	1	src/backends/bdds/bdd_handle.h	inline static size_t name_polynomial_nodes = 0;	for tests and reports only
+COUNTER	1	src/backends/bdds/data_bdd.h	static inline size_t walks = 0;	stamps a visited node; compared for equality only
+CLOCK	1	src/backends/bdds/data_bdd.h	-	a limit the user sets
+COUNTER	1	src/backends/cvc5/cvc5.h	inline std::atomic<size_t> cvc5_solvers_created{ 0 };	for tests and reports only
+HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [_, x] : val)	marks nodes in use
+HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& e : val) value_bits += e.second.size();	a sum
+HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [t, v] : index) {	into a map, one value for each constant
+CLOCK	1	src/backends/spot/spot.cpp	-	a limit the user sets, and the stop of a tool whose answer is not needed
+COUNTER	1	src/boolean_algebras/bv/bv_ba.h	inline size_t bv_quantifier_free_decisions = 0;	for tests and reports only
+CLOCK	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	-	a limit the user sets
+HASH	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	for (const auto& [tau_var, cte] : *model)	into a map of content order
+HASH	1	src/boolean_algebras/bv/heuristics/bv_predicate_blasting.tmpl.h	for (size_t k : groups.at(g))	a vector of positions, into a set of content order
+COUNTER	1	src/boolean_algebras/bv/heuristics/bv_widening.h	inline size_t bv_widening_pass_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/boolean_algebras/hsb/hsb_splitter.tmpl.h	inline thread_local size_t lra_contract_breaks = 0;	read as a difference, to report a defect of the solver
+STDHASH	1	src/boolean_algebras/nlang/nlang_ba.cpp	-	the key of an unordered map, which is not walked
+COUNTER	1	src/boolean_algebras/nlang/nlang_ba.cpp	static std::atomic<size_t> llm_requests{ 0 };	for tests and reports only
+CLOCK	1	src/boolean_algebras/nlang/nlang_ba.cpp	-	a limit the user sets
+COUNTER	1	src/boolean_algebras/tau/tau_ba.h	inline size_t tau_ba_predicate_misses = 0;	for tests and reports only
+COUNTER	1	src/boolean_algebras/tau/tau_ba.tmpl.h	inline thread_local unsigned zero_condition_depth = 0;	a depth: back to its value when the scope ends
+HASH	1	src/bounded_cache.h	iterator begin() { return map_.begin(); }	the map has the order the key gives it
+HASH	1	src/bounded_cache.h	const_iterator begin() const { return map_.begin(); }	the map has the order the key gives it
+CLOCK	1	src/bounded_call.h	-	a limit the user sets; the share of it a route may take (docs/design/same_answer.md)
+RANDOM	1	src/bounded_call.h	-	the child asks whether its parent still lives
+CLOCK	1	src/bounded_child.h	-	a limit the user sets
+ADDR	1	src/early_time.tmpl.h	for (tref c : tau_read) other.erase(c);	deletes from a set
+COUNTER	1	src/engine_streams.h	inline thread_local size_t engine_stream_names_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/engine_streams.h	inline thread_local size_t tau_constant_body_depth = 0;	a depth: back to its value when the scope ends
+CLOCK	1	src/global_limits.h	-	the limits the user sets
+HASH	1	src/heuristics/syntactic_path_simplification.tmpl.h	for (const auto& [t, r] : ranges) if (on(list, t)) add_range(t, r);	what is collected is sorted after the walk
+ADDR	1	src/interpreter.h	for (D* d : objects()) f(*d);	each interpreter is treated alone
+CLOCK	1	src/interpreter.tmpl.h	-	a limit the user sets, and times in a report
+ADDR	1	src/interpreter.tmpl.h	for (auto it = memo.begin(); it != memo.end(); )	deletes entries, each by its own test
+ADDR	1	src/interpreter.tmpl.h	for (const auto& [_, f] : far_runs_) {	into a set of names, and a maximum
+ADDR	1	src/interpreter.tmpl.h	for (const auto& [key, _] : far_runs_)	into a set
+ADDR	1	src/interpreter.tmpl.h	for (auto& [key, entry] : far_runs_) {	each entry goes to one of two registries by its own test
+ADDR	1	src/interpreter.tmpl.h	for (const auto& one : made->second)	a vector in the order of the rules
+CLOCK	1	src/limited_reading.h	-	a limit the user sets
+STDHASH	1	src/ltl_aba.h	-	a fingerprint of options, compared for equality only
+CLOCK	1	src/ltl_aba_data_game.tmpl.h	-	a limit the user sets
+HASH	1	src/ltl_aba_data_game.tmpl.h	vs.insert(vs.end(), read.begin(), read.end());	a vector in the order of the formula
+COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_early_stops = 0;	for tests and reports only
+COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;	for tests and reports only
+COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_decision_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t program_set_decision_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers
+COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline thread_local size_t ltl_undecided_checks_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline size_t window_oracle_paths_checked = 0;	for tests and reports only
+COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline size_t window_oracle_guards_prepared = 0;	for tests and reports only
+COUNTER	1	src/ltl_aba_synthesis.tmpl.h	inline thread_local size_t ltl_strategy_export_depth = 0;	a depth: back to its value when the scope ends
+COUNTER	1	src/ltl_self_check.h	static thread_local int d = 0;	a depth: back to its value when the scope ends
+RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed
+HASH	1	src/ltl_strategy_minimize.cpp	groups[s].push_back({ dst, { ids.begin(), ids.end() } });	the ids are sorted
+CLOCK	1	src/main.cpp	-	a limit the user sets, and times in a report
+HASH	1	src/normal_forms_boole.tmpl.h	for (size_t i : holders[*ops[j].begin()]) {	a vector of positions; which part is absorbed does not depend on the order
+HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : applies)	counts for a report, which orders them by name
+HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : hits)	counts for a report, which orders them by name
+COUNTER	1	src/option_codecs.h	inline std::atomic<std::size_t> ba_options_generation{ 0 };	compared for equality only, to empty what other options filled
+COUNTER	1	src/program_set.tmpl.h	inline size_t set_parts_decided = 0;	for tests and reports only
+ADDR	1	src/program_set.tmpl.h	for (const expr& x : program_set_intersections<node>(prepared, max)) {	a vector in the order of the expression
+CLOCK	1	src/repl_evaluator.tmpl.h	-	times in a report
+COUNTER	1	src/satisfiability.h	inline size_t continuation_schedule_engaged = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.h	inline size_t continuation_schedule_answered = 0;	read as a difference; where a memo hides an answer the value kept is one for every reader
+COUNTER	1	src/satisfiability.h	inline size_t continuation_run_injected_notes = 0;	a fault a test asks for
+COUNTER	1	src/satisfiability.h	inline size_t own_step_built = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.h	inline size_t continuation_run_engaged = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.h	inline size_t continuation_run_served = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.h	inline size_t continuation_run_demoted = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.h	inline size_t continuation_run_demote_failed = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decisions = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decided_nodes = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.tmpl.h	inline size_t clause_verdict_route_asked = 0;	for tests and reports only
+COUNTER	1	src/solver.h	inline size_t unbuilt_value_hits = 0;	read as a difference, to report a defect of a splitter
+COUNTER	1	src/solver.h	inline size_t overlap_intersections_built = 0;	for tests and reports only
+COUNTER	1	src/solver.h	inline size_t overlap_bdd_decisions = 0;	for tests and reports only
+COUNTER	1	src/solver.h	inline size_t overlap_bdd_disagreements = 0;	for tests and reports only
+CLOCK	1	src/spawn_capture.tmpl.h	-	a limit the user sets
+RANDOM	1	src/spawn_capture.tmpl.h	-	the child asks whether its parent still lives
+HASH	1	src/tables/store.h	for (const auto& [key, e] : rows_) {	no code of src calls it, only a test, which fills a map
+ADDR	1	src/tau_bdd.tmpl.h	for (tref b : kept)	sets a flag for each atom
+ADDR	1	src/tau_bdd.tmpl.h	for (auto it = atoms.begin(); it != atoms.end(); )	deletes entries, each by its own test
+ADDR	1	src/tau_bdd.tmpl.h	for (auto it = cache.begin(); it != cache.end();)	deletes entries, each by its own test
+COUNTER	1	src/tau_bdd.tmpl.h	static size_t next_id = 0;	names a memo row in a map; compared for equality only
+ADDR	1	src/tau_bdd.tmpl.h	for (const auto& [_, vars] : cache)	marks nodes in use
+COUNTER	1	src/tau_memory_budget.h	static thread_local int depth = 0;	a depth: back to its value when the scope ends
+STDHASH	1	src/tau_string_hash.h	-	behind the build option TAU_USE_PORTABLE_HASH=OFF, for benchmarks
+COUNTER	1	src/tau_tree_builders.tmpl.h	static uint64_t outside = 0;	for a name asked outside every fresh_name_scope, which an assert forbids
+COUNTER	1	src/tau_tree_extractors.tmpl.h	inline thread_local size_t implicit_always_quiet_depth = 0;	a depth: back to its value when the scope ends
+ADDR	1	src/tau_tree_extractors.tmpl.h	for (tref ctx : contexts[c])	into a map of names and a set of texts
+ADDR	1	src/tau_tree_extractors.tmpl.h	for (tref ctx : contexts[c]) {	asks whether there is one
+ADDR	1	src/tau_tree_extractors.tmpl.h	for (tref w : zero)	into a set that is asked for membership only
+ADDR	1	src/tau_tree_extractors.tmpl.h	for (const auto& [w, n] : taken) {	into a set, each by its own test
+ADDR	1	src/tau_tree_extractors.tmpl.h	trefs in_order(zero.begin(), zero.end());	sorted by content in the next line
+ADDR	1	src/tau_tree_printers.tmpl.h	for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)	no walk over a container: the letters of a number
+ADDR	1	src/tau_tree_traverser.tmpl.h	for (const auto& v : values_) tv.emplace_back(v);	a vector in the order of the walk that found them
+HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : parent) { keep.insert(k); keep.insert(v); }	into a set
+HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : next) { keep.insert(k); keep.insert(v); }	into a set
+HASH	1	src/union_find_with_sets.h	for (auto [v, p] : other.parent)	the root of a set is its least member, whatever the order of the unions
