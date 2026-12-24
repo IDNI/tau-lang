@@ -1239,6 +1239,43 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		CHECK(widen_atom<node_t>(w1).value_or(nullptr) == w1);
 	}
 
+	TEST_CASE("arithmetic over int keeps its width") {
+		// 7 + 1 is -8 over four bits, here as without the mode
+		for (const char* fm : { "x:int[4] + { 1 } = { -8 }",
+			"x:int[4] * y = { 1 }", "x:int[4] << { 1 } = y + { 1 }",
+			"x:int[4] + y <= { 1 }" })
+		{
+			CAPTURE( fm );
+			tref src = parse_wff_or_fail(fm);
+			tref atom = tree<node_t>::get(src).find_top(is<node_t>({
+				tau::bf_eq, tau::bf_lteq }));
+			REQUIRE( atom != nullptr );
+			tref w = widen_atom<node_t>(atom).value_or(nullptr);
+			REQUIRE( w != nullptr );
+			CHECK( tree<node_t>::get(w).get_ba_type()
+				== tree<node_t>::get(atom).get_ba_type() );
+			std::vector<size_t> widths_found;
+			collect_cast_widths(w, widths_found);
+			CHECK( std::ranges::count_if(widths_found, [](size_t n) {
+				return n > 4; }) == 0 );
+		}
+	}
+
+	TEST_CASE("a value cast from int enters a sum as any cast does") {
+		// (bv[4]) x:int[2] copies the top bit of x with operators of their
+		// own; the sum around it needs a fifth bit, and they do not.
+		tref src = parse_wff_or_fail("((bv[4]) x:int[2]) + y:bv[4] <= z");
+		tref atom = find_atom(src, tau::bf_lteq);
+		tref w1 = widen_atom<node_t>(atom).value_or(nullptr);
+		REQUIRE( w1 != nullptr );
+		CHECK( tree<node_t>::get(w1).get_ba_type() == bv_type_id<node_t>(5) );
+		std::vector<size_t> widths_found;
+		collect_cast_widths(w1, widths_found);
+		// the value of x, y and z
+		CHECK( std::count(widths_found.begin(), widths_found.end(), 5) == 3 );
+		CHECK( widen_atom<node_t>(w1).value_or(nullptr) == w1 );
+	}
+
 	TEST_CASE("documented residual: a hand-written canonical widened atom is a fixed point") {
 		// ((bv[16]) x:bv[8]) * ((bv[16]) y:bv[8]) <= {200}:bv[16] is, node
 		// for node, what the pass itself emits for x*y <= {200} at bv[8].

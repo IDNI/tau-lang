@@ -176,6 +176,32 @@ result<bool> bf_shl_amount_is_literal(const tree<node>& op) {
 	return r.with_value(closed.has_value());
 }
 
+/// The type of the operator @p op, or that of its first operand when @p op was
+/// built without one.
+template <NodeType node>
+size_t bv_operator_type(const tree<node>& op) {
+	const size_t type = op.get_ba_type();
+	return type || !op.has_child() ? type : op.first_tree().get_ba_type();
+}
+
+/** @internal @copydoc bv_keeps_own_width @endinternal */
+template <NodeType node>
+bool bv_keeps_own_width(const tree<node>& op) {
+	using tau = tree<node>;
+	switch (op.value.nt) {
+	case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+	case tau::bf_div: case tau::bf_mod: case tau::bf_shl:
+	case tau::bf_shr: case tau::bf_min: case tau::bf_max:
+	case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+	case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
+	case tau::bf_neg: break;
+	default: return false;
+	}
+	const size_t type = bv_operator_type<node>(op);
+	return type && (op.value.ext != 0 || is_int_type_family<node>(type)
+		|| is_float_type_family<node>(type));
+}
+
 template <NodeType node>
 result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	using tau = tree<node>;
@@ -198,6 +224,11 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	};
 
 	size_t w = 0;
+	if (bv_keeps_own_width<node>(op)) {
+		TAU_TRY(w, get_bv_width<node>(bv_operator_type<node>(op)));
+		maxW = std::max(maxW, w);
+		return r.with_value(w);
+	}
 	switch (op.value.nt) {
 	// Leaves: contribute the caller-supplied base width. Deliberately does
 	// not consult get_ba_type() here -- callers of needed_width may parse
@@ -359,7 +390,8 @@ tref rebuild_bf_op(typename node::type nt, tref l, tref r, size_t wide_tid) {
  * A complement and a subtraction below 0 fill the atom's width, and a shift by
  * a variable amount grows up to it. A quotient, a remainder and a right shift
  * are no larger than their first operand, a minimum and a conjunction no
- * larger than either operand. A cast is a boundary.
+ * larger than either operand. A cast is a boundary, and so is an operator that
+ * keeps its own width (`bv_keeps_own_width`).
  *
  * @tparam node Tree node type.
  * @param bf_node A term `needed_width` gives a width other than 0.
@@ -373,6 +405,7 @@ bool bv_value_can_pass_width(tref bf_node) {
 	auto operand = [&op](size_t i) {
 		return bv_value_can_pass_width<node>(op.child(i));
 	};
+	if (bv_keeps_own_width<node>(op)) return false;
 	switch (op.value.nt) {
 	case tau::variable:
 	case tau::ba_constant:
@@ -410,6 +443,9 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 	if (W == base_w) return bf_node;
 	const tau& op = tau::get(bf_node)[0];
 	const size_t wide_tid = bv_type_id<node>(W);
+	// a value of its own width, as a cast is
+	if (bv_keeps_own_width<node>(op))
+		return build_bf_cast<node>(bf_node, wide_tid);
 	switch (op.value.nt) {
 	// Leaves and user-cast boundaries: wrap the *whole* incoming bf_node
 	// (cast included, for bf_cast -- its own operand is left untouched and
@@ -576,6 +612,8 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  *    Its operand is not inspected for saturation, mirroring widen_term's
  *    own treatment of casts as opaque boundaries; its *width* is read only
  *    to decide whether this is a widening cast (see below).
+ *  - an operator that keeps its own width (`bv_keeps_own_width`) ->
+ *    saturated iff that width is `W`. It shows no widening.
  *  - any other operator -> saturated iff it is itself typed `bv[W]` and
  *    every child is (recursively) saturated at `W`.
  *
@@ -649,6 +687,10 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 	result<bool> r;
 
 	const tau& op = tau::get(side)[0];
+	if (bv_keeps_own_width<node>(op)) {
+		TAU_TRY(size_t own, get_bv_width<node>(bv_operator_type<node>(op)));
+		return r.with_value(own == W);
+	}
 	switch (op.value.nt) {
 	case tau::bf_parenthesis:
 		return is_side_saturated_at<node>(op.child(0), W,
@@ -718,7 +760,8 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
  *
  * A cast is a boundary: its value is below 2^min(operand width, cast
  * width); an operand of unknown width (a tree never run through type
- * inference) counts at the cast's width. A constant counts the bits of
+ * inference) counts at the cast's width. An operator that keeps its own
+ * width counts at it (`bv_keeps_own_width`). A constant counts the bits of
  * its value, a bare variable `W`. Above them, `bf_add`, `bf_mul` and a
  * shift by a literal amount grow as in needed_width (a product with a power
  * of two as the shift it stands for), and `bf_shr`,
@@ -745,6 +788,10 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 	auto add = [](size_t a, size_t b) {
 		return a > SIZE_MAX - b ? SIZE_MAX : a + b;
 	};
+	if (bv_keeps_own_width<node>(op)) {
+		TAU_TRY(size_t own, get_bv_width<node>(bv_operator_type<node>(op)));
+		return r.with_value(own);
+	}
 	switch (op.value.nt) {
 	case tau::bf_parenthesis:
 		return bv_exact_value_bound<node>(op.child(0), W);
@@ -855,8 +902,8 @@ result<bool> bv_equation_is_exact(tref l, tref rhs, size_t W) {
 		const auto [t, left] = todo.back();
 		todo.pop_back();
 		const tau& op = tau::get(t)[0];
-		if (op.is(tau::bf_parenthesis) || op.is(tau::bf_add)
-			|| op.is(tau::bf_sub))
+		if (op.is(tau::bf_parenthesis) || (!bv_keeps_own_width<node>(op)
+			&& (op.is(tau::bf_add) || op.is(tau::bf_sub))))
 		{
 			for (size_t i = 0; i < op.children_size(); ++i)
 				todo.push_back({ op.child(i),
@@ -931,6 +978,7 @@ result<tref> bv_moved_side(tref t, const bv_moved_levels& moved) {
 
 	const tau& b = tau::get(t);
 	const tau& op = b[0];
+	if (bv_keeps_own_width<node>(op)) return r.with_value(t);
 	if (op.is(tau::bf_add) || op.is(tau::bf_mul)
 		|| op.is(tau::bf_parenthesis))
 	{
@@ -970,7 +1018,9 @@ result<tref> bv_moved_side(tref t, const bv_moved_levels& moved) {
  * `2^base_w`.
  *
  * Each side is read as a sum of summands, through `+` and parentheses; a
- * `0` is no summand. A product, through `*` and parentheses, of factors
+ * `0` is no summand, and an operator that keeps its own width
+ * (`bv_keeps_own_width`) is one summand or factor. A product, through `*` and
+ * parentheses, of factors
  * one of which is a shift `u << k` by a literal amount is at level `k`,
  * with the coefficient `u` times the other factors; any other summand is
  * at level 0. With `w` the bits of the widest coefficient, summand at
@@ -1016,7 +1066,9 @@ result<std::optional<tref>> bv_move_shift_levels(tref atom, size_t nsides,
 			tref t = todo.back();
 			todo.pop_back();
 			const tau& op = tau::get(t)[0];
-			if (op.is(tau::bf_add) || op.is(tau::bf_parenthesis)) {
+			if (op.is(tau::bf_parenthesis) || (op.is(tau::bf_add)
+				&& !bv_keeps_own_width<node>(op)))
+			{
 				for (size_t j = 0; j < op.children_size(); ++j)
 					todo.push_back(op.child(j));
 				continue;
@@ -1030,6 +1082,10 @@ result<std::optional<tref>> bv_move_shift_levels(tref atom, size_t nsides,
 				tref f = fs.back();
 				fs.pop_back();
 				const tau& fo = tau::get(f)[0];
+				if (bv_keeps_own_width<node>(fo)) {
+					factors.push_back(f);
+					continue;
+				}
 				if (fo.is(tau::bf_mul) || fo.is(tau::bf_parenthesis)) {
 					for (size_t j = 0; j < fo.children_size(); ++j)
 						fs.push_back(fo.child(j));
@@ -1125,11 +1181,11 @@ result<tref> widen_atom(tref atom) {
 	const tau& n = tau::get(atom);
 	const size_t atom_type = n.get_ba_type();
 	if (!is_bv_type_family<node>(atom_type)) return r.with_value(atom); // not bv: no-op
-	// An atom typed under `overflow off` is exact already: its arithmetic
-	// carries the exact mark (the node's `ext` bit, ba_types_inference_off
-	// .tmpl.h). Widening it again would change its meaning.
-	if (n.find_top([](tref x) { return tau::get(x).value.ext != 0; }))
-		return r.with_value(atom);
+	// Arithmetic typed under `overflow off`, and the operators that read signed
+	// bits, carry the exact mark and keep their width (bv_keeps_own_width): an
+	// atom in which nothing else grows is left as it is.
+	const bool marked = n.find_top([](tref x) {
+		return tau::get(x).value.ext != 0; }) != nullptr;
 
 	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
 	const bool is_interval = n.value.nt == tau::bf_interval;
@@ -1143,11 +1199,12 @@ result<tref> widen_atom(tref atom) {
 	bv_widening_pass_scope pass;
 	auto settled = [](tref a) {
 		return fuse_constants<node>(tau::reget(a)); };
+	auto unchanged = [&](tref a) { return marked ? a : settled(a); };
 
 	// Step 1: an atom that has the width its values need stays
 	// (bv_atom_is_elaborated).
 	TAU_TRY(bool elaborated, bv_atom_is_elaborated<node>(atom, base_w));
-	if (elaborated) return r.with_value(settled(atom));
+	if (elaborated) return r.with_value(unchanged(atom));
 
 	// Step 2: needed_width on every side; any opaque side (returns 0,
 	// e.g. bf_ref/capture) -- skip the atom entirely, unchanged.
@@ -1156,14 +1213,14 @@ result<tref> widen_atom(tref atom) {
 	for (size_t i = 0; i < nsides; ++i) {
 		sides[i] = n.child(i);
 		TAU_TRY(size_t w, needed_width<node>(sides[i], base_w, maxW));
-		if (w == 0) return r.with_value(settled(atom));
+		if (w == 0) return r.with_value(unchanged(atom));
 	}
 
 	// Step 3: W == base_w -> nothing to elaborate; W past the cap
 	// (bv_width_cap) -> the atom with the amounts of its shifts moved down
 	// (bv_move_shift_levels), widened, else the cap error.
 	const size_t W = maxW;
-	if (W == base_w) return r.with_value(settled(atom));
+	if (W == base_w) return r.with_value(unchanged(atom));
 	const size_t cap = bv_width_cap();
 	if (W > cap) {
 		TAU_TRY(std::optional<tref> moved,
@@ -1243,7 +1300,7 @@ struct bv_width_dependence {
  * width the atom is computed at (`bv_width_dependence`).
  *
  * A cast is a boundary and is not looked into: what it wraps keeps its own
- * widths already.
+ * widths already. So does an operator of its own width (`bv_keeps_own_width`).
  *
  * @tparam node Tree node type.
  * @param bf_node A `bf` side of an atom, or a subterm of one.
@@ -1257,6 +1314,7 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
 	bv_width_dependence found;
 
 	const tau& op = tau::get(bf_node)[0];
+	if (bv_keeps_own_width<node>(op)) return r.with_value(found);
 	switch (op.value.nt) {
 	case tau::variable:
 	case tau::ba_constant:
@@ -1458,6 +1516,7 @@ bool bv_keeps_low_bits(tref t) {
 		todo.pop_back();
 		if (!b.is(tau::bf) || !b.has_child()) return false;
 		const tau& op = b[0];
+		if (bv_keeps_own_width<node>(op)) continue;
 		switch (op.value.nt) {
 		case tau::variable: case tau::ba_constant: case tau::bf_t:
 		case tau::bf_f: case tau::bf_cast: continue;
@@ -1492,9 +1551,7 @@ result<tref> pin_bv_atom_widths(tref fm) {
 	{
 		const tau& n = tau::get(atom);
 		const size_t type = n.get_ba_type();
-		if (!is_bv_type_family<node>(type)
-			|| n.find_top([](tref x) {
-				return tau::get(x).value.ext != 0; })) continue;
+		if (!is_bv_type_family<node>(type)) continue;
 		TAU_TRY(size_t base_w, get_bv_width<node>(type));
 		TAU_TRY(bool elaborated, bv_atom_is_elaborated<node>(atom, base_w));
 		if (elaborated) continue;

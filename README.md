@@ -4562,7 +4562,8 @@ checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
 
 The mode is about `bv[n]`: the arithmetic of `int[n]` stays modular under it,
-and is exact under `overflow off`.
+and is exact under `overflow off`. A signed value cast to `bv[n]` is a value of
+`bv[n]` like any other, and what is computed with it there is exact.
 
 The mode is off by default and changes nothing when disabled. Turn it on
 with:
@@ -4583,6 +4584,7 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 | Node                                     | Needed width                                               |
 |------------------------------------------|------------------------------------------------------------|
 | variable, io_var, constant               | the atom's own declared or inferred width `w` (a leaf's own type is not consulted separately) |
+| a cast `(bv[n]) a`                       | `n`: what stands under it is computed as without the mode   |
 | `a + b`                                  | `max(width(a), width(b)) + 1`                               |
 | `a - b`                                  | `max(width(a), width(b))`                                   |
 | `a * b`                                  | `width(a) + width(b)`                                       |

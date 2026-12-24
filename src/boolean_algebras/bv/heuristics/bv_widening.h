@@ -17,6 +17,10 @@
  *    it does in the default (modular) mode, at its own widths, and its
  *    result enters the surrounding widened computation at the cast's
  *    declared width.
+ *  - an operator that keeps its own width (`bv_keeps_own_width`: over
+ *    `int[n]` or a floating-point type, or marked exact): a boundary too,
+ *    of the width of its type. The rules below are those of the unsigned
+ *    operators.
  *  - `bf_add`: `max(l, r) + 1` (a carry-out bit may be needed).
  *  - `bf_sub`: `max(l, r)` (two's-complement subtraction does not grow).
  *  - `bf_mul`: `l + r` (the product of an l-bit and an r-bit value fits in
@@ -133,6 +137,27 @@ inline bool bv_widening_holds_folds() {
 }
 
 /**
+ * @brief Whether the operator @p op computes at the width of its own type
+ * under `bv_widening` too, as what stands under a cast does.
+ *
+ * The mode is about the arithmetic of `bv[n]`. That of `int[n]` wraps at `n`
+ * bits, that of a floating-point type rounds to its format, and an operator
+ * marked exact (its `ext` bit) was given its width by what wrote it: the width
+ * rule of `overflow off`, or the reading of signed bits over unsigned ones
+ * (bv_lowering.h). What stands around such an operator takes it as a value of
+ * that width, and is widened or not on its own account: in
+ * `(bv[4]) x:int[2] + {1}:bv[4]` the sum takes a fifth bit, and the operators
+ * that extend the sign of `x` stay as they are.
+ *
+ * @tparam node Tree node type.
+ * @param op The node under a `bf` wrapper.
+ * @return `true` iff @p op is such an operator; `false` for a leaf and a cast,
+ * which have rules of their own (`needed_width`).
+ */
+template <NodeType node>
+bool bv_keeps_own_width(const tree<node>& op);
+
+/**
  * @brief Whether a term needs more bits than its type while folds wait
  * (`bv_widening_holds_folds`).
  *
@@ -201,7 +226,7 @@ result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
  * as in the default mode, at its own widths, and its result enters the
  * surrounding widened computation at the cast's declared width) and the
  * whole existing cast is simply wrapped in one more, outer, `(bv[W])`
- * cast.
+ * cast. So is an operator that keeps its own width (`bv_keeps_own_width`).
  *
  * Every other operator node (`bf_add`, `bf_sub`, `bf_mul`, `bf_div`,
  * `bf_mod`, `bf_min`, `bf_max`, `bf_and`, `bf_or`, `bf_xor`, `bf_nand`,
@@ -275,7 +300,8 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  *   (etc.) puts around it. Its two (three for `bf_interval`) children are
  *   `bf`-nonterminal sides.
  * @return `atom` unchanged when its own BA type is not bv-family (nothing
- *   to elaborate), or carries the exact mark of `overflow off`; and
+ *   to elaborate), or holds an exact mark (`overflow off`, the reading of
+ *   signed bits) and no operator that grows past the atom's width; and
  *   `atom` built again with the folds held while it was built
  *   (bv_widening_holds_folds), the same tref when it had none, when:
  *   every side is ALREADY uniformly

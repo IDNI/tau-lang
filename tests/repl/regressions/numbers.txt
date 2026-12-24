@@ -272,24 +272,44 @@ shorter_decimal_of_a_power_of_two_reads_back
 
 # Widening applies to bv. The signed sum 7 + 1 still wraps to -8.
 widening_changes_signed_equality
-	open
 	right T
 	> set bv-widening on
 	> sat {7}:int[4] + {1}:int[4] = {-8}
 
 # Antisymmetry excludes this in every total order.
 widening_makes_signed_equality_disagree_with_both_bounds
-	open
 	right F
 	> set bv-widening on
 	> sat ex x:int[4] (x = {7} && x + {1} != {-8} && x + {1} <= {-8} && x + {1} >= {-8})
 
 # The cast gives 15, the bv sum is 16 at width 5, and neither side is storage.
 sign_extension_prevents_widening_the_surrounding_sum
-	open
 	right F
 	> set bv-widening on
 	> sat ex x:int[2] (x = {-1} && (bv[4]) x + {1}:bv[4] = 0)
+
+# The sum is exact in as many bits as it needs, so it is not below one part.
+sum_of_values_cast_from_int_is_widened
+	right F
+	> set bv-widening on
+	> sat ex x:int[4] ((bv[8]) x + (bv[8]) x < (bv[8]) x)
+
+# 14, over four bits, is -2.
+widening_changes_signed_product_and_shift
+	right T
+	> set bv-widening on
+	> sat ex x:int[4] (x = {7} && x * {2} = {-2} && x << {1} = {-2})
+
+widening_loses_the_solution_of_a_signed_equation
+	right text x := \{ 7 \}
+	> set bv-widening on
+	> solve x:int[4] + {1} = {-8}
+
+# A stored sum is cut to its four bits: 15 + 1 is 0 there.
+stored_sum_with_a_value_cast_from_int
+	right T
+	> set bv-widening on
+	> sat ex x:int[2], y:bv[4] (x = {-1} && y = (bv[4]) x + {1}:bv[4] && y = 0)
 
 # A negative int is not a shift distance.
 signed_negative_literal_treated_as_unsigned_shift_amount

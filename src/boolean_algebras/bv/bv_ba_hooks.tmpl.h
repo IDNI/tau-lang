@@ -101,6 +101,22 @@ auto exact_fold(Make make) {
 	};
 }
 
+// Whether widening may compute the operator of the term @p symbol at more bits
+// than its type has: a fold that wraps is not made then. An operator that keeps
+// its own width (bv_keeps_own_width) wraps there in every mode.
+template<NodeType node>
+bool grows_with_widening(tref symbol) {
+	return bv_widening
+		&& !bv_keeps_own_width<node>(tree<node>::get(symbol)[0]);
+}
+
+// Whether a fold of the operator of the term @p symbol waits for the widening
+// pass (bv_widening_holds_folds).
+template<NodeType node>
+bool fold_waits(tref symbol) {
+	return bv_widening_holds_folds() && grows_with_widening<node>(symbol);
+}
+
 } // namespace bv_hooks_detail
 
 /** @internal @copydoc term_add @endinternal */
@@ -111,19 +127,19 @@ tref term_add(tref symbol) {
 	auto add_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
 		// A sum takes one bit more than its operands under widening, which
 		// the folded constant would not take (bv_widening_holds_folds).
-		if (bv_widening_holds_folds()) return symbol;
+		if (fold_waits<node>(symbol)) return symbol;
 		bv res = normalize_bv(make_bitvector_add(c1, c2));
 		// Unsigned add overflow iff the wrapped result is less than either
 		// operand (here c1). Under bv_widening, leave the node symbolic so
 		// the later elaboration pass can widen it instead of wrapping now.
-		if (bv_widening) {
+		if (grows_with_widening<node>(symbol)) {
 			auto cmp = compare_bv_consts(res, c1);
 			if (!cmp || *cmp < 0) return symbol;
 		}
 		return build_bv_constant<node>(res, type_id);
 	};
 	// 0 + X and X + 0, which take one bit more than X under widening
-	if (!bv_widening_holds_folds()) {
+	if (!fold_waits<node>(symbol)) {
 		if (lhs_value<node>(symbol).is(tau::bf_f)) return rhs<node>(symbol);
 		if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
 	}
@@ -139,7 +155,7 @@ tref term_sub(tref symbol) {
 		// Unsigned sub underflow iff c1 < c2. Under bv_widening, leave the
 		// node symbolic so the later elaboration pass can widen it instead
 		// of wrapping now.
-		if (bv_widening) {
+		if (grows_with_widening<node>(symbol)) {
 			auto cmp = compare_bv_consts(c1, c2);
 			if (!cmp || *cmp < 0) return symbol;
 		}
@@ -155,7 +171,7 @@ tref term_sub(tref symbol) {
 	}
 	// {const}' - X  (bitwise complement of constant minus something); under
 	// widening the complement is of a width not known yet
-	if (c1.is(tau::bf_neg) && !bv_widening_holds_folds()) {
+	if (c1.is(tau::bf_neg) && !fold_waits<node>(symbol)) {
 		// c1 is bf_neg, so left operand is bf(bf_neg(bf(const)))
 		// c1[0] is bf(const), c1[0][0] is the inner constant
 		const tau& inner = c1[0][0];
@@ -193,13 +209,13 @@ tref term_mul(tref symbol) {
 	auto mul_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
 		// A product takes the bits of both operands under widening, which
 		// the folded constant would not take (bv_widening_holds_folds).
-		if (bv_widening_holds_folds()) return symbol;
+		if (fold_waits<node>(symbol)) return symbol;
 		bv res = normalize_bv(make_bitvector_mul(c1, c2));
 		// Wrapped iff the product does not round-trip through division by
 		// c2 (c2 == 0 never overflows: the product is trivially 0). Under
 		// bv_widening, leave the node symbolic for the later elaboration
 		// pass instead of wrapping now.
-		if (bv_widening) {
+		if (grows_with_widening<node>(symbol)) {
 			auto width_r = get_bv_width<node>(get_ba_type_tree<node>(type_id));
 			if (!width_r.has_value())
 				return note_pending_failure(std::move(width_r)), symbol;
@@ -217,7 +233,7 @@ tref term_mul(tref symbol) {
 	const tau& c1 = lhs_value<node>(symbol);
 	const tau& c2 = rhs_value<node>(symbol);
 	// The folds below drop the bits the product takes under widening.
-	if (bv_widening_holds_folds()) return symbol;
+	if (fold_waits<node>(symbol)) return symbol;
 	// 0 * X and X * 0
 	if (c1.is(tau::bf_f)) return tau::_0(c2.get_ba_type());
 	if (c2.is(tau::bf_f)) return tau::_0(c1.get_ba_type());
@@ -305,12 +321,12 @@ tref term_shl(tref symbol) {
 	auto shl_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
 		// A shift takes the bits of its amount under widening, which the
 		// folded constant would not take (bv_widening_holds_folds).
-		if (bv_widening_holds_folds()) return symbol;
+		if (fold_waits<node>(symbol)) return symbol;
 		bv res = normalize_bv(make_bitvector_shl(c1, c2));
 		// Wrapped iff the shift does not round-trip through the same shift
 		// right. Under bv_widening, leave the node symbolic for the later
 		// elaboration pass instead of wrapping now.
-		if (bv_widening) {
+		if (grows_with_widening<node>(symbol)) {
 			bv back = normalize_bv(make_bitvector_shr(res, c2));
 			auto cmp = compare_bv_consts(back, c1);
 			if (!cmp || *cmp != 0) return symbol;
