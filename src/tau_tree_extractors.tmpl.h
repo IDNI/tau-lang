@@ -3372,15 +3372,9 @@ tref expand_calls_for_check(tref fm, bool& differ,
 	auto expand = [&defined](tref w, const rewriter::rules& ds,
 		bool body) -> tref
 	{
-		// the arguments typed as the heads, which the matcher compares
-		rewriter::rules typed;
-		for (const auto& [head, def] : ds)
-			typed.emplace_back(
-				tau::geth(type_call_arguments<node>(head->get())),
-				tau::geth(type_call_arguments<node>(def->get())));
 		w = type_call_arguments<node>(w);
 		const rr<node> captured = transform_ref_args_to_captures<node>(
-			rr<node>(typed, tau::geth(w)));
+			rr<node>(ds, tau::geth(w)));
 		tref e = expand_calls_statically<node>(
 			body ? w : captured.main->get(), captured.rec_relations,
 			defined);
@@ -8259,21 +8253,16 @@ static result<tref> write_calls_out(tref fm,
 				return left.contains(c); }); });
 		if (left.size() == before) return no_text(recursive);
 	}
-	auto numbered = [](tref n) {
-		return canonize_quantifier_ids<node>(type_call_arguments<node>(n));
-	};
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
 		const bool formula = tau::get(body).is(tau::wff);
 		const size_t type = tau::get(body).get_ba_type();
 		const tref head = formula
 			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
-		// the arguments typed as those of the calls, which the matcher
-		// compares
-		rules.emplace_back(tau::geth(type_call_arguments<node>(head)),
-			tau::geth(numbered(body)));
+		rules.emplace_back(tau::geth(head),
+			tau::geth(canonize_quantifier_ids<node>(body)));
 	}
-	tref e = numbered(fm);
+	tref e = canonize_quantifier_ids<node>(type_call_arguments<node>(fm));
 	rules = transform_ref_args_to_captures<node>(
 		rr<node>(rules, tau::geth(e))).rec_relations;
 	auto called_here = [&calls_of](tref n) {
