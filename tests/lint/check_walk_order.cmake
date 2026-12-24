@@ -32,6 +32,9 @@ sample(address_map
 sample(address_sort
 	"void f(trefs& v) {\n\tstd::sort(v.begin(), v.end());\n\tstd::ranges::sort(v, std::less<>{});\n}"
 	"ADDR;ADDR")
+sample(address_sort_after_return
+	"trefs f(bool b) {\n\ttrefs v;\n\tif (b) return v;\n\tstd::sort(v.begin(), v.end());\n\treturn v;\n}"
+	"ADDR")
 sample(content_sort
 	"void f(trefs& v, std::vector<int>& w) {\n\tstd::sort(v.begin(), v.end(), tau::subtree_less);\n\tstd::sort(w.begin(), w.end());\n}"
 	"")

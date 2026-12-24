@@ -211,9 +211,9 @@ def sorts(s):
     for m in SORT.finditer(s):
         name = re.escape(m.group(1) or m.group(2))
         above = [d for d in re.finditer(
-            r"(?:" + NODES + r"|[\w>]\s*[&*]*\s+)(" + name
+            r"(?:" + NODES + r"|(?:\b\w+|>)\s*[&*]*\s+)(" + name
             + r")\s*[;={(,)\[:]", s[:m.start()])
-            if not re.match(r"(?:return|else|case|in)\b", d.group())]
+            if not re.match(r"(?:return|co_return|else|case|in)\b", d.group())]
         if above and re.match(NODES + name, above[-1].group()):
             yield s.count("\n", 0, m.start())
 

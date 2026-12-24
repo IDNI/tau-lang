@@ -3375,7 +3375,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			LOG_DEBUG << "Sometimes clause unsat with the always part "
 				"alone, the whole clause is unsat: " << LOG_FM(st);
 #ifdef TAU_CACHE
-			remember(fm, tau::_F());
+			// the refutation of the part can be one of the direct
+			// fixpoint route, so it is kept under the use asked for
+			drop_rows_of_other_budgets<node>(cache, cache_budget);
+			cache.emplace(cache_key(fm, use), tau::_F());
 #endif // TAU_CACHE
 			return r.with_value(tau::_F());
 		}

@@ -109,6 +109,7 @@ COUNTER	1	src/satisfiability.h	inline size_t continuation_run_engaged = 0;	for t
 COUNTER	1	src/satisfiability.h	inline size_t continuation_run_served = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.h	inline size_t continuation_run_demoted = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.h	inline size_t continuation_run_demote_failed = 0;	for tests and reports only
+ADDR	1	src/satisfiability.tmpl.h	std::sort(pat.begin(), pat.end());	to compare two lists of nodes for equality; no other reader
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decisions = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decided_nodes = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t clause_verdict_route_asked = 0;	for tests and reports only
