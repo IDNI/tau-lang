@@ -3721,8 +3721,8 @@ have to be small, or only to be large, as in `all x h(x) <= a`, and two
 conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and
 `all x g(x) <= h(x)`,
 * a constant `<:r>` from an infinite algebra that is applied to a bound variable or to
-a stream value. Its arguments are made of constants. Operators from `bv[n]`, and those
-that are written, can be applied to anything,
+a stream value. Its arguments are made of constants, without a division, a remainder or
+a cast. Operators from `bv[n]`, and those that are written, can be applied to anything,
 * one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
 choose the operator at each step,
 * constants of type `gh` and `lh`, and constants from or to functions,
@@ -4406,8 +4406,9 @@ These are type errors, each with what to write instead:
 Under `overflow off` an atom that holds a division or a remainder is true
 only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
 is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
-The same holds for an argument of a predicate, and inside the body of a
-predicate, whose atoms are typed as any other. A term on its own (`n 0 /
+The same holds for an argument of a predicate, for an operator between Boolean
+algebras (its blocks, the values it gives them and its argument), and inside the
+body of a predicate, whose atoms are typed as any other. A term on its own (`n 0 /
 x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
 and so can be 0, is an error: it has no formula to be false in. Write it
 inside a formula. Under `overflow on` the machine results stay.

@@ -331,6 +331,33 @@ by_reason(N, 'argument_cast_overflow_off', '01 + 01 is 10 in two bits',
           'overflow off. sat ex h:hemi<bv[2],sbf> (h({#b10}:bv[2]) = {a}:sbf && h((bv[2]) ({#b01}:bv[2] + {#b01}:bv[2])) != {a}:sbf)', 'F')
 by_reason(N, 'argument_overflow_off_identity', 'h(x) = x is a hemimorphism',
           'overflow off. sat ex h:hemi<bv[2],bv[2]> all x h(x) = x', 'T')
+DIV, OFF = '{#b10}:bv[2] / ', 'overflow off. '
+VALUE = f'hemi({{#b10}}:bv[2] -> {DIV}c)({{#b01}}:bv[2])'
+by_reason(N, 'divisor_argument', 'the value is 0 or p where x is not 0',
+          f'{OFF}sat !(all x:bv[2] (x = 0 || hemi({{#b10}}:bv[2] -> {{p}}:sbf)({DIV}x) <= {{p}}:sbf))', 'F')
+by_reason(N, 'divisor_block', 'the same for a remainder in the block',
+          f'{OFF}sat !(all x:bv[2] (x = 0 || hemi({{#b10}}:bv[2] % x -> {{p}}:sbf)({{#b01}}:bv[2]) <= {{p}}:sbf))', 'F')
+by_reason(N, 'divisor_value', 'an atom with a divisor 0 is false, also where the block does not meet the argument',
+          f'{OFF}sat ex c:bv[2] (c = 0 && {VALUE} = 0)', 'F')
+by_reason(N, 'divisor_value_negated', 'and its negation true', f'{OFF}sat ex c:bv[2] (c = 0 && !({VALUE} = 0))', 'T')
+by_reason(N, 'divisor_value_overflow_on', 'every division has a value there, and 10 does not meet 01',
+          f'sat ex c:bv[2] (c = 0 && {VALUE} = 0)', 'T')
+by_reason(N, 'divisor_value_not_zero', '10 / 01 is 10, and 10 meets 11',
+          f'{OFF}sat ex c:bv[2] (c = {{#b01}}:bv[2] && hemi({{#b10}}:bv[2] -> {DIV}c)({{#b11}}:bv[2]) = {{#b10}}:bv[2])', 'T')
+by_reason(N, 'divisor_in_predicate', 'the call is an atom', f'P(x:bv[2]) := x = x. {OFF}sat ex c:bv[2] (c = 0 && P({VALUE}))', 'F')
+by_reason(N, 'divisor_stream', 'the input can be 0',
+          f'{OFF}realizable always (o1[t]:bv[2] = hemi({{#b10}}:bv[2] -> {DIV}i1[t]:bv[2])({{#b01}}:bv[2]))', 'F')
+by_reason(N, 'divisor_stream_guarded', 'and is asked only where it is not',
+          f'{OFF}realizable always (i1[t]:bv[2] = 0 || o1[t]:bv[2] = hemi({{#b10}}:bv[2] -> {DIV}i1[t])({{#b01}}:bv[2]))', 'T')
+by_reason(N, 'divisor_constant_operator', '1 is the largest argument',
+          f'{OFF}valid all x:bv[2] (x = 0 || <:r>:hemi<bv[2],sbf>({DIV}x) <= <:r>({{#b11}}:bv[2]))', 'T')
+NAN = '(bv[2]) {nan}:float[3,3]'
+by_reason(N, 'cast_without_value', 'no number is meant by nan, so the atom is false',
+          f'{OFF}sat !(hemi({{#b10}}:bv[2] -> {{p}}:sbf)({NAN}) = 0)', 'T')
+by_reason(N, 'cast_without_value_in_a_pair', 'the same',
+          f'{OFF}sat hemi({{#b10}}:bv[2] -> {NAN})({{#b01}}:bv[2]) = 0', 'F')
+refused('divisor_constant_operator', 'r(..) is a constant there, which does not say that its argument has no value',
+        f'{OFF}sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({{#b10}}:bv[2] -> {{p}}:sbf)({DIV}<:c>:bv[2])) = 0)', 'which can have no value')
 refused('overflow_off_algebras', 'they are not looked for in the formula where widths are kept',
         'overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf', 'is not known: write both')
 refused('overflow_off_argument', 'an argument of another width',

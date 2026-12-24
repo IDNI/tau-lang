@@ -291,6 +291,12 @@ struct operator_syntax {
 		return t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fall)
 			|| t.is(tau::bf_fex);
 	}
+	/// Is there a part of the term @p n that has no value for some of its
+	/// operands under `overflow off`? The mode is not known here.
+	static bool can_lack_value(tref n) {
+		return tau::get(n).find_top(is<node>({ tau::bf_div, tau::bf_mod,
+			tau::bf_cast })) != nullptr;
+	}
 	/// The name that @p x applies, as in x(t), or that of a variable, or "".
 	static std::string used_name(tref x) {
 		return tau::get(x).is(tau::sym) ? tau::get(x).get_string() : name_of(x); }
@@ -536,6 +542,14 @@ struct constant_operator_pass : operator_syntax<node> {
 			for (tref p : pairs) sum = sum
 				? term(tau::bf_xor, sum, applied({ p })) : applied({ p });
 			return sum;
+		}
+		if (base::can_lack_value(arg)) {
+			fail("the operator " + shown(name) + " is applied in " + text(t)
+				+ " to an argument with a division, a remainder or a cast, "
+				"which can have no value. That is not supported yet, unless "
+				"the algebra of the arguments is finite and written, as in "
+				+ shown(name) + ":hemi<bv[4],sbf>(x)");
+			return t;
 		}
 		if (tref v = tau::get(arg).find_top([this](tref x) {
 			const auto& y = tau::get(x);
@@ -982,6 +996,10 @@ struct operator_linker : operator_syntax<node> {
 		values.push_back({ variable(name, type), says(z), here });
 		return z;
 	}
+	/// A name for the element @p y, bound where it is used.
+	tref name_at_use(tref y) {
+		return name_for([&](tref z) { return make(tau::bf_eq, z, y); }, true);
+	}
 	/// The element that is @p y when @p test is not 0, and 0 otherwise.
 	tref chosen(tref test, tref y, bool here, tref type = nullptr) {
 		return name_for([&](tref z) { return make(tau::wff_or,
@@ -1199,10 +1217,14 @@ struct operator_linker : operator_syntax<node> {
 		}
 		tref all = nullptr;
 		for (const auto& [p, y] : pairs) {
-			// the value at a stream is one of its step
 			tref m = term(tau::bf_and, p, arg);
-			tref z = chosen(m, y, tau::get(term(tau::bf_and, m, y)).find_top(
-				is<node, tau::io_var>) != nullptr);
+			// the value at a stream is one of its step, and an atom is false
+			// where a term in it has no value
+			const bool here = tau::get(term(tau::bf_and, m, y)).find_top(
+					is<node, tau::io_var>) != nullptr
+				|| base::can_lack_value(m) || base::can_lack_value(y);
+			// also where the block does not meet the argument
+			tref z = chosen(m, base::can_lack_value(y) ? name_at_use(y) : y, here);
 			all = all ? term(tau::bf_or, all, z) : z;
 		}
 		return all;
