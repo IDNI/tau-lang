@@ -209,33 +209,30 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y) {
 
 namespace detail {
 
-/// The free variables of @p f in the order in which a pin is looked for. Where
-/// every read of @p f stands at a fixed step, as in `o1[0] = i2[0]`: plain
-/// variables, then output streams, then input streams, then uninterpreted
-/// constants. It is the order of the representatives of
-/// `simplify_using_equality_term_comp`, read from its end: of two reads that
-/// an atom sets equal the input stays and stands for both, whatever their
-/// names are. Inside a class, and for an @p f with a read relative to `t`, the
-/// order of `get_free_vars` stays: a rule for every step keeps the streams it
-/// names, by which an update finds the rules it touches.
+/// The free variables of @p f in the order in which a pin is looked for: that of
+/// `get_free_vars`, but where every read of @p f stands at a fixed step, as in
+/// `o1[0] = i2[0]`, the outputs come before the inputs in the places of the reads.
+/// So of two reads that an atom sets equal the input stays and stands for both, as
+/// among the representatives of `simplify_using_equality_term_comp`. A rule for
+/// every step keeps the streams it names, by which an update finds the rules it
+/// touches, and no other variable changes its place.
 template <NodeType node>
 trefs pin_candidates(tref f) {
 	using tau = tree<node>;
-	auto rank = [](tref y) {
-		const tau& v = tau::get(y);
-		if (v.has_child() && v[0].is(tau::uconst_name)) return 0;
-		return v.is_input_variable() ? 1
-			: v.is_output_variable() ? 2 : 3;
-	};
 	// By value: the callers build nodes, and a reference into
 	// `get_free_vars`' table does not survive a collection (dag.h).
 	trefs vars = get_free_vars<node>(f);
-	const bool fixed = std::ranges::all_of(vars, [](tref y) {
-		const tau& v = tau::get(y);
-		return !(v.is_input_variable() || v.is_output_variable())
-			|| is_io_initial<node>(y);
-	});
-	if (fixed) std::ranges::stable_sort(vars, std::ranges::greater{}, rank);
+	std::vector<size_t> places;
+	trefs reads;
+	for (size_t i = 0; i < vars.size(); ++i) {
+		const tau& v = tau::get(vars[i]);
+		if (!v.is_input_variable() && !v.is_output_variable()) continue;
+		if (!is_io_initial<node>(vars[i])) return vars;
+		places.push_back(i), reads.push_back(vars[i]);
+	}
+	std::ranges::stable_partition(reads, [](tref v) {
+		return tau::get(v).is_output_variable(); });
+	for (size_t k = 0; k < places.size(); ++k) vars[places[k]] = reads[k];
 	return vars;
 }
 

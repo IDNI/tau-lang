@@ -169,8 +169,8 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y);
  * cofactors `f₀ = f[y←0]` and `f₁ = f[y←1]`, where `usable` is
  * `y ∉ FV(f₀) ∪ FV(f₁)`. A WEAK pin counts as none (the file header says
  * why); among several strict pins the first free variable scanned wins. Where
- * all reads stand at fixed steps a plain variable is scanned first, then an
- * output, then an input, so that of two reads set equal the input stays.
+ * all reads stand at fixed steps the outputs are scanned before the inputs, so
+ * that of two reads set equal the input stays.
  *
  * @p rg is the regime (fwd.h). In the plain one (phases 1 to 3) nothing
  * is BDD-backed, the `X` guard is vacuous, the OBVIOUS pin — `y` or `y′`
