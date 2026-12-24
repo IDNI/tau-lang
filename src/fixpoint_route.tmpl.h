@@ -1871,7 +1871,7 @@ std::optional<bool> decided_by_one_step(tref fm, R& r) {
 
 // The work of the question whether a finite trace is ended in its first steps, as
 // fixpoint_route_verdict_within counts it.
-inline constexpr size_t ended_trace_work = size_t{ 1 } << 14;
+inline constexpr size_t ended_trace_work = size_t{ 1 } << 15;
 
 // The report of a game of @p fm that failed, as a rejected candidate: the
 // pipeline answers, and says itself what it finds missing.
@@ -1994,12 +1994,18 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 		using tau = tree<node>;
 		const auto reading = asked_as(decision_depth, finite_decision, true);
 		for (uint64_t last = 0; last < 3; ++last) {
-			const use_hooks_guard<node> as_written(false);
-			const auto v = fixpoint_route_verdict_within<node>(
-				tau::build_wff_and(fm, tau::build_wff_always(
+			tref ended = nullptr;
+			{
+				const use_hooks_guard<node> as_written(false);
+				ended = tau::build_wff_and(fm, tau::build_wff_always(
 					tau::build_wff_ctn_lteq(
 						tau::get(tau::ctnvar, "t"),
-						tau::get_num(last)))), ended_trace_work);
+						tau::get_num(last))));
+			}
+			// a decision folds what it builds
+			const use_hooks_guard<node> hooks(true);
+			const auto v = fixpoint_route_verdict_within<node>(ended,
+				ended_trace_work);
 			if (!v.has_value() || v.value() != fixpoint_verdict::realizable)
 				continue;
 			count_ltl_route("a trace ended in its first steps");

@@ -967,3 +967,8 @@ quantifier_beside_a_constant_under_a_goal_without_the_direct_route
 	right text set ltl-fixpoint-route on
 	right no %1: [TF]|not decided yet
 	> realizable G F (all x:bv[8] (o1[t]:bv[8] * x = <:c>:bv[8] * x))
+
+finite_trace_ended_at_once_beside_a_trigger_over_later_steps
+	flags --ltl-semantics finite
+	right T
+	> sat G ((G ((o1[1]:sbf = i1[t]:sbf) || ([t > 0] -> i2[t]:sbf = o2[t-1]:sbf))) T (((o2[1]:sbf = i2[t]:sbf) && (o1[0]:sbf = 0)) <-> ((i2[t]:sbf = o2[3]:sbf) T ([t > 0] && o2[t-1]:sbf != 0))))
