@@ -3986,11 +3986,16 @@ post_normalization:
 			if (const tref played =
 				with_undecided_parts_as<node>(spec, false); played)
 		{
-			auto i = make_interpreter(played, given);
+			// as `realizable` asks ltlsynt about it (is_ltl_aba_realizable)
+			auto i = [&] {
+				const ltlsynt_question_scope small(ltlsynt_side_question);
+				return make_interpreter(played, given);
+			}();
 			if (i.has_value()) {
 				LOG_DEBUG << "The run plays the specification with its "
 					"undecided parts false: " << LOG_FM(played);
 				auto kept = i.value().keep_written_outputs(spec, played);
+				i.value().plays_stronger_ = true;
 				if (kept.has_value()) return i;
 			}
 		}
@@ -13145,6 +13150,16 @@ result<typename interpreter<node>::update_plan>
 {
 	result<update_plan> r;
 	LOG_TRACE << "plan_update/update: " << LOG_FM(update);
+	// Revised, the played formula would lose what it implies: beside `always
+	// (o2[t] = 0 || (all x F (o1[t] = x)))`, played as `always o2[t] = 0`, an
+	// update to `always o2[t] = 1` leaves `all x F (o1[t] = x)` to be met.
+	if (plays_stronger_)
+		return r.with_error(code::unsupported_operation, "this run takes no "
+			"update: its specification holds a quantifier around a temporal "
+			"operator that is not decided, and the run plays a formula that "
+			"implies the specification, so an update would revise that formula "
+			"and lose what was written. Make a run of the revised "
+			"specification instead");
 	// A revised specification has no free variable either: the update is
 	// rejected, as one no candidate accepts.
 	if (auto names = spec_free_variables<node>(update); !names.empty()) {

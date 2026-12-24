@@ -45,8 +45,6 @@ set(_writings
 	"two_starts#(always ([t > 0] -> @A[t])) && (always ([t > 3] -> @B[t]))"
 	"two_ahead#(always @A[t+1]) && (always @B[t+2])"
 	"one_ahead#(always @A[t+1]) && (always @B[t])"
-	"back#(always ([t > 0] -> @A[t-1])) && (always ([t > 0] -> @B[t-1]))"
-	"starred#(always @A[t-1*]) && (always @B[t-1*])"
 	"mixed#(always @A[t+1]) && (always ([t > 0] -> @B[t]))"
 	# the numbers larger
 	"ahead_2#(always @A[t+2]) && (always @B[t+2])"
@@ -144,11 +142,17 @@ undecided_part_tests(of_the_negation "valid" F
 	"met#!((${_undecided}) && (always o2[t+1]:sbf = 0))")
 
 # ── a part and its negation: one letter where nothing is asked of an input ──
+set(_all "(all x:sbf sometimes o1[t]:sbf = x)")
 undecided_part_tests(both_ways "sat;realizable" F
-	"same#(all x:sbf sometimes o1[t]:sbf = x) && !(all x:sbf sometimes o1[t]:sbf = x)"
-	"dual#(all x:sbf sometimes o1[t]:sbf = x) && (ex x:sbf (always o1[t]:sbf != x))"
-	"always#(always (all x:sbf (sometimes o1[t]:sbf = x))) && (sometimes !(all x:sbf (sometimes o1[t]:sbf = x)))"
-	"xor#(all x:sbf sometimes o1[t]:sbf = x) ^^ (all x:sbf sometimes o1[t]:sbf = x)")
+	"same#always (${_all} && !${_all})"
+	"some_step#sometimes (${_all} && !${_all})"
+	"always#(always ${_all}) && (sometimes !${_all})"
+	"xor#always (${_all} ^^ ${_all})"
+	"dual#always (${_all} && (ex x:sbf (always o1[t]:sbf != x)))"
+	"dual_negated#always (${_all} && (ex x:sbf (always !(o1[t]:sbf = x))))"
+	"other_name#always (${_all} && !(all y:sbf sometimes o1[t]:sbf = y))"
+	"other_sides#always (${_all} && !(all x:sbf sometimes x = o1[t]:sbf))"
+	"dual_other_sides#always (${_all} && (ex x:sbf (always x != o1[t]:sbf)))")
 # With inputs a program would have to foretell the part: here it equals a
 # formula about the inputs, so the formula is true, and no F may come.
 set(_seen "all x:sbf (sometimes (i1[t]:sbf != 0 && (o3[t]:sbf & x = 0 || o3[t]:sbf & x != 0)))")
@@ -169,6 +173,33 @@ foreach(_case IN ITEMS
 	add_repl_test(undecided_part-refused_${_name} "realizable ${_text}"
 		"not decided yet" FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
 endforeach()
+# A quantifier outside every temporal operator is refused when the text is read,
+# before any decision, whatever stands beside it: as it is typed, or in the instance
+# at step 0 that a read back writes out. The answer of each of these is F.
+foreach(_case IN ITEMS
+	"same#${_all} && !${_all}"
+	"dual#${_all} && (ex x:sbf (always o1[t]:sbf != x))"
+	"xor#${_all} ^^ ${_all}"
+	"beside_rules#${_all} && (always o1[t]:sbf = 0)"
+	"back#(${_undecided}) && (always ([t > 0] -> o1[t-1]:sbf = 0)) && (always ([t > 0] -> o1[t-1]:sbf = 1))"
+	"starred#(${_undecided}) && (always o1[t-1*]:sbf = 0) && (always o1[t-1*]:sbf = 1)")
+	string(REGEX REPLACE "#.*" "" _name "${_case}")
+	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")
+	foreach(_command IN ITEMS sat realizable)
+		add_repl_test(undecided_part-outside_${_name}_${_command}
+			"${_command} ${_text}"
+			"not decided yet: a quantifier around this temporal operator"
+			FAIL_REGEX "%1: |must be scoped" TIMEOUT 60)
+	endforeach()
+endforeach()
+# The two questions have a bounded work: these were refused at once before there were
+# any, and may not run on now. The answers are F and T.
+add_repl_test(undecided_part-bounded_many_propositions
+	"valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))"
+	"not decided yet|%1: F" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(undecided_part-bounded_long_formula
+	"realizable (sometimes ((o1[t+2]:sbf = o1[t+1]:sbf) || (all x:sbf ((always (sometimes (((o1[t+1]:sbf = x) && (o2[t+2]:bv[1] != o2[t]:bv[1])) <- (([t >= 2]) && (o1[t-2]:sbf != x))))) && (always (sometimes (x != o1[t]:sbf))))))) && (always (o1[t]:sbf = 0)) && (always ((o2[t]:bv[1] = 0) || (sometimes (o2[t+2]:bv[1] != 1)))) && (o1[1]:sbf = 0) && (o1[2]:sbf = 0)"
+	"not decided yet|%1: T" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES bv)
 # Another reason for a refusal stays the answer.
 add_repl_test(undecided_part-a_type_error_stays
 	"sat (${_undecided}) && (always o1[t]:bv[2] = {1}:bv[2])"

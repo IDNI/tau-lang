@@ -502,6 +502,36 @@ inline void ltlsynt_strategy_refusals_hidden(const report& rep) {
 				n.printed = true;
 }
 
+// While alive, a larger formula is not given to ltlsynt on this thread: a question
+// asked beside another is worth a bounded work only. ltlsynt counts no work, and the
+// automaton it starts from can grow exponentially with the formula and with its
+// propositions, so the bound is on what it is asked. It holds before the cache of the
+// games is read, or the answer would depend on what the session asked before.
+struct ltlsynt_question_size { size_t characters = 0, propositions = 0; };
+// what a question about a formula with undecided parts is worth
+// (with_undecided_parts_as)
+inline constexpr ltlsynt_question_size ltlsynt_side_question{ 8192, 32 };
+inline thread_local ltlsynt_question_size ltlsynt_largest_question{};
+struct ltlsynt_question_scope {
+	ltlsynt_question_size outer = ltlsynt_largest_question;
+	explicit ltlsynt_question_scope(ltlsynt_question_size most) {
+		ltlsynt_largest_question = most; }
+	~ltlsynt_question_scope() { ltlsynt_largest_question = outer; }
+	ltlsynt_question_scope(const ltlsynt_question_scope&) = delete;
+	ltlsynt_question_scope& operator=(const ltlsynt_question_scope&) = delete;
+};
+inline bool ltlsynt_question_too_large(const std::string& formula,
+	const std::vector<std::string>& ins, const std::vector<std::string>& outs)
+{
+	const auto& most = ltlsynt_largest_question;
+	return (most.characters && formula.size() > most.characters)
+		|| (most.propositions
+			&& ins.size() + outs.size() > most.propositions);
+}
+inline constexpr std::string_view ltlsynt_question_too_large_message =
+	"not decided: the formula ltlsynt would be asked is larger than this "
+	"question is worth";
+
 /** @internal @copydoc call_ltlsynt @endinternal */
 inline result<std::pair<bool, std::string>> call_ltlsynt(
     const std::string& ltl_formula,
@@ -510,6 +540,9 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
     const ltlsynt_legend& legend)
 {
 	result<std::pair<bool, std::string>> r;
+	if (ltlsynt_question_too_large(ltl_formula, input_props, output_props))
+		return r.with_error(code::unsupported_operation,
+			std::string(ltlsynt_question_too_large_message));
 	// bounded by the limits of the command alone
 	const int timeout_sec = 0;
 
@@ -673,6 +706,9 @@ inline result<synth_game> call_ltlsynt_game(
 		return game;
 	}
 	result<synth_game> r;
+	if (ltlsynt_question_too_large(phi_prop, ins, outs))
+		return r.with_error(code::unsupported_operation,
+			std::string(ltlsynt_question_too_large_message));
 
 	// Cache: avoid re-running ltlsynt on identical (formula, ins, outs),
 	// parsed under the same state cap.

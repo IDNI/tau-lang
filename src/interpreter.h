@@ -728,6 +728,10 @@ struct run_fixed {
 	/// The uninterpreted constants of the text the run was given, typed as
 	/// written there (value_text_constant).
 	std::vector<htref> text_constants_;
+	/// Whether the run plays a formula that implies the one it was given
+	/// (with_undecided_parts_as). It does not hold what was written beside
+	/// that formula, so no update revises it (plan_update).
+	bool plays_stronger_ = false;
 };
 
 /// @brief An optional value that its copies share: for a large value that is
@@ -1237,6 +1241,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_fixed<node>::registered_definitions;
 	using run_fixed<node>::origin_;
 	using run_fixed<node>::since_aux_anchor_;
+	using run_fixed<node>::plays_stronger_;
 	using run_revision<node>::committed_approval_hash;
 	using run_revision<node>::ubt_ctn;
 	using run_revision<node>::original_spec;

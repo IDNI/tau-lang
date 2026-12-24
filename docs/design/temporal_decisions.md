@@ -313,8 +313,24 @@ on and the user may.
   - *The start of a statement stays.* A comparison put to true or false leaves
     `x = x`, or its negation, on its deepest read, so the statement is asked from the
     step it was asked from.
+  - *The two questions have a bounded work*, as without them the refusal is given at
+    once. It is counted and never timed, so the answer does not depend on the machine:
+    the data game counts its own (`data_game_work_scope`), and `ltlsynt`, which counts
+    none and can take exponential time over its first automaton, is not asked a formula
+    of more than 8192 characters or 32 propositions (`ltlsynt_question_scope`).
+  - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
+    of `all x F (x = o1[t])`. The quantifier is read with its negations at the
+    comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
+  - *Outside every temporal operator* the quantifier is refused when the text is read
+    (`missing_temp_quants`), before a decision could answer: the road over paths
+    (`is_tau_formula_sat`) does not read a quantifier around a temporal operator, and
+    would have to refuse it before the text may pass. The start at step 0 of a formula
+    with a read back writes such a part too.
   - *An update* revises what was written, so a specification with `u`, or one that
-    reads itself, is not played by a formula that implies it.
+    reads itself, is not played by a formula that implies it. Through the API any run
+    can be updated: one that plays such a formula refuses, since the revision works on
+    the clauses of the played formula, which no longer hold what the written one asks
+    beside them.
 
 ## What is missing
 

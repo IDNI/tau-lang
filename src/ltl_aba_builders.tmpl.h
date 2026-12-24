@@ -1773,13 +1773,24 @@ static tref with_undecided_parts_as(tref fm, bool value) {
 	};
 	// The value of the quantifier @p q, or of its negation, as an output: at
 	// the step it is asked at, or at step 0 outside every temporal operator.
-	// `ex x a` is `!(all x !a)`, so both have one output.
+	// `ex x a` is `!(all x !a)`, so both have one output, and so have two texts
+	// of one comparison: `a != b` is read as `!(a = b)`, `a > b` as `b < a`,
+	// and `b = a` as `a = b`.
+	auto sides_in_order = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::bf_eq)) return n;
+		const tref a = t[0].first(), b = t[0].second();
+		return tau::subtree_less(b, a) ? tau::build_bf_eq(b, a) : n;
+	};
 	subtree_map<node, size_t> asked_later, asked_once;
 	auto as_output = [&](tref q, bool neg, bool timed) {
 		const auto& op = tau::get(q)[0];
 		const bool ex = op.is(tau::wff_ex);
+		const tref scope = pre_order<node>(order_atoms_to_literals<node>(
+				unequal_to_not_equal<node>(op.second())))
+			.apply_unique(sides_in_order, while_is_formula<node>);
 		tref key = tau::build_wff_all(op.first(),
-			zero_nnf<node>(op.second(), ex), false);
+			zero_nnf<node>(scope, ex), false);
 		{
 			use_hooks_guard<node> hooks_on(true);
 			key = tau::reget(key);
@@ -1932,6 +1943,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		auto asked = [&](bool value) -> std::optional<result<bool>> {
 			const tref bound = with_undecided_parts_as<node>(fm, value);
 			if (!bound) return std::nullopt;
+			// Without these questions the refusal is given at once, so they
+			// get a bounded work, counted and not timed: the answer is the
+			// same on every machine.
+			const ltlsynt_question_scope small(ltlsynt_side_question);
+			const data_game_work_scope quick(size_t{1} << 20);
 			ltl_witness_suppressed_scope quiet(true);
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);
@@ -1951,6 +1967,14 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			if (auto stronger = asked(false); stronger
 				&& stronger->has_value() && stronger->value())
 					verdict = std::move(*stronger);
+	}
+	// An attempt that met such a part and lost to the one that gives the verdict
+	// (append_rejected_candidate) is no word on the verdict: it is not printed.
+	if (verdict.has_value()) {
+		const report& rep = verdict.report();
+		for (const auto& n : rep.nodes())
+			if (rep.str(n.key) == messages::quantifier_around_time)
+				n.printed = true;
 	}
 	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
 	witness.close(verdict.report(), verdict.has_value() && !verdict.value(),
