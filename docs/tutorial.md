@@ -265,24 +265,25 @@ A rule that is said to a running program we call an **order**.
 will be. It need not agree with the older rules. If an order is taken, Tau prints `Updated specification` and the rules that hold now. If not,
 Tau says that the rule was not applied, or that no update was performed, and nothing changes.
 
-**What exactly gives way?** Rules joined with `&&` count one by one, also inside one `always ( ... )`. Rules that name a common output form a
-group; so a rule that names two outputs, such as the rule of the lamp below, puts both into one group. Above there are two groups: the rule for
-`heat`, and the rule for `u`. An order concerns only the groups whose outputs it names. The orders of Ana and Ben do not name `u`, so the
-program goes on listening. At a step where an order and its group cannot both be kept, **the whole group** gives way for that step, and there
-the order alone holds. (If an order is several rules, each of them meets only its own group.)
+**What exactly gives way?** What is said together counts as one: the first program, and each order after it. At each step the newest order
+holds. Tau goes back from it to the older ones and keeps each one that still fits. One that does not fit gives way for that step only, and
+there as few outputs as possible change from what it allowed.
+The rule for `u` contradicts neither order, so the program goes on listening. After an order is taken, Tau prints which old rule can give way
+to it.
 
-**And several orders?** An order that was taken belongs to its group from then on. The next order meets what holds in the group at that step,
-earlier orders included: either all of it stays, or the new order holds alone. At step 3 Ana's order was in force, and Ben's cannot be
-kept beside it. At step 4 all fit together, and all are kept.
+**And several orders?** An order that was taken is one more rule from then on, older than the next order. At step 3 Ben's order is the newest.
+Ana's cannot be kept beside it and gives way; the first rule fits. At step 4 all fit together, and all are kept.
 
-**An order can do more than it says**, because the whole group gives way. Two examples:
+**An output that the order does not name stays as the old rules had it.** Two examples:
 
-- Give the house a lamp that shows whether it heats: `lamp[t] = 1 <-> heat[t] = 1`. Now `heat` and `lamp` are one group. Somebody says
-  `always lamp[t] = 1`, and not a word about heating. At a step with the window open the lamp should be off, so the group gives way, and at
-  that step **no rule forbids heating**.
-- In part 4, `heat` and `wait` are one group. Let that program take orders, too, and say `always heat[t] = 0`. At a step where it would have
-  heated, no rule speaks about `wait`, and the press can be forgotten. An order to a program with memory should also say what becomes of the
-  memory.
+- Give the house a lamp that shows whether it heats: `lamp[t] = 1 <-> heat[t] = 1`. Somebody says `always heat[t] = 1`, and not a word about
+  the lamp. At a step with the window open the house now heats, and **the lamp stays dark**, as it would have been without the order. An order
+  changes the output it names, and not another one that was meant to follow it.
+- Let the program of part 4 take orders, too, and say `always heat[t] = 0`. At a step where it would have heated, it does not, and `wait` goes
+  to 0 as if it had: the press is forgotten.
+
+So an order should also say what becomes of the outputs that depend on the one it changes: `always (heat[t] = 1 && lamp[t] = 1)`.
+([Pointwise revision](../README.md#pointwise-revision) has the details.)
 
 So a rule that must hold whatever is said needs protection.
 
@@ -382,8 +383,8 @@ Four things to keep in mind:
   lock the others out.
 - Only what stands in `ok` is protected. Anybody can change the rule for the button. Whatever must never change belongs into the braces.
 - `valid` and `realizable` speak about the rules as they stand, not about orders still to come. For those you need an argument like the one above.
-- The rules are protected, not the run. An order that Tau cannot read ends the run of a file, a choice between two orders
-  (`{ always ... }:tau | { always ... }:tau`) can end it, too, and a hard order can keep Tau busy for a long time. If strangers give the
+- The rules are protected, not the run. An order that Tau cannot read is asked for again at the prompt, but it ends the run when
+  the orders come from a file (`say : tau := in file("orders.in")`), and a hard order can keep Tau busy for a long time. If strangers give the
   orders, let another program look at them first and watch the time.
 
 ## 8. Now you
@@ -401,7 +402,7 @@ door. Declare them as in part 1; you may choose other names.
 
 | you see or do | the reason |
 |---|---|
-| `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
+| `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually`. It writes `sometimes`, and `T` for true |
 | a syntax error at a second `=` | Tau writes `=` and not `==`, `&&` and not `and`, `\|\|` and not `or` |
 | the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still matter after the earlier steps (part 4) |
 | "too open", or `t` is refused | the rule has no `always` or `sometimes` in front |
