@@ -1322,6 +1322,72 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
 	}
 }
 
+/// The longest turn cvc5 gets on a closed question as it stands, before it gets
+/// one on the negation (bv_check_sat_or_negation).
+inline constexpr std::chrono::seconds bv_question_turn{ 1 };
+/// The longest turn cvc5 gets on that negation.
+inline constexpr std::chrono::seconds bv_negation_turn{ 10 };
+/// Under a deadline neither turn is longer than the time left divided by this.
+inline constexpr int bv_turn_share = 4;
+
+/**
+ * @brief The verdict of the closed, quantified @p question by a turn of cvc5
+ * on it and, when that turn is cut off, one on its negation.
+ *
+ * cvc5 shows a quantified formula unsatisfiable by finitely many instances. To
+ * show one satisfiable it has to know that no instance is left to try, and its
+ * search may never end there. A closed formula is true or false, so it or its
+ * negation is unsatisfiable: `ex x all y ...` that cvc5 does not decide in
+ * minutes it may decide in milliseconds as `all x ex y ...`.
+ * @param question A translated, Boolean cvc5 term without a free constant.
+ * @param alternating Whether its quantifiers alternate (the alternation gate
+ * of `config_cvc5_solver`). The negation is asked behind the gate in any case:
+ * under a negation `ex` is `all`, which `has_alternating_quantifiers` does not
+ * count.
+ * @param holding Makes a new solver that holds the given term, behind the gate
+ * or not.
+ * @param deadline When the question's own time is up; a limit of the command
+ * bounds both turns too (bv_check_sat).
+ * @return What cvc5 says of @p question in its own turn, its unknown included;
+ * else the verdict that follows from the negation; nullopt when neither turn
+ * gave one, and the question is then still to be asked without a turn. No
+ * budget is noted: a turn is no limit of the user's.
+ */
+inline std::optional<bv_sat_status> bv_check_sat_or_negation(
+	const cvc5::Term& question, bool alternating,
+	const std::function<std::unique_ptr<cvc5_solver>(const cvc5::Term&,
+		bool)>& holding,
+	std::chrono::steady_clock::time_point deadline)
+{
+	using clock = std::chrono::steady_clock;
+	// nullopt when the turn was cut off
+	auto turn = [&](const cvc5::Term& asked, bool gate,
+		clock::duration longest) -> std::optional<bv_sat_status>
+	{
+		const auto command = limits_deadline();
+		const auto end = command ? std::min(deadline, *command) : deadline;
+		const auto now = clock::now();
+		if (end != clock::time_point::max())
+			longest = std::min(longest, (end - now) / bv_turn_share);
+		time_budget_handled scope;
+		bool cut = false;
+		const auto status = bv_check_sat(*holding(asked, gate),
+			now + longest, cut, false,
+			[&] { return holding(asked, gate); });
+		// the report of a child killed at the end of its turn
+		(void) take_time_budget_report();
+		return cut ? std::nullopt : std::optional(status);
+	};
+	if (const auto own = turn(question, alternating, bv_question_turn))
+		return own;
+	const auto other = turn(make_term_not(question), true, bv_negation_turn);
+	if (!other || *other == bv_sat_status::unknown) return std::nullopt;
+	const bool holds = *other == bv_sat_status::unsat;
+	LOG_DEBUG << "Verdict of cvc5 on the negation of the question: "
+		<< (holds ? "unsat" : "sat");
+	return holds ? bv_sat_status::sat : bv_sat_status::unsat;
+}
+
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
@@ -1591,13 +1657,21 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			return memo(bv_sat_status::unknown);
 		}
 	}
-	solver.assertFormula(expr.value());
-	auto result = bv_check_sat(solver, deadline, ran_out, own_bound, [&] {
+	auto holding = [&](const cvc5::Term& question, bool gate) {
 		auto s = std::make_unique<cvc5_solver>();
-		config_cvc5_solver(*s, true, alternating, set);
-		s->assertFormula(expr.value());
+		config_cvc5_solver(*s, true, gate, set);
+		s->assertFormula(question);
 		return s;
-	});
+	};
+	// The caller of the linear decision takes turns of its own.
+	std::optional<bv_sat_status> in_turns;
+	if (!linear && free_vars.empty())
+		in_turns = bv_check_sat_or_negation(expr.value(), alternating,
+			holding, deadline);
+	if (!in_turns) solver.assertFormula(expr.value());
+	const bv_sat_status result = in_turns ? *in_turns
+		: bv_check_sat(solver, deadline, ran_out, own_bound,
+			[&] { return holding(expr.value(), alternating); });
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");

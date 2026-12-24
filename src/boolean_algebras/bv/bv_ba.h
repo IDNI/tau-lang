@@ -352,7 +352,10 @@ enum class bv_sat_status { sat, unsat, unknown };
  * with no budget spent, goes back to the bits at any width and on tables
  * bounded only by those limits (bv_decide_what_cvc5_left), so it ends in a
  * verdict or in the limit reached; not on the `linear` decision, whose
- * caller sweeps the bits itself.
+ * caller sweeps the bits itself. A closed formula that cvc5 does not decide in
+ * a first turn is asked as its negation for one turn
+ * (bv_check_sat_or_negation), and then as it stands without a turn; not on the
+ * `linear` decision either, which its caller asks in turns.
  *
  * The `linear` decision asks cvc5 a quantified formula without the BDD
  * step, under `cvc5_option_set::nested_qe`: nested quantifier elimination

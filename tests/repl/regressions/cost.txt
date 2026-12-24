@@ -684,3 +684,14 @@ nine_counters_joined_by_one_output
 	> a8 : bv[1] := in console
 	> allow : bv[1] := out console
 	> realizable (c0[0] = 0 && (always (a0[t+1] = 1 ? c0[t+1] = c0[t] + {1}:bv[4] : c0[t+1] = 0))) && (c1[0] = 0 && (always (a1[t+1] = 1 ? c1[t+1] = c1[t] + {1}:bv[4] : c1[t+1] = 0))) && (c2[0] = 0 && (always (a2[t+1] = 1 ? c2[t+1] = c2[t] + {1}:bv[4] : c2[t+1] = 0))) && (c3[0] = 0 && (always (a3[t+1] = 1 ? c3[t+1] = c3[t] + {1}:bv[4] : c3[t+1] = 0))) && (c4[0] = 0 && (always (a4[t+1] = 1 ? c4[t+1] = c4[t] + {1}:bv[4] : c4[t+1] = 0))) && (c5[0] = 0 && (always (a5[t+1] = 1 ? c5[t+1] = c5[t] + {1}:bv[4] : c5[t+1] = 0))) && (c6[0] = 0 && (always (a6[t+1] = 1 ? c6[t+1] = c6[t] + {1}:bv[4] : c6[t+1] = 0))) && (c7[0] = 0 && (always (a7[t+1] = 1 ? c7[t+1] = c7[t] + {1}:bv[4] : c7[t+1] = 0))) && (c8[0] = 0 && (always (a8[t+1] = 1 ? c8[t+1] = c8[t] + {1}:bv[4] : c8[t+1] = 0))) && (always (allow[t] = 1 <-> (c0[t] < {9}:bv[4] && c1[t] < {9}:bv[4] && c2[t] < {9}:bv[4] && c3[t] < {9}:bv[4] && c4[t] < {9}:bv[4] && c5[t] < {9}:bv[4] && c6[t] < {9}:bv[4] && c7[t] < {9}:bv[4] && c8[t] < {9}:bv[4])))
+
+# At x = 0 and y = 1 no factor o gives a product of at least y.
+quantified_product_above_the_next_value
+	slow
+	right F
+	> normalize all x:bv[8] all y:bv[8] all z:bv[8] ex o:bv[8] (o:bv[8] * x:bv[8] >= y:bv[8] && o:bv[8] * y:bv[8] >= z:bv[8] && o:bv[8] * z:bv[8] >= x:bv[8])
+
+quantified_product_above_its_own_value
+	slow
+	right T
+	> normalize all x:bv[8] all y:bv[8] all z:bv[8] ex o:bv[8] (o:bv[8] * x:bv[8] >= x:bv[8] && o:bv[8] * y:bv[8] >= y:bv[8] && o:bv[8] * z:bv[8] >= z:bv[8])

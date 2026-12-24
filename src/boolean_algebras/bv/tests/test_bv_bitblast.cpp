@@ -486,6 +486,56 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		take_time_budget_report();
 	}
 
+	// cvc5 refutes `all x, y, z ex o` over these products at once, and on the
+	// negation, which is the same question, its search does not end.
+	TEST_CASE("a closed question cvc5 does not end on is decided by its negation") {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		using clock = std::chrono::steady_clock;
+		auto question = [](bool own) {
+			std::vector<cvc5::Term> v;
+			for (const char* name : { "nx", "ny", "nz" })
+				v.push_back(make_bitvector_var(bv_sort(8), name));
+			const cvc5::Term o = make_bitvector_var(bv_sort(8), "no");
+			auto above = [&](size_t i) {
+				return make_term_not(make_term_less(
+					make_bitvector_mul(o, v[i]),
+					v[own ? i : (i + 1) % v.size()]));
+			};
+			cvc5::Term q = make_term_exists(o, make_term_and(above(0),
+				make_term_and(above(1), above(2))));
+			for (const cvc5::Term& x : v) q = make_term_forall(x, q);
+			return q;
+		};
+		auto holding = [](const cvc5::Term& asked, bool gate) {
+			auto s = std::make_unique<cvc5_solver>();
+			config_cvc5_solver(*s, true, gate);
+			s->assertFormula(asked);
+			return s;
+		};
+		auto decide = [&](const cvc5::Term& q, clock::time_point deadline) {
+			return bv_check_sat_or_negation(q, true, holding, deadline);
+		};
+		const auto never = clock::time_point::max();
+		using status = std::optional<bv_sat_status>;
+		// x = 0 and y = 1 leave no factor
+		CHECK( decide(make_term_not(question(false)), never)
+			== status(bv_sat_status::sat) );
+		CHECK( decide(question(false), never)
+			== status(bv_sat_status::unsat) );
+		// the factor 1 always does
+		CHECK( decide(make_term_not(question(true)), never)
+			== status(bv_sat_status::unsat) );
+		CHECK( decide(question(true), never)
+			== status(bv_sat_status::sat) );
+		// a passed deadline leaves both turns no time, and the question to
+		// the caller; a turn cut off is no budget of the user's
+		CHECK( decide(make_term_not(question(false)),
+			clock::now() - std::chrono::seconds(1)) == status() );
+		CHECK( take_time_budget_exhausted().empty() );
+		take_time_budget_report();
+	}
+
 	// No bound of tau's own ends that last attempt undecided: the product
 	// of two 32-bit values, which no table of a fixed budget holds, runs
 	// on the bits until the user's memory limit stops the command, which
