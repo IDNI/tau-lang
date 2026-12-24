@@ -577,12 +577,13 @@ void part_isolation<node>::replace_all(const std::vector<size_t>& hs,
 		changed.push_back(h);
 		images.push_back(m);
 	}
+	if (changed.empty()) return;
+	moved = true; // before an image that is F ends it
 	for (size_t h : changed) drop(h);
 	for (tref m : images) {
 		add(m);
 		if (unsat) return;
 	}
-	if (!changed.empty()) moved = true;
 }
 
 template <NodeType node>
@@ -1015,8 +1016,8 @@ std::optional<tref> part_isolation<node>::run() {
 		isolate_variable(*p);
 		if (unsat) break;
 	}
-	if (!moved) return std::nullopt;
 	if (unsat) return _F<node>();
+	if (!moved) return std::nullopt;
 	trefs out;
 	out.reserve(live);
 	for (const read_conjunct<node>& e : cs) if (e.c) out.push_back(e.c);
