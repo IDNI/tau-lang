@@ -3756,771 +3756,297 @@ result<interpreter<node>>
 	// in: a value can drop a stream from a formula (G(o1[t] & <:c> = 0) at
 	// <:c> := 0 is T), and the run still writes and reads that stream.
 	tref spec_with_constants = nullptr;
-	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
-	// safety pipeline below cannot execute goes, as written, through the
-	// LTL pipeline instead: the step-counter encoding there turns the
-	// fixed steps into obligations the synthesized strategy meets, which
-	// is how `realizable` decides the spec.
 	const tref spec_as_given = spec;
-	// A specification without a goal is played by the game that decides it, as
-	// one with a goal is. So nothing below takes it apart into steps.
-	const bool rules_by_game = !realizability_has_game_operators<node>(spec)
-		&& !witness_ltl_route && !block_route;
-	bool counter_route = false;
-	// A spec whose disjuncts the safety pipeline below would pick before
-	// the inputs are known goes to the LTL pipeline too
-	// (disjunction_needs_game).
-	bool disjunction_route = false;
-	// why the safety pipeline refused the spec, kept for the answer when
-	// the LTL pipeline refuses it too
-	std::vector<std::pair<tref, report>> safety_failures;
-	// Folds the reports of the rejected clauses into r, demoted when
-	// another route executes the spec.
-	auto fold_rejected = [&r](std::vector<std::pair<tref, report>>& fails,
-		bool demote)
-	{
-		for (auto& [rej_clause, rep] : fails) {
-			append_rejected_candidate(r, "the specification clause has no "
-				"executable candidate", TAU_TO_STR(rej_clause), std::move(rep),
-				demote);
-		}
-		fails.clear();
-	};
-	// Folds the reports of the rejected clauses into r when no route
-	// executes the spec, as the answer reads them. With `refuted` (the answer
-	// is unsat), the refutations stay errors and the other failures, which
-	// did not decide the answer, become warnings. Without it (no verdict),
-	// the refutations become warnings and the other failures stay errors,
-	// folded last, so that the answer is theirs: no error of code unsat is
-	// then left to read as a refutation.
-	auto fold_failures = [&](bool refuted,
-		std::initializer_list<std::vector<std::pair<tref, report>>*> lists)
-	{
-		std::vector<std::pair<tref, report>> deciding;
-		for (auto* fails : lists) {
-			for (auto& f : *fails) {
-				if (report_refutes(f.second) == refuted)
-					deciding.push_back(std::move(f));
-				else append_rejected_candidate(r, "the specification "
-					"clause has no executable candidate",
-					TAU_TO_STR(f.first), std::move(f.second), true);
-			}
-			fails->clear();
-		}
-		fold_rejected(deciding, false);
-	};
-	// The answer without a verdict, the error `msg` with code `c` after
-	// the failures folded into r. No error of it reads as a refutation: a
-	// refutation nested in a failure that did not decide the answer (the
-	// solver found no model before a budget stopped it, say) becomes a
-	// warning.
+	// The answer without a verdict, the error `msg` with code `c`. No error
+	// of the report reads as a refutation: one nested in a failure that did
+	// not decide the answer (the solver found no model before a budget
+	// stopped it, say) becomes a warning.
 	auto no_verdict = [&r](code c, std::string_view msg) {
 		demote_errors_with_code(r.report(), code::unsat);
 		return r.with_assert_check_error(c, msg);
 	};
-	// Handle G(phi_A) && G(phi_B) with different BA types:
-	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
-	// types.  Normalize each G formula independently then combine.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
-		&& !block_route && !rules_by_game)
+	// A specification with a part that no road decides has no strategy
+	// of its own. With each such part false it is a specification that
+	// implies it, whose program is one of it, and the program `realizable`
+	// answers T for (with_undecided_parts_as). Every output the
+	// specification names stays an output of the run.
+	if (!witness_ltl_route && !block_route)
+		for (size_t moves = 0; moves < 2; ++moves)
+			if (const tref played = with_undecided_parts_as<node>(
+				spec, false, moves); played)
 	{
-		auto get_g_body = [](tref c) -> tref {
-			const auto& ct = tree<node>::get(c);
-			if (!ct.has_child()) return nullptr;
-			if (ct[0].value.nt == tree<node>::wff_always)
-				return tree<node>::trim2(c);
-			return nullptr;
-		};
-		auto get_ba_type_fm = [](tref body) -> size_t {
-			size_t found = 0;
-			tree<node>::get(body).find_top([&found](tref n) {
-				size_t bt = tree<node>::get(n).value.ba_type;
-				if (bt != 0) { found = bt; return true; }
-				return false;
-			});
-			return found;
-		};
-		std::vector<tref> g_parts, other_parts;
-		std::function<void(tref)> split_g = [&](tref n) {
-			const auto& t = tree<node>::get(n);
-			if (t.has_child() && t[0].value.nt == tree<node>::wff_and) {
-				split_g(t[0].first());
-				split_g(t[0].second());
-			} else if (tref body = get_g_body(n); body)
-				g_parts.push_back(n);
-			else
-				other_parts.push_back(n);
-		};
-		split_g(spec);
-		if (g_parts.size() > 1) {
-			size_t first_type = get_ba_type_fm(get_g_body(g_parts[0]));
-			bool mixed = false;
-			for (size_t i = 1; i < g_parts.size(); ++i)
-				if (get_ba_type_fm(get_g_body(g_parts[i])) != first_type)
-					{ mixed = true; break; }
-			if (mixed) {
-				LOG_DEBUG << "Always parts over different BA types, "
-					"normalized one by one: " << LOG_VAL(g_parts);
-				tref combined = tau::_T();
-				for (tref g : g_parts) {
-					TAU_TRY(tref ng, normalizer_keeping_parts<node>(g));
-					combined = tau::build_wff_and(combined, ng);
-				}
-				for (tref o : other_parts) {
-					TAU_TRY(tref no, normalizer<node>(o));
-					combined = tau::build_wff_and(combined, no);
-				}
-				spec = combined;
-				LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
-				// The goto skips the disjunction check below, so make it
-				// here: a disjunction over an input that the parts of
-				// different types leave to the safety pipeline would have
-				// each disjunct decided alone, before the inputs are known.
-				if (disjunction_needs_game<node>(spec_as_given, spec)) {
-					LOG_DEBUG << "A disjunct would be chosen before its "
-						"inputs are known: the spec goes to the LTL "
-						"pipeline";
-					disjunction_route = true;
-					spec = spec_as_given;
-				}
-				goto post_normalization;
-			}
+		// a value named at step 0 is played where the bounded question
+		// of `realizable` finds that a program can name one
+		if (moves) {
+			const auto can = fixpoint_route_verdict_within<node>(
+				played, undecided_question_work);
+			if (!can.has_value()
+				|| can.value() != fixpoint_verdict::realizable) break;
+		}
+		// Bounded as the question of `realizable` is
+		// (is_ltl_aba_realizable). The data game may do more work: it
+		// makes the program and not the verdict alone.
+		auto i = [&] {
+			const ltlsynt_question_scope small(ltlsynt_side_question);
+			const data_game_work_scope quick(size_t{1} << 25);
+			const undecided_parts_scope fewer(
+				undecided_parts<node>(spec));
+			return make_interpreter(played, given);
+		}();
+		if (i.has_value()) {
+			LOG_DEBUG << "The run plays the specification with its "
+				"undecided parts false: " << LOG_FM(played);
+			auto kept = i.value().keep_written_outputs(spec, played);
+			i.value().written_spec_ = tau::geth(spec_as_given);
+			if (kept.has_value()) return i;
 		}
 	}
-	// Find a satisfiable unbound continuation from spec.
-	// Skip the safety-pipeline normalizer for a formula the game will
-	// handle: ltl_to_safety_formula_full below applies its own LTL-specific
-	// transform, so the general normalizer must not touch spec first.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
-		&& !block_route && !rules_by_game)
-	{
-		TAU_TRY(tref nr, normalizer_keeping_parts<node>(spec));
-		spec = nr;
-		LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
-		if (disjunction_needs_game<node>(spec_as_given, spec)) {
-			LOG_DEBUG << "A disjunct would be chosen before its inputs "
-				"are known: the spec goes to the LTL pipeline";
-			disjunction_route = true;
-			spec = spec_as_given;
-		}
-	}
-post_normalization:
-	// Full LTL formulas (F/U/R/W) need a different execution strategy.
-	// Convert the realizable LTL spec to an equivalent safety (always) formula
-	// that the existing interpreter pipeline can execute step-by-step.
-	//
-	// We use the `_full` variant so that, when ltlsynt produces a strategy
-	// automaton (multi-state or single-state Mealy), we can cache the
-	// ltl_aba_solution on the interpreter for downstream introspection
-	// (current_state, visualise_mealy_dot, determinise, boundary_traces).
-	std::optional<ltl_aba_solution<node>> ltl_sol;
-	std::vector<std::string> since_aux_anchor;
-	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
-		|| counter_route || disjunction_route || block_route || rules_by_game)
-	{
-		// A specification with a part that no road decides has no strategy
-		// of its own. With each such part false it is a specification that
-		// implies it, whose program is one of it, and the program `realizable`
-		// answers T for (with_undecided_parts_as). Every output the
-		// specification names stays an output of the run.
-		if (!witness_ltl_route && !block_route)
-			for (size_t moves = 0; moves < 2; ++moves)
-				if (const tref played = with_undecided_parts_as<node>(
-					spec, false, moves); played)
-		{
-			// a value named at step 0 is played where the bounded question
-			// of `realizable` finds that a program can name one
-			if (moves) {
-				const auto can = fixpoint_route_verdict_within<node>(
-					played, undecided_question_work);
-				if (!can.has_value()
-					|| can.value() != fixpoint_verdict::realizable) break;
-			}
-			// Bounded as the question of `realizable` is
-			// (is_ltl_aba_realizable). The data game may do more work: it
-			// makes the program and not the verdict alone.
-			auto i = [&] {
-				const ltlsynt_question_scope small(ltlsynt_side_question);
-				const data_game_work_scope quick(size_t{1} << 25);
-				const undecided_parts_scope fewer(
-					undecided_parts<node>(spec));
-				return make_interpreter(played, given);
-			}();
-			if (i.has_value()) {
-				LOG_DEBUG << "The run plays the specification with its "
-					"undecided parts false: " << LOG_FM(played);
-				auto kept = i.value().keep_written_outputs(spec, played);
-				i.value().written_spec_ = tau::geth(spec_as_given);
-				if (kept.has_value()) return i;
-			}
-		}
-		// An uninterpreted constant is one value for the whole run, chosen
-		// once, before the first input, as `realizable` decides it (README
-		// "Variables and uninterpreted constants"). The run chooses the
-		// values from those the game is won for (ltl_constants_condition)
-		// and then plays the specification with the values in it: no
-		// step chooses a constant again, and nothing of the constant is
-		// left for a step to read. A constant a left `{ }` block reads
-		// (block_route) is one of them: the game reads the condition the
-		// block places on it, and its value is put into the block too.
-		auto reads_constants = [&](tref fm) {
-			return tau::get(fm).find_top(is_uconst<node>)
-				|| (block_route && block_reading_constant<node>(fm));
-		};
-		if (game_constants.empty() && reads_constants(spec)) {
-			auto cond_r = ltl_constants_condition<node>(spec);
-			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
-			if (!cond || tau::get(cond).equals_F()) {
-				fold_rejected(safety_failures, false);
-				append_rejected_candidate(r, "the game gives no values "
-					"of the uninterpreted constants to run with",
-					TAU_TO_STR(spec), std::move(cond_r).report());
-				if (cond) return r.with_assert_check_error(code::unsat,
-					"Tau specification is not executable: it is "
-					"unrealizable, no choice of the uninterpreted "
-					"constants and of output values keeps it for all "
-					"inputs");
-				return r.with_assert_check_error(code::solver_error,
-					"UNKNOWN: the values of the uninterpreted constants, "
-					"chosen once before the first step, could not be "
-					"computed (neither the data game over formulas nor "
-					"the strategy of the abstraction decides the "
-					"specification), so it cannot be executed");
-			}
-			{
-				report rep = std::move(cond_r).report();
-				rep.demote_errors_to_warnings();
-				r.append(std::move(rep));
-			}
-			// every constant of the specification gets a value; one the
-			// condition leaves free gets its type's default
-			TAU_TRY(game_constants, choose_constant_values<node>(cond,
-				block_route ? constants_deep<node>(spec)
-					: constants_of<node>(spec)));
-		}
-		// also when the step-counter route comes back with the
-		// specification as given
-		if (!game_constants.empty()) {
-			if (!spec_with_constants) spec_with_constants = spec;
-			subtree_map<node, tref> values;
-			for (const auto& [c, v] : game_constants)
-				values.emplace(c->get(), v->get());
-			spec = block_route
-				? read_chosen_constants_deep<node>(spec, values)
-				: rewriter::replace<node>(spec, values);
-			LOG_DEBUG << "The specification the run plays, with the "
-				"values of its constants: " << LOG_FM(spec);
-		}
-		// choose_constant_values gives every constant of the
-		// specification a value
-		if (reads_constants(spec))
-			return r.with_assert_check_error(code::internal_error,
-				"an uninterpreted constant of the specification got no "
-				"value before the first step");
-		LOG_DEBUG << "LTL pipeline: synthesize a strategy and execute it "
-			"as a safety formula: " << LOG_FM(spec);
-		tref safety_spec;
-		std::optional<ltl_aba_solution<node>> sol_opt;
-		std::vector<std::string> unanchored_aux;
-		std::shared_ptr<data_game_strategy<node>> data_strategy;
-		bool unrealizable = false;
-		// A specification with hidden outputs (a compiled program-set
-		// expression) executed as a safety formula carries every hidden
-		// output and can be too large to normalize, so the data game,
-		// whose provider solves one move per step, is asked first. It
-		// needs the game skeleton of the default path (no propositional
-		// shortcut) and a synthesis even when the specification has no
-		// future operator.
-		std::optional<decltype(ltl_to_safety_formula_full<node>(spec,
-			&data_strategy, counter_route, &unrealizable))> by_game;
-		if (witness_ltl_route) {
-			struct restore_synthesis {
-				bool outer;
-				~restore_synthesis() {
-					ltl_propositional_synthesis = outer;
-				}
-			} restore{ ltl_propositional_synthesis };
-			ltl_propositional_synthesis = false;
-			auto tried = ltl_to_safety_formula_full<node>(spec,
-				&data_strategy, true, &unrealizable);
-			if (tried.has_value() && data_strategy) {
-				LOG_DEBUG << "Hidden-output spec: the data game gives "
-					"the strategy";
-				by_game = std::move(tried);
-			} else {
-				data_strategy = nullptr;
-				unrealizable = false;
-				append_rejected_candidate(r, "the data game gives no "
-					"strategy to play", TAU_TO_STR(spec),
-					std::move(tried).report());
-			}
-		}
-		// A run of data-game strategies: no spec part is solved.
-		auto play_game = [&](std::shared_ptr<step_provider<node>> provider,
-			std::optional<ltl_aba_solution<node>> view) -> decltype(r)
-		{
-			std::vector<htrefs> no_ctn;
-			std::vector<std::pair<htrefs, htref>> no_spec;
-			union_find_with_sets<decltype(stream_comp), node>
-				no_partition(stream_comp);
-			assignment<node> memory;
-			auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
-				ctx_eff };
-			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
-			i.constants_ = game_constants;
-			i.constant_order_ = constant_order;
-			i.text_constants_ = text_constants;
-			i.written_terms_ = written_terms;
-			// the Mealy view, when the strategy plays one
-			if (view) i.cached_solution = std::move(view);
-			i.provider_ = std::move(provider);
-			i.compute_lookback_and_initial();
-			i.note_quoted_update_inputs(spec);
-			subtree_map<node, size_t> output_streams, input_streams;
-			if (auto collected = r.merge_take(
-				i.collect_output_streams(spec, output_streams));
-				!collected) return std::move(r);
-			if (auto collected = r.merge_take(
-				i.collect_input_streams(spec, input_streams));
-				!collected) return std::move(r);
-			if (spec_with_constants) {
-				if (auto collected = r.merge_take(i.collect_output_streams(
-					spec_with_constants, output_streams)); !collected)
-						return std::move(r);
-				if (auto collected = r.merge_take(i.collect_input_streams(
-					spec_with_constants, input_streams)); !collected)
-						return std::move(r);
-			}
-			// Inputs first: opening an output file truncates it, and a run
-			// whose input is missing must leave it alone.
-			if (auto rebuilt = r.merge_take(
-				i.rebuild_inputs(input_streams)); !rebuilt)
-					return std::move(r);
-			if (auto rebuilt = r.merge_take(
-				i.rebuild_outputs(output_streams)); !rebuilt)
-					return std::move(r);
-			fold_rejected(safety_failures, true);
-			// the values, printed once the run is accepted
-			print_chosen_constants<node>(i.constants_, constant_order);
-			return r.with_assert_check_value(std::move(i));
-		};
-		// The parts of the specification that share no output
-		// (ltl_output_groups), each with its own data-game strategy: empty
-		// unless every part has one. The reports of the parts go to
-		// part_reports, and a part without a strategy to failed_part.
-		std::vector<report> part_reports;
-		tref failed_part = nullptr;
-		auto part_providers = [&]() {
-			std::vector<std::shared_ptr<data_game_step_provider<node>>>
-				providers;
-			const trefs parts = ltl_played_parts<node>(spec);
-			const ltl_part_scope part_scope;
-			for (tref part : parts) {
-				std::shared_ptr<data_game_strategy<node>> part_strategy;
-				bool part_unrealizable = false;
-				auto got = ltl_to_safety_formula_full<node>(part,
-					&part_strategy, rules_by_game, &part_unrealizable);
-				const bool made = got.has_value() && part_strategy;
-				part_reports.push_back(std::move(got).report());
-				if (!made) {
-					failed_part = part;
-					providers.clear();
-					return providers;
-				}
-				providers.push_back(std::make_shared<
-					data_game_step_provider<node>>(
-						std::move(part_strategy), part));
-			}
-			return providers;
-		};
-		auto play_parts = [&](std::vector<std::shared_ptr<
-			data_game_step_provider<node>>> providers)
-		{
-			LOG_DEBUG << "Each output group plays its own data-game "
-				"strategy";
-			for (report& rep : part_reports) r.append(std::move(rep));
-			part_reports.clear();
-			return play_game(std::make_shared<
-				composite_step_provider<node>>(
-					std::move(providers)), std::nullopt);
-		};
-		// ltl-compositional: the parts that share no output each play
-		// their own data-game strategy, when every part has one. So does
-		// a spec that reads more stream positions than a verdict decides
-		// whole (ltl_split_verdict_above): one game over all the parts
-		// grows exponentially with them. Below that the whole spec plays
-		// first, and the parts play when it gives no strategy (below):
-		// the route of the verdict (decide_ltl_aba_realizable), so the
-		// self-check of a verdict runs this same program.
-		const bool parts_first = ltl_parts_first<node>(spec);
-		const bool may_split = !witness_ltl_route && !counter_route
-			&& !disjunction_route;
-		if (parts_first && may_split) {
-			if (auto providers = part_providers(); !providers.empty())
-				return play_parts(std::move(providers));
-			if (failed_part) {
-				report parts_rep;
-				for (report& rep : part_reports)
-					parts_rep.append(std::move(rep));
-				append_rejected_candidate(r, "a part of the "
-					"specification has no data-game strategy; it "
-					"runs as a whole", TAU_TO_STR(failed_part),
-					std::move(parts_rep));
-			}
-			part_reports.clear();
-		}
-		auto full = by_game ? std::move(*by_game)
-			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
-				counter_route || disjunction_route || block_route
-					|| rules_by_game,
-				&unrealizable);
-		// The whole spec gives no strategy: the parts are tried second, as
-		// the verdict tries them, and play when each gives one. The whole
-		// is then a rejected candidate; otherwise its answer stands, and
-		// the reports of the parts are dropped.
-		if (!parts_first && may_split
-			&& (!full.has_value()
-				|| (!data_strategy && !std::get<0>(full.value()))))
-		{
-			if (auto providers = part_providers(); !providers.empty()) {
-				append_rejected_candidate(r, "the specification as one "
-					"game has no strategy; its parts each play their "
-					"own", TAU_TO_STR(spec), std::move(full).report());
-				return play_parts(std::move(providers));
-			}
-			part_reports.clear();
-		}
-		if (!full.has_value()) {
-			// No strategy refutes the spec only when it was shown
-			// unrealizable on the way. Any other failure (a give-up, a
-			// refusal) leaves it undecided: the answer keeps the code of
-			// that failure, never unsat.
-			if (!unrealizable) {
-				// a refutation nested in the failure did not decide it
-				demote_errors_with_code(full.report(), code::unsat);
-				const code failed = last_error_code(full.report())
-					.value_or(code::solver_error);
-				// a strategy whose encoding is too large to execute
-				// says so, with its size
-				const std::string too_large = failed
-					== code::out_of_range
-					? encoding_too_large_message(full.report())
-					: std::string{};
-				fold_failures(false, { &safety_failures });
-				r.merge(std::move(full));
-				if (!too_large.empty()) return no_verdict(failed,
-					"Tau specification is not executable: "
-					+ too_large);
-				return no_verdict(failed, "Tau specification is not "
-					"executable: no strategy was synthesised (see "
-					"`realizable`)");
-			}
-			fold_failures(true, { &safety_failures });
-			r.merge(std::move(full));
-			return r.with_assert_check_error(code::unsat,
-				"Tau specification is not executable: no strategy "
-				"was synthesised (see `realizable`)");
-		}
-		std::tie(safety_spec, sol_opt, unanchored_aux) =
-			std::move(full.value());
-		r.merge(std::move(full));
-		// The data game decided the spec: its strategy chooses every
-		// step's outputs.
-		if (data_strategy) {
-			LOG_DEBUG << "The data game decided the spec: its strategy "
-				"chooses the outputs of every step";
-			std::optional<ltl_aba_solution<node>> view;
-			if (data_strategy->view) view = *data_strategy->view;
-			return play_game(std::make_shared<
-				data_game_step_provider<node>>(
-					std::move(data_strategy), spec), std::move(view));
-		}
-		// unrealizable, undecided or not encodable as a safety formula;
-		// `realizable` tells which
-		if (!safety_spec
-			&& (counter_route || disjunction_route || rules_by_game)) {
-			// This route decides the spec as given: shown unrealizable,
-			// it is refuted, whatever the safety pipeline left undecided.
-			fold_failures(unrealizable, { &safety_failures });
-			if (unrealizable) return r.with_assert_check_error(
-				code::unsat, "Tau specification is unsat");
-			return no_verdict(code::solver_error,
-				"UNKNOWN: whether the Tau specification is "
-				"realizable could not be decided, so it cannot "
-				"be executed");
-		}
-		if (!safety_spec && unrealizable) {
-			fold_failures(true, { &safety_failures });
-			return r.with_assert_check_error(code::unsat,
+	// An uninterpreted constant is one value for the whole run, chosen
+	// once, before the first input, as `realizable` decides it (README
+	// "Variables and uninterpreted constants"). The run chooses the
+	// values from those the game is won for (ltl_constants_condition)
+	// and then plays the specification with the values in it: no
+	// step chooses a constant again, and nothing of the constant is
+	// left for a step to read. A constant a left `{ }` block reads
+	// (block_route) is one of them: the game reads the condition the
+	// block places on it, and its value is put into the block too.
+	auto reads_constants = [&](tref fm) {
+		return tau::get(fm).find_top(is_uconst<node>)
+			|| (block_route && block_reading_constant<node>(fm));
+	};
+	if (reads_constants(spec)) {
+		auto cond_r = ltl_constants_condition<node>(spec);
+		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+		if (!cond || tau::get(cond).equals_F()) {
+			append_rejected_candidate(r, "the game gives no values "
+				"of the uninterpreted constants to run with",
+				TAU_TO_STR(spec), std::move(cond_r).report());
+			if (cond) return r.with_assert_check_error(code::unsat,
 				"Tau specification is not executable: it is "
-				"unrealizable, no choice of output values keeps "
-				"it for all inputs");
+				"unrealizable, no choice of the uninterpreted "
+				"constants and of output values keeps it for all "
+				"inputs");
+			return r.with_assert_check_error(code::solver_error,
+				"UNKNOWN: the values of the uninterpreted constants, "
+				"chosen once before the first step, could not be "
+				"computed (neither the data game over formulas nor "
+				"the strategy of the abstraction decides the "
+				"specification), so it cannot be executed");
 		}
-		// not shown unrealizable: no verdict
-		if (!safety_spec) {
-			fold_failures(false, { &safety_failures });
-			return no_verdict(code::solver_error,
-				"Tau specification is not executable: no strategy "
-				"was synthesised (see `realizable`)");
-		}
-		ltl_sol = std::move(sol_opt);
-		since_aux_anchor = std::move(unanchored_aux);
-		// Normalize the derived safety formula and recurse with it.
-		// The encoding of a strategy was measured as it was built
-		// (encode_mealy_as_safety), and is measured again before this
-		// normalization, which recurses over it, and after it: its
-		// normal form can be a longer chain, which the walks below
-		// recurse over. One too large is refused with its size rather
-		// than overflow the stack.
-		const size_t states = ltl_sol ? ltl_sol->aut.num_states : 0;
-		// A safety formula of the strategy that cannot run is no answer
-		// while the data game on formulas over the same skeleton gives a
-		// strategy to play: `failed`, why the formula cannot run, is then
-		// a losing candidate.
-		auto play_data_game_instead = [&](report& failed,
-			std::string_view why) -> std::optional<decltype(r)>
 		{
-			if (!ltl_sol || ltl_sol->game_skeleton.empty())
-				return std::nullopt;
-			std::shared_ptr<data_game_strategy<node>> played;
-			auto game = solve_data_game<node>(ltl_sol->game_skeleton,
-				ltl_sol->atoms, ltl_sol->input_props,
-				ltl_sol->output_props, true, &played);
-			if (!played) {
-				append_rejected_candidate(r, "the data game gives no "
-					"strategy to play", TAU_TO_STR(spec),
-					std::move(game).report());
-				return std::nullopt;
-			}
-			LOG_DEBUG << "The safety formula of the strategy cannot run: "
-				"the data game on formulas gives the strategy to play";
-			append_rejected_candidate(r, why, TAU_TO_STR(safety_spec),
-				std::move(failed));
-			r.merge(std::move(game));
-			std::optional<ltl_aba_solution<node>> view;
-			if (played->view) view = *played->view;
-			return play_game(std::make_shared<
-				data_game_step_provider<node>>(std::move(played), spec),
-				std::move(view));
-		};
-		auto refuse_encoding = [&]() -> decltype(r) {
-			const std::string too_large =
-				::idni::tau_lang::strategy_too_large_message();
-			report refused;
-			refused.error(code::out_of_range, too_large);
-			if (auto played = play_data_game_instead(refused,
-				"the safety formula of the strategy is too large to "
-				"execute")) return std::move(*played);
-			fold_failures(false, { &safety_failures });
-			return no_verdict(code::out_of_range,
-				"Tau specification is not executable: " + too_large);
-		};
-		if (ltl_sol && encoding_too_large<node>(safety_spec, states,
-			"before the normalization the interpreter makes of it"))
-				return refuse_encoding();
-		auto normalized = normalizer<node>(safety_spec);
-		if (!normalized.has_value()) {
-			if (auto played = play_data_game_instead(normalized.report(),
-				"the safety formula of the strategy does not normalize"))
-					return std::move(*played);
-			r.merge(std::move(normalized));
-			return r;
+			report rep = std::move(cond_r).report();
+			rep.demote_errors_to_warnings();
+			r.append(std::move(rep));
 		}
-		const tref nr = normalized.value();
-		r.merge(std::move(normalized));
-		if (ltl_sol && encoding_too_large<node>(nr, states,
-			"in the normal form the interpreter runs"))
-				return refuse_encoding();
-		spec = nr;
-		LOG_DEBUG << "Safety formula of the synthesized strategy, "
-			"normalized: " << LOG_FM(spec);
+		// every constant of the specification gets a value; one the
+		// condition leaves free gets its type's default
+		TAU_TRY(game_constants, choose_constant_values<node>(cond,
+			block_route ? constants_deep<node>(spec)
+				: constants_of<node>(spec)));
 	}
-	// One report per rejected clause, kept with the clause that lost it.
-	// Folded into r on return: demoted to warnings if another clause
-	// succeeds, kept as errors if none does.
-	std::vector<std::pair<tref, report>> clause_failures;
-	// For each spec clause, we check if it is executable
-	// The first executable clause is run.
-	trefs clauses_to_try;
-	for (tref clause : expression_paths<node>(spec))
-		clauses_to_try.push_back(clause);
-	// The values of the constants must not depend on the order the clauses
-	// are tried in: normalization leaves them in an order that follows the
-	// session (its order of atoms), and no order of derived clauses is a
-	// function of the text. So with several clauses the values are chosen
-	// first, once for the whole specification, from the condition under
-	// which SOME clause is executable (the disjunction over the clauses of
-	// the conditions of their parts), by the one chooser, which solves it.
-	// The clauses are then tried with these values in them;
-	// which of the clauses executable at the SAME values runs is, as for a
-	// specification without constants, the first normalization left.
-	// (One clause: its parts choose below, each from its own condition;
-	// parts that share a constant are one part.)
-	std::vector<std::pair<htref, htref>> spec_constants = game_constants;
-	if (clauses_to_try.size() > 1
-		&& tau::get(spec).find_top(is_uconst<node>))
+	if (!game_constants.empty()) {
+		spec_with_constants = spec;
+		subtree_map<node, tref> values;
+		for (const auto& [c, v] : game_constants)
+			values.emplace(c->get(), v->get());
+		spec = block_route
+			? read_chosen_constants_deep<node>(spec, values)
+			: rewriter::replace<node>(spec, values);
+		LOG_DEBUG << "The specification the run plays, with the "
+			"values of its constants: " << LOG_FM(spec);
+	}
+	// choose_constant_values gives every constant of the
+	// specification a value
+	if (reads_constants(spec))
+		return r.with_assert_check_error(code::internal_error,
+			"an uninterpreted constant of the specification got no "
+			"value before the first step");
+	LOG_DEBUG << "LTL pipeline: synthesize a strategy and execute it "
+		"as a safety formula: " << LOG_FM(spec);
+	std::shared_ptr<data_game_strategy<node>> data_strategy;
+	bool unrealizable = false;
+	// A specification with hidden outputs (a compiled program-set
+	// expression) executed as a safety formula carries every hidden
+	// output and can be too large to normalize, so the data game,
+	// whose provider solves one move per step, is asked first. It
+	// needs the game skeleton of the default path (no propositional
+	// shortcut) and a synthesis even when the specification has no
+	// future operator.
+	std::optional<decltype(ltl_to_safety_formula_full<node>(spec,
+		&data_strategy, true, &unrealizable))> by_game;
+	if (witness_ltl_route) {
+		struct restore_synthesis {
+			bool outer;
+			~restore_synthesis() {
+				ltl_propositional_synthesis = outer;
+			}
+		} restore{ ltl_propositional_synthesis };
+		ltl_propositional_synthesis = false;
+		auto tried = ltl_to_safety_formula_full<node>(spec,
+			&data_strategy, true, &unrealizable);
+		if (tried.has_value() && data_strategy) {
+			LOG_DEBUG << "Hidden-output spec: the data game gives "
+				"the strategy";
+			by_game = std::move(tried);
+		} else {
+			data_strategy = nullptr;
+			unrealizable = false;
+			append_rejected_candidate(r, "the data game gives no "
+				"strategy to play", TAU_TO_STR(spec),
+				std::move(tried).report());
+		}
+	}
+	// A run of data-game strategies: no spec part is solved.
+	auto play_game = [&](std::shared_ptr<step_provider<node>> provider,
+		std::optional<ltl_aba_solution<node>> view) -> decltype(r)
 	{
-		tref some_clause = tau::_F();
-		for (tref clause : clauses_to_try) {
-			union_find_with_sets<decltype(stream_comp), node> parts_of(
-				stream_comp);
-			const int_t aw_warm_up =
-				always_lookback_of_clause<node>(clause);
-			tref all_parts = tau::_T();
-			for (auto& [part, out_rep] : create_spec_partition(clause,
-				parts_of))
-			{
-				tref part_t = read_chosen_constants<node>(part->get(),
-					game_constants);
-				if (!tau::get(part_t).find_top(is_uconst<node>)) continue;
-				TAU_TRY(tref part_cond, constants_condition_of_part<node>(
-					part_t, aw_warm_up));
-				all_parts = tau::build_wff_and(all_parts, part_cond);
-				if (tau::get(all_parts).equals_F()) break;
-			}
-			some_clause = tau::build_wff_or(some_clause, all_parts);
-			if (tau::get(some_clause).equals_T()) break;
-		}
-		LOG_DEBUG << "Condition on the uninterpreted constants under which "
-			"some clause is executable: " << LOG_FM(some_clause);
-		// No clause executable for any values: the clauses say why below.
-		// The chooser refutes a condition that is not written F the same
-		// way (code unsat), and the clauses then say why too; any other
-		// failure of the chooser refuses the run with its reason.
-		if (!tau::get(some_clause).equals_F()) {
-			auto chosen = choose_constant_values<node>(some_clause,
-				constants_of<node>(some_clause));
-			if (!chosen.has_value() && report_refutes(chosen.report()))
-				LOG_DEBUG << "No values of the uninterpreted constants "
-					"make a clause executable: the clauses say why";
-			else {
-				auto values = r.merge_take(std::move(chosen));
-				if (!values) return r;
-				for (const auto& cv : *values)
-					spec_constants.push_back(cv);
-			}
-		}
-	}
-	for (tref clause : clauses_to_try) {
-		LOG_DEBUG << "Clause to make executable: " << LOG_FM(clause);
-		bool rejected = false;
-		auto prepared = prepare_safety_clause(clause, ctx_eff,
-			spec_constants, ltl_sol, since_aux_anchor, rejected);
-		if (rejected) {
-			LOG_DEBUG << "Clause rejected, a part has no executable "
-				"spec: " << LOG_FM(clause);
-			clause_failures.emplace_back(clause, std::move(prepared).report());
-			continue;
-		}
-		TAU_TRY(auto i, std::move(prepared));
-		// Every constant of the specification gets its value before the
-		// first step: a constant is one symbol of the signature, one value
-		// for the whole run. One that no part reads any more (folded away
-		// by normalization) takes its type's default, so that an input or
-		// an update that names it reads that value.
-		// (A constant the text names that construction folded away before
-		// the specification reached here is no symbol of it: it takes the
-		// same default when an input first names it, text_constants_.)
-		{
-			auto name_of = [](tref c) {
-				tref u = tau::get(c).find_top(is_uconst<node>);
-				return u ? tau::get(u).get_string() : std::string{};
-			};
-			std::vector<std::string> valued;
-			for (const auto& cv : i.constants_)
-				valued.push_back(name_of(cv.first->get()));
-			trefs unvalued;
-			for (tref c : constants_deep<node>(spec_as_given)) {
-				const std::string n = name_of(c);
-				if (n.empty() || std::ranges::find(valued, n)
-					!= valued.end()) continue;
-				valued.push_back(n);
-				unvalued.push_back(c);
-			}
-			if (!unvalued.empty()) {
-				TAU_TRY(auto defaults, choose_constant_values<node>(
-					tau::_T(), unvalued));
-				for (const auto& cv : defaults)
-					i.constants_.push_back(cv);
-			}
-		}
+		std::vector<htrefs> no_ctn;
+		std::vector<std::pair<htrefs, htref>> no_spec;
+		union_find_with_sets<decltype(stream_comp), node>
+			no_partition(stream_comp);
+		assignment<node> memory;
+		auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
+			ctx_eff };
+		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+		i.constants_ = game_constants;
 		i.constant_order_ = constant_order;
 		i.text_constants_ = text_constants;
 		i.written_terms_ = written_terms;
-
-		// rebuild io streams according to the SELECTED clause:
-		// collecting from the whole spec would open (and truncate) file
-		// outputs and prompt console inputs referenced only in
-		// rejected clauses. update() already collects per chosen spec.
-		subtree_map<node, size_t> output_streams;
+		// the Mealy view, when the strategy plays one
+		if (view) i.cached_solution = std::move(view);
+		i.provider_ = std::move(provider);
+		i.compute_lookback_and_initial();
+		i.note_quoted_update_inputs(spec);
+		subtree_map<node, size_t> output_streams, input_streams;
 		if (auto collected = r.merge_take(
-			i.collect_output_streams(clause, output_streams));
-			!collected) return r;
-		i.note_quoted_update_inputs(clause);
-		subtree_map<node, size_t> input_streams;
+			i.collect_output_streams(spec, output_streams));
+			!collected) return std::move(r);
 		if (auto collected = r.merge_take(
-			i.collect_input_streams(clause, input_streams));
-			!collected) return r;
+			i.collect_input_streams(spec, input_streams));
+			!collected) return std::move(r);
 		if (spec_with_constants) {
 			if (auto collected = r.merge_take(i.collect_output_streams(
-				spec_with_constants, output_streams)); !collected) return r;
+				spec_with_constants, output_streams)); !collected)
+					return std::move(r);
 			if (auto collected = r.merge_take(i.collect_input_streams(
-				spec_with_constants, input_streams)); !collected) return r;
+				spec_with_constants, input_streams)); !collected)
+					return std::move(r);
 		}
+		// Inputs first: opening an output file truncates it, and a run
+		// whose input is missing must leave it alone.
 		if (auto rebuilt = r.merge_take(
-			i.rebuild_inputs(input_streams)); !rebuilt) return r;
+			i.rebuild_inputs(input_streams)); !rebuilt)
+				return std::move(r);
 		if (auto rebuilt = r.merge_take(
-			i.rebuild_outputs(output_streams)); !rebuilt) return r;
-
-		i.provider_ = std::make_shared<solve_step_provider<node>>();
-
-		LOG_DEBUG << "Clause selected, executable parts: "
-			<< LOG_VAL(i.ubt_ctn);
-
-		// This clause won; the others' reports still fold in, demoted,
-		// so the report keeps why they lost without the result reading
-		// as a failure.
-		fold_rejected(safety_failures, true);
-		fold_rejected(clause_failures, true);
+			i.rebuild_outputs(output_streams)); !rebuilt)
+				return std::move(r);
+		// the values, printed once the run is accepted
 		print_chosen_constants<node>(i.constants_, constant_order);
 		return r.with_assert_check_value(std::move(i));
-	}
-	if (!counter_route && !ltl_sol
-		&& reads_fixed_step_in_temporal_part<node>(spec_as_given))
-	{
-		LOG_DEBUG << "No clause executable and a temporal part reads a "
-			"fixed step: retry through the LTL pipeline";
-		safety_failures = std::move(clause_failures);
-		counter_route = true;
-		spec = spec_as_given;
-		goto post_normalization;
-	}
-	// The spec is unsat only when every clause was refuted, and so was each
-	// one of the route tried before. A clause whose check gave up at a
-	// limit, or failed otherwise, leaves the spec undecided: the answer is
-	// then that failure, whose own error comes last.
-	auto refuted = [](const std::vector<std::pair<tref, report>>& fails) {
-		return std::ranges::all_of(fails, [](const auto& f) {
-			return report_refutes(f.second); });
 	};
-	if (!refuted(safety_failures) || !refuted(clause_failures)) {
-		LOG_DEBUG << "No clause of the spec is executable, and not every "
-			"clause was refuted: no verdict";
-		fold_failures(false, { &safety_failures, &clause_failures });
-		// a refutation nested in a failure did not decide it
-		demote_errors_with_code(r.report(), code::unsat);
-		if (r.has_error()) return r;
-		return r.with_assert_check_error(code::internal_error,
-			"a clause of the specification was rejected without a reason");
+	// The parts of the specification that share no output
+	// (ltl_output_groups), each with its own data-game strategy: empty
+	// unless every part has one. The reports of the parts go to
+	// part_reports, and a part without a strategy to failed_part.
+	std::vector<report> part_reports;
+	tref failed_part = nullptr;
+	auto part_providers = [&]() {
+		std::vector<std::shared_ptr<data_game_step_provider<node>>>
+			providers;
+		const trefs parts = ltl_played_parts<node>(spec);
+		const ltl_part_scope part_scope;
+		for (tref part : parts) {
+			std::shared_ptr<data_game_strategy<node>> part_strategy;
+			bool part_unrealizable = false;
+			auto got = ltl_to_safety_formula_full<node>(part,
+				&part_strategy, true, &part_unrealizable);
+			const bool made = got.has_value() && part_strategy;
+			part_reports.push_back(std::move(got).report());
+			if (!made) {
+				failed_part = part;
+				providers.clear();
+				return providers;
+			}
+			providers.push_back(std::make_shared<
+				data_game_step_provider<node>>(
+					std::move(part_strategy), part));
+		}
+		return providers;
+	};
+	auto play_parts = [&](std::vector<std::shared_ptr<
+		data_game_step_provider<node>>> providers)
+	{
+		LOG_DEBUG << "Each output group plays its own data-game "
+			"strategy";
+		for (report& rep : part_reports) r.append(std::move(rep));
+		part_reports.clear();
+		return play_game(std::make_shared<
+			composite_step_provider<node>>(
+				std::move(providers)), std::nullopt);
+	};
+	// ltl-compositional: the parts that share no output each play
+	// their own data-game strategy, when every part has one. So does
+	// a spec that reads more stream positions than a verdict decides
+	// whole (ltl_split_verdict_above): one game over all the parts
+	// grows exponentially with them. Below that the whole spec plays
+	// first, and the parts play when it gives no strategy (below):
+	// the route of the verdict (decide_ltl_aba_realizable), so the
+	// self-check of a verdict runs this same program.
+	const bool parts_first = ltl_parts_first<node>(spec);
+	const bool may_split = !witness_ltl_route;
+	if (parts_first && may_split) {
+		if (auto providers = part_providers(); !providers.empty())
+			return play_parts(std::move(providers));
+		if (failed_part) {
+			report parts_rep;
+			for (report& rep : part_reports)
+				parts_rep.append(std::move(rep));
+			append_rejected_candidate(r, "a part of the "
+				"specification has no data-game strategy; it "
+				"runs as a whole", TAU_TO_STR(failed_part),
+				std::move(parts_rep));
+		}
+		part_reports.clear();
 	}
-	// Given specification is not realizable. Every clause was refuted, so
-	// none failed otherwise: a clause whose constants got no values (the
-	// chooser's error, code::solver_error) is not refuted and was answered
-	// above.
-	LOG_DEBUG << "No clause of the spec is executable: the spec is unsat";
-	fold_rejected(safety_failures, false);
-	fold_rejected(clause_failures, false);
-	return r.with_assert_check_error(code::unsat, "Tau specification is unsat");
+	auto full = by_game ? std::move(*by_game)
+		: ltl_to_safety_formula_full<node>(spec, &data_strategy, true,
+			&unrealizable);
+	// The whole spec gives no strategy: the parts are tried second, as
+	// the verdict tries them, and play when each gives one. The whole
+	// is then a rejected candidate; otherwise its answer stands, and
+	// the reports of the parts are dropped.
+	if (!parts_first && may_split
+		&& (!full.has_value() || !data_strategy))
+	{
+		if (auto providers = part_providers(); !providers.empty()) {
+			append_rejected_candidate(r, "the specification as one "
+				"game has no strategy; its parts each play their "
+				"own", TAU_TO_STR(spec), std::move(full).report());
+			return play_parts(std::move(providers));
+		}
+		part_reports.clear();
+	}
+	// The strategy chooses every step's outputs.
+	if (full.has_value() && data_strategy) {
+		r.merge(std::move(full));
+		std::optional<ltl_aba_solution<node>> view;
+		if (data_strategy->view) view = *data_strategy->view;
+		return play_game(std::make_shared<
+			data_game_step_provider<node>>(
+				std::move(data_strategy), spec), std::move(view));
+	}
+	// No strategy refutes the spec only when it was shown unrealizable
+	// on the way. Any other failure (a give-up, a refusal) leaves it
+	// undecided, and the answer keeps its code.
+	const code failed = last_error_code(full.report())
+		.value_or(code::solver_error);
+	r.append(std::move(full).report());
+	if (unrealizable) return r.with_assert_check_error(code::unsat,
+		"Tau specification is not executable: it is unrealizable, no "
+		"choice of output values keeps it for all inputs");
+	return no_verdict(failed == code::unsat ? code::solver_error : failed,
+		"UNKNOWN: whether the Tau specification is realizable could not "
+		"be decided, so it cannot be executed");
 }
 
 /** @internal @copydoc interpreter::make_table_interpreter @endinternal */
