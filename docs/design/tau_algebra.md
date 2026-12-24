@@ -128,15 +128,19 @@ only current outputs, eliminate the outputs with the parameters free.
 The comparisons of the values written to those outputs still need their
 own conditions. Only after that projection may the decision read the
 parts of a value with the parameters already accounted for. When the
-projection does not apply, use the joint assignments of the parameters,
+projection does not apply, put a constant of its own in the place of each
+value inside, one for each distinct value. At each interpretation of its names such a
+value is one element, so the condition on these constants, asked at the values,
+is the condition on the names, and most often no value matters at all: a program can write
+any element. Only then use the joint assignments of the parameters,
 including points named in other stored values when forming order cells.
 
 Before closing a formula over parameters, eliminate the ordinary variables
 with the parameters held fixed. A test on the parameters alone has the same
 truth value at every step. Split on it and replace it throughout the stored
 formulas in each branch. A binder in the outer tree can close a name only
-once all its occurrences are visible there. A coefficient that still depends
-on a parameter cannot be used as a fixed coefficient in a reproductive solution.
+once all its occurrences are visible there. A coefficient that reads an
+unknown of the equation cannot be used as a fixed coefficient in a reproductive solution.
 
 **A value is kept as written.** Even a value that is equal to 0 or 1 is printed and
 revised as its own text. `tau` has infinitely many elements, and an update "if the

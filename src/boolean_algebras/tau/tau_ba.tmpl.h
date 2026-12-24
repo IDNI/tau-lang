@@ -3069,7 +3069,65 @@ static std::optional<tref> output_condition(tref fm, result<T>& r) {
 	return std::nullopt;
 }
 
+// The element @p x with a constant of its own in place of each value that its
+// specification compares or writes and that reads a name, one constant for
+// each distinct value; @p stands receives the value each stands for. nullopt
+// where a name is still read inside a value then.
+//
+// Such a value is one element at each interpretation of its names. So the
+// condition on the new constants under which the set is empty, asked at the
+// values themselves, is the condition on the names.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static std::optional<tau_ba<BAs...>> with_constants_for_values(
+	const tau_ba<BAs...>& x,
+	subtree_map<typename tau_ba<BAs...>::node, tref>& stands)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const tref main = expanded_main(x), term = element_term_tree(x);
+	// a name that nothing in x has
+	std::string text = tau::get(main).to_str();
+	if (term) text += tau::get(term).to_str();
+	std::string prefix = "value";
+	while (text.find(prefix) != std::string::npos) prefix += "_";
+	subtree_map<node, tref> constants; // of each value
+	auto in_spec = [&](tref fm) -> tref {
+		subtree_map<node, tref> changes;
+		for (tref b : tau::get(fm).select_top(is_child<node, tau::ba_constant>)) {
+			if (parameters_in_values<node>(b).empty()) continue;
+			auto it = constants.find(b);
+			if (it == constants.end()) {
+				tref c = build_bf_uconst<node>("", prefix
+					+ std::to_string(constants.size()),
+					tau::get(b).get_ba_type());
+				it = constants.emplace(b, c).first;
+				stands.emplace(c, b);
+			}
+			changes.emplace(b, it->second);
+		}
+		return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
+	};
+	// the literals of a term are values that hold the specifications
+	auto in_term = [&](tref t) -> tref {
+		subtree_map<node, tref> changes;
+		for (tref b : tau::get(t).select_top(is_child<node, tau::ba_constant>))
+			if (tref m = map_value_formulas<node>(b, in_spec); m != b)
+				changes.emplace(b, m);
+		return changes.empty() ? t : rewriter::replace<node>(t, changes);
+	};
+	tref new_main = in_spec(main), new_term = term ? in_term(term) : nullptr;
+	if (stands.empty() || !parameters_in_values<node>(new_main).empty())
+		return std::nullopt;
+	return tau_ba<BAs...>(tau_ba<BAs...>(rewriter::rules{}, new_main, new_term),
+		x.run_update, x.written_relative);
+}
+
 } // namespace tau_ba_detail
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x);
 
 /**
  * @internal
@@ -3214,8 +3272,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (memoize && refusals.contains(key)) return unsupported_error();
 	// A game on the streams of the literals cannot bind a name inside a
 	// value written to one of those streams. Project the outputs where
-	// this gives an exact condition. Otherwise specialize all literals
-	// together before asking for a closed verdict.
+	// this gives an exact condition. Otherwise ask with a constant in place
+	// of each value inside, and only then specialize all literals together
+	// before asking for a closed verdict.
 	if (!parameters_in_values<node>(key).empty()) {
 		private_session_scope<node> private_session([](const std::string& n) {
 			return n.starts_with("w_ps"); });
@@ -3225,6 +3284,18 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			if (!has_input_term(x)) {
 				if (auto exists = output_condition<node>(key, r))
 					return r.with_value(done(tau::build_wff_neg(*exists)));
+			}
+			subtree_map<node, tref> stands;
+			if (auto y = with_constants_for_values<BAs...>(x, stands)) {
+				auto of_constants = tau_zero_condition<BAs...>(*y);
+				if (of_constants.has_value() && of_constants.value()) {
+					auto at_values = normalize_non_temp<node>(
+						bind_parameters<node>(*of_constants.value(),
+							stands));
+					if (at_values.has_value() && parameters_in_values<node>(
+						at_values.value()).empty())
+							return r.with_value(done(at_values.value()));
+				}
 			}
 			TAU_TRY(auto cond, empty_at_values<node>(expr, true));
 			if (cond) return r.with_value(done(*cond));
@@ -3845,10 +3916,12 @@ static std::vector<tref> split_values(size_t type) {
 	if (pack_type_is_non_aba_omcat<node>(type)) {
 		trefs points;
 		for (bool one : { false, true }) {
-			tref point = pack_type_is_equality_only<node>(type)
-				? pack_fresh_point<node>(type, points)
-				: pack_bare_end_point<node>(type, one);
-			if (point) points.push_back(point);
+			if (pack_type_is_equality_only<node>(type)) {
+				if (tref x = pack_fresh_point<node>(type, points))
+					points.push_back(x);
+			// the constant alone, which stands in the place of a 0 or 1
+			} else if (tref x = pack_bare_end_point<node>(type, one))
+				points.push_back(tau::get(tau::bf, x));
 		}
 		return points;
 	}

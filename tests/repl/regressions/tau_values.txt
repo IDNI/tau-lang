@@ -567,3 +567,63 @@ sat_separates_a_parameter_from_its_own_block
 valid_separates_a_parameter_from_its_own_block
 	right T
 	> valid <:c>:tau != { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
+
+# A split tests an output at values of its type, also at the points of an order.
+split_beside_an_output_of_an_order
+	right text x := 
+	right no no solution
+	> solve x:tau != 0 && x < {G o1[t]:qlt != {5}:qlt}:tau
+
+split_beside_an_input_of_an_order
+	right text x := 
+	right no no solution
+	> solve x:tau != 0 && x < {G (o1[t]:qlt = i1[t]:qlt)}:tau
+
+run_that_splits_beside_an_output_of_an_order
+	right text o1\[1\] := 
+	> run 2 steps G (o1[t]:tau != 0 && o1[t]:tau < {G o2[t]:qlt > {5}:qlt}:tau)
+
+# The name is no unknown of the equation: a coefficient, whatever it is.
+general_solution_with_a_name_in_a_coefficient
+	right text x := \{ always o1\[t\]:sbf = <:c>:sbf \}:tau
+	> lgrs x:tau = {G o1[t]:sbf = <:c>:sbf}:tau
+
+general_solution_that_leaves_out_a_set_with_a_name
+	right text x := 
+	> lgrs x:tau & {G o1[t]:sbf = <:c>:sbf}:tau = 0
+
+# At c = 0 there is a solution, and at every other value none.
+general_solution_that_only_some_values_of_a_name_have
+	right refused
+	> lgrs x:tau | {G o1[t]:sbf = <:c>:sbf}:tau = {G o1[t]:sbf = 0}:tau
+
+# Whatever the name is, some program writes that value.
+value_with_a_name_written_beside_an_input
+	right T
+	> sat {G (o1[t]:tau = {G o2[t]:sbf = <:c>:sbf}:tau && o3[t]:sbf = i1[t]:sbf)}:tau != 0
+
+value_with_a_name_written_beside_a_goal
+	right T
+	> sat {G (o1[t]:tau = {G o2[t]:sbf = <:c>:sbf}:tau) && F (o3[t]:sbf = 0)}:tau != 0
+
+value_with_a_name_written_at_a_later_step
+	right T
+	> sat {o1[1]:tau = {o2[0]:sbf = <:c>:sbf}:tau}:tau != 0
+
+value_with_a_wide_name_written_beside_an_input
+	right T
+	> sat {G (o1[t]:tau = {G o2[t]:bv[16] = <:c>:bv[16]}:tau && o3[t]:sbf = i1[t]:sbf)}:tau != 0
+
+# The value written has to be 0 as well, and no such set of the inner form is.
+value_with_a_name_written_beside_an_input_is_not_0
+	right F
+	> sat {G (o1[t]:tau = {G o2[t]:sbf = <:c>:sbf}:tau && o1[t]:tau = 0 && o3[t]:sbf = i1[t]:sbf)}:tau != 0
+
+# The inner set is empty exactly where c is not 0.
+value_with_a_name_that_a_condition_on_it_empties
+	right F
+	> sat {G (o1[t]:tau = {G (o2[t]:sbf = 0 && <:c>:sbf = 0)}:tau && o1[t]:tau != 0 && o3[t]:sbf = i1[t]:sbf)}:tau != 0 && <:c>:sbf = 1
+
+run_that_writes_a_value_with_a_name_two_levels_deep
+	right text o1\[1\] := 
+	> run 2 steps G (o1[t]:tau = {G (o2[t]:tau = {G o3[t]:sbf = <:c>:sbf}:tau && o5[t]:sbf = i1[t]:sbf)}:tau) && G (o4[t]:sbf = <:c>:sbf) && G (o4[t]:sbf = {b}) && G o1[t] != 0
