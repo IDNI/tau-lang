@@ -573,7 +573,7 @@ add_repl_test(start_at_zero-history_selected_read_ahead_alone
 	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
 add_repl_test(start_at_zero-history_selected_read_back_refused
 	"always o1[t] = o1[t-1]. select 1 %1. sat %2"
-	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+	"o1\\[t-1\\](:tau)? at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
 add_repl_test(start_at_zero-history_selected_reads_at_t_decided
 	"always o1[t] = 1. select 1 %1. sat (%2) && o1[0] = 0"
 	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
@@ -592,7 +592,7 @@ add_repl_test(start_at_zero-history_derived_finite_covered_decided
 	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-history_derived_infinite_refused
 	"n G o5[t] = o5[t-1]. sat %1"
-	"o5\\[t-1\\] at step 0 is a read before step 0" NO_TRACE
+	"o5\\[t-1\\](:tau)? at step 0 is a read before step 0" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
 # The question is about the result F. F alone has no model, while
 # F || o2[t] = 0 holds on the all-zero trace.
