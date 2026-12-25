@@ -1346,6 +1346,26 @@ std::variant<tref, inference_error, parse_error> update(
 			default_typing_message<node>(u, type_environment.back());
 	};
 
+	// The operands of an operator or a comparison have one type, an
+	// arithmetic operator has it too, and every conversion is written out in
+	// a typed tree. A substitution can break this below an operator that has
+	// its type, which no scope enters again.
+	auto operands_agree = [&](tref n) {
+		const auto& t = tau::get(n);
+		size_t type = arithmetic_of<tau>(t.get_type()) == arithmetic_op::c_none
+			? 0 : t.get_ba_type();
+		tref source = nullptr;
+		for (tref c : t.children()) {
+			const size_t own = tau::get(c).get_ba_type();
+			if (!own || own == type || is_untyped<node>(own)) continue;
+			if (!type) { type = own, source = c; continue; }
+			if (auto u = unify<node>(type, own); !u.has_value())
+				return error = inference_error{ c, type, own,
+					std::move(u).report(), source }, false;
+		}
+		return true;
+	};
+
 	auto f = [&](tref n) -> bool {
 		auto t = tau::get(n);
 
@@ -1391,7 +1411,8 @@ std::variant<tref, inference_error, parse_error> update(
 				if ((!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol))
 					|| has_open_operand<node>(nn)) {
 					if (nn != n) changes.insert_or_assign(n, nn);
-				} else if (auto updated = update_ba_symbol<node>(nn); updated != n)
+				} else if (!operands_agree(nn)) break;
+				else if (auto updated = update_ba_symbol<node>(nn); updated != n)
 					changes.insert_or_assign(n, updated);
 				break;
 			}
@@ -1406,27 +1427,14 @@ std::variant<tref, inference_error, parse_error> update(
 				auto nn = update_default<node>(n, changes);
 				if (nn != n) changes.insert_or_assign(n, nn);
 				if (!to_be_updated.contains(tau::typeable_symbol)) break;
-				const auto& op = tau::get(nn);
-				const size_t type = op.get_ba_type();
+				const size_t type = tau::get(nn).get_ba_type();
 				if (!type) {
 					if (options.use_defaults && arith_overflow_off)
 						error = inference_error{n, untyped_type_id<node>(),
 							untyped_type_id<node>()};
-					break;
-				}
-				// A substitution can change a child of a typed
-				// operation. All conversions to its working type
-				// are explicit in a typed tree.
-				for (tref c : op.children()) {
-					const size_t own = tau::get(c).get_ba_type();
-					if (own && own != type && !is_untyped<node>(own)
-						&& !unify<node>(type, own).has_value()) {
-						error = inference_error{c, type, own};
-						return false;
-					}
-				}
-				if (options.use_defaults && !pack_type_has_arith_ops<node>(type))
-					error = inference_error{n, untyped_type_id<node>(), type};
+				} else if (operands_agree(nn) && options.use_defaults
+					&& !pack_type_has_arith_ops<node>(type))
+						error = inference_error{n, untyped_type_id<node>(), type};
 				break;
 			}
 			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
@@ -1437,7 +1445,8 @@ std::variant<tref, inference_error, parse_error> update(
 				if (to_be_updated.contains(tau::typeable_symbol)
 					&& !has_open_operand<node>(nn) && (nt != tau::bf_float_op
 						|| !float_core::call::unpack(
-							tau::get(nn).value.data).is_typed()))
+							tau::get(nn).value.data).is_typed())
+					&& operands_agree(nn))
 				{
 					const size_t type = tau::get(nn)[0].get_ba_type();
 					if (pack_type_has_arith_ops<node>(type))
@@ -4582,18 +4591,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (new_n == nullptr) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
-	// a message names the variables as written
-	std::visit([&](auto& e) {
-		if constexpr (!std::is_same_v<std::decay_t<decltype(e)>, tref>)
-			e.element = restored(e.element);
-	}, updated);
-
 	if (!std::holds_alternative<tref>(updated)) {
-		// Of the kinds updated here, only an arithmetic operator fails:
-		// one whose type declares no arith_ops.
-		if (auto err = std::get_if<inference_error>(&updated);
-			err && off && is_untyped<node>(err->found))
-		{
+		// An operator without a type that can be expected of it: one that
+		// nothing typed, or one over a type without arithmetic. Any other
+		// error is a conflict of two types.
+		auto err = std::get_if<inference_error>(&updated);
+		if (err && is_untyped<node>(err->expected))
+			err->element = restored(err->element);
+		else err = nullptr;
+		if (err && off && is_untyped<node>(err->found)) {
 			// an arithmetic operator nothing typed under `overflow off`
 			const std::string msg = "the width of `"
 				+ off_str<node>(err->element) + "` is not determined: "
@@ -4601,7 +4607,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			if (options.diagnostics)
 				options.diagnostics->error(code::type_error, msg);
 			else LOG_ERROR << msg << "\n";
-		} else if (auto err = std::get_if<inference_error>(&updated)) {
+		} else if (err) {
 			auto found_nm = ba_types<node>::name(err->found);
 			if (!found_nm.has_value() && options.diagnostics)
 				options.diagnostics->append(found_nm.report());
@@ -4612,8 +4618,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(err->element))}});
 			else LOG_ERROR << msg << ", in " << tau::get(err->element) << ".\n";
-		} else inference_error_message<node>(std::get<parse_error>(updated),
-			options.diagnostics);
+		} else if (take_error(error, updated)) report(error.value());
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}

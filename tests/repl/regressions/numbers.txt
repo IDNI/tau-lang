@@ -1060,3 +1060,14 @@ shift_of_a_name_that_is_an_int_by_an_earlier_comparison
 count_types_the_value_of_a_shift
 	right T
 	> sat ex x (x << {2}:bv[8] = {4} && x != 0)
+
+# The second operand of & gets another width. README 8541 to 8545: a conflict is rejected.
+substitution_in_a_typed_mask_changes_the_width_of_one_operand
+	right text Substitution rejected: the result is not well-typed
+	> s (x:bv[8] & y:bv[8]) + {1}:bv[8] = 0 [y:bv[8] / z:bv[16]]
+
+# bv[16] has arithmetic: what is wrong is that eight and sixteen bits meet.
+substitution_of_another_width_says_that_two_widths_meet
+	right text Substitution rejected: the result is not well-typed
+	right no has no arithmetic operations
+	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
