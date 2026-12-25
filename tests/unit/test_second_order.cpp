@@ -52,6 +52,8 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.failed += e.st.failed;
 	if (e.st.failed) return verdict::kept;
 	oracle a(g, w, 1000000), b(g, w, 1000000);
+	for (uint32_t l = 0; l < g.leaf_fv.size(); ++l) a.leaf_values.push_back(l);
+	b.leaf_values = a.leaf_values;
 	const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
 	a.env.resize(g.vars.size());
 	b.env.resize(g.vars.size());
@@ -823,6 +825,35 @@ TEST_SUITE("second order") {
 			<< ", coloured " << coloured << "\n";
 		CHECK(same > 1500 * rounds());
 		CHECK(coloured > 20 * rounds());
+	}
+	TEST_CASE("a quantifier goes to the front with a variable of an unread term") {
+		// ex x (.. L(x) .. && .. f(x) ..), beside others and at times once more below
+		// an all: its value has a name, and the coefficients are seldom needed
+		auto make = [](ir& g, generator& r, unsigned) {
+			const vid f = r.function(1), a = r.element(), x = r.element(), z = r.element();
+			auto atom = [&](tid s, const std::vector<vid>& xs) {
+				const tid t = r.chance(50) ? g.xr(s, r.leaf(xs)) : g.conj(s, r.leaf(xs));
+				return r.chance(50) ? g.eq0(t) : g.ne0(t);
+			};
+			const fid q = g.ex({ x }, g.conj(atom(g.leaf(g.new_leaf({ x })), { a, x }),
+				atom(g.app(f, { r.chance(60) ? g.var(x)
+					: g.conj(g.var(x), r.leaf({ a })) }), { a, x })));
+			const fid rest = r.formula({ a }, { f }, 1, r.roll(0, 1));
+			if (r.chance(40)) return g.ex({ f }, g.conj(q, rest));
+			const fid below = g.all({ z }, g.disj(r.formula({ z, a }, { f }, 0, 0),
+				g.conj(r.formula({ z, a }, { f }, 0, 0), q)));
+			return g.ex({ f }, g.conj(r.chance(70) ? q : rest, below));
+		};
+		for (const bool horn : { true, false }) {
+			elimination_options o;
+			o.horn = horn;
+			const tally t = run(300, 9, o, make, false, 1);
+			std::cout << "with a variable of an unread term: same " << t.same
+				<< ", true " << t.truths << ", by coefficients "
+				<< t.st.coefficients << "\n";
+			CHECK(t.same == 300 * rounds());
+			CHECK(t.st.coefficients * 3 < 300 * rounds());
+		}
 	}
 	TEST_CASE("the answer never holds the function that was eliminated") {
 		// all f ex h (f(0) = 0 || f(0) & h(1)' != 0): !(f(0) = 0 || f(0) != 0)

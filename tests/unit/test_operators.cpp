@@ -574,6 +574,27 @@ TEST_CASE("only the rule of one direction") {
 	CHECK(n.st.direction > 200);
 }
 
+TEST_CASE("a refusal has the names of the text") {
+	// h and x are free as well, so the bound ones have other names inside
+	sorted_masks A({ 1 }, true);
+	ir g(A);
+	const vid h = g.new_op("h", opkind::hemi), k = g.new_op("k", opkind::hemi),
+		x = g.new_var("x");
+	const tid hx = g.app(h, { g.var(x) });
+	operator_options o;
+	o.columns = false;
+	for (const bool nested : { false, true }) {
+		const tid t = nested ? g.app(k, { hx }) : hx;
+		const fid phi = g.conj(g.ne0(hx),
+			g.ex({ h, k }, g.all({ x }, g.eq0(g.xr(t, g.var(x))))));
+		operator_eliminator e(g, A, o);
+		CHECK_FALSE(e.run(phi));
+		REQUIRE(e.refused);
+		CHECK((e.refused->op == "h" || e.refused->op == "k"));
+		CHECK(e.refused->var == "the variable x");
+	}
+}
+
 TEST_CASE("a long block of quantifiers is written once") {
 	// ex x_0 .. x_n over members that hold two neighbours and one far away: each
 	// variable has a scope of its own, and no formula is written again for the next

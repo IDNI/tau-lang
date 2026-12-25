@@ -85,15 +85,12 @@ struct operator_eliminator {
 	operator_options o;
 	operator_stats st;
 	std::optional<operator_refusal> refused{};
-	/// What the variables made here stand for, in the words of a refusal.
-	std::map<vid, std::string> stands_for{};
 
 	/// @p phi without its quantifiers over operators, or nullopt, and then
 	/// `refused` tells about one of them.
 	std::optional<fid> run(fid phi) {
 		refused.reset();
-		vidset shared;
-		const fid r = innermost_first(defined(apart(phi, shared)));
+		const fid r = innermost_first(defined(binders_apart(g, op).run(phi)));
 		return refused ? std::nullopt : std::optional<fid>(r);
 	}
 	/// The condition that some operator has the values of @p t.
@@ -137,9 +134,10 @@ private:
 	/// it sees the elements bound further out as given ones, and names values.
 	std::optional<bool> closed(fid phi) {
 		if (!o.types || !g.fv(phi).empty()) return std::nullopt;
-		vidset H, M, shared;
-		const fid body = opened(apart(defined(phi), shared), H, M);
-		if (!shared.empty()) return std::nullopt;
+		vidset H, M;
+		binders_apart apart(g, op);
+		const fid body = opened(apart.run(defined(phi)), H, M);
+		if (!apart.shared.empty()) return std::nullopt;
 		if (H.empty() || !op.bound_in(body).empty() || op.hidden_in_leaf(body, H))
 			return std::nullopt;
 		std::vector<op_table> tables;
@@ -278,15 +276,15 @@ private:
 				}
 			}
 			for (vid h : H) if (op.hidden_in_leaf(phi, { h })) {
-				refused = { operator_refusal::reason::unread, g.vars[h].name };
+				refused = { operator_refusal::reason::unread, text_name(h) };
 				return std::nullopt;
 			}
 			if (o.direction)
 				if (auto r = direction(H, M, phi)) { phi = *r; continue; }
 			vids front;
-			vidset shared;
-			phi = apart(phi, shared);
-			phi = lift(phi, op.argument_vars(phi, H), front, shared);
+			binders_apart names(g, op);
+			phi = names.run(phi);
+			phi = names.lifted(phi, op.argument_vars(phi, H), front);
 			if (!front.empty()) { M.insert(front.begin(), front.end()); continue; }
 			// a finite domain: its columns, unless few values are simpler
 			vidset named, cols;
@@ -294,7 +292,7 @@ private:
 			for (vid h : named)
 				if (auto v = blocked(h, phi)) {
 					refused = { operator_refusal::reason::argument,
-						g.vars[h].name, said(*v) };
+						text_name(h), said(*v) };
 					return std::nullopt;
 				}
 			for (vid h : cols) phi = columns(h, phi, M);
@@ -306,29 +304,16 @@ private:
 	fid ex(const vidset& M, fid phi) {
 		return narrowed(g.ex({ M.begin(), M.end() }, phi));
 	}
-	/// phi with a variable of its own for every quantifier, see binders_apart.
-	fid apart(fid phi, vidset& shared) {
-		binders_apart b(g, op);
-		phi = b.run(phi);
-		for (auto [now, before] : b.renamed) stands_for[now] = said(before);
-		shared = std::move(b.shared);
-		return phi;
-	}
-	/// Another variable like @p v.
-	vid again(vid v) {
-		const vid w = g.again(v);
-		stands_for[w] = said(v);
-		return w;
-	}
+	/// The name that the text has for @p v, or for what v was made for.
+	const std::string& text_name(vid v) const { return g.vars[g.origin(v)].name; }
 	std::string said(vid v) const {
-		auto it = stands_for.find(v);
-		return it != stands_for.end() ? it->second
-			: "the variable " + g.vars[v].name;
+		return (g.is_op(g.origin(v)) ? "a value of the operator "
+			: "the variable ") + text_name(v);
 	}
 	/// A name for a value of the operator @p h.
 	vid value_name(vid h) {
 		const vid y = g.fresh(g.vars[h].name, g.vars[h].sort);
-		stands_for[y] = "a value of the operator " + g.vars[h].name;
+		g.vars[y].from = h;
 		return y;
 	}
 	/// A variable bound in phi that sits in an argument of h.
@@ -336,32 +321,6 @@ private:
 		const vidset bound = op.bound_in(phi);
 		for (vid v : op.argument_vars(phi, { h })) if (bound.contains(v)) return v;
 		return std::nullopt;
-	}
-	/// The quantifiers `ex v`, v in V, that no `all` encloses go to the front,
-	/// under fresh names. phi is apart, and a name in a term that is not read
-	/// is kept, unless it is in @p shared.
-	fid lift(fid phi, const vidset& V, vids& front, const vidset& shared) {
-		return once<fid>([&](fid x, auto& self) -> fid {
-			const fnode& n = g.f(x);
-			// what stands below an `all` stays
-			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
-			fid r = self(n.ch[0]);
-			vids stay;
-			for (vid v : n.vars) {
-				substitution s;
-				vid w = v;
-				if (V.contains(v) && !g.is_fn(v)) {
-					w = again(v);
-					s.vars[v] = g.var(w);
-				}
-				const auto b = s.empty() ? std::nullopt : op.subst(r, s);
-				if (b) { r = *b; front.push_back(w); }
-				else if (!s.empty() && op.hidden_in_leaf(r, { v })
-					&& !shared.contains(v)) front.push_back(v);
-				else stay.push_back(v);
-			}
-			return g.ex(stay, r);
-		})(phi);
 	}
 
 	// --- terms ------------------------------------------------------------------------

@@ -28,6 +28,9 @@
  * builders fold constants and units; every binder introduces variables no
  * other binder of the same formula introduces (the translation and the
  * method only ever create fresh variables), so substitution never captures.
+ * A variable that a term not read holds is the exception, since it cannot be
+ * renamed: it may be bound twice, or bound once more in its own scope, and
+ * the inner binder hides the outer one.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
@@ -155,6 +158,9 @@ struct var_info {
 	/// element and of a function `sort` is the algebra.
 	opkind op = opkind::none;
 	sid sort = 0, domain = 0;
+	/// What this variable was made for: the variable it renames, or the operator
+	/// that it is a value of.
+	std::optional<vid> from{};
 };
 
 struct tnode {
@@ -246,8 +252,14 @@ struct ir {
 		const vid w = fresh(vars[v].name);
 		var_info like = vars[v];
 		like.name = vars[w].name;
+		like.from = v;
 		vars[w] = std::move(like);
 		return w;
+	}
+	/// The variable of the text that @p v was made for, or v itself.
+	vid origin(vid v) const {
+		while (vars[v].from) v = *vars[v].from;
+		return v;
 	}
 	bool is_op(vid v) const { return vars[v].op != opkind::none; }
 	bool is_fn(vid v) const { return vars[v].fn; }

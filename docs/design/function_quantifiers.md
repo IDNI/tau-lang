@@ -179,12 +179,14 @@ function nothing is written twice, and they leave one by one.
   and a comparison keeps the stream reads in them.
 - Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
   quantifiers of `y`. A step that takes a quantifier out of its place once for each node would give
-  both scopes one witness. `binders_apart` gives each its own variable first; `lift` runs after it.
+  both scopes one witness. `binders_apart` gives each its own variable first; `lifted` runs after it.
 - Every rule is an equivalence, in every algebra unless the header of
   `so_eliminate.h` says otherwise. Each rule listed there has a flag in
   `elimination_options`, so that a test can run it alone against the oracle.
 - Every binder of the representation introduces variables that no other binder
-  has. Substitution never captures because of this, and only this.
+  has. Substitution never captures because of this, and only this. Only a variable that a term
+  not read holds may be bound twice, since that term cannot be written with another name; there
+  the inner binder hides the outer one.
 - A text has no such rule. When `so_link` applies a term, `(fex x f)(t)`, the argument moves
   below the binders in the term, and one whose name t uses gets another name before
   (`binder_apart`).

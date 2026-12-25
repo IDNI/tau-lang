@@ -225,31 +225,6 @@ private:
 		auto r = op.subst(t, s);
 		return r ? *r : t; // callers have excluded variables in leaves
 	}
-	/// The existential quantifiers of phi that no `all` encloses and that bind
-	/// a variable in @p V, pulled to the front with fresh names. phi has a
-	/// variable for each quantifier (binders_apart).
-	fid lift(fid phi, const vidset& V, vids& front) {
-		return once<fid>([&](fid x, auto& self) -> fid {
-			const fnode& n = g.f(x);
-			// what stands below an `all` stays
-			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
-			const fid body = self(n.ch[0]);
-			vids stay;
-			substitution s;
-			for (vid v : n.vars) {
-				if (!V.contains(v) || g.is_fn(v)) { stay.push_back(v); continue; }
-				const vid w = g.fresh(g.vars[v].name);
-				front.push_back(w);
-				s.vars[v] = g.var(w);
-			}
-			const auto b = s.empty() ? std::optional<fid>(body) : op.subst(body, s);
-			if (b) return g.ex(stay, *b);
-			// a variable of V hidden in a leaf stays bound where it is
-			front.resize(front.size() - s.vars.size());
-			return g.ex(n.vars, body);
-		})(phi);
-	}
-
 	// --- the block ---------------------------------------------------------------------
 
 	fid innermost_first(fid phi) {
@@ -317,12 +292,10 @@ private:
 			}
 			// an ex that no all encloses commutes with ex F
 			vids front;
-			{
-				binders_apart names(g, op);
-				phi = names.run(phi);
-				if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
-			}
-			const fid body = lift(phi, op.argument_vars(phi, F), front);
+			binders_apart names(g, op);
+			phi = names.run(phi);
+			if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
+			const fid body = names.lifted(phi, op.argument_vars(phi, F), front);
 			if (!front.empty()) {
 				auto r = block(F, body, opens);
 				if (!r) return r;

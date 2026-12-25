@@ -582,24 +582,46 @@ private:
 /// one node, so one binder can stand below two others, and `ex x q(x, y)` needs an
 /// x for each of the two y: a rule that takes `ex x` out of its place once per
 /// node is right only after this step. Where all variables around it are the same
-/// one x serves every occurrence, and it stays one node.
+/// one x serves every occurrence, and it stays one node: `lifted` renames what it
+/// takes out, since that node may stand below an `all` as well.
 struct binders_apart {
 	binders_apart(ir& g, ops& op) : g(g), op(op) {}
 	ir& g;
 	ops& op;
 	/// The variables that have two binders, or are free as well, and keep their
 	/// name: functions, and what a term that is not read holds.
-	std::set<vid> shared{};
-	/// A new variable and the one it stands for.
-	std::vector<std::pair<vid, vid>> renamed{};
+	vidset shared{};
 
 	fid run(fid phi) {
 		const varset& free = g.fv(phi);
 		used = { free.begin(), free.end() };
 		memo.clear();
 		shared.clear();
-		renamed.clear();
 		return rec(phi, {});
+	}
+	/// @p phi, made by `run`, with the quantifiers `ex v` that no `all` encloses
+	/// taken to the front, for the elements v in @p V, each under a new name. Where
+	/// v stands in a term that is not read it keeps its name, and stays in its
+	/// place if the name is `shared`.
+	fid lifted(fid phi, const vidset& V, vids& front) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			// what stands below an `all` stays
+			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
+			const fid body = self(n.ch[0]);
+			vids stay;
+			substitution s;
+			for (vid v : n.vars) {
+				const bool moves = V.contains(v) && !g.is_fn(v) && !g.is_op(v),
+					kept = moves && op.hidden_in_leaf(body, { v });
+				if (!moves || (kept && shared.contains(v))) stay.push_back(v);
+				else {
+					front.push_back(kept ? v : g.again(v));
+					if (!kept) s.vars[v] = g.var(front.back());
+				}
+			}
+			return g.ex(stay, s.empty() ? body : *op.subst(body, s));
+		})(phi);
 	}
 
 private:
@@ -637,7 +659,7 @@ private:
 				if (!used.insert(v).second) {
 					if (g.vars[v].fn || op.hidden_in_leaf(n.ch[0], { v }))
 						shared.insert(v);
-					else renamed.push_back({ w = g.again(v), v });
+					else w = g.again(v);
 				}
 				vs.push_back(w);
 				inner[v] = { w, ++passed };
