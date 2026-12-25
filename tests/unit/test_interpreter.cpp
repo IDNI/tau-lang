@@ -144,6 +144,59 @@ TEST_SUITE("interpreter") {
 		for (auto& v : vals) CHECK(matches_to_any_of(v, strings{ "T" }));
 	}
 
+	TEST_CASE("a formula added to a specification starts at the first step") {
+		auto fm = tau_api::get_formula("always (o1[t]:tau = 1 && "
+			"([t > 0] -> o2[t]:tau = o1[t-1]:tau))");
+		REQUIRE(fm.has_value());
+		tau_spec<node_t> spec;
+		REQUIRE(spec.add(fm.value()));
+		auto i = tau_api::get_interpreter(spec);
+		REQUIRE(i.has_value());
+		auto row = tau_api::step_noninteractive(i.value());
+		REQUIRE(row.has_value());
+		REQUIRE(row->contains({ "o1", 0 }));
+		CHECK(row->at({ "o1", 0 }) == "T");
+	}
+
+	TEST_CASE("a parsed specification uses every rule to cover a missing read") {
+		auto i = tau_api::get_interpreter("(G o1[t]:tau = 1) && "
+			"(G (o1[t-1]:tau = 1 -> o1[t]:tau = 1)).");
+		REQUIRE(i.has_value());
+		auto row = tau_api::step_noninteractive(i.value());
+		REQUIRE(row.has_value());
+		REQUIRE(row->contains({ "o1", 0 }));
+		CHECK(row->at({ "o1", 0 }) == "T");
+	}
+
+	TEST_CASE("a rule introduced by an update covers its own missing read") {
+		auto i = tau_api::get_interpreter("always o9[t]:tau = 0.");
+		REQUIRE(i.has_value());
+		auto update = tau_api::get_formula("(G o1[t]:tau = 1) && "
+			"(G (o1[t-1]:tau = 1 -> o1[t]:tau = 1))");
+		REQUIRE(update.has_value());
+		auto accepted = i->update(update.value());
+		REQUIRE(accepted.has_value());
+		REQUIRE(accepted.value());
+		auto row = tau_api::step_noninteractive(i.value());
+		REQUIRE(row.has_value());
+		REQUIRE(row->contains({ "o1", 0 }));
+		CHECK(row->at({ "o1", 0 }) == "T");
+	}
+
+	TEST_CASE("a read that changes the formula prevents the first write") {
+		io_context<node_t> ctx;
+		auto out = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), out);
+		auto fm = tau_api::get_formula("G (o1[t-1]:tau = 1 -> o1[t]:tau = 1)");
+		REQUIRE(fm.has_value());
+		auto ran = run<node_t>(fm.value(), ctx, 1);
+		REQUIRE_FALSE(ran.has_value());
+		std::ostringstream text;
+		ran.print(text);
+		CHECK(text.str().find("read before step 0") != std::string::npos);
+		CHECK(out->get_values().empty());
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
 			"always (o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau)");
@@ -248,7 +301,7 @@ TEST_SUITE("interpreter") {
 		opts.parse.start = tau::wff;
 		auto at = [&](const std::string& t) { return "o[" + t + "]" + ct; };
 		tref fm = tau::get(at("0") + " = {1}" + ct + " && " + at("1")
-			+ " = {1}" + ct + " && always (" + at("t") + " = " + at("t-1")
+			+ " = {1}" + ct + " && always ([t > 1] -> " + at("t") + " = " + at("t-1")
 			+ " ^ " + at("t-2") + ")", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 

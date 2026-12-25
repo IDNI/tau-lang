@@ -467,19 +467,19 @@ TEST_SUITE("LTL correctness: adversarial strategy verifier") {
 	// Output[k] = input[k-1]; "F." inputs → "F" outputs, "T." → "T".
 
 	TEST_CASE("[ADV-LB-01] G(o=i[t-1]):tau — bottom inputs: steps 1+ are F") {
-		auto vals = run_with_i1("G (o1[t]:tau = i1[t-1]:tau).", adv_bottom, 6);
+		auto vals = run_with_i1("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).", adv_bottom, 6);
 		strings bottom_canonical(adv_bottom.size(), "F");
 		CHECK(check_G_lookback1(vals, bottom_canonical));
 	}
 
 	TEST_CASE("[ADV-LB-02] G(o=i[t-1]):tau — top inputs: steps 1+ are T") {
-		auto vals = run_with_i1("G (o1[t]:tau = i1[t-1]:tau).", adv_top, 6);
+		auto vals = run_with_i1("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).", adv_top, 6);
 		strings top_canonical(adv_top.size(), "T");
 		CHECK(check_G_lookback1(vals, top_canonical));
 	}
 
 	TEST_CASE("[ADV-LB-03] G(o=i[t-1]):tau — alternating: steps 1+ are shifted alt") {
-		auto vals = run_with_i1("G (o1[t]:tau = i1[t-1]:tau).", adv_alt, 7);
+		auto vals = run_with_i1("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).", adv_alt, 7);
 		strings alt_canonical = {"F", "T", "F", "T", "F", "T", "F", "T"};
 		CHECK(check_G_lookback1(vals, alt_canonical));
 	}

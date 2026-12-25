@@ -274,7 +274,7 @@ TEST_SUITE("Strategy execution: G lookback") {
 	// G(o1=i1[t-1]):tau — output at step k is i1[k-1]
 	TEST_CASE("[EXEC-LB-01] G(o1=i1[t-1]):tau — steps 1..4: o1[k]=i1[k-1]") {
 		strings i1_vals = {"<:x> = 0", "<:y> = 0", "<:z> = 0", "<:x> = 0", "<:w> = 0"};
-		auto o1 = run_with_i1("G (o1[t]:tau = i1[t-1]:tau).", i1_vals, 5);
+		auto o1 = run_with_i1("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).", i1_vals, 5);
 		auto vals = o1->get_values();
 		REQUIRE(vals.size() == 5);
 		// step 0: lookback not available (warmup), output is free
@@ -287,7 +287,7 @@ TEST_SUITE("Strategy execution: G lookback") {
 	TEST_CASE("[EXEC-LB-02] G(o1=i1[t-2]):tau — steps 2..5: o1[k]=i1[k-2]") {
 		strings i1_vals = {"<:a> = 0", "<:b> = 0", "<:c> = 0",
 		                   "<:d> = 0", "<:e> = 0", "<:f> = 0"};
-		auto o1 = run_with_i1("G (o1[t]:tau = i1[t-2]:tau).", i1_vals, 6);
+		auto o1 = run_with_i1("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau)).", i1_vals, 6);
 		auto vals = o1->get_values();
 		REQUIRE(vals.size() == 6);
 		for (size_t k = 2; k < 6; ++k)

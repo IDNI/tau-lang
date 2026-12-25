@@ -419,8 +419,8 @@ TEST_SUITE("table_step_provider") {
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
 		strings i1_vals = {"1", "0", "1", "1", "0", "0"};
 		const size_t steps = 6;
-		std::string spec = "G(o1[t]" + ct + " = {1}" + ct
-			+ " <-> i1[t-1]" + ct + " = {1}" + ct + ").";
+		std::string spec = "G([t > 0] -> (o1[t]" + ct + " = {1}" + ct
+			+ " <-> i1[t-1]" + ct + " = {1}" + ct + ")).";
 
 		io_context<node_t> solve_ctx;
 		solve_ctx.add_input("i1", carrier_tid, std::make_shared<vector_input_stream>(i1_vals));
@@ -465,7 +465,7 @@ TEST_SUITE("table_step_provider") {
 		std::string ct = carrier_type_str();
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
 		const size_t steps = 5;
-		std::string spec = "G(o1[t-1]" + ct + " = {1}" + ct + ").";
+		std::string spec = "G([t > 0] -> o1[t-1]" + ct + " = {1}" + ct + ").";
 
 		io_context<node_t> solve_ctx;
 		auto solve_o1 = std::make_shared<vector_output_stream>();
@@ -896,6 +896,64 @@ TEST_SUITE("table_step_provider") {
 		};
 		for (tref atom : disequalities)
 			CHECK(atom_holds(atom, empty_memory, sol0.value(), 0));
+	}
+
+	TEST_CASE("a delayed copy never postpones the current value") {
+		auto check = [](size_t type, const std::string& name, const std::string& top) {
+			io_context<node_t> ctx;
+			auto o1 = std::make_shared<vector_output_stream>();
+			ctx.add_output("o1", type, o1);
+			ctx.add_output("o2", type, std::make_shared<vector_output_stream>());
+			tref fm = parse_against(ctx, "always (o1[t]:" + name
+				+ " = 1 && ([t > 1] -> o2[t]:" + name + " = o1[t-2]:" + name + ")).");
+			REQUIRE(fm);
+			REQUIRE(run<node_t>(fm, ctx, 3).has_value());
+			CHECK(o1->get_values() == strings(3, top));
+		};
+		check(tau_type_id<node_t>(), "tau", "T");
+#ifdef TAU_PACK_HAS_BA_SBF
+		check(sbf_type_id<node_t>(), "sbf", "1");
+#endif
+#ifdef TAU_PACK_HAS_BA_BV
+		check(bv_type_id<node_t>(4), "bv[4]", "15");
+#endif
+	}
+
+	TEST_CASE("each guarded copy starts at its own depth") {
+		io_context<node_t> ctx;
+		auto o1 = std::make_shared<vector_output_stream>();
+		auto o2 = std::make_shared<vector_output_stream>();
+		auto o3 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		ctx.add_output("o2", tau_type_id<node_t>(), o2);
+		ctx.add_output("o3", tau_type_id<node_t>(), o3);
+		tref fm = parse_against(ctx, "always (o1[t]:tau = 1"
+			" && ([t > 0] -> o2[t]:tau = o1[t-1]:tau)"
+			" && ([t > 1] -> o3[t]:tau = o1[t-2]:tau)).");
+		REQUIRE(fm);
+		REQUIRE(run<node_t>(fm, ctx, 4).has_value());
+		CHECK(o1->get_values() == strings(4, "T"));
+		const auto second = o2->get_values(), third = o3->get_values();
+		REQUIRE(second.size() == 4);
+		REQUIRE(third.size() == 4);
+		for (size_t t = 1; t < 4; ++t) CHECK(second[t] == "T");
+		for (size_t t = 2; t < 4; ++t) CHECK(third[t] == "T");
+	}
+
+	TEST_CASE("a goal beside a rule leaves its first step in force") {
+		io_context<node_t> ctx;
+		auto o1 = std::make_shared<vector_output_stream>();
+		auto o2 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		ctx.add_output("o2", tau_type_id<node_t>(), o2);
+		tref fm = parse_against(ctx, "(always (o1[t]:tau = 1"
+			" && ([t > 0] -> o2[t]:tau = o1[t-1]:tau)))"
+			" && (sometimes ([t = 2] && o2[t]:tau = 1)).");
+		REQUIRE(fm);
+		REQUIRE(run<node_t>(fm, ctx, 3).has_value());
+		CHECK(o1->get_values() == strings(3, "T"));
+		REQUIRE(o2->get_values().size() == 3);
+		CHECK(o2->get_values()[2] == "T");
 	}
 
 	// A carrier atom over an output and an input has no flag slot: its

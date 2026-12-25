@@ -6318,7 +6318,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
 //   the same from any start up to K, and a U, R or W there is written out
 //   (zero_unroll).
-// - In a formula that only sat, unsat, valid, realizable or unrealizable
+// - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step,
 //   where its polarity is known, becomes a mark (zero_open_mark) instead
 //   of a refusal. The command fixes each mark to the bound of its polarity
@@ -6532,13 +6532,20 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 	if (ot.is(tau::constraint))
 		return zero_constraint_holds<node>(o, u) ? yes : no;
 	if (ot.is(tau::wff_neg)) return zero_not<node>(at(0, true));
-	if (ot.is(tau::wff_and)) return zero_and<node>(at(0), at(1));
-	if (ot.is(tau::wff_or)) return zero_or<node>(at(0), at(1));
-	if (ot.is(tau::wff_imply))
-		return zero_or<node>(zero_not<node>(at(0, true)), at(1));
-	// `a <- b` is `b -> a`
-	if (ot.is(tau::wff_rimply))
-		return zero_or<node>(zero_not<node>(at(1, true)), at(0));
+	if (ot.is(tau::wff_and)) {
+		const zv a = at(0);
+		return a.kind == zv::f_v ? no : zero_and<node>(a, at(1));
+	}
+	if (ot.is(tau::wff_or)) {
+		const zv a = at(0);
+		return a.kind == zv::t_v ? yes : zero_or<node>(a, at(1));
+	}
+	if (ot.is(tau::wff_imply) || ot.is(tau::wff_rimply)) {
+		const bool reverse = ot.is(tau::wff_rimply);
+		const zv a = at(reverse ? 1 : 0, true);
+		return a.kind == zv::f_v ? yes
+			: zero_or<node>(zero_not<node>(a), at(reverse ? 0 : 1));
+	}
 	if (ot.is(tau::wff_equiv) || ot.is(tau::wff_xor)) {
 		const zv a = at_open(0), b = at_open(1);
 		const bool eq = ot.is(tau::wff_equiv);
@@ -7053,6 +7060,19 @@ static result<void> first_steps_can_be_written(tref c, int_t k) {
 		{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 }
 
+// A run can check a missing comparison on the whole formula, like a
+// verdict. It must still keep the outputs and revisable rules of a run.
+inline thread_local bool marking_run = false;
+
+struct marking_run_scope {
+	const bool previous;
+	explicit marking_run_scope(bool on = true)
+		: previous(std::exchange(marking_run, on)) {}
+	~marking_run_scope() { marking_run = previous; }
+	marking_run_scope(const marking_run_scope&) = delete;
+	marking_run_scope& operator=(const marking_run_scope&) = delete;
+};
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
@@ -7134,7 +7154,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// update of a run overrules a rule at one step alone, where `φ W F` would
 	// end for good. So the p of `always (p && q)` without such an operator stays
 	// an always statement.
-	if ((mark || reads_before_start_are_past) && !under_or
+	if (((mark && !marking_run) || reads_before_start_are_past) && !under_or
 		&& is_op(o, tau::wff_always) && !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
@@ -7169,7 +7189,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// the outputs that it names.
 	auto met = [&] {
 		std::set<std::string> names;
-		if (!mark && !under_or) for (tref v : tau::get(c)
+		if ((!mark || marking_run) && !under_or) for (tref v : tau::get(c)
 			.select_top(is_child<node, tau::io_var>))
 		{
 			const std::string& name = get_var_name<node>(v);
@@ -7946,12 +7966,12 @@ result<tref> shift_forward_references(tref fm) {
 	// finite traces needs none of it (guard_reads_outside_trace). A command
 	// that takes a call alone
 	// (`sat p()`) takes the formula the call stands for: the call, written
-	// as a formula, goes to @p calls. A formula that only sat, unsat, valid,
-	// realizable or unrealizable take goes to @p marked too: a read before
+	// as a formula, goes to @p calls. A formula that only decisions and
+	// runs take goes to @p marked too: a read before
 	// step 0 that does not drop out may stay in it as a mark, which the
 	// command bounds (zero_open_mark).
 	auto zero_starts = [&](tref f, trefs* calls = nullptr,
-		std::set<tref>* marked = nullptr)
+		std::set<tref>* marked = nullptr, std::set<tref>* played = nullptr)
 	{
 		std::set<tref> out;
 		if (!start_reads_at_zero_on) return out;
@@ -7959,7 +7979,7 @@ result<tref> shift_forward_references(tref fm) {
 		bool finite = ltl_finite_routing();
 		// the argument, its trace semantics, and whether its command
 		// bounds a mark
-		std::vector<std::tuple<tref, bool, bool>> args;
+		std::vector<std::tuple<tref, bool, bool, bool>> args;
 		for (tref cmd : tau::get(f).select_top(is<node>({
 			tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
 			tau::realizable_cmd, tau::unrealizable_cmd,
@@ -7982,21 +8002,26 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			const bool bounds = is<node>({ tau::sat_cmd, tau::unsat_cmd,
 				tau::valid_cmd, tau::realizable_cmd,
-				tau::unrealizable_cmd })(cmd);
+				tau::unrealizable_cmd, tau::run_cmd })(cmd);
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))
-					args.emplace_back(a, finite, bounds);
+					args.emplace_back(a, finite, bounds, tau::get(cmd).is(tau::run_cmd));
 		}
-		if (args.empty())
-			for (tref a : input_specifications<node>(f))
-				args.emplace_back(a, finite, false);
+		if (args.empty()) {
+			for (tref a : input_specifications<node>(f)) if (!finite)
+				for (tref w : top_formulas<node>(a)) {
+					out.insert(w);
+					if (marked && marking_run) marked->insert(w);
+				}
+			return out;
+		}
 		// A formula that another command takes too, or that stands
 		// elsewhere in the input, gets no mark: the rewrite replaces it
 		// under every command.
 		std::set<tref> unbounded;
 		std::map<tref, size_t> taken;
-		for (const auto& [a, fin, bounds] : args)
+		if (marked) for (const auto& [a, fin, bounds, run] : args)
 			for (tref w : top_formulas<node>(a))
 				if (!bounds || fin) unbounded.insert(w);
 				else ++taken[w];
@@ -8005,7 +8030,7 @@ result<tref> shift_forward_references(tref fm) {
 			if (tau::get(f).select_all([x](tref y) { return y == x; })
 				.size() != n) unbounded.insert(x);
 		}
-		for (const auto& [a, fin, bounds] : args) {
+		for (const auto& [a, fin, bounds, run] : args) {
 			if (fin) continue;
 			if (tau::get(a).is(tau::ref)) {
 				if (calls) calls->push_back(build_wff_ref<node>(a));
@@ -8013,6 +8038,7 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			for (tref w : top_formulas<node>(a)) {
 				out.insert(w);
+				if (played && run) played->insert(w);
 				if (marked && bounds && !unbounded.contains(w))
 					marked->insert(w);
 			}
@@ -8050,8 +8076,8 @@ result<tref> shift_forward_references(tref fm) {
 		// after a `set ltl-semantics infinite`, starts at step 0: it is
 		// rewritten here, and delayed when the command shifts it.
 		trefs calls;
-		std::set<tref> marked, over_infinite;
-		if (const auto zero = zero_starts(fm, &calls, &marked);
+		std::set<tref> marked, played, over_infinite;
+		if (const auto zero = zero_starts(fm, &calls, &marked, &played);
 			!zero.empty() || !calls.empty())
 		{
 			const call_definitions<node> stated = stated_of(fm);
@@ -8061,6 +8087,7 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			subtree_map<node, tref> m;
 			for (tref w : zero) {
+				const marking_run_scope run(marking_run || played.contains(w));
 				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
 					marked.contains(w)));
 				over_infinite.insert(z);
@@ -8107,8 +8134,8 @@ result<tref> shift_forward_references(tref fm) {
 	const call_definitions<node> stated = stated_of(fm);
 	const bool at_call_site = !defer_past_forward_shift && !stated.empty();
 	trefs calls;
-	std::set<tref> marked;
-	const std::set<tref> zero = zero_starts(fm, &calls, &marked);
+	std::set<tref> marked, played;
+	const std::set<tref> zero = zero_starts(fm, &calls, &marked, &played);
 	// A call a command takes alone is started as a formula when its body
 	// has to be (lone_calls_as_formulas), and kept as it is otherwise.
 	for (tref c : calls) {
@@ -8134,6 +8161,7 @@ result<tref> shift_forward_references(tref fm) {
 		tref z = w;
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
+			const marking_run_scope run(marking_run || played.contains(w));
 			const bool mark = marked.contains(w);
 			const size_t written = zero_open_marks.size();
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));

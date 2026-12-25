@@ -190,10 +190,10 @@ TEST_SUITE("LTL Execution (multi-io):") {
 TEST_SUITE("LTL Execution (lookback):") {
 
 	// Test 11: One-step delay — o1[t] = i1[t-1].
-	// At t=0: i1[-1] is undefined → output is "T" (tau top / undefined past).
+	// The copy starts at step 1. At step 0 the output is free.
 	// At t=k (k>=1): o1[k] = i1[k-1].
 	TEST_CASE("G(o1[t]=i1[t-1]): 1-step delay, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -223,7 +223,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 	// At t=0,1: undefined past → "T".
 	// At t=k (k>=2): o1[k] = i1[k-2].
 	TEST_CASE("G(o1[t]=i1[t-2]): 2-step delay, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-2]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -253,7 +253,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 	// Test 13: Three-step delay — o1[t] = i1[t-3].
 	// At t=0,1,2: undefined → "T". At t>=3: shifted.
 	TEST_CASE("G(o1[t]=i1[t-3]): 3-step delay, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-3]:tau).");
+		auto spec = spec_or_fail("G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -282,7 +282,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 
 	// Test 14: Crossed lookback — o1 gets delayed i2, o2 gets delayed i1.
 	TEST_CASE("G(o1[t]=i2[t-1] && o2[t]=i1[t-1]): crossed 1-step delay, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -322,7 +322,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 
 	// Test 16: o1 = i1[t-2], o2 = i2[t-1] — mixed delays reversed.
 	TEST_CASE("G(o1[t]=i1[t-2] && o2[t]=i2[t-1]): reversed mixed delays, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i2[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i2[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -362,7 +362,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 
 	// Test 18: Crossed 2-step delay — o1 gets i2 delayed 2, o2 gets i1 delayed 2.
 	TEST_CASE("G(o1[t]=i2[t-2] && o2[t]=i1[t-2]): crossed 2-step delay, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = i1[t-2]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = i1[t-2]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -402,7 +402,7 @@ TEST_SUITE("LTL Execution (lookback):") {
 
 	// Test 20: o1 = i2[t-3], 8 steps — cross-variable 3-step delay.
 	TEST_CASE("G(o1[t]=i2[t-3]): cross-variable 3-step delay, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i2[t-3]:tau).");
+		auto spec = spec_or_fail("G ([t > 2] -> (o1[t]:tau = i2[t-3]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -436,7 +436,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 21: o1 = i1[t-1], o2 = constant 0.
 	TEST_CASE("G(o1[t]=i1[t-1] && o2[t]=0): delay + constant false, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 0).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 0)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -465,7 +465,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 22: o1 = i1[t-1], o2 = constant 1.
 	TEST_CASE("G(o1[t]=i1[t-1] && o2[t]=1): delay + constant true, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 1).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 1)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -497,7 +497,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 23: o1 = i1[t] (current), o2 = i2[t-2] (2-step delay).
 	TEST_CASE("G(o1[t]=i1[t] && o2[t]=i2[t-2]): current + 2-step delay, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t]:tau && o2[t]:tau = i2[t-2]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t]:tau && o2[t]:tau = i2[t-2]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -565,7 +565,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 25: o1 = i1[t] (current), o2 = i1[t-1] (one step behind — same input).
 	TEST_CASE("G(o1[t]=i1[t] && o2[t]=i1[t-1]): current and 1-step delayed same input, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t]:tau && o2[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t]:tau && o2[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -600,7 +600,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 26: o1 = i1[t-2], o2 = constant 1.
 	TEST_CASE("G(o1[t]=i1[t-2] && o2[t]=1): 2-step delay + constant true, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = 1).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = 1)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -632,7 +632,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 27: o1 = i2[t-1], o2 = i1[t] — mix of delay and current across inputs.
 	TEST_CASE("G(o1[t]=i2[t-1] && o2[t]=i1[t]): cross-delayed + current, 7 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",
@@ -672,7 +672,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 28: o1 = i1[t-3], o2 = i2[t] — 3-step delay on one, current on other.
 	TEST_CASE("G(o1[t]=i1[t-3] && o2[t]=i2[t]): 3-step delay + current, 9 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-3]:tau && o2[t]:tau = i2[t]:tau).");
+		auto spec = spec_or_fail("G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau && o2[t]:tau = i2[t]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0", "<:e> = 0",
@@ -712,7 +712,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 29: o1 = i1[t-1], o2 = i2[t-2] — both delayed, different amounts.
 	TEST_CASE("G(o1[t]=i1[t-1] && o2[t]=i2[t-2]): both delayed, 9 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0", "<:e> = 0",
@@ -752,7 +752,7 @@ TEST_SUITE("LTL Execution (combined):") {
 
 	// Test 30: o1 = i2[t-2], o2 = 0 — cross-delayed, second constant false.
 	TEST_CASE("G(o1[t]=i2[t-2] && o2[t]=0): cross 2-step delay + constant false, 8 steps") {
-		auto spec = spec_or_fail("G (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = 0).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = 0)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:a> = 0", "<:b> = 0", "<:c> = 0", "<:d> = 0",

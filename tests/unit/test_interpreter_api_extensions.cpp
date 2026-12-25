@@ -479,7 +479,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 				ltl_fixpoint_route_param = saved_direct;
 			}
 		} guard;
-		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+		auto i = make("(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
 			"&& (sometimes o2[t]:bv[1] = 1).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
@@ -1807,7 +1807,7 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		} restore_steps;
 		// o1 counts the steps: every step plays a value of its own
 		const char* counter =
-			"always o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8].";
+			"always ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8]).";
 		interpreter<node_t>::revision_history_steps = 3;
 		auto i = make(counter);
 		REQUIRE(i.has_value());

@@ -4922,8 +4922,8 @@ TEST_SUITE("Data game strategy") {
 
 	// every input sequence of six steps meets the goal
 	TEST_CASE("the strategy meets its goal against every input sequence") {
-		tref fm = spec_main("(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
+		tref fm = spec_main("(sometimes ([t > 0] && o2[t]:bv[1] = i2[t-1]:bv[1])) "
+			"&& (sometimes ([t > 0] && (i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1))).");
 		REQUIRE(fm != nullptr);
 		tref goal = spec_main("o2[t]:bv[1] = i2[t-1]:bv[1].");
@@ -4945,9 +4945,9 @@ TEST_SUITE("Data game strategy") {
 	// The always part holds at every step after its warm-up and the goal
 	// is met, whatever the input.
 	TEST_CASE("the strategy keeps the always part and meets the goal") {
-		tref fm = spec_main("(always (o1[1]:bv[1] = 1 "
-			"&& o2[t]:bv[1] = o1[t-1]:bv[1])) "
-			"&& (sometimes i1[t-1]:bv[1] = o2[t]:bv[1]).");
+		tref fm = spec_main("(always ([t > 0] -> (o1[1]:bv[1] = 1 "
+			"&& o2[t]:bv[1] = o1[t-1]:bv[1]))) "
+			"&& (sometimes ([t > 0] && i1[t-1]:bv[1] = o2[t]:bv[1])).");
 		REQUIRE(fm != nullptr);
 		tref always = spec_main("o1[1]:bv[1] = 1 "
 			"&& o2[t]:bv[1] = o1[t-1]:bv[1].");
@@ -5032,7 +5032,7 @@ TEST_SUITE("Data game strategy") {
 	// the input: the strategy's code of it is a value none of the window
 	// holds.
 	TEST_CASE("a new value is found for a code the window does not hold") {
-		tref fm = spec_main("(always o2[t] = o1[t-1]) "
+		tref fm = spec_main("(always ([t > 0] -> o2[t] = o1[t-1])) "
 			"&& (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).");
 		REQUIRE(fm != nullptr);
 		const htref keep_fm = tau::geth(fm);
@@ -5070,8 +5070,8 @@ TEST_SUITE("Data game strategy") {
 	// A strategy on codes is also a finite Mealy machine over atoms that
 	// compare the values, which the run exposes as its solution.
 	TEST_CASE("a run of the data game's strategy has its Mealy view") {
-		tref fm = spec_main("(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
+		tref fm = spec_main("(sometimes ([t > 0] && o2[t]:bv[1] = i2[t-1]:bv[1])) "
+			"&& (sometimes ([t > 0] && (i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1))).");
 		REQUIRE(fm != nullptr);
 		const htref keep_fm = tau::geth(fm);
@@ -5250,8 +5250,8 @@ TEST_SUITE("Data game strategy") {
 	// revision keeps the update and lets the goal go, as pointwise
 	// revision does when the running goals are not executable along it.
 	TEST_CASE("a revision drops the running goals the update rules out") {
-		auto run = run_revised("(always o2[t] = o1[t-1]) "
-			"&& (sometimes o1[t-2] = 1).", "always o1[t] = 0", 5, 6);
+		auto run = run_revised("(always ([t > 0] -> o2[t] = o1[t-1])) "
+			"&& (sometimes ([t > 1] && o1[t-2] = 1)).", "always o1[t] = 0", 5, 6);
 		REQUIRE(run.has_value());
 		REQUIRE(run->data_game);
 		CHECK(run->accepted);
@@ -5264,7 +5264,7 @@ TEST_SUITE("Data game strategy") {
 	TEST_CASE("a revision the steps before it refute is refused") {
 		for (int_t at : { 1, 5 }) {
 			CAPTURE(at);
-			auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+			auto run = run_revised("(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
 				"&& (sometimes o2[t]:bv[1] = 1).",
 				"always o1[t-1]:bv[1] = o1[t-2]:bv[1]", at, 6);
 			REQUIRE(run.has_value());
@@ -5277,7 +5277,7 @@ TEST_SUITE("Data game strategy") {
 
 	// o3 is a stream the run has no values of: it has no step before 5.
 	TEST_CASE("a revision reading a new stream's past starts afresh") {
-		auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+		auto run = run_revised("(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
 			"&& (sometimes o2[t]:bv[1] = 1).",
 			"always ([t > 0] -> o3[t]:bv[1] != o3[t-1]:bv[1])", 5, 6);
 		REQUIRE(run.has_value());
@@ -5289,9 +5289,9 @@ TEST_SUITE("Data game strategy") {
 	// Deciding whether the running spec, goals included, implies the
 	// update took minutes here; the check reads its always part only.
 	TEST_CASE("a revision of a spec with goals is decided quickly") {
-		auto run = run_revised("(always (o1[0] = 0 && (o1[t-1] = o2[t] "
-			"|| !(o1[t-2] = 1)))) && (sometimes o1[t-1] = 0) "
-			"&& (sometimes !(o1[t-2] = o2[t-2])).",
+		auto run = run_revised("(always ([t > 1] -> (o1[0] = 0 && (o1[t-1] = o2[t] "
+			"|| !(o1[t-2] = 1))))) && (sometimes ([t > 0] && o1[t-1] = 0)) "
+			"&& (sometimes ([t > 1] && !(o1[t-2] = o2[t-2]))).",
 			"always o1[t] = 0", 5, 4);
 		REQUIRE(run.has_value());
 		REQUIRE(run->data_game);
@@ -5304,11 +5304,11 @@ TEST_SUITE("Data game strategy") {
 	// unrealizable; executing the abstraction's strategy for it instead
 	// did not finish.
 	TEST_CASE("a revision skips a candidate the data game proves unrealizable") {
-		auto run = run_revised("(always (o1[0]:bv[1] = 1 && o3[0]:bv[1] = 0 "
+		auto run = run_revised("(always ([t > 1] -> (o1[0]:bv[1] = 1 && o3[0]:bv[1] = 0 "
 			"&& o3[t]:bv[1] = 1 && ((!(i1[t]:bv[1] = o3[t]:bv[1]) "
 			"&& i1[t-2]:bv[1] = o1[t-2]:bv[1]) || (!(i1[t-2]:bv[1] = 0) "
-			"|| o1[t]:bv[1] = o3[t-2]:bv[1])))) "
-			"&& (sometimes o2[t-1]:bv[1] = 0).",
+			"|| o1[t]:bv[1] = o3[t-2]:bv[1]))))) "
+			"&& (sometimes ([t > 0] && o2[t-1]:bv[1] = 0)).",
 			"always o1[t]:bv[1] = 0", 5, 4);
 		REQUIRE(run.has_value());
 		REQUIRE(run->data_game);
