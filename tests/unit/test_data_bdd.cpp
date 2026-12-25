@@ -556,6 +556,32 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 	// `z <-> o_1 || ... || o_n` beside `o_k <-> a_k && b_k` for each k. In the order in
 	// which they are read here the table remembers all the o before it meets an a. The
 	// order that keeps the parts together has a few nodes for each k.
+	TEST_CASE("the variables that are false wherever a function holds") {
+		data_bdd bdd(size_t{1} << 20);
+		std::vector<id> pool{ data_bdd::F, data_bdd::T };
+		for (uint32_t v = 0; v < nv; ++v) pool.push_back(bdd.var(v));
+		random_ops gen(20261225);
+		size_t some = 0;
+		for (size_t i = 0; i < 2000; ++i) {
+			const auto o = gen.next(pool.size());
+			const id f = pool[o.to] = run(bdd, o, pool);
+			// a few variables made false, as a random function has none
+			const id g = bdd.conj(f, bdd.conj(bdd.var(o.v, false),
+				bdd.var((o.v + 3) % nv, false)));
+			for (const id x : { f, g }) {
+				const auto none = bdd.false_in(x, nv);
+				REQUIRE(none.size() == nv);
+				for (uint32_t v = 0; v < nv; ++v) {
+					CHECK(none[v] == (bdd.conj(x, bdd.var(v)) == data_bdd::F));
+					some += none[v];
+				}
+				CHECK(bdd.false_in(x, 4) == std::vector<bool>(
+					none.begin(), none.begin() + 4));
+			}
+		}
+		CHECK(some > 0);
+	}
+
 	TEST_CASE("an order that keeps the parts together keeps the table small") {
 		constexpr uint32_t many = 12;
 		std::vector<std::vector<uint32_t>> parts(1);

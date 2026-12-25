@@ -320,8 +320,11 @@ private:
 		// per cell, whether it is empty in all of `x`: 1, or 0, or 2 for one that
 		// always is
 		std::string empty(of.size(), '2');
+		uint32_t vars = 0;
+		for (size_t c = 0; c < of.size(); ++c) vars = std::max(vars, of.var(c) + 1);
+		const auto none = bdd.false_in(x, vars);
 		for (size_t c = 0; c < of.size(); ++c) if (!of.is_empty(c))
-			empty[c] = base::conj(x, bdd.var(of.var(c))) == bottom() ? '1' : '0';
+			empty[c] = none[of.var(c)] ? '1' : '0';
 		if (empty.find('1') == empty.npos) return std::nullopt;
 		return says(empty, g);
 	}
@@ -487,15 +490,6 @@ private:
 			}
 		}
 	}
-	size_t nodes_of(region x) const {
-		std::set<region> seen;
-		std::function<void(region)> go = [&](region n) {
-			if (n > data_bdd::T && seen.insert(n).second)
-				go(bdd.nodes[n].lo), go(bdd.nodes[n].hi);
-		};
-		go(x);
-		return seen.size();
-	}
 	// The part of all values of the bits that `x` holds.
 	double share_of(region x) {
 		if (x <= data_bdd::T) return x;
@@ -561,7 +555,7 @@ private:
 		const auto& by = best.size() == 1 ? best[0] : *std::ranges::min_element(best,
 			{}, [&](const choice& x) {
 				size_t nodes = 0;
-				for (const region of : x.open) nodes += nodes_of(of);
+				for (const region of : x.open) nodes += bdd.each_node(of, [](const auto&) {});
 				return std::pair{ nodes, tau::get(x.fm).select_all(
 					is_child<node, tau::io_var>).size() };
 			});

@@ -204,8 +204,10 @@ of calls are different:
   remembered at the values of its arguments, which are calculated first, since `2 | 1` and
   `(2 | 1) | 1` are one argument. The rule that takes `g[n](k[n-1](x), 1)` depends on the value of
   `k` at the step before, and that value is in the state.
-- One whose value holds a fixed point at its argument. The fixed point at a variable can be the
-  default of a loop where it settles at the argument, so it waits until the argument is put in.
+- One of a relation that hands its parameter to a fixed point, as `g[n](x) := q(x)`. It is
+  remembered in the same way: the fixed point at a variable can be the default of a loop where it
+  settles at the argument. It is also no Boolean function of its argument, so two such values are
+  never compared before the argument is there.
 
 **A call without a value** needs its own, or no rule takes it where the definitions leave it
 open. That is an error for a value that holds the call when all is put in. For every other value
@@ -214,16 +216,20 @@ the reason stays in the report and is not printed.
 What the repeat says is told before any value is chosen:
 
 1. one value over the whole repeat: the fixed point;
-2. steps that call a name without a definition: nothing is known of the loop.
+2. steps that hold the fixed point itself, as `r[n]() := !r[n-1]() || r()`: an error, since the
+   loop hangs on the value that is asked for;
+3. steps that call a name without a definition: nothing is known of the loop.
    `p[n]() := !p[n-1]() || q()` from `T` alternates while `q()` is F and stays `T` while it is T.
    The call stays as it was written, with its fallback, since the name can get a definition;
-3. steps of which it is not decided whether they differ: an error;
-4. a loop, which alone has a first value, a last value and a default.
+4. steps of which it is not decided whether they differ: an error;
+5. a loop, which alone has a first value, a last value and a default.
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an
 earlier one: a state holds the steps a rule reaches back to, and is compared only past the
-largest number written. `first` and `last` belong to the values. So from the state that repeats
-the search goes back as long as the value before is the one a turn later. A step without a value
+largest number written. Every index that moves has to be past it: with `g[n,1]() := T` and
+`p[n]() := g[n,n-1]()` the step 2 still takes the rule of a number. `first` and `last` belong to
+the values. So from the state that repeats the search goes back as long as the value before is
+the one a turn later. A step without a value
 ends the way back.
 
 ## What has to stay true

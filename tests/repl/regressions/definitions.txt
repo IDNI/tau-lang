@@ -1235,6 +1235,136 @@ loop_whatever_the_index_without_a_rule_says
 	> g[n](x:sbf) := !g[n-1](x)
 	> normalize g(x:sbf)
 
+# The steps are T, T, T, F, F, ...: g[2,1] still takes a rule with a number, though its first
+# index is past them all. Steps 1 and 2 are equal and no repeat.
+second_index_that_reaches_the_numbers_later
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p()
+
+second_index_that_reaches_the_numbers_later_with_a_fallback
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p() fallback T
+
+second_index_that_reaches_the_numbers_later_inside_braces
+	right F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> sat { p() }:tau != 0
+
+# T, T, T, F, T, F, ...: the loop begins at step 2.
+loop_behind_a_second_index_that_reaches_the_numbers_later
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := !p[n-1]()
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p() fallback last
+
+# Each step calls u at another index, and no rule gives any of these values: the search
+# would meet a new one for ever.
+undefined_name_at_every_index
+	right text no rule of the recurrence applies to a call it makes[^\n]*u\[
+	> p[n]() := u[n](0:sbf) = 0:sbf
+	> normalize p()
+
+undefined_name_at_every_index_is_decided_by_no_command
+	right refused
+	> p[n]() := u[n](0:sbf) = 0:sbf
+	> sat p()
+
+undefined_name_at_every_index_behind_another_call
+	right text no rule of the recurrence applies to a call it makes[^\n]*u\[
+	> g[n](x:sbf) := u[n](x) || x = 0
+	> p[0]() := T. p[n]() := g[n](1:sbf)
+	> normalize p()
+
+undefined_name_at_every_index_that_no_step_needs
+	right T
+	> p[0]() := T. p[n]() := p[n-1]() || u[n](0:sbf) = 0:sbf
+	> normalize p()
+
+# q stays 1 at 0 and goes round at a', where its value is the default 0. So g[0](a') is 0 and
+# every later g[n](a') is q(0) & a = a. As Boolean functions of x the two rules of g would be
+# equal, but q is none.
+fixed_point_at_an_argument_is_no_boolean_function_of_it
+	right text %[0-9]+: F
+	> q[0](x:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x) ^ x
+	> g[0](x:sbf):sbf := q(x):sbf & {a}:sbf
+	> g[n](x:sbf):sbf := q(x & {a}:sbf):sbf & {a}:sbf
+	> p[n]() := g[n]({a}:sbf') = 0
+	> normalize p()
+
+fixed_point_at_an_argument_handed_on_twice
+	right text %[0-9]+: F
+	> q[0](x:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x) ^ x
+	> g[0](x:sbf):sbf := q(x):sbf & {a}:sbf
+	> g[n](x:sbf):sbf := q(x & {a}:sbf):sbf & {a}:sbf
+	> h[n](y:sbf):sbf := g[n](y')
+	> p[n]() := h[n]({a}:sbf) = 0
+	> normalize p()
+
+# The second argument goes through the even numbers and never meets 3.
+argument_that_goes_round_and_never_meets_the_other
+	right T
+	> f[0](x:bv[6],y:bv[6]) := T
+	> f[n](x:bv[6],y:bv[6]) := f[n-1](x,(y | {1}) + {1})
+	> f[n](x:bv[6],x:bv[6]) := F
+	> valid f({3}:bv[6],{0}:bv[6])
+
+call_a_thousand_indexes_deep
+	right text %[0-9]+: T
+	> h[0]() := T. h[n]() := h[n-1]()
+	> p[n]() := h[1000]()
+	> normalize p()
+
+# The steps are T, r(), T, r(), ...: with r() = T they settle at T, with r() = F they go
+# round and the default is F. Nothing says which.
+loop_that_hangs_on_the_fixed_point_itself
+	right refused
+	> r[0]() := T. r[n]() := !r[n-1]() || r()
+	> sat r()
+
+loop_that_hangs_on_the_fixed_point_itself_through_another_call
+	right refused
+	> q[0]() := T. q[n]() := r()
+	> r[0]() := T. r[n]() := !r[n-1]() || q()
+	> sat r()
+
+step_that_is_the_fixed_point_itself
+	right refused
+	> r[0]() := T. r[n]() := r()
+	> sat r()
+
+fixed_point_itself_that_no_step_needs
+	right T
+	> r[0]() := T. r[n]() := r[n-1]() || r()
+	> normalize r()
+
+# Every step is `0 = 0 || u[i](0)`, so T. Asked at every argument at once, h needs u.
+missing_rule_that_an_argument_makes_needless
+	right T
+	open
+	> u[0](x:sbf) := T. h[n](x:sbf) := x = 0 || u[n](x)
+	> p[n]() := h[n](0:sbf)
+	> normalize p()
+
+# The arguments are (2,0), (1,0) and (0,0), so each side is o1[t-1], read before step 0.
+read_before_step_0_two_calls_deep
+	right refused
+	open
+	> a(x:bv[2],x:bv[2]):sbf := o1[t-1]:sbf
+	> a(x:bv[2],y:bv[2]):sbf := a(x - {1},y)
+	> sat G (a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
+
+head_with_the_index_n_minus_0_beside_a_guard
+	right refused
+	open
+	> g[n-0](x:sbf) := F
+	> g[n](x:sbf) := o1[t-1]:sbf = x
+	> sat G ([t > 0] -> g[0](0:sbf))
+
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
 	right T

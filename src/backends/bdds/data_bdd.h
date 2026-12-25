@@ -424,20 +424,48 @@ struct data_bdd {
 		return go(a);
 	}
 
-	// The variables `a` reads.
-	std::set<uint32_t> support(id a) const {
-		std::set<uint32_t> vs;
+	// Calls f(n) once for each node of `a`; how many there are.
+	size_t each_node(id a, auto&& f) const {
 		std::unordered_set<id> seen;
 		std::vector<id> todo{ a };
 		while (!todo.empty()) {
 			const id n = todo.back();
 			todo.pop_back();
 			if (n <= T || !seen.insert(n).second) continue;
-			vs.insert(nodes[n].var);
+			f(nodes[n]);
 			todo.push_back(nodes[n].lo);
 			todo.push_back(nodes[n].hi);
 		}
+		return seen.size();
+	}
+
+	// The variables `a` reads.
+	std::set<uint32_t> support(id a) const {
+		std::set<uint32_t> vs;
+		each_node(a, [&](const auto& n) { vs.insert(n.var); });
 		return vs;
+	}
+
+	// Which of the first `vars` variables are false wherever `a` holds.
+	std::vector<bool> false_in(id a, uint32_t vars) const {
+		std::vector<bool> out(vars, true);
+		// a way through `a` that leaves out variables leaves them open
+		std::vector<int64_t> open(size_t{ vars } + 1);
+		auto way = [&](uint32_t from, id to) {
+			if (to == F) return;
+			++open[std::min(from, vars)];
+			--open[to == T ? vars : std::min<uint32_t>(nodes[to].var, vars)];
+		};
+		way(0, a);
+		each_node(a, [&](const auto& n) {
+			if (n.hi != F && n.var < vars) out[n.var] = false;
+			way(n.var + 1, n.lo), way(n.var + 1, n.hi);
+		});
+		for (uint32_t v = 0; v < vars; ++v) {
+			if (v) open[v] += open[v - 1];
+			if (open[v]) out[v] = false;
+		}
+		return out;
 	}
 
 	// Whether the table is full enough that a caller holding its roots at
