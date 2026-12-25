@@ -334,7 +334,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		missing_in_update_scope update_text(
 			missing_in_update_from(var, line, time_step + 1));
 
-		if (line.empty()) { // no more inputs
+		const size_t type = ctx.type_of(vn);
+		if (line.empty() || (type && it->second->asks_again()
+			&& ends_the_run<node>(line, get_ba_type_tree<node>(type))))
+		{ // no more inputs
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)
 				<< ": the input ends, values read so far: " << LOG_VAL(value);
 			ended_stream = std::move(failed_read_stream);
@@ -343,7 +346,6 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		}
 		// Whatever refuses the value also rejects it on the stream: a step
 		// entered again would read it again otherwise.
-		size_t type = ctx.type_of(vn);
 		if (type == 0) {
 			it->second->reject(stream_pos(time_step));
 			return r.with_assert_check_error(code::missing_type_information,
@@ -1539,11 +1541,6 @@ inline bool report_refutes(const report& rep) {
 	}
 	return found;
 }
-
-// The most steps a run without a number of steps goes on for unasked while they
-// read no input: its first steps (interpreter::compute_lookback_and_initial), and
-// those after its input ended while a typed value waits (interpreter::run_loop).
-inline constexpr int_t unasked_steps = 100;
 
 // The step a run at @p time_point that looks @p lookback steps back first
 // decides its whole specification at: their sum, made in 64 bits, or
@@ -18247,10 +18244,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 	stdin_named_lines().clear();
-	// Whether the standard input ended, and then, while something typed waits to
-	// be read: the steps without input since, and the step that reads next.
+	// Whether the standard input ended
 	bool ended = false;
-	int_t idle = 0, reads_next = -1;
+	reads_to_come to_come;
 	// Says of a run that ends what was typed and no step has read.
 	auto tell_unread = [&] {
 		const auto& typed = stdin_named_lines();
@@ -18329,8 +18325,11 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		}
 		step_rep.append(std::move(write_r).report());
 		hand_over(std::move(step_rep));
+		if (auto_continue) to_come = {};
 		// If there is no input, ask the user if execution should continue
-		if (!auto_continue && steps == 0) {
+		if (!auto_continue && steps == 0
+			&& !(reads_files_alone() && to_come.any(intrprtr)))
+		{
 			// -q: stop instead of prompting once the loop goes idle.
 			if (quit_on_idle) { tell_unread(), taken.keep(); break; }
 			auto& typed = stdin_named_lines();
@@ -18373,24 +18372,15 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// what waits for a read is read although the input ended, where a
 			// step to come reads
 			if (ended && !stop) {
-				if (values_that_wait(typed.values, typed,
-					stream_pos(time_point)).empty()
-					|| idle++ == unasked_steps) stop = true;
-				else if (time_point > reads_next) {
-					const auto next = next_read(unasked_steps);
-					if (next) reads_next = *next;
-					else stop = true;
-				}
+				stop = values_that_wait(typed.values, typed,
+					stream_pos(time_point)).empty() || !to_come.any(intrprtr);
 				if (stop) tell_unread();
 			}
 			if (stop) {
 				taken.keep();
 				break;
 			}
-		} else {
-			idle = 0;
-			if (!ctx.console_output_factory) std::cout << "\n";
-		}
+		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
 		bool fired = false;

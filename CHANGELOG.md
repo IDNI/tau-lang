@@ -146,6 +146,8 @@ that was accepted, or gives it another meaning.
 - `tau compile` now adds `.exe` to a program for Windows whose name has no extension, as gcc does there: the default name, `a.exe` for a specification read from standard input, and an `-o` name without an extension. (PRs: [#458](https://github.com/IDNI/tau-lang/pull/458) / Issues: none / Commits: [25e20bde](https://github.com/IDNI/tau-lang/commit/25e20bde44f7f97acd7b476162644ee32635c5c1))
 - A value typed or piped in where a run asks for none, at "Press ENTER to continue" or `continue?` after a step that reads no console input, is kept for the next read; before, it was thrown away. The run goes on to that read, and to that of a value given by name, although its input has ended, and says at its end what no step has read. A step reads its files before it asks for a value. (PRs: none / Issues: none)
 - Where a program makes up a string for an output, only the rules of that output count, and those of the outputs that a rule ties to it. A string named in a rule about another output changes nothing, also where both rules read the same input: `always ((o1[t] = { "" }:str || o1[t] = i1[t]:str) && o2[t] != i1[t]:str)` gives `o2` the empty string when `i1` is not empty, where it gave `#x00`. (PRs: none / Issues: none)
+- A run without a number of steps whose inputs all come from files no longer asks whether to go on, or stops where no terminal answers, after a step that reads nothing, while one of the next 100 steps reads a row. (PRs: none / Issues: none)
+- `q` or `quit` typed for a value ends the run of a specification file, as it does at the prompt, unless the type reads the word as a value; it was refused as a syntax error and the value asked for again. (PRs: none / Issues: none)
 
 ### Fixed
 

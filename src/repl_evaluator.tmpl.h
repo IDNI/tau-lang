@@ -2126,6 +2126,7 @@ void repl_evaluator<BAs...>::continue_running(
 	// this scope never spans the interactive wait between invocations.
 	auto s = running->rep.open("run");
 	bool first = true;
+	typename interpreter<node>::reads_to_come to_come;
 	while (running) {
 		// At budget: stop cleanly but KEEP the session for a later `run`.
 		if (running->steps_to_run
@@ -2149,8 +2150,11 @@ void repl_evaluator<BAs...>::continue_running(
 			// "continue?" prompt, mirroring C++ run(fm, ctx, N).
 			// A write or serialization failure also leaves `produced`
 			// set; only an awaiting stop counts the step.
-			if (produced && running->steps_to_run
-				&& step_awaiting_input(st.report())) {
+			// So does a run whose inputs all come from files, for a row to come.
+			if (produced && step_awaiting_input(st.report())
+				&& (running->steps_to_run
+					|| (running->interp.reads_files_alone()
+						&& to_come.any(running->interp)))) {
 				++running->steps_done;
 				hide_step_pause(st.report());
 				// timings on standard error, as after every step
@@ -2305,6 +2309,7 @@ void repl_evaluator<BAs...>::continue_running(
 		// output is flushed first, so the timing follows the step it
 		// measures, before the next "Execution step". Then a blank line.
 		++running->steps_done;
+		to_come = {};
 		if (opt.print_benchmarks) {
 			out.flush();
 			st.report().print(err);
@@ -4925,15 +4930,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		// it was refused and asked again, and every later line of a script
 		// was taken for a value. There q ends the run as well. Where the
 		// type reads it as a value (the sbf variable q), it stays the value.
-		auto no_value_of = [&src](tref type_tree) {
-			return !type_tree || !ba_constants<node>::get_input(src,
-				type_tree).has_value();
-		};
+		auto ends_run = [&](tref type_tree) {
+			return !given_by_name && ends_the_run<node>(src, type_tree); };
 		// incomplete value: return 2 so more lines accumulate (multiline);
 		// a q or quit that ends the run is never one: a bare `quit` is a
 		// prefix of a tau spec (`quit = 0`) and would wait for more lines
 		if (!run_abort_ && pending->kind == pending_request::stream_value
-			&& !(quit_answer && no_value_of(pending->type_tree))
+			&& !ends_run(pending->type_tree)
 			&& stream_value_incomplete(src, pending->type_tree))
 		{
 			incomplete_ = src;
@@ -4953,10 +4956,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			~forget_on_exit() { e.forget_inferred_stream_types(b); }
 		} forget{ *this, before };
 		bool stop = run_abort_
-			|| (quit_answer
-				&& (req.kind == pending_request::continue_or_quit
-					|| (req.kind == pending_request::stream_value
-						&& no_value_of(req.type_tree))));
+			|| (quit_answer && req.kind == pending_request::continue_or_quit)
+			|| (req.kind == pending_request::stream_value
+				&& ends_run(req.type_tree));
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
 		{
@@ -5581,19 +5583,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 			stream_pos(running->interp.time_point)) : std::string{};
 	};
 	std::string unread = waits();
-	for (int_t idle = 0, reads_next = -1; !unread.empty() && pending
+	for (typename interpreter<node>::reads_to_come to_come; !unread.empty() && pending
 		&& pending->kind == pending_request::continue_or_quit
-		&& !running->interp.input_ended && idle < unasked_steps; ++idle)
+		&& !running->interp.input_ended && to_come.any(running->interp);)
 	{
-		if (running->interp.time_point > reads_next) {
-			const auto next = running->interp.next_read(unasked_steps);
-			if (!next) break;
-			reads_next = *next;
-		}
 		auto went_on = eval("");
 		if (!went_on.has_value() || went_on.value() != 0) return went_on;
 		if (std::string left = waits(); left != unread)
-			unread = std::move(left), idle = -1;
+			unread = std::move(left), to_come = {};
 	}
 	if (!unread.empty()) {
 		print_warning(messages::typed_and_not_read,

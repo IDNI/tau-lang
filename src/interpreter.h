@@ -217,6 +217,20 @@ struct update_result {
 	bool operator==(const update_result&) const = default;
 };
 
+/// The most steps a run without a number of steps goes on for unasked while they
+/// read no input: its first steps (interpreter::compute_lookback_and_initial), and
+/// those before a step that reads a file, or a typed value that waits
+/// (interpreter::reads_to_come).
+inline constexpr int_t unasked_steps = 100;
+
+/// Whether @p line, typed for a value of the type @p type_tree, ends the run: `q` or
+/// `quit` where the type does not read the word as a value.
+template <NodeType node>
+bool ends_the_run(const std::string& line, tref type_tree) {
+	return is_quit_answer(line) && (!type_tree
+		|| !ba_constants<node>::get_input(line, type_tree).has_value());
+}
+
 /// A statement as it was given, by the first specification of a run or by an update.
 template <NodeType node>
 struct given_statement {
@@ -1568,9 +1582,26 @@ public:
 	 */
 	std::optional<int_t> next_read(int_t within) const;
 
+	/// The steps of a run that has read nothing for a while.
+	struct reads_to_come {
+		int_t idle = 0, next = -1;
+		/// Whether @p run goes on for a read among the unasked_steps after the last
+		/// one; asked once for each step that read nothing.
+		bool any(const interpreter& run) {
+			if (idle++ == unasked_steps) return false;
+			if (run.time_point <= next) return true;
+			const auto at = run.next_read(unasked_steps);
+			if (at) next = *at;
+			return at.has_value();
+		}
+	};
+
 	/// Whether an input of the run is typed, on the console or at a prompt: only
 	/// then is a line that answers no question the value of a later read.
 	bool reads_typed() const;
+	/// Whether all inputs of the run, and there is one, come from files: it goes on
+	/// without a question while a step to come reads one (reads_to_come).
+	bool reads_files_alone() const { return !inputs.empty() && !reads_typed(); }
 
 	/**
 	 * @brief Where the run stopped at a step that has no row in an input file,

@@ -5540,7 +5540,8 @@ in any order and ahead of its step, and it is left unused when the step does not
 Such a line ends a value above it that is not finished, one that misses a bracket: that value is
 refused and asked for again, and the lines after it keep their steps.
 
-After a step that reads no console value a run without a number of steps asks whether to go on:
+After a step that reads no input a run without a number of steps asks whether to go on, unless
+all its inputs come from files and one of the next 100 steps reads a row:
 Enter goes on, `q` ends the run, and any other line is kept as the value of the next read, in a run
 with an input that is typed. A value that waits for its read, with a name or without, is read
 although the input has ended, where one of the next hundred steps reads it and the run does not ask
