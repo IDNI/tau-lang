@@ -8109,6 +8109,22 @@ void describe_strategy(data_game_strategy<node>& st,
 	st.init = arena.init;
 }
 
+// The strategy that meets @p rule, which reads no other step, at every step.
+template <NodeType node>
+std::shared_ptr<data_game_strategy<node>> strategy_of_step(tref rule) {
+	using tau = tree<node>;
+	auto st = std::make_shared<formula_strategy<node>>();
+	describe_strategy<node>(*st, data_arena<node>{},
+		std::vector<std::pair<tref, std::string>>{ { rule, "" } });
+	const htref any = tau::geth(tau::_T());
+	st->v.resize(2);
+	st->v[0] = { 0, { 1 } }, st->v[1] = { 1, { 0 } };
+	st->labels = { { any }, {} };
+	st->moves = { {}, { tau::geth(rule) } };
+	st->won_init = any;
+	return st;
+}
+
 // The machine of @p sol as a strategy that plays its moves. A state is two
 // vertices: the one a step starts at, whatever the inputs are, and the one the
 // outputs are chosen at, whose moves are the edges of the state. For an exact
