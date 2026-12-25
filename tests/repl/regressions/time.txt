@@ -1082,6 +1082,13 @@ constraint_at_step_0_beside_a_goal_back
 	needs ltlsynt
 	> realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))
 
+# A verdict is told with nothing against it: no strategy of the environment beside T.
+realizable_formula_with_an_early_read_shows_no_counter_strategy
+	right T
+	right no COUNTER-STRATEGY|unsatisfiable
+	> set ltl-witness on
+	> realizable G (o1[t]:bv[1] = 1) || G (i2[t-1]:bv[1] = 1 && o1[t]:bv[1] = 1)
+
 # If O (a && G b) holds then G b holds from there on: true on every trace,
 # whatever a reads before step 0.
 past_over_a_future_that_holds_on_every_run

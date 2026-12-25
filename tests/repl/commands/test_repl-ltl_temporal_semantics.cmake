@@ -711,9 +711,8 @@ add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 # to predict i3. The second formula is the same clause as a revision at
 # step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
 # some step, or it stays 0 and o2 is 1 at every step.
-# Every statement starts at step 0 now, where no constraint covers i2[t-1]:
-# o2 = 1 at every step meets it whatever i2[t-1] reads at step 0; each case is
-# refused today, and the run is refused or plays o2 = 1.
+# Every statement starts at step 0, where no constraint covers i2[t-1]: the
+# clause alone is refused, and the run is refused or plays o2 = 1.
 set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
 set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
 set(_pof_lookback "realizable ${_pof_clause}")
