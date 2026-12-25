@@ -174,8 +174,8 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 	if (!ltl_finite_routing()) {
 		// the entry holds the start of a formula that reads ahead, which
 		// says nothing where each read is a variable
-		if (!reads_as_written || !typed || !history_infinite(pos))
-			return found;
+		if (!reads_as_written || !history_infinite(pos)) return found;
+		if (!typed) return { { tau::geth(for_solver(pos)), pos } };
 		defer.emplace();
 	} else if (reads_as_written) return { { tau::geth(typed
 		? strip_weak_marks<node>(H_before_shift[pos]->get())
@@ -192,6 +192,15 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 	}
 	print_warnings(now.report());
 	return { { tau::geth(now.value()), pos } };
+}
+
+/** @internal @copydoc repl_evaluator::for_solver @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::for_solver(size_t pos) const {
+	const tref read = without_starts<node>(H[pos]->get());
+	if (read != H[pos]->get()) start_left_out_ = true;
+	return read;
 }
 
 /** @internal @copydoc repl_evaluator::history_infinite @endinternal */
@@ -2557,9 +2566,11 @@ void repl_evaluator<BAs...>::print_solver_result(
 	if (!res.has_value()) {
 		// a part the solver could not decide (code::unsupported_operation)
 		// is no proof of unsat
-		if (report_fails_only_with(res.report(), code::unsat))
-			out << "no solution\n";
-		else fail(res);
+		if (!report_fails_only_with(res.report(), code::unsat)) fail(res);
+		else if (start_left_out_) print_error(code::unsupported_operation,
+			"the history entry asks nothing before its start, where every value "
+			"is a solution, and none was found after it; type the formula again");
+		else out << "no solution\n";
 		return;
 	}
 	print_warnings(res.report());
@@ -4028,12 +4039,19 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// a history reference standing as a formula is the stored formula as
 	// it was typed (history_as_typed; expand_formula_history_refs checked
 	// that it may be used here)
-	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
+	// a line that names an entry is read command by command
+	const bool solves = !ltl_finite_routing() && parse_tree_holds(t,
+		[](size_t nt) { return nt == tau_parser::solve_cmd
+			|| nt == tau_parser::lgrs_cmd; });
+	const std::function<tref(tref)> history_lookup = [&](tref h) -> tref {
 		auto check = history_retrieve(tt(h));
 		if (!check) return nullptr;
 		if (!tau::get(check.value().first->get()).is(tau::wff))
 			return nullptr;
-		tref typed = history_as_typed(check.value().second);
+		const size_t pos = check.value().second;
+		if (solves && history_infinite(pos) && !(pos < H_before_shift.size()
+			&& H_before_shift[pos])) return for_solver(pos);
+		tref typed = history_as_typed(pos);
 		// `overflow off` would type `x / y` of the entry again, as exact
 		return opt.overflow_off ? as_read_now(typed) : typed;
 	};
@@ -5236,6 +5254,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& given,
 	// The marks of a read before step 0 are those this parse makes, for
 	// the commands of this line alone (zero_open_mark).
 	zero_open_marks.clear();
+	start_left_out_ = false;
 	std::vector<size_t> lengths;
 	// A type or a direction that inference finds for a stream lasts as
 	// long as the commands of this line: an earlier question must not
