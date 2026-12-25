@@ -1034,6 +1034,16 @@ stored_line_that_a_new_definition_leaves_open
 	> p(x:sbf) := o1[t]:sbf = x
 	> n %1
 
+# subst works on the entry as it is. What comes out holds the call still, and is
+# refused where it is decided.
+stored_line_that_a_new_definition_leaves_open_after_subst
+	right refused
+	> p(x:sbf) := G (o1[t]:sbf = x)
+	> p(1) && F (o2[t]:sbf = 0)
+	> p(x:sbf) := o1[t]:sbf = x
+	> subst %1 [o2[t]:sbf / o3[t]:sbf]
+	> sat %
+
 # By the first definition o1 would be 1 and 0. The one in force when the line is
 # used asks for 0 only.
 stored_line_read_by_the_definition_in_force

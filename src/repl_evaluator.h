@@ -608,26 +608,6 @@ private:
 	/// why not.
 	bool history_usable(size_t pos, const std::string& ref) const;
 
-	/// @brief Whether the command @p cmd (a cli_command), with each history
-	/// entry it takes as an argument standing alone (`sat %1`) written in
-	/// place of its reference, is refused by the time check
-	/// (check_spec_time_written_out) or the scoping check
-	/// (missing_temp_quants) as that command typed now would be: its calls
-	/// written out by the definitions in force now, not by those in force
-	/// when the entry was stored. Prints the refusal. An entry is stored
-	/// as written, its time open (stored_fragments_under_always): a command
-	/// that decides or runs an entry without a call refuses a time t
-	/// outside every temporal operator of it (check_spec_time), and warns
-	/// about a part of it read at step 0 only, as for the formula typed in
-	/// its place. The command runs an entry as stored, scoped by the definitions in
-	/// force then: an entry with a call that those in force now would
-	/// scope otherwise is refused, so the check reads the entries as they
-	/// run.
-	/// An entry inside a formula is checked when the line is read, where
-	/// make_cli splices it; a missing or unusable entry is left to the
-	/// command, which reports it.
-	bool history_arg_unscoped(tref cmd) const;
-
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
 
