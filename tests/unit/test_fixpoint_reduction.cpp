@@ -172,27 +172,31 @@ public:
 	}
 	void tick() {}
 	size_t size() const { return 0; }
-	// x where the bits have these values
-	int known(int x, const std::map<int, bool>& bits) {
-		return replaced(x, [&](const atom_t& a) {
-			if (a.k != kind::bit) return atom(a);
-			REQUIRE_MESSAGE(bits.contains(a.a), "a bit was set a step before");
-			return int{ bits.at(a.a) };
-		});
-	}
-
 	// word(name, step) is the value of a stream at a step
+	using values = std::map<int, bool>; // of the bits a player remembers
 	template <typename W>
-	bool holds(int x, int t, const W& word) const {
+	bool holds(int x, int t, const W& word, const values& bits = {}) const {
 		data_bdd::id n = id(x);
 		while (n > data_bdd::T) {
 			const auto& d = f_.nodes[n];
 			const atom_t& a = atoms_[d.var];
+			const auto set = a.k == kind::bit ? bits.find(a.a) : bits.end();
 			// asked millions of times: only a failure is counted
-			if (a.k != kind::read) FAIL("a label reads the step alone");
-			n = word(a.a, t - a.b) ? d.hi : d.lo;
+			if (a.k != kind::read && set == bits.end())
+				FAIL("a label reads the step and the bits set before");
+			n = (a.k == kind::read ? word(a.a, t - a.b) : set->second)
+				? d.hi : d.lo;
 		}
 		return n == data_bdd::T;
+	}
+	// the bits that a step sets
+	template <typename W>
+	values set(const std::vector<std::pair<int, int>>& to, int t,
+		const W& word, const values& bits) const
+	{
+		values out;
+		for (const auto& [bit, x] : to) out[bit] = holds(x, t, word, bits);
+		return out;
 	}
 
 private:
@@ -415,7 +419,7 @@ struct game {
 	letters l;
 	reduction r;
 	std::optional<reduced_arena> arena;
-	size_t beside_bits = 0; // the vertices before the bits are put into them
+	size_t beside_bits = 0; // the vertices of a game with bits, not step by step
 	using clause = reduction::clause_expr;
 	explicit game(const spec& s, int longest = 64) : r(l, longest) {
 		solve(clauses(s));
@@ -447,8 +451,7 @@ struct game {
 	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
 		solve(clauses(parse(f)));
 	}
-	// the clauses as fixpoint_reading writes them; with `bits` the flags are
-	// bits first, put into the vertices after
+	// the clauses as fixpoint_reading writes them; with `bits` the flags are bits
 	game(const spec& s, bool finite, bool bits = false) : r(l) {
 		written w;
 		fixpoint_reading<written> reading(w, finite);
@@ -468,15 +471,15 @@ struct game {
 		if (!bits) { solve(c); return; }
 		arena = r.game_with_bits(c, SIZE_MAX);
 		if (l.before_start) arena.reset();
-		if (arena) arena = without_bits(step_by_step(*arena, [] {}), l);
+		if (arena) arena = step_by_step(*arena, [] {});
 	}
-	// the game with bits, those put into its vertices
+	// the game with bits
 	static game on_bits(const spec& s, int longest = 64) {
 		game g(longest);
 		g.arena = g.r.game_with_bits(g.clauses(s), SIZE_MAX);
 		if (g.l.before_start) g.arena.reset();
 		if (g.arena) g.beside_bits = g.arena->v.size();
-		if (g.arena) g.arena = without_bits(step_by_step(*g.arena, [] {}), g.l);
+		if (g.arena) g.arena = step_by_step(*g.arena, [] {});
 		return g;
 	}
 	// the vertex an environment vertex plays as at a step
@@ -493,48 +496,6 @@ struct game {
 
 private:
 	explicit game(int longest) : r(l, longest) {}
-	static reduced_arena without_bits(const reduced_arena& a, letters& l) {
-		using values = std::map<int, bool>;
-		reduced_arena out;
-		out.v = { a.v[0], a.v[1] };
-		std::map<std::pair<size_t, values>, size_t> ids;
-		std::vector<std::pair<size_t, values>> todo;
-		auto at = [&](size_t x, const values& bits) {
-			if (x < 2) return x;
-			const auto [it, fresh] = ids.try_emplace({ x, bits }, out.v.size());
-			if (fresh) todo.emplace_back(x, bits),
-				out.v.push_back({ a.v[x].system, a.v[x].priority, {} });
-			return it->second;
-		};
-		out.init = at(a.init, {});
-		while (!todo.empty()) {
-			const auto [x, bits] = todo.back();
-			todo.pop_back();
-			const auto& v = a.v[x];
-			std::vector<reduced_arena::edge> edges;
-			for (const auto& e : v.edges) {
-				auto with = [&](auto& self, int label, values next, size_t i)
-					-> void
-				{
-					if (label == 0) return;
-					if (i == v.bits.size()) {
-						edges.push_back({ label,
-							at(e.dst, v.system ? next : bits) });
-						return;
-					}
-					const int b = l.known(v.bits[i].second, bits);
-					for (bool is : { false, true }) {
-						next[v.bits[i].first] = is;
-						self(self, l.conj(label, is ? b : l.neg(b)), next,
-							i + 1);
-					}
-				};
-				with(with, l.known(e.label, bits), {}, 0);
-			}
-			out.v[ids.at({ x, bits })].edges = std::move(edges);
-		}
-		return out;
-	}
 	clause clauses(const spec& s) {
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
 		for (const auto& [f, start] : s.clauses) c.of.push_back(
@@ -747,7 +708,8 @@ struct trace {
 bool accepts(const game& g, const word& w) {
 	const auto& v = g.arena->v;
 	auto read = [&](int name, int t) { return nth(nth(w.steps, t), name); };
-	std::map<std::pair<size_t, size_t>, size_t> met;
+	letters::values bits;
+	std::map<std::tuple<size_t, size_t, letters::values>, size_t> met;
 	std::vector<int> priorities;
 	size_t at = g.arena->init, t = 0;
 	int first = 0; // the steps in layers
@@ -755,8 +717,8 @@ bool accepts(const game& g, const word& w) {
 	for (int step = 0;; ++step) {
 		if (at <= reduced_arena::environment_wins)
 			return at == reduced_arena::system_wins;
-		if (auto [it, fresh] = met.try_emplace({ at, t }, priorities.size());
-			!fresh && step < first) it->second = priorities.size();
+		if (auto [it, fresh] = met.try_emplace({ at, t, bits },
+			priorities.size()); !fresh && step < first) it->second = priorities.size();
 		else if (!fresh) return *std::max_element(priorities.begin()
 				+ (std::ptrdiff_t) it->second, priorities.end()) % 2;
 		at = g.played(at, step);
@@ -767,8 +729,10 @@ bool accepts(const game& g, const word& w) {
 		REQUIRE(moves.system);
 		size_t taken = 0;
 		for (const auto& e : moves.edges)
-			if (g.l.holds(e.label, (int) t, read)) at = e.dst, ++taken;
+			if (g.l.holds(e.label, (int) t, read, bits))
+				at = e.dst, ++taken;
 		REQUIRE(taken == 1);
+		bits = g.l.set(moves.bits, (int) t, read, bits);
 		t = w.next(t);
 	}
 }
@@ -831,7 +795,8 @@ bool realizable(const game& g) {
 	const auto& a = *g.arena;
 	using letter = std::array<bool, 3>;
 	using window = std::array<letter, letters::back>;
-	using key = std::tuple<size_t, window, int>; // the input, -1 for none
+	// the input, -1 for none, and the bits set before
+	using key = std::tuple<size_t, window, int, letters::values>;
 	solver s;
 	std::map<key, size_t> ids;
 	std::vector<key> todo;
@@ -855,29 +820,29 @@ bool realizable(const game& g) {
 		return n;
 	};
 	constexpr unsigned windows = 1u << (3 * letters::back);
-	if (a.layers.empty()) id({ a.init, {}, -1 });
+	if (a.layers.empty()) id({ a.init, {}, -1, {} });
 	else for (size_t x = 2; x < a.v.size(); ++x)
 		if (a.steady[x] && !a.v[x].system)
-			for (unsigned n = 0; n < windows; ++n) id({ x, window_of(n), -1 });
+			for (unsigned n = 0; n < windows; ++n) id({ x, window_of(n), -1, {} });
 	while (!todo.empty()) {
-		const auto [at, w, input] = todo.back();
+		const auto [at, w, input, bits] = todo.back();
 		const size_t me = ids.at(todo.back());
 		todo.pop_back();
 		std::vector<size_t> to;
 		if (at <= reduced_arena::environment_wins) to = { me };
 		else if (!a.v[at].system) for (int i : { 0, 1 })
-			to.push_back(id({ a.v[at].edges[0].dst, w, i }));
+			to.push_back(id({ a.v[at].edges[0].dst, w, i, bits }));
 		else for (int o = 0; o < 4; ++o) {
 			const letter now{ input == 1, (o & 1) != 0, (o & 2) != 0 };
 			auto read = [&](int name, int t) {
 				REQUIRE(-t <= letters::back);
 				return nth(t == 0 ? now : nth(w, -t - 1), name); };
 			for (const auto& e : a.v[at].edges)
-				if (g.l.holds(e.label, 0, read)) {
-					window next = { now, w[0], w[1] };
-					if (e.dst <= reduced_arena::environment_wins) next = {};
-					to.push_back(id({ e.dst, next, -1 }));
-				}
+				if (!g.l.holds(e.label, 0, read, bits)) continue;
+				else if (e.dst <= reduced_arena::environment_wins)
+					to.push_back(id({ e.dst, {}, -1, {} }));
+				else to.push_back(id({ e.dst, { now, w[0], w[1] }, -1,
+					g.l.set(a.v[at].bits, 0, read, bits) }));
 		}
 		s.v[me].to = to;
 	}
@@ -1106,7 +1071,7 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 		if (!built.arena) continue;
 		++reduced;
 		std::optional<game> bits;
-		if (finite && reduced % 16 == 0) {
+		if (finite) {
 			bits.emplace(s, finite, true);
 			REQUIRE(bits->arena.has_value());
 		}
@@ -1117,7 +1082,7 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 				w.steps[t][written::alive_stream] = t < end;
 			const bool means = trace{ w, end }.meaning(s);
 			if (accepts(built, w) != means
-				|| (bits && n < 6 && accepts(*bits, w) != means))
+				|| (bits && accepts(*bits, w) != means))
 			{
 				CHECK_MESSAGE(false, "the game and the meaning differ on ",
 					end, " steps");
