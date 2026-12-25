@@ -378,8 +378,6 @@ leaves the revision number alone.
 - The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
   `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
   that step writes it into the text, since the game it plays starts at once.
-- `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
-  by part and alternative by alternative.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
   played in its place, and the run says that it could not decide.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read

@@ -6700,27 +6700,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		CHECK_FALSE(sat(tau::build_wff_always(in_1)));
 	}
 
-	TEST_CASE("the warm-up takes one transition per step before the G body") {
-		// two states: one state bit, 1 in state 1
-		const std::vector<std::string> sv = mealy_state_bits(2);
-		REQUIRE(sv == std::vector<std::string>{ "o__ltl_ms0__" });
-		auto warm = encode_mealy_warmup<node_t>(two_states(0), sv, 3);
-		REQUIRE(warm.has_value());
-		REQUIRE(warm.value() != nullptr);
-		const std::string s = tau::get(warm.value()).to_str();
-		INFO(s);
-		// 0 -> 1 -> 0 -> 1: the bit at steps 0, 1 and 2
-		for (const char* bit : { "o__ltl_ms0__[0]", "o__ltl_ms0__[1]",
-			"o__ltl_ms0__[2]" })
-			CHECK(s.find(bit) != std::string::npos);
-		CHECK(sat(warm.value()));
-		// the bits of another number of states are refused
-		auto wrong = encode_mealy_warmup<node_t>(two_states(0),
-			{ "o__ltl_ms0__", "o__ltl_ms1__" }, 3);
-		CHECK_FALSE(wrong.has_value());
-		CHECK(report_has_code(wrong.report(), code::invalid_argument));
-	}
-
 	// The binary code of the states: ceil(log2 k) bits, each state one code,
 	// two states never at once, and no step at a code of no state.
 	TEST_CASE("the binary state code names exactly one state at a step") {
@@ -6848,13 +6827,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 			CHECK(widest_junction_upto<node_t>(encoded.value(),
 				ltl_executable_max_width) <= ltl_executable_max_width);
 		}
-		// the warm-up of the same strategy fits as well
-		ltl_strategy_not_executable.clear();
-		auto warm = encode_mealy_warmup<node_t>(branching(145),
-			mealy_state_bits(145), 2);
-		REQUIRE(warm.has_value());
-		CHECK(warm.value() != nullptr);
-		CHECK(ltl_strategy_not_executable.empty());
 	}
 
 	TEST_CASE("an encoding too wide to execute is refused with its size, "

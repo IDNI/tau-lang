@@ -740,21 +740,11 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		accepted_r = i->update(psi);
 		REQUIRE(accepted_r.has_value());
 		bool accepted = accepted_r.value();
-		if (accepted && data_game) {
-			CHECK_FALSE(i->strategy_stale());
-			REQUIRE(i->cached_solution.has_value());
-			CHECK(i->cached_solution->data_game);
-			auto sr = i->step();
-			REQUIRE(sr.has_value());
-			auto [out, _] = sr.value();
-			CHECK(out.has_value());
-		} else if (accepted) {
-			// The synthesised automaton no longer describes
-			// the running spec; introspection says so instead of
-			// showing a stale machine (reset() still re-seeds).
-			CHECK(i->strategy_stale());
-			CHECK(i->visualise_mealy_dot().empty());
-			CHECK(i->determinise().num_states == 0);
+		if (accepted) {
+			if (data_game) {
+				REQUIRE(i->cached_solution.has_value());
+				CHECK(i->cached_solution->data_game);
+			}
 			auto sr = i->step();
 			REQUIRE(sr.has_value());
 			auto [out, _] = sr.value();

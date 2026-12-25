@@ -3449,6 +3449,9 @@ result<interpreter<node>>
 		.value_or(code::solver_error);
 	const bool gave_up = !full.has_value(), goal = witness_ltl_route
 		|| block_route || realizability_has_game_operators<node>(spec);
+	// a formula for the steps says that a strategy exists, though the game on it
+	// gives no player
+	const bool exists = !gave_up && full.value().first;
 	const std::string too_large = failed == code::out_of_range
 		? encoding_too_large_message(full.report()) : std::string{};
 	r.append(std::move(full).report());
@@ -3460,7 +3463,7 @@ result<interpreter<node>>
 			"executable: it is unrealizable, no choice of output values "
 			"keeps it for all inputs" : "Tau specification is unsat");
 	return no_verdict(failed == code::unsat ? code::solver_error : failed,
-		gave_up || goal ? no_strategy : "UNKNOWN: whether the Tau "
+		gave_up || goal || exists ? no_strategy : "UNKNOWN: whether the Tau "
 			"specification is realizable could not be decided, so it "
 			"cannot be executed");
 }
@@ -10928,7 +10931,6 @@ result<bool> interpreter<node>::update(tref update) {
 	// the run plays the strategy of the revised specification
 	provider_ = std::move(plan->provider);
 	cached_solution = std::move(plan->solution);
-	cached_solution_stale_ = false;
 	compute_lookback_and_initial();
 	sync_goal_records();
 	applied.keep();
@@ -12490,7 +12492,7 @@ result<std::string> interpreter<node>::accumulator_state(const std::string& name
 /** @internal @copydoc interpreter::visualise_mealy_dot @endinternal */
 template <NodeType node>
 std::string interpreter<node>::visualise_mealy_dot() const {
-	if (!cached_solution.has_value() || cached_solution_stale_) return "";
+	if (!cached_solution.has_value()) return "";
 	return mealy_dot(cached_solution->aut);
 }
 
@@ -12499,8 +12501,7 @@ std::string interpreter<node>::visualise_mealy_dot() const {
 /** @internal @copydoc interpreter::determinise @endinternal */
 template <NodeType node>
 hoa_automaton interpreter<node>::determinise() const {
-	if (!cached_solution.has_value() || cached_solution_stale_)
-		return hoa_automaton{};
+	if (!cached_solution.has_value()) return hoa_automaton{};
 	return cached_solution->aut;
 }
 
@@ -12511,7 +12512,7 @@ template <NodeType node>
 std::vector<std::vector<size_t>>
 interpreter<node>::boundary_traces(int n, int max_length) const {
 	if (n <= 0 || max_length <= 0) return {};
-	if (!cached_solution.has_value() || cached_solution_stale_) return {};
+	if (!cached_solution.has_value()) return {};
 	const auto& aut = cached_solution->aut;
 	if (aut.num_states == 0) return {};
 	// initial_state is untrusted elsewhere (make_interpreter range

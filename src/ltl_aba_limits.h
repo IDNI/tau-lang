@@ -71,7 +71,7 @@ inline size_t ltl_self_check_steps_param = 0;
 /**
  * @brief The deepest formula a strategy may encode into for execution, in
  * nodes of its tree from the root to its deepest leaf
- * (encode_mealy_as_safety, encode_mealy_warmup, the single-state route, and
+ * (encode_mealy_as_safety, the single-state route, and
  * each normalization the interpreter makes of an encoding, measured before
  * and after it).
  *

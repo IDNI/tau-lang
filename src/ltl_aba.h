@@ -875,29 +875,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 	size_t max_width = ltl_executable_max_width);
 
 /**
- * @brief Fixed-time constraints for the warm-up steps of a multi-state Mealy
- * encoding.
- *
- * Steps 0 .. warmup-1 run before the interpreter enforces the G body of
- * encode_mealy_as_safety; these constraints make the machine start in its
- * initial state before step 0 and take one transition per step there.
- * @tparam node Tree node type.
- * @param sol Strategy solution being encoded.
- * @param sv Names of the state-bit streams, mealy_state_bits(k) for the k
- * states of @p sol.
- * @param warmup Number of steps before the G body is enforced.
- * @return The conjunction of the per-step constraints, or nullptr when the
- * initial state is out of range; an error (code::invalid_argument) when @p sv
- * is not as many bits as the code of k states needs, and (code::out_of_range)
- * when a constraint is deeper than @ref ltl_executable_max_depth or wider
- * than @ref ltl_executable_max_width.
- */
-template <NodeType node>
-result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
-                                const std::vector<std::string>& sv,
-                                int_t warmup);
-
-/**
  * @brief Convert a realizable LTL formula to a tau-lang safety formula
  * (always(phi)) that the interpreter pipeline can execute, together with
  * the ltl_aba_solution<node> (the strategy automaton + atoms map) when one

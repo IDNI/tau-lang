@@ -2300,17 +2300,15 @@ the full path and reports disagreements. `phi-delta-crosscheck`
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
 opts the codegen test suite into a minutes-long real `cmake` build.
 
-**Execution**: when the interpreter pipeline is given a realizable LTL formula
-that the data game does not decide,
-`ltl_to_safety_formula_full` converts the winning Mealy strategy to an executable
-`G(φ)` formula.  Single-state strategies (common for F, G(F), R, W) use the
-self-loop guard directly.  Multi-state strategies are encoded using auxiliary
-output variables (`o__ltl_ms0__`, `o__ltl_ms1__`, …) that hold the state in
-binary, ⌈log₂ k⌉ of them for k states.  An encoding deeper than 2048 tree
-nodes, or with a conjunction or disjunction of more than 1024 operands, is
-refused with an error that names its size rather than risk the stack; the
-self-check of a realizable verdict then says that it did not run. It says so too for a
-set of programs that reads `this`, whose program has no text of its own to give for it.
+**Execution**: a `run` of a realizable LTL formula that the data game does not decide
+plays the game on the machine that `ltlsynt` found. `ltl` shows that machine as one
+`G(φ)` formula: a strategy of one state (common for F, G(F), R, W) by the guard of its
+loop, one of more states with outputs of its own (`o__ltl_ms0__`, `o__ltl_ms1__`, …)
+that hold the state in binary, ⌈log₂ k⌉ of them for k states. A formula deeper than
+2048 tree nodes, or with a conjunction or disjunction of more than 1024 operands, is
+not shown, rather than risk the stack. The self-check of a realizable verdict says that
+it did not run for a set of programs that reads `this`, whose program has no text of
+its own to give for it.
 
 ### Operator precedence
 
@@ -3322,10 +3320,9 @@ have been plugged in
 4. The time step `t` is incremented by 1 and execution continues from point 2. above
 
 Note that before a Tau specification is executed, it is checked for satisfiability in the sense
-that it can be executed indefinitely as described above. During this process the specification
-is also converted to what we call _unbounded continuation_ which essentially adds all implicit
-assumptions from a specification ensuring that the solutions for output stream values
-do not make the execution contradictory in a future step.
+that it can be executed indefinitely as described above. Tau solves the specification as a game
+against the inputs for this, and the execution plays that game: at every step it takes only
+values for the output streams that leave an answer at every later step, whatever the inputs are.
 
 It is not always the case that the values which can be assigned to outputs are unique.
 For this reason, a single specification can give rise to a multitude of different programs

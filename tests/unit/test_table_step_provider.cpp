@@ -856,9 +856,8 @@ TEST_SUITE("table_step_provider") {
 		for (tref tmpl : tmpls) CHECK(atom_holds(tmpl, one, *sol.value(), 1));
 	}
 
-	// During warm-up, get_ubt_ctn_at can quantify away the very coordinate
-	// a step is deciding, collapsing its projection to T; step() must not
-	// read that as "unconstrained" and zero-default into a value the
+	// At a step before the first one with a value to look back at, step() must
+	// not read an output as "unconstrained" and zero-default into a value the
 	// spec's body forbids. Witnesses are non-deterministic -- validate
 	// against the disequalities via atom_holds, never a specific value.
 	TEST_CASE("warm-up step never zero-defaults a coordinate the "
@@ -881,8 +880,7 @@ TEST_SUITE("table_step_provider") {
 		auto interp = interpreter<node_t>::make_interpreter(fm, ctx);
 		REQUIRE(interp.has_value());
 
-		// Step 0: formula_time_point == 1 (one step of lookback), so this
-		// is exactly the warm-up call get_ubt_ctn_at's projection collapses.
+		// Step 0 has no step to look back at.
 		auto sr0 = interp->step();
 		REQUIRE(sr0.has_value());
 		auto [sol0, cont0] = sr0.value();

@@ -777,8 +777,6 @@ struct run_revision {
 	///   - emit DOT visualisations, extract boundary traces, etc. — without
 	///     re-running synthesis.
 	shared_optional<ltl_aba_solution<node>> cached_solution;
-	/// Backs strategy_stale().
-	bool cached_solution_stale_ = false;
 	/// Counts applied updates; see spec_revision(). An update the running
 	/// specification already implies is none.
 	size_t spec_revision_ = 0;
@@ -1046,7 +1044,6 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_revision<node>::committed_approval_hash;
 	using run_revision<node>::ctx;
 	using run_revision<node>::cached_solution;
-	using run_revision<node>::cached_solution_stale_;
 	using run_step<node>::input_ended;
 	using run_step<node>::ended_stream;
 	using run_step<node>::failed_read_stream;
@@ -1526,14 +1523,6 @@ public:
 	/// open. `T.` for a table, which holds no specification.
 	std::string current_spec() const;
 
-	/// @brief True once a pointwise-revision update has been committed after
-	/// the Mealy strategy in `cached_solution` was synthesised.
-	///
-	/// The automaton then no longer describes the running spec, and the
-	/// strategy introspection below (visualise_mealy_dot, determinise,
-	/// boundary_traces) reports nothing rather than a stale machine.
-	bool strategy_stale() const { return cached_solution_stale_; }
-
 	/// @brief Reset the interpreter back to time t=0.
 	///
 	/// Clears what the steps left (`memory`, the history, the time point,
@@ -1773,9 +1762,9 @@ public:
 	// ── Mealy-strategy introspection (cached_solution-dependent) ─────────
 	//
 	// All four methods below return meaningful results only when the spec
-	// needed Mealy synthesis (general LTL with future operators) and the
-	// strategy is not stale (strategy_stale). Otherwise they return empty /
-	// no-op equivalents that document the absence of a strategy.
+	// needed Mealy synthesis (general LTL with future operators). Otherwise
+	// they return empty / no-op equivalents that document the absence of a
+	// strategy.
 
 	/// @brief The cached Mealy strategy as a Graphviz DOT graph, for an
 	/// operator audit; "" when no current strategy was synthesised.

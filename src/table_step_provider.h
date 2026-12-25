@@ -133,10 +133,9 @@ struct table_step_provider : step_provider<node> {
 	 * make_table_provider's in-process callers) pass this to
 	 * make_table_interpreter's live_probe_atoms parameter so step()'s input
 	 * filter can tell, per step, which declared inputs the strategy actually
-	 * needs -- the same substitute-and-simplify test appear_within_lookback
-	 * runs against ubt_ctn for the general solve path. A superset across
-	 * all states is fine: appear_within_lookback only ever grows its
-	 * "appeared" set, so including an atom from a state not currently active
+	 * needs (appear_within_lookback). A superset across all states is fine:
+	 * the test only ever grows the set of streams it found, so including an
+	 * atom from a state not currently active
 	 * can only keep an input requested longer than strictly necessary, never
 	 * drop one that is actually needed.
 	 * @return The atoms, input guards first; may repeat an atom.

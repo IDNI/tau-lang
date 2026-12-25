@@ -2497,12 +2497,7 @@ result<tref> ltl_data_game_constants_condition(tref fm) {
 //   (b) transition relation: if the code at t-1 is s and the edge guard
 //       holds, then the code at t is dst and the data atoms satisfy the
 //       guard's output conditions.
-// Readers of the bits: current_state() of the interpreter decodes them, and
-// the interpreter's warm-up (encode_mealy_warmup) names them through
-// mealy_state_bits; every other reader only knows them by their prefix.
-//
-// encode_mealy_warmup pins the steps before the G body applies to the
-// initial state.
+// A reader of the bits knows them by their prefix.
 
 // A state bit is set to the carrier type's one, not to the numeric constant 1:
 // at a one-bit carrier those coincide and `= { 1 }` normalizes to `x' = 0`,
@@ -2877,104 +2872,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 		<< sv.size() << " binary state bits, always body: " << LOG_FM(body);
 	return r.with_value(tau::build_wff_always(body));
 }
-
-// Fixed-time constraints for the steps 0 .. warmup-1, which run before the
-// interpreter enforces the G body of encode_mealy_as_safety: the machine is
-// in its initial state before step 0 and takes exactly one transition per
-// step, so the code of sv at t is the state after step t, as in the G body.
-// sv names the state bits of the strategy (mealy_state_bits). A guard
-// literal over an atom that would read a negative time is dropped (the
-// strategy's choice cannot depend on it at that step): for the cube and DNF
-// labels ltlsynt emits that is the existential projection of the guard.
-/** @internal @copydoc encode_mealy_warmup @endinternal */
-template <NodeType node>
-result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
-                                const std::vector<std::string>& sv,
-                                int_t warmup)
-{
-	using tau = tree<node>;
-	result<tref> r;
-	const auto& aut = sol.aut;
-	const size_t k = aut.num_states;
-	const size_t init_s = aut.initial_state;
-	if (init_s >= k) return r.with_value(nullptr);
-	// the code of k states needs mealy_state_bit_count(k) bits: fewer
-	// would name two states by one code, which no run may rely on
-	if (sv.size() != mealy_state_bit_count(k))
-		return r.with_error(code::invalid_argument, "the warm-up of a "
-			"strategy of " + std::to_string(k) + " states needs "
-			+ std::to_string(mealy_state_bit_count(k))
-			+ " state bits, and is given " + std::to_string(sv.size()));
-	auto at = [](tref fm, int_t t) -> result<tref> {
-		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
-		return fm_at_time_point<node>(fm, io, t);
-	};
-	// Measured as the encoding is (strategy_formula_refused): a guard as
-	// it is decoded, and each step before the shift to its time walks it.
-	ltl_strategy_not_executable.clear();
-	auto refused = [&](tref fm, const char* what) {
-		return strategy_formula_refused<node>(fm, k,
-			ltl_executable_max_depth, ltl_executable_max_width, what);
-	};
-	auto too_large = [&] {
-		return r.with_error(code::out_of_range,
-			strategy_too_large_message());
-	};
-	const tref valid = mealy_valid_state<node>(sv, k);
-	static const std::vector<hoa_edge> no_edges;
-	std::vector<tref> steps;
-	for (int_t t = 0; t < std::max<int_t>(warmup, 1); ++t) {
-		std::vector<std::pair<tref, std::string>> atoms_t;
-		for (const auto& a : sol.atoms)
-			if (max_atom_lookback<node>({a}) <= t) atoms_t.push_back(a);
-		// the edges from s, joined as a balanced tree; null for a guard
-		// too large (its reason is in ltl_strategy_not_executable)
-		auto edges_from = [&](size_t s) -> result<tref> {
-			result<tref> r;
-			std::vector<tref> d;
-			for (const auto& e : s < aut.edges.size() ? aut.edges[s]
-				: no_edges)
-			{
-				if (e.dst >= k) continue;
-				TAU_TRY(tref g, guard_to_aba<node>(
-					e.guard_label, aut.aps, atoms_t));
-				if (refused(g, "in the guard of an edge of a "
-					"warm-up step")) return r.with_value(nullptr);
-				// e.dst was range-checked against k just above.
-				d.push_back(tau::build_wff_and(g,
-					mealy_state_is<node>(sv, e.dst, 0)));
-			}
-			return r.with_value(build_balanced<node>(std::move(d),
-				false));
-		};
-		tref step = tau::_T();
-		// init_s was range-checked against k before the loop.
-		if (t == 0) {
-			TAU_TRY(step, edges_from(init_s));
-			if (!step) return too_large();
-		} else {
-			std::vector<tref> rules;
-			rules.reserve(k);
-			for (size_t s = 0; s < k; ++s) {
-				TAU_TRY(tref from_s, edges_from(s));
-				if (!from_s) return too_large();
-				rules.push_back(tau::build_wff_or(
-					tau::build_wff_neg(mealy_state_is<node>(
-						sv, s, -1)),
-					from_s));
-			}
-			step = build_balanced<node>(std::move(rules), true);
-		}
-		tref step_fm = tau::build_wff_and(step, valid);
-		if (refused(step_fm, "in a warm-up step")) return too_large();
-		TAU_TRY(tref at_t, at(step_fm, t));
-		steps.push_back(at_t);
-	}
-	tref all = build_balanced<node>(std::move(steps), true);
-	if (refused(all, "in its warm-up steps")) return too_large();
-	return r.with_value(all);
-}
-
 // ── ltl_to_safety_formula_full ────────────────────────────────────────────────
 
 // The always formula that executes the Mealy strategy of @p sol, which
