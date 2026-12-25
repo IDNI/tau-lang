@@ -1044,3 +1044,74 @@ twelve_switches_tied_by_one_more_output
 	> 4
 	> 3
 	> 4
+
+# Fixed steps far ahead decide the first value: o1 is 0 at every even step.
+fixed_steps_far_ahead_decide_the_first_value
+	right o1 0 1 0
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[50000]:bv[1] = 0 && o1[100001]:bv[1] = 1
+
+fixed_step_far_ahead_at_an_odd_step
+	right o1 1 0 1
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[50001]:bv[1] = 0
+
+# o1 counts up and is 0 at step 40, so it begins 40 below 256.
+count_that_a_fixed_step_ahead_decides
+	right o1 216 217 218
+	> run 3 steps G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + {1}:bv[8]) && o1[40]:bv[8] = 0
+
+# Once o1 is 1 it stays 1, and it is 0 at step 20.
+rule_that_a_fixed_step_ahead_keeps_from_starting
+	right o1 1 0 0
+	> run 3 steps G ([t > 1] -> (o1[t-1]:bv[1] = 0 || o1[t]:bv[1] = 1)) && o1[0]:bv[1] = 1 && o1[20]:bv[1] = 0
+
+# o1 has to copy an input that can be 1, also at step 40.
+fixed_step_ahead_that_an_input_can_break
+	right no o1\[0\]
+	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[40]:bv[1] = 0))
+
+# o2[45] = 1 is o1[44] = 1, too far ahead to be seen in six steps; o1[4] = 1 is o2[5].
+fixed_steps_of_two_outputs_that_follow_each_other
+	right o1 0 0 0 0 1 0
+	right o2 0 0 0 0 0 1
+	> run 6 steps G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 4] -> o3[t]:bv[1] = o3[t-5]:bv[1]) && o1[4]:bv[1] = 1 && o2[45]:bv[1] = 1
+
+# i1 is asked for from step 8 on.
+input_that_a_time_constraint_reads_late
+	right no i1\[7\]
+	right o1 0 0 0 0 0 0 0 0 0 1 0
+	> run 11 steps G ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1])
+	> 1
+	> 0
+	> 1
+
+switch_that_a_time_constraint_starts_late
+	right o1 0 0 0 0 0 0 0 0 0 1 1
+	> run 11 steps G ([t > 8] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1]))
+	> 1
+	> 0
+
+# The first values of o1 are chosen for what is asked later.
+value_that_a_rule_from_step_6_on_decides
+	right o1 1 1 1
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 5] -> o1[t]:bv[1] = 1)
+
+value_that_a_rule_about_the_step_before_decides
+	right o1 0 0 0 0 1 1
+	> run 6 steps G (o2[t]:bv[1] = 0) && G ([t > 4] -> o1[t-1]:bv[1] = 1)
+
+# o9 is 0 1 0 1 ...
+rule_that_reads_five_steps_back_from_step_5_on
+	right o3 0 0 0 0 0 0 1 0
+	> run 8 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1])
+
+rule_that_reads_back_after_a_first_stretch_of_its_own
+	right o3 1 1 1 1 1 0 1
+	> run 7 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t > 3] ? o3[t]:bv[1] = o9[t-3]:bv[1] : o3[t]:bv[1] = 1)
+
+rule_for_one_step_that_reads_back
+	right o3 1 1 1 1 1 0 1
+	> run 7 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t = 5] -> o3[t]:bv[1] = o9[t-1]:bv[1]) && G ([t != 5] -> o3[t]:bv[1] = 1)
+
+four_first_values_that_repeat
+	right o3 1 1 0 1 1 1 0 1
+	> run 8 steps o3[0]:bv[1] = 1 && o3[1]:bv[1] = 1 && o3[2]:bv[1] = 0 && o3[3]:bv[1] = 1 && G ([t > 3] -> o3[t]:bv[1] = o3[t-4]:bv[1])

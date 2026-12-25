@@ -2847,3 +2847,45 @@ update_after_which_the_value_never_falls
 	> F
 	> F
 	> F
+
+# The rule of o3 starts at step 4, after the update, and goes on as it was.
+update_before_a_rule_starts_leaves_it_its_start
+	right o3 0 0 0 0 1 1
+	right o5 x 0 1 0 1 0
+	> i0:tau := in console
+	> run 6 steps G(u[t] = i0[t]) && G(o9[t]:bv[1] = 1) && G([t > 3] -> o3[t]:bv[1] = o9[t-4]:bv[1])
+	> G([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1]')
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The time of the update counts from step 1, so its step 5 is step 6 and reads o9[1].
+update_that_reads_five_steps_back_from_its_step_5_on
+	right o3 0 0 0 0 1 0 1 0
+	right o5 x 0 0 0 0 0 1 0
+	> i0:tau := in console
+	> run 8 steps G(u[t] = i0[t]) && o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])
+	> G([t > 4] -> o5[t]:bv[1] = o9[t-5]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# At step 3 the update asks o3 = 1 and the older rule o3 = o9[0] = 0. From step 4 on the
+# older one holds alone.
+update_of_the_first_steps_of_its_time
+	right o3 0 1 1 1 1 0 1
+	> i0:tau := in console
+	> run 7 steps G(u[t] = i0[t]) && o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])
+	> G([t < 3] -> o3[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
