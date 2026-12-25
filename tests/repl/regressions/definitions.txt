@@ -1355,31 +1355,31 @@ fallback_on_the_step_before_is_refused
 
 # q has no steps, so its call has no loop that the fallback stands for.
 fallback_on_a_definition_that_calls_itself_ends
-	right text no definition applies to it
+	right text needs the value that it defines
 	> q() := q() fallback T
 	> sat q()
 
 fallback_on_two_definitions_that_call_each_other_ends
-	right text no definition applies to it
+	right text needs the value that it defines
 	> p() := q() fallback T
 	> q() := p() fallback T
 	> sat q()
 
 # The value of q at each step asks for the fixed point of q: it has none.
 fixed_point_that_asks_for_itself_ends
-	right text no definition applies to it|without reaching a normal form
+	right text needs the value that it defines|without reaching a normal form
 	> q[0]() := T
 	> q[n]() := q() && <:a>:sbf = 0
 	> sat q()
 
 fixed_point_that_asks_for_itself_with_a_fallback_ends
-	right text no definition applies to it|without reaching a normal form
+	right text needs the value that it defines|without reaching a normal form
 	> q[0]() := T
 	> q[n]() := (q() fallback T) && <:a>:sbf = 0
 	> sat q()
 
 fixed_points_that_ask_for_each_other_end
-	right text no definition applies to it|without reaching a normal form
+	right text needs the value that it defines|without reaching a normal form
 	> q[0]() := T
 	> q[n]() := p() && <:a>:sbf = 0
 	> p[0]() := T
@@ -1387,7 +1387,7 @@ fixed_points_that_ask_for_each_other_end
 	> sat q()
 
 fixed_point_that_asks_for_itself_at_another_argument_ends
-	right text no definition applies to it|without reaching a normal form
+	right text needs the value that it defines|without reaching a normal form
 	> q[0](x:sbf) := T
 	> q[n](x:sbf) := q(x') && <:a>:sbf = 0
 	> sat ex x:sbf q(x)
