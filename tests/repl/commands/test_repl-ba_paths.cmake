@@ -324,9 +324,9 @@ add_repl_test(ba_paths-parameter_on_a_type_that_takes_none
 	"n x:qlt[8] = 0" "Incomplete type :qlt\\[8\\] .*The parameter is not one the type takes"
 	NO_FAIL_REGEX)
 # sbf[8] is a type, that of the functions of 8 arguments with values 0 and 1 at
-# the arguments 0 and 1. A variable of it is bound by a quantifier
+# the arguments 0 and 1. A decision requires a quantifier for the variable.
 add_repl_test(ba_paths-functions_need_a_binder
-	"n x:sbf[8] = 0" "x:sbf\\[8\\] has a type of functions, sbf\\[8\\], but no ex or all binds it"
+	"sat x:sbf[8] = 0" "x:sbf\\[8\\] has a type of functions, sbf\\[8\\], but no ex or all binds it"
 	NO_FAIL_REGEX)
 add_repl_test(ba_paths-bv_width_missing
 	"sat ex x:bv x = 0"
