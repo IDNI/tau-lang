@@ -149,6 +149,9 @@ An annotation such as `{1}:int` fixes the family even when its width is to be
 inferred. The segment that holds a variable, constant or binder keeps that
 family as a constraint. In particular, the format of a floating-point sum
 can supply the format of `{1}:float` but cannot turn `{1}:int` into a float.
+The term reader checks the family and any written width before it replaces
+the annotation with a type id. It keeps that check once per type id, so an
+argument and a whole atom report the same unknown name on every round.
 
 **The question behind every rule is: when does the formula have a model over the
 integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has

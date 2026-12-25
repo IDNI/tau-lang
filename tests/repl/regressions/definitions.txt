@@ -1850,3 +1850,9 @@ cast_as_an_argument_with_its_type
 	> b : bv[8] := out console
 	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
 	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t]:bv[1])
+
+# An undeclared type cannot be compared with the type of a parameter.
+unknown_annotation_in_a_predicate_argument
+	right text y: the type foo is not one of
+	> p(x) := x = 0
+	> n p(y:foo)
