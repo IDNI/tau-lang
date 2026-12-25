@@ -136,7 +136,8 @@ class letters {
 		{ .size = 0, .f = tau::_F(), .clock = false },
 		{ .size = 0, .f = tau::_T(), .clock = false } };
 	int clock_ = -1;
-	bool over_time_ = false; // for a trial of an order alone (fits)
+	bool over_time_ = false; // for a trial of an order alone (nodes_of)
+	size_t numbered_ = 0; // the formulas numbered while the table had room
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
 	trefs read_;
@@ -245,9 +246,9 @@ class letters {
 		return t.has_child()
 			&& std::ranges::all_of(t.get_children(), is<node, tau::wff>); }
 	// The nodes that what @p fms say together takes with the predicates @p read in the
-	// order @p order; more than @p most count as SIZE_MAX. An operator over time counts
-	// as what one of its operands says: a step of the game puts the rules around it
-	// together.
+	// order @p order. Where @p most are too few, SIZE_MAX less the formulas numbered
+	// before: the further an order comes, the better. An operator over time counts as
+	// what one of its operands says: a step of the game puts the rules around it together.
 	static size_t nodes_of(const trefs& fms, const std::vector<trefs>& read,
 		const std::vector<uint32_t>& order, int_t from, size_t most)
 	{
@@ -257,10 +258,10 @@ class letters {
 		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
 		int all = 1;
 		for (tref f : fms) if (all = l.conj(all, l.number(f)); l.functions_.full)
-			return SIZE_MAX;
+			return SIZE_MAX - l.numbered_;
 		return l.size();
 	}
-	// The most nodes of a trial: an order is as good as another where both take more.
+	// The most nodes of a trial.
 	static constexpr size_t most_tried = size_t{ 1 } << 18;
 	// Gives the predicates of @p fms the first places, in the order a formula has them
 	// or with those that one part of it reads close to each other (close_order),
@@ -323,10 +324,10 @@ class letters {
 		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
 		// The two take turns with more and more room, so the trials cost a small
 		// multiple of the smaller table.
-		if (close != order) for (size_t most = 1 << 10; most <= most_tried; most *= 4) {
+		if (close != order) for (size_t most = 1 << 10; ; most *= 4) {
 			const size_t as_read = nodes_of(fms, read, order, from_, most),
 				beside = nodes_of(fms, read, close, from_, most);
-			if (as_read == SIZE_MAX && beside == SIZE_MAX) continue;
+			if (std::min(as_read, beside) > most && most < most_tried) continue;
 			if (beside < as_read) order = close;
 			break;
 		}
@@ -345,6 +346,7 @@ public:
 		if (auto it = ids_.find(f); it != ids_.end()) return it->second;
 		const int l = number_new(f);
 		ids_.emplace(f, l);
+		numbered_ += !functions_.full;
 		return l;
 	}
 	tref formula(int l) {
