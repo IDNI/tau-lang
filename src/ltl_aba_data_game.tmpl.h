@@ -8268,6 +8268,11 @@ void read_compared_points(data_game_strategy<node>& st,
 			for (tref c : tau::get(f).select_all(is_aba_comparison<node>)) {
 				const size_t tid = find_ba_type<node>(c), g = group[*names[i]];
 				if (!pack_type_is_equality_only<node>(tid)) continue;
+				// lookback_anchor starts a clause at the same step as its
+				// neighbours. Its x[t-k] = x[t-k] reads no value.
+				const auto& cmp = tau::get(c)[0];
+				if (cmp.is(tau::bf_eq)
+					&& tau::subtree_equals(cmp.first(), cmp.second())) continue;
 				for (tref x : tau::get(c).select_top(
 					is_child<node, tau::io_var>))
 						for (size_t s : streams_of(x)) {
@@ -8275,8 +8280,7 @@ void read_compared_points(data_game_strategy<node>& st,
 							k = std::max(k, (size_t)get_io_var_shift<node>(x));
 						}
 				for (size_t side = 0; side < 2; ++side)
-					if (tref x = point_as_constant<node>(tid,
-						tau::get(c)[0].child(side)))
+					if (tref x = point_as_constant<node>(tid, cmp.child(side)))
 							named.emplace_back(g, tau::geth(x));
 			}
 	std::ranges::stable_sort(named, [](const auto& a, const auto& b) {

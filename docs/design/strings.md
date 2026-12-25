@@ -135,7 +135,9 @@ where each move leaves an output one string, and else plays as `run` does.
 
 The rule stands in the code once, for every game: `read_compared_points` in
 `src/ltl_aba_data_game.tmpl.h` reads which outputs the rules name together and which strings
-they compare, from the clauses a run makes its parts of. `points_in_order` lists the strings
+they compare, from the clauses a run makes its parts of. An equality of a stream with
+itself at the same step can mark where a clause starts when the game is split. It puts
+no string beside an output. `points_in_order` lists the strings
 to try, and the step takes the first with which the game is still won. What it
 says of the game:
 
