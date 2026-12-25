@@ -120,6 +120,20 @@ _check_answer(REALIZABLE --ins=i --outs=p -f "Fp & (i | p) & (!i | !p)")
 # non-existing child".
 _check_answer(REALIZABLE --ins=i --outs=q -f "G(i & q) -> (Gq & Gi)")
 
+# The default construction gives up on this formula by an exception. tau asks
+# another construction when it reads the message, so the tool must not crash.
+execute_process(
+	COMMAND "${PREFIX}/bin/ltlsynt${EXE_SUFFIX}" --realizability --outs=a,b,c
+		-f "FGa | ((!GF!a | (Fb <-> Gc)) & (!(Fb <-> Gc) | GF!a))"
+	RESULT_VARIABLE _rc
+	OUTPUT_QUIET
+	ERROR_VARIABLE _err
+	TIMEOUT 120)
+if(NOT _rc EQUAL 2 OR NOT _err MATCHES "Too many acceptance sets used")
+	message(FATAL_ERROR "check_spot_package: ltlsynt ended with '${_rc}' where "
+		"its default construction gives up, expected 2 and its message:\n${_err}")
+endif()
+
 # Spot recurses over the nesting of a formula. This one needs between 2 and
 # 4 MiB of stack, more than the linker of a Windows tool reserves by default.
 string(REPEAT "X(" 2000 _open)
