@@ -6881,7 +6881,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// inputs, or where one hangs on an input bit that is split on first (`split`).
 	// A number, and a value that its code tells by a list or a class of values, is asked
 	// of the operation that chooses for a run. Any other output is 0 where that is
-	// left, as in a run, and is else known only where nothing but one value is left. An
+	// left, as in a run, 1 where any value but finitely many is, and is else known only
+	// where nothing but one value is left. An
 	// output with a rule of its own (own_rule) is known there alone: that rule reads
 	// the values of the run. More cases with a value to choose than `most_asked` make no
 	// machine: the question of each takes about as long as a step, and the program asks
@@ -6941,6 +6942,29 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				continue;
 			}
 			if (!blasted(s)) {
+				// whether a value kept or an input of the step has code c
+				auto held = [&](size_t c) {
+					for (size_t s2 = 0; s2 < S; ++s2)
+						for (size_t k = 0; k <= d; ++k)
+							if (streams[s2].tid == streams[s].tid && coded(s2)
+								&& (k ? kept(s2, k) : streams[s2].input
+									&& b[w.var(s2, 0, 0)] >= 0)
+								&& code_of(b, s2, k) == c) return true;
+					return false;
+				};
+				// A value without a name is left, so all but finitely many are: of
+				// an algebra without atoms none of them is the least, and 1 is next.
+				if (!x.two && !x.orbit && left(1)
+					&& pack_type_is_atomless<node>(streams[s].tid))
+				{
+					size_t other = 2;
+					while (held(other)) ++other;
+					if (other < size_t{1} << x.width && left(other)) {
+						set_code(b, s, 0, 1);
+						continue;
+					}
+				}
+				if (split != data_bdd::leaf) return false;
 				std::optional<size_t> only;
 				for (size_t c = 0; c < size_t{1} << x.width; ++c) {
 					const bool some = left(c);
@@ -6948,15 +6972,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (some) only = c;
 				}
 				const bool named = only && constant(s, *only) >= 0;
-				bool held = false;
-				if (only && !named)
-					for (size_t s2 = 0; s2 < S; ++s2)
-						for (size_t k = 0; k <= d; ++k)
-							held = held || (streams[s2].tid == streams[s].tid
-								&& coded(s2) && (k ? kept(s2, k)
-									: streams[s2].input && b[w.var(s2, 0, 0)] >= 0)
-								&& code_of(b, s2, k) == *only);
-				if (!named && !held) return false;
+				if (!named && !(only && held(*only))) return false;
 				set_code(b, s, 0, *only);
 				continue;
 			}
