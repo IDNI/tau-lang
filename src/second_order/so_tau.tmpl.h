@@ -724,37 +724,6 @@ result<tref> eliminate_in(tref n, size_t& names) {
 	return r.with_value(expand_functions<node>(n, names));
 }
 
-/// The outermost closed sentences in @p n that apply a variable of type sbf,
-/// without functions. Such a variable is read in a closed formula, from the
-/// outermost quantifier that closes it and not the one that binds it: what
-/// stands around the sentence says nothing about it.
-template <NodeType node>
-result<tref> eliminate_closed_letters(tref n, size_t& names) {
-	using tau = tree<node>;
-	result<tref> r;
-	auto letters = [](tref x) {
-		return is_application<node>(x)
-			&& tau::get(x)[0].get_string() == apply_letters; };
-	if (!tau::get(n).find_top(letters)) return r.with_value(n);
-	std::function<tref(tref)> rec = [&](tref x) -> tref {
-		const auto& t = tau::get(x);
-		if (r.has_error() || t.is(tau::bf) || !t.find_top(letters)) return x;
-		if (is_child_quantifier<node>(x) && get_free_vars<node>(x).empty()) {
-			auto e = eliminate_in<node>(x, names);
-			tref out = e.has_value() ? e.value() : x;
-			r.merge(std::move(e));
-			return out;
-		}
-		trefs ch;
-		for (tref c : t.children()) ch.push_back(rec(c));
-		return std::ranges::equal(ch, t.get_children()) ? x
-			: tau::get(t.value, ch);
-	};
-	tref out = rec(n);
-	if (r.has_error()) return r;
-	return r.with_value(out);
-}
-
 } // namespace detail
 
 template <NodeType node>
@@ -773,7 +742,6 @@ result<tref> eliminate_functions(tref phi) {
 	if (!has_application<node>(phi)) return r.with_value(phi);
 	TAU_TRY(phi, resolve_values<node>(phi));
 	size_t names = detail::last_name<node>(phi);
-	TAU_TRY(phi, detail::eliminate_closed_letters<node>(phi, names));
 	subtree_unordered_map<node, tref> memo;
 	auto binds_function = [](tref n) {
 		while (tau::get(n).is(tau::wff) && tau::get(n).has_child()
@@ -820,8 +788,6 @@ result<asked_functions<node>> open_functions(tref phi) {
 	for (const auto& m : marks)
 		if (!application_of<node>(phi, m.f)) out.unused.push_back(m);
 	size_t names = detail::last_name<node>(phi);
-	TAU_TRY(out.formula,
-		detail::eliminate_closed_letters<node>(phi, names));
 	TAU_TRY(out.formula, detail::open_letters<node>(out.formula, names,
 		out.splits));
 	for (tref v : trefs(get_free_vars<node>(out.formula))) {
