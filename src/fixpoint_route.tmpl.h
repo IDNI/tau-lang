@@ -161,7 +161,13 @@ class letters {
 			const int_t back = get_io_var_shift<node>(v);
 			least = std::min(least.value_or(back), back);
 		}
-		return least.value_or(0) ? read_from<node>(f, *least, 0) : f;
+		return read_from<node>(f, least.value_or(0), 0);
+	}
+	// @p f spelled as its copies at other steps are (read_from). A read that was typed
+	// prints the same and can be another tree, so it would be another predicate with a
+	// place of its own.
+	static tref as_a_copy(tref f) {
+		return last_fixed_step<node>(f) < 0 ? read_from<node>(f, 0, 0) : f;
 	}
 	uint32_t new_place() {
 		copies_.push_back(0);
@@ -181,6 +187,8 @@ class letters {
 	}
 	// a predicate, or the negation of one met before
 	int atom(tref f) {
+		if (tref copy = as_a_copy(f); !tau::subtree_equals(copy, f))
+			return number(copy);
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
