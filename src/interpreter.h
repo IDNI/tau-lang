@@ -1336,7 +1336,7 @@ public:
 	/**
 	 * @brief Execute one time step with the given input @p values.
 	 * @param values Input variable assignments for this step; stored in
-	 *        `memory`.
+	 *        `memory`. A value for an output is an `invalid_argument` error.
 	 * @return The step's outputs (always present on success) and whether
 	 * @p values was non-empty; an `unsat` error when the step
 	 * provider finds no solution. Advances the time point on success and
