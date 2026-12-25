@@ -2843,3 +2843,164 @@ update_after_which_the_value_never_falls
 	> F
 	> F
 	> F
+
+# What a specification says after every past counts, also after one that it never
+# comes to by itself. o2 is what o1 was a step before, so it is 0 a step after o1 is.
+output_that_shows_a_constant_a_step_later_follows_it
+	right o1 1 1 0 0 0
+	right o2 1 1 1 0 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# The same values up to the update, but nothing here ties o2 to o1.
+two_constants_are_updated_each_by_itself
+	right o1 1 1 0 0 0
+	right o2 1 1 1 1 1
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# At step 3 one output has to change: o2 = 3, as it would have been. From then on both
+# rules hold again: o1 counts on from 0, and o2 is o1.
+display_of_a_counter_shows_it_again_after_an_update
+	right o1 0 1 2 0 1 2
+	right o2 0 1 2 3 1 2
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[3] = 0 && G ([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3]) && G (o2[t]:bv[3] = o1[t]:bv[3])
+	> F
+	> F
+	> o1[0]:bv[3] = 0
+	> F
+	> F
+	> F
+
+# It keeps its value, whatever that is: after the 0 of step 2 it stays 0.
+memory_that_an_update_sets_keeps_the_new_value
+	right o1 1 1 0 0 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[1] = 1 && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> o1[0]:bv[1] = 0
+	> F
+	> F
+	> F
+
+# The same values up to the update, but the rule asks for 1 after a 0 too.
+constant_that_an_update_sets_once_comes_back
+	right o1 1 1 0 1 1
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> F
+	> o1[0]:bv[1] = 0
+	> F
+	> F
+	> F
+
+# It never comes to an odd number by itself. After the 3 it counts on by two: 5, 7, and
+# 9 is 1 in three bits.
+counter_by_two_goes_on_from_an_odd_number
+	right o1 0 2 3 5 7 1
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[3] = 0 && G ([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + {2}:bv[3])
+	> F
+	> o1[0]:bv[3] = {3}:bv[3]
+	> F
+	> F
+	> F
+	> F
+
+# o2 stays 1 once it is 1, and o1 is 0 after an o2 of 1. At step 1 both change, two
+# changes in all; with o2 = 1 kept, o1 would change at every step for ever. After an o2 of
+# 0 both rules hold.
+lock_that_an_update_has_to_open_stays_open
+	right o1 1 0 1 1 1
+	right o2 1 0 0 0 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && o2[0]:bv[1] = 1 && G ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1))
+	> G (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# Two counters, each with a rule of its own: o1 goes on from the 0 of step 3.
+one_of_two_counters_goes_on_from_the_value_of_an_update
+	right o1 0 1 2 0 1 2
+	right o2 0 1 2 3 4 5
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[3] = 0 && o2[0]:bv[3] = 0 && G ([t > 0] -> (o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3] && o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]))
+	> F
+	> F
+	> o1[0]:bv[3] = 0
+	> F
+	> F
+	> F
+
+# The same values up to the update, but o1 is o2 here, and only o2 counts: after the 0 of
+# step 3 o1 is what o2 is.
+output_that_equals_a_counter_equals_it_again_after_an_update
+	right o1 0 1 2 0 4 5
+	right o2 0 1 2 3 4 5
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && o2[0]:bv[3] = 0 && G ([t > 0] -> o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && G (o1[t]:bv[3] = o2[t]:bv[3])
+	> F
+	> F
+	> o1[0]:bv[3] = 0
+	> F
+	> F
+	> F
+
+# o2 is 1 for ever, so its second rule comes into play only after the update: o2 was 0 at
+# step 2 and o1 was 0 too, so o2 is another value at step 3, 1.
+rule_that_only_an_update_brings_into_play_holds
+	right o1 0 0 0 0 0
+	right o2 1 1 0 1 1
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && o2[0]:bv[1] = 1 && G ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1)) && G ([t > 0] -> (o2[t-1]:bv[1] = 0 -> o2[t]:bv[1] != o1[t-1]:bv[1]))
+	> F
+	> o2[0]:bv[1] = 0
+	> F
+	> F
+	> F
+
+# o1 = 0 changes one output at every step. With o2 = 0 beside it there would be two, so o2
+# stays what the input is.
+copy_in_the_same_step_keeps_to_the_input
+	right o1 1 1 0 0 0
+	right o2 1 1 1 1 1
+	input i2 1 1 1 1 1
+	> i2:bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# Here o2 is what o1 was a step before, and nothing stands against that.
+copy_of_the_step_before_follows_the_update
+	right o1 1 1 0 0 0
+	right o2 x 1 1 0 0
+	input i2 1 1 1 1 1
+	> i2:bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# i2 = 1 could come after any step, and o1 cannot be 0 and 1, so o2 is 1 for ever. After
+# the 0 of step 2 the input is 0, so nothing stands against the first rule: o1 = 1. A
+# value after which the rules hold for some inputs only counts as well.
+rule_after_a_past_that_only_some_inputs_leave_is_kept
+	open
+	right o1 0 0 0 1 0
+	right o2 1 1 0 1 1
+	input i2 0 0 0 0 0
+	> i2:bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t > 0] -> (o2[t-1]:bv[1] = 0 -> o1[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)
+	> F
+	> o2[0]:bv[1] = 0
+	> F
+	> F
+	> F
