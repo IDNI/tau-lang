@@ -1830,7 +1830,7 @@ rewriter::rules registered_definitions_called(tref fm,
 	using tt = typename tau::traverser;
 	if (!fm || registered.empty()) return {};
 	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	tref main = spec ? (tt(fm) | tau::main | tt::first | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
 		|| tau::get(main).is(tau::bf))) return {};
 	auto calls_of = [](tref n) {
@@ -1910,13 +1910,10 @@ std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) 
 	return taken;
 }
 
-// @p fm, a formula, a term or a spec root whose main is a formula, as a
-// spec root whose definitions also hold the definitions of @p registered
-// that it calls (registered_definitions_called); @p fm itself when it
-// calls none. A registered head is untyped (get_definition), and a call
-// that inference types no longer matches it: joined, the two are typed
-// together, as a spec types its own definitions and the REPL its session
-// definitions.
+// A specification with @p fm and the definitions of @p registered it
+// calls (registered_definitions_called), or @p fm itself when it calls
+// none. Joining them lets inference type a formula or term with its
+// definitions, as the REPL types a command with its session definitions.
 //
 // Of a rule that none of the calls takes, at its indexes, the head gives its types to the
 // other rules of the recurrence. A constant in its body would be read for nothing, and the
@@ -1929,7 +1926,7 @@ tref join_registered_definitions(tref fm, const rewriter::rules& registered)
 	rewriter::rules called = registered_definitions_called<node>(fm, registered);
 	if (called.empty()) return fm;
 	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	tref main = spec ? (tt(fm) | tau::main | tt::first | tt::ref) : fm;
 	trefs defs, texts{ main };
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
 	for (tref d : defs) if (tau::get(d).is(tau::rec_relation))

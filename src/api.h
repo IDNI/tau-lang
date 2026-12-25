@@ -877,43 +877,19 @@ struct api {
 	static result<htref> apply_def(htref def, htref expression);
 
 	/// Apply a set of recursive definitions to an expression.
-	/// Each definition's head/body pair is added to the expression's own
-	/// rec_relations (a spec's definitions), then `nso_rr_apply` rewrites
-	/// the main formula. The definitions registered in the global store are
-	/// not applied; @ref apply_all_defs applies those. The tref and htref
-	/// overloads skip a null or non-rec_relation definition. The string
-	/// overload parses each definition as @ref get_definition does, without
-	/// registering it in the global store, and fails on the first one that
-	/// does not parse; it reads @p expression untyped, so a call still
-	/// matches an untyped definition head, and returns the main formula of
-	/// a spec. It reads the definitions without the heads of the
-	/// registered ones, and @p expression with the heads of the given
-	/// ones alone, so a registered definition of the same name does not
-	/// type them. A call is typed against the head of the definition it
-	/// calls, as @ref simplify types a call of a registered one, so a call
-	/// whose argument is typed (`f(z:sbf)`) matches an untyped head
-	/// (`f(x) := ...`); so is a call an expansion brings in (`c(x) :=
-	/// f(x)` called as `c(z:sbf)`, or each level of a recursion), and the
-	/// definitions are applied again to it while a call is retyped; an
-	/// expansion that keeps growing runs until a limit of the command is
-	/// reached, as the REPL's does. A parameter whose annotation a
-	/// definition read raw keeps as written (`f(x:sbf)`) is typed as
-	/// written. A definition whose parameter is left untyped is first
-	/// copied once for each combination of types the typed arguments of its
-	/// calls give it, the copy's body typed with them, so the calls its
-	/// expansion makes match it inside a fixed point calculation too
-	/// (`g(z:sbf)` with `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)` is
-	/// `z = 0`, and `g(z:sbf) && g(w:tau)` is `z = 0 && w = 0`, as the REPL
-	/// gives them); a quantified variable of the name of a parameter keeps
-	/// its own type. A definition whose body has a free variable other
-	/// than its parameters (`f(x) := x = y`), or calls one that has, is not
-	/// copied, and applies as the definitions given. An error names a
-	/// copy as the definition it was copied from. A call
-	/// whose argument's type does not unify with a typed
-	/// parameter of its definition (a bare family `x:bv` takes a `bv[8]`
-	/// argument, and the expansion is typed `bv[8]`), and an expansion
-	/// that gives a parameter arguments of two types, are a type_error,
-	/// as the REPL refuses them.
+	/// The expression's own definitions take precedence over the ones
+	/// given here. Only @ref apply_all_defs uses registered definitions.
+	/// The tref and htref overloads skip a null or non-rec_relation
+	/// definition. The string overload parses each definition without
+	/// registering it and returns the main expression of a specification.
+	///
+	/// The expression and the definitions it calls are typed together.
+	/// A parameter left open at registration can take the argument's
+	/// type. With `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)`, the two
+	/// calls in `g(z:sbf) && g(w:tau)` calculate the fixed point at their
+	/// respective types. A free variable in a body has one type across
+	/// all calls. With `p(x) := x = y`, the calls in `p(z:sbf) && p(w:tau)`
+	/// would give y two types and are refused.
 	/// @return The rewritten expression, or a structured error on failure
 	///         (invalid_argument for a null expression, type_error for a
 	///         call its definition's parameter types refuse,
@@ -1118,10 +1094,8 @@ struct api {
 	static result<htref> anti_prenex(htref fm);
 
 	/// Push quantifiers inward and eliminate what can be eliminated. All
-	/// definitions are applied first and the result simplified:
-	/// simplifying first types the calls, and a typed call no longer
-	/// matches an untyped definition head. A quantifier left is returned
-	/// in place, with a warning.
+	/// definitions are applied first and the result simplified.
+	/// A quantifier left is returned in place, with a warning.
 	static result<std::string> eliminate_quantifiers(const std::string& fm);
 	/// @copydoc eliminate_quantifiers(const std::string&)
 	static result<tref> eliminate_quantifiers(tref fm);
@@ -1871,8 +1845,8 @@ struct api {
 
 	/// Infer types and apply local simplifications (e.g. 1 & 0 → 0,
 	/// canonical quantifier IDs, reget in post-order). A call of a
-	/// registered definition (get_definition) stays a call, typed as its
-	/// head is, so apply_all_defs() still applies it; so does a call that
+	/// registered definition (get_definition) stays a call with the types
+	/// of its arguments for apply_all_defs(). So does a call that
 	/// anti_prenex() or a syntactic simplification gives back.
 	static result<std::string> simplify(const std::string& expr,
 						bool use_defaults = true);
@@ -1899,6 +1873,8 @@ struct api {
 		bool negate = false);
 
 private:
+	/// Apply the rules in force for apply_defs() or apply_all_defs().
+	static result<tref> apply_definitions(tref expr, const rewriter::rules& rules);
 	/// Extract a normalized rr<node> from an expression tree.
 	/// Handles both spec nodes (via tau_lang::get_nso_rr) and bare
 	/// wff/bf nodes (via resolve_io_vars).

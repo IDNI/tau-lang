@@ -1208,4 +1208,42 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK( rules_after("rd_h[0](x:sbf) := x = 0") == 3 );
 		tau_api::reset_definitions();
 	}
+
+	// Both sides of the equality have one type. The y in the predicate
+	// is the y of the main formula, also when the call goes through an alias.
+	TEST_CASE("supplied predicates share the type of a free variable with the caller") {
+		tau_api::reset_definitions();
+		subtree_set<node_t> defs;
+		for (const char* text : { "rd_p(x) := x = y", "rd_q(x) := rd_p(x)" }) {
+			auto d = tau::get(text, get_options<node_t>(tau::rec_relation, true));
+			REQUIRE( d.has_value() );
+			REQUIRE( d.value() );
+			defs.insert(d.value());
+		}
+		auto call = tau_api::get_formula("rd_q(z:sbf)");
+		auto expected = tau_api::get_formula("z:sbf = y:sbf");
+		REQUIRE( call.has_value() );
+		REQUIRE( expected.has_value() );
+		auto expanded = tau_api::apply_defs(defs, call.value());
+		INFO( printed(expanded.report()) );
+		REQUIRE( expanded.has_value() );
+		const auto match = matches_tree_mod_and_or(expanded.value(), expected.value());
+		INFO( match );
+		CHECK( match );
+
+		auto clash = tau_api::get_formula("rd_q(z:sbf) && y:tau = 0");
+		REQUIRE( clash.has_value() );
+		auto refused = tau_api::apply_defs(defs, clash.value());
+		CHECK( !refused.has_value() );
+		REQUIRE( no_open_scope(refused.report()) );
+		CHECK( report_has_code(refused.report(), code::type_error) );
+	}
+
+	// The bare zero takes the parameter's type, so this is 0:tau = 0:tau.
+	TEST_CASE("a declared tau parameter accepts a bare zero") {
+		auto a = tau_api::apply_def("rd_zero(x:tau) := x = 0", "rd_zero(0)");
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( a.value() == "T" );
+	}
 }
