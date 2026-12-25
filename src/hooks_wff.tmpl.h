@@ -86,7 +86,8 @@ static bool compares_untyped_terms(tref op) {
 // that is 0 or 1 by a condition P on the uninterpreted constants
 // (ba_has_one_condition): `(P && atom[1]) || (!P && atom[0])`. Nullopt when
 // the comparison reads no such constant; a failed condition leaves the
-// comparison as it is, with the report.
+// comparison as it is, with the report. A constant that is not converted yet (BA
+// constant id 0) says nothing here: the comparison is built again with its value.
 template <NodeType node>
 static std::optional<tref> split_on_two_valued_constant(tref atom) {
 	using tau = tree<node>;
@@ -94,6 +95,7 @@ static std::optional<tref> split_on_two_valued_constant(tref atom) {
 		is_child<node, tau::ba_constant>))
 	{
 		const auto& c = tau::get(b)[0];
+		if (!c.get_ba_constant_id()) continue;
 		auto oc = std::visit([](const auto& a)
 			-> result<std::optional<tref>>
 		{
