@@ -437,6 +437,10 @@ same_definition_head Bool
 same_definition_head bv_Bool
 same_definition_head bv_sbf
 same_definition_head sbf_Bool
+scope_bare_conjuncts_for_check Bool
+scope_bare_conjuncts_for_check bv_Bool
+scope_bare_conjuncts_for_check bv_sbf
+scope_bare_conjuncts_for_check sbf_Bool
 shift_bound_var_ids Bool
 shift_bound_var_ids bv_Bool
 shift_bound_var_ids bv_sbf
