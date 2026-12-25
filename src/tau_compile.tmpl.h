@@ -1137,20 +1137,23 @@ result<codegen_result> gen_spec(
 					run, written);
 			} else {
 				solves_each_step = true;
-				// `run` plays a machine the program does not carry: the
-				// program solves as `run` does, and the user is told why.
+				const char* why = revises
+					? "the spec revises itself through `u`"
+					: reads_itself
+					? "the spec reads itself through `this`"
+					: !has_table
+					? "the moves of `run` have no single Mealy machine "
+						"within the current bounds"
+					: max_edges == 0
+					? "compile-max-table-edges is 0"
+					: "the machine has more edges than compile-max-table-edges";
 				if (has_table) {
-					const char* why = revises
-						? "the spec revises itself through `u`"
-						: reads_itself
-						? "the spec reads itself through `this`"
-						: max_edges == 0
-						? "compile-max-table-edges is 0"
-						: "the machine has more edges than "
-							"compile-max-table-edges";
 					r.warning(verb + ": " + why + ", so the program "
 						"follows `run`",
 						{{label::value, std::to_string(edges)}});
+				} else {
+					r.warning(verb + ": the strategy has no table the program "
+						"can carry because " + why + ", so the program follows `run`");
 				}
 			}
 			r.merge(std::move(run_r));

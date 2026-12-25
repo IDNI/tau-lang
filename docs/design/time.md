@@ -93,7 +93,7 @@ formula and no verdict, so they keep refusing.
 already played counts from the beginning of the run. On `u` this is
 `[run < 1]` for a read one step back. When that value is read as an
 update, `shift_time_constraints` leaves the number on `run` alone and
-adds the step of the update to the numbers on `t`. Both then use `t`.
+adds the step of the update to the numbers on every other clock.
 
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a

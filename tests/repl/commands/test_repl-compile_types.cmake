@@ -104,6 +104,20 @@ add_compile_same_test(compile_types-sbf_operations
 add_compile_same_test(compile_types-sbf_constant
 	"always o1[t]:sbf = {X & Y'}:sbf."
 	EXPECT "o1[0] := X Y'~o1[1] := X Y'~o1[2] := X Y'")
+# The machine can choose among named values once for each move. A set
+# strictly below 1 comes before 1 even when it has code 2.
+add_compile_same_test(compile_types-sbf_named_choice
+	"always (o1[t]:sbf = {X}:sbf || o1[t]:sbf = {Y}:sbf)."
+	KIND TABLE)
+add_compile_same_test(compile_types-sbf_named_choice_with_one
+	"always (o1[t]:sbf = {X}:sbf || o1[t]:sbf = 1)."
+	EXPECT "o1[0] := X~o1[1] := X~o1[2] := X" KIND TABLE)
+add_compile_same_test(compile_types-sbf_named_goals
+	"(sometimes o1[t]:sbf = {X}:sbf) && (sometimes o1[t]:sbf = {Y}:sbf)."
+	KIND TABLE)
+add_compile_same_test(compile_types-qint_named_choice
+	"always (o1[t]:qint = {[0, 1)}:qint || o1[t]:qint = {[1, 2)}:qint)."
+	KIND TABLE)
 add_compile_same_test(compile_types-sbf_sometimes
 	"(always o1[t]:sbf = i1[t]:sbf) && (sometimes o2[t]:sbf = {X}:sbf)."
 	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X"

@@ -271,9 +271,7 @@ not, such a choice may still be refused.
 **A rule for a step that is over leaves.** `[t = 3] -> o1 = 1` says nothing from step 4
 on, and a rule for one step that is sent again and again would make the text longer each
 time. Before a revision each comparison of the clock with an earlier step is replaced by
-its value (`pwr_without_past_constraints`). The rules of the part as they were written are
-changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
-left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
+its value (`pwr_without_past_constraints`) in the continuation.
 
 **The first steps of a revised rule.** The text on `this` and the strategy
 of the continuing run start the revised stages at the step of the revision.
@@ -283,17 +281,19 @@ count from step 2 on. Quoting that rule leaves step 0 open.
 For display, `written_step_guards` joins the two bounds of a one-step
 stage in a single equality, as in `[t = 1] -> o3[t] = 0`.
 
-At reset each delayed start counts from zero. With a copy followed by
-two rules guarded by `[t > 0]` and `[t > 1]`, the copy decides step 0,
-the first revision decides step 1 and both apply from step 2 on.
-`keep_initial_stages` reads each clause's clock before the values played
-settle it. An immediate rule for a second output can stand beside a
-delayed one. A deadline stays on the run's clock.
-Where the new guard opens after the last change of the older rule,
-`rules_at_restart` keeps its first stages and uses the repeating stage
-already found. Where the clocks cross, the rules meet at their own steps.
-The player holds the resulting body alongside the continuation. A further
-revision takes those stages as its starting point.
+After `reset` every rule in force starts at step 0 with the clock it was
+written with, including its fixed steps and deadlines. Where two rules
+ask for different values, the newer rule decides.
+
+`keep_initial_stages` keeps independent statements, including goals,
+on their own clocks. A rule known to ask the same at every step needs
+no scan for clocks at the next update. With just the update's clock,
+the stages already computed for the run can be counted from zero when
+they do not depend on inputs read before the update. For successive rules
+opening at the same step, the first body and the repeating body stay
+apart until reset. Where the clocks cross, the rules meet at step zero
+while both bodies are available. A fixed read that the revised stages
+cannot express makes reset fail before it changes the run.
 
 Reset checks missing reads as `run` does (`start_at_step_zero`) before
 replacing the strategies or clearing the history. A star on a relative

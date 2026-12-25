@@ -605,6 +605,32 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		}
 	}
 
+	TEST_CASE("an unrelated update keeps the clock of the original rule at reset") {
+		using runtime = api<node_t>;
+		for (const char* rule : { "always o120[t]:bv[1] = 1.",
+			"sometimes o2[t]:bv[1] = 0." })
+		{
+			CAPTURE(rule);
+			auto i = runtime::get_interpreter(
+				"always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]).");
+			REQUIRE_MESSAGE(i.has_value(), report_text(i));
+			REQUIRE(runtime::step_noninteractive(*i).has_value());
+			auto revised = runtime::update(*i, rule);
+			REQUIRE_MESSAGE(revised.has_value(), report_text(revised));
+			REQUIRE(revised.value());
+			auto reset = i->reset();
+			REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
+			std::string last;
+			for (size_t t = 0; t < 4; ++t) {
+				auto out = runtime::step_noninteractive(*i);
+				REQUIRE_MESSAGE(out.has_value(), report_text(out));
+				REQUIRE(out->contains({ "o1", t }));
+				if (t) CHECK(out->at({ "o1", t }) != last);
+				last = out->at({ "o1", t });
+			}
+		}
+	}
+
 	// What a step asks so that an update goes on is made for the steps after
 	// the one it is made at. A run that starts again needs it from step 0 on.
 	TEST_CASE("reset keeps an update ahead of an older rule") {

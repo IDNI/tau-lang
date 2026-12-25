@@ -448,6 +448,12 @@ add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_star
 	"\nTABLE\n" FAIL_REGEX "contradicts itself|reserved internal prefix"
 	REQUIRES hostfs bv ltlsynt)
 
+# The least integer above each input needs a choice at each step.
+add_raw_repl_test(compile_verb-gen_explains_a_strategy_without_one_machine
+	"d=$(mktemp -d) && printf '(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes (o1[t]:bv[1] = 1 && o2[t]:qlt > {4}:qlt || o3[t]:bv[1] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"has no table the program can carry.*no single Mealy machine.*SOLVING"
+	REQUIRES hostfs bv qlt ltlsynt)
+
 # A machine whose atom holds a constant its algebra has no text for (a set of
 # half-spaces) has no table: gen writes the program that solves each
 # step, with a warning that says why. (Two atoms of one stream: the data
