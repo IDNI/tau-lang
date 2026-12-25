@@ -8,6 +8,7 @@
 #include <numeric>
 #include <set>
 
+#include "arithmetic_width.h"
 #include "tau_tree.h"
 
 #undef LOG_CHANNEL_NAME
@@ -741,6 +742,8 @@ tref build_bf_binary(typename node::type nt, tref l, tref r) {
 	// The operands of a built operation are already at its working type.
 	// A parsed operation gets that type from term_typer.
 	const size_t type = tau::get(l).get_ba_type();
+	DBG(assert(arithmetic_of<tau>(nt) == arithmetic_op::c_none
+		|| (type && type == tau::get(r).get_ba_type()));)
 	return tau::get(tau::bf, tau::get_typed(nt, l, r,
 		type == tau::get(r).get_ba_type() ? type : 0));
 }
