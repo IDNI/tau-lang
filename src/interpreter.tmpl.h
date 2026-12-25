@@ -11596,11 +11596,6 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_update_(
 	tref update)
 {
 	using tau = tree<node>;
-	// as plan_update reads it, which has accepted it
-	auto typed = typed_in_the_run_(update);
-	if (typed.has_value()) update = typed.value();
-	if (tref read = decide_missing_reads_(update,
-		!holds_past_operator<node>(update)).update) update = read;
 	update = shift_time_constraints<node>(update, time_point, true);
 	const trefs reads = tau::get(update).select_top(
 		is_child<node, tau::io_var>);
