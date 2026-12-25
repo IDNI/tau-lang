@@ -160,6 +160,18 @@ trefs ltl_output_groups(tref fm) {
 	int_t start = 0;
 	for (tref clause : clauses) if (is_always(clause))
 		start = std::max(start, skeleton_clause_start<node>(clause));
+	const tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+		tau::get_num(static_cast<size_t>(start)));
+	// Whether the always statement of the body @p b starts there by itself: it
+	// reads as far back, says so (a part that is split again), or reads no step
+	// that moves and holds at every step or at none.
+	auto starts = [&](tref b) {
+		return body_max_lookback<node>(b) >= start
+			|| std::ranges::any_of(get_dnf_wff_clauses<node>(b),
+				[&](tref d) { return tau::subtree_equals(d, before); })
+			|| (!reads_step(b) && std::ranges::all_of(io_vars(b),
+				is_io_initial<node>));
+	};
 	// A piece is a clause, or a conjunct of the body of an always clause,
 	// which then starts with the always part.
 	struct piece { tref fm; bool in_always; };
@@ -168,8 +180,7 @@ trefs ltl_output_groups(tref fm) {
 		// A clause outside any temporal operator reads fixed steps only,
 		// which hold at every step or at none. One that also reads the
 		// step in a time constraint would be asked from step 0 as a part
-		// of its own, with no stream to start it with the always part:
-		// the conjunction is decided whole.
+		// of its own: the conjunction is decided whole.
 		if (!tau::get(clause).find_top(is_temporal_quantifier<node>)) {
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
@@ -231,23 +242,8 @@ trefs ltl_output_groups(tref fm) {
 		for (size_t i : members) {
 			const piece& p = pieces[i];
 			if (!p.in_always) { part.push_back(p.fm); continue; }
-			// A piece starts with the always part: the anchor of its
-			// lookback on one of its streams starts it there. A piece
-			// with no stream at a relative step has none to anchor.
-			// Reading fixed steps only, it holds at every step or at
-			// none. Reading the step in a time constraint, it would be
-			// asked from step 0, where `[t >= 1]` fails though the
-			// always part starts later: the conjunction is decided whole.
-			// The Tau fixpoints fold the anchor, so a part they decide
-			// has its warm-up pinned first (decide_ltl_aba_realizable).
-			tref b = p.fm;
-			if (body_max_lookback<node>(b) < start) {
-				if (tref a = lookback_anchor<node>(b, start))
-					b = tau::build_wff_and(b, a);
-				else if (tau::get(b).find_top(is<node, tau::constraint>))
-					return {};
-			}
-			part.push_back(tau::build_wff_always(b));
+			part.push_back(tau::build_wff_always(starts(p.fm) ? p.fm
+				: tau::build_wff_or(before, p.fm)));
 		}
 		out.push_back(conjunction(part));
 	}

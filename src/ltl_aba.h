@@ -731,18 +731,14 @@ tref root_past_over_future_at_always_start(tref fm);
  * part, which starts at the deepest lookback k of any of them (README
  * "Lookback initialization"). An always clause is split conjunct by
  * conjunct, also below a time constraint (`[t > 0] -> (A && B)`), each
- * conjunct under an always of its own with the literal
- * `x[t-k] = x[t-k]` on one of its streams, so it starts with the always
- * part. Every piece joins the part of its outputs; inputs join no parts.
- * The Tau fixpoints fold that literal, so a part they decide has its
- * warm-up pinned first (decide_ltl_aba_realizable).
+ * conjunct under an always of its own, which says `[t < k] ||` where the
+ * conjunct reads less far back, so it starts with the always part. Every
+ * piece joins the part of its outputs; inputs join no parts.
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
- * definition, reads a relative step outside a
- * temporal operator, or has a piece that reads the step in a time
- * constraint, has no stream at a relative step to start it with the always
- * part, and would start earlier without one.
+ * definition, or reads a relative step outside a temporal operator, or a time
+ * constraint there beside an always part that starts later than step 0.
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
