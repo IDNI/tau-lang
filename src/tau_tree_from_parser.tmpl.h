@@ -469,7 +469,9 @@ result<std::vector<std::pair<tref, tref>>> semantic_expressions(tref root) {
 			|| t.is(tau::unrealizable_cmd)
 			|| t.is(tau::unrealizable_core_cmd)
 			|| t.is(tau::explain_cmd) || t.is(tau::run_cmd)
-			|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd);
+			|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd)
+			|| t.is(tau::explicit_cmd)
+			|| t.is(tau::explicit_valid_cmd);
 	};
 	std::function<void(tref, bool, bool)> walk =
 		[&](tref n, bool top, bool inside) {
