@@ -974,6 +974,28 @@ values_over_sbf_that_fall_for_thirty_steps
 	> set memory-limit 500
 	> run 30 steps G ([t > 0] -> o1[t]:sbf < o1[t-1]:sbf) && o1[0]:sbf != 0
 
+# Every nonempty set of programs has a proper nonempty part. The first
+# choice is T, the next leaves out the split of T, and none can regain it.
+falling_tau_values_reach_the_last_step
+	slow
+	right ends
+	right text o1\[0\] := T\n
+	right text o1\[1\] := \{ always o__split1\[t\]:tau = 0 \}:tau'\n
+	right text o1\[71\] := [^\n]*o__split1\[t\]:tau = 0 \}:tau
+	> run 72 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
+
+# The only row left is [0, 8). Neither endpoint of the Boolean interval
+# works. Its split takes [0, 4), so leaving that part out gives [4, 8).
+first_proper_part_of_an_interval
+	right text o1\[0\] := \[4, 8\)\n
+	> run 1 step G (o1[t]:qint != 0 && o1[t]:qint < {[0, 8)}:qint)
+
+# Of the two rows inside a, only a b' meets the complement of b.
+# It alone is a proper part of a, so no split is needed.
+whole_row_before_a_split
+	right text o1\[0\] := a b'\n
+	> run 1 step G (o1[t]:sbf < {a}:sbf && o1[t]:sbf & {b'}:sbf != 0)
+
 # The same rule for an uninterpreted constant.
 nearest_to_0_for_a_constant
 	right text <:c>:int\[8\] := { -1 }:int\[8\]\n
