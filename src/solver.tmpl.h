@@ -375,359 +375,160 @@ result<solution<node>> lgrs(equality eq) {
 	return r.with_assert_check_value(std::move(phi));
 }
 
-// Input iterator enumerating the non-zero minterms of a BF f: every
-// polarity assignment H over f's variables yields the candidate minterm
-// x^H & f(H) (literal product times coefficient), and assignments whose
-// coefficient reduces to 0 are skipped. Dereferencing yields the current
-// minterm as a BF.
-//
-// Worst case enumerates all 2^vars polarity combinations with no cutoff.
-// Do not cap it: callers treat the enumeration as exhaustive, so a cap
-// would turn a hang into a wrong (incomplete) solve result until the
-// solver pipeline can report an unknown answer.
+// Enumerate X^H & f(H), negative before positive, last variable fastest.
+// Each level holds the prefix before that variable. Skip a zero cofactor
+// with all its descendants, without recursing for each rejected choice.
 template <NodeType node>
 struct minterm_iterator {
-	// iterator traits
-	using difference_type = size_t;
+	using tau = tree<node>;
+	using difference_type = std::ptrdiff_t;
 	using value_type = minterm;
 	using pointer = const minterm*;
 	using reference = const minterm&;
 	using iterator_category = std::input_iterator_tag;
-
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// sentinel class
-	class sentinel {};
-	static constexpr sentinel end{};
-
-	// Builds one choice per variable of f, each caching partial_bf (f
-	// with the preceding variables already substituted per their
-	// polarity) and partial_minterm (the product of the literals up to
-	// and including this one), then positions on the first non-zero
-	// minterm starting from the all-negative polarity vector. A
-	// variable-free f gives an immediately exhausted iterator.
-	minterm_iterator(tref f) {
-		// FIXME convert vars to a set
-		if (trefs vars = tau::get(f)
-				.select_top(is_child<node, tau::variable>);
-			vars.size())
-		{
-			// we start with the full bf...
-			tref partial_bf = f;
-			// ... and the first variable (for computing the first partial minterm)
-			tref partial_minterm = tau::_1(find_ba_type<node>(f));
-			for (tref v : vars) {
-				// we add the current choice to the list of choices...
-				partial_minterm = (tau::get(partial_minterm)
-					& ~tau::get(v)).get();
-				choices.emplace_back(v, false, partial_bf,
-							partial_minterm);
-				partial_bf = rewriter::replace<node>(partial_bf,
-					v, tau::_0(find_ba_type<node>(v)));
-				// ... and compute new values for the next one
-			}
-			// if the current choices correspond to a proper minterm, we update the current
-			// minterm, otherwise we compute the next valid choice
-			if (tref minterm = make_current_minterm();
-				!tau::get(minterm).equals_0())
-			{
-				current = minterm;
-			}
-			else make_next_choice();
-		// otherwise, i.e. no vars, we return an empty iterator as we have no vars.
-		} else exhausted = true;
-	}
-
-	/// Advances to the next non-zero minterm; no-op once exhausted.
-	minterm_iterator<node>& operator++() {
-		if (exhausted) return *this;
-		make_next_choice();
-		return *this;
-	}
-
-	minterm_iterator<node> operator++(int) {
-		minterm_iterator tmp = *this;
-		++*this;
-		return tmp;
-	}
-
-	bool operator==(const minterm_iterator<node>& that) const = default;
-	bool operator!=(const minterm_iterator<node>& that) const = default;
-
-	bool operator==(const sentinel&) const {
-		return exhausted;
-	}
-
-	bool operator!=(const sentinel&) const {
-		return !exhausted;
-	}
-
-	/// The current minterm, nullptr once exhausted.
-	minterm operator*() const {
-		return exhausted ? nullptr : current;
-	}
-
-private:
-	struct choice {
-		tref var;
-		bool value;
-		tref partial_bf;
-		tref partial_minterm;
-
-		bool operator==(const choice&) const = default;
-		bool operator!=(const choice&) const = default;
-	};
-
-	std::vector<choice> choices;
-	tref current = nullptr;
-	bool exhausted = false;
-
-	// Minterm selected by the current polarity vector: the last choice's
-	// partial_bf with its variable substituted per its polarity (the
-	// coefficient f(H)) conjoined with the full literal product; 0 means
-	// the coefficient vanishes and no minterm exists for this vector.
-	tref make_current_minterm() {
-		tref cte = choices.back().value
-			? rewriter::replace<node>(choices.back().partial_bf,
-				choices.back().var, tau::_1(
-					find_ba_type<node>(choices.back().var)))
-			: rewriter::replace<node>(choices.back().partial_bf,
-				choices.back().var, tau::_0(
-					find_ba_type<node>(choices.back().var)));
-		tref current = (tau::get(cte) & tau::get(choices.back()
-						.partial_minterm)).get();
-
-		return current;
-	}
-
-	// Advances the polarity vector like a binary counter (rightmost bit
-	// flips first), refreshes the partials the flip invalidated, and
-	// skips vectors whose minterm is 0; sets exhausted once the counter
-	// wraps around.
-	// Iterative on purpose: one recursion frame per skipped zero minterm
-	// overflows the stack for formulas with many variables.
-	void make_next_choice() {
-		while (!exhausted) {
-			// update the choices from right to left
-			size_t last_changed_value = choices.size();
-			while (last_changed_value > 0) {
-				bool& value = choices[--last_changed_value].value;
-				value = !value;
-				if (value) break;
-			}
-			// if all choices are exhausted, we are done
-			if (last_changed_value == 0
-				&& choices[0].value == false) {
-				exhausted = true; return;
-			}
-			// update the choices from the last changed one on
-			update_choices_from(last_changed_value);
-			// a valid (nonzero) minterm updates current; a zero
-			// one loops to try the next choice
-			if (tref mt = make_current_minterm();
-				!tau::get(mt).equals_0()) {
-				current = mt; return;
-			}
-		}
-	}
-
-	// Recomputes partial_minterm and partial_bf from index start on,
-	// after a polarity flip. When a partial_bf reduces to 0 every
-	// minterm sharing that prefix is 0 as well, so the tail is forced
-	// to all-true and the next increment carries straight past it.
-	void update_choices_from(size_t start) {
-		if (start == 0) {
-			choices[0].partial_minterm = choices[0].value
-					? choices[0].var
-					: (~tau::get(choices[0].var)).get();
-			++start;
-		}
-		for (size_t i = start; i < choices.size(); ++i) {
-			choices[i].partial_minterm = ((choices[i].value
-					? tau::get(choices[i].var)
-					: ~tau::get(choices[i].var))
-				& tau::get(choices[i - 1].partial_minterm)).get();
-			choices[i].partial_bf = choices[i - 1].value
-				? rewriter::replace<node>(choices[i - 1].partial_bf,
-					choices[i - 1].var, tau::_1(
-						find_ba_type<node>(choices[i - 1].var)))
-				: rewriter::replace<node>(choices[i - 1].partial_bf,
-					choices[i - 1].var, tau::_0(
-						find_ba_type<node>(choices[i - 1].var)));
-			// if current partial bf is 0, we can skip the rest of the choices
-			// as the corresponding minterms will be 0.
-			if (tau::get(choices[i].partial_bf).equals_0()) {
-				for (size_t j = i + 1; j < choices.size(); ++j) {
-					choices[j].partial_bf = tau::_0(find_ba_type<node>(choices[j].partial_bf));
-					choices[j].value = true;
-				}
-				return;
-			}
-		}
-	}
-};
-
-// Range adaptor over minterm_iterator: the non-zero minterms of a BF.
-template <NodeType node>
-struct minterm_range {
-	explicit minterm_range(tref f): f (f) {}
-
-	/// True when f has no non-zero minterm (or no variable).
-	bool empty() { return begin() == end(); }
-
-	minterm_iterator<node> begin() {
-		minterm_iterator<node> begin(f);
-		return begin;
-	}
-
-	minterm_iterator<node>::sentinel end() const {
-		return minterm_iterator<node>::end;
-	}
-
-	bool operator==(const minterm_range<node>&) const = default;
-	bool operator!=(const minterm_range<node>&) const = default;
-
-private:
-	const tref f;
-};
-
-// Input iterator over the candidate minterm systems of an inequality
-// system {g_i != 0}: the Cartesian product of the g_i's non-zero
-// minterms, one per inequality. Each dereference yields the set
-// {m_i != 0}, one candidate for solve_minterm_system; a solution of any
-// candidate solves the original system (cf. solve_inequality_system).
-template <NodeType node>
-struct minterm_inequality_system_iterator {
-
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// iterator traits
-	using difference_type = size_t;
-	using value_type = minterm_system<node>;
-	using pointer = const minterm_system<node>*;
-	using reference = const minterm_system<node>&;
-	using iterator_category = std::input_iterator_tag;
-
-	// sentinel class
 	struct sentinel {};
 	static constexpr sentinel end{};
 
-	// Builds one minterm range per row g != 0 (over g, so a row must have
-	// 0 on its right: solve_inequality_system brings it there) and one
-	// iterator per range; exhausted from the start when the system is
-	// empty or some row has no non-zero minterm.
-	minterm_inequality_system_iterator(const inequality_system<node>& sys) {
-		if (sys.empty()) { exhausted = true; return; }
-		// for each inequality in the system, we create a minterm range
-		for (tref neq : sys) {
-			tref f = tt(neq) | tau::bf_neq | tau::bf | tt::ref;
-			ranges.push_back(minterm_range<node>(f));
-		}
-		// we initialize the minterm iterators
-		for (auto& range : ranges) {
-			minterm_iterators.push_back(range.begin());
-			if (minterm_iterators.back() == range.end()) {
-				exhausted = true;
-				return;
-			}
-		}
-		current = make_current_minterm_system();
+	explicit minterm_iterator(tref f) : original(f) {
+		for (tref v : get_variables<node>(f)) levels.push_back({ v });
+		reset();
 	}
-
-	/// Advances to the next candidate system; no-op once exhausted.
-	minterm_inequality_system_iterator<node> &operator++() {
-		if (exhausted) return *this;
-		make_next_choice();
+	void reset() {
+		if (levels.empty()) return;
+		levels.front().term = original;
+		levels.front().product = tau::_1(find_ba_type<node>(original));
+		seek(0, true);
+	}
+	bool operator==(const minterm_iterator&) const = default;
+	bool operator==(sentinel) const { return !current; }
+	minterm operator*() const { return current; }
+	minterm_iterator& operator++() {
+		if (current) seek(levels.size(), false);
 		return *this;
 	}
-
-	minterm_inequality_system_iterator<node> operator++(int) {
-		minterm_inequality_system_iterator tmp = *this;
+	minterm_iterator operator++(int) {
+		auto old = *this;
 		++*this;
-		return tmp;
-	}
-
-	bool operator==(const minterm_inequality_system_iterator<node>& that) const = default;
-	bool operator!=(const minterm_inequality_system_iterator<node>& that) const = default;
-
-	bool operator==(const sentinel&) const {
-		return exhausted;
-	}
-
-	bool operator!=(const sentinel&) const {
-		return !exhausted;
-	}
-
-	const minterm_system<node>& operator*() const {
-		return current;
+		return old;
 	}
 
 private:
-	std::vector<minterm_range<node>> ranges;
-	std::vector<minterm_iterator<node>> minterm_iterators;
-	minterm_system<node> current;
-	bool exhausted = false;
+	struct level {
+		tref var, term = nullptr, product = nullptr;
+		bool positive = false;
+		bool operator==(const level&) const = default;
+	};
+	tref original, current = nullptr;
+	std::vector<level> levels;
 
-	// Current candidate: each per-inequality iterator's minterm m,
-	// collected as an m != 0 atom.
-	minterm_system<node> make_current_minterm_system() {
-		minterm_system<node> minterms;
-		for (auto& it : minterm_iterators)
-			minterms.insert(build_bf_neq_0<node>(*it));
-
-		return minterms;
-	}
-
-	// Odometer step over the per-inequality iterators: the rightmost
-	// advances, wrapping back to begin() and carrying leftwards;
-	// exhausted once every position has wrapped.
-	void make_next_choice() {
-		if (exhausted) return;
-		size_t last_changed_value = minterm_iterators.size();
-		while (last_changed_value > 0) {
-			--last_changed_value;
-			if (++minterm_iterators[last_changed_value]
-				== ranges[last_changed_value].end())
-					minterm_iterators[last_changed_value]
-					   = ranges[last_changed_value].begin();
-			else break;
+	void seek(size_t i, bool first) {
+		current = nullptr;
+		bool positive = !first;
+		for (;;) {
+			if (positive) {
+				while (i && levels[i - 1].positive) --i;
+				if (!i) return;
+				--i;
+				first = false;
+			}
+			auto& at = levels[i];
+			at.positive = positive;
+			const size_t type = find_ba_type<node>(at.var);
+			tref c = rewriter::replace<node>(at.term, at.var,
+				positive ? tau::_1(type) : tau::_0(type));
+			++i;
+			positive = true;
+			if (tau::get(c).equals_0()) continue;
+			const auto& v = tau::get(at.var);
+			const auto& lit = at.positive ? v : ~v;
+			const auto& prefix = tau::get(at.product);
+			// Keep the product order used to rank the rows of a system.
+			tref product = first ? (prefix & lit).get()
+				: i == 1 ? lit.get() : (lit & prefix).get();
+			if (i == levels.size()) {
+				const auto& m = tau::get(c) & tau::get(product);
+				if (m.equals_0()) continue;
+				current = m.get();
+				return;
+			}
+			levels[i].term = c;
+			levels[i].product = product;
+			positive = false;
 		}
-		if (last_changed_value == 0
-			&& minterm_iterators[0] == ranges[0].begin())
-		{
-			exhausted = true; return;
-		}
-		current = make_current_minterm_system();
 	}
 };
 
-// Range adaptor over minterm_inequality_system_iterator for one
-// inequality system.
+// One nonzero minterm per row, last row fastest. Reset a row only on
+// carry, keeping its variables and storage for the next traversal.
 template <NodeType node>
-class minterm_inequality_system_range {
-public:
+struct minterm_inequality_system_iterator {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	using difference_type = std::ptrdiff_t;
+	using value_type = minterm_system<node>;
+	using pointer = const value_type*;
+	using reference = const value_type&;
+	using iterator_category = std::input_iterator_tag;
+	struct sentinel {};
+	static constexpr sentinel end{};
 
-	explicit minterm_inequality_system_range(
-		const inequality_system<node>& sys): sys(sys) {};
-
-	/// True when the system has no inequality; a non-empty system may
-	/// still yield no candidate.
-	bool empty() { return sys.empty(); }
-
-	minterm_inequality_system_iterator<node> begin() {
-		minterm_inequality_system_iterator<node> begin(sys);
-		return begin;
+	explicit minterm_inequality_system_iterator(const inequality_system<node>& sys) {
+		rows.reserve(sys.size());
+		for (tref neq : sys) {
+			auto& row = rows.emplace_back(tt(neq) | tau::bf_neq | tau::bf | tt::ref);
+			if (row == row.end) return;
+		}
+		collect();
 	}
-
-	minterm_inequality_system_iterator<node>::sentinel end() {
-		return minterm_inequality_system_iterator<node>::end;
+	bool operator==(const minterm_inequality_system_iterator&) const = default;
+	bool operator==(sentinel) const { return current.empty(); }
+	reference operator*() const { return current; }
+	minterm_inequality_system_iterator& operator++() {
+		if (current.empty()) return *this;
+		current.clear();
+		for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+			if (++*it != it->end) {
+				collect();
+				break;
+			}
+			it->reset();
+		}
+		return *this;
+	}
+	minterm_inequality_system_iterator operator++(int) {
+		auto old = *this;
+		++*this;
+		return old;
 	}
 
 private:
-	inequality_system<node> sys;
+	std::vector<minterm_iterator<node>> rows;
+	value_type current;
+	void collect() {
+		for (const auto& row : rows) current.insert(build_bf_neq_0<node>(*row));
+	}
 };
+
+template <typename Iterator, typename Input>
+struct minterm_choices {
+	explicit minterm_choices(const Input& input) : input(input) {}
+	Iterator begin() const { return Iterator(input); }
+	auto end() const { return Iterator::end; }
+	bool empty() const {
+		if constexpr (std::is_same_v<Input, tref>) return begin() == end();
+		else return input.empty();
+	}
+	bool operator==(const minterm_choices&) const = default;
+private:
+	Input input;
+};
+
+template <NodeType node>
+using minterm_range = minterm_choices<minterm_iterator<node>, tref>;
+
+template <NodeType node>
+using minterm_inequality_system_range = minterm_choices<
+	minterm_inequality_system_iterator<node>, inequality_system<node>>;
 
 // A factor of the exponent, as opposed to a ground factor.
 template <NodeType node>
