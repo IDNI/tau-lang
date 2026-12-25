@@ -10,6 +10,7 @@
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "parse_error_hint.h"
+#include "ref_types_inference.h"
 
 namespace idni::tau_lang {
 
@@ -17,7 +18,6 @@ namespace idni::tau_lang {
 // Tau tree implementation declarations
 // -----------------------------------------------------------------------------
 
-struct rr_sig;
 template <NodeType node> struct ba_types;
 template <NodeType node> struct ba_constants;
 template <NodeType node> struct get_hook;
@@ -846,7 +846,6 @@ namespace idni::tau_lang {
 
 #include "tau_tree_builders.h"
 
-#include "ref_types_inference.h"
 #include "ba_types_inference.h"
 
 #include "io_context.h"
