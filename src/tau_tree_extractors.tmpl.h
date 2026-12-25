@@ -4352,13 +4352,14 @@ static known_steps steps_known(tref n, bool value,
 // The stored formula keeps the guards, even when printed under another
 // trace semantics.
 template <NodeType node>
-tref written_trace_guards(tref fm) {
+tref written_trace_guards(tref fm, const htrefs& texts) {
 	using tau = tree<node>;
 	if (!reads_ltl_guard_stream<node>(fm)) return fm;
 	use_hooks_guard<node> hooks_off(false);
 	auto offset = [](tref v) { return tau::get(io_var_node<node>(v))[1].first(); };
 	auto visible = [](tref v) {
 		return is_child<node, tau::io_var>(v)
+			&& tau::get(io_var_node<node>(v)).children_size() > 1
 			&& !is_engine_hidden_stream_name(get_var_name<node>(v));
 	};
 	std::map<std::pair<tref, bool>, known_steps> found;
@@ -4394,7 +4395,15 @@ tref written_trace_guards(tref fm) {
 			shown.emplace(g, end_guards_held<node>(g));
 			continue;
 		}
-		if (!stream) stream = tau::get(fm).find_top(visible);
+		if (!stream) {
+			stream = tau::get(fm).find_top(visible);
+			// A comparison that folded away may have held the
+			// only stream of the entry.
+			for (const htref& text : texts) {
+				if (stream) break;
+				stream = tau::get(text).find_top(visible);
+			}
+		}
 		tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
 		// When only the length remains, the stream's value is arbitrary.
 		tref read = stream ? tau::get(tau::bf, io_var_read_at<node>(stream, at))

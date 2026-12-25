@@ -245,7 +245,7 @@ void repl_evaluator<BAs...>::print_history(const htref& mem, const size_t id,
 	print_read_back_types_scope read_back;
 	std::stringstream ss;
 	tau_api::print(ss, history_infinite(id) ? mem->get()
-		: written_trace_guards<node>(mem->get()));
+		: written_trace_guards<node>(mem->get(), H_texts[id]));
 	// A variable printed alone whose name is a command that takes no
 	// argument (`q`, `v`, `h`, `reset`, ...) read back is that command:
 	// in parentheses it is the variable again.
