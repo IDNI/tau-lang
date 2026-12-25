@@ -1074,3 +1074,11 @@ an_output_unlike_a_program_that_is_empty_unsaid
 	> run 2 steps always o0[t]:tau != i0[t]
 	> always (o5[t]:bv[8] = 1 && o5[t]:bv[8] = 2)
 	> always (o5[t]:bv[8] = 1)
+
+# c is chosen before d, and nothing is known of d yet: c = 1 leaves d = 0. An equation
+# that reads both gives no bound for c.
+value_chosen_beside_another_that_is_open
+	right text <:c>:sbf := 1\n
+	right text <:d>:sbf := 0\n
+	right o1 1
+	> run 1 steps G (o1[t]:sbf = <:c>:sbf) && <:c>:sbf & <:d>:sbf = 0 && <:c>:sbf != 0

@@ -5769,7 +5769,7 @@ where one is allowed: `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
 `<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it is
 `{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants; for a type whose
 constants have none, such as `tau`, the constants themselves)
-cut the values into the rows of a truth table, and a
+cut the values into the rows of a truth table, the row where all of them are 1 first, and a
 value that leaves out the first row where two values differ comes first.
 Over `sbf` this is the canonical order of its values. When no value made of
 those rows is allowed, each row is cut in two by a new atom.
