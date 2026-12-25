@@ -1794,3 +1794,11 @@ function_of_an_argument_over_a_function_defined_after_it
 function_chain_typed_from_the_last_body
 	right T
 	> sat f(x) := g(x)'. g(y) := h(y)'. h(z) := z:sbf. f(1:sbf) = 1:sbf
+
+# The comparison is the entire fallback. A function requires a term.
+formula_as_the_fallback_of_a_function
+	right refused
+	right text the fallback of the fixed point call does not have the type of the call
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)'
+	> n f(x):sbf fallback first = 0

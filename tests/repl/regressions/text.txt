@@ -257,3 +257,9 @@ member_path_on_a_stream_without_tuple_type_is_not_dropped
 nlang_specification_says_that_it_is_not_supported
 	right text (not supported|unsupported|defunct)
 	> sat x:nlang = 0
+
+# The argument and the name after fallback are the same bound variable.
+# Its only type annotation must survive printing the two Boolean ends.
+bound_name_typed_in_a_predicate_fallback
+	right text ex b1:sbf .*p\(b1\) fallback .*b1 = 0
+	> ex x (p(x) fallback (x = 0:sbf))

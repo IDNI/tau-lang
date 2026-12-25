@@ -3850,15 +3850,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				const bool fallback = has_fallback<node>(n);
 				if (is_functional_ref<node>(n, available_function_symbols)
 					|| (fallback && is_functional_fallback<node>(n))) {
-					// A formula fallback has its own binders and atoms.
-					// Its shape is checked when the fixed point is read.
-					if (fallback && (tt(n) | tau::fp_fallback | tau::wff))
-						open_term(n, false);
-					else {
-						type_unit(n);
-						skip = true;
-					}
-				} else if (fallback) resolver.open();
+					type_unit(n);
+					skip = true;
+				}
 				break;
 			}
 			case tau::ref_args:
@@ -4081,19 +4075,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref: {
+				tref new_n = update_default<node>(n, transformed);
+				// A predicate call binds no names. Its arguments and
+				// fallback get their variables from the enclosing scope
+				// when it closes. Wrap a bare formula just once.
 				if (n != declaring && parent && (is_cli_cmd<node>(parent)
-					|| is<node, tau::wff_ref>(parent))) {
-					// Functional calls were consumed on entry.
-					auto u = update_default<node>(n, transformed);
-					const bool fallback = has_fallback<node>(n);
-					if (!take_update(n, fallback
-						? update_predicate_fallback<node>(resolver, u, options)
-						: update_predicate_ref<node>(resolver, u, parent, options)))
-						break;
-					if (fallback && resolver.close()) error = scope_error{n};
+					|| is<node, tau::fp_fallback>(parent))) {
+					transformed.insert_or_assign(n, tau::get(tau::wff,
+						tau::get(tau::wff_ref, new_n)));
 					break;
 				}
-				tref new_n = update_default<node>(n, transformed);
+				if (parent && is<node, tau::wff_ref>(parent)) break;
 				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 				if (!take_update(n, updated)) break;
 				break;
