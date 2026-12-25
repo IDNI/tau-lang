@@ -132,24 +132,17 @@ met is the game's choice; the rule only says with which string.
 A compiled program gives the strings that `run` gives: it carries a table of moves only
 where each move leaves an output one string, and else plays as `run` does.
 
-The rule stands in the code twice: `codes_in_order` in `src/ltl_aba_data_game.tmpl.h`
-tries the codes on the moves of the game, `choose_points` in `src/interpreter.tmpl.h` the
-strings on the formula of a step that is solved without a game. The two can give different
-strings, both allowed by the specification:
+The rule stands in the code once: `points_in_order` in `src/ltl_aba_data_game.tmpl.h` lists
+the strings to try, and the step takes the first with which the game is still won. What it
+says of the game:
 
-- Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
-  formula does, and then a copy is given that the formula alone would not have forced.
-- More stands beside an output in a game: an input that only a later step needs and that
-  the game asks for now, and what fills a place that has no value yet, a step before the
-  first one, a stream that an update brings, an input that no step has read, a step named
-  by its number (`i1[2]`) that is still to come. So `#x00` may be made up where a run
-  without a game makes up `""`.
-- Among copies of steps named by their number the game takes the first that the
-  specification names, not the first by name.
+- A string is allowed when a move of the game is left with it. Where a goal has to be
+  reached (`sometimes`), that can be less than the statements about the step allow, and then
+  a copy is given that they alone would not have forced.
+- An input that only a later step needs, and that the game asks for now, stands beside an
+  output like any other input of the step.
 - A specification whose statements share no output is played as several games, and the
   strings of one do not stand beside the outputs of another.
-- Where the strings have no codes in the game, it is played on formulas, and the first move
-  the solver finds is taken. Then a compared string may be copied that no move forces.
 
 **After an accepted update another string can be given**, again one that is allowed. The update
 writes texts of the run into the specification, and there they are literals, which go by
