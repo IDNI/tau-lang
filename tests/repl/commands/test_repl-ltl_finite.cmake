@@ -159,10 +159,11 @@ ltl_semantics_refused_pair(lookback_eventuality_of_constant_output
 ltl_semantics_refused_pair(lookback_eventuality_system_witness
 	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T)
 # the values chosen for i1[t-1] and o1[t-1] at step 0 decide it when the
-# environment keeps i1 at 0; over finite traces neither read has a value there
+# environment keeps i1 at 0, so the message names both; over finite traces neither
+# read has a value there
 ltl_semantics_refused_pair(lookback_disjunction_with_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))"
-	"i1\\[t-1\\]${_before_0}" F)
+	"the reads i1\\[t-1\\][^\n]* at step 0 and o1\\[t-1\\][^\n]* at step 0 are reads before step 0" F)
 ltl_semantics_refused_pair(lookback_disjunction_with_starred_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1*]:bv[1] = 1))"
 	"i1\\[t-1\\]${_before_0}" T)
