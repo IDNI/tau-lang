@@ -664,28 +664,45 @@ tref join_by_letters(size_t type, const trefs& cs) {
 	return C.table[v[0]];
 }
 
+/// The contribution of one point. Omit an argument when the function
+/// has the same value at both of its settings.
+template <NodeType node, typename Bit>
+tref at_point(size_t type, tref c, size_t k, bool letters, Bit bit) {
+	using tau = tree<node>;
+	if (tau::get(c).equals_0()) return c;
+	for (size_t i = 0; i < k; ++i) {
+		const std::optional<bool> b = bit(i);
+		if (!b) continue;
+		const auto name = "x" + std::to_string(i + 1);
+		tref x = letters ? pack_letter_constant<node>(type, name)
+			: tau::get(tau::bf, tau::build_variable(name, type));
+		c = tau::build_bf_and(c, *b ? x : tau::build_bf_neg(x));
+	}
+	return c;
+}
+
 /// The function with the minterm coefficients @p cs as a term over those of
 /// x1, x2, ... that it depends on.
 template <NodeType node>
 tref function_value(size_t type, const trefs& cs) {
 	using tau = tree<node>;
+	const size_t k = std::bit_width(cs.size()) - 1;
 	size_t letters = 0;
-	for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i)
+	for (size_t i = 0; i < k; ++i)
 		for (size_t a = 0; a < cs.size(); ++a)
-			if (!tau::subtree_equals(cs[a], cs[a ^ (size_t(1) << i)]))
+			if (!tau::subtree_equals(cs[a], cs[a ^ (size_t(1) << i)])) {
 				letters |= size_t(1) << i;
+				break;
+			}
 	if (!letters) return cs[0];
 	tref value = tau::_0(type);
 	for (size_t a = 0; a < cs.size(); ++a) {
 		if (a & ~letters) continue;
-		tref c = cs[a];
-		for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i) {
-			if (!((letters >> i) & 1)) continue;
-			tref x = tau::get(tau::bf, tau::build_variable(
-				"x" + std::to_string(i + 1), type));
-			c = tau::build_bf_and(c, (a >> i) & 1 ? x : tau::build_bf_neg(x));
-		}
-		value = tau::build_bf_or(value, c);
+		value = tau::build_bf_or(value, at_point<node>(type, cs[a], k, false,
+			[&](size_t i) -> std::optional<bool> {
+				if (!((letters >> i) & 1)) return {};
+				return (a >> i) & 1;
+			}));
 	}
 	return value;
 }
@@ -698,23 +715,16 @@ tref close_table(size_t type, const coefficient_map& values, bool letters) {
 	using tau = tree<node>;
 	if (values.empty()) return tau::_0(type);
 	const auto k = values.begin()->first.size();
-	if (std::has_single_bit(values.size()) && std::bit_width(values.size()) - 1 == k) {
+	if (std::has_single_bit(values.size())
+		&& size_t(std::bit_width(values.size()) - 1) == k) {
 		trefs cs;
 		for (point p(k); p; ++p) cs.push_back(values.at(p.bits));
 		return letters ? join_by_letters<node>(type, cs) : function_value<node>(type, cs);
 	}
 	tref sum = tau::_0(type);
-	for (const auto& [p, c] : values) {
-		if (tau::get(c).equals_0()) continue;
-		tref term = c;
-		for (size_t i = 0; i < p.size(); ++i) {
-			const auto name = "x" + std::to_string(i + 1);
-			tref x = letters ? pack_letter_constant<node>(type, name)
-				: tau::get(tau::bf, tau::build_variable(name, type));
-			term = tau::build_bf_and(term, p[i] ? x : tau::build_bf_neg(x));
-		}
-		sum = tau::build_bf_or(sum, term);
-	}
+	for (const auto& [p, c] : values)
+		sum = tau::build_bf_or(sum, at_point<node>(type, c, k, letters,
+			[&](size_t i) { return p[i]; }));
 	return letters ? fuse_constants<node>(sum) : sum;
 }
 
@@ -854,16 +864,10 @@ result<asked_functions<node>> open_functions(tref phi) {
 	TAU_TRY(out.formula, detail::open_letters<node>(out.formula, names,
 		out.splits));
 	for (tref v : trefs(get_free_vars<node>(out.formula))) {
-		tref a = application_of<node>(out.formula, v);
-		if (!a) continue;
-		const std::string& kind = tau::get(a)[0].get_string();
-		typename asked_functions<node>::one f{ v,
-			call_arguments<node>(a).size() - 1, kind == apply_letters, {} };
-		out.formula = detail::open_table<node>(out.formula, v, names,
-			f.coefficients, f.letters);
-		if (kind == apply_sbf) for (tref c : detail::coefficients_in<node>(out.formula,
-			f.coefficients)) out.formula = tau::build_wff_and(
-				detail::is_bit<node>(c), out.formula);
+		if (!application_of<node>(out.formula, v)) continue;
+		detail::function_table f{ v };
+		out.formula = detail::open_table<node>(out.formula, f, names);
+		if (f.coefficients.empty()) continue;
 		out.functions.push_back(std::move(f));
 	}
 	return r.with_value(std::move(out));
@@ -942,20 +946,13 @@ tref put_functions(const asked_functions<node>& asked,
 	size_t names = detail::last_name<node>(asked.written);
 	tref n = detail::names_apart<node>(asked.written, names);
 	for (tref f : trefs(get_free_vars<node>(asked.written))) {
-		tref a = application_of<node>(asked.written, f);
 		auto it = solution.find(tau::get(tau::bf, f));
-		if (!a || it == solution.end()) continue;
+		if (it == solution.end() || !application_of<node>(n, f)) continue;
 		const size_t type = tau::get(f).get_ba_type();
-		const bool letters = tau::get(a)[0].get_string() == apply_letters;
 		tref value = it->second;
-		auto write = [&](tref y) -> tref {
-			const auto& b = tau::get(y);
-			if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
-				|| !is_application<node>(b[0].first())) return y;
-			tref h = applied_variable<node>(b[0].first());
-			if (!h || !tau::subtree_equals(h, f)) return y;
-			trefs args = call_arguments<node>(b[0].first());
-			if (letters) { // the constant in place of the variable
+		n = detail::at_applications<node>(n, f, [&](tref, tref call) {
+			trefs args = call_arguments<node>(call);
+			if (detail::applies_letters<node>(call)) {
 				args[0] = value;
 				return build_application<node>(apply_letters, args, type);
 			}
@@ -965,8 +962,7 @@ tref put_functions(const asked_functions<node>& asked,
 					"x" + std::to_string(i), type)),
 					tau::trim_right_sibling(args[i]));
 			return rewriter::replace<node>(value, at);
-		};
-		n = post_order<node>(n).apply_unique(write);
+		});
 	}
 	return resolve_values<node>(n).value_or(n);
 }

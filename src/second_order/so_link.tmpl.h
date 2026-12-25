@@ -34,14 +34,22 @@ namespace detail {
 template <NodeType node>
 tref applications_as(tref n, size_t to) {
 	using tau = tree<node>;
-	auto turn = [to](tref x) -> tref {
+	bool temporal = false;
+	auto turn = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
+		if (to == tau::application && is_temporal_quantifier<node>(x))
+			temporal = true;
 		if (t.is(to) || !is_application<node>(x)) return x;
 		const trefs ch = t.get_children();
 		return tau::get_raw(node(to, t.value.data, t.value.term,
 			t.value.ba_type, t.value.ext), ch.data(), ch.size());
 	};
-	return post_order<node>(n).apply_unique(turn);
+	n = post_order<node>(n).apply_unique(turn);
+	// Before a value held across steps can be moved or enumerated, its
+	// quantifier must bind elements of the algebra.
+	if (!temporal) return n;
+	size_t names = last_name<node>(n);
+	return expand_functions<node>(n, names, true);
 }
 
 } // namespace detail
@@ -53,13 +61,7 @@ tref as_calls(tref n) {
 
 template <NodeType node>
 tref as_applications(tref n) {
-	using tau = tree<node>;
-	n = detail::applications_as<node>(n, tau::application);
-	// Before a value held across steps can be moved or enumerated, its
-	// quantifier must bind elements of the algebra.
-	if (!tau::get(n).find_top(is_quantifier_over_time<node>)) return n;
-	size_t names = detail::last_name<node>(n);
-	return detail::expand_functions<node>(n, names, true);
+	return detail::applications_as<node>(n, tree<node>::application);
 }
 
 template <NodeType node>

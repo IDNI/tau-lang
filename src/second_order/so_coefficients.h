@@ -60,9 +60,9 @@ tref projection(tref value, const std::vector<bool>& bits) {
 	return build_application<node>(apply_letters, args, type);
 }
 
-/// The occurrences of @p f in @p n written over the same coefficients.
+/// Replace the applications of @p f in its own scope, innermost first.
 template <NodeType node, typename Value>
-tref over_coefficients(tref n, tref f, Value value) {
+tref at_applications(tref n, tref f, Value value) {
 	using tau = tree<node>;
 	auto write = [&](tref y) -> tref {
 		const auto& b = tau::get(y);
@@ -70,8 +70,7 @@ tref over_coefficients(tref n, tref f, Value value) {
 			|| !is_application<node>(b[0].first())) return y;
 		const tref h = applied_variable<node>(b[0].first());
 		if (!h || !tau::subtree_equals(h, f)) return y;
-		const trefs args = call_arguments<node>(b[0].first());
-		return table_at<node>(trefs(args.begin() + 1, args.end()), value);
+		return value(y, b[0].first());
 	};
 	auto inside = [f](tref x) {
 		return !binds_variable<node>(x) || !tau::subtree_equals(
@@ -91,32 +90,49 @@ tref is_bit(tref c) {
 
 using coefficient_map = std::map<std::vector<bool>, tref>;
 
-/// Those of the variables @p cs that are free in @p n.
-template <NodeType node>
-trefs coefficients_in(tref n, const coefficient_map& cs) {
-	using tau = tree<node>;
-	const trefs fv = get_free_vars<node>(n);
-	trefs out;
-	for (const auto& [_, c] : cs) if (std::binary_search(fv.begin(), fv.end(), c,
-		tau::subtree_less)) out.push_back(c);
-	return out;
-}
+struct function_table {
+	tref f;
+	size_t arity = 0;
+	bool letters = false;
+	coefficient_map coefficients{};
+};
 
 /// One element per point used, shared by all the calls of f. Inside
 /// a term that cannot be split, an sbf coefficient is read at zero in
 /// each argument letter. Its remaining letters are unrestricted.
 template <NodeType node>
-tref open_table(tref body, tref f, size_t& names, coefficient_map& table,
-	bool letters)
+tref open_table(tref body, function_table& table, size_t& names,
+	std::optional<bool> existential = {}, bool across_time = false)
 {
 	using tau = tree<node>;
-	const size_t type = tau::get(f).get_ba_type();
-	return over_coefficients<node>(body, f, [&](const auto& p) {
-		auto [it, fresh] = table.try_emplace(p);
-		if (fresh) it->second = fresh_variable<node>(names, type);
-		tref c = tau::get_typed(tau::bf, it->second, type);
-		return letters ? projection<node>(c, std::vector<bool>(p.size())) : c;
+	const size_t type = tau::get(table.f).get_ba_type();
+	bool bits = false;
+	body = at_applications<node>(body, table.f, [&](tref y, tref call) {
+		const auto& kind = tau::get(call)[0].get_string();
+		table.letters = kind == apply_letters;
+		// An applied sbf already is one element for the whole scope.
+		if (across_time && table.letters) return y;
+		bits = kind == apply_sbf;
+		const trefs args = call_arguments<node>(call);
+		table.arity = args.size() - 1;
+		return table_at<node>(trefs(args.begin() + 1, args.end()), [&](const auto& p) {
+			auto [it, fresh] = table.coefficients.try_emplace(p);
+			if (fresh) it->second = fresh_variable<node>(names, type);
+			tref c = tau::get_typed(tau::bf, it->second, type);
+			return table.letters ? projection<node>(c, std::vector<bool>(p.size())) : c;
+		});
 	});
+	if (table.coefficients.empty() || (!bits && !existential)) return body;
+	const bool ex = existential.value_or(true);
+	const trefs fv = get_free_vars<node>(body);
+	for (const auto& [_, c] : table.coefficients) {
+		if (!std::binary_search(fv.begin(), fv.end(), c, tau::subtree_less)) continue;
+		if (bits) body = ex ? tau::build_wff_and(is_bit<node>(c), body)
+			: tau::build_wff_or(tau::build_wff_neg(is_bit<node>(c)), body);
+		if (existential) body = ex ? tau::build_wff_ex(c, body, false)
+			: tau::build_wff_all(c, body, false);
+	}
+	return body;
 }
 
 /// The quantifiers over functions left in @p n written over the minterm
@@ -131,27 +147,14 @@ tref expand_functions(tref n, size_t& names, bool across_time = false) {
 		const bool ex = t[0].is(tau::wff_ex);
 		tref v = tau::trim_right_sibling(t[0].first());
 		tref body = tau::trim_right_sibling(t[0].second());
-		tref a = application_of<node>(body, v);
-		if (!a) return x;
-		const bool bits = tau::get(a)[0].get_string() == apply_sbf;
+		if (!application_of<node>(body, v)) return x;
 		const size_t type = tau::get(v).get_ba_type();
-		// An applied sbf already is one element for the whole scope.
-		const bool letters = tau::get(a)[0].get_string() == apply_letters;
-		if (across_time && letters) return x;
 		if (across_time && (!type || type == untyped_type_id<node>()
 			|| !(pack_type_is_atomless<node>(type)
 				|| pack_type_is_finite<node>(type)))) return x;
-		coefficient_map cs;
-		body = open_table<node>(body, v, names, cs, letters);
-		if (cs.empty()) return x; // an inner binder has the same name
-		// one that the body does not use may be any
-		const trefs used = coefficients_in<node>(body, cs);
-		if (bits) for (tref c : used) body = ex
-			? tau::build_wff_and(is_bit<node>(c), body)
-			: tau::build_wff_or(tau::build_wff_neg(is_bit<node>(c)), body);
-		for (tref c : used) body = ex ? tau::build_wff_ex(c, body, false)
-			: tau::build_wff_all(c, body, false);
-		return body;
+		function_table table{ v };
+		body = open_table<node>(body, table, names, ex, across_time);
+		return table.coefficients.empty() ? x : body;
 	};
 	return post_order<node>(n).apply_unique(expand);
 }
