@@ -494,6 +494,31 @@ TEST_SUITE("the result of an update") {
 		}
 	}
 
+	TEST_CASE("a row of replacements keeps just the last change of value") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = 0.");
+		auto bounds = [&] {
+			const auto text = tau_api::current_spec(run.i);
+			return std::count(text.begin(), text.end(), '[');
+		};
+		std::ptrdiff_t two = 0;
+		for (size_t k = 1; k <= 48; ++k) {
+			const auto step = run.give(k % 2
+				? "always ([t > 0] -> o5[t]:sbf = 1)."
+				: "always ([t > 0] -> o5[t]:sbf = 0).");
+			CHECK_UPDATE(step.update, applied(k));
+			if (k == 2) two = bounds();
+		}
+		CHECK(bounds() == two);
+		auto reset = run.i.reset();
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		// The last two replacements take effect at 48 and 49.
+		// Their guards open one step later.
+		for (size_t t = 0; t < 49; ++t) run.give("F.");
+		CHECK(run.output(run.give("F."), "o5") == "1");
+		CHECK(run.output(run.give("F."), "o5") == "0");
+	}
+
 	TEST_CASE("three and four guarded updates keep the first steps at reset") {
 		struct restore_check {
 			size_t steps = tau_api::get_ltl_self_check_steps();
