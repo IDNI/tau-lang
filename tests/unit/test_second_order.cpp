@@ -704,6 +704,43 @@ TEST_SUITE("second order") {
 		CHECK(truths * 10 > kept + split);
 		CHECK(truths * 10 < (kept + split) * 9);
 	}
+	TEST_CASE("zero and one coincide in the one-element algebra") {
+		mask_constants c(0);
+		ir g(c);
+		CHECK(g.eq0(g.one()) == g.T());
+		CHECK(g.ne0(g.one()) == g.F());
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		const tid fx = g.app(f, { g.var(x) });
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = true;
+		eliminator e(g, o);
+		const fid body = g.all({ x }, g.ne0(g.xr(fx, g.var(x))));
+		CHECK(e.eliminate_all(g.ex({ f }, body)) == g.F());
+		CHECK(e.st.inequations == 1);
+	}
+	TEST_CASE("a parameter of a prescribed value is bound again in a leaf") {
+		mask_constants c(1);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x"), a = g.new_var("a");
+		const tid fx = g.app(f, { g.var(x) }), fa = g.app(f, { g.var(a) });
+		const tid l = g.leaf(g.new_leaf({ a }));
+		const fid phi = g.ex({ f }, g.conj({
+			g.all({ x }, g.eq0(g.conj(g.var(x), fx))),
+			g.eq(g.app(f, { g.zero() }), g.var(a)),
+			g.all({ a }, g.eq(fa, l)) }));
+		eliminator e(g);
+		const fid out = e.eliminate_all(phi);
+		CHECK(e.st.failed == 0);
+		for (uint32_t v : { 0u, 1u }) {
+			oracle o(g, 1);
+			o.env.resize(g.vars.size());
+			o.env[a] = { v };
+			o.leaf_values = { 0 };
+			CHECK(o.eval(phi) == (v == 1));
+			CHECK(o.eval(out) == (v == 1));
+			CHECK_FALSE(o.gave_up);
+		}
+	}
 	TEST_CASE("closed terms that are not read may be 0 or not") {
 		// a leaf without variables is no constant: that it is not identically
 		// 0 does not say that it is not 0

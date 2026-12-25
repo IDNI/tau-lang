@@ -365,7 +365,11 @@ private:
 			}
 			// an ex that no all encloses commutes with ex F
 			vids front;
-			phi = binders_apart(g, op).run(phi);
+			{
+				binders_apart names(g, op);
+				phi = names.run(phi);
+				if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
+			}
 			const fid body = lift(phi, argument_vars(phi, F), front);
 			if (!front.empty()) {
 				auto r = block(F, body, opens);

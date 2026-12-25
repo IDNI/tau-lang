@@ -203,7 +203,7 @@ struct ir {
 		T_ = mk_f({ fk::t });
 		F_ = mk_f({ fk::f });
 		zero_ = mk_t({ tk::zero });
-		one_ = mk_t({ tk::one });
+		one_ = C.is_zero(C.one()).value_or(false) ? zero_ : mk_t({ tk::one });
 	}
 
 	constants& C;
