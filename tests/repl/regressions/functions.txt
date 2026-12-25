@@ -1,6 +1,126 @@
 # Quantified functions and operators between algebras.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# A free element can occur on both sides of the normalized equation.
+normalize_keeps_free_elements
+	right ends
+	right text %1: [^\n]*x[^\n]*y|%1: [^\n]*y[^\n]*x
+	> n x:sbf = y:sbf | x:sbf
+
+# Both calls apply the same function to the same argument.
+normalize_recognizes_a_free_function_on_both_sides
+	right T
+	> n f:bf[1]<sbf>(x) = f(x)
+
+# A function need not be idempotent. Both applications remain in the answer.
+normalize_keeps_a_nested_free_function_over_tau
+	right ends
+	right text %1: [^\n]*f:bf\[1\]<tau>
+	right text %1: [^\n]*\(f\(x\)\)
+	> n f:bf[1]<tau>(x) = f(f(x))
+
+qelim_keeps_a_nested_free_function_over_sbf
+	right ends
+	right text %1: [^\n]*f:bf\[1\]<sbf>
+	right text %1: [^\n]*\(f\(x\)\)
+	> qelim f:bf[1]<sbf>(x) = f(f(x))
+
+# Zero is in the range exactly when the meet of the two values is zero.
+normalize_eliminates_an_argument_of_a_free_function
+	right ends
+	right text %1: f:bf\[1\]<sbf>\(0\)[ &]*f\(1\) = 0|%1: f:bf\[1\]<sbf>\(1\)[ &]*f\(0\) = 0
+	> n ex x:sbf f:bf[1]<sbf>(x) = 0
+
+qelim_eliminates_an_argument_of_a_free_function
+	right ends
+	right text %1: f:bf\[1\]<sbf>\(0\)[ &]*f\(1\) = 0|%1: f:bf\[1\]<sbf>\(1\)[ &]*f\(0\) = 0
+	> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+
+# The argument supplies the algebra and the call gives the arity.
+normalize_infers_a_free_function_from_its_argument
+	right ends
+	right text %1: [^\n]*\(0(:sbf)?\)
+	right text %1: [^\n]*\(1(:sbf)?\)
+	right no %1: [^\n]*(ex |all )
+	> n ex x:sbf f(x) = 0
+
+# Where a and b agree, g has the same value at both, so f(b) must vanish there.
+qelim_keeps_the_free_function_beside_a_bound_function
+	right ends
+	right text %1: [^\n]*f:bf\[1\]<sbf>\(b\)
+	right no %1: [^\n]*(ex |all |g\()
+	> qelim ex g:bf[1]<sbf> (g(a) = f:bf[1]<sbf>(b) && g(b) = 0)
+
+qelim_infers_the_functions_from_their_calls
+	right ends
+	right text %1: [^\n]*f\(b(:sbf)?\)
+	right no %1: [^\n]*(ex |all |g\()
+	> qelim ex g (g(a) = f(b:sbf) && g(b) = 0)
+
+# Only the first argument varies. The second keeps the same inner call.
+qelim_keeps_the_inner_free_function_in_the_other_argument
+	right ends
+	right text %1: [^\n]*\(0, *h
+	right text %1: [^\n]*\(1, *h
+	right no %1: [^\n]*(ex |all )
+	> qelim ex x:sbf f:bf[2]<sbf>(x, h:bf[1]<sbf>(a)) = 0
+
+normalize_infers_several_arguments_and_an_inner_function
+	right T
+	> n f(x:sbf, h(y)) = f(x, h(y))
+
+# Two unary Boolean functions agree exactly when they agree at 0 and at 1.
+normalize_compares_whole_free_functions
+	right ends
+	right text %1: [^\n]*f:bf\[1\]<sbf>
+	right text %1: [^\n]*g:bf\[1\]<sbf>
+	right no %1: [^\n]*(ex |all |@)
+	> n f:bf[1]<sbf> = g
+
+# The value at zero is unconstrained until the equation is imposed.
+normalize_keeps_the_type_of_a_free_function_at_zero
+	right ends
+	right text %1: f:bf\[1\]<sbf>\(0\) = 0
+	> n f:bf[1]<sbf>(0) = 0
+
+# A Boolean function over bitvectors is determined by its four corner values.
+normalize_compares_a_free_bitvector_function_with_zero
+	right ends
+	right text %1: [^\n]*f:bf\[2\]<bv\[2\]>
+	right no %1: [^\n]*(all |ex |@)
+	> n f:bf[2]<bv[2]> = 0
+
+# A function with Boolean coefficients can still be the zero function.
+normalize_keeps_a_free_function_with_boolean_coefficients
+	right ends
+	right text %1: [^\n]*x:sbf\[8\]
+	> n x:sbf[8] = 0
+
+# The zero function is a solution of the condition left by elimination.
+solve_takes_the_free_function_left_by_qelim
+	right ends
+	right text f\(x1\) :=
+	> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+	> solve %1
+
+# Decisions require both names bound, even if the equation simplifies away.
+sat_names_a_free_function_and_its_argument_together
+	right refused
+	right text f, x are free variables
+	> sat f:bf[1]<tau>(x) = f(f(x))
+
+valid_names_each_free_function_and_element_once
+	right refused
+	right text f, h, x are free variables
+	> valid all y:sbf f:bf[2]<sbf>(x, h(y)) = f(x, h(y))
+
+# The parameter is bound by the definition. Its free function and y remain.
+sat_names_the_free_function_of_a_called_definition
+	right refused
+	right text f, y are free variables
+	> p(x:sbf) := f(x) = 0
+	> sat p(y:sbf)
+
 # b2 + b1 ranges over both bits, and their join is 1, not 0.
 sum_over_a_quantified_term_is_undecided_no_longer
 	right F
