@@ -316,17 +316,18 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 	FAIL_REGEX "not accepted|cannot follow|unsat|not executable"
 	${_comp} REQUIRES ltlsynt)
 
-# A constant cannot anchor the start of a piece: the part stays whole, and
-# no split is reported (review of #281, where the anchor on the constant's
-# frozen stream split it). The constant is chosen once, before step 0
-# (#326), and the environment can give an i1[0] that differs from it; but
-# the clause reads o1[t-1], so it starts at step 1, where [t >= 1] holds, and
-# the verdict is T. The guard "ltl_compositional_parts" keeps the case about
-# the anchor.
-# Every statement starts at step 0 now, where the guard fails and the
-# environment picks i1[0] != c: F whatever o1[t-1] reads before step 0.
+# Every statement starts at step 0, where the guard fails and the environment
+# picks i1[0] != c. Both conjuncts are asked from there, so they may be decided
+# apart: they share no output and no constant.
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
+	"%1: F" NO_TRACE
+	FAIL_REGEX "%1: T" "UNKNOWN" "Error"
+	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
+# A constant cannot anchor the start of a piece: beside a conjunct that looks
+# back under its own guard the part stays whole, and no split is reported.
+add_repl_test(ltl_compositional-frozen_constant_beside_a_look_back_stays_whole
+	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && ([t < 1] || o1[t]:sbf = o1[t-1]:sbf))"
 	"%1: F" NO_TRACE
 	FAIL_REGEX "%1: T" "UNKNOWN" "Error" "ltl_compositional_parts"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
