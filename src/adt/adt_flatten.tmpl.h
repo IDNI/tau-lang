@@ -22,69 +22,45 @@
 
 namespace idni::tau_lang {
 
-// -----------------------------------------------------------------------------
-// adt_flatten
-//
-// Shapes relied on below, all pre-infer_ba_types (see parser/tau.tgf and the
-// "typed child stripping after inference" tests in test_ba_types_inference.cpp
-// for confirmation that these survive intact with infer_ba_types = false):
-//
-//   variable     -> (uconst|io_var|var_name) [member_path] [typed]
-//   member_path  -> member_name+                (dotted path, outer -> inner)
-//   typed        -> type [subtype]               (same shape as adt_member's
-//                                                  base_type, see adt_types.h)
-//   io_var       -> var_name offset               (io_var_name retypes to
-//                                                   var_name at parse time)
-//
-// Every wff-category value is wrapped in a `wff` node and every bf-category
-// value in a `bf` node (one wrapper per grammar reference site -- see
-// tree<node>::build_wff_and / build_bf_eq / get_0 / get_1 for the same
-// convention); a quantifier's bound variable is a plain, unwrapped
-// `variable` node. tree<node>::build_* static constructors (declared in
-// tau_tree.h, defined in tau_tree_builders.tmpl.h) build exactly this shape,
-// so they are used throughout instead of hand-rolling wrapper nodes --
-// deferred template instantiation makes the forward use safe: by the time
-// any of these are actually instantiated (a test .cpp calling
-// adt_flatten<node_t>), tau.h has already pulled in tau_tree_builders.tmpl.h.
+// A stream and a variable with the same spelling are distinct names.
+// All offsets of the stream have the same type.
+using adt_scope_key = std::pair<size_t, bool>;
 
-// One scope entry: the variable's ADT-type-name sid, plus whether this
-// scope's OWN quantifier binds that variable (as opposed to the type having
-// been fixed by some other, non-binding annotation found in the same
-// scope -- see the "annotation propagates in scope" vs. "conflicting
-// annotations" tests for why these are different variables in the same
-// local map). Only a quantifier's own bound variable or a rec_relation's
-// formal parameter is ever marked is_binder; every other entry (including the whole outermost/global scope,
-// which has no binder at all) stays false. Used by pass 2 to decide whether
-// a rewritten occurrence needs its own `typed` annotation: a bound
-// variable's flat members get it once, on the binder, and every other
-// (body) occurrence stays bare -- exactly like an ordinary (non-ADT)
-// quantified variable; a genuinely free tuple-typed variable has no binder
-// to carry the annotation, so every flattened occurrence keeps it.
 struct adt_scope_entry {
 	size_t adt_sid = 0;
 	bool is_binder = false;
-	// Set when this scope's own binder or formal of the name is not a tuple:
-	// it has a scalar type or no type (see adt_flatten_bind). A lookup of
-	// the name stops here, so an outer tuple of the name stays outside the
-	// scope. adt_sid can then still come from an annotation in the scope
-	// that conflicts with the binder.
-	bool hides = false;
-	// For a binder with a member path (`ex x.a`): that path. Only the
-	// occurrences that reach the bound member (the path or a longer one) are
-	// bound; the other members of the same tuple stay free and keep their
-	// annotation. Empty for a binder of the whole variable.
-	std::vector<size_t> binder_path{};
+	bool hides = false; // a scalar or untyped binder hides any outer tuple
+	std::vector<size_t> binder_path{}; // ex x.a binds only that member
+	size_t conflict = 0;
+
+	bool valid(auto& report, adt_scope_key key) const {
+		if (!conflict) return true;
+		report.error(code::type_error, "conflicting type annotations for a variable",
+			{{label::name, dict(key.first)}, {label::type_name, dict(conflict)},
+			 {label::expected, dict(adt_sid)}});
+		return false;
+	}
 };
 
-// A name in a scope: its dict id, and whether it names a stream. A stream
-// `o[t]` and a variable or constant `o` are two names, so the type of one
-// never types the other.
-using adt_scope_key = std::pair<size_t, bool>;
+using adt_scope = std::map<adt_scope_key, adt_scope_entry>;
 
-// A scope stack of name -> adt_scope_entry maps, one map per open
-// quantifier scope plus the outermost/global one (index 0). Not templated on
-// node: sids are plain dict ids either way.
-using adt_scope_stack = std::vector<std::map<adt_scope_key, adt_scope_entry>>;
+struct adt_scope_stack {
+	std::vector<adt_scope> open;
+	std::map<tref, adt_scope_entry> binders;
+
+	const adt_scope_entry* lookup(adt_scope_key key) const {
+		for (auto it = open.rbegin(); it != open.rend(); ++it)
+			if (auto f = it->find(key); f != it->end()) return &f->second;
+		return nullptr;
+	}
+};
+
+// Restore the enclosing scopes on every exit, including a command limit.
+struct adt_restore_scopes {
+	adt_scope_stack& scopes;
+	size_t depth = scopes.open.size();
+	~adt_restore_scopes() { scopes.open.resize(depth); }
+};
 
 // First direct child of n with nonterminal nt, or nullptr if none.
 template <NodeType node>
@@ -276,27 +252,20 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	auto pinned_as = [&](size_t sid) {
 		return is_stream ? reg.stream_members(key.first, sid) : nullptr;
 	};
-	for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
-		auto f = it->find(key);
-		if (f == it->end()) continue;
-		const adt_scope_entry& e = f->second;
-		if (e.hides) {
+	if (const auto* e = scopes.lookup(key)) {
+		if (e->hides) {
 			if (have && (!reg.is_alias(adt_sid) || pinned_as(adt_sid)))
 				return conflict();
-			break;
+		} else {
+			if (scalar_annotation && (reg.is_tuple(e->adt_sid) || pinned_as(e->adt_sid)))
+				return conflict();
+			if (!have) {
+				adt_sid = e->adt_sid;
+				have = true;
+				is_bound = e->is_binder && path_sids.size() >= e->binder_path.size()
+					&& std::equal(e->binder_path.begin(), e->binder_path.end(), path_sids.begin());
+			}
 		}
-		if (!e.adt_sid) continue;
-		if (scalar_annotation && (reg.is_tuple(e.adt_sid) || pinned_as(e.adt_sid)))
-			return conflict();
-		if (!have) {
-			adt_sid = e.adt_sid; have = true;
-			// An occurrence that does not reach the member a member-path
-			// binder binds is not bound by it.
-			is_bound = e.is_binder && path_sids.size() >= e.binder_path.size()
-				&& std::equal(e.binder_path.begin(), e.binder_path.end(),
-					path_sids.begin());
-		}
-		break;
 	}
 	// A stream declared on an earlier line keeps the type it was declared
 	// with: an annotation of another type on it is a conflict, as two
@@ -509,136 +478,64 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 			  : tau::get(tau::variable, head_node);
 }
 
-// -----------------------------------------------------------------------------
-// Pass 1: scope-aware ADT typing.
-//
-// Collects the LOCAL registry-type annotations of one scope (the region
-// spanned by a quantifier's bound variable and body, or the whole spec for
-// the outermost/global scope). Inside a nested quantifier it collects only
-// the names that quantifier does not bind (@p shadowed holds the names the
-// nested quantifiers on the path bind): an annotation types a name in the
-// scope that binds it, or in the global scope when the name is free. It
-// does not cross into a rec_relation's own scope (a definition's formal
-// parameters and body are that definition's own scope, isolated from
-// whatever contains the definitions list -- see
-// adt_flatten_rewrite_rec_relation; without this, a tuple-typed formal's
-// annotation would leak into the enclosing, often global, scope and could
-// spuriously "conflict" with an unrelated definition's own same-named
-// formal). Called once per scope, at scope-open time, so that "an
-// annotation anywhere in the scope fixes it" holds regardless of where in
-// the scope's text the annotation and the member access appear relative to
-// each other.
-
-// The walk of adt_flatten_collect_local. @p shadowed is one set shared by the
-// whole descent: a quantifier adds its bound name for the walk of its body
-// and takes it out again after. Copying the set at every quantifier made a
-// chain of N nested quantifiers cost N^2 set nodes for one walk, and N^3 for
-// the walks adt_flatten_open_quantifier makes of every level's body. The
-// walk polls the limits of the command, as the work here is otherwise done
-// before the tree store, which polls them, builds a node.
-//
-// The walk keeps its own stack instead of recursing: the depth of the tree
-// is the nesting the user writes (a formula in 20000 parentheses), and one
-// native frame per level overflowed the process stack. The nodes are
-// visited in the order of a recursive pre-order walk, so the first
-// conflicting annotation is the one a recursive walk reported.
+// Visit each occurrence in source order. Its annotation belongs to the
+// innermost quantifier of the name, or to the enclosing definition or
+// formula. A conflict on a bound name is reported when that quantifier
+// opens, after the checks in the enclosing scope.
 template <NodeType node>
 result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>& reg,
-		std::map<adt_scope_key, adt_scope_entry>& local,
-		std::set<adt_scope_key>& shadowed)
+		adt_scope& local, adt_scope_stack& scopes)
 {
 	using tau = tree<node>;
 	result<bool> r;
-	// A node to visit, or (n == nullptr) the end of a quantifier's body,
-	// where the name it added to @p shadowed is taken out again.
-	struct item {
-		tref n;
-		std::set<adt_scope_key>::iterator added;
-	};
+	std::map<adt_scope_key, trefs> bound;
+	struct item { tref n; bool leave = false; };
 	std::vector<item> todo;
-	if (root) todo.push_back({ root, {} });
+	if (root) todo.push_back({ root });
 	while (!todo.empty()) {
-		item cur = todo.back();
+		auto [n, leave] = todo.back();
 		todo.pop_back();
-		if (!cur.n) { shadowed.erase(cur.added); continue; }
-		tref n = cur.n;
+		const auto& t = tau::get(n);
+		if (leave) {
+			bound[adt_flatten_var_key<node>(t.first())].pop_back();
+			continue;
+		}
 		poll_limits();
-		auto t = tau::get(n);
+		if (t.is(tau::rec_relation)) continue;
 		if (is_logical_or_functional_quant<node>(n)) {
-			// Only a name this quantifier adds is taken out again: an outer
-			// quantifier of the same name keeps shadowing in the rest of its body.
-			if (tref v = t.first(); tau::get(v).is(tau::variable)) {
-				auto ins = shadowed.insert(adt_flatten_var_key<node>(tau::get(v).first()));
-				if (ins.second) todo.push_back({ nullptr, ins.first });
+			tref v = t.first();
+			if (tau::get(v).is(tau::variable)) {
+				bound[adt_flatten_var_key<node>(tau::get(v).first())].push_back(n);
+				todo.push_back({ v, true });
 			}
-			if (tref body = t.second(); body) todo.push_back({ body, {} });
+		}
+		const bool stream = t.is(tau::input_def) || t.is(tau::output_def);
+		if (!stream && !t.is(tau::variable)) {
+			auto kids = t.get_children();
+			for (auto it = kids.rbegin(); it != kids.rend(); ++it)
+				todo.push_back({ *it });
 			continue;
 		}
-		if (t.is(tau::rec_relation)) continue; // rec_relation's own scope
-		if (t.is(tau::input_def) || t.is(tau::output_def)) {
-			// An io def's own head/typed are NOT wrapped in a `variable` node
-			// (input_def => io_var_name [member_path] [typed] ... stream, per
-			// parser/tau.tgf -- the grammar's own [member_path] on the DEF
-			// itself is always rejected before this point is ever reached, by
-			// adt_flatten's upfront adt_flatten_check_io_def_head scan) -- unlike every other ADT-typing source (a
-			// quantifier binder, a ref formal), so it needs its own branch here
-			// rather than falling through to the `variable` case below. A
-			// tuple-typed io def (`p:Point := in console.`) is the io-grouping
-			// case adt_flatten_rewrite_io_def expands; registering its type here
-			// is what lets member-path uses of `p` elsewhere in this (global)
-			// scope -- e.g. `p[t] = 0` or `p[t].a` -- resolve at all.
-			if (tref typed_node = adt_flatten_find_child<node>(n, tau::typed); typed_node) {
-				size_t tname = adt_type_name<node>(typed_node);
-				if (reg.defines(tname)) {
-					// the io def's var_name names a stream
-					adt_scope_key key{ tau::get(t.first()).get_string_id(), true };
-					auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-					if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
-						return r.with_error(code::type_error,
-							"conflicting type annotations for a variable",
-							{{label::name, dict(key.first)},
-							 {label::type_name, dict(tname)},
-							 {label::expected, dict(it->second.adt_sid)}});
-					}
-				}
+		// An annotation after a path types the member itself.
+		tref typed = adt_flatten_find_child<node>(n, tau::typed);
+		if (!typed || adt_flatten_find_child<node>(n, tau::member_path)) continue;
+		const size_t type = adt_type_name<node>(typed);
+		if (!reg.defines(type)) continue;
+		auto key = adt_flatten_var_key<node>(t.first());
+		if (stream) key.second = true;
+		auto it = bound.find(key);
+		tref binder = it == bound.end() || it->second.empty() ? nullptr : it->second.back();
+		auto& e = binder ? scopes.binders[binder] : local[key];
+		if (!e.adt_sid) e.adt_sid = type;
+		else if (!e.conflict && !reg.same_type(e.adt_sid, type)) {
+			e.conflict = type;
+			if (!binder) {
+				e.valid(r, key);
+				return r;
 			}
-			continue;
 		}
-		if (t.is(tau::variable)) {
-			// an annotation after a member path types the member, not the
-			// variable (adt_resolve_var checks it)
-			if (adt_flatten_find_child<node>(n, tau::member_path)) continue;
-			if (tref typed_node = adt_flatten_find_child<node>(n, tau::typed); typed_node) {
-				size_t tname = adt_type_name<node>(typed_node);
-				adt_scope_key key = adt_flatten_var_key<node>(t.first());
-				if (reg.defines(tname) && !shadowed.contains(key)) {
-					auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-					if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
-						return r.with_error(code::type_error,
-							"conflicting type annotations for a variable",
-							{{label::name, adt_flatten_head_str<node>(t.first())},
-							 {label::type_name, dict(tname)},
-							 {label::expected, dict(it->second.adt_sid)}});
-					}
-				}
-			}
-			continue;
-		}
-		// the children in reverse, so the first child is visited first
-		trefs kids = t.get_children();
-		for (auto it = kids.rbegin(); it != kids.rend(); ++it)
-			todo.push_back({ *it, {} });
 	}
 	return r.with_value(true);
-}
-
-template <NodeType node>
-result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
-		std::map<adt_scope_key, adt_scope_entry>& local,
-		const std::set<adt_scope_key>& shadowed)
-{
-	std::set<adt_scope_key> names = shadowed;
-	return adt_flatten_collect_local_walk<node>(n, reg, local, names);
 }
 
 // -----------------------------------------------------------------------------
@@ -646,7 +543,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
-		const adt_scope_stack& scopes, io_context<node>* ctx);
+		adt_scope_stack& scopes, io_context<node>* ctx);
 
 // Where no tuple type reaches, the printed forms x.a, o[t].a and
 // <:c>.a each name a single variable, stream or constant again.
@@ -725,7 +622,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 // the other members stay free) and hides nothing.
 template <NodeType node>
 void adt_flatten_bind(tref var, const adt_registry<node>& reg,
-		std::map<adt_scope_key, adt_scope_entry>& local)
+		adt_scope& local)
 {
 	using tau = tree<node>;
 	if (!tau::get(var).is(tau::variable)) return;
@@ -751,21 +648,8 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 	local[adt_flatten_var_key<node>(head)].hides = true;
 }
 
-// Rule 3: a quantifier over a tuple-typed variable expands into one binder
-// per flat member, in flat member order; an ordinary (non-tuple) binder is
-// rewritten in place (alias -> base type) if needed. The rewrite comes in two
-// halves around the rewrite of the body, which adt_flatten_rewrite does on
-// its own stack: adt_flatten_open_quantifier opens the quantifier's scope and
-// gives its new binders, adt_flatten_close_quantifier builds the quantifier
-// over the new body.
-//
-// On success the quantifier's scope is pushed on @p scopes, and the caller
-// pops it after the body; on an error nothing stays pushed. A copy of the
-// stack for each level, kept alive for the whole rewrite of the body, held
-// N^2/2 maps for a chain of N quantifiers. The stack is a local of
-// adt_flatten (or of a definition's rewrite) and every function that takes
-// it reads it only between calls that return, so no one holds a reference
-// into it while this one changes it.
+// The binder carries the type of every member it binds. Its occurrences
+// in the body stay bare, just as occurrences of a scalar binder do.
 template <NodeType node>
 result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 		const adt_registry<node>& reg, adt_scope_stack& scopes)
@@ -775,34 +659,14 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 	tref bound_var = tau::get(n).first();
 	tref body = tau::get(n).second();
 	poll_limits();
-	struct pop_scope {
-		adt_scope_stack& s;
-		bool pushed = false;
-		~pop_scope() { if (pushed) s.pop_back(); }
-	} popper{ scopes };
-
-	std::map<adt_scope_key, adt_scope_entry> local;
-	if (!r.merge_take(adt_flatten_collect_local<node>(bound_var, reg, local, {})))
-		return r;
-	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
-		return r;
-	// Only the quantifier's own name is scoped to it. Another name annotated
-	// in the body is typed by the scope that binds it, or by the global
-	// scope when it is free, which collected the annotation already.
-	// A capture binder (`ex $X ...`) has no name or type of its own: it
-	// binds nothing here, so no annotation of the body is scoped to it.
+	adt_scope& local = scopes.open.emplace_back();
 	const bool var_binder = tau::get(bound_var).is(tau::variable);
-	if (var_binder) {
-		const adt_scope_key own = adt_flatten_var_key<node>(tau::get(bound_var).first());
-		std::erase_if(local, [own](const auto& e) { return e.first != own; });
-	} else local.clear();
-	// Mark this scope's own bound variable (not any other annotation found
-	// while scanning the body) as the one whose flattened occurrences may
-	// stay bare, or as hiding an outer tuple of its name -- see
-	// adt_scope_entry's comment.
+	if (auto it = scopes.binders.find(n); it != scopes.binders.end()) {
+		auto key = adt_flatten_var_key<node>(tau::get(bound_var).first());
+		if (!it->second.valid(r, key)) return r;
+		local.emplace(key, it->second);
+	}
 	adt_flatten_bind<node>(bound_var, reg, local);
-	scopes.push_back(std::move(local));
-	popper.pushed = true;
 
 	std::vector<tref> member_vars;
 	if (!var_binder) {
@@ -842,7 +706,6 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 			break;
 		}
 	}
-	popper.pushed = false; // the caller pops it after the body
 	return r.with_value(std::move(member_vars));
 }
 
@@ -884,7 +747,7 @@ using adt_parameters = std::vector<std::vector<adt_formal_member<node>>>;
 template <NodeType node>
 result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		tref ref_args_node, const adt_registry<node>& reg,
-		const adt_scope_stack& scopes, bool head_style,
+		adt_scope_stack& scopes, bool head_style,
 		io_context<node>* ctx, tref sym,
 		const adt_parameters<node>* pinned, adt_parameters<node>* formals)
 {
@@ -972,7 +835,7 @@ struct adt_callee {
 
 template <NodeType node>
 result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
-		const adt_scope_stack& scopes, bool head_style, io_context<node>* ctx)
+		adt_scope_stack& scopes, bool head_style, io_context<node>* ctx)
 {
 	using tau = tree<node>;
 
@@ -1029,7 +892,7 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 // A definition's parameters and body have one scope of their own.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_rec_relation(tref n,
-		const adt_registry<node>& reg, const adt_scope_stack& open_scopes,
+		const adt_registry<node>& reg, adt_scope_stack& scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
@@ -1039,31 +902,16 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	trefs wrappers;
 	tref head = adt_definition_head<node>(n, &wrappers);
 	if (!head) return r.with_value(n);
-	// The definition's scope is pushed on the stack of the caller and popped
-	// on every way out, as a quantifier's is (adt_flatten_open_quantifier),
-	// instead of copying every frame (the global one holds every tuple-typed
-	// stream of the session) for each definition. The stack is a local of
-	// adt_flatten and no function holds a reference into it across a call
-	// that returns.
-	adt_scope_stack& scopes = const_cast<adt_scope_stack&>(open_scopes);
-	struct pop_scope {
-		adt_scope_stack& s;
-		bool pushed = false;
-		~pop_scope() { if (pushed) s.pop_back(); }
-	} popper{ scopes };
-
-	std::map<adt_scope_key, adt_scope_entry> local;
-	if (!r.merge_take(adt_flatten_collect_local<node>(head, reg, local, {})))
-		return r;
-	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
+	adt_restore_scopes restore{ scopes };
+	adt_scope& local = scopes.open.emplace_back();
+	if (!r.merge_take(adt_flatten_collect_local_walk<node>(head, reg, local, scopes))
+		|| !r.merge_take(adt_flatten_collect_local_walk<node>(body, reg, local, scopes)))
 		return r;
 	if (tref ref_args_node = adt_flatten_find_child<node>(head, tau::ref_args); ref_args_node)
 		for (tref ra : tau::get(ref_args_node).get_children()) {
 			tref content = tau::get(tau::get(ra).first()).first();
 			adt_flatten_bind<node>(content, reg, local);
 		}
-	scopes.push_back(std::move(local));
-	popper.pushed = true;
 
 	TAU_TRY(tref new_head, adt_flatten_rewrite_ref<node>(head, reg, scopes, true, ctx));
 	TAU_TRY(tref new_body, adt_flatten_rewrite<node>(body, reg, scopes, ctx));
@@ -1082,7 +930,7 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 // inequality one differing member suffices.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
-		const adt_registry<node>& reg, const adt_scope_stack& scopes,
+		const adt_registry<node>& reg, adt_scope_stack& scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
@@ -1278,7 +1126,7 @@ tref adt_flatten_rebuild(tref n, const trefs& new_kids, bool changed,
 // pairs. Only a tuple variable on the match side expands a pair.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_subst_group(tref n,
-		const adt_registry<node>& reg, const adt_scope_stack& scopes,
+		const adt_registry<node>& reg, adt_scope_stack& scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
@@ -1377,13 +1225,11 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 // order a recursive descent gave them.
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
-		const adt_scope_stack& open_scopes, io_context<node>* ctx)
+		adt_scope_stack& scopes, io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	// The scope of each open quantifier is pushed here and popped after its
-	// body; see adt_flatten_open_quantifier for why the stack is shared.
-	adt_scope_stack& scopes = const_cast<adt_scope_stack&>(open_scopes);
+	adt_restore_scopes restore{ scopes };
 	// An input_def/output_def appears as a direct child of `definitions`/
 	// `spec_multiline` (parser/tau.tgf's `spec_part`) in a spec-file-shaped
 	// tree, or as the sole child of a `def_input_cmd`/`def_output_cmd` node
@@ -1411,14 +1257,6 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 		std::vector<tref> member_vars{};
 	};
 	std::vector<frame> stack;
-	// The scope of every quantifier still open is popped on every way out,
-	// a limit_reached thrown from below included.
-	struct pop_scopes {
-		adt_scope_stack& s;
-		const std::vector<frame>& f;
-		~pop_scopes() { for (const frame& x : f) if (x.quantifier) s.pop_back(); }
-	} popper{ scopes, stack };
-
 	if (!root) return r.with_value(root);
 	tref value = nullptr;   // the rewrite of the node last done
 	bool done = false;      // whether value is to be handed to its parent
@@ -1538,7 +1376,7 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 		if (f.quantifier) {
 			value = adt_flatten_close_quantifier<node>(
 				tau::get(f.n).get_type(), f.member_vars, f.new_kids[0]);
-			scopes.pop_back();
+			scopes.open.pop_back();
 		} else value = adt_flatten_rebuild<node>(f.n, f.new_kids, f.changed, reg);
 		stack.pop_back();
 		done = true;
@@ -1694,8 +1532,8 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	TAU_TRY(spec, adt_flatten_function_types<node>(spec, reg));
 
 	adt_scope_stack scopes;
-	std::map<adt_scope_key, adt_scope_entry> global;
-	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global, {})))
+	auto& global = scopes.open.emplace_back();
+	if (!r.merge_take(adt_flatten_collect_local_walk<node>(spec, reg, global, scopes)))
 		return r;
 	if (ctx) {
 		// A tuple-typed stream an earlier parse declared (a REPL line)
@@ -1724,7 +1562,6 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			if (tau::get(ref.sym).is_string()) ctx->adt_formals.erase(ref.key());
 		}
 	}
-	scopes.push_back(std::move(global));
 
 	// `definitions` (and, within it, type_def erasure) is handled generically
 	// by adt_flatten_rewrite wherever normal recursive descent from @p spec
