@@ -380,6 +380,39 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(staged > 50);
 	}
 
+	// A step changes the outputs that have values no step of the older rule has there.
+	TEST_CASE("which outputs change, and which are free then") {
+		table t(2, 3, 1);
+		auto change = [&](auto older, auto by) {
+			revision_rule<finite_regions> of(t.r);
+			auto rule_of = [&](auto f) {
+				return of.lasting({ { t.r.where([&](size_t, size_t, size_t y) {
+					return f(t.value(y, 0), t.value(y, 1)); }), 1 } }); };
+			std::vector<rule::meeting> met;
+			(void) of.revised({ { t.all(), rule_of(older) } },
+				{ { t.all(), rule_of(by) } }, &met);
+			return met.empty() ? std::pair<group, group>{}
+				: std::pair{ met[0].changed, met[0].free };
+		};
+		using two = std::pair<group, group>;
+		auto o1 = [](size_t v) { return [=](size_t a, size_t) { return a == v; }; };
+		auto alike = [](size_t a, size_t b) { return a == b; };
+		auto apart = [](size_t a, size_t b) { return a != b; };
+		auto both_0 = [](size_t a, size_t b) { return !a && !b; };
+		auto one_0 = [](size_t a, size_t b) { return !a && b; };
+		CHECK(change(alike, o1(0)) == two{});
+		CHECK(change(alike, apart) == two{ { 0, 1 }, {} });
+		CHECK(change(both_0, o1(1)) == two{ { 0 }, {} });
+		CHECK(change(both_0, one_0) == two{ { 1 }, {} });
+		CHECK(change(both_0, [](size_t a, size_t b) { return a && b; })
+			== two{ { 0, 1 }, {} });
+		// o1 < 2 left o2 open but beside 1, and with 2 nothing binds it
+		CHECK(change([](size_t a, size_t b) { return a < 2 && !(a && b); }, o1(2))
+			== two{ { 0, 1 }, { 1 } });
+		// beside o1 = 0 every o2 was right, and with it stays every one
+		CHECK(change([](size_t a, size_t) { return !a; }, o1(1)) == two{ { 0 }, {} });
+	}
+
 	// The order of choice is 0, 1, 2, ... and then -1, -2, ... where a number can be below 0.
 	TEST_CASE("the first answers, and where a step leads to") {
 		std::mt19937 rng(7);

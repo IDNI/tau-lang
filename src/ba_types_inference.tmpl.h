@@ -3536,6 +3536,42 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	return std::make_pair(std::move(scope), std::move(types));
 }
 
+// The typing of a constant of type tau that is read on its own, a stream value or a
+// constant of an API call with the source @p src: by its text first and then by the
+// session (command_stream_types, text_first), for the run to check it against its own
+// types.
+template <NodeType node>
+result<tau_stream_typing> typing_on_its_own(const std::string& src) {
+	using tau = tree<node>;
+	const tau_constant_traces_scope traces;
+	result<tau_stream_typing> r;
+	auto& defs = definitions<node>::instance();
+	const trefs bodies = tau_constant_bodies<node>(nullptr, { src },
+		defs.get_definition_heads());
+	report rep;
+	auto typed = command_stream_types<node>(nullptr, bodies,
+		defs.get_global_scope(), defs.get_definition_heads(),
+		{ .diagnostics = &rep }, true);
+	if (!typed) {
+		r.append(std::move(rep));
+		if (!r.has_error()) r.error(code::type_error, "the streams of "
+			"the constant do not type: " + truncate_for_message(src));
+		return r;
+	}
+	tau_stream_typing typing;
+	typing.on_its_own = true;
+	typing.types = std::move(typed->second);
+	if (!bodies.empty()) for (tref v : tau::get(bodies.front()).select_all(
+		[](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::variable) && t.has_child()
+				&& t.child_is(tau::io_var)
+				&& std::ranges::any_of(t.children(), [](tref c) {
+					return tau::get(c).is(tau::typed); }); }))
+						typing.annotated.insert(get_var_name<node>(v));
+	return r.with_value(std::move(typing));
+}
+
 // infer_ba_types, before the operators that read a sign are lowered.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,

@@ -1105,8 +1105,13 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1));
-			auto cnst = r.merge_take(ba_constants<node>::get_input(input_value,
-						get_ba_type_tree<node>(type_id)));
+			auto typing = typing_of_value<node>(input_value, type_id);
+			auto cnst = r.merge_take([&] {
+				const tau_stream_typing_scope as_typed(
+					typing ? &*typing : tau_stream_typing_in_force);
+				return ba_constants<node>::get_input(input_value,
+					get_ba_type_tree<node>(type_id));
+			}());
 			if (!cnst) {
 				const stream_at& sa = step_input_map[step_input];
 				auto type_name = r.merge_take(get_ba_type_name<node>(type_id));
@@ -1117,8 +1122,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::type_name, type_name.value_or(std::string("INVALID"))},
 					 {label::time_point, sa.time_point}});
 			}
-			if (!r.merge_take(i.check_input_stream_types(input_value,
-				type_id))) {
+			if (!r.merge_take(i.check_input_stream_types(typing))) {
 				// a rule that types a stream of the run otherwise
 				i.last_update = update_result::refused(
 					i.spec_revision(), update_refusal::type);

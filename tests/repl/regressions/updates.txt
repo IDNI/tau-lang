@@ -1819,7 +1819,6 @@ update_against_the_value_played_two_steps_before
 # o1 must be 1 now. Beside an o1 that the old rules allow, 0, every o2 was right, so they say
 # nothing of o2 alone: no rule speaks of it, and the lines under the update say so.
 update_that_leaves_an_output_without_a_rule
-	open
 	right o1 0 1 1
 	right text Updated specification [^\n]*o1\[t\]:sbf = 1\)\n.*o2 is left without a rule
 	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf != 1 && (o1[t]:sbf & o2[t]:sbf) = 0)

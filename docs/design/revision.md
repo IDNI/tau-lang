@@ -63,6 +63,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
   up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
   specification says the stage as it was given.
+- **Which outputs change is read off the steps:** where a step is no longer one of the
+  older rule, an output changes when no older step after the same past and inputs has its value.
+  Outputs that the older rule ties there change together: after `o1 < o2` the update `o1 = 1` changes
+  both. It leaves o2 above some o1, so o2 is bound still. After `o1 != 1 && (o1 & o2) = 0` it
+  leaves o2 without a rule, and the lines under the update say so.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
@@ -239,6 +244,15 @@ The running rules can name a later step too, as an earlier update leaves it: wit
 `o5[2] = 1` and `o8 = i5` in force, `o5 = o8` holds with both at step 2 where i5 is 1, and
 the old rule of o5 may hold with it nowhere else. Those steps are cut in the same way, or
 the conflict at the others would take what was asked of step 2 along.
+
+**Rule by rule, as they are written** (`src/revision_by_rule.h`, the option
+`revision-by-rule`). `o1 = i2 && o2 = o1 + 1` says after every past that o2 is i2 + 1, so by the
+meaning o2 stays that where an update changes o1. Who wants o2 to follow the new o1 asks for the rules
+as they are written, and only the text has them. The run keeps that text from one update to the
+next: the rules of outputs that nothing changed as they were typed, and in place of the
+others what the update made of them. Where it made that by the meaning, no text is left of the rules
+it changed, and they are revised by the meaning from then on. A specification that does not
+define its outputs one after the other is revised by the meaning too.
 
 **The game plays every revision.** Its candidates are whole formulas, strongest first:
 what the rule above leaves, or both; the operator as one formula; the update alone. A

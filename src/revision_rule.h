@@ -172,8 +172,13 @@ public:
 	/// What two rules ask of outputs that one of them ties together: the older
 	/// one and its update.
 	struct meeting {
-		group outputs;
 		steps older, by;
+		/// The outputs that change where the older one gives way: a step has values
+		/// of theirs that it does not allow there. Outputs that it tied for the values
+		/// before and the inputs there change together.
+		group changed;
+		/// Those that it bound and that can be anything there now.
+		group free;
 	};
 
 	bool same(const region& x, const region& y) {
@@ -271,7 +276,8 @@ public:
 	/// outputs. @p leads are its lasting steps.
 	std::vector<part> parts(const steps& leads) {
 		std::vector<group> found;
-		for (const stage& x : leads) for (group& own : apart(x.asks)) {
+		for (const stage& x : leads) for (group& own : apart(x.asks,
+			[&](const region& y, const group& g) { return for_some(y, g); })) {
 			std::erase_if(found, [&](const group& g) {
 				if (std::ranges::none_of(g, [&](size_t k) {
 					return own.contains(k); })) return false;
@@ -299,7 +305,8 @@ public:
 
 	/// The parts of the older rule revised by the parts of the update: those that
 	/// share no output with the update stay as they are, the others are revised
-	/// together with what ties them, and go to @p met as they were.
+	/// together with what ties them, and go to @p met as they were where the older
+	/// one gives way.
 	std::vector<part> revised(const std::vector<part>& older,
 		const std::vector<part>& by, std::vector<meeting>* met = nullptr)
 	{
@@ -329,11 +336,14 @@ public:
 					x.touched ? x.by : x.older });
 				continue;
 			}
+			const steps now = update(x.older, x.by, x.outputs);
+			if (met) {
+				meeting m{ std::move(x.older), std::move(x.by), {}, {} };
+				tell_changes(m, now, x.outputs);
+				if (!m.changed.empty()) met->push_back(std::move(m));
+			}
 			// what the update has tied can fall apart again
-			for (part& p : parts(update(x.older, x.by, x.outputs)))
-				out.push_back(std::move(p));
-			if (met) met->push_back({ std::move(x.outputs),
-				std::move(x.older), std::move(x.by) });
+			for (part& p : parts(now)) out.push_back(std::move(p));
 		}
 		std::ranges::sort(out, {}, &part::outputs);
 		return out;
@@ -353,6 +363,30 @@ public:
 
 private:
 	R& r;
+
+	// What gives way of the older rule `m` where the steps `now` are left.
+	void tell_changes(meeting& m, const steps& now, const group& outputs) {
+		group bound;
+		together([&](const region& older, const region& left, size_t) {
+			const region lost = r.conj(r.minus(left, older),
+				r.outputs(older, true));
+			if (r.empty(lost)) return;
+			auto any = [&](region x, const group& g) {
+				for (size_t k : g) x = r.output(x, k, true);
+				return x;
+			};
+			const region there = r.outputs(lost, true),
+				before = r.conj(older, there), after = r.conj(left, there);
+			for (const group& g : apart(before, any))
+				if (!r.empty(r.minus(lost, any(before, without(outputs, g)))))
+					m.changed.insert(g.begin(), g.end());
+			for (size_t k : outputs) {
+				if (!same(before, any(before, { k }))) m.free.insert(k);
+				if (!same(after, any(after, { k }))) bound.insert(k);
+			}
+		}, m.older, now);
+		m.free = without(m.free, bound);
+	}
 
 	// The steps `here`, and those of `go` that lead to a step of either for all
 	// inputs to come.
@@ -438,17 +472,19 @@ private:
 
 	// The finest groups of outputs that are independent in @p steps. The outputs
 	// come in one after the other. A new one joins the groups it is tied to.
-	std::vector<group> apart(const region& steps) {
+	// any(x, g) is `x` with every value of the outputs `g`.
+	template <typename Any>
+	std::vector<group> apart(const region& steps, Any&& any) {
 		std::vector<group> found;
 		group later = all(), so_far;
 		for (size_t k : all()) {
 			later.erase(k), so_far.insert(k);
-			const region known = for_some(steps, later);
+			const region known = any(steps, later);
 			group own{ k };
 			std::erase_if(found, [&](const group& g) {
 				r.tick();
-				if (r.empty(r.minus(r.conj(for_some(known, g),
-					for_some(known, without(so_far, g))), known))) return false;
+				if (r.empty(r.minus(r.conj(any(known, g),
+					any(known, without(so_far, g))), known))) return false;
 				own.insert(g.begin(), g.end());
 				return true;
 			});
