@@ -3235,7 +3235,7 @@ update_that_looks_back_two_steps_at_an_input_nobody_read
 	right o1 0 0 1 1 0
 	input i3 x x 0 0 0
 	> i3:bv[1] := in file("i3")
-	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0) && G([t > 9] -> o3[t]:bv[1] = i3[t]:bv[1])
 	> F
 	> G(i3[t-2]:bv[1] = 1 -> o1[t]:bv[1] = 1)
 	> F

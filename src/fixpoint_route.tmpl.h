@@ -1009,9 +1009,8 @@ result<tref> widened(tref fm) {
 template <NodeType node>
 bool can_take_long(tref q) {
 	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
-		const auto type = get_ba_type_name<node>(find_ba_type<node>(n));
-		return type.has_value() && type.value().starts_with("bv[")
-			&& std::stoi(type.value().substr(3)) <= 4; });
+		const size_t width = pack_modular_width<node>(find_ba_type<node>(n));
+		return width && width <= 4; });
 }
 
 // A number quantified over time that one value stands for. `ex n S(n)` picks n

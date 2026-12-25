@@ -1077,6 +1077,23 @@ value_that_every_step_names_under_a_difference
 	right T
 	> realizable ex x:bv[16] always (o1[t]:bv[16] = i1[t]:bv[16] - x && (o2[t]:bv[16] = x * x + x))
 
+# A sum or a difference names x as well as an equation for x alone does. With each of
+# the values of 32 bits written out this would have no end.
+run_with_a_value_of_32_bits_named_in_a_sum
+	right o1 0 1 1
+	right o2 0 1 1
+	> run 3 steps ex x:bv[32] always (o1[t]:bv[32] + x = o2[t]:bv[32] && o1[t+1]:bv[32] = x + {1}:bv[32])
+
+run_with_a_value_of_16_bits_named_in_a_difference
+	right o1 0 1 1
+	right o2 0 -1 -1
+	> run 3 steps ex x:int[16] always (x - o1[t]:int[16] = o2[t]:int[16] && o1[t+1]:int[16] = x + {1}:int[16])
+
+# A rounded sum names no value: 1000 + 0.125 is 1000 again.
+value_in_a_sum_that_is_rounded
+	right T
+	> sat ex x:f16 always (o1[t]:f16 + x = o2[t]:f16 && o1[t]:f16 = {1000}:f16 && o2[t]:f16 = {1000}:f16 && x = {0.125}:f16)
+
 # A sum that does not wrap says less than a difference: x is no more than 15.
 value_in_a_sum_that_does_not_wrap
 	right F

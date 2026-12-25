@@ -2028,11 +2028,10 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	if (t.child_is(tau::wff_neg))
 		return value_of<node>(t[0].first(), var, !differs, scope);
 	if (!t.child_is(differs ? tau::bf_neq : tau::bf_eq)) return nullptr;
-	const auto type = get_ba_type_name<node>(tau::get(var).get_ba_type());
-	const bool wraps = type.has_value() && !arith_overflow_off
-		&& !pack_widening_active<node>()
-		&& (type.value().starts_with("bv[")
-			|| type.value().starts_with("int["));
+	const size_t type = tau::get(var).get_ba_type();
+	// a rounded sum cannot be taken back
+	const bool wraps = !arith_overflow_off && !pack_widening_active<node>()
+		&& pack_modular_width<node>(type) && !pack_keeps_type<node>(type);
 	for (const bool left : { true, false }) {
 		tref side = t[0].child(left ? 0 : 1), s = t[0].child(left ? 1 : 0);
 		while (s && can_replace<node>(s, var, scope)
