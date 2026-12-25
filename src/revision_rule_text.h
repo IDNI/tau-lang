@@ -221,12 +221,14 @@ tref time_variable_of(const trefs& rules) {
 	return nullptr;
 }
 
-/// @p fm with every stream read at the time variable @p time. A stream is found by
-/// its tree, so the text of a rule has to read it as the statements beside it do.
+/// @p fm with every stream read at the time variable @p time, in one spelling. A stream
+/// is found by its tree: the text of a rule has to read it as the statements beside it
+/// do, and as the text of the rule it is compared with does.
 template <NodeType node>
 tref read_at_time(tref fm, tref time) {
 	using tau = tree<node>;
 	subtree_map<node, tref> reads;
+	fm = shift_io_vars<node>(fm, 0);
 	if (time) for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
 		const int_t back = get_io_var_shift<node>(v);

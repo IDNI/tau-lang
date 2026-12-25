@@ -29,6 +29,13 @@ add_multiline_repl_test(update_cost-nothing_left_free
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0) && G(o2[t]:sbf = i2[t]:sbf)\\nG(i2[t]:sbf = 1 -> o1[t]:sbf = 1)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 
+# The rule of o2 reads the output that gives way. Together the two rules say what o2 is
+# without it, so o2 stays that: 1 | 0 at step 2, where o1 is 0.
+add_multiline_repl_test(update_cost-another_rule_reads_the_output
+	"Where i3\\[t\\] = 1 && i2\\[t\\] != 0, the old rule of o1 gives way to the new one\\.\r?\nThe rules of u and o2 hold at every step\\..*o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 1\r?\n"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = (i4[t]:sbf | o1[t]:sbf))\\nT\\n0\\n0\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 0)\\n1\\n1\\nT\\n1\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
+
 # The update wins at every step: no o2 is above o1 = 1. What the old rule asked of o2,
 # to be above some o1, stays: o2 is not 0.
 add_multiline_repl_test(update_cost-every_step_together
