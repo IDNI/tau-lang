@@ -614,10 +614,13 @@ private:
 			for (const auto& [s, k] : sets[g].slots) if (reads(in, sets[g],
 				sets[g].value(s, k))) read |= size_t{ 1 } << sets[g].value(s, k);
 			// where none is read the one cell is all there is
-			for (size_t c = 0; read && c <= read; ++c) if ((c & read) == c) {
+			for (size_t c = 0; read && c <= read; ++c)
+				if ((c & read) == c && !sets[g].is_empty(c))
+			{
 				std::string one(sets[g].size(), '0');
-				for (size_t p = c; p < one.size(); ++p)
-					if ((p & read) == c) one[p] = '1';
+				for (size_t p = 0; p < one.size(); ++p)
+					if (sets[g].is_empty(p)) one[p] = '2';
+					else if ((p & read) == c) one[p] = '1';
 				const auto e = says(one, g);
 				weigh(e.first, e.second);
 			}
