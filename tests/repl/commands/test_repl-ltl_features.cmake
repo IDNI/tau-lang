@@ -532,7 +532,7 @@ add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_stat
 # step 0.
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_temporal_body
 	"unrealizable_core (always (sometimes o2[t-2]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
-	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|o1\\[0\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
+	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|always o1\\[t\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
 # an always conjunct with no stream at a relative step starts at step 0 like
 # every statement: `always [t >= 1]` fails there, so it is a core of its own
 # beside the two fixed positions (G F reads no step that matters, so it is
