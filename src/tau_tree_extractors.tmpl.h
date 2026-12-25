@@ -3356,67 +3356,25 @@ template <NodeType node>
 tref unnest_nested_always(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return fm;
-
-	// Is this a G(body) node? (wff wrapping wff_always)
-	if (t.child_is(tau::wff_always)) {
-		tref body = tau::trim2(fm); // unwrap wff > wff_always > body
-
-		trefs conjuncts = get_cnf_wff_clauses<node>(body);
-
-		// Recurse into each conjunct; separate G-parts from plain parts
-		std::vector<tref> g_parts, plain_parts;
-		bool changed = false;
-		for (tref c : conjuncts) {
-			tref rc = unnest_nested_always<node>(c);
-			if (rc != c) changed = true;
-			if (tau::get(rc).child_is(tau::wff_always))
-				g_parts.push_back(rc);
-			else
-				plain_parts.push_back(rc);
-		}
-
-		if (g_parts.empty()) {
-			if (!changed) return fm;
-			tref nb = plain_parts[0];
-			for (size_t i = 1; i < plain_parts.size(); ++i)
-				nb = tau::build_wff_and(nb, plain_parts[i]);
-			return tau::build_wff_always(nb);
-		}
-
-		tref result;
-		if (!plain_parts.empty()) {
-			tref pb = plain_parts[0];
-			for (size_t i = 1; i < plain_parts.size(); ++i)
-				pb = tau::build_wff_and(pb, plain_parts[i]);
-			result = tau::build_wff_always(pb);
-			for (tref g : g_parts) result = tau::build_wff_and(result, g);
-		} else {
-			result = g_parts[0];
-			for (size_t i = 1; i < g_parts.size(); ++i)
-				result = tau::build_wff_and(result, g_parts[i]);
-		}
-		return result;
-	}
-
-	// Do not recurse into ABA comparison nodes (bf_eq, bf_neq, …).
-	// Their internal subtrees (BA constants) use a different tree
-	// layout; calling get_children()/get() on them causes SIGSEGV.
-	if (is_atomic_fm<node>(fm) || t.child_is(tau::bf_interval)) return fm;
-
-	// Recurse into all children of non-comparison, non-G nodes.
-	trefs ch = t.get_children();
-	bool changed = false;
-	trefs new_ch;
-	for (tref c : ch) {
-		tref rc = unnest_nested_always<node>(c);
-		if (rc != c) changed = true;
-		new_ch.push_back(rc);
-	}
-	if (!changed) return fm;
-	// Preserve the full node value (including ba_type) with new children.
-	return tau::get(t.value, new_ch);
+	// A call can occur under many other calls. Unnest each distinct
+	// body once, after its children, without entering comparisons.
+	auto enter = [](tref n) {
+		return !is_atomic_fm<node>(n)
+			&& !tau::get(n).child_is(tau::bf_interval);
+	};
+	auto unnest = [](tref n) {
+		if (!tau::get(n).child_is(tau::wff_always)) return n;
+		trefs always, plain;
+		for (tref c : get_cnf_wff_clauses<node>(tau::trim2(n)))
+			(tau::get(c).child_is(tau::wff_always)
+				? always : plain).push_back(c);
+		if (always.empty()) return n;
+		if (plain.empty()) return tau::build_wff_and(always);
+		tref out = tau::build_wff_always(tau::build_wff_and(plain));
+		for (tref c : always) out = tau::build_wff_and(out, c);
+		return out;
+	};
+	return post_order<node>(fm).apply_unique(unnest, enter);
 }
 
 /** @internal @copydoc is_future_temporal_quantifier @endinternal */

@@ -178,7 +178,14 @@ tref canonize_quantifier_ids(tref fm) {
 	auto finish = [&](tref n) {
 		return std::exchange(whole, false) ? n : up(n);
 	};
-	fm = pre_order<node>(fm).apply(down, enter, finish);
+	// A closed formula has the same numbering wherever it occurs. In
+	// particular, two recursive calls can share a whole tree of binders.
+	// Only reuse a wrapper, where no binder is pushed or popped.
+	auto closed = [](tref n, tref) {
+		const auto* vars = cached_free_vars<node>(n);
+		return vars && vars->empty();
+	};
+	fm = pre_order<node>(fm).apply_unique(down, enter, finish, closed);
 	LOG_TRACE << "canonize_quantifier_ids/fm: " << LOG_FM(fm);
 	return fm;
 }
