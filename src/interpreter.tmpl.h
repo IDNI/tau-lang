@@ -2853,10 +2853,15 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		tref zero = typed_default_constant<node>(tid);
 		tref value = nullptr;
 		// whether the zero of the type meets the condition
+		const bool occurs = present(cur, c);
+		tref at_zero = cur;
 		std::optional<bool> zero_meets = false;
-		if (zero && present(cur, c)) zero_meets = sat(with(cur, c, zero));
+		if (zero && occurs) {
+			at_zero = with(cur, c, zero);
+			zero_meets = sat(at_zero);
+		}
 		if (!zero_meets) return undecided(c);
-		if (!present(cur, c) || *zero_meets) value = zero;
+		if (!occurs || *zero_meets) value = zero;
 		else if (pack_type_is_dense_order<node>(tid)) {
 			// the simplest point of the values c can take, those
 			// after it still free: the first candidate, simplest first,
@@ -2974,8 +2979,10 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					};
 					// A value that needs no name of the condition is made
 					// without them, so one that says nothing changes nothing.
+					// Neither a fresh atom nor its complement fits
+					// strictly inside one row of the named atoms.
 					std::optional<tref> found = nullptr;
-					if (atoms_alone && (!gs.empty()
+					if (atoms_alone && !only_row && (!gs.empty()
 						|| !tau::get(range.first).equals_0()
 						|| !tau::get(range.second).equals_1()))
 					{
@@ -3015,7 +3022,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		// Every branch above takes a value that keeps cur satisfiable: one
 		// that does not, or none, is a state the steps above rule out.
-		if (value) cur = with(cur, c, value);
+		if (value) cur = value == zero ? at_zero : with(cur, c, value);
 		const std::optional<bool> meets = !value ? false
 			: value == zero ? true : sat(cur);
 		if (!meets) return undecided(c);
