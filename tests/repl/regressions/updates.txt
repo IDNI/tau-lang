@@ -1025,11 +1025,9 @@ exception_at_its_first_step_that_reads_back
 	> F
 	> F
 
-# Is o3 a group of its own? In every run of this program it is what the clock says, 0 1 0 1, and
-# then it goes on so. After a value of o2 that the program would not have played it follows o2:
-# it is one with o2 then, gives way once with it, and is 0 1 0 0.
+# o3 is one with o2, as it follows o2 after every value that o2 can have. So both rules give way at
+# the step of the update, and o3 changes there and at the next step.
 rule_that_fits_again_after_one_step
-	open
 	right o3 0 1 0 0
 	> i0:tau := in console
 	> run 4 steps G(u[t] = i0[t]) && o2[0]:bv[1] = 1 && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && G(o3[t]:bv[1] = o2[t]:bv[1]')
@@ -1536,11 +1534,9 @@ two_updates_of_a_tied_output
 	> F
 	> F
 
-# Is o2 a group of its own? After the first update o1 and o2 are 0 in every run of the program. When
-# each is a group for that, o2 stays 0 where the next update makes o1 1. But o2 is what o1 was,
-# after any value of o1: then it is 1 one step later.
+# After the first update o1 and o2 are 0 in every run, and o2 is still what o1 was a step before. So
+# it is 1 one step after the last update makes o1 1.
 three_plain_updates_each_step_for_itself
-	open
 	right o2 0 0 0 0 1 1
 	> i1 : tau := in console
 	> run 6 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)

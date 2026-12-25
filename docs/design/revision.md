@@ -40,8 +40,12 @@ and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on
 bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
 - **The groups are those of the meaning.** `o8 = i2 && o1 = i2` is two rules in every
-  spelling, so an update of `o1` leaves `o8` alone. What a program can promise is what
-  counts: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
+  spelling, so an update of `o1` leaves `o8` alone. A step after which the rule cannot be
+  kept is left out first: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
+  What is left counts after all values before, also after those that no program comes to:
+  with `o1 = 1` and `o2[t] = o1[t-1]`, o2 is 1 in every run, and it follows o1 when an update
+  makes that 0. Another way would be to take what the programs play alone. Then a display
+  that was only ever seen beside its counter would lose it at the first update of the counter.
 - **Within a group** a step that keeps the older rule comes first, then the one after
   which the fewest outputs have to change in all, then the one that changes the fewest
   now, then at the next step, and so on. What is alike in all of this stays, all of it. The
@@ -62,8 +66,19 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   (`strategy_of_rule`): at a step it takes values that the body allows, one output after the
   other. No game is solved: the body holds only steps after which it can be kept, and
   the values played are asked once, whether it can begin there. The next update reads the
-  same bodies, so nothing is written down and read back in between. They are formulas and
-  no codes of a table: a constant that an update brings changes nothing in what is kept.
+  same bodies, so nothing is written down and read back in between. They are formulas: a
+  constant that an update brings changes nothing in what is kept.
+- **Numbers are looked at as their bits** (`src/revision_rule_codes.h`), other values as
+  formulas. The rule is the same and asks both the same questions. Bits are there for
+  long ways: `o1[t] = o1[t-1] + 1` over 32 bits, updated by `o1 != 5`, comes to the 5 after up
+  to 2^32 steps, and which value after 4 puts off the next change the longest is
+  known only at the end of each way. Where no input is read, many steps are one relation
+  between the values before and after them, and two of them put together are twice as many
+  (`src/revision_rule_bits.h`), so 32 rounds are enough. Where an input is read, the worst one
+  depends on what is played, and each round looks one step further. The result is said
+  in the comparisons of the two rules where they are enough, else in bits, and is read back
+  before it is used. Formulas take over where the diagram of the bits gets too large, as
+  with products of wide numbers.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own. `G F A`,

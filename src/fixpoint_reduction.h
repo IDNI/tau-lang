@@ -260,20 +260,28 @@ public:
 		// without @p near its own game is the only other answer
 		auto own = [&](size_t work) {
 			return game_within(c, near_by ? work : 64 * work); };
+		// the game with its flags in bits, where that is much smaller
+		auto with_bits = [&](size_t work,
+			const std::optional<reduced_arena>& large)
+			-> std::optional<reduced_arena>
+		{
+			auto b = game_with_bits(c, work);
+			if (!b || flags_.empty()
+				|| (large && b->v.size() >= large->v.size() / 2))
+					return std::nullopt;
+			const auto wins = on_bits(*b, work);
+			if (!wins || (*wins && follow)) return wins ? b : std::nullopt;
+			reduced_arena out = sinks();
+			out.init = *wins ? reduced_arena::system_wins
+				: reduced_arena::environment_wins;
+			return out;
+		};
 		// what is taken instead of the expression's own game: that one is not
 		// small, or not made with this work; nullopt when it needs more
 		auto instead = [&](size_t work, std::optional<reduced_arena> large)
 			-> std::optional<reduced_arena>
 		{
-			if (auto b = game_with_bits(c, work); b && !flags_.empty()
-				&& (!large || b->v.size() < large->v.size() / 2))
-					if (const auto wins = on_bits(*b, work)) {
-						if (*wins && follow) return b;
-						reduced_arena out = sinks();
-						out.init = *wins ? reduced_arena::system_wins
-							: reduced_arena::environment_wins;
-						return out;
-					}
+			if (auto b = with_bits(work, large)) return b;
 			if (!near_by || other_ended_ || (large && follow)) return large;
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
@@ -287,7 +295,14 @@ public:
 			starts_ = written;
 			return b;
 		};
-		auto a = own(first_work_);
+		// the bits ask for just what the formula asks, so a program tries them
+		// after a small part of its first work
+		const size_t early = std::min(first_work_, 4 * verdict_work);
+		auto a = own(early);
+		if (!a && !refused_ && early < first_work_) {
+			if (auto b = with_bits(early, a)) return b;
+			a = own(first_work_);
+		}
 		if (refused_ || (a && a->v.size() <= small)) return a;
 		if (a) return instead(first_work_, std::move(a));
 		bool through = false;
@@ -2152,6 +2167,50 @@ private:
 		return joined(x.j, out);
 	}
 
+	// An expression that many events decide one after the other has a vertex for
+	// each set of those that came, as `ex x always o1 != x` for each set of values
+	// that o1 took. With the flags in bits it is one recurrence, of what it says when
+	// no event but those so far comes: that stays as it is once the last one has come.
+	int events_in_flags(int e) {
+		const expr x = e_[e];
+		if (x.j != junction::all && x.j != junction::any) return e;
+		std::vector<int> events, rest;
+		size_t many = 0;
+		for (int p : x.parts) {
+			std::vector<int> ls;
+			literals(p, ls);
+			if (std::all_of(ls.begin(), ls.end(), [&](int l) {
+				return e_[l].k == about::event; }))
+					events.push_back(p), many += ls.size();
+			else rest.push_back(events_in_flags(p));
+		}
+		if ((size_t{1} << std::min<size_t>(many, 32)) <= small_game)
+			rest.insert(rest.end(), events.begin(), events.end());
+		else {
+			int_vector<int> row(from_.size(), false_);
+			row.back() = so_far(joined(x.j, events));
+			rest.push_back(row_literal(about::recurrence, row));
+		}
+		return joined(x.j, rest);
+	}
+	// What an expression over events says when none but those so far comes.
+	int so_far(int e) {
+		const expr x = e_[e];
+		if (x.j == junction::none) return x.holds ? true_ : false_;
+		if (x.j == junction::literal) {
+			auto [it, fresh] = came_.try_emplace(x.of, (int) flags_.size());
+			if (fresh) flags_.push_back(
+				{ int_vector<int>(from_.size(), true_), rows_[x.of] });
+			const int came = make({ op::now, it->second, -1 });
+			return x.holds ? came : neg(came);
+		}
+		int out = x.j == junction::all ? true_ : false_;
+		for (int p : x.parts) out = x.j == junction::all
+			? conj(out, so_far(p)) : disj(out, so_far(p));
+		return out;
+	}
+	std::map<int, int> came_; // the flag of an event, by its row
+
 	// ── the game ─────────────────────────────────────────────────────────
 
 	// The game of the clauses as they are; nullopt when it is refused or takes
@@ -2182,11 +2241,12 @@ private:
 		rows_.clear(), row_ids_.clear(), instances_.clear();
 		placed_.clear(), placed_fixed_.clear(), merged_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
-		subjects_.clear();
+		subjects_.clear(), came_.clear();
 		decided_.clear(), renamed_.clear(), trees_.clear();
 		count_first_steps();
-		const int e = merged(placed(c));
+		int e = merged(placed(c));
 		if (refused_) return std::nullopt;
+		if (in_bits_) e = events_in_flags(e);
 		reduced_arena a = build(e);
 		if (spent()) return std::nullopt;
 		std::vector<size_t> starts{ a.init };
