@@ -19,6 +19,7 @@
 
 #include "ltl_aba.h"
 #include "revision_rule.h"
+#include "revision_rule_codes.h"
 #include "revision_rules.h"
 
 namespace idni::tau_lang {
@@ -26,7 +27,9 @@ namespace idni::tau_lang {
 /// What revision_rule.h asks of regions, on formulas over a step and the steps
 /// before it.
 template <NodeType node>
-struct rule_formulas : formula_regions<node> {
+struct rule_formulas : formula_regions<node>,
+	orders_by_region<rule_formulas<node>, typename formula_regions<node>::region>
+{
 	using tau = tree<node>;
 	using base = formula_regions<node>;
 	using region = typename base::region;
@@ -58,6 +61,8 @@ struct rule_formulas : formula_regions<node> {
 		const tref n = this->norm(shift_io_vars<node>(f, 0));
 		return { n, n };
 	}
+	tref shown(const region& x) const { return x.shown; }
+	report& rep() { return base::rep; }
 	void tick() const { check_limits(); }
 	region later(const region& x) {
 		return on(x, [](tref f) { return shift_io_vars<node>(f, 1); });
@@ -234,12 +239,64 @@ struct rules_that_stay {
 };
 
 /// What stays when a rule that asks @p by from step @p start on updates one that
-/// asks @p older; the groups of @p by where @p older asks nothing. nullopt when the
-/// formulas do not decide it; the report says why. A rule that no program can
+/// asks @p older, by the regions @p r; the groups of @p by where @p older asks
+/// nothing. nullopt when the regions do not decide it. A rule that no program can
 /// keep stays alone, with no values to begin at.
 /// The update meets each of @p goals too, at the first step at which it can
 /// (revision_rule::once); nullopt where there is none. @p begins tells whether the
 /// values played meet a formula.
+template <NodeType node, typename R>
+std::optional<rules_that_stay<node>> rule_revised_on(R& r,
+	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
+	const int_t start, const std::vector<std::vector<asked_steps>>& goals,
+	const std::function<bool(tref)>& begins)
+{
+	using rule = revision_rule<R>;
+	rule of(r);
+	auto said = [&](const std::vector<asked_steps>& asks) {
+		typename rule::steps out;
+		for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
+		return out;
+	};
+	auto text = [&](const typename rule::steps& asks) {
+		std::vector<asked_steps> out;
+		for (const auto& x : asks) out.push_back({ r.shown(x.asks), x.times });
+		return out;
+	};
+	auto body = [&](const std::vector<asked_steps>& asks) {
+		return body_asking<node>(asks, start); };
+	auto update = said(by);
+	const auto before = said(older);
+	rules_that_stay<node> found;
+	for (const auto& goal : goals) {
+		if (r.failed) return std::nullopt;
+		auto met = of.once(update, said(goal), [&](const auto& x) {
+			return begins(r.shown(x)); });
+		if (!met) return std::nullopt;
+		update = std::move(*met);
+	}
+	if (r.empty(of.lasting(update).front().asks))
+		found.rules.push_back({ by, body(by), tree<node>::_F() });
+	else {
+		std::vector<typename rule::meeting> met;
+		const auto parts = of.parts(before);
+		const auto after = of.revised(parts, of.parts(update), &met);
+		if (r.failed) return std::nullopt;
+		found.as_before = of.go_on(parts, after);
+		for (const auto& p : after) {
+			auto asks = text(p.asks);
+			const tref all = body(asks);
+			found.rules.push_back({ std::move(asks), all,
+				r.shown(of.answered(p.asks.front().asks)) });
+		}
+		for (const auto& m : met)
+			found.met.emplace_back(body(text(m.older)), body(text(m.by)));
+	}
+	return r.failed ? std::nullopt : std::optional(std::move(found));
+}
+
+/// The same by the bits of the values, or else by formulas; the report says why
+/// neither decides it.
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
@@ -248,54 +305,22 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	const data_arena<node> no_game;
-	trefs both;
+	trefs all;
 	auto names = [&](const std::vector<asked_steps>& asks) {
-		for (const auto& x : asks) both.push_back(x.asks); };
+		for (const auto& x : asks) all.push_back(x.asks); };
 	names(older), names(by);
 	for (const auto& goal : goals) names(goal);
-	rule_formulas<node> formulas(no_game, both);
-	using rule = revision_rule<rule_formulas<node>>;
-	rule of(formulas);
-	auto said = [&](const std::vector<asked_steps>& asks) {
-		typename rule::steps out;
-		for (const auto& x : asks)
-			out.emplace_back(formulas.said(x.asks), x.steps);
-		return out;
+	std::optional<rules_that_stay<node>> found;
+	auto on = [&](auto&& regions) {
+		found = rule_revised_on<node>(regions, older, by, start, goals, begins);
+		regions.rep().demote_errors_to_warnings();
+		r.append(std::move(regions.rep()));
+		return !regions.failed;
 	};
-	auto text = [&](const typename rule::steps& asks) {
-		std::vector<asked_steps> out;
-		for (const auto& x : asks) out.push_back({ x.asks.shown, x.times });
-		return out;
-	};
-	auto body = [&](const std::vector<asked_steps>& asks) {
-		return body_asking<node>(asks, start); };
-	auto update = said(by);
-	std::optional<rules_that_stay<node>> found(std::in_place);
-	for (const auto& goal : goals) {
-		auto met = of.once(update, said(goal), [&](const auto& x) {
-			return begins(x.shown); });
-		if (!met) return r.with_value(std::nullopt);
-		update = std::move(*met);
-	}
-	if (formulas.empty(of.lasting(update).front().asks))
-		found->rules.push_back({ by, body(by), tree<node>::_F() });
-	else {
-		std::vector<typename rule::meeting> met;
-		const auto before = of.parts(said(older));
-		const auto after = of.revised(before, of.parts(update), &met);
-		found->as_before = of.go_on(before, after);
-		for (const auto& p : after) {
-			auto asks = text(p.asks);
-			const tref all = body(asks);
-			found->rules.push_back({ std::move(asks), all,
-				of.answered(p.asks.front().asks).shown });
-		}
-		for (const auto& m : met)
-			found->met.emplace_back(body(text(m.older)), body(text(m.by)));
-	}
-	if (formulas.failed) found.reset();
-	formulas.rep.demote_errors_to_warnings();
-	r.append(std::move(formulas.rep));
+	size_t depth = 0;
+	const auto w = window_of_rules<node>(all, depth);
+	if (!w || !on(rule_codes<node>(no_game, *w, depth)))
+		on(rule_formulas<node>(no_game, all));
 	return r.with_value(std::move(found));
 }
 

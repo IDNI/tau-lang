@@ -45,6 +45,24 @@
 //   size_t past_of(i)        the output that the i-th of these is a value of
 //   region past(x, i)        for some value of the i-th of these
 //   region other(x, i)       for another value of the i-th output of the step
+//   std::optional<region> for_ever(x, y)
+//                            the steps of x, and those of y that lead to a step
+//                            of either, for all inputs to come; nullopt when R
+//                            has no better way than one step after the other
+//   order                    an order of the values before a step, the values
+//                            that are left with fewer changes first; one that
+//                            is new holds all of them alike
+//   order  order_before(x, upto, y)
+//                            of the values before the steps x, by the worst
+//                            input: the steps upto[0] first, then others of
+//                            upto[1], and so on, then by the order y of the
+//                            values they lead to
+//   region least(x, upto, y) the first ones of the steps x in that order, for
+//                            the same values before and inputs
+//   bool   farther(y, x, upto)
+//                            y looks more steps ahead, when each is one of x;
+//                            whether it tells more values apart then
+//   bool   same(y, z)        of two orders
 //   void   tick()            called in every loop that can be long
 //   bool   failed            a question had no answer: nothing found counts
 
@@ -62,6 +80,68 @@
 #include <vector>
 
 namespace idni::tau_lang {
+
+/// The orders of a class R of regions that has no better ones: the values, those
+/// before them included, from the first ones on.
+template <typename R, typename region>
+struct orders_by_region {
+	using order = std::vector<region>;
+
+	std::optional<region> for_ever(const region&, const region&) {
+		return std::nullopt; }
+	order order_before(const region& of, const std::vector<region>& upto,
+		const order& after)
+	{
+		order out;
+		region held = r().bottom();
+		for (const region& x : steps(of, upto, after))
+			if (region y = r().inputs(r().outputs(x, true), false);
+				!r().empty(r().minus(y, held))) out.push_back(held = y);
+		return out;
+	}
+	region least(const region& open, const std::vector<region>& upto,
+		const order& after)
+	{
+		region left = open, out = r().bottom();
+		for (const region& x : steps(open, upto, after)) {
+			const region found = r().conj(left, x);
+			left = r().minus(left, r().outputs(found, true));
+			out = r().disj(out, found);
+		}
+		return out;
+	}
+	bool farther(order& x, const region& of, const std::vector<region>& upto) {
+		order next = order_before(of, upto, x);
+		std::swap(x, next);
+		return x.size() > std::max<size_t>(next.size(), 1);
+	}
+	bool same(const order& x, const order& y) {
+		return std::ranges::equal(x, y, [&](const region& a, const region& b) {
+			return r().empty(r().minus(a, b)) && r().empty(r().minus(b, a)); });
+	}
+
+private:
+	R& r() { return static_cast<R&>(*this); }
+	// The steps `of`, each region with those that come before.
+	order steps(const region& of, const std::vector<region>& upto,
+		const order& after)
+	{
+		std::vector<region> ends;
+		for (const region& x : after) ends.push_back(r().later(x));
+		if (ends.empty()) ends.push_back(r().top());
+		order out;
+		region held = r().bottom(), less = r().bottom();
+		for (const region& x : upto) {
+			const region now = r().conj(of, x);
+			for (const region& y : ends)
+				if (region more = r().disj(less, r().conj(now, y));
+					!r().empty(r().minus(more, held)))
+						out.push_back(held = more);
+			less = now;
+		}
+		return out;
+	}
+};
 
 template <typename R>
 class revision_rule {
@@ -132,13 +212,7 @@ public:
 	/// The steps of @p rule that lead to values after which it can be kept, for
 	/// all inputs to come.
 	steps lasting(const steps& rule) {
-		region last = rule.back().asks;
-		while (!r.failed) {
-			region next = r.conj(rule.back().asks, r.later(answered(last)));
-			if (r.empty(r.minus(last, next))) break;
-			last = std::move(next);
-		}
-		steps out{ last };
+		steps out{ for_ever(r.bottom(), rule.back().asks) };
 		for (size_t i = rule.size() - 1; i--; ) {
 			bool again = false;
 			for (size_t n = 0; n < rule[i].times && !r.failed; again = true) {
@@ -182,7 +256,6 @@ public:
 		size_t open = of.size();
 		while (open && r.empty(of[open - 1].open)) --open;
 		numbers last;
-		if (open) last.words = in_words(of.back(), { r.top() }, 0);
 		while (true) {
 			steps out;
 			wants more = wants::nothing;
@@ -197,7 +270,7 @@ public:
 					r.tick();
 					const bool end = i + 1 == of.size();
 					const numbers here = end ? last : weigh(c, next);
-					numbers before = asked_before(here);
+					numbers before = asked_before(c, here);
 					// numbers that all grow by the same change no choice; one that is
 					// not known can grow otherwise
 					auto grown = end ? std::nullopt : apart(before, next);
@@ -301,6 +374,19 @@ public:
 
 private:
 	R& r;
+
+	// The steps `here`, and those of `go` that lead to a step of either for all
+	// inputs to come.
+	region for_ever(const region& here, const region& go) {
+		if (auto x = r.for_ever(here, go)) return *x;
+		region all = r.disj(here, go);
+		while (!r.failed) {
+			region next = r.disj(here, r.conj(go, r.later(answered(all))));
+			if (r.empty(r.minus(all, next))) break;
+			all = std::move(next);
+		}
+		return all;
+	}
 
 	group all() const {
 		group g;
@@ -457,37 +543,38 @@ private:
 		std::vector<std::pair<size_t, region>> total = {};
 		// the numbers below this are known
 		size_t known = 0;
-		// in the order of what is changed now, at the next step, and so on; each
-		// region holds those before it
-		std::vector<region> words = {};
-		// whether more steps ahead tell no two of them apart
+		// the values after the steps by what is changed now, at the next step, and
+		// so on; of the values before them once they are asked for (asked_before)
+		typename R::order words = {};
+		// how many steps ahead `words` looks, and whether more tell no two apart
+		size_t ahead = 0;
 		bool settled = false;
+		size_t most() const { return total.empty() ? 0 : total.back().first; }
 	};
 	static constexpr size_t all_known = SIZE_MAX;
 	enum class wants { nothing, total, words };
 
 	// Those of the steps of a stage, when `next` are the numbers after them.
 	numbers weigh(choice& c, const numbers& next) {
-		numbers out{ {}, next.known, {}, next.settled };
+		numbers out{ {}, next.known, next.words, next.ahead, next.settled };
+		if (next.total.empty()) return out;
 		std::map<size_t, region> found;
-		if (!next.total.empty()) {
-			const auto& [far, all] = next.total.back();
-			const region some = r.conj(c.steps, r.later(all));
-			region any = r.bottom();
-			// a step that changes more than one which is there and all that
-			// can follow it is not the least
-			for (size_t k = 0, most = r.step_outputs(); k <= most; ++k) {
-				const region now = r.conj(c.steps, changes(c, k));
-				for (const auto& [n, x] : next.total) {
-					if (n + k >= next.known) break;
-					region y = r.conj(now, r.later(x));
-					any = r.disj(any, y);
-					if (auto [at, fresh] = found.emplace(n + k, y); !fresh)
-						at->second = r.disj(at->second, y);
-				}
-				if (most == r.step_outputs() && covers(any, some))
-					most = std::min(most, k + far);
+		const auto& [far, all] = next.total.back();
+		const region some = r.conj(c.steps, r.later(all));
+		region any = r.bottom();
+		// a step that changes more than one which is there and all that
+		// can follow it is not the least
+		for (size_t k = 0, most = r.step_outputs(); k <= most; ++k) {
+			const region now = r.conj(c.steps, changes(c, k));
+			for (const auto& [n, x] : next.total) {
+				if (n + k >= next.known) break;
+				region y = r.conj(now, r.later(x));
+				any = r.disj(any, y);
+				if (auto [at, fresh] = found.emplace(n + k, y); !fresh)
+					at->second = r.disj(at->second, y);
 			}
+			if (most == r.step_outputs() && covers(any, some))
+				most = std::min(most, k + far);
 		}
 		region upto = r.bottom();
 		for (const auto& [n, x] : found) {
@@ -495,55 +582,37 @@ private:
 			upto = r.disj(upto, x);
 			out.total.emplace_back(n, upto);
 		}
-		out.words = in_words(c, next.words,
-			out.total.empty() ? 0 : out.total.back().first);
 		return out;
 	}
 
-	// The steps of a stage in the order of what they change now, and those that are
-	// alike in it in the order `then` of the values they lead to. Those that change
-	// more than `most` and more than another one for the same values before and the
-	// same input are not told apart.
-	std::vector<region> in_words(choice& c, const std::vector<region>& then,
-		size_t most)
-	{
-		std::vector<region> after, out;
-		for (const region& x : then) after.push_back(r.later(x));
-		region upto = r.bottom(), before = r.bottom();
-		auto add_those = [&](const region& x) {
-			for (const region& y : after) {
-				region more = r.disj(before, r.conj(x, y));
-				if (r.empty(r.minus(more, upto))) continue;
-				out.push_back(upto = std::move(more));
-			}
-			before = x;
-		};
+	// The steps of a stage by what they change, each with those that change less.
+	// Those that change more than `most` and more than another one for the same
+	// values before and the same input are not told apart.
+	std::vector<region> by_changes(choice& c, size_t most) {
+		std::vector<region> out;
 		for (size_t k = 0; k <= r.step_outputs(); ++k) {
-			if (k > most && covers(before, c.steps)) break;
-			add_those(r.conj(c.steps, changes(c, k)));
+			if (k > most && covers(out.back(), c.steps)) break;
+			out.push_back(r.conj(c.steps, changes(c, k)));
 		}
-		add_those(c.steps);
+		out.push_back(c.steps);
 		return out;
 	}
 
 	// The numbers of the values played before the steps `x` is about.
-	numbers asked_before(const numbers& x) {
-		numbers out{ {}, x.known, {}, x.settled };
+	numbers asked_before(choice& c, const numbers& x) {
+		numbers out{ {}, x.known, r.order_before(c.steps, by_changes(c, x.most()),
+			x.words), x.ahead + 1, x.settled };
 		region upto = r.bottom();
 		for (const auto& [n, y] : x.total)
 			if (region w = answered(y); !r.empty(r.minus(w, upto)))
 				out.total.emplace_back(n, upto = std::move(w));
-		upto = r.bottom();
-		for (const region& y : x.words)
-			if (region w = answered(y); !r.empty(r.minus(w, upto)))
-				out.words.push_back(upto = std::move(w));
 		return out;
 	}
 
 	// By how much each number of `x` is above the one of `y`, where it is the same
 	// for all.
 	std::optional<size_t> apart(const numbers& x, const numbers& y) {
-		if (x.total.size() != y.total.size() || x.words.size() != y.words.size())
+		if (x.total.size() != y.total.size() || !r.same(x.words, y.words))
 			return std::nullopt;
 		const size_t by = x.total.empty() ? 0
 			: x.total[0].first - y.total[0].first;
@@ -551,26 +620,20 @@ private:
 			if (x.total[i].first - y.total[i].first != by
 				|| !same(x.total[i].second, y.total[i].second))
 					return std::nullopt;
-		for (size_t i = 0; i < x.words.size(); ++i)
-			if (!same(x.words[i], y.words[i])) return std::nullopt;
 		return by;
 	}
 
 	// The steps of a stage that stay, by their numbers `x`; sets `more` when they do
 	// not tell it.
-	region best(const choice& c, const numbers& x, const group& read_back,
-		wants& more)
-	{
+	region best(choice& c, const numbers& x, const group& read_back, wants& more) {
 		region left = c.open, least = r.bottom();
-		auto take = [&](const region& y) {
-			region found = r.conj(left, y);
+		for (const auto& [_, y] : x.total) {
+			const region found = r.conj(left, y);
 			left = r.minus(left, r.outputs(found, true));
 			least = r.disj(least, found);
-		};
-		for (const auto& [_, y] : x.total) take(y);
+		}
 		if (!r.empty(left) && x.known != all_known) more = wants::total;
-		left = r.disj(std::exchange(least, r.bottom()), left);
-		for (const region& y : x.words) take(y);
+		least = r.least(r.disj(least, left), by_changes(c, x.most()), x.words);
 		if (more == wants::nothing && !x.settled
 			&& !r.empty(several(least, read_back))) more = wants::words;
 		return r.disj(r.minus(c.stays, c.open), least);
@@ -585,38 +648,28 @@ private:
 			return y;
 		};
 		for (size_t n = x.known, end = 2 * n + 1; n < end && !r.failed; ++n) {
-			region dear = r.bottom(), all = c.steps;
+			region dear = r.bottom();
 			for (size_t k = 1; k <= std::min(n, r.step_outputs()); ++k)
 				if (const region less = upto(n - k); !r.empty(less))
 					dear = r.disj(dear, r.conj(c.steps, r.conj(changes(c, k),
 						r.later(answered(less)))));
-			while (!r.failed) {
-				region next = r.disj(dear, r.conj(c.steps,
-					r.conj(changes(c, 0), r.later(answered(all)))));
-				if (r.empty(r.minus(all, next))) break;
-				all = std::move(next);
-			}
-			if (!r.empty(r.minus(all, upto(n)))) x.total.emplace_back(n, all);
-			x.known = n + 1;
+			region all = for_ever(dear, r.conj(c.steps, changes(c, 0)));
 			// no step leads from other values to these
-			if (covers(all, r.conj(c.steps, r.later(answered(all))))) {
-				x.known = all_known;
-				break;
-			}
+			x.known = covers(all, r.conj(c.steps, r.later(answered(all))))
+				? all_known : n + 1;
+			if (!r.empty(r.minus(all, upto(n))))
+				x.total.emplace_back(n, std::move(all));
+			if (x.known == all_known) break;
 		}
-		x.words = in_words(c, { r.top() },
-			x.total.empty() ? 0 : x.total.back().first);
-		x.settled = false;
+		x.words = {}, x.ahead = 0, x.settled = false;
 	}
 
 	// Compares the steps of the last stage by twice as many steps ahead.
 	void compare(choice& c, numbers& x) {
-		for (size_t n = x.words.size() + 1; n-- && !x.settled && !r.failed; ) {
-			auto finer = in_words(c, asked_before(x).words,
-				x.total.empty() ? 0 : x.total.back().first);
-			x.settled = finer.size() == x.words.size();
-			x.words = std::move(finer);
-		}
+		const auto upto = by_changes(c, x.most());
+		for (const size_t end = 2 * x.ahead + 1;
+			x.ahead < end && !x.settled && !r.failed; ++x.ahead)
+				x.settled = !r.farther(x.words, c.steps, upto);
 	}
 };
 

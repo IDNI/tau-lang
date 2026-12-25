@@ -16,6 +16,7 @@
 
 #include "finite_regions.h"
 #include "revision_rule.h"
+#include "revision_rule_bits.h"
 
 using namespace idni::tau_lang;
 
@@ -210,6 +211,56 @@ const region& at_step(const rule::steps& asks, size_t k) {
 	return asks[i].asks;
 }
 
+// The regions of a table over the bits of its values, one step back, those of a step
+// and of its copies side by side.
+struct in_bits {
+	const table& t;
+	size_t across;
+	data_bdd bdd{ 1u << 20 };
+	bit_regions r;
+
+	static size_t width(size_t values) {
+		size_t w = 0;
+		while (size_t{ 1 } << w < values) ++w;
+		return w;
+	}
+	static std::vector<bit_regions::stream> streams(const table& t) {
+		std::vector<bit_regions::stream> out{ { true, width(t.inputs) } };
+		out.resize(t.outputs + 1, { false, width(t.values) });
+		return out;
+	}
+	in_bits(const table& t) : t(t), across((t.outputs + 1) * 6),
+		r(bdd, streams(t), 1, [this](size_t s, size_t k, size_t b) {
+			return static_cast<uint32_t>(b * across + s * 6 + k); }) {}
+
+	data_bdd::id is(size_t s, size_t k, size_t v) {
+		data_bdd::id out = data_bdd::T;
+		for (size_t b = r.streams[s].bits; b--; )
+			out = bdd.conj(out, bdd.var(r.var(s, k, b), v >> b & 1));
+		return out;
+	}
+	data_bdd::id step(size_t s) {
+		const auto [p, x, y] = t.r.steps[s];
+		data_bdd::id out = is(0, 0, x);
+		for (size_t k = 0; k < t.outputs; ++k)
+			out = bdd.conj(out, bdd.conj(is(k + 1, 0, t.value(y, k)),
+				is(k + 1, 1, t.value(p, k))));
+		return out;
+	}
+	data_bdd::id region_of(const region& x) {
+		data_bdd::id out = data_bdd::F;
+		for (size_t s = 0; s < t.r.n(); ++s)
+			if (x[s]) out = bdd.disj(out, step(s));
+		return out;
+	}
+	template <typename Steps>
+	auto steps_of(const rule::steps& x) {
+		Steps out;
+		for (const auto& [asks, times] : x) out.emplace_back(region_of(asks), times);
+		return out;
+	}
+};
+
 std::vector<region> one_by_one(const rule::steps& asks, size_t steps) {
 	std::vector<region> out;
 	for (size_t k = 0; k < steps; ++k) out.push_back(at_step(asks, k));
@@ -233,6 +284,64 @@ TEST_SUITE("a rule updated by a rule") {
 		}
 		CHECK(asked > 500);
 		CHECK(forced > 200);
+	}
+
+	TEST_CASE("the same over the bits of the values") {
+		using over_bits = revision_rule<bit_regions>;
+		std::mt19937 rng(2);
+		size_t asked = 0, forced = 0, staged = 0;
+		for (size_t round = 0; round < 1500; ++round) {
+			table t(1 + rng() % 2, rng() % 3 ? 2 : 4, 1 + rng() % 2);
+			rule::steps older, by;
+			for (auto* x : { &older, &by })
+				for (size_t n = rng() % 3 ? 1 : 2; n--; )
+					x->emplace_back(any_rule(t, rng, 4), 1 + rng() % 4);
+			older.back().times = by.back().times = 1;
+			rule of(t.r);
+			if (t.r.empty(of.lasting(by).front().asks)) continue;
+			in_bits b(t);
+			const auto right = of.update(older, by, t.all());
+			const auto now = over_bits(b.r).update(
+				b.steps_of<over_bits::steps>(older),
+				b.steps_of<over_bits::steps>(by), t.all());
+			CHECK(now == b.steps_of<over_bits::steps>(right));
+			CHECK(!b.r.failed);
+			++asked, forced += !t.r.empty(t.r.minus(right.back().asks,
+				older.back().asks)), staged += right.size() > 1;
+		}
+		CHECK(asked > 500);
+		CHECK(forced > 150);
+		CHECK(staged > 50);
+	}
+
+	// A counter over 32 bits, and 5 is left out: after 4 it goes on from 6, from where
+	// the next change is 2^32 - 1 steps away.
+	TEST_CASE("a wide counter") {
+		data_bdd bdd(1u << 20);
+		constexpr size_t wide = 32;
+		bit_regions r(bdd, { { false, wide } }, 1, [](size_t, size_t k, size_t b) {
+			return static_cast<uint32_t>(b * 6 + k); });
+		auto bits = [&](size_t k) {
+			bit_circuits::bits x;
+			for (size_t b = 0; b < wide; ++b) x.push_back(bdd.var(r.var(0, k, b)));
+			return x;
+		};
+		auto number = [&](uint32_t n) {
+			bit_circuits::bits x;
+			for (size_t b = 0; b < wide; ++b)
+				x.push_back(n >> b & 1 ? data_bdd::T : data_bdd::F);
+			return x;
+		};
+		auto is = [&](size_t k, uint32_t n) {
+			return bit_circuits::same(bdd, bits(k), number(n)); };
+		using over_bits = revision_rule<bit_regions>;
+		const auto counts = bit_circuits::same(bdd, bits(0),
+			bit_circuits::add(bdd, bits(1), number(1)));
+		const auto not5 = bdd.neg(is(0, 5));
+		const auto now = over_bits(r).update({ counts }, { not5 }, { 0 });
+		CHECK(now == over_bits::steps{ bdd.disj(bdd.conj(counts, not5),
+			bdd.conj(is(1, 4), is(0, 6))) });
+		CHECK(!r.failed);
 	}
 
 	// o2 = 1, and o1 = 1 after every 0 of o1; then not both are 1. After 1, 1 one of
@@ -452,18 +561,11 @@ TEST_SUITE("a rule updated by a rule") {
 				all = r.conj(all, p.asks[0].asks);
 			}
 			several += parts.size() > 1;
-			// also from a place that broke the part, while the others are kept
 			for (const auto& p : parts) {
-				group others = t.all();
-				for (size_t k : p.outputs) others.erase(k);
 				region asks = r.bottom();
 				for (size_t a = 0; a < r.n(); ++a) {
 					const auto [q, x, z] = r.steps[a];
-					if (!f[a] || !w[z]) continue;
-					bool beside = false;
-					for (size_t c = 0; c < t.places; ++c)
-						beside = beside || (w[c] && t.same(c, q, others));
-					if (beside) asks = r.disj(asks, r.where(
+					if (f[a] && w[z]) asks = r.disj(asks, r.where(
 						[&](size_t b, size_t i, size_t y) { return i == x
 							&& t.same(b, q, p.outputs)
 							&& t.same(y, z, p.outputs); }));

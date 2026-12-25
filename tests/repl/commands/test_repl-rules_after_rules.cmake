@@ -245,3 +245,13 @@ add_multiline_repl_test(rules_after_rules-a_first_step_that_reads_what_was_playe
 	"no update was performed.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
 	STDIN "run 4 steps ${_u_takes} && G (o1[t]:bv[1] = 1)\\nF\\nG ([t = 0] -> o1[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Error|Assertion|Aborted" REQUIRES bv)
+# Over 32 bits: after 4 the 5 is left out, and 6 is the value from which it is reached again last.
+rule_updated_by_rules(a_wide_counter_that_leaves_out_a_value
+	"o1\\[3\\] := 3.*o1\\[4\\] := 4.*o1\\[5\\] := 6.*o1\\[6\\] := 7"
+	"o1[0]:bv[32] = 0 && G ([t > 0] -> o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32])"
+	"G (o1[t]:bv[32] != {5}:bv[32])")
+# The second update leaves out the value that the first one led to: 0, 1, 3, 4, 5.
+rule_updated_by_rules(a_wide_counter_that_leaves_out_two_values
+	"o1\\[2\\] := 3.*o1\\[3\\] := 5.*o1\\[4\\] := 6.*o1\\[5\\] := 7"
+	"o1[0]:bv[32] = 0 && G ([t > 0] -> o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32])"
+	"G (o1[t]:bv[32] != {2}:bv[32])" "G (o1[t]:bv[32] != {4}:bv[32])")
