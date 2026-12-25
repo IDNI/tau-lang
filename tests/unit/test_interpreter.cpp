@@ -258,12 +258,11 @@ TEST_SUITE("interpreter") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF
-	TEST_CASE("a run over sbf keeps its hidden streams in sbf, whatever the "
-		"pack's carrier") {
-		// A clause that looks back under a time constraint is played through
-		// the flag streams _f<k>, which take the carrier the spec's own types name
-		// (bool_carrier_scope), sbf here, so a pack whose carrier is bv[1]
-		// builds no bitvector term for the run.
+	TEST_CASE("a specification over sbf keeps its hidden streams in sbf, "
+		"whatever the pack's carrier") {
+		// A verdict reads a time constraint through a flag stream _f<k>, which
+		// takes the carrier the spec's own types name (bool_carrier_scope), sbf
+		// here, so a pack whose carrier is bv[1] builds no bitvector term for it.
 		const size_t sbf = sbf_type_id<node_t>();
 		io_context<node_t> ctx;
 		auto o = std::make_shared<vector_output_stream>();
@@ -276,13 +275,23 @@ TEST_SUITE("interpreter") {
 		auto ran = run<node_t>(fm, ctx, 3);
 		REQUIRE(ran.has_value());
 		CHECK(o->get_values() == strings{ "0", "1", "0" });
-		// the run wrote the flags, and every stream it wrote is sbf
-		size_t flags = 0;
-		for (const auto& [var, val] : ran.value().memory) {
-			if (get_var_name<node_t>(tau::trim(var)).rfind("_f", 0) == 0)
-				++flags;
+		// every stream the run wrote is sbf
+		CHECK_FALSE(ran.value().memory.empty());
+		for (const auto& [var, val] : ran.value().memory)
 			CHECK(find_ba_type<node_t>(var) == sbf);
-		}
+		// and so is the flag of its constraint
+		const bool_carrier_scope<node_t> carrier(fm);
+		tref initials = nullptr, rules = tau::_T();
+		auto flagged = transform_ctn_to_streams<node_t>(fm, initials, rules,
+			1, 0, true);
+		REQUIRE(flagged.has_value());
+		size_t flags = 0;
+		for (tref read : tau::get(flagged.value()).select_top(
+			is_child<node_t, tau::io_var>))
+				if (get_var_name<node_t>(tau::trim(read)).rfind("_f", 0) == 0) {
+					++flags;
+					CHECK(find_ba_type<node_t>(read) == sbf);
+				}
 		CHECK(flags > 0);
 	}
 #endif

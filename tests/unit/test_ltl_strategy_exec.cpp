@@ -422,9 +422,10 @@ TEST_SUITE("Strategy execution: bv type") {
 			bv_widening = widening;
 			bv_max_width = width;
 		}
-		void widen() {
+		void widen(size_t most = 8) {
 			option_change_guard<node_t> guard;
 			bv_widening = true;
+			bv_max_width = most;
 		}
 	};
 
@@ -443,10 +444,9 @@ TEST_SUITE("Strategy execution: bv type") {
 		CHECK(api<node_t>::spec_revision(made.value()) == 0);
 	}
 
-	// A rule that gives the output its value at every step takes the place of
-	// the sum, which never speaks again: the update does not depend on whether
-	// the sum can still be read.
-	TEST_CASE("a rule takes the place of one that can no longer be read") {
+	// With room for the nine bits the sum is read exactly, and a rule that gives
+	// the output its value at every step takes its place.
+	TEST_CASE("a rule takes the place of a sum that widening made wider") {
 		outgrown_sum options;
 		auto made = api<node_t>::get_interpreter(
 			"always o181[t]:bv[8] = i181[t]:bv[8] + i182[t]:bv[8].");
@@ -454,7 +454,7 @@ TEST_SUITE("Strategy execution: bv type") {
 		auto update = api<node_t>::get_formula(
 			"always o181[t]:bv[8] = {4}:bv[8]");
 		REQUIRE(update.has_value());
-		options.widen();
+		options.widen(options.width);
 		auto revised = made->update(update.value());
 		REQUIRE(revised.has_value());
 		CHECK(revised.value());
