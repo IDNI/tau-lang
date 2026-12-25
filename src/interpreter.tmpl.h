@@ -2496,7 +2496,7 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
 //   the least value where there is one, else 1, else the first value that
-//   names as few constants of the condition as it can. The atoms
+//   names as few atoms of the condition's constants as it can. The atoms
 //   of the type's constants in it (sbf: their variables), else those constants,
 //   sorted by their printed form, cut the type into rows (minterms), and
 //   the values are ordered as their rows are read, first atom first, its
@@ -2635,8 +2635,11 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		closed_why.append(std::move(red).report());
 		return nullptr;
 	};
+	// whether the generators are atoms, and not whole constants
+	bool atoms_alone = true;
 	auto generators = [&](size_t tid) {
 		trefs gs;
+		atoms_alone = true;
 		auto add_gen = [&](tref g) {
 			if (std::ranges::none_of(gs, [&](tref o) {
 				return tau::subtree_equals(o, g); })) gs.push_back(g);
@@ -2649,7 +2652,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		{
 			if (auto atoms = pack_constant_atoms<node>(tid, k))
 				for (tref a : *atoms) add_gen(a);
-			else add_gen(k);
+			else add_gen(k), atoms_alone = false;
 		}
 		return atomless_stable_sort<node>(std::move(gs));
 	};
@@ -2906,9 +2909,11 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					};
 					// As few names as a value needs, the last ones left out
 					// first. So one that says nothing in the condition changes
-					// no value.
-					auto found = over({});
-					if (found && !*found) {
+					// no value. Whole constants are not left out: each try
+					// asks some ten questions, and over their types one can
+					// take a third of a second.
+					auto found = over(atoms_alone ? trefs{} : gs);
+					if (atoms_alone && found && !*found) {
 						trefs names = gs;
 						for (size_t i = gs.size(); found && i-- > 0; ) {
 							trefs fewer = names;
