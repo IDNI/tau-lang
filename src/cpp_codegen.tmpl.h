@@ -1037,7 +1037,7 @@ inline void emit_atoms_appendix(const program_desc& d, std::ostream& out) {
 // edge on average. A revision can replace all the guards and destinations.
 struct class_table {
 	size_t bits = 0;
-	bool append, direct = false;
+	bool direct = false;
 	std::vector<size_t> first;
 	std::vector<const edge_desc*> data;
 
@@ -1045,9 +1045,7 @@ struct class_table {
 		const size_t states = std::min(d.num_states, d.edges.size());
 		size_t count = 0;
 		for (size_t s = 0; s < states; ++s) count += d.edges[s].size();
-		// Tiny tables can use the revision initializer at compile time.
-		append = revisable || (count <= 8 && d.num_states <= 8);
-		if (!append) {
+		if (!revisable && count) {
 			for (size_t n = count / d.num_states; n > 1 && bits < matched; n /= 2)
 				++bits;
 			for (size_t s = 0; s < states && bits; ++s)
@@ -1072,7 +1070,7 @@ struct class_table {
 			for (auto i = d.edges[s].rbegin(); i != d.edges[s].rend(); ++i)
 				data[--first[row(s, *i)]] = &*i;
 		// Equal totals alone leave room for a duplicate and a missing key.
-		direct = !append && bits == matched && first.size() == count + 1
+		direct = !revisable && bits == matched && first.size() == count + 1
 			&& std::adjacent_find(first.begin(), first.end()) == first.end();
 	}
 };
@@ -1087,33 +1085,26 @@ inline void emit_strategy(const program_desc& d, const class_table& t,
 		strat_.initial_state = )" << d.initial_state << ";\n"
 		"\t\tstrat_.num_inputs = " << matched << ";\n"
 		"\t\tstrat_.edges.resize(" << d.num_states << ");\n"
-		"\t\tstrat_.aps = program_aps();\n";
+		"\t\tstrat_.aps = program_aps();\n"
+		"\t\tstrat_.num_states = " << d.num_states << ";\n";
 	else {
-		if (!t.append) out << "\t";
-		out << "\tstatic constexpr tau_codegen_detail::fixed_strategy<" << t.bits << ", "
-			<< matched << ", " << slots - t.bits << ", "
-			<< (t.direct ? 0 : t.first.size() - 1) << ", " << t.data.size() << ">";
-		if (t.append) out << " load_initial_strategy() {\n"
-			"\t\tdecltype(load_initial_strategy()) strat_{};\n";
-		else {
-			out << " strat_ = {" << d.num_states << ", {{";
-			if (!t.direct) for (size_t i : t.first) out << i << ",";
-			out << "}, {";
-			if (slots == t.bits && std::ranges::all_of(t.data,
-				[](const auto* e) { return !e->dst; })) {
-				out << "}}};\n";
-				return;
-			}
-			out << "\n";
+		out << "\t\tstatic constexpr tau_codegen_detail::fixed_strategy<" << t.bits
+			<< ", " << matched << ", " << slots - t.bits << ", "
+			<< (t.direct ? 0 : t.first.size() - 1) << ", " << t.data.size()
+			<< "> strat_ = {" << d.num_states << ", {{";
+		if (!t.direct) for (size_t i : t.first) out << i << ",";
+		out << "}, {";
+		if (slots == t.bits && std::ranges::all_of(t.data,
+			[](const auto* e) { return !e->dst; })) {
+			out << "}}};\n";
+			return;
 		}
+		out << "\n";
 	}
-	if (t.append) out << "\t\tstrat_.num_states = " << d.num_states << ";\n";
-	for (size_t s = 0; s + 1 < t.first.size(); ++s) {
-		if (t.append && !revisable && t.first[s])
-			out << "\t\tstrat_.edges.first[" << s + 1 << "] = " << t.first[s] << ";\n";
+	for (size_t s = 0; s + 1 < t.first.size(); ++s)
 		for (size_t i = t.first[s]; i < t.first[s + 1]; ++i) {
 			const auto& e = *t.data[i];
-			if (t.append) out << "\t\tstrat_.edges[" << s << "].push_back(";
+			if (revisable) out << "\t\tstrat_.edges[" << s << "].push_back(";
 			else out << "\t\t\t";
 			out << "{{";
 			const size_t n = revisable ? std::max(slots, e.guard.size()) : slots;
@@ -1121,10 +1112,9 @@ inline void emit_strategy(const program_desc& d, const class_table& t,
 				if (k != t.bits) out << ",";
 				out << (k < e.guard.size() ? int{e.guard[k]} : 0);
 			}
-			out << "}, " << e.dst << (t.append ? "});\n" : "},\n");
+			out << "}, " << e.dst << (revisable ? "});\n" : "},\n");
 		}
-	}
-	out << (t.append ? "\t\treturn strat_;\n\t}\n" : "\t\t}}};\n");
+	out << (revisable ? "\t\treturn strat_;\n\t}\n" : "\t\t}}};\n");
 }
 
 // Zero leaves an omitted output at its default. Each other number selects
@@ -1251,9 +1241,7 @@ using tref = ::idni::tref;
 	const class_table t(d, matched, revisable);
 	if (revisable) out << revision_api;
 	out << "\n\toutputs step(const inputs& in) noexcept {\n\t\toutputs o;\n";
-	if (!t.append) emit_strategy(d, t, matched, matched + nflag, revisable, out);
-	else if (!revisable)
-		out << "\t\tstatic constexpr auto strat_ = load_initial_strategy();\n";
+	if (!revisable) emit_strategy(d, t, matched, matched + nflag, revisable, out);
 	if (d.inputs.empty()) out << "\t\t(void)in;\n";
 	if (matched) out << "\t\tbool ap[" << matched << "];\n";
 	size_t slot = 0;
@@ -1273,7 +1261,7 @@ using tref = ::idni::tref;
 	out << "\t\treturn o;\n\t}\n\nprivate:\n"
 		"\tstd::size_t state_ = " << d.initial_state << ";\n";
 	if (!d.step_guard_ks.empty()) out << "\tstd::size_t step_ = 0;\n";
-	if (t.append) emit_strategy(d, t, matched, matched + nflag, revisable, out);
+	if (revisable) emit_strategy(d, t, matched, matched + nflag, revisable, out);
 	out << "};\n";
 	return r.with_assert_check_value(true);
 }

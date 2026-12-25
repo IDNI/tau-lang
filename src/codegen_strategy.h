@@ -73,16 +73,6 @@ struct fixed_strategy {
 	struct {
 		std::size_t first[Rows + 1];
 		transition data[Count ? Count : 1];
-
-		// For incremental initialization seed each end with its row's start.
-		struct cursor {
-			transition* data;
-			std::size_t& end;
-			constexpr void push_back(transition e) { data[end++] = e; }
-		};
-		constexpr cursor operator[](std::size_t i) {
-			return {data, first[i + 1]};
-		}
 	} edges;
 };
 
