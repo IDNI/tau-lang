@@ -72,77 +72,6 @@ inline std::string artifact_cmake_text(const std::string& exe_name) {
 	return text;
 }
 
-// Writes the artifact CMakeLists from the template compiled into tau,
-// substituting the executable target name. The template is one source
-// (cmake/tau-artifact-CMakeLists.txt.in), so an installed SDK and the emitted
-// artifact state the same build contract.
-inline result<bool> write_artifact_cmake(
-	const std::string& out_dir, const std::string& exe_name,
-	const std::string& verb)
-{
-	result<bool> r;
-	namespace fs = std::filesystem;
-	std::ofstream out(fs::path(out_dir) / "CMakeLists.txt");
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write CMakeLists.txt in " + out_dir);
-	out << artifact_cmake_text(exe_name);
-	out.close();
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write CMakeLists.txt in " + out_dir);
-	return r.with_value(true);
-}
-
-// Writes one compiled-in artifact file. A failed write is the one failure the
-// caller can act on, so both the open and the close are checked.
-inline result<bool> write_artifact_text(const std::filesystem::path& path,
-	std::string_view text, const std::string& verb)
-{
-	result<bool> r;
-	std::ofstream out(path);
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write " + path.string());
-	// the text fits in the stream's buffer, so a refused write shows
-	// only once the file is closed
-	out << text;
-	out.close();
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write " + path.string());
-	return r.with_value(true);
-}
-
-// Writes the artifact's preset files from the copies compiled into tau:
-// CMakePresets.json, the platforms.json its include names, and the toolchain
-// file that names. The artifact therefore carries no path of the machine that
-// ran `gen`: the box is found at configure time, in CMakeLists.txt.
-inline result<bool> write_artifact_presets(const std::string& out_dir,
-	const std::string& verb) {
-	namespace fs = std::filesystem;
-	result<bool> r;
-	fs::path dir(out_dir);
-	std::error_code ec;
-	fs::create_directories(dir / "cmake" / "toolchains", ec);
-	if (ec) return r.with_error(code::io_error,
-		verb + ": cannot create " + (dir / "cmake" / "toolchains").string()
-		+ ": " + ec.message());
-	TAU_TRY(bool presets_written, write_artifact_text(
-		dir / "CMakePresets.json", tau_artifact_presets_json, verb));
-	(void)presets_written;
-	TAU_TRY(bool platforms_written, write_artifact_text(
-		dir / "platforms.json", tau_platforms_json, verb));
-	(void)platforms_written;
-	// The toolchain files platforms.json names, `_toolchain-mingw` and
-	// `_toolchain-arm64`.
-	TAU_TRY(bool toolchain_written, write_artifact_text(
-		dir / "cmake" / "toolchains" / "mingw-w64-x86_64.cmake",
-		tau_mingw_toolchain, verb));
-	(void)toolchain_written;
-	TAU_TRY(bool arm64_written, write_artifact_text(
-		dir / "cmake" / "toolchains" / "aarch64-linux-gnu.cmake",
-		tau_aarch64_toolchain, verb));
-	(void)arm64_written;
-	return r.with_assert_check_value(true);
-}
-
 // The Emscripten loader asks for the module it was linked with, by name:
 // the artifact target is always `program`, so it names `program.wasm`.
 // Installing the pair under another name must name the module there as well,
@@ -623,6 +552,54 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 	emit_main_head(d, f);
 	f << "int main(int argc, char** argv) {\n"
 		"\treturn program::run_spec(argc, argv, spec());\n}\n";
+}
+
+// The marker goes first so a failed write leaves a directory gen can reuse.
+// Stream main.cpp directly, even for a strategy with an unbounded table.
+inline result<void> write_artifact(const std::filesystem::path& dir,
+	const std::string& verb, const std::string& exe_name, const program_desc& d,
+	bool solving, const std::vector<std::string>& warnings)
+{
+	namespace fs = std::filesystem;
+	result<void> r;
+	auto write = [&](const fs::path& name, auto emit, bool in_dir = false) {
+		const auto path = dir / name;
+		std::ofstream out(path);
+		if (out) {
+			emit(out);
+			out.close(); // the last buffered write can fail
+		}
+		if (out) return true;
+		r.error(code::io_error, verb + ": cannot write " +
+			(in_dir ? name.string() + " in " + dir.string() : path.string()));
+		return false;
+	};
+
+	if (!write(artifact_marker_file, [](auto& f) { f << "tau artifact\n"; }))
+		return r;
+	if (!write("main.cpp", [&](auto& f) {
+		if (solving) emit_solving_main(d, f);
+		else emit_main(d, f, warnings);
+	}, true)) return r;
+	if (!write("CMakeLists.txt", [&](auto& f) {
+		f << artifact_cmake_text(exe_name);
+	}, true)) return r;
+
+	// The presets include platforms.json, which names the two toolchains.
+	const auto tools = fs::path("cmake") / "toolchains";
+	std::error_code ec;
+	fs::create_directories(dir / tools, ec);
+	if (ec) return r.with_error(code::io_error, verb + ": cannot create "
+		+ (dir / tools).string() + ": " + ec.message());
+	const std::pair<fs::path, std::string_view> files[] = {
+		{ "CMakePresets.json", tau_artifact_presets_json },
+		{ "platforms.json", tau_platforms_json },
+		{ tools / "mingw-w64-x86_64.cmake", tau_mingw_toolchain },
+		{ tools / "aarch64-linux-gnu.cmake", tau_aarch64_toolchain }
+	};
+	for (const auto& [name, text] : files)
+		if (!write(name, [&](auto& f) { f << text; })) return r;
+	return r.with_value();
 }
 
 // Adds to @p said the lines a print of the warnings of @p rep writes, from its
@@ -1412,41 +1389,10 @@ result<codegen_result> gen_spec(
 		verb + ": cannot create output dir " + bdir.string()
 		+ ": " + ec.message());
 
-	// The marker first: a write that fails below leaves a directory `tau gen`
-	// made, and the marker lets a later `tau gen -o` into it.
-	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
-		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
-	(void)marker_written;
-
-	// 4. Emit the artifact's main.cpp: the table main playing the
-	// strategy, or the solving main.
-	{
-		std::ofstream f(bdir / "main.cpp");
-		if (!f) return r.with_error(code::io_error,
-			verb + ": cannot write main.cpp in " + bdir.string());
-		if (!early.empty()) warnings.push_back(early);
-		if (solves_each_step) compile_detail::emit_solving_main(d, f);
-		else compile_detail::emit_main(d, f, warnings);
-		f.close();
-		if (!f) return r.with_error(code::io_error,
-			verb + ": cannot write main.cpp in " + bdir.string());
-	}
-
-	// 5. Emit CMakeLists.txt from the template compiled into tau.
-	TAU_TRY(bool cmake_written, compile_detail::write_artifact_cmake(
-		bdir.string(), exe_name, verb));
-	(void)cmake_written;
-
-	// 6. Emit the presets, the platform map and the toolchain they name, from
-	// the same templates compiled into tau. No SDK is consulted: `tau gen` is
-	// code generation only, and the artifact carries no path of this machine.
-	TAU_TRY(bool presets_written, compile_detail::write_artifact_presets(
-		bdir.string(), verb));
-	(void)presets_written;
-
-	codegen_result res;
-	res.exe_path = bdir.string();
-	return r.with_assert_check_value(std::move(res));
+	if (!early.empty()) warnings.push_back(early);
+	TAU_TRY_VOID(compile_detail::write_artifact(bdir, verb, exe_name, d,
+		solves_each_step, warnings));
+	return r.with_assert_check_value(codegen_result{ bdir.string() });
 }
 
 /** @internal @copydoc compile_spec @endinternal */
