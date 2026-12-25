@@ -1284,3 +1284,20 @@ solve_of_what_subst_gave_of_a_formula_that_reads_ahead
 	right text solution: \{
 	> subst o1[t+1]:sbf = x [x / 1]
 	> solve %1
+
+solve_of_a_formula_with_what_dnf_gave_inside
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1 && y:sbf = 1
+
+solve_of_the_negation_of_what_dnf_gave
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve !%1
+
+# Step 0 asks nothing, so every x is a solution there: "no solution" is wrong.
+solve_of_an_entry_that_only_its_start_allows
+	right text type the formula again
+	right no no solution\b
+	> subst [t < 1] || (x:sbf = 0 && x:sbf = y:sbf) [y:sbf / 1]
+	> solve %1

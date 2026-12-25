@@ -4699,9 +4699,9 @@ tref where_all_reads_exist(tref fm, bool rewritten = false) {
 }
 
 // @p fm, whose reads are values (reads_as_written), without the starts
-// `[t < k] || A` of its conjuncts: `solve` takes no time constraint. Every
-// solution of what is left is one of @p fm, at any step. For an entry that a command
-// gave back, which keeps the start of the formula that it was made from.
+// `[t < k] || A` of its conjuncts: `solve` takes no time constraint. From step k on
+// the two say the same. For an entry that a command gave back, which keeps the start
+// of the formula that it was made from.
 template <NodeType node>
 tref without_starts(tref fm) {
 	using tau = tree<node>;
