@@ -11194,6 +11194,20 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 						way, g); }); }); });
 		return conjuncts.empty() ? tau::_T() : tau::build_wff_and(conjuncts);
 	};
+	// Streams are compared as trees: what is asked today, after the update and by a
+	// statement reads them all at one time variable. A formula that reads ahead
+	// stays as it is.
+	auto reads_ahead = [](tref fm) {
+		return std::ranges::any_of(tau::get(fm).select_top(
+			is_child<node, tau::io_var>), [](tref v) {
+				return tau::get(io_var_node<node>(v))[1][0].is(
+					tau::fwd_shift); }); };
+	tref time = nullptr;
+	auto at_one_time = [&](tref fm) {
+		if (reads_ahead(fm)) return fm;
+		if (!time) time = time_variable_of<node>(trefs{ fm });
+		return read_at_time<node>(fm, time);
+	};
 	// A specification as its player holds it, without the goals that are
 	// met, and its outputs; nullptr when the player holds none.
 	struct played_spec {
@@ -11204,7 +11218,7 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 	auto played_by = [&](const std::shared_ptr<step_provider<node>>& player) {
 		played_spec p;
 		if (tref fm = provider_spec_fm<node>(player)) {
-			p.fm = still_asked(fm);
+			p.fm = at_one_time(still_asked(fm));
 			p.outs = outputs_of(p.fm);
 			p.goal = !tau::get(p.fm).equals_T()
 				&& !is_always_only<node>(p.fm);
@@ -11290,7 +11304,7 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		: statements_of_(current_spec_fm(), 0);
 	for (const auto& given : statements) {
 		// at the values of the constants the run has chosen
-		tref s = with_played_values(given.formula->get());
+		tref s = at_one_time(with_played_values(given.formula->get()));
 		const names outs = outputs_of(s);
 		if (!meet(outs, changed)) continue;
 		// A goal is broken by no single step, and a term by none of its
