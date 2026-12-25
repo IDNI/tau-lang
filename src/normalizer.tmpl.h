@@ -4501,34 +4501,33 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// and Boole's expansion is what puts those constants in. The
 	// signatures are kept offset-free on both sides.
 	auto offset_free = [](rr_sig s) { s.offset_arity = 0; return s; };
-	std::set<rr_sig> selects_by_args;
-	for (const auto& [head, _] : defs.rec_relations)
-		if (tref h = unwrap_to_ref<node>(head->get());
-			h && !takes_any_arguments<node>(h))
-			selects_by_args.insert(offset_free(get_rr_sig<node>(h)));
-	auto hands_parameter_to_selecting = [&](tref body) {
-		for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
-			if (selects_by_args.contains(offset_free(
-				get_rr_sig<node>(rf))))
+	// The relations of @p rules, by what @p key makes of their signature, whose value
+	// at given arguments is not their value at fresh variables with the arguments
+	// put in: one with a rule whose parameters are not distinct variables
+	// (`g[n](x, x) := T`), or which hands a parameter of its own to such a relation.
+	auto selecting = [](const rewriter::rules& rules, auto key) {
+		std::set<rr_sig> found;
+		auto hands_parameter = [&](tref body) {
+			for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
+				if (found.contains(key(get_rr_sig<node>(rf))))
 					if (tref args = tt(rf) | tau::ref_args | tt::ref;
 						args && tau::get(args).find_top(
 							is<node, tau::capture>))
 								return true;
-		return false;
+			return false;
+		};
+		for (size_t before = 1; before != found.size(); ) {
+			before = found.size();
+			for (const auto& [head, body] : rules)
+				if (tref h = unwrap_to_ref<node>(head->get()); h
+					&& (!takes_any_arguments<node>(h)
+						|| hands_parameter(body->get())))
+					found.insert(key(get_rr_sig<node>(h)));
+		}
+		return found;
 	};
-	for (bool grew = true; grew; ) {
-		grew = false;
-		for (const auto& [head, body] : defs.rec_relations)
-			if (tref h = unwrap_to_ref<node>(head->get()); h
-				&& !selects_by_args.contains(offset_free(
-					get_rr_sig<node>(h)))
-				&& hands_parameter_to_selecting(body->get()))
-			{
-				selects_by_args.insert(offset_free(
-					get_rr_sig<node>(h)));
-				grew = true;
-			}
-	}
+	const std::set<rr_sig> selects_by_args
+		= selecting(defs.rec_relations, offset_free);
 	std::set<rr_sig> fixed_point_sigs;
 	for (const auto& [head, _] : defs.rec_relations)
 		if (tref h = unwrap_to_ref<node>(head->get()); h) {
@@ -4565,31 +4564,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			&& t.find_top(is_child_temporal_quantifier<node>) == nullptr;
 	};
 
-	// The relations whose value at given arguments is not their value at
-	// fresh variables with the arguments put in: one with a rule whose
-	// parameters are not distinct variables (`g[n](x, x) := T`), or which
-	// hands a parameter of its own to such a relation.
-	std::set<rr_sig> patterned;
-	for (const auto& [head, _] : nso_rr.rec_relations)
-		if (tref h = unwrap_to_ref<node>(head->get());
-			h && !takes_any_arguments<node>(h))
-			patterned.insert(get_rr_sig<node>(h));
-	auto hands_parameter = [&patterned](tref body) {
-		for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
-			if (patterned.contains(get_rr_sig<node>(rf)))
-				if (tref args = tt(rf) | tau::ref_args | tt::ref; args
-					&& tau::get(args).find_top(is<node, tau::capture>))
-						return true;
-		return false;
-	};
-	for (bool grew = true; grew; ) {
-		grew = false;
-		for (const auto& [head, body] : nso_rr.rec_relations)
-			if (tref h = unwrap_to_ref<node>(head->get()); h
-				&& !patterned.contains(get_rr_sig<node>(h))
-				&& hands_parameter(body->get()))
-					patterned.insert(get_rr_sig<node>(h)), grew = true;
-	}
+	const std::set<rr_sig> patterned
+		= selecting(nso_rr.rec_relations, std::identity{});
 
 	// The rules as the unfolding applies them: one round after another, each
 	// call to the rule that takes it.
