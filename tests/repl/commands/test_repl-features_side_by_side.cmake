@@ -84,8 +84,6 @@ add_multiline_repl_test(features_side_by_side-rule_by_rule_over_strings
 	STDIN "set revision-by-rule on\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:str = { \"a\" }:str && o2[t]:str = o1[t]:str)\\nG(o1[t]:str = { \"b\" }:str)\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o[12]\\[1\\] := \"a\"|Error|Assertion|Aborted"
 	REQUIRES str)
-# Still, o2 is "a" at step 1.
-tau_repl_open(features_side_by_side-rule_by_rule_over_strings)
 
 # No step has read i3[0], as nothing depended on it. The update can be kept
 # whatever it was, with o1[1] = 1; the old rule gives way there. i3[1] is 1.
