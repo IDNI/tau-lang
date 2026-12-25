@@ -95,9 +95,9 @@ this_stream(rewritten_spec_leaves_bv_counter
 	TIMEOUT 120 REQUIRES bv)
 # Control: an update the spec does not imply still revises it. The spec
 # leaves o1 free up to step 3, the update of step 0 asks the counter from
-# step 2 on ([t <= 1] on the run's clock).
+# step 2 on ([t < 2] on the run's clock).
 this_stream(unimplied_update_revises_bv_counter
 	"run 3 steps G(u[t] = i1[t]) && G([t > 3] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}).\\nG([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}).\\nF.\\nF.\\nq\\nq\\n"
-	"Updated specification[^\n]*\\[t <= 1\\]"
+	"Updated specification[^\n]*\\[t (<= 1|< 2)\\][^\n]*\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := \\{ 1 \\}\n"
 	"No solution found"
 	TIMEOUT 120 REQUIRES bv)

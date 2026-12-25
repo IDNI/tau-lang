@@ -330,9 +330,9 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"%1: T[\r\n]" NO_TRACE)
-# run plays it: the first alternative writes no output
+# run plays it: the first alternative asks nothing of o1, which is 0
 add_multiline_repl_test(early_time-forward_read_beside_time_constraint_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := F[\r\n].*o1\\[1\\] := F[\r\n].*o1\\[2\\] := F[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]=0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint
