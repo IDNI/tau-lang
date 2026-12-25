@@ -4827,7 +4827,7 @@ is rejected with the mode on:
 ```
 always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8]).
 
-  modular                        ->  o1[0] := 240                (240 * 16 = 3840 wraps to 0)
+  modular                        ->  o1[0] := 16                 (16 * 16 = 256 wraps to 0)
   widened (--bv-widening)        ->  Tau specification is unsat  (no nonzero 8-bit value has a zero exact product)
 ```
 
@@ -6048,7 +6048,7 @@ prints an empty solution block, and every value is a solution. With `--min`
 or `--max`, a variable of a Boolean algebra or a bitvector type that the
 simplified formula does not constrain takes the least or greatest value of its type:
 `solve --max (b:sbf = b)` gives `b := { 1 }:sbf`.
-`always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
+`always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 0`, `o2 := 1`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part
 alone does, as for `always i1[t]:qlt < {1}:qlt`.
