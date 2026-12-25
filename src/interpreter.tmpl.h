@@ -2762,16 +2762,33 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		return reduce(s);
 	};
+	// Whether c stands in the term @p n under Boolean operators alone.
+	auto boolean_in = [&](auto&& self, tref n, tref c) -> bool {
+		if (tau::subtree_equals(n, c) || !present(n, c)) return true;
+		const auto& t = tau::get(n);
+		return (t.child_is(tau::bf_and) || t.child_is(tau::bf_or)
+				|| t.child_is(tau::bf_xor) || t.child_is(tau::bf_neg)
+				|| t.child_is(tau::bf_parenthesis))
+			&& std::ranges::all_of(t[0].get_children(), [&](tref x) {
+				return self(self, x, c); });
+	};
 	// The least and the greatest value that the equations of cur leave c where they
-	// read nothing else: s(c) = 0 holds exactly from s(0) up to s(1)'.
+	// read nothing else: s(c) = 0 holds exactly from s(0) up to s(1)'. A union is 0
+	// where each of its parts is.
 	auto range_of = [&](tref c, size_t tid) -> std::pair<tref, tref> {
 		tref low = tau::_0(tid), out = tau::_0(tid);
-		trefs parts;
+		trefs parts, sides;
 		gather_top_conjuncts<node>(cur, parts);
 		for (tref p : parts) {
 			const auto& t = tau::get(p);
 			if (!t.child_is(tau::bf_eq) || !present(p, c)) continue;
-			const tref side = tau::build_bf_xor(t[0].first(), t[0].second());
+			if (!t[0][1].equals_0()) sides.push_back(tau::build_bf_xor(
+				t[0].first(), t[0].second()));
+			else for (tref x : get_leaves<node>(t[0].first(), tau::bf_or))
+				sides.push_back(x);
+		}
+		for (tref side : sides) {
+			if (!present(side, c) || !boolean_in(boolean_in, side, c)) continue;
 			const tref at_0 = reduce(with(side, c, tau::_0(tid)));
 			const tref at_1 = reduce(with(side, c, tau::_1(tid)));
 			// one that reads another value still open gives no bound yet
@@ -2841,9 +2858,14 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			// its own error is passed on, never as a refutation (a model
 			// without c is an internal error, solved_value).
 			report why;
-			tref v = solved_value(cur, c, why);
-			std::optional<bool> other = true;
-			if (v) other = sat(tau::build_wff_and(cur, number
+			// bounds that are one value leave no other, and need no solver
+			const auto range = number ? std::pair<tref, tref>{}
+				: range_of(c, tid);
+			const bool fixed = range.first
+				&& tau::subtree_equals(range.first, range.second);
+			tref v = fixed ? range.first : solved_value(cur, c, why);
+			std::optional<bool> other = !fixed;
+			if (v && !fixed) other = sat(tau::build_wff_and(cur, number
 				? tau::build_bf_neq(c, v)
 				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
 			if (v && other && !*other) value = v;
@@ -2851,12 +2873,9 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				value = nearest_number<node>(cur, c, sat);
 				if (!value) return undecided(c);
 			}
-			else if (const std::pair<trefs, std::pair<tref, tref>> rows{
-					generators(tid), range_of(c, tid) };
-				const std::optional<tref> least = least_union(c,
-					rows.first, rows.second))
+			else if (const trefs gs = generators(tid);
+				const std::optional<tref> least = least_union(c, gs, range))
 			{
-				const auto& [gs, range] = rows;
 				value = *least;
 				// the first union is the least value where there is one
 				const tref one = tau::_1(tid);
