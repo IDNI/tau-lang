@@ -103,8 +103,10 @@ TEST_SUITE("hsb: the limits reach the normalization") {
 		}) == limit_kind::time);
 	}
 
+	// The answer whether an element is empty is kept, and the cases above
+	// asked it of crossing_strips(). Only a new element reaches the solver.
 	TEST_CASE("a feasibility check ends at the time limit") {
-		const hsb x = crossing_strips();
+		const hsb x = crossing_strips() & make_hs({ 1.0, 3.0 }, -7.0);
 		CHECK( past_the_time_limit([&] {
 			(void) is_hsb_zero(x);
 		}) == limit_kind::time );
