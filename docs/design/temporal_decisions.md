@@ -427,5 +427,6 @@ on and the user may.
   nothing with Tau or Spot. It decides each specification in two ways and
   generates the `test_repl-temporal_independent_*` cases.
 - `ltl-fixpoint-route off` sends every formula to routes 2 and 3, so that two ways
-  can be compared in one program.
+  can be compared in one program. A run still plays plain `always` statements by the
+  direct route: they have no operator that the ways would treat differently.
 - `tests/sweep/`, `tests/unit/test_ltl_*`, `test_data_game_*`.

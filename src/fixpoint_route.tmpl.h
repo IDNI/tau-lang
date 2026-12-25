@@ -3141,6 +3141,15 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	strategy = nullptr;
 	if (ltl_finite_routing()) return r.with_value(fixpoint_verdict::not_taken);
 	namespace fr = fixpoint_route_detail;
+	// The option says who makes a game of the temporal operators. Plain `always`
+	// statements have none: their program comes from here whatever it says, and
+	// needs no ltlsynt.
+	struct asked_scope {
+		bool outer;
+		~asked_scope() { ltl_fixpoint_route_param = outer; }
+	} asked{ ltl_fixpoint_route_param };
+	ltl_fixpoint_route_param = asked.outer
+		|| !realizability_has_game_operators<node>(fm);
 	std::optional<fr::game<node>> played;
 	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
 		0, 0, &strategy, needs_machine, &played));
