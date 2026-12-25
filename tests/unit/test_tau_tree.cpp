@@ -1400,16 +1400,18 @@ TEST_SUITE("semantic-error predicates: the untested polarity") {
 		CHECK(tau::get("x:tau = { all y y = 0 }.").value_or(nullptr) != nullptr);
 	}
 
-	TEST_CASE("a fallback inside a rec_relation body is rejected") {
-		// `fallback` belongs on the main formula's reference. In a
-		// definition body it is misplaced and has_missplaced_fallback
-		// -- the last arm of the has_semantic_error chain -- rejects it.
+	TEST_CASE("a fallback belongs to a fixed point call, also in a body") {
+		// a call with an index is no fixed point call
 		CHECK(tau::get("g[n](x) := g[n-1](x) fallback T."
 			"g[0](x) := T."
 			"g(x).").value_or(nullptr) == nullptr);
 		CHECK(tau::get("g[n](x) := !g[n-1](x)."
 			"g[0](x) := T."
 			"g(x) fallback T.").value_or(nullptr) != nullptr);
+		CHECK(tau::get("g[n](x) := !g[n-1](x)."
+			"g[0](x) := T."
+			"q(x) := g(x) fallback T."
+			"q(x).").value_or(nullptr) != nullptr);
 	}
 
 	TEST_CASE("a call beside an inline temporal clause is scoped by its definition") {

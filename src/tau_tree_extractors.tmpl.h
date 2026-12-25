@@ -3804,39 +3804,6 @@ result<bool> has_negative_offset(tref fm) {
 	return r.with_assert_check_value(false);
 }
 
-/**
- * @brief Return true if some `rec_relation` in @p fm has a body that is
- * itself a reference carrying a fixpoint `fallback` clause; a fallback
- * picks an iterate where a fixpoint is evaluated, so it has no meaning
- * on the defining side of a definition. Records a warning naming the
- * offending definition.
- */
-template<NodeType node>
-result<bool> has_missplaced_fallback(tref fm) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	result<bool> r;
-
-	auto missplaced_fallback = [](tref n) {
-		// Maybe reject only the same rr
-		if (is<node>(n, tau::rec_relation)) {
-			return (tt(n) // rec_relation
-				| tt::second // body bf/wff
-				| tt::first // bf_ref/wff_ref
-				| tau::ref
-				| tau::fp_fallback | tt::ref) != nullptr;
-		};
-		return false;
-	};
-
-	if (tref rr = tau::get(fm).find_top(missplaced_fallback); rr) {
-		r.warning("a fallback has no meaning in the body of a definition",
-			{{label::value, truncate_for_message(TAU_TO_STR(rr))}});
-		return r.with_value(true);
-	}
-	return r.with_value(false);
-}
-
 /** @internal @copydoc has_semantic_error @endinternal */
 // Each check records its reason as a warning: an info entry is a metric,
 // printed with a value column ("...:      0 (value=...)"), and the caller
@@ -3852,9 +3819,7 @@ result<bool> has_semantic_error(tref fm) {
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);
 	TAU_TRY(auto neg_offset, has_negative_offset<node>(fm));
-	if (neg_offset) return r.with_assert_check_value(true);
-	TAU_TRY(bool misplaced, has_missplaced_fallback<node>(fm));
-	return r.with_assert_check_value(misplaced);
+	return r.with_assert_check_value(neg_offset);
 }
 
 // Rewrite G(A && G(B)) → G(A) && G(B).
