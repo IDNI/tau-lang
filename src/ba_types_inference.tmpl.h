@@ -1315,11 +1315,15 @@ template <NodeType node>
 std::optional<inference_error> constrain_signatures(
 		type_scoped_resolver<node>& resolver, const auto& symbols,
 		const subtree_map<node, size_t>& refs) {
-	for (auto [ref, _] : refs) {
-		size_t t = declared_function_type(symbols, get_function_signature<node>(ref));
-		if (!t || is_untyped<node>(t)) continue;
-		auto a = resolver.assign(ref, t);
-		if (auto e = std::get_if<inference_error>(&a)) return *e;
+	for (const auto& [ref, _] : refs) {
+		const size_t required = declared_function_type(symbols,
+			get_function_signature<node>(ref));
+		if (!required || is_untyped<node>(required)) continue;
+		auto a = resolver.assign(ref, required);
+		// The declaration sets the requirement even when the caller's
+		// scope already has a type.
+		if (auto e = std::get_if<inference_error>(&a))
+			return inference_error{ref, required, e->expected, std::move(e->detail)};
 	}
 	return std::nullopt;
 }
@@ -2324,7 +2328,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	type_inference_options o = options;
 	o.term_state = &st;
 	tref cur = n;
-	// Rounds without defaults while they make progress: each one types
+	// Rounds without term defaults while they make progress: each one types
 	// the terms whose widths the previous ones determined. A round that
 	// makes progress types at least one more atom or term, so there are at
 	// most as many as the tree has of them (and a fixed count would refuse
@@ -2336,7 +2340,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		st.guards.clear();
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
-		o.use_defaults = false;
 		auto r = infer_ba_types<node>(cur, symbols, resolver, o);
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
@@ -2355,7 +2358,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	st.guards.clear();
 	type_scoped_resolver<node> resolver;
 	seeded(resolver);
-	o.use_defaults = options.use_defaults;
 	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
 	if (st.wrapping) {
 		// A function typed only through the body of a definition that
@@ -3432,6 +3434,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	local.round = local.finish;
 	auto& state = options.term_state
 		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
+	if (state.round != state.finish) options.use_defaults = false;
 	auto* off = state.wrapping ? nullptr : &state;
 	// A declaration is a position. The very same reference can be a
 	// call in the body, or in a later statement.
@@ -3514,7 +3517,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	auto make_typer = [&] {
 		term_typer<node> ty(resolver, available_function_symbols, state);
-		if (state.round == state.finish && options.use_defaults)
+		if (options.use_defaults)
 			ty.default_type = options.default_type.value_or(
 				tau_type_id<node>());
 		return ty;
@@ -4061,8 +4064,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						tau::get(tau::wff_ref, new_n)));
 					break;
 				}
-				if (parent && is<node, tau::wff_ref>(parent)) break;
-				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
+				if (n != declaring && parent && is<node, tau::wff_ref>(parent)) break;
+				// A predicate declares its parameters before its body.
+				// Only the caller can leave that declaration open.
+				auto updated = update<node>(resolver, new_n, { tau::variable },
+					n == declaring ? user_options : options);
 				if (!take_update(n, updated)) break;
 				break;
 			}

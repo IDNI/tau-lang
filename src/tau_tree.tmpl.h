@@ -1016,6 +1016,9 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		switch (v.nt) {
 		case bf: case ref_arg: case bf_ref: {
 			const auto& c = tau::get(ch[0]);
+			// A raw call can be a pattern. The reference and the
+			// enclosing term carry separate constraints until typed.
+			if (c.is(bf_ref) && !base_t::use_hooks) return 0;
 			// A written destination alone does not type the source.
 			if (c.is(bf_cast) && c.has_child() && !c.first_tree().get_ba_type())
 				return 0;

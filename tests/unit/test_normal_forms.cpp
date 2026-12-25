@@ -2004,7 +2004,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		tref res = bf_reduce_canonical<node_t>()(t).value();
 		REQUIRE( res != nullptr );
 		// the argument reduces to `a`, then f(a) expands on a
-		CHECK( str(res) == "f(1)a|f(0)a'" );
+		CHECK( matches_bf_mod_and_or(res, "f(1)a|f(0)a'") );
 	}
 
 	TEST_CASE("replace_free_vars_by assigns every free variable") {

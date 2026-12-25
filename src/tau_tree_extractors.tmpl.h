@@ -4007,7 +4007,6 @@ static tref scope_bare_clauses_of_wff(tref fm,
 // a command or a specification holding it.
 template <NodeType node>
 tref scope_bare_clauses(tref fm) {
-	using tau = tree<node>;
 	if (!fm) return fm;
 	subtree_map<node, tref> changes;
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);

@@ -908,8 +908,10 @@ private:
 			if (nested(a, F)) return std::nullopt;
 			std::vector<tid> q(X.size());
 			const auto& to = g.t(at[g.t(a).a]).ch;
-			for (size_t l = 0; l < q.size(); ++l)
-				q[std::ranges::find(X, g.t(to[l]).a) - X.begin()] = g.t(a).ch[l];
+			for (size_t l = 0; l < q.size(); ++l) {
+				const auto pos = std::ranges::find(X, g.t(to[l]).a);
+				q[static_cast<size_t>(pos - X.begin())] = g.t(a).ch[l];
+			}
 			where.push_back(point_index(tb, q));
 		}
 		tid side = g.zero();
