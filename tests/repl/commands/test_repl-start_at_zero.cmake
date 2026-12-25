@@ -317,7 +317,7 @@ add_repl_test(start_at_zero-stored_always_with_temporal_body_starts_by_its_guard
 	"%1: always o2\\[t\\] = 0 && always \\(\\[t < 1\\] \\|\\| F o1\\[t\\] = 1\\)" FAIL_REGEX "%1: [^\r\n]*o2\\[t-1\\]|rror")
 add_repl_test(start_at_zero-stored_always_under_or_starts_by_its_guard
 	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
-	"%1: always o1\\[t\\] = 0 && \\(always \\(\\[t < 1\\] \\|\\| o2\\[t\\] = 1\\)" FAIL_REGEX "%1: [^\r\n]*o1\\[t-1\\]|rror")
+	"%1: always o1\\[t\\] = 0 && \\(always \\(\\[t < 1\\] \\|\\| o2\\[t\\] = 1\\) \\|\\| always \\(\\[t < 1\\] \\|\\| o3\\[t\\] = 1\\)\\)" FAIL_REGEX "%1: [^\r\n]*o1\\[t-1\\]|rror")
 
 # ── finite traces ─────────────────────────────────────────────────
 

@@ -460,8 +460,7 @@ free_time_beside_an_always_is_refused
 	right text outside a temporal operator
 	> sat o1[t]:sbf = 0 && G o2[t]:sbf = 0
 
-# The constant holds what the line said over infinite traces, and is not read otherwise
-# without a word.
+# The constant was read over infinite traces. After the switch its line is asked for again.
 definition_with_a_constant_after_a_switch_to_finite_traces
 	right refused
 	right text read under .ltl-semantics infinite.*type the line again
@@ -488,6 +487,41 @@ constant_with_an_operator_after_a_switch_to_finite_traces
 	right text read under .ltl-semantics infinite.*type the line again
 	> { K(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x) = {p}:sbf. always K(o1[t+1]:sbf) }:tau != 0
 	> set ltl-semantics finite
+	> sat %1
+
+# The line typed again after the switch, as the message asks: then the constant is read over finite traces.
+# The last step has no next one, so nothing satisfies `always o1[t+1] = 0` and the set is empty.
+constant_with_a_read_ahead_typed_under_finite_traces
+	right T
+	> set ltl-semantics finite
+	> sat { always o1[t+1]:bv[1] = 0 }:tau = 0
+
+definition_with_a_constant_typed_again_after_the_switch
+	right T
+	> p() := { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> set ltl-semantics finite
+	> p() := { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> sat p()
+
+# K(o1[t+1]) reads o1[t+1] too, so the set is empty over finite traces and is not over infinite ones.
+constant_with_an_operator_typed_under_finite_traces
+	right F
+	> set ltl-semantics finite
+	> sat { K(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x) = {p}:sbf. always K(o1[t+1]:sbf) }:tau != 0
+
+# Without a constant the definition is read as the command that calls it says.
+definition_without_a_constant_after_the_switch
+	right F
+	> p() := always o1[t+1]:bv[1] = 0
+	> set ltl-semantics finite
+	> sat p()
+
+# Switched there and back, the constant is under its own semantics again.
+constant_used_after_a_switch_there_and_back
+	right F
+	> { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> set ltl-semantics finite
+	> set ltl-semantics infinite
 	> sat %1
 
 # a W F is `always a`: o1 = 0 at step 0 and o1 = i1 after it.
