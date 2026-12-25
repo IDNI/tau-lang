@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Quantifier-free decision of closed bitvector formulas whose binders are all
-// of one kind (bv_ba_solver.tmpl.h, on by default). Dropping positive existential
+// Quantifier-free decision of bitvector formulas without binders and of closed ones
+// whose binders are all of one kind (bv_ba_solver.tmpl.h, on by default). Dropping positive existential
 // binders keeps satisfiability, dropping positive universal binders and
 // negating the matrix inverts it, so the verdicts with the switch on must
 // equal the verdicts without it -- on the shapes it takes and on the shapes it
@@ -78,6 +78,27 @@ TEST_SUITE("quantifier-free bitvector decision") {
 		REQUIRE(r.has_value());
 		CHECK(r.value() == bv_sat_status::sat);
 		CHECK(bv_quantifier_free_decisions == before + 1);
+	}
+
+	// The solver is asked once, and its sat counts.
+	TEST_CASE("a formula without quantifiers is its own matrix") {
+		const std::string text = "<:a>:bv[24] ^ <:b>:bv[24] = { 5 }:bv[24]"
+			" && <:a>:bv[24] > { 9 }:bv[24]";
+		// a is b with two of its last three bits turned, so a > 9 asks b > 7
+		for (const auto& [asked, status] : {
+			std::pair{ text, bv_sat_status::sat },
+			std::pair{ text + " && <:b>:bv[24] < { 8 }:bv[24]",
+				bv_sat_status::unsat } })
+		{
+			CAPTURE(asked);
+			auto wff = parse_wff_or_fail(asked);
+			REQUIRE(wff);
+			const size_t before = bv_quantifier_free_decisions;
+			auto r = bv_formula_sat_status<node_t>(wff).value();
+			REQUIRE(r.has_value());
+			CHECK(r.value() == status);
+			CHECK(bv_quantifier_free_decisions == before + 1);
+		}
 	}
 
 	TEST_CASE("existential closure: same verdicts as the quantified path") {

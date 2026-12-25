@@ -1380,7 +1380,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	bool own_bound = false;
 	const auto deadline = bv_question_deadline(&own_bound);
 	subtree_map<node, bv> vars, free_vars;
-	// Quantifier-free decision (bv_quantifier_free_decision). A closed
+	// Quantifier-free decision (bv_quantifier_free_decision). A formula
+	// without quantifiers is its own matrix: its free constants stand for
+	// values that are there, as those of an existential closure do. A closed
 	// formula whose binders are all existential, all in positive polarity and
 	// each variable bound once, is satisfiable exactly when its matrix is, so
 	// the binders are dropped and the variables become free constants; one
@@ -1396,8 +1398,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (bv_quantifier_free_decision) {
 		const bool has_ex = tau::get(form).find_top(is<node, tau::wff_ex>) != nullptr;
 		const bool has_all = tau::get(form).find_top(is<node, tau::wff_all>) != nullptr;
-		if (has_ex != has_all) {
-			const auto kind = has_ex ? tau::wff_ex : tau::wff_all;
+		if (!has_ex || !has_all) {
+			const auto kind = has_all ? tau::wff_all : tau::wff_ex;
 			// The universal identity sat(all x phi) == !sat(!phi) holds
 			// only for a closed formula: with a free y, sat(all x phi(x, y))
 			// asks for some y that works for every x, whereas !sat(!phi)
@@ -1406,7 +1408,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			// depend on that, so a universal with a free variable takes
 			// the quantified path. For existentials, a free variable
 			// may stay free only if no dropped binder uses it.
-			bool eligible = has_ex || get_free_vars<node>(form).empty();
+			bool eligible = !has_all || get_free_vars<node>(form).empty();
 			// a functional quantifier is a binder of both kinds (see
 			// has_alternating_quantifiers): it takes the quantified path
 			if (tau::get(form).find_top(is_functional_quantifier<node>))
@@ -1447,7 +1449,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					if (next == matrix) break;
 					matrix = next;
 				}
-				const bool invert = !has_ex;
+				const bool invert = has_all;
 				if (invert) matrix = tau::build_wff_neg(matrix);
 				LOG_DEBUG << "Binders dropped, deciding the quantifier-free matrix"
 					<< (invert ? " (universal: negated, verdict inverted)" : "")
