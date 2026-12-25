@@ -837,7 +837,7 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 		if (reject_unsupported_spec(hd->get())) return false;
 	auto called = definitions_for(main);
 	const bool ok = called.has_value();
-	if (ok) for (const htref& d : called.value()) spec.add(d->get());
+	if (ok) spec.add_session_relations(called.value());
 	if (!std::ranges::empty(called.report().nodes())) {
 		if (failure) failure->append(std::move(called).report());
 		else if (ok) print_warnings(called.report());
@@ -3792,7 +3792,7 @@ requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads(), line_names_, &type_defs);
+		defs.get_definition_heads(), line_names_, &type_defs, true);
 }
 
 // A formula for the history may call a predicate defined on a later
@@ -3801,6 +3801,15 @@ inline tau_parser::result parse_repl_text(limited_reading& text,
 	std::string& marked, tau_parser::parse_options options)
 {
 	auto parsed = parse_tau_text(text, options);
+	// A product can begin with the same letters. Keep that reading
+	// when the grammar admits no declaration here.
+	if (!parsed.found && !text.stopped()
+		&& marked.find(declared_names_detail::type_keyword) != marked.npos)
+	{
+		std::ranges::replace(marked, declared_names_detail::type_keyword, 't');
+		text.restart();
+		return parse_repl_text(text, marked, options);
+	}
 	if (parsed.found || text.stopped() || options.start != tau_parser::cli
 		|| marked.find('(') == marked.npos) return parsed;
 	std::string pending = marked;

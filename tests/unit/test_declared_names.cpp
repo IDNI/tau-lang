@@ -187,6 +187,21 @@ TEST_CASE("the point of a number") {
 		CHECK( points(s) == s );
 }
 
+TEST_CASE("the type keyword and the annotation of the type in a command") {
+	auto command = [](const std::string& s) {
+		std::string m = mark_names(s, [](std::string_view) { return false; },
+			{}, true);
+		CHECK( unmarked(m) == s );
+		return m;
+	};
+	CHECK( command("sat type A = sbf. x:A = 0 ? T : F")
+		== "sat \x1eype A = sbf. x\x1d" "A = 0 ? T : F" );
+	for (const char* s : { "sat type = x. T", "n subtype A = sbf. T",
+		"n { type A = sbf. T }:tau", "x := in file(\"type A = sbf. T\")",
+		"sat T. # type A = sbf." })
+		CHECK( command(s) == s );
+}
+
 TEST_CASE("the ':' of a type beside a conditional") {
 	auto colons = [](const char* s) {
 		names_before before;

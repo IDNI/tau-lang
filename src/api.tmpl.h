@@ -4338,7 +4338,7 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 					if (holds_tau_value<node>(part)) {
 						use_hooks_guard<node> hooks_off(false);
 						TAU_TRY(part, with_enclosing_definitions<node>(
-							part, {}, true));
+							part, {}, constant_reading::as_written));
 					}
 				for (tref v : solve_variables<node>(part))
 					if (tau::get(v).is(tau::variable)

@@ -4157,6 +4157,9 @@ HORN_PART(part, comps, ctx) → formula | ⊥:
  2. return ELIMINATE_UNCONTESTED(part, X_part, ctx)
 
 ELIMINATE_UNCONTESTED(clause, X, ctx) → formula | ⊥:
+    if clause is one (¬)equation with a BDD-backed side, term h,
+       and LEAF_FV(h) ∩ X = ∅:
+        return DISCHARGE(∃X.⋀clause, ctx)
     // The common choice (§6): several negatives, or a unit, a LINEAR or an
     // arithmetic conjunct beside them, but no competition for x and x in none
     // of the last three. The rest starts afresh, so a clause can reach tier 1

@@ -47,6 +47,12 @@ For instance, with a local `p() := T`, the types and time constraints of a store
 A name such as `abs` can stand for a user definition throughout a question.
 `definitions_for` reads a stored body that used the operation with the local heads
 in scope. A quotation uses the same lookup. The session keeps its earlier reading.
+The command joins the session relations first for typing. When expanding a
+quotation, only the relations after that prefix count as declarations of the
+command. Each nested quotation receives the enclosing declarations and looks
+up the session bodies with its own declarations in scope.
+When an outer quotation has no declarations, a waiting inner quotation
+still gets the session's definitions at evaluation.
 A predicate in a formula stored in the history can be defined on a later line.
 If the grammar cannot read the line, `parse_repl_text` tries value names as
 calls in the stored formula. Its calls get their time scope at use.
@@ -180,6 +186,12 @@ the registered definitions that it calls (`registered_definitions_called`). Both
 constants too (`calls_at_any_depth`), so each constant is written out when the text is read.
 Otherwise a value remembered for the tree of a constant would outlive the definition it was
 calculated with.
+
+An alias at the start of a command argument can also read as an equation
+between products of letters. The same pass that collects declared type names
+for a conditional marks the declaration keyword before the parser divides
+the line into commands. The grammar still decides whether the declaration
+fits there. If it cannot, the REPL reads the letters as usual.
 
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around

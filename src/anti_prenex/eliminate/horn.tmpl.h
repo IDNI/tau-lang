@@ -21,6 +21,19 @@ std::optional<tref> eliminate_uncontested(const trefs& conjuncts, const block& X
 	ctx<node>& c)
 {
 	if (conjuncts.empty()) return std::nullopt;
+	// A single literal can be projected in one step even with free
+	// applications at its leaves. No bound variable may hide there.
+	if (conjuncts.size() == 1) {
+		const tref lit = conjuncts.front();
+		const auto& a = tree<node>::get(atom_of<node>(lit));
+		// Two plain sides have no decision variable to project.
+		if (a.child_is(tree<node>::bf_eq)
+			&& (term_handle<node>::is_bdd_backed(a[0].first())
+				|| term_handle<node>::is_bdd_backed(a[0].second()))
+			&& !atomless_opaque<node>(lit, X))
+			return discharge<node>(term_of<node>(lit, regime::backed),
+				is_negated_equation<node>(lit), X, c);
+	}
 	tref clause = simplified_and_join<node>(conjuncts);
 	block left = X;
 	// One pass, each variable tried on what the ones before it left; the

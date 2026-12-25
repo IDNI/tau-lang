@@ -950,6 +950,12 @@ stored_function_calls_the_neg_of_a_constant
 	> f(x:bv[8]):bv[8] := neg(x)
 	> sat { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0
 
+# At two the outer neg gives six and the inner one gives five.
+stored_function_sees_each_enclosing_definition
+	right T
+	> f(x:bv[8]):bv[8] := neg(x)
+	> sat neg(x:bv[8]):bv[8] := x + {4}:bv[8]. f({2}:bv[8]) = {6}:bv[8] && { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0
+
 # The last definition typed is meant: 1 = 0 fails.
 definition_typed_again_after_a_recurrence_of_its_name
 	right F

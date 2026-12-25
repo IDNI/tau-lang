@@ -328,17 +328,19 @@ result<trefs> join_statements(const trefs& ch) {
 	return r.with_value(std::move(joined));
 }
 
+enum class constant_reading { enclosing, value, as_written };
+
 // Defined in normalizer.tmpl.h.
 template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
-	const rewriter::rules& around, bool keep_syntax = false);
+	const rewriter::rules& around, constant_reading how = constant_reading::value);
 
 // @p fm with each constant of type tau in it that a definition of @p around takes a call of
 // written out, by the definitions in force there (apply_definitions_in_force). The literals
 // of a set expression and the constants inside a constant are read so too.
 template <NodeType node>
 result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
-	bool keep_syntax = false)
+	constant_reading how = constant_reading::enclosing)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -352,7 +354,7 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
 			if (v.term) {
 				const tref term = v.term->get();
 				TAU_TRY(tref inner,
-					with_enclosing_definitions<node>(term, around, keep_syntax));
+					with_enclosing_definitions<node>(term, around, how));
 				if (inner == term) return r.with_value(std::nullopt);
 				TAU_TRY(auto with, tau_with_term(v, inner));
 				return r.with_value(constant(std::in_place_type<BA>,
@@ -360,16 +362,17 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
 			}
 			if (!v.nso_rr.main || (!tau::get(text_of<node>(v.nso_rr))
 					.find_top(is_calling_constant<node>)
-				&& ((!keep_syntax && around.empty()) || !tau::get(v.nso_rr.main)
+				&& ((how == constant_reading::enclosing && around.empty())
+					|| !tau::get(v.nso_rr.main)
 					.find_top([&](tref n) {
 						return tau::get(n).is(tau::ref)
 							|| holds_programs(n); }))))
 				return r.with_value(std::nullopt);
 			// as in apply_defs_to_constant
-			use_hooks_guard<node> hooks(!keep_syntax);
+			use_hooks_guard<node> hooks(how != constant_reading::as_written);
 			tau_constant_shift_scope constant_shift(true);
 			TAU_TRY(tref whole,
-				apply_definitions_in_force<node>(v.nso_rr, around, keep_syntax));
+				apply_definitions_in_force<node>(v.nso_rr, around, how));
 			if (!whole) return r.with_value(std::nullopt);
 			return r.with_value(constant(std::in_place_type<BA>,
 				BA(BA{ whole }, false, v.written_relative)));
@@ -395,10 +398,13 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
 // while the text around it is typed waits for the definitions of that text. In a text
 // that states none, only the constants that hold one that waited are written out.
 template <NodeType node>
-result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
+result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx,
+	size_t session = 0)
+{
 	using tau = tree<node>;
 	result<tref> r;
-	if (!texts_around.empty()) return r.with_value(root);
+	if (!texts_around.empty() || !holds_tau_value<node>(root))
+		return r.with_value(root);
 	// the specification is rebuilt as it was read; only the expansion
 	// runs with the hooks
 	use_hooks_guard<node> hooks_off(false);
@@ -407,13 +413,20 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 	// a formula or a term read by itself
 	if (texts.empty() && is<node>({ tau::bf, tau::wff })(root)) texts.push_back(root);
 	for (tref sp : texts) {
+		// A command joins the session for typing. Each quotation reads
+		// those bodies again with its own heads in scope.
+		size_t skip = session;
 		// put in place as in tau_spec::build
 		placed_definitions<node> placed;
-		if (tau::get(sp).child_is(tau::definitions))
+		if (tau::get(sp).child_is(tau::definitions)) {
 			for (const auto& rule : get_rec_relations<node>(ctx ? *ctx
-				: *definitions<node>::instance().get_io_context(), sp))
-					placed.put(rule, true);
-		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules));
+				: *definitions<node>::instance().get_io_context(), sp)) {
+				if (skip) --skip;
+				else placed.put(rule, true);
+			}
+		}
+		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules,
+			session ? constant_reading::value : constant_reading::enclosing));
 		if (with != sp) specs[sp] = with;
 	}
 	return r.with_value(specs.empty() ? root
@@ -752,7 +765,8 @@ definition_names definitions_in_reach(
 template <NodeType node>
 std::string with_names_marked(const std::string& text,
 	const io_context<node>* context, const std::vector<htref>* heads,
-	names_before before = {}, const std::vector<htref>* type_defs = nullptr)
+	names_before before = {}, const std::vector<htref>* type_defs = nullptr,
+	bool cli = false)
 {
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
@@ -767,7 +781,7 @@ std::string with_names_marked(const std::string& text,
 	}
 	return mark_names(text, [context](std::string_view name) {
 		return context && context->declared.contains(std::string(name)); },
-		std::move(before));
+		std::move(before), cli);
 }
 
 // Transformer from tau_parser::tree
@@ -1947,7 +1961,8 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
 	const std::string marked = with_names_marked<node>(source,
-		options.context, options.definition_heads, {}, options.session_type_defs);
+		options.context, options.definition_heads, {}, options.session_type_defs,
+		parse.start == tau_parser::cli);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);

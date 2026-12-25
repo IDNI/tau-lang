@@ -84,8 +84,11 @@ static_assert(letters.size() == marks.size());
 inline constexpr char decimal_point = '\x1c';
 /// The mark of a ':' that a type follows, in a text with a conditional.
 inline constexpr char type_colon = '\x1d';
+/// The first letter of a type declaration in a command argument.
+inline constexpr char type_keyword = '\x1e';
 static_assert(marks.find(decimal_point) == marks.npos
-	&& marks.find(type_colon) == marks.npos);
+	&& marks.find(type_colon) == marks.npos
+	&& marks.find(type_keyword) == marks.npos);
 /// What stands for a mark that the text itself holds.
 inline constexpr char foreign = '\x7f';
 
@@ -186,8 +189,9 @@ inline std::string mark_declared_names(const std::string& written,
 	// another that the grammar has no place for, and is an error as before
 	for (size_t i = out.find_first_of(marks); i != out.npos;
 		i = out.find_first_of(marks, i + 1)) out[i] = foreign;
-	std::ranges::replace(out, decimal_point, foreign);
-	std::ranges::replace(out, type_colon, foreign);
+	for (char& c : out)
+		if (c == decimal_point || c == type_colon || c == type_keyword)
+			c = foreign;
 	std::optional<declared_name_set> here;
 	for (size_t open = text.find('['); open != text.npos;
 		open = text.find('[', open + 1))
@@ -233,26 +237,35 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 }
 
 /// Type names introduced by this text, including forward declarations.
-inline void add_type_names(declared_name_set& types, const std::string& written) {
+inline void add_type_names(declared_name_set& types, const std::string& written,
+	std::string* marked = nullptr)
+{
 	using namespace declared_names_detail;
 	if (written.find("type") == written.npos) return;
 	const auto text = outside_constants(written);
+	bool quoted = false;
+	size_t pos = 0;
 	for (size_t at = text.find("type"); at != text.npos;
 		at = text.find("type", at + 4))
 	{
+		for (; pos < at; ++pos) if (text[pos] == '"') quoted = !quoted;
 		size_t first = at + 4;
-		if ((at && in_word(text[at - 1])) || first == text.size()
+		if (quoted || (at && in_word(text[at - 1])) || first == text.size()
 			|| !is_space(text[first])) continue;
 		while (first < text.size() && is_space(text[first])) ++first;
+		if (first == text.size()
+			|| !std::isalpha(static_cast<unsigned char>(text[first]))) continue;
 		size_t end = first;
 		while (end < text.size() && in_word(text[end])) ++end;
 		size_t body = end;
 		while (body < text.size() && is_space(text[body])) ++body;
-		if (end != first && body < text.size()
+		if (body < text.size()
 			&& (text[body] == '=' || text[body] == '/'
 				|| text.compare(body, 2, "is") == 0
-				|| text.compare(body, 2, "of") == 0))
+				|| text.compare(body, 2, "of") == 0)) {
 			types.emplace(text, first, end - first);
+			if (marked) (*marked)[at] = type_keyword;
+		}
 	}
 }
 
@@ -614,19 +627,21 @@ struct names_before {
  * @param text The text to parse.
  * @param declared Whether a stream is declared before @p text.
  * @param before What else the text can name.
+ * @param cli Prefer type declarations to products before a command separator.
  */
 inline std::string mark_names(const std::string& text,
 	const std::function<bool(std::string_view)>& declared,
-	names_before before)
+	names_before before, bool cli = false)
 {
 	using namespace declared_names_detail;
 	std::string out = mark_declared_names(text, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });
 	mark_decimal_points(text, out);
-	if (text.find('?') != text.npos) {
-		add_type_names(before.types, text);
-		mark_type_colons(text, out, before.types);
-	}
+	const bool conditional = text.find('?') != text.npos;
+	cli = cli && text.find('.') != text.npos;
+	if (conditional || cli)
+		add_type_names(before.types, text, cli ? &out : nullptr);
+	if (conditional) mark_type_colons(text, out, before.types);
 	mark_variables(text, out);
 	const definition_names here = value_definitions_in(text);
 	if (here.empty() && before.definitions.empty()) return out;
@@ -647,6 +662,7 @@ inline std::string unmarked(std::string text) {
 		if (const size_t i = marks.find(c); i != marks.npos) c = letters[i];
 		else if (c == decimal_point) c = '.';
 		else if (c == type_colon) c = ':';
+		else if (c == type_keyword) c = 't';
 	return text;
 }
 
@@ -673,7 +689,7 @@ inline std::string unmarked_error(const std::string& msg,
 	const size_t at = msg.find(lead);
 	if (at == msg.npos) return out;
 	std::string put(marks);
-	put += { decimal_point, type_colon, foreign };
+	put += { decimal_point, type_colon, type_keyword, foreign };
 	for (char m : put) {
 		// before the quote no character changes its place
 		const std::string mark = quoted(m);

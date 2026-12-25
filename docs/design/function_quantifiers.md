@@ -208,6 +208,10 @@ function nothing is written twice, and they leave one by one.
   The printer puts the type on the first free application so the text gives back
   the algebra and arity. Only `solve` marks a function to give it a value even
   when simplification drops the last application.
+- After expansion at the corners the applications can be leaves of a term
+  BDD. A single equation or inequation over a finite algebra goes through
+  `discharge` when its leaves are independent of the block. This keeps the
+  corner values symbolic while eliminating all the argument variables.
 - A plain call in a history entry or definition can still get a definition later.
   For `solve`, `read_free_functions` applies the definitions and links the remaining
   calls before anything gets a default type. A call

@@ -2869,9 +2869,15 @@ std::optional<bool> arguments_equal(
 // a definition as it was read, so one that states no types has none.
 template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
-	const rewriter::rules& around, bool keep_syntax)
+	const rewriter::rules& around, constant_reading how)
 {
 	result<tref> r;
+	// With no surrounding declarations, a waiting inner quotation
+	// needs the session's values now.
+	if (around.empty() && how == constant_reading::enclosing)
+		how = constant_reading::value;
+	const bool keep_syntax = how == constant_reading::as_written;
+	const bool evaluating = how != constant_reading::enclosing;
 	std::optional<use_hooks_guard<node>> hooks_off;
 	hooks_off.emplace(false);
 	const tref main = own.main->get(), text = text_of<node>(own);
@@ -2888,7 +2894,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	if (!under_way.insert(scope).second)
 		return definition_expansion_cycles<node>(main);
 	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ scope };
-	if ((stated || keep_syntax) && defs.read_with) {
+	if ((stated || evaluating) && defs.read_with) {
 		TAU_TRY(auto called, (*defs.read_with)(scope));
 		for (const auto& d : called) {
 			const auto& t = tree<node>::get(d->get());
@@ -2896,7 +2902,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				tree<node>::geth(t.second()));
 		}
 	} else add_given_definitions<node>(in_force, defs.get_sym_defs());
-	const bool taken = keep_syntax || around.empty()
+	const bool taken = evaluating
 		|| tree<node>::get(text).find_top(is_calling_constant<node>)
 		|| std::ranges::any_of(
 		definitions_reached<node>(calls_in<node>(main),
@@ -2920,12 +2926,10 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
 			return r;
 		}
-		// A value being evaluated needs the session's calls in its
-		// constants too. While reading an enclosing text, only its own
-		// definitions bind now. A session definition may still change.
-		if (!keep_syntax && !around.empty()) in_force.resize(stated);
+		// A nested quotation has its own reading of the session.
+		if (defs.read_with || !evaluating) in_force.resize(stated);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force,
-			keep_syntax));
+			how));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
 	}
