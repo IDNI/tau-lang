@@ -242,12 +242,13 @@ nine_rules_of_a_book_joined_by_one_output
 	> realizable (always (no0[t]=1 <-> (build[t]=1 && combined[t]=0))) && (always (no1[t]=1 <-> (engine[t]=1 && running[t]=1 && combined[t]=0))) && (always (no2[t]=1 <-> (round[t]=1 && !((merged[t]=0) S (gate[t]=1 && merged[t]=0))))) && (always (no3[t]=1 <-> (publish[t]=1 && !((commit[t]=0) S (scan[t]=1 && commit[t]=0))))) && (always (no4[t]=1 <-> (stop[t]=1 && idle[t]=1 && ((answered[t]=0) S (asked[t]=1 && answered[t]=0))))) && (always (no5[t]=1 <-> (stop[t]=1 && ((written[t]=0) S (changed[t]=1 && written[t]=0))))) && (always (no6[t]=1 <-> (stop[t]=1 && ((rc[t]=0) S (started[t]=1 && rc[t]=0))))) && (always (no7[t]=1 <-> (stop[t]=1 && used[t]:bv[8] < line[t]:bv[8]))) && (always (no8[t]=1 <-> (helper[t]=1 && used[t]:bv[8] >= {95}:bv[8]))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0)))
 
 # Five rules that remember an input, beside one that reads a step back: what they remember of
-# step 0 is one bit for each rule, not a case for each set of values.
+# step 0 is one bit for each rule, not a case for each set of values. No rule says what no9
+# is at step 0. The names are gone through in order, so allow is 0 there, and no9 is 1 for it.
 five_rules_that_remember_an_input_are_played
 	right no2 0 1 1
 	right no4 0 0 0
-	right no9 0 0 1
-	right allow 1 0 0
+	right no9 1 0 1
+	right allow 0 0 0
 	input g0 0 0 0
 	input g1 0 0 0
 	input g2 0 1 0
