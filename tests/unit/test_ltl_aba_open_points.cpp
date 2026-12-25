@@ -1239,15 +1239,13 @@ TEST_SUITE("LTL(ABA) open points: validity") {
 
 TEST_SUITE("LTL(ABA) open points: execution") {
 
-	// The safety route refutes the spec of the two counter-route cases
-	// (o32[1] = 1, yet o32[1] = o31[0] = 0), whose temporal part reads
-	// fixed steps: the counter route is tried after it.
-	TEST_CASE("the counter route reports an undecided spec as unknown") {
+	// The spec of the next two cases is realizable. It has goals, which the
+	// strategy of a plain `always` does not, so ltlsynt is asked for one.
+	TEST_CASE("a spec that ltlsynt gives no answer for is not called unsat") {
 		path_stubs stubs({{"ltlsynt", mute_ltlsynt}});
 		io_context<node_t> ctx;
-		auto nso = get_nso_rr<node_t>(ctx, tau::get("always (o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0).")
-			.value_or(nullptr));
+		auto nso = get_nso_rr<node_t>(ctx, tau::get("o32[0] = 0 && "
+			"G F (o32[t] = 1) && G F (o32[t] = 0).").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(
 			nso.value().main->get(), ctx);
@@ -1259,12 +1257,11 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 
 	// Only the data game refutes on the default path: an abstraction that
 	// is unrealizable while no data game decides is undecided.
-	TEST_CASE("the counter route reports an undecided refutation as unknown") {
+	TEST_CASE("a spec that only the abstraction refutes is not called unsat") {
 		path_stubs stubs({{"ltlsynt", refuting_ltlsynt}});
 		io_context<node_t> ctx;
-		auto nso = get_nso_rr<node_t>(ctx, tau::get("always (o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0).")
-			.value_or(nullptr));
+		auto nso = get_nso_rr<node_t>(ctx, tau::get("o32[0] = 0 && "
+			"G F (o32[t] = 1) && G F (o32[t] = 0).").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(
 			nso.value().main->get(), ctx);
@@ -1272,7 +1269,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		const std::string text = report_text(i.report());
 		INFO(text);
 		CHECK(text.find("Tau specification is unsat") == std::string::npos);
-		CHECK(text.find("UNKNOWN") != std::string::npos);
+		CHECK(text.find("no strategy was synthesised") != std::string::npos);
 	}
 
 	TEST_CASE("execution stops once the data game refutes the spec"

@@ -362,10 +362,20 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	{
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		REQUIRE_FALSE(i->cached_solution.has_value());
+		i->cached_solution.reset();
 		CHECK(i->visualise_mealy_dot().empty());
 		CHECK(i->determinise().num_states == 0);
 		CHECK(i->boundary_traces(5).empty());
+	}
+
+	// A rule that remembers nothing is played by a machine with one state.
+	TEST_CASE("[IAX-MEALY-14] a rule without a memory has a machine of one state")
+	{
+		auto i = make("o1[t] = 1.");
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		CHECK_FALSE(i->visualise_mealy_dot().empty());
+		CHECK(i->determinise().num_states == 1);
 	}
 
 	// A strategy machine given by its edges, for shapes no synthesis gives.
@@ -1043,11 +1053,8 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		REQUIRE(out.has_value());
 		for (const auto& [var, value] : *out)
 			CHECK(tau::get(value).to_str() == "0");
-		// After the step the spec view is the executed alternative, not
-		// the disjunction of both.
-		const std::string after = i->current_spec();
-		CHECK(after != before);
-		CHECK(after.size() < before.size());
+		// One specification is in force, before the step and after it.
+		CHECK(i->current_spec() == before);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -1081,12 +1088,12 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(listed("(sometimes o1[t]:bv[1] = 0) && (sometimes ([t > 0] && "
 			"o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).", "o1", 10).size() >= 1);
 		CHECK(listed("(always o2[t]:bv[1] = 1).", "o2", 10) == all_of{ "1" });
-		CHECK(listed("(always o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
+		CHECK(listed("always (o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
 			"o2", 10).size() == 3);
-		CHECK(listed("(always o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
+		CHECK(listed("always (o2[t]:bv[8] > {2}:bv[8] && o2[t] < {6}:bv[8]).",
 			"o2", 2).size() == 2);
 		// o1 = 0 leaves o2 one value and o1 = 1 leaves it two
-		CHECK(listed("(always o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1).", "o2", 10)
+		CHECK(listed("always (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1).", "o2", 10)
 			== all_of{ "1", "0", "1" });
 	}
 #endif
