@@ -709,7 +709,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	case adt_resolution<node>::k_partial:
 		return r.with_error(code::type_error,
 			"tuple-typed term used outside an equality or quantifier context",
-			{{label::value, adt_flatten_describe_var<node>(n)}});
+			{{label::value, res.flat_name}});
 	}
 	return r.with_value(n); // unreachable
 }
@@ -1163,174 +1163,65 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 	return r.with_value(tau::get(combined).first());
 }
 
-// Rewrite one `input_def`/`output_def` node (`io_var_name [member_path]
-// [typed] stream`, per parser/tau.tgf -- never wrapped in a `variable`
-// node; a member_path on the def itself never reaches here, rejected
-// earlier by adt_flatten's upfront scan). A
-// non-registry `typed` (an ordinary base type) passes through
-// untouched, same as everywhere else. An alias-typed def (`i:byte := in
-// console.`) rewrites its `typed` to the alias target, same as any other
-// alias annotation (adt_flatten_rewrite_ref's own `typed` handling). A
-// tuple-typed def (`p:Point := in console.`) is an io
-// grouping: `process_io_def` (tau_tree_from_parser.tmpl.h) already
-// registered the bare root under `ctx->inputs`/`outputs` during tree
-// construction, before the flattener ever runs -- that entry is REPLACED
-// here by one entry per flat member (dotted name, same stream_id), the
-// layout is recorded in `ctx->adt_streams` (keyed by the root's own name
-// sid), and the def statement's caller is told to drop it (returning a null
-// tref) -- called from adt_flatten_rewrite's `definitions`/`spec_multiline`
-// case, which actually drops it, and its `def_input_cmd`/`def_output_cmd`
-// case (the REPL form of the same def), which does NOT: that case keeps the
-// original child for def_stream_cmd() (repl_evaluator) to
-// still store/echo, while this function's registration side effect on
-// `ctx` has already happened by the time it returns.
-// The formula side (`p[t] = 0`, `p[t].a`, ...) is flattened member-wise
-// through the ordinary equality/quantifier/ref-arg rules elsewhere in this
-// file, using the SAME per-member io_var construction
-// (adt_flatten_build_flat_var) as the member entries registered here, so
-// canonize<node> (ba_types_inference.tmpl.h, unmodified by the ADT feature)
-// resolves a live occurrence to the same key a member was registered under.
+// A tuple declaration leaves only its member streams. An unannotated
+// redeclaration reuses the recorded members, including their types and
+// canonized stream keys, even if the type name has since changed.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_io_def(tref n,
 		const adt_registry<node>& reg, io_context<node>* ctx)
 {
 	using tau = tree<node>;
-
 	result<tref> r;
-	tref head = tau::get(n).first(); // io def's own var_name (bare, no `variable` wrapper)
-	size_t root_sid = tau::get(head).get_string_id();
-	// A redefinition of this SAME root name under a non-tuple annotation
-	// retires any STALE ctx->adt_streams entry a PRIOR tuple-typed
-	// declaration of the same root left behind, with the member streams
-	// that declaration registered: a redeclaration replaces the earlier
-	// definition (README, "Errors and re-declaration"), so they are no
-	// streams any more. Without this: (1) repl_evaluator::get_applied's own
-	// adt_streams-contains skip (repl_evaluator.tmpl.h) would keep treating
-	// this now-plain stream as an already-registered tuple forever, silently
-	// dropping every later normalize/sat/solve/run reference to it; (2)
-	// io_context::update_types' own adt_streams-contains skip
-	// (io_context.tmpl.h) would likewise keep refusing
-	// to (re)type/register the redefined plain stream at all. Harmless when
-	// there was nothing to retire (map::erase on a missing key is a no-op).
-	auto retire_stale_adt_stream = [&] {
-		if (!ctx) return;
-		auto prev = ctx->adt_streams.find(root_sid);
-		if (prev == ctx->adt_streams.end()) return;
-		auto& prev_map = prev->second.is_input ? ctx->inputs : ctx->outputs;
-		for (const auto& c : prev->second.components) {
-			prev_map.erase(c.io_var);
-			ctx->types.erase(c.io_var);
+	const auto& def = tau::get(n);
+	const size_t root = tau::get(def.first()).get_string_id();
+	tref typed = adt_flatten_find_child<node>(n, tau::typed);
+	const size_t type = adt_type_name<node>(typed);
+	if (!ctx) return r.with_value(reg.is_tuple(type) ? nullptr
+		: adt_flatten_rewrite_constant<node>(n, reg));
+
+	auto old = ctx->adt_streams.find(root);
+	const bool known = old != ctx->adt_streams.end();
+	const bool tuple = typed ? reg.is_tuple(type) : known;
+	if (known) {
+		// A change of direction must remove the earlier registration.
+		auto& streams = old->second.is_input ? ctx->inputs : ctx->outputs;
+		for (const auto& c : old->second.components) {
+			streams.erase(c.io_var);
+			if (!tuple) ctx->types.erase(c.io_var);
 		}
-		ctx->adt_streams.erase(prev);
-	};
-
-	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
-	// Without an annotation the def is a plain stream, unless an earlier
-	// declaration gave the root a tuple type: the stream keeps the type it
-	// was first declared with (README, "Errors and re-declaration"), so it
-	// goes down the tuple path below with the members of its layout.
-	std::vector<adt_member<node>> kept_members;
-	size_t tname = 0;
-	if (!typed_node) {
-		if (!ctx) return r.with_value(n);
-		auto prev = ctx->adt_streams.find(root_sid);
-		if (prev == ctx->adt_streams.end()) return r.with_value(n);
-		tname = prev->second.type_sid;
-		for (const auto& c : prev->second.components)
-			kept_members.push_back(adt_member<node>{ c.path, c.base_type });
-	} else tname = adt_type_name<node>(typed_node);
-	if (typed_node && !reg.defines(tname)) { retire_stale_adt_stream(); return r.with_value(n); } // ordinary base type: untouched
-
-	if (typed_node && reg.is_alias(tname)) {
-		retire_stale_adt_stream();
-		trefs children;
-		for (tref c : tau::get(n).children())
-			children.push_back(c == typed_node ? reg.alias_target(tname) : c);
-		return r.with_value(tau::get_typed(tau::get(n).get_type(), children, tau::get(n).get_ba_type()));
+	}
+	if (!tuple) {
+		if (known) ctx->adt_streams.erase(old);
+		return r.with_value(adt_flatten_rewrite_constant<node>(n, reg));
 	}
 
-	// Tuple type: split into one member io var per flat member.
-	if (!ctx) {
-		// No io_context to record the layout in -- the interpreter would
-		// have nowhere to route the members -- but the def statement still
-		// cannot survive as-is (its `typed` names a registry tuple type,
-		// meaningless to infer_ba_types); drop it. Consistent with
-		// process_io_def itself, which only registers a root when
-		// `options.context` is set (tau_tree_from_parser.tmpl.h:222-223), so
-		// there is no root entry to preserve here either.
-		return r.with_value(tref{ nullptr });
+	const bool input = def.is(tau::input_def);
+	auto& streams = input ? ctx->inputs : ctx->outputs;
+	const std::string name = dict(root);
+	htref key = tau::geth(build_canonized_io_var<node>(name));
+	// Parsing registers the last stream id once. An earlier declaration
+	// in this parse may already have taken it for the same direction.
+	size_t id = known && old->second.is_input == input ? old->second.stream_id : 0;
+	if (auto it = streams.find(key); it != streams.end()) {
+		id = it->second;
+		streams.erase(it);
 	}
-
-	std::string root_name = dict(root_sid);
-	bool is_input = tau::get(n).is(tau::input_def);
-	auto& root_map = is_input ? ctx->inputs : ctx->outputs;
-
-	tref root_var = build_canonized_io_var<node>(root_name);
-	htref root_hvar = tau::geth(root_var);
-	size_t stream_id = 0;
-	if (auto it = root_map.find(root_hvar); it != root_map.end()) {
-		stream_id = it->second;
-		root_map.erase(it);
-	} else if (auto prev = ctx->adt_streams.find(root_sid);
-		prev != ctx->adt_streams.end()
-			&& prev->second.is_input == is_input) {
-		// Re-declared tuple root within one parse: process_io_def
-		// registered the root once per def during construction,
-		// last-def-wins (each registration overwrites the same key), and
-		// the FIRST def's rewrite already consumed and erased that entry
-		// -- so a LATER def of the same root finds no root entry here.
-		// Reuse the id the prior rewrite claimed (the last def's, i.e.
-		// exactly the plain-stream last-def-wins outcome) instead of
-		// silently defaulting to 0/console. Same-direction only: an
-		// input layout's id says nothing about an output def's stream.
-		// (The member entries of the earlier layout leave their map
-		// below, whatever its direction or tuple type.)
-		stream_id = prev->second.stream_id;
-	}
-	// C2: the root's own BA type entry -- if any (e.g. left behind by a
-	// PRIOR REPL line's own inference pass over this same root name, or by
-	// this very parse's inference once it reaches the def_input_cmd/
-	// def_output_cmd path's preserved, un-flattened echo copy of this def --
-	// see io_context::update_types' own adt_streams-contains guard for that
-	// second half of the fix) -- is meaningless once only this def's flat
-	// members survive in the tree. Erasing it here keeps ctx->types
-	// consistent with ctx->inputs/outputs at the point this function itself
-	// controls; update_types' guard (io_context.tmpl.h) is what keeps it
-	// from being reinstated afterward within the SAME parse.
-	ctx->types.erase(root_hvar);
-
-	// A redeclaration replaces the earlier definition (README, "Errors and
-	// re-declaration"): the members of an earlier layout of this root leave
-	// its map before this def registers its own, so that a redeclaration in
-	// the other direction does not leave the stream both an input and an
-	// output (a run would read it as an input).
-	if (auto prev = ctx->adt_streams.find(root_sid);
-		prev != ctx->adt_streams.end())
-	{
-		auto& prev_map = prev->second.is_input
-			? ctx->inputs : ctx->outputs;
-		for (const auto& c : prev->second.components)
-			prev_map.erase(c.io_var);
-	}
+	ctx->types.erase(key);
 
 	adt_stream_layout<node> layout;
-	layout.root_name_sid = root_sid;
-	layout.type_sid = tname;
-	layout.is_input = is_input;
-	layout.stream_id = stream_id;
-
-	for (const auto& m : typed_node ? reg.members(tname) : kept_members) {
-		std::string name = root_name;
-		for (size_t sid : m.path) name += "." + dict(sid);
-		tref member_var = build_canonized_io_var<node>(name);
-		htref member_hvar = tau::geth(member_var);
-		root_map[member_hvar] = stream_id;
-		layout.components.push_back(adt_stream_component<node>{
-			m.path, member_hvar, m.base_type });
-	}
-
-	ctx->adt_streams[root_sid] = std::move(layout);
-	return r.with_value(tref{ nullptr }); // drop the def statement
+	if (typed) {
+		layout.root_name_sid = root;
+		layout.type_sid = type;
+		for (const auto& m : reg.members(type)) {
+			auto member = build_canonized_io_var<node>(adt_member_name(name, m.path));
+			layout.components.push_back({ m.path, tau::geth(member), m.base_type });
+		}
+	} else layout = std::move(old->second);
+	layout.is_input = input;
+	layout.stream_id = id;
+	for (const auto& c : layout.components) streams[c.io_var] = id;
+	ctx->adt_streams[root] = std::move(layout);
+	return r.with_value(tref{ nullptr });
 }
 
 // A constant (ba_constant, bf_t, bf_f), or a member of a variable that no
@@ -1343,9 +1234,8 @@ tref adt_flatten_rewrite_constant(tref n, const adt_registry<node>& reg) {
 	if (!typed_node) return n;
 	size_t tname = adt_type_name<node>(typed_node);
 	if (!reg.is_alias(tname)) return n;
-	trefs children;
-	for (tref c : t.get_children())
-		children.push_back(c == typed_node ? reg.alias_target(tname) : c);
+	trefs children = t.get_children();
+	std::ranges::replace(children, typed_node, reg.alias_target(tname));
 	return tau::get_typed(t.get_type(), children, t.get_ba_type());
 }
 
@@ -1655,69 +1545,45 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 	}
 }
 
-// An io stream def's own head may never carry a member_path; returns an
-// error report when it does. parser/tau.tgf's grammar still allows one
-// syntactically (`input_def/output_def => io_var_name [member_path] [typed]
-// ...` -- changing the grammar shifts nonterminal ids, which reorders
-// id-derived test output, so it is rejected here instead), but it is always
-// meaningless:
-// input_def/output_def are never wrapped in a `variable` node (see
-// adt_flatten_collect_local's own comment on this same shape), so nothing
-// downstream ever resolves a path against a registry for it, and
-// process_io_def (tau_tree_from_parser.tmpl.h) would silently register the
-// stream under the BARE head name regardless, discarding the path
-// (`p.a := in console.` would silently register under `p`).
+// The grammar accepts a member path here, but a declaration registers
+// the whole stream by its head.
 template <NodeType node>
 result<bool> adt_flatten_check_io_def_head(tref n) {
 	using tau = tree<node>;
 	result<bool> r;
-	tref mp = adt_flatten_find_child<node>(n, tau::member_path);
-	if (!mp) return r.with_value(true);
+	if (!adt_flatten_find_child<node>(n, tau::member_path)) return r.with_value(true);
+	const std::string name = adt_flatten_describe_var<node>(n);
 	return r.with_error(code::type_error,
 		"an io stream definition takes a plain stream name; declare the "
 		"stream with a tuple type instead ('"
-			+ adt_flatten_describe_var<node>(n) + "' := "
+			+ name + "' := "
 			+ (tau::get(n).is(tau::input_def) ? "in" : "out")
 			+ " ...)",
-		{{label::value, adt_flatten_describe_var<node>(n)}});
+		{{label::value, name}});
 }
 
-// Returns an error report when a parsed io stream def's annotation names a
-// type that is neither a base type of the configured pack nor declared (by
-// this spec, in any order, or earlier in the session, @p reg), or a declared
-// one that is an alias of such a type or a tuple with a member of it, as for
-// a variable's annotation (resolve_scope_type) and a cast. A stream keeps the
-// type it was first given for the rest of a REPL session, so an opaque name
-// would stay its type even after a later line declares that name, while
-// each reread of the stored def resolves the declared type: the two would
-// disagree on every formula that reads the stream.
+// A stream keeps its type across commands. All its member types must
+// already be known when it is declared.
 template <NodeType node>
 result<bool> adt_flatten_check_io_def_type(tref n,
 		const adt_registry<node>& reg) {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	result<bool> r;
-	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
-	if (!typed_node) return r.with_value(true);
-	size_t tname = adt_type_name<node>(typed_node);
-	// a type of functions, `bf`, is refused with its reason (so_link.h)
-	auto known = [](size_t name) { return dict(name) == "bf"
-		|| pack_owns_ba_type_name<node>(dict(name)); };
-	size_t unknown = 0;
-	if (!reg.defines(tname)) {
-		if (!known(tname)) unknown = tname;
-	} else {
-		// a declared type may name one that is not, as an alias of it or
-		// as a member (adt_registry::build passes the name on)
-		auto check = [&](tref base) {
-			tref type = tau::get(base).find_top(is<node, tau::type>);
-			const size_t name = type ? tt(type) | tt::data : 0;
-			if (!unknown && name && !known(name)) unknown = name;
-		};
-		if (reg.is_alias(tname)) check(reg.alias_target(tname));
-		else if (reg.is_tuple(tname))
-			for (const auto& m : reg.members(tname)) check(m.base_type);
-	}
+	tref typed = adt_flatten_find_child<node>(n, tau::typed);
+	if (!typed) return r.with_value(true);
+	size_t type = adt_type_name<node>(typed), unknown = 0;
+	// A declared alias or tuple may itself name an undeclared type.
+	// A function type gets its own diagnostic later.
+	auto check = [&](size_t name) {
+		if (name && dict(name) != "bf" && !pack_owns_ba_type_name<node>(dict(name)))
+			unknown = name;
+	};
+	if (reg.is_tuple(type)) {
+		for (const auto& m : reg.members(type)) {
+			check(adt_type_name<node>(m.base_type));
+			if (unknown) break;
+		}
+	} else check(reg.is_alias(type) ? adt_type_name<node>(reg.alias_target(type)) : type);
 	if (!unknown) return r.with_value(true);
 	return r.with_error(code::type_error,
 		"unknown type in stream declaration: declare the type before "
