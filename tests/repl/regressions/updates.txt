@@ -4356,6 +4356,78 @@ since_that_holds_whatever_its_input_is
 	> F
 	> F
 
+# c does not matter at step 0, so no step reads it there, and the rule left looks back at it.
+trigger_whose_first_step_did_not_matter
+	right a 1 0 1 1 1 0 0 0 1 1
+	input b 0 1 1 1 0 0 1 0 1 0
+	input c 1 1 1 0 0 0 0 1 1 0
+	input e 0 1 0 0 0 1 0 0 0 0
+	> a : bv[1] := out console
+	> z : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> c : bv[1] := in file("c")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> ((c[t]:bv[1] = 1 && c[t-1*]:bv[1] = 1) T (c[t]:bv[1] = 1 || b[t-1*]:bv[1] = 1))) && G (z[t]:bv[1] = b[t-1*]:bv[1])
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# b was 0 at step 5, so no step read c there.
+since_whose_left_side_did_not_matter
+	right a 1 1 0 0 0 0 0 1 1 0
+	input b 1 0 0 0 0 0 1 1 0 1
+	input c 0 0 0 1 0 1 0 0 0 0
+	input e 1 1 1 0 0 1 0 0 0 1
+	> a : bv[1] := out console
+	> z : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> c : bv[1] := in file("c")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> (((b[t-1*]:bv[1] = 1 || c[t-1*]:bv[1] = 0) S b[t-1*]:bv[1] = 0) && b[t-1*]:bv[1] = 1)) && G (z[t]:bv[1] = b[t-1*]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# What the rule asks at step 0 stands in its text by itself, and no step read c for it.
+condition_that_always_holds_beside_a_look_back
+	right a 1 1 1 0 1 1 1 0 1 1
+	input b 0 1 0 1 0 1 0 1 0 1
+	input c 0 0 1 1 0 0 1 1 0 0
+	input e 0 0 0 1 0 0 0 1 0 0
+	> a : bv[1] := out console
+	> z : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> c : bv[1] := in file("c")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> H (c[t]:bv[1] = 0 || c[t]:bv[1] = 1)) && G (z[t]:bv[1] = b[t-1*]:bv[1])
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
 # The rule reads its past beside the present step, and the update an input of its own.
 once_beside_a_condition_and_an_update_with_another_input
 	right a 0 0 0 1 1 0
