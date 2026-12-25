@@ -583,12 +583,8 @@ private:
 	/// as a tree; any other is replaced by its text, in parentheses, read
 	/// and typed with the rest of the command. Either way the reference
 	/// stands for the formula as it was typed (history_as_typed).
-	/// Over infinite traces an entry H_relative marks is refused in a
-	/// decision or a run, unless the line holds a semantic operator or a
-	/// call, which are checked once it is read, in a
-	/// definition, and in a value
-	/// a run reads. Nullopt,
-	/// with the reason printed, when one cannot be used. @p start is what
+	/// Nullopt, with the reason printed, when one cannot be used.
+	/// @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
@@ -681,19 +677,18 @@ private:
 	/// @brief Whether the entry at 0-based position @p pos was stored while
 	/// decisions read infinite traces (H_infinite).
 	bool history_infinite(size_t pos) const;
-	/// @brief Whether a command over finite traces refuses the entry at
-	/// 0-based position @p pos (history_read_now): one with H_relative, or
-	/// an order of floating-point values of another step that a command gave
-	/// back written over their bits (guard_reads_outside_trace).
-	bool refused_over_finite(size_t pos) const;
+	/// @brief Whether the relative reads of an entry can be used under
+	/// the current trace semantics, including a floating-point order
+	/// already written over its bits (refuse_orders_over_bits).
+	bool history_trace_matches(size_t pos, const std::string& ref,
+		bool silent = false) const;
 	/// @brief Append @p value to the history unless the last entry is the
 	/// same, also as typed (history_as_typed) and in H_relative (always
 	/// when @p new_position, as `select` asks), and print the last entry
 	/// when `print_history_store` is on.
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (H_before_shift), or nullptr.
-	/// @param relative A decision or a run over infinite traces refuses
-	/// the entry (H_relative).
+	/// @param relative The result depends on the trace semantics (H_relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
 	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
@@ -703,21 +698,11 @@ private:
 	/// @brief The 0-based positions of the history entries that @p fm
 	/// names as history references.
 	std::vector<size_t> named_entries(tref fm) const;
-	/// @brief Whether a decision or a run over infinite traces refuses the
-	/// history entry at 0-based position @p pos (H_relative).
-	bool history_relative(size_t pos) const;
-	/// @brief Whether a decision or a run over infinite traces refuses the
-	/// result @p result of the command @p command (H_relative): the
-	/// result, the command as typed, or an entry it names, as stored or
-	/// as typed, holds a relative step other than t (reads_relative), or
-	/// that entry is refused itself. The verdict, T or F, that sat,
-	/// unsat, valid, realizable or unrealizable stored is never refused.
+	/// @brief Whether the result depends on the trace semantics of a
+	/// relative read in the command, its result or an entry it names.
 	/// @p before receives the equivalent formula before a stream was
 	/// introduced to keep a quantified value.
 	bool derived_relative(const tt& command, tref result, tref& before) const;
-	/// @brief Print the refusal of the history entry @p ref (H_relative)
-	/// over the traces in force.
-	void refuse_relative_entry(const std::string& ref) const;
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -792,9 +777,7 @@ private:
 	/// its warm-up (pin_written_warm_ups).
 	/// @param start_at_zero The command decides or runs the specification
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
-	/// explain, run, and ltl, which prints realizable's verdict): over
-	/// infinite traces it refuses a formula that names an entry
-	/// H_relative marks.
+	/// explain, run, and ltl, which prints realizable's verdict).
 	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
@@ -804,8 +787,7 @@ private:
 	/// infinite traces, read it once, as they read the formula written in
 	/// its place: the entry has its reads ahead moved back already, which
 	/// the start at step 0 would read as reads before step 0. A command's
-	/// result is used as it is stored only when the start at step 0 reads
-	/// it as the engine does (H_relative).
+	/// result carries its own start.
 	tref history_as_typed(size_t pos) const;
 	/// @brief @p typed, an entry or a command kept as typed
 	/// (get_options::before_shift), as a line reads it under the trace
@@ -866,15 +848,9 @@ private:
 	/// decision or a run reads this formula (history_lookup): the entry
 	/// itself has the reads ahead already moved back.
 	std::vector<htref> H_before_shift;
-	/// For each history entry, whether a decision or a run over infinite
-	/// traces refuses it, alone, inside a formula, in a definition or in a
-	/// value a run reads:
-	/// a command's result that holds, or was derived from a formula or an
-	/// entry that holds, a relative step other than t (derived_relative);
-	/// a formula typed alone that names such an entry, or that is kept
-	/// without its formula as typed and holds such a step. The start at
-	/// step 0 would read the reads ahead the shift moved back in it again,
-	/// and the formula as typed is not kept.
+	/// A result derived from a relative read may have lost the
+	/// comparison that says what happens at a missing step. Keep it
+	/// under the trace semantics that gave it (history_trace_matches).
 	std::vector<bool> H_relative;
 	/// For each history entry, whether it was stored while decisions read
 	/// infinite traces.
