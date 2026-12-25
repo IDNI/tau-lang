@@ -281,11 +281,11 @@ struct rules_that_stay {
 	}
 };
 
-/// Outputs that remember what a past operator reads (revision_memory.h): their
-/// rules at the first step and at those after it, which both rules ask.
+/// Outputs that remember what a past operator reads (revision_memory.h), and what
+/// their rules ask, which both rules ask as well.
 struct bits_of_memory {
 	std::set<std::string> names = {};
-	tref first = nullptr, later = nullptr;
+	std::vector<asked_steps> asks = {};
 	bool empty() const { return names.empty(); }
 };
 

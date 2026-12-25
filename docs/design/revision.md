@@ -72,8 +72,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   holds at a step where b does, or where a does and it held at the step before, so it is a
   bit told by a step and the values before it. Both rules ask for the bit, so an update
   never changes what it remembers, and it does not count as an output that changes. A rule
-  that gave way for one step is back at the next one with all that happened in between. The
-  text left has no bits in it: the operator stands there again. Each group of outputs is
+  that gave way for one step is back at the next one with all that happened in between. An
+  operand is read from the update's step on, as the rule around it is: `a S ([t > 0] && b)`,
+  in which a specification that looks back is run, is `a S b` there. The text left has no
+  bits in it: the operator stands there again. Each group of outputs is
   said by the statements given about it, but for the steps at which they give way, since a
   group of its own would repeat what the others ask of the bits.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
