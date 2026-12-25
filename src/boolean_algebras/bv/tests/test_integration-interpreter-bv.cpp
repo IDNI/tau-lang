@@ -58,6 +58,38 @@ strings run_forking_spec(bool on) {
 
 TEST_SUITE("step definitional propagation (bv)") {
 
+	TEST_CASE("a choice joins outputs through a third value at the same step") {
+		const size_t tid = bv_type_id<node_t>(1);
+		const tref a = tau::build_out_var_at_n("o1", 0, tid);
+		const tref b = tau::build_out_var_at_n("o2", 0, tid);
+		const tref c = tau::build_out_var_at_n("o3", 0, tid);
+		const tref d = tau::build_out_var_at_n("o1", 1, tid);
+		const trefs clauses{ tau::build_bf_neq(b, c),
+			tau::build_bf_neq_0(d), tau::build_bf_neq(a, b) };
+		std::vector<trefs> asked;
+		const auto groups = independent_conjuncts<node_t>(clauses,
+			{ a, b, c, d }, asked, true);
+		REQUIRE( groups.size() == 2 );
+		CHECK( asked[0] == trefs{ a, b, c } );
+		CHECK( asked[1] == trefs{ d } );
+
+		// The first bit can be zero. The two inequalities then fix
+		// the next bits at one and zero. The later step requires one.
+		const auto chosen = nearest_step_outputs<node_t>(
+			tau::build_wff_and(clauses), 0);
+		REQUIRE( chosen.has_value() );
+		REQUIRE( chosen.value().has_value() );
+		const auto& values = *chosen.value();
+		for (tref v : { a, b, c, d }) {
+			REQUIRE( values.contains(v) );
+			const tref expected = v == a || v == c ? tau::_0(tid) : tau::_1(tid);
+			auto same = normalize_non_temp<node_t>(
+				tau::build_bf_eq(values.at(v), expected));
+			REQUIRE( same.has_value() );
+			CHECK( tau::get(same.value()).equals_T() );
+		}
+	}
+
 	TEST_CASE("a step forking on values its own definitions determine: same outputs") {
 		auto off = run_forking_spec(false);
 		auto on = run_forking_spec(true);
