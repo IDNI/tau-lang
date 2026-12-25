@@ -912,15 +912,6 @@ struct run_revision {
 	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
 	/// revision the data game plays.
 	std::vector<part_steps> part_steps_;
-	/// The continuations of ubt_ctn that play an alternative the transform
-	/// refuted, one that holds for some inputs only, by its always body
-	/// (compute_part_continuations), each with the disjunction of the
-	/// continuations after it it is conjoined with (nullptr for none). The
-	/// first steps after a revision ask such a body at each step
-	/// (revised_step_).
-	/// It describes ubt_ctn and goes with it: update() sets both from the
-	/// plan, reset() keeps both, or builds the parts anew and clears it.
-	std::unordered_map<tref, tref> body_played_;
 	/// The continuations of ubt_ctn of the first build that are asked at
 	/// each step alone, from step 0 on (own_step_body). It goes with
 	/// ubt_ctn: update() keeps those it keeps, reset() keeps all, or builds
@@ -1234,7 +1225,6 @@ private:
 	using run_revision<node>::revision_reads_from_;
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
-	using run_revision<node>::body_played_;
 	using run_revision<node>::own_step_ctns_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::first_steps_until_;
@@ -2138,9 +2128,8 @@ private:
 	/// @brief The running part with the continuations @p ctn, if any.
 	std::optional<size_t> running_part_of(const htrefs& ctn) const;
 	/// @brief The first step the continuations @p ctn, built from
-	/// time_point for an update that looks back @p warm_up steps, are asked
-	/// at: the end of the deepest lookback of both.
-	int_t whole_from_of(const htrefs& ctn, int_t warm_up) const;
+	/// time_point, are asked at: the end of their deepest lookback.
+	int_t whole_from_of(const htrefs& ctn) const;
 	/// @brief The top-level `sometimes` statements of the running spec, those
 	/// a top-level disjunction offers too, each with the step it counts from: the data game's specs when the
 	/// run plays one, else the parts of original_spec.
@@ -2181,9 +2170,6 @@ private:
 	/// mutating the interpreter.
 	struct update_plan {
 		std::vector<htrefs> ubt_ctn;
-		/// The registered parts (far_runs_) the plan keeps as they
-		/// were, by their tree; empty for a plan that rebuilds them.
-		std::unordered_set<tref> kept_far;
 		std::vector<std::pair<htrefs, htref>> spec;
 		union_find_with_sets<decltype(stream_comp), node> partition;
 		input_streams<node>  inputs;
@@ -2216,18 +2202,6 @@ private:
 		/// Whether the running specification asks all that the update
 		/// asks: the run then goes on as it did (update()).
 		bool keeps_run = false;
-		/// The lookback of the always statements of the update clause the
-		/// plan took: the executable forms of the parts it built are asked
-		/// no earlier than that many steps after the revision.
-		int_t warm_up = 0;
-		/// The values of the steps before the revision that the first
-		/// steps of the parts the plan built read and memory does not
-		/// hold (values_before_). update() puts them in memory.
-		std::vector<std::pair<htref, htref>> values_before;
-		/// The continuations of ubt_ctn the plan built that play an
-		/// alternative by its always body, each with the continuations
-		/// after it it is conjoined with (body_played_).
-		std::unordered_map<tref, tref> body_played;
 		/// A part of the running specification the plan revised, as it
 		/// was, and the update clause it is revised by.
 		struct revised_part {
@@ -2235,15 +2209,9 @@ private:
 			htref by;
 			/// Whether the clause alone took the place of the part.
 			bool replaced = false;
-			/// Whether a step of the revision can play the clause alone
-			/// where the part would have played.
-			bool can_give_way = true;
 			/// Whether the outputs the clause leaves open keep to the rules
 			/// that give way as far as they can: none is free then.
 			bool keeps_the_rest = false;
-			/// Set when the part was revised rule by rule: the rules that
-			/// give way, each alone.
-			std::optional<std::vector<rules_given_way>> by_rule = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
@@ -2520,17 +2488,13 @@ private:
 	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
 		std::optional<report>& cut, bool* demote);
 
-	/// @brief What alternative @p j of a part a revision built from step
-	/// @p start on asks at step @p t, before the first step @p ut its
-	/// continuations are asked at: the continuation at @p ut and each clause
-	/// of the alternative at the steps from @p t to @p ut - 1, the steps
-	/// before @p t read in @p values. @p alts are the alternatives of the
-	/// part, @p ctns their continuations, @p by_body those played by an
-	/// always body (body_played_): one of these is asked at step @p t
-	/// only. The steps after @p t are left free.
-	result<tref> revised_step_(const htrefs& alts, const htrefs& ctns,
-		const std::unordered_map<tref, tref>& by_body, size_t j, int_t t,
-		int_t ut, int_t start, const assignment<node>& values) const;
+	/// @brief What a part a revision built from step @p start on asks at step
+	/// @p t, before the first step @p ut its continuation @p ctn is asked at:
+	/// the continuation at @p ut and each clause of @p rules, the part as it is
+	/// written (nullptr for none), at the steps from @p t to @p ut - 1, the
+	/// steps before @p t read in @p values. The steps after @p t are left free.
+	result<tref> revised_step_(tref rules, tref ctn, int_t t, int_t ut,
+		int_t start, const assignment<node>& values) const;
 
 	/// @brief The names of the streams of the run.
 	std::set<std::string> stream_names_() const;
@@ -2556,35 +2520,6 @@ private:
 	/// depend on the step @p reads names, one that does not exist or that the
 	/// run no longer keeps (decide_missing_reads_).
 	void refuse_missing_read_(report& to, const decided_reads& reads);
-
-	/// @brief The values of the steps before time_point that the always
-	/// statements of @p alts read at the steps from time_point to @p ut - 1
-	/// and memory does not hold: the values the run played, from its
-	/// history.
-	result<assignment<node>> values_before_(const htrefs& alts,
-		int_t ut) const;
-
-	/// @brief Whether the part with the alternatives @p alts and the
-	/// continuations @p ctns, which a revision builds from time_point on,
-	/// has a program from the values the run played (memory and @p values)
-	/// on which @p update, its part of the update, holds at every step from
-	/// time_point on: whether one of its alternatives that answer every
-	/// input does. True for a part with none (every one of them is in
-	/// @p by_body), whose alternatives hold for some inputs only. @p ut is
-	/// the first step the continuations are asked at.
-	result<bool> plays_from_here_(const htrefs& alts, const htrefs& ctns,
-		const std::unordered_map<tref, tref>& by_body, tref update,
-		int_t ut, const assignment<node>& values) const;
-
-	/// @brief Whether @p alt, an alternative that holds the update
-	/// @p update, has a program from the values the run played that keeps it
-	/// at every step from time_point on, whatever the inputs. False for one
-	/// that holds for some inputs only.
-	/// @param aw_warm_up As in pointwise_revision.
-	/// @param continuations Set to those of @p alt where the answer is yes and
-	/// they can play from time_point on with no alternative after them.
-	result<bool> alternative_plays_(tref alt, tref update,
-		int_t aw_warm_up, htrefs* continuations = nullptr) const;
 
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.
@@ -2735,40 +2670,15 @@ private:
 	/// far fixed steps (build_far_run): its walk is put there, or null when
 	/// the part took the step-by-step build. Only the first build of a
 	/// part (prepare_safety_clause) passes it.
-	/// @param own Whether the part can be asked at each step alone, and
-	/// where it comes from (own_step_body); the default never does.
-	/// @param own_steps When not null, set to whether it is.
+	/// @param own_steps When not null, the part is asked at each step alone
+	/// where it can be (own_step_body), and this is set to whether it is.
+	/// Only the first build of a part passes it.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
 		const int_t aw_warm_up = 0,
 		std::shared_ptr<const far_run<node>>* far_off = nullptr,
-		const own_step_use own = own_step_use::none,
 		bool* own_steps = nullptr);
-
-	/// @brief Recompute the executable continuations of a part's ordered
-	/// alternatives, each by the executability transform. Alternatives that
-	/// are not executable are dropped from @p alts (they could never fire in
-	/// step()). A pure always alternative the transform refutes, one that
-	/// holds for some input sequences only, is kept as a preference: its
-	/// step formula is its always body with the disjunction of the
-	/// continuations of the transformed alternatives after it, so a step
-	/// it plays leaves one of them able to answer every input.
-	/// @param aw_warm_up Lookback of the always part of the update clause
-	/// the part is revised by: the always statements of each alternative
-	/// start there (get_executable_spec).
-	/// @param by_body With it, for each continuation of @p ctns, the always
-	/// body it plays an alternative by and the disjunction of the
-	/// continuations after it it is conjoined with (nullptr for none), or
-	/// nothing for a continuation the transform built.
-	/// @return An error when no alternative survives; the report carries
-	/// why each dropped alternative was rejected either way.
-	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
-		const int_t start_time,
-		std::vector<std::pair<htref, htref>>* chosen = nullptr,
-		const int_t aw_warm_up = 0,
-		std::vector<std::optional<std::pair<tref, tref>>>* by_body
-			= nullptr);
 
 	/// @brief Add the streams the run has to the streams of a revision. A
 	/// revision does not end a stream: the specification it builds on reads
@@ -2777,41 +2687,19 @@ private:
 	void keep_run_streams(subtree_map<node, size_t>& outs,
 		subtree_map<node, size_t>& ins) const;
 
-	/// @brief Apply the pointwise revision algorithm to a part's ordered
-	/// alternatives (I1). Conjoins @p update into every alternative; when
-	/// the plain conjunction is unsat, appends the update clause as a
-	/// last-resort alternative instead of embedding the guarded
-	/// ¬∃outs.(S∧U) disjunction into a stored formula.
-	/// @param check_goals Keep an alternative's sometimes clauses only
-	/// when they stay satisfiable with it; false keeps them unchecked, for
-	/// a caller that decides each alternative itself and falls back to
-	/// the one without them.
-	/// @param revised_clause When not null, receives the update clause the
-	/// returned alternatives were revised by (the whole update on the
-	/// temporal route), or nullptr when none is returned.
-	/// @param aw_warm_up Lookback of the always part of the update clause
-	/// @p update is a part of: the satisfiability checks of the factored
-	/// revision ask its always statements from there (is_tau_formula_sat),
-	/// as the restart of the revised specification does (README "Pointwise
-	/// revision details").
-	/// @param step_guards True for a list a run plays step by step, its
-	/// first alternative that solves at each step: the guards "the update
-	/// where an alternative solves" go in, so the list is the revision operator
-	/// at every step. False for a caller that decides each alternative as
-	/// a whole (the data game): a guard is no program of the revision
-	/// there, and the caller builds the operator as one formula itself.
-	/// @param own_steps As in pwr_free_where_named, for every alternative.
-	/// @param by_rule When not null, receives the rules that give way when
-	/// the part was revised rule by rule (@ref revision_by_rule); left as
-	/// it is otherwise.
-	/// @return The revised ordered alternatives, or a value of
-	/// `std::nullopt` when no update clause yields a satisfiable
-	/// revision; the report carries the probes tried along the way.
-	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
-		tref update, const int_t start_time, bool check_goals = true,
-		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		bool step_guards = true, bool* own_steps = nullptr,
-		std::optional<std::vector<rules_given_way>>* by_rule = nullptr);
+	/// @brief The formulas that can take the place of @p running after
+	/// @p update, strongest first, each to be decided as a whole: @p update
+	/// joined to each clause of @p running, and the clause of the update alone
+	/// last where it cannot stand beside the rules. The caller puts the revision
+	/// operator between them.
+	/// @param revised_clause Receives the update clause the returned
+	/// alternatives were revised by (the whole update on the temporal route),
+	/// or nullptr when none is returned.
+	/// @return The alternatives, or a value of `std::nullopt` when no update
+	/// clause yields a satisfiable revision; the report carries the probes
+	/// tried along the way.
+	result<std::optional<htrefs>> pointwise_revision(tref running,
+		tref update, const int_t start_time, tref& revised_clause);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

@@ -248,10 +248,6 @@ inline bool own_step_bodies = true;
 inline int_t own_step_min_reach = 3;
 /// Debug counter: the parts asked so.
 inline size_t own_step_built = 0;
-/// Where a part own_step_body is asked for comes from: nowhere it can be
-/// used, the first build of a specification, or a revision, which asks the
-/// first steps of its parts itself (interpreter::revised_step_).
-enum class own_step_use { none, from_start, revised };
 
 /// Why a part takes the step-by-step executable; indexes
 /// `continuation_run_fallback`.

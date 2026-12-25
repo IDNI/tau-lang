@@ -587,19 +587,6 @@ inline std::string list_of_names(const std::set<std::string>& names) {
 	return out;
 }
 
-/// The line for a rule that alone gives way, the others holding at every step.
-/// The output is in `free` when the update leaves it more than one value there.
-inline std::string rule_replaced_text(const rules_given_way& g,
-	const std::string& where, bool every_step)
-{
-	const std::string rule = "the new rule takes the place of the rule of "
-		+ list_of_names(g.rules) + (g.free.empty() ? "."
-			: ", and leaves it more than one value.");
-	return every_step ? "T" + rule.substr(1)
-		: (where.empty() ? "At a step where they contradict each other, "
-			: "Where " + where + ", ") + rule;
-}
-
 /**
  * @brief The line that tells what an update costs: where the old rules of
  * which outputs give way to it, and the outputs left free there.
