@@ -8495,6 +8495,28 @@ as such a term and stored, with a warning: `help nonexistent` stores
 one that other programs use for it, is stored too, and the warning names the
 command: "`satt` is no command; did you mean `sat`?".
 
+When you copy a result, keep the signs, parentheses and types Tau prints.
+They distinguish the following readings.
+
+* In `1 <= o1[0]:sbf S&i1[0]:sbf <= 1`, `S` is a factor. A space in
+  place of `&` would make it *since*. Keeping the sign costs one character
+  in `yS&z` and none when it replaces a space. The same rule covers words
+  such as `until` spelled by several factors and calls that can be formulas.
+* In `x <= (fall b1 Sy) <= z` with `charvar` off, the parentheses keep
+  `Sy` together. They add two characters.
+* In `f(x)fallback&g(z)` the letters of `fallback` are factors. In
+  `n&o1[0]:sbf = 0` the `n` is a factor too. Each sign replaces a space.
+* In `(p() fallback first) U z = 0`, the call ends before `U`. The
+  parentheses add two characters. This also applies to `last`.
+* In `g((fex b2, b1 b2 b1))`, the two binders belong to one argument.
+  One pair of parentheses adds two characters for the whole list.
+* A quantifier inside a call or a fallback starts a new list. For example,
+  `f(fex b1 b1)` needs `fex ` where a stray comma and space would leave
+  the binder missing. The extra length is the keyword length minus one.
+* A term printed as the main expression of a specification keeps its type
+  just as it does on its own. For example, `1:sbf` adds four characters
+  to distinguish it from the default `1` of type `tau`.
+
 If you want to consult the REPL memory contents, you can use the following commands:
 
 * `history|hist`: show all the previously stored Tau expressions.

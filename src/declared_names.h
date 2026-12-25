@@ -55,9 +55,11 @@ namespace declared_names_detail {
 /// The words of the grammar that read as an operator, or as a truth value
 /// before one, also where a letter follows. A longer one stands before those
 /// it starts with.
-inline constexpr std::array<std::string_view, 18> operator_words{
-	"sometimes", "always", "historically", "once", "weak_until", "until",
-	"release", "since", "trigger", "F", "G", "H", "O", "S", "T", "U", "W", "R"
+inline constexpr std::array<std::string_view, 8> prefix_words{
+	"sometimes", "always", "historically", "once", "F", "G", "H", "O"
+};
+inline constexpr std::array<std::string_view, 10> infix_words{
+	"weak_until", "until", "release", "since", "trigger", "S", "T", "U", "W", "R"
 };
 /// The builtin operations that give a number: the grammar reads a call of one as
 /// a term, never as a formula.
@@ -85,7 +87,9 @@ inline constexpr char foreign = '\x7f';
 
 /// The length of the operator word @p name starts with, 0 for none.
 inline size_t operator_prefix(std::string_view name) {
-	for (std::string_view w : operator_words)
+	for (std::string_view w : prefix_words)
+		if (name.starts_with(w)) return w.size();
+	for (std::string_view w : infix_words)
 		if (name.starts_with(w)) return w.size();
 	return 0;
 }

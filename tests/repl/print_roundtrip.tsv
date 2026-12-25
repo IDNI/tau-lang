@@ -277,3 +277,9 @@ ok	w		G2:bv[8] = x
 # the start of a statement that reads ahead
 known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv n:sat dnf:equiv dnf:sat	w		(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)
 known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv dnf:equiv	w		sometimes o2[t+1]:bv[1] = 0
+# A temporal word in the middle term belongs to the product.
+ok	w		1 <= o1[0]:sbf & S & i1[0]:sbf <= 1	echo
+ok	w		all S:sbf x:sbf <= y & S & z <= 1	echo
+# A leading space after n would be a command, a comma another argument.
+ok	w		n & o1[0]:sbf = 0	echo
+ok	b	g(a:sbf):sbf := a.	g(fex x:sbf fex y:sbf x & y)	echo

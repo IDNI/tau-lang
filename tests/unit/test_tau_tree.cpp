@@ -2763,6 +2763,85 @@ TEST_SUITE("tree printers") {
 		return raw_tree(tau::get(t).to_str(), start) == t;
 	}
 
+	// Compare the typed trees before rewriting. Juxtaposition can regroup
+	// a product, so compare those factors as in the normal form tests.
+	static void copy_result(const std::string& input,
+		typename node_t::type start = tau::spec)
+	{
+		CAPTURE(input);
+		const tref original = raw_tree(input, start);
+		REQUIRE(original != nullptr);
+		for (bool all : { false, true }) {
+			CAPTURE(all);
+			const auto text = [&] {
+				print_read_back_types_scope read_back;
+				print_all_types_scope show(all);
+				return tau::get(original).to_str();
+			}();
+			CAPTURE(text);
+			const tref copy = raw_tree(text, start);
+			REQUIRE(copy != nullptr);
+			CHECK(matches_tree_mod_and_or(copy, original));
+		}
+	}
+
+	TEST_CASE("products can spell an operator between two formulas") {
+		for (std::string word : { "U", "R", "W", "S", "until", "release",
+			"since", "trigger" }) {
+			std::string factors;
+			for (char c : word) factors += std::string(" & ") + c;
+			copy_result("x <= y" + factors + " & z <= w.");
+			copy_result("x = y" + factors + " & f(z).");
+			copy_result("f(x)" + factors + " & z = w.");
+		}
+		CHECK(raw("x = y & S & z.") == "x = ySz.");
+		CHECK(raw("x <= y & z <= w.") == "x <= yz <= w.");
+		copy_result("x <= y & U1 <= z.");
+		copy_result("x <= y & u & n & t & i & l1 <= z.");
+		copy_result("U <= (fex U U|0) <= y.");
+		copy_result("x <= (fall b S & y) <= z.");
+		copy_result("f(x) & f & a & l & l & b & a & c & k & g(z) = 0.");
+#ifdef TAU_PACK_HAS_BA_SBF
+		copy_result("1 <= o1[0]:sbf & S & i1[0]:sbf <= 1.");
+		copy_result("all S:sbf x:sbf <= y & S & z <= 1.");
+		copy_result("x:sbf ^ y:sbf.");
+		copy_result("1:sbf.");
+#endif
+	}
+
+	TEST_CASE("an initial product stays a history entry") {
+		copy_result("n & o1[0]:tau = 0", tau::cli);
+		copy_result("r & o1[0]:tau = 0", tau::cli);
+		copy_result("s & a & t & o1[0]:tau = 0", tau::cli);
+	}
+
+	TEST_CASE("a quantifier in an interval can expose part of a long name") {
+		struct restore_charvar {
+			bool original = api<node_t>::get_charvar();
+			~restore_charvar() { api<node_t>::set_charvar(original); }
+		} restore;
+		api<node_t>::set_charvar(false);
+		copy_result("x <= (fall b Sy) <= z.");
+		copy_result("x <= (fex b untilNext) <= z.");
+	}
+
+	TEST_CASE("a binder list belongs to its immediate body") {
+		for (std::string q : { "fex", "fall" }) {
+			copy_result("g(" + q + " x " + q + " y x & y) = 0.");
+			copy_result("g(z, " + q + " x " + q + " y x & y, w) = 0.");
+			copy_result("(" + q + " x f(" + q + " y y & x)) = 0.");
+		}
+		copy_result("ex x (p(x) fallback (ex y y = x)).");
+	}
+
+	TEST_CASE("a temporal operator stays outside a fixpoint fallback") {
+		CHECK(raw("(p() fallback first) U T.") == "p() fallback first U T.");
+		for (std::string end : { "first", "last" })
+			for (std::string op : { "U", "R", "W", "S", "T" })
+				copy_result("p[0]() := T. p[n]() := p[n-1](). (p() fallback "
+					+ end + ") " + op + " (z = 0).");
+	}
+
 	TEST_CASE("comparisons and connectives the hooks would rewrite") {
 		for (const char* src : { "x <= y.", "x !<= y.", "x > y.", "x !> y.",
 			"x >= y.", "x !>= y.", "x <= y <= z.", "x = 0 -> y = 0.",

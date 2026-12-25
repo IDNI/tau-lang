@@ -1,6 +1,56 @@
 # What Tau prints.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# S is a factor of the middle term. Without a sign beside it the two
+# comparisons become the operands of since.
+interval_keeps_the_product_of_a_stream_and_a_temporal_letter
+	right text %1: 1 <= o1\[0\]:sbf(&S| S&)
+	> 1 <= o1[0]:sbf & S & i1[0]:sbf <= 1
+
+# Taking S = 0 forces x = 0. Conversely x = 0 satisfies every such interval.
+every_value_of_the_middle_factor_in_an_interval
+	right text %1: x(:sbf)? = 0
+	> n all S:sbf x:sbf <= y & S & z <= 1
+
+# A call can itself be a formula on the right of until.
+product_before_a_call_keeps_until_as_a_factor
+	right text %1: x = y(&U|U&)
+	> x = y & U & f(z)
+
+# The right term would start at y if the S of Sy were read as since.
+quantified_middle_term_keeps_the_whole_name
+	right text %1: x <= \(fall [^ ]* Sy\) <= z
+	> set charvar off
+	> x <= (fall b Sy) <= z
+
+# The first factor is a variable. With a space this would run normalize.
+first_factor_is_not_a_command
+	right text %1: n&o1\[0\]
+	> n & o1[0]:sbf = 0
+
+# Both variables belong to a single argument. Protect the binder comma.
+two_term_quantifiers_in_one_argument
+	right text g\(\(fex [^,]*, [^)]*\)\)
+	> g(fex x fex y x & y) = 0
+
+# The inner binder starts inside f's argument.
+call_between_two_term_quantifiers
+	right text fex [^,]*f\(fex
+	> (fex x f(fex y y & x)) = 0
+
+# A formula in a fallback starts its own binder list.
+fallback_between_two_formula_quantifiers
+	right text fallback ex
+	> ex x (p(x) fallback (ex y y = x))
+
+# The until is outside the call. The alternative reading gives p a
+# fallback formula made from first, U and z.
+first_fallback_ends_before_until
+	right text \(p\(\) fallback first\) U
+	> p[0]() := T
+	> p[n]() := p[n-1]()
+	> (p() fallback first) U (z = 0)
+
 result_without_wrap_around_can_be_used_again
 	right text %1: x:bv.*%1: x:bv\[3\] ?\+ ?y:bv\[3\] < z
 	> overflow off
