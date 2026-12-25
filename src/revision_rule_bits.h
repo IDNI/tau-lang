@@ -261,6 +261,9 @@ private:
 	// how many steps back there are bits for
 	const size_t steps;
 	std::map<std::tuple<region, uint32_t, size_t>, region> without;
+	// by node: the last walk of both_parts that came there, and what it found
+	std::vector<std::pair<uint32_t, region>> walked;
+	uint32_t walk = 0;
 
 	std::vector<region> as_they_are() const {
 		std::vector<region> at;
@@ -300,27 +303,32 @@ private:
 		for (size_t c = 0; c < g.size() && !bdd.full; ++c) if (!(c >> value & 1)) {
 			const auto [first, second] = std::minmax({ g.var(c),
 				g.var(c | size_t{ 1 } << value) });
+			if (!++walk) walked.clear(), ++walk;
 			x = both_parts(x, first, second);
 		}
 		return bdd.full ? check(x) : without[key] = x;
 	}
 	// `x` where the variables `first` and `second` say of the two parts of a cell whether
-	// they are empty, with `first` and `second` both saying it of the cell.
+	// they are empty, with `first` and `second` both saying it of the cell. It is asked
+	// thousands of times of small regions, so what a walk found stands by node.
 	region both_parts(region x, uint32_t first, uint32_t second) {
-		std::unordered_map<region, region> seen;
-		std::function<region(region)> go = [&](region n) -> region {
-			const auto [v, lo, hi] = bdd.nodes[n];
-			if (n <= data_bdd::T || v > second) return n;
-			if (auto it = seen.find(n); it != seen.end()) return it->second;
-			if (v < first) return seen[n] = bdd.mk(v, go(lo), go(hi));
-			const region none = v == first ? lo : n, one = v == first ? hi : n;
-			const auto [neither, last] = given(none, second);
-			const auto [other, both] = given(one, second);
+		const auto [v, lo, hi] = bdd.nodes[x];
+		if (x <= data_bdd::T || v > second) return x;
+		if (x < walked.size() && walked[x].first == walk) return walked[x].second;
+		region out = x;
+		if (v < first) {
+			const region none = both_parts(lo, first, second),
+				one = both_parts(hi, first, second);
+			if (none != lo || one != hi) out = bdd.mk(v, none, one);
+		} else {
+			const auto [neither, last] = given(v == first ? lo : x, second);
+			const auto [other, both] = given(v == first ? hi : x, second);
 			const region some = bdd.disj(last, bdd.disj(other, both));
-			return seen[n] = bdd.mk(first,
-				bdd.ite(bdd.var(second), some, neither), some);
-		};
-		return go(x);
+			out = bdd.mk(first, bdd.ite(bdd.var(second), some, neither), some);
+		}
+		if (x >= walked.size()) walked.resize(bdd.nodes.size());
+		walked[x] = { walk, out };
+		return out;
 	}
 	// `x` where the variable `v` is 0, and where it is 1.
 	std::pair<region, region> given(region x, uint32_t v) {
