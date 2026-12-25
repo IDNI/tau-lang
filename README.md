@@ -3115,9 +3115,6 @@ takes a new stream at each step:
 ```
 tau> run G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
 
-Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-...
-
 Execution step: 0
 o1[0] := T
 
@@ -3378,8 +3375,9 @@ outputs of a step and for the uninterpreted constants of a run alike:
   if 1 leaves an answer. What is left then, such as `o1[t]:sbf != 0 && o1[t]:sbf != 1`,
   takes the first value in the order given for constants (see
   [Uninterpreted constants](#uninterpreted-constants)).
-* Strings have [a rule of their own](docs/design/strings.md), and the update stream
-  `u` takes the greatest value.
+* Strings have [a rule of their own](docs/design/strings.md). The update stream `u`
+  takes the greatest value that its rules leave, and `F`, no update, at a step where
+  no rule speaks of it.
 
 
 ## **Boolean functions**
@@ -6895,16 +6893,10 @@ Running this example in REPL (see [The Tau REPL](#the-tau-repl) below) yields:
 ```
 tau> run always u[t] = i1[t]
 
-Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-u[t]:tau = i1[t]:tau
-
 Execution step: 0
 
 i1[0] : tau := always o1[t] = 1
 u[0] := always o1[t]:tau = 1
-
-Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-o1[t]:tau = 1
 
 Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 1)
 
@@ -6921,9 +6913,6 @@ Execution step: 2
 i1[2] : tau := always o1[t] = 0
 o1[2] := T
 u[2]  := always o1[t]:tau = 0
-
-Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-o1[t]:tau = 0
 
 Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
 
@@ -7761,9 +7750,7 @@ such guards solves one path instead of up to `2^k`. The solution set does not
 change. It is on by default.
 
 * `benchmarks`: Can be on/off. Controls printing of timing benchmarks after
-each command, and of the lines on the work of the engine ("Temporal
-normalization ... reached fixpoint after ...") that a run starts with. It is
-on by default.
+each command. It is on by default.
 
 * `debug`: Can be on/off. Controls debug mode. Only a build with `DEBUG` has
 it, and there it is on by default.

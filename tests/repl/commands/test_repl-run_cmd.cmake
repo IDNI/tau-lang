@@ -1140,19 +1140,17 @@ add_repl_test(run_cmd-bv_rising_quotient_unsat
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 300 REQUIRES bv)
 
-# Each part of a run names its flag streams from _f0 when it is built, and a
-# flag another part reads is renamed apart afterwards: the fixpoint line of
-# each part names the flags the run uses, so the two parts here do not both
-# print _f0. A part alone keeps its _f0. A body that reads its own step alone
-# has no flags, so these read the step before.
-add_repl_test(run_cmd-fixpoint_lines_name_flags_per_part
+# A rule that reads the step before is played without a hidden stream, alone and
+# beside another one: the step shows the outputs and nothing else.
+
+add_repl_test(run_cmd-two_parts_that_read_back_show_no_flag
 	"run 3 steps (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))"
-	"_f1\\[t\\].*Execution step: 2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f0\\[t\\][^\r\n]*[\r\n]+[^\r\n]*reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\]")
-add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
+	"o1\\[2\\] := 0[\r\n]+o2\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
+add_repl_test(run_cmd-one_part_that_reads_back_shows_no_flag
 	"run 3 steps always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)"
-	"reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\].*Execution step: 2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f1\\[")
+	"Execution step: 2.*o1\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
 
 # A part that an update revised is solved once a step too: it is one formula, whose
 # old rule holds at some steps and whose new one at others. i3 is new to the run, so

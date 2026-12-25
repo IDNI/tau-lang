@@ -183,9 +183,10 @@ add_repl_test(refusal_advice-no_fixpoint_lines_without_benchmarks
 add_repl_test(refusal_advice-no_fixpoint_lines_after_set_benchmarks_off
 	"set benchmarks off. run 1 step G (o1[t]:sbf = 0)" "o1\\[0\\] := 0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|reached fixpoint" NO_TRACE)
-add_repl_test(refusal_advice-fixpoint_lines_with_benchmarks
-	"run 1 step G (o1[t]:sbf = 0)" "reached fixpoint after.*o1\\[0\\] := 0"
-	NO_TRACE)
+# A run is a game, so it has no such lines with the benchmarks on either.
+add_repl_test(refusal_advice-timings_and_no_fixpoint_lines_with_benchmarks
+	"run 1 step G (o1[t]:sbf = 0)" "o1\\[0\\] := 0.*produce_step_solution:"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|reached fixpoint" NO_TRACE)
 
 # --- a recurrence called without its index beside a read back -----------------
 
