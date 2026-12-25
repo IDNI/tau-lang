@@ -140,3 +140,9 @@ add_multiline_repl_test(revision_by_rule-the_other_rules_stay_as_written
 	"o1\\[1\\] := 0\r?\n.*o2\\[1\\] := 0\r?\n.*o3\\[1\\] := 1\r?\n.*o1\\[2\\] := 1\r?\n.*o2\\[2\\] := 1\r?\n.*o3\\[2\\] := 1\r?\n"
 	STDIN "${_on}run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0 && o2[t]:sbf = o1[t]:sbf) && G(o3[t]:sbf < o4[t]:sbf)\\nG(o3[t]:sbf = 1)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES sbf)
+# The same with a chain of rules, written last one first: after the update about o5 the
+# one about o1 still reaches o2, and through it o3.
+add_multiline_repl_test(revision_by_rule-an_update_reaches_a_chain_of_rules
+	"o2\\[1\\] := 0\r?\n.*o3\\[1\\] := 1\r?\n.*o1\\[2\\] := 1\r?\n.*o2\\[2\\] := 1\r?\n.*o3\\[2\\] := 0\r?\n.*o5\\[2\\] := 1\r?\n"
+	STDIN "${_on}run 4 steps G(u[t] = i1[t]) && G(o3[t]:sbf = o2[t]:sbf' && o2[t]:sbf = o1[t]:sbf && o1[t]:sbf = 0) && G(o5[t]:sbf < o4[t]:sbf)\\nG(o5[t]:sbf = 1)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)

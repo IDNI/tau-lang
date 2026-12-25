@@ -543,7 +543,8 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 							build_wff_and<node>(x.said[asked]));
 				else if (!rules.as_before && !x.said[asked].empty())
 					body = tau::build_wff_or(tau::build_wff_and(
-							regions.simplified(body, elsewhere), not_there),
+							regions.simplified(body, elsewhere, true),
+							not_there),
 						tau::build_wff_and(where,
 							build_wff_and<node>(x.said[now])));
 				// in one spelling, as the whole way gives it

@@ -4657,6 +4657,7 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 	record_history(completed_time_point);
 	// Before the memory of the step can be pruned: the goals it fulfils.
 	record_fulfilled_goals(completed_time_point);
+	record_broken_ways(completed_time_point);
 	prune_memory(completed_time_point);
 	// NO maybe_gc() here: the caller consumes the returned output map
 	// AFTER this return (run()'s write, api::step's serialization), and
@@ -6218,6 +6219,39 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 				<< LOG_FM(g.goal->get());
 		} else g.waiting = std::move(still);
 	}
+}
+
+/** @internal @copydoc interpreter::record_broken_ways @endinternal */
+template <NodeType node>
+void interpreter<node>::record_broken_ways(int_t completed_time_point) {
+	const int_t j = completed_time_point;
+	auto breaks = [&](tref s) {
+		if (!tau::get(s).child_is(tau::wff_always)) return false;
+		// the goal `F !body` is met where the body does not hold
+		tref no = ::idni::tau_lang::goal_body_at<node>(tau::build_wff_sometimes(
+			tau::build_wff_neg(tau::trim2(s))), j, 0);
+		if (!no) return false;
+		// memory keeps what the way that is played reads
+		subtree_map<node, tref> values;
+		for (tref v : tau::get(no).select_top(is_child<node, tau::io_var>)) {
+			tref key = tau::get(tau::bf, v);
+			if (memory.contains(key)) continue;
+			if (tref x = history_.value(get_var_name<node>(v),
+				tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
+				get_io_time_point<node>(v))) values.emplace(key, x);
+		}
+		if (!values.empty()) no = rewriter::replace<node>(no, values);
+		return ::idni::tau_lang::decide_goal_body<node>(no, j, memory).first
+			== goal_verdict::met;
+	};
+	for (rule_ways& x : open_ways_)
+		for (size_t i = 0; i < x.ways.size(); ++i) {
+			if (x.broken.contains(i)) continue;
+			trefs statements;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				x.ways[i]->get(), statements);
+			if (std::ranges::any_of(statements, breaks)) x.broken.insert(i);
+		}
 }
 
 /** @internal @copydoc interpreter::still_asked @endinternal */
@@ -8645,23 +8679,27 @@ result<typename interpreter<node>::update_plan>
 	std::vector<std::pair<tref, int_t>> started;
 	if (dg) started.emplace_back(running_spec, dg->offset);
 	if (comp) {
-		std::set<std::string> update_outputs;
-		for (tref v : tau::get(update).select_top(
-			is_child<node, tau::io_var>))
-				if (!tau::get(v).is_input_variable())
-					update_outputs.insert(get_var_name<node>(v));
-		for (const rule_ways& x : open_ways_) if (x.shares(update_outputs))
-			update_outputs.insert(x.outputs.begin(), x.outputs.end());
+		// The outputs that the update reaches: a part ties its own together, and so
+		// do the ways of a union and, with the option, a rule as it is written.
+		std::vector<rule_ways> tied = open_ways_;
+		rule_ways reached;
+		reached.add<node>(update);
+		for (const auto& part : comp->parts)
+			tied.emplace_back().add<node>(part->spec->get());
+		if (revision_by_rule && rules_written_)
+			for (tref c : get_cnf_wff_clauses<node>(rules_written_->get()))
+				tied.emplace_back().add<node>(c);
+		while (std::erase_if(tied, [&](const rule_ways& x) {
+			if (!x.shares(reached.outputs)) return false;
+			reached.outputs.insert(x.outputs.begin(), x.outputs.end());
+			return true; })) {}
 		trefs touched, every;
 		for (const auto& part : comp->parts) {
 			tref fm = part->spec->get();
 			every.push_back(fm);
-			const bool hit = std::ranges::any_of(tau::get(fm).select_top(
-				is_child<node, tau::io_var>), [&](tref v) {
-					return !tau::get(v).is_input_variable()
-						&& update_outputs.contains(
-							get_var_name<node>(v)); });
-			if (hit) {
+			rule_ways own;
+			own.add<node>(fm);
+			if (own.shares(reached.outputs)) {
 				// without the goals this part has met
 				tref revised = still_asked(fm, part->offset);
 				touched.push_back(revised);
@@ -9023,6 +9061,27 @@ result<typename interpreter<node>::update_plan>
 						if (!steps) return r.with_value(std::nullopt);
 						to->push_back(std::move(*steps));
 					}
+			// A side in force goes before those that the steps played have
+			// broken, where it can be kept beside the update for some inputs
+			// but for finitely many steps: by what both ask at last.
+			const auto& broken = x.older.broken;
+			bool goes_on = false;
+			for (size_t i = 0; !broken.empty() && i < asks.size(); ++i)
+				for (size_t k = 0; !goes_on && !broken.contains(i)
+					&& k < by.size(); ++k)
+				{
+					auto both = is_tau_formula_sat<node>(inputs_as_outputs<node>(
+						tau::build_wff_always(build_wff_and<node>(
+							asks[i].back().asks, by[k].back().asks))),
+						0, false, 0);
+					// what is not decided can go on
+					goes_on = !both.has_value() || both.value();
+					report rep = std::move(both).report();
+					rep.demote_errors_to_warnings();
+					r.append(std::move(rep));
+				}
+			if (goes_on) for (size_t i : broken | std::views::reverse)
+				asks.erase(asks.begin() + static_cast<std::ptrdiff_t>(i));
 			trefs ways;
 			for (const rule_ways* from : { &x.older, &x.by })
 				for (const htref& way : from->ways) ways.push_back(way->get());

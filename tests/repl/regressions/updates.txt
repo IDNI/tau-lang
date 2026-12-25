@@ -1089,8 +1089,9 @@ update_about_two_fixed_steps_that_agrees_with_the_rule
 	> F
 	> F
 
-# The second side of the second union asks nothing that o3 breaks, so o3 goes
-# on as the opposite of the input one step back.
+# The run does not follow the second side of the first union at step 1. The first side can go
+# on beside the second union, whose second side asks nothing after step 4. So o3 goes on as
+# the opposite of the input one step back.
 two_unions_in_a_row
 	flags --ltl-self-check-steps 0
 	right o3 x x 0 1 1 1 1 0
@@ -1103,6 +1104,49 @@ two_unions_in_a_row
 	> F
 	> { G(i2[t]:bv[1] = 1 -> o3[t]:bv[1] = 0) }:tau | { G([t = 0] -> (i2[t]:bv[1] = 1 -> o3[t]:bv[1] = 0)) }:tau
 	> F
+	> F
+	> F
+	> F
+
+# The same, but at step 4 the input is 1 and the side in force gives way. It holds on after it:
+# at step 6 o3 is 1, though i2 is 1 too.
+side_in_force_gives_way_at_one_step_and_holds_on
+	flags --ltl-self-check-steps 0
+	right o3 x x 0 1 0 0 1 0
+	input i2 1 1 0 0 1 0 1 1
+	> i1 : tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 8 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1]) && G([t > 0] -> o1[t]:bv[1] != i2[t-1]:bv[1]) && G(o2[t]:bv[1] = 1)
+	> { G([t > 0] -> o3[t]:bv[1] != i2[t-1]:bv[1]) }:tau | { G([t = 0] -> o3[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> { G(i2[t]:bv[1] = 1 -> o3[t]:bv[1] = 0) }:tau | { G([t = 0] -> (i2[t]:bv[1] = 1 -> o3[t]:bv[1] = 0)) }:tau
+	> F
+	> F
+	> F
+	> F
+
+# The run plays the first of three sides. When it can not go on any more, a side comes back that
+# the steps played have broken.
+broken_side_comes_back_when_the_other_can_not_go_on
+	right o3 x 1 1 2 2 3
+	> i1 : tau := in console
+	> run 6 steps G (u[t]:tau = i1[t]:tau)
+	> { G (o3[t]:bv[2] = {1}:bv[2]) }:tau | { G (o3[t]:bv[2] = {2}:bv[2]) }:tau | { G (o3[t]:bv[2] = {3}:bv[2]) }:tau
+	> F
+	> G (o3[t]:bv[2] != {1}:bv[2])
+	> F
+	> G (o3[t]:bv[2] != {2}:bv[2])
+	> F
+
+# An update about one step is over with it, so the side in force can go on.
+update_about_one_step_does_not_bring_a_broken_side_back
+	right o3 x 1 1 2 1 1
+	> i1 : tau := in console
+	> run 6 steps G (u[t]:tau = i1[t]:tau)
+	> { G (o3[t]:bv[2] = {1}:bv[2]) }:tau | { G (o3[t]:bv[2] = {2}:bv[2]) }:tau
+	> F
+	> o3[0]:bv[2] = {2}:bv[2]
 	> F
 	> F
 	> F

@@ -153,6 +153,7 @@ that was accepted, or gives it another meaning.
 
 ### Fixed
 
+- An update goes on with the side of an earlier union that the run has kept, where that side can go on beside it. After `{ G (o3[t]:bv[2] = {1}) } | { G (o3[t]:bv[2] = {2}) }` had played 1, an update that asked for 2 at one step only went over to the second side for good. (PRs: none / Issues: none)
 - An update keeps what the running rules have asked for and no step has met yet. With `G (i1[t]:bv[8] = 2 -> F o1[t]:bv[8] = 2)` running, any update that came after a step with `i1 = 2` and before one with `o1 = 2`, also one of another output, made the run forget it. (PRs: none / Issues: none)
 - A call in a `{ }:tau` constant means the nearest definition of its name, as outside braces, also where the call stands in the body of another definition. After `foo(x:sbf) := x = 1` and `bar(x:sbf) := foo(x)`, `sat foo(x:sbf) := x = 0. { G bar(0:sbf) }:tau != 0` is T, since `bar` calls the `foo` of the command. It was F: the constant took the `foo` of the session. A constant inside another one can call a definition of the command, which was refused as not closed. (PRs: none / Issues: none)
 - A question that calls a fixed point whose steps ask for it again ends, and is refused: `sat r(<:c>:sbf)` with `r[0](x:sbf) := T` and `r[n](x:sbf) := x = 0 && r(x)` had no end. (PRs: none / Issues: none)

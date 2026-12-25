@@ -198,8 +198,10 @@ struct rule_codes : R {
 	const std::string& name_of_output(size_t i) const {
 		return codes->w.streams[at[base::outs[i]]].name; }
 	/// @p f without what says nothing where @p among holds, which other streams than
-	/// those here can stand in.
-	tref simplified(tref f, region among) { return where_it_counts(f, among).second; }
+	/// those here can stand in. With @p of_inputs only what the inputs tell is left
+	/// out: that is quick for a long rule too, also where nearly all inputs are among.
+	tref simplified(tref f, region among, bool of_inputs = false) {
+		return where_it_counts(f, among, of_inputs).second; }
 	report& rep() { return codes->rep; }
 
 private:
@@ -685,24 +687,29 @@ private:
 			tau::build_wff_neg(where->fm)), tau::build_wff_and(where->fm, now->fm)),
 			compared_in(was) + now->size + where->size * (apart ? 2 : 1) };
 	}
-	// `f` without what says nothing where `among` holds, and what `f` says.
-	std::pair<std::optional<region>, tref> where_it_counts(tref f, region among) {
+	// `f` without what says nothing where `among` holds, and what `f` says there.
+	std::pair<std::optional<region>, tref> where_it_counts(tref f, region among,
+		bool of_inputs = false)
+	{
 		std::optional<region> x;
 		const auto& op = tau::get(f)[0];
 		if (op.value.nt == tau::wff_and || op.value.nt == tau::wff_or) {
 			const bool both = op.value.nt == tau::wff_and;
-			const auto [a, left] = where_it_counts(op.child(0), among);
-			const auto [b, right] = where_it_counts(op.child(1), among);
+			const auto [a, left] = where_it_counts(op.child(0), among, of_inputs);
+			const auto [b, right] = where_it_counts(op.child(1), among, of_inputs);
 			if (a && b) x = both ? bdd.conj(*a, *b) : bdd.disj(*a, *b);
 			f = both ? tau::build_wff_and(left, right)
 				: tau::build_wff_or(left, right);
 		} else if (std::ranges::all_of(tau::get(f).select_top(
 			is_child<node, tau::io_var>), [&](tref v) {
-				return codes->w.index.contains(get_var_name<node>(v)); }))
-					x = read(f);
-		if (x) if (const region here = bdd.conj(among, *x);
-			here == bottom() || here == among)
-				f = here == among ? tau::_T() : tau::_F();
+				return codes->w.index.contains(get_var_name<node>(v))
+					&& (!of_inputs || is_input_stream<node>(v)); }))
+		{
+			x = read(f);
+			if (x) x = bdd.conj(among, *x);
+		}
+		if (x && (*x == bottom() || *x == among))
+			f = *x == among ? tau::_T() : tau::_F();
 		return { x, f };
 	}
 	static double compared_in(tref f) {
