@@ -321,9 +321,7 @@ private:
 				one = both_parts(hi, first, second);
 			if (none != lo || one != hi) out = bdd.mk(v, none, one);
 		} else {
-			const auto [neither, last] = given(v == first ? lo : x, second);
-			const auto [other, both] = given(v == first ? hi : x, second);
-			const region some = bdd.disj(last, bdd.disj(other, both));
+			const auto [neither, some] = set_cells::joined(bdd, x, first, second);
 			out = bdd.mk(first, bdd.ite(bdd.var(second), some, neither), some);
 		}
 		if (x >= walked.size()) walked.resize(bdd.nodes.size());

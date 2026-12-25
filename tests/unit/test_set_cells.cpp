@@ -157,6 +157,45 @@ TEST_CASE("one output at a time, for some value of the other") {
 	CHECK(none > 1000);
 }
 
+TEST_CASE("a cell can be occupied on the inside alone across another pair") {
+	set_cells s;
+	s.values = { 0, 0, 2 };
+	s.layout(4);
+	data_bdd bdd(1024);
+	auto bit = [&](size_t c) { return bdd.var(s.var(set_cells::outputs, c)); };
+	// Joining 0 with 2 and 1 with 3 leaves the first cell occupied
+	// and the second empty, whether 0 was occupied or not.
+	const id moves = bdd.conj(s.parts(bdd, set_cells::outputs),
+		bdd.conj(bit(2), bdd.neg(bdd.disj(bit(1), bit(3)))));
+	const id expected = bdd.conj(bdd.var(s.var(set_cells::kept, 0)),
+		bdd.conj(bit(0), bdd.neg(bit(1))));
+	CHECK(s.for_some(bdd, moves, 1) == expected);
+	CHECK_FALSE(bdd.full);
+}
+
+TEST_CASE("splitting one of many cells requires just that cell to be occupied") {
+	set_cells s;
+	s.values = { 7, 7, 8 };
+	s.layout(0);
+	data_bdd bdd(1 << 14);
+	const size_t n = s.cells(set_cells::inputs);
+	auto bit = [&](size_t c) { return bdd.var(s.var(set_cells::outputs, c)); };
+	const id moves = bdd.conj(s.parts(bdd, set_cells::outputs),
+		bdd.conj(bit(0), bit(n)));
+	const id required = bdd.var(s.var(set_cells::inputs, 0));
+	id expected = data_bdd::T;
+	for (size_t c = n; c-- > 0; )
+		expected = bdd.conj(bdd.iff(bdd.var(s.var(set_cells::inputs, c)),
+			bit(c)), expected);
+	expected = bdd.conj(required, expected);
+	CHECK(s.for_some(bdd, moves, 7) == expected);
+	std::vector<bool> gone(s.size(), false);
+	s.mark_new(set_cells::inputs, gone);
+	s.mark_new(set_cells::outputs, gone);
+	CHECK(bdd.quantify(moves, gone, true) == required);
+	CHECK_FALSE(bdd.full);
+}
+
 TEST_CASE("a stage that chooses nothing has the cells of the one before") {
 	set_cells s;
 	s.values = { 1, 1, 2 };
