@@ -21,6 +21,7 @@
 #include "early_time.h"
 #include "engine_streams.h"
 #include "pointwise_revision.h"
+#include "revision_by_rule.h"
 
 #include <array>
 #include <deque>
@@ -38,17 +39,6 @@
 #include <vector>
 
 namespace idni::tau_lang {
-
-/// Where rules give way to an update, and what is left there.
-struct rules_given_way {
-	/// The condition on a step, T when it is every step; null when the
-	/// condition is not given (arithmetic, a failed normalization).
-	tref where = nullptr;
-	/// The outputs whose rules do not hold at such a step.
-	std::set<std::string> rules;
-	/// Those of them no rule speaks of there.
-	std::set<std::string> free;
-};
 
 /**
  * @brief The input stream a run feeds to an input of the universe of
@@ -954,18 +944,14 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
-	/// An always body of the specification as it was written.
-	struct written_rule {
-		htref body;
-	};
 	/// The rules of the running specification as written, its definitions
 	/// applied, for a revision rule by rule. original_spec holds the normal
 	/// form, which says the same and can define one output by another
 	/// one than the author did: `o1 = i2 && o2 = i2` is kept as
 	/// `o1 = o2 && o2 = i2`, and `o1 = 0 && o2 = (o2[t-1] | o1)` as
-	/// `o1 = 0 && o2 = o2[t-1]`. An output none of them speaks of has no
+	/// `o1 = 0 && o2 = o2[t-1]`. An output it does not speak of has no
 	/// written rule.
-	std::vector<written_rule> rules_written_;
+	htref rules_written_;
 	/// Per stream an update brought, or brought back, the first step the run
 	/// has it at; set by update() and reset().
 	std::map<std::string, int_t> stream_since_;
@@ -1232,7 +1218,6 @@ private:
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::part_goal_start_;
 	using run_revision<node>::rules_written_;
-	using typename run_revision<node>::written_rule;
 	using run_revision<node>::stream_since_;
 	using run_step<node>::formula_time_point;
 	using run_step<node>::announced_step_;
@@ -2219,13 +2204,14 @@ private:
 			htref by;
 			/// Whether the clause alone took the place of the part.
 			bool replaced = false;
-			/// Whether the outputs the clause leaves open keep to the rules
-			/// that give way as far as they can: none is free then.
-			bool keeps_the_rest = false;
+			/// Which outputs change, where the meaning of the rules tells it.
+			std::optional<rules_met> met = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
 		std::vector<revised_part> revised;
+		/// What the option revision-by-rule made of the rules as written.
+		std::optional<rule_revision> one_by_one;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(htrefs&& c,
@@ -2261,6 +2247,10 @@ private:
 	/// constants and of the steps the run played in place; nullptr when
 	/// there are none.
 	tref written_rules_fm() const;
+	/// The rules as written after the update of @p plan, for keep_written_rules:
+	/// those of the outputs that nothing changed, and what the update makes of
+	/// the others where it says so by their rules.
+	tref written_rules_after(const update_plan& plan) const;
 	/// @brief What the update of @p plan costs, for the lines under
 	/// "Updated specification": the steps at which old rules give way to
 	/// the new one, the outputs without a rule there, and the outputs whose

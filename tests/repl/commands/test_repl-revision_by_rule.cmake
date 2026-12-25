@@ -133,3 +133,10 @@ add_multiline_repl_test(revision_by_rule-an_update_that_settles_the_value
 	"the new rule takes the place of the rule of o1\\..*o1\\[1\\] := 3"
 	STDIN "${_on}${_count_up}\\nG(o1[t-1]:bv[2] = {1}:bv[2] -> o1[t]:bv[2] = {3}:bv[2])\\nT\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
+
+# The first update is about a relation, which defines neither o3 nor o4 and is revised by
+# its meaning. The rules of o1 and o2 stay as they were written: o2 follows the o1 of the second.
+add_multiline_repl_test(revision_by_rule-the_other_rules_stay_as_written
+	"o1\\[1\\] := 0\r?\n.*o2\\[1\\] := 0\r?\n.*o3\\[1\\] := 1\r?\n.*o1\\[2\\] := 1\r?\n.*o2\\[2\\] := 1\r?\n.*o3\\[2\\] := 1\r?\n"
+	STDIN "${_on}run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0 && o2[t]:sbf = o1[t]:sbf) && G(o3[t]:sbf < o4[t]:sbf)\\nG(o3[t]:sbf = 1)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)

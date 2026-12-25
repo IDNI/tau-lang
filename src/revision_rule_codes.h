@@ -154,6 +154,8 @@ struct rule_codes : R {
 		if (auto y = read(out); !y || *y != x) failed = true;
 		return out;
 	}
+	const std::string& name_of_output(size_t i) const {
+		return codes->w.streams[at[base::outs[i]]].name; }
 	report& rep() { return codes->rep; }
 
 private:
