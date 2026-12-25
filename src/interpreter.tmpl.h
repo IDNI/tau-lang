@@ -5958,8 +5958,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 			goal = realizability_has_game_operators<node>(fm);
 			for (tref c : tau::get(fm).select_all(
 				is<node, tau::constraint>))
-				if (const int_t k = fixpoint_route_detail
-					::constraint_numeral<node>(c); k < last_time_point)
+				if (const int_t k = constraint_numeral<node>(c); k < last_time_point)
 						last_change = std::max(last_change, k
 							+ (ctn_holds_at<node>(c, k)
 							!= ctn_holds_at<node>(c, k + 1) ? 1 : 0));

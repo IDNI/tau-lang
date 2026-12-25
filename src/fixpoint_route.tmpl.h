@@ -42,15 +42,6 @@ int_t last_fixed_step(tref f) {
 	return last;
 }
 
-// The numeral of the time constraint @p c.
-template <NodeType node>
-int_t constraint_numeral(tref c) {
-	using tau = tree<node>;
-	const auto& t = tau::get(c);
-	return (int_t) get_payload_int<node>(
-		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
-}
-
 // The largest numeral of a time constraint of @p f, -1 when it has none.
 template <NodeType node>
 int_t last_constraint_numeral(tref f) {
@@ -1649,7 +1640,8 @@ class closed_question {
 		if (t.child_is(tau::wff_neg))
 			return weakest_late(t[0].first(), !yes);
 		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or },
-			size_t{ tau::wff_parenthesis } }) if (t.child_is(nt))
+			size_t{ tau::wff_sometimes }, size_t{ tau::wff_parenthesis } })
+			if (t.child_is(nt))
 				return std::ranges::all_of(t[0].get_children(),
 					[&](tref c) { return weakest_late(c, yes); });
 		return false;
@@ -1682,13 +1674,13 @@ class closed_question {
 		tref asked = t[0].first();
 		while (tau::get(asked).child_is(tau::wff_parenthesis))
 			asked = tau::get(asked)[0].first();
-		// `sometimes sometimes A` is `sometimes A`
-		if (tau::get(asked).child_is(tau::wff_sometimes))
-			return somewhere(asked);
-		if (has_temporal_operator<node>(asked) || reads_fixed(asked)
-			|| !weakest_late(asked)) return nullptr;
-		trefs window{ constraints_at<node>(asked,
-			static_cast<int_t>(late_)) };
+		if (!weakest_late(asked)) return nullptr;
+		asked = constraints_at<node>(asked, static_cast<int_t>(late_));
+		// `sometimes (sometimes A && [t >= 2])` is `sometimes A`: each of these holds
+		// late where it holds at all
+		if (has_temporal_operator<node>(asked)) return somewhere(asked);
+		if (reads_fixed(asked)) return nullptr;
+		trefs window{ asked };
 		for (int_t back : steps_back(asked)) for (tref x : rules_at(late_))
 			window.push_back(shift_io_vars<node>(x, -back));
 		return some(all_of(window));
@@ -3154,6 +3146,15 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	strategy = nullptr;
 	if (ltl_finite_routing()) return r.with_value(fixpoint_verdict::not_taken);
 	namespace fr = fixpoint_route_detail;
+	// The option says who makes a game of the temporal operators. Plain `always`
+	// statements have none: their program comes from here whatever it says, and
+	// needs no ltlsynt.
+	struct asked_scope {
+		bool outer;
+		~asked_scope() { ltl_fixpoint_route_param = outer; }
+	} asked{ ltl_fixpoint_route_param };
+	ltl_fixpoint_route_param = asked.outer
+		|| !realizability_has_game_operators<node>(fm);
 	std::optional<fr::game<node>> played;
 	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
 		0, 0, &strategy, needs_machine, &played));

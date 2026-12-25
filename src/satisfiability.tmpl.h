@@ -449,58 +449,24 @@ void warn_next_operator_names(tref fm, R& r) {
 		{{label::name, "Y"}});
 }
 
-/**
- * @internal
- * @brief Check whether @p time_point still lies in the "initial phase" of a
- * constant-time constraint, i.e. before the point at which its associated
- * flag stream (built by `transform_ctn_to_streams`) has stabilized and no
- * longer needs an explicit initial condition.
- * @tparam node Tree node type.
- * @param constraint Constraint node, already reduced to one of `ctn_lt`,
- * `ctn_lteq`, `ctn_gt`, or `ctn_gteq` (equality/inequality constraints must
- * already have been converted before calling this).
- * @param time_point Time step to check.
- * @return `true` if `time_point` is still within the constraint's initial
- * phase.
- * @endinternal
- *
- * @par Example
- * For the constraint `t <= 3` (`ctn_lteq`, condition `3`),
- * `is_initial_ctn_phase` returns `true` while `3 + 1 >= time_point`, i.e.
- * for `time_point` in `{0, 1, 2, 3, 4}`, and `false` for `time_point >=
- * 5`.
- */
+// The last step at which the flag stream of a time constraint has an initial value
+// (transform_ctn_to_streams): from the next one on the constraint says one thing. The
+// constraint is one of `<`, `<=`, `>` and `>=`. It depends on the numeral `c` alone,
+// whichever side that is on: `c >= t` and `t >= c` settle at c, `c > t` and `t > c` one
+// step later. One step more is harmless, one less is not.
+template <NodeType node>
+int64_t last_initial_step(tref constraint) {
+	const auto& ctn = tree<node>::get(constraint);
+	const auto t = ctn();
+	DBG(assert(!(t | tree<node>::ctn_neq) && !(t | tree<node>::ctn_eq));)
+	return int64_t{ constraint_numeral<node>(constraint) }
+		+ ((t | tree<node>::ctn_gt) || (t | tree<node>::ctn_lteq));
+}
+
+/// Whether @p time_point is a step up to that one: `t <= 3` at the steps 0 to 4.
 template <NodeType node>
 bool is_initial_ctn_phase(tref constraint, int_t time_point) {
-	using tau = tree<node>;
-	const auto& ctn = tau::get(constraint);
-	const int_t condition = ctn[0][0].is(tau::num)
-		? get_payload_int<node>(ctn[0][0])
-		: get_payload_int<node>(ctn[0][1]);
-
-	// At this point the equality and inequality constraints should have been converted
-	auto t = ctn();
-	DBG(assert(!(t | tau::ctn_neq) && !(t | tau::ctn_eq));)
-
-	// Unlike calculate_ctn, which branches on whether the numeral is the left
-	// or the right operand, the tests below are deliberately side-agnostic.
-	// The initial phase is "up to and including the time point at which the
-	// flag stream has settled", and that point depends only on `condition`,
-	// not on the direction of the comparison: `c >= t` settles at t = c and
-	// `t >= c` settles at t = c as well (the flag is constant on either side
-	// of c), so both are covered by `condition >= time_point`; `c > t` and
-	// `t > c` likewise both settle one step later, hence the `+ 1`. The bound
-	// is intentionally an over-approximation -- an extra initial condition is
-	// harmless, a missing one is not.
-	if (t | tau::ctn_gteq) return condition >= time_point;
-	if (t | tau::ctn_gt)   return condition + 1 >= time_point;
-	if (t | tau::ctn_lteq) return condition + 1 >= time_point;
-	if (t | tau::ctn_lt)   return condition >= time_point;
-
-	// The above is exhaustive for the possible children of a constraint;
-	// the grammar admits only these kinds.
-	DBG(assert(false && "Unrecognized constraint kind");)
-	return false;
+	return time_point <= last_initial_step<node>(constraint);
 }
 
 /** @internal @copydoc fm_at_time_point @endinternal */
@@ -1381,6 +1347,12 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 			flag_rules = tau::build_wff_and(flag_rules, flag_rule);
 		}
 
+		// The searches start the lookback past the last fixed step and read one
+		// step on. A step that does not exist is refused here, before a value is
+		// written out for each step up to the numeral.
+		if (const int64_t next = last_initial_step<node>(ctn) + lookback + 2;
+			next > last_time_point) return r.with_error(
+				code::unsupported_operation, no_time_point(next));
 		// The rule binds no step before the formula's lookback, so the
 		// initial conditions run at least that far: a free flag there
 		// could carry an expired constraint past it.
