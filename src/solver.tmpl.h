@@ -2445,9 +2445,8 @@ result<std::optional<solution<node>>> solve_general_system(
 	// for each inequality g_i we apply the transformation given by lgrs solution
 	// of the equality
 	for (tref g_i : system.second) {
-		auto nphi = phi;
 		TAU_TRY(tref ng_i, solver_reduce<node>(
-			rewriter::replace<node>(g_i, nphi)));
+			rewriter::replace<node>(g_i, phi)));
 		if (tau::get(ng_i).equals_F()) {
 			LOG_DEBUG << "Inequality " << LOG_FM(g_i)
 				<< " is F under phi, the system is unsat";
@@ -3016,10 +3015,9 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// the Boolean-algebra solve below would answer with elements of the
 	// constants' algebra, which are no points.
 	if (pack_type_is_non_aba_omcat<node>(options.type_id)) {
-		inequality_system<node> all(eqs);
 		LOG_DEBUG << "Non-ABA omega-categorical type, the owning BA's "
-			<< "point solver answers: " << LOG_VAL(all);
-		return omcat_solve_verified<node>(all, options);
+			<< "point solver answers: " << LOG_VAL(eqs);
+		return omcat_solve_verified<node>(eqs, options);
 	}
 	// The squeeze below, find_solution and the minterm path read an atom
 	// as `f = 0` or `f != 0`, so an equation of a type without arithmetic
@@ -3165,10 +3163,6 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term) {
 			for (tref el : cv) term_cv.insert(el);
 	// var reachable from its own term through any chain -> cycle
 	if (term_cv.contains(var)) return false;
-	// A cycle also arises iff some assigned v reaches var while the term
-	// (transitively) reaches v
-	for (const auto& [v, cv] : var_assignments)
-		if (cv.contains(var) && term_cv.contains(v)) return false;
 	// Propagate the CLOSED reach set into every predecessor of var
 	for (auto& [v, cv] : var_assignments)
 		if (cv.contains(var))
@@ -4176,11 +4170,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		subtree_map<node, subtree_set<node>> assignment_check;
 		auto find_assigment = [&](tref n) {
 			if (!is<node, tau::bf_eq>(n)) return true;
-			// Do not extract variable assignments from an
-			// arithmetic type due to possible quantification
-			if (pack_type_has_arith_ops<node>(
-					tau::get(n).get_ba_type()))
-				return false;
 			const tau& n_t = tau::get(n);
 			// A variable of a non-ABA omega-categorical type is a
 			// point: it takes another variable or a constant that
@@ -4217,9 +4206,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		// Do not look into the scope of a quantifier: an equation there
 		// holds only for the values of its bound variable, so reading it
 		// off as an unconditional assignment is unsound, and substituting
-		// a bound variable for a free one would capture it. The guard in
-		// find_assigment cannot do this, since the type of the equation
-		// node itself is never set.
+		// a bound variable for a free one would capture it.
 		auto outside_quantifier = [](tref n) {
 			return while_is_formula<node>(n)
 				&& !is_child_quantifier<node>(n);
