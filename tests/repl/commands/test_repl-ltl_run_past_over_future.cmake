@@ -147,14 +147,13 @@ add_multiline_repl_test(ltl_run_past_over_future-update_not_once_always_or_alway
 
 # `O ψ` is ψ at step 0 only where the always part starts at step 0. Every
 # statement starts there now, where the pinned o2[0] = o3[0] = 0 falsify
-# `O ψ` whatever i1[t-1] reads at step 0: F, as in the control below. For
-# now the read i1[t-1] at step 0 is refused, naming it; never T. (Before,
+# `O ψ` whatever i1[t-1] reads at step 0: F, as in the control below. (Before,
 # the always part started at step 1, where o2[1] = 1 is free, and this was
 # T.)
 add_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback
 	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
-	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0" NO_TRACE
-	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # the same written with `once`, run: every statement starts at step 0, where
 # the read i1[t-1] is refused as realizable refuses it; the run takes no step
 # (before, the program met the `O` at step 1)
