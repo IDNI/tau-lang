@@ -60,7 +60,7 @@ inline constexpr std::array<std::string_view, 8> prefix_words{
 };
 // In production order, the two spellings of each wff_tight_op together.
 inline constexpr std::array<std::string_view, 10> infix_words{
-	"U", "until", "R", "release", "W", "weak_until", "S", "since", "T", "trigger"
+	"W", "weak_until", "U", "until", "R", "release", "S", "since", "T", "trigger"
 };
 /// The builtin operations that give a number: the grammar reads a call of one as
 /// a term, never as a formula.

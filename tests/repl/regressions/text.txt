@@ -278,3 +278,15 @@ conditional_whose_last_variable_is_also_a_type_name
 	> type w = bv[2]
 	> type Abc = bv[2]
 	> valid all x:Abc, y:Abc, z:Abc, w:Abc ((x:Abc = 0 ? y = z:Abc : w = 0) <-> ((x = 0) ? (y = z) : (w = 0)))
+
+# The right operand can hold immediately by setting o2 to zero.
+weak_until_is_one_operator_after_a_term
+	right T
+	> set charvar off
+	> realizable o1[t]:sbf = i1[t] weak_until o2[t]:sbf = 0
+
+weak_until_keeps_its_whole_name
+	right text %1: .* W .*
+	right no weak_
+	> set charvar off
+	> foo = bar weak_until baz = 0
