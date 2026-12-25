@@ -1,5 +1,5 @@
 #
-# A variable named G, A, E, O or H, a run of one-letter variables spelling
+# A variable named G, O or H, a run of one-letter variables spelling
 # always, sometimes, once or historically, or a name that starts with such a
 # word, printed at the start of a formula, does not read back as the prefix
 # operator: the conjunction after such a word keeps its `&`, and a longer
@@ -8,9 +8,10 @@
 
 include(add_repl_test)
 
+# A and E are names and no operators, so nothing keeps their products apart
+add_repl_test(print_operator_letters-A_and_name "(A x) = 0" "%1: Ax = 0")
+add_repl_test(print_operator_letters-E_and_name "(E x) = 0" "%1: Ex = 0")
 add_repl_test(print_operator_letters-G_and_name "(G x) = 0" "%1: G&x = 0")
-add_repl_test(print_operator_letters-A_and_name "(A x) = 0" "%1: A&x = 0")
-add_repl_test(print_operator_letters-E_and_name "(E x) = 0" "%1: E&x = 0")
 add_repl_test(print_operator_letters-O_and_name "(O x) = 0" "%1: O&x = 0")
 add_repl_test(print_operator_letters-H_and_name "(H x) = 0" "%1: H&x = 0")
 add_repl_test(print_operator_letters-G_and_1 "(G 1) = 0" "%1: G&1 = 0")
