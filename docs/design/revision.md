@@ -281,20 +281,6 @@ count from step 2 on. Quoting that rule leaves step 0 open.
 For display, `written_step_guards` joins the two bounds of a one-step
 stage in a single equality, as in `[t = 1] -> o3[t] = 0`.
 
-After `reset` every rule in force starts at step 0 with the clock it was
-written with, including its fixed steps and deadlines. Where two rules
-ask for different values, the newer rule decides.
-
-`keep_initial_stages` keeps independent statements, including goals,
-on their own clocks. A rule known to ask the same at every step needs
-no scan for clocks at the next update. With just the update's clock,
-the stages already computed for the run can be counted from zero when
-they do not depend on inputs read before the update. For successive rules
-opening at the same step, the first body and the repeating body stay
-apart until reset. Where the clocks cross, the rules meet at step zero
-while both bodies are available. A fixed read that the revised stages
-cannot express makes reset fail before it changes the run.
-
 Reset plays the running specification from step 0. As in the README,
 “The time of an update”, step 4 of an update received at step 2 remains
 step 6 of the run. Reset checks missing reads as `run` does
