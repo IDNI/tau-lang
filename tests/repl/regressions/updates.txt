@@ -4181,3 +4181,21 @@ update_of_another_output_with_a_complement
 	> F
 	> F
 	> F
+
+# A rule of more than eight comparisons is revised only for the inputs for which the update
+# asks something. o4 is the complement of i5, and at i1 = 1 it is said again that they differ. The update makes them
+# equal at i1 = 1. So o4 is i5' at the steps with i1 = 2 and i5 at those with i1 = 1.
+complement_said_twice_and_an_update_that_makes_them_equal
+	right o4 1 1 1 0 0 1
+	input i1 2 1 1 2 1 2
+	input i5 0 1 1 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> i5 : sbf := in file("i5")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i5[t]:sbf' && (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf != i5[t]:sbf) && (i1[t]:bv[8] = {10}:bv[8] -> o3[t]:bv[8] = {1}:bv[8]) && (i1[t]:bv[8] = {11}:bv[8] -> o3[t]:bv[8] = {2}:bv[8]) && (i1[t]:bv[8] = {12}:bv[8] -> o3[t]:bv[8] = {3}:bv[8]) && (i1[t]:bv[8] = {13}:bv[8] -> o3[t]:bv[8] = {4}:bv[8]))
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf = i5[t]:sbf)
+	> F
+	> F
+	> F
+	> F
+	> F
