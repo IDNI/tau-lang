@@ -1128,7 +1128,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	if (auto c = tau_ba_detail::written_constant(other))
 		return tau_ba_detail::marked_written_relative(
 			*c ? ~*this : *this, written);
-	if (written_relative == other.written_relative
+	// outside a run nobody has the normal forms, and they can be long
+	if (run_values_depth > 0 && written_relative == other.written_relative
 		&& tau_ba_detail::same_as_written(*this, other))
 			return tau_ba<BAs...>(tau::_F());
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
