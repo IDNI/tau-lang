@@ -103,7 +103,7 @@ private:
 	}
 	std::optional<prefixed> rec(fid phi, bool eq) {
 		const fnode n = g.f(phi);
-		if (n.k == fk::eq0 || n.k == fk::ne0) return prefixed{ eq, {},
+		if (n.is_atom()) return prefixed{ eq, {},
 			eq && n.k == fk::ne0 ? g.neg(n.a) : n.a };
 		if (n.k == fk::ex || n.k == fk::all) {
 			auto p = rec(n.ch[0], eq);
@@ -158,7 +158,7 @@ private:
 		const std::set<vid> to(a.blocks[0].vars.begin(), a.blocks[0].vars.end());
 		const std::set<vid> from(b.blocks[0].vars.begin(), b.blocks[0].vars.end());
 		std::set<vid> used;
-		for (tid x : apps(b.term)) for (tid y : apps(a.term)) {
+		for (tid x : op.apps_in(b.term, F)) for (tid y : op.apps_in(a.term, F)) {
 			const tnode m = g.t(x), n = g.t(y);
 			if (m.a != n.a) continue;
 			std::map<vid, vid> add;
@@ -183,13 +183,6 @@ private:
 			break;
 		}
 		return s;
-	}
-	std::vector<tid> apps(tid t) {
-		std::vector<tid> all, out;
-		std::set<tid> seen;
-		op.apps_t(t, all, seen);
-		for (tid a : all) if (F.contains(g.t(a).a)) out.push_back(a);
-		return out;
 	}
 };
 
@@ -563,13 +556,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	std::set<vid> bound;
 	for (const auto& b : p->blocks) bound.insert(b.vars.begin(), b.vars.end());
 	if (op.hidden_in_leaf_t(p->term, bound)) return std::nullopt;
-	auto apps = [&] {
-		std::vector<tid> all, out;
-		std::set<tid> seen;
-		op.apps_t(p->term, all, seen);
-		for (tid a : all) if (F.contains(g.t(a).a)) out.push_back(a);
-		return out;
-	};
+	auto apps = [&] { return op.apps_in(p->term, F); };
 	// an argument that is a compound term of bound variables or functions of F
 	// is opened at its position: f(.. t ..) = t f(.. 1 ..) | t' f(.. 0 ..)
 	for (bool again = true; again; ) {

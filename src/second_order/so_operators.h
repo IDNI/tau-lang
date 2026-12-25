@@ -94,9 +94,10 @@ struct operator_eliminator {
 	/// @p phi without its quantifiers over operators, or nullopt, and then
 	/// `refused` tells about one of them.
 	std::optional<fid> run(fid phi) {
-		std::map<fid, std::optional<fid>> memo;
+		refused.reset();
 		vidset shared;
-		return all_rec(defined(apart(phi, shared)), memo);
+		const fid r = innermost_first(defined(apart(phi, shared)));
+		return refused ? std::nullopt : std::optional<fid>(r);
 	}
 	/// The condition that some operator has the values of @p t.
 	fid condition(const op_table& t) {
@@ -116,36 +117,22 @@ struct operator_eliminator {
 private:
 	// --- the walk ----------------------------------------------------------------
 
-	std::optional<fid> all_rec(fid phi, std::map<fid, std::optional<fid>>& memo) {
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		if (n.k == fk::ex || n.k == fk::all)
-			if (auto d = closed(n.k == fk::ex ? phi : g.neg(phi)))
-				return memo[phi] = *d == (n.k == fk::ex) ? g.T() : g.F();
-		std::optional<fid> r = phi;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) {
-				auto x = all_rec(c, memo);
-				if (!x) return memo[phi] = std::nullopt;
-				m.push_back(*x);
-			}
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-		} else if (n.k == fk::ex || n.k == fk::all) {
-			auto body = all_rec(n.ch[0], memo);
-			if (!body) return memo[phi] = std::nullopt;
+	fid innermost_first(fid phi) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (refused || !n.binds()) return refused ? x : g.over(x, self);
+			const bool ex = n.k == fk::ex;
+			if (auto d = closed(ex ? x : g.neg(x))) return *d == ex ? g.T() : g.F();
+			const fid body = self(n.ch[0]);
+			if (refused) return x;
 			vidset H;
 			vids xs;
 			for (vid v : n.vars) if (g.is_op(v)) H.insert(v); else xs.push_back(v);
-			const bool ex = n.k == fk::ex;
-			if (H.empty()) r = ex ? g.ex(xs, *body) : g.all(xs, *body);
-			else {
-				r = block(H, { xs.begin(), xs.end() },
-					narrowed(ex ? *body : defined(g.neg(*body))));
-				if (r && !ex) r = g.neg(*r);
-			}
-		}
-		return memo[phi] = r;
+			if (H.empty()) return g.quant(n.k, xs, body);
+			const auto r = block(H, { xs.begin(), xs.end() },
+				narrowed(ex ? body : defined(g.neg(body))));
+			return !r ? x : ex ? *r : g.neg(*r);
+		})(phi);
 	}
 
 	/// The truth of a sentence whose quantifiers are all `ex`, those of the
@@ -154,8 +141,7 @@ private:
 	std::optional<bool> closed(fid phi) {
 		if (!o.types || !g.fv(phi).empty()) return std::nullopt;
 		vidset H, M, shared;
-		std::map<fid, fid> memo;
-		const fid body = opened(apart(defined(phi), shared), H, M, memo);
+		const fid body = opened(apart(defined(phi), shared), H, M);
 		if (!shared.empty()) return std::nullopt;
 		if (H.empty() || !bound_in(body).empty() || op.hidden_in_leaf(body, H))
 			return std::nullopt;
@@ -168,20 +154,13 @@ private:
 		return r;
 	}
 	/// phi without its quantifiers `ex` that no `all` encloses; phi is apart.
-	fid opened(fid phi, vidset& H, vidset& M, std::map<fid, fid>& memo) {
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		fid r = phi;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(opened(c, H, M, memo));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-		} else if (n.k == fk::ex) {
+	fid opened(fid phi, vidset& H, vidset& M) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
 			for (vid v : n.vars) (g.is_op(v) ? H : M).insert(v);
-			r = opened(n.ch[0], H, M, memo);
-		}
-		memo.emplace(phi, r);
-		return r;
+			return self(n.ch[0]);
+		})(phi);
 	}
 
 	// --- definitions ---------------------------------------------------------------
@@ -191,20 +170,11 @@ private:
 	/// a term that is not read the name stays, bound by `ex`, which says the
 	/// same as `all` here.
 	fid defined(fid phi) {
-		std::map<fid, fid> memo;
-		return defined(phi, memo);
-	}
-	fid defined(fid phi, std::map<fid, fid>& memo) {
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		fid r = phi;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(defined(c, memo));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-		} else if (n.k == fk::ex || n.k == fk::all) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (!n.binds()) return g.over(x, self);
 			const bool ex = n.k == fk::ex;
-			r = defined(n.ch[0], memo);
+			fid r = self(n.ch[0]);
 			vids left = n.vars;
 			for (bool again = true; again; ) {
 				again = false;
@@ -213,18 +183,16 @@ private:
 					if (!t) continue;
 					substitution s;
 					s.vars[left[i]] = *t;
-					auto x = op.subst(r, s);
-					if (!x) continue;
-					r = *x;
+					const auto y = op.subst(r, s);
+					if (!y) continue;
+					r = *y;
 					left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
 					again = true;
 				}
 			}
 			r = names_kept(left, r, ex);
-			r = ex ? g.ex(left, r) : g.all(left, r);
-		}
-		memo.emplace(phi, r);
-		return r;
+			return g.quant(n.k, left, r);
+		})(phi);
 	}
 	/// @p phi, in the scope of the quantifier over @p vs, with each v of them
 	/// that has a definition bound right around its use, by `ex`; it leaves vs.
@@ -249,7 +217,7 @@ private:
 		for (fid c : members(phi, ex ? fk::conj : fk::disj))
 			if (std::ranges::find(eqs, ex ? c : g.neg(c)) == eqs.end())
 				rest.push_back(c);
-		fid r = ex ? g.conj(std::move(rest)) : g.disj(std::move(rest));
+		fid r = g.junction(ex ? fk::conj : fk::disj, std::move(rest));
 		for (size_t i = 0; i < inner.size(); ++i) {
 			r = g.ex({ inner[i] }, g.conj(eqs[i], r));
 			std::erase(vs, inner[i]);
@@ -278,61 +246,36 @@ private:
 
 	// --- narrowing -----------------------------------------------------------------
 
-	static bool meets(const varset& a, const vidset& b) {
-		return std::ranges::any_of(b, [&](vid v) { return a.contains(v); });
-	}
 	/// Every quantifier over as little as it can be without copying a member.
 	fid narrowed(fid phi) {
-		std::map<fid, fid> memo;
-		return narrow(phi, memo);
-	}
-	fid narrow(fid phi, std::map<fid, fid>& memo) {
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		fid r = phi;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(narrow(c, memo));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-		} else if (n.k == fk::ex || n.k == fk::all) {
-			r = narrow(n.ch[0], memo);
+		return once<fid>([&](fid x, auto& self) {
+			const fnode& n = g.f(x);
+			if (!n.binds()) return g.over(x, self);
+			fid r = self(n.ch[0]);
 			// one variable after the other: each has a scope of its own
 			for (size_t i = n.vars.size(); i-- > 0; ) r = push(n.k, n.vars[i], r);
-		}
-		memo.emplace(phi, r);
-		return r;
-	}
-	fid quant(fk k, vid v, fid body) {
-		return k == fk::ex ? g.ex({ v }, body) : g.all({ v }, body);
+			return r;
+		})(phi);
 	}
 	fid push(fk k, vid v, fid body) {
 		if (!g.mentions(body, v)) return body;
-		const fnode n = g.f(body);
-		if (n.k == (k == fk::ex ? fk::disj : fk::conj)) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(push(k, v, c));
-			return n.k == fk::disj ? g.disj(std::move(m)) : g.conj(std::move(m));
-		}
-		if (n.k == fk::conj || n.k == fk::disj) {
+		const fnode& n = g.f(body);
+		if (n.k == (k == fk::ex ? fk::disj : fk::conj))
+			return g.over(body, [&](fid c) { return push(k, v, c); });
+		if (n.joins()) {
 			std::vector<fid> out, in;
 			for (fid c : n.ch) (g.mentions(c, v) ? in : out).push_back(c);
-			auto all = [&](std::vector<fid> m) {
-				return n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			};
 			const fid kept = in.size() == 1 ? push(k, v, in[0])
-				: quant(k, v, all(in));
+				: g.quant(k, { v }, g.junction(n.k, std::move(in)));
 			if (out.empty()) return kept;
 			out.push_back(kept);
-			return all(std::move(out));
+			return g.junction(n.k, std::move(out));
 		}
+		if (n.k != k) return g.quant(k, { v }, body);
 		// ex x ex y: x may go on where y does not hold it
-		if (n.k == k) {
-			const fid inner = push(k, v, n.ch[0]);
-			fid r = inner;
-			for (size_t i = n.vars.size(); i-- > 0; ) r = quant(k, n.vars[i], r);
-			return r;
-		}
-		return quant(k, v, body);
+		fid r = push(k, v, n.ch[0]);
+		for (size_t i = n.vars.size(); i-- > 0; ) r = g.quant(k, { n.vars[i] }, r);
+		return r;
 	}
 
 	// --- the block -------------------------------------------------------------------
@@ -379,10 +322,9 @@ private:
 			if (o.direction)
 				if (auto r = direction(H, M, phi)) { phi = *r; continue; }
 			vids front;
-			std::map<fid, fid> lifted;
 			vidset shared;
 			phi = apart(phi, shared);
-			phi = lift(phi, argument_vars(phi, H), front, lifted, shared);
+			phi = lift(phi, argument_vars(phi, H), front, shared);
 			if (!front.empty()) { M.insert(front.begin(), front.end()); continue; }
 			// a finite domain: its columns, unless few values are simpler
 			vidset named, cols;
@@ -430,16 +372,10 @@ private:
 	}
 	vidset bound_in(fid phi) {
 		vidset out;
-		std::set<fid> seen;
-		std::vector<fid> todo{ phi };
-		while (!todo.empty()) {
-			const fid x = todo.back();
-			todo.pop_back();
-			if (!seen.insert(x).second) continue;
-			const fnode& n = g.f(x);
-			out.insert(n.vars.begin(), n.vars.end());
-			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
-		}
+		g.visit(phi, [&](fid x) {
+			out.insert(g.f(x).vars.begin(), g.f(x).vars.end());
+			return true;
+		});
 		return out;
 	}
 	/// phi with a variable of its own for every quantifier, see binders_apart.
@@ -476,18 +412,12 @@ private:
 	/// The quantifiers `ex v`, v in V, that no `all` encloses go to the front,
 	/// under fresh names. phi is apart, and a name in a term that is not read
 	/// is kept, unless it is in @p shared.
-	fid lift(fid phi, const vidset& V, vids& front, std::map<fid, fid>& memo,
-		const vidset& shared)
-	{
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		fid r = phi;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(lift(c, V, front, memo, shared));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-		} else if (n.k == fk::ex) {
-			r = lift(n.ch[0], V, front, memo, shared);
+	fid lift(fid phi, const vidset& V, vids& front, const vidset& shared) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			// what stands below an `all` stays
+			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
+			fid r = self(n.ch[0]);
 			vids stay;
 			for (vid v : n.vars) {
 				substitution s;
@@ -496,46 +426,18 @@ private:
 					w = again(v);
 					s.vars[v] = g.var(w);
 				}
-				auto b = s.empty() ? std::nullopt : op.subst(r, s);
+				const auto b = s.empty() ? std::nullopt : op.subst(r, s);
 				if (b) { r = *b; front.push_back(w); }
 				else if (!s.empty() && op.hidden_in_leaf(r, { v })
 					&& !shared.contains(v)) front.push_back(v);
 				else stay.push_back(v);
 			}
-			r = g.ex(stay, r);
-		}
-		memo.emplace(phi, r);
-		return r;
+			return g.ex(stay, r);
+		})(phi);
 	}
 
 	// --- terms ------------------------------------------------------------------------
 
-	/// phi with every atom rewritten by @p fn.
-	template <typename Fn>
-	fid map_atoms(fid phi, Fn&& fn) {
-		std::map<fid, fid> memo;
-		return map_atoms_rec(phi, fn, memo);
-	}
-	template <typename Fn>
-	fid map_atoms_rec(fid phi, Fn& fn, std::map<fid, fid>& memo) {
-		if (auto it = memo.find(phi); it != memo.end()) return it->second;
-		const fnode n = g.f(phi);
-		fid r = phi;
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: r = fn(phi); break;
-		case fk::conj: case fk::disj: {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(map_atoms_rec(c, fn, memo));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			break;
-		}
-		case fk::ex: r = g.ex(n.vars, map_atoms_rec(n.ch[0], fn, memo)); break;
-		case fk::all: r = g.all(n.vars, map_atoms_rec(n.ch[0], fn, memo)); break;
-		default: break;
-		}
-		memo.emplace(phi, r);
-		return r;
-	}
 	std::vector<tid> apps_in(fid atom, vid h) { return op.apps_of(atom, { h }); }
 
 	/// The atoms of phi with each h(t) replaced by its value, where h is given
@@ -569,14 +471,14 @@ private:
 			}
 			return r;
 		};
-		phi = map_atoms(phi, [&](fid atom) {
+		phi = g.over_atoms(phi, [&](fid atom) {
 			substitution s;
 			vids names;
 			vidset inner = bound;
 			std::vector<fid> defs;
 			for (tid a : apps_in(atom, h)) { // innermost first
 				const tid t = subst(g.t(a).ch[0], s);
-				if (meets(g.fv_t(t), inner)) {
+				if (op.meets(g.fv_t(t), inner)) {
 					s.apps[a] = value(t, names, defs);
 					inner.insert(names.begin(), names.end());
 					continue;
@@ -632,17 +534,11 @@ private:
 				for (tid c : n.ch) read(c, monotone ? u : true, monotone ? w : true);
 			}
 		};
-		std::set<fid> met;
-		std::vector<fid> todo{ phi };
-		while (!todo.empty()) {
-			const fid x = todo.back();
-			todo.pop_back();
-			if (!met.insert(x).second) continue;
-			const fnode n = g.f(x);
-			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
-			if (n.k == fk::eq0) read(n.a, false, true);
-			else if (n.k == fk::ne0) read(n.a, true, false);
-		}
+		g.visit(phi, [&](fid x) {
+			const fnode& n = g.f(x);
+			if (n.is_atom()) read(n.a, n.k == fk::ne0, n.k == fk::eq0);
+			return true;
+		});
 		for (const auto& [h, c] : may) if (c.shrink || c.grow) {
 			++st.direction;
 			if (c.shrink) return by_pairs(h, phi, {}, {}, M);
@@ -652,16 +548,12 @@ private:
 	}
 	/// The applications in t that are in no argument of another one.
 	std::vector<tid> outer_apps(tid t) {
-		std::vector<tid> out, todo{ t };
-		std::set<tid> seen;
-		while (!todo.empty()) {
-			const tid x = todo.back();
-			todo.pop_back();
-			if (!seen.insert(x).second) continue;
-			const tnode& n = g.t(x);
-			if (n.k == tk::app) out.push_back(x);
-			else todo.insert(todo.end(), n.ch.begin(), n.ch.end());
-		}
+		std::vector<tid> out;
+		g.visit(t, [&](tid x) {
+			if (g.t(x).k != tk::app) return true;
+			out.push_back(x);
+			return false;
+		});
 		return out;
 	}
 
