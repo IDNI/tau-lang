@@ -181,6 +181,17 @@ add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream_for_a_goal_wi
 	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x0[12][\r\n]"
 	STDIN "disable benchmarks\\nrun 2 steps (always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 100] -> o6[t]:bv[1] = 1:bv[1]) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str)))) && (always sometimes o4[t]:bv[1] = 1:bv[1]).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
 	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
+# An input that the rules of two outputs read ties neither to the other: the literal
+# in the rule of o1 is no string that o2 has to stay clear of.
+add_multiline_repl_test(str-run_an_input_ties_no_two_outputs
+	"o1\\[0\\] := \"\"[\r\n]+o2\\[0\\] := \"\"[\r\n].*o1\\[1\\] := \"\"[\r\n]+o2\\[1\\] := #x00[\r\n]"
+	STDIN "disable benchmarks\\nrun 2 steps G ((o1[t]:str = { \"\" }:str || o1[t]:str = i1[t]:str) && o2[t]:str != i1[t]:str).\\n\"a\"\\n\"\"\\nq\\n"
+	FAIL_REGEX "${_str_fail}" REQUIRES str)
+# With a rule that names both outputs it is one.
+add_multiline_repl_test(str-run_a_rule_ties_two_outputs
+	"o1\\[0\\] := \"\"[\r\n]+o2\\[0\\] := #x00[\r\n]"
+	STDIN "disable benchmarks\\nrun 1 steps G ((o1[t]:str = { \"\" }:str || o1[t]:str = i1[t]:str) && o2[t]:str != i1[t]:str && (o1[t]:str = i1[t]:str -> o2[t]:str != { \"b\" }:str)).\\n\"a\"\\nq\\n"
+	FAIL_REGEX "${_str_fail}" REQUIRES str)
 # An output that nothing constrains is the empty string.
 add_multiline_repl_test(str-run_leaves_an_output_free
 	"o1\\[0\\] := \"\"[\r\n]"

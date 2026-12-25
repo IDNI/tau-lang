@@ -6136,7 +6136,9 @@ ordinary function outside computes such a thing and hands the answer in on a `bv
 Where a string is left open, a program or `solve` makes one up, the first it may take of the
 empty string, `#x00`, `#x01`, ... So `solve x:str != y:str` gives `x := { "" }:str` and
 `y := { #x00 }:str`, and an output that nothing constrains is empty. Such a string is
-predictable; it is no password.
+predictable; it is no password. Which one an output gets follows from its own rules and those
+of the outputs that a rule ties to it: a rule about another output changes nothing, also where
+both read the same input.
 
 Where an output must repeat one of several strings, the program takes the first it may take
 of: a literal, an input of this step, an earlier value, another output of this step. Of two
