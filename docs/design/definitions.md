@@ -108,6 +108,11 @@ arguments for ever runs until a limit of the user. So does one that comes back o
 growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each round has a longer
 text, and that the same call stands in it is not noticed.
 
+**A constant of type tau.** Its value is asked for wherever a comparison with it is built, also
+while a definition that holds it is put in place. So `apply_defs_to_spec` gives it only the
+definitions of the session that its calls reach. With all of them, the definition that holds
+the constant would be among them, and building its body would ask for the constant again.
+
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
 the call. The binder is renamed where it would. The binders of elements are kept apart by

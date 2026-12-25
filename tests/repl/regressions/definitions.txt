@@ -2129,3 +2129,23 @@ guarded_read_behind_a_call_that_falls_away
 	> a() := [t > 0] -> o1[t-1]:sbf = 0
 	> b(y:sbf) := y = 0 || a()
 	> sat G b(0:sbf)
+
+# A constant applies the definitions its calls reach, and no other one of the session.
+constant_in_a_definition_calls_another_definition
+	right T
+	> p(x:bv[4]) := x = {0}
+	> q(x) := x = { p({0}:bv[4]) }:tau
+	> valid q(1)
+
+constant_in_a_definition_calls_another_definition_that_is_false
+	right F
+	> p(x:bv[4]) := x = {0}
+	> q(x) := x = { p({1}:bv[4]) }:tau
+	> valid q(1)
+
+two_definitions_that_each_hold_a_constant_with_a_call
+	right T
+	> p(x:sbf) := x = 0
+	> q(x:tau) := x = { always p(o1[t]:sbf) }:tau
+	> r(x:tau) := x = { always p(o1[t]:sbf) || p(1) }:tau
+	> valid all x:tau (q(x) <-> r(x))

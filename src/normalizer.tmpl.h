@@ -2967,7 +2967,12 @@ result<tref> apply_defs_to_spec (tref spec) {
 		// which no other classification reaches.
 		auto& registry = definitions<node>::instance();
 		const io_context<node>& ctx = *registry.get_io_context();
-		for (const auto& [head, body] : registry.get_sym_defs()) {
+		// Only those that the calls reach: building a body asks for the
+		// value of the constants in it, and one that calls @p spec's
+		// definitions would come back here without end.
+		for (const auto& [head, body] : rules_reached<node>(
+			calls_in<node>(spec), registry.get_sym_defs()))
+		{
 			std::optional<use_hooks_guard<node>> hooks_off;
 			// a comparison is not folded before it is constrained
 			if (ltl_finite_routing()) hooks_off.emplace(false);
