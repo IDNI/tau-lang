@@ -3398,7 +3398,8 @@ result<interpreter<node>>
 	r.append(std::move(full).report());
 	if (unrealizable) return r.with_assert_check_error(code::unsat,
 		"Tau specification is not executable: it is unrealizable, no "
-		"choice of output values keeps it for all inputs");
+		"choice of output values keeps it for all inputs. The command "
+		"unrealizable_core shows a smallest part of it that is");
 	return no_verdict(failed == code::unsat ? code::solver_error : failed,
 		"UNKNOWN: whether the Tau specification is realizable could not "
 		"be decided, so it cannot be executed");
