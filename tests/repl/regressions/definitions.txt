@@ -888,6 +888,14 @@ exact_recurrence_drops_result_annotation
 	> overflow off
 	> sat f[1](0):bv[3] = {3}:bv[2]
 
+# An unindexed head defines a different signature. Reading it as a
+# fixed-point call would impose the sixteen bits of the indexed one.
+unindexed_head_takes_the_width_of_a_fixed_point
+	right text f\(a:bv\[8\]\):bv\[8\] := a
+	> overflow off
+	> f[0](b:bv[16]) := b
+	> f(a:bv[8]) := a
+
 # Replacing the very same head changes its type as well as its body.
 replacement_keeps_the_width_of_the_previous_head
 	right T
@@ -906,15 +914,19 @@ second_case_changes_first_result_width
 # Narrowing 7 to two bits gives 3. The identity takes the result of the
 # cast, so the three-bit source is outside its two-bit argument scope.
 function_argument_cast_merges_the_source
-	open
 	right T
 	> f(x):bv[2] := x
 	> sat f((bv[2]) {7}:bv[3]) = {3}:bv[2]
 
+# The low three bits of 13 are 101. Complementing those bits gives 010.
+wrapping_call_complements_the_converted_argument
+	right T
+	> f(x):bv[3] := x'
+	> sat f((bv[3]) {13}:bv[5]) = {2}:bv[3]
+
 # Zero-extension preserves 3. Reusing the decimal spelling of the
 # argument across the cast is equivalent to writing 0b011 on the right.
 cast_of_call_merges_like_spelled_constants
-	open
 	right T
 	> f(x):bv[2] := x
 	> sat (bv[3]) f({3}:bv[2]) = {3}:bv[3]

@@ -71,10 +71,6 @@ bare_one_notes bv_Bool
 bare_one_notes bv_sbf
 bare_one_notes sbf_Bool
 bf_reduce_canonical::operator() Bool
-bits_widths_written Bool
-bits_widths_written bv_Bool
-bits_widths_written bv_sbf
-bits_widths_written sbf_Bool
 bound_names Bool
 bound_names bv_Bool
 bound_names bv_sbf
@@ -583,14 +579,6 @@ try_decompose sbf_Bool
 try_fast_paths bv_Bool
 try_fast_paths bv_sbf
 try_fast_paths sbf_Bool
-type_annotated_operands Bool
-type_annotated_operands bv_Bool
-type_annotated_operands bv_sbf
-type_annotated_operands sbf_Bool
-type_constant_arguments Bool
-type_constant_arguments bv_Bool
-type_constant_arguments bv_sbf
-type_constant_arguments sbf_Bool
 type_needs_param Bool
 type_needs_param bv_Bool
 type_needs_param bv_sbf
@@ -603,10 +591,6 @@ typed_tops_as_constants Bool
 typed_tops_as_constants bv_Bool
 typed_tops_as_constants bv_sbf
 typed_tops_as_constants sbf_Bool
-unify_bound_vars_with_cast_operands Bool
-unify_bound_vars_with_cast_operands bv_Bool
-unify_bound_vars_with_cast_operands bv_sbf
-unify_bound_vars_with_cast_operands sbf_Bool
 update_predicate_rr Bool
 update_predicate_rr bv_Bool
 update_predicate_rr bv_sbf

@@ -53,7 +53,7 @@ struct type_inference_options {
 	/// afterwards. Set by infer_ba_types, not by its callers.
 	bool in_parts = false;
 	/// Internal: the state of the `overflow off` typing of the part being
-	/// typed (overflow_off_state in ba_types_inference_off.tmpl.h); null
+	/// typed (term_typing_state in ba_types_inference_off.tmpl.h); null
 	/// under `overflow on`. Set by infer_ba_types, not by its callers.
 	void* off_state = nullptr;
 	/// Internal: the parameter types of the known definitions, by

@@ -1,40 +1,16 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Typing under `overflow off` (overflow_mode.h), part of infer_ba_types.
+// Term typing, part of infer_ba_types. A segment is a set of positions
+// that have one type. A comparison and Boolean operations join positions.
+// A cast separates its operand from its result. A shift count is a number
+// in its own right. A variable joins its uses within its lexical scope.
 //
-// Under `overflow on` an atom is one type scope: every member of it gets one
-// type. Under `overflow off` that is wrong for arithmetic: `x:bv[8] + y:bv[8]
-// = z` makes z nine bits wide while x and y stay eight. So, under `overflow
-// off`, infer_ba_types types an atom (and a top level term, a predicate
-// argument, a cast operand) that holds arithmetic or a call through
-// off_typer below instead of its single scope:
-//
-// - the term is cut into SEGMENTS: positions that must have one type. The
-//   sides of a comparison, the operands of a Boolean operator and the
-//   operator itself are one segment; each operand of `+`, `*`, `<<`, min,
-//   max, `/`, `%`, and each argument of a call starts a segment of its own;
-// - a segment's type is the unification of what its members say: annotated
-//   leaves, typed constants, casts, the result type of a called function,
-//   the type the resolver (the inference's scopes) already knows for a
-//   variable, the parameter type for a call argument;
-// - each arithmetic operation relates its operands to its result. A
-//   floating-point operation keeps one type. For integers exact_width
-//   gives the result and working widths from the readings of the operands.
-//   A shift count is a number in its own right, never the second operand
-//   of an integer promotion;
-// - a segment of nothing but untyped `0` has width 0: it is the zero of
-//   whatever it meets;
-// - when every segment is typed, the term is rebuilt at those types and
-//   every operator is computed at a width that cannot wrap: its operands
-//   are zero-extended by casts, and a result narrower than that width (of
-//   `/`, `%`, `>>`) is cut back by a cast that loses nothing. The variables
-//   learned here are assigned in the resolver, so the other atoms see them;
-// - when a segment stays untyped the term is left as it is (nothing of it
-//   is typed at a guessed width) and counted as pending. infer_ba_types
-//   types the tree again while that makes progress, and on its last round a
-//   term still pending is a type error. Nothing else types an arithmetic
-//   operator under `overflow off`: the generic retyping of operators skips
-//   them, and an arithmetic operator still untyped is an error.
+// Wrapping arithmetic joins the operands and the result. Exact arithmetic
+// links separate segments by the operation's width rule (arithmetic_width.h).
+// A written zero with no type can then contribute zero bits. We read a whole
+// atom or standalone term, propagate its constraints, and only then emit the
+// operators with their conversions. The resolver carries what we learned
+// about names to other atoms. Unsolved terms can wait for another round.
 //
 // Division and remainder: under `overflow off` `a / b` and `a % b` have no
 // value when b is 0, so the atom holding them is false and its negation
@@ -68,16 +44,15 @@ namespace idni::tau_lang {
 /// The signature of a definition: <symbol, offset arity, argument arity>.
 using off_signature = std::tuple<size_t, int_t, int_t>;
 
-/// The state of the `overflow off` typing of one part of a tree, shared by
-/// the rounds infer_ba_types makes over it.
+/// One region of a question. Exact arithmetic can need several rounds
+/// when the width of a name first becomes known in a later atom.
 template <NodeType node>
-struct overflow_off_state {
+struct term_typing_state {
+	bool wrapping = false;
 	/// This round is the last: a term still pending is an error.
 	bool final_round = false;
 	/// Terms left untyped in this round.
 	size_t pending = 0;
-	/// The first width error; the round stops on it.
-	std::optional<std::string> error;
 	/// The parameter types of the definitions known so far.
 	std::map<off_signature, std::vector<size_t>> params;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
@@ -151,17 +126,16 @@ bool off_has_arith_or_call(tref n) {
 	}) != nullptr;
 }
 
-/// True when @p n holds an arithmetic operator, a call with arguments in
-/// term position or a cast: the atoms `overflow off` types by its own
-/// rule. A cast has a width of its own (`(bv) x:bv[1]` is 1 bit wide,
-/// `(bv[n]) a` n bits wide), which unifying it with the rest of its atom
-/// would lose: `(bv) x:bv[1] = {1}:bv[2]` is a comparison of widths 1
-/// and 2.
+// A simple equality can be handled by a single resolver scope.
 template <NodeType node>
-bool off_needs_typing(tref n) {
+bool needs_term_types(tref n, bool wrapping) {
 	using tau = tree<node>;
-	return off_has_arith_or_call<node>(n)
-		|| tau::get(n).find_top(is<node, tau::bf_cast>) != nullptr;
+	return tau::get(n).find_top([&](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_cast) || t.is(tau::bf_float_op)
+			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
+			|| (!wrapping && t.is(tau::bf_ref));
+	}) != nullptr;
 }
 
 /// The width of the type @p type: nullopt when it names no width (no
@@ -390,24 +364,20 @@ std::string off_str(tref t) {
 	return s;
 }
 
-/**
- * @brief The `overflow off` typing of one term or atom (see the head of
- * this file).
- */
 template <NodeType node>
-struct off_typer {
+struct term_typer {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 
 	type_scoped_resolver<node>& resolver;
 	const std::map<off_signature, size_t>& fsyms;
-	overflow_off_state<node>& st;
+	term_typing_state<node>& st;
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
-	off_typer(type_scoped_resolver<node>& r,
+	term_typer(type_scoped_resolver<node>& r,
 		const std::map<off_signature, size_t>& f,
-		overflow_off_state<node>& s, bool ro = false)
+		term_typing_state<node>& s, bool ro = false)
 		: resolver(r), fsyms(f), st(s), read_only(ro) {}
 
 	// ---- segments ---------------------------------------------------
@@ -475,6 +445,7 @@ struct off_typer {
 		size_t seg = 0;
 		std::vector<int> ch;  // the items of the operands
 		size_t amount = 0;    // a literal shift amount
+		bool literal_count = false;
 		size_t work = 0;      // the type at which to divide
 		/// i_call: the ref, the arguments' items and the fallback item.
 		std::vector<int> args;
@@ -488,7 +459,7 @@ struct off_typer {
 	std::vector<item> items;
 	/// A cast relates two segments. Names on either side still refer to
 	/// the same lexical bindings, including under a term quantifier.
-	std::vector<int> casts;
+	std::vector<int> casts, shifts;
 	std::vector<subtree_map<node, size_t>> bound_segs;
 	static constexpr size_t npos = std::numeric_limits<size_t>::max();
 
@@ -512,8 +483,8 @@ struct off_typer {
 	/// The type @p t without its colon, for a message.
 	static std::string named(size_t t) { return off_type_name<node>(t); }
 
-	std::optional<std::string> err;
-	void fail(const std::string& m) { if (!err) err = m; }
+	std::optional<std::variant<width_error, inference_error, parse_error>> err;
+	void fail(const std::string& m) { if (!err) err = width_error{m}; }
 
 	/// Unifies the segment @p s with the type @p t; a conflict is an
 	/// error, worded by @p what.
@@ -524,10 +495,7 @@ struct off_typer {
 		if (!cur) { segs[s].type = t; return; }
 		auto u = unify<node>(cur, t);
 		if (!u.has_value()) {
-			note_pending_failure(std::move(u));
-			fail("Incompatible type information in " + off_str<node>(what)
-				+ ", expected " + ba_types<node>::name_or_invalid(cur)
-				+ ", found " + ba_types<node>::name_or_invalid(t));
+			if (!err) err = inference_error{what, cur, t, std::move(u).report()};
 			return;
 		}
 		segs[s].type = u.value();
@@ -780,6 +748,8 @@ struct off_typer {
 			return std::nullopt;
 		case tau::bf_cast: case tau::bf_shr: case tau::bf_shl:
 			if (f.next == 0) return ++f.next, std::pair{ in.child(0), f.a };
+			if (f.next == 1 && st.wrapping && !in.is(tau::bf_cast))
+				return ++f.next, std::pair{ in.child(1), f.b };
 			return std::nullopt;
 		case tau::bf_ref: {
 			tref ref = in.first();
@@ -790,8 +760,7 @@ struct off_typer {
 				tref a = tau::get(args).child(i);
 				const auto& at = tau::get(a);
 				if (!at.is(tau::ref_arg) || at.children_size() != 1) {
-					fail("unexpected argument "
-						+ off_str<node>(a) + " under overflow off");
+					fail("unexpected argument " + off_str<node>(a));
 					return std::nullopt;
 				}
 				// a function and its arguments have the type of its value.
@@ -799,7 +768,7 @@ struct off_typer {
 				// its domain and its value with its range, and in the
 				// definition of a term both with its blocks: of one type
 				// each, which an argument without a type takes
-				if (second_order::is_application<node>(ref)
+				if (st.wrapping || second_order::is_application<node>(ref)
 					|| second_order::is_operator_call<node>(ref))
 					return std::pair{ at.first(), s };
 				size_t as = new_seg();
@@ -816,7 +785,7 @@ struct off_typer {
 			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
 				fb && tau::get(fb).is(tau::bf))
 			{
-				if (tau::get(fb).find_top([](tref x) {
+				if (!st.wrapping && tau::get(fb).find_top([](tref x) {
 					return tau::get(x).is(tau::bf_div)
 						|| tau::get(x).is(tau::bf_mod); }))
 				{
@@ -857,12 +826,18 @@ struct off_typer {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: case tau::bf_sub:
 		case tau::bf_div: case tau::bf_mod: {
+			if (st.wrapping) return add_item(std::move(it));
 			if (nt == tau::bf_div || nt == tau::bf_mod) it.divisor = 1;
 			int self = add_item(std::move(it));
 			add_con({ arithmetic_of<tau>(nt), s, f.a, f.b, 0, self });
 			return self;
 		}
 		case tau::bf_shr: case tau::bf_shl: {
+			if (st.wrapping) {
+				const int self = add_item(std::move(it));
+				shifts.push_back(self);
+				return self;
+			}
 			const size_t a = f.a;
 			tref bfn = it.bf;
 			auto k = literal_amount(in.child(1));
@@ -887,10 +862,16 @@ struct off_typer {
 			return self;
 		}
 		case tau::bf_cast: {
+			const size_t ct = in.get_ba_type();
+			if (bad_width(ct, it.bf)) return -1;
+			set_type(s, ct, it.bf);
+			if (ct && !type_needs_param<node>(ct))
+				segs[find(s)].nonzero_leaf = true;
+			else segs[find(s)].bare_cast = true;
 			const int i = add_item(std::move(it));
-			// A known source settles a bare cast here, before the
-			// next operand. Otherwise propagation will revisit it.
-			if (resolved(f.a)) cast_step(i);
+			// Exact casts keep the width of a known source. In wrapping
+			// mode the rest of the expression can still supply a width.
+			if (!st.wrapping && resolved(f.a)) cast_step(i);
 			else casts.push_back(i);
 			return i;
 		}
@@ -909,8 +890,7 @@ struct off_typer {
 		if (err) return -1;
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) {
-			fail("unexpected term " + off_str<node>(bfn)
-				+ " under overflow off");
+			fail("unexpected term " + off_str<node>(bfn));
 			return -1;
 		}
 		tref inner = b.first();
@@ -971,21 +951,15 @@ struct off_typer {
 			it.kind = i_const;
 			size_t own = get_effective_ba_type<node>(inner);
 			if (bad_width(own, inner)) return -1;
-			// a written constant is a value of its written type, whatever
-			// its position does with it (a width-0 position builds no
-			// constant, so this is checked here)
-			if (own && !type_needs_param<node>(own) && in.data() == 0) {
-				auto saved_hooks = tau::use_hooks;
-				tau::use_hooks = true;
-				auto parsed = tau::get_ba_constant_from_source(
-					in.first_tree().get_string_id(), own);
-				tau::use_hooks = saved_hooks;
-				if (!parsed.has_value() || !parsed.value()) {
-					note_pending_failure(std::move(parsed));
-					fail("Unable to parse " + off_str<node>(inner)
-						+ " as a constant of type " + off_type_name<node>(own));
+			// A zero-width expression can vanish during emission. A
+			// written literal must still fit its own type.
+			if (own && !type_needs_param<node>(own) && !in.data()) {
+				auto value = read_constant_as<node>(inner, own);
+				if (auto bad = std::get_if<parse_error>(&value)) {
+					err = *bad;
 					return -1;
 				}
+				it.inner = std::get<tref>(value);
 			}
 			segs[find(s)].nonzero_leaf = true;
 			set_type(s, own, inner);
@@ -1025,24 +999,19 @@ struct off_typer {
 		}
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: case tau::bf_sub:
-		case tau::bf_div: case tau::bf_mod: {
-			it.kind = i_arith;
-			size_t a = new_seg(), b = new_seg();
-			return push_frame(std::move(it), a, b);
-		}
+		case tau::bf_div: case tau::bf_mod:
 		case tau::bf_shr: case tau::bf_shl: {
-			// decided 2 December: a shift only by a constant for now
 			it.kind = i_arith;
-			size_t a = nt == tau::bf_shl ? new_seg() : s;
-			return push_frame(std::move(it), a);
+			if (st.wrapping)
+				return push_frame(std::move(it), s,
+					separate_operand<tau>(nt, 1) ? new_seg() : s);
+			if (nt == tau::bf_shr || nt == tau::bf_shl)
+				return push_frame(std::move(it), nt == tau::bf_shl ? new_seg() : s);
+			const size_t a = new_seg(), b = new_seg();
+			return push_frame(std::move(it), a, b);
 		}
 		case tau::bf_cast: {
 			it.kind = i_cast;
-			const size_t ct = in.get_ba_type();
-			if (bad_width(ct, bfn)) return -1;
-			set_type(s, ct, bfn);
-			if (ct && !type_needs_param<node>(ct)) segs[find(s)].nonzero_leaf = true;
-			else segs[find(s)].bare_cast = true;
 			const size_t source = new_seg();
 			segs[source].cast_source = true;
 			return push_frame(std::move(it), source);
@@ -1086,7 +1055,7 @@ struct off_typer {
 		}
 		default:
 			fail("`" + off_str<node>(bfn) + "` is not supported under "
-				"overflow off");
+				"this arithmetic mode");
 			return -1;
 		}
 	}
@@ -1117,18 +1086,29 @@ struct off_typer {
 		const auto& a = segs[src];
 		const auto& b = segs[dst];
 		const size_t target = b.type;
-		// Only zeros without a type take their family from the cast.
-		if (!a.type && target && !a.nonzero_leaf)
+		if (st.wrapping && resolved(dst) && !resolved(src)
+			&& !produced(src) && (!a.nonzero_leaf || a.type))
+		{
+			set_type(src, target, itm(it.ch[0]).bf);
+			return resolved(src);
+		}
+		if (!st.wrapping && !a.type && target && !a.nonzero_leaf)
 			return give_family(target, src, true);
 		if (!resolved(src)) return false;
 		if (target && a.type && !a.zero && pack_owner_index<node>(a.type)
 			!= pack_owner_index<node>(target)) {
-			fail("Incompatible type information in " + off_str<node>(itm(it.ch[0]).bf)
-				+ ", expected " + ba_types<node>::name_or_invalid(family_of(target))
-				+ ", found " + ba_types<node>::name_or_invalid(a.type));
+			if (st.wrapping && !top_bf && !resolved(dst)) return false;
+			if (!err) err = inference_error{itm(it.ch[0]).bf,
+				family_of(target), a.type};
 			return false;
 		}
 		if (ct && !type_needs_param<node>(ct)) return false;
+		// bits takes its width from the value. frombits needs an
+		// actual floating-point format, which a bit count cannot give.
+		if (tau::get(it.inner).value.data == cast_bits
+			&& !pack_ends_order<node>(ct)) return false;
+		if (st.wrapping && resolved(dst)
+			&& tau::get(it.inner).value.data != cast_bits) return false;
 		if (a.zero) {
 			if (resolved(dst) || b.nonzero_leaf) return false;
 			segs[dst].zero = true;
@@ -1326,7 +1306,7 @@ struct off_typer {
 	/// remaining variable can occur on both sides of the comparison.
 	void solve() {
 		propagate();
-		if (err) return;
+		if (err || st.wrapping) return;
 		std::vector<size_t> free;
 		for (size_t g = 0; g < segs.size(); ++g)
 			if (find(g) == g && !resolved(g) && segs[g].nonzero_leaf
@@ -1509,15 +1489,49 @@ struct off_typer {
 		return true;
 	}
 
-	/// Propagates the constraints to a fixed point.
+	// An unsigned shift uses a count of its type. A signed shift takes
+	// a natural numeral or a separately typed unsigned value. Look at the
+	// count before inserting any conversion that could hide its reading.
+	bool shift_step(int i) {
+		auto& it = itm(i);
+		const auto& k = itm(it.ch[1]);
+		const size_t t = type_of(i), own = type_of(it.ch[1]);
+		if (reads_signed(own) && !it.literal_count) {
+			fail(signed_amount_message<node>(k.bf));
+			return false;
+		}
+		if (!reads_signed(t)) {
+			if (find(it.seg) == find(k.seg)) return false;
+			merge(it.seg, k.seg, k.inner);
+			return true;
+		}
+		if (!resolved(it.seg)) return false;
+		if (resolved(k.seg)) {
+			if (pack_owner_index<node>(t) != pack_owner_index<node>(own))
+				set_type(k.seg, t, k.inner);
+			return false;
+		}
+		if (auto n = literal_amount(k.bf); n && !own) {
+			it.literal_count = true;
+			it.amount = std::min(*n, off_width<node>(t).value_or(*n));
+			set_type(k.seg, t, k.inner);
+			return true;
+		}
+		fail(signed_amount_message<node>(k.bf));
+		return false;
+	}
+
 	void propagate() {
 		bool changed = true;
 		while (changed && !err) {
 			changed = false;
+			poll_limits();
 			for (int i : casts) {
 				poll_limits();
 				changed |= cast_step(i);
 			}
+			for (int i : shifts) changed |= shift_step(i);
+			if (st.wrapping) continue;
 			for (const auto& c : cons) {
 				poll_limits();
 				if (err) return;
@@ -1879,28 +1893,9 @@ struct off_typer {
 			return true;
 		}
 		case i_const: {
-			if (tau::get(it.inner).get_ba_type() != 0
-				&& tau::get(it.inner).data() != 0)
-			{
-				e = wrap(it.inner, tau::get(it.inner).get_ba_type());
-				return true;
-			}
-			tref c = it.inner;
-			if (tau::get(c).data() == 0) {
-				auto saved_hooks = tau::use_hooks;
-				tau::use_hooks = true;
-				auto parsed = tau::get_ba_constant_from_source(
-					tau::get(c).first_tree().get_string_id(), t);
-				tau::use_hooks = saved_hooks;
-				if (!parsed.has_value() || parsed.value() == nullptr) {
-					note_pending_failure(std::move(parsed));
-					fail("Unable to parse " + off_str<node>(it.inner)
-						+ " as a constant of type " + off_type_name<node>(t));
-					return e = nullptr, true;
-				}
-				c = parsed.value();
-			}
-			e = wrap(update_tref<node>(c, t), t);
+			auto value = read_constant_as<node>(it.inner, t);
+			if (auto bad = std::get_if<parse_error>(&value)) err = *bad;
+			else e = wrap(std::get<tref>(value), t);
 			return true;
 		}
 		case i_top: case i_bottom: {
@@ -1914,7 +1909,7 @@ struct off_typer {
 			f.stop = true;
 			for (int c : it.ch) f.reqs.push_back({ c, true, t });
 			return false;
-		case i_arith: plan_arith(f); return false;
+		case i_arith: return plan_arith(f, e);
 		case i_cast: {
 			const int c = it.ch[0];
 			f.stop = true;
@@ -1974,7 +1969,7 @@ struct off_typer {
 		}
 		case i_cast: {
 			tref op = f.got[0];
-			if (tau::get(it.inner).value.data == cast_written)
+			if (!st.wrapping && tau::get(it.inner).value.data == cast_written)
 				if (tref guard = pack_cast_guard<node>(op, t); guard) {
 					partial_cast = true;
 					guards_out.push_back(guard);
@@ -1989,9 +1984,26 @@ struct off_typer {
 	}
 
 	/// Build operands at the working type chosen during inference.
-	void plan_arith(emit_frame& f) {
-		auto& it = itm(f.i);
+	bool plan_arith(emit_frame& f, tref& e) {
+		item& it = itm(f.i);
 		const size_t t = type_of(f.i);
+		if (st.wrapping) {
+			if (it.nt == tau::bf_div) {
+				auto q = quotient_as_constant<node>(it.inner, t);
+				if (auto bad = std::get_if<parse_error>(&q)) {
+					err = *bad;
+					return true;
+				}
+				if (tref c = std::get<tref>(q)) {
+					e = wrap(c, t);
+					return true;
+				}
+			}
+			f.stop = true;
+			f.reqs.push_back({ it.ch[0], false, 0 });
+			if (!it.literal_count) f.reqs.push_back({ it.ch[1], false, 0 });
+			return false;
+		}
 		f.mt = it.work ? it.work : t;
 		f.stop = true;
 		if (it.nt == tau::bf_shr && !pack_keeps_type<node>(t)) {
@@ -2002,15 +2014,35 @@ struct off_typer {
 				f.mt = 0;
 				if (!zero_of(it.ch[0]))
 					f.reqs.push_back({ it.ch[0], false, 0 });
-				return;
+				return false;
 			}
 		}
 		for (int child : it.ch) f.reqs.push_back({ child, true, f.mt });
+		return false;
 	}
 
 	tref close_arith(emit_frame& f) {
 		const auto& it = itm(f.i);
 		const size_t t = type_of(f.i);
+		if (st.wrapping) {
+			if (it.literal_count) {
+				tref k = amount_at(it.amount, t);
+				if (!k) return nullptr;
+				f.got.push_back(k);
+			} else if (size_t own = type_of(it.ch[1]); own != t) {
+				// Discarding high count bits can turn a large shift into
+				// a small one. Saturate before converting to the value type.
+				tref k = f.got[1];
+				const size_t w = pack_modular_width<node>(t);
+				if (pack_modular_width<node>(own) > w) {
+					tref limit = amount_at(w, own);
+					if (!limit) return nullptr;
+					k = wrap(tau::get_typed(tau::bf_min, { k, limit }, own), own);
+				}
+				f.got[1] = wrap(tau::get_typed(tau::bf_cast, k, t), t);
+			}
+			return wrap(retyped(it.inner, f.got, t), t);
+		}
 		const bool shift = it.nt == tau::bf_shl || it.nt == tau::bf_shr;
 		if (pack_keeps_type<node>(t)) {
 			// The lowering reports a shift of such a type.
@@ -2152,13 +2184,20 @@ struct off_typer {
 	bool finish_types() {
 		solve();
 		if (err) return false;
+		apply_defaults();
 		write_back();
 		if (err) return false;
-		apply_defaults();
-		for (size_t s = 0; s < segs.size(); ++s)
-			if (!resolved(s)) return false;
-		check_arith_types();
-		if (default_type && !err) write_back();
+		for (size_t s = 0; s < segs.size(); ++s) {
+			if (resolved(s)) continue;
+			// A conversion on its own can lack a destination format.
+			// Preserve the typed source so the algebra can explain
+			// which format the operation needs (e.g. frombits).
+			if (st.wrapping && top_bf && tau::get(top_bf).child_is(tau::bf_cast)
+				&& find(s) == find(top_seg) && type_needs_param<node>(segs[find(s)].type))
+				continue;
+			return false;
+		}
+		if (!st.wrapping) check_arith_types();
 		return !err;
 	}
 
@@ -2202,10 +2241,10 @@ struct off_typer {
 	/// that typing succeeds; else the first error stands.
 	std::pair<tref, bool> type_atom(tref a) {
 		auto first = type_atom_once(a);
-		if (!err || !moved_amounts.empty()) return first;
+		if (st.wrapping || !err || !moved_amounts.empty()) return first;
 		auto moved = shift_digits(a);
 		if (moved.empty()) return first;
-		off_typer again(resolver, fsyms, st, read_only);
+		term_typer again(resolver, fsyms, st, read_only);
 		again.default_type = default_type;
 		again.moved_amounts = std::move(moved);
 		auto second = again.type_atom(a);
@@ -2310,10 +2349,7 @@ struct off_typer {
 				if (st.log_learned) st.learned_keys.push_back(k);
 			}
 			if (auto e = std::get_if<inference_error>(&a)) {
-				fail("Incompatible type information in "
-					+ off_str<node>(e->element) + ", expected "
-					+ ba_types<node>::name_or_invalid(e->expected)
-					+ ", found " + ba_types<node>::name_or_invalid(e->found));
+				err = std::move(*e);
 				return;
 			}
 		}
@@ -2471,7 +2507,7 @@ struct off_typer {
 					return xt.is(tau::bf_cast) || xt.is(tau::bf_ref)
 						|| xt.is(tau::bf_fall) || xt.is(tau::bf_fex); }))
 					return none;
-				off_typer alone(resolver, fsyms, st, true);
+				term_typer alone(resolver, fsyms, st, true);
 				auto [typed, ok] = alone.type_term(f, 0);
 				(void)typed;
 				if (!ok || alone.err || alone.operand_zero) return none;

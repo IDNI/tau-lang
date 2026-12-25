@@ -1315,7 +1315,7 @@ tref raise_bv_readings(tref fm) {
 		if (!t.is(tau::bf) || t.children_size() != 1) return x;
 		const auto& o = t.first_tree();
 		const size_t type = ts::type_of(x);
-		// shift_counts_apart gives an unsigned count the working type
+		// Term typing gives an unsigned count the working type
 		// of the shift. In the text the count must keep its own reading.
 		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
 			tref k = tau::trim_right_sibling(o.second());

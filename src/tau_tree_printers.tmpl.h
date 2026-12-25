@@ -1020,7 +1020,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	};
 	// Whether @p ref, a child of the operator @p p, is the written amount of a
 	// shift of a signed value. The tree gives it the type of that value, but it is
-	// the number its bits say (shift_counts_apart) and prints as that, without a
+	// the number its bits say and prints as that number, without a
 	// type: with one it would read as a signed amount, which is refused.
 	auto is_bare_amount = [&](tref ref, const tau& p) {
 		const auto& a = get(ref);

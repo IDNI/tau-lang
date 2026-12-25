@@ -635,6 +635,18 @@ cast_target_leaves_product_widths_ambiguous
 	> overflow off
 	> sat ex x ex y ex z (x*y*z = (bv[4]) {1}:int[5])
 
+# The value of 1 depends on the source width. The cast only gives
+# the result width, so typing fails before sat checks for free names.
+cast_of_a_bare_top_hidden_by_a_free_variable
+	right text Incompatible type information in 1
+	> sat (bv[8]) 1 = x:bv[8]
+
+# The mask fixes x at four bits across both uses. At x = 9 the low
+# three bits are 001 and x is nonzero.
+cast_leaves_the_masked_variable_at_its_own_width
+	right T
+	> sat ex x ((bv[3]) (x & {9}:bv[4]) = {1} && x != 0)
+
 # The three-bit sum allows at most two bits per operand. The four-bit
 # product needs both widths to be two. Setting x and y to 2 works.
 cast_separates_a_sum_from_the_same_factors
