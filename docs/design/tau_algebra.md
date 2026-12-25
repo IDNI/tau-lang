@@ -344,10 +344,13 @@ decides nothing except in that last case.
   (`ltl-self-check-steps`) has nothing to run. It leaves finite traces, a fixed step beside
   a moving one, and a set of more than `program-set-max-disjuncts` intersections to
   the compiled specification, and so to `ltlsynt` where a value looks back.
-- The splitter and the revision compare specifications by traces, which is quick: when
+- The revision compares specifications by traces, which is quick: when
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and
   `<=` between values always decide the sets.
+- The splitter tries three values on an output, 0, 1 and one between them, and not the
+  values that the specification names. `{ always (o1[t] = {a} || o1[t] = {b}) }:tau` gets
+  a new stream, although its programs that keep `o1` at `{b}` are a proper part.
 
 ## Where it is checked
 

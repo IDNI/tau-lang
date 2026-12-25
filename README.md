@@ -3050,7 +3050,7 @@ the split. `{ always o1[t]:sbf != 0 }:tau` splits into its programs that
 keep `o1` at 1: some programs of `x` do (so `y != 0`), and some write `x1`
 there (so `y != x`).
 
-When no stream that `x` reads serves, a new one does. A stream that `S`
+When none of these candidates serves, a new stream does. A stream that `S`
 fixes cannot split `x`: in `{ always o1[t]:sbf = 0 }:tau` or
 `{ always o1[t]:bv[1] = i1[t]:bv[1] }:tau` a condition on `o1` gives `x`
 back, or 0, and `1` reads no stream at all. Take the least `n` such that

@@ -565,8 +565,10 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 // formula that strictly implies S can have the same programs (an added
 // disjunct no program needs) or none (a realizable S split into
 // unrealizable parts). The algebra's splitter is tau_ba.tmpl.h splitter(),
-// which intersects the value with the guard of a fresh output
-// (temporal_split_guard_avoiding) and never calls this function.
+// which intersects the value with a test of one output and never calls this
+// function. Nothing but tests does. It still finds a part that the other one
+// has to add a stream for: it drops an alternative of the specification, or
+// splits a constant in it (docs/design/tau_algebra.md, What is missing).
 // We assume fm to be normalized
 template <typename... BAs>
 requires BAsPack<BAs...>

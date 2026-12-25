@@ -643,3 +643,18 @@ two_stream_types_compared_inside_a_program_are_a_type_error
 always_with_a_temporal_body_keeps_its_strength_beside_a_look_back
 	right F
 	> sat ({ always (sometimes o1[t]:sbf = 1) }:tau & { always (o2[t-2]:sbf = 0 && o1[t]:sbf = 0) }:tau) != 0
+
+# No program keeps i1 at 0, so the value is the programs that keep o1 at 0, and
+# some of them keep o2 at 0 and some do not: a proper part exists.
+part_of_a_value_with_an_alternative_no_program_meets
+	needs ltlsynt
+	right text x := 
+	> solve x:tau != 0 && x < {(always i1[t]:sbf = 0) || (always o1[t]:sbf = 0)}:tau
+
+# The programs that keep o1 at {b} are a proper part, over the stream the value has.
+# Only 0, 1 and x1 are tried on o1, and none of them is allowed here.
+part_over_a_value_that_the_specification_names
+	open
+	right text x := 
+	right no o__split
+	> solve x:tau != 0 && x < {always (o1[t]:sbf = {a}:sbf || o1[t]:sbf = {b}:sbf)}:tau
