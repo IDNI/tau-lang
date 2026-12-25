@@ -53,6 +53,7 @@
 #define __IDNI__TAU__REVISION_RULE_H__
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -160,11 +161,18 @@ public:
 	/// later update can lead there.
 	steps update(const steps& older, const steps& by, const group& outputs) {
 		std::vector<choice> of;
-		together(lasting(older), lasting(by),
-			[&](const region& x, const region& y, size_t times) {
-				const region keeps = r.conj(x, y),
-					stays = r.disj(keeps, r.minus(y, r.outputs(keeps, true)));
-				of.push_back({ y, x, stays, several(stays, outputs), times }); });
+		const steps old = lasting(older), asked = lasting(by);
+		// nothing has to change after values from which both can be kept, so
+		// there is nothing to weigh
+		together([&](const region& x, const region& y, const region& kept,
+			size_t times)
+		{
+			const region keeps = r.conj(x, y), free = answered(kept),
+				left = r.minus(r.disj(keeps,
+					r.minus(y, r.outputs(keeps, true))), free);
+			of.push_back({ y, x, r.disj(r.conj(kept, free), left),
+				several(left, outputs), times });
+		}, old, asked, lasting(both(old, asked)));
 		// steps that differ in other outputs alone are followed by the same
 		group read_back;
 		for (const choice& c : of) for (const region* x : { &c.allowed, &c.steps })
@@ -174,14 +182,14 @@ public:
 		// no number is asked for where nothing is left to choose
 		size_t open = of.size();
 		while (open && r.empty(of[open - 1].open)) --open;
-		if (open) for (choice& c : of) c.now = changed(c.allowed);
-		numbers last{ {}, 0, in_words(of.back(), { r.top() }) };
+		numbers last;
+		if (open) last.words = in_words(of.back(), { r.top() }, 0);
 		while (true) {
 			steps out;
 			wants more = wants::nothing;
 			numbers next;
 			for (size_t i = of.size(); i-- && more == wants::nothing; ) {
-				const choice& c = of[i];
+				choice& c = of[i];
 				if (!open) {
 					add(out, c.stays, c.times);
 					continue;
@@ -352,24 +360,30 @@ private:
 	}
 	// Calls `f` with what each rule asks, for as many steps in a row as neither
 	// asks something else.
-	template <typename F>
-	static void together(const steps& x, const steps& y, F&& f) {
-		size_t i = 0, j = 0, gone_x = 0, gone_y = 0;
+	template <typename F, typename... S>
+	static void together(F&& f, const S&... rules) {
+		const std::array<const steps*, sizeof...(S)> x{ &rules... };
+		std::array<size_t, sizeof...(S)> at{}, gone{};
 		while (true) {
-			const bool last_x = i + 1 == x.size(), last_y = j + 1 == y.size();
-			const size_t n = std::min(
-				last_x ? SIZE_MAX : x[i].times - gone_x,
-				last_y ? SIZE_MAX : y[j].times - gone_y);
-			f(x[i].asks, y[j].asks, last_x && last_y ? 1 : n);
-			if (last_x && last_y) return;
-			if (!last_x && (gone_x += n) == x[i].times) ++i, gone_x = 0;
-			if (!last_y && (gone_y += n) == y[j].times) ++j, gone_y = 0;
+			size_t n = SIZE_MAX;
+			for (size_t i = 0; i < x.size(); ++i)
+				if (at[i] + 1 < x[i]->size())
+					n = std::min(n, (*x[i])[at[i]].times - gone[i]);
+			const bool last = n == SIZE_MAX;
+			[&]<size_t... I>(std::index_sequence<I...>) {
+				f((*x[I])[at[I]].asks..., last ? 1 : n);
+			}(std::index_sequence_for<S...>{});
+			if (last) return;
+			for (size_t i = 0; i < x.size(); ++i)
+				if (at[i] + 1 < x[i]->size()
+					&& (gone[i] += n) == (*x[i])[at[i]].times)
+						++at[i], gone[i] = 0;
 		}
 	}
 	steps both(const steps& x, const steps& y) {
 		steps out;
-		together(x, y, [&](const region& a, const region& b, size_t n) {
-			out.emplace_back(r.conj(a, b), n); });
+		together([&](const region& a, const region& b, size_t n) {
+			out.emplace_back(r.conj(a, b), n); }, x, y);
 		return out;
 	}
 
@@ -397,34 +411,42 @@ private:
 		return found;
 	}
 
-	// Per number, the steps that change no more outputs than that.
-	std::vector<region> changed(const region& allowed) {
-		region close = allowed, pasts = allowed;
-		for (size_t n = r.past_outputs(); n--; ) {
-			region more = r.bottom();
-			for (size_t i = 0; i < r.past_outputs(); ++i)
-				more = r.disj(more, r.past(pasts, i));
-			pasts = std::move(more);
-			close = r.disj(close, r.minus(pasts, r.outputs(close, true)));
-		}
-		std::vector<region> out{ std::move(close) };
-		for (size_t n = r.step_outputs(); n--; ) {
-			region more = r.bottom();
-			for (size_t i = 0; i < r.step_outputs(); ++i)
-				more = r.disj(more, r.output(out.back(), i, true));
-			out.push_back(std::move(more));
-		}
-		return out;
-	}
-
 	// A stage of the update: its steps, those the older rule allows, what stays of
 	// them without a number, and what of it leaves a choice.
 	struct choice {
 		region steps, allowed, stays, open;
 		size_t times;
-		// per number, the steps that change no more outputs than that
+		// per number, the steps that change no more outputs than that, as far as
+		// they were asked for (changes)
 		std::vector<region> now = {};
 	};
+	// The steps that change no more outputs than `n`.
+	const region& changes(choice& c, size_t n) {
+		if (c.now.empty()) {
+			region close = c.allowed, pasts = c.allowed;
+			for (size_t k = r.past_outputs(); k--; ) {
+				const region none = r.minus(r.top(), r.outputs(close, true));
+				if (r.empty(none)) break;
+				region more = r.bottom();
+				for (size_t i = 0; i < r.past_outputs(); ++i)
+					more = r.disj(more, r.past(pasts, i));
+				pasts = std::move(more);
+				close = r.disj(close, r.conj(pasts, none));
+			}
+			c.now.push_back(std::move(close));
+		}
+		while (c.now.size() <= std::min(n, r.step_outputs())) {
+			region more = r.bottom();
+			for (size_t i = 0; i < r.step_outputs(); ++i)
+				more = r.disj(more, r.output(c.now.back(), i, true));
+			c.now.push_back(std::move(more));
+		}
+		return c.now[std::min(n, r.step_outputs())];
+	}
+	// Whether each of the values before and inputs of the steps `x` has one of the
+	// steps `y`.
+	bool covers(const region& y, const region& x) {
+		return r.empty(r.minus(x, r.outputs(y, true))); }
 	// How many outputs steps change with those after them, and the values played
 	// before such steps.
 	struct numbers {
@@ -442,41 +464,62 @@ private:
 	enum class wants { nothing, total, words };
 
 	// Those of the steps of a stage, when `next` are the numbers after them.
-	numbers weigh(const choice& c, const numbers& next) {
-		numbers out{ {}, next.known, in_words(c, next.words), next.settled };
+	numbers weigh(choice& c, const numbers& next) {
+		numbers out{ {}, next.known, {}, next.settled };
 		std::map<size_t, region> found;
-		for (const auto& [n, x] : next.total) {
-			const region then = r.later(x);
-			for (size_t k = 0; k < c.now.size() && n + k < next.known; ++k) {
-				region y = r.conj(c.steps, r.conj(c.now[k], then));
-				if (auto [at, fresh] = found.emplace(n + k, y); !fresh)
-					at->second = r.disj(at->second, y);
+		if (!next.total.empty()) {
+			const auto& [far, all] = next.total.back();
+			const region some = r.conj(c.steps, r.later(all));
+			region any = r.bottom();
+			// a step that changes more than one which is there and all that
+			// can follow it is not the least
+			for (size_t k = 0, most = r.step_outputs(); k <= most; ++k) {
+				const region now = r.conj(c.steps, changes(c, k));
+				for (const auto& [n, x] : next.total) {
+					if (n + k >= next.known) break;
+					region y = r.conj(now, r.later(x));
+					any = r.disj(any, y);
+					if (auto [at, fresh] = found.emplace(n + k, y); !fresh)
+						at->second = r.disj(at->second, y);
+				}
+				if (most == r.step_outputs() && covers(any, some))
+					most = std::min(most, k + far);
 			}
 		}
 		region upto = r.bottom();
 		for (const auto& [n, x] : found) {
-			if (r.empty(r.minus(x, upto))) continue;
+			if (r.empty(r.minus(x, r.outputs(upto, true)))) continue;
 			upto = r.disj(upto, x);
 			out.total.emplace_back(n, upto);
 		}
+		out.words = in_words(c, next.words,
+			out.total.empty() ? 0 : out.total.back().first);
 		return out;
 	}
 
 	// The steps of a stage in the order of what they change now, and those that are
-	// alike in it in the order `then` of the values they lead to.
-	std::vector<region> in_words(const choice& c, const std::vector<region>& then) {
+	// alike in it in the order `then` of the values they lead to. Those that change
+	// more than `most` and more than another one for the same values before and the
+	// same input are not told apart.
+	std::vector<region> in_words(choice& c, const std::vector<region>& then,
+		size_t most)
+	{
 		std::vector<region> after, out;
 		for (const region& x : then) after.push_back(r.later(x));
-		region upto = r.bottom();
-		for (size_t k = 0; k <= c.now.size(); ++k) {
-			const region x = k < c.now.size() ? r.conj(c.steps, c.now[k]) : c.steps,
-				before = k ? r.conj(c.steps, c.now[k - 1]) : r.bottom();
+		region upto = r.bottom(), before = r.bottom();
+		auto add_those = [&](const region& x) {
 			for (const region& y : after) {
 				region more = r.disj(before, r.conj(x, y));
 				if (r.empty(r.minus(more, upto))) continue;
 				out.push_back(upto = std::move(more));
 			}
+			before = x;
+		};
+		for (size_t k = 0; k <= r.step_outputs(); ++k) {
+			if (k > most && covers(before, c.steps)) break;
+			add_those(r.conj(c.steps, changes(c, k)));
 		}
+		add_those(c.steps);
 		return out;
 	}
 
@@ -532,38 +575,42 @@ private:
 
 	// Asks for twice as many numbers of the last stage, whose steps are followed by
 	// steps like them.
-	void count(const choice& c, numbers& x) {
-		const size_t most = c.now.size() - 1;
+	void count(choice& c, numbers& x) {
 		auto upto = [&](size_t n) {
 			region y = r.bottom();
 			for (const auto& [k, z] : x.total) if (k <= n) y = z;
 			return y;
 		};
 		for (size_t n = x.known, end = 2 * n + 1; n < end && !r.failed; ++n) {
-			// the next ones are made of these alone
-			if (n > most && (x.total.empty() || x.total.back().first < n - most)) {
-				x.known = all_known;
-				return;
-			}
 			region dear = r.bottom(), all = c.steps;
-			for (size_t k = 1; k <= std::min(n, most); ++k)
-				dear = r.disj(dear, r.conj(c.steps, r.conj(c.now[k],
-					r.later(answered(upto(n - k))))));
+			for (size_t k = 1; k <= std::min(n, r.step_outputs()); ++k)
+				if (const region less = upto(n - k); !r.empty(less))
+					dear = r.disj(dear, r.conj(c.steps, r.conj(changes(c, k),
+						r.later(answered(less)))));
 			while (!r.failed) {
 				region next = r.disj(dear, r.conj(c.steps,
-					r.conj(c.now[0], r.later(answered(all)))));
+					r.conj(changes(c, 0), r.later(answered(all)))));
 				if (r.empty(r.minus(all, next))) break;
 				all = std::move(next);
 			}
 			if (!r.empty(r.minus(all, upto(n)))) x.total.emplace_back(n, all);
 			x.known = n + 1;
+			// no step leads from other values to these
+			if (covers(all, r.conj(c.steps, r.later(answered(all))))) {
+				x.known = all_known;
+				break;
+			}
 		}
+		x.words = in_words(c, { r.top() },
+			x.total.empty() ? 0 : x.total.back().first);
+		x.settled = false;
 	}
 
 	// Compares the steps of the last stage by twice as many steps ahead.
-	void compare(const choice& c, numbers& x) {
+	void compare(choice& c, numbers& x) {
 		for (size_t n = x.words.size() + 1; n-- && !x.settled && !r.failed; ) {
-			auto finer = in_words(c, asked_before(x).words);
+			auto finer = in_words(c, asked_before(x).words,
+				x.total.empty() ? 0 : x.total.back().first);
 			x.settled = finer.size() == x.words.size();
 			x.words = std::move(finer);
 		}

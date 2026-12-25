@@ -164,6 +164,16 @@ rule_updated_by_rules(first_steps_of_an_update
 rule_updated_by_rules(a_million_first_steps
 	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
 	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
+# Twelve outputs are equal, and then the first two must differ: one of them changes, and no other.
+# How many outputs are tied must not show in the time.
+set(_ties "G (o1[t]:bv[1] = o2[t]:bv[1])")
+foreach(_k RANGE 2 11)
+	math(EXPR _next "${_k} + 1")
+	string(APPEND _ties " && G (o${_k}[t]:bv[1] = o${_next}[t]:bv[1])")
+endforeach()
+rule_updated_by_rules(two_of_twelve_tied_outputs
+	"o1\\[1\\] *:= 0.*o10\\[1\\] *:= 0.*o12\\[1\\] *:= 0.*o2\\[1\\] *:= 1.*o3\\[1\\] *:= 0.*o9\\[1\\] *:= 0"
+	"${_ties}" "G (o1[t]:bv[1] != o2[t]:bv[1])")
 # An update with a goal. Where nothing meets it beside the older rule, that one gives way for it at
 # one step, the first that can meet it.
 rule_updated_by_rules(a_goal_costs_one_step
