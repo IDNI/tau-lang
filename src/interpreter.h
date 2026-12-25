@@ -2213,10 +2213,8 @@ private:
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
 		int_t strategy_start = 0;
-		/// Set by a safety plan that keeps every part of the running
-		/// specification as it was and adds none: an update the
-		/// specification already implies. The run then goes on as it
-		/// did, with no restart of its lookback (update()).
+		/// Whether the running specification asks all that the update
+		/// asks: the run then goes on as it did (update()).
 		bool keeps_run = false;
 		/// The lookback of the always statements of the update clause the
 		/// plan took: the executable forms of the parts it built are asked

@@ -222,6 +222,8 @@ struct rules_that_stay {
 	std::vector<one> rules;
 	/// The bodies that met, the older one and the one of the update.
 	std::vector<std::pair<tref, tref>> met;
+	/// Whether they ask what the older rule asked already.
+	bool as_before = false;
 
 	/// The rules as one formula.
 	tref statement() const {
@@ -279,9 +281,10 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 		found->rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
-		for (const auto& p : of.revised(of.parts(said(older)), of.parts(update),
-			&met))
-		{
+		const auto before = of.parts(said(older));
+		const auto after = of.revised(before, of.parts(update), &met);
+		found->as_before = of.go_on(before, after);
+		for (const auto& p : after) {
 			auto asks = text(p.asks);
 			const tref all = body(asks);
 			found->rules.push_back({ std::move(asks), all,

@@ -13573,6 +13573,16 @@ result<typename interpreter<node>::update_plan>
 		// no formula: where `keeps_goals` is refuted, each goal of the update
 		// at the first step at which it can be met
 		bool goals_by_step = false;
+		// where it holds the rules left, the older and the newer that met
+		std::vector<std::pair<tref, tref>> met = {};
+	};
+	// The lines about what gives way are read from the rules that met.
+	auto tell_rules_met = [](update_plan& plan,
+		const std::vector<std::pair<tref, tref>>& met)
+	{
+		for (const auto& [older, by] : met) plan.revised.push_back({
+			htrefs{ tau::geth(build_wff_always<node>(older)) },
+			tau::geth(build_wff_always<node>(by)), false, true, true });
 	};
 	std::unordered_set<tref> refuted;
 	// Whether some candidate was skipped without being refuted: no update
@@ -13684,7 +13694,8 @@ result<typename interpreter<node>::update_plan>
 	};
 	candidates = revision_candidates(revision, revised_clause);
 	// @p asked with the goals of the running specification, then without them
-	auto beside_goals = [&](const trefs& asked) {
+	auto beside_goals = [&](const rules_that_stay<node>& left, trefs asked) {
+		asked.insert(asked.begin(), left.statement());
 		std::vector<candidate> out;
 		tref with_goals = nullptr;
 		if (!goals_beside.empty()) {
@@ -13695,9 +13706,10 @@ result<typename interpreter<node>::update_plan>
 		}
 		out.push_back({ with_kept(build_wff_and<node>(asked)), with_goals,
 			false, asked, goals_beside });
+		for (candidate& c : out) c.met = left.met;
 		return out;
 	};
-	if (by_rules) candidates = beside_goals({ rules_left });
+	if (by_rules) candidates = beside_goals(*stay, {});
 	// A running part with a choice between statements is revised path by path
 	// (pointwise_revision). Where it holds with the update as it is, it is
 	// kept so: a path asks more than the choice, and may be lost where the
@@ -14531,12 +14543,20 @@ result<typename interpreter<node>::update_plan>
 		const tref revised = whole(stay.statement());
 		auto plan = plan_played_by(std::move(players), revised,
 			TAU_TO_STR(revised));
-		if (plan) for (const auto& [older, by] : stay.met)
-			plan->revised.push_back({
-				htrefs{ tau::geth(build_wff_always<node>(older)) },
-				tau::geth(build_wff_always<node>(by)), false, true, true });
+		if (plan) tell_rules_met(*plan, stay.met);
 		return r.with_value(std::move(plan));
 	};
+	// An update that asks nothing new leaves the run as it is.
+	if (by_rules && stay->as_before) {
+		const tref running = current_spec_fm();
+		auto plan = plan_played_by({}, running, TAU_TO_STR(running));
+		if (!plan) return refuse_unopened(std::move(*unopened));
+		plan->spec = original_spec;
+		plan->provider = provider_;
+		plan->keeps_run = true;
+		if (!plan_changes_run(*plan))
+			return r.with_assert_check_value(std::move(*plan));
+	}
 	if (by_rules) {
 		TAU_TRY(auto plan, played_as_rules(*stay));
 		if (unopened) return refuse_unopened(std::move(*unopened));
@@ -14545,9 +14565,7 @@ result<typename interpreter<node>::update_plan>
 	// The goals of the update beside the rules left, then each at a step of its own
 	// for which the older rules give way.
 	if (rules_left && !by_rules) {
-		trefs asked = goals_brought;
-		asked.insert(asked.begin(), rules_left);
-		auto first = beside_goals(asked);
+		auto first = beside_goals(*stay, goals_brought);
 		for (candidate& c : first) {
 			c.whole_choice = true;
 			seen.insert(c.fm);
@@ -14619,7 +14637,7 @@ result<typename interpreter<node>::update_plan>
 			TAU_TRY(auto plan, played_as_rules(*met));
 			if (unopened) return refuse_unopened(std::move(*unopened));
 			if (plan) return r.with_assert_check_value(std::move(*plan));
-			const auto more = beside_goals({ met->statement() });
+			const auto more = beside_goals(*met, {});
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(ci + 1), more.begin(), more.end());
 			continue;
@@ -15300,6 +15318,7 @@ result<typename interpreter<node>::update_plan>
 				plan.revised.push_back({
 					htrefs{ tree<node>::geth(revised_part) },
 					tree<node>::geth(revised_clause), alone });
+		tell_rules_met(plan, cand.met);
 		plan.solution = std::move(view);
 		return r.with_assert_check_value(std::move(plan));
 	}
@@ -15653,9 +15672,15 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
-	const bool changes = term_added || plan_changes_run(*plan);
+	const bool changes = plan_changes_run(*plan);
 	auto given = std::make_shared<const std::vector<given_statement<node>>>(
 		given_after_(update, changes, term_added ? pending_term_ : htref{}));
+	if (!changes) {
+		given_ = std::move(given);
+		last_update = update_result::accepted(spec_revision_, false);
+		applied.keep();
+		return r.with_assert_check_value(true);
+	}
 	// The files of new outputs are held open, and only then emptied,
 	// before anything changes (build_outputs defers them): a file that
 	// cannot be opened leaves the interpreter and every file as they were,
@@ -15778,7 +15803,7 @@ result<bool> interpreter<node>::update(tref update) {
 	step_spec_time_point_ = -1;
 	step_spec_cut_.clear();
 	// From here on each part keeps the step it is asked from (part_steps_).
-	if (!plan->keeps_run) least_lookback = 0;
+	least_lookback = 0;
 	// A stream the run never had takes 0 at the steps before the revision,
 	// a value no comparison of the update depends on (decide_missing_reads_).
 	// A fixed step of the revised specification before it reads that
@@ -15816,25 +15841,20 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// A part the revision built is asked from this step on, its first
 	// steps reading the values the run played before it (part_at_); a part
-	// it kept plays on as it did. An update the specification already
-	// implies left every part as it was (keeps_run).
-	const int_t running_formula_time_point = formula_time_point;
-	if (!plan->keeps_run) {
-		int_t reads_from = time_point;
-		for (const auto& [k, v] : plan->values_before) {
-			memory.emplace(k->get(), v->get());
-			reads_from = std::min(reads_from, get_io_time_point<node>(
-				tau::trim(k->get())));
-		}
-		// a part whose first steps go on still reads as far back
-		if (revision_start_ >= 0 && time_point < formula_time_point)
-			reads_from = std::min(reads_from, revision_reads_from_);
-		revision_reads_from_ = reads_from;
-		revision_start_ = time_point;
+	// it kept plays on as it did.
+	int_t reads_from = time_point;
+	for (const auto& [k, v] : plan->values_before) {
+		memory.emplace(k->get(), v->get());
+		reads_from = std::min(reads_from, get_io_time_point<node>(
+			tau::trim(k->get())));
 	}
+	// a part whose first steps go on still reads as far back
+	if (revision_start_ >= 0 && time_point < formula_time_point)
+		reads_from = std::min(reads_from, revision_reads_from_);
+	revision_reads_from_ = reads_from;
+	revision_start_ = time_point;
 	compute_lookback_and_initial();
-	if (plan->keeps_run) formula_time_point = running_formula_time_point;
-	else for (const part_steps& p : part_steps_)
+	for (const part_steps& p : part_steps_)
 		formula_time_point = std::max(formula_time_point, p.whole_from);
 	sync_goal_records();
 	// The synthesised strategy (if any) described the spec

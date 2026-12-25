@@ -308,6 +308,22 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(asked(4) == asked(20));
 	}
 
+	// The step before decides both rules, and the second says nothing that the first
+	// does not say for a program that keeps it.
+	TEST_CASE("an update that says nothing new") {
+		finite_regions r(3, 2);
+		revision_rule<finite_regions> rule(r);
+		const auto next = r.where([](size_t p, size_t, size_t y) {
+				return p == 2 ? y == 2 : y < 2; }),
+			weaker = r.where([](size_t p, size_t, size_t y) {
+				return p == 2 || y != 2; }),
+			stronger = r.where([](size_t, size_t x, size_t y) { return y == x; });
+		const auto older = rule.parts({ next });
+		CHECK(rule.go_on(older, rule.revised(older, rule.parts({ weaker }))));
+		CHECK(rule.go_on(older, rule.revised(older, older)));
+		CHECK(!rule.go_on(older, rule.revised(older, rule.parts({ stronger }))));
+	}
+
 	// What an update asks at its first one or three steps only.
 	TEST_CASE("first steps of their own") {
 		std::mt19937 rng(3);

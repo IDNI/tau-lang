@@ -164,6 +164,12 @@ rule_updated_by_rules(first_steps_of_an_update
 rule_updated_by_rules(a_million_first_steps
 	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
 	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
+# An update that says what holds already changes nothing, and no rule gives way for it.
+add_multiline_repl_test(rules_after_rules-an_update_said_again
+	"gives way.*The rule of u holds at every step.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\nG(o1[t]:bv[1] = 0)\\nG(o1[t]:bv[1] = 0)\\nG(o1[t]:bv[1] != 1)\\nF\\nq\\nq\\n"
+	FAIL_REGEX "gives way.*gives way|${_fail}" REQUIRES bv)
+
 # Twelve outputs are equal, and then the first two must differ: one of them changes, and no other.
 # How many outputs are tied must not show in the time.
 set(_ties "G (o1[t]:bv[1] = o2[t]:bv[1])")
