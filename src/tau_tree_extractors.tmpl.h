@@ -2231,6 +2231,7 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 		&& pack_modular_width<node>(type) && !pack_keeps_type<node>(type);
 	for (const bool left : { true, false }) {
 		tref side = t[0].child(left ? 0 : 1), s = t[0].child(left ? 1 : 0);
+		if (!occurs_free<node>(var, side)) continue;
 		while (s && can_replace<node>(s, var, scope)
 			&& tau::get(side).has_child())
 		{
