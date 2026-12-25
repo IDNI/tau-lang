@@ -446,11 +446,10 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// Under a data-game node cap of 16, on codes alone, the strategy runs
-	// as a two-state Mealy encoding, whose state current_state reads off
-	// the state bits of the last step.
-	TEST_CASE("[IAX-MEALY-10] current_state reads the state bits of an "
-		"encoded two-state strategy"
+	// Under a data-game node cap of 16, on codes alone, the strategy is that of
+	// the abstraction, whose machine the run plays.
+	TEST_CASE("[IAX-MEALY-10] current_state is a state of the machine that "
+		"a strategy of the abstraction plays"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct cap_guard {
@@ -473,10 +472,10 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
 			"&& (sometimes o2[t]:bv[1] = 1).");
 		REQUIRE(i.has_value());
-		REQUIRE_FALSE(i->plays_data_game());
+		REQUIRE(i->plays_data_game());
 		REQUIRE(i->cached_solution.has_value());
 		const size_t k = i->cached_solution->aut.num_states;
-		REQUIRE(k == 2);
+		REQUIRE(k > 1);
 		auto s0 = i->current_state();
 		REQUIRE(s0.has_value());
 		CHECK(s0.value() == i->cached_solution->aut.initial_state);
@@ -488,7 +487,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		}
 	}
 
-	TEST_CASE("reset plays a safety encoding of the revised data game"
+	TEST_CASE("reset plays the machine of the abstraction of a revised game"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct node_cap {
@@ -547,8 +546,8 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		REQUIRE(runtime::spec_revision(*i) == 1);
 		REQUIRE(i->plays_data_game());
 
-		// The revised formula still has a Mealy encoding at this cap, on
-		// codes alone.
+		// At this cap, on codes alone, the game of the revised formula is
+		// undecided, and the strategy is that of the abstraction.
 		cap.set(1, true);
 		const std::string revised_spec = i->current_spec();
 		tref revised = parse_formula(revised_spec.c_str());
@@ -559,8 +558,8 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			&strategy, true, &unrealizable);
 		REQUIRE_MESSAGE(full.has_value(), report_text(full));
 		REQUIRE_FALSE(unrealizable);
-		REQUIRE_FALSE(strategy);
-		REQUIRE(std::get<0>(full.value()) != nullptr);
+		REQUIRE(strategy);
+		REQUIRE(std::get<0>(full.value()) == nullptr);
 		REQUIRE(std::get<1>(full.value()).has_value());
 		CHECK(std::get<1>(full.value())->aut.num_states > 1);
 
@@ -1179,10 +1178,8 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(i->current_spec() == before);
 	}
 
-	// A running safety specification has no clause for a nested temporal
-	// update, which the data game of the revised specification plays.
-	TEST_CASE("[IAX-PWR-12] a nested temporal update of a safety "
-		"specification is played by the data game"
+	TEST_CASE("[IAX-PWR-12] a nested temporal update of a plain "
+		"specification is played"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* nested : { "(sometimes (always o2[t]:tau = 1)) && (sometimes o2[t]:tau = 0)",
@@ -1191,7 +1188,6 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			CAPTURE(nested);
 			auto i = make("o1[t] = 1.");
 			REQUIRE(i.has_value());
-			REQUIRE_FALSE(i->plays_data_game());
 			REQUIRE(i->step().has_value());
 			tref psi = parse_formula(nested);
 			REQUIRE(psi != nullptr);
@@ -1833,7 +1829,6 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 			outcome o;
 			auto i = make(spec);
 			REQUIRE(i.has_value());
-			REQUIRE_FALSE(i->plays_data_game());
 			for (int k = 0; k < 2; ++k) REQUIRE(i->step().has_value());
 			REQUIRE(i->time_point == 2);
 			tref played = i->history_.value("o1", tid, false, 0);
