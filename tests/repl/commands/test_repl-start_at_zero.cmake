@@ -308,17 +308,16 @@ add_repl_test(start_at_zero-fixed_step_member_beside_forward_read_under_or_contr
 	"sat (G ([t < 1] -> o1[0] = 1)) && ((G F o2[t+1] = 1) || (G F o3[t+1] = 1)) && o1[0] = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror" REQUIRES ltlsynt)
 
-# ── a formula no decision takes: the grouping of before ────────────────────
+# ── a formula no decision takes: each statement starts by itself ──────────
 
-# A formula stored in the history is shifted as before the start at step 0:
-# an always statement with a temporal body, and one under `||`, moves with
-# the always clauses, so G o2[t] = 0 and G o1[t] = 0 read one step back.
-add_repl_test(start_at_zero-stored_always_with_temporal_body_moves_the_group
+# An always statement with a temporal body, and one under `||`, that reads ahead starts
+# later by a guard of its own; the clauses beside it stay as they were written.
+add_repl_test(start_at_zero-stored_always_with_temporal_body_starts_by_its_guard
 	"(always o2[t] = 0) && (always F o1[t+1] = 1) && o2[0] = 1"
-	"%1: [^\r\n]*o2\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o2\\[t\\]|rror")
-add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
+	"%1: always o2\\[t\\] = 0 && always \\(\\[t < 1\\] \\|\\| F o1\\[t\\] = 1\\)" FAIL_REGEX "%1: [^\r\n]*o2\\[t-1\\]|rror")
+add_repl_test(start_at_zero-stored_always_under_or_starts_by_its_guard
 	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
-	"%1: [^\r\n]*o1\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o1\\[t\\]|rror")
+	"%1: always o1\\[t\\] = 0 && \\(always \\(\\[t < 1\\] \\|\\| o2\\[t\\] = 1\\)" FAIL_REGEX "%1: [^\r\n]*o1\\[t-1\\]|rror")
 
 # ── finite traces ─────────────────────────────────────────────────
 

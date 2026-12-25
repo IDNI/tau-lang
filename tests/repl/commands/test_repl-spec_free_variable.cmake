@@ -137,9 +137,10 @@ add_repl_test(spec_free_variable-sat_definition_body_refused
 add_repl_test(spec_free_variable-sat_shadowed_name_refused
 	"sat x:sbf = 0 && (ex x x:sbf = 1)" "${_tau_fm_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
-# A history entry is checked like the text it stands for.
+# A history entry is checked like the text it stands for. No quantifier around the entry
+# binds its x, so the message says what does.
 add_repl_test(spec_free_variable-sat_history_refused
-	"x:sbf = 0. sat %1" "${_tau_fm_fv_x}" NO_TRACE
+	"x:sbf = 0. sat %1" "x is a free variable of %1, and a quantifier written around %1 does not bind it" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-sat_quantified_free_function
 	"sat ex f:bf[1]<sbf> f(x) = 0" "${_tau_fm_fv_x}" NO_TRACE

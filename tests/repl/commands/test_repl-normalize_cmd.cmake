@@ -1233,13 +1233,13 @@ add_repl_test(normalize_cmd-fp_call_cycle_behind_well_founded
 # Many families reached only as targets (y1, y2, ...) beside the cycle c, d
 # that the same call reaches: the walk of the dependency graph used to insert
 # them into the hash map it was iterating, and the cycle could escape the
-# check.
+# check. Each y has a rule: a call without one is an error of its own.
 foreach(_n 10 20 25 30)
 	set(_defs "w[0]() := T. w[n]() := w[n-1]() && c[n]()")
 	set(_rules "")
 	foreach(_k RANGE 1 ${_n})
 		string(APPEND _defs " && x${_k}[n]()")
-		string(APPEND _rules " x${_k}[n]() := y${_k}[n]().")
+		string(APPEND _rules " x${_k}[n]() := y${_k}[n](). y${_k}[n]() := T.")
 	endforeach()
 	add_repl_test(normalize_cmd-fp_call_cycle_beside_many_targets_${_n}
 		"${_defs}.${_rules} c[n]() := d[n](). d[n]() := c[n](). set max-enum-steps 3. n w()"
