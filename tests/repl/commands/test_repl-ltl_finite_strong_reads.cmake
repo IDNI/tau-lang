@@ -454,7 +454,8 @@ add_repl_test(ltl_finite_strong_reads-starred_negative_position_refused
 
 # A warning names a plain read that can fall past the end of the trace in a
 # universal position, where the missing value decides the answer; none in
-# an existential position, for a starred read, or on infinite traces.
+# an existential position, for a starred read, or on infinite traces. Each of
+# those has a trace that fits: T.
 set(_asked "is asked at every step here")
 function(edge_warning_test name cmd semantics)
 	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}" "${_asked}"
@@ -462,8 +463,8 @@ function(edge_warning_test name cmd semantics)
 		REQUIRES ltlsynt bv)
 endfunction()
 function(edge_silent_test name cmd semantics)
-	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}" "%1: [TF]"
-		FAIL_REGEX "${_asked}|Error" NO_TRACE ENV TAU_LTL_SEMANTICS=${semantics}
+	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}" "%1: T[\r\n]"
+		FAIL_REGEX "${_asked}|Error|%1: F" NO_TRACE ENV TAU_LTL_SEMANTICS=${semantics}
 		REQUIRES ltlsynt bv)
 endfunction()
 edge_warning_test(warns_forward_under_always

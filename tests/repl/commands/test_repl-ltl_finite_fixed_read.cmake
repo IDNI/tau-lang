@@ -233,11 +233,13 @@ add_repl_test(ltl_finite_fixed_read-scope_refusal_names_fixed_read
 	"value=o2\\[3\\]:bv\\[1\\] = 1\\)|%1: T"
 	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "${_alive_name_fail}|%1: F" REQUIRES ltlsynt bv)
-add_repl_test(ltl_finite_fixed_read-scope_refusal_names_starred_read
+# A trace of fewer than four steps has no step 3, where the starred read is
+# true, so o1 = 0 at every step goes with it.
+add_repl_test(ltl_finite_fixed_read-starred_read_past_the_end
 	"valid !((G o1[t]:bv[1] = 0) && (o1[3*]:bv[1] = 1))"
-	"value=o1\\[3|%1: [TF]"
+	"%1: F[\r\n]"
 	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "${_alive_name_fail}" REQUIRES ltlsynt bv)
+	FAIL_REGEX "${_alive_name_fail}|value=|%1: T" REQUIRES ltlsynt bv)
 # control: a read at step 0 is in every trace and takes no guard; the
 # refusal names it as before
 add_repl_test(ltl_finite_fixed_read-scope_refusal_names_unguarded_read
