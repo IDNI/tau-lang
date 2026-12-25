@@ -1949,9 +1949,32 @@ static bool calls_definition(tref n) {
 			&& !second_order::is_application<node>(x); }) != nullptr;
 }
 
+/// While a text is typed, its tree, after those of the texts it stands in. A
+/// constant of type tau in it is read and checked on its own meanwhile, and calls
+/// the definitions they state (expand_enclosing_definitions).
+inline thread_local trefs texts_around{};
+
+/// The extent of the typing of a text.
+struct text_around_scope {
+	explicit text_around_scope(tref text) { texts_around.push_back(text); }
+	~text_around_scope() { texts_around.pop_back(); }
+	text_around_scope(const text_around_scope&) = delete;
+	text_around_scope& operator=(const text_around_scope&) = delete;
+};
+
+// Whether @p n is a constant that calls a definition it does not state. While a text
+// around it is typed it waits: that text may state the definition.
+template <NodeType node>
+static bool is_calling_constant(tref n) {
+	bool all = true;
+	return tree<node>::get(n).is_ba_constant() && std::ranges::any_of(
+		call_refs_at_any_depth<node>(n, all), calls_definition<node>);
+}
+
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
-// (BA constant id 0) are skipped. Fails when is_closed fails.
+// (BA constant id 0) are skipped, and so are those that wait for the text around
+// them, which is checked in turn. Fails when is_closed fails.
 template <NodeType node>
 result<bool> has_open_tau_fm_in_constant(tref fm) {
 	using tau = tree<node>;
@@ -1963,7 +1986,9 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 		// Skip a ba_constant not converted to a constant yet; aborting
 		// the whole scan here would let an open tau constant hide
 		// behind an earlier unparsed one.
-		if (tau::get(ba_const).get_ba_constant_id() == 0) continue;
+		if (tau::get(ba_const).get_ba_constant_id() == 0
+			|| (!texts_around.empty()
+				&& is_calling_constant<node>(ba_const))) continue;
 		TAU_TRY(auto is_closed_val,
 			node::ba::is_closed(tt(ba_const) | tt::ba_constant));
 		if (!is_closed_val) {
@@ -3010,11 +3035,6 @@ tref without_ltl_guards_for_message(tref fm) {
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
-/// While a text is typed, its tree, after those of the texts it stands in. A
-/// constant of type tau in it is read and checked on its own meanwhile, and calls
-/// the definitions they state (expand_enclosing_definitions).
-inline thread_local trefs texts_around{};
-
 // The calls that bring no time t of their own: no definition such a call can
 // reach, by name, reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas
@@ -3310,12 +3330,8 @@ result<bool> has_semantic_error(tref fm) {
 	result<bool> r;
 	TAU_TRY(bool nesting, invalid_nesting_of_quants<node>(fm));
 	if (nesting) return r.with_assert_check_value(true);
-	// a constant in a constant can call a definition of the text around both, which
-	// checks it (with_enclosing_definitions)
-	if (texts_around.empty()) {
-		TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
-		if (open_in_const) return r.with_assert_check_value(true);
-	}
+	TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
+	if (open_in_const) return r.with_assert_check_value(true);
 	if (invalid_nesting_of_temp_quants<node>(fm)) return r.with_assert_check_value(true);
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);
@@ -4771,9 +4787,11 @@ result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g) {
 template <NodeType node>
 bool waits_for_expansion(tref fm) {
 	using tau = tree<node>;
-	return fm && ltl_finite_routing() && !reads_as_written
-		&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
-			|| calls_definition<node>(fm));
+	return fm && ((!texts_around.empty()
+			&& tau::get(fm).find_top(is_calling_constant<node>))
+		|| (ltl_finite_routing() && !reads_as_written
+			&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
+				|| calls_definition<node>(fm))));
 }
 
 // @p fm, built with the hooks off, with the types the hooks give: a node without a

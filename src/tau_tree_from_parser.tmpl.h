@@ -341,7 +341,6 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	if (around.empty()) return r.with_value(fm);
 	using constant = typename node::constant;
 	auto holds_programs = [](tref n) { return tau::get(n).is_ba_constant()
 		&& is_tau_type<node>(tau::get(n).get_ba_type()); };
@@ -358,9 +357,13 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 				return r.with_value(constant(std::in_place_type<BA>,
 					std::move(with)));
 			}
-			if (!v.nso_rr.main || !tau::get(v.nso_rr.main).find_top([&](tref n) {
-				return tau::get(n).is(tau::ref) || holds_programs(n); }))
-					return r.with_value(std::nullopt);
+			if (!v.nso_rr.main || (!tau::get(text_of<node>(v.nso_rr))
+					.find_top(is_calling_constant<node>)
+				&& (around.empty() || !tau::get(v.nso_rr.main)
+					.find_top([&](tref n) {
+						return tau::get(n).is(tau::ref)
+							|| holds_programs(n); }))))
+				return r.with_value(std::nullopt);
 			// as in apply_defs_to_constant
 			use_hooks_guard<node> hooks_on(true);
 			tau_constant_shift_scope constant_shift(true);
@@ -388,7 +391,8 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 // otherwise, and the closure check (has_open_tau_fm_in_constant) would refuse it. The
 // definitions stay the specification's: nothing is registered in the session, and an
 // equal constant in another specification is not rewritten. A constant that is read
-// while the text around it is typed waits for the definitions of that text.
+// while the text around it is typed waits for the definitions of that text. In a text
+// that states none, only the constants that hold one that waited are written out.
 template <NodeType node>
 result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 	using tau = tree<node>;
@@ -398,13 +402,16 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 	// runs with the hooks
 	use_hooks_guard<node> hooks_off(false);
 	subtree_map<node, tref> specs;
-	for (tref sp : tau::get(root).select_top(is<node, tau::spec>)) {
-		if (!tau::get(sp).child_is(tau::definitions)) continue;
+	trefs texts = tau::get(root).select_top(is<node, tau::spec>);
+	// a formula or a term read by itself
+	if (texts.empty() && is<node>({ tau::bf, tau::wff })(root)) texts.push_back(root);
+	for (tref sp : texts) {
 		// put in place as in tau_spec::build
 		placed_definitions<node> placed;
-		for (const auto& rule : get_rec_relations<node>(
-			ctx ? *ctx : *definitions<node>::instance().get_io_context(), sp))
-				placed.put(rule, true);
+		if (tau::get(sp).child_is(tau::definitions))
+			for (const auto& rule : get_rec_relations<node>(ctx ? *ctx
+				: *definitions<node>::instance().get_io_context(), sp))
+					placed.put(rule, true);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules));
 		if (with != sp) specs[sp] = with;
 	}
@@ -1632,11 +1639,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		tref as_typed = nullptr;
 		if (options.infer_ba_types) {
 			// the constants of the text are read while it is typed
-			struct text_scope {
-				explicit text_scope(tref text) {
-					texts_around.push_back(text); }
-				~text_scope() { texts_around.pop_back(); }
-			} text(transformed);
+			const text_around_scope text(transformed);
 			auto inferred = infer_ba_types<node>(transformed,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,
@@ -1691,6 +1694,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				}
 			}
 		}
+
+		// the steps below would fold a comparison that waits for the text around
+		std::optional<use_hooks_guard<node>> waiting;
+		if (!texts_around.empty() && waits_for_expansion<node>(transformed))
+			waiting.emplace(false);
 
 		if (options.check_spec_time) {
 			// as written, each specification run with the definitions

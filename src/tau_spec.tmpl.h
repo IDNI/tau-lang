@@ -207,10 +207,11 @@ result<tref> tau_spec<node>::build() {
 	TAU_LOG_DEBUG << "Spec assembled from the parsed parts: " << LOG_FM(spec);
 
 	auto& defs = definitions<node>::instance();
-	auto result = infer_ba_types<node>(spec,
-		defs.get_global_scope(),
-		defs.get_definition_heads(),
-		{ .diagnostics = &r.report() });
+	auto result = [&] {
+		const text_around_scope text(spec);
+		return infer_ba_types<node>(spec, defs.get_global_scope(),
+			defs.get_definition_heads(), { .diagnostics = &r.report() });
+	}();
 	spec = result.first;
 	if (!spec) {
 		errors_.push_back(std::string(messages::type_inference_failed));

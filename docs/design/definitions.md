@@ -122,7 +122,10 @@ The rules of one recurrence are typed together, so they come together. Of one th
 call at its index, as `g[1]` where the constant calls `g[0]`, only the head comes if a constant
 stands in its body (`rules_taken`).
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
-refused like any other call that comes back to itself. A constant is known by its main formula
+refused like any other call that comes back to itself. The constants in a text are checked
+before anything in it is folded, so the check meets the text again while it is under way. A
+fold that met it first would leave the comparison as it is, and the work would go on with that.
+A constant is known by its main formula
 together with the definitions it states (`text_of`). A constant `{ q() := ... . q() }:tau` can
 hold another one with the main formula `q()`, whose `q` is another.
 
@@ -150,8 +153,14 @@ the command is read (`expand_enclosing_definitions`), at every depth: a constant
 constant, the literals of a set expression, and a constant in the body of a definition of the
 session that the command calls (`tau_spec::build` puts the two together). Only the outermost
 text does this. A constant inside it is read earlier, when nobody knows yet which definitions
-stand around, and so is a definition that is stored. Where no text around a constant states a
-definition, it stays as it is and asks the session when its value is asked for.
+stand around, and so is a definition that is stored. A comparison with a constant that calls a
+definition it does not state therefore stays as written until the outermost text is there
+(`waits_for_expansion`), and only then is the constant checked for free variables. Folded at
+once, `{ { G foo(0) }:tau != 0 }` would have the value that the session's `foo` gives it. It
+would have a value even where `foo` has a free variable. Where no text around a constant states
+a definition, it stays as it is and asks the session when its value is asked for. One that
+holds a waiting comparison is written out all the same, so that none waits in a text that has
+been read.
 
 The definitions of the session that a command does not call are not read with it
 (`definitions_read_with`). One that no longer types, or whose constant leads back to it, would
