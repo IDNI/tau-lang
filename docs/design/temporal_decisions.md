@@ -74,11 +74,9 @@ value. The constraint does not make the value look a step back. A part that look
 back than it is written is asked a step later, and so is each part beside it. An output at a
 fixed step needs none of this, as the program can take one value for both.
 
-`run` of a specification made of plain `always` statements needs no game: there is
-no goal that could be put off, so each step takes any values from which the rest
-can go on. Any other specification is run by the strategy of the game that decided
-it. (An `always` run that an update gives a `sometimes` goes on without a game, see
-[revision.md](revision.md).)
+`run` plays the strategy of the game that decided the specification, also one of plain
+`always` statements: there is no goal that could be put off, and the region it stays in is
+the histories after which every later step has an answer.
 
 ## The data game
 

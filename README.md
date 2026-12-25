@@ -1522,9 +1522,8 @@ The verdict never depends on the bound.
 take the **direct fixpoint route**: Tau builds the game between the system and its
 inputs from the formula itself and solves it on the data by fixpoints. These
 commands need no `ltlsynt` for the formulas the route takes. It is on by default
-and needs no setting. A `run` of plain
-`always` statements has no goal to reach and is solved step by step, without a
-game.
+and needs no setting. A `run` plays that game for every specification, plain `always`
+statements among them, so a value that leaves a later step without an answer is not taken.
 
 It takes every temporal operator, `always` (`G`), `sometimes` (`F`), `until`
 (`U`), `release` (`R`), `weak_until` (`W`), `since` (`S`), `trigger` (`T`),
@@ -1911,16 +1910,8 @@ the update rules out,
 alone or with the values already played, does not take the others with it.
 A goal whose game is not won, or not decided, gives way. A choice between goals,
 `(F a) || (F b)`, is one statement: it is kept as it is where the revision with it is
-won, and met when one of its goals is. A revised specification whose strategy
-another procedure gives as a safety formula (a `qlt` update such as
-`always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
-and which the game does not decide, runs as that formula from the revision
-step on. A strategy with more than one state starts in its initial state at
-the revision step, as one of a specification does at step 0; `reset` then
-refuses, since that machine cannot start at step 0. A strategy whose past
-operators need anchors at step 0, a candidate that names the state streams
-of a strategy, and a compositional run, which plays strategies of the game
-only, are refused with the reason. If the game refutes
+won, and met when one of its goals is. The run plays a revised specification that
+the game has won, and no other. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
 Otherwise, when the data game gives no strategy (on codes, then on formulas),
@@ -7634,7 +7625,7 @@ over the variable:
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-| -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
+| -t, --step-definitional-propagation | propagate the constants that a step of a table determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
@@ -7781,11 +7772,9 @@ plays in each of its cases the value that `run` takes there, and the spec has no
 update stream `u`, the program carries that machine as a table of at most
 `--compile-max-table-edges` edges (400 by default).  A larger table would take
 the C++ compiler longer than the program below, which solves the game when it
-starts, as `run` does.  Otherwise `run`
-solves as it goes: each step through the safety pipeline, and, for a strategy of the
-abstraction or of a data game with no such machine, that game or synthesis
-when it starts.  The program then executes the embedded spec the same way,
-with the same solver, so it needs `ltlsynt` where `run` does.
+starts, as `run` does.  Any other program executes the embedded spec as `run`
+does: it solves the game when it starts and chooses the outputs step by step, so
+it needs `ltlsynt` where `run` does.
 
 A table (`build_program_desc`, and `make_table_provider` in
 `src/table_step_provider.h`, which plays one in the interpreter) picks each
@@ -8028,7 +8017,8 @@ semantic revision it enabled is removed, and the default fast-mode pointwise
 revision revises. Setting it on prints a one-time warning. It is off by
 default.
 
-* `step-definitional-propagation`: Can be on/off. Before the paths of a step
+* `step-definitional-propagation`: Can be on/off. For a program that carries a table
+whose atoms do not name the value of an output. Before the paths of such a step
 are enumerated, normalizes the step formula once, substitutes every top-level
 `o = c` with `c` a constant and repeats until no new constant appears. It
 carries the values into the solution. A guard that reads a value the same step
