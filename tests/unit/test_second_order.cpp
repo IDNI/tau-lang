@@ -1356,6 +1356,60 @@ TEST_SUITE("second order") {
 		print_tally("pinned", t);
 		CHECK(t.st.pinned > 200);
 	}
+	TEST_CASE("one definition survives another equation at the same tuple") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+		auto at = [&](vid v) { return g.app(f, { g.var(v) }); };
+		const fid phi = g.ex({ f }, g.conj({
+			g.all({ x }, g.eq(at(x), g.var(x))),
+			g.all({ y }, g.eq(at(y), g.app(f, { g.zero() }))),
+			g.all({ z }, g.ne0(at(z))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 0);
+		CHECK(st.pinned == 1);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
+	TEST_CASE("a definition with another function at an independent argument") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+		const fid phi = g.ex({ f, h }, g.conj({
+			g.all({ x, y }, g.eq(g.app(f, { g.var(x) }), g.app(h, { g.var(y) }))),
+			g.all({ z }, g.ne0(g.app(f, { g.var(z) }))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.pinned > 0);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
+	TEST_CASE("eliminating the first function leaves a definition of the second") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y");
+		const vid z = g.new_var("z"), w = g.new_var("w");
+		auto at = [&](vid a, vid v) { return g.app(a, { g.var(v) }); };
+		auto below = [&](tid a, tid b) { return g.eq0(g.conj(a, g.neg(b))); };
+		const fid phi = g.ex({ f, h }, g.conj({
+			g.all({ x }, below(at(h, x), at(f, x))),
+			g.all({ y }, below(at(f, y), g.app(h, { g.zero() }))),
+			g.all({ z }, g.eq(at(h, z), g.var(z))),
+			g.all({ w }, g.ne0(g.xr(at(h, w), g.neg(g.var(w))))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 0);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
 	TEST_CASE("equations beside one inequation") {
 		elimination_options o = only(false, false, false, false, false, false);
 		o.inequations = true;
@@ -1403,6 +1457,24 @@ TEST_SUITE("second order") {
 			std::string why;
 			INFO(why);
 			CHECK(check(g, 2, phi, {}, st, &why) == verdict::same);
+		}
+	}
+	TEST_CASE("an atomless inequation at a point beside one at a tuple") {
+		for (size_t limit : { 1u, 256u }) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), x = g.new_var("x");
+			const fid phi = g.ex({ f }, g.conj({
+				g.ne0(g.app(f, { g.zero() })),
+				g.all({ x }, g.ne0(g.neg(g.app(f, { g.var(x) })))) }));
+			elimination_options o;
+			o.max_apps = limit;
+			elimination_stats st;
+			size_t truths = 0;
+			REQUIRE(check(g, 2, phi, o, st, nullptr, &truths) == verdict::same);
+			CHECK(truths == 1);
+			CHECK(st.opened == 0);
+			CHECK(st.coefficients == 0);
 		}
 	}
 	TEST_CASE("two inequations over a finite algebra are not split") {

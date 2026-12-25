@@ -384,6 +384,12 @@ private:
 					if (!op.meets(g.fv(phi), F)) return phi;
 					continue;
 				}
+			if (g.f(phi).k == fk::conj) {
+				if (o.pinned)
+					if (auto r = one_definition(F, phi)) { phi = *r; continue; }
+				if (o.inequations && g.C.atomless())
+					if (auto r = split_inequations(F, phi, opens)) return narrowed(*r);
+			}
 			if (o.prefix) {
 				// the plan's size is known before a term is rewritten: a
 				// closed sentence with a large one goes to the solver first
@@ -1065,6 +1071,46 @@ private:
 		rest.push_back(g.all(whole.V, g.eq0(g.conj(whole.lo, whole.nhi))));
 		++st.pinned;
 		return g.conj(std::move(rest));
+	}
+
+	/// A single conjunct may determine f even where the combined bounds mention f.
+	std::optional<fid> one_definition(const vidset& F, fid phi) {
+		const auto& ms = g.f(phi).ch;
+		for (fid m : ms) {
+			const fnode& n = g.f(m);
+			if (n.k != fk::all || g.f(n.ch[0]).k != fk::eq0) continue;
+			for (vid f : F) {
+				if (g.vars[f].arity > n.vars.size() || !g.mentions(m, f)) continue;
+				bounded b = bounds_of(f, { f }, m);
+				if (!b.everywhere) continue;
+				const auto [lo, nhi] = halves(b.E, g.app(f, b.whole.at));
+				b.whole.lo = lo;
+				b.whole.nhi = nhi;
+				for (fid c : ms) if (c != m) b.open.push_back(c);
+				if (auto r = known(f, b)) return r;
+			}
+		}
+		return std::nullopt;
+	}
+
+	/// Several prefixed inequations over an atomless algebra, with common equations.
+	std::optional<fid> split_inequations(const vidset& F, fid phi, size_t opens) {
+		prefix_reader reader(g, op, F);
+		std::vector<fid> eqs, nes;
+		for (fid m : g.f(phi).ch) {
+			auto p = reader.read(m);
+			if (!p) return std::nullopt;
+			(p->eq ? eqs : nes).push_back(m);
+		}
+		if (nes.size() < 2) return std::nullopt;
+		const fid common = g.conj(std::move(eqs));
+		for (fid& n : nes) {
+			auto r = block(F, g.conj(common, n), opens);
+			if (!r) return r;
+			n = *r;
+		}
+		++st.inequations;
+		return g.conj(std::move(nes));
 	}
 
 	/// E with the variables of V not in @p keep quantified away:
