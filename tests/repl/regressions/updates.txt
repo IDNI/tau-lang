@@ -4896,3 +4896,132 @@ update_with_an_operator_shows_the_operator
 	> G ((o2[t]:bv[1] = 1) <-> O (i2[t]:bv[1] = 1))
 	> F
 	> F
+
+# Rules with a past operator beside one that looks back a step, and an update that asks something at some inputs only.
+# An implication: only where the since holds does it ask anything, and it starts to count after the update.
+since_that_asks_one_way_and_counts_later
+	right o 0 0 0 0 0 1 0 1 1
+	right p x 0 0 1 0 0 0 0 1
+	input a 0 0 1 0 0 0 0 1 0
+	input b 0 1 0 1 1 0 0 1 0
+	input e 0 0 0 0 1 0 1 0 0
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && G ((a[t]:bv[1] = 0 since (b[t]:bv[1] = 1 && [t >= 4])) -> o[t]:bv[1] = 1) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The memory counts up to step 4 only: what it holds then stays.
+once_that_counts_until_a_later_step
+	right o 0 0 0 0 1 0 1 1
+	right p x 0 0 1 0 0 0 0
+	input a 0 0 1 0 0 0 0 0
+	input b 0 0 0 0 1 0 0 0
+	input e 0 0 0 0 0 1 0 0
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> O (b[t]:bv[1] = 1 && [t <= 4])) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+once_that_stopped_counting_before
+	right o 0 0 0 0 0 0 0 0
+	right p x 0 0 1 0 0 0 0
+	input a 0 0 1 0 0 0 0 0
+	input b 0 0 0 0 0 1 1 0
+	input e 0 0 0 0 0 1 0 0
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> O (b[t]:bv[1] = 1 && [t <= 4])) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Two memories that differ up to step 3 only, one in the other, and historically beside once.
+memories_that_become_one
+	right o 0 1 1 1 1 0 1 1
+	right q 0 0 0 0 1 1 1 1
+	right p x 0 0 1 0 0 0 0
+	input a 0 0 1 0 0 0 0 0
+	input b 0 1 0 0 1 0 0 0
+	input e 0 0 0 0 0 1 0 0
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> q : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> O (b[t]:bv[1] = 1)) && G (q[t]:bv[1] = 1 <-> !(H (b[t]:bv[1] = 0 || [t < 4]))) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The run knows b, but b is 0 or 1 at every step, so no step has read it when the update comes. The update reads b one
+# step back under a guard that leaves the read out at its first step. So that step answers like any other: a = 1.
+guard_beside_an_unread_look_back_in_once
+	right a 1 1 1 1 1 0 0
+	input b 0 0 0 0 1 0 0
+	> i0 : tau := in console
+	> a : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> H (b[t]:bv[1] = 0 || b[t]:bv[1] = 1))
+	> F
+	> G (a[t]:bv[1] = 1 <-> !(O ([t >= 1] && b[t-1]:bv[1] = 1)))
+	> F
+	> F
+	> F
+	> F
+	> F
+
+guard_as_the_other_way_out_on_the_left_of_since
+	right a 1 1 1 1 1 0 0
+	input b 0 0 0 0 1 0 0
+	input c 0 0 1 0 0 0 0
+	> i0 : tau := in console
+	> a : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> c : bv[1] := in file("c")
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> H (b[t]:bv[1] = 0 || b[t]:bv[1] = 1))
+	> F
+	> G (a[t]:bv[1] = 1 <-> (([t < 1] || b[t-1]:bv[1] = 0) S ([t >= 0] && c[t]:bv[1] = 1)))
+	> F
+	> F
+	> F
+	> F
+	> F

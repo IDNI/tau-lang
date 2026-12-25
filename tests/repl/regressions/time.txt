@@ -1665,3 +1665,49 @@ solve_of_an_entry_that_only_its_start_allows
 	right no no solution\b
 	> subst [t < 1] || (x:sbf = 0 && x:sbf = y:sbf) [y:sbf / 1]
 	> solve %1
+
+# A statement that starts at the very step it reads: a[1] is read from step 1 on, at step 1 as the value of that step.
+once_from_the_step_it_reads
+	right o 0 1 1 1 1
+	right p 0 0 1 1 1
+	input a 0 1 0 0 0
+	input b 1 0 1 0 0
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (o[t] = 1 <-> O ([t >= 1] && a[1] = 1)) && G ([t > 0] -> (p[t] = 1 <-> O ([t >= 1] && a[1] = 1 && b[t] = 1))) && G ([t = 0] -> p[t] = 0)
+
+once_from_the_step_it_reads_where_it_was_0
+	right o 0 0 0 0 0
+	right p 0 0 0 0 0
+	input a 1 0 1 1 1
+	input b 1 1 1 1 1
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (o[t] = 1 <-> O ([t >= 1] && a[1] = 1)) && G ([t > 0] -> (p[t] = 1 <-> O ([t >= 1] && a[1] = 1 && b[t] = 1))) && G ([t = 0] -> p[t] = 0)
+
+goal_from_the_step_it_reads
+	right T
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> o : bv[1] := out console
+	> realizable G (o[t] = 1 || b[t] = 1) && G ([t >= 1] -> (a[1] = 1 -> F (o[t] = 0 && [t >= 1])) || b[t] = 0)
+
+# b = 0 at step 1 and a[1] = 1: the first asks o[1] = 1 and the second o[1] = 0
+contradiction_at_the_step_it_reads
+	right F
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> o : bv[1] := out console
+	> realizable G ([t >= 1] -> (a[1] = 1 && b[t] = 0 -> o[t] = 1)) && G ([t >= 1] -> (b[t-1] = 0 && a[1] = 1 -> o[t] = 0))
+
+# never both: what a[1] says is one value, at step 1 as later
+value_of_the_step_is_one_value
+	right T
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> o : bv[1] := out console
+	> realizable G ([t >= 1] -> (a[1] = 1 && b[t] = 0 -> o[t] = 1)) && G ([t >= 1] -> (b[t-1] = 0 && a[1] = 0 -> o[t] = 0))
