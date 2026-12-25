@@ -1675,6 +1675,13 @@ void inference_error_message(
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);
+		// Time belongs to an offset or a constraint. Even two occurrences
+		// of nat cannot unify as values of a Boolean algebra.
+		if (inference_err.expected == nat_type_id<node>()
+			|| inference_err.found == nat_type_id<node>())
+			return emit(code::type_error, "The time t cannot be an argument "
+				"of a definition. Pass a stream read such as p(o1[t]) "
+				"or write a time constraint such as [t >= 1].");
 		const std::string expected = type_name_of(inference_err.expected);
 		const std::string found = type_name_of(inference_err.found);
 		// a name that is no type agrees with nothing: that is the error,

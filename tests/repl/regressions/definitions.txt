@@ -888,6 +888,17 @@ exact_recurrence_drops_result_annotation
 	> overflow off
 	> sat f[1](0):bv[3] = {3}:bv[2]
 
+# Time can index a stream or occur in a constraint. It is no value
+# that a definition can take as its argument.
+time_is_not_a_definition_argument
+	right refused
+	right text time t cannot be an argument of a definition
+	right text p\(o1\[t\]\)
+	right text \[t >= 1\]
+	right no expected :nat, found :nat
+	> p(x:nat) := T
+	> sat G p(t)
+
 # An unindexed head defines a different signature. Reading it as a
 # fixed-point call would impose the sixteen bits of the indexed one.
 unindexed_head_takes_the_width_of_a_fixed_point
