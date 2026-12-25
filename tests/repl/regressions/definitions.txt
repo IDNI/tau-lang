@@ -1262,6 +1262,58 @@ loop_at_an_undefined_name_once_it_is_defined
 	> u(x:sbf):sbf := x
 	> normalize p() fallback last
 
+# The steps are u(0) = 0, F, T, F, T and so on. With u(0) = 0 the values go round from
+# step 0 on, T first, and otherwise from step 1 on, F first.
+first_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: p\(\) fallback first
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback first
+
+last_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: p\(\) fallback last
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback last
+
+first_of_a_loop_behind_a_step_with_an_undefined_name_is_not_decided
+	right refused
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> sat p() fallback first
+
+default_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: F
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p()
+
+first_of_a_loop_behind_a_step_whose_name_is_defined
+	right T
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> u(x:sbf):sbf := x
+	> normalize p() fallback first
+
+# No rule gives p[0], so nothing says whether the loop begins there.
+first_of_a_loop_behind_an_index_without_a_rule
+	right text %1: p\(\) fallback first
+	> p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback first
+
+# From step 1 on the values are F, T, F, F, T, F and so on. If step 0 is F, the loop
+# begins there with F, F, T: its first value is F as well, and its last one is not.
+first_of_a_loop_that_an_undefined_name_cannot_change
+	right text %1: F
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[2]() := T. p[3]() := F. p[n]() := p[n-3]()
+	> normalize p() fallback first
+
+last_of_a_loop_that_an_undefined_name_can_change
+	right text %1: p\(\) fallback last
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[2]() := T. p[3]() := F. p[n]() := p[n-3]()
+	> normalize p() fallback last
+
+# Step 0 is the fixed point itself, and the loop begins there if that is T.
+first_of_a_loop_behind_a_step_that_asks_for_it
+	right refused
+	> r[0]() := r(). r[1]() := F. r[n]() := !r[n-1]()
+	> sat r() fallback first
+
 # The same through the fixed point of q, which u leaves open.
 loop_at_a_fixed_point_that_an_undefined_name_leaves_open
 	right text %1: p\(\) fallback first
