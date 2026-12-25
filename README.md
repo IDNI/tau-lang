@@ -1442,10 +1442,11 @@ formula stored in the history as it was typed, and the body of a definition,
 are read again under the semantics of the command that uses them. What no
 longer says how it was typed is refused there, and the message asks to type the
 formula again: the result of a command, such as `normalize`, stored under
-`infinite` from a formula that reads ahead or back. A `{ }` constant keeps the
-constraints of the semantics it was read under: write it again after the
-setting has changed. So does a definition given to the library, not to a REPL
-line: register it again.
+`infinite` from a formula that reads ahead or back. A `{ }:tau` constant keeps the
+constraints of the semantics it was read under. After a change of setting,
+the REPL refuses a history entry or a definition holding such a constant
+and asks for the line again. Register definitions given to the library
+again after changing the setting.
 
 `solve` and `lgrs` look for values and not for steps: each read of a stream is a
 variable there, and `solve o1[t-1] = 1` answers `o1[t-1] := 1` under both
@@ -2376,7 +2377,10 @@ neither the result nor the formulas it was derived from, through the
 entries it names, read at a relative step other than `t`: a read ahead
 `x[t+k]` or back `x[t-k]` (also in a definition called there) refuses
 it, and so does a formula typed alone that names such an entry; type the
-formula again instead. A `T` or `F` such a command stored is refused
+formula again instead. When the only relative reads in a normal form
+were introduced to keep a quantified value constant, a decision can
+use the original quantified formula if it contains no calls or quoted
+specifications. A `T` or `F` such a command stored is refused
 alike: `n` may fold to `F` a formula that reads back and that the rule
 below does not decide. Over infinite traces such an
 entry is refused in a value a run reads too, and in a definition, even one

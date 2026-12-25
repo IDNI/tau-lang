@@ -546,6 +546,20 @@ void calls_read_otherwise(const std::string& written, found_t found) {
 
 } // namespace declared_names_detail
 
+/// On a line that could not be read, let a value name stand for a predicate
+/// yet to be defined. Known definitions already carry their marks.
+inline bool mark_pending_calls(std::string& marked) {
+	using namespace declared_names_detail;
+	bool changed = false;
+	calls_read_otherwise(marked, [&](size_t at, std::string_view name,
+		size_t, bool head) {
+		if (head || !std::ranges::contains(value_operations, name)) return;
+		marked[at] = marks[letters.find(name.front())];
+		changed = true;
+	});
+	return changed;
+}
+
 /// Whether the grammar reads a call of @p name as an operator or a builtin where
 /// no definition of that name is known.
 inline bool needs_definition_first(std::string_view name) {

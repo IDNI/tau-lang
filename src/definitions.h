@@ -18,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "io_context.h"
@@ -340,6 +341,17 @@ void add_given_definitions(rewriter::rules& own, const rewriter::rules& given) {
 template<NodeType node>
 struct definitions {
 	using tau = tree<node>;
+
+	/// During a REPL command the session can supply the definitions a
+	/// text calls as read beside its own, including inside a quotation.
+	using reader = std::function<idni::diagnostics::result<htrefs>(tref)>;
+	inline static thread_local const reader* read_with = nullptr;
+	struct reading_scope {
+		const reader* saved;
+		explicit reading_scope(const reader* read)
+			: saved(std::exchange(read_with, read)) {}
+		~reading_scope() { read_with = saved; }
+	};
 
 	/**
 	 * @brief Add or update the rule @p head → @p body.

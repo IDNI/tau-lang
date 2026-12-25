@@ -91,6 +91,22 @@ typename std::map<rr_sig, T>::const_iterator find_called(
 	return known.end();
 }
 
+/// The same lookup in a list of cases in definition order. An exact
+/// signature wins, then the recurrence with the fewest indexes.
+template <typename Cases>
+rr_sig find_called(const Cases& cases, const rr_sig& call)
+	requires requires { (*cases.begin()).sig; }
+{
+	if (call.offset_arity) return call;
+	rr_sig best = call;
+	for (const auto& c : cases) {
+		if (c.sig == call) return call;
+		if (defines_call(c.sig, call) && (!best.offset_arity
+			|| c.sig.offset_arity < best.offset_arity)) best = c.sig;
+	}
+	return best;
+}
+
 } // namespace idni::tau_lang
 
 /** @brief Hash specialization for `rr_sig` enabling use in unordered containers. */
