@@ -1184,3 +1184,21 @@ input_of_a_text_for_u_is_read_after_another_update
 	> F
 	> F
 	> F
+
+# Nothing here asks whether the program that comes in is 0, and nobody could tell: the
+# output is a copy of it. The run asked, and then compared the copy with it.
+a_program_that_cannot_be_decided_is_copied
+	right text o0\[0\] := always 
+	right text o0\[1\] := 0
+	> run 2 steps always o0[t]:tau = i0[t]
+	> always (o2[t]:bv[40] * o3[t]:bv[40] = i3[t]:bv[40] * i3[t]:bv[40] + {7}:bv[40] && o2[t]:bv[40] > {1}:bv[40] && o3[t]:bv[40] > {1}:bv[40])
+	> 0
+
+# The first program that comes in has no run, so it is 0 and the output is not; the
+# second has some and does not have all.
+an_output_unlike_a_program_that_is_empty_unsaid
+	right text o0\[0\] := T
+	right text o0\[1\] := F
+	> run 2 steps always o0[t]:tau != i0[t]
+	> always (o5[t]:bv[8] = 1 && o5[t]:bv[8] = 2)
+	> always (o5[t]:bv[8] = 1)

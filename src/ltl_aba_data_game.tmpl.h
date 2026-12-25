@@ -1187,6 +1187,9 @@ struct code_window {
 	// per equality-only type, the points of codes 0, 1, 2, ..., the ones
 	// the atoms name after the first two and in the type's order
 	std::map<size_t, std::vector<htref>> named;
+	// The types and those of their constants 0 and 1 that an equality of the atoms
+	// names. The others are values like any other to the game.
+	std::set<std::pair<size_t, size_t>> compared;
 	size_t depth = 0;
 	// Whether the bit layers go from the highest bit to the lowest: the sum
 	// of two floating-point values is small only when their exponents, the
@@ -2236,7 +2239,11 @@ std::optional<code_window> make_code_window(
 			if (std::ranges::all_of(read, [&](size_t s) {
 				return w.streams[s].two; })) continue;
 			bool equal, flip;
-			if (!code_equality<node>(c, equal, flip)) {
+			const auto sides = code_equality<node>(c, equal, flip);
+			if (sides) for (const auto& side : *sides) if (side.constant >= 0)
+				w.compared.emplace(find_ba_type<node>(vars[0]),
+					side.constant);
+			if (!sides) {
 				for (tref v : vars) {
 					const auto& s = w.streams[w.index.at(
 						get_var_name<node>(v))];
@@ -5626,7 +5633,7 @@ protected:
 
 	result<std::optional<bool>> won_from(const window& win) override {
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(values_read(win, before_start)));
+		TAU_TRY(auto bits, encode(values_read(win, before_start), true));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(won_init, *bits));
 	}
@@ -5636,7 +5643,7 @@ protected:
 		if (!this->view) return r.with_value(true);
 		this->view = nullptr;
 		this->machine.clear();
-		TAU_TRY(auto bits, encode(values_read(win, anywhere)));
+		TAU_TRY(auto bits, encode(values_read(win, anywhere), true));
 		if (bits) {
 			for (auto& b : *bits) if (b < 0) b = 0;
 			build_mealy(view_max_states(), view_max_edges(), &*bits);
@@ -5658,6 +5665,14 @@ protected:
 		else if (t.equals_F()) out = false;
 		rep.append(std::move(n).report());
 		return out;
+	}
+
+	// Whether the moves can tell the constant `c`, 0 or 1, from the other values
+	// that stream `s` has codes for.
+	bool constant_counts(size_t s, size_t c) const {
+		const auto& x = w.streams[s];
+		return x.two || x.orbit || w.named.contains(x.tid)
+			|| w.compared.contains({ x.tid, c });
 	}
 
 	// The complement of value `x`, normalized.
@@ -5717,7 +5732,15 @@ protected:
 	// orbit-coded stream gets the pair of the first value met it equals or
 	// complements, or a new one. A relation of two known points of an order
 	// gets their order.
-	result<std::optional<std::vector<int>>> encode(const window& win) {
+	//
+	// Whether a value of type tau is 0 or 1 is a question about all runs of a
+	// specification. A step asks it only of the constants that count
+	// (constant_counts): where the moves compare a value only with other values,
+	// one that is 0 may as well have a code of its own. The start of a game and
+	// the states of a machine give 0 and 1 their codes, and are `exact`.
+	result<std::optional<std::vector<int>>> encode(const window& win,
+		bool exact = false)
+	{
 		result<std::optional<std::vector<int>>> r;
 		// `same` answers through a value; its report is merged here.
 		auto drop = [&]() { r.append(std::move(rep)); rep.clear(); };
@@ -5790,12 +5813,16 @@ protected:
 						bits[w.var(s, k, b)] = (int)(*point >> b & 1);
 					continue;
 				}
-				auto one = same(x, build_bf_t_type<node>(tid));
+				auto is = [&](size_t v, tref k) -> std::optional<bool> {
+					if (!exact && !constant_counts(s, v)) return false;
+					return same(x, k);
+				};
+				auto one = is(1, build_bf_t_type<node>(tid));
 				if (!one) { drop(); return r.with_value(std::nullopt); }
 				if (ws.two) c = *one ? 1 : 0;
 				else if (*one) c = ws.orbit ? size_t{1} << (ws.width - 1) : 1;
 				else {
-					auto zero = same(x, build_bf_f_type<node>(tid));
+					auto zero = is(0, build_bf_f_type<node>(tid));
 					if (!zero) { drop(); return r.with_value(std::nullopt); }
 					if (*zero) c = 0;
 					else {
@@ -6015,6 +6042,19 @@ protected:
 			&& w.streams[s].set == SIZE_MAX;
 	}
 
+	// `x`, of code `c`, is none of the values of `win` with another one that names
+	// a value of its type.
+	tref unlike_others(const window& win, const std::vector<int>& bits,
+		size_t tid, tref x, size_t c) const
+	{
+		tref f = tau::_T();
+		for (size_t s = 0; s < streams.size(); ++s) if (coded_beside(s, tid))
+			for (size_t k = 0; k < win[s].size(); ++k)
+				if (win[s][k] && code_of(bits, s, k) != c) f =
+					tau::build_wff_and(f, tau::build_bf_neq(x, win[s][k]));
+		return f;
+	}
+
 	// The formula giving each of `slots` (stream, step back, variable) the
 	// value its code in `bits` stands for, next to the known values of
 	// `win`.
@@ -6118,6 +6158,9 @@ protected:
 					else if (first) v = first;
 				}
 				f = tau::build_wff_and(f, tau::build_bf_eq(x, v));
+				// no value of the window was asked whether it is this one
+				if (!constant_counts(s, c)) f = tau::build_wff_and(f,
+					unlike_others(win, bits, tid, v, c));
 				continue;
 			}
 			auto same_pair = [&](size_t c2) {
@@ -6166,15 +6209,12 @@ protected:
 			for (size_t j = 0; j < w.named_count(tid); ++j)
 				f = tau::build_wff_and(f, tau::build_bf_neq(x,
 					w.template named_value<node>(tid, j)));
-			for (size_t s2 = 0; s2 < streams.size(); ++s2)
+			f = tau::build_wff_and(f, unlike_others(win, bits, tid, x, c));
+			for (size_t s2 = 0; s2 < streams.size() && ws.orbit; ++s2)
 				if (coded_beside(s2, tid))
 					for (tref y : win[s2]) if (y) {
-						f = tau::build_wff_and(f, tau::build_bf_neq(x, y));
-						if (ws.orbit) {
-							TAU_TRY(tref cy, complement(y));
-							f = tau::build_wff_and(f,
-								tau::build_bf_neq(x, cy));
-						}
+						TAU_TRY(tref cy, complement(y));
+						f = tau::build_wff_and(f, tau::build_bf_neq(x, cy));
 					}
 			for (size_t i2 = 0; i2 < i; ++i2) {
 				auto [s2, k2, y] = slots[i2];
@@ -6429,7 +6469,7 @@ protected:
 				if (!win[s][k])
 					slots.emplace_back(s, k,
 						this->before_var(s, k, streams[s].tid));
-		TAU_TRY(auto codes, encode(win));
+		TAU_TRY(auto codes, encode(win, true));
 		if (!codes) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
 		std::vector<int> bits = std::move(*codes);
@@ -6950,7 +6990,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			for (size_t k = 1; k <= d; ++k)
 				if (streams[s].input) win[s][k] = input_before_start<node>(
 					streams[s].tid, ordered(s));
-		auto known = encode(win);
+		auto known = encode(win, true);
 		const bool have = known.has_value() && known.value();
 		if (have) start = *known.value();
 		rep.append(std::move(known).report());
