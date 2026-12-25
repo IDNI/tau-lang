@@ -742,6 +742,51 @@ recurrence_with_a_constant_that_calls_the_round_before
 	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
 	> sat g[1](0:tau)
 
+recurrence_with_a_constant_that_calls_the_round_before_asked_there
+	right T
+	> g[0](x:tau) := x = 0
+	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> sat g[0](0:tau)
+
+# The call g[0] goes to the rule for 0, which stands before the one for every n.
+recurrence_with_a_letter_whose_constant_calls_the_first_round
+	right F
+	> g[0](x:tau) := x = 0
+	> g[n](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> sat g[1](0:tau)
+
+recurrence_in_the_command_whose_constant_calls_the_round_before
+	right F
+	> sat g[0](x:tau) := x = 0. g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau. g[1](0:tau)
+
+# g[1](1) is F, since 1 is not the set of programs that keep o1 at 1. So the constant of
+# g[2] is 0.
+recurrence_with_a_constant_in_each_round_that_calls_the_one_before
+	right T
+	> g[0](x:tau) := x = 0
+	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> g[2](x:tau) := x = { G (o2[t]:sbf = 1 && g[1](1:tau)) }:tau
+	> sat g[2](0:tau)
+
+# h(0) is F, so the constant of g[1] is 0.
+recurrence_whose_constant_comes_to_the_round_before_through_another_definition
+	right T
+	> g[0](x:tau) := x = 0
+	> h(x:tau) := x = { G (o2[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && h(0:tau)) }:tau
+	> sat g[1](0:tau)
+
+# 8 + 8 is 0 in bv[4].
+recurrence_over_numbers_whose_constant_calls_the_round_before
+	right T
+	> sat g[0](x:bv[4]) := x + x = 0. g[1](x:bv[4]) := { G (o1[t]:sbf = 1 && g[0]({8}:bv[4])) }:tau != 0. g[1]({0}:bv[4])
+
+recurrence_whose_constants_call_each_other_in_a_circle
+	right refused
+	> g[0](x:tau) := x = { G (o1[t]:sbf = 1 && g[1](0:tau)) }:tau
+	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
+	> sat g[1](0:tau)
+
 # neg is bound here: some function takes 3 to 5.
 quantified_function_named_neg_with_long_names
 	open

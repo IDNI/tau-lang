@@ -118,6 +118,9 @@ text, and that the same call stands in it is not noticed.
 while a definition that holds it is put in place. So `apply_definitions_in_force` gives it only
 the definitions that its calls reach. With all of them, the definition that holds
 the constant would be among them, and building its body would ask for the constant again.
+The rules of one recurrence are typed together, so they come together. Of one that takes no
+call at its index, as `g[1]` where the constant calls `g[0]`, only the head comes if a constant
+stands in its body (`rules_taken`).
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
 refused like any other call that comes back to itself. A constant is known by its main formula
 together with the definitions it states (`text_of`). A constant `{ q() := ... . q() }:tau` can
