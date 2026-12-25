@@ -1330,6 +1330,9 @@ tau_term_bdd_handle<node>::intern_t& tau_term_bdd_handle<node>::I =
 		std::unique_lock lock(bintree<node>::mutex());
 		bintree<node>::gc_callbacks.push_back(
 			[](const std::unordered_set<tref>& kept) {
+				// clear_caches passes an empty set while the nodes stay.
+				// After a sweep an empty set means the store is empty too.
+				if (kept.empty() && bintree<node>::node_count()) return;
 				for (auto it = cache.begin(); it != cache.end();)
 					if (!kept.contains(it->second.id_node)) {
 						U.erase(it->second.id);
@@ -1365,10 +1368,16 @@ tref tau_term_bdd_handle<node>::convert_to_tau_node(term_handle handle, size_t t
 	else {
 		static size_t next_id = 0;
 		const size_t id = next_id++;
-		// The node's hash reads its BDD through `U`.
+		// The node's hash needs U before construction. Until I records
+		// the node, a sweep cannot release that entry.
 		U.emplace(id, handle);
-		id_node = tau::get(node(tau::BDD_ID, id, true, term_type));
-		I.emplace(key, interned_t{ id_node, id });
+		try {
+			id_node = tau::get(node(tau::BDD_ID, id, true, term_type));
+			I.emplace(key, interned_t{ id_node, id });
+		} catch (...) {
+			U.erase(id);
+			throw;
+		}
 	}
 	return tau::get_typed(tau::bf, id_node, term_type);
 }
