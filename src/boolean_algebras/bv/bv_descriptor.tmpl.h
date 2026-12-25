@@ -498,16 +498,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief Substitute existentially quantified bitvector variables that a
-	 * total definition in their scope determines and drop their binders;
-	 * returns @p n unchanged when `bv_definitional_elimination` is disabled.
-	 */
-	static tref eliminate_definitional_existentials(tref n) {
-		return bv_definitional_elimination
-			? bv_eliminate_definitional_existentials<node_t>(n) : n;
-	}
-
-	/**
 	 * @brief Elaborate bitvector arithmetic atoms to an overflow-free width;
 	 * returns @p fm unchanged when `bv_widening` is disabled.
 	 */

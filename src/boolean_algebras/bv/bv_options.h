@@ -38,6 +38,14 @@ inline bool bv_case_split = true;
 inline size_t bv_case_split_max_tests = std::numeric_limits<size_t>::max();
 inline size_t bv_case_split_max_growth = 16;
 
+// Of the substitution of a quantified variable that a definition in its scope
+// determines:
+inline bool bv_definitional_elimination = true;
+inline size_t bv_defelim_max_clauses = 16;
+inline size_t bv_defelim_max_atoms = 18;
+inline size_t bv_defelim_max_subset = 4;
+inline size_t bv_defelim_max_rounds = 256;
+
 /// The options of bv. Each name carries the type prefix, so the command
 /// line, the REPL and the environment use one name.
 inline const option_set bv_option_set{ {

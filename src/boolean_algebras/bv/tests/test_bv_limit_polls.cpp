@@ -78,12 +78,6 @@ limit_kind past_the_memory_limit(uint32_t polls, F&& f) {
 
 TEST_SUITE("bv: the limits reach work that builds no node") {
 
-	TEST_CASE("a block without definitions is left as it is") {
-		tref fm = parse_wff_or_fail(reader_block(40, "a"));
-		tref r = bv_definitional_block_elimination<node_t>(fm);
-		CHECK( tau::get(r) == tau::get(fm) );
-	}
-
 	// A search builds no node at all, so its first poll is the check.
 	TEST_CASE("a search for a subformula ends at the time limit") {
 		tref fm = parse_wff_or_fail(reader_block(40, "d"));

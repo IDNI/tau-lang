@@ -507,8 +507,6 @@ TAU_TEST_PACK_INST(4, idni::diagnostics::result<void> bv_bind_options<test_node_
 TAU_TEST_PACK_INST(3, idni::diagnostics::result<void> tau_init<node<bv, Bool> >())
 TAU_TEST_PACK_INST(1, size_t verdict_budget_fingerprint<node<bv, Bool> >())
 TAU_TEST_PACK_LIB(5, std::optional<std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > > bv_model<test_node_t >(bv const&, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > const&, bool, bv_sat_status&))
-TAU_TEST_PACK_INST(2, tref bv_definitional_block_elimination<test_node_t >(tref, std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> >*))
-TAU_TEST_PACK_INST(4, tref bv_eliminate_definitional_existentials<test_node_t >(tref))
 TAU_TEST_PACK_INST(0, tref bv_type<test_node_t >(size_t))
 TAU_TEST_PACK_INST(0, tref widen_term<test_node_t >(tref, size_t, size_t))
 TAU_TEST_PACK_INST(6, void bv_clear_caches<node<bv, Bool> >())
