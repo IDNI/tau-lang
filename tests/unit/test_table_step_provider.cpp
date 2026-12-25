@@ -559,7 +559,8 @@ TEST_SUITE("table_step_provider") {
 		CHECK(provider->strategy_state() == std::optional<size_t>(initial));
 		auto reads = provider->read_set({
 			build_in_var_at_n<node_t>("i1", 0, tau_type_id<node_t>()),
-			build_in_var_at_n<node_t>("i9", 0, tau_type_id<node_t>()) });
+			build_in_var_at_n<node_t>("i9", 0, tau_type_id<node_t>()) },
+			assignment<node_t>{}, 0);
 		REQUIRE(reads.has_value());
 		REQUIRE(reads->size() == 1);
 		CHECK(get_var_name<node_t>(reads->front()) == "i1");
@@ -668,7 +669,7 @@ TEST_SUITE("table_step_provider") {
 		CHECK(provider->lookback() == 0);
 		CHECK_FALSE(provider->strategy_state().has_value());
 		CHECK_FALSE(provider->read_set({ build_in_var_at_n<node_t>(
-			"i1", 0, carrier_tid) }).has_value());
+			"i1", 0, carrier_tid) }, assignment<node_t>{}, 0).has_value());
 	}
 
 	// The bounds of the Mealy view are retired for a program's strategy: a

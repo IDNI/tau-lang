@@ -373,6 +373,9 @@ enum class bv_sat_status { sat, unsat, unknown };
  * Every BDD step and cvc5 check of either ends by `bv_question_deadline`.
  * Each decision keeps its own memo.
  *
+ * The `quick` decision gives up after a small table for the bits and
+ * `bv_quick_units` of cvc5's work. The plain one begins with it.
+ *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @param decision The decision to pose.
  * @return The tri-state result; a value-less optional if translation to cvc5

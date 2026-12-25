@@ -369,8 +369,8 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 
 /** @internal @copydoc table_step_provider::read_set @endinternal */
 template <NodeType node>
-std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars)
-	const
+std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars,
+	const assignment<node>&, int_t) const
 {
 	using tau = tree<node>;
 	if (!baked_->from_start_) return std::nullopt;

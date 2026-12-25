@@ -408,24 +408,19 @@ TEST_SUITE("Strategy execution: bv type") {
 
 	// The options of a run whose stored sum of two bv[8] inputs is read
 	// without widening, and needs nine bits, more than the cap set here, once
-	// widening is on. With @p by_rules an update that gives an output its value
-	// at every step takes the place of the older rules of that output; without,
-	// the revision operator reads both.
+	// widening is on.
 	struct outgrown_sum {
 		bool widening = bv_widening;
 		size_t width = bv_max_width;
-		bool rules = interpreter<node_t>::revision_by_rules;
-		explicit outgrown_sum(bool by_rules) {
+		outgrown_sum() {
 			option_change_guard<node_t> guard;
 			bv_widening = false;
 			bv_max_width = 8;
-			interpreter<node_t>::revision_by_rules = by_rules;
 		}
 		~outgrown_sum() {
 			option_change_guard<node_t> guard;
 			bv_widening = widening;
 			bv_max_width = width;
-			interpreter<node_t>::revision_by_rules = rules;
 		}
 		void widen() {
 			option_change_guard<node_t> guard;
@@ -434,7 +429,7 @@ TEST_SUITE("Strategy execution: bv type") {
 	};
 
 	TEST_CASE("revision preserves a revised always body's normalization error") {
-		outgrown_sum options(false);
+		outgrown_sum options;
 		auto made = api<node_t>::get_interpreter(
 			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
 		REQUIRE(made.has_value());
@@ -453,7 +448,7 @@ TEST_SUITE("Strategy execution: bv type") {
 	// the sum, which never speaks again: the update does not depend on whether
 	// the sum can still be read.
 	TEST_CASE("a rule takes the place of one that can no longer be read") {
-		outgrown_sum options(true);
+		outgrown_sum options;
 		auto made = api<node_t>::get_interpreter(
 			"always o181[t]:bv[8] = i181[t]:bv[8] + i182[t]:bv[8].");
 		REQUIRE(made.has_value());
@@ -1173,8 +1168,10 @@ struct failing_provider : step_provider<node_t> {
 		copy->inner = inner->clone();
 		return copy;
 	}
-	std::optional<trefs> read_set(const trefs& vars) const override {
-		return inner->read_set(vars);
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node_t>& memory, int_t time_point) const override
+	{
+		return inner->read_set(vars, memory, time_point);
 	}
 	int_t lookback() const override { return inner->lookback(); }
 	void collect_live_refs(std::unordered_set<tref>& keep) const override {

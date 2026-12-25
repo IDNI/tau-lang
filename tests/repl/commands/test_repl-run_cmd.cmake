@@ -1041,7 +1041,7 @@ foreach(_benchmarks true false)
 	endif()
 	add_multiline_repl_test(run_cmd-rejected_alternative_in_benchmarks_${_benchmarks}
 		"${_pass}" FAIL_REGEX "${_fail}" FLAGS --benchmarks ${_benchmarks}
-		STDIN "set revision-by-rules off\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
+		STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
 		REQUIRES bv)
 endforeach()
 
@@ -1173,7 +1173,7 @@ add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
 # run, so its read is starred: the comparison is true where i3 has no step.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
 	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
-	STDIN "set revision-by-rules off\nset benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)
 
 # o2 is i3 & i2, whatever the rule for o3 makes of i2: with both inputs 1 it is

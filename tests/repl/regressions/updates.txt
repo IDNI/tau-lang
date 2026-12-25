@@ -1025,10 +1025,12 @@ exception_at_its_first_step_that_reads_back
 	> F
 	> F
 
-# o3 = o2' fits the update for ever.
+# Is o3 a group of its own? In every run of this program it is what the clock says, 0 1 0 1, and
+# then it goes on so. After a value of o2 that the program would not have played it follows o2:
+# it is one with o2 then, gives way once with it, and is 0 1 0 0.
 rule_that_fits_again_after_one_step
 	open
-	right o3 0 1 1 1
+	right o3 0 1 0 0
 	> i0:tau := in console
 	> run 4 steps G(u[t] = i0[t]) && o2[0]:bv[1] = 1 && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && G(o3[t]:bv[1] = o2[t]:bv[1]')
 	> G(o2[t]:bv[1] = 0)
@@ -1036,9 +1038,10 @@ rule_that_fits_again_after_one_step
 	> F
 	> F
 
-# o7 keeps the 3 it was set to.
+# o7 is what o8 was, and keeps its value. With o8 = 2 both hold again once o7 is 2; with 3 one of
+# them would be broken at every step.
 update_about_two_outputs_leaves_the_others
-	right o7 x x x x x 3 3 3 3
+	right o7 x x x x x 3 2 2 2
 	input i1 3 3 3 3 0 {1} 2 0 0
 	> i0 : tau := in console
 	> i1:bv[2] := in file("i1")
@@ -1533,8 +1536,11 @@ two_updates_of_a_tied_output
 	> F
 	> F
 
-# The first update stays where it fits.
+# Is o2 a group of its own? After the first update o1 and o2 are 0 in every run of the program. When
+# each is a group for that, o2 stays 0 where the next update makes o1 1. But o2 is what o1 was,
+# after any value of o1: then it is 1 one step later.
 three_plain_updates_each_step_for_itself
+	open
 	right o2 0 0 0 0 1 1
 	> i1 : tau := in console
 	> run 6 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)
@@ -1545,9 +1551,11 @@ three_plain_updates_each_step_for_itself
 	> F
 	> F
 
-# o3 = 1 asks o1 = 1.
+# o1 = 0 and o3 = 1 cannot both stay. One change is enough either way, and the run takes the
+# lesser values.
 newest_rule_beside_a_tie_of_two_outputs
-	right o1 x x x 1 1 1
+	right o1 x x x 0 0 0
+	right o3 x x x 0 0 0
 	> i1 : tau := in console
 	> run 7 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 0) && F (o9[t]:bv[1] = 1)
@@ -2770,6 +2778,72 @@ update_that_compares_an_input_with_a_later_one_and_has_no_program
 	> F
 	> F
 	> F
+	> F
+	> F
+	> F
+
+# The goals of o1 cannot be promised beside `always o1[t] = 1`, so they give way. The
+# update stream passes on what i1 says at every step, and the second update leaves the
+# first in force.
+update_of_a_goal_keeps_the_update_stream
+	right o1 x x x 1 1 1 1
+	right o3 x x x x x 1 1
+	right text u\[2\] +:= always o1\[t\]:sbf = 1\n
+	right text u\[4\] +:= always o3\[t\]:sbf = 1\n
+	> run (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).
+	> F.
+	> F.
+	> always o1[t]:sbf = 1.
+	> F.
+	> always o3[t]:sbf = 1.
+	> F.
+	> F.
+	> q
+
+# o1 goes on differing from the step before it after the update, which has rules of its
+# own: twice o4 is 8, and o5 or the input is 15.
+update_with_arithmetic_beside_a_rule_that_looks_back
+	right o1 0 1 0 1 0
+	right o4 x x x 4 4
+	right o5 x x x 15 15
+	> run 5 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).
+	> F.
+	> always ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).
+	> F.
+	> {0}:bv[4]
+	> F.
+	> {0}:bv[4]
+
+# The same rule goes on over an update that says nothing of it.
+update_beside_a_rule_that_looks_back
+	right o1 0 1 0 1 0 1
+	right o4 x x x 1 1 1
+	> run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).
+	> F.
+	> always o4[t]:bv[1] = 1.
+	> F.
+	> F.
+	> F.
+	> F.
+
+# The update asks for another value than a step before, so o1 = 1 holds at every second
+# step and the run goes on.
+update_that_differs_from_the_step_before
+	right o1 1 0 1 0 1 0
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The value may not fall. It was 2, and 0 no longer fits: of 2 and 3, which both change
+# one output at each step for ever, the first.
+update_after_which_the_value_never_falls
+	right o1 2 2 2 2
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[2] = {2}:bv[2] && G ([t > 0] -> o1[t]:bv[2] = 0)
+	> G (o1[t]:bv[2] >= o1[t-1]:bv[2])
 	> F
 	> F
 	> F

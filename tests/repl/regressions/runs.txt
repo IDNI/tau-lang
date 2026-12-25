@@ -882,14 +882,22 @@ choice_that_names_a_constant_for_nothing
 # A part of a' b' that is not 0. None is the least, and a value needs both names.
 choice_that_needs_two_names
 	right text o1\[0\] := a' b'\n
-	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf & {b}:sbf = 0 && o1[t]:sbf != {c}:sbf)
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf & {b}:sbf = 0)
+
+# Each value lies strictly below the one before and is not 0, so it has one name more.
+# The work of a step may not double with each name.
+values_over_sbf_that_fall_for_thirty_steps
+	right text o1\[3\] := x1' x2' x3'\n
+	right text o1\[29\] := x1' x
+	> set memory-limit 500
+	> run 30 steps G ([t > 0] -> o1[t]:sbf < o1[t-1]:sbf) && o1[0]:sbf != 0
 
 # The same rule for an uninterpreted constant.
 nearest_to_0_for_a_constant
 	right text <:c>:int\[8\] := { -1 }:int\[8\]\n
 	> run 1 steps G (o1[t]:int[8] = <:c>:int[8]) && <:c> < {0}:int[8]
 
-# a stands before b in the order of the values of sbf, whichever is written first.
+# a needs one name of the condition and b another; the last names are left out first.
 one_of_two_sets_at_every_step
 	right o1 a a a a
 	> run 4 steps G (o1[t]:sbf = {b}:sbf || o1[t]:sbf = {a}:sbf)
@@ -961,3 +969,58 @@ thirty_switches_that_remember
 	> i1:bv[5] := in file("i1")
 	> i2:bv[5] := in file("i2")
 	> run 4 steps G ([t > 0] -> ((o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i2[t]:bv[5] != {1}:bv[5] || i1[t]:bv[5] = {1}:bv[5])) && (o2[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 1 && i2[t]:bv[5] != {2}:bv[5] || i1[t]:bv[5] = {2}:bv[5])) && (o3[t]:bv[1] = 1 <-> (o3[t-1]:bv[1] = 1 && i2[t]:bv[5] != {3}:bv[5] || i1[t]:bv[5] = {3}:bv[5])) && (o4[t]:bv[1] = 1 <-> (o4[t-1]:bv[1] = 1 && i2[t]:bv[5] != {4}:bv[5] || i1[t]:bv[5] = {4}:bv[5])) && (o5[t]:bv[1] = 1 <-> (o5[t-1]:bv[1] = 1 && i2[t]:bv[5] != {5}:bv[5] || i1[t]:bv[5] = {5}:bv[5])) && (o6[t]:bv[1] = 1 <-> (o6[t-1]:bv[1] = 1 && i2[t]:bv[5] != {6}:bv[5] || i1[t]:bv[5] = {6}:bv[5])) && (o7[t]:bv[1] = 1 <-> (o7[t-1]:bv[1] = 1 && i2[t]:bv[5] != {7}:bv[5] || i1[t]:bv[5] = {7}:bv[5])) && (o8[t]:bv[1] = 1 <-> (o8[t-1]:bv[1] = 1 && i2[t]:bv[5] != {8}:bv[5] || i1[t]:bv[5] = {8}:bv[5])) && (o9[t]:bv[1] = 1 <-> (o9[t-1]:bv[1] = 1 && i2[t]:bv[5] != {9}:bv[5] || i1[t]:bv[5] = {9}:bv[5])) && (o10[t]:bv[1] = 1 <-> (o10[t-1]:bv[1] = 1 && i2[t]:bv[5] != {10}:bv[5] || i1[t]:bv[5] = {10}:bv[5])) && (o11[t]:bv[1] = 1 <-> (o11[t-1]:bv[1] = 1 && i2[t]:bv[5] != {11}:bv[5] || i1[t]:bv[5] = {11}:bv[5])) && (o12[t]:bv[1] = 1 <-> (o12[t-1]:bv[1] = 1 && i2[t]:bv[5] != {12}:bv[5] || i1[t]:bv[5] = {12}:bv[5])) && (o13[t]:bv[1] = 1 <-> (o13[t-1]:bv[1] = 1 && i2[t]:bv[5] != {13}:bv[5] || i1[t]:bv[5] = {13}:bv[5])) && (o14[t]:bv[1] = 1 <-> (o14[t-1]:bv[1] = 1 && i2[t]:bv[5] != {14}:bv[5] || i1[t]:bv[5] = {14}:bv[5])) && (o15[t]:bv[1] = 1 <-> (o15[t-1]:bv[1] = 1 && i2[t]:bv[5] != {15}:bv[5] || i1[t]:bv[5] = {15}:bv[5])) && (o16[t]:bv[1] = 1 <-> (o16[t-1]:bv[1] = 1 && i2[t]:bv[5] != {16}:bv[5] || i1[t]:bv[5] = {16}:bv[5])) && (o17[t]:bv[1] = 1 <-> (o17[t-1]:bv[1] = 1 && i2[t]:bv[5] != {17}:bv[5] || i1[t]:bv[5] = {17}:bv[5])) && (o18[t]:bv[1] = 1 <-> (o18[t-1]:bv[1] = 1 && i2[t]:bv[5] != {18}:bv[5] || i1[t]:bv[5] = {18}:bv[5])) && (o19[t]:bv[1] = 1 <-> (o19[t-1]:bv[1] = 1 && i2[t]:bv[5] != {19}:bv[5] || i1[t]:bv[5] = {19}:bv[5])) && (o20[t]:bv[1] = 1 <-> (o20[t-1]:bv[1] = 1 && i2[t]:bv[5] != {20}:bv[5] || i1[t]:bv[5] = {20}:bv[5])) && (o21[t]:bv[1] = 1 <-> (o21[t-1]:bv[1] = 1 && i2[t]:bv[5] != {21}:bv[5] || i1[t]:bv[5] = {21}:bv[5])) && (o22[t]:bv[1] = 1 <-> (o22[t-1]:bv[1] = 1 && i2[t]:bv[5] != {22}:bv[5] || i1[t]:bv[5] = {22}:bv[5])) && (o23[t]:bv[1] = 1 <-> (o23[t-1]:bv[1] = 1 && i2[t]:bv[5] != {23}:bv[5] || i1[t]:bv[5] = {23}:bv[5])) && (o24[t]:bv[1] = 1 <-> (o24[t-1]:bv[1] = 1 && i2[t]:bv[5] != {24}:bv[5] || i1[t]:bv[5] = {24}:bv[5])) && (o25[t]:bv[1] = 1 <-> (o25[t-1]:bv[1] = 1 && i2[t]:bv[5] != {25}:bv[5] || i1[t]:bv[5] = {25}:bv[5])) && (o26[t]:bv[1] = 1 <-> (o26[t-1]:bv[1] = 1 && i2[t]:bv[5] != {26}:bv[5] || i1[t]:bv[5] = {26}:bv[5])) && (o27[t]:bv[1] = 1 <-> (o27[t-1]:bv[1] = 1 && i2[t]:bv[5] != {27}:bv[5] || i1[t]:bv[5] = {27}:bv[5])) && (o28[t]:bv[1] = 1 <-> (o28[t-1]:bv[1] = 1 && i2[t]:bv[5] != {28}:bv[5] || i1[t]:bv[5] = {28}:bv[5])) && (o29[t]:bv[1] = 1 <-> (o29[t-1]:bv[1] = 1 && i2[t]:bv[5] != {29}:bv[5] || i1[t]:bv[5] = {29}:bv[5])) && (o30[t]:bv[1] = 1 <-> (o30[t-1]:bv[1] = 1 && i2[t]:bv[5] != {30}:bv[5] || i1[t]:bv[5] = {30}:bv[5]))))
+
+# A specification that asks nothing of any stream is run, with and without a stream.
+run_of_what_always_holds
+	right ends
+	right text Execution step: 1
+	> run 2 steps G (T)
+
+run_whose_rule_on_an_input_always_holds
+	right ends
+	right text Execution step: 1
+	> run 2 steps G ([t > 0] -> i1[t]:bv[1] <= 1)
+
+# o1 is 1 where the input is, else 0, and o2 is 1 at some step.
+rule_on_an_input_beside_a_goal
+	right o1 1 0
+	right text o2\[[01]\] := 1\n
+	> run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).
+	> 1
+	> 0
+
+# At step 1 o2 was 1 the step before, so i1 cannot matter and nobody asks for it. At
+# step 2 it does.
+input_that_the_step_before_makes_needless
+	right no i1\[1\]
+	right text i1\[2\] : bv\[1\] := 1
+	right o1 0 0 1
+	right o2 1 0 0
+	> run 3 steps always (o2[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> (o1[t]:bv[1] = i1[t]:bv[1] || o2[t-1]:bv[1] = 1)))
+	> 1
+	> 0
+	> 1
+	> 0
+
+# A switch that is on stays on, whatever the input says.
+input_of_a_switch_that_is_on
+	right no i1\[2\]
+	right o1 0 1 1
+	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))
+	> 1
+
+# Of two inputs a string is copied by its place, i1 before i2, and not by its text
+# (docs/design/strings.md, "Which string a program gives").
+string_copied_by_place
+	right text o1\[0\] := "bb"\n.*o1\[1\] := "bb"\n
+	> run 2 steps G (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)
+	> { "bb" }:str
+	> { "a" }:str
+	> { "bb" }:str
+	> { "a" }:str
+
+# The empty string stands beside o1 at every step, also where [t > 0] switches the
+# comparison off, so the first string that does not is taken from the start on.
+string_beside_a_comparison_that_is_off
+	right text o1\[0\] := #x00\n.*o1\[1\] := #x00\n
+	> run 2 steps always ([t > 0] -> o1[t]:str != { "" }:str)

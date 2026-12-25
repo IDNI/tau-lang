@@ -544,11 +544,16 @@ struct step_provider {
 	/**
 	 * @brief The inputs of a step the provider reads.
 	 * @param vars The inputs of the step, one io_var each.
+	 * @param memory The values of the steps before it, by which the provider
+	 * judges what can matter.
+	 * @param time_point The step.
 	 * @return The ones to read, or nullopt to leave the choice to the
 	 * spec's lookback filter (appear_within_lookback).
 	 */
-	virtual std::optional<trefs> read_set(const trefs& vars) const {
-		(void)vars;
+	virtual std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const
+	{
+		(void)vars, (void)memory, (void)time_point;
 		return std::nullopt;
 	}
 
@@ -1097,21 +1102,11 @@ public:
 	 * the place of the rules of the outputs it speaks of, where they have no
 	 * solution with it, and every other rule holds at every step. A part or
 	 * an update of another form is revised as without the option.
-	 * It goes before revision_by_rules: an update is then never kept as a
-	 * rule beside the ones it revises.
 	 * OFF by default. Set via the option `revision-by-rule`
 	 * (`--revision-by-rule`, `set revision-by-rule on`,
 	 * `TAU_REVISION_BY_RULE`) or `api::set_revision_by_rule`.
 	 */
 	static inline bool revision_by_rule = false;
-
-	/**
-	 * @brief Without effect: what gives way to a rule is told in one way only
-	 * (revision_rule).
-	 * Set via the option `revision-by-rules` (`--revision-by-rules`,
-	 * `set revision-by-rules`, `TAU_REVISION_BY_RULES`).
-	 */
-	static inline bool revision_by_rules = true;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
@@ -1488,12 +1483,13 @@ public:
 	/// @return The result of putting the run back.
 	result<void> reset();
 
-	/// @brief Opaque identifier for the current Mealy state (or interpreter
-	/// snapshot if the spec has no Mealy strategy).
+	/// @brief The name of the place of the strategy that the run stands at, 0 before
+	/// its first step.
 	///
-	/// Two states with the same identifier are equivalent for value-function
-	/// lookup and audit-log purposes. A step provider that plays a strategy
-	/// reports its own state. Otherwise, when `cached_solution` holds a
+	/// Of two names only "the same" or "different" means something, and only
+	/// within one run and the runs of the same specification. The values of
+	/// earlier steps are no part of the place. A step provider that plays a
+	/// strategy says it. Otherwise, when `cached_solution` holds a
 	/// multi-state strategy, this is the state whose code the binary state
 	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
 	/// `memory` at the last committed step (the automaton's initial state
@@ -1919,9 +1915,8 @@ private:
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
 		htref prepared_update;
-		/// Set by a plan that leaves the run as it was: an update the
-		/// specification already implies. Nothing sets it at present, so
-		/// every applied update counts as a change (plan_changes_run).
+		/// Whether the running specification asks all that the update
+		/// asks: the run then goes on as it did (update()).
 		bool keeps_run = false;
 		/// A part of the running specification the plan revised, as it
 		/// was, and the update clause it is revised by.

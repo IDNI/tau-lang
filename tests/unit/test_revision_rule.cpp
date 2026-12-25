@@ -113,7 +113,7 @@ struct table {
 		auto allowed = [&](size_t p, size_t x, size_t y) {
 			return fits[y] && older[at(p, x, y)]; };
 		auto step = [&](size_t p, size_t x, size_t y) {
-			return can[p] && can[y] && by[at(p, x, y)]; };
+			return can[y] && by[at(p, x, y)]; };
 		const size_t none = places * inputs * outputs * 2;
 		std::vector<size_t> now(r.n()), ever(r.n(), 0);
 		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x) {
@@ -144,6 +144,27 @@ struct table {
 				}
 			if (next != ever) ever = next, again = true;
 		}
+		// the place of each step in the order of the numbers from it on
+		std::vector<size_t> word(r.n(), 0);
+		for (bool again = true; again; ) {
+			std::vector<std::pair<size_t, size_t>> next(r.n());
+			for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x)
+				for (size_t y = 0; y < places; ++y) if (step(p, x, y)) {
+					size_t worst = 0;
+					for (size_t z = 0; z < inputs; ++z) {
+						size_t best = none * r.n();
+						for (size_t u = 0; u < places; ++u)
+							if (step(y, z, u)) best = std::min(best, word[at(y, z, u)]);
+						worst = std::max(worst, best);
+					}
+					next[at(p, x, y)] = { now[at(p, x, y)], worst };
+				}
+			const std::set<std::pair<size_t, size_t>> order(next.begin(), next.end());
+			std::vector<size_t> found;
+			for (const auto& one : next) found.push_back(static_cast<size_t>(
+				std::distance(order.begin(), order.find(one))));
+			again = found != word, word = std::move(found);
+		}
 		region out(r.n(), false);
 		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x) {
 			bool keeps = false;
@@ -151,13 +172,13 @@ struct table {
 				keeps = keeps || (step(p, x, y) && allowed(p, x, y));
 			auto in = [&](size_t y) {
 				return step(p, x, y) && (!keeps || allowed(p, x, y)); };
-			size_t least = none, fewest = none;
+			std::pair<size_t, size_t> least{ none + 1, 0 };
+			auto of = [&](size_t y) {
+				return std::pair{ ever[at(p, x, y)], word[at(p, x, y)] }; };
 			for (size_t y = 0; y < places; ++y) if (in(y))
-				least = std::min(least, ever[at(p, x, y)]),
-				fewest = std::min(fewest, now[at(p, x, y)]);
-			for (size_t y = 0; y < places; ++y) out[at(p, x, y)] = in(y)
-				&& (least < none ? ever[at(p, x, y)] == least
-					: now[at(p, x, y)] == fewest);
+				least = std::min(least, of(y));
+			for (size_t y = 0; y < places; ++y)
+				out[at(p, x, y)] = in(y) && of(y) == least;
 		}
 		return out;
 	}
@@ -182,6 +203,19 @@ region any_rule(const table& t, std::mt19937& rng, size_t most) {
 
 bool any(const std::vector<bool>& w) { return std::ranges::contains(w, true); }
 
+// What `asks` holds for step `k`.
+const region& at_step(const rule::steps& asks, size_t k) {
+	size_t i = 0;
+	while (i + 1 < asks.size() && k >= asks[i].times) k -= asks[i++].times;
+	return asks[i].asks;
+}
+
+std::vector<region> one_by_one(const rule::steps& asks, size_t steps) {
+	std::vector<region> out;
+	for (size_t k = 0; k < steps; ++k) out.push_back(at_step(asks, k));
+	return out;
+}
+
 } // namespace
 
 TEST_SUITE("a rule updated by a rule") {
@@ -189,33 +223,233 @@ TEST_SUITE("a rule updated by a rule") {
 	TEST_CASE("the steps that stay") {
 		std::mt19937 rng(1);
 		size_t asked = 0, forced = 0;
-		for (int round = 0; round < 1200; ++round) {
+		for (size_t round = 0; round < 5000; ++round) {
 			table t(1 + rng() % 2, 2 + rng() % 2, 2);
 			const region older = any_rule(t, rng, 4), by = any_rule(t, rng, 3);
 			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
 			const region right = t.stay(older, by);
-			CHECK(rule(t.r).revised(older, by) == right);
+			CHECK(rule(t.r).update({ older }, { by }, t.all()) == rule::steps{ right });
 			++asked, forced += !t.r.empty(t.r.minus(right, older));
 		}
 		CHECK(asked > 500);
 		CHECK(forced > 200);
 	}
 
+	// o2 = 1, and o1 = 1 after every 0 of o1; then not both are 1. After 1, 1 one of
+	// them changes at every second step, and not o1 at each.
+	TEST_CASE("of equal numbers the steps after decide") {
+		table t(2, 2, 1);
+		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
+		const auto now = rule(t.r).update({ t.r.where([&](size_t p, size_t, size_t y) {
+				return o(y, 1) && (o(p, 0) || o(y, 0)); }) },
+			{ t.r.where([&](size_t, size_t, size_t y) {
+				return !(o(y, 0) && o(y, 1)); }) }, t.all());
+		CHECK(now == rule::steps{ t.r.where([&](size_t p, size_t, size_t y) {
+			return o(y, 0) == !o(p, 0) && o(y, 1) == o(p, 0); }) });
+	}
+
+	// `o1 = 0 after an o2 = 1` and `o2 = 0 after an o1 = 0`; then `o2 = 1 after an
+	// o2 = 0`. After 0, 0 both 0, 1 and 1, 1 change one output, and the step after them
+	// none. The one after that does after 0, 1 and does not after 1, 1.
+	TEST_CASE("a tie that a later step decides") {
+		table t(2, 2, 1);
+		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
+		const auto now = rule(t.r).update({ t.r.where([&](size_t p, size_t, size_t y) {
+				return (!o(p, 1) || !o(y, 0)) && (!o(y, 1) || o(p, 0)); }) },
+			{ t.r.where([&](size_t p, size_t, size_t y) {
+				return o(y, 1) || o(p, 1); }) }, t.all());
+		CHECK(now == rule::steps{ t.r.where([&](size_t p, size_t, size_t y) {
+			return y == (p == 0 || p == 2 ? 3u : p == 1 ? 0u : 1u); }) });
+	}
+
+	// o1 = i1 but after a 2, where only the input 0 has an answer: no program can go
+	// on from a 2, and a later update leads there.
+	TEST_CASE("an update says something after every value") {
+		table t(1, 3, 2);
+		rule of(t.r);
+		const region by = t.r.where([&](size_t p, size_t x, size_t y) {
+			return p == 2 ? !x && y == 1 : y == x; });
+		const auto now = of.update({ t.r.where([](size_t, size_t, size_t y) {
+			return !y; }) }, { by }, t.all());
+		CHECK(now == rule::steps{ by });
+	}
+
+	// Two of three values are left at each of the first steps, and one output changes
+	// at each. The steps are not worked out one by one.
+	TEST_CASE("a million first steps") {
+		table t(1, 3, 1);
+		const auto zero = t.r.where([](size_t, size_t, size_t y) { return !y; }),
+			other = t.r.where([](size_t, size_t, size_t y) { return y > 0; });
+		const auto now = rule(t.r).update({ zero },
+			{ { other, 1000000 }, t.r.top() }, { 0 });
+		CHECK(now == rule::steps{ { other, 1000000 }, zero });
+	}
+
+	// A counter that runs down leaves no choice, so its values are not counted.
+	TEST_CASE("steps with one answer are not weighed") {
+		struct counted : finite_regions {
+			using finite_regions::finite_regions;
+			mutable size_t asked = 0;
+			region later(const region& x) const {
+				++asked;
+				return finite_regions::later(x);
+			}
+		};
+		auto asked = [](size_t values) {
+			counted r(values, 1);
+			const auto zero = r.where([](size_t, size_t, size_t y) { return !y; }),
+				down = r.where([](size_t p, size_t, size_t y) {
+					return !p || y == p - 1; });
+			CHECK(revision_rule<counted>(r).update({ zero }, { down }, { 0 })
+				== revision_rule<counted>::steps{ r.where([](size_t p, size_t, size_t y) {
+					return y == (p ? p - 1 : 0); }) });
+			return r.asked;
+		};
+		CHECK(asked(4) == asked(20));
+	}
+
+	// The step before decides both rules, and the second says nothing that the first
+	// does not say for a program that keeps it.
+	TEST_CASE("an update that says nothing new") {
+		finite_regions r(3, 2);
+		revision_rule<finite_regions> rule(r);
+		const auto next = r.where([](size_t p, size_t, size_t y) {
+				return p == 2 ? y == 2 : y < 2; }),
+			weaker = r.where([](size_t p, size_t, size_t y) {
+				return p == 2 || y != 2; }),
+			stronger = r.where([](size_t, size_t x, size_t y) { return y == x; });
+		const auto older = rule.parts({ next });
+		CHECK(rule.go_on(older, rule.revised(older, rule.parts({ weaker }))));
+		CHECK(rule.go_on(older, rule.revised(older, older)));
+		CHECK(!rule.go_on(older, rule.revised(older, rule.parts({ stronger }))));
+	}
+
+	// What an update asks at its first one or three steps only.
+	TEST_CASE("first steps of their own") {
+		std::mt19937 rng(3);
+		size_t asked = 0;
+		for (size_t round = 0; round < 300; ++round) {
+			const size_t bits = 1 + round % 2, first_steps = (1u << bits) - 1;
+			table t(1 + rng() % (3 - bits), 2, 2);
+			const region older = any_rule(t, rng, 3), by = any_rule(t, rng, 3),
+				first = any_rule(t, rng, 2);
+			// one or two bits more count the first steps
+			table u(t.outputs + bits, 2, 2);
+			auto split = [&](size_t p) {
+				return std::pair{ p >> bits, p & first_steps }; };
+			auto counted = [&](const region& then, const region& start) {
+				return u.r.where([&](size_t p, size_t x, size_t y) {
+					const auto [q, gone] = split(p);
+					const auto [z, now] = split(y);
+					return now == std::min(gone + 1, first_steps)
+						&& (gone < first_steps ? start : then)[t.at(q, x, z)];
+				});
+			};
+			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
+			const region right = u.stay(counted(older, older),
+				counted(by, first));
+			const auto now = one_by_one(rule(t.r).update({ older },
+				{ { first, first_steps }, by }, t.all()), first_steps + 1);
+			for (size_t p = 0; p < u.places; ++p) for (size_t x = 0; x < 2; ++x)
+				for (size_t z = 0; z < t.places; ++z) {
+					const auto [q, gone] = split(p);
+					CHECK(now[gone][t.at(q, x, z)] == right[u.at(p, x,
+						(z << bits) + std::min(gone + 1, first_steps))]);
+				}
+			++asked;
+		}
+		CHECK(asked > 100);
+	}
+
+	// Steps in a row that ask the same: three thousand of them, or twenty, end alike.
+	TEST_CASE("many first steps") {
+		std::mt19937 rng(4);
+		size_t open = 0;
+		for (size_t round = 0; round < 300; ++round) {
+			table t(1 + rng() % 2, 2 + rng() % 2, 2);
+			const region older = any_rule(t, rng, 3), by = any_rule(t, rng, 3),
+				first = any_rule(t, rng, 2);
+			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
+			auto after = [&](size_t times) {
+				return rule(t.r).update({ older }, { { first, times }, by },
+					t.all()); };
+			const auto few = after(20), many = after(3000);
+			open += few.size() > 1;
+			const auto last = one_by_one(few, 21);
+			size_t from = 2980;
+			for (const auto& s : last) CHECK(at_step(many, from++) == s);
+			CHECK(at_step(many, 0) == last[0]);
+		}
+		CHECK(open > 100);
+	}
+
+	// A goal is met at the first step at which it can for every input, else never.
+	TEST_CASE("a goal is asked for once") {
+		std::mt19937 rng(7);
+		size_t late = 0, never = 0;
+		for (size_t round = 0; round < 2000; ++round) {
+			table t(1 + rng() % 2, 2 + rng() % 2, 1 + rng() % 2);
+			const region asks = any_rule(t, rng, 3);
+			// the goal can say something else at its first two steps
+			const rule::steps goal = rng() % 2
+				? rule::steps{ any_rule(t, rng, 2) }
+				: rule::steps{ { any_rule(t, rng, 2), 2 }, any_rule(t, rng, 2) };
+			const auto kept = t.kept(asks);
+			auto after = [&](const region& steps, const std::vector<bool>& to) {
+				std::vector<bool> from(t.places, true);
+				for (size_t p = 0; p < t.places; ++p)
+					for (size_t x = 0; x < t.inputs; ++x) {
+						bool some = false;
+						for (size_t y = 0; y < t.places; ++y)
+							some = some || (to[y] && steps[t.at(p, x, y)]);
+						if (!some) from[p] = false;
+					}
+				return from;
+			};
+			// where the goal is met n steps later; every set there can be has
+			// come up long before the last one
+			std::vector<std::vector<bool>> met;
+			for (size_t n = 0; n < 200; ++n) {
+				auto from = after(t.r.conj(asks,
+					n < 2 ? goal.front().asks : goal.back().asks), kept);
+				for (size_t k = n; k--; ) from = after(asks, from);
+				met.push_back(std::move(from));
+			}
+			const size_t start = rng() % t.places;
+			const auto now = rule(t.r).once({ asks }, goal, [&](const region& w) {
+				return w[t.at(start, 0, 0)]; });
+			const auto first = std::ranges::find_if(met,
+				[&](const auto& from) { return from[start]; });
+			CHECK(now.has_value() == (first != met.end()));
+			if (!now) { ++never; continue; }
+			const size_t n = static_cast<size_t>(first - met.begin());
+			late += n > 0;
+			rule::steps right;
+			if (n) right.emplace_back(asks, n);
+			right.push_back(t.r.conj(asks,
+				n < 2 ? goal.front().asks : goal.back().asks));
+			right.push_back(asks);
+			CHECK(*now == right);
+		}
+		CHECK(late > 50);
+		CHECK(never > 50);
+	}
+
 	TEST_CASE("the parts, and what they ask together") {
 		std::mt19937 rng(2);
 		size_t several = 0;
-		for (int round = 0; round < 600; ++round) {
+		for (size_t round = 0; round < 600; ++round) {
 			table t(2 + rng() % 2, 2, 2);
 			const region f = any_rule(t, rng, 5);
 			const auto w = t.kept(f);
 			if (!any(w)) continue;
 			auto r = t.r;
-			const auto parts = rule(r).parts(f);
+			const auto parts = rule(r).parts({ f });
 			const auto groups = t.groups(f, w);
 			region all = r.top();
 			for (const auto& p : parts) {
 				CHECK(groups.contains(p.outputs));
-				all = r.conj(all, p.asks);
+				all = r.conj(all, p.asks[0].asks);
 			}
 			several += parts.size() > 1;
 			// also from a place that broke the part, while the others are kept
@@ -234,7 +468,7 @@ TEST_SUITE("a rule updated by a rule") {
 							&& t.same(b, q, p.outputs)
 							&& t.same(y, z, p.outputs); }));
 				}
-				CHECK(p.asks == asks);
+				CHECK(p.asks == rule::steps{ asks });
 			}
 			// from every place where it can be kept
 			for (size_t s = 0; s < r.n(); ++s) if (w[r.steps[s].from])
@@ -251,28 +485,28 @@ TEST_SUITE("a rule updated by a rule") {
 			return !o(p, 0) && (o(y, 0) || o(y, 1)); }),
 			by = t.r.where([&](size_t, size_t, size_t y) { return !o(y, 1); });
 		rule of(t.r);
-		const auto parts = of.parts(older);
+		const auto parts = of.parts({ older });
 		REQUIRE(parts.size() == 2);
-		const auto now = of.revised(parts, of.parts(by));
+		const auto now = of.revised(parts, of.parts({ by }));
 		REQUIRE(now.size() == 2);
 		// o1 = 0 has nothing to do with the update of o2
 		CHECK(now[0].outputs == group{ 0 });
 		CHECK(now[0].asks == parts[0].asks);
-		CHECK(now[1].asks == by);
+		CHECK(now[1].asks == rule::steps{ by });
 	}
 
 	TEST_CASE("what an update does not touch stays, a tie is revised together") {
 		table t(3, 2, 1);
 		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
 		rule of(t.r);
-		const auto older = of.parts(t.r.where([&](size_t, size_t, size_t y) {
-			return o(y, 0) && o(y, 1) == o(y, 2); }));
+		const auto older = of.parts({ t.r.where([&](size_t, size_t, size_t y) {
+			return o(y, 0) && o(y, 1) == o(y, 2); }) });
 		REQUIRE(older.size() == 2);
 		// o1 and o2 are not both 1: one of them, or o2 with o3, gives way
-		const auto now = of.revised(older, of.parts(t.r.where(
-			[&](size_t, size_t, size_t y) { return !(o(y, 0) && o(y, 1)); })));
+		const auto now = of.revised(older, of.parts({ t.r.where(
+			[&](size_t, size_t, size_t y) { return !(o(y, 0) && o(y, 1)); }) }));
 		region both = t.r.top();
-		for (const auto& p : now) both = t.r.conj(both, p.asks);
+		for (const auto& p : now) both = t.r.conj(both, p.asks[0].asks);
 		CHECK(both == t.r.where([&](size_t, size_t, size_t y) {
 			return o(y, 0) && !o(y, 1) && !o(y, 2); }));
 	}

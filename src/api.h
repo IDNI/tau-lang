@@ -1850,7 +1850,7 @@ struct api {
 	/// node table is an error.
 	static result<void> reset_interpreter(interpreter<node>& i);
 
-	/// The Mealy state index of @p i (interpreter::current_state), as a
+	/// The name of the place that @p i stands at (interpreter::current_state), as a
 	/// command of its own.
 	static result<size_t> current_state(const interpreter<node>& i);
 

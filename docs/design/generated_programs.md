@@ -23,9 +23,13 @@ There are two programs:
 
 - `run_spec` holds the text of the specification and executes it as `run` does, solving
   each step.
-- `run_table` holds the finite machine of the strategy, when `run` plays one of at most
-  `compile-max-table-edges` edges: states, edges, the atoms the edges test and the
-  values they give. The program decides nothing again and needs no `ltlsynt`. It holds
+- `run_table` holds a finite machine of the strategy, where one of at most
+  `compile-max-table-edges` edges plays in each case the value that `run` takes there:
+  states, edges, the atoms the edges test and the
+  values they give. When the machine is made, each case is asked with the operation
+  that chooses for `run` (`as_a_run`), and there is no machine where one value does not
+  do for all inputs of a case. Started with `TAU_OUTPUT_PREFER`, the program solves each
+  step, since a wish chooses among all moves. The program decides nothing again and needs no `ltlsynt`. It holds
   the values of the outputs when every atom of the machine leaves its output one value
   (`o1[t] = 5`); otherwise each step solves its atoms, as `run` does.
 

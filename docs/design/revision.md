@@ -44,9 +44,20 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   counts: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
 - **Within a group** a step that keeps the older rule comes first, then the one after
   which the fewest outputs have to change in all, then the one that changes the fewest
-  now. What is alike stays, all of it.
+  now, then at the next step, and so on. What is alike in all of this stays, all of it. The
+  numbers are found only as far as they tell steps apart: where the update leaves one
+  answer, as in a counter that runs down, none is asked for.
+- **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
+  first steps. A rule is then a list of what it asks, each for a number of steps in a row and
+  the last one for ever, and all of the above goes from the last one back to the first. Steps
+  in a row that ask the same are worked out until one is like the step after it: the same
+  steps stay, and the numbers are the same or all greater by the same. Then so are those
+  before it. An update from step 1000000 on is no dearer than one from step 2 on unless the
+  numbers grow at different speeds after different values.
+- **What the update says after every value stays,** also after one from which it cannot be
+  kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule
-  was broken, so there is no list of older updates and no order of their age.
+  was broken. There is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own
   (`strategy_of_rule`): at a step it takes values that the body allows, one output after the
   other. No game is solved: the body holds only steps after which it can be kept, and
@@ -55,11 +66,19 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   no codes of a table: a constant that an update brings changes nothing in what is kept.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
-  update would leave other rules behind for a goal on an output of its own.
+  update would leave other rules behind for a goal on an output of its own. `G F A`,
+  `G (A -> F B)` and `A U B` are goals here as `F A` is: a statement that asks for something to
+  come, kept as a whole or lost.
+- **A goal of the update** has to be met. Where a program can promise it beside the result,
+  nothing gives way for it. Else the older rules do, and only at one step: the update asks
+  its goal at the first step at which it can be met for every input
+  (`revision_rule::once`), and is a rule with first steps of its own then. That step is
+  the next one in most cases. Waiting longer could spare a change where an input
+  comes that meets the goal by itself, but no program could tell how long to wait.
 
-An update with a goal, a rule that a step and the values before it do not tell (a time
-constraint, a fixed step, `(G a) || (G b)`), and formulas whose quantifiers do not go
-away are revised as the rest of this page says.
+A goal of the update with another temporal operator in it, a rule that a step and the values before it do
+not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
+quantifiers do not go away are revised as the rest of this page says.
 
 ## Why this operator
 
@@ -72,7 +91,7 @@ drops the old clause when it conflicts anywhere. In the example `o1 = i3` would 
 gone because of one value of `i3`. Specifications here grow by many small updates of
 people who do not know each other; each of them would delete the work of others.
 
-**For plain `always` specifications nothing better exists.** Among all step formulas that
+**At a single step nothing keeps more.** Among all step formulas that
 imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more inputs.
 
 ## How it is put together
@@ -394,20 +413,17 @@ leaves the revision number alone.
 
 ## What is missing
 
-- A choice on the step, `[t = 0] ? (A && B) : (C && D)`, is one clause, `[t = 0] && A && B || [t != 0] && C && D`,
-  whose two operands both read streams, so `clauses_behind_guard` finds no guard in it. An update of
-  the output of A and C revises B and D as well. With one `? :` for each output they are parts of
-  their own.
-- An update that names no step and refutes a rule with memory for good ends the rule.
-  With `o1[t] = o1[t-1] + 1` over two bits running, `always o1[t] != 0` leaves only itself,
-  although the two agree at three steps of four.
+- The groups are asked over all values from which a rule can be kept, also those that no
+  program comes to. With `o1 = 1 && o2[t] = o1[t-1]` running, `o2` is always 1, but the two
+  outputs are one group, and the update `o1 = 0` takes `o2` along.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
 - The steps the running rules name are cut as well, which gives a form with more cases. Where
   that form cannot be decided, the clause is planned again without those steps
   (`plan_update`), so a rule can give way at more steps than it has to.
-- A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
-  `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
+- Beside a goal of the update a body is kept or dropped whole. With `o1 = i2 && o2 = o1`
+  running, such an update with `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although
+  `o2 = o1` would still fit.
 - An update that looks back to an input the run did not read is applied. Its clause is asked
   for every value of it, and not kept at a step where no output fits them all. (A step the run
   no longer keeps is no such value: an update that can depend on one is refused. Its clause was
@@ -433,8 +449,9 @@ So for updates with goals something has to be added, such as how long a goal may
 for the old rule. What is done today is one possible answer, chosen for being simple:
 goals of the update must be met, goals of the old specification stay when they can
 still be met, one at a time in the order they are written, and the operator acts on
-the `always` part. Expect this to change. Please do not build anything that relies on
-which goals survive an update.
+the `always` part. A goal `sometimes A` of an update waits only where the older rules meet it
+by themselves ("When rules are updated by a rule"). Expect this to change. Please do not
+build anything that relies on which goals survive an update.
 
 ## Where it is checked
 

@@ -16,13 +16,6 @@
 // truncated outputs. These cases drive a real file_input_stream (declared
 // in the spec itself, not a vector-stream remap -- remaps preserve their
 // cursor through rebuild(), which is exactly why they never caught this).
-// Revises by alternatives also what is kept as rules or choices otherwise.
-struct alternatives_only {
-	bool saved = interpreter<node_t>::revision_by_rules;
-	alternatives_only() { interpreter<node_t>::revision_by_rules = false; }
-	~alternatives_only() { interpreter<node_t>::revision_by_rules = saved; }
-};
-
 TEST_SUITE("Execution: revision stream continuity") {
 
 	TEST_CASE("revision keeps file input stream position") {
@@ -817,8 +810,6 @@ TEST_SUITE("Execution") {
 	// leave one alternative, since it says all of `i2 & o2' = 0 && o2 = 0`
 	// wherever that has a solution.
 	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
-		// the alternatives are the subject
-		alternatives_only guard;
 		auto spec = spec_or_fail("always (u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
 		strings i1_values = { "F", "always i4[t] & o2[t] = 0",
@@ -874,8 +865,6 @@ TEST_SUITE("Execution") {
 	// fire when the inputs allow it and the update-only alternative when
 	// they do not.
 	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
-		// the alternatives are the subject
-		alternatives_only guard;
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
@@ -951,8 +940,6 @@ TEST_SUITE("Execution") {
 	// and with the guards after them, and the run keeps them through its
 	// eight steps.
 	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
-		// the alternatives are the subject
-		alternatives_only guard;
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F",
 			"always i3[t] & o1[t] = i3[t] & i2[t]'",
