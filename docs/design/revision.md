@@ -304,7 +304,9 @@ candidate is decided as a whole, so "psi where phi had an answer" is no candidat
 alone it would be the update, played at every step.
 
 An update is applied only when it has a program *from the values the run played*, not
-only from a start of its own.
+only from a start of its own. When reading the steps played leaves `F`, the run
+reports that refusal before deciding which rules the update touches. For example,
+one earlier zero rules out `G H (o1[t] = 1)` whatever rule produced the zero.
 
 **A question after given steps** (`realizable U after H`). The question is the one a run
 asks of an update, so it is asked there: a run that asks nothing is given the values of `H` as

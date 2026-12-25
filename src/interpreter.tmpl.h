@@ -8909,9 +8909,15 @@ result<typename interpreter<node>::update_plan>
 	}
 	if (std::ranges::any_of(update_ways, [](const rule_ways& x) {
 		return x.ways.empty(); })) update_ways.clear();
+	constexpr auto no_continuation = "the update has no program from the "
+		"values already played; no update was performed";
 	if (update_ways.empty()) {
 		TAU_TRY(shifted_update, prepared(update));
 		if (!shifted_update) return r;
+		if (tau::get(shifted_update).equals_F()) {
+			r.warning(no_continuation);
+			return r;
+		}
 	}
 	// What the revision decides now reads no step before this one
 	// through a past operator, so it is decided as a specification is at
@@ -10146,8 +10152,7 @@ result<typename interpreter<node>::update_plan>
 				std::move(strategy), text, (int_t)time_point));
 		}
 		if (lost) {
-			r.warning("the update has no program from the values already "
-				"played; no update was performed");
+			r.warning(no_continuation);
 			return r;
 		}
 		trefs statements;
