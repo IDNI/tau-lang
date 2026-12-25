@@ -7,6 +7,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "arithmetic_width.h"
 #include "floating_point/float_calls.h" // the formats and the operations
 #include "second_order/so_link_operators.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
@@ -893,15 +894,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	const bool off_text = (pretty_printer_read_back_types
 		|| pretty_printer_all_types)
 		&& get(this->get()).find_top(rule_mark) != nullptr;
-	// the width of the type @p ty, if it has one
-	auto type_width = [](size_t ty) -> std::optional<size_t> {
-		if (!ty || is_untyped<node>(ty)) return std::nullopt;
-		tref type_tree = ba_types<node>::type_tree_or_null(ty);
-		if (!type_tree) return std::nullopt;
-		auto w = pack_type_width<node>(ty, type_tree);
-		if (!w) return std::nullopt;
-		return static_cast<size_t>(*w);
-	};
+	const auto type_width = off_width<node>;
 	// the type of the term @p b (a bf), or of what it holds
 	auto bf_type = [](tref b) {
 		const auto& n = get(b);
@@ -956,14 +949,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		return c.is(bf_cast) && c.value.ext != 0;
 	};
 	auto is_exact_op = [](const tau& c) {
-		if (c.value.ext == 0) return false;
-		switch (c.get_type()) {
-			case bf_add: case bf_sub: case bf_mul: case bf_min:
-			case bf_max: case bf_shl: case bf_shr: case bf_div:
-			case bf_mod:
-				return true;
-			default: return false;
-		}
+		return c.value.ext
+			&& arithmetic_of<tau>(c.get_type()) != arithmetic_op::c_none;
 	};
 	// Whether the reference @p r is a signed operator written as a call,
 	// `neg(x)` or `abs(x)`. No definition types its operand, which is a term
@@ -981,9 +968,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	std::unordered_set<tref> operator_args, call_args;
 	auto is_argument = [&](tref ref, tref parent) {
 		return parent && get(ref).is(bf) && call_args.contains(parent); };
-	auto is_signed = [](size_t ty) {
-		return ty && !is_untyped<node>(ty) && !pack_ends_order<node>(ty);
-	};
+	const auto is_signed = has_signed_reading<node>;
 	// An annotation in the count of a signed shift gives no type to
 	// the shifted term, and conversely.
 	auto separate_amount = [&](tref ref, const tau& p) {
@@ -1162,8 +1147,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (pl.narrowed[0]) ta = pl.narrowed[0];
 			}
 			const auto wa = ta ? type_width(*ta) : std::nullopt;
-			if (wa) pl.known = true, pl.type = like(
-				c.is(bf_shl) ? *wa + *k : *wa, is_signed(*ta));
+			if (wa) {
+				const auto a = word_type{ *wa, is_signed(*ta) };
+				const auto result = exact_width(arithmetic_of<tau>(c.get_type()),
+					a, a, *k).result;
+				pl.known = true;
+				pl.type = like(result.width, result.is_signed);
+			}
 			return pl;
 		}
 		std::optional<size_t> tb = known_free_type(ch[1]);
@@ -1208,18 +1198,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const bool sa = is_signed(*ta), sb = is_signed(*tb);
 		// an order needs both sides of one family
 		if ((c.is(bf_min) || c.is(bf_max)) && sa != sb) return pl;
-		const bool sgn = sa || sb || c.is(bf_sub);
-		const size_t wa = *na + (sa != sb && !sa ? 1 : 0);
-		const size_t wb = *nb + (sa != sb && !sb ? 1 : 0);
-		switch (c.get_type()) {
-			case bf_add: case bf_sub:
-				pl.type = like(std::max(wa, wb) + 1, sgn); break;
-			case bf_mul: pl.type = like(wa + wb, sgn); break;
-			// the least number divided by -1 takes one bit more
-			case bf_div: pl.type = like(wa + (sgn ? 1 : 0), sgn); break;
-			case bf_mod: pl.type = like(wb, sgn); break;
-			default:     pl.type = like(std::max(wa, wb), sgn); // min, max
-		}
+		const auto result = exact_width(arithmetic_of<tau>(c.get_type()),
+			{ *na, sa }, { *nb, sb }).result;
+		pl.type = like(result.width, result.is_signed);
 		return pl;
 	};
 	// the free type of @p b, its operands' computed already

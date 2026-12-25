@@ -874,7 +874,6 @@ bare_zero_in_a_call_beside_a_constant
 # The function and both sides have width 2. Writing width 3 on the call
 # contradicts its declaration. Only a cast could change its result width.
 exact_call_drops_result_annotation
-	open
 	right refused
 	> overflow off
 	> f(x):bv[2] := x
@@ -883,7 +882,6 @@ exact_call_drops_result_annotation
 # The recursive step complements its two-bit argument. The index does
 # not license a different result type on a call.
 exact_recurrence_drops_result_annotation
-	open
 	right refused
 	> f[0](x):bv[2] := x
 	> f[n](x):bv[2] := f[n-1](x)'
@@ -918,7 +916,6 @@ cast_of_call_merges_like_spelled_constants
 # Every step tests its two-bit argument for zero, including the limit.
 # A bare zero takes the type of the parameter.
 exact_fixpoint_forgets_predicate_parameter
-	open
 	right T
 	> p[0](x:bv[2]) := x = 0
 	> p[n](x:bv[2]) := p[n-1](x)
@@ -927,7 +924,6 @@ exact_fixpoint_forgets_predicate_parameter
 
 # q's zero has three bits, p's two. Each test holds at its own zero.
 exact_fixpoint_inherits_previous_call_width
-	open
 	right T
 	> p[0](x:bv[2]) := x = 0
 	> p[n](x:bv[2]) := p[n-1](x)
@@ -938,7 +934,6 @@ exact_fixpoint_inherits_previous_call_width
 # The untyped parameter takes a tau zero. The other takes a two-bit
 # zero. Reversing the conjunction must not be needed to make it type.
 exact_predicates_share_unrelated_zero
-	open
 	right T
 	> p(x) := x = 0
 	> q(x:bv[2]) := x = 0
@@ -948,7 +943,6 @@ exact_predicates_share_unrelated_zero
 # The manual exempts bare zero and one from the default for p(a).
 # Nothing in the formula types the variable a, so it defaults to tau.
 exact_predicate_types_an_unannotated_variable
-	open
 	right refused
 	> p(x:bv[2]) := x = 0
 	> overflow off
@@ -957,11 +951,31 @@ exact_predicate_types_an_unannotated_variable
 # Each argument takes its own parameter's width. The literal in
 # position one is 00 and the one in position two is 000.
 exact_predicate_reuses_zero_between_positions
-	open
 	right T
 	> p(x:bv[2],y:bv[3]) := x = 0 && y = 0
 	> overflow off
 	> sat p(0,0)
+
+# Each 1 is the top of the corresponding parameter's type.
+exact_predicate_reuses_top_between_positions
+	right T
+	> p(x:bv[3],y:bv[5]) := x = 1 && y = 1
+	> overflow off
+	> sat p(1,1)
+
+# The function returns three bits. A result annotation must agree
+# with its declaration even when an enclosing cast changes the width.
+exact_complement_call_discards_its_annotation
+	right refused
+	> f(x):bv[3] := x'
+	> overflow off
+	> sat f({2}:bv[3]):bv[5] = {5}:bv[3]
+
+exact_cast_hides_the_call_result_annotation
+	right refused
+	> f(x):bv[3] := x'
+	> overflow off
+	> sat (bv[5]) f({2}:bv[3]):bv[5] = {5}:bv[5]
 
 # p(a, a) reads p at (a + 1, a): x + k = y + 3 for some k of 0, 1, ..., so it is true.
 # The binder of the rule and that of the question have the same number.

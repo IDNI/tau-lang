@@ -605,6 +605,49 @@ exact_shift_by_an_unsigned_zero
 	> overflow off
 	> sat {1}:int[4] >> 0:bv[3] = {1}
 
+# The amount is two in both spellings. Only the shifted zero has type int[2].
+exact_shift_reads_the_count_as_the_signed_result
+	right T
+	> overflow off
+	> sat (0 << {2}:bv[2]) = {0}:int[2] && (0 << {2}) = {0}:int[2]
+
+# The cast returns three unsigned bits. Each of the three factors has
+# one bit, so a product of one is possible and a product of two is not.
+signed_cast_source_hides_product_widths
+	right T
+	> overflow off
+	> sat ex x ex y ex z (x*y*z = (bv[3]) {1}:int[4])
+
+signed_cast_source_hides_impossible_product
+	right F
+	> overflow off
+	> sat ex x ex y ex z ((bv[3]) {2}:int[4] = x*y*z)
+
+# The mask gives the product three bits even inside a signed difference.
+signed_difference_hides_product_widths
+	right T
+	> overflow off
+	> sat ex x ex y ex z (((x*y*z) & {7}:bv[3]) - {1}:bv[3] = {0}:int[4])
+
+# With a fourth bit to distribute, any of the factors could be wider.
+cast_target_leaves_product_widths_ambiguous
+	right refused
+	> overflow off
+	> sat ex x ex y ex z (x*y*z = (bv[4]) {1}:int[5])
+
+# The three-bit sum allows at most two bits per operand. The four-bit
+# product needs both widths to be two. Setting x and y to 2 works.
+cast_separates_a_sum_from_the_same_factors
+	right T
+	> overflow off
+	> sat ex x ex y ((bv[4]) ((x + y) & {7}:bv[3]) = ((x * y) & {15}:bv[4]))
+
+# A three-bit product leaves the widths (1,2) and (2,1) possible.
+cast_leaves_two_orders_of_the_factor_widths
+	right refused
+	> overflow off
+	> sat ex x ex y ((bv[3]) ((x + y) & {7}:bv[3]) = ((x * y) & {7}:bv[3]))
+
 # Both ones satisfy the disjunction. That pair dominates every other
 # solution, so both coordinates belong in the maximum.
 maximum_omits_other_disjunct_coordinate

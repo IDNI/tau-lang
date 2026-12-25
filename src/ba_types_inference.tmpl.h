@@ -20,6 +20,7 @@
 #include "ltl_aba_limits.h"
 #include "second_order/so_link_operators.h"
 #include "natural_bits.h"
+#include "arithmetic_width.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -624,34 +625,36 @@ bool is_functional_fallback(tref n) {
 	return false;
 }
 
-// True iff the reference @p n stands in a term position: it carries a
-// type itself, or its signature was previously recorded as a function
-// in @p function_symbols. An offset-free reference also counts when an
-// INDEXED function signature with the same name and argument arity is
-// recorded: that is how a fixpoint of a function recurrence is called
-// (`g(y)` for `g[n](x) := ...`, resolved the same way by find_fpcalls
-// in nso_rr.tmpl.h), so the exact-signature lookup alone can never see
-// it. Non-ref nodes return false.
+// A call without an index may name the fixed point of an indexed
+// definition. Use the same lookup for its result and its parameters.
+template <NodeType node, class Value>
+auto find_called(const std::map<std::tuple<size_t, int_t, int_t>, Value>& known,
+	const std::tuple<size_t, int_t, int_t>& sig, bool need_type = true)
+{
+	auto typed = [=](const Value& value) {
+		if constexpr (std::is_same_v<Value, size_t>)
+			return !need_type || (value && !is_untyped<node>(value));
+		else return true;
+	};
+	if (auto it = known.find(sig); it != known.end() && typed(it->second))
+		return it;
+	if (!std::get<1>(sig))
+		for (auto it = known.begin(); it != known.end(); ++it) {
+			const auto& s = it->first;
+			if (std::get<0>(s) == std::get<0>(sig) && std::get<1>(s) > 0
+				&& std::get<2>(s) == std::get<2>(sig) && typed(it->second))
+				return it;
+		}
+	return known.end();
+}
+
+// A signature recorded without a type still identifies a function.
 template<NodeType node>
 bool is_functional_ref(tref n, const auto& function_symbols) {
-	using tau = tree<node>;
-
-	if (!is<node, tau::ref>(n)) return false;
-	// If the head is typed we have a functional relation.
-	if (!is_untyped_tref<node>(n)) {
-		return true;
-	}
-	// If the head was previously defined as a function we also have a functional ref
-	// Otherwise, we have a predicate callback.
-	auto sig = get_function_signature<node>(n);
-	if (function_symbols.contains(sig)) return true;
-	// Offset-free fixpoint call to an indexed function recurrence.
-	if (std::get<1>(sig) == 0)
-		for (const auto& [fsig, _] : function_symbols)
-			if (std::get<0>(fsig) == std::get<0>(sig)
-				&& std::get<2>(fsig) == std::get<2>(sig)
-				&& std::get<1>(fsig) > 0) return true;
-	return false;
+	if (!is<node, tree<node>::ref>(n)) return false;
+	return !is_untyped_tref<node>(n)
+		|| find_called<node>(function_symbols, get_function_signature<node>(n),
+			false) != function_symbols.end();
 }
 
 // Retypes an interior term node from its children: rebuilds @p n typed
@@ -1473,21 +1476,12 @@ inline void merge_definition_parameters(definition_parameter_types& known,
 		if (types[i]) it->second[i] = types[i];
 }
 
-// The parameter types @p known holds for the definition the call @p ref
-// refers to, or nullptr. An offset-free call to an indexed family is that
-// family's fixpoint call (the lookup of validate_rr_call_types).
 template <NodeType node>
 const std::vector<size_t>* find_definition_parameters(
 	const definition_parameter_types& known, tref ref)
 {
-	auto sig = get_function_signature<node>(ref);
-	if (auto it = known.find(sig); it != known.end()) return &it->second;
-	if (std::get<1>(sig) != 0) return nullptr;
-	for (const auto& [s, types] : known)
-		if (std::get<0>(s) == std::get<0>(sig)
-			&& std::get<2>(s) == std::get<2>(sig) && std::get<1>(s) > 0)
-				return &types;
-	return nullptr;
+	auto it = find_called<node>(known, get_function_signature<node>(ref));
+	return it == known.end() ? nullptr : &it->second;
 }
 
 // Whether a parameter of the type @p type types an argument that has no type
@@ -4446,8 +4440,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
-	// The type a call argument must have: its parameter's, by ref_arg.
-	std::map<tref, size_t> arg_required;
 	// The heads of the predicate definitions: their arguments are
 	// parameters, not arguments of a call.
 	std::set<tref> off_head_refs;
@@ -4459,10 +4451,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto untyped_arith_of = [](tref t) {
 		return tau::get(t).find_top([](tref x) {
 			const auto& xt = tau::get(x);
-			return xt.get_ba_type() == 0 && off_detail::is_arith_nt(
-				xt.get_type(), tau::bf_add, tau::bf_sub, tau::bf_mul,
-				tau::bf_div, tau::bf_mod, tau::bf_shl, tau::bf_shr,
-				tau::bf_add, tau::bf_add); // min and max: not refused
+			const auto op = arithmetic_of<tau>(xt.get_type());
+			return !xt.get_ba_type() && op != arithmetic_op::c_none
+				&& op != arithmetic_op::c_max;
 		});
 	};
 	// Under `overflow off` the width rule cannot type arithmetic next to
@@ -4489,25 +4480,42 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			error = width_error{ ty.undetermined(where) };
 		else ++off->pending;
 	};
-	// Types the atom, argument or term @p n by the width rule, when the
-	// walk enters it: no scope of its own is opened for it and its
-	// children are not walked.
-	auto off_type_leave = [&](tref n, tref parent) {
+	// Rebuild the list in order. Identical arguments share a tree, but
+	// their types and replacements belong to their parameter positions.
+	auto off_arguments = [&](tref args, tref ref) {
+		const auto* params = off_head_refs.contains(ref) ? nullptr
+			: find_definition_parameters<node>(off->params, ref);
+		const bool function = is_functional_ref<node>(ref,
+			available_function_symbols);
+		trefs ch = tau::get(args).get_children();
+		for (size_t i = 0; i < ch.size(); ++i) {
+			const auto& arg = tau::get(ch[i]);
+			if (!arg.is(tau::ref_arg) || arg.children_size() != 1) continue;
+			// A predicate supplies context for a literal. A variable
+			// gets its type from its binder and the surrounding formula.
+			size_t required = params && i < params->size() ? (*params)[i] : 0;
+			if (!function && arg[0].find_top(is<node, tau::variable>))
+				required = 0;
+			auto ty = make_typer();
+			auto [value, ok] = ty.type_term(arg.first(), required);
+			if (ty.err) { error = width_error{ *ty.err }; return; }
+			if (!ok) {
+				off_unresolved(ty, ch[i]);
+				if (error) return;
+				continue;
+			}
+			ch[i] = tau::get(tau::ref_arg, value);
+			for (tref g : ty.guards_out)
+				off->guards[tau::trim_right_sibling(args)].push_back(
+					condition_of_comparison<node>(g));
+		}
+		transformed.insert_or_assign(args, tau::get(tau::ref_args, ch));
+	};
+	// Type the whole operation before the walk visits its children.
+	auto off_type_leave = [&](tref n) {
 		const size_t nt = tau::get(n).get_type();
 		auto ty = make_typer();
-		tref typed = nullptr;
-		bool ok = false;
-		(void)parent;
-		if (nt == tau::bf) {
-			std::tie(typed, ok) = ty.type_term(n, 0);
-		} else if (nt == tau::ref_arg) {
-			size_t required = 0;
-			if (auto it = arg_required.find(n); it != arg_required.end())
-				required = it->second;
-			std::tie(typed, ok) = ty.type_term(tau::get(n).first(),
-				required);
-			if (ok) typed = tau::get(tau::ref_arg, typed);
-		} else std::tie(typed, ok) = ty.type_atom(n);
+		auto [typed, ok] = nt == tau::bf ? ty.type_term(n, 0) : ty.type_atom(n);
 		if (ty.err) { error = width_error{ *ty.err }; return; }
 		if (!ok) { off_unresolved(ty, n); return; }
 		if (typed != n) transformed.insert_or_assign(n, typed);
@@ -4589,21 +4597,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		default: return 0;
 		}
 	};
-	// The type recorded for the function a call of signature @p sig calls,
-	// 0 when none is: an offset-free call of an indexed function
-	// recurrence calls its fixed point, which has the recurrence's type
-	// (is_functional_ref).
-	auto function_type_of = [&](const auto& sig) -> size_t {
-		auto typed = [](size_t ty) { return ty && !is_untyped<node>(ty); };
-		if (auto f = available_function_symbols.find(sig);
-			f != available_function_symbols.end() && typed(f->second))
-			return f->second;
-		if (std::get<1>(sig) == 0)
-			for (const auto& [fs, fty] : available_function_symbols)
-				if (std::get<0>(fs) == std::get<0>(sig)
-					&& std::get<2>(fs) == std::get<2>(sig)
-					&& std::get<1>(fs) > 0 && typed(fty)) return fty;
-		return size_t{ 0 };
+	// Check the written result of a standalone call before stripping it.
+	auto function_type_of = [&](tref ref) -> size_t {
+		const size_t own = get_effective_ba_type<node>(ref);
+		auto it = find_called<node>(available_function_symbols,
+			get_function_signature<node>(ref));
+		if (it == available_function_symbols.end()) return own;
+		if (!own || is_untyped<node>(own)) return it->second;
+		auto type = unify<node>(it->second, own);
+		if (type.has_value()) return type.value();
+		error = inference_error{ ref, it->second, own, std::move(type).report() };
+		return 0;
 	};
 	// A call with a fallback under `overflow off`: its type is the
 	// function's, and the fallback must have it.
@@ -4617,7 +4621,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto sym = tt(u) | tau::sym | tt::ref;
 		auto ref_args = tt(u) | tau::ref_args | tt::ref;
 		auto fallback = tt(u) | tau::fp_fallback | tt::first | tt::ref;
-		size_t rt = function_type_of(get_function_signature<node>(u));
+		size_t rt = function_type_of(u);
 		size_t ft = tau::get(fallback).is(tau::bf)
 			? result_type_of(fallback) : 0;
 		if (rt && ft) {
@@ -4647,7 +4651,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
 			tau::bf_t, tau::bf_f, tau::variable }, options);
 		if (!std::holds_alternative<tref>(updated)) return updated;
-		size_t rt = function_type_of(get_function_signature<node>(new_n));
+		size_t rt = function_type_of(new_n);
 		auto u = untype<node>(std::get<tref>(updated));
 		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, u, rt), rt);
 	};
@@ -4864,7 +4868,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				{
 					// typed here: a node whose children are skipped is
 					// never left
-					off_type_leave(n, parent);
+					off_type_leave(n);
 					skip = true;
 					break;
 				}
@@ -4921,20 +4925,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					skip = true; break;
 				}
 				if (off) {
-					// Its arguments are typed by the width rule, each
-					// against its parameter's type, not merged with the
-					// call: a function's result and parameters may differ.
-					auto sig = get_function_signature<node>(n);
-					if (auto p = off->params.find(sig); p != off->params.end()
-						&& !off_head_refs.contains(n))
-						if (tref args = tt(n) | tau::ref_args | tt::ref; args) {
-							size_t i = 0;
-							for (tref a : tau::get(args).children()) {
-								if (i < p->second.size() && p->second[i])
-									arg_required[a] = p->second[i];
-								++i;
-							}
-						}
 					if (has_fallback<node>(n)) resolver.open();
 					break;
 				}
@@ -5023,6 +5013,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				leave_constant_arguments(n);
 				break;
 			}
+			case tau::ref_args:
+				if (off && parent && tau::get(parent).is(tau::ref)
+					&& !second_order::is_application<node>(parent)
+					&& !off_has_capture<node>(n)) {
+					off_arguments(n, parent);
+					skip = true;
+				}
+				break;
 			case tau::ref_arg:
 				if (application_args.contains(n)) break;
 				if (left_arguments.contains(n)) { skip = true; break; }
@@ -5043,11 +5041,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				if (off && !off_has_capture<node>(n)
-					&& (nt == tau::ref_arg || off_needs_typing<node>(n)))
+					&& nt != tau::ref_arg && off_needs_typing<node>(n))
 				{
 					// typed here: a node whose children are skipped is
 					// never left
-					off_type_leave(n, parent);
+					off_type_leave(n);
 					skip = true;
 					break;
 				}
