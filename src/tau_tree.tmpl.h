@@ -672,6 +672,18 @@ result<tref> shift_forward_references(tref fm);
 template <NodeType node>
 tref condition_of_comparison(tref c, bool mark = true);
 
+/// A conversion that needs a domain check when its function is expanded.
+template <NodeType node>
+inline bool is_partial_cast(tref x) {
+	const auto& t = tree<node>::get(x);
+	return t.is(tree<node>::bf_cast) && t.value.data == cast_partial;
+}
+
+/// Check an expanded term on its own, or constrain each atom of a
+/// formula while the predicates that receive the terms still stand.
+template <NodeType node>
+result<tref> guard_partial_casts(tref fm);
+
 /// Both the meet and join over a variable need a value at every argument.
 template <NodeType node>
 inline tref condition_under_binder(tref x, tref g) {

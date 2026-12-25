@@ -1818,6 +1818,107 @@ std::string signed_amount_message(tref amount) {
 
 namespace idni::tau_lang {
 
+// A term on its own has no enclosing formula. Every condition must
+// reduce to true before the value can be stored or folded.
+template <NodeType node>
+std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
+		bool zero_divisor, bool partial_cast) {
+	using tau = tree<node>;
+	bool zero = zero_divisor, open = false;
+	for (tref g : guards) {
+		if (tau::get(g).find_top([](tref x) {
+			const auto& xt = tau::get(x);
+			return xt.is(tau::variable) || xt.is(tau::bf_ref)
+				|| xt.is(tau::capture); }))
+		{
+			open = true;
+			continue;
+		}
+		if (zero) continue;
+		// Lower signed orders and floating tests before folding.
+		use_hooks_guard<node> hooks_on(true);
+		const auto low = pack_lower_readings<node>(g);
+		const auto& v = tau::get(tau::reget(fuse_constants<node>(
+			tau::reget(low.has_value() ? low.value() : g))));
+		if (v.equals_F()) zero = true;
+		else if (!v.equals_T()) open = true;
+	}
+	const bool cast = partial_cast && !zero_divisor;
+	if (zero) return width_error{ "`"
+		+ off_str<node>(n) + (cast ? "` casts a number to a type "
+		"that does not hold it" : "` divides by 0")
+		+ ", so it has no value (overflow off)" };
+	if (open)
+		return width_error{ "`"
+		+ off_str<node>(n) + (cast ? "` casts a number to a type "
+		"that may not hold it" : "` divides by a term that can be 0")
+		+ ", where it has no value; a term on its own cannot say so "
+		"(overflow off). Write it inside a formula" };
+	return std::nullopt;
+}
+
+// A call has supplied the operands of the casts in its body. Place
+// their conditions before a predicate can move or discard its arguments.
+template <NodeType node>
+result<tref> guard_partial_casts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	auto release = [](tref x) {
+		const auto& t = tau::get(x);
+		return is_partial_cast<node>(x)
+			? t.replace_value(t.value.replace_data(cast_written)) : x;
+	};
+	bool missing = false;
+	auto conditions = [&](tref n) {
+		trefs guards;
+		std::vector<size_t> starts;
+		auto down = [&](tref x) {
+			const auto& a = tau::get(x);
+			if (is_partial_cast<node>(x)) {
+				tref g = pack_cast_guard<node>(a.first(), a.get_ba_type());
+				if (g) guards.push_back(g);
+				else missing = true;
+			}
+			if (is_functional_quantifier<node>(x)) starts.push_back(guards.size());
+			return true;
+		};
+		auto up = [&](tref x) {
+			if (!is_functional_quantifier<node>(x)) return;
+			const auto& q = tau::get(x);
+			for (size_t j = q.children_size() - 1; j > 0; --j)
+				for (tref v : q[j - 1].select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+					for (size_t i = starts.back(); i < guards.size(); ++i)
+						guards[i] = condition_under_binder<node>(v, guards[i]);
+			starts.pop_back();
+		};
+		auto visit = [](tref) { return true; };
+		pre_order<node>(n).visit(down, visit, up);
+		return guards;
+	};
+	auto guard = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !(is_atomic_fm<node>(n)
+			|| t.child_is(tau::bf_interval) || t.child_is(tau::bf_float_test)
+			|| t.child_is(tau::wff_ref)) || !t.find_top(is_partial_cast<node>))
+			return n;
+		for (tref g : conditions(n))
+			n = tau::build_wff_and(n, condition_of_comparison<node>(g));
+		return post_order<node>(n).apply_unique(release);
+	};
+	if (tau::get(fm).is(tau::bf)) {
+		trefs guards = conditions(fm);
+		for (tref& g : guards) g = post_order<node>(g).apply_unique(release);
+		if (auto e = standalone_term_error<node>(fm, guards, false, true))
+			return r.with_error(code::type_error, e->message);
+		fm = post_order<node>(fm).apply_unique(release);
+	} else fm = post_order<node>(fm).apply_unique(guard);
+	if (missing) return r.with_error(code::type_error,
+		"cannot determine the domain of a cast in a function");
+	return r.with_value(fm);
+}
+
 // Infers the types of variables and constants in the tree n. It assumes that
 // the types of the scoped variables are known when closing the scope.
 // If a variable or constant remains unassigned, it is assigned the default
@@ -3686,50 +3787,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// remain in the body for the enclosing comparison.
 		if (ty.wrapping || relation) return;
 		if (nt == tau::bf) {
-			// a term on its own: no formula to make false. Each
-			// condition `d != 0` of its divisors, and that of a cast
-			// whose type may not hold the number, is decided here. One
-			// over a variable, a call or a capture can be false. A
-			// closed one is a constant condition, evaluated: false when
-			// its divisor computes to 0 (`{2}:bv[3] / ({1}:bv[3] ^
-			// {1}:bv[3])`), which no written-zero test sees.
-			bool zero = ty.zero_divisor, open = false;
-			for (tref g : ty.guards_out) {
-				if (tau::get(g).find_top([](tref x) {
-					const auto& xt = tau::get(x);
-					return xt.is(tau::variable) || xt.is(tau::bf_ref)
-						|| xt.is(tau::capture); }))
-				{
-					open = true;
-					continue;
-				}
-				if (zero) continue;
-				// the hooks fold the constant operators and the
-				// comparison, once the constants of the Boolean ones
-				// are merged and an order of signed or floating-point
-				// numbers is read over their bits; a condition they
-				// leave open is taken as one that can be false
-				use_hooks_guard<node> hooks_on(true);
-				const auto low = pack_lower_readings<node>(g);
-				const auto& v = tau::get(tau::reget(fuse_constants<node>(
-					tau::reget(low.has_value() ? low.value() : g))));
-				if (v.equals_F()) zero = true;
-				else if (!v.equals_T()) open = true;
-			}
-			const bool cast = ty.partial_cast && !ty.zero_divisor;
-			if (zero) error = width_error{ "`"
-				+ off_str<node>(n) + (cast ? "` casts a number to a type "
-				"that does not hold it" : "` divides by 0")
-				+ ", so it has no value (overflow off)" };
-			// a divisor that can be 0: the term has no value there, and
-			// alone it has no formula to carry that condition (folded
-			// or stored, it would read as a total term)
-			else if (open)
-				error = width_error{ "`"
-				+ off_str<node>(n) + (cast ? "` casts a number to a type "
-				"that may not hold it" : "` divides by a term that can be 0")
-				+ ", where it has no value; a term on its own cannot say so "
-				"(overflow off). Write it inside a formula" };
+			if (auto e = standalone_term_error<node>(n, ty.guards_out,
+					ty.zero_divisor, ty.partial_cast)) error = *e;
 		} else if (!ty.guards_out.empty()) {
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
