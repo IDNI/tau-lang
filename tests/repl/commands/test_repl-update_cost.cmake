@@ -67,6 +67,6 @@ add_multiline_repl_test(update_cost-arithmetic
 # With the option revision-by-rule the rule of o2 is kept as it is written: o2 is
 # o1 + 1 at step 1 too.
 add_multiline_repl_test(update_cost-a_rule_kept
-	"the new rule takes the place of the rule of o1\\.\r?\nThe rules of u and o2 hold at every step\\..*o2\\[1\\] := 1\r?\n.*o2\\[2\\] := 6"
+	"the new rule takes the place of the rule of o1\\.\r?\nThe rules of u and o2 hold at every step\\..*o2\\[1\\] := \\{ 1 \\}\r?\n.*o2\\[2\\] := 6"
 	STDIN "set revision-by-rule on\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = i2[t]:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])\\nG(i2[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] = 0)\\n5\\nF\\n9\\nF\\n5\\nq\\nq\\n"
 	FAIL_REGEX "free|Error|Assertion|Aborted" REQUIRES bv)
