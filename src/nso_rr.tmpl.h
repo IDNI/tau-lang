@@ -1944,9 +1944,11 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	// `h[n](x) := ...`) is offset-free, so no rule head matches it and the
 	// expansion leaves it as an opaque call. Calculate such calls now and
 	// expand what their values bring in, until no call is left to
-	// calculate (or a formula repeats).
+	// calculate, or a formula repeats: a relation whose rule asks for its
+	// own fixed point (`q[n]() := q() && x = 0`) brings the same call in
+	// again with one more operand each time, and the call stays as written.
 	{
-		std::unordered_set<tref> seen{ new_main };
+		std::unordered_set<tref> seen{ expansion_state<node>(new_main) };
 		while (has_fpcall(new_main)) {
 			check_limits();
 			// the fixpoint calculation expects canonical ids
@@ -1955,12 +1957,13 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			TAU_TRY(tref again, r.measure("calculate_fixed_points", [&] {
 				return calculate(new_main);
 			}));
-			if (again == new_main || !seen.insert(again).second) break;
+			if (again == new_main || !seen.insert(
+				expansion_state<node>(again)).second) break;
 			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
 				return apply_rules_until_repeat<node>(
 					rr_.rec_relations, again);
 			}));
-			seen.insert(new_main);
+			seen.insert(expansion_state<node>(new_main));
 		}
 	}
 	// An operator takes the reads in its argument out of the comparison that it

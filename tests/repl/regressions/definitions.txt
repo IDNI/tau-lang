@@ -1364,3 +1364,30 @@ fallback_on_two_definitions_that_call_each_other_ends
 	> p() := q() fallback T
 	> q() := p() fallback T
 	> sat q()
+
+# The value of q at each step asks for the fixed point of q: it has none.
+fixed_point_that_asks_for_itself_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := q() && <:a>:sbf = 0
+	> sat q()
+
+fixed_point_that_asks_for_itself_with_a_fallback_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := (q() fallback T) && <:a>:sbf = 0
+	> sat q()
+
+fixed_points_that_ask_for_each_other_end
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := p() && <:a>:sbf = 0
+	> p[0]() := T
+	> p[n]() := q() && <:a>:sbf = 0
+	> sat q()
+
+fixed_point_that_asks_for_itself_at_another_argument_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q(x') && <:a>:sbf = 0
+	> sat ex x:sbf q(x)
