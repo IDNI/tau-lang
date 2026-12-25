@@ -239,8 +239,10 @@ tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
 	all.clear();
 	for (const auto& x : asks) {
 		const int_t until = start + static_cast<int_t>(x.steps);
-		all.push_back(tau::build_wff_imply(steps_condition<node>(t, start,
-			&x == &asks.back() ? nullptr : &until), x.asks));
+		all.push_back(tau::build_wff_imply(&x != &asks.back()
+			? steps_condition<node>(t, start, &until)
+			: tau::build_wff_ctn_gt(t, tau::get_num(
+				static_cast<uint64_t>(start - 1))), x.asks));
 		start = until;
 	}
 	return build_wff_and<node>(all);

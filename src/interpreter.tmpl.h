@@ -14570,6 +14570,8 @@ result<typename interpreter<node>::update_plan>
 	{
 		result<std::optional<update_plan>> r;
 		if (!goals_beside.empty()) return r.with_value(std::nullopt);
+		// what the update leaves alone stands before the rules it brings
+		std::vector<typename rules_that_stay<node>::one> rules;
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
 			if (const auto asks = rule_steps(part, nullptr)) {
@@ -14578,9 +14580,9 @@ result<typename interpreter<node>::update_plan>
 					(int_t)time_point));
 			}
 			if (!alone) return r.with_value(std::nullopt);
-			stay.rules.insert(stay.rules.end(), alone->rules.begin(),
-				alone->rules.end());
+			std::ranges::move(alone->rules, std::back_inserter(rules));
 		}
+		stay.rules.insert(stay.rules.begin(), rules.begin(), rules.end());
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> players;
 		bool lost = false;
 		for (const auto& rule : stay.rules) {
@@ -14597,7 +14599,11 @@ result<typename interpreter<node>::update_plan>
 				"played; no update was performed");
 			return r;
 		}
-		const tref revised = whole(stay.statement());
+		trefs statements;
+		for (const auto& part : kept_parts)
+			statements.push_back(part->spec->get());
+		statements.push_back(stay.statement());
+		const tref revised = unsqueeze_always(build_wff_and<node>(statements));
 		auto plan = plan_played_by(std::move(players), revised,
 			TAU_TO_STR(revised));
 		if (plan) tell_rules_met(*plan, stay.met);
