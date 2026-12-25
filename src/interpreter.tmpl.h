@@ -4965,7 +4965,7 @@ result<std::optional<solution<node>>> solve_preferring(tref fm,
 // What the comparisons of a specification say about its streams of
 // equality-only types, from which the outputs of such a type are chosen
 // (docs/design/strings.md, "Which string a program gives";
-// code_strategy::pick_outputs is the rule in a game).
+// code_strategy::codes_in_order is the rule in a game).
 template <NodeType node>
 struct compared_points {
 	struct stream {

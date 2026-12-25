@@ -1024,3 +1024,9 @@ string_copied_by_place
 string_beside_a_comparison_that_is_off
 	right text o1\[0\] := #x00\n.*o1\[1\] := #x00\n
 	> run 2 steps always ([t > 0] -> o1[t]:str != { "" }:str)
+
+# A string is chosen before a number, whatever their names are.
+string_chosen_before_a_number
+	right o1 1 1
+	right text o2\[0\] := "a"\n
+	> run 2 steps G ((o2[t]:str = { "b" }:str && o1[t]:bv[2] = 0) || (o2[t]:str = { "a" }:str && o1[t]:bv[2] = {1}:bv[2]))
