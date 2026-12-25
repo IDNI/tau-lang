@@ -1315,11 +1315,15 @@ template <NodeType node>
 std::optional<inference_error> constrain_signatures(
 		type_scoped_resolver<node>& resolver, const auto& symbols,
 		const subtree_map<node, size_t>& refs) {
-	for (auto [ref, _] : refs) {
-		size_t t = declared_function_type(symbols, get_function_signature<node>(ref));
-		if (!t || is_untyped<node>(t)) continue;
-		auto a = resolver.assign(ref, t);
-		if (auto e = std::get_if<inference_error>(&a)) return *e;
+	for (const auto& [ref, _] : refs) {
+		const size_t required = declared_function_type(symbols,
+			get_function_signature<node>(ref));
+		if (!required || is_untyped<node>(required)) continue;
+		auto a = resolver.assign(ref, required);
+		// The declaration sets the requirement even when the caller's
+		// scope already has a type.
+		if (auto e = std::get_if<inference_error>(&a))
+			return inference_error{ref, required, e->expected, std::move(e->detail)};
 	}
 	return std::nullopt;
 }
