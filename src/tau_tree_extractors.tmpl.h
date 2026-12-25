@@ -375,10 +375,8 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // error on this (their calls unify against the recorded signature type in
 // infer_ba_types); predicates have no recorded signature, so their calls
 // are checked here instead, where the definitions and every call site are
-// both in hand. Rule matching treats an untyped node and :tau
-// interchangeably (an untyped parameter materializes as :tau, and an
-// untyped argument matches one -- verified against nso_rr_apply), so both
-// normalize to tau before comparing; every other pairing must be exact. A
+// both in hand. An untyped parameter or argument takes the default
+// type of the pack. Every other pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
 // in the main formula or a rule body, the definition whose body holds it
@@ -418,7 +416,7 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	if (families.empty()) return r.with_value(true);
 	auto norm = [](size_t t) {
 		return !t || t == untyped_type_id<node>()
-			? tau_type_id<node>() : t;
+			? default_type_id<node>() : t;
 	};
 	// the name of type @p t as the user writes it after a colon
 	auto type_name = [](size_t t) {

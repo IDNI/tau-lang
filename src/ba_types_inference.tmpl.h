@@ -2045,7 +2045,7 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 	const subtree_map<node, size_t>* annotated, tref head = nullptr)
 {
 	const size_t default_type = options.default_type.value_or(
-		tau_type_id<node>());
+		default_type_id<node>());
 	bool ok = true;
 	for_each_uconst<node>(typed, [&](tref occ, bool in_value) {
 		if (!ok) return;
@@ -2803,8 +2803,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	}
 	// (a stream nothing types is left to the command's own defaults, which
 	// are the same)
-	const size_t by_default = options.default_type
-		? *options.default_type : tau_type_id<node>();
+	const size_t by_default = options.default_type.value_or(default_type_id<node>());
 	for (auto& [name, ty] : types) {
 		if (ty) scope.insert_or_assign(build_canonized_io_var<node>(name),
 			ty);
@@ -3396,7 +3395,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		term_typer<node> ty(resolver, available_function_symbols, state);
 		if (options.use_defaults)
 			ty.default_type = options.default_type.value_or(
-				tau_type_id<node>());
+				default_type_id<node>());
 		return ty;
 	};
 	// What to do with a term the width rule could not type yet.
