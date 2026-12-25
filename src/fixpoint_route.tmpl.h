@@ -193,8 +193,55 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
+	// Gives the predicates of @p fms the first variables, those that one part of them
+	// reads close to each other (close_order). In the order a formula has them,
+	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
+	// remembers all the outputs before it reads the first a.
+	void number_close(const trefs& fms) {
+		trefs read;
+		std::vector<std::vector<uint32_t>> parts;
+		subtree_map<node, std::set<uint32_t>> known;
+		auto of = [&](auto&& self, tref f) -> const std::set<uint32_t>& {
+			if (auto it = known.find(f); it != known.end()) return it->second;
+			std::set<uint32_t> all;
+			const auto& t = tau::get(f)[0];
+			const auto operands = t.get_children();
+			if (operands.empty()) {}
+			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
+				auto no = known.find(tau::build_wff_neg(f));
+				if (no != known.end()) all = no->second;
+				else all.insert(static_cast<uint32_t>(read.size())),
+					read.push_back(f);
+			} else {
+				// a chain of one connective is one part
+				subtree_set<node> met;
+				trefs todo(operands.rbegin(), operands.rend());
+				while (!todo.empty()) {
+					tref x = todo.back();
+					todo.pop_back();
+					if (!met.insert(x).second) continue;
+					const auto& c = tau::get(x)[0];
+					if (c.value.nt == t.value.nt && (c.is(tau::wff_and)
+						|| c.is(tau::wff_or)))
+					{
+						for (tref y : c.get_children()
+							| std::views::reverse) todo.push_back(y);
+						continue;
+					}
+					const auto& one = self(self, x);
+					all.insert(one.begin(), one.end());
+				}
+				if (all.size() > 1) parts.emplace_back(all.begin(), all.end());
+			}
+			return known.emplace(f, std::move(all)).first->second;
+		};
+		for (tref fm : fms) of(of, fm);
+		for (uint32_t v : close_order(static_cast<uint32_t>(read.size()), parts))
+			number(read[v]);
+	}
 public:
-	explicit letters(int_t from) : from_(from) {}
+	// The letters of the reduction of @p fms, whose steps count from @p from.
+	letters(int_t from, const trefs& fms) : from_(from) { number_close(fms); }
 
 	// the predicates in the order they were met
 	const trefs& read() const { return read_; }
@@ -1302,7 +1349,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	for (bool held : { false, true }) {
 		if ((why = unplayable<node>(fm, start_time, finite)))
 			return left(why);
-		letters<node> l(start_time);
+		letters<node> l(start_time, { fm });
 		using reduction = fixpoint_reduction<letters<node>>;
 		reduction f(l, 64, program ? reduction::program_work
 			: ltl_route_verdict_work ? ltl_route_verdict_work
@@ -1335,7 +1382,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		auto game_of_worst = [&](size_t work) -> std::optional<reduced_arena> {
 			if (!from_start || !program) return std::nullopt;
 			if (!worst_l) {
-				worst_l.emplace(start_time);
+				worst_l.emplace(start_time, trefs{ fm });
 				worst_f.emplace(*worst_l, 64, reduction::program_work);
 				const auto inputs = values_played<node>(fm, false, finite, r);
 				lowering<node> lower_worst(*worst_l, *worst_f, inputs,
@@ -2274,6 +2321,14 @@ public:
 	}
 };
 
+inline trefs formulas_of(const std::vector<program_set_part>& parts) {
+	trefs out;
+	for (const auto& part : parts)
+		for (const trefs* of : { &part.realized, &part.broken })
+			out.insert(out.end(), of->begin(), of->end());
+	return out;
+}
+
 // The game on the runs of the literals of @p parts (run_product.h); nullopt
 // when a formula has no automaton here, which @p why then explains. The caller
 // holds the scopes of the decision: infinite traces and the carrier.
@@ -2282,7 +2337,7 @@ result<std::optional<game<node>>> game_on_runs(
 	const std::vector<program_set_part>& parts, const char*& why)
 {
 	result<std::optional<game<node>>> r;
-	letters<node> l(0);
+	letters<node> l(0, formulas_of(parts));
 	automata<node> automaton(l);
 	run_game_maker<letters<node>> make(l);
 	for (const auto& part : parts) {
@@ -2318,14 +2373,6 @@ template <NodeType node>
 result<data_game_verdict> winner_on_runs(const game<node>& g) {
 	return solve_data_game_once<node>(std::string{}, g.atoms, {}, {}, true,
 		nullptr, nullptr, nullptr, false, false, true, &g.arena);
-}
-
-inline trefs formulas_of(const std::vector<program_set_part>& parts) {
-	trefs out;
-	for (const auto& part : parts)
-		for (const trefs* of : { &part.realized, &part.broken })
-			out.insert(out.end(), of->begin(), of->end());
-	return out;
 }
 
 // The values of the constants the system wins @p g for, F when for none, and
