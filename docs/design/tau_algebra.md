@@ -182,8 +182,8 @@ body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`. A side stays
 formula until the command is typed as a whole, so a stream has one type on both sides,
 and becomes its constant from its tree (`with_program_sets`). To print a side and read
 the text as a constant was the other way: every form whose text reads back as something
-else then changed the meaning of the specification without a word: `x & S & y` prints as
-`x S y`, a since.
+else then changed the meaning of the specification without a word: `1 <= x & S & y <= 1`
+with typed names prints as `1 <= x S y <= 1`, a since of two comparisons.
 
 **Features must be closed under the operations.** Whatever a specification may contain,
 its complement and its union with another one must be decidable too, or `tau` stops
