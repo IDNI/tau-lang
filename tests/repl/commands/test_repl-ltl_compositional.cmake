@@ -120,13 +120,12 @@ add_repl_test(ltl_compositional-unrealizable_part
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*: F" ${_comp} REQUIRES ltlsynt)
 
 # Every statement starts at step 0: o1[t] = 0 meets o1[0] = 1 there, so the
-# rule gives F whatever o2[t-2] reads at step 0. A missing sample that only
-# another conjunct makes irrelevant is refused for now, naming the read. The
-# always clause started at its deepest lookback, step 2, before (T).
+# rule gives F whatever o2[t-2] reads at step 0. The always clause started at its
+# deepest lookback, step 2, before (T).
 add_repl_test(ltl_compositional-part_keeps_clause_start
 	"realizable (always (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o2[t-2]:bv[1]) && (F (o2[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1) && (G (F (o3[t]:bv[1] = 1)))"
-	"o2\\[t-2\\][^ ]* at step 0 is a read before step 0"
-	FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 
 # A part starts where its clause starts in the whole formula (README
 # "Lookback initialization"): every always statement waits for the deepest
@@ -136,18 +135,13 @@ add_repl_test(ltl_compositional-part_keeps_clause_start
 # off, and both must give the same verdict, that of the whole formula.
 # The T cases were T because a clause started at its deepest lookback. Every
 # statement now starts at step 0, and each of them is F, with the setting on
-# and off alike; the F cases stay F. Verdict R: F whatever the read before
-# step 0 is, but no constraint covers it, and it is refused today. F is right:
-# the open questions `guard_*_beside_a_goal_back_*` of ../regressions/time.txt.
+# and off alike; the F cases stay F. Some hold a read before step 0 that no
+# constraint covers: they are F for every choice of its value.
 function(_compositional_start name verdict formula)
 	set(_expect "%1: ${verdict}[\r\n]")
 	set(_fails "UNKNOWN" "Error")
 	if(verdict STREQUAL "T")
 		set(_wrong "%1: F")
-	elseif(verdict STREQUAL "R")
-		set(_expect "reads? before step 0")
-		set(_wrong "%[0-9]+: [TF]")
-		set(_fails "UNKNOWN" "Assertion" "Segmentation fault")
 	else()
 		set(_wrong "%1: T")
 	endif()
@@ -163,16 +157,16 @@ endfunction()
 _compositional_start(time_guard_alone F
 	"G ([t >= 1] && F (o1[t-1] = 1))")
 # the guard with an input, decided by the Tau fixpoints
-_compositional_start(time_guard_on_input R
+_compositional_start(time_guard_on_input F
 	"G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))")
 # the guard with a frozen constant, a stream whose lookback does not count
-_compositional_start(time_guard_beside_constant R
+_compositional_start(time_guard_beside_constant F
 	"G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))")
 # a fixed step met at step t: at step 0 o2[0] is o2[t]
-_compositional_start(fixed_step_against_t R
+_compositional_start(fixed_step_against_t F
 	"G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0)) && F (o1[t-1] = 1))")
 # a clause that read from step 2 before
-_compositional_start(time_guard_two_steps R
+_compositional_start(time_guard_two_steps F
 	"G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))")
 # The guard in an always statement of its own is asked at step 0 too: the
 # environment picks i1[0] != 0, and [t >= 1] fails there.
@@ -194,7 +188,7 @@ endforeach()
 # step 0 (it won at step 1, where the clause started before).
 _compositional_start(guard_past_the_start F
 	"G ([t >= 2] && F (o1[t-1] = 1))")
-_compositional_start(guard_on_input_past_the_start R
+_compositional_start(guard_on_input_past_the_start F
 	"G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))")
 _compositional_start(own_statement_past_the_start F
 	"(G ([t >= 2] || i1[t] = 0)) && (G (F (o1[t-1] = 1)))")
@@ -226,8 +220,8 @@ add_repl_test(ltl_compositional-time_guard_beside_nine_positions_by_default
 	REQUIRES ltlsynt)
 add_repl_test(ltl_compositional-safety_part_beside_nine_positions_by_default
 	"realizable G (([t >= 1] || i1[t] = 0) && F ((o1[t-1] | o2[t] | o3[t] | o4[t] | o5[t] | o6[t] | o7[t] | o8[t] | o9[t]) = 1))"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # a guard in an always statement of its own, or beside a written tautology,
 # is asked at step 0 too, where it fails
 add_repl_test(ltl_compositional-time_guard_in_another_always_statement
@@ -247,13 +241,11 @@ add_repl_test(ltl_compositional-time_guard_past_the_clause_start
 
 # Every statement starts at step 0: the environment picks i1 != 0 there, and
 # a fixed step meets step t at step 0. The rule gives F whatever o1[t-1]
-# reads at step 0; no constraint covers that read, and it is refused today. F is
-# right: the open questions `guard_*_beside_a_goal_back_*` of
-# ../regressions/time.txt. These were T while the clause started at step 1.
+# reads at step 0. These were T while the clause started at step 1.
 add_repl_test(ltl_compositional-safety_part_keeps_clause_start
 	"realizable G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 # sat reads the inputs universally: i1[0] = 1 breaks it at step 0
 add_repl_test(ltl_compositional-safety_part_keeps_clause_start_for_sat
 	"sat G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))"
@@ -261,14 +253,14 @@ add_repl_test(ltl_compositional-safety_part_keeps_clause_start_for_sat
 	FAIL_REGEX "%1: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 add_repl_test(ltl_compositional-safety_part_with_a_fixed_step_keeps_clause_start
 	"realizable G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0)) && F (o1[t-1] = 1))"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 # the part is asked from step 0 on: there the guard [t >= 2] fails and the
-# environment picks i1 != 0. The read back is refused today; F is right, see above.
+# environment picks i1 != 0
 add_repl_test(ltl_compositional-safety_part_is_asked_from_clause_start
 	"realizable G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 # a guard in a clause without a lookback has no start to keep: split as before
 add_repl_test(ltl_compositional-time_guard_without_lookback_is_split
 	"realizable (G ([t < 1] -> o1[t] = 0)) && (G (F (o2[t] = 1)))"
@@ -338,8 +330,8 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 # of ../regressions/time.txt.
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]" "UNKNOWN" "Error" "ltl_compositional_parts"
+	"%1: F" NO_TRACE
+	FAIL_REGEX "%1: T" "UNKNOWN" "Error" "ltl_compositional_parts"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 # The control: with a stream in place of the frozen constant the same shape
 # is split in two, so the case above is decided with splitting on and keeps

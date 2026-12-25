@@ -17,6 +17,7 @@
 #ifndef __IDNI__TAU__TAU_BRACE_BODY_H__
 #define __IDNI__TAU__TAU_BRACE_BODY_H__
 
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <string>
@@ -210,6 +211,21 @@ inline brace_body_kind classify_brace_body(std::string_view body) {
 	if (groups == 0) return brace_body_kind::other;
 	return names ? brace_body_kind::open_tau_term
 		: brace_body_kind::tau_term;
+}
+
+/// Whether a `=` stands in @p text outside its brace groups, quoted texts and comments:
+/// no term holds one there, so the text is a comparison, a formula with one or a
+/// definition.
+inline bool is_statement(std::string_view text) {
+	for (size_t i = 0; i < text.size(); ) {
+		if (text[i] == '=') return true;
+		const size_t past = text[i] == '{' ? brace_group_end(text, i)
+			: text[i] == '"' ? quoted_text_end(text, i)
+			: text[i] == '#' ? text.find('\n', i) : i;
+		if (past == std::string_view::npos) return false;
+		i = std::max(past, i + 1);
+	}
+	return false;
 }
 
 } // namespace idni::tau_lang

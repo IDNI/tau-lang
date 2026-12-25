@@ -179,14 +179,13 @@ add_raw_repl_test(gen_verb-realizable_spec_answers_as_realizable
 	"<:c>:bv\\[8\\] := 0[\r\n].*generated:.*exit=0.*main.cpp"
 	FAIL_REGEX "realizability of the spec is UNKNOWN|contradicts itself|UNREALIZABLE|neither .run.|exit=[1-9]"
 	REQUIRES hostfs bv ltlsynt)
-# The program has the values of the constants that `run` chooses: the least
-# ones, the constant written first before the others. zz stands first, in the
-# definition, so zz = 0 and aa, which must differ from it, is 1. Applying the
-# definition moves aa in front of zz.
+# The program has the values of the constants that `run` chooses: in the order of the
+# names, each the first of 0, 1, 2 that is left. zz stands first in the text, but aa
+# comes first by name: aa = 0, and zz, which must differ from it, is 1.
 add_raw_repl_test(gen_verb-constants_chosen_from_the_text
 	"d=$(mktemp -d) && printf 'p(x:bv[2]) := x != <:zz>:bv[2].\\n(sometimes o1[t]:bv[2] = <:aa>:bv[2]) && (always (o2[t]:bv[2] = <:zz>:bv[2] && p(<:aa>:bv[2]) && (i1[t]:bv[2] = {1}:bv[2] -> sometimes o1[t]:bv[2] = {2}:bv[2]))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; rm -rf \"$d\""
-	"<:zz>:bv\\[2\\] := 0[\r\n].*exit=0"
-	FAIL_REGEX "<:aa>:bv\\[2\\] := 0|exit=[1-9]"
+	"<:zz>:bv\\[2\\] := \\{ 1 \\}:bv\\[2\\][\r\n].*<:aa>:bv\\[2\\] := 0[\r\n].*exit=0"
+	FAIL_REGEX "<:zz>:bv\\[2\\] := 0|exit=[1-9]"
 	REQUIRES hostfs bv ltlsynt)
 # CONTROL: an unrealizable spec is UNREALIZABLE, before and after.
 add_raw_repl_test(gen_verb-unrealizable_spec_is_refuted

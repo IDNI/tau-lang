@@ -470,6 +470,26 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 				std::optional<bool>{});
 		return sat_status_or_error(form);
 	}
+	/**
+	 * @brief decide_closed within a little counted work: a small table for
+	 * the bits, then bv_quick_units of cvc5; nullopt past them, and for a
+	 * formula with circuits of more than bv_quick_gates.
+	 */
+	static result<std::optional<bool>> decide_closed_quick(tref form) {
+		// a product or a quotient of n bits has about n * n gates
+		size_t gates = 0;
+		for (tref n : tau::get(form).select_all(is<node_t>({ tau::bf_mul,
+			tau::bf_div, tau::bf_mod })))
+		{
+			const size_t width = get_bv_width<node_t>(
+				find_ba_type<node_t>(n)).value_or(size_t{ 0 });
+			gates += width * width;
+		}
+		if (!can_solve(form) || gates > bv_quick_gates)
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form, closed_decision::quick);
+	}
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.
 	static constexpr bool decides_closed_across_types = true;

@@ -192,10 +192,11 @@ result<tref> tau_spec<node>::build() {
 	TAU_LOG_DEBUG << "Spec assembled from the parsed parts: " << LOG_FM(spec);
 
 	auto& defs = definitions<node>::instance();
-	auto result = infer_ba_types<node>(spec,
-		defs.get_global_scope(),
-		defs.get_definition_heads(),
-		{ .diagnostics = &r.report() });
+	auto result = [&] {
+		const text_around_scope text(spec);
+		return infer_ba_types<node>(spec, defs.get_global_scope(),
+			defs.get_definition_heads(), { .diagnostics = &r.report() });
+	}();
 	spec = result.first;
 	if (!spec) {
 		errors_.push_back(std::string(messages::type_inference_failed));
@@ -220,6 +221,11 @@ result<tref> tau_spec<node>::build() {
 	TAU_TRY_VOID(defs.get_io_context()->update_types(result.second));
 	defs.set_global_scope(std::move(result.second));
 	TAU_LOG_DEBUG << "Spec after type inference: " << LOG_FM(spec);
+	if constexpr (pack_has_tau_ba_v<node>) if (main_ || !defs_.empty()) {
+		// a part given by add() was read without the others
+		TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
+			defs.get_io_context()));
+	}
 	if (mode_ == build_mode::as_written) {
 		spec = canonize_quantifier_ids<node>(spec);
 		if (!spec) {
@@ -889,6 +895,24 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	children.insert(children.end(), more.begin(), more.end());
 	return r.with_value(children.empty() ? ptree::get(spec) // nothing
 		: ptree::get(spec, children));
+}
+
+/// Adds the definitions @p called of the session to @p spec, and those of its own, which
+/// the tree @p built has, that stand behind them (stands_behind). False when one cannot
+/// be added.
+template <NodeType node>
+bool add_called_definitions(tau_spec<node>& spec, tref built,
+	const rewriter::rules& called)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	for (const auto& [head, body] : called)
+		if (!spec.add(tau::get(tau::rec_relation, head->get(), body->get())))
+			return false;
+	if (tau::get(built).is(tau::start)) built = tau::get(built).first();
+	for (tref own : tt(built) | tau::definitions || tt::children || tt::refs)
+		if (stands_behind<node>(own, called) && !spec.add(own)) return false;
+	return true;
 }
 
 } // namespace idni::tau_lang

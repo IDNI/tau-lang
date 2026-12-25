@@ -72,7 +72,16 @@ add_repl_test(uconst_bound-head_pattern_refused
 	"p(0:sbf & <:c>:sbf) := T. sat p(0:sbf)" "${_head_refused}"
 	FAIL_REGEX "%[0-9]+: T|cannot be bound")
 add_repl_test(uconst_bound-head_fallback
-	"p(x) fallback <:c>:sbf := T. sat p(0:sbf) fallback <:c>:sbf" ": T")
+	"p(x:sbf) fallback (<:c>:sbf = 0) := T. sat p(0:sbf) fallback (<:c>:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "cannot be bound|Error")
+add_repl_test(uconst_bound-head_fallback_of_a_function
+	"f(x:sbf):sbf fallback <:c>:sbf := x. n f(1:sbf) fallback <:c>:sbf"
+	"%1: 1:sbf[\r\n]" FAIL_REGEX "cannot be bound|Error")
+# A fallback has the type of its relation: <:c>:sbf is a value and p a formula.
+add_repl_test(uconst_bound-head_fallback_of_another_type
+	"p(x) fallback <:c>:sbf := T. sat p(0:sbf) fallback <:c>:sbf"
+	"its definition is a formula, true or false, and the call stands where a value is expected"
+	NO_TRACE FAIL_REGEX "%1: |cannot be bound")
 # A constant offset in a head matches only the same constant: p[0]() takes
 # the rule written for it.
 add_repl_test(uconst_bound-recurrence_offset

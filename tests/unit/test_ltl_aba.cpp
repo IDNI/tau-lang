@@ -4913,7 +4913,7 @@ TEST_SUITE("Data game strategy") {
 		std::shared_ptr<data_game_strategy<node_t>> data;
 		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, aux] = full.value();
+		auto& [safety, sol] = full.value();
 		CHECK(safety == nullptr);
 		REQUIRE(data != nullptr);
 		CHECK(data->depth == 1);
@@ -5098,10 +5098,9 @@ TEST_SUITE("Data game strategy") {
 		REQUIRE(full.has_value());
 		REQUIRE(data != nullptr);
 		REQUIRE(data->view != nullptr);
-		auto first = data->reads(data->opening());
-		REQUIRE(first.has_value());
-		CHECK(first->contains("i1"));
-		CHECK(first->contains("i2"));
+		const auto first = data->reads(data->opening());
+		CHECK(first.contains("i1"));
+		CHECK(first.contains("i2"));
 		bool without_i1 = false;
 		for (size_t q = 0; q < data->machine.size(); ++q) {
 			bool reads_i1 = false;
@@ -5112,6 +5111,48 @@ TEST_SUITE("Data game strategy") {
 			without_i1 = without_i1 || !reads_i1;
 		}
 		CHECK(without_i1);
+		// and so does a play of the moves without the view
+		data->view = nullptr;
+		size_t bv1 = 0;
+		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
+		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
+		auto at = data->opening();
+		CHECK(data->reads(at) == std::set<std::string>{ "i1", "i2" });
+		auto out = data->step(at,
+			[&](const std::string&, size_t, bool, int_t) { return one->get(); },
+			0, [&](tref c, int_t) {
+				return pack_solve<node_t, subtree_map<node_t, tref>>(bv1, c); });
+		REQUIRE(out.has_value());
+		CHECK(data->reads(at) == std::set<std::string>{ "i2" });
+	}
+
+	// A value that only a later step reads is asked for when it is there, and
+	// not before: o1 copies i1 of the step before from step 2 on.
+	TEST_CASE("an input is read where a step to come needs its value") {
+		tref fm = spec_main("(sometimes o2[t]:bv[1] = 1) && (always "
+			"([t < 2] || o1[t]:bv[1] = i1[t-1]:bv[1])).");
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> data;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
+		REQUIRE(full.has_value());
+		REQUIRE(data != nullptr);
+		data->view = nullptr;
+		size_t bv1 = 0;
+		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
+		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
+		auto at = data->opening();
+		std::map<int_t, bool> asked;
+		for (int_t t = 0; t < 4; ++t) {
+			asked[t] = data->reads(at).contains("i1");
+			auto out = data->step(at,
+				[&](const std::string&, size_t, bool input, int_t k) {
+					return input && !asked[k] ? nullptr : one->get(); },
+				t, [&](tref c, int_t) { return pack_solve<node_t,
+					subtree_map<node_t, tref>>(bv1, c); });
+			REQUIRE(out.has_value());
+		}
+		CHECK(asked == std::map<int_t, bool>{
+			{ 0, false }, { 1, true }, { 2, true }, { 3, true } });
 	}
 
 	// With a node table of one node the codes do not fit and the game is
@@ -5133,9 +5174,8 @@ TEST_SUITE("Data game strategy") {
 		CHECK(std::dynamic_pointer_cast<formula_strategy<node_t>>(data)
 			!= nullptr);
 		CHECK(data->view == nullptr);
-		auto first = data->reads(data->opening());
-		REQUIRE(first.has_value());
-		CHECK(*first == std::set<std::string>{ "i1", "i2", "i3" });
+		const auto first = data->reads(data->opening());
+		CHECK(first == std::set<std::string>{ "i1", "i2", "i3" });
 	}
 
 	// The attractor shifts and quantifies regions that share most of their
@@ -5669,7 +5709,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		// solving must not throw and must produce a real Mealy strategy.
 		auto full = ltl_to_safety_formula_full<node_t>(fm);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
+		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
 		REQUIRE(sol.has_value());
 		CHECK(sol->aut.num_states > 0);
@@ -5704,7 +5744,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 
 		auto full = ltl_to_safety_formula_full<node_t>(fm);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
+		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
 		REQUIRE(sol.has_value());
 		CHECK(sol->atoms.size() == 1); // the duplicate merged away
@@ -5719,9 +5759,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 } // TEST_SUITE("Positional atoms: executed safety path")
 
 
-// build_carrier_eq_aux's bare-reparsed S-operator auxiliary atom
-// (o__ltl_s0__) registers as a real output stream too, so a stepped run
-// with real vector I/O succeeds and the S semantics hold at step 0.
+// A stepped run with real vector I/O succeeds, and the S semantics hold at step 0.
 TEST_SUITE("Since (S) operator: executed safety path") {
 
 	TEST_CASE("(o1=T) S (o2=T) with real streams: o2 lands T at step 0") {
@@ -6611,6 +6649,13 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 TEST_SUITE("safety encoding of a Mealy strategy") {
 
+	// Whether @p fm, the encoding of a strategy of @p states states, is past
+	// the bounds.
+	static bool refused(tref fm, size_t states, const char* what) {
+		return strategy_formula_refused<node_t>(fm, states,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	}
+
 	// ltlsynt's machines are input-complete and in range, so these
 	// automata are built by hand.
 	ltl_aba_solution<node_t> two_states(size_t second_dst) {
@@ -6653,27 +6698,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 			mealy_state_is<node_t>(mealy_state_bits(2), 1, -1));
 		INFO(tau::get(body).to_str());
 		CHECK_FALSE(sat(tau::build_wff_always(in_1)));
-	}
-
-	TEST_CASE("the warm-up takes one transition per step before the G body") {
-		// two states: one state bit, 1 in state 1
-		const std::vector<std::string> sv = mealy_state_bits(2);
-		REQUIRE(sv == std::vector<std::string>{ "o__ltl_ms0__" });
-		auto warm = encode_mealy_warmup<node_t>(two_states(0), sv, 3);
-		REQUIRE(warm.has_value());
-		REQUIRE(warm.value() != nullptr);
-		const std::string s = tau::get(warm.value()).to_str();
-		INFO(s);
-		// 0 -> 1 -> 0 -> 1: the bit at steps 0, 1 and 2
-		for (const char* bit : { "o__ltl_ms0__[0]", "o__ltl_ms0__[1]",
-			"o__ltl_ms0__[2]" })
-			CHECK(s.find(bit) != std::string::npos);
-		CHECK(sat(warm.value()));
-		// the bits of another number of states are refused
-		auto wrong = encode_mealy_warmup<node_t>(two_states(0),
-			{ "o__ltl_ms0__", "o__ltl_ms1__" }, 3);
-		CHECK_FALSE(wrong.has_value());
-		CHECK(report_has_code(wrong.report(), code::invalid_argument));
 	}
 
 	// The binary code of the states: ceil(log2 k) bits, each state one code,
@@ -6803,13 +6827,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 			CHECK(widest_junction_upto<node_t>(encoded.value(),
 				ltl_executable_max_width) <= ltl_executable_max_width);
 		}
-		// the warm-up of the same strategy fits as well
-		ltl_strategy_not_executable.clear();
-		auto warm = encode_mealy_warmup<node_t>(branching(145),
-			mealy_state_bits(145), 2);
-		REQUIRE(warm.has_value());
-		CHECK(warm.value() != nullptr);
-		CHECK(ltl_strategy_not_executable.empty());
 	}
 
 	TEST_CASE("an encoding too wide to execute is refused with its size, "
@@ -6833,23 +6850,20 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		ltl_strategy_not_executable.clear();
 	}
 
-	// The interpreter normalizes the encoding it runs and measures it
-	// before and after (encoding_too_large): a ring of 12 states fits the
-	// bounds as built and in its normal form.
-	TEST_CASE("an encoding within the bound runs, one deeper is refused") {
+	// A ring of 12 states written as a safety formula, as `ltl` prints it,
+	// fits the bounds as built and in its normal form.
+	TEST_CASE("an encoding within the bound is given, one deeper is refused") {
 		ltl_strategy_not_executable.clear();
 		auto fits = encode_mealy_as_safety<node_t>(ring(12));
 		REQUIRE(fits.has_value());
 		REQUIRE(fits.value() != nullptr);
 		CHECK(tau::get(fits.value())[0].is(tau::wff_always));
 		CHECK(ltl_strategy_not_executable.empty());
-		CHECK_FALSE(encoding_too_large<node_t>(fits.value(), 12,
-			"before the normalization the interpreter makes of it"));
+		CHECK_FALSE(refused(fits.value(), 12, "as built"));
 		auto normal = normalizer<node_t>(fits.value());
 		REQUIRE(normal.has_value());
 		REQUIRE(normal.value() != nullptr);
-		CHECK_FALSE(encoding_too_large<node_t>(normal.value(), 12,
-			"in the normal form the interpreter runs"));
+		CHECK_FALSE(refused(normal.value(), 12, "in its normal form"));
 		CHECK(ltl_strategy_not_executable.empty());
 		// with a bound of 8 nodes it is refused for its depth
 		auto deep = encode_mealy_as_safety<node_t>(ring(12), 8);
@@ -6861,12 +6875,9 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		ltl_strategy_not_executable.clear();
 	}
 
-	// The interpreter's own refusal of a normal form too large to execute
-	// (encoding_too_large, before the walks of make_interpreter, of a reset
-	// and of a revision): one conjunction of more operands than
-	// ltl_executable_max_width is refused, with its reason, and one within
-	// the bound is not.
-	TEST_CASE("the interpreter refuses a normal form too large to execute") {
+	// One conjunction of more operands than ltl_executable_max_width is
+	// refused, with its reason, and one within the bound is not.
+	TEST_CASE("an encoding with too wide a conjunction is refused") {
 		std::vector<tref> atoms;
 		for (size_t i = 0; i <= ltl_executable_max_width; ++i) {
 			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
@@ -6875,19 +6886,17 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		}
 		tref wide = build_balanced<node_t>(atoms, true);
 		ltl_strategy_not_executable.clear();
-		CHECK(encoding_too_large<node_t>(wide, 7,
-			"in the normal form the interpreter runs"));
+		CHECK(refused(wide, 7, "in its normal form"));
 		CHECK(ltl_strategy_not_executable == "the strategy of 7 states "
 			"encodes into a formula with a conjunction or disjunction of "
 			"more than " + std::to_string(ltl_executable_max_width)
-			+ " operands in the normal form the interpreter runs");
+			+ " operands in its normal form");
 		CHECK(strategy_too_large_message() == ltl_strategy_not_executable
 			+ "; it is too large to execute");
 		atoms.pop_back();
 		ltl_strategy_not_executable.clear();
-		CHECK_FALSE(encoding_too_large<node_t>(
-			build_balanced<node_t>(atoms, true), 7,
-			"in the normal form the interpreter runs"));
+		CHECK_FALSE(refused(build_balanced<node_t>(atoms, true), 7,
+			"in its normal form"));
 		CHECK(ltl_strategy_not_executable.empty());
 	}
 

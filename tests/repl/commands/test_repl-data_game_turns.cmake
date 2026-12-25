@@ -39,10 +39,13 @@ turns_test(orders_won_on_formulas "${_between_3_rising}"
 turns_test(sbf_on_the_first_table
 	"(always ([t > 0] -> o1[t]:sbf = i1[t-1]:sbf)) && (always sometimes o2[t]:sbf = 0)"
 	": T" FAIL_REGEX "rror|data_game_")
-# Bitvector arithmetic has no turns: a formula of it can take a solver for ever.
-turns_test(arithmetic_has_none
+# A formula of bitvector arithmetic can take a solver for ever, so it is asked a few
+# questions with little work each, once, and the codes have all of their table then.
+# These questions cost more than a table of the second turn, so that one comes first.
+turns_test(arithmetic_has_one
 	"(always (o1[t+1]:bv[8] > o1[t]:bv[8])) && (always sometimes (o2[t]:bv[8] = {0}:bv[8]))"
-	": F" FAIL_REGEX "rror|data_game_" ENV TAU_TEST_DATA_GAME_TURNS=16,16,2)
+	"data_game_codes_gave_up:[^\n]*32.*data_game_formulas_gave_up:.*data_game_codes_decided:.*: F"
+	ENV TAU_TEST_DATA_GAME_TURNS=16,16,2)
 
 # The first codes give up a product of two wide streams, and the formulas are asked
 # next, without turns. One of 8 bits fits.

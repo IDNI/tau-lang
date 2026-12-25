@@ -1089,40 +1089,21 @@ bool constant_reads_back(tref c);
 // `x[t-k]` with k > 0, covered or not: in its main formula m, in a
 // definition that m calls, directly or through other definitions (defs
 // holds the head and the body of each), or in a `{ }` constant inside them.
-// A call is matched to a definition as the api matches them (defines_call):
-// the same name and number of arguments, and the same number of offsets or
-// none. A definition that no call reaches reads nothing, and the offset of
-// a call such as `f[n-1](x)` indexes a recurrence: it reads no stream.
+// A definition that no call reaches (definitions_reached) reads nothing, and
+// the offset of a call such as `f[n-1](x)` indexes a recurrence: it reads no
+// stream.
 template <NodeType node>
 bool spec_reads_back(tref m, const std::vector<std::pair<tref, tref>>& defs)
 {
 	using tau = tree<node>;
-	std::vector<bool> joined(defs.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ m };
-	for (size_t i = 0; i < todo.size(); ++i) {
-		const tref n = todo[i];
-		if (reads_back<node>(n)) return true;
-		for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>))
-			if (constant_reads_back<node>(c)) return true;
-		for (tref r : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig call = get_rr_sig<node>(r);
-			if (!seen.insert(call).second) continue;
-			for (size_t j = 0; j < defs.size(); ++j) {
-				tref h = tau::get(defs[j].first).find_top(
-					is<node, tau::ref>);
-				if (joined[j] || !h) continue;
-				const rr_sig head = get_rr_sig<node>(h);
-				if (head.name != call.name
-					|| head.arg_arity != call.arg_arity
-					|| (head.offset_arity != call.offset_arity
-						&& call.offset_arity != 0)) continue;
-				joined[j] = true;
-				todo.push_back(defs[j].second);
-			}
-		}
-	}
-	return false;
+	const auto reads = [](tref n) {
+		return reads_back<node>(n) || std::ranges::any_of(
+			tau::get(n).select_all(is<node, tau::ba_constant>),
+			constant_reads_back<node>);
+	};
+	return reads(m) || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(m), defs),
+		[&](size_t i) { return reads(defs[i].second); });
 }
 
 // Whether the `{ }` constant c reads back: the specification it holds reads
@@ -1177,12 +1158,10 @@ bool constant_reads_back(tref c) {
 	return found;
 }
 
-// The definitions of spec that no call reaches. A call is matched to a
-// definition as spec_reads_back matches them (defines_call), from the calls
-// outside the definitions and then from the bodies of the definitions
-// reached; a call in the text or the value of a `{ }` constant outside
-// them (first_call) is taken to reach every definition. A definition that
-// no call reaches reads nothing and changes no verdict: it is kept as
+// The definitions of spec that no call outside the definitions reaches
+// (definitions_reached); a call in the text or the value of a `{ }` constant
+// outside them (first_call) is taken to reach every definition. A definition
+// that no call reaches reads nothing and changes no verdict: it is kept as
 // written, whatever it reads.
 template <NodeType node>
 std::set<tref> uncalled_definitions(tref spec) {
@@ -1195,27 +1174,16 @@ std::set<tref> uncalled_definitions(tref spec) {
 	for (tref c : tau::get(spec).select_all_until(
 			is<node, tau::ba_constant>, is_def))
 		if (first_call<node>(c)) return {};
-	std::set<rr_sig> seen;
-	trefs todo{ spec };
-	for (size_t i = 0; i < todo.size() && !uncalled.empty(); ++i) {
-		const trefs calls = i == 0
-			? tau::get(todo[i]).select_all_until(is<node, tau::ref>, is_def)
-			: tau::get(todo[i]).select_all(is<node, tau::ref>);
-		for (tref r : calls) {
-			const rr_sig call = get_rr_sig<node>(r);
-			if (!seen.insert(call).second) continue;
-			for (tref d : defs) {
-				const auto& t = tau::get(d);
-				if (!uncalled.contains(d) || t.children_size() < 2)
-					continue;
-				tref h = tau::get(t.child(0)).find_top(is<node, tau::ref>);
-				if (!h || !defines_call(get_rr_sig<node>(h), call))
-					continue;
-				uncalled.erase(d);
-				todo.push_back(t.child(1));
-			}
-		}
-	}
+	std::vector<rr_sig> calls;
+	for (tref r : tau::get(spec).select_all_until(is<node, tau::ref>, is_def))
+		calls.push_back(get_rr_sig<node>(r));
+	call_definitions<node> stated; // a null head where there is no body
+	for (tref d : defs)
+		if (const auto& t = tau::get(d); t.children_size() < 2)
+			stated.emplace_back(nullptr, nullptr);
+		else stated.emplace_back(t.child(0), t.child(1));
+	for (size_t i : definitions_reached<node>(std::move(calls), stated))
+		uncalled.erase(defs[i]);
 	return uncalled;
 }
 
@@ -1379,20 +1347,38 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 			"them by hand, or write the formula without them");
 	if (auto why = early_refusal_of<node>(spec); !why.empty())
 		return refused(why);
-	// The operands of a semantic operator are specifications of their
-	// own, each started on its own (walk): the rewrite of the formula
-	// around them would read them as one formula.
-	if (tree<node>::get(spec).find_top([](tref n) {
-		const auto& x = tree<node>::get(n);
-		return x.is(tree<node>::wff_semantic_neg)
-			|| x.is(tree<node>::wff_sem_and)
-			|| x.is(tree<node>::wff_sem_or); }))
-		return refused("explicit does not rewrite a specification "
-			"written with -, &&& or |||: rewrite each operand on its "
-			"own");
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	subtree_map<node, tref> m;
+	// The operands of a semantic operator are specifications of their
+	// own, each started on its own (walk): the rewrite of the formula
+	// around them would read them as one formula. The operand of `-` is
+	// the only one there, and gets its starts as guards.
+	auto is_semantic = [](tref n) {
+		const auto& x = tree<node>::get(n);
+		return x.is(tree<node>::wff_semantic_neg)
+			|| x.is(tree<node>::wff_sem_and)
+			|| x.is(tree<node>::wff_sem_or); };
+	if (tref op = tree<node>::get(spec).find_top(is_semantic)) {
+		tref operand = tree<node>::get(op).first();
+		if (!tree<node>::get(op).is(tree<node>::wff_semantic_neg)
+			|| tree<node>::get(operand).find_top(is_semantic)
+			|| ltl_finite_semantics())
+			return refused("explicit does not rewrite a specification "
+				"written with &&& or |||, or under another -, or with "
+				"- over finite traces: rewrite each operand on its own");
+		auto [n, why] = rewrite_main<node>(operand, false,
+			has_game_route_op<node>(operand), true, &types);
+		if (!why.empty()) return refused(why);
+		if (auto left = uncovered_reads<node>(n, {}); !left.empty())
+			return r.with_error(code::unsupported_operation,
+				"not rewritten: a read stays uncovered",
+				{{ label::value, early_time_read_str<node>(
+					left.front().read) + " in "
+					+ early_time_str<node>(n) }});
+		if (n != operand) m[operand] = n;
+		fms.clear();
+	}
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
 		auto [n, why] = rewrite_main<node>(fm, as_valid,

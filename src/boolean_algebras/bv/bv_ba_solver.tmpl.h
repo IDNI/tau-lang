@@ -1334,6 +1334,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	LOG_TRACE << "bv_formula_sat_status/form: " << LOG_FM(form);
 	const bool linear = decision == closed_decision::linear;
 	LOG_TRACE << "bv_formula_sat_status/linear: " << LOG_VAL(linear);
+	const bool quick = decision == closed_decision::quick;
+	auto bounded = [&](cvc5::Solver& s) {
+		if (quick) s.setOption("rlimit", std::to_string(bv_quick_units)); };
 
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
@@ -1352,7 +1355,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
 	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
 	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
-	cache_t& cache = linear ? linear_cache : plain_cache;
+	static cache_t& quick_cache = tree<node>::template create_cache<cache_t>();
+	cache_t& cache = linear ? linear_cache : quick ? quick_cache : plain_cache;
 	tref key = tau::trim_right_sibling(form);
 	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
 	bool ran_out = false;
@@ -1482,17 +1486,16 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 						return memo(bv_sat_status::unknown);
 					}
 				}
-				cvc5_solver qf_solver;
-				config_cvc5_solver_quantifier_free(qf_solver);
-				qf_solver.assertFormula(qf_expr.value());
+				auto holding = [&] {
+					auto s = std::make_unique<cvc5_solver>();
+					config_cvc5_solver_quantifier_free(*s);
+					bounded(*s);
+					s->assertFormula(qf_expr.value());
+					return s;
+				};
 				++bv_quantifier_free_decisions;
-				auto qf_result = bv_check_sat(qf_solver, deadline, ran_out,
-					own_bound, [&] {
-						auto s = std::make_unique<cvc5_solver>();
-						config_cvc5_solver_quantifier_free(*s);
-						s->assertFormula(qf_expr.value());
-						return s;
-					});
+				auto qf_result = bv_check_sat(*holding(), deadline, ran_out,
+					own_bound, holding);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -1504,6 +1507,16 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 				return memo(invert ? bv_sat_status::sat : bv_sat_status::unsat);
 			}
 		}
+	}
+	// Whether each step of twelve numbers in a chain can be answered takes cvc5 10 ms
+	// and the tables of the bits five seconds and half a gigabyte. So a little work
+	// of cvc5's comes before those tables.
+	if (decision == closed_decision::plain
+		&& !tau::get(form).find_top(is_functional_quantifier<node>))
+	{
+		const auto early = bv_formula_sat_status<node>(form,
+			closed_decision::quick).value_or(std::nullopt);
+		if (early && *early != bv_sat_status::unknown) return memo(early);
 	}
 	// A fresh solver per query is deliberate, do NOT share one like
 	// normalize_bv's: cvc5 forbids a second checkSat without
@@ -1556,10 +1569,13 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		tau::get(form).find_top(is_functional_quantifier<node>) != nullptr;
 	const size_t bits_width = bv_bitblast_max_width && functional
 		? std::numeric_limits<size_t>::max() : bv_bitblast_max_width;
-	if (!linear && bv_bitblast_max_nodes) {
+	const size_t bits_nodes = quick
+		? std::min(bv_bitblast_max_nodes, bv_bitblast_qf_max_nodes)
+		: bv_bitblast_max_nodes;
+	if (!linear && bits_nodes) {
 		bool late = false, outgrown = false;
 		auto v = cvc5_bitblast_sat(expr.value(), bits_width,
-			bv_bitblast_max_nodes, deadline, &late,
+			bits_nodes, deadline, &late,
 			cvc5_bitblast_product_width, &outgrown);
 		// Under quantifier alternation or a functional quantifier cvc5's
 		// instantiation does not finish past a few bits on what the bits
@@ -1572,7 +1588,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		// Only up to bv_bitblast_max_width, also with a fex or fall: the
 		// bits of wider values that outgrew the first table hardly fit in
 		// any.
-		if (!v && !late && outgrown && (alternating || functional))
+		if (!v && !late && outgrown && !quick && (alternating || functional))
 			v = bv_decide_on_growing_bits(expr.value(),
 				bv_bitblast_max_width, deadline, late);
 		if (v) {
@@ -1592,9 +1608,25 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	auto holding = [&](const cvc5::Term& question, bool gate) {
 		auto s = std::make_unique<cvc5_solver>();
 		config_cvc5_solver(*s, true, gate, set);
+		bounded(*s);
 		s->assertFormula(question);
 		return s;
 	};
+	// A bounded search over quantifiers may end in a plain `sat` of a formula
+	// that has no model (config_cvc5_solver), so only a refutation counts, of
+	// the formula or of its negation.
+	if (quick) {
+		for (const bool negated : { false, true }) {
+			if (negated && !free_vars.empty()) break;
+			auto asked = [&] { return holding(negated
+				? expr.value().notTerm() : expr.value(), alternating); };
+			if (bv_check_sat(*asked(), deadline, ran_out, own_bound, asked)
+				== bv_sat_status::unsat) return memo(negated
+					? bv_sat_status::sat : bv_sat_status::unsat);
+			if (ran_out) break;
+		}
+		return memo(bv_sat_status::unknown);
+	}
 	// The caller of the linear decision takes turns of its own.
 	std::optional<bv_sat_status> in_turns;
 	if (!linear && free_vars.empty())

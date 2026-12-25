@@ -18,7 +18,7 @@ add_compile_same_test(compile_types-bv_constant
 add_compile_same_test(compile_types-bv_arithmetic
 	"always o1[t]:bv[8] = i1[t]:bv[8] + {10}:bv[8]."
 	INPUT "5~250~7" EXPECT "o1[0] := 15~o1[1] := 4~o1[2] := 17"
-	KIND SOLVING)
+	KIND TABLE)
 add_compile_same_test(compile_types-bv_choice
 	"always (o1[t]:bv[8] > i1[t]:bv[8] || i1[t]:bv[8] = {255}:bv[8])."
 	INPUT "5~250~7")
@@ -42,11 +42,17 @@ add_compile_same_test(compile_types-bv_past
 	KIND TABLE)
 add_compile_same_test(compile_types-bv_constant_chosen
 	"always (o1[t]:bv[8] = <:c>:bv[8] && <:c>:bv[8] > {250}:bv[8]).")
+# i1 is asked for at every step, though only the next step reads it, also at step 1, where
+# i2[1] * i2[0] = 21 is false whatever i2[1] is
+add_compile_same_test(compile_types-bv_input_that_the_next_step_reads
+	"always ([t > 0] -> ((o1[t]:bv[1] = 1 <-> i1[t-1]:bv[8] > {9}:bv[8]) && (o2[t]:bv[1] = 1 <-> i2[t]:bv[8] * i2[t-1]:bv[8] = {21}:bv[8]))) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "10~0~0~3~10~7"
+	EXPECT "o1[1] := 1~o2[1] := 0~o1[2] := 0~o2[2] := 1")
 # x + x is every even number
 add_compile_same_test(compile_types-bv_quantifier
 	"always ((ex x x:bv[8] + x = i1[t]:bv[8]) <-> o1[t]:bv[1] = 1)."
 	INPUT "5~250~7" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
-	KIND SOLVING)
+	KIND TABLE)
 add_compile_same_test(compile_types-int_arithmetic
 	"always o1[t]:int[8] = i1[t]:int[8] - {1}:int[8]."
 	INPUT "-5~100~7" EXPECT "o1[0] := -6~o1[1] := 99~o1[2] := 6")
@@ -223,10 +229,10 @@ add_compile_same_test(compile_types-qint_constants_sometimes
 add_compile_same_test(compile_types-chosen_constants_sometimes
 	"(always (o2[t]:bv[1] = <:a>:bv[1] && o1[t]:bv[1] = <:b>:bv[1] && o4[t]:bv[1] = i1[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1) && (always (<:b>:bv[1] = 1 || <:a>:bv[1] = 1))."
 	INPUT "0~1" EXPECT "o1[0] := 1~o2[0] := 0~o4[1] := 1" KIND TABLE)
-# the definition is the first text that names b: b = 0 makes a = 1
+# a is chosen before b, by their names, though the text names b first: a = 0 makes b = 1
 add_compile_same_test(compile_types-chosen_constants_of_a_definition_sometimes
 	"f(x:bv[1]) := x = <:b>:bv[1]. (always (o2[t]:bv[1] = <:a>:bv[1] && f(o1[t]:bv[1]) && o4[t]:bv[1] = i1[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1) && (always (<:a>:bv[1] = 1 || <:b>:bv[1] = 1))."
-	INPUT "0~1" EXPECT "o1[0] := 0~o2[0] := 1~o4[1] := 1" KIND TABLE)
+	INPUT "0~1" EXPECT "o1[0] := 1~o2[0] := 0~o4[1] := 1" KIND TABLE)
 add_compile_same_test(compile_types-constant_named_by_an_input_sometimes
 	"(always (o1[t]:tau = i1[t]:tau && o4[t]:bv[1] = <:b>:bv[1])) && (sometimes o3[t]:bv[1] = 1) && (always <:b>:bv[1] = 1)."
 	INPUT "{o3[t]:bv[1] = <:b>:bv[1].}"
@@ -245,9 +251,9 @@ add_compile_same_test(compile_types-float_special_sometimes
 	INPUT "nan~-0.0~inf" EXPECT "o1[0] := nan~o1[1] := -0.0~o1[2] := inf"
 	KIND TABLE)
 
-# Streams bound to files, in both kinds of program.
+# Streams bound to files, in both kinds of program: a sum over 32 bits has no table.
 add_compile_same_test(compile_types-files
-	"i1:bv[8] := in file(\"data.in\"). o1:bv[8] := out file(\"data.out\"). always (o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8] && o2[t]:bv[8] = i1[t]:bv[8])."
+	"i1:bv[32] := in file(\"data.in\"). o1:bv[32] := out file(\"data.out\"). always (o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] = i1[t]:bv[32])."
 	DATA "5~250" EXPECT "o2[0] := 5~o2[1] := 250" KIND SOLVING)
 add_compile_same_test(compile_types-files_sometimes
 	"i1:bv[1] := in file(\"data.in\"). o1:bv[1] := out file(\"data.out\"). (always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])) && (sometimes o2[t]:bv[1] = 1)."
@@ -255,16 +261,16 @@ add_compile_same_test(compile_types-files_sometimes
 # A value that is none of the type: the console asks for it again, and a row of a
 # file, which belongs to its step, ends the run.
 add_compile_same_test(compile_types-malformed_input
-	"always o1[t]:bv[8] = i1[t]:bv[8]."
-	INPUT "5~zz~7" EXPECT "o1[0] := 5~o1[1] := 7" KIND SOLVING
+	"always o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32]."
+	INPUT "5~zz~7" EXPECT "o1[0] := 6~o1[1] := 8" KIND SOLVING
 	SAYS "failed to parse the input value")
 add_compile_same_test(compile_types-malformed_input_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
 	INPUT "1~zz~0" EXPECT "o1[0] := 1~o1[1] := 0" KIND TABLE
 	SAYS "failed to parse the input value")
 add_compile_same_test(compile_types-malformed_row
-	"i1:bv[8] := in file(\"data.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
-	DATA "5~zz~7" EXPECT "o1[0] := 5" KIND SOLVING
+	"i1:bv[32] := in file(\"data.in\"). always o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32]."
+	DATA "5~zz~7" EXPECT "o1[0] := 6" KIND SOLVING
 	ERROR "failed to parse the input value")
 add_compile_same_test(compile_types-malformed_row_sometimes
 	"i1:bv[1] := in file(\"data.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
@@ -272,7 +278,7 @@ add_compile_same_test(compile_types-malformed_row_sometimes
 	ERROR "failed to parse the input value")
 # A start that fails says what run says of it.
 add_compile_same_test(compile_types-no_such_file
-	"i1:bv[8] := in file(\"no_such_file.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
+	"i1:bv[32] := in file(\"no_such_file.in\"). always o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32]."
 	KIND SOLVING ERROR "failed to open file")
 # What run says about the specification a table says as well, in the same order.
 add_compile_same_test(compile_types-warnings_sometimes
@@ -292,7 +298,7 @@ add_compile_same_test(compile_types-input_ends_within_a_step
 	INPUT "1~0~1" EXPECT "o1[0] := 1~o2[0] := 0" KIND TABLE)
 # A file that is missing: a table opens its streams itself.
 add_compile_same_test(compile_types-missing_file
-	"i1:bv[8] := in file(\"missing.in\"). always o1[t]:bv[8] = i1[t]:bv[8]."
+	"i1:bv[32] := in file(\"missing.in\"). always o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32]."
 	KIND SOLVING ERROR "failed to open file (name=missing.in)")
 add_compile_same_test(compile_types-missing_file_sometimes
 	"i1:bv[1] := in file(\"missing.in\"). (always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:bv[1] = 1)."
@@ -320,6 +326,6 @@ if(NOT WIN32)
 	string(REPEAT "!(" 3000 _open)
 	string(REPEAT ")" 3000 _close)
 	add_compile_same_test(compile_types-nested_deeply
-		"always ${_open}o1[t]:bv[1] = 1${_close}."
-		EXPECT "o1[0] := 1~o1[1] := 1~o1[2] := 1" KIND SOLVING)
+		"always ${_open}o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32]${_close}."
+		INPUT "5~7~9" EXPECT "o1[0] := 6~o1[1] := 8~o1[2] := 10" KIND SOLVING)
 endif()

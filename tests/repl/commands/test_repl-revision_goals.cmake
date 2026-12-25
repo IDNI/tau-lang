@@ -188,19 +188,19 @@ add_multiline_repl_test(revision_goals-a_choice_of_goals_is_kept_with_the_update
 # rule o1 = i1 together with the update, or the update alone where the input is 1
 # at the step it names. The next update, of another output, is decided by the data
 # game: the alternatives are no choice of the game, which would play the second from
-# then on, and o1 would be 0 at every step.
+# then on, and o1 would be 0 at every step. o9 has i2 asked for at every step.
 foreach(_case "bv|:bv[1]" "sbf|:sbf")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _t)
 	add_multiline_repl_test(revision_goals-alternatives_are_no_choice_${_name}
 		"o1\\[1\\] *:= [0F]\n.*o1\\[2\\] *:= [1T]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n"
-		STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]${_t} = i2[t]${_t})\\nG([t = 0] -> o1[t]${_t} = 0)\\n1\\nG([t = 0] -> o2[t]${_t} = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]${_t} = i2[t]${_t}) && G(o9[t]${_t} = i2[t]${_t})\\nG([t = 0] -> o1[t]${_t} = 0)\\n1\\nG([t = 0] -> o2[t]${_t} = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
 add_multiline_repl_test(revision_goals-alternatives_are_no_choice_a_step_later
 	"o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
-	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG([t = 0] -> o1[t]:bv[1] = 0)\\n1\\nF\\n1\\nG([t = 0] -> o2[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1]) && G(o9[t]:bv[1] = i2[t]:bv[1])\\nG([t = 0] -> o1[t]:bv[1] = 0)\\n1\\nF\\n1\\nG([t = 0] -> o2[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 # The sides of a union have no order, so a test with one is a pair: as it is written,
 # and with the sides of each union in its text exchanged.

@@ -27,7 +27,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "pointwise_revision.h"
-#include "revision_rules.h"
+#include "revision_by_rule.h"
 
 using namespace idni::tau_lang;
 
@@ -1520,10 +1520,10 @@ TEST_SUITE("[rules that give way to an update]") {
 		return tau::trim2(fm);
 	}
 
-	static rules_given_way cost(const trefs& bodies, const char* update,
+	static rules_given_way cost(tref rules, const char* update,
 		int_t start = 3)
 	{
-		auto g = rules_given_way_to<node_t>(bodies, body(update), start);
+		auto g = rules_given_way_to<node_t>(rules, body(update), start);
 		REQUIRE( g.has_value() );
 		return g.value();
 	}
@@ -1537,8 +1537,8 @@ TEST_SUITE("[rules that give way to an update]") {
 	}
 
 	TEST_CASE("an output the update does not name goes with its part") {
-		const trefs running{ body("always (o1[t]:sbf = i2[t]:sbf && "
-			"([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))).") };
+		const tref running = body("always (o1[t]:sbf = i2[t]:sbf && "
+			"([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))).");
 		auto g = cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf = 0).");
 		CHECK( g.rules == names{ "o1", "o2" } );
 		CHECK( g.free == names{ "o2" } );
@@ -1547,28 +1547,18 @@ TEST_SUITE("[rules that give way to an update]") {
 	}
 
 	TEST_CASE("nothing gives way to an update that holds with the rules") {
-		const trefs running{ body("always o1[t]:sbf = 0.") };
+		const tref running = body("always o1[t]:sbf = 0.");
 		CHECK( cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf != 1).")
 			.rules.empty() );
 	}
 
 	TEST_CASE("the step a rule was settled at is no condition") {
-		const trefs running{ body("always (o1[0]:sbf = 1 && "
-			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).") };
+		const tref running = body("always (o1[0]:sbf = 1 && "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).");
 		auto g = cost(running, "always o1[t]:sbf = 0.");
 		CHECK( g.free.empty() );
 		REQUIRE( g.where != nullptr );
 		CHECK( same(g.where, "always o1[t-1]:sbf != 0.") );
-	}
-
-	// The part plays its first alternative that solves: the second gives way
-	// only where the first has no solution.
-	TEST_CASE("the alternative a step would play gives way") {
-		const trefs running{ body("always (i2[t]:sbf = 0 && o1[t]:sbf = 0)."),
-			body("always o1[t]:sbf = 1.") };
-		auto g = cost(running, "always o1[t]:sbf = 0.");
-		REQUIRE( g.where != nullptr );
-		CHECK( same(g.where, "always i2[t]:sbf != 0.") );
 	}
 
 	TEST_CASE("the text") {
@@ -1775,61 +1765,4 @@ TEST_SUITE("[revision rule by rule]") {
 				"always (o1[t]:sbf = 1 && o2[t]:sbf = 1).") );
 		}
 	}
-}
-
-// ============================================================================
-// PWR-TC: the stretches of steps over which time constraints keep their values
-// ============================================================================
-
-TEST_SUITE("[PWR-TC: Time constraints]") {
-
-	static constexpr int_t no_end = std::numeric_limits<int_t>::max();
-
-	static bool says_nothing(const pwr_stretch& s) {
-		return tau::get(s.rules->get()).equals_T();
-	}
-
-	TEST_CASE("[PWR-TC-01] a rule without one says the same at every step") {
-		tref fm = spec_main("o1[t] = 0.");
-		REQUIRE(fm != nullptr);
-		auto s = pwr_stretches<node_t>(fm, 3);
-		REQUIRE(s.size() == 1);
-		CHECK(s[0].rules->get() == fm);
-		CHECK(s[0].from == 3);
-		CHECK(s[0].to == no_end);
-	}
-
-	TEST_CASE("[PWR-TC-02] one that ends") {
-		tref fm = spec_main("[t < 6] -> o1[t] = 0.");
-		REQUIRE(fm != nullptr);
-		auto s = pwr_stretches<node_t>(fm, 2);
-		REQUIRE(s.size() == 2);
-		CHECK(!says_nothing(s[0]));
-		CHECK(s[0].from == 2);
-		CHECK(s[0].to == 5);
-		CHECK(says_nothing(s[1]));
-		CHECK(s[1].from == 6);
-		CHECK(s[1].to == no_end);
-	}
-
-	TEST_CASE("[PWR-TC-03] one that is over before the first step that matters") {
-		tref fm = spec_main("[t < 6] -> o1[t] = 0.");
-		REQUIRE(fm != nullptr);
-		auto s = pwr_stretches<node_t>(fm, 6);
-		REQUIRE(s.size() == 1);
-		CHECK(says_nothing(s[0]));
-	}
-
-	TEST_CASE("[PWR-TC-04] one for a single step, written with the number first") {
-		tref fm = spec_main("[4 = t] -> o1[t] = 0.");
-		REQUIRE(fm != nullptr);
-		auto s = pwr_stretches<node_t>(fm, 1);
-		REQUIRE(s.size() == 3);
-		CHECK(says_nothing(s[0]));
-		CHECK(s[1].from == 4);
-		CHECK(s[1].to == 4);
-		CHECK(!says_nothing(s[1]));
-		CHECK(says_nothing(s[2]));
-	}
-
 }

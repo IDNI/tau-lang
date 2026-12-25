@@ -273,5 +273,3 @@ add_repl_test(help_set_lists_revision_by_rule "help set" "revision-by-rule")
 # Whether updates made of rules are kept as rules is a Boolean option, on by default.
 add_repl_test(get_cmd-ltl_falling_quantity    "get ltl-falling-quantity"    "ltl-falling-quantity: *false")
 add_repl_test(set_cmd-ltl_falling_quantity_on "set ltl-falling-quantity on" "ltl-falling-quantity: *true")
-add_repl_test(get_cmd-revision_by_rules       "get revision-by-rules"      "revision-by-rules: *true")
-add_repl_test(set_cmd-revision_by_rules_off   "set revision-by-rules off"  "revision-by-rules: *false")

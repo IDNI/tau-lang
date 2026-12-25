@@ -573,9 +573,9 @@ round_test(once_beside_its_operand "r[n](x:sbf) := r[n-1](x) && once (${_x}). r[
 round_test(argument_swapped_beside_a_letter
 	"r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1])"
 	FT FT "sat G r(0, 1)" "sat G r(0, 0)")
-# a loop of rounds that surely differ has a first and a last value
+# a loop of rounds that surely differ has a first and a last value: r[0] and r[1]
 round_test(loop_with_a_fallback "${_every_other}. r[0](x:sbf) := F (${_x}). r[1](x:sbf) := G (${_x} && ${_x})"
-	FT FT "sat (r(1) fallback first) && o1[0]:sbf = 0"
+	TF TF "sat (r(1) fallback first) && o1[0]:sbf = 0"
 	"sat (r(1) fallback last) && o1[0]:sbf = 0")
 # Rounds that differ on a trace whose steps repeat need no game over the traces: the products of
 # two streams of 16 bits, a question no count of steps ends, and a cycle of sixteen rounds, each
@@ -851,10 +851,8 @@ foreach(_at "back|t-1" "ahead|t+1")
 		string(REPLACE "|" ";" _op "${_op}")
 		list(GET _op 0 _name)
 		list(GET _op 1 _sym)
-		kept_read_refused(typeless_${_name}_in_a_recurrence_${_n}
-			"${_r} ${_sym} o2[t]. ${_ask}"
-			"not computed yet for an order without a type"
-			TAU_LTL_SEMANTICS=finite)
+		kept_read_test(typeless_${_name}_in_a_recurrence_${_n}
+			"${_r} ${_sym} o2[t]. ${_ask}" T)
 		kept_read_test(typed_${_name}_in_a_recurrence_${_n}
 			"${_r}:bv[2] ${_sym} o2[t]:bv[2]. ${_ask}" T)
 	endforeach()

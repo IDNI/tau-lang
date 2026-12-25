@@ -290,14 +290,13 @@ add_repl_test(early_time-alternative_beside_always_part_verdict_today
 # realizable starts the clauses as sat does, and the self-check reads the
 # program of its T from the same steps: `G o3` or `G o2` from step 2, the
 # witnesses at step 0
-# (from step 0 both are F, as sat is; realizable takes no truth value of its
-# own for a missing sample, so the read at step 0 is refused, never T)
+# (from step 0 both are F, as sat is, whatever the read at step 0 is)
 add_repl_test(early_time-alternative_beside_always_part_realizable
 	"realizable ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-alternative_beside_always_part_realizable_bv
 	"realizable ((G o3[t]:bv[1] = 0) || (G o2[t]:bv[1] = 0)) && (G o1[t]:bv[1] = i1[t-2]:bv[1]) && (F ([t = 0] && o3[t]:bv[1] = 1)) && (F ([t = 0] && o2[t]:bv[1] = 1))"
-	"i1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)
@@ -328,9 +327,9 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"%1: T[\r\n]" NO_TRACE)
-# run plays it: the first alternative writes no output
+# run plays it: the first alternative asks nothing of o1, which is 0
 add_multiline_repl_test(early_time-forward_read_beside_time_constraint_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := F[\r\n].*o1\\[1\\] := F[\r\n].*o1\\[2\\] := F[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]=0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint

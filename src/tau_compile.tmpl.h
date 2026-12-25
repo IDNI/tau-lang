@@ -1126,8 +1126,10 @@ result<codegen_result> gen_spec(
 				? codegen_detail::table_edge_count(
 					run.cached_solution->aut) : 0;
 			const size_t max_edges = compile_max_table_edges;
-			if (run.plays_data_game() && run.cached_solution && !revises
-				&& !reads_itself && max_edges > 0 && edges <= max_edges)
+			const bool has_table = run.plays_data_game()
+				&& run.cached_solution && run.cached_solution->data_game;
+			if (has_table && !revises && !reads_itself && max_edges > 0
+				&& edges <= max_edges)
 			{
 				sol = *run.cached_solution;
 				run_unasked = run.last_unasked_step();
@@ -1137,7 +1139,7 @@ result<codegen_result> gen_spec(
 				solves_each_step = true;
 				// `run` plays a machine the program does not carry: the
 				// program solves as `run` does, and the user is told why.
-				if (run.plays_data_game() && run.cached_solution) {
+				if (has_table) {
 					const char* why = revises
 						? "the spec revises itself through `u`"
 						: reads_itself

@@ -75,11 +75,13 @@ tref constraints_at(tref f, int_t t) {
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
 // fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
-// reads it at step s, where every position it reads is known.
+// reads it at step s, where every position it reads is known. The reads are built with
+// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
 template <NodeType node>
 tref read_from(tref f, int_t t, int_t s) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
 	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 		const int_t back = is_io_initial<node>(v)
 			? s - get_io_time_point<node>(v)
@@ -96,6 +98,7 @@ tref read_from(tref f, int_t t, int_t s) {
 				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
 				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
 	}
+	one_spelling.reset();
 	return m.empty() ? f : rewriter::replace<node>(f, m);
 }
 
@@ -111,7 +114,13 @@ class letters {
 	using tau = tree<node>;
 	const int_t from_;
 	data_bdd functions_{ data_bdd::max_ids };
-	uint32_t atoms_ = 0;
+	// A predicate and its copies at other steps have variables beside each other
+	// (place). A step that is read from a later one spells all its predicates
+	// further back (instance): the variables of these, given at the end, would
+	// stand far from those that the same reads have already.
+	static constexpr uint32_t most_copies = 1 << 10;
+	subtree_map<node, uint32_t> places_;
+	std::vector<uint32_t> copies_;
 	enum class connective { none, neg, conj, disj, equiv };
 	// a letter as a connective of letters written smaller, or as `f`; `f`
 	// is built when it is asked for. One with the clock has no formula, and
@@ -127,6 +136,8 @@ class letters {
 		{ .size = 0, .f = tau::_F(), .clock = false },
 		{ .size = 0, .f = tau::_T(), .clock = false } };
 	int clock_ = -1;
+	bool over_time_ = false; // for a trial of an order alone (nodes_of)
+	size_t numbered_ = 0; // the formulas numbered while the table had room
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
 	trefs read_;
@@ -146,12 +157,47 @@ class letters {
 			+ (k == connective::neg ? 0 : spelled_[b].size) + 1),
 			nullptr, spelled_[a].clock || spelled_[b].clock });
 	}
+	// @p f read as late as can be: the same for its copies at other steps
+	static tref at_its_latest(tref f) {
+		const int_t last = last_fixed_step<node>(f);
+		if (last >= 0) f = read_from<node>(f, last, last);
+		std::optional<int_t> least;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+			const int_t back = get_io_var_shift<node>(v);
+			least = std::min(least.value_or(back), back);
+		}
+		return read_from<node>(f, least.value_or(0), 0);
+	}
+	// @p f spelled as its copies at other steps are (read_from). A read that was typed
+	// prints the same and can be another tree, so it would be another predicate with a
+	// place of its own.
+	static tref as_a_copy(tref f) {
+		return last_fixed_step<node>(f) < 0 ? read_from<node>(f, 0, 0) : f;
+	}
+	uint32_t new_place() {
+		copies_.push_back(0);
+		return static_cast<uint32_t>(copies_.size() - 1);
+	}
+	// The place of the predicate @p f, its negation, and their copies.
+	uint32_t place(tref f) {
+		tref k = at_its_latest(f);
+		if (auto it = places_.find(k); it != places_.end()) return it->second;
+		auto no = places_.find(at_its_latest(tau::build_wff_neg(f)));
+		return places_.emplace(k, no != places_.end() ? no->second
+			: new_place()).first->second;
+	}
+	uint32_t new_variable(uint32_t at) {
+		if (copies_[at] == most_copies) at = new_place();
+		return at * most_copies + copies_[at]++;
+	}
 	// a predicate, or the negation of one met before
 	int atom(tref f) {
+		if (tref copy = as_a_copy(f); !tau::subtree_equals(copy, f))
+			return number(copy);
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
-		const uint32_t v = atoms_++;
+		const uint32_t v = new_variable(place(f));
 		read_.push_back(f);
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
@@ -183,7 +229,10 @@ class letters {
 			const int c = x(0);
 			return disj(conj(c, x(1)), conj(neg(c), x(2)));
 		}
-		default: return atom(f);
+		default:
+			if (over_time_ && over_formulas(t)) return fold([&](int a, int b) {
+				return disj(a, b); });
+			return atom(f);
 		}
 	}
 	int equiv(int a, int b) {
@@ -193,8 +242,100 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
+	static bool over_formulas(const tau& t) {
+		return t.has_child()
+			&& std::ranges::all_of(t.get_children(), is<node, tau::wff>); }
+	// The nodes that what @p fms say together takes with the predicates @p read in the
+	// order @p order. Where @p most are too few, SIZE_MAX less the formulas numbered
+	// before: the further an order comes, the better. An operator over time counts as
+	// what one of its operands says: a step of the game puts the rules around it together.
+	static size_t nodes_of(const trefs& fms, const std::vector<trefs>& read,
+		const std::vector<uint32_t>& order, int_t from, size_t most)
+	{
+		letters l(from, {});
+		l.over_time_ = true;
+		l.functions_.max_nodes = l.functions_.limit = most;
+		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
+		int all = 1;
+		for (tref f : fms) if (all = l.conj(all, l.number(f)); l.functions_.full)
+			return SIZE_MAX - l.numbered_;
+		return l.size();
+	}
+	// The most nodes of a trial.
+	static constexpr size_t most_tried = size_t{ 1 } << 18;
+	// Gives the predicates of @p fms the first places, in the order a formula has them
+	// or with those that one part of it reads close to each other (close_order),
+	// whichever has the smaller table. As it is written,
+	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
+	// remembers all the outputs before it reads the first a. But with the a that every
+	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
+	// the cases, it remembers each case before that. The time constraints come first: any
+	// number of parts can read `[t > 0]`, which would draw all they read to one place.
+	void number_close(const trefs& fms) {
+		// the predicates of each place, the places as they are met; first the constraints
+		std::vector<trefs> read(1);
+		subtree_map<node, uint32_t> place_of;
+		std::vector<std::vector<uint32_t>> parts;
+		subtree_map<node, std::set<uint32_t>> known;
+		auto of = [&](auto&& self, tref f) -> const std::set<uint32_t>& {
+			if (auto it = known.find(f); it != known.end()) return it->second;
+			std::set<uint32_t> all;
+			const auto& t = tau::get(f)[0];
+			const auto operands = t.get_children();
+			if (operands.empty()) {}
+			else if (t.is(tau::constraint)) read[0].push_back(f);
+			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
+				auto it = place_of.find(at_its_latest(f));
+				if (it == place_of.end()) it = place_of.find(
+					at_its_latest(tau::build_wff_neg(f)));
+				if (it == place_of.end()) {
+					it = place_of.emplace(at_its_latest(f),
+						static_cast<uint32_t>(read.size())).first;
+					read.emplace_back();
+				}
+				all.insert(it->second);
+				read[it->second].push_back(f);
+			} else {
+				// a chain of one connective is one part
+				subtree_set<node> met;
+				trefs todo(operands.rbegin(), operands.rend());
+				while (!todo.empty()) {
+					tref x = todo.back();
+					todo.pop_back();
+					if (!met.insert(x).second) continue;
+					const auto& c = tau::get(x)[0];
+					if (c.value.nt == t.value.nt && (c.is(tau::wff_and)
+						|| c.is(tau::wff_or)))
+					{
+						for (tref y : c.get_children()
+							| std::views::reverse) todo.push_back(y);
+						continue;
+					}
+					const auto& one = self(self, x);
+					all.insert(one.begin(), one.end());
+				}
+				if (all.size() > 1) parts.emplace_back(all.begin(), all.end());
+			}
+			return known.emplace(f, std::move(all)).first->second;
+		};
+		for (tref fm : fms) of(of, fm);
+		std::vector<uint32_t> order(read.size());
+		std::iota(order.begin(), order.end(), 0u);
+		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
+		// The two take turns with more and more room, so the trials cost a small
+		// multiple of the smaller table.
+		if (close != order) for (size_t most = 1 << 10; ; most *= 4) {
+			const size_t as_read = nodes_of(fms, read, order, from_, most),
+				beside = nodes_of(fms, read, close, from_, most);
+			if (std::min(as_read, beside) > most && most < most_tried) continue;
+			if (beside < as_read) order = close;
+			break;
+		}
+		for (uint32_t v : order) for (tref f : read[v]) number(f);
+	}
 public:
-	explicit letters(int_t from) : from_(from) {}
+	// The letters of the reduction of @p fms, whose steps count from @p from.
+	letters(int_t from, const trefs& fms) : from_(from) { number_close(fms); }
 
 	// the predicates in the order they were met
 	const trefs& read() const { return read_; }
@@ -205,6 +346,7 @@ public:
 		if (auto it = ids_.find(f); it != ids_.end()) return it->second;
 		const int l = number_new(f);
 		ids_.emplace(f, l);
+		numbered_ += !functions_.full;
 		return l;
 	}
 	tref formula(int l) {
@@ -245,7 +387,7 @@ public:
 			named(constraint_numeral<node>(c));
 	}
 	int clock() {
-		if (clock_ < 0) clock_ = spell(functions_.var(atoms_++),
+		if (clock_ < 0) clock_ = spell(functions_.var(new_variable(new_place())),
 			{ .size = 1, .clock = true });
 		return clock_;
 	}
@@ -272,7 +414,13 @@ public:
 			: tau::build_out_var_at_t(build_var_name<node>(name), type),
 			build_bf_t_type<node>(type));
 	}
-	int remembered(int i) { return number(bit(i, 1)); }
+	int remembered(int i, int l) {
+		tref f = bit(i, 1);
+		if (const auto read = functions_.support(id(l)); !read.empty())
+			places_.try_emplace(at_its_latest(f),
+				*read.rbegin() / most_copies);
+		return number(f);
+	}
 	int last_fixed(int l, int t) {
 		return last_fixed_in(constraints_at<node>(formula(l), from_ + t));
 	}
@@ -288,6 +436,7 @@ public:
 		return number(read_from<node>(formula(l), at, at));
 	}
 	void tick() const { check_limits(); }
+	size_t size() const { return functions_.nodes.size(); }
 };
 
 // The formulas as nodes of the reading (fixpoint_reading.h). The steps count
@@ -659,8 +808,10 @@ void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
 					ready.push_back(bit);
 		for (const auto& bit : ready) put_bit(put_bit, bit);
 	};
-	for (tref f : l.read()) for (const auto& name : streams(f))
-		if (!is_remembered_bit_name(name)) put(name);
+	for (tref f : l.read())
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (const std::string& name = get_var_name<node>(v);
+				!is_remembered_bit_name(name)) put(name);
 	auto last = [&](tref f) -> size_t {
 		size_t at = 0;
 		for (const auto& name : streams(f))
@@ -839,9 +990,8 @@ result<tref> widened(tref fm) {
 template <NodeType node>
 bool can_take_long(tref q) {
 	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
-		const auto type = get_ba_type_name<node>(find_ba_type<node>(n));
-		return type.has_value() && type.value().starts_with("bv[")
-			&& std::stoi(type.value().substr(3)) <= 4; });
+		const size_t width = pack_modular_width<node>(find_ba_type<node>(n));
+		return width && width <= 4; });
 }
 
 // A number quantified over time that one value stands for. `ex n S(n)` picks n
@@ -1278,7 +1428,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	for (bool held : { false, true }) {
 		if ((why = unplayable<node>(fm, start_time, finite)))
 			return left(why);
-		letters<node> l(start_time);
+		letters<node> l(start_time, { fm });
 		using reduction = fixpoint_reduction<letters<node>>;
 		reduction f(l, 64, program ? reduction::program_work
 			: ltl_route_verdict_work ? ltl_route_verdict_work
@@ -1311,7 +1461,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		auto game_of_worst = [&](size_t work) -> std::optional<reduced_arena> {
 			if (!from_start || !program) return std::nullopt;
 			if (!worst_l) {
-				worst_l.emplace(start_time);
+				worst_l.emplace(start_time, trefs{ fm });
 				worst_f.emplace(*worst_l, 64, reduction::program_work);
 				const auto inputs = values_played<node>(fm, false, finite, r);
 				lowering<node> lower_worst(*worst_l, *worst_f, inputs,
@@ -1937,6 +2087,27 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 				own_bound);
 		if (v != fixpoint_verdict::not_taken) return r.with_value(v);
 	}
+	// Where every step is played for itself, all that meets the rules of a step is
+	// a move of the winner, so the verdict is enough. A program takes the table of
+	// the moves where that is small: three products o1[t] * i1[t] >= i1[t] of eight
+	// bits take gigabytes in one.
+	tref step = nullptr;
+	if (strategy && !needs_machine && start_time == 0 && warm_up == 0) {
+		TAU_TRY(tref written, widened<node>(fm));
+		step = each_step_alone<node>(written);
+	}
+	auto by_steps = [&]() -> result<fixpoint_verdict> {
+		*strategy = nullptr;
+		auto won = play<node>(fm, 0, 0, nullptr, false);
+		if (won.has_value() && won.value() == fixpoint_verdict::realizable)
+			*strategy = strategy_of_step<node>(step);
+		step = nullptr;
+		return won;
+	};
+	if (step && !data_game_mealy_states) {
+		TAU_TRY(const fixpoint_verdict won, by_steps());
+		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
+	}
 	std::optional<report> undecided;
 	std::optional<bool> by_ltlsynt;
 	// Over finite traces the system ends the trace, and most formulas are won in its
@@ -2084,9 +2255,21 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
 	const data_game_question_scope asked(one_step);
-	auto game = solve_data_game<node>(std::string{}, g->atoms, {}, {},
-		!needs_machine, strategy, nullptr, false, !needs_machine,
-		&g->arena);
+	auto solve = [&] { return solve_data_game<node>(std::string{}, g->atoms,
+		{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
+		&g->arena); };
+	auto game = [&] {
+		const data_game_work_scope small(step ? size_t{ 1 } << 20
+			: data_game_most_work);
+		return solve();
+	}();
+	if (step && (!game.has_value() || (!*strategy
+		&& game.value() != data_game_verdict::unrealizable)))
+	{
+		TAU_TRY(const fixpoint_verdict won, by_steps());
+		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
+		game = solve();
+	}
 	if (!game.has_value()) {
 		if (strategy) *strategy = nullptr;
 		reject_game<node>(r, "the game of the direct fixpoint route could "
@@ -2250,6 +2433,14 @@ public:
 	}
 };
 
+inline trefs formulas_of(const std::vector<program_set_part>& parts) {
+	trefs out;
+	for (const auto& part : parts)
+		for (const trefs* of : { &part.realized, &part.broken })
+			out.insert(out.end(), of->begin(), of->end());
+	return out;
+}
+
 // The game on the runs of the literals of @p parts (run_product.h); nullopt
 // when a formula has no automaton here, which @p why then explains. The caller
 // holds the scopes of the decision: infinite traces and the carrier.
@@ -2258,7 +2449,7 @@ result<std::optional<game<node>>> game_on_runs(
 	const std::vector<program_set_part>& parts, const char*& why)
 {
 	result<std::optional<game<node>>> r;
-	letters<node> l(0);
+	letters<node> l(0, formulas_of(parts));
 	automata<node> automaton(l);
 	run_game_maker<letters<node>> make(l);
 	for (const auto& part : parts) {
@@ -2294,14 +2485,6 @@ template <NodeType node>
 result<data_game_verdict> winner_on_runs(const game<node>& g) {
 	return solve_data_game_once<node>(std::string{}, g.atoms, {}, {}, true,
 		nullptr, nullptr, nullptr, false, false, true, &g.arena);
-}
-
-inline trefs formulas_of(const std::vector<program_set_part>& parts) {
-	trefs out;
-	for (const auto& part : parts)
-		for (const trefs* of : { &part.realized, &part.broken })
-			out.insert(out.end(), of->begin(), of->end());
-	return out;
 }
 
 // The values of the constants the system wins @p g for, F when for none, and
@@ -2839,8 +3022,11 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	for (tref part : games) {
 		if (!played || v == fixpoint_verdict::unrealizable) break;
 		std::shared_ptr<data_game_strategy<node>> strategy;
-		TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
-			exported ? &strategy : nullptr, exported));
+		{
+			const machine_chooses_scope chooses;
+			TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
+				exported ? &strategy : nullptr, exported));
+		}
 		// the verdict does not need the machine asked for beside it
 		if (exported && v == fixpoint_verdict::not_taken) {
 			strategy = nullptr;
@@ -2998,6 +3184,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 	const ltl_part_scope parts(games.size() > 1);
 	bool traced = games.size() == 1 || fr::every_game_made<node>(games, true);
 	std::ostringstream text;
+	const machine_chooses_scope chooses;
 	for (size_t i = 0; traced && i < games.size(); ++i) {
 		if (games.size() > 1)
 			text << (i ? "\n" : "") << "Part " << i + 1 << " of "

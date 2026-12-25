@@ -20,6 +20,7 @@
 #ifndef __IDNI__TAU__SET_CELLS_H__
 #define __IDNI__TAU__SET_CELLS_H__
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -97,8 +98,36 @@ struct set_cells {
 		return r;
 	}
 
+	// `f`, which holds only where the cells of the outputs are `parts`, for
+	// some value of output `i`: the two parts it cuts a cell into are one cell
+	// again, read at the part outside of it.
+	id for_some(data_bdd& bdd, id f, size_t i) const {
+		std::vector<bool> one(bdd_vars(), false);
+		auto given = [&](id h, uint32_t x, bool full) {
+			one[x] = true;
+			const id r = bdd.quantify(bdd.conj(h, bdd.var(x, full)), one, true);
+			one[x] = false;
+			return r;
+		};
+		for (size_t c = 0; c < cells(outputs); ++c) {
+			if (c >> i & 1) continue;
+			const uint32_t out = at[outputs][c],
+				in = at[outputs][c | size_t{ 1 } << i];
+			const id full = given(f, out, true), empty = given(f, out, false);
+			f = bdd.ite(bdd.var(out), bdd.disj(given(empty, in, true),
+				bdd.disj(given(full, in, true), given(full, in, false))),
+				given(empty, in, false));
+		}
+		return f;
+	}
+
 private:
 	std::array<std::vector<uint32_t>, 3> at;
+
+	// One more than the last variable.
+	size_t bdd_vars() const {
+		return *std::max_element(at[outputs].begin(), at[outputs].end()) + 1;
+	}
 };
 
 } // namespace idni::tau_lang

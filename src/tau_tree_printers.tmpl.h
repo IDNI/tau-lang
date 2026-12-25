@@ -704,8 +704,8 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 		tref body = rewriter::replace<node>(
 			rewriter::replace<node>(n, named), own);
 		tau::get(body).print(ss << ") := (") << "). ";
-		named.emplace(n, tau::get(tau::wff, tau::get(tau::wff_ref,
-			build_ref<node>(name, args))));
+		named.emplace(n,
+			build_wff_ref<node>(build_ref<node>(name, args)));
 		size[n] = 1 + args.size();
 	}
 	std::stringstream main;

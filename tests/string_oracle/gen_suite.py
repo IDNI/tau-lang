@@ -386,9 +386,27 @@ def possible(outs, f, env):
             if test({**env, **{s(o): x for o, x in zip(outs, vs)}})}
 
 
-def groups(formulas, names):
-    """For each stream those the comparisons tie it to, and the strings that
-    they name beside one of these."""
+def conjuncts(f):
+    return conjuncts(f[1]) + conjuncts(f[2]) if f[0] == 'and' else [f]
+
+
+def rules(formulas, outs):
+    """For each output the conjuncts that name it, or name an output that a
+    conjunct ties to it."""
+    parts = [(f, {x[1] for x in O.terms(f) if x[0] == 's'} & set(outs))
+             for g in formulas for f in conjuncts(g)]
+    tie = {x: {x} for x in outs}
+    for _, named in parts:
+        both = set().union(*(tie[x] for x in named))
+        tie.update((x, both) for x in both)
+    return {x: [f for f, named in parts if named & tie[x]] for x in outs}
+
+
+def beside(formulas):
+    """For each stream those the comparisons tie it to, the strings that they
+    name beside one of these, and whether the value before is read."""
+    read = {x for f in formulas for x in O.terms(f) if x[0] == 's'}
+    names = {x[1] for x in read}
     tie = {x: {x} for x in names}
     named = {x: set() for x in names}
     for f in formulas:
@@ -402,38 +420,42 @@ def groups(formulas, names):
                     both = tie[a[1]] | tie[b[1]]
                     for x in both:
                         tie[x] = both
-    return tie, {x: set().union(*(named[y] for y in tie[x])) for x in names}
+    return (tie, {x: set().union(*(named[y] for y in tie[x])) for x in names},
+            {x: s(x, 1) in read for x in names})
 
 
-def chosen(ins, outs, f, now, before, tie, named, reach):
+def chosen(outs, f, now, before, around):
     """The outputs of a step by the rule: `f` is what the step demands, `now`
-    and `before` give the inputs of the step and the values before it. With
-    each output, which kind of string it got."""
+    and `before` give the inputs of the step and the values before it, and
+    `around` what the rules of each output say (beside). With each output,
+    which kind of string it got."""
     env = {**{s(x): y for x, y in now.items()},
            **{s(x, 1): y for x, y in before.items()}}
     got, kinds = {}, []
     for o in sorted(outs, key=by_name):
         rest = [x for x in outs if x not in got]
         env_o = {**env, **{s(x): y for x, y in got.items()}}
-        beside = (sorted(named[o], key=by_name)
-                  + [now[x] for x in sorted(ins, key=by_name) if x in tie[o]]
-                  + [before[x] for x in sorted(before, key=by_name)
-                     if x in tie[o] and reach[x]])
+        tie, named, reach = around[o]
+        there = (sorted(named[o], key=by_name)
+                 + [now[x] for x in sorted(now, key=by_name) if x in tie[o]]
+                 + [before[x] for x in sorted(before, key=by_name)
+                    if x in tie[o] and reach[x]])
         # a window has the last value of every stream, or none of any
-        held = (set(beside) | set().union(*named.values()) | set(now.values())
-                | (set(before.values()) if any(reach.values()) else set()))
+        held = (set().union(there, *named.values())
+                | {now[x] for x in now if x in tie}
+                | {before[x] for x in before if x in tie and any(reach.values())})
 
         def allowed(x):
             return bool(possible([y for y in rest if y != o], f,
                                  {**env_o, s(o): x}))
         # one more than there are outputs before it: among so many strings that
         # do not stand beside it one is no other output's
-        tries = [x for x in (b'', b'\0') if x not in beside]
+        tries = [x for x in (b'', b'\0') if x not in there]
         while len(tries) <= len(got):
             tries.append(least_outside(held | {b'', b'\0'} | set(tries)))
         new = [x for x in tries if allowed(x)]
-        copies = [x for x in beside + [got[x] for x in sorted(got, key=by_name)
-                                       if x in tie[o]] if allowed(x)]
+        copies = [x for x in there + [got[x] for x in sorted(got, key=by_name)
+                                      if x in tie[o]] if allowed(x)]
         got[o] = (new + copies)[0]
         kinds.append('new' if new and new[0] in (b'', b'\0') else
                      'third' if new else
@@ -478,9 +500,8 @@ def random_choice(rng, goal, steps=4):
                 parts.append(open_part(rng, s(o), known))
                 known = known + [s(o)]
         first, later = conj(*first), conj(*later)
-        tie, named = groups([first, later] + [ne(s('o1'), NEVER)] * goal,
-                            ins + outs)
-        reach = {x: s(x, 1) in set(O.terms(later)) for x in ins + outs}
+        around = {o: beside(fs) for o, fs in rules(
+            [first, later] + [ne(s('o1'), NEVER)] * goal, outs).items()}
         rows = [[rng.choice(WORDS + [x[1] for x in lits] * 3) for _ in ins]
                 for _ in range(steps)]
         given, kinds, before = [], [], {}
@@ -490,7 +511,7 @@ def random_choice(rng, goal, steps=4):
             if not asked(ins, outs, f, past):
                 break
             now = dict(zip(ins, row))
-            got, kind = chosen(ins, outs, f, now, before, tie, named, reach)
+            got, kind = chosen(outs, f, now, before, around)
             given.append(tuple(got[o] for o in outs))
             kinds += kind
             before = {**now, **got}

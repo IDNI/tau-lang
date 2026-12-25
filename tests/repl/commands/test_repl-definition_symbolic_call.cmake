@@ -1,12 +1,12 @@
 #
 # A definition head takes only variables as its arguments (README, "Functions
 # and predicates"), but a variable may be repeated (`h(x, x) := T`). Such a
-# head is matched by the text of the call's arguments: `h(a, b)` matched only
-# the catch-all `h(x, y)`, so `valid !h(a, b)` answered T although `h(a, a)`
-# is T. A call whose arguments at such a position are not constants (a
-# variable, bound or free, or a stream read) is refused, whatever the order of
-# the rules, and so is a call of another definition that passes such an
-# argument on. Calls with constant arguments are matched as before.
+# head takes a call whose arguments there are equal. `h(a, b)` took the
+# catch-all `h(x, y)` by its text, so `valid !h(a, b)` answered T although
+# `h(a, a)` is T. A call whose arguments there are equal for some values and
+# not for others is refused, whatever the order of the rules, and so is a call
+# of another definition that hands such arguments on. Arguments that are equal
+# for every value, or for none, choose their rule.
 #
 
 include(add_repl_test)
@@ -49,14 +49,22 @@ symbolic_call_refused(body_binder_definition_first
 	"q(x:sbf) := all y:sbf h(y, x). ${_diagonal} valid q(0:sbf)")
 symbolic_call_refused(body_binder_definition_last
 	"${_diagonal} q(x:sbf) := all y:sbf h(y, x). valid q(0:sbf)")
-# Controls: constant arguments choose as before, and so does an argument
-# that reaches only parameter positions.
+# Controls: arguments that are equal for every value or for none choose, and so
+# does an argument that reaches only parameter positions.
 symbolic_call_test(repeated_parameter_same_argument
 	"${_diagonal} valid all a h(a:sbf, a:sbf)" T)
 symbolic_call_test(repeated_parameter_constants_equal
 	"${_diagonal} valid h(0:sbf, 0:sbf)" T)
 symbolic_call_test(repeated_parameter_constants_differ
 	"${_diagonal} valid h(0:sbf, 1:sbf)" F)
+symbolic_call_test(repeated_parameter_one_value_in_two_texts
+	"${_diagonal} valid all a, b h(a:sbf & b:sbf, b & a)" T)
+symbolic_call_test(repeated_parameter_never_equal
+	"${_diagonal} valid all a h(a:sbf, a')" F)
+symbolic_call_test(repeated_parameter_through_a_definition
+	"${_diagonal} q(x:sbf) := h(x, x). valid all z q(z:sbf)" T)
+symbolic_call_test(repeated_parameter_through_two_parameters
+	"${_diagonal} q(x:sbf, y:sbf) := h(x, y). valid all z q(z:sbf, z)" T)
 symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid all z (q(z:sbf) <-> z:sbf = 0)" T)
 
 # A head holding a constant is refused where it is defined, with the

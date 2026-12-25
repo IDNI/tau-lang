@@ -66,10 +66,11 @@ add_repl_test(path_simplification_under_temporal-realizable_input
 # the pivot is false keeps that F conjunct; replacing the atom under F as
 # well made it T, and the normal form was `always o2[t]:sbf = 0`. The normal
 # form needs no quantifier: where o2 is not 0 the witness is o1 at that step,
-# and F asks that o1 changes later; a step back, that is o1[t] != o1[t-1].
+# and F asks that o1 changes later; a step back, that is o1[t] != o1[t-1], from
+# step 1 on.
 add_repl_test(path_simplification_under_temporal-boole_split_keeps_eventually
 	"normalize G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))"
-	"%1: always \\(o2\\[t-1\\]:sbf = 0 \\|\\| F o1\\[t\\]:sbf != o1\\[t-1\\]:sbf\\)[\r\n]"
+	"%1: always \\(o2\\[t-1\\]:sbf = 0 \\|\\| \\[t < 1\\] \\|\\| F o1\\[t\\]:sbf != o1\\[t-1\\]:sbf\\)[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: always o2\\[t\\]:sbf = 0[\r\n]" "Error")
 # It says the same as the question, and the normal form without F does not.
 add_repl_test(path_simplification_under_temporal-boole_split_means_a_later_change

@@ -889,29 +889,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 	size_t max_width = ltl_executable_max_width);
 
 /**
- * @brief Fixed-time constraints for the warm-up steps of a multi-state Mealy
- * encoding.
- *
- * Steps 0 .. warmup-1 run before the interpreter enforces the G body of
- * encode_mealy_as_safety; these constraints make the machine start in its
- * initial state before step 0 and take one transition per step there.
- * @tparam node Tree node type.
- * @param sol Strategy solution being encoded.
- * @param sv Names of the state-bit streams, mealy_state_bits(k) for the k
- * states of @p sol.
- * @param warmup Number of steps before the G body is enforced.
- * @return The conjunction of the per-step constraints, or nullptr when the
- * initial state is out of range; an error (code::invalid_argument) when @p sv
- * is not as many bits as the code of k states needs, and (code::out_of_range)
- * when a constraint is deeper than @ref ltl_executable_max_depth or wider
- * than @ref ltl_executable_max_width.
- */
-template <NodeType node>
-result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
-                                const std::vector<std::string>& sv,
-                                int_t warmup);
-
-/**
  * @brief Convert a realizable LTL formula to a tau-lang safety formula
  * (always(phi)) that the interpreter pipeline can execute, together with
  * the ltl_aba_solution<node> (the strategy automaton + atoms map) when one
@@ -937,12 +914,6 @@ result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  *
  * On the multi-state encoding path, the caller can read sol.aut.num_states,
  * sol.aut.edges, sol.atoms etc. without re-running synthesis.
- *
- * The third element lists the auxiliary outputs `o__ltl_s<k>__` of a
- * compiled S that the interpreter seeds to 0 at t = formula_time_point - 1
- * (seed_since_aux_bits). compile_since_trigger runs only on a formula
- * without past operators, so the list is empty: the ppLTLTT testers anchor
- * S(-1) = false inside the skeleton instead.
  * @tparam node Tree node type.
  * With @p data_strategy, a formula the data game decides gets that game's
  * strategy there instead, and the first element is nullptr. The game is the
@@ -960,13 +931,11 @@ result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * proves nothing (is_ltl_aba_realizable decides the same way).
  * @param needs_machine The caller plays a machine only: a strategy of the
  * direct fixpoint route without one is not taken.
- * @return {safety formula or nullptr, optional solution, unanchored
- * auxiliary output names}; an error when the strategy cannot be
+ * @return {safety formula or nullptr, optional solution}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.
  */
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy = nullptr,
 	bool synthesize = false, bool* unrealizable = nullptr,

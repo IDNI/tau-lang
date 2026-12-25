@@ -1110,7 +1110,7 @@ struct
 		// A decision or run checks the written input before any time shifts.
 		result<bool> (*check_spec_time)(tref) = nullptr;
 		// The tree a REPL history reference that stands as a formula
-		// (`sat (%1) && ...`) stands for, spliced in before type inference
+		// (`sat (%1) && ...`, `sat %1`) stands for, spliced in before type inference
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
@@ -2011,30 +2011,6 @@ struct use_hooks_guard {
 private:
 	bool previous_;
 };
-
-/// True while the calls in a constant of type tau are written out, whose bodies
-/// are typed with it afterwards: the hooks keep an order between terms without a
-/// type as it is, since what it says depends on the type.
-inline thread_local bool orders_wait_for_types = false;
-
-/// The extent of orders_wait_for_types.
-struct orders_wait_for_types_scope {
-	bool saved = orders_wait_for_types;
-	explicit orders_wait_for_types_scope(bool on) {
-		orders_wait_for_types = on; }
-	~orders_wait_for_types_scope() { orders_wait_for_types = saved; }
-	orders_wait_for_types_scope(const orders_wait_for_types_scope&) = delete;
-	orders_wait_for_types_scope& operator=(
-		const orders_wait_for_types_scope&) = delete;
-};
-
-/// What the hooks do now, for the key of a memo that rebuilds formulas: nothing
-/// (0), all their rules (1), or all but those of an order that waits for its
-/// type (2).
-template <NodeType node>
-int hooks_state() {
-	return !tree<node>::use_hooks ? 0 : orders_wait_for_types ? 2 : 1;
-}
 
 } // namespace idni::tau_lang
 

@@ -59,28 +59,59 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
 	"no recurrence rule applies to the call[^\r\n]*an index no rule covers" NO_FAIL_REGEX)
 # A rule that steps down in its second index only (g[n,m] from g[n,m-1]) is no
 # cycle: the call enumerates g[i,0], which the rule g[n,0] answers. It used to
-# be refused as cyclic because only the first offset was compared. The same
-# rule calling its own head at the same indexes is still a cycle.
+# be refused as cyclic because only the first offset was compared. Nor is a
+# rule that calls its own head at the same indexes, as long as no step needs it:
+# the call follows g[i,0], where the rule before it applies. Where the steps read
+# g[i,1], they need the call that comes back to itself.
 set(_multiindex_rows "g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,0](Y)")
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m - 1](Y) && Y != 1. normalize g(Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
-add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
+add_repl_test(normalize_cmd-multiindex_fixed_point_beside_a_circle
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
+	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
+add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
+	"g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,1](Y). g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
-# Validation reads every index of a reference, not its first only. A fixed
-# index read ahead after equal ones is a future state, and a shift in a later
-# head index is refused like one in the first. A call whose first differing
-# fixed index is smaller reads an earlier state, whatever follows it.
-add_repl_test(normalize_cmd-multiindex_future_in_second_index
+# A rule may call a later index: the call has the value of that rule, and stays
+# where there is none.
+add_repl_test(normalize_cmd-multiindex_later_second_index
+	"g[0,0](x) := g[0,1](x). g[0,1](x) := T. normalize g[0,0](x)"
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-multiindex_later_second_index_without_a_rule
 	"g[0,0](x) := g[0,1](x). normalize g[0,0](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
-# Only the commands that call it are refused: one that calls no relation
-# is answered beside it (every later command was refused with its error).
-add_repl_test(normalize_cmd-future_state_definition_refuses_only_its_calls
+	"%1: g\\[0, 1\\]\\(x\\)" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-multiindex_later_second_index_beside_other_commands
 	"g[0,0](x) := g[0,1](x). n x = 0. normalize g[0,0](x)"
-	"%1: x = 0.*a recurrence relation depends on a future state"
+	"%1: x = 0.*%2: g\\[0, 1\\]\\(x\\)" FAIL_REGEX "future state|Error")
+# A shift in a later head index is refused like one in the first. Only the
+# commands that call it are refused: one that calls no relation is answered
+# beside it (every later command was refused with its error).
+add_repl_test(normalize_cmd-refused_definition_refuses_only_its_calls
+	"g[0,n-1](x) := T. n x = 0. normalize g[0,1](x)"
+	"%1: x = 0.*a recurrence relation head contains an offset shift"
 	FAIL_REGEX "%2: ")
+# A definition of another number of arguments is another definition: a call of
+# the good one is not refused for it, in a specification that states both.
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity
+	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1,1) = 1."
+	"%1: T" FAIL_REGEX "future state|Error")
+# f(1) asks for a fixed point, and f has a rule at one index only.
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity_called
+	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"write the index of the call" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-later_index_definition_of_other_arity_sat
+	"sat f[0,0](x) := f[0,1](x). f(x,y) := x & y. always f(o1[t],1) = 1."
+	"%1: T" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity
+	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1,1) = 1."
+	"%1: T" FAIL_REGEX "offset shift|Error")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity_called
+	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-refused_definition_of_other_arity_sat
+	"sat f[0,n-1](x) := x. f(x,y) := x & y. always f(o1[t],1) = 1."
+	"%1: T" FAIL_REGEX "offset shift|Error")
 add_repl_test(normalize_cmd-multiindex_shift_in_second_head_index
 	"g[0,n-1](x) := T. normalize g[0,1](x)"
 	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
@@ -245,22 +276,22 @@ add_repl_test(normalize_cmd-quantifiers-all_ex_02_all_xy_ex_wz_x_eq_w_and_y_eq_z
 # straight back, so no state is ever a fixpoint and none is ever new either.
 add_repl_test(normalize_cmd-oscillating_definition
 	"f(x) := f(x)'. normalize f(1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 
 # Issue 28's own script, and the wff spelling @pt7k gave in its thread. Both
 # are the same oscillation: `'` only works on sbf, hence the `!` variant.
 add_repl_test(normalize_cmd-self_negating_recurrence_bf
 	"g[0](y) := 0. g[n](y) := g[n](y)'. normalize g[5](1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 add_repl_test(normalize_cmd-self_negating_recurrence_wff
 	"g[0](y) := F. g[n](y) := !g[n](y). normalize g[5](1)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 # The same oscillation reached through the fixed point of a recurrence: each
 # enumeration step applies the rules until they settle, and an oscillating
 # definition never does.
 add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 	"f(x) := f(x)'. g[0](x) := f(x). g[n](x) := g[n-1](x). normalize g(y)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX)
 
 # A definition that comes back to a form it reached before does not terminate
 # for that argument: the expansion is deterministic. The error says so without
@@ -268,7 +299,7 @@ add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 # control, a definition that terminates, keeps its verdict.
 add_repl_test(normalize_cmd-oscillating_definition_names_the_definition
 	"f(x:sbf) := f(x)'. normalize f(a) = 0"
-	"oscillates without reaching a normal form: unfolding the definitions comes back to a form it reached before, so they do not terminate for this argument.*name=f[ )]"
+	"a call of a definition comes back to itself with the same arguments, so it has no value.*name=f[ )]"
 	FAIL_REGEX "most likely|UNKNOWN|%[0-9]+: ")
 add_repl_test(normalize_cmd-terminating_definition_control
 	"f(x:sbf) := x'. valid f(0:sbf) = 1" "%1: T")
@@ -288,7 +319,7 @@ add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 # revisits a state and says so instead of running until a limit.
 add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
 	"g(x) := g(x) & x. n g(y)"
-	"oscillates" FAIL_REGEX "%1: " FLAGS --time-limit 30 TIMEOUT 60)
+	"comes back to itself" FAIL_REGEX "%1: " FLAGS --time-limit 30 TIMEOUT 60)
 
 # A definition whose head and body are both untyped is classified as a
 # predicate relation, so its head used to be recorded as a wff reference. Every
@@ -297,13 +328,12 @@ add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
 add_repl_test(normalize_cmd-pred_shaped_def_used_as_argument
 	"foo(a) := bar(a). baz(x) := x. normalize baz(foo(1))"
 	"bar")
-# The same call under `!`: the check for a body that is nothing but a reference
-# read `!bar(a)` as the call `bar(a)`, so the definition was taken for a
-# function whose body is that call, and the result lost its `!` (%1: bar(1)).
+# The same call under `!`: `!bar(a)` is a formula whatever bar is, and baz gives its
+# argument as a value, so the call is refused, as `sat` refuses it.
 add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
 	"foo(a) := !bar(a). baz(x) := x. normalize baz(foo(1))"
-	"%[0-9]+: !bar\\(1\\)"
-	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
+	"its definition is a formula, true or false, and the call stands where a value is expected"
+	NO_TRACE FAIL_REGEX "%[0-9]+: ")
 
 # A head whose arguments hold calls (`succ(int[0](1)) := int[1](1)`) is no
 # head of variables, and refused where it is defined. With both refused,
@@ -316,22 +346,20 @@ add_repl_test(normalize_cmd-calls_in_definition_heads_refused
 	FLAGS --time-limit 2 FAIL_REGEX "%[0-9]+: ")
 
 # A relative rule runs from the lowest index its steps back reach and no
-# initial condition takes. A fixed read past that index is a future state,
-# as for a rule with a fixed head, and a read of its own call at that index
-# never ends. Both were left unchecked, and the call printed unexpanded or
-# with the value read ahead.
+# initial condition takes. A read of its own call at that index never ends. A
+# read past it has the value of the rule there.
 add_repl_test(normalize_cmd-relative_rule_reads_own_lowest_index
 	"f[n](x) := f[0](x). normalize f[0](x)"
-	"a relative recurrence rule reads its own fixed index" FAIL_REGEX "%[0-9]+: ")
-add_repl_test(normalize_cmd-relative_rule_reads_future_of_other_relation
+	"comes back to itself with the same arguments" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-relative_rule_reads_later_index_of_other_relation
 	"g[1](x) := T. f[n](x) := g[1](x). normalize f[0](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
 add_repl_test(normalize_cmd-relative_rule_reads_past_initial_gap
 	"f[0](x) := F. f[2](x) := T. f[n](x) := f[2](x). normalize f[1](x)"
-	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
-# Reads the check keeps: an index the initial conditions take below the
-# lowest one, the lowest index of another relation, and the lowest index of
-# its own relation with a later index stepping down.
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
+# An index the initial conditions take below the lowest one, the lowest index of
+# another relation, and the lowest index of its own relation with a later index
+# stepping down.
 add_repl_test(normalize_cmd-relative_rule_reads_initial_condition
 	"f[0](x) := T. f[1](x) := F. f[n](x) := f[1](x) || f[n-1](x). normalize f[3](x)"
 	": F")
@@ -392,15 +420,15 @@ add_repl_test(normalize_cmd-fp_equal_steps_before_convergence
 add_repl_test(normalize_cmd-fp_repeated_value_before_convergence
 	"f[0](x) := F. f[1](x) := F. f[2](x) := T. f[n](x) := f[n-2](x) || (f[n-1](x) && f[n-3](x)). normalize f(x)"
 	"%1: T[\r\n]")
-# g is 0, 1, 1, 0, 0, 1, ...: a loop of four steps, so the fallback. The
-# loop shows at step 5, whose value is 1; the step before it is 0.
+# g is 0, 1, 1, 0, 0, 1, ...: a loop of four steps, so the fallback. It
+# begins at step 0, whose value is 0; the step before 0 comes back is step 3.
 set(_fp_two_back "g[0](x):sbf := 0. g[1](x):sbf := 1. g[n](x):sbf := g[n-2](x)'")
 add_repl_test(normalize_cmd-fp_two_step_cycle
 	"${_fp_two_back}. normalize g(y:sbf) fallback y:sbf"
 	"%1: y:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_first
 	"${_fp_two_back}. normalize g(y:sbf) fallback first"
-	"%1: 1:sbf[\r\n]")
+	"%1: 0:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_last
 	"${_fp_two_back}. normalize g(y:sbf) fallback last"
 	"%1: 0:sbf[\r\n]")
@@ -1133,20 +1161,20 @@ endforeach()
 # annotations, and no half-expanded term comes back as an answer.
 add_repl_test(normalize_cmd-typed_self_negation_0
 	"f3(x):sbf := f3(x)'. n f3(0:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_self_negation_var
 	"f3(x):sbf := f3(x)'. n f3(y:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_mutual_definitions
 	"g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(0:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_mutual_definitions_reordered
 	"h2(x):sbf := x'. g2(x):sbf := h2(g2(x)). n g2(y:sbf) = 0"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 # max-def-passes no longer bounds the expansion: it ends as without it.
 add_repl_test(normalize_cmd-typed_mutual_definitions_capped
 	"set max-def-passes 1. g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(y:sbf)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_terminates
 	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)" ": y" TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_redefined
@@ -1155,10 +1183,10 @@ add_repl_test(normalize_cmd-typed_definition_redefined
 # A cycle that closes within one round leaves the formula as it was.
 add_repl_test(normalize_cmd-cycle_within_a_round_term
 	"f(x) := g(x)'. g(x) := f(x)'. n f(y)"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-cycle_within_a_round_wff
 	"f(x) := g(x)'. g(x) := f(x)'. n f(y) = 0"
-	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+	"comes back to itself with the same arguments" NO_FAIL_REGEX TIMEOUT 30)
 
 # A reference no definition rewrites is a settled answer.
 add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)

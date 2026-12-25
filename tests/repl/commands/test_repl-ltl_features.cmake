@@ -158,13 +158,13 @@ add_repl_test(ltl_features-forward_reference_beside_unread_always_sat
 add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_sat
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0))"
 	": T" FAIL_REGEX "%[0-9]+: F|Error")
-# run plays them: the first alternative writes no output
+# run plays them: the first alternative asks nothing of o1, which is 0
 add_multiline_repl_test(ltl_features-forward_reference_beside_unread_always_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]:bv[1] = 0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_multiline_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_sometimes_unsat
@@ -516,12 +516,15 @@ add_repl_test(ltl_features-unrealizable_core
 # keeps that start, so o1[t+1] = 1 never meets o1[0] = 0, while
 # o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step
 # 0 and is refused (temporal_commands-unrealizable_core_read_before_step_0).
+# A rule that reads ahead is printed with the step it starts at, since the rule alone
+# would say more than was written (README "Grammar": `G(o1[t+1] = i1[t])` is
+# `G([t < 1] || o1[t] = i1[t-1])`).
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start
 	"unrealizable_core (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
-	"always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
+	"always \\(\\[t < 1\\] \\|\\| o3\\[t\\]:bv\\[1\\] = 1\\)\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "[\r\n] *always[^\r\n]*o1\\[")
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_statements
 	"unrealizable_core (always (o2[t]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
-	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
+	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "[\r\n]always[^\r\n]*o1\\[")
 # A lookback under always sometimes starts nothing: such a statement
 # depends on no finitely many steps, and every statement starts at step 0,
 # so always o1[t] = 1 meets o1[0] = 0 as o3[0] = 1 meets o3[0] = 0. Either
@@ -544,7 +547,7 @@ add_repl_test(ltl_features-unrealizable_core_time_guard_past_always_part_start
 # as unrealizable_core_keeps_always_part_start
 add_repl_test(ltl_features-explain_keeps_always_part_start
 	"explain (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
-	"unrealizable core:\n  always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
+	"unrealizable core:\n  always \\(\\[t < 1\\] \\|\\| o3\\[t\\]:bv\\[1\\] = 1\\)\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "[\r\n] *always[^\r\n]*o1\\[" REQUIRES ltlsynt)
 add_repl_test(ltl_features-unrealizable_core_of_realizable
 	"unrealizable_core (G(o1[t]:bv[1] = i1[t]:bv[1]))"
 	"realizable" REQUIRES ltlsynt)

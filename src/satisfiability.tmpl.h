@@ -95,11 +95,6 @@ private:
 	bool saved;
 };
 
-/// The fixpoint lines (message, result) a `fixpoint_trace_hold` keeps back
-/// instead of printing; null when none is alive.
-inline thread_local std::vector<std::pair<std::string, std::string>>*
-	held_fixpoint_lines = nullptr;
-
 /// Prints one fixpoint line, via `LOG_INFO` or std::cerr.
 inline void emit_fixpoint_info(const std::string& message,
 	const std::string& result)
@@ -108,62 +103,6 @@ inline void emit_fixpoint_info(const std::string& message,
 		LOG_INFO << "\n" << message << "\n" << result << "\n\n";
 	else std::cerr << message << "\n" << result << "\n";
 }
-
-/// @p text with each whole stream name that @p renamed maps written as the
-/// name it maps to: a name is a maximal run of letters, digits and `_`, so
-/// `_f1` is not read inside `_f10`.
-inline std::string rename_streams_in_text(const std::string& text,
-	const std::map<std::string, std::string>& renamed)
-{
-	if (renamed.empty()) return text;
-	auto word = [](char c) {
-		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-	};
-	std::string out;
-	out.reserve(text.size());
-	for (size_t i = 0; i < text.size(); ) {
-		if (!word(text[i])) { out += text[i++]; continue; }
-		size_t j = i;
-		while (j < text.size() && word(text[j])) ++j;
-		const std::string name = text.substr(i, j - i);
-		const auto it = renamed.find(name);
-		out += it != renamed.end() ? it->second : name;
-		i = j;
-	}
-	return out;
-}
-
-/// While alive, keeps back the fixpoint lines `print_fixpoint_info` would
-/// print. The interpreter builds the parts of a run one by one, and each
-/// build names its flag streams from 0 (`_f0`, ...); the flags a part shares
-/// with an earlier part are renamed apart only after its build
-/// (keep_flags_apart). Holding its lines until then lets them name the
-/// flags the run uses: `release` prints them with those renames, and the
-/// destructor prints what is still held as it was built (a part whose build
-/// failed is not renamed). Inside another hold, the lines go to it.
-struct fixpoint_trace_hold {
-	fixpoint_trace_hold() : saved(std::exchange(held_fixpoint_lines,
-		&lines)) {}
-	~fixpoint_trace_hold() {
-		held_fixpoint_lines = saved;
-		release({});
-	}
-	void release(const std::map<std::string, std::string>& renamed) {
-		for (auto& [message, result] : lines) {
-			std::string named = rename_streams_in_text(result,
-				renamed);
-			if (saved) saved->emplace_back(std::move(message),
-				std::move(named));
-			else emit_fixpoint_info(message, named);
-		}
-		lines.clear();
-	}
-	fixpoint_trace_hold(const fixpoint_trace_hold&) = delete;
-	fixpoint_trace_hold& operator=(const fixpoint_trace_hold&) = delete;
-private:
-	std::vector<std::pair<std::string, std::string>> lines;
-	std::vector<std::pair<std::string, std::string>>* saved;
-};
 
 // Why the searches of the temporal normalization end. `find_fixpoint_phi`,
 // `find_fixpoint_chi` and the flag search of `to_unbounded_continuation`
@@ -285,11 +224,6 @@ inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
 	if (!output || !fixpoint_trace_on || !fixpoint_lines_on) return;
-	// a part being built prints its lines once its flags are renamed
-	if (held_fixpoint_lines) {
-		held_fixpoint_lines->emplace_back(message, result);
-		return;
-	}
 	emit_fixpoint_info(message, result);
 }
 
@@ -874,76 +808,6 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	return r.with_value(sat);
 }
 
-/** @internal @copydoc get_uninterpreted_constants_constraints @endinternal */
-template <NodeType node>
-result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, const int_t start_time) {
-	using tau = tree<node>;
-	result<tref> r;
-	// Substitute lookback as current time point
-	int_t look_back = get_max_shift<node>(io_vars);
-	TAU_TRY(const int_t uconst_point,
-		checked_time_point(int64_t{ look_back } + start_time));
-	TAU_TRY(tref uconst_ctns,
-		fm_at_time_point<node>(fm, io_vars, uconst_point));
-	io_vars = tau::get(uconst_ctns).select_top(is_child<node, tau::io_var>);
-
-	// All io_vars in fm have to refer to constant time positions
-	DBG(assert(std::all_of(io_vars.begin(), io_vars.end(),
-		[](tref el){ return is_io_initial<node>(el); }));)
-	std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
-
-	trefs free_io_vars(get_free_vars<node>(uconst_ctns));
-	while (io_vars.size()) {
-		if (!tau::contains_subtree(free_io_vars, io_vars.back()))
-		{
-			io_vars.pop_back();
-			continue;
-		}
-		auto& v = io_vars.back();
-
-		// free_io_vars is a copy of get_free_vars' result, which is sorted
-		// by subtree_less, so locate v by binary search instead of scanning
-		// the whole vector per io_var.
-		if (auto it = std::lower_bound(free_io_vars.begin(),
-			free_io_vars.end(), v, tau::subtree_less);
-			it != free_io_vars.end() && tau::subtree_equals(*it, v))
-				free_io_vars.erase(it);
-		uconst_ctns = tau::get(v).is_input_variable()
-			? tau::build_wff_all(v, uconst_ctns, false)
-			: tau::build_wff_ex( v, uconst_ctns, false);
-		io_vars.pop_back();
-	}
-	// Existentially quantify remaining variables
-	trefs uconsts;
-	for (tref v : free_io_vars) {
-		if (!tau::get(v).child_is(tau::uconst_name))
-			uconst_ctns = tau::build_wff_ex(v, uconst_ctns, false);
-		else uconsts.push_back(v);
-	}
-	// Eliminate all variables
-	TAU_TRY(tref normed_ctns, normalize_non_temp<node>(uconst_ctns));
-	uconst_ctns = normed_ctns;
-	// Now add all uninterpreted constants which disappeared during elimination of variables
-	// and set them to 0
-	trefs left_uconsts = tau::get(uconst_ctns).select_top(
-		is_child<node, tau::uconst_name>);
-	for (tref uc : uconsts) {
-		if (std::ranges::find_if(left_uconsts, [&uc](const auto& n) {
-			return tau::get(n) == tau::get(uc);
-		}) == left_uconsts.end())
-			uconst_ctns = tau::build_wff_and(uconst_ctns,
-				tau::build_bf_eq(tau::get(tau::bf, uc),
-					pack_zero_constant<node>(tau::get(uc).get_ba_type())
-					? pack_zero_constant<node>(tau::get(uc).get_ba_type())
-					: build_bf_f_type<node>(tau::get(uc).get_ba_type())));
-	}
-
-	LOG_DEBUG<<"Formula describing constraints on uninterpreted constants: "
-		<< LOG_FM(uconst_ctns);
-
-	return r.with_value(uconst_ctns);
-}
-
 // Whether `a` implies `b`, for a fixpoint search. An undecided implication
 // leaves the step unrolled: it answers false, sets `undecided` when given
 // and joins `r` as a rejected candidate, not a verdict.
@@ -1439,10 +1303,6 @@ size_t& ctn_flag_counter() {
  * initial conditions).
  * @param reset_ctn_id When `true`, resets the flag-numbering counter
  * (`ctn_flag_counter`) back to `0` before processing @p fm.
- * @param init_list When not null, each initial condition is appended to it
- * as a literal of its own, and @p flag_initials is left `T`: a far numeral
- * then gives a list of literals instead of a conjunction nested as deep as
- * the numeral (build_far_run). Default: null.
  * @return A result carrying `fm` with each constraint replaced by
  * `_fK[t] = 1` for a fresh flag stream `_fK` (time variable as in the
  * constraint), or `fm` unchanged if it contains no constraints. A failed
@@ -1463,14 +1323,14 @@ size_t& ctn_flag_counter() {
 template <NodeType node>
 result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 	tref& flag_rules, const int_t lookback, const int_t start_time,
-	const bool reset_ctn_id, std::vector<tref>* init_list = nullptr)
+	const bool reset_ctn_id)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	auto to_eq_1 = [](tref n) {
 			return tau::build_bf_eq_0(tau::build_bf_neg(n)); };
 	auto create_initial =
-		[&flag_initials, init_list](tref ctn, tref flag_iovar,
+		[&flag_initials](tref ctn, tref flag_iovar,
 			const int_t t) -> result<tref>
 	{
 		result<tref> r;
@@ -1478,10 +1338,6 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		flag_init_cond = tau::get(tau::bf, flag_init_cond);
 		tref literal = tau::build_bf_eq_0(tau::build_bf_xor(
 			flag_init_cond, calculate_ctn<node>(ctn, t)));
-		if (init_list) {
-			init_list->push_back(literal);
-			return r.with_value(flag_initials);
-		}
 		return r.with_value(tau::build_wff_and(literal, flag_initials));
 	};
 	flag_initials = tau::_T();
@@ -2006,89 +1862,6 @@ std::optional<tref> verdict_by_schedule(
 	return pre;
 }
 
-// The frame of the step-by-step continuation of the always body @p fm,
-// asked from @p start_time with @p warm_up (always_to_unbounded_continuation):
-// the body with each time constraint turned into a flag stream and the rules
-// of the flags (moved one step on when the body reads no step back), the
-// initial values of the flags, the io vars of both, the fixed positions they
-// name, the lookback, the step after the last fixed position and the step
-// the fixpoint search starts at. The step-by-step computation and the run
-// side (build_far_run) read the same numbers and flag names from it. With
-// @p collect the initial values are listed one literal each in `init_list`
-// and `flag_initials` is T; otherwise they are the conjunction the
-// step-by-step computation reads.
-template <NodeType node>
-struct continuation_frame {
-	tref body = nullptr;
-	tref flag_initials = nullptr;
-	trefs init_list;
-	trefs io_vars;
-	std::set<std::pair<std::string, int_t>> initials;
-	int_t lookback = 0, point_after_inits = 0, search_start = 0;
-};
-
-template <NodeType node>
-result<continuation_frame<node>> head_continuation_frame(tref fm,
-	const int_t start_time, const int_t warm_up, const bool collect)
-{
-	using tau = tree<node>;
-	result<continuation_frame<node>> r;
-	continuation_frame<node> f;
-	trefs io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
-	int_t lookback = std::max(get_max_shift<node>(io_vars), warm_up);
-	tref flag_initials = tau::_T(), flag_rules = tau::_T();
-	TAU_TRY(tref transformed_fm, transform_ctn_to_streams<node>(
-		fm, flag_initials, flag_rules, lookback, start_time, true,
-		collect ? &f.init_list : nullptr));
-	if (lookback == 0 && fm != transformed_fm) {
-		io_vars = tau::get(transformed_fm)
-				.select_top(is_child<node, tau::io_var>);
-		fm = shift_io_vars_in_fm<node>(transformed_fm, io_vars, 1);
-	} else fm = transformed_fm;
-	fm = tau::build_wff_and(fm, flag_rules);
-
-	if (!collect) {
-		LOG_DEBUG << "Always-part with time constraints turned into "
-			"flag streams: "
-			<< LOG_FM(tau::build_wff_and(fm, flag_initials));
-		// TODO (LOW) Maybe is better to compute io_vars separately and
-		// merge them
-		io_vars = tau::get(tau::build_wff_and(fm, flag_initials))
-				.select_top(is_child<node, tau::io_var>);
-	} else {
-		// the io vars of the body and of each literal: the same set as
-		// those of their conjunction
-		io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
-		for (tref lit : f.init_list) {
-			const trefs lv = tau::get(lit).select_top(
-				is_child<node, tau::io_var>);
-			io_vars.insert(io_vars.end(), lv.begin(), lv.end());
-		}
-	}
-
-	// Save positions of io_variables which are initial conditions
-	for (size_t i = 0; i < io_vars.size(); ++i)
-		if (is_io_initial<node>(io_vars[i]))
-			f.initials.emplace(get_var_name<node>(io_vars[i]),
-				get_io_time_point<node>(io_vars[i]));
-
-	// Calculate unbound continuation of fm
-	lookback = std::max(get_max_shift<node>(io_vars), warm_up);
-	// The step after the last fixed step, and the lookback past it, where
-	// the phi search starts: sums of the time points of the spec.
-	TAU_TRY(const int_t point_after_inits, checked_time_point(
-		int64_t{ get_max_initial<node>(io_vars) } + 1));
-	TAU_TRY(const int_t search_start, checked_time_point(
-		int64_t{ point_after_inits } + lookback));
-	f.body = fm;
-	f.flag_initials = flag_initials;
-	f.io_vars = std::move(io_vars);
-	f.lookback = lookback;
-	f.point_after_inits = point_after_inits;
-	f.search_start = search_start;
-	return r.with_value(std::move(f));
-}
-
 // The last fixed step at which the always body @p fm reads an input beside its own
 // step, -1 when it reads none so.
 //
@@ -2235,16 +2008,35 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		}
 	}
 
-	// Preparation to transform flags to output streams
-	TAU_TRY(auto frame, head_continuation_frame<node>(fm, start_time,
-		warm_up, false));
-	fm = frame.body;
-	tref flag_initials = frame.flag_initials;
-	trefs io_vars = frame.io_vars;
-	const auto& initials = frame.initials;
-	int_t lookback = frame.lookback;
-	const int_t point_after_inits = frame.point_after_inits;
-	const int_t search_start = frame.search_start;
+	// Each time constraint becomes a flag stream with a rule and initial values;
+	// a body that reads no step back is moved one step on, as the rules read one.
+	trefs io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
+	int_t lookback = std::max(get_max_shift<node>(io_vars), warm_up);
+	tref flag_initials = tau::_T(), flag_rules = tau::_T();
+	TAU_TRY(tref transformed_fm, transform_ctn_to_streams<node>(
+		fm, flag_initials, flag_rules, lookback, start_time, true));
+	if (lookback == 0 && fm != transformed_fm)
+		transformed_fm = shift_io_vars_in_fm<node>(transformed_fm,
+			tau::get(transformed_fm).select_top(
+				is_child<node, tau::io_var>), 1);
+	fm = tau::build_wff_and(transformed_fm, flag_rules);
+	const tref with_initials = tau::build_wff_and(fm, flag_initials);
+	LOG_DEBUG << "Always-part with time constraints turned into "
+		"flag streams: " << LOG_FM(with_initials);
+	io_vars = tau::get(with_initials).select_top(is_child<node, tau::io_var>);
+
+	// the fixed positions, which are initial conditions
+	std::set<std::pair<std::string, int_t>> initials;
+	for (tref v : io_vars) if (is_io_initial<node>(v))
+		initials.emplace(get_var_name<node>(v), get_io_time_point<node>(v));
+
+	lookback = std::max(get_max_shift<node>(io_vars), warm_up);
+	// The step after the last fixed step, and the lookback past it, where
+	// the phi search starts: sums of the time points of the spec.
+	TAU_TRY(const int_t point_after_inits, checked_time_point(
+		int64_t{ get_max_initial<node>(io_vars) } + 1));
+	TAU_TRY(const int_t search_start, checked_time_point(
+		int64_t{ point_after_inits } + lookback));
 	TAU_TRY(auto ubd_ctn_steps, find_fixpoint_phi<node>(fm, flag_initials,
 		io_vars, initials, search_start));
 	auto [ubd_ctn, steps] = ubd_ctn_steps;
@@ -2343,126 +2135,6 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	return r.with_value(result);
 }
 
-// ---------------------------------------------------------------------------
-// Far fixed steps, the run side (far_run, build_far_run).
-//
-// For a part whose always body is plain (no other temporal operator, no
-// arithmetic, cast, reference or quantifier, no constant), whose
-// relation reads no fixed position, and whose run of the step-by-step
-// computation reaches a far fixed step, the executable is built as
-//   X = U && Init && Fx && AND_{s <= u < run_end} U@u
-// with the frame of that computation (head_continuation_frame): Init the
-// initial values of the flags, Fx the clauses of the body over fixed
-// positions, and U the tail fixpoint of the relation without them, made
-// relative. Since Init && Fx shares no variable with the window of the
-// fixpoint search, the step-by-step fixpoint is Init && Fx && U, so X is
-// equivalent to the step-by-step executable. The interpreter reads the same
-// numbers from both (the highest fixed position, the lookback) when U is
-// anchored at the step the search starts at and keeps a relevant variable at
-// its deepest shift, and a relevant variable is at the last position of X:
-// each is checked here on the small U and the fixed conjuncts (relevant: U
-// does not imply its universal closure over the variable; at the last
-// position: fixed there by a fixed conjunct, by U, or by U keeping a value
-// a fixed conjunct pins at s - 1 or later), and a part that fails a check
-// takes the step-by-step build. The walk keeps the state of X's conjuncts at
-// every step from s on: a warm-up step t of the part then asks U, the fixed
-// conjuncts of X from t up to max(t, s), and the walk state at max(t, s),
-// which has the same solutions as X under the values the run played.
-// ---------------------------------------------------------------------------
-
-/** @internal @copydoc far_run::state_at @endinternal */
-template <NodeType node>
-tref far_run<node>::state_at(int_t m) const {
-	using tau = tree<node>;
-	if (m > P) return tau::_T();
-	if (auto it = states.find(m); it != states.end()) return it->second->get();
-	for (const jumped& j : jumps) {
-		if (m < j.lo || m > j.hi) continue;
-		const int_t anchor = j.hi + 1;
-		size_t k = static_cast<size_t>(int64_t{ anchor } - m);
-		if (j.period && j.lambda > 0 && k >= j.mu)
-			k = j.mu + (k - j.mu) % j.lambda;
-		if (k >= j.seq.size()) return nullptr;
-		return shift_state_io_vars<node>(j.seq[k]->get(), j.first,
-			m - anchor);
-	}
-	return nullptr;
-}
-
-/** @internal @copydoc far_run::surrogate @endinternal */
-template <NodeType node>
-tref far_run<node>::surrogate(int_t t) const {
-	using tau = tree<node>;
-	const int_t m = std::max(t, s);
-	tref w = state_at(m);
-	if (!w) return nullptr;
-	tref z = U->get();
-	for (auto it = fixed.lower_bound(t); it != fixed.end() && it->first < m;
-		++it) z = tau::build_wff_and(z, it->second->get());
-	return tau::build_wff_and(z, w);
-}
-
-// The conjunction of @p fs[lo, hi) as a balanced tree: its depth grows with
-// the logarithm of their number, so no walker of the executable recurses as
-// deep as the far step.
-template <NodeType node>
-tref far_balanced_and(const trefs& fs, size_t lo, size_t hi) {
-	using tau = tree<node>;
-	if (lo >= hi) return tau::_T();
-	if (hi - lo == 1) return fs[lo];
-	const size_t mid = lo + (hi - lo) / 2;
-	return tau::build_wff_and(far_balanced_and<node>(fs, lo, mid),
-		far_balanced_and<node>(fs, mid, hi));
-}
-
-// Whether @p fm, a formula over fixed positions, depends on the io var @p v:
-// fm does not imply `all v fm`. Empty when undecided.
-template <NodeType node>
-std::optional<bool> far_relevant(tref fm, tref v) {
-	using tau = tree<node>;
-	auto closed = normalize_non_temp<node>(tau::build_wff_all(v, fm, false));
-	if (!closed.has_value()) return std::nullopt;
-	tref c = closed.value();
-	if (tau::get(c).find_top(is_quantifier<node>)) return std::nullopt;
-	auto impl = is_nso_impl<node>(fm, c);
-	if (!impl.has_value()) return std::nullopt;
-	return !impl.value();
-}
-
-// Whether @p fm, a formula over fixed positions up to @p top, fixes the
-// output @p x at @p top given its other variables: fm, fm with x read one
-// step later (a position fm does not name) and the two values different
-// is unsatisfiable. Empty when undecided.
-template <NodeType node>
-std::optional<bool> far_determined(tref fm, tref x, int_t top) {
-	using tau = tree<node>;
-	tref y = tau::trim(build_out_var_at_n<node>(get_var_name_node<node>(x),
-		top + 1, tau::get(x).get_ba_type()));
-	subtree_map<node, tref> to_y;
-	to_y.emplace(x, y);
-	tref other = rewriter::replace<node>(fm, to_y);
-	tref differ = tau::build_wff_neg(tau::build_bf_eq_0(tau::build_bf_xor(
-		tau::get(tau::bf, x), tau::get(tau::bf, y))));
-	auto sat = is_non_temp_nso_satisfiable<node>(tau::build_wff_and(fm,
-		tau::build_wff_and(other, differ)));
-	if (!sat.has_value()) return std::nullopt;
-	return !sat.value();
-}
-
-// The last and the first position a formula over fixed positions names;
-// (-1, -1) when it names none.
-template <NodeType node>
-std::pair<int_t, int_t> far_position_range(tref f) {
-	using tau = tree<node>;
-	int_t q = -1, m = -1;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-		const int_t tp = get_io_time_point<node>(v);
-		q = q < 0 ? tp : std::max(q, tp);
-		m = m < 0 ? tp : std::min(m, tp);
-	}
-	return { q, m };
-}
-
 // Whether the always body @p fm has the plain shape the run side covers: no
 // other temporal operator, no reference, no arithmetic or shift operator, no
 // cast, min or max, no quantifier, no capture and no uninterpreted constant;
@@ -2496,450 +2168,6 @@ bool far_plain_body(tref fm) {
 			if (c == nt) return false;
 		return true;
 	});
-}
-
-template <NodeType node>
-tref far_run<node>::omitted_prefix() const {
-	if (!last_instance) return tree<node>::_T();
-	trefs instances;
-	for (int_t t = s; t < P; ++t) {
-		check_limits();
-		instances.push_back(shift_state_io_vars<node>(
-			last_instance->get(), 0, t - P));
-	}
-	return far_balanced_and<node>(instances, 0, instances.size());
-}
-
-/** @internal @copydoc build_far_run @endinternal */
-template <NodeType node>
-far_build<node> build_far_run(tref clause, const int_t start_time,
-	const int_t warm_up)
-{
-	return build_far_run_with_walk<node>(clause, start_time, warm_up, false);
-}
-
-template <NodeType node>
-far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
-	int_t warm_up, bool omit_prefix)
-{
-	using tau = tree<node>;
-	using why = continuation_run_fallback_reason;
-	far_build<node> none;
-	auto fallback = [&none](why w) {
-		++continuation_run_fallback[static_cast<size_t>(w)];
-		LOG_DEBUG << "The far part takes the step-by-step build (reason "
-			<< static_cast<size_t>(w) << ")";
-		return none;
-	};
-	if (continuation_run_mode == continuation_schedule_setting::off)
-		return none;
-	const bool force = continuation_run_mode
-		== continuation_schedule_setting::force;
-	const size_t node_cap = continuation_run_attempt_nodes;
-	auto too_big = [node_cap](tref f) {
-		return node_cap != 0 && log_unfolded_size<node>(f, node_cap)
-			> node_cap;
-	};
-	if (!clause || !tau::get(clause).child_is(tau::wff_always)) return none;
-	const tref fm = tau::trim2(clause);
-	// a plain body, read as x[t], x[t-k] or x[k]
-	if (!far_plain_body<node>(fm)) return fallback(why::qe_fragment);
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		const size_t ty = tau::get(v).get_ba_type();
-		if (pack_type_is_non_aba_omcat<node>(ty)
-			|| pack_type_is_dense_order<node>(ty))
-				return fallback(why::shape);
-		const auto& io = tau::get(v).is(tau::io_var)
-			? tau::get(v) : tau::get(v)[0];
-		const auto& off = io[1];
-		if (off.children_size() != 1) return fallback(why::shape);
-		const auto& o = off[0];
-		if (!o.is_integer() && !o.is(tau::shift) && !o.is(tau::variable))
-			return fallback(why::shape);
-	}
-	// the frame of the step-by-step computation, the initial values of the
-	// flags one literal each; the always part is asked from the deeper of
-	// its own lookback and the clause's, as transform_to_execution asks it
-	const int_t aw_warm_up = std::max(get_max_shift<node>(tau::get(clause)
-		.select_top(is_child<node, tau::io_var>)), warm_up);
-	auto fr_r = head_continuation_frame<node>(fm, start_time, aw_warm_up,
-		true);
-	if (!fr_r.has_value()) return fallback(why::shape);
-	const continuation_frame<node> fr = fr_r.value();
-	// Fx: the clauses over fixed positions only; the relation: the others
-	trefs fx;
-	tref rel = tau::_T();
-	for (tref c : get_cnf_wff_clauses<node>(fr.body)) {
-		const trefs vs = tau::get(c).select_top(is_child<node, tau::io_var>);
-		const bool is_fixed = !vs.empty()
-			&& !tau::get(c).find_top(is<node, tau::constraint>)
-			&& std::all_of(vs.begin(), vs.end(), [](tref v) {
-				return is_io_initial<node>(v); });
-		if (is_fixed) fx.push_back(c);
-		else rel = tau::build_wff_and(rel, c);
-	}
-	if (tau::get(rel).find_top(is<node, tau::constraint>))
-		return fallback(why::shape);
-	const trefs rel_io = tau::get(rel).select_top(
-		is_child<node, tau::io_var>);
-	// no pinned position: the relation reads relative positions only
-	for (tref v : rel_io)
-		if (is_io_initial<node>(v)) return fallback(why::pinned);
-	// the fixed conjuncts by their last position, none before 0
-	std::map<int_t, trefs> fixed_at;
-	int_t spread = 0;
-	const trefs* groups[] = { &fr.init_list, &fx };
-	for (const trefs* group : groups)
-		for (tref c : *group) {
-			const auto [q, m] = far_position_range<node>(c);
-			if (q < 0 || m < 0) return fallback(why::shape);
-			fixed_at[q].push_back(c);
-			spread = std::max(spread, q - m);
-		}
-	// the numbers of the step-by-step computation
-	const int64_t s64 = int64_t{ start_time } + fr.lookback;
-	const int_t ss = fr.search_start;
-	if (s64 >= int64_t{ ss } || int64_t{ ss } >= last_time_point)
-		return none;
-	const int_t s = static_cast<int_t>(s64);
-	const int_t run_end = ss, P = ss - 1;
-	if (!force && int64_t{ run_end } - s <= continuation_run_min_run)
-		return none;
-	if (!fixed_at.empty() && fixed_at.rbegin()->first > P)
-		return fallback(why::shape);
-	++continuation_run_engaged;
-	// U: the tail fixpoint of the relation alone, as the step-by-step
-	// search finds it with the fixed conjuncts
-	const std::set<std::pair<std::string, int_t>> no_initials;
-	auto tail = find_fixpoint_phi<node>(rel, tau::_T(), rel_io, no_initials,
-		ss);
-	if (!tail.has_value()) return fallback(why::tail);
-	const int_t steps = tail.value().second;
-	if (continuation_run_attempt_iters != 0 && steps >= 0
-		&& static_cast<size_t>(steps) > continuation_run_attempt_iters)
-		return fallback(why::attempt_budget);
-	auto normed = normalize_non_temp<node>(tail.value().first);
-	if (!normed.has_value()) return fallback(why::tail);
-	const tref psi_c = normed.value();
-	if (tau::get(psi_c).find_top(is_quantifier<node>))
-		return fallback(why::qe_fragment);
-	// a false tail refutes the part: the step-by-step build says so
-	if (tau::get(psi_c).equals_F()) return fallback(why::tail);
-	if (too_big(psi_c)) return fallback(why::attempt_budget);
-	const tref U = transform_back_non_initials<node>(psi_c,
-		fr.point_after_inits - 1);
-	const trefs U_io = tau::get(U).select_top(is_child<node, tau::io_var>);
-	const trefs pc_io = tau::get(psi_c).select_top(
-		is_child<node, tau::io_var>);
-	const int_t L_rel = get_max_shift<node>(rel_io);
-	// the variables shown relevant, for the decode check below
-	trefs relevant;
-	auto relevant_at = [&](int_t pos) {
-		for (tref v : pc_io) {
-			if (!is_io_initial<node>(v)
-				|| get_io_time_point<node>(v) != pos) continue;
-			if (auto rv = far_relevant<node>(psi_c, v); rv && *rv) {
-				relevant.push_back(v);
-				return true;
-			}
-		}
-		return false;
-	};
-	// The anchor: the relation names no variable, or reads its own step
-	// only, or a relevant variable of the tail is at the step the search
-	// starts at, the greatest position the tail names.
-	if (!rel_io.empty() && L_rel != 0
-		&& !(get_lookback_after_normalization<node>(pc_io) == ss
-			&& relevant_at(ss)))
-		return fallback(why::cert_anchor);
-	// The lookback: a relevant variable at the deepest shift.
-	if (L_rel != 0 && !relevant_at(ss - L_rel))
-		return fallback(why::cert_lookback);
-	if (get_max_shift<node>(U_io) != L_rel)
-		return fallback(why::cert_lookback);
-	// The highest fixed position, P: a fixed conjunct over P alone that is
-	// not valid, or an output the tail fixes at its own step.
-	bool hip_ok = false, decode_ok = false;
-	auto non_atomless = [](tref v) {
-		return !pack_type_is_atomless<node>(tau::get(v).get_ba_type());
-	};
-	if (auto it = fixed_at.find(P); it != fixed_at.end())
-		for (tref c : it->second) {
-			if (far_position_range<node>(c).second != P) continue;
-			auto sat = is_non_temp_nso_satisfiable<node>(
-				tau::build_wff_neg(c));
-			if (!sat.has_value() || !sat.value()) continue;
-			hip_ok = true;
-			const trefs cv = tau::get(c).select_top(
-				is_child<node, tau::io_var>);
-			if (std::all_of(cv.begin(), cv.end(), non_atomless))
-				decode_ok = true;
-		}
-	if (!hip_ok) {
-		std::set<std::string> tried;
-		for (tref v : pc_io) {
-			if (!is_io_initial<node>(v) || get_io_time_point<node>(v) != ss
-				|| tau::get(v).is_input_variable()
-				|| !tried.insert(get_var_name<node>(v)).second) continue;
-			if (auto d = far_determined<node>(psi_c, v, ss); d && *d) {
-				hip_ok = true;
-				relevant.push_back(v);
-				break;
-			}
-		}
-	}
-	// Or a stream that a fixed conjunct over it alone pins at a step e with
-	// e + 1 >= s to a value the tail keeps from one step to the next: the
-	// instances of U from e + 1 to P carry the value to P, so X fixes x[P],
-	// which the instance of U at P names. The flag of a time constraint
-	// such as the guard of G([t > 0] -> o1[t] = o1[t-1]) is one: its last
-	// initial value is the one its rule keeps, while the tail alone fixes
-	// neither the flag nor o1 at its own step.
-	if (!hip_ok) {
-		// the last position each stream is pinned at alone, from s - 1 on
-		std::map<std::string, std::pair<int_t, trefs>> pins;
-		for (const auto& [q, cs] : fixed_at) {
-			if (int64_t{ q } + 1 < int64_t{ s }) continue;
-			for (tref c : cs) {
-				const trefs cv = tau::get(c).select_top(
-					is_child<node, tau::io_var>);
-				if (cv.empty() || std::any_of(cv.begin(), cv.end(),
-					[&cv](tref v) { return v != cv[0]; })) continue;
-				auto& pin = pins[get_var_name<node>(cv[0])];
-				if (pin.second.empty() || pin.first < q)
-					pin = { q, trefs{} };
-				pin.second.push_back(c);
-			}
-		}
-		auto value_is = [](tref x, bool one) {
-			const tref b = tau::get(tau::bf, x);
-			return tau::build_bf_eq_0(one ? tau::build_bf_neg(b) : b);
-		};
-		auto unsat = [](tref f) {
-			auto sat = is_non_temp_nso_satisfiable<node>(f);
-			return sat.has_value() && !sat.value();
-		};
-		for (const auto& [name, pin] : pins) {
-			if (hip_ok) break;
-			const int_t e = pin.first;
-			tref xs = nullptr, xp = nullptr;
-			for (tref v : pc_io) {
-				if (!is_io_initial<node>(v)
-					|| get_var_name<node>(v) != name) continue;
-				const int_t tp = get_io_time_point<node>(v);
-				if (tp == ss) xs = v;
-				else if (tp == ss - 1) xp = v;
-			}
-			if (!xs) continue;
-			const tref xe = tau::get(pin.second[0]).select_top(
-				is_child<node, tau::io_var>)[0];
-			// one stream: x at e, at the step before and at the step of U
-			const size_t ty = tau::get(xs).get_ba_type();
-			if (tau::get(xe).get_ba_type() != ty
-				|| (xp && tau::get(xp).get_ba_type() != ty)) continue;
-			// the instance of U after e reads the pinned position itself
-			if (xp && e < P) {
-				auto inst = fm_at_time_point<node>(U, U_io, e + 1);
-				if (!inst.has_value()) continue;
-				const trefs iv = tau::get(inst.value()).select_top(
-					is_child<node, tau::io_var>);
-				if (std::find(iv.begin(), iv.end(), xe) == iv.end())
-					continue;
-			}
-			tref pinned = tau::_T();
-			for (tref c : pin.second)
-				pinned = tau::build_wff_and(pinned, c);
-			for (bool one : { false, true }) {
-				if (!unsat(tau::build_wff_and(pinned,
-					tau::build_wff_neg(value_is(xe, one))))) continue;
-				tref kept = tau::build_wff_and(psi_c,
-					tau::build_wff_neg(value_is(xs, one)));
-				if (xp) kept = tau::build_wff_and(kept,
-					value_is(xp, one));
-				if (!unsat(kept)) continue;
-				hip_ok = true;
-				relevant.push_back(xs);
-				break;
-			}
-		}
-	}
-	if (!hip_ok) return fallback(why::cert_hip);
-	// The decode: a relevant variable of a type that is not atomless, so
-	// that the atom-by-atom decode of a step applies in neither executable.
-	if (!decode_ok && std::none_of(relevant.begin(), relevant.end(),
-		non_atomless)) return fallback(why::cert_decode);
-	// The walk, from P back to s: W_m = C_m && ex [m+1] W_{m+1}, C_m the
-	// fixed conjuncts with last position m and U at m. A stretch where C_m
-	// is the same formula moved is jumped (jump_stretch).
-	auto run = std::make_shared<far_run<node>>();
-	run->s = s;
-	run->run_end = run_end;
-	run->P = P;
-	run->U = tau::geth(U);
-	for (const auto& [q, cs] : fixed_at) {
-		tref conj = tau::_T();
-		for (tref c : cs) conj = tau::build_wff_and(conj, c);
-		run->fixed.emplace(q, tau::geth(conj));
-	}
-	// the pattern of the initial values at m moved to 0; a clause of Fx at
-	// m makes m a step walked alone
-	std::set<tref> fx_set(fx.begin(), fx.end());
-	auto pattern = [&](int_t m) -> std::optional<trefs> {
-		trefs pat;
-		auto it = fixed_at.find(m);
-		if (it == fixed_at.end()) return pat;
-		for (tref c : it->second) {
-			if (fx_set.contains(c)) return std::nullopt;
-			pat.push_back(shift_state_io_vars<node>(c, 0, -m));
-		}
-		std::sort(pat.begin(), pat.end());
-		return pat;
-	};
-	struct segment { int_t lo, hi; bool jumped; };
-	std::vector<segment> segments;
-	const int64_t window = std::max(L_rel, spread);
-	const int64_t short_gap = continuation_schedule_short_gap > 0
-		? int64_t{ continuation_schedule_short_gap }
-		: std::max(int64_t{ 2 } * window + 2, int64_t{ 8 });
-	{
-		int_t lo = s;
-		std::optional<trefs> lo_pat = pattern(s);
-		auto close = [&](int_t hi) {
-			const bool jumped = lo_pat.has_value()
-				&& int64_t{ hi } - lo + 1 >= short_gap;
-			segments.push_back({ lo, hi, jumped });
-		};
-		// Every position in a gap has the same empty pattern. Visit
-		// only its first position and the positions with fixed clauses.
-		for (int_t m = s + 1; m <= P; ) {
-			check_limits();
-			std::optional<trefs> pat = pattern(m);
-			if (!pat || !lo_pat || *pat != *lo_pat) {
-				close(m - 1);
-				lo = m;
-				lo_pat = std::move(pat);
-			}
-			auto it = fixed_at.lower_bound(m);
-			if (it == fixed_at.end()) break;
-			m = it->first == m ? m + 1 : it->first;
-		}
-		close(P);
-	}
-	size_t walked = 0;
-	auto fail_of = [&](schedule_step_outcome o) {
-		return fallback(o == schedule_step_outcome::keeps_quantifier
-			? why::qe_fragment : why::walk);
-	};
-	auto c_at = [&](int_t m, int_t at, tref& out) {
-		auto inst = fm_at_time_point<node>(U, U_io, at);
-		if (!inst.has_value()) return false;
-		out = inst.value();
-		if (auto it = fixed_at.find(m); it != fixed_at.end())
-			for (tref c : it->second) out = tau::build_wff_and(out,
-				m == at ? c : shift_state_io_vars<node>(c, 0, at - m));
-		return true;
-	};
-	tref w = tau::_T();
-	for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
-		const int_t lo = it->lo, hi = it->hi;
-		if (!it->jumped) {
-			for (int_t m = hi; m >= lo; --m) {
-				check_limits();
-				if (++walked > continuation_schedule_max_entries)
-					return fallback(why::size);
-				tref cm = nullptr, out = nullptr;
-				if (!c_at(m, m, cm)) return fallback(why::walk);
-				const auto o = normalized_state<node>(tau::build_wff_and(
-					cm, quantify_free_at<node>(w, m + 1)), out);
-				if (o != schedule_step_outcome::ok) return fail_of(o);
-				if (too_big(out)) return fallback(why::attempt_budget);
-				run->states.emplace(m, tau::geth(out));
-				w = out;
-			}
-			continue;
-		}
-		// a jumped stretch, anchored at the step after it
-		const int_t anchor = hi + 1;
-		const int_t first = static_cast<int_t>(int64_t{ anchor } - window);
-		for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
-			const int_t tp = get_io_time_point<node>(v);
-			if (!is_io_initial<node>(v) || tp < first || tp > anchor)
-				return fallback(why::walk);
-		}
-		tref seg = nullptr;
-		if (!c_at(lo, anchor, seg)) return fallback(why::walk);
-		auto step = [&](const tref& prev, tref& next) {
-			const tref moved = shift_state_io_vars<node>(prev, first, 1);
-			return normalized_state<node>(tau::build_wff_and(seg,
-				quantify_free_at<node>(moved, anchor + 1)), next);
-		};
-		auto equiv = [](const tref& a, const tref& b) {
-			if (tau::get(a) == tau::get(b)) return true;
-			auto ab = is_nso_impl<node>(a, b);
-			if (!ab.has_value() || !ab.value()) return false;
-			auto ba = is_nso_impl<node>(b, a);
-			return ba.has_value() && ba.value();
-		};
-		const int64_t n = int64_t{ hi } + 1 - lo;
-		const auto jr = jump_stretch<tref, idni::subtree_less<node>>(w, n,
-			continuation_schedule_max_entries, step, equiv);
-		using kind = typename schedule_jump<tref>::kind;
-		if (jr.what == kind::is_false || jr.what == kind::fallback)
-			return fallback(why::walk);
-		typename far_run<node>::jumped j;
-		j.lo = lo;
-		j.hi = hi;
-		j.first = first;
-		j.period = jr.what == kind::period;
-		j.mu = jr.mu;
-		j.lambda = jr.lambda;
-		for (tref x : jr.seq) {
-			if (too_big(x)) return fallback(why::attempt_budget);
-			j.seq.push_back(tau::geth(x));
-		}
-		w = shift_state_io_vars<node>(jr.at(n), first, lo - anchor);
-		run->jumps.push_back(std::move(j));
-	}
-	// the verdict: the fixed conjuncts before s with W_s
-	tref low = tau::_T();
-	for (auto it = fixed_at.begin(); it != fixed_at.end() && it->first < s;
-		++it) for (tref c : it->second) low = tau::build_wff_and(low, c);
-	auto sat = is_run_satisfiable<node>(tau::build_wff_and(low, w));
-	if (!sat.has_value() || !sat.value()) return fallback(why::walk);
-	// The interpreter asks the walk at every step before P. At P
-	// the earlier instances hold in the history it has played, so
-	// only the instance at P still needs to be checked. Keep that
-	// instance to preserve the last position, and to reconstruct the
-	// others by translation if the walk is dropped. A fixed read in
-	// U would not translate with the other reads.
-	const bool compact = omit_prefix && s < P && !U_io.empty()
-		&& std::ranges::none_of(U_io, [](tref v) {
-			return is_io_initial<node>(v);
-		});
-	trefs conj;
-	conj.reserve(fr.init_list.size() + fx.size() + 1);
-	conj.insert(conj.end(), fr.init_list.begin(), fr.init_list.end());
-	conj.insert(conj.end(), fx.begin(), fx.end());
-	if (!tau::get(U).equals_T())
-		for (int_t u = compact ? P : s; u < run_end; ++u) {
-			check_limits();
-			auto inst = fm_at_time_point<node>(U, U_io, u);
-			if (!inst.has_value()) return fallback(why::shape);
-			if (compact) run->last_instance = tau::geth(inst.value());
-			conj.push_back(inst.value());
-		}
-	far_build<node> res;
-	res.executable = tau::build_wff_and(U,
-		far_balanced_and<node>(conj, 0, conj.size()));
-	if (compact && get_max_initial<node>(tau::get(res.executable)
-		.select_top(is_child<node, tau::io_var>)) != P)
-		return fallback(why::cert_hip);
-	res.run = std::move(run);
-	res.steps = steps;
-	LOG_DEBUG << "Far part built with its walk: s = " << s << ", P = " << P
-		<< ", lookback " << L_rel << ", " << segments.size()
-		<< " stretches";
-	return res;
 }
 
 // The outputs transform_to_eventual_variables adds for the early instances

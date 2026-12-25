@@ -1995,7 +1995,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 	// shape). This pins that exact clause shape as satisfiable AND
 	// executable in isolation, through both is_tau_formula_sat (basic
 	// satisfiability) and transform_to_execution (the actual gate
-	// get_executable_spec/compute_part_continuations uses to decide
+	// get_executable_spec uses to decide
 	// whether an interpreter can run a spec part) -- confirming no defect
 	// in the widened temporal/QE path for this update-shaped assignment.
 	//

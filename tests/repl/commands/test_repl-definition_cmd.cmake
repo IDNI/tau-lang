@@ -1708,21 +1708,23 @@ add_multiline_repl_test(definitions-untyped_body_in_a_constant_of_an_update
 	"Updated specification.*o1\\[1\\] +:= F"
 	STDIN "p() := G o1[t] = 0\\nrun 3 steps G(u[t] = i1[t]) && G(o4[t]:sbf = 0)\\n{ p() }:tau & { G o1[t] = 0 }:tau\\nF\\nq\\nq\\n"
 	FAIL_REGEX "failed|no update was performed" REQUIRES ltlsynt)
-# a function without arguments that states no type has that of its call
+# a function without arguments has the type its own text gives it, tau where it gives
+# none, whatever the call stands beside
 foreach(_name k neg_k dim)
-	foreach(_case "default|o1[t]" "sbf|o1[t]:sbf" "tau|o1[t]:tau")
+	foreach(_case "default|o1[t]|" "sbf|o1[t]:sbf|:sbf" "tau|o1[t]:tau|")
 		string(REPLACE "|" ";" _case "${_case}")
 		list(GET _case 0 _type)
 		list(GET _case 1 _stream)
+		list(GET _case 2 _own)
 		set(_t "definitions-untyped_function_in_a_constant_${_name}_${_type}")
 		add_repl_test(${_t}
-			"${_name}() := 1. sat { G ${_stream} = ${_name}() }:tau != 0"
+			"${_name}()${_own} := 1. sat { G ${_stream} = ${_name}() }:tau != 0"
 			"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
 		add_repl_test(${_t}_means_its_body
-			"${_name}() := 1. valid { G ${_stream} = ${_name}() }:tau = { G ${_stream} = 1 }:tau"
+			"${_name}()${_own} := 1. valid { G ${_stream} = ${_name}() }:tau = { G ${_stream} = 1 }:tau"
 			"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
 		add_repl_test(${_t}_and_no_other
-			"${_name}() := 1. sat { G ${_stream} = ${_name}() && F ${_stream} = 0 }:tau != 0"
+			"${_name}()${_own} := 1. sat { G ${_stream} = ${_name}() && F ${_stream} = 0 }:tau != 0"
 			"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|closed" NO_TRACE)
 	endforeach()
 	add_repl_test(definitions-untyped_function_in_a_constant_${_name}_at_step_0_beside_always
@@ -1732,13 +1734,22 @@ foreach(_name k neg_k dim)
 		"${_name}() := 1. sat { o1[0] = ${_name}() }:tau != 0"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
 endforeach()
-# at two types in one constant, and through another function
+# two functions of two types in one constant, and one through another
 add_repl_test(definitions-untyped_function_in_a_constant_at_two_types
-	"k() := 1. valid { G (o1[t]:sbf = k() && o2[t]:tau = k()) }:tau = { G (o1[t]:sbf = 1 && o2[t]:tau = 1) }:tau"
+	"k():sbf := 1. m() := 1. valid { G (o1[t]:sbf = k() && o2[t]:tau = m()) }:tau = { G (o1[t]:sbf = 1 && o2[t]:tau = 1) }:tau"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
 add_repl_test(definitions-untyped_function_in_a_constant_through_another
-	"k() := 1. h() := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
+	"k():sbf := 1. h():sbf := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+# the comparison with a value of another type is refused inside braces as outside them
+foreach(_case "outside|o1[0]:sbf = k()" "inside|{ o1[0]:sbf = k() }:tau != 0")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _question)
+	add_repl_test(definitions-function_of_type_tau_beside_sbf_refused_${_name}
+		"k() := 1. sat ${_question}" "Incompatible type information in k"
+		NO_TRACE FAIL_REGEX "%1: ")
+endforeach()
 
 # In every place a definition can stand before the call: on the same line, on an
 # earlier one, in the command, in a file; for a function and for a predicate;
@@ -1976,7 +1987,10 @@ foreach(_case
 	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
 	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
 	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
-	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F")
+	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F"
+	# the input's own p(x) has the call without an index
+	"own_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = 0. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"own_with_the_constant_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = <:c>:sbf. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _def)

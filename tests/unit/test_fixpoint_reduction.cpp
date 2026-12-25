@@ -151,7 +151,7 @@ public:
 		for (const atom_t& a : atoms_in(x))
 			if (a.k != kind::read) at.insert({ a.b, a.b + 1 });
 	}
-	int remembered(int i) { return atom({ kind::bit, i, 0 }); }
+	int remembered(int i, int) { return atom({ kind::bit, i, 0 }); }
 	int clock() { return atom({ kind::clock, 0, 0 }); }
 	int clocked(int x, bool last) {
 		return replaced(x, [&](const atom_t& a) {
@@ -171,6 +171,7 @@ public:
 		return y;
 	}
 	void tick() {}
+	size_t size() const { return 0; }
 	// x where the bits have these values
 	int known(int x, const std::map<int, bool>& bits) {
 		return replaced(x, [&](const atom_t& a) {
@@ -414,6 +415,7 @@ struct game {
 	letters l;
 	reduction r;
 	std::optional<reduced_arena> arena;
+	size_t beside_bits = 0; // the vertices before the bits are put into them
 	using clause = reduction::clause_expr;
 	explicit game(const spec& s, int longest = 64) : r(l, longest) {
 		solve(clauses(s));
@@ -473,6 +475,7 @@ struct game {
 		game g(longest);
 		g.arena = g.r.game_with_bits(g.clauses(s), SIZE_MAX);
 		if (g.l.before_start) g.arena.reset();
+		if (g.arena) g.beside_bits = g.arena->v.size();
 		if (g.arena) g.arena = without_bits(step_by_step(*g.arena, [] {}), g.l);
 		return g;
 	}
@@ -934,6 +937,7 @@ struct generator {
 	int past_over = 0;        // per cent of the operators: past over any other
 	size_t far_off = 0;           // half of the steps named are up to this later
 	int same = 0;             // per cent of the operators: `<->`
+	size_t events = 0;        // at least so many `G` and `F` over the past
 
 	size_t to(size_t n) { return rng() % n; }
 	template <size_t N>
@@ -977,9 +981,25 @@ struct generator {
 			f.of.push_back(future(depth - 1));
 		return f;
 	}
+	// `n` statements that one event decides, some that recur among them
+	fm of_events(size_t n) {
+		if (n > 1) return { pick<2>({ "&", "|" }), 0, 0,
+			{ of_events(n / 2), of_events(n - n / 2) } };
+		const fm x = past(1);
+		if (to(12) == 0) return { "G", 0, 0, { { "F", 0, 0, { x } } } };
+		return { pick<2>({ "G", "F" }), 0, 0, { x } };
+	}
 	spec specification() {
 		past_depth = static_cast<int>(to(4)) - 1;
 		if (past_depth < 0) past_depth = 0;
+		if (events) {
+			spec s{ to(2) != 0, {} };
+			for (size_t n = 1 + to(3), i = n; i--;) {
+				const fm f = of_events((events + to(4)) / n + 1);
+				s.clauses.emplace_back(f, lookback(f));
+			}
+			return s;
+		}
 		spec s{ to(3) != 0, {} };
 		for (size_t n = 1 + to(3); n--;) {
 			const fm f = future(1 + static_cast<int>(to(3)));
@@ -1525,6 +1545,37 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		// stretches of steps that read alike
 		g.far_off = 12;
 		CHECK(check_bits(g, 200, 60, 1).first == 200);
+	}
+	TEST_CASE("many events in bits, not in vertices") {
+		generator g{ std::mt19937(51), 1, 5, 10 };
+		g.events = 8;
+		CHECK(check_bits(g, 100, 60).first == 100);
+		g.far_off = 12;
+		CHECK(check_bits(g, 40, 60, 1).first == 40);
+		// each of ten statements breaks at a step of its own
+		std::string any = "(G p)";
+		for (int k = 1; k < 10; ++k) any = "(| (G p@" + std::to_string(k)
+			+ ") " + any + ")";
+		const game built = game::on_bits(conjuncts(parse(any)));
+		REQUIRE(built.arena);
+		CHECK(built.beside_bits < 64);
+	}
+	// six past operators that each start from what a step before the statement said:
+	// one flag for each of these steps, not a statement for each set of their values
+	TEST_CASE("the steps behind a statement are remembered") {
+		std::string all = "p";
+		for (const char* of : { "i[", "p[" }) for (int k = 1; k < 4; ++k) {
+			const std::string n = std::to_string(k);
+			all = "(& (-> p@" + n + " (O (| (& i q@" + n + ") (& t=3 "
+				+ of + std::to_string(k - 1) + "])))) " + all + ")";
+		}
+		const spec s = conjuncts(parse("(G (-> t>0 " + all + "))"));
+		const game built = game::on_bits(s);
+		REQUIRE(built.arena);
+		CHECK(built.r.flags() < 24);
+		const game own(s);
+		REQUIRE(own.arena);
+		CHECK(realizable(own) == realizable(built));
 	}
 	TEST_CASE("a stronger or a weaker formula with the same winner") {
 		for (unsigned work : { 1u, 300u, 3000u }) {

@@ -415,10 +415,6 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	}
 	const tau& a1 = arg1(ch);
 	const tau& a2 = arg2(ch);
-	// 0 against 0 is the same in every type, any other order is not
-	if (orders_wait_for_types && !(a1.is(tau::bf_f) && a2.is(tau::bf_f))
-		&& compares_untyped_terms<node>(ch[0]))
-			return tau::get_raw(v, ch, len, r);
 	// Of a type whose order reads its bits as signed numbers, neither the
 	// bottom nor the top is an end: the owner decides every comparison.
 	const bool ends = pack_ends_order<node>(arg1_fm(ch).get_ba_type())
@@ -488,10 +484,6 @@ tref get_hook<node>::wff_interval([[maybe_unused]] const node& v, const tref* ch
 	HOOK_LOGGING(log("wff_interval", v, ch, len, r);)
 	if (tref order = pending_order<node>(ch[0]))
 		return tau::get_raw(v, &order, 1, r);
-	// whole until it has a type: its sides are widened together (below)
-	if (orders_wait_for_types && compares_untyped_terms<node>(ch[0]))
-		return tau::get_raw(v, ch, len, r);
-
 	tref x = arg1_fm(ch).get(), y = arg2_fm(ch).get(), z = arg3_fm(ch).get();
 	// To a BA that widens its arithmetic an interval is one atom, whose
 	// three sides are computed at one width, the widest any of them needs.

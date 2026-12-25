@@ -109,6 +109,23 @@ conditional_with_a_type_before_its_colon
 	right text %1: .
 	> n q:bv[2] = {1}:bv[2] ? r:bv[2] = {2}:bv[2] : r = {3}:bv[2]
 
+# So does the one after a declared type: with y = z the first part holds.
+conditional_with_a_declared_type_before_its_colon
+	right T
+	> type A = sbf
+	> sat ex x:A ex y:A ex z:A ex w:A (x:A = 0 ? y = z:A : w = 0)
+
+# x is 1 where it is not 0, so both parts are 0 at x = 0 alone.
+conditional_with_a_declared_width_before_its_colon
+	right T
+	> type two = bv[2]
+	> valid all x:two (x = 0 ? x = {0}:two : x != {0})
+
+# In one text the declaration may stand before the conditional.
+conditional_with_a_type_that_its_own_text_declares
+	right T
+	> sat type A = sbf. ex x:A ex y:A ex z:A ex w:A (x:A = 0 ? y = z:A : w = 0)
+
 # x lies between z and y'.
 quantifier_over_a_meet_and_a_part_is_gone
 	right text %1: .
@@ -129,11 +146,22 @@ result_that_is_one_variable_keeps_its_type
 	right text %1: x:sbf\n
 	> n x:sbf | x
 
-# The rule of o2 says o2 = o1, which gives way at the step of the update.
+# The rules together say that o2 is 1, and that holds on beside the update.
 run_says_which_rule_gives_way
-	open
+	right o1 1 0 0
+	right text the old rule of o1 gives way to the new one\.\nThe rules of u and o2 hold at every step
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = o1[t]:bv[1])
+	> G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# With the option the rules count as they are written: that of o2 says o2 = o1, which gives
+# way at the step of the update.
+run_says_which_rule_as_written_gives_way
 	right o1 1 0 0
 	right no rules? of [^\n]*o2[^\n]* holds? at every step
+	> set revision-by-rule on
 	> i0:tau := in console
 	> run 3 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = o1[t]:bv[1])
 	> G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)
@@ -189,6 +217,12 @@ substitution_in_a_result_replaces_every_read
 	right text %[0-9]+: [^\n]*o4
 	> whatis zz() := G(o2[t]:sbf = 0). zz() && (ex x:sbf (G(o1[t]:sbf = x)))
 	> subst %1 [o1[t]:sbf / o4[t]:sbf]
+
+# The part to be replaced is no specification, so it needs no G of its own. In a
+# stored formula it was replaced.
+part_under_a_temporal_operator_is_replaced_in_a_typed_formula
+	right text %1: always o1\[t\]:sbf = 0
+	> subst G (o1[t]:sbf = 0 && o2[t]:sbf = 1) [o2[t]:sbf = 1 / T]
 
 # Both sides say that c is not 1.
 one_equation_written_in_two_ways_is_one_equation

@@ -48,12 +48,11 @@ add_repl_test(output_prefer-unparsable_value
 	"o1:bv[8] := out console. run 1 steps G (o1[t] < {10}:bv[8])."
 	"failed to parse the output-prefer value" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_OUTPUT_PREFER=o1=abc)
-# the data game's move pins o1 to 0 and leaves o2 below it (-1 without a
-# preference): o2 takes the preferred point, o1 cannot. (The strategy of the
-# direct fixpoint route fixes both.)
+# o1 = o2 is brought about at step 0, where o1 comes first: both are 5. After that
+# nothing is asked of either, and each takes the point it prefers.
 add_repl_test(output_prefer-data_game_move
 	"run 3 steps ((o2[t]:qlt = o2[t]:qlt) U (o1[t]:qlt = o2[t]:qlt))."
-	"o1\\[1\\] := 0[^0-9].*o2\\[1\\] := -7/2[^0-9].*o1\\[2\\] := 0[^0-9].*o2\\[2\\] := -7/2[^0-9]"
+	"o1\\[0\\] := 5[^0-9].*o2\\[0\\] := 5[^0-9].*o1\\[1\\] := 5[^0-9].*o2\\[1\\] := -7/2[^0-9].*o1\\[2\\] := 5[^0-9].*o2\\[2\\] := -7/2[^0-9]"
 	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=5,o2=-7/2" TAU_LTL_FIXPOINT_ROUTE=off
 	REQUIRES qlt ltlsynt)
 # a complement value keeps the comma after it as the separator
@@ -82,3 +81,40 @@ add_repl_test(output_prefer-bare_number_on_a_free_output
 	"o1\\[0\\] := 3[^0-9].*o1\\[1\\] := 3[^0-9]"
 	NO_TRACE ENV TAU_OUTPUT_PREFER=o1=3
 	FAIL_REGEX "failed to parse the output-prefer value")
+
+# A run that plays the moves of its game keeps a preference that some winning
+# move has. The fixed step of o3 leaves the game without a Mealy machine.
+add_repl_test(output_prefer-game_keeps_the_first_of_two
+	"run 3 steps G (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0."
+	"o1\\[0\\] := 1.*o2\\[0\\] := 0.*o1\\[1\\] := 1.*o2\\[1\\] := 0.*o1\\[2\\] := 1.*o2\\[2\\] := 0"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o2=0,o1=0")
+# o1 cannot have the 9 that o2 took, and is still above 3
+add_repl_test(output_prefer-game_drops_what_no_move_has
+	"run 2 steps G (o1[t]:bv[4] > {3}:bv[4] && o2[t]:bv[4] != o1[t]:bv[4]) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0."
+	"o1\\[0\\] := ([4-8]|1[0-5])[^0-9].*o2\\[0\\] := 9[^0-9].*o1\\[1\\] := ([4-8]|1[0-5])[^0-9].*o2\\[1\\] := 9[^0-9]"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o2=9,o1=9")
+# the next entry for a stream counts where the first cannot be kept
+add_repl_test(output_prefer-game_takes_the_second_entry
+	"run 2 steps G (o1[t]:bv[4] > {3}:bv[4]) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0."
+	"o1\\[0\\] := 6[^0-9].*o1\\[1\\] := 6[^0-9]"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=2,o1=6")
+# the input leaves o1 free
+add_repl_test(output_prefer-game_output_an_input_leaves_free
+	"run 3 steps G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0.\n0\n0\n0"
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=1")
+# a preference never puts off a goal for good: o1 is 1 at some step
+add_repl_test(output_prefer-game_goal_comes_first
+	"run 6 steps G (o2[t]:bv[1] = o1[t]:bv[1]) && F (o1[t]:bv[1] = 1) && o3[1]:sbf = 0."
+	"o1\\[[0-5]\\] := 1"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=0")
+# outputs that share the parts of one element
+add_repl_test(output_prefer-game_outputs_of_one_element
+	"run 2 steps G ((o1[t]:sbf | o2[t]:sbf) = 1) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0."
+	"o1\\[0\\] := 0.*o2\\[0\\] := 1.*o1\\[1\\] := 0.*o2\\[1\\] := 1"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=0,o2=0")
+# no move reads o1, an element of type tau, before the step that fixes it
+add_repl_test(output_prefer-game_output_a_later_step_fixes
+	"run 2 steps G (o2[t]:bv[1] = 1) && F (o9[t]:sbf = 1) && o1[1000]:tau = 0."
+	"o1\\[0\\] := T.*o2\\[0\\] := 1.*o1\\[1\\] := T.*o2\\[1\\] := 1"
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=T")

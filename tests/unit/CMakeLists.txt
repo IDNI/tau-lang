@@ -68,6 +68,7 @@ set(TESTS
 	data_bdd
 	boolean_expr
 	set_cells
+	revision_rule
 	canonicalize_tref
 	hash_order
 	temporal_connectives

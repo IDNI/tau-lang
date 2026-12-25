@@ -1034,18 +1034,6 @@ TEST_SUITE("LTL Execution (bv): G input mirroring and LTL operators") {
 // outputs from the codes of the game.
 // ─────────────────────────────────────────────────────────────────────────────
 
-namespace {
-
-// Sets the Mealy view bound of the data game strategies a run plays for one
-// scope (the options of that name are retired and have no effect).
-struct no_mealy_view {
-	size_t saved = data_game_mealy_states;
-	no_mealy_view() { data_game_mealy_states = 0; }
-	~no_mealy_view() { data_game_mealy_states = saved; }
-};
-
-} // namespace
-
 TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 
 #ifdef TAU_PACK_HAS_BA_QLT

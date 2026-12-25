@@ -196,8 +196,8 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		if (!baked_->history_.empty()) {
 			trefs parts;
 			for (const auto& h : baked_->history_) parts.push_back(h->get());
-			TAU_TRY(auto sol, solve_step_outputs_as_given<node>(tau::build_wff_and(parts),
-				0, found_, ledger_));
+			TAU_TRY(auto sol, nearest_step_outputs<node>(
+				tau::build_wff_and(parts), 0));
 			if (!sol) return r.with_assert_check_error(
 				code::internal_error, "the values before step 0 of the "
 				"strategy have no solution");
@@ -301,7 +301,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 			}
 			// a preference for the value before (`prev`) has none at step 0
 			TAU_TRY(auto ws_r, solve_step_outputs<node>(tau::build_wff_and(grounded),
-				(int_t)time_point, found_, ledger_, memory, 0));
+				(int_t)time_point, memory, 0));
 			ws = std::move(ws_r);
 			if (!ws) return r.with_assert_check_error(code::internal_error,
 				"no values satisfy the outputs of the strategy edge");
@@ -369,8 +369,8 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 
 /** @internal @copydoc table_step_provider::read_set @endinternal */
 template <NodeType node>
-std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars)
-	const
+std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars,
+	const assignment<node>&, int_t) const
 {
 	using tau = tree<node>;
 	if (!baked_->from_start_) return std::nullopt;
@@ -417,12 +417,11 @@ int_t table_step_provider<node>::lookback() const {
 template <NodeType node>
 std::function<void()> table_step_provider<node>::place() {
 	return [this, state = state_, before = before_, ready = before_ready_,
-		found = found_, reach = ledger_.reach()]() mutable
+		reach = ledger_.reach()]() mutable
 	{
 		state_ = state;
 		before_ = std::move(before);
 		before_ready_ = ready;
-		found_ = std::move(found);
 		ledger_.forget_since(std::move(reach));
 	};
 }
@@ -433,7 +432,6 @@ void table_step_provider<node>::reset() {
 	state_ = baked_->strat_.initial_state;
 	before_.clear();
 	before_ready_ = false;
-	found_.clear();
 	ledger_ = fresh_element_ledger{};
 }
 

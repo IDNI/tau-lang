@@ -483,7 +483,6 @@ static complement_counts<node> complement_counts_of(
 		tref spec = e.spec;
 		if (tau::get(spec).find_top(is<node, tau::ref>)) {
 			use_hooks_guard<node> hooks_on(true);
-			orders_wait_for_types_scope wait(true);
 			auto applied = apply_defs_to_spec<node>(spec);
 			if (applied.has_value()) spec = applied.value();
 			else note_pending_failure(std::move(applied));
@@ -1071,25 +1070,25 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 
 namespace tau_ba_detail {
 
-// Whether @p a and @p b, updates a run carries, are one element as they are
-// written: two expressions with one term, or two literals with one normal form,
-// which is what a step commits (normalize_tau). False says nothing.
+// Whether @p a and @p b are one element as they are written: two expressions
+// with one term, or two literals with one normal form, which is what a step
+// commits (normalize_tau). False says nothing.
 template <typename... BAs>
-static bool same_update_as_written(const tau_ba<BAs...>& a,
-	const tau_ba<BAs...>& b)
-{
+static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
 	using tau = tree<typename tau_ba<BAs...>::node>;
 	const tref ta = element_term_tree(a), tb = element_term_tree(b);
 	if (ta || tb) return ta && tb && tau::subtree_equals(ta, tb)
 		&& a.nso_rr.rec_relations == b.nso_rr.rec_relations;
-	auto na = normalize_tau(tau_ba<BAs...>(a, true));
-	if (!na.has_value())
-		return note_pending_failure(std::move(na)), false;
-	auto nb = normalize_tau(tau_ba<BAs...>(b, true));
-	if (!nb.has_value())
-		return note_pending_failure(std::move(nb)), false;
-	return tau::subtree_equals(element_main(na.value()),
-		element_main(nb.value()));
+	auto form = [](const tau_ba<BAs...>& x) -> tref {
+		auto n = normalize_tau(x);
+		if (n.has_value()) return element_main(n.value());
+		// without a normal form a value is decided another way, an
+		// update of a run is not
+		if (x.run_update) note_pending_failure(std::move(n));
+		return nullptr;
+	};
+	const tref na = form(a), nb = na ? form(b) : nullptr;
+	return nb && tau::subtree_equals(na, nb);
 }
 
 } // namespace tau_ba_detail
@@ -1099,14 +1098,16 @@ requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
-	// As in operator&. Two that are one element have no difference. Inside a run
-	// that has to be seen here (read_with_run): written out as
-	// `(x & y') | (x' & y)` with the start of each statement, as below, it need not
-	// normalize to F. A step compares an update as it was typed with the value it
-	// committed for `u`, its normal form.
+	// Two that are one element have no difference, and that is seen here: written
+	// out as `(x & y') | (x' & y)`, as below, it is a question about all runs of
+	// both, and inside a run (read_with_run), with the start of each statement, it
+	// need not normalize to F. A step compares a program as it was typed with the
+	// value it committed for an output, its normal form.
+	// As in operator&.
 	if (run_update || other.run_update) {
-		if (tau_ba_detail::read_with_run(run_update ? *this : other)
-			&& tau_ba_detail::same_update_as_written(*this, other))
+		const tau_ba<BAs...> a(*this, true), b(other, true);
+		if (tau_ba_detail::read_with_run(a)
+			&& tau_ba_detail::same_as_written(a, b))
 				return tau_ba<BAs...>(tau_ba<BAs...>(tau::_F()), true);
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			+ tau_ba<BAs...>(other, false), true);
@@ -1118,6 +1119,10 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	if (auto c = tau_ba_detail::written_constant(other))
 		return tau_ba_detail::marked_written_relative(
 			*c ? ~*this : *this, written);
+	// outside a run nobody has the normal forms, and they can be long
+	if (run_values_depth > 0 && written_relative == other.written_relative
+		&& tau_ba_detail::same_as_written(*this, other))
+			return tau_ba<BAs...>(tau::_F());
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	tref t;
@@ -2404,10 +2409,9 @@ static bool element_reads_uconst(const tau_ba<BAs...>& x);
 template <typename... BAs>
 static tref expanded_main(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	tref m = element_main(x);
 	if (!m || (x.nso_rr.rec_relations.empty()
-		&& !tau::get(m).find_top(is<node, tau::ref>))) return m;
+		&& !reads_definitions<node>(m))) return m;
 	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
 	if (!applied.has_value()) {
 		note_pending_failure(std::move(applied));
@@ -3694,14 +3698,18 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// An expression is normalized literal by literal and keeps its term:
 	// no decision of the whole collapses it into T or F, or into another
 	// value it equals (a value is kept as written). The operations rebuild
-	// it from the normalized literals (value_of_term).
+	// it from the normalized literals (value_of_term), each written once
+	// where the laws of Boolean algebra allow it (with_fewer_literals): so
+	// a value computed from the one before does not grow at every step.
 	if (tau_ba_detail::is_expression(fm)) {
 		result<tau_ba<BAs...>> r;
 		TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(
 			fm.term->get(), [](const tau_ba<BAs...>& literal) {
 				return normalize_tau(literal); }));
+		const auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(v);
 		return r.with_value(tau_ba_detail::marked_written_relative(
-			tau_ba<BAs...>(v, fm.run_update), fm.written_relative));
+			tau_ba<BAs...>(fewer ? *fewer : v, fm.run_update),
+			fm.written_relative));
 	}
 	// A literal written as the constant `1` or `0` keeps that term, which
 	// it prints as.
@@ -4020,13 +4028,11 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 	// recurrence g[n] := g[n-1] only reaches its base case when the hooks
 	// fold the offset n-1 of each step; unfolded, it rewrites forever.
 	use_hooks_guard<node> hooks_on(true);
-	// a definition of the session has no types here
-	orders_wait_for_types_scope wait(true);
-	auto applied = r.merge_take(nso_rr_apply<node>(fm.nso_rr));
-	if (!applied) return r;
-	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(*applied));
+	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(fm.nso_rr));
 	if (tau::get(simp_fm).find_top(is<node, tau::ref>))
 		return r.with_value(false);
+	TAU_TRY(bool open_inside, has_open_tau_fm_in_constant<node>(simp_fm));
+	if (open_inside) return r.with_value(false);
 	const trefs& vars = get_free_vars<node>(simp_fm);
 	for (tref v : vars) {
 		const tau& t = tau::get(v);
@@ -5110,7 +5116,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		if (term_failure) r.merge(std::move(*term_failure));
 		term_failure.reset();
 	};
-	if (as_value) {
+	if (as_value && !is_statement(src)) {
 		// A stream value written as a term over tau constants is the set
 		// expression the operations of type tau give. It is read with the
 		// hooks off, which would fold the term into one constant; what
@@ -5274,9 +5280,8 @@ result<tref> constant_of_specification(tref spec) {
 // types the command's typing gives its streams (tau_stream_typing): once
 // in each mode it stands in, its value kept for the rest of that typing, and
 // not at all while that typing runs, which types its body as a tree of its
-// own. A constant read on its own, a stream value or a constant of an API call, is typed so by
-// itself first, its text first and then the session (command_stream_types,
-// text_first), for the run to check its types against its own. A constant
+// own. A constant read on its own is typed so by itself first (typing_on_its_own),
+// here or by the run, which checks its types against its own. A constant
 // that does not type with those types is a type error, never read with
 // others.
 template <typename... BAs>
@@ -5301,26 +5306,12 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	std::optional<tau_stream_typing> own;
 	std::optional<tau_stream_typing_scope> own_in_force;
 	if (!typing) {
-		auto& defs = definitions<node>::instance();
-		report rep;
-		auto typed = command_stream_types<node>(nullptr,
-			tau_constant_bodies<node>(nullptr, { src },
-				defs.get_definition_heads()),
-			defs.get_global_scope(), defs.get_definition_heads(),
-			{ .diagnostics = &rep }, true);
-		if (!typed) {
-			r.append(std::move(rep));
-			if (!r.has_error()) r.error(code::type_error, "the streams of "
-				"the constant do not type: " + truncate_for_message(src));
-			return r;
-		}
-		own.emplace();
-		own->types = std::move(typed->second);
+		TAU_TRY(own, typing_on_its_own<node>(src));
 		own_in_force.emplace(&*own);
 		typing = &*own;
 	}
 	auto read = tau_ba_detail::read_tau_constant<BAs...>(src, as_value,
-		typing->types, own.has_value());
+		typing->types, std::exchange(typing->on_its_own, false));
 	if (read.has_value() && !own)
 		typing->read.emplace(key,
 			std::make_shared<const value_t>(read.value()));

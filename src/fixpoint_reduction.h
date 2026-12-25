@@ -35,8 +35,10 @@
 //   int  fixed_step(int l)           the last step a letter over fixed
 //                                    steps alone reads
 //   int  fixed_instance(int l)       such a letter as that step reads it
-//   int  remembered(int i)           bit i as the step before set it
+//   int  remembered(int i, int l)    bit i as the step before set it; l is a letter
+//                                    its value reads, 0 for none
 //   void tick()                      called in every loop that can be long
+//   size_t size()                    the nodes of the table that holds them
 
 #ifndef __IDNI__TAU__FIXPOINT_REDUCTION_H__
 #define __IDNI__TAU__FIXPOINT_REDUCTION_H__
@@ -260,20 +262,28 @@ public:
 		// without @p near its own game is the only other answer
 		auto own = [&](size_t work) {
 			return game_within(c, near_by ? work : 64 * work); };
+		// the game with its flags in bits, where that is much smaller
+		auto with_bits = [&](size_t work,
+			const std::optional<reduced_arena>& large)
+			-> std::optional<reduced_arena>
+		{
+			auto b = game_with_bits(c, work);
+			if (!b || flags_.empty()
+				|| (large && b->v.size() >= large->v.size() / 2))
+					return std::nullopt;
+			const auto wins = on_bits(*b, work);
+			if (!wins || (*wins && follow)) return wins ? b : std::nullopt;
+			reduced_arena out = sinks();
+			out.init = *wins ? reduced_arena::system_wins
+				: reduced_arena::environment_wins;
+			return out;
+		};
 		// what is taken instead of the expression's own game: that one is not
 		// small, or not made with this work; nullopt when it needs more
 		auto instead = [&](size_t work, std::optional<reduced_arena> large)
 			-> std::optional<reduced_arena>
 		{
-			if (auto b = game_with_bits(c, work); b && !flags_.empty()
-				&& (!large || b->v.size() < large->v.size() / 2))
-					if (const auto wins = on_bits(*b, work)) {
-						if (*wins && follow) return b;
-						reduced_arena out = sinks();
-						out.init = *wins ? reduced_arena::system_wins
-							: reduced_arena::environment_wins;
-						return out;
-					}
+			if (auto b = with_bits(work, large)) return b;
 			if (!near_by || other_ended_ || (large && follow)) return large;
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
@@ -287,7 +297,14 @@ public:
 			starts_ = written;
 			return b;
 		};
-		auto a = own(first_work_);
+		// the bits ask for just what the formula asks, so a program tries them
+		// after a small part of its first work
+		const size_t early = std::min(first_work_, 4 * verdict_work);
+		auto a = own(early);
+		if (!a && !refused_ && early < first_work_) {
+			if (auto b = with_bits(early, a)) return b;
+			a = own(first_work_);
+		}
 		if (refused_ || (a && a->v.size() <= small)) return a;
 		if (a) return instead(first_work_, std::move(a));
 		bool through = false;
@@ -355,6 +372,8 @@ private:
 	// The work spent on a game, and the most it may take: past that none is
 	// made, and what the functions below return is not used.
 	size_t work_ = 0, most_work_ = no_limit;
+	// how large the table of the letters was before
+	size_t size_ = 0;
 	// Whether another way to the winner is through, asked now and then, and
 	// whether it was: no more work is done then.
 	std::function<bool()> ended_;
@@ -365,7 +384,11 @@ private:
 		if (ended_ && !other_ended_ && ++asked_ % 64 == 0)
 			other_ended_ = ended_();
 	}
-	bool spent() const { return other_ended_ || work_ > most_work_; }
+	// 64 nodes in the table count as a step: with five `since` and a value of the step
+	// before, few steps write labels that fill the memory, and with the flags in bits
+	// (game_with_bits) there is one label.
+	size_t worked() const { return work_ + (l_.size() - size_) / 64; }
+	bool spent() const { return other_ended_ || worked() > most_work_; }
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -1159,8 +1182,8 @@ private:
 	int or_tracked(R by_rule, F tracked) {
 		if (no_rule_) return bottom_;
 		const size_t outer = most_work_;
-		if (depth_ == 0 && work_ + some_work < outer)
-			most_work_ = work_ + some_work;
+		if (depth_ == 0 && worked() + some_work < outer)
+			most_work_ = worked() + some_work;
 		++depth_;
 		int e = by_rule();
 		--depth_;
@@ -1181,18 +1204,18 @@ private:
 		{
 			const size_t outer = std::exchange(most_, flags);
 			const size_t outer_work = most_work_;
-			if (work < no_limit - work_)
-				most_work_ = std::min(most_work_, work_ + work);
+			if (work < no_limit - worked())
+				most_work_ = std::min(most_work_, worked() + work);
 			const int e = make();
 			most_ = outer, most_work_ = outer_work;
 			if (std::exchange(no_rule_, false)) return std::nullopt;
 			return e;
 		};
-		const size_t before = work_;
+		const size_t before = worked();
 		auto whole = within(tracked, most);
 		const auto parts = within(by_rule, whole
 			? std::min(most, flags_of(*whole)) : most,
-			some_work + 64 * (work_ - before));
+			some_work + 64 * (worked() - before));
 		if (!parts) return whole ? *whole : no_rule(bottom_);
 		const size_t flags = flags_of(*parts);
 		if (!whole) whole = within(tracked, flags);
@@ -1908,7 +1931,7 @@ private:
 	int last_fixed(int x, int t) {
 		const formula f = f_[x];
 		if (f.k == op::letter) return l_.last_fixed(f.a, t);
-		if (f.k == op::since || f.k == op::prev) return -1;
+		if (f.k == op::since || f.k == op::prev || f.k == op::now) return -1;
 		if (auto it = last_fixed_.find({ x, t }); it != last_fixed_.end())
 			return it->second;
 		int last = last_fixed(f.a, t);
@@ -1927,6 +1950,7 @@ private:
 		case op::letter: return letter(l_.instance(f.a, t, at));
 		case op::since: return make({ op::now, flag_of(x, start), -1 });
 		case op::prev: return make({ op::before, flag_of(f.a, start), -1 });
+		case op::now: return x;
 		case op::neg: return neg(instance(f.a, t, at, start));
 		default: return join_each(f.k, x,
 				[&](int o) { return instance(o, t, at, start); });
@@ -2012,8 +2036,31 @@ private:
 			: placed_beside_fixed(k, p, start);
 		return placed_[key] = e;
 	}
+	// Whether no step that x fixes is later than @p start.
+	bool fixed_by(int x, int start) const {
+		bool all = true;
+		std::set<int> seen;
+		each_node(x, seen, [&](int y) { all = all && (f_[y].k != op::fixed
+			|| l_.fixed_step(f_[y].a) <= start); });
+		return all;
+	}
+	// What the comparison @p x of a fixed step said, from that step on: a flag. No
+	// formula reads a step before the first one of the game (see `letters`).
+	int recalled(int x) {
+		const auto [it, fresh] = flag_ids_.try_emplace({ x, 0 },
+			static_cast<int>(flags_.size()));
+		if (fresh) {
+			flag s{ int_vector<int>(from_.size(), true_),
+				int_vector<int>(from_.size(), false_) };
+			s.b[number_of(l_.fixed_step(f_[x].a))]
+				= letter(l_.fixed_instance(f_[x].a));
+			flags_.push_back(std::move(s));
+		}
+		return make({ op::now, it->second, -1 });
+	}
 	// The parts over fixed steps have one value for the whole trace: they
-	// stand outside, by cases where they are operands of an operand.
+	// stand outside where they are operands. Others are recalled, each by one flag,
+	// where the statement starts no earlier, and else are told by cases.
 	int placed_beside_fixed(about k, int p, int start) {
 		const auto [o, xs] = opened(p);
 		if (o == op::conj || o == op::disj) {
@@ -2030,6 +2077,12 @@ private:
 					es.push_back(placed(k, join(o, rest), start));
 				return o == op::conj ? all(es) : any(es);
 			}
+		}
+		if (fixed_by(p, start)) return placed_moving(k, rebuilt(p, [&](int y) {
+			return f_[y].k == op::fixed ? recalled(y)
+				: f_[y].k == op::letter || own_flags_.contains(y)
+					? y : -1; }), start);
+		if (o == op::conj || o == op::disj) {
 			for (int x : xs) {
 				const auto [q, ys] = opened(x);
 				if (q != op::disj) continue;
@@ -2152,12 +2205,56 @@ private:
 		return joined(x.j, out);
 	}
 
+	// An expression that many events decide one after the other has a vertex for
+	// each set of those that came, as `ex x always o1 != x` for each set of values
+	// that o1 took. With the flags in bits it is one recurrence, of what it says when
+	// no event but those so far comes: that stays as it is once the last one has come.
+	int events_in_flags(int e) {
+		const expr x = e_[e];
+		if (x.j != junction::all && x.j != junction::any) return e;
+		std::vector<int> events, rest;
+		size_t many = 0;
+		for (int p : x.parts) {
+			std::vector<int> ls;
+			literals(p, ls);
+			if (std::all_of(ls.begin(), ls.end(), [&](int l) {
+				return e_[l].k == about::event; }))
+					events.push_back(p), many += ls.size();
+			else rest.push_back(events_in_flags(p));
+		}
+		if ((size_t{1} << std::min<size_t>(many, 32)) <= small_game)
+			rest.insert(rest.end(), events.begin(), events.end());
+		else {
+			int_vector<int> row(from_.size(), false_);
+			row.back() = so_far(joined(x.j, events));
+			rest.push_back(row_literal(about::recurrence, row));
+		}
+		return joined(x.j, rest);
+	}
+	// What an expression over events says when none but those so far comes.
+	int so_far(int e) {
+		const expr x = e_[e];
+		if (x.j == junction::none) return x.holds ? true_ : false_;
+		if (x.j == junction::literal) {
+			auto [it, fresh] = came_.try_emplace(x.of, (int) flags_.size());
+			if (fresh) flags_.push_back(
+				{ int_vector<int>(from_.size(), true_), rows_[x.of] });
+			const int came = make({ op::now, it->second, -1 });
+			return x.holds ? came : neg(came);
+		}
+		int out = x.j == junction::all ? true_ : false_;
+		for (int p : x.parts) out = x.j == junction::all
+			? conj(out, so_far(p)) : disj(out, so_far(p));
+		return out;
+	}
+	std::map<int, int> came_; // the flag of an event, by its row
+
 	// ── the game ─────────────────────────────────────────────────────────
 
 	// The game of the clauses as they are; nullopt when it is refused or takes
 	// more than the most work.
 	std::optional<reduced_arena> made(const clause_expr& written) {
-		work_ = 0, no_rule_ = false;
+		work_ = 0, size_ = l_.size(), no_rule_ = false;
 		const size_t clauses = starts_.size();
 		auto a = made_of(ends_joined(written));
 		starts_.resize(clauses);
@@ -2182,11 +2279,12 @@ private:
 		rows_.clear(), row_ids_.clear(), instances_.clear();
 		placed_.clear(), placed_fixed_.clear(), merged_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
-		subjects_.clear();
+		subjects_.clear(), came_.clear();
 		decided_.clear(), renamed_.clear(), trees_.clear();
 		count_first_steps();
-		const int e = merged(placed(c));
+		int e = merged(placed(c));
 		if (refused_) return std::nullopt;
+		if (in_bits_) e = events_in_flags(e);
 		reduced_arena a = build(e);
 		if (spent()) return std::nullopt;
 		std::vector<size_t> starts{ a.init };
@@ -2324,7 +2422,7 @@ private:
 		for (bool stronger : { true, false }) open_from(written, stronger, 0);
 		for (size_t done = 0;
 			done < 4 * work && !open.empty() && !other_ended_;
-			done += work_)
+			done += worked())
 		{
 			const candidate at = *open.begin();
 			open.erase(open.begin());
@@ -2350,8 +2448,21 @@ private:
 	};
 	int flag_before(int i, const state& s) {
 		return !in_bits_ ? int{ s.flags[i] }
-			: s.first ? 0 : l_.remembered(i);
+			: s.first ? 0 : bit_of(i);
 	}
+	// The letter of flag i in bits. It is read beside what sets the flag: a table
+	// that has these letters first and all the bits after them remembers each
+	// set of flags.
+	int bit_of(int i) {
+		if (static_cast<size_t>(i) >= bits_.size()) bits_.resize(flags_.size(), -1);
+		if (bits_[i] >= 0) return bits_[i];
+		int read = 0;
+		std::set<int> seen;
+		each_node(flags_[i].b.back(), seen, [&](int y) {
+			if (!read && f_[y].k == op::letter) read = f_[y].a; });
+		return bits_[i] = l_.remembered(i, read);
+	}
+	int_vector<int> bits_;
 
 	// the letters the formulas say at the state read last, each with the
 	// number of its reading

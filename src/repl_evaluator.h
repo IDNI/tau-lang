@@ -567,9 +567,11 @@ private:
 	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
 		stream_names_memo_;
 
-	/// @brief @p src with each history reference that stands as a whole
-	/// formula inside a command (`(%1) && T`) checked: it names an entry,
-	/// usable in the session's mode (history_usable). An entry that holds
+	/// @brief @p src with each history reference that stands for a formula
+	/// in a command, inside one (`(%1) && T`) or alone (`sat %1`,
+	/// reads_history_as_typed), checked: it names an entry,
+	/// usable in the session's mode (history_usable). A term taken alone
+	/// stays a reference. An entry that holds
 	/// a node marked exact, also inside its tau constants
 	/// (off_history_exact), any entry under `overflow off`, and in a
 	/// command line any formula, stays a reference, which make_cli splices
@@ -586,8 +588,7 @@ private:
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
 	/// @p text with its names marked for the parse (declared_names.h): the
-	/// streams and the definitions of the session, those it states, and those
-	/// of the line it stands in.
+	/// streams, definitions and types of the session and of the line.
 	std::string names_marked(const std::string& text) const;
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
@@ -606,26 +607,6 @@ private:
 	/// holds arithmetic typed under `overflow on` that can wrap. Prints
 	/// why not.
 	bool history_usable(size_t pos, const std::string& ref) const;
-
-	/// @brief Whether the command @p cmd (a cli_command), with each history
-	/// entry it takes as an argument standing alone (`sat %1`) written in
-	/// place of its reference, is refused by the time check
-	/// (check_spec_time_written_out) or the scoping check
-	/// (missing_temp_quants) as that command typed now would be: its calls
-	/// written out by the definitions in force now, not by those in force
-	/// when the entry was stored. Prints the refusal. An entry is stored
-	/// as written, its time open (stored_fragments_under_always): a command
-	/// that decides or runs an entry without a call refuses a time t
-	/// outside every temporal operator of it (check_spec_time), and warns
-	/// about a part of it read at step 0 only, as for the formula typed in
-	/// its place. The command runs an entry as stored, scoped by the definitions in
-	/// force then: an entry with a call that those in force now would
-	/// scope otherwise is refused, so the check reads the entries as they
-	/// run.
-	/// An entry inside a formula is checked when the line is read, where
-	/// make_cli splices it; a missing or unusable entry is left to the
-	/// command, which reports it.
-	bool history_arg_unscoped(tref cmd) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -680,11 +661,16 @@ private:
 	/// apart. Such an entry that was derived from a formula that reads at
 	/// another step (H_relative) is refused. A solver, for which a read is a
 	/// value (reads_as_written), gets no constraint of a read
-	/// (where_all_reads_exist). An entry typed alone keeps a quantifier whose
-	/// value a stream keeps as written; every command but those that keep it
-	/// too (quantified_values_as_written) gets the stream in its place.
+	/// (where_all_reads_exist), nor the start of a formula that reads ahead. An
+	/// entry typed alone keeps a quantifier whose value a stream keeps as
+	/// written; every command but those that keep it too
+	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
+	/// @brief The entry at 0-based position @p pos, which a command gave back over
+	/// infinite traces, for `solve` and `lgrs`: without the start of the formula it
+	/// was made from, a time constraint (without_starts, start_left_out_).
+	tref for_solver(size_t pos) const;
 	/// @brief Whether the entry at 0-based position @p pos was stored while
 	/// decisions read infinite traces (H_infinite).
 	bool history_infinite(size_t pos) const;
@@ -703,9 +689,9 @@ private:
 	/// the entry (H_relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
-	/// @brief Whether @p fm, or a definition it calls, holds a relative
-	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
-	/// the offsets of a call.
+	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
+	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
+	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
 	/// @brief The 0-based positions of the history entries that @p fm
 	/// names as history references.
@@ -758,8 +744,8 @@ private:
 	/// @param as_written As in tau_spec::keep_as_written.
 	/// @param failure When given, receives the report of a failure, which
 	/// is then not printed.
-	/// @param run The formula is the one a run takes, started at step 0
-	/// (nso_rr_apply_to_run).
+	/// @param run The formula is one that a decision or a run takes from
+	/// step 0 (nso_rr_apply_to_run).
 	/// @return The applied formula or term, or nullptr (with the report
 	/// printed, or in @p failure) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false,
@@ -794,22 +780,10 @@ private:
 	/// its warm-up (pin_written_warm_ups).
 	/// @param start_at_zero The command decides or runs the specification
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
-	/// explain, run, and ltl, which prints realizable's verdict): a
-	/// history entry or a call it takes is the formula it
-	/// stands for, and over infinite traces every statement of it starts
-	/// at step 0 (start_at_step_zero), as a formula written there does.
-	/// @param run The command is `run`, over infinite traces (get_applied()).
-	tref get_spec_as_written(tref arg, bool start_at_zero = false,
-		bool run = false) const;
-	/// @brief The history entry @p arg, a formula, with every statement
-	/// started at step 0 when a command that decides it over infinite
-	/// traces takes it (get_spec_as_written): the formula it was read from
-	/// (H_before_shift) rewritten, or the entry itself, when nothing
-	/// changes.
-	/// @return @p arg, the formula that replaces it, or nullptr when the
-	/// rule refuses the formula, or the entry is refused there
-	/// (H_relative), with the error printed.
-	tref history_started_at_zero(tref arg) const;
+	/// explain, run, and ltl, which prints realizable's verdict): over
+	/// infinite traces it refuses a formula that names an entry
+	/// H_relative marks.
+	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
 	/// its forward references were shifted (H_before_shift); the entry
@@ -877,9 +851,8 @@ private:
 	/// formula typed and scoped, before its forward references were
 	/// shifted and its operators written over the types the engines read
 	/// (get_options::before_shift); empty for any other entry. A
-	/// decision over infinite traces starts every statement of it at step
-	/// 0 (history_started_at_zero): the entry itself has the reads ahead
-	/// already moved back.
+	/// decision or a run reads this formula (history_lookup): the entry
+	/// itself has the reads ahead already moved back.
 	std::vector<htref> H_before_shift;
 	/// For each history entry, whether a decision or a run over infinite
 	/// traces refuses it, alone, inside a formula, in a definition or in a
@@ -927,12 +900,8 @@ private:
 	/// Each of rr_defs as typed, before its reads were shifted: read over
 	/// infinite traces it loses its stars, which finite traces tell apart.
 	htrefs rr_defs_typed;
-	/// The position in rr_defs of each stored head, by its
-	/// definition_head_hash: a new definition compares only with heads of
-	/// its own hash instead of rehashing every stored one. Kept wherever
-	/// rr_defs changes (cleared with it, a new head appended; a replaced
-	/// head keeps its hash and its position).
-	std::unordered_multimap<size_t, size_t> rr_def_index;
+	/// Where each of rr_defs stands, by its head untyped.
+	definition_places<node> rr_def_places;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
 	// ADT type_def statements accepted via def_type_cmd, kept so they can be
@@ -954,6 +923,10 @@ private:
 	/// the const lookups' too. It colors the prompt and, with error_quits,
 	/// ends the REPL.
 	mutable bool error = false;
+	/// Whether the command being run solves an entry whose start was left out
+	/// (for_solver). A solution of the rest is one of the entry; that the rest has
+	/// none says nothing of the steps before the start.
+	mutable bool start_left_out_ = false;
 	/// Terminal colors, on when `opt.colors` is.
 	term::colors TC{};
 

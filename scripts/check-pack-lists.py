@@ -15,7 +15,8 @@ Checks (file:line reported):
     - _LIB row of the test list without a row in pack_instances.def
       (and _INST row that pack_instances.def also owns: two owners)
     - entry names a template that is not declared in src (gone/renamed)
-    - entry's parameter count matches no declaration of that template
+    - entry's parameters match no declaration of that template: their count,
+      or a type that the declaration spells without a template parameter
       (signature drift: the extern declaration would match nothing)
  C. src/test_pack_entries.def (hand-written, for all but 64-bit Linux): the
     shards, duplicate signatures, missing templates and parameter counts as
@@ -33,29 +34,9 @@ def read(p):
 
 def strip_comments(s):
     """Blank comments and string literals, keeping newlines (line numbers)."""
-    out, i, n = [], 0, len(s)
-    while i < n:
-        c = s[i]
-        if s.startswith("//", i):
-            j = s.find("\n", i); j = n if j < 0 else j
-            i = j
-        elif s.startswith("/*", i):
-            j = s.find("*/", i + 2); j = n if j < 0 else j + 2
-            out.append("\n" * s.count("\n", i, j)); i = j
-        elif c == '"':
-            j = i + 1
-            while j < n and s[j] != '"':
-                j += 2 if s[j] == "\\" else 1
-            out.append('""'); i = j + 1
-        elif c == "'" and not (out and out[-1][-1:].isalnum()):
-            # a character, such as '"'; after a digit it separates thousands
-            j = i + 1
-            while j < n and s[j] != "'":
-                j += 2 if s[j] == "\\" else 1
-            out.append("' '"); i = j + 1
-        else:
-            out.append(c); i += 1
-    return "".join(out)
+    # a quote after a digit separates thousands
+    return re.sub(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*"|(?<![0-9A-Za-z])'(?:\\.|[^'\\])*'""",
+        lambda m: {"/": "\n" * m[0].count("\n"), '"': '""', "'": "' '"}[m[0][0]], s, flags=re.S)
 
 def norm(sig):
     s = re.sub(r"\s+", " ", sig).strip()
@@ -74,6 +55,22 @@ def norm(sig):
     s = re.sub(r"\s*([<>,()*&])\s*", r"\1", s)
     s = s.replace(">>", ">").replace(">>", ">")
     s = re.sub(r"\bstd::allocator<[^<>]*>", "A", s)   # allocator args differ in spelling
+    return s
+
+def plain(s):
+    """A type without `const`, without its namespace here and without the
+    arguments that a container has by default."""
+    s = re.sub(r"\b(?:const|struct)\b|\b(?:idni|tau_lang)::", " ", s)
+    while m := re.search(r",\s*std::(?:allocator|less|char_traits|hash|equal_to)<", s):
+        i, d = m.end(), 1
+        while d: d += {"<": 1, ">": -1}.get(s[i], 0); i += 1
+        s = s[:m.start()] + s[i:]
+    s = re.sub(r"\s*([<>,&*])\s*", r"\1", s.strip())
+    for a, b in (("std::basic_string_view<char>", "std::string_view"),
+            ("std::__cxx11::basic_stringstream<char>", "std::stringstream"),
+            ("tref", "long*"), ("int64_t", "long"), ("size_t", "unsigned long"),
+            ("int_t", "int")):
+        s = re.sub(r"(?<![\w:])" + a + (r"\b" if a[-1].isalnum() else ""), b, s)
     return s
 
 # ---------------------------------------------------------------- def rows
@@ -102,6 +99,15 @@ def def_rows(path, rx):
         rows.append((txt.count("\n", 0, m.start()) + 1, m.group(1), split_args(body)))
     return rows
 
+def params_at(s):
+    """Where the parameter list of the function signature `s` opens."""
+    d, i = 0, len(s) - 1
+    while i >= 0:
+        d += {")": 1, "(": -1}.get(s[i], 0)
+        if d == 0: break
+        i -= 1
+    return i
+
 def sig_parts(sig):
     """-> (kind, name, nparams or None) of an instantiation signature."""
     s = re.sub(r"\s+", " ", sig).strip()
@@ -111,11 +117,7 @@ def sig_parts(sig):
         return "class", (q.split("::")[-1] if m else None), q
     # function: last top-level (...) is the parameter list
     if not s.endswith(")"): return "other", None, ""
-    d, i = 0, len(s) - 1
-    while i >= 0:
-        d += {")": 1, "(": -1}.get(s[i], 0)
-        if d == 0: break
-        i -= 1
+    i = params_at(s)
     params = s[i + 1:-1].strip()
     head = s[:i].rstrip()
     n = 0 if params in ("", "void") else len(split_args(params))
@@ -137,11 +139,15 @@ def sig_parts(sig):
 
 # ---------------------------------------------------------- source index
 class Index:
-    """name -> list of (file, line, min_params, max_params) of declarations
-    that follow a `template` header; also class/struct template names."""
+    """name -> list of (file, line, min_params, max_params, params, free) of
+    declarations that follow a `template` header, `free` for one that starts its
+    line and so is no member; also class/struct template names and aliases."""
     def __init__(self, root):
         self.fn = collections.defaultdict(list)
         self.cls = set()
+        # those of the parser library, which is no part of this tree
+        self.alias = {"trefs": "std::vector<tref>", "htref": "std::shared_ptr<htree>",
+            "htrefs": "std::vector<htref>"}
         files = []
         for d in ("src", "src/boolean_algebras", "src/parser"):
             for e in ("*.h", "*.hpp", "*.cpp"):
@@ -160,6 +166,7 @@ class Index:
         t = strip_comments(read(f))
         for m in re.finditer(r"\b(?:struct|class)\s+(\w+)\b[^;{(]*[{:]", t):
             self.cls.add(m.group(1))
+        self.alias.update(re.findall(r"^using (\w+) = ([^;]+);", t, re.M))
         for m in re.finditer(r"\b(\w+)\s*(?:<[^;(){}]*>)?\s*\(", t):
             name = m.group(1)
             # needs a `template` header within the preceding ~600 chars with no `;`/`}` between
@@ -175,6 +182,7 @@ class Index:
             while i < len(t) and d:
                 d += {"(": 1, ")": -1}.get(t[i], 0); i += 1
             params = t[m.end():i - 1].strip()
+            ps = []
             if params in ("", "void"):
                 lo = hi = 0
             else:
@@ -183,7 +191,18 @@ class Index:
                 lo = sum(1 for p in ps if "=" not in p)
                 if any(p.startswith("...") or p.endswith("...") or "..." in p for p in ps):
                     hi = 99
-            self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1, lo, hi))
+            k = m.start() - len(pre) + k
+            self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1,
+                lo, hi, ps, (k == 0 or t[k - 1] == "\n") and not before.endswith("::")))
+
+    def spelled(self, param):
+        """The type of a declared parameter as `plain` gives it; None where it
+        names more than built-in types and those of the standard library."""
+        s = re.sub(r"(?<=[\s&*>])\w+$", "", param.split("=")[0].strip())
+        while (t := re.sub(r"(?<!:)\b\w+\b(?!:)", lambda m: self.alias.get(m[0], m[0]), s)) != s: s = t
+        s = plain(s)
+        known = r"(?:std::\w+|htree|long|unsigned|int|bool|char|double|[<>,&*])+"
+        return s if s and re.fullmatch(known, s) else None
 
 # ---------------------------------------------------------------- A
 GUARD_RX = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$")
@@ -255,10 +274,9 @@ def check_mirror(root):
                     err(f, 0, "includes pack_core.def but does not define " + u)
 
 # ---------------------------------------------------------------- B
-def check_lists(root):
+def check_lists(root, idx):
     lib = os.path.join(root, "src/pack_instances.def")
     tst = os.path.join(root, "src/test_pack_instances.def")
-    idx = Index(root)
     shards = {int(m.group(1)) for f in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))
               for m in [re.search(r"_(\d+)\.cpp$", f)] if m}
     libsig = {}
@@ -294,10 +312,10 @@ def check_lists(root):
                 err("src/test_pack_instances.def", ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
             check_entry(idx, "src/test_pack_instances.def", ln, sig)
 
-def check_entries(root):
+def check_entries(root, idx):
     f = "src/test_pack_entries.def"
     if not os.path.exists(os.path.join(root, f)): err(f, 0, "missing"); return
-    idx = Index(root); seen = {}
+    seen = {}
     for ln, _, a in def_rows(os.path.join(root, f), r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
         sig = ",".join(a[1:]); n = norm(sig)
         if not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % a[0])):
@@ -334,16 +352,29 @@ def check_entry(idx, f, ln, sig):
             return          # member of a class defined outside this tree (parser library)
     if not decls:
         err(f, ln, "function template '%s' not declared in src (removed/renamed?)" % name); return
-    if not member and not any(lo <= n <= hi for _, _, lo, hi in decls):
+    if member: return
+    free = [d for d in decls if d[5]]
+    if not free:
+        err(f, ln, "function template '%s' is declared in a class only (removed/renamed?)" % name); return
+    if not any(d[2] <= n <= d[3] for d in free):
         err(f, ln, "'%s' has %d params here but declarations take %s: signature drift? (%s:%d)" % (
-            name, n, "/".join(sorted({"%d-%d" % (lo, hi) if lo != hi else str(lo) for _, _, lo, hi in decls})),
-            decls[0][0], decls[0][1]))
+            name, n, "/".join(sorted({"%d-%d" % d[2:4] if d[2] != d[3] else str(d[2]) for d in free})),
+            free[0][0], free[0][1]))
+        return
+    given = [plain(p) for p in split_args(sig[params_at(sig) + 1:-1])]
+    def fits(d):
+        return d[2] <= n <= d[3] and all(t in (None, g)
+            for t, g in zip(map(idx.spelled, d[4]), given))
+    if not any(map(fits, free)):
+        err(f, ln, "'%s' takes other types than its declarations: signature drift? (%s:%d)" % (
+            name, free[0][0], free[0][1]))
 
 def main():
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     if len(a) != 1: print(__doc__); return 2
     root = a[0]
-    check_mirror(root); check_lists(root); check_entries(root)
+    idx = Index(root)
+    check_mirror(root); check_lists(root, idx); check_entries(root, idx)
     for f, l, m in errors: print("ERROR %s:%s: %s" % (f, l, m))
     for f, l, m in warns: print("WARN  %s:%s: %s" % (f, l, m))
     print("check_pack: %d error(s), %d warning(s)" % (len(errors), len(warns)))

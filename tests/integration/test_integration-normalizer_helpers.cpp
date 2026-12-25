@@ -5,7 +5,7 @@
 // denorm_equation, syntactic_variable_simplification,
 // syntactic_atomic_formula_simplification, term_boole_decomposition (both
 // overloads), boole_decompose_equation_terms, is_non_temp_nso_unsat, is_valid,
-// is_well_founded, calculate_fixed_point, plus the fold_trivial_quantifiers and
+// calculate_fixed_point, plus the fold_trivial_quantifiers and
 // push_negation_one_in branches added while fixing NZ-9 and NF-13.
 
 #include "test_init.h"
@@ -195,6 +195,44 @@ TEST_SUITE("term Boole decomposition") {
 	}
 }
 
+// --- commute_quantifiers_over_time --------------------------------------------
+
+TEST_SUITE("a value that every step names") {
+
+	bool stays(const std::string& fm) {
+		tref q = commute_quantifiers_over_time<node_t>(
+			parse_wff_or_fail(fm), true);
+		REQUIRE( q != nullptr );
+		return tau::get(q).find_top(is_quantifier<node_t>) != nullptr;
+	}
+
+	// `ex x always B` is no quantifier any more where an equation of B says what x
+	// is at a step, beside other terms too.
+	TEST_CASE("an equation names it on either side of a sum") {
+		for (const std::string t : { "bv[6]", "int[6]" })
+			for (const std::string eq : { "x = o2 - o1", "o1 + x = o2",
+				"x + o1 = o2", "o2 = o1 + x", "x - o1 = o2", "o1 - x = o2",
+				"(o1 + (x - i1)) = o2" })
+		{
+			std::string fm = "ex x:" + t + " always (" + eq
+				+ " && o3 != x + {1}:" + t + ")";
+			for (const std::string s : { "o1", "o2", "o3", "i1" })
+				for (size_t at = 0; (at = fm.find(s, at)) != fm.npos; )
+					fm.replace(at, 2, s + "[t]:" + t), at += 5 + t.size();
+			CAPTURE(fm);
+			CHECK( !stays(fm) );
+		}
+		CHECK( !stays("ex x:sbf always (o1[t]:sbf ^ x = o2[t]:sbf "
+			"&& o3[t]:sbf != x)") );
+	}
+
+	// A rounded sum does not say what was added.
+	TEST_CASE("a rounded sum names nothing") {
+		CHECK( stays("ex x:f16 always (o1[t]:f16 + x = o2[t]:f16 "
+			"&& o3[t]:f16 != x)") );
+	}
+}
+
 // --- is_non_temp_nso_unsat / anti_prenexing::anti_prenex ---------------------------
 
 TEST_SUITE("non-temporal satisfiability predicates") {
@@ -364,8 +402,8 @@ TEST_SUITE("push_negation_one_in double negation") {
 	}
 }
 
-// --- is_valid / is_well_founded / calculate_fixed_point ----------------------
-// All three are recurrence-relation gates with no direct test (report 4.1).
+// --- is_valid / calculate_fixed_point -----------------------------------------
+// Both are recurrence-relation gates.
 // The formulas below are the ones argued in their own doc comments.
 
 TEST_SUITE("recurrence relation validity") {
@@ -386,28 +424,6 @@ TEST_SUITE("recurrence relation validity") {
 			"h[0](X):tau := X.", "h[n](Y)").value();
 		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
 		CHECK( is_valid<node_t>(rr_captures).has_error() );
-	}
-
-	TEST_CASE("is_well_founded accepts the same recurrence") {
-		auto nso_rr = get_bf_nso_rr(
-			"h[n](X):tau := h[n - 1](X)'."
-			"h[0](X):tau := X.", "h[8](Y)").value();
-		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
-		CHECK( is_well_founded<node_t>(rr_captures) );
-	}
-
-	TEST_CASE("is_well_founded rejects initial conditions only") {
-		// With no capture-offset rule there is no relative rule, which the
-		// implementation reports as "no rules other than initial
-		// conditions".
-		auto nso_rr = get_bf_nso_rr(
-			"h[0](X):tau := X.", "h[0](Y)").value();
-		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
-		CHECK( !is_well_founded<node_t>(rr_captures) );
-		std::string why;
-		CHECK( !is_well_founded<node_t>(rr_captures, &why) );
-		CHECK( why == "the recurrence relation has no rules other than "
-			"initial conditions" );
 	}
 
 	// The documented example: h alternates between X and X' forever, so no
@@ -438,7 +454,7 @@ TEST_SUITE("recurrence relation validity") {
 		CHECK( report_has_code(fp.report(), code::type_error) );
 	}
 
-	TEST_CASE("calculate_fixed_point rejects a non-well-founded relation") {
+	TEST_CASE("calculate_fixed_point rejects initial conditions only") {
 		auto nso_rr = get_bf_nso_rr(
 			"h[0](X):tau := X.", "h(Y)").value();
 		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);

@@ -27,6 +27,7 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <deque>
 #include <limits>
 #include <map>
 #include <set>

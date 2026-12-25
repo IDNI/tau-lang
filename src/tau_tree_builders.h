@@ -162,8 +162,8 @@ template <NodeType node> tref build_wff_trigger(tref l, tref r);
 template <NodeType node> int_t find_biggest_var_id(tref fm);
 /**
  * @brief Rename every bound variable of @p fm to its id plus @p off
- * (alpha-renaming); @p fm unchanged when @p off <= 0. An id that would
- * overflow `int_t` keeps its name.
+ * (alpha-renaming); @p fm unchanged when @p off <= 0. An id that is free in
+ * @p fm, or that would overflow `int_t`, keeps its name.
  */
 template <NodeType node> tref shift_bound_var_ids(tref fm, int_t off);
 
@@ -411,6 +411,10 @@ template<NodeType node> tref build_rr_ref(const std::string& sym_name, tref offs
 /** @brief Build `sym_name[offset - shift](args)`, @p offset naming an untyped variable. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const std::string& offset, size_t shift, const trefs& args);
 
+/** @brief The reference @p ref as a formula. */
+template<NodeType node> tref build_wff_ref(tref ref);
+/** @brief The reference @p ref as a term of the type @p type. */
+template<NodeType node> tref build_bf_ref(tref ref, size_t type);
 
 } // namespace idni::tau_lang
 

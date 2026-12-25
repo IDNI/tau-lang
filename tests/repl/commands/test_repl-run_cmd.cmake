@@ -651,25 +651,21 @@ add_multiline_repl_test(run_cmd-tau_value_not_constant-solved
 	"o9\\[0\\] := [^\n]*o5\\[0\\]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\no5[0]:bv[1] = 0.\\nq\\nq\\n")
-# A value written as a term over tau constants is a set of programs (one
-# Boolean algebra for tau, 21 Dec 2026): here X | X', the union of a set and
-# its complement, which is every program, 1. It is the term 1 (a law of the
-# algebra may fold it) or the term as written, never the formula T, on both
-# routes. Its complement is 0, or the term as written. A value written as the
-# term 1 is the term form's one as well. Before, `|` and `'` were the
-# formula operators and the value was `X || !X`, written 1 as well.
+# A value written as a term over tau constants is a set of programs: here X | X',
+# the union of a set and its complement, which is every program. A run prints
+# every program as T and no program, the complement of that, as F, on both routes.
 add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form
-	"o9\\[0\\] := (1[^0-9A-Za-z]|[^\n]*\\}:tau')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF0][^0-9A-Za-z]"
+	"o9\\[0\\] := T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [F01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n")
 add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form-data_game
-	"o9\\[0\\] := (1[^0-9A-Za-z]|[^\n]*\\}:tau')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF0][^0-9A-Za-z]"
+	"o9\\[0\\] := T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [F01][^0-9A-Za-z]"
 	STDIN "run 1 steps (G (o9[t] = i1[t])) && F(o2[t]:bv[1] = 1).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 add_multiline_repl_test(run_cmd-tau_term_equal_to_zero-keeps_form
-	"o9\\[0\\] := (0[^0-9A-Za-z]|[^\n]*\\}:tau'\\)')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF1][^0-9A-Za-z]"
+	"o9\\[0\\] := F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [T01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n({ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau')'.\\nq\\nq\\n")
 add_multiline_repl_test(run_cmd-tau_term_one_written_as_one
 	"o9\\[0\\] := 1[^0-9A-Za-z]"
@@ -1022,26 +1018,25 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # eliminates the quantifier beside the flag of the time constraint: a
 # Devel build took 270 s for one step over bv[3] and over 600 s over bv[4],
 # the forward form 8 s for three steps.
+# o1 is 0 at every step: 8 * 2 is 0. Where 0 is not allowed, it is 2: 1 is odd.
 add_repl_test(run_cmd-rejected_candidates_print_nothing
 	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := [^\n]+\n.*o1\\[1\\] := (2|4|6|8|10|12|14)[\r\n].*o1\\[2\\] := (2|4|6|8|10|12|14)[\r\n]"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
-# After the update o1 != 0 the run copies i2 where it is not 0: at step 1, with
-# i2 at 0, that alternative has no solution, and only the step report of the
-# benchmarks says so. An update made rule by rule has no alternatives.
+add_repl_test(run_cmd-rejected_values_print_nothing
+	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4] && o1[t+1]:bv[4] != 0)"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 2[\r\n].*o1\\[2\\] := 2[\r\n]"
+	FLAGS --preprocessing true --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+# After the update o1 != 0 the run copies i2 where it is not 0, and plays 1, the first
+# number left, where it is, as at step 1. That is one formula: the step has no
+# alternative to reject, and the step report of the benchmarks names none either.
 foreach(_benchmarks true false)
-	set(_rejected "the alternative did not solve under the current memory")
-	set(_pass "o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := (2|3|\\{ 1 \\})\n")
-	set(_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
-	if(_benchmarks)
-		string(APPEND _pass ".*${_rejected}")
-	else()
-		string(APPEND _fail "|did not solve")
-	endif()
 	add_multiline_repl_test(run_cmd-rejected_alternative_in_benchmarks_${_benchmarks}
-		"${_pass}" FAIL_REGEX "${_fail}" FLAGS --benchmarks ${_benchmarks}
-		STDIN "set revision-by-rules off\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
+		"o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := \\{ 1 \\}\n" FLAGS --benchmarks ${_benchmarks}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|did not solve"
+		STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
 		REQUIRES bv)
 endforeach()
 
@@ -1051,8 +1046,8 @@ endforeach()
 # undecided, so no case pins its answer.
 add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 	"run 1 step always (all x (x + o1[t]:bv[4]) = 0)"
-	"Specification part reduces to false\nTau specification is unsat"
-	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
+	"Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided" REQUIRES bv)
 # A run whose only clause stops at the time budget the user set for a
 # bitvector question (bv-solve-timeout) is not refuted: the answer is that
 # limit, and no line says UNKNOWN.
@@ -1076,20 +1071,16 @@ if(NOT EMSCRIPTEN)
 		FAIL_REGEX "UNKNOWN|[Uu]ninterpreted[- ]constant|unsat|unrealizable|o[12]\\[0\\] :=" TIMEOUT 120 REQUIRES bv)
 endif()
 # A part that refutes the clause (the input may be 1) decides it whatever the
-# order of the parts, which the names of the streams decide: the run is
-# unsat, its refutation right before the verdict. With `o1` and `i1` the part
-# whose implication is undecided comes first: the run printed its give-up,
-# then unsat, and now keeps that give-up, before the refutation, as a warning.
-# With `o1` and `i2` the refuting part comes first (a control), and no other
-# part is checked.
+# order of the parts, which the names of the streams decide: the run is unsat, and
+# no line says that something was not decided.
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0)"
-	"Specification part reduces to false\nTau specification is unsat"
-	NO_TRACE REQUIRES bv sbf)
+	"Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0)"
-	"reduces to false.*Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
+	"Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 # A refuted clause still makes the run unsat (a control), with no give-up
 # beside it.
 add_repl_test(run_cmd-refuted_clause_is_unsat
@@ -1120,18 +1111,17 @@ add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
 # proves nothing. Writing 1 at every step keeps the first disjunct. It said
 # "it is unrealizable". The formula reads the operator negated, so the
 # system's tester need only stay at or above it (append_tester_constraints)
-# and predicts nothing: `run` plays o2 = 1.
+# and predicts nothing: `run` plays o2 = 1. With i2 = 1 the step reads i3 as well.
 add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
 	"o2\\[0\\] := 1"
-	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
+	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\n0\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
 
-# A part with one alternative is solved once a step, by the step provider:
-# the selection of alternatives does not solve it first.
+# A part is solved once a step: one elimination, and nothing before it.
 add_repl_test(run_cmd-one_solve_per_part
 	"set benchmarks true. run 1 step G ((o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16]))"
-	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")
+	"o1\\[0\\] := 2[\r\n].*produce_step_solution:[^\r\n]*[\r\n]+[ \t]+anti_prenex:[^\r\n]*[\r\n]+zero_default_outputs:"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives")
 
 # An 8-bit output held 3 modulo 7 that rises every step has 37 values to rise
 # through, one whose quotient by 3 rises has 86: neither has an infinite run,
@@ -1150,31 +1140,26 @@ add_repl_test(run_cmd-bv_rising_quotient_unsat
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 300 REQUIRES bv)
 
-# Each part of a run names its flag streams from _f0 when it is built, and a
-# flag another part reads is renamed apart afterwards: the fixpoint line of
-# each part names the flags the run uses, so the two parts here do not both
-# print _f0. A part alone keeps its _f0. A body that reads its own step alone
-# has no flags, so these read the step before.
-add_repl_test(run_cmd-fixpoint_lines_name_flags_per_part
-	"run 3 steps (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))"
-	"_f1\\[t\\].*Execution step: 2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f0\\[t\\][^\r\n]*[\r\n]+[^\r\n]*reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\]")
-add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
-	"run 3 steps always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)"
-	"reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\].*Execution step: 2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f1\\[")
+# A rule that reads the step before is played without a hidden stream, alone and
+# beside another one: the step shows the outputs and nothing else.
 
-# A part with several alternatives, as an update leaves it, is solved once a
-# step too: the step provider takes the first alternative it solves, and
-# nothing probes the alternatives before it.
-# The equality can be both satisfied and violated by a program. A
-# constraint whose negation the inputs can always prevent folds to 1
-# as a tau value and would leave no alternatives to exercise. i3 is new to the
-# run, so its read is starred: the comparison is true where i3 has no step.
+add_repl_test(run_cmd-two_parts_that_read_back_show_no_flag
+	"run 3 steps (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))"
+	"o1\\[2\\] := 0[\r\n]+o2\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
+add_repl_test(run_cmd-one_part_that_reads_back_shows_no_flag
+	"run 3 steps always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)"
+	"Execution step: 2.*o1\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
+
+# A part that an update revised is solved once a step too: it is one formula, whose
+# old rule holds at some steps and whose new one at others. i3 is new to the run, so
+# its read is starred: the comparison is true where i3 has no step, and o1 = i2 plays
+# on at steps 2 and 3. From step 4 on o1 is i3 two steps back, and i2 is not read.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
-	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
-	STDIN "set revision-by-rules off\nset benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)
+	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*Execution step: 4.*o1\\[4\\] := 1\n.*produce_step_solution"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n0\n1\nF.\n1\n0\nF.\n0\nq\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part|solution_with_max_update:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update" REQUIRES sbf)
 
 # o2 is i3 & i2, whatever the rule for o3 makes of i2: with both inputs 1 it is
 # 1, and o3 = 1 + 1 is 0.

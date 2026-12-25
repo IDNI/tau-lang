@@ -56,6 +56,11 @@ tref replace_free_vars_by(tref fm, tref val);
 
 template <NodeType node>
 result<tref> reduce_beside_always_parts(tref fm);
+
+namespace anti_prenexing {
+template <NodeType node>
+bool is_read_at_corners(size_t type);
+} // namespace anti_prenexing
 /// @endcond
 
 /**
@@ -194,8 +199,9 @@ inline auto is_bf_bdd_var = [](tref n) {
  * both bounds canonically reduced. Here `a <= b` is inclusion in the Boolean
  * algebra and is built as the equation `a & b' = 0`, never as a `<=` atom: a
  * type with an order of its own (bv) reads that atom as its order. A
- * conjunct containing a non-Boolean term is left unchanged, and the
- * quantifier prefix is kept.
+ * conjunct containing a non-Boolean term is left unchanged, and so is an atom
+ * that is no Boolean function of `var` (is_boolean_in). The quantifier prefix
+ * is kept.
  * @tparam node Tree node type.
  */
 template <NodeType node>

@@ -32,11 +32,15 @@ add_repl_test(ba_options-decision_pins_trailing_text "set ba-decision-pins 7x"
 # The verdict memo is keyed on the formula, so changing a BA-declared option
 # between two queries of the same spec must drop it: the second `sat` is
 # decided again (its eliminations are timed again) instead of being answered
-# from the first.
+# from the first, as it is without the change.
 set(_defelim_spec "always (!(((o2[t+1]:bv[2] = o2[t+2]) -> (o2[t] = o1[t]:bv[2]))) && ((o1[t+2] = o2[t]) <-> (o1[t] != o2[t+2])))")
 add_repl_test(ba_options-change_drops_verdict_memo
 	"sat ${_defelim_spec}. set bv-definitional-elimination off. sat ${_defelim_spec}"
-	"%1: F.*bv-definitional-elimination: *false[^%]*fixpoint_route:[^%]*anti_prenex:[^%]*%1: F")
+	"%1: F.*bv-definitional-elimination: *false[^%]*anti_prenex:[^%]*fixpoint_route:[^%]*%1: F")
+add_repl_test(ba_options-no_change_keeps_verdict_memo
+	"sat ${_defelim_spec}. sat ${_defelim_spec}"
+	"anti_prenex:[^%]*%1: F[^%]*fixpoint_route:[^%]*%1: F"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F[^%]*anti_prenex:")
 
 # nlang's LLM options. The environment writes each one at start, so every
 # case blanks the text variables a developer's shell may export. `get` shows

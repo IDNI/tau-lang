@@ -82,7 +82,7 @@ TEST_SUITE("Command limits during type inference") {
 
 	TEST_CASE("width propagation checks limits without building tree nodes") {
 		type_scoped_resolver<node_t> resolver;
-		const std::map<off_signature, size_t> symbols;
+		const std::map<rr_sig, size_t> symbols;
 		term_typing_state<node_t> state;
 		term_typer<node_t> typer(resolver, symbols, state);
 		// No family is known, so the pass visits all the constraints

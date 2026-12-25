@@ -946,6 +946,17 @@ bool pack_type_decides_closed(size_t ba_type) {
 		}).value_or(false);
 }
 
+/// Whether the owner of @p ba_type declares decide_closed_quick.
+template <typename Node>
+bool pack_type_decides_closed_quickly(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_closed_quick_decision<Node, BA>)
+				return true;
+			return std::nullopt;
+		}).value_or(false);
+}
+
 /**
  * @brief Whether the BA owning @p ba_type decides closed formulas over
  * several of its types at once (ba_has_closed_decision_across_types), not
@@ -968,7 +979,8 @@ bool pack_type_decides_closed_across_types(size_t ba_type) {
  * error (a refusal, a translation error) is the result's error: the caller
  * reports it as the cause, never as an undecided answer.
  * @param decision `linear` poses the owner's decide_closed_linear where it
- * declares one (see ba_has_closed_linear_decision), else its decide_closed.
+ * declares one (see ba_has_closed_linear_decision), else its decide_closed;
+ * `quick` its decide_closed_quick, and is undecided where it declares none.
  */
 template <typename Node>
 result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form,
@@ -981,6 +993,12 @@ result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form,
 				if (decision == closed_decision::linear)
 					return ba_descriptor<BA, Node>::decide_closed_linear(
 						form);
+			}
+			if (decision == closed_decision::quick) {
+				if constexpr (ba_has_closed_quick_decision<Node, BA>)
+					return ba_descriptor<BA, Node>::decide_closed_quick(
+						form);
+				return std::nullopt;
 			}
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);

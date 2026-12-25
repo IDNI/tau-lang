@@ -790,10 +790,14 @@ struct api {
 	/// (an offset-free call to an indexed family and a call to a predicate
 	/// included) refuses it with a type_error and leaves the store as it
 	/// was.
+	/// A definition of a head already registered replaces it, and a case of a
+	/// recurrence (`h[n](x)`) the definitions without an index of its name.
 	/// @return The 1-based definition id (>0) on success (AP1-6: ids are
 	///         1-based precisely so the first definition is distinguishable
 	///         from failure), or a structured error if either argument is
-	///         nullptr or the definition is refused.
+	///         nullptr or the definition is refused. The ids count the
+	///         definitions in their order: one that is taken out moves up
+	///         those behind it.
 	static result<size_t> add_definition(tref head, tref body);
 	/// Drop every registered definition, stream declaration and stream
 	/// type. A decision on text and an interpreter built from text leave
@@ -1831,7 +1835,7 @@ struct api {
 	/// node table is an error.
 	static result<void> reset_interpreter(interpreter<node>& i);
 
-	/// The Mealy state index of @p i (interpreter::current_state), as a
+	/// The name of the place that @p i stands at (interpreter::current_state), as a
 	/// command of its own.
 	static result<size_t> current_state(const interpreter<node>& i);
 

@@ -44,12 +44,12 @@ add_raw_repl_test(refused_inputs-a_bad_number_in_a_file_ends_the_run
 add_raw_repl_test(refused_inputs-the_console_of_a_file_asks_again
 	"printf 'always (o1[t]:bv[8] = i1[t]:bv[8] && o2[t]:bv[8] = i2[t]:bv[8]).\\n' > ref_6.tau; printf '5\\n6x(\\n7\\n' | ${TAU_RUN} ref_6.tau; rm -f ref_6.tau"
 	"o1\\[0\\] := 5[^~]*o2\\[0\\] := 7" FAIL_REGEX "${_stopped}" REQUIRES hostfs bv)
-# So it does after a value that is refused because it could not be decided: the
+# So it does after a value that is refused because a call in it has no value: the
 # next line is read, and not the refused one again and again.
 add_raw_repl_test(refused_inputs-an_undecided_value_is_not_read_again
 	"printf 'always (u[t] = i1[t] && o1[t]:bv[1] = 1).\\n' > ref_8.tau; printf 'k(x:sbf) := x = 0 && k(x). always k(o3[t]:sbf).\\nF.\\n' | ${TAU_RUN} ref_8.tau 2>&1 | head -n 300; rm -f ref_8.tau"
-	"without reaching a normal form[^~]*i1\\[0\\] := F\\.[^~]*o1\\[0\\] := 1"
-	FAIL_REGEX "without reaching a normal form[^~]*without reaching a normal form|Failed to read step input|${_stopped}" REQUIRES hostfs bv)
+	"comes back to itself with the same arguments, so it has no value[^~]*i1\\[0\\] := F\\.[^~]*o1\\[0\\] := 1"
+	FAIL_REGEX "comes back to itself[^~]*comes back to itself|Failed to read step input|${_stopped}" REQUIRES hostfs bv)
 
 # An update that is a union and reads the step before it: the values the run
 # played, as in an update that is one specification. It stopped the run.

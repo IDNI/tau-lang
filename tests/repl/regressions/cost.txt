@@ -241,6 +241,35 @@ nine_rules_of_a_book_joined_by_one_output
 	> allow : bv[1] := out console
 	> realizable (always (no0[t]=1 <-> (build[t]=1 && combined[t]=0))) && (always (no1[t]=1 <-> (engine[t]=1 && running[t]=1 && combined[t]=0))) && (always (no2[t]=1 <-> (round[t]=1 && !((merged[t]=0) S (gate[t]=1 && merged[t]=0))))) && (always (no3[t]=1 <-> (publish[t]=1 && !((commit[t]=0) S (scan[t]=1 && commit[t]=0))))) && (always (no4[t]=1 <-> (stop[t]=1 && idle[t]=1 && ((answered[t]=0) S (asked[t]=1 && answered[t]=0))))) && (always (no5[t]=1 <-> (stop[t]=1 && ((written[t]=0) S (changed[t]=1 && written[t]=0))))) && (always (no6[t]=1 <-> (stop[t]=1 && ((rc[t]=0) S (started[t]=1 && rc[t]=0))))) && (always (no7[t]=1 <-> (stop[t]=1 && used[t]:bv[8] < line[t]:bv[8]))) && (always (no8[t]=1 <-> (helper[t]=1 && used[t]:bv[8] >= {95}:bv[8]))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no5[t] = 0 && no6[t] = 0 && no7[t] = 0 && no8[t] = 0)))
 
+# Five rules that remember an input, beside one that reads a step back: what they remember of
+# step 0 is one bit for each rule, not a case for each set of values. No rule says what no9
+# is at step 0. The names are gone through in order, so allow is 0 there, and no9 is 1 for it.
+five_rules_that_remember_an_input_are_played
+	right no2 0 1 1
+	right no4 0 0 0
+	right no9 1 0 1
+	right allow 0 0 0
+	input g0 0 0 0
+	input g1 0 0 0
+	input g2 0 1 0
+	input g3 0 0 0
+	input g4 0 0 0
+	input push 1 0 1
+	> no0 : bv[1] := out console
+	> g0 : bv[1] := in file("g0")
+	> no1 : bv[1] := out console
+	> g1 : bv[1] := in file("g1")
+	> no2 : bv[1] := out console
+	> g2 : bv[1] := in file("g2")
+	> no3 : bv[1] := out console
+	> g3 : bv[1] := in file("g3")
+	> no4 : bv[1] := out console
+	> g4 : bv[1] := in file("g4")
+	> no9 : bv[1] := out console
+	> push : bv[1] := in file("push")
+	> allow : bv[1] := out console
+	> run 3 steps (always (no0[t] = 1 <-> O (g0[t] = 1))) && (always (no1[t] = 1 <-> O (g1[t] = 1))) && (always (no2[t] = 1 <-> O (g2[t] = 1))) && (always (no3[t] = 1 <-> O (g3[t] = 1))) && (always (no4[t] = 1 <-> O (g4[t] = 1))) && (always ([t > 0] -> (no9[t] = 1 <-> push[t-1] = 0))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no9[t] = 0)))
+
 # Every output is defined.
 eleven_rules_of_a_book_joined_by_one_output
 	slow
@@ -574,7 +603,6 @@ sixteen_differences_in_one_equation
 
 # Every output is computed from the past and the inputs, so a program exists.
 thirteen_requests_joined_by_one_output
-	open
 	slow
 	right T
 	flags --time-limit 50
@@ -743,3 +771,162 @@ product_above_its_own_input_three_times
 	slow
 	right T
 	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8]))
+
+# A run without a goal remembers nothing. The check of the verdict plays it, and asks for a
+# machine with a case for each of the 2^16 values of the inputs.
+product_of_two_inputs_checked_by_its_steps
+	right T
+	> realizable always o1[t]:int[8] = i1[t]:int[8] * i2[t]:int[8]
+
+quotient_of_two_inputs_checked_by_its_steps
+	right T
+	> set overflow-warnings off
+	> realizable always o1[t]:int[8] = i1[t]:int[8] / i2[t]:int[8]
+
+# Every update asks something of o4 where i4 is, and the same of o5 beside it. At i4 = 1
+# that says what o4 is, and at i4 = 0 what o5 is.
+thirty_updates_that_relate_two_sets_by_an_input
+	right o4 x a1 x a3 x a5 x a7 x a9 x a11 x a13 x a15 x a17 x a19 x a21 x a23 x a25 x a27 x a29 x
+	right o5 x x a2 x a4 x a6 x a8 x a10 x a12 x a14 x a16 x a18 x a20 x a22 x a24 x a26 x a28 x a30
+	input i4 1 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0
+	> i0 : tau := in console
+	> i4 : sbf := in file("i4")
+	> run 31 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = 0) && G (o5[t]:sbf = i4[t]:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a1}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a2}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a3}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a4}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a5}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a6}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a7}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a8}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a9}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a10}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a11}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a12}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a13}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a14}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a15}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a16}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a17}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a18}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a19}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a20}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a21}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a22}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a23}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a24}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a25}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a26}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a27}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a28}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a29}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a30}:sbf)
+	> F
+
+# Each update speaks of one value of i1 only. At step k that is the value of the update
+# that came at it.
+ninety_updates_of_an_output_of_type_tau
+	right text o9\[1\] := always o1\[t\](:sbf)? = 0
+	right text o9\[90\] := (T|1)
+	right text o9\[89\] := always o1\[t\](:sbf)? = 0
+	input i1 0 1 2 200 4 5 200 7 8 200 10 11 200 13 14 200 16 17 200 19 20 200 22 23 200 25 26 200 28 29 200 31 32 200 34 35 200 37 38 200 40 41 200 43 44 200 46 47 200 49 50 200 52 53 200 55 56 200 58 59 200 61 62 200 64 65 200 67 68 200 70 71 200 73 74 200 76 77 200 79 80 200 82 83 200 85 86 200 88 89 200
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> run 91 steps G (u[t]:tau = i0[t]:tau) && G (o9[t]:tau = 1)
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {9}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {10}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {11}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {12}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {13}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {14}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {15}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {16}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {17}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {18}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {19}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {20}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {21}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {22}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {23}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {24}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {25}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {26}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {27}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {28}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {29}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {30}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {31}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {32}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {33}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {34}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {35}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {36}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {37}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {38}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {39}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {40}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {41}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {42}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {43}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {44}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {45}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {46}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {47}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {48}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {49}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {50}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {51}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {52}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {53}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {54}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {55}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {56}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {57}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {58}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {59}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {60}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {61}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {62}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {63}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {64}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {65}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {66}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {67}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {68}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {69}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {70}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {71}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {72}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {73}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {74}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {75}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {76}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {77}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {78}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {79}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {80}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {81}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {82}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {83}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {84}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {85}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {86}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {87}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {88}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {89}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> G (i1[t]:bv[8] = {90}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
+	> F
+
+# Whether two programs are one: nobody has to write out the normal form of either.
+a_conjunction_of_four_unions_multiplied_out
+	right T
+	> valid {((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) || (sometimes (o1[t]:bv[1] = o1[t-1]:bv[1]))) && ((always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) || (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1]))) && ((always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) || (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1]))) && ((always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1))) || (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1])))}:tau = {((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((always ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (always ((o2[t-1]:bv[1] = 1) || (i2[t]:bv[1] = 1))) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (always ((o3[t-1]:bv[1] = 1) || (i3[t]:bv[1] = 1))) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1]))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (always ((o4[t-1]:bv[1] = 1) || (i4[t]:bv[1] = 1)))) || ((sometimes (o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes (o2[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes (o3[t]:bv[1] = o3[t-1]:bv[1])) && (sometimes (o4[t]:bv[1] = o4[t-1]:bv[1])))}:tau

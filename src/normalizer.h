@@ -534,7 +534,7 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      spec).
  *   2. `fold_trivial_quantifiers` (remove vacuous quantifiers after substitution).
  *   3. Application of registered function/predicate definitions until none
- *      applies (an oscillating expansion is an error; one that keeps
+ *      applies (one that comes back to an earlier form is an error; one that keeps
  *      growing runs until a limit of the command is reached).
  *   4. Each term passes `normalize_ba`; a term whose normalization fails
  *      stays as it is, with a warning.
@@ -721,7 +721,7 @@ trefs clauses_behind_guard(tref body);
  * specification that takes updates (it has the stream `u`) gets none: with
  * the marker in two such parts, an update of one can take the choice of the
  * other away. Its rules are delayed one by one, with their first steps written
- * out (delay_alone_for_updates).
+ * out (delay_alone).
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.
  * @param from_its_start Whether @p fm is a specification that is played from its

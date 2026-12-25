@@ -175,17 +175,22 @@ add_multiline_repl_test(refusal_advice-accepted_input_says_nothing_of_the_end
 	"o1\\[0\\] := 7"
 	"run 1 step G (o1[t]:bv[4] = i1[t]:bv[4])" "7"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|still reading" REQUIRES bv)
-# The lines on the work of the engine belong to the benchmarks.
+# The lines on the work of the engine belong to the benchmarks. A verdict without the
+# direct fixpoint route prints them.
+add_repl_test(refusal_advice-fixpoint_lines_of_a_verdict_with_benchmarks
+	"set ltl-fixpoint-route off. sat G ([t > 0] -> o1[t]:sbf = o1[t-1]) && F (o2[t]:sbf = 0)" "reached fixpoint after.*%1: T"
+	NO_TRACE)
 add_repl_test(refusal_advice-no_fixpoint_lines_without_benchmarks
-	"run 1 step G (o1[t]:sbf = 0)" "o1\\[0\\] := 0"
+	"set ltl-fixpoint-route off. sat G ([t > 0] -> o1[t]:sbf = o1[t-1]) && F (o2[t]:sbf = 0)" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|reached fixpoint"
 	FLAGS --benchmarks false NO_TRACE)
 add_repl_test(refusal_advice-no_fixpoint_lines_after_set_benchmarks_off
-	"set benchmarks off. run 1 step G (o1[t]:sbf = 0)" "o1\\[0\\] := 0"
+	"set benchmarks off. set ltl-fixpoint-route off. sat G ([t > 0] -> o1[t]:sbf = o1[t-1]) && F (o2[t]:sbf = 0)" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|reached fixpoint" NO_TRACE)
-add_repl_test(refusal_advice-fixpoint_lines_with_benchmarks
-	"run 1 step G (o1[t]:sbf = 0)" "reached fixpoint after.*o1\\[0\\] := 0"
-	NO_TRACE)
+# A run is a game, so it has no such lines with the benchmarks on either.
+add_repl_test(refusal_advice-timings_and_no_fixpoint_lines_with_benchmarks
+	"run 1 step G (o1[t]:sbf = 0)" "o1\\[0\\] := 0.*produce_step_solution:"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|reached fixpoint" NO_TRACE)
 
 # --- a recurrence called without its index beside a read back -----------------
 

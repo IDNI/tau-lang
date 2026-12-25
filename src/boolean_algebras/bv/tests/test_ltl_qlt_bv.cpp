@@ -248,9 +248,8 @@ TEST_SUITE("qlt_execution") {
 	// interpreter's per-conjunct step solved the one-hot state disjunction
 	// greedily, in a traversal order that depended on process-global state,
 	// and could not backtrack when a later conjunct disagreed, so the full
-	// suite failed where a single case passed. The per-part alternative
-	// selection (first_solvable_alternative / chosen_alt_) decides that
-	// jointly now; both builds pass the whole suite (re-enabled 2026-09-17).
+	// suite failed where a single case passed. The state conjuncts are solved
+	// jointly now (solve_step_provider); both builds pass the whole suite.
 	TEST_CASE("QE-03: F(o1={1/3}:qlt) outputs 1/3 at least once" * doctest::skip(!ltlsynt_available())) {
 		auto vals = run_qlt_no_input("F (o1[t]:qlt = {1/3}:qlt).", 4);
 		REQUIRE(vals.size() == 4);

@@ -863,3 +863,520 @@ preference_that_one_of_two_outputs_can_keep
 output_no_rule_names_beside_a_second_alternative_keeps_the_rule
 	right o2 1 1
 	> run 2 steps G((o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) || (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
+
+# The rule for the value of an output (README, "Execution"): what the user wishes
+# comes first; then, in the order of the names, each output takes the first of 0,
+# 1, 2, ..., and then -1, -2, ..., that leaves an answer, and where no whole number
+# does, the value nearest to 0; in a Boolean algebra 0, else the least.
+
+# Of the numbers from 3 to 9 it is 3 at every step.
+nearest_to_0_in_a_range
+	right o1 3 3 3 3
+	> run 4 steps G (o1[t]:bv[8] > {2}:bv[8] && o1[t]:bv[8] < {10}:bv[8])
+
+# Below 0 it is -1, and not the least number.
+nearest_to_0_below_it
+	right text o1\[0\] := -1\n.*o1\[1\] := -1\n
+	> run 2 steps G (o1[t]:int[8] < {0}:int[8])
+
+# 3 and -3 both have the square 9: the positive one.
+nearest_to_0_of_two_equally_near
+	right text o1\[0\] := 3\n.*o1\[1\] := 3\n
+	> run 2 steps G (o1[t]:int[8] * o1[t]:int[8] = {9}:int[8])
+
+# The positive numbers are tried first, so 5 comes before -1.
+positive_before_negative
+	right text o1\[0\] := 5\n
+	> run 1 steps G (o1[t]:int[8] = {-1}:int[8] || o1[t]:int[8] = {5}:int[8])
+
+# The goal is met at step 0, where it asks nothing, so nothing constrains o2.
+output_named_by_a_goal_is_played
+	right o2 0 0 0
+	input i1 2 1 0
+	> i1 : bv[2] := in file("i1")
+	> run 3 steps (G (o1[t]:bv[1] = 1)) && (F ([t >= 1] -> o2[t]:bv[2] = i1[t-1]:bv[2]))
+
+# The same of an until that holds at step 0.
+output_named_by_an_until_is_played
+	right o1 1 1 1
+	right o2 0 0 0
+	> run 3 steps (G (o1[t]:sbf = 1)) && ((o1[t]:sbf = 0) U ([t >= 1] -> o2[t]:sbf = o1[t-1]:sbf))
+
+# The side that is not needed to keep the specification names o2 as well.
+output_named_by_one_side_of_a_choice_is_played
+	right o2 0 0
+	> run 2 steps (G (o1[t]:bv[2] = 1)) || (G (o2[t]:bv[2] = o2[t]:bv[2] + 1))
+
+# The same of an output beside others, whose values a step picks from its moves.
+nearest_to_0_beside_another_output
+	right o1 -4 -4 -4
+	> i1 : bv[8] := in console
+	> run 3 steps G (o1[t]:int[8] < {-2}:int[8] && o1[t]:int[8] != {-3}:int[8] && o2[t]:bv[8] = i1[t]:bv[8])
+	> 7
+	> 0
+	> 255
+
+# Bit 0 and bit 2 are set and bit 1 is not, and 5 is taken.
+nearest_to_0_of_the_bits_left
+	right o1 13 13 5
+	> i1 : bv[8] := in console
+	> run 3 steps G (o1[t]:bv[8] & {7}:bv[8] = {5}:bv[8] && o1[t]:bv[8] != i1[t]:bv[8] && o2[t]:bv[8] = i1[t]:bv[8])
+	> 5
+	> 5
+	> 6
+
+# The first whole number whose double is more than 1.5.
+nearest_to_0_of_floats
+	right text o1\[0\] := 1.0\n
+	> run 1 steps G (o1[t]:f32 + o1[t]:f32 > {1.5}:f32)
+
+# No whole number lies there: the nearest to 0 is the next one after 0.1.
+nearest_to_0_between_whole_numbers
+	right text o1\[0\] := 0.10000001\n
+	> run 1 steps G (o1[t]:f32 > {0.1}:f32 && o1[t]:f32 < {0.2}:f32)
+
+# No value of sbf other than 0 is the least: 1.
+one_where_no_set_is_the_least
+	right o1 1 1
+	> run 2 steps G (o1[t]:sbf != 0 && o1[t]:sbf != {a}:sbf)
+
+# The least value above a is a itself.
+least_set_that_leaves_an_answer
+	right o1 a a
+	> run 2 steps G (o1[t]:sbf | {a}:sbf = o1[t]:sbf)
+
+# Neither 0, 1 nor a, in two wordings: no name of the condition is needed, so the
+# value is made of a new one.
+choice_hangs_on_the_meaning
+	right text o1\[0\] := x1'\n.*o1\[0\] := x1'\n
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf)
+	> run 1 steps G (!(o1[t]:sbf' = {a'}:sbf || o1[t]:sbf' = 0 || o1[t]:sbf = 0))
+
+# The constant d says nothing here: no value is equal to it and to its complement.
+choice_that_names_a_constant_for_nothing
+	right text o1\[0\] := x1'\n.*o1\[0\] := x1'\n
+	right text <:c>:sbf := { x1' }:sbf\n.*<:c>:sbf := { x1' }:sbf\n
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf != 1)
+	> run 1 steps G (o1[t]:sbf != 0 && (o1[t]:sbf != {d}:sbf || o1[t]:sbf != {d'}:sbf) && o1[t]:sbf != 1)
+	> run 1 steps G (o9[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != 1
+	> run 1 steps G (o9[t]:sbf = 0) && <:c>:sbf != 0 && (<:c> != {d}:sbf || <:c> != {d'}:sbf) && <:c> != 1
+
+# A part of a' b' that is not 0. None is the least, and a value needs both names.
+choice_that_needs_two_names
+	right text o1\[0\] := a' b'\n
+	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf & {b}:sbf = 0)
+
+# Each value lies strictly below the one before and is not 0, so it has one name more.
+# The work of a step may not double with each name.
+values_over_sbf_that_fall_for_thirty_steps
+	right text o1\[3\] := x1' x2' x3'\n
+	right text o1\[29\] := x1' x
+	> set memory-limit 500
+	> run 30 steps G ([t > 0] -> o1[t]:sbf < o1[t-1]:sbf) && o1[0]:sbf != 0
+
+# The same rule for an uninterpreted constant.
+nearest_to_0_for_a_constant
+	right text <:c>:int\[8\] := { -1 }:int\[8\]\n
+	> run 1 steps G (o1[t]:int[8] = <:c>:int[8]) && <:c> < {0}:int[8]
+
+# Of the parts that a and b cut the sets into, a b' is the first one that only one of the
+# two has. The value without it comes first (README, Uninterpreted constants).
+one_of_two_sets_at_every_step
+	right o1 b b b b
+	> run 4 steps G (o1[t]:sbf = {b}:sbf || o1[t]:sbf = {a}:sbf)
+
+# The names are compared character by character, so o10 is chosen before o2.
+order_of_names_of_outputs
+	right o10 0 0
+	right o2 1 1
+	> run 2 steps G (o2[t]:bv[1] = 1 || o10[t]:bv[1] = 1)
+
+# With a goal beside it the choice is the same.
+nearest_to_0_beside_a_goal
+	right o1 3 3 3 3
+	> run 4 steps (G (o1[t]:bv[8] > {2}:bv[8] && o1[t]:bv[8] < {10}:bv[8])) && (G F (o2[t]:bv[1] = 1))
+
+# A play that puts the goal off for ever is no answer: some step has 1.
+nearest_to_0_that_reaches_a_goal
+	right text o1\[[0-9]\] := 1\n
+	> run 4 steps F (o1[t]:bv[1] = 1)
+
+# A value of type tau that is computed from the one before does not grow.
+value_of_type_tau_that_does_not_grow
+	right no o1\[(8|9)\] := [^\n][^\n]*o5[^\n]*o5[^\n]*o5[^\n]*o5
+	> run 10 steps (always ([t > 0] -> o1[t]:tau = ((o1[t-1]:tau | { always o5[t]:sbf = 0 }:tau) & { always o6[t]:sbf = 0 }:tau)))
+
+# At each step ten different numbers: 0 to 9, in the order of the names. The memory
+# is less than what a table of all their values takes.
+ten_outputs_that_all_differ
+	right o1 0 0
+	right o10 1 1
+	right o2 2 2
+	right o9 9 9
+	> set memory-limit 500
+	> run 2 steps G (o1[t]:bv[8] != o2[t]:bv[8] && o1[t]:bv[8] != o3[t]:bv[8] && o1[t]:bv[8] != o4[t]:bv[8] && o1[t]:bv[8] != o5[t]:bv[8] && o1[t]:bv[8] != o6[t]:bv[8] && o1[t]:bv[8] != o7[t]:bv[8] && o1[t]:bv[8] != o8[t]:bv[8] && o1[t]:bv[8] != o9[t]:bv[8] && o1[t]:bv[8] != o10[t]:bv[8] && o2[t]:bv[8] != o3[t]:bv[8] && o2[t]:bv[8] != o4[t]:bv[8] && o2[t]:bv[8] != o5[t]:bv[8] && o2[t]:bv[8] != o6[t]:bv[8] && o2[t]:bv[8] != o7[t]:bv[8] && o2[t]:bv[8] != o8[t]:bv[8] && o2[t]:bv[8] != o9[t]:bv[8] && o2[t]:bv[8] != o10[t]:bv[8] && o3[t]:bv[8] != o4[t]:bv[8] && o3[t]:bv[8] != o5[t]:bv[8] && o3[t]:bv[8] != o6[t]:bv[8] && o3[t]:bv[8] != o7[t]:bv[8] && o3[t]:bv[8] != o8[t]:bv[8] && o3[t]:bv[8] != o9[t]:bv[8] && o3[t]:bv[8] != o10[t]:bv[8] && o4[t]:bv[8] != o5[t]:bv[8] && o4[t]:bv[8] != o6[t]:bv[8] && o4[t]:bv[8] != o7[t]:bv[8] && o4[t]:bv[8] != o8[t]:bv[8] && o4[t]:bv[8] != o9[t]:bv[8] && o4[t]:bv[8] != o10[t]:bv[8] && o5[t]:bv[8] != o6[t]:bv[8] && o5[t]:bv[8] != o7[t]:bv[8] && o5[t]:bv[8] != o8[t]:bv[8] && o5[t]:bv[8] != o9[t]:bv[8] && o5[t]:bv[8] != o10[t]:bv[8] && o6[t]:bv[8] != o7[t]:bv[8] && o6[t]:bv[8] != o8[t]:bv[8] && o6[t]:bv[8] != o9[t]:bv[8] && o6[t]:bv[8] != o10[t]:bv[8] && o7[t]:bv[8] != o8[t]:bv[8] && o7[t]:bv[8] != o9[t]:bv[8] && o7[t]:bv[8] != o10[t]:bv[8] && o8[t]:bv[8] != o9[t]:bv[8] && o8[t]:bv[8] != o10[t]:bv[8] && o9[t]:bv[8] != o10[t]:bv[8])
+
+# Sixteen numbers in a ring, each other than the next. o16 stands between o15 = 1 and
+# o1 = 0.
+outputs_that_differ_in_a_ring
+	right o1 0 0
+	right o11 1 1
+	right o16 2 2
+	right o9 2 2
+	> set memory-limit 500
+	> run 2 steps G (o1[t]:bv[8] != o2[t]:bv[8] && o2[t]:bv[8] != o3[t]:bv[8] && o3[t]:bv[8] != o4[t]:bv[8] && o4[t]:bv[8] != o5[t]:bv[8] && o5[t]:bv[8] != o6[t]:bv[8] && o6[t]:bv[8] != o7[t]:bv[8] && o7[t]:bv[8] != o8[t]:bv[8] && o8[t]:bv[8] != o9[t]:bv[8] && o9[t]:bv[8] != o10[t]:bv[8] && o10[t]:bv[8] != o11[t]:bv[8] && o11[t]:bv[8] != o12[t]:bv[8] && o12[t]:bv[8] != o13[t]:bv[8] && o13[t]:bv[8] != o14[t]:bv[8] && o14[t]:bv[8] != o15[t]:bv[8] && o15[t]:bv[8] != o16[t]:bv[8] && o16[t]:bv[8] != o1[t]:bv[8])
+
+# At step 0 every condition holds, so twelve numbers lie above o13 = 0. At step 1 the
+# only one is that of o1 against o2, as i2 is 9.
+chain_under_conditions_of_inputs
+	right o1 12 1
+	right o2 11 0
+	right o12 1 0
+	right o13 0 0
+	input i1 200 0
+	input i2 200 9
+	> set memory-limit 500
+	> i1:bv[16] := in file("i1")
+	> i2:bv[16] := in file("i2")
+	> run 2 steps G ((i2[t]:bv[16] > {7}:bv[16] -> o1[t]:bv[16] > o2[t]:bv[16]) && (i1[t]:bv[16] > {14}:bv[16] -> o2[t]:bv[16] > o3[t]:bv[16]) && (i2[t]:bv[16] > {21}:bv[16] -> o3[t]:bv[16] > o4[t]:bv[16]) && (i1[t]:bv[16] > {28}:bv[16] -> o4[t]:bv[16] > o5[t]:bv[16]) && (i2[t]:bv[16] > {35}:bv[16] -> o5[t]:bv[16] > o6[t]:bv[16]) && (i1[t]:bv[16] > {42}:bv[16] -> o6[t]:bv[16] > o7[t]:bv[16]) && (i2[t]:bv[16] > {49}:bv[16] -> o7[t]:bv[16] > o8[t]:bv[16]) && (i1[t]:bv[16] > {56}:bv[16] -> o8[t]:bv[16] > o9[t]:bv[16]) && (i2[t]:bv[16] > {63}:bv[16] -> o9[t]:bv[16] > o10[t]:bv[16]) && (i1[t]:bv[16] > {70}:bv[16] -> o10[t]:bv[16] > o11[t]:bv[16]) && (i2[t]:bv[16] > {77}:bv[16] -> o11[t]:bv[16] > o12[t]:bv[16]) && (i1[t]:bv[16] > {84}:bv[16] -> o12[t]:bv[16] > o13[t]:bv[16]))
+
+# Thirty switches: i1 names the one that goes on, i2 the one that goes off. Step 0 has
+# no rule.
+thirty_switches_that_remember
+	right o3 0 1 1 0
+	right o7 0 0 1 1
+	right o30 0 0 0 0
+	input i1 0 3 7 0
+	input i2 0 0 0 3
+	> set memory-limit 500
+	> i1:bv[5] := in file("i1")
+	> i2:bv[5] := in file("i2")
+	> run 4 steps G ([t > 0] -> ((o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i2[t]:bv[5] != {1}:bv[5] || i1[t]:bv[5] = {1}:bv[5])) && (o2[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 1 && i2[t]:bv[5] != {2}:bv[5] || i1[t]:bv[5] = {2}:bv[5])) && (o3[t]:bv[1] = 1 <-> (o3[t-1]:bv[1] = 1 && i2[t]:bv[5] != {3}:bv[5] || i1[t]:bv[5] = {3}:bv[5])) && (o4[t]:bv[1] = 1 <-> (o4[t-1]:bv[1] = 1 && i2[t]:bv[5] != {4}:bv[5] || i1[t]:bv[5] = {4}:bv[5])) && (o5[t]:bv[1] = 1 <-> (o5[t-1]:bv[1] = 1 && i2[t]:bv[5] != {5}:bv[5] || i1[t]:bv[5] = {5}:bv[5])) && (o6[t]:bv[1] = 1 <-> (o6[t-1]:bv[1] = 1 && i2[t]:bv[5] != {6}:bv[5] || i1[t]:bv[5] = {6}:bv[5])) && (o7[t]:bv[1] = 1 <-> (o7[t-1]:bv[1] = 1 && i2[t]:bv[5] != {7}:bv[5] || i1[t]:bv[5] = {7}:bv[5])) && (o8[t]:bv[1] = 1 <-> (o8[t-1]:bv[1] = 1 && i2[t]:bv[5] != {8}:bv[5] || i1[t]:bv[5] = {8}:bv[5])) && (o9[t]:bv[1] = 1 <-> (o9[t-1]:bv[1] = 1 && i2[t]:bv[5] != {9}:bv[5] || i1[t]:bv[5] = {9}:bv[5])) && (o10[t]:bv[1] = 1 <-> (o10[t-1]:bv[1] = 1 && i2[t]:bv[5] != {10}:bv[5] || i1[t]:bv[5] = {10}:bv[5])) && (o11[t]:bv[1] = 1 <-> (o11[t-1]:bv[1] = 1 && i2[t]:bv[5] != {11}:bv[5] || i1[t]:bv[5] = {11}:bv[5])) && (o12[t]:bv[1] = 1 <-> (o12[t-1]:bv[1] = 1 && i2[t]:bv[5] != {12}:bv[5] || i1[t]:bv[5] = {12}:bv[5])) && (o13[t]:bv[1] = 1 <-> (o13[t-1]:bv[1] = 1 && i2[t]:bv[5] != {13}:bv[5] || i1[t]:bv[5] = {13}:bv[5])) && (o14[t]:bv[1] = 1 <-> (o14[t-1]:bv[1] = 1 && i2[t]:bv[5] != {14}:bv[5] || i1[t]:bv[5] = {14}:bv[5])) && (o15[t]:bv[1] = 1 <-> (o15[t-1]:bv[1] = 1 && i2[t]:bv[5] != {15}:bv[5] || i1[t]:bv[5] = {15}:bv[5])) && (o16[t]:bv[1] = 1 <-> (o16[t-1]:bv[1] = 1 && i2[t]:bv[5] != {16}:bv[5] || i1[t]:bv[5] = {16}:bv[5])) && (o17[t]:bv[1] = 1 <-> (o17[t-1]:bv[1] = 1 && i2[t]:bv[5] != {17}:bv[5] || i1[t]:bv[5] = {17}:bv[5])) && (o18[t]:bv[1] = 1 <-> (o18[t-1]:bv[1] = 1 && i2[t]:bv[5] != {18}:bv[5] || i1[t]:bv[5] = {18}:bv[5])) && (o19[t]:bv[1] = 1 <-> (o19[t-1]:bv[1] = 1 && i2[t]:bv[5] != {19}:bv[5] || i1[t]:bv[5] = {19}:bv[5])) && (o20[t]:bv[1] = 1 <-> (o20[t-1]:bv[1] = 1 && i2[t]:bv[5] != {20}:bv[5] || i1[t]:bv[5] = {20}:bv[5])) && (o21[t]:bv[1] = 1 <-> (o21[t-1]:bv[1] = 1 && i2[t]:bv[5] != {21}:bv[5] || i1[t]:bv[5] = {21}:bv[5])) && (o22[t]:bv[1] = 1 <-> (o22[t-1]:bv[1] = 1 && i2[t]:bv[5] != {22}:bv[5] || i1[t]:bv[5] = {22}:bv[5])) && (o23[t]:bv[1] = 1 <-> (o23[t-1]:bv[1] = 1 && i2[t]:bv[5] != {23}:bv[5] || i1[t]:bv[5] = {23}:bv[5])) && (o24[t]:bv[1] = 1 <-> (o24[t-1]:bv[1] = 1 && i2[t]:bv[5] != {24}:bv[5] || i1[t]:bv[5] = {24}:bv[5])) && (o25[t]:bv[1] = 1 <-> (o25[t-1]:bv[1] = 1 && i2[t]:bv[5] != {25}:bv[5] || i1[t]:bv[5] = {25}:bv[5])) && (o26[t]:bv[1] = 1 <-> (o26[t-1]:bv[1] = 1 && i2[t]:bv[5] != {26}:bv[5] || i1[t]:bv[5] = {26}:bv[5])) && (o27[t]:bv[1] = 1 <-> (o27[t-1]:bv[1] = 1 && i2[t]:bv[5] != {27}:bv[5] || i1[t]:bv[5] = {27}:bv[5])) && (o28[t]:bv[1] = 1 <-> (o28[t-1]:bv[1] = 1 && i2[t]:bv[5] != {28}:bv[5] || i1[t]:bv[5] = {28}:bv[5])) && (o29[t]:bv[1] = 1 <-> (o29[t-1]:bv[1] = 1 && i2[t]:bv[5] != {29}:bv[5] || i1[t]:bv[5] = {29}:bv[5])) && (o30[t]:bv[1] = 1 <-> (o30[t-1]:bv[1] = 1 && i2[t]:bv[5] != {30}:bv[5] || i1[t]:bv[5] = {30}:bv[5]))))
+
+# A specification that asks nothing of any stream is run, with and without a stream.
+run_of_what_always_holds
+	right ends
+	right text Execution step: 1
+	> run 2 steps G (T)
+
+run_whose_rule_on_an_input_always_holds
+	right ends
+	right text Execution step: 1
+	> run 2 steps G ([t > 0] -> i1[t]:bv[1] <= 1)
+
+# o1 is 1 where the input is, else 0, and o2 is 1 at some step.
+rule_on_an_input_beside_a_goal
+	right o1 1 0
+	right text o2\[[01]\] := 1\n
+	> run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).
+	> 1
+	> 0
+
+# At step 1 o2 was 1 the step before, so i1 cannot matter and nobody asks for it. At
+# step 2 it does.
+input_that_the_step_before_makes_needless
+	right no i1\[1\]
+	right text i1\[2\] : bv\[1\] := 1
+	right o1 0 0 1
+	right o2 1 0 0
+	> run 3 steps always (o2[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> (o1[t]:bv[1] = i1[t]:bv[1] || o2[t-1]:bv[1] = 1)))
+	> 1
+	> 0
+	> 1
+	> 0
+
+# A switch that is on stays on, whatever the input says.
+input_of_a_switch_that_is_on
+	right no i1\[2\]
+	right o1 0 1 1
+	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))
+	> 1
+
+# Of two inputs a string is copied by its place, i1 before i2, and not by its text
+# (docs/design/strings.md, "Which string a program gives").
+string_copied_by_place
+	right text o1\[0\] := "bb"\n.*o1\[1\] := "bb"\n
+	> run 2 steps G (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)
+	> { "bb" }:str
+	> { "a" }:str
+	> { "bb" }:str
+	> { "a" }:str
+
+# The empty string stands beside o1 at every step, also where [t > 0] switches the
+# comparison off, so the first string that does not is taken from the start on.
+string_beside_a_comparison_that_is_off
+	right text o1\[0\] := #x00\n.*o1\[1\] := #x00\n
+	> run 2 steps always ([t > 0] -> o1[t]:str != { "" }:str)
+
+# A string is chosen before a number, whatever their names are.
+string_chosen_before_a_number
+	right o1 1 1
+	right text o2\[0\] := "a"\n
+	> run 2 steps G ((o2[t]:str = { "b" }:str && o1[t]:bv[2] = 0) || (o2[t]:str = { "a" }:str && o1[t]:bv[2] = {1}:bv[2]))
+
+# o40 says whether one of twelve switches is on. The twelve and their conditions are read
+# together, each switch beside its own, and the table stays small. At step 1 no switch was on,
+# so i2, which turns them off, is not asked for.
+twelve_switches_tied_by_one_more_output
+	right o1 0 0 0
+	right o3 0 1 1
+	right o4 0 0 0
+	right o40 0 1 1
+	> set memory-limit 500
+	> run 3 steps G ([t > 0] -> ((o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i2[t]:bv[5] != {1}:bv[5] || i1[t]:bv[5] = {1}:bv[5])) && (o2[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 1 && i2[t]:bv[5] != {2}:bv[5] || i1[t]:bv[5] = {2}:bv[5])) && (o3[t]:bv[1] = 1 <-> (o3[t-1]:bv[1] = 1 && i2[t]:bv[5] != {3}:bv[5] || i1[t]:bv[5] = {3}:bv[5])) && (o4[t]:bv[1] = 1 <-> (o4[t-1]:bv[1] = 1 && i2[t]:bv[5] != {4}:bv[5] || i1[t]:bv[5] = {4}:bv[5])) && (o5[t]:bv[1] = 1 <-> (o5[t-1]:bv[1] = 1 && i2[t]:bv[5] != {5}:bv[5] || i1[t]:bv[5] = {5}:bv[5])) && (o6[t]:bv[1] = 1 <-> (o6[t-1]:bv[1] = 1 && i2[t]:bv[5] != {6}:bv[5] || i1[t]:bv[5] = {6}:bv[5])) && (o7[t]:bv[1] = 1 <-> (o7[t-1]:bv[1] = 1 && i2[t]:bv[5] != {7}:bv[5] || i1[t]:bv[5] = {7}:bv[5])) && (o8[t]:bv[1] = 1 <-> (o8[t-1]:bv[1] = 1 && i2[t]:bv[5] != {8}:bv[5] || i1[t]:bv[5] = {8}:bv[5])) && (o9[t]:bv[1] = 1 <-> (o9[t-1]:bv[1] = 1 && i2[t]:bv[5] != {9}:bv[5] || i1[t]:bv[5] = {9}:bv[5])) && (o10[t]:bv[1] = 1 <-> (o10[t-1]:bv[1] = 1 && i2[t]:bv[5] != {10}:bv[5] || i1[t]:bv[5] = {10}:bv[5])) && (o11[t]:bv[1] = 1 <-> (o11[t-1]:bv[1] = 1 && i2[t]:bv[5] != {11}:bv[5] || i1[t]:bv[5] = {11}:bv[5])) && (o12[t]:bv[1] = 1 <-> (o12[t-1]:bv[1] = 1 && i2[t]:bv[5] != {12}:bv[5] || i1[t]:bv[5] = {12}:bv[5])))) && G (o40[t]:bv[1] = 1 <-> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1 || o4[t]:bv[1] = 1 || o5[t]:bv[1] = 1 || o6[t]:bv[1] = 1 || o7[t]:bv[1] = 1 || o8[t]:bv[1] = 1 || o9[t]:bv[1] = 1 || o10[t]:bv[1] = 1 || o11[t]:bv[1] = 1 || o12[t]:bv[1] = 1))
+	> 3
+	> 3
+	> 4
+
+# Fixed steps far ahead decide the first value: o1 is 0 at every even step.
+fixed_steps_far_ahead_decide_the_first_value
+	right o1 0 1 0
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[50000]:bv[1] = 0 && o1[100001]:bv[1] = 1
+
+fixed_step_far_ahead_at_an_odd_step
+	right o1 1 0 1
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[50001]:bv[1] = 0
+
+# o1 counts up and is 0 at step 40, so it begins 40 below 256.
+count_that_a_fixed_step_ahead_decides
+	right o1 216 217 218
+	> run 3 steps G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + {1}:bv[8]) && o1[40]:bv[8] = 0
+
+# Once o1 is 1 it stays 1, and it is 0 at step 20.
+rule_that_a_fixed_step_ahead_keeps_from_starting
+	right o1 1 0 0
+	> run 3 steps G ([t > 1] -> (o1[t-1]:bv[1] = 0 || o1[t]:bv[1] = 1)) && o1[0]:bv[1] = 1 && o1[20]:bv[1] = 0
+
+# o1 has to copy an input that can be 1, also at step 40.
+fixed_step_ahead_that_an_input_can_break
+	right no o1\[0\]
+	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[40]:bv[1] = 0))
+
+# o2[45] = 1 is o1[44] = 1, too far ahead to be seen in six steps; o1[4] = 1 is o2[5].
+fixed_steps_of_two_outputs_that_follow_each_other
+	right o1 0 0 0 0 1 0
+	right o2 0 0 0 0 0 1
+	> run 6 steps G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 4] -> o3[t]:bv[1] = o3[t-5]:bv[1]) && o1[4]:bv[1] = 1 && o2[45]:bv[1] = 1
+
+# i1 is asked for from step 8 on.
+input_that_a_time_constraint_reads_late
+	right no i1\[7\]
+	right o1 0 0 0 0 0 0 0 0 0 1 0
+	> run 11 steps G ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1])
+	> 1
+	> 0
+	> 1
+
+switch_that_a_time_constraint_starts_late
+	right o1 0 0 0 0 0 0 0 0 0 1 1
+	> run 11 steps G ([t > 8] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1]))
+	> 1
+	> 0
+
+# The first values of o1 are chosen for what is asked later.
+value_that_a_rule_from_step_6_on_decides
+	right o1 1 1 1
+	> run 3 steps G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 5] -> o1[t]:bv[1] = 1)
+
+value_that_a_rule_about_the_step_before_decides
+	right o1 0 0 0 0 1 1
+	> run 6 steps G (o2[t]:bv[1] = 0) && G ([t > 4] -> o1[t-1]:bv[1] = 1)
+
+# o9 is 0 1 0 1 ...
+rule_that_reads_five_steps_back_from_step_5_on
+	right o3 0 0 0 0 0 0 1 0
+	> run 8 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t > 4] -> o3[t]:bv[1] = o9[t-5]:bv[1])
+
+rule_that_reads_back_after_a_first_stretch_of_its_own
+	right o3 1 1 1 1 1 0 1
+	> run 7 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t > 3] ? o3[t]:bv[1] = o9[t-3]:bv[1] : o3[t]:bv[1] = 1)
+
+rule_for_one_step_that_reads_back
+	right o3 1 1 1 1 1 0 1
+	> run 7 steps o9[0]:bv[1] = 0 && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]') && G ([t = 5] -> o3[t]:bv[1] = o9[t-1]:bv[1]) && G ([t != 5] -> o3[t]:bv[1] = 1)
+
+four_first_values_that_repeat
+	right o3 1 1 0 1 1 1 0 1
+	> run 8 steps o3[0]:bv[1] = 1 && o3[1]:bv[1] = 1 && o3[2]:bv[1] = 0 && o3[3]:bv[1] = 1 && G ([t > 3] -> o3[t]:bv[1] = o3[t-4]:bv[1])
+
+# o1 has to leave out one of the sixteen values for ever, and no step has to say which.
+run_that_never_takes_some_value_of_four_bits
+	right o1 0 0 0
+	> run 3 steps ex x:bv[4] always o1[t]:bv[4] != x
+
+# x is what o2 is above o1 at step 0, and o1 is x + 1 from step 1 on.
+run_with_a_value_that_step_0_decides
+	right o1 0 1 1
+	right o2 0 1 1
+	> run 3 steps ex x:bv[4] always (o1[t]:bv[4] + x = o2[t]:bv[4] && o1[t+1]:bv[4] = x + {1}:bv[4])
+
+# o1 has to be 1 for ever, since no step shows that i1 stays 1. So i1 does not matter.
+input_that_tells_nothing_the_play_goes_by
+	right no i1\[
+	right o1 1 1 1
+	> run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
+
+# `realizable` answers T for it, since the values of a type can be written one after the
+# other; `run` has no program for it, which would need a memory without an end (README,
+# Known LTL limitations). So the run may say that it has no program, and not that nobody
+# knows whether there is one.
+run_without_a_program_of_a_realizable_formula
+	right no o1\[0\] :=
+	right no whether the Tau specification is realizable could not be decided
+	> run 2 steps all x:sbf sometimes o1[t]:sbf = x
+
+# A run follows infinite traces, so under finite semantics it is refused for the setting.
+# Nothing about the specification is open.
+run_under_finite_traces_is_refused_for_the_setting
+	flags --ltl-semantics finite
+	right text over finite traces only
+	right no whether the Tau specification is realizable could not be decided
+	> run 1 steps G (o1[t]:bv[1] = 1)
+
+# The first steps of a specification that has time constraints and no goal are not asked
+# about (README, Input/output streams). The q behind the run is read after them.
+run_with_a_time_constraint_alone_is_not_asked_about_its_first_steps
+	right text o3\[4\] := 1
+	> run always ([t > 3] -> o3[t]:bv[1] = 1)
+
+# With a goal beside it the run asks after every step that reads nothing, so the q behind
+# it ends it after step 0.
+run_with_a_sometimes_and_a_time_constraint_asks_after_step_0
+	right text o3\[0\] :=
+	right no o3\[1\] :=
+	> run (sometimes o2[t]:bv[1] = 1) && (always ([t > 3] -> o3[t]:bv[1] = 1))
+
+# An until has a goal too, its right side.
+run_with_an_until_and_a_time_constraint_asks_after_step_0
+	right text o3\[0\] :=
+	right no o3\[1\] :=
+	> run ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1)) && (always ([t > 3] -> o3[t]:bv[1] = 1))
+
+# u takes a text that reads i2 one step before that update begins. The update holds from
+# step 3 on, so o1[3] is i2[2], a value the run played: it has to read i2 at step 2, although
+# no other statement does, also after the update of step 0.
+input_of_a_text_for_u_is_read_after_another_update
+	right o5 x 1 1 1
+	right o1 x x x 1
+	input i2 0 0 1 0
+	input i3 0 0 1 0
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 4 steps G ((i3[t]:bv[1] = 0 -> u[t]:tau = i1[t]:tau) && (i3[t]:bv[1] = 1 -> u[t]:tau = { o1[0]:bv[1] = i2[-1]:bv[1] }:tau))
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# Nothing here asks whether the program that comes in is 0, and nobody could tell: the
+# output is a copy of it. The run asked, and then compared the copy with it.
+a_program_that_cannot_be_decided_is_copied
+	right text o0\[0\] := always 
+	right text o0\[1\] := 0
+	> run 2 steps always o0[t]:tau = i0[t]
+	> always (o2[t]:bv[40] * o3[t]:bv[40] = i3[t]:bv[40] * i3[t]:bv[40] + {7}:bv[40] && o2[t]:bv[40] > {1}:bv[40] && o3[t]:bv[40] > {1}:bv[40])
+	> 0
+
+# The first program that comes in has no run, so it is 0 and the output is not; the
+# second has some and does not have all.
+an_output_unlike_a_program_that_is_empty_unsaid
+	right text o0\[0\] := T
+	right text o0\[1\] := F
+	> run 2 steps always o0[t]:tau != i0[t]
+	> always (o5[t]:bv[8] = 1 && o5[t]:bv[8] = 2)
+	> always (o5[t]:bv[8] = 1)
+
+# c is chosen before d, and nothing is known of d yet: c = 1 leaves d = 0. An equation
+# that reads both gives no bound for c.
+value_chosen_beside_another_that_is_open
+	right text <:c>:sbf := 1\n
+	right text <:d>:sbf := 0\n
+	right o1 1
+	> run 1 steps G (o1[t]:sbf = <:c>:sbf) && <:c>:sbf & <:d>:sbf = 0 && <:c>:sbf != 0
+
+# The first steps of a rule with a time constraint are played without asking whether to go
+# on: up to one step after its last change, t = 1, and one that it looks back.
+first_steps_of_a_time_constraint_are_not_asked_for
+	right o1 1 0 1
+	right no o1\[3\]
+	> run G ([t > 0] -> o1[t]:bv[8] != o1[t-1]:bv[8]) && o1[0]:bv[8] = {1}:bv[8]
+	> q
+
+# Every step names x, as o2 - o1, so none of its 2^32 values is written out.
+run_with_a_value_of_32_bits_that_every_step_names
+	right o1 0 1 1
+	right o2 0 1 1
+	> set memory-limit 500
+	> run 3 steps ex x:bv[32] always (o1[t]:bv[32] + x = o2[t]:bv[32] && o1[t+1]:bv[32] = x + {1}:bv[32])
+
+# An equation in which the value stands under an operator that is written out. hemi(1 -> 1)(x)
+# is 1 where x is not 0, so hemi(1 -> 1)(o1')' = 0 says o1 != 1, and hemi(1 -> 1)(o1) = 1
+# says o1 != 0. Neither says that o1 lies between two values.
+operator_that_says_not_everything
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf')' = 0 && o1[t]:sbf != 0)
+
+operator_beside_an_equation
+	right text o1\[0\] := a'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf')' = 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf != 0)
+
+operator_that_says_not_nothing
+	right text o1\[0\] := a'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf) = 1 && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf = 0)
+
+two_operators_and_nothing_else
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf) = 1 && hemi(1:sbf -> 1:sbf)(o1[t]:sbf') = 1)
+
+operator_onto_another_value
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> {b}:sbf)(o1[t]:sbf) = {b}:sbf && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf != 0)
+
+# No program keeps F, so the second line starts no run. The first one is still there, and
+# Tau says so before the third line goes on with it.
+refused_run_says_that_the_run_before_is_still_there
+	right text the run before this one is still there
+	right o1 1 1 1
+	> run 2 steps G (o1[t]:bv[1] = 1)
+	> run F
+	> run 2 steps
+
+refused_run_without_a_run_before_it_says_nothing_of_one
+	right refused
+	right no the run before this one
+	> run F
+
+# Each output follows from the one before under a condition of its own, or stays free.
+# The table of a step grew with 2^n here, for 14 outputs to four seconds.
+chain_of_outputs_each_under_its_own_condition
+	right o3 1 1
+	right o14 1 0
+	input i1 1 1
+	input i2 1 1
+	input i3 1 1
+	input i4 1 1
+	input i5 1 1
+	input i6 1 1
+	input i7 1 1
+	input i8 1 1
+	input i9 1 0
+	input i10 1 1
+	input i11 1 1
+	input i12 1 1
+	input i13 1 1
+	input i14 1 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i4:bv[1] := in file("i4")
+	> i5:bv[1] := in file("i5")
+	> i6:bv[1] := in file("i6")
+	> i7:bv[1] := in file("i7")
+	> i8:bv[1] := in file("i8")
+	> i9:bv[1] := in file("i9")
+	> i10:bv[1] := in file("i10")
+	> i11:bv[1] := in file("i11")
+	> i12:bv[1] := in file("i12")
+	> i13:bv[1] := in file("i13")
+	> i14:bv[1] := in file("i14")
+	> run 2 steps G (o1[t]:bv[1] = i1[t]:bv[1] && (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = o1[t]:bv[1]) && (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = o2[t]:bv[1]) && (i4[t]:bv[1] = 1 -> o4[t]:bv[1] = o3[t]:bv[1]) && (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = o4[t]:bv[1]) && (i6[t]:bv[1] = 1 -> o6[t]:bv[1] = o5[t]:bv[1]) && (i7[t]:bv[1] = 1 -> o7[t]:bv[1] = o6[t]:bv[1]) && (i8[t]:bv[1] = 1 -> o8[t]:bv[1] = o7[t]:bv[1]) && (i9[t]:bv[1] = 1 -> o9[t]:bv[1] = o8[t]:bv[1]) && (i10[t]:bv[1] = 1 -> o10[t]:bv[1] = o9[t]:bv[1]) && (i11[t]:bv[1] = 1 -> o11[t]:bv[1] = o10[t]:bv[1]) && (i12[t]:bv[1] = 1 -> o12[t]:bv[1] = o11[t]:bv[1]) && (i13[t]:bv[1] = 1 -> o13[t]:bv[1] = o12[t]:bv[1]) && (i14[t]:bv[1] = 1 -> o14[t]:bv[1] = o13[t]:bv[1]))

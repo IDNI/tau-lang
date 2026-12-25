@@ -450,6 +450,6 @@ add_repl_test(evaluator_paths-refused_line_without_benchmarks
 	FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations")
 add_repl_test(evaluator_paths-failed_decision_without_benchmarks
-	"f(x) := f(x)'. sat f(1) = 0" "definition expansion oscillates"
+	"f(x) := f(x)'. sat f(1) = 0" "comes back to itself with the same arguments"
 	FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations|expand_definitions")

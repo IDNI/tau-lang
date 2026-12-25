@@ -1892,18 +1892,6 @@ TEST_SUITE("normalizer helpers") {
 		previous.push_back(b);
 		CHECK( is_bf_same_to_any_of<node>(a, previous).value() );
 	}
-
-	TEST_CASE("build_shift_from_shift rewrites the offset of a shift node") {
-		using node = node_t;
-		tref s = tau::build_shift(std::string("n"), 1);
-		// (step == offset unwraps the shift's CAPTURE child; the helper is
-		// written for rewriter patterns, so a shift over a plain variable
-		// has no capture to return there -- not exercised here.)
-		// step > offset: a shift by step - offset
-		tref moved = build_shift_from_shift<node>(s, 3);
-		REQUIRE( tau::get(moved).is(tau::shift) );
-		CHECK( tau::get(moved)[1].get_num() == 2 );
-	}
 }
 
 // Trees parsed with the hooks off keep the shapes the construction hooks

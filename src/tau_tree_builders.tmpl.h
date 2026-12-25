@@ -401,16 +401,21 @@ int_t find_biggest_var_id(tref fm) {
 
 // Alpha-renaming: every bound variable of fm becomes id + off. The binding
 // structure is untouched (each binder and its occurrences move together),
-// so this only moves fm's names out of the way of another formula's.
+// so this only moves fm's names out of the way of another formula's. A number that is
+// free in fm is bound by a quantifier around it, and stays.
 template <NodeType node>
 tref shift_bound_var_ids(tref fm, int_t off) {
 	using tau = tree<node>;
 	if (off <= 0) return fm;
+	std::set<int_t> free_ids;
+	for (tref v : get_free_vars<node>(fm))
+		if (const auto id = bound_var_id(get_var_name<node>(v)))
+			free_ids.insert(*id);
 	subtree_map<node, tref> changes;
 	auto f = [&](tref n) {
 		if (!tau::get(n).is(tau::variable)) return;
 		const auto parsed = bound_var_id(get_var_name<node>(n));
-		if (!parsed) return;
+		if (!parsed || free_ids.contains(*parsed)) return;
 		const int_t id = *parsed;
 		if (id > std::numeric_limits<int_t>::max() - off) return;
 		changes.emplace(n, tau::build_variable(
@@ -1260,6 +1265,19 @@ tref build_ref(tref sym, const trefs& args) {
 template<NodeType node>
 tref build_ref(const std::string& sym_name, const trefs& args) {
 	return build_ref<node>(build_sym<node>(sym_name), args);
+}
+
+template<NodeType node>
+tref build_wff_ref(tref ref) {
+	using tau = tree<node>;
+	return tau::get(tau::wff, tau::get(tau::wff_ref, ref));
+}
+
+template<NodeType node>
+tref build_bf_ref(tref ref, size_t type) {
+	using tau = tree<node>;
+	return tau::get_typed(tau::bf,
+		tau::get_typed(tau::bf_ref, ref, type), type);
 }
 
 template<NodeType node>

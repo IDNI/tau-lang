@@ -11,6 +11,31 @@ namespace idni::tau_lang {
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
+// Whether @p n is a Boolean function of the variable @p v, given by its values
+// at 0 and at 1. It is not one where it applies v as a function, nor where v
+// stands in an argument of a call that is not read at 0 and 1: of a function
+// over a type with arithmetic or without a complement, or one with a `fallback`.
+template <NodeType node>
+bool is_boolean_in(tref n, tref v) {
+	using tau = tree<node>;
+	if (second_order::application_of<node>(n, v)) return false;
+	return std::ranges::none_of(tau::get(n).select_all([](tref c) {
+		return tau::get(c).is(tau::bf) && tau::get(c).child_is(tau::bf_ref);
+	}), [v](tref c) {
+		const tref call = tau::get(c)[0].first();
+		// an application is a Boolean function of its arguments
+		if (second_order::is_application<node>(call)) return false;
+		const size_t type = tau::get(c).get_ba_type();
+		const bool read = anti_prenexing::is_read_at_corners<node>(type)
+			&& !(typename tau::traverser(call) | tau::fp_fallback);
+		return std::ranges::any_of(second_order::call_arguments<node>(call),
+			[&](tref a) {
+				return !(read && tau::get(a).get_ba_type() == type)
+					&& subtree_vec_contains<node>(
+						get_free_vars<node>(a), v); });
+	});
+}
+
 // Rewrite every `!(a = b)` in @p fm to `a != b`.
 template <NodeType node>
 tref not_equal_to_unequal(tref fm) {
@@ -639,7 +664,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 	}
 	for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
 		poll_limits();
-		if (!tau::get(eq).find_top(has_var)) continue;
+		if (!tau::get(eq).find_top(has_var)
+			|| !is_boolean_in<node>(eq, tau::trim(var))) continue;
 		// Key the replacement by the ORIGINAL (pre-normalization) equation
 		// node, since that is the node that actually occurs as a subtree of
 		// `n`. Keying by the re-normalized node instead is a no-op unless
@@ -666,7 +692,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		tref norm_neq = norm_trimmed_equation<node>(neq_ref);
 		const auto& neq = tau::get(norm_neq);
 		DBG(assert(neq[1][0].is(tau::bf_f));)
-		if (!neq[0].find_top(has_var)) continue;
+		if (!neq[0].find_top(has_var)
+			|| !is_boolean_in<node>(neq_ref, tau::trim(var))) continue;
 		TAU_TRY(tref f_0, bf_reduce_canonical<node>()(
 			rewriter::replace<node>(neq.first(), var,
 				tau::_0(find_ba_type<node>(var)))));

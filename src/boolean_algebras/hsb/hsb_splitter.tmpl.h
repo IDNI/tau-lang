@@ -430,9 +430,19 @@ inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 	auto k = x.root_kind();
 	if (k == hsb::kind::bot) return true;
 	if (k == hsb::kind::top) return false;
+#ifdef TAU_CACHE
+	// a run asks this of few elements, of each many times
+	using cache_t = std::unordered_map<tref, bool>;
+	static cache_t& cache = hsb_tree::create_cache<cache_t>();
+	if (auto it = cache.find(x.root_ref()); it != cache.end())
+		return it->second;
+#endif // TAU_CACHE
 	auto feasible = detail::lra_formula_feasible(x.root_ref(),
 		detail::infer_dim(x.root_ref()));
 	if (!feasible) return std::nullopt;
+#ifdef TAU_CACHE
+	cache.emplace(x.root_ref(), !*feasible);
+#endif // TAU_CACHE
 	return !*feasible;
 }
 

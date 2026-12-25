@@ -175,13 +175,13 @@ add_multiline_repl_test(constant_solve-control_least_bv_wider_than_64_bits
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 36893488147419103231 \\}:bv\\[128\\][\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[128] = <:x>:bv[128] && <:x> > {18446744073709551615}:bv[128] * {2}:bv[128]).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := ")
-# The constants in the order they first appear in the text, not by name:
-# the first written takes 0, the other the least value left, 1.
-add_multiline_repl_test(constant_solve-least_in_the_order_of_the_text
-	"<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
+# The constants take their values in the order of their names, as outputs do, whichever is
+# written first: a takes 0, z the least value left, 1. They print as they are written.
+add_multiline_repl_test(constant_solve-least_in_the_order_of_the_names
+	"<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:bv[2] = <:z>:bv[2] && o2[t]:bv[2] = <:a>:bv[2] && <:z> != <:a>).\\nq\\n"
-	FAIL_REGEX "${_least_fail}|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{")
-add_multiline_repl_test(constant_solve-least_in_the_order_of_the_text_swapped
+	FAIL_REGEX "${_least_fail}|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{")
+add_multiline_repl_test(constant_solve-least_in_the_order_of_the_names_swapped
 	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
 	STDIN "run 1 steps G(o2[t]:bv[2] = <:a>:bv[2] && o1[t]:bv[2] = <:z>:bv[2] && <:z> != <:a>).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{")
@@ -201,8 +201,8 @@ add_multiline_repl_test(constant_solve-least_sbf_one_of_two
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*o\\[0\\] *:= b[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf || <:c> = {b}:sbf)).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
-# Neither 0 nor a: a', the same in a fresh session and after the session
-# met other names first (the order in which a session meets names is no
+# Neither 0 nor a: none is the least, so 1, the same in a fresh session and after the
+# session met other names first (the order in which a session meets names is no
 # order of the values).
 foreach(_tag fresh met_names)
 	set(_primer "")
@@ -210,7 +210,7 @@ foreach(_tag fresh met_names)
 		set(_primer "{z}:sbf.\\n{b}:sbf.\\n{a}:sbf.\\n")
 	endif()
 	add_multiline_repl_test(constant_solve-least_sbf_other_than_0_and_a_${_tag}
-		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' \\}:sbf[\r\n].*o\\[0\\] *:= a'[\r\n]"
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o\\[0\\] *:= 1[\r\n]"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != {a}:sbf).\\nq\\n"
 		FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 endforeach()
@@ -238,33 +238,37 @@ add_multiline_repl_test(constant_solve-least_is_lexicographic
 	STDIN "run 1 steps G(o1[t]:sbf = <:a>:sbf && o2[t]:sbf = <:b>:sbf && (<:a> != 0 || (<:b> != 0 && <:b> != 1))).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := [^0]")
 
-# The update's constant is excluded from 0 and from seven atoms: it takes
-# its least value over a .. g, the last row of their truth table alone,
-# a' b' c' d' e' f' g' (it was refused, UNKNOWN, and the update stopped),
-# and the update is made. There is no cap on the atoms.
+# The update's constant is neither 0 nor one of seven atoms: 1 is allowed (it was
+# refused, UNKNOWN, and the update stopped).
 add_multiline_repl_test(constant_solve-many_atoms_update_is_made
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' c' d' e' f' g' \\}:sbf[\r\n].*o2\\[[0-9]\\] := a' b' c' d' e' f' g'[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o2\\[[0-9]\\] := 1[\r\n]"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != {b}:sbf && <:c> != {c}:sbf && <:c> != {d}:sbf && <:c> != {e}:sbf && <:c> != {f}:sbf && <:c> != {g}:sbf).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${_least_fail}|no update was performed|updated specification is unsat|could not be decided")
 
-# A constant an update brings takes its value from the update's own text as
-# written: e is written first, so e takes 0 and d 1 (by name, or from the
-# run's text, which holds neither, d would be first).
+# It meets none of the seven, so its value needs all of their names: the last row
+# of their truth table alone, a' b' c' d' e' f' g'. There is no cap on the atoms.
+add_multiline_repl_test(constant_solve-value_that_needs_many_atoms
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' c' d' e' f' g' \\}:sbf[\r\n].*o2\\[[0-9]\\] := a' b' c' d' e' f' g'[\r\n]"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0 && <:c> & {a}:sbf = 0 && <:c> & {b}:sbf = 0 && <:c> & {c}:sbf = 0 && <:c> & {d}:sbf = 0 && <:c> & {e}:sbf = 0 && <:c> & {f}:sbf = 0 && <:c> & {g}:sbf = 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${_least_fail}|no update was performed|updated specification is unsat|could not be decided")
+
+# The constants an update brings take their values in the order of their names too: d
+# takes 0 and e 1.
 set(_upd "G(o2[t]:bv[2] = <:e>:bv[2] && o3[t]:bv[2] = <:d>:bv[2] && <:e> != <:d>)")
 # printed in the order of the update's text, e first
-set(_upd_vals "<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]")
-add_multiline_repl_test(constant_solve-update_constant_from_its_text
+set(_upd_vals "<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]")
+add_multiline_repl_test(constant_solve-update_constants_by_name
 	"${_upd_vals}"
 	STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # The same for an update that takes effect a step after its input came:
 # its text is kept for the run, not only for the step it was read at. Every
 # statement starts at step 0: the time constraint covers the read of i1, and
 # the always binds t, as in the cases above.
-add_multiline_repl_test(constant_solve-later_update_constant_from_its_text
+add_multiline_repl_test(constant_solve-later_update_constants_by_name
 	"${_upd_vals}"
 	STDIN "run 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nF.\\nF.\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # An update takes the streams of its own text, not those of another input
 # of its step that names a constant: o9, which only i2's value names, is
 # not written (a build of the second round wrote o9 at steps 1 and 2, and
@@ -349,19 +353,16 @@ add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_no_valu
 	STDIN "run 2 steps G(${_block_beside_output} && <:c>:sbf != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|o1\\[[0-9]\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
-# An update takes the order of its values from its own input, not from
-# another input of its step that names the same constants in the other
-# order (review 4: d first, from i2, and so d = 0, e = 1), nor from one that
-# names only d. e is written first in the update: e takes 0, d 1, and they
-# print in that order.
+# Another input of the step that names the same constants in the other order, or only d,
+# changes nothing: d takes 0 and e 1, by name, and they print in the order of the update.
 foreach(_case "both@G(o9[t]:bv[2] = <:d>:bv[2] && o8[t]:bv[2] = <:e>:bv[2] && <:e> != <:d>)" "d_only@G(o9[t]:bv[2] = <:d>:bv[2])")
 	string(REPLACE "@" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _other)
-	add_multiline_repl_test(constant_solve-update_takes_its_order_from_its_own_input_${_name}
-		"<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
+	add_multiline_repl_test(constant_solve-update_constants_beside_another_input_${_name}
+		"${_upd_vals}"
 		STDIN "run 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
-		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|UNKNOWN|Assertion|Segmentation fault|terminate called")
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|UNKNOWN|Assertion|Segmentation fault|terminate called")
 endforeach()
 # A run's input with a local definition called with the run's constant is
 # read at the run's value with its definition kept: at c = 0 the value
@@ -390,9 +391,10 @@ add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
 # The data game gives the condition x = 3. The strategy of the abstraction,
 # tried for a condition too, could not be checked against the data: that
 # check is no message beside the game's answer, neither the UNKNOWN of the
-# refinement nor the refusal that names the strategy.
+# refinement nor the refusal that names the strategy. Of o1 = 2 and o1 = 3, which meet one
+# goal each, 2 comes first.
 add_multiline_repl_test(constant_solve-run_keeps_the_abstraction_check_out_of_the_game_answer
-	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n].*o1\\[0\\] := 3[\r\n]"
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n].*o1\\[0\\] := 2[\r\n].*o1\\[1\\] := 3[\r\n]"
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|could not be checked against the data|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)

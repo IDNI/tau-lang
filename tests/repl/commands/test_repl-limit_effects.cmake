@@ -181,18 +181,18 @@ add_repl_test(limit_effect-long_recurrence_time_limit
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: "
 	FLAGS --time-limit 1)
 
-# spec-size-warn: any accepted update trips a 1-char threshold. The update
+# spec-size-warn: any update that changes the rules trips a 1-char threshold. The update
 # stream u takes its value from i1; the interactive run is driven on stdin
 # (-X legacy REPL, the tty-free branch), same pattern as test_repl-run_cmd.
 add_multiline_repl_test(limit_effect-specsizewarn_fires
 	"exceeds the spec-size-warn threshold 1"
-	NO_FAIL_REGEX STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 1.\\nq\\nq\\n"
 	FLAGS --spec-size-warn 1 X_FIRST)
 
 # And the negative: without the flag (threshold 0 = off) no warning appears.
 add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 	"o1\\[0\\] := "
-	STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
+	STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 1.\\nq\\nq\\n"
 	FAIL_REGEX "spec-size-warn threshold")
 
 # LT-17: the k-ary consistency-subset walk. Four same-type output atoms with

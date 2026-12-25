@@ -712,7 +712,7 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// written: never a hidden name.
 	// So is one that keeps updates as choices: their definitions.
 	// So is one whose run plays a formula that implies it.
-	if (i.written_spec_ || i.spec_reads_hidden() || i.spec_has_choices())
+	if (i.written_spec_ || i.spec_reads_hidden())
 		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
@@ -730,16 +730,13 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 {
 	return with_budget<node>([&] {
 		result<std::vector<stream_at>> r;
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error,
-				messages::failed_to_calculate_initial_spec);
-		}
 		// Build the set of input variables needed at the current time point,
 		// filter to those within the spec's lookback window, and return
 		// as (name, time_point) pairs.
 		auto [step_inputs, _] = i.build_inputs_for_step(i.time_point);
 		std::vector<stream_at> inputs;
-		if (auto reads = i.provider_->read_set(step_inputs))
+		if (auto reads = i.provider_->read_set(step_inputs, i.memory,
+			(int_t)i.time_point))
 			step_inputs = *reads;
 		else {
 			TAU_TRY(step_inputs, i.appear_within_lookback(step_inputs));
@@ -1034,9 +1031,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		auto& ctx = i.ctx;
 		i.last_update = update_result::nothing(i.spec_revision());
 
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
-		}
 		// The inputs the step reads, as interpreter::step reads them
 		TAU_TRY(auto needed, get_inputs_for_step(i));
 		// The inputs of the universe of programs of a compiled value of
@@ -1111,8 +1105,13 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1));
-			auto cnst = r.merge_take(ba_constants<node>::get_input(input_value,
-						get_ba_type_tree<node>(type_id)));
+			auto typing = typing_of_value<node>(input_value, type_id);
+			auto cnst = r.merge_take([&] {
+				const tau_stream_typing_scope as_typed(
+					typing ? &*typing : tau_stream_typing_in_force);
+				return ba_constants<node>::get_input(input_value,
+					get_ba_type_tree<node>(type_id));
+			}());
 			if (!cnst) {
 				const stream_at& sa = step_input_map[step_input];
 				auto type_name = r.merge_take(get_ba_type_name<node>(type_id));
@@ -1123,8 +1122,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::type_name, type_name.value_or(std::string("INVALID"))},
 					 {label::time_point, sa.time_point}});
 			}
-			if (!r.merge_take(i.check_input_stream_types(input_value,
-				type_id))) {
+			if (!r.merge_take(i.check_input_stream_types(typing))) {
 				// a rule that types a stream of the run otherwise
 				i.last_update = update_result::refused(
 					i.spec_revision(), update_refusal::type);
@@ -1182,9 +1180,6 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 {
 	return whole_step(i, pause, [&](bool& goes_on) {
 		result<std::map<stream_at, std::string>> r;
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
-			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
-		}
 		return finish_step(i, std::move(r), i.step(), goes_on);
 	});
 }
@@ -1246,10 +1241,6 @@ result<typename api<node>::step_outcome> api<node>::query(
 	return with_budget<node>([&] {
 		result<step_outcome> r;
 		definitions_scope<node> session;
-		// before the copy, so that the queries of one step share it
-		if (!r.merge_take(i.calculate_initial_spec()).value_or(false))
-			return r.with_assert_check_error(code::internal_error,
-				messages::failed_to_calculate_initial_spec);
 		TAU_TRY(auto asked, i.detached());
 		TAU_TRY(auto done, take_step(asked, inputs));
 		return r.with_assert_check_value(std::move(done));

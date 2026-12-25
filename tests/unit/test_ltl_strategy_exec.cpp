@@ -408,24 +408,19 @@ TEST_SUITE("Strategy execution: bv type") {
 
 	// The options of a run whose stored sum of two bv[8] inputs is read
 	// without widening, and needs nine bits, more than the cap set here, once
-	// widening is on. With @p by_rules an update that gives an output its value
-	// at every step takes the place of the older rules of that output; without,
-	// the revision operator reads both.
+	// widening is on.
 	struct outgrown_sum {
 		bool widening = bv_widening;
 		size_t width = bv_max_width;
-		bool rules = interpreter<node_t>::revision_by_rules;
-		explicit outgrown_sum(bool by_rules) {
+		outgrown_sum() {
 			option_change_guard<node_t> guard;
 			bv_widening = false;
 			bv_max_width = 8;
-			interpreter<node_t>::revision_by_rules = by_rules;
 		}
 		~outgrown_sum() {
 			option_change_guard<node_t> guard;
 			bv_widening = widening;
 			bv_max_width = width;
-			interpreter<node_t>::revision_by_rules = rules;
 		}
 		void widen() {
 			option_change_guard<node_t> guard;
@@ -434,11 +429,10 @@ TEST_SUITE("Strategy execution: bv type") {
 	};
 
 	TEST_CASE("revision preserves a revised always body's normalization error") {
-		outgrown_sum options(false);
+		outgrown_sum options;
 		auto made = api<node_t>::get_interpreter(
 			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
 		REQUIRE(made.has_value());
-		REQUIRE_FALSE(made->plays_data_game());
 		auto update = api<node_t>::get_formula("always o179[t]:bv[8] = 1");
 		REQUIRE(update.has_value());
 		options.widen();
@@ -453,11 +447,10 @@ TEST_SUITE("Strategy execution: bv type") {
 	// the sum, which never speaks again: the update does not depend on whether
 	// the sum can still be read.
 	TEST_CASE("a rule takes the place of one that can no longer be read") {
-		outgrown_sum options(true);
+		outgrown_sum options;
 		auto made = api<node_t>::get_interpreter(
 			"always o181[t]:bv[8] = i181[t]:bv[8] + i182[t]:bv[8].");
 		REQUIRE(made.has_value());
-		REQUIRE_FALSE(made->plays_data_game());
 		auto update = api<node_t>::get_formula(
 			"always o181[t]:bv[8] = {4}:bv[8]");
 		REQUIRE(update.has_value());
@@ -1173,8 +1166,10 @@ struct failing_provider : step_provider<node_t> {
 		copy->inner = inner->clone();
 		return copy;
 	}
-	std::optional<trefs> read_set(const trefs& vars) const override {
-		return inner->read_set(vars);
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node_t>& memory, int_t time_point) const override
+	{
+		return inner->read_set(vars, memory, time_point);
 	}
 	int_t lookback() const override { return inner->lookback(); }
 	void collect_live_refs(std::unordered_set<tref>& keep) const override {
@@ -1511,24 +1506,30 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		return made.value().plays_data_game();
 	}
 
-	// CONTROL: within the bounds the strategy of the abstraction runs as its
-	// safety formula.
-	TEST_CASE("[EXEC-ENC-01] a strategy within the bounds runs as its "
-		"safety formula" * doctest::skip(!ltlsynt_available()))
+	// Within the bounds the strategy of the abstraction has a safety formula,
+	// which `ltl` prints; `run` plays the game on its machine (README, Direct
+	// fixpoint route: `run` plays the game for every specification).
+	TEST_CASE("[EXEC-ENC-01] a strategy within the bounds has a safety "
+		"formula, and a run plays the game on its machine"
+		* doctest::skip(!ltlsynt_available()))
 	{
 		encoding_bounds restore;
 		data_game_test_max_nodes = 1;
 		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
+		auto written = ltl_to_safety_formula_full<node_t>(fm);
+		INFO(messages_of(written.report()));
+		REQUIRE(written.has_value());
+		CHECK(std::get<0>(written.value()) != nullptr);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
 			false);
 		INFO(messages_of(full.report()));
 		REQUIRE(full.has_value());
-		CHECK(strategy == nullptr);
-		CHECK(std::get<0>(full.value()) != nullptr);
-		CHECK_FALSE(run_plays_data_game());
+		CHECK(strategy != nullptr);
+		CHECK(std::get<0>(full.value()) == nullptr);
+		CHECK(run_plays_data_game());
 	}
 
 	// Before, the encoder's refusal was the answer: "Tau specification is
@@ -1552,9 +1553,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 	}
 
 	// A bound one node below the depth of the safety formula the encoder
-	// gives: the encoder or the interpreter, which measures that formula
-	// before it normalizes it, refuses it. Before, the refusal was the
-	// answer.
+	// gives: a run needs no such formula, and plays the game.
 	TEST_CASE("[EXEC-ENC-03] a safety formula one node too deep plays the "
 		"data game" * doctest::skip(!ltlsynt_available()))
 	{
@@ -1563,9 +1562,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
-		std::shared_ptr<data_game_strategy<node_t>> strategy;
-		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
-			false);
+		auto full = ltl_to_safety_formula_full<node_t>(fm);
 		INFO(messages_of(full.report()));
 		REQUIRE(full.has_value());
 		const tref safety = std::get<0>(full.value());

@@ -770,8 +770,7 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	// Whether every term node `bf` of `fm` has its type, as a debug parse
-	// checks: the anchor of a delayed statement, built with the hooks off,
-	// was untyped and aborted the parse ("Untyped term node").
+	// checks.
 	static bool terms_typed(tref fm) {
 		for (tref n : tau::get(fm).select_all(is<node_t, tau::bf>))
 			if (tau::get(n).get_ba_type() == 0) return false;
@@ -779,26 +778,28 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	TEST_CASE("shift_forward_references: an always statement under || moves with the always clauses") {
-		// one step later, all of them: o1 is read at t-1, and each
-		// statement of the disjunction is anchored at the step it had
+		// one step later, all of them, each with its start as a time
+		// constraint: o1 is read at t-1, o2 and o3 at t
 		tref fm = shifted("(G(o1[t] = 0)) && "
 			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
 		CHECK( terms_typed(fm) );
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 0 );
+		CHECK( tau::get(fm).find_top(
+			is<node_t, tau::constraint>) != nullptr );
 		// the forward reference in an always clause
 		fm = shifted("(G(o1[t+1] = 0)) && "
 			"((G(o2[t] = 1)) || (G(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o1") == 0 );
 		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 1 );
 		// by the furthest forward reference among them all
 		fm = shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
 			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).");
 		CHECK( lookback(fm, "o1") == 2 );
-		CHECK( lookback(fm, "o2") == 2 );
-		CHECK( lookback(fm, "o3") == 2 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
 		CHECK( lookback(fm, "o4") == 2 );
 		CHECK( lookback(fm, "o5") == 3 );
 	}
@@ -807,7 +808,7 @@ TEST_SUITE("shift_forward_references") {
 		// !F is an always statement
 		tref fm = shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).");
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		// so is the F on the left of ->, as the G on its right
 		fm = shifted("(G(o1[t] = 0)) && "
 			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).");
@@ -828,23 +829,21 @@ TEST_SUITE("shift_forward_references") {
 		tref fm = shifted("(G(o1[t] = 0)) && "
 			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).");
 		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 0 );
 		// !G is a sometimes statement, as the G on the left of ->
 		fm = shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).");
 		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		fm = shifted("(G(o1[t] = 0)) && "
 			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
 		CHECK( lookback(fm, "o1") == 0 );
 		CHECK( lookback(fm, "o3") == 1 );
-		// and beside always clauses that move, it stays; the always
-		// clause that reads only ahead is anchored at the shared delay,
-		// so it reads o2 one step back
+		// and beside always clauses that move, it stays
 		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
 			"(F(o3[t] = 1)).");
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		CHECK( lookback(fm, "o3") == 0 );
 	}
 
@@ -1627,6 +1626,31 @@ TEST_SUITE("extractor/builder direct coverage") {
 		CHECK( sq.arg_arity == 2 );
 		CHECK( sq.offset_arity == 1 );
 		CHECK( sp != sq );
+		CHECK( dict(sp.name) == "p" );
+		// the wrappers a head read as a formula and as a term has
+		tref p = tau::get(px).find_top(is<node_t, tau::ref>);
+		CHECK( get_rr_sig<node_t>(build_wff_ref<node_t>(
+			build_bf_ref<node_t>(p, tau_type_id<node_t>()))) == sp );
+		CHECK( get_rr_sig<node_t>(tau::_T()) == rr_sig{} );
+	}
+
+	TEST_CASE("find_called: its own entry, else an indexed one for a call without an index") {
+		const size_t f = dict(std::string("f")), g = dict(std::string("g"));
+		const std::map<rr_sig, int> known{ { { f, 1, 1 }, 1 },
+			{ { f, 2, 1 }, 2 }, { { g, 0, 1 }, 3 }, { { g, 1, 1 }, 4 } };
+		auto value = [&](const rr_sig& call,
+			bool (*usable)(const int&) = nullptr)
+		{
+			const auto it = find_called(known, call, usable);
+			return it == known.end() ? 0 : it->second;
+		};
+		CHECK( value({ f, 0, 1 }) == 1 );
+		CHECK( value({ f, 2, 1 }) == 2 );
+		CHECK( value({ f, 3, 1 }) == 0 );
+		CHECK( value({ f, 0, 2 }) == 0 );
+		CHECK( value({ g, 0, 1 }) == 3 );
+		CHECK( value({ g, 0, 1 }, [](const int& v) { return v != 3; }) == 4 );
+		CHECK( value({ g, 0, 1 }, [](const int&) { return false; }) == 0 );
 	}
 
 	TEST_CASE("build_bf_cast wraps the operand in a typed cast node") {
@@ -1686,24 +1710,6 @@ TEST_SUITE("get_unbindable_relative_offset (NF-12)") {
 	}
 }
 
-// RR-12: rr_dict had zero direct coverage (incl. the invalid-id throw).
-TEST_SUITE("rr_dict (RR-12)") {
-
-	TEST_CASE("string ids round-trip and are stable") {
-		size_t a = rr_dict("rr_dict_test_a");
-		size_t b = rr_dict("rr_dict_test_b");
-		CHECK( a != b );
-		CHECK( rr_dict("rr_dict_test_a") == a );
-		CHECK( rr_dict(a).value() == "rr_dict_test_a" );
-		CHECK( rr_dict(b).value() == "rr_dict_test_b" );
-	}
-
-	TEST_CASE("invalid id reports out of range instead of reading out of bounds") {
-		CHECK( rr_dict(size_t(-1)).has_error() );
-	}
-}
-
-// An unknown string id would trip the assert of a DEBUG build.
 #ifndef DEBUG
 TEST_SUITE("dict") {
 
@@ -1714,6 +1720,14 @@ TEST_SUITE("dict") {
 #endif // DEBUG
 
 TEST_SUITE("dict references") {
+
+	TEST_CASE("a string keeps its id, and an id gives its string") {
+		const size_t a = dict("dict_test_a"), b = dict("dict_test_b");
+		CHECK( a != b );
+		CHECK( dict("dict_test_a") == a );
+		CHECK( dict(a) == "dict_test_a" );
+		CHECK( dict(b) == "dict_test_b" );
+	}
 
 	TEST_CASE("a pooled string keeps its address while the pool grows") {
 		const size_t id = dict("dict_reference_probe");

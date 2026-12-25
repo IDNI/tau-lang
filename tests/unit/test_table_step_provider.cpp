@@ -559,7 +559,8 @@ TEST_SUITE("table_step_provider") {
 		CHECK(provider->strategy_state() == std::optional<size_t>(initial));
 		auto reads = provider->read_set({
 			build_in_var_at_n<node_t>("i1", 0, tau_type_id<node_t>()),
-			build_in_var_at_n<node_t>("i9", 0, tau_type_id<node_t>()) });
+			build_in_var_at_n<node_t>("i9", 0, tau_type_id<node_t>()) },
+			assignment<node_t>{}, 0);
 		REQUIRE(reads.has_value());
 		REQUIRE(reads->size() == 1);
 		CHECK(get_var_name<node_t>(reads->front()) == "i1");
@@ -668,7 +669,7 @@ TEST_SUITE("table_step_provider") {
 		CHECK(provider->lookback() == 0);
 		CHECK_FALSE(provider->strategy_state().has_value());
 		CHECK_FALSE(provider->read_set({ build_in_var_at_n<node_t>(
-			"i1", 0, carrier_tid) }).has_value());
+			"i1", 0, carrier_tid) }, assignment<node_t>{}, 0).has_value());
 	}
 
 	// The bounds of the Mealy view are retired for a program's strategy: a
@@ -855,9 +856,8 @@ TEST_SUITE("table_step_provider") {
 		for (tref tmpl : tmpls) CHECK(atom_holds(tmpl, one, *sol.value(), 1));
 	}
 
-	// During warm-up, get_ubt_ctn_at can quantify away the very coordinate
-	// a step is deciding, collapsing its projection to T; step() must not
-	// read that as "unconstrained" and zero-default into a value the
+	// At a step before the first one with a value to look back at, step() must
+	// not read an output as "unconstrained" and zero-default into a value the
 	// spec's body forbids. Witnesses are non-deterministic -- validate
 	// against the disequalities via atom_holds, never a specific value.
 	TEST_CASE("warm-up step never zero-defaults a coordinate the "
@@ -880,8 +880,7 @@ TEST_SUITE("table_step_provider") {
 		auto interp = interpreter<node_t>::make_interpreter(fm, ctx);
 		REQUIRE(interp.has_value());
 
-		// Step 0: formula_time_point == 1 (one step of lookback), so this
-		// is exactly the warm-up call get_ubt_ctn_at's projection collapses.
+		// Step 0 has no step to look back at.
 		auto sr0 = interp->step();
 		REQUIRE(sr0.has_value());
 		auto [sol0, cont0] = sr0.value();

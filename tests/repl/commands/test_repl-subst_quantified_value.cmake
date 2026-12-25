@@ -121,9 +121,9 @@ kept_value_control(two_values_beside_a_rule_that_reads_ahead
 	"%2: F[\r\n]")
 kept_value_control(normal_form_beside_a_read_ahead
 	"ex x:sbf (G(o1[t]:sbf = x && o3[t+1]:sbf = 1)). n %1"
-	"%[12]: always \\(o3\\[t\\]:sbf = 1 && o1\\[t\\]:sbf = o1\\[t-1\\]:sbf\\)[\r\n]")
+	"%[12]: always \\(\\(o1\\[t\\]:sbf = o1\\[t-1\\]:sbf \\|\\| \\[t < 1\\]\\) && \\(o3\\[t\\]:sbf = 1 \\|\\| \\[t < 1\\]\\)\\)[\r\n]")
 kept_value_control(normal_form "${_kept}. n %1"
-	"always o1\\[t\\]:sbf = o1\\[t-1\\]:sbf[\r\n]")
+	"always \\(o1\\[t\\]:sbf = o1\\[t-1\\]:sbf \\|\\| \\[t < 1\\]\\)[\r\n]")
 add_multiline_repl_test(subst_quantified_value-control_beside_a_call
 	"%2: T[\r\n].*%3: F[\r\n]"
 	"q() := G(o2[t]:sbf = 0)" "q() && (${_kept})" "sat %1" "valid %1"

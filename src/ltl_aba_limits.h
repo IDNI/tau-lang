@@ -71,7 +71,7 @@ inline size_t ltl_self_check_steps_param = 0;
 /**
  * @brief The deepest formula a strategy may encode into for execution, in
  * nodes of its tree from the root to its deepest leaf
- * (encode_mealy_as_safety, encode_mealy_warmup, the single-state route, and
+ * (encode_mealy_as_safety, the single-state route, and
  * each normalization the interpreter makes of an encoding, measured before
  * and after it).
  *
@@ -255,6 +255,8 @@ inline bool data_game_test_no_formulas = [] {
 struct data_game_turn_sizes { size_t nodes, work, growth; };
 /// What a turn of the codes may collect its table (data_game_bdd_size).
 inline constexpr size_t data_game_turn_collections = 8;
+/// What a turn of the regions that keep their quantifiers may ask.
+inline constexpr size_t data_game_quick_questions = 32;
 /**
  * @brief The turns, and a hook of the tests and of measurements for them.
  *
@@ -313,23 +315,33 @@ inline data_game_turn_sizes data_game_turns = [] {
  */
 inline size_t ltl_max_observations_param = 0;
 
-/// The bounds of the Mealy view a data-game strategy is played through when
-/// a `run` plays it (`code_strategy::build_mealy`); past either the moves
-/// are played directly, which gives the same plays. A program's strategy
-/// (`tau gen` / `tau compile`) has no moves to fall back to and no such
-/// bound: its view ends only at the room of the node table and the limits of
-/// the command.
-/// Not an option; the tests lower it to play the moves directly.
+/// The bounds of the Mealy view of a data-game strategy
+/// (`code_strategy::build_mealy`): a machine to show or to write out, with one
+/// move for each case. A run chooses among the moves of the strategy, so the
+/// command `run` makes no view (@ref no_mealy_view). The view of a program
+/// (`tau gen` / `tau compile`) has no such bound: it ends only at the room of
+/// the node table and the limits of the command.
+/// Not an option.
 inline size_t data_game_mealy_states = 4096;
 /// @copydoc data_game_mealy_states
 inline size_t data_game_mealy_edges = size_t{1} << 16;
+
+/// While it lives, a strategy that is no program's gets no Mealy view, and where
+/// every step is played for itself no table of its moves is made.
+struct no_mealy_view {
+	size_t saved = data_game_mealy_states;
+	no_mealy_view() { data_game_mealy_states = 0; }
+	~no_mealy_view() { data_game_mealy_states = saved; }
+	no_mealy_view(const no_mealy_view&) = delete;
+	no_mealy_view& operator=(const no_mealy_view&) = delete;
+};
 
 /**
  * @brief Retired: the options `--ltl-mealy-max-states` and
  * `--ltl-mealy-max-edges` (REPL `set ltl-mealy-max-states`,
  * `api::set_ltl_mealy_max_states`, and the same for the edges) have no
- * effect. The view of a program's strategy is not bounded, and the view a
- * run plays through keeps its internal bounds (@ref data_game_mealy_states,
+ * effect. The view of a program's strategy is not bounded, and any other keeps
+ * its internal bounds (@ref data_game_mealy_states,
  * @ref data_game_mealy_edges). Default 0.
  */
 inline size_t data_game_mealy_max_states = 0;
@@ -418,6 +430,18 @@ inline std::string ltl_export_strategy_file_param;
 /// off for the program it runs, which can decide the specification again:
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
+
+/// Whether a machine of a strategy makes choices of its own where several moves win:
+/// one that is printed, traced or written as a circuit. The table of a compiled
+/// program plays what `run` plays.
+inline thread_local bool machine_chooses = false;
+struct machine_chooses_scope {
+	const bool outer = machine_chooses;
+	machine_chooses_scope() { machine_chooses = true; }
+	~machine_chooses_scope() { machine_chooses = outer; }
+	machine_chooses_scope(const machine_chooses_scope&) = delete;
+	machine_chooses_scope& operator=(const machine_chooses_scope&) = delete;
+};
 
 /// Whether the winning strategy is asked for beside the verdict
 /// (`ltl-export-strategy`, `ltl-export-strategy-file`).
@@ -687,8 +711,9 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
-/// True while the reads of streams stay as written over finite traces, without
-/// the constraints of guard_reads_outside_trace. `solve` and `lgrs` look for
+/// True while the reads of streams stay as written, without the constraints of
+/// guard_reads_outside_trace over finite traces and without a start over infinite
+/// ones (shift_forward_references_of_wff). `solve` and `lgrs` look for
 /// values, and take each read as a variable. A formula parsed without its types
 /// does not show which of its comparisons are negations: it gets the
 /// constraints when its types are inferred.
@@ -718,23 +743,6 @@ struct reads_untyped_scope {
 	reads_untyped_scope& operator=(const reads_untyped_scope&) = delete;
 };
 
-/// True while the calls of a constant of type tau are expanded, whose bodies are
-/// typed with it afterwards (applied_bodies_typed). The comparisons of an expanded
-/// formula with a term that has no type are constrained there over finite traces,
-/// and their starred reads decided there over infinite ones, not before: `a <= b` is
-/// a negation over numbers and none over a Boolean algebra.
-inline thread_local bool bodies_typed_next = false;
-
-/// The extent of bodies_typed_next.
-struct bodies_typed_next_scope {
-	bool saved = bodies_typed_next;
-	explicit bodies_typed_next_scope(bool on) { bodies_typed_next = on; }
-	~bodies_typed_next_scope() { bodies_typed_next = saved; }
-	bodies_typed_next_scope(const bodies_typed_next_scope&) = delete;
-	bodies_typed_next_scope& operator=(const bodies_typed_next_scope&)
-		= delete;
-};
-
 /// The extent in which a constant of type tau is decided, normalized, split or
 /// combined with others. Such a constant is one value, the set of the programs
 /// of its specification, so it is read over the traces `ltl-semantics` names
@@ -745,10 +753,8 @@ struct tau_constant_traces_scope {
 	size_t depth = std::exchange(ltl_decision_depth, 0);
 	bool finite = std::exchange(ltl_finite_decision, false);
 	bool written = std::exchange(reads_as_written, false);
-	bool typed_next = std::exchange(bodies_typed_next, false);
 	tau_constant_traces_scope() {}
 	~tau_constant_traces_scope() {
-		bodies_typed_next = typed_next;
 		reads_as_written = written;
 		ltl_decision_depth = depth;
 		ltl_finite_decision = finite;
@@ -830,7 +836,12 @@ inline thread_local bool semantic_operators_allowed = true;
 struct tau_stream_typing {
 	bool keep_value_syntax = false;
 	bool typing = false;
+	/// whether the next constant read is one read on its own, whose streams the
+	/// session records (typing_on_its_own)
+	bool on_its_own = false;
 	std::map<std::string, size_t> types;
+	/// the streams a constant read on its own writes a type at
+	std::set<std::string> annotated;
 	/// the value of each constant read (of the reader's node type), by its
 	/// source text, whether it is read as a stream value, and the modes it
 	/// is read in, `overflow off` and the rounding: one command can hold one
@@ -924,11 +935,7 @@ inline bool keeps_quantifiers_as_written() {
 /// over finite traces each comparison says itself whether the step it reads
 /// exists (guard_reads_outside_trace). A definition
 /// is read where it is called, and a formula the engine builds is not
-/// rewritten. While it is set, the always statements of a formula that
-/// starts at step 0 are delayed as one group, and those of any other formula
-/// of the input keep the old grouping (one stored in the history, one a
-/// command takes over finite traces): a decision that reads the formula
-/// later over infinite traces shifts it again.
+/// rewritten.
 inline thread_local bool start_reads_at_zero_on = false;
 
 /// The deepest lookback the start at step 0 (start_reads_at_zero) writes
@@ -981,16 +988,17 @@ struct start_reads_at_zero_scope {
 };
 
 /// A comparison that reads before step 0 at a fixed step where the start at
-/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a
-/// sat, unsat or valid command takes. The comparison as written gets one
-/// truth value of its own there (README "Lookback initialization"). The
+/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a sat,
+/// unsat, valid, realizable or unrealizable command takes. The comparison as
+/// written gets one truth value of its own there (README "Lookback initialization"). The
 /// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
 /// zero_open_marks, at a place of known polarity in a formula whose
 /// statements are in negation normal form. The command fixes each mark to
-/// the value that makes the formula strongest (valid) or weakest (sat,
-/// unsat) and accepts only the verdict that then holds for every choice:
-/// T for valid and unsat, F for sat. Any other verdict is refused, naming
-/// every read left open. The command knows a mark by the name of its
+/// the value that makes the formula strongest (valid) or weakest (the others).
+/// A verdict that then holds for every choice stands: T for valid, unsat and
+/// unrealizable, F for sat and realizable. Any other stands when no choice
+/// changes the truth of the formula on a trace, which is a question of its own,
+/// and is refused otherwise, naming every read left open. The command knows a mark by the name of its
 /// stream (name), which the passes after this one keep, and not by the
 /// tree the pass built, which a later pass of the parse may rebuild. The
 /// name is reserved (is_reserved_stream_name): a stream the command names

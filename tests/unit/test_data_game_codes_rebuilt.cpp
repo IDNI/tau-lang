@@ -57,7 +57,125 @@ data_game_verdict verdict(const ltl_aba_solution<node_t>& s, bool codes_only,
 	return v.value();
 }
 
+// Reads what the moves of a strategy on codes leave to one output.
+struct left_values : code_strategy<node_t> {
+	static result<tref> of(code_strategy<node_t>& st, size_t i,
+		const std::vector<std::vector<tref>>& window, size_t s, tref x)
+	{
+		return (st.*&left_values::values_left)(i, window, s, x, 0);
+	}
+};
+
+// What the moves of the game of @p spec leave to o1 next to i1, and to o2
+// next to i1 and the value of o1, asked for each of @p values by its place:
+// @p first and @p second say what is right. The spec has a goal, on an output
+// that nothing ties to these.
+void leaves(const std::string& spec, const std::vector<std::string>& values,
+	const std::function<bool(size_t, size_t)>& first,
+	const std::function<bool(size_t, size_t, size_t)>& second)
+{
+	CAPTURE(spec);
+	std::shared_ptr<data_game_strategy<node_t>> strategy;
+	REQUIRE(verdict(solution_of((spec
+		+ " && G (F (o9[t]:sbf = 1)).").c_str()), true, &strategy)
+			== data_game_verdict::realizable);
+	auto st = std::dynamic_pointer_cast<code_strategy<node_t>>(strategy);
+	REQUIRE(st != nullptr);
+	const size_t i1 = st->index.at("i1"), o1 = st->index.at("o1"),
+		o2 = st->index.at("o2");
+	std::vector<htref> of;
+	for (const auto& x : values) {
+		of.push_back(tree<node_t>::geth(parse_bf_or_fail(x)));
+		REQUIRE(of.back()->get() != nullptr);
+	}
+	std::vector<std::vector<tref>> window(st->streams.size(),
+		std::vector<tref>(st->depth + 1, nullptr));
+	size_t vertices = 0;
+	for (size_t i = 0; i < st->v.size(); ++i) if (st->v[i].picks == 1) {
+		auto left = [&](size_t s, size_t c) {
+			auto f = left_values::of(*st, i, window, s, of[c]->get());
+			REQUIRE(f.has_value());
+			auto n = normalize_non_temp<node_t>(f.value());
+			REQUIRE(n.has_value());
+			REQUIRE((tree<node_t>::get(n.value()).equals_T()
+				|| tree<node_t>::get(n.value()).equals_F()));
+			return tree<node_t>::get(n.value()).equals_T();
+		};
+		++vertices;
+		for (size_t a = 0; a < of.size(); ++a) {
+			window[i1][0] = of[a]->get();
+			for (size_t b = 0; b < of.size(); ++b) {
+				CAPTURE(values[a]);
+				CAPTURE(values[b]);
+				CHECK(left(o1, b) == first(a, b));
+				if (!first(a, b)) continue;
+				window[o1][0] = of[b]->get();
+				for (size_t c = 0; c < of.size(); ++c) {
+					CAPTURE(values[c]);
+					CHECK(left(o2, c) == second(a, b, c));
+				}
+				window[o1][0] = nullptr;
+			}
+		}
+	}
+	CHECK(vertices > 0);
+}
+
 } // namespace
+
+TEST_SUITE("data game: what the moves leave to one output") {
+
+	// one of them alone does not show that the other finds no value: o1 may
+	// not take the last value, since o2 is above it
+	TEST_CASE("two outputs above each other"
+		* doctest::skip(!ltlsynt_available()))
+	{
+#ifdef TAU_PACK_HAS_BA_BV
+		std::vector<std::string> numbers;
+		for (int n = 0; n < 8; ++n)
+			numbers.push_back("{" + std::to_string(n) + "}:bv[3]");
+		leaves("G (i1[t]:bv[3] < {6}:bv[3] -> (o1[t]:bv[3] > i1[t]:bv[3] "
+			"&& o2[t]:bv[3] > o1[t]:bv[3]))", numbers,
+			[](size_t a, size_t b) { return a >= 6 || (b > a && b < 7); },
+			[](size_t a, size_t b, size_t c) { return a >= 6 || c > b; });
+#endif
+#ifdef TAU_PACK_HAS_BA_QLT
+		leaves("G (i1[t]:qlt < {3}:qlt -> (o1[t]:qlt > i1[t]:qlt "
+			"&& o2[t]:qlt > o1[t]:qlt && o2[t]:qlt < {3}:qlt))",
+			{ "{0}:qlt", "{1}:qlt", "{2}:qlt", "{3}:qlt", "{4}:qlt" },
+			[](size_t a, size_t b) { return a >= 3 || (b > a && b < 3); },
+			[](size_t a, size_t b, size_t c) {
+				return a >= 3 || (c > b && c < 3); });
+#endif
+	}
+
+	// over sets a value between 0 and 1 is left where 0 and 1 are not
+	TEST_CASE("two sets that part a third"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::vector<std::string> sets{ "0:sbf", "1:sbf", "{a}:sbf",
+			"{a'}:sbf", "{a & b}:sbf", "{a & b'}:sbf" };
+		// the cells ab, ab', a' each set holds
+		const std::vector<int> has{ 0, 7, 3, 4, 1, 2 };
+		leaves("G (o1[t]:sbf | o2[t]:sbf = i1[t]:sbf "
+			"&& o1[t]:sbf & o2[t]:sbf = 0 "
+			"&& (i1[t]:sbf != 0 -> o1[t]:sbf != 0 && o2[t]:sbf != 0))", sets,
+			[&](size_t a, size_t b) {
+				return !has[a] ? !has[b] : has[b] && (has[b] & ~has[a]) == 0
+					&& has[b] != has[a]; },
+			[&](size_t a, size_t b, size_t c) {
+				return has[c] == (has[a] & ~has[b]); });
+	}
+
+	TEST_CASE("three values that differ" * doctest::skip(!ltlsynt_available()))
+	{
+		leaves("G (o1[t]:sbf != i1[t]:sbf && o2[t]:sbf != i1[t]:sbf "
+			"&& o2[t]:sbf != o1[t]:sbf && o1[t]:sbf != 0)",
+			{ "0:sbf", "1:sbf", "{a}:sbf", "{b}:sbf" },
+			[](size_t a, size_t b) { return b != a && b != 0; },
+			[](size_t a, size_t b, size_t c) { return c != a && c != b; });
+	}
+}
 
 TEST_SUITE("data game: the codes built again") {
 

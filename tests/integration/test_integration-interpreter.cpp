@@ -16,13 +16,6 @@
 // truncated outputs. These cases drive a real file_input_stream (declared
 // in the spec itself, not a vector-stream remap -- remaps preserve their
 // cursor through rebuild(), which is exactly why they never caught this).
-// Revises by alternatives also what is kept as rules or choices otherwise.
-struct alternatives_only {
-	bool saved = interpreter<node_t>::revision_by_rules;
-	alternatives_only() { interpreter<node_t>::revision_by_rules = false; }
-	~alternatives_only() { interpreter<node_t>::revision_by_rules = saved; }
-};
-
 TEST_SUITE("Execution: revision stream continuity") {
 
 	TEST_CASE("revision keeps file input stream position") {
@@ -809,16 +802,9 @@ TEST_SUITE("Execution") {
 		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
-	// An update bridging two parts that BOTH already carry a fallback
-	// alternative (from earlier input-conflicting updates) merges them via
-	// the cross product of their alternative lists, deduplicated -- the
-	// `merged`/`seen` block of interpreter::update. Each update bounds o2 or o3
-	// by i4 where the rule before bounds it by i2 or i3: `o2 = 0` alone would
-	// leave one alternative, since it says all of `i2 & o2' = 0 && o2 = 0`
-	// wherever that has a solution.
-	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
-		// the alternatives are the subject
-		alternatives_only guard;
+	// An update that ties two outputs whose rules both gave way before, each
+	// where the inputs ask for it.
+	TEST_CASE("u[t] = i1[t]: tie_of_two_outputs_revised_before") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
 		strings i1_values = { "F", "always i4[t] & o2[t] = 0",
@@ -855,34 +841,18 @@ TEST_SUITE("Execution") {
 			"always i4[t]:tau & o3[t]:tau = 0") );
 		CHECK( matches_wff_str_mod_and_or(u_values[3],
 			"always o2[t]:tau = o3[t]:tau") );
-		// the o2 and o3 parts (2 alternatives each) merged into one part
-		// holding the 2x2 cross product of their alternatives
-		const auto& parts = maybe_i.value().original_spec;
-		REQUIRE( parts.size() == 2 );
-		size_t max_alts = 0;
-		for (const auto& [alts, _] : parts)
-			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts == 4 );
 	}
 
-	// I1 (factored spec storage): an update that conflicts with the spec
-	// for SOME inputs only (the plain-conjunction sat check treats inputs
-	// universally) appends the update clause as a last-resort alternative
-	// instead of embedding the guarded ¬∃outs.(S∧U) ∨ (S∧U) disjunction
-	// into one stored formula. The stored alternatives must stay
-	// quantifier-free (no embedded guard), the strong S∧U alternative must
-	// fire when the inputs allow it and the update-only alternative when
-	// they do not.
-	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
-		// the alternatives are the subject
-		alternatives_only guard;
+	// An update that conflicts with the running rule for some inputs only: both
+	// hold where the inputs allow it, the update alone where they do not, and the
+	// specification says so without a quantifier.
+	TEST_CASE("u[t] = i1[t]: rule_that_gives_way_for_some_inputs") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
 		strings i3_values = { "T", "T", "T", "T" };
-		// Pre-update o1 covers i2; post-update the S∧U alternative
-		// (i2 <= o1 && i3 & o1 = 0) fires at step 3 (i2 = F) and the
-		// update-only alternative (i3 & o1 = 0) at step 2 (i2 = T).
+		// Before the update o1 covers i2. After it both rules hold at step 3
+		// (i2 = F), and i3 & o1 = 0 alone at step 2 (i2 = T).
 		strings o1_expected = { "F", "F", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -898,26 +868,12 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values() == o1_expected );
-		size_t max_alts = 0;
-		bool has_quantifier = false;
-		for (const auto& [alts, _] : maybe_i.value().original_spec) {
-			max_alts = std::max(max_alts, alts.size());
-			for (const auto& h : alts)
-				if (tau::get(h->get()).find_top(
-						is<node_t, tau::wff_ex>)
-					|| tau::get(h->get()).find_top(
-						is<node_t, tau::wff_all>))
-					has_quantifier = true;
-		}
-		CHECK( max_alts >= 2 );
-		CHECK( !has_quantifier );
+		const std::string running = maybe_i.value().current_spec();
+		CHECK( running.find("ex ") == std::string::npos );
+		CHECK( running.find("all ") == std::string::npos );
 	}
 
-	// I1: repeated input-conflicting updates keep the stored specification
-	// bounded -- per-part alternatives grow by at most one per update and
-	// dead or duplicate alternatives are dropped, where the old
-	// guarded-disjunction embedding doubled the stored formula on every
-	// conflicting update.
+	// The specification of a run stays short however many updates conflict with it.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = i2[t]).");
 		strings i1_values = { "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'",
@@ -934,25 +890,15 @@ TEST_SUITE("Execution") {
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
 		CHECK( maybe_i.has_value() );
-		CHECK( o1->get_values().size() == 8 );
-		size_t spec_size = 0;
-		for (const auto& [alts, _] : maybe_i.value().original_spec) {
-			CHECK( alts.size() <= 3 );
-			for (const auto& h : alts)
-				spec_size += tau::get(h->get()).to_str().size();
-		}
-		CHECK( spec_size < 1000 );
+		// o1 = i2 up to step 1, 1 at steps 2 and 3, i2' at 4 and 5, then 1
+		CHECK( o1->get_values()
+			== strings{ "F", "F", "T", "T", "T", "F", "T", "T" } );
+		CHECK( maybe_i.value().current_spec().size() < 1000 );
 	}
 
-	// Every preference tier of a revised part is kept: no option drops
-	// one, since a dropped tier makes the run play another program. On
-	// this conflicting-update workload one update clause appends a
-	// last-resort alternative (1 -> 2), the next one is revised with both
-	// and with the guards after them, and the run keeps them through its
-	// eight steps.
-	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
-		// the alternatives are the subject
-		alternatives_only guard;
+	// Three updates of one output: o1 is 0 from step 2 on, the complement of i2 at
+	// steps 4 and 5, and 0 again.
+	TEST_CASE("u[t] = i1[t]: three updates of one output") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F",
 			"always i3[t] & o1[t] = i3[t] & i2[t]'",
@@ -972,11 +918,8 @@ TEST_SUITE("Execution") {
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
 		REQUIRE( maybe_i.has_value() );
-		CHECK( o1->get_values().size() == 8 );
-		size_t max_alts = 0;
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts >= 2 );
+		CHECK( o1->get_values()
+			== strings{ "F", "F", "F", "F", "T", "F", "F", "F" } );
 	}
 
 	// The gc knobs must never change observable behavior: an
@@ -1019,25 +962,8 @@ TEST_SUITE("Execution") {
 		CHECK( aggressive.second == disabled.second );
 	}
 
-	// interpreter.tmpl.h:1203-1222 -- stream-collection rejection. The
-	// revised specification is built from the whole current_spec
-	// (original parts plus the new update partition), and BEFORE it is
-	// committed, update() collects every output/input stream referenced
-	// by it. collect_output_streams (interpreter.tmpl.h:1826-1860)
-	// rejects a variable whose ba_type is still 0 -- unlike "o1", which
-	// is already registered on ctx as an output stream (and therefore
-	// carries an established tau type), "o9" is never registered at
-	// all, so its io_var stays untyped when the update value is parsed
-	// and the collection step fails with "No update performed: stream
-	// collection failed" before ubt_ctn/original_spec/output_partition
-	// are swapped in. We do not pin down the exact echoed string on the
-	// u stream for the rejected step (its shape depends on how far the
-	// untyped-variable formula gets normalized before rejection is
-	// detected); what the B1 guard actually promises, and what we can
-	// assert robustly, is that a failed collection leaves the committed
-	// specification completely untouched: every part still holds
-	// exactly the single alternative it was constructed with, and o1
-	// keeps solving to its original forced value throughout.
+	// o9 has no stream in the context. Whatever becomes of the update, the rule of o1
+	// goes on as it was. Which text u shows for it is not asked.
 	TEST_CASE("u[t] = i1[t]: stream_collection_rejection") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = { "F", "always o9[t] = 0", "F", "F" };
@@ -1052,25 +978,10 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values() == o1_expected );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 
-	// interpreter.tmpl.h:1335-1348 -- the !any_always arm. The
-	// "sometimes_update" case above (:295) already drives the B8
-	// fallback (upd_always == nullptr, plain conjunction unsat) that
-	// discards the accumulated always-spec and stores just the bare
-	// sometimes clause as the part's only alternative -- an
-	// alternative with no always body. A SECOND update fed while that
-	// sometimes-only alternative is still the stored spec makes
-	// any_always false for every alternative on this part, taking the
-	// !any_always branch: since n == 1 the loop runs exactly once,
-	// conjoining the new clause with the old alternative's own
-	// sometimes clauses when compatible (with_spec_sometimes) instead
-	// of appending a second, growing entry. The new update
-	// ("o1[t] = 1") is compatible with the retained "sometimes
-	// o1[t] = 1" clause, so the part ends up with exactly one
-	// alternative -- a clean replacement, not accumulation.
+	// `F o1 = 1` takes the place of `o1 = 0`, and `always o1 = 1`, which
+	// meets it, comes beside it.
 	TEST_CASE("u[t] = i1[t]: not_any_always_replacement") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
@@ -1101,30 +1012,11 @@ TEST_SUITE("Execution") {
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
 		CHECK( values_match_normalized(u_values, u_expected) );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 
-	// interpreter.tmpl.h:1663-1666 (warn_if_update_dropped, called from
-	// run() at :1773) -- a rule-bearing value fed on a tau-typed input
-	// stream while the update stream u solves to 0 is silently
-	// dropped: the LOG_WARNING at those lines is the only trace. Here
-	// u[t] is forced to the constant 0 unconditionally (u[t] = 0), so
-	// run()'s "!equals_0()" guard (interpreter.tmpl.h:1763) never calls
-	// update() at all, while o1[t] = i1[t] is a plain passthrough
-	// independent of u. Feeding i1 a formula that itself references an
-	// io_var ("o1[t] = 1") makes it a "rule" by warn_if_update_dropped's
-	// own definition (unpack_tau_constant's result contains an io_var),
-	// so the diagnostic path executes; since it is diagnostic-only, the
-	// passthrough must be entirely unaffected -- o1 keeps solving to
-	// whatever i1 fed it and u keeps reporting the constant F every
-	// step. o1[t] = i1[t] stores the value as a proper part of the spec
-	// (not a raw echo of the input string), so the printed stream is the
-	// solved wff constant: "o1[t] = 1" comes back as `always o1[t] = 1`,
-	// which the printer may spell "always o1[t]:tau' = 0" or
-	// "always o1[t]:tau = 1", so o1 is compared by meaning
-	// (values_match_normalized); "F" and "<:x> = 0" come back as they
-	// were given.
+	// A rule that comes on an input while u is 0 is no update: a warning says so
+	// (warn_if_update_dropped), and o1 passes the value on. It is a formula, which the
+	// printer can write in several ways, so it is compared by meaning.
 	TEST_CASE("u[t] = 0: rule_dropped_while_u_is_zero") {
 		auto spec = spec_or_fail("always (u[t] = 0 && o1[t] = i1[t]).");
 		strings i1_values = { "o1[t] = 1", "F", "<:x> = 0" };
@@ -1145,8 +1037,6 @@ TEST_SUITE("Execution") {
 		CHECK( values_match_normalized(o1_values, o1_expected) );
 		auto u_values = u->get_values();
 		CHECK( values_match_normalized(u_values, u_expected) );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 }
 

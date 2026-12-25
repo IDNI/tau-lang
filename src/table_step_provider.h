@@ -105,7 +105,8 @@ struct table_step_provider : step_provider<node> {
 	 *         atom of the current state's guards or witness templates reads
 	 *         at the current step; nullopt otherwise.
 	 */
-	std::optional<trefs> read_set(const trefs& vars) const override;
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const override;
 	/// @brief The current strategy state in the from_start mode, nullopt
 	/// otherwise.
 	std::optional<size_t> strategy_state() const override;
@@ -132,10 +133,9 @@ struct table_step_provider : step_provider<node> {
 	 * make_table_provider's in-process callers) pass this to
 	 * make_table_interpreter's live_probe_atoms parameter so step()'s input
 	 * filter can tell, per step, which declared inputs the strategy actually
-	 * needs -- the same substitute-and-simplify test appear_within_lookback
-	 * runs against ubt_ctn for the general solve path. A superset across
-	 * all states is fine: appear_within_lookback only ever grows its
-	 * "appeared" set, so including an atom from a state not currently active
+	 * needs (appear_within_lookback). A superset across all states is fine:
+	 * the test only ever grows the set of streams it found, so including an
+	 * atom from a state not currently active
 	 * can only keep an input requested longer than strictly necessary, never
 	 * drop one that is actually needed.
 	 * @return The atoms, input guards first; may repeat an atom.
@@ -183,8 +183,6 @@ private:
 	// held as htrefs for the reason above.
 	std::vector<std::pair<htref, htref>> before_;
 	bool before_ready_ = false;
-	// Values chosen at earlier steps (solve_equality_cube).
-	std::vector<htref> found_;
 };
 
 /**

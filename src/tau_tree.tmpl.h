@@ -10,6 +10,7 @@
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "parse_error_hint.h"
+#include "ref_types_inference.h"
 
 namespace idni::tau_lang {
 
@@ -17,7 +18,6 @@ namespace idni::tau_lang {
 // Tau tree implementation declarations
 // -----------------------------------------------------------------------------
 
-struct rr_sig;
 template <NodeType node> struct ba_types;
 template <NodeType node> struct ba_constants;
 template <NodeType node> struct get_hook;
@@ -32,9 +32,9 @@ tref apply_xor_def(tref fm);
 
 /**
  * @brief Extract the signature of the recurrence-relation reference @p n:
- * its name interned via `rr_dict`, offset arity and argument arity.
- * @param n A `ref` node, a `bf_ref`/`wff_ref` wrapping one, or a `bf`/`wff`
- * wrapping one of those, as a definition head is.
+ * its name, offset arity and argument arity.
+ * @param n A `ref` node, or one in the wrappers a definition head or a call
+ * can have (unwrap_to_ref). The signature of any other tree is empty.
  */
 template <NodeType node>
 rr_sig get_rr_sig(tref n);
@@ -372,18 +372,34 @@ template <NodeType node>
 std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
 
+template <NodeType node>
+std::vector<rr_sig> calls_in(tref n);
+template <NodeType node>
+std::vector<rr_sig> calls_at_any_depth(tref n, bool& all);
+
+// A definition as its head and body.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
+std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
+	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>);
+
 /**
  * @brief The heads of the definitions of @p fm, a spec root; none for
  * anything else.
  */
 template <NodeType node>
+trefs stated_heads(tref fm);
+template <NodeType node>
 std::vector<rr_sig> own_definition_heads(tref fm);
 
 /**
  * @brief The definitions of @p registered that @p fm, a formula, a term or
- * a spec root whose main is a formula, calls, and those their bodies call;
- * none for a head the spec defines itself, or when @p fm is a spec root
- * whose main is a term.
+ * a spec root whose main is a formula, calls, and those their bodies call,
+ * also in the constants of type tau;
+ * none that gives way to one the spec states itself, and none when @p fm is a
+ * spec root whose main is a term.
  */
 template <NodeType node>
 rewriter::rules registered_definitions_called(tref fm,
@@ -786,8 +802,8 @@ result<void> refuse_orders_over_bits(tref fm);
 template <NodeType node>
 result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g = {});
 
-/// Whether comparisons must wait for expansion to know the domain of
-/// a conversion or the steps read by a definition over finite traces.
+/// Whether comparisons must wait for the domain of a conversion, the steps
+/// a definition reads over finite traces or a definition in an enclosing text.
 template <NodeType node>
 bool waits_for_expansion(tref fm);
 
@@ -801,15 +817,17 @@ template <NodeType node>
 tref reget_canonized(tref fm);
 
 /**
- * @brief The formula @p fm of a run, started at step 0, with its always
- * statements delayed one by one where updates need it, and started again, since
- * a delayed statement reads back. A shared delay makes a rule beside one that
- * reads ahead speak of a step already played, and an update at that step takes
- * it away. @p fm itself when it takes no updates (it has no stream `u`), reads
- * nothing ahead or still holds a call.
+ * @brief The formula @p fm, which a decision or a run takes from step 0, with
+ * each statement that reads ahead delayed by itself (delay_alone) and started at
+ * step 0 again, since a delayed statement reads back. With one delay for all, a
+ * rule beside one that reads k steps ahead would remember k steps of its own
+ * streams, and would speak of a step already played, where an update takes it
+ * away. @p fm itself when it reads nothing ahead, still holds a call, or has a
+ * statement that cannot be delayed so. With @p mark a read before step 0 that
+ * stays open becomes a mark (zero_open_mark) and does not refuse the formula.
  */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm);
+result<tref> delay_and_start(tref fm, bool mark = false);
 
 /**
  * @brief The formula @p fm, which a decision or a run takes over infinite
@@ -860,7 +878,6 @@ namespace idni::tau_lang {
 
 #include "tau_tree_builders.h"
 
-#include "ref_types_inference.h"
 #include "ba_types_inference.h"
 
 #include "io_context.h"

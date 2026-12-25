@@ -69,24 +69,12 @@ static size_t comparison_ba_type(const tree<node>& a1, const tree<node>& a2) {
 	return pack_type_is_non_aba_omcat<node>(tr) ? tr : tl;
 }
 
-// Whether no operand of the comparison @p op (a `bf_lteq`, a `bf_interval`)
-// has a type.
-template <NodeType node>
-static bool compares_untyped_terms(tref op) {
-	using tau = tree<node>;
-	const auto& t = tau::get(op);
-	for (size_t i = 0; i != t.children_size(); ++i) {
-		const size_t type = t[i].get_ba_type();
-		if (type && type != untyped_type_id<node>()) return false;
-	}
-	return true;
-}
-
 // The case split of the comparison @p atom on the first constant it reads
 // that is 0 or 1 by a condition P on the uninterpreted constants
 // (ba_has_one_condition): `(P && atom[1]) || (!P && atom[0])`. Nullopt when
 // the comparison reads no such constant; a failed condition leaves the
-// comparison as it is, with the report.
+// comparison as it is, with the report. A constant that is not converted yet (BA
+// constant id 0) says nothing here: the comparison is built again with its value.
 template <NodeType node>
 static std::optional<tref> split_on_two_valued_constant(tref atom) {
 	using tau = tree<node>;
@@ -94,6 +82,7 @@ static std::optional<tref> split_on_two_valued_constant(tref atom) {
 		is_child<node, tau::ba_constant>))
 	{
 		const auto& c = tau::get(b)[0];
+		if (!c.get_ba_constant_id()) continue;
 		auto oc = std::visit([](const auto& a)
 			-> result<std::optional<tref>>
 		{

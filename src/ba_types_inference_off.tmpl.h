@@ -42,9 +42,6 @@
 
 namespace idni::tau_lang {
 
-/// The signature of a definition: <symbol, offset arity, argument arity>.
-using off_signature = std::tuple<size_t, int_t, int_t>;
-
 /// One region of a question. Either mode can need several rounds
 /// when the width of a name first becomes known in a later atom.
 template <NodeType node>
@@ -58,7 +55,7 @@ struct term_typing_state {
 	/// What to try if the unfinished terms learn nothing more this round.
 	std::optional<phase> pending;
 	/// The parameter types of the definitions known so far.
-	std::map<off_signature, std::vector<size_t>> params;
+	std::map<rr_sig, std::vector<size_t>> params;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
@@ -364,7 +361,7 @@ struct term_typer {
 	using tt = typename tau::traverser;
 
 	type_scoped_resolver<node>& resolver;
-	const std::map<off_signature, size_t>& fsyms;
+	const std::map<rr_sig, size_t>& fsyms;
 	term_typing_state<node>& st;
 	const bool wrapping = st.wrapping;
 	bool function_body = false;
@@ -372,7 +369,7 @@ struct term_typer {
 	bool read_only = false;
 
 	term_typer(type_scoped_resolver<node>& r,
-		const std::map<off_signature, size_t>& f,
+		const std::map<rr_sig, size_t>& f,
 		term_typing_state<node>& s, bool ro = false)
 		: resolver(r), fsyms(f), st(s), read_only(ro) {}
 
@@ -453,7 +450,7 @@ struct term_typer {
 		/// i_call: the ref, the arguments' items and the fallback item.
 		std::vector<int> args;
 		int fallback = -1;
-		off_signature sig{};
+		rr_sig sig{};
 		/// i_quant: the bound variables (bf-less variable nodes).
 		trefs bound;
 		/// the divisor of / and % (an index in ch), else -1
@@ -1078,7 +1075,7 @@ struct term_typer {
 		case tau::bf_ref: {
 			it.kind = i_call;
 			tref ref = in.first();
-			it.sig = get_function_signature<node>(ref);
+			it.sig = get_rr_sig<node>(ref);
 			segs[find(s)].nonzero_leaf = true;
 			set_type(s, declared_function_type(fsyms, it.sig), bfn);
 			// A written result type must agree with the declaration
@@ -1135,7 +1132,7 @@ struct term_typer {
 	}
 
 	/// A call argument's segment and the parameter it must match.
-	struct param_req { off_signature sig; tref arg; };
+	struct param_req { rr_sig sig; tref arg; };
 	std::map<size_t, param_req> param_of;
 
 	/// The target participates in the enclosing expression. Only a cast
@@ -2346,8 +2343,8 @@ struct term_typer {
 		return { tau::get(tau::get(a).value, ch), true };
 	}
 
-	static std::string sym_name(const off_signature& sig) {
-		return std::string(dict(std::get<0>(sig)));
+	static std::string sym_name(const rr_sig& sig) {
+		return std::string(dict(sig.name));
 	}
 
 	/// Every arithmetic operator is of a family with arithmetic, and no

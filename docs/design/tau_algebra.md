@@ -264,14 +264,10 @@ So an operation leaves such a formula as it is and keeps the expression, and a d
 first writes the calls out in each literal and joins the literals again
 (`with_calls_expanded`). A redefinition then changes the answer, as it should.
 
-A definition that states no types has none in the session, and its body is typed with
-the constant that calls it, once the call is written out (`applied_bodies_typed`). What
-`a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
-write the second when there is no type. So while the calls are written out an order
-between terms without a type waits (`orders_wait_for_types`) and is built again on the
-typed formula (`apply_session_defs_to_constant`). The other hooks run: an indexed
-definition, or one that calls itself, ends only because they fold. The memos of the
-rules are kept apart by it (`hooks_state`).
+A definition that states no types has none in the session. The constant that calls it is
+typed with it as one text before the call is written out (`apply_definitions_in_force`).
+What `a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
+write the second when there is no type.
 
 An input of a run is a constant too. The definitions of the session it calls are joined
 to it and typed and classified with it (`input_with_definitions`), also where they read a

@@ -48,8 +48,6 @@ struct messages {
 		= "non-temporal normalization produced no formula";
 	static constexpr sv temp_normalization_produced_no_formula
 		= "temporal normalization produced no formula";
-	static constexpr sv failed_to_calculate_initial_spec
-		= "Failed to calculate initial spec";
 	static constexpr sv no_input_provided = "No input provided";
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
@@ -63,8 +61,6 @@ struct messages {
 		  "supported yet";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
-	static constexpr sv kept_conditional_alternative
-		= "kept conditional alternative";
 	static constexpr sv built_value_failed_its_check = "The value the "
 		"solver built for a variable failed its own check against the "
 		"inequalities";
@@ -72,9 +68,6 @@ struct messages {
 		"solver built does not satisfy the formula when checked; it is "
 		"not given";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
-	static constexpr sv far_run_rebuild_failed = "the run stops: a "
-		"specification part that ran without unrolling its far steps "
-		"gave up at this step, and the part could not be built in full";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
 		= "Failed to apply definitions";
@@ -748,36 +741,6 @@ template <typename F>
 void hide_rejected_candidates(const report& rep, F&& each) {
 	hide_scope_messages(rep, messages::rejected_candidate,
 		std::forward<F>(each));
-}
-
-/// @brief Appends the report of an alternative kept for the inputs that
-/// allow it to @p r, under a "kept conditional alternative" scope whose info
-/// says so and names it in a label::value attr, and keeps its messages out
-/// of every later print.
-///
-/// The executability check of an alternative asks whether it can run for
-/// every input. A conditional alternative cannot, so the check fails, yet a
-/// step plays it whenever the inputs allow it. The failure is why it is
-/// conditional, not a failure of the step: its errors become warnings, and
-/// @p each takes the text of each message for the debug log.
-/// @tparam R A report, or a result whose report takes the alternative.
-/// @param r The report of the caller.
-/// @param alternative The rendered alternative; it goes through
-///        truncate_for_message.
-/// @param alt The report of the executability check of the alternative.
-/// @param each Called with the text of each message it hides, in order.
-template <typename R, typename F>
-void append_kept_conditional_alternative(R& r, std::string_view alternative,
-	report&& alt, F&& each)
-{
-	alt.demote_errors_to_warnings();
-	hide_scope_messages(alt, {}, std::forward<F>(each));
-	auto sc = r.open(messages::kept_conditional_alternative);
-	r.info("the alternative holds only for some inputs; a step plays it "
-		"when the inputs allow it",
-		{{label::value,
-			truncate_for_message(hidden_free_candidate(alternative))}});
-	r.append(std::move(alt));
 }
 
 /// @brief Keeps each error and warning of @p rep that repeats an earlier

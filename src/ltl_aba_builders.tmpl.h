@@ -2459,12 +2459,7 @@ result<tref> ltl_data_game_constants_condition(tref fm) {
 //   (b) transition relation: if the code at t-1 is s and the edge guard
 //       holds, then the code at t is dst and the data atoms satisfy the
 //       guard's output conditions.
-// Readers of the bits: current_state() of the interpreter decodes them, and
-// the interpreter's warm-up (encode_mealy_warmup) names them through
-// mealy_state_bits; every other reader only knows them by their prefix.
-//
-// encode_mealy_warmup pins the steps before the G body applies to the
-// initial state.
+// A reader of the bits knows them by their prefix.
 
 // A state bit is set to the carrier type's one, not to the numeric constant 1:
 // at a one-bit carrier those coincide and `= { 1 }` normalizes to `x' = 0`,
@@ -2839,104 +2834,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 		<< sv.size() << " binary state bits, always body: " << LOG_FM(body);
 	return r.with_value(tau::build_wff_always(body));
 }
-
-// Fixed-time constraints for the steps 0 .. warmup-1, which run before the
-// interpreter enforces the G body of encode_mealy_as_safety: the machine is
-// in its initial state before step 0 and takes exactly one transition per
-// step, so the code of sv at t is the state after step t, as in the G body.
-// sv names the state bits of the strategy (mealy_state_bits). A guard
-// literal over an atom that would read a negative time is dropped (the
-// strategy's choice cannot depend on it at that step): for the cube and DNF
-// labels ltlsynt emits that is the existential projection of the guard.
-/** @internal @copydoc encode_mealy_warmup @endinternal */
-template <NodeType node>
-result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
-                                const std::vector<std::string>& sv,
-                                int_t warmup)
-{
-	using tau = tree<node>;
-	result<tref> r;
-	const auto& aut = sol.aut;
-	const size_t k = aut.num_states;
-	const size_t init_s = aut.initial_state;
-	if (init_s >= k) return r.with_value(nullptr);
-	// the code of k states needs mealy_state_bit_count(k) bits: fewer
-	// would name two states by one code, which no run may rely on
-	if (sv.size() != mealy_state_bit_count(k))
-		return r.with_error(code::invalid_argument, "the warm-up of a "
-			"strategy of " + std::to_string(k) + " states needs "
-			+ std::to_string(mealy_state_bit_count(k))
-			+ " state bits, and is given " + std::to_string(sv.size()));
-	auto at = [](tref fm, int_t t) -> result<tref> {
-		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
-		return fm_at_time_point<node>(fm, io, t);
-	};
-	// Measured as the encoding is (strategy_formula_refused): a guard as
-	// it is decoded, and each step before the shift to its time walks it.
-	ltl_strategy_not_executable.clear();
-	auto refused = [&](tref fm, const char* what) {
-		return strategy_formula_refused<node>(fm, k,
-			ltl_executable_max_depth, ltl_executable_max_width, what);
-	};
-	auto too_large = [&] {
-		return r.with_error(code::out_of_range,
-			strategy_too_large_message());
-	};
-	const tref valid = mealy_valid_state<node>(sv, k);
-	static const std::vector<hoa_edge> no_edges;
-	std::vector<tref> steps;
-	for (int_t t = 0; t < std::max<int_t>(warmup, 1); ++t) {
-		std::vector<std::pair<tref, std::string>> atoms_t;
-		for (const auto& a : sol.atoms)
-			if (max_atom_lookback<node>({a}) <= t) atoms_t.push_back(a);
-		// the edges from s, joined as a balanced tree; null for a guard
-		// too large (its reason is in ltl_strategy_not_executable)
-		auto edges_from = [&](size_t s) -> result<tref> {
-			result<tref> r;
-			std::vector<tref> d;
-			for (const auto& e : s < aut.edges.size() ? aut.edges[s]
-				: no_edges)
-			{
-				if (e.dst >= k) continue;
-				TAU_TRY(tref g, guard_to_aba<node>(
-					e.guard_label, aut.aps, atoms_t));
-				if (refused(g, "in the guard of an edge of a "
-					"warm-up step")) return r.with_value(nullptr);
-				// e.dst was range-checked against k just above.
-				d.push_back(tau::build_wff_and(g,
-					mealy_state_is<node>(sv, e.dst, 0)));
-			}
-			return r.with_value(build_balanced<node>(std::move(d),
-				false));
-		};
-		tref step = tau::_T();
-		// init_s was range-checked against k before the loop.
-		if (t == 0) {
-			TAU_TRY(step, edges_from(init_s));
-			if (!step) return too_large();
-		} else {
-			std::vector<tref> rules;
-			rules.reserve(k);
-			for (size_t s = 0; s < k; ++s) {
-				TAU_TRY(tref from_s, edges_from(s));
-				if (!from_s) return too_large();
-				rules.push_back(tau::build_wff_or(
-					tau::build_wff_neg(mealy_state_is<node>(
-						sv, s, -1)),
-					from_s));
-			}
-			step = build_balanced<node>(std::move(rules), true);
-		}
-		tref step_fm = tau::build_wff_and(step, valid);
-		if (refused(step_fm, "in a warm-up step")) return too_large();
-		TAU_TRY(tref at_t, at(step_fm, t));
-		steps.push_back(at_t);
-	}
-	tref all = build_balanced<node>(std::move(steps), true);
-	if (refused(all, "in its warm-up steps")) return too_large();
-	return r.with_value(all);
-}
-
 // ── ltl_to_safety_formula_full ────────────────────────────────────────────────
 
 // The always formula that executes the Mealy strategy of @p sol, which
@@ -3007,15 +2904,13 @@ result<tref> mealy_as_safety_formula(
 // ltl_past_testers_by_environment, hidden from it. The formula is played
 // from its start, as the decision reads it (ltl_decided_formula).
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
 	bool* unrealizable, bool predicts)
 {
 	using tau = tree<node>;
-	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-		std::vector<std::string>>;
+	using full_t = std::pair<tref, std::optional<ltl_aba_solution<node>>>;
 	result<full_t> r;
 	auto nothing = [&r]() { return r.with_value(full_t{}); };
 	// A losing candidate whose report folds into the answer another route
@@ -3030,10 +2925,8 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (predicts) unrealizable = nullptr;
 	ltl_witness_suppressed_scope quiet(predicts);
 
-	// Fast path: if all LTL operators are past (S/T), compile them away and
-	// return the G(curr <-> rhs) tracking invariant of each S operator.
-	// No Mealy synthesis is needed on this path; the returned solution is empty.
-	// Wraps each top-level conjunct in G unless it already is one.
+	// Each top-level conjunct in G unless it already is one. `wff_and` is N-ary, so
+	// every child is read.
 	std::function<tref(tref)> wrap_always = [&](tref n) -> tref {
 		trefs kids;
 		{
@@ -3062,41 +2955,15 @@ ltl_strategy_as_safety_formula(tref fm,
 		return acc;
 	};
 
-	TAU_TRY(auto since_trigger, compile_since_trigger<node>(fm));
+	if (!synthesize && !realizability_has_game_operators<node>(fm)
+		&& !has_past_operators<node>(fm) && body_max_lookback<node>(fm) > 0)
 	{
-		auto& [compiled_fast, safety_fm, unanchored_aux] =
-			since_trigger;
-		// The compiled invariants read their auxiliaries at t-1, and the
-		// interpreter seeds each one to 0 at the step before the first
-		// enforced one. The testers of the decision start at step 0 and
-		// read the warm-up steps a lookback leaves, so a spec with past
-		// operators runs on the Mealy route, which plays the strategy the
-		// decision found. Without past operators this is plain safety.
-		if (!synthesize
-			&& !realizability_has_game_operators<node>(compiled_fast)
-			&& !has_past_operators<node>(fm)
-			&& body_max_lookback<node>(fm) > 0)
-		{
-			LOG_DEBUG << "Pure past LTL: S/T compiled away into a "
-				"safety formula, no synthesis needed";
-			// The compiled formula has no past operator and no game
-			// operator: a conjunct of it that is no always statement reads
-			// streams at fixed steps only (a time t outside every temporal
-			// operator is refused before), and says the same at every step,
-			// so the obligation is G(compiled).
-			//
-			// The wrap is distributed over top-level conjuncts and skips a
-			// conjunct that is already an `always`, so `(φ S ψ) && G(χ)` gives
-			// `G(curr) && G(χ)` rather than the nested `G(curr && G(χ))` that
-			// the normalizer would then have to unpick. `wff_and` is N-ary,
-			// so wrap_always reads every child.
-			tref obligation = wrap_always(compiled_fast);
-			tref out = tau::build_wff_and(obligation, safety_fm);
-			// hand the inner-S auxiliaries to the caller so the
-			// interpreter can seed their t=0 anchor (S(-1) = false)
-			return r.with_value(full_t{ out, std::nullopt,
-				std::move(unanchored_aux) });
-		}
+		LOG_DEBUG << "Plain safety, no synthesis needed";
+		// A conjunct of a formula without such operators that is no always
+		// statement reads streams at fixed steps only (a time t outside every
+		// temporal operator is refused before), and says the same at every step,
+		// so the obligation is G of it.
+		return r.with_value(full_t{ wrap_always(fm), std::nullopt });
 	}
 
 	// A pure-past spec rerouted here is asked at its start, as the
@@ -3297,16 +3164,59 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 	r.merge(std::move(refined));
 
+	// The machine is played by the game on it, whose moves are its edges: the values
+	// chosen at a step leave an edge at every later one. The switches of the tests that
+	// leave a game undecided are about the game of the formula.
+	auto played_by_game = [&]() -> result<void> {
+		result<void> r;
+		struct test_switches {
+			size_t nodes = std::exchange(data_game_test_max_nodes, 0);
+			bool codes = std::exchange(data_game_test_no_formulas, false);
+			~test_switches() {
+				data_game_test_max_nodes = nodes;
+				data_game_test_no_formulas = codes;
+			}
+		} switches;
+		TAU_TRY(const auto arena, arena_of_machine<node>(sol));
+		auto game = solve_data_game<node>(std::string{}, sol.atoms, {}, {},
+			true, data_strategy, nullptr, false, true, &arena);
+		if (*data_strategy) r.merge(std::move(game));
+		else rejected("the game on the machine of the abstraction gives no "
+			"strategy to play", std::move(game).report());
+		return r;
+	};
+	// Over independent propositions the machine is the strategy. It chooses an
+	// edge by the data alone, so every proposition of the environment has to
+	// be one of the data, which a past tester of it is not.
+	if (data_strategy
+		&& (exact || sol.atoms.empty() || !sol.aut.num_states)
+		&& std::ranges::all_of(sol.input_props, [&](const auto& p) {
+			return std::ranges::contains(sol.atoms, p,
+				&std::pair<tref, std::string>::second); }))
+	{
+		TAU_TRY(*data_strategy, strategy_of_machine<node>(sol));
+		plays_abstraction();
+		return nothing();
+	}
+
+	if (data_strategy) {
+		TAU_TRY_VOID(played_by_game());
+		if (*data_strategy) {
+			plays_abstraction();
+			return r.with_value(full_t{ nullptr, std::move(sol) });
+		}
+	}
+
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty()) {
 		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
+		return r.with_value(full_t{ tau::_T(), std::move(sol) });
 	}
 
 	// Trivially realizable: empty automaton.
 	if (sol.aut.num_states == 0) {
 		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
+		return r.with_value(full_t{ tau::_T(), std::move(sol) });
 	}
 
 	auto encoded = mealy_as_safety_formula<node>(sol);
@@ -3325,7 +3235,7 @@ ltl_strategy_as_safety_formula(tref fm,
 	const tref safety = encoded.value();
 	r.merge(std::move(encoded));
 	plays_abstraction();
-	return r.with_value(full_t{ safety, std::move(sol), {} });
+	return r.with_value(full_t{ safety, std::move(sol) });
 }
 
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */
@@ -3337,15 +3247,13 @@ ltl_strategy_as_safety_formula(tref fm,
 // the run plays it on the streams alone, and every formula realizable
 // answers T for on that route has a strategy here.
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
 	bool* unrealizable, bool needs_machine)
 {
 	using tau = tree<node>;
-	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-		std::vector<std::string>>;
+	using full_t = std::pair<tref, std::optional<ltl_aba_solution<node>>>;
 	result<full_t> r;
 	LOG_TRACE << "ltl_to_safety_formula_full/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing())
@@ -3541,12 +3449,22 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				r.append(std::move(cand));
 				out << "\nThe strategy is not executable\n";
 			} else {
-				tref safety = std::get<0>(full.value());
+				auto& [safety, machine] = full.value();
+				// a machine of the abstraction is shown as the formula
+				// that says its steps
+				if (data && machine && !machine->atoms.empty()
+					&& machine->aut.num_states)
+				{
+					auto said = mealy_as_safety_formula<node>(*machine);
+					if (said.has_value())
+						safety = said.value(), data = nullptr;
+				}
+				const tref shown = safety;
 				r.merge(std::move(full));
 				if (data) out << "\nExecution plays the strategy of the "
 					"data game\n";
-				else if (safety) out << "\nSafety formula: "
-					<< tau::get(safety).to_str() << "\n";
+				else if (shown) out << "\nSafety formula: "
+					<< tau::get(shown).to_str() << "\n";
 				else out << "\nThe strategy is not executable\n";
 			}
 		}

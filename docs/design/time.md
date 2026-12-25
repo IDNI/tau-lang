@@ -27,8 +27,9 @@ Three rules:
    step 0, and a `t` under no temporal operator is refused.
 3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
    at that step, a truth value of its own. The specification is accepted only when no
-   choice of these values changes its truth. (The check is a little stricter than
-   that: it asks that the comparison drops out by the time constraints around it.)
+   choice of these values changes its truth. (`sat`, `unsat`, `valid`, `realizable`
+   and `unrealizable` ask just that. The check of the others is stricter: the
+   comparison has to drop out by the time constraints around it.)
 
 ## Why it is done this way
 
@@ -71,13 +72,22 @@ over the first K steps in the same way, and each operator goes on from step K. T
 alternative was to teach the start to every engine: two fixpoint searches, the
 temporal pipeline, the data game, the interpreter and code generation. One pass is
 one place to be right. The cost is a longer formula when K is large, so more than
-16384 steps are refused. `valid` decides the negation of its formula, so the pass starts
+16384 steps are refused for a statement that is written out. `always sometimes o1[t] =
+o1[t-20000]` is not. `valid` decides the negation of its formula, so the pass starts
 that one, with the negation moved into its statements, and negates the result back.
 
-**`sat`, `unsat` and `valid` can say more than `realizable`.** They may meet a
-comparison that stays open and still have an answer that every choice shares, `F`
-for `sat` or `T` for `valid`. They bound each open comparison by its polarity and
-accept only that answer.
+**A verdict needs at most two questions, a run needs the formula itself.** Every open
+comparison is read with a known polarity, so there is a weakest formula W and a
+strongest one S, and every choice lies between them. `F` for W is the answer of `sat`
+and `realizable` for every choice, and `T` for S that of `valid`. Else the choices agree
+exactly when `W && !S` holds on no trace. That is the question `valid (B || !B)` for the
+formula B as typed: the pass that starts it gives the comparisons of B and of its
+negation marks of their own, and with all marks at their strongest it is `S || !W`. Then
+the first verdict is the answer. (`sat` cannot ask it: its F may be the doing of an
+input.) A formula without such a read is asked the first question alone. That the
+verdicts for W and for S are equal is not enough: two traces can make up for each other,
+and the rule speaks of the truth on each trace. `run` and the other commands take a
+formula and no verdict, so they keep refusing.
 
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a
@@ -117,10 +127,13 @@ A call is short for its body, so the pass puts the body there
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
 parse. Values that are decided together have one start (`start_lookback_beside`), so a
-call in one of them is written out as well where another looks back. A recurrence
-called without its index has no such text and is still refused, and so is a call at
-other types than its definition was read with, since the evaluation infers the types
-of both together.
+call in one of them is written out as well where another looks back. What the text of a
+call is, and which calls have none, is in [definitions.md](definitions.md). Which formula
+is started is told by its place, the main part, and never by comparing it with the
+definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
+equal trees are one node (`top_formulas`). Refused here
+are a recurrence called without its index, and a call at other types than its definition
+was read with, since the evaluation infers the types of both together.
 
 Which formula of a specification is started is told by its place, the main part, and
 never by comparing it with the definitions: in `p() := ... . p()` the main part is the
@@ -187,16 +200,10 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   expanded in the body first (`with_definitions_in_bodies_expanded`). A recurrence
   called with one, or with a function that reads one, is refused: the comparisons its
   argument stands in are seen only once the rounds are done. To calculate it, a round
-  would carry for each argument whether the step it reads exists. So is one a constant
-  of type tau calls whose body states no types and reads another step by `<=` or `>=`
-  (`untyped_order_of_other_step`): the body is typed only after the calculation, and
-  the constraint depends on the type.
+  would carry for each argument whether the step it reads exists.
 - `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
   for them (`reads_as_written`), and `explicit`, which prints the formula as written,
   takes the types from the inferred one.
-  A definition that states no types brings a body without them into a constant of type
-  `tau`, so there the expanded formula is typed first, then constrained
-  (`bodies_typed_next`).
 
 `overflow off` writes `x / y = z` as `x / y = z && y != 0`, a comparison and the
 condition under which it has a value. The steps they read decide the two as one: with
@@ -222,6 +229,11 @@ also when a substitution makes it one. `solve` and
 already where every step it reads exists (`where_all_reads_exist`). A time constraint of
 the user is refused there, as no value is asked of it.
 
+A formula of the history is put into the line, as it was typed, when the line is read
+(`history_lookup`). So `sat %1`, `sat (%1)` and the formula written there are one
+question. `explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it
+stands alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
+
 A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
 chooses, over finite traces as over infinite ones.
 
@@ -233,59 +245,68 @@ chooses, over finite traces as over infinite ones.
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
 - `G F B` and `F G B` stay as they are.
-- Reads ahead are moved back by delaying the statement that holds them
-  (`shift_forward_references`). All `always` statements share one start, so they are
-  delayed by one amount, the furthest read ahead among them. A since or a trigger
-  outside every statement is asked at step 0 only. One that reads ahead becomes
-  `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a clause that
-  starts by itself. Written as an `always` it would join the others, and its read of
-  `t`, `t-1` once delayed, would take step 0 from each of them. A new rewriting that
-  yields an `always` statement has to be a clause of its own too, or be counted in
-  the shared delay.
-- Where a statement can carry its start in its text, `always ([t < k] || ...)`, it is
-  delayed alone, by its own k: in a constant, in an update, and in a specification with
-  the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
-  has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
+- Reads ahead are moved back by delaying the statement that holds them, by its own k,
+  and the statement carries its start in its text, as a time constraint
+  (`shift_forward_references`): `always o1[t+1] = i1[t]` is
+  `always ([t < 1] || o1[t] = i1[t-1])`. The start must not be a matter of how far the
+  text reads back: such a read can fold away, and then the statement starts too early.
+- A specification has each rule delayed alone, whether it takes updates or not
+  (`delay_alone`), before the start at step 0 is written over it. With one delay for
+  all, a rule beside one that reads k steps ahead has to remember k steps of its own
+  streams, and the cost grows with k. It is also wrong under updates, though it has the
+  same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. Clauses of other kinds may stand
-  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. One
-  that nests operators or stands under a connective and reads ahead itself has each of
-  its outermost statements delayed where it stands (`delay_statements_alone`):
-  `G (p[t] -> F q[t+1])` is `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard
-  leaves `a` out of the steps the delay adds and `b` no witness there. A
-  formula with a call hides the rule, the stream `u` or the read ahead that decide this,
-  so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
-  step whether it has a name or not, beside a call of a recurrence, and when a stored
-  formula is run. The start writes out a call whose body it has to move, and that text
-  is delayed at the parse, so there the question is asked of the text with these calls
-  written out. The one formula whose calls are written out only for this question is
-  one given to the API that calls a registered definition (`calls_written_for_updates`),
-  as it is delayed before they are expanded; with a call that has no text it keeps the
-  shared delay. So do a specification with a quantifier over a temporal operator, and
-  one where a since or a trigger stands in a statement that reads ahead: it would range
-  over the steps the delay adds.
+  step took the rule of `o1` away without speaking of it. Clauses of other kinds may
+  stand beside such rules: the start at step 0 keeps theirs. One that nests operators or
+  stands under a connective and reads ahead itself has each of its outermost statements
+  delayed where it stands (`delay_statements_alone`): `G (p[t] -> F q[t+1])` is
+  `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard leaves `a` out of the
+  steps the delay adds and `b` no witness there.
+- The engine starts all `always` statements of a formula together, at the deepest look
+  back among them, so those that cannot be delayed alone are delayed by one amount, the
+  furthest read ahead among them. That is left for a specification with a call that has
+  no text or with a capture, one with a quantifier over a temporal operator, one whose
+  reads ahead and back pass 16384 steps together, which the start does not write out, and
+  one where a since or a trigger that reads ahead stands in another statement or under a
+  connective: it would range over the steps the delay adds.
+- A since or a trigger outside every statement is asked at step 0 only. One that reads
+  ahead becomes `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a
+  clause that starts by itself. Written as an `always` it would join the others, and its
+  read of `t`, `t-1` once delayed, would take step 0 from each of them.
+- A call hides the rule or the read ahead that decide this, so a command asks once the
+  calls are expanded (`nso_rr_apply_to_run`): a rule keeps its step whether it has a
+  name or not, beside a call of a recurrence, and when a stored formula is taken. The
+  start writes out a call whose body it has to move, and that text is delayed at the
+  parse, so there the question is asked of the text with these calls written out. The
+  one formula whose calls are written out only for this question is one given to the API
+  that calls a registered definition (`calls_written_for_delay`), as it is delayed before
+  they are expanded.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
-  and also below a condition, a choice, a negation or an `all`
-  (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
-  0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
-  over several rules. A local value is written where it is used first
-  (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1] = x)` is two rules,
-  however the equations are ordered. The input gives the value: with `x = a[t]` the rule
-  of b would be `b[t+1] = a[t]` and follow an a that an update overrules. Which stream is
-  an input is asked of its declaration, then of its name, since a specification is split
-  while it is read, before its streams carry their directions. A rule beside an operator
-  in one `always` is a statement of its own (`rules_beside_operators`). What cannot be split, such as
-  `i[t] = 1 <-> (a[t] = 0 && b[t+1] = 0)`, one term over both outputs, or a disjunction
-  whose two sides both read ahead, stays one rule with its delay. It speaks of a step
-  already played when it is asked, so it can give way there after an update that said
-  nothing of that step.
+  and also below a condition, a choice, a negation or an `all` (`parts_by_reads_ahead`):
+  `c -> (a && b)` is `(c -> a) && (c -> b)`. What a conjunction asks of the step alone,
+  its time constraints, is a part of its own, and the parts that read back assume it
+  (`reads_back_covered`): `[t > 0] && B` is `[t > 0]` and `[t > 0] -> B`, since B alone
+  would read before step 0. A part must not assume what another part asks: in `(p && [t
+  > 0] || q && [t > 0]) && (r && [t > 0] || s && [t > 0])` the two sides would excuse
+  each other at step 0. What is asked is read through every connective, a choice, a
+  quantifier, `T` and `F` (`asked_of_the_step`), as the start at step 0 folds them: a
+  constraint that only the start sees would be lost by the split. The start at step 0 puts such a condition, `[t > K-1]`, over a
+  whole statement, and people write one over several rules. A local value is written
+  where it is used first (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1]
+  = x)` is two rules, however the equations are ordered. The input gives the value: with
+  `x = a[t]` the rule of b would be `b[t+1] = a[t]` and follow an a that an update
+  overrules. Which stream is an input is asked of its declaration, then of its name,
+  since a specification is split while it is read, before its streams carry their
+  directions. A rule beside an operator in one `always` is a statement of its own
+  (`rules_beside_operators`). What cannot be split, such as `i[t] = 1 <-> (a[t] = 0 &&
+  b[t+1] = 0)`, one term over both outputs, or a disjunction whose two sides both read
+  ahead, stays one rule with its delay. It speaks of a step already played when it is
+  asked, so it can give way there after an update that said nothing of that step.
 - The start can be written over a formula that was started already, when a call or a
   stored formula is asked only later. So what the first start writes must cover its own
   reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
   although its value does not depend on it.
-- In a constant of type `tau` a delayed statement keeps its start with a time
-  constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
-  step 0, and the constant's normal form drops it. The body of a definition is
+- The body of a definition is
   delayed when its call is expanded, so a constant's calls are expanded with the
   same rule in force (`apply_defs_to_constant`), and so are those of an update
   (`input_with_definitions`): its statements hold from the step it is given at.

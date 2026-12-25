@@ -81,11 +81,14 @@ order that depends on the encoding, and a specification that used it would no lo
 A specification can leave a string open: `always o1[t] != i1[t]`. Equality offers an output
 two things only, to be a string it is compared with or to be none of them. The program takes
 the second where it may. At each step the outputs get their strings one after the other, by
-name, a shorter name first. **Beside an output** stand the strings that the comparisons of
-the specification tie it to, directly or through other streams: the literals, the inputs
-the step asks for, and what those streams held as many steps back as the specification reads
-them. The literals stand there at every step, also where a condition such as `[t > 0]`
-switches the comparison off: `always ([t > 0] -> o1[t] != { "" })` begins with `#x00`. A
+name, a shorter name first. **Beside an output** stand the strings that the comparisons in
+its rules tie it to: the literals, the inputs the step asks for, and what those streams held
+as many steps back as the rules read them. The rules of an output are those that name it, or
+name another output that a rule ties to it, directly or through other outputs. An input ties
+nothing: in `always ((o1[t] = { "" } || o1[t] = i1[t]) && o2[t] != i1[t])` the literal does
+not stand beside `o2`, which is the empty string whenever `i1` is not. The literals stand
+there at every step, also where a condition such as `[t > 0]` switches the comparison off:
+`always ([t > 0] -> o1[t] != { "" })` begins with `#x00`. A
 constant `<:c>` counts as the literal that is its value; a run chooses that value before its
 first step when nobody gave one. Another output of the same step does not stand there: it is
 in the way only where the specification forbids the two to agree.
@@ -94,9 +97,8 @@ in the way only where the specification forbids the two to agree.
    first of the empty string, `#x00`, `#x01` and so on, a shorter string before a longer one,
    strings of one length by their bytes. So `always ([t > 0] -> o1[t] != o1[t-1])` runs as
    `""`, `#x00`, `""`, and `always o1[t] != o2[t]` gives `o1` the empty string and `o2`
-   `#x00`. From the third on it also passes over the strings that the specification names, or
-   the program still holds, without comparing them with this output. The first two are given
-   even if an unrelated stream holds them.
+   `#x00`. From the third on it also passes over the strings that its rules name, or that the
+   streams in them still hold, without comparing them with this output.
 2. **Else it gives a copy, the first that is allowed**: of a literal, the least first; of an
    input of the step; of an earlier value, the latest first for each stream; of an output of
    the step that has its string already. Streams of one kind go by name.
@@ -117,9 +119,8 @@ to rely on. Literals stand first because they are the author's: `always (o1[t] =
 themselves they go by their text, also those that an update writes (below).
 
 **A text from outside gets into an output only as such a copy.** The first two strings that
-are made up are the same in every program, and the later ones pass over what the program
-holds: "some other string" must not turn out to be a text that came in on a stream the output
-has nothing to do with.
+are made up are the same in every program, and the later ones pass over what the streams in
+its rules hold. A text that comes in on any other stream has no influence on the output.
 
 An output does not avoid the other outputs of its step unless the specification says so:
 `always (o1[t] != i1[t] && o2[t] != i1[t])` gives both the same string. The comparisons are
@@ -129,28 +130,18 @@ step that fulfils `sometimes o1[t] = { "a" }` when no other statement stands bes
 stands beside an output any more, and it is the empty string. When a goal such as `sometimes` is
 met is the game's choice; the rule only says with which string.
 
-The rule stands in the code twice, because a specification of `always` statements runs
-without a game, and so does the program compiled from it: `choose_points` in
-`src/interpreter.tmpl.h` tries the strings on the formula of the step, `pick_outputs` in
-`src/ltl_aba_data_game.tmpl.h` the codes on the moves of the game, which every other
-specification has. The two can give different strings, both allowed by the specification:
+A compiled program gives the strings that `run` gives: it carries a table of moves only
+where each move leaves an output one string, and else plays as `run` does.
 
-- Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
-  formula does, and then a copy is given that the formula alone would not have forced.
-- More stands beside an output in a game: an input that only a later step needs and that
-  the game asks for now, and what fills a place that has no value yet, a step before the
-  first one, a stream that an update brings, an input that no step has read, a step named
-  by its number (`i1[2]`) that is still to come. So `#x00` may be made up where a run
-  without a game makes up `""`.
-- A table of moves, which a compiled game is and most runs of a game use, keeps only the
-  earlier values that the moves read. From the third made-up string on it may pass over
-  fewer strings than a game played step by step.
-- Among copies of steps named by their number the game takes the first that the
-  specification names, not the first by name.
-- A specification whose statements share no output is played as several games, and the
-  strings of one do not stand beside the outputs of another.
-- Where the strings have no codes in the game, it is played on formulas, and the first move
-  the solver finds is taken. Then a compared string may be copied that no move forces.
+The rule stands in the code once: `points_in_order` in `src/ltl_aba_data_game.tmpl.h` lists
+the strings to try, and the step takes the first with which the game is still won. What it
+says of the game:
+
+- A string is allowed when a move of the game is left with it. Where a goal has to be
+  reached (`sometimes`), that can be less than the statements about the step allow, and then
+  a copy is given that they alone would not have forced.
+- An input that only a later step needs, and that the game asks for now, stands beside an
+  output like any other input of the step.
 
 **After an accepted update another string can be given**, again one that is allowed. The update
 writes texts of the run into the specification, and there they are literals, which go by

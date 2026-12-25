@@ -363,10 +363,10 @@ add_multiline_repl_test(interpreter_paths-clock_game_keeps_running_part
 	REQUIRES ltlsynt)
 # An update that revises a running output stays on the safety plan. Written
 # at step 0, it takes effect at step 1, and its [t > 2] holds from step 4 on:
-# o1 is 0 up to step 3 and 1 from step 4. The revised specification states
-# it as [t > 3].
+# o1 is 0 up to step 3 and 1 from step 4, where the old rule gives way. The
+# revised specification states it as [t <= 3] || o1 = 1.
 add_multiline_repl_test(interpreter_paths-clock_safety_update
-	"Updated specification[^\n]*(\\[t (<= 3|< 4)\\][^\n]*\\[t (>= 4|> 3)\\]|\\[t (>= 4|> 3)\\][^\n]*\\[t (<= 3|< 4)\\]).*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
+	"Updated specification[^\n]*\\[t < 4\\]\\) \\|\\| o1\\[t\\]:sbf = 0\\) && \\(\\[t <= 3\\] \\|\\| o1\\[t\\]:sbf = 1\\)\\).*Where \\[t >= 4\\], the old rule of o1 gives way to the new one\\..*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
 	STDIN "run 7 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways (([t > 2] -> o1[t]:sbf = 1) && ([t < 3] -> o1[t]:sbf = 0)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[23]\\] := 1|o1\\[[4-6]\\] := 0|no update was performed")
 # An update holds from the step it takes effect at, also beside a time
@@ -555,13 +555,12 @@ add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cann
 	REQUIRES ltlsynt hostfs
 	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
-# The revision tries keeping o1 = i3 first. The game decides that candidate
-# unrealizable (i3 = 5 cannot give o1 << 1 = 8), so it is skipped with that
-# said; the update alone is not skipped with it, but replaces it and runs
-# (o1 = 4 from step 2).
+# At step 2 the rule o1 = i3 has no answer beside the update: i3 = 5 cannot give
+# o1 << 1 = 8. It gives way there, and the update is not lost with it: o1 is 4,
+# the first of 4 and 12, and o6 is 15 beside i2 = 0.
 add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_the_update_alone
-	"Updated specification[^\n]*\n.*the revised specification is unrealizable from the revision step; the alternative is skipped.*\no1\\[2\\] := 4\n"
-	STDIN "set revision-by-rules off\\nrun 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*At a step where they contradict the new rule, the old rule of o1 gives way to the new one\\..*\no1\\[2\\] := 4\n.*o6\\[2\\] := 15\n"
+	STDIN "run 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed"
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
@@ -665,33 +664,30 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 	"o2\\[0\\] := F\n.*u\\[0\\] +:= T\n.*u\\[1\\] +:= T\n"
 	STDIN "run 2 steps always (u[t] & o2[t] = 0 && o1[t] = 0).\\n\\n\\nq\\nq\\n")
 
-# The this stream after an update whose part keeps two alternatives: the
-# conditional alternative i2 = 0 is the one the step follows. It says what o3
-# is, which the update alone does not, so it stays.
+# The this stream after an update that the old rules contradict where i2 != 0. Where
+# i2 = 0 they hold beside it, so o3 = o2 = 0 there. Elsewhere o2 has to change and o3
+# need not: o3 >= i2, which the old rules ask of it, stays, and at step 3, where i2 = 1,
+# o3 is 1. o1 = this says the same.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
-	"Updated specification[^\n]*i2\\[t\\]:tau = 0[^\n]*\\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
-	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && this\\[t\\]:tau = o1\\[t\\]:tau && o2\\[t\\]:tau = 0 && \\(i2\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau o3\\[t\\]:tau' = 0\\) && \\(o3\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau != 0\\)\\)\n.*Where i2\\[t\\] != 0, the old rules of o2 and o3 give way to the new one\\..*o1\\[2\\] := [^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*o2\\[2\\] := F\n.*o3\\[2\\] := F\n.*o2\\[3\\] := F\n.*o3\\[3\\] := T\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nT.\\nq\\nq\\n")
 
-# Two updates leave three alternatives, each with o2[t-1] = 0. At a step
-# with i2 = i3 = 1 the first one has no solution, and the middle one, o2 >=
-# i2 as written, would play o2 = 1, after which no alternative solves at the
-# next step. The step keeps the last alternative playable, so it plays o2 = 0
-# and the run goes on. i2 and i3 are 0 up to step 4, where the second update
-# takes effect, so o2 is 0 there, and they are 1 after it. The printed update ends with the third alternative, an always over
-# one comparison, printed without parentheses; the rule of u stands apart, and
-# the alternatives in parentheses.
+# The second update, o2[t-1] = 0, asks o2 = 0 of every step, by what it asks of the
+# next one. Where i2 != 0 the first one, o2 >= i2, contradicts that and gives way: a
+# step that played o2 = 1 for it would leave the next step without an answer. i2 and
+# i3 are 0 up to step 4, where the second update takes effect. No rule reads them after it.
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0[)]?\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o2\\[t-1\\]:tau = 0 && o2\\[t\\]:tau = 0\\)\n.*Where o2\\[t-1\\] = 0 && i2\\[t\\] != 0, the old rule of o2 gives way to the new one\\..*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
-# Control: a conditional alternative whose choice keeps the last alternative
-# playable is still the one the step follows: at step 3 (i3 = 1, i2 = 0)
-# o2 = i3 gives o2[3] = 1, where the update alone would leave o2 at 0.
+# Control: where the old rule and the update have a common answer the step plays
+# it: at step 3 (i3 = 1, i2 = 0) o2 = i3 gives o2[3] = 1, where the update alone
+# would leave o2 at 0.
 add_multiline_repl_test(interpreter_paths-conditional_alternative_still_followed
-	"Updated specification[^\n]*\\|\\| always o2\\[t\\]:tau i2\\[t\\]:tau = i2\\[t\\]:tau\\)\n.*o2\\[3\\] := T\n.*o2\\[4\\] := F\n"
+	"Updated specification[^\n]*\n.*Where i2\\[t\\] i3\\[t\\] != i2\\[t\\], the old rule of o2 gives way to the new one\\..*o2\\[3\\] := T\n.*o2\\[4\\] := F\n"
 	STDIN "run 5 steps G(u[t] = i1[t] && o2[t] = i3[t]).\\nF.\\nF.\\nalways (o2[t] i2[t] = i2[t] && o3[t] = 0).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[3\\] := F|no solvable alternative")
 
@@ -758,7 +754,7 @@ add_multiline_repl_test(interpreter_paths-safety_revision_keeps_a_lookback_of_tw
 # != o1[t-1] under [t > 0] reads [t > 3] on the run's clock, which the running
 # clause implies: the specification stays as it is and o1 alternates on.
 add_multiline_repl_test(interpreter_paths-implied_update_keeps_the_lookback_running
-	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+	"says this already.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
 	STDIN "run 6 steps always (u[t] = i1[t]) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nalways ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Updated specification[^\n]*\\[t <= 3\\]|o1\\[3\\] := 0")
 # The clauses of an update all hold from the step it takes effect at:

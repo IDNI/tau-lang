@@ -46,8 +46,8 @@
  * (a decision's built text) is parsed in an engine_stream_names_scope.
  *
  * The `w_ps` names were refused before this check where a command reads a
- * specification (`run` and the verdicts: is_reserved_stream_name,
- * interpreter.h, and api's reserved_stream_refusal) and where the REPL
+ * specification (`run` and the verdicts: is_reserved_stream_name and api's
+ * reserved_stream_refusal) and where the REPL
  * declares a stream; the parse adds their declaration and their reading
  * in the body of a constant, and leaves a reading in a specification to
  * those checks, which report it beside the other errors of the
@@ -104,6 +104,22 @@ inline bool is_universe_input_name(std::string_view name) {
 		name.remove_prefix(end + 1);
 	}
 	return is_numbered_stream_name(name, "_u");
+}
+
+/// Whether @p name is one a run keeps for outputs of its own, which it plays at
+/// every step and never writes: the state bits of an automaton, the hidden streams
+/// `w_<...>` of a compiled program set, the bits of a step counter, the warm-up of a
+/// clause, the `_e` and `_f` streams, and the marks `o__zero_<n>` of a read before
+/// step 0 (zero_open_mark). A specification may not use one.
+inline bool is_reserved_stream_name(const std::string& name) {
+	return (name.size() > 8 && name.starts_with("o__ltl_s"))
+		|| (name.size() > 8 && name.starts_with("o__zero_"))
+		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
+		|| (name.size() > 10 && name.starts_with("o__ltl_ctr"))
+		|| name == "o__warmup"
+		|| (name.size() > 2 && name.starts_with("w_"))
+		|| (name.size() > 1 && (name.starts_with("_e")
+			|| name.starts_with("_f")));
 }
 
 /// Whether @p name is a bit in which a game of the direct fixpoint route

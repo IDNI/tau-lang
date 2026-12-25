@@ -39,7 +39,8 @@
 #	o1 x 1 0         a run gives o1 the value 1 at step 1 and 0 at step 2; x
 #	                 says nothing of a step
 #	text <regex>     the output matches this regular expression of CMake, where
-#	                 \n is the end of a line and `.` any character, that one too
+#	                 \n is the end of a line and `.` any character, that one too.
+#	                 The lines typed at the prompt are no output
 #	no <regex>       the output does not match
 #
 # The program must end by itself with exit status 0 in every case.
@@ -162,14 +163,16 @@ function(wrong out right output _error said)
 		if(_error)
 			set(_why "`${_error}`")
 		endif()
-	elseif(right MATCHES "^text (.*)$")
-		string(REPLACE "\\n" "\n" _regex "${CMAKE_MATCH_1}")
-		if(NOT output MATCHES "${_regex}")
-			set(_why "the text is missing")
-		endif()
-	elseif(right MATCHES "^no (.*)$")
-		string(REPLACE "\\n" "\n" _regex "${CMAKE_MATCH_1}")
-		if(output MATCHES "${_regex}")
+	elseif(right MATCHES "^(text|no) (.*)$")
+		set(_kind "${CMAKE_MATCH_1}")
+		string(REPLACE "\\n" "\n" _regex "${CMAKE_MATCH_2}")
+		string(REGEX REPLACE "(\n(\\[ %[0-9]+ \\] )?tau> )[^\n]*" "\\1"
+			_printed "${output}")
+		if(NOT _printed MATCHES "${_regex}")
+			if(_kind STREQUAL "text")
+				set(_why "the text is missing")
+			endif()
+		elseif(_kind STREQUAL "no")
 			set(_why "it prints `${CMAKE_MATCH_0}`")
 		endif()
 	elseif(right MATCHES "^([A-Za-z_][A-Za-z0-9_.]*) (.*)$")
@@ -329,6 +332,10 @@ if(SELFTEST)
 	selftest_case("right" "text a\\nb" "a\nb")
 	selftest_case("the text is missing" "text c" "a\nb")
 	selftest_case("it prints `a\nb`" "no a.*b" "a\nb")
+	selftest_case("the text is missing" "text x = 0" "tau> n x = 0\n%1: T")
+	selftest_case("the text is missing" "text x = 0" "[ %1 ] tau> n x = 0\n%2: T")
+	selftest_case("right" "no x = 0" "[ %1 ] tau> n x = 0\n%2: T")
+	selftest_case("right" "text %2: x = 0" "[ %1 ] tau> n x = 0\n%2: x = 0")
 	set(_run "o1[0] := 1\no2[0] := x'\nu[0]  := F\no1[1] := { 200 }:bv[8]\no1[10] := 7")
 	selftest_case("right" "o1 1 200" "${_run}")
 	selftest_case("right" "o1 x 200" "${_run}")

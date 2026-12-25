@@ -214,10 +214,6 @@ const option_set tau_core_option_set{ {
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
 		"reads an older step performs no update (0 = every step)" },
-	{ "revision-by-rules", "run", true,
-		"keep updates that look at no later step in order and find at "
-		"each step what is left of them (off: the revision operator "
-		"writes their alternatives out)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
 		"bound the synthesis caches and the verdict memos keyed on a "
 		"start time, FIFO eviction (0 = unbounded)" },

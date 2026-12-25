@@ -1707,7 +1707,7 @@ add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
 	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
 	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_renamed
-	"steps G[(]o[^\r\n]*<:a>:bv\\[2\\] &&.*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n].*steps G[(]o[^\r\n]*<:b>:bv\\[2\\] &&.*<:b>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
+	"steps G[(]o[^\r\n]*<:a>:bv\\[2\\] &&.*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n].*steps G[(]o[^\r\n]*<:b>:bv\\[2\\] &&.*<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[2] = <:a>:bv[2] && <:a> != <:b>:bv[2]).\\nrun 1 steps G(o[t]:bv[2] = <:b>:bv[2] && <:b> != <:a>:bv[2]).\\nq\\n"
 	FAIL_REGEX "rror|UNKNOWN")
 
@@ -1934,10 +1934,9 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_rena
 	"<:m>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:z>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]+<:a>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:m> && o2[t]:sbf = <:z> && o3[t]:sbf = <:a>).\\nq\\n"
 	FAIL_REGEX "<:z>[:a-z]*\\[?[0-9]*\\]? := .*<:m>[:a-z]*\\[?[0-9]*\\]? := |<:a>[:a-z]*\\[?[0-9]*\\]? := .*<:z>[:a-z]*\\[?[0-9]*\\]? := |<:m>[:a-z]*\\[?[0-9]*\\]? := .*<:m>[:a-z]*\\[?[0-9]*\\]? := |rror|Assertion|Segmentation fault|terminate called")
-# (over bitvectors: z, the first written, takes 0, a the least value left,
-# 1; over sbf a would need a value other than 0 with no order, refused)
+# (the values go by name: a takes 0 and z the least value left, 1)
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
-	"<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\]"
+	"<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
 	STDIN "run 1 steps (G o1[t]:bv[2] = <:z>) && (G o2[t]:bv[2] = <:a>) && (F o1[t]:bv[2] != o2[t]:bv[2]).\\nq\\n"
 	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|UNKNOWN" REQUIRES ltlsynt)
 

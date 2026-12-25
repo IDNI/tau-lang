@@ -217,7 +217,6 @@ goal_under_a_comparison_with_the_step_before
 
 # A constant stream is a model.
 always_eventually_a_look_back_of_20000_steps
-	open
 	right T
 	> sat always sometimes o1[t]:bv[1] = o1[t-20000]:bv[1]
 
@@ -284,7 +283,6 @@ once_an_until_beside_a_rule_that_reads_ahead
 
 # "So far" at step 0 speaks of step 0 alone: o2 = 1 0 0 0 ...
 so_far_an_until_beside_rules_that_read_ahead
-	open
 	right T
 	> realizable (H ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))) && o2[0]:bv[1] = 1 && (always (o2[t+1]:bv[1] = 0 && o3[t+1]:bv[1] = 0))
 
@@ -366,7 +364,6 @@ quantifier_kept_as_written_beside_a_read_ahead_is_normalized
 
 # [t < 0] never holds, so both sides are true for one x, but o1 is 0 and then 1.
 stored_equivalence_with_a_quantifier_and_an_empty_condition
-	open
 	right F
 	> ((ex x:sbf (G(o1[t]:sbf = x))) <-> (G([t < 0] -> o2[0]:sbf = 0))) && o2[0]:sbf = 1 && o1[0]:sbf = 0 && o1[1]:sbf = 1
 	> sat %1
@@ -478,7 +475,6 @@ constant_with_an_operator_after_a_switch_to_finite_traces
 
 # a W F is `always a`: o1 = 0 at step 0 and o1 = i1 after it.
 weak_until_nothing_beside_a_start
-	open
 	right T
 	> realizable ((o1[t+1]:bv[1] = i1[t+1]:bv[1]) W (F)) && (o1[0]:bv[1] = 0)
 
@@ -550,9 +546,11 @@ two_goals_by_turns_with_a_strategy_asked_for
 
 # `-` stands at the top; the start of its rule is written into it as a guard.
 explicit_form_of_the_complement_of_a_rule
-	open
 	right text -[^\n]*\[t >
 	> explicit -(G o1[t-1]:bv[1] = 0)
+explicit_form_of_an_intersection_says_what_to_do
+	right text rewrite each operand
+	> explicit (G o1[t-1]:bv[1] = 0) &&& -(G o2[t]:bv[1] = 0)
 
 # No time constraint stands in it, so the rule is moved to step 0.
 explicit_form_of_a_rule_that_looks_back
@@ -1268,3 +1266,413 @@ disjunction_in_a_definition_takes_the_time_of_its_call
 disjunction_in_a_definition_with_an_unscoped_call
 	right refused
 	> sat p(a:bv[1]) := (o1[t]:bv[1] = a) || (G (o2[t]:bv[1] = a)). p(1)
+
+# A stored line that a command takes alone is read like the same line in
+# brackets, and like the line typed there: `sat %1` asks what `sat (%1)` asks.
+# Two steps in a row need both 0 and 1, whatever stands before step 0.
+stored_line_alone_whose_read_back_does_not_matter
+	right F
+	> G (o1[t-1]:sbf = 0 && o1[t]:sbf = 1)
+	> sat %1
+
+stored_line_alone_whose_read_back_does_not_matter_unsat
+	right T
+	> G (o4[t-1]:bv[2] = {1}:bv[2] && o4[t]:bv[2] = {2}:bv[2])
+	> unsat %
+
+stored_line_alone_whose_call_reads_back
+	right F
+	> swap(x:sbf) := o1[t-1]:sbf = x && o1[t]:sbf = x'
+	> G swap(1)
+	> sat %1
+
+# From step 1 on o1 is 1 at the step before and o2 is 1: a program does it.
+stored_line_alone_whose_recurrence_reads_back
+	right T
+	> f[0](x:sbf) := o1[t-1]:sbf = x
+	> f[n](x:sbf) := f[n-1](x) && o2[t]:sbf = x
+	> G ([t > 0] -> f[2](1))
+	> realizable %1
+
+stored_line_alone_whose_recurrence_reads_back_run
+	right o1 1 1
+	> f[0](x:sbf) := o1[t]:sbf = x
+	> f[n](x:sbf) := f[n-1](x) && o1[t-1]:sbf = x
+	> G (o1[t]:sbf = 1 && ([t > 0] -> f[1](1)))
+	> run 2 steps %1
+
+# A stored set of programs is a term: alone it is taken as it is.
+stored_set_of_programs_alone
+	right o2 0
+	> G (o1[t]:sbf = 0) &&& G (o2[t]:sbf = 0)
+	> run 1 steps %1
+
+# The call of the stored line gives its step no operator any more, beside a goal:
+# the line is refused where it is used, like the line typed there.
+stored_line_that_a_new_definition_leaves_open
+	right refused
+	> p(x:sbf) := G (o1[t]:sbf = x)
+	> p(1) && F (o2[t]:sbf = 1)
+	> p(x:sbf) := o1[t]:sbf = x
+	> n %1
+
+# subst works on the entry as it is. What comes out holds the call still, and is
+# refused where it is decided.
+stored_line_that_a_new_definition_leaves_open_after_subst
+	right refused
+	> p(x:sbf) := G (o1[t]:sbf = x)
+	> p(1) && F (o2[t]:sbf = 0)
+	> p(x:sbf) := o1[t]:sbf = x
+	> subst %1 [o2[t]:sbf / o3[t]:sbf]
+	> sat %
+
+# By the first definition o1 would be 1 and 0. The one in force when the line is
+# used asks for 0 only.
+stored_line_read_by_the_definition_in_force
+	right T
+	> p(x:sbf) := o1[t]:sbf = x
+	> G (p(1) && o1[t]:sbf = 0)
+	> p(x:sbf) := o1[t]:sbf = 0 && x = 1
+	> sat %1
+
+# Each x would have to be i1 - o1 at every step: a step after o1 = i1 - 1 there is none.
+no_value_of_16_bits_is_named_by_every_step
+	right T
+	> realizable all x:bv[16] F (o1[t]:bv[16] != i1[t]:bv[16] - x)
+
+# o1 - i1 is one value for ever, and some i1 makes o1 = 5.
+value_of_16_bits_that_every_step_names_and_an_input
+	right F
+	> realizable ex x:bv[16] G (i1[t]:bv[16] + x = o1[t]:bv[16] && o1[t]:bv[16] != {5}:bv[16])
+
+# The value over sets that every step names is i1 ^ o1, and i1 changes.
+value_of_a_set_that_every_step_names_beside_an_input
+	right F
+	> realizable ex x:sbf always (i1[t]:sbf ^ x = o1[t]:sbf && o1[t]:sbf = 0)
+
+value_of_a_set_that_every_step_names_below_another
+	right F
+	> realizable ex x:sbf always i1[t]:sbf ^ x = o1[t]:sbf & {a}:sbf
+
+# With the difference on the other side, and the value on both sides of a second equation.
+value_that_every_step_names_under_a_difference
+	right T
+	> realizable ex x:bv[16] always (o1[t]:bv[16] = i1[t]:bv[16] - x && (o2[t]:bv[16] = x * x + x))
+
+# A sum or a difference names x as well as an equation for x alone does. With each of
+# the values of 32 bits written out this would have no end.
+run_with_a_value_of_32_bits_named_in_a_sum
+	right o1 0 1 1
+	right o2 0 1 1
+	> run 3 steps ex x:bv[32] always (o1[t]:bv[32] + x = o2[t]:bv[32] && o1[t+1]:bv[32] = x + {1}:bv[32])
+
+run_with_a_value_of_16_bits_named_in_a_difference
+	right o1 0 1 1
+	right o2 0 -1 -1
+	> run 3 steps ex x:int[16] always (x - o1[t]:int[16] = o2[t]:int[16] && o1[t+1]:int[16] = x + {1}:int[16])
+
+# A rounded sum names no value: 1000 + 0.125 is 1000 again.
+value_in_a_sum_that_is_rounded
+	right T
+	> sat ex x:f16 always (o1[t]:f16 + x = o2[t]:f16 && o1[t]:f16 = {1000}:f16 && o2[t]:f16 = {1000}:f16 && x = {0.125}:f16)
+
+# A sum that does not wrap says less than a difference: x is no more than 15.
+value_in_a_sum_that_does_not_wrap
+	right F
+	> overflow off
+	> sat ex x:bv[4] always (o1[t]:bv[4] + x = o2[t]:bv[5] && o1[t]:bv[4] = 0 && o2[t]:bv[5] = {20}:bv[5])
+
+# The environment picks i1[0] = 1 where the first side fails: no program, whatever
+# o1[t-1] reads at step 0.
+no_program_where_an_input_breaks_the_rule_at_step_0
+	right T
+	needs ltlsynt
+	> unrealizable G (([t >= 1] || i1[t]:bv[1] = 0) && F (o1[t-1]:bv[1] = 1))
+
+# If O (a && G b) holds then G b holds from there on: true on every trace, whatever a
+# reads before step 0, so it is satisfiable for every choice.
+formula_that_holds_on_every_trace_is_satisfiable
+	right T
+	needs ltlsynt
+	> sat G (!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
+
+formula_that_holds_on_every_trace_is_not_unsatisfiable
+	right F
+	needs ltlsynt
+	> unsat G (!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
+
+# The same beside updates and a rule that reads ahead: o2 repeats the input of the
+# step before, and u takes what it is given.
+formula_that_holds_on_every_trace_beside_updates_and_a_rule_ahead
+	right T
+	needs ltlsynt
+	> realizable G (u[t]:tau = i1[t]:tau) && G (o2[t+1]:bv[1] = i2[t]:bv[1]) && G (!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
+
+# On the trace o1 = 1 1 1 ..., i1[0] = 0 the first side holds from step 1 on, and at
+# step 0 only if o1[t-1] = 1 is taken to hold there. That an input can spoil both
+# choices does not make them agree.
+choice_that_an_input_could_hide_is_refused
+	right text at step 0 is a read before step 0
+	needs ltlsynt
+	> realizable (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
+
+# A starred read is true at step 0, a plain one open: the input breaks the rule there
+# for every choice.
+starred_read_beside_a_plain_one_that_no_choice_changes
+	right F
+	needs ltlsynt
+	> realizable G (([t >= 1] || i1[t]:bv[1] = 0) && F (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1))
+
+# At step 0 the starred comparison is true, so its negation is false and the plain read
+# beside it says nothing. o1 = 1, o2 = 0 meets it at step 1.
+negated_starred_read_leaves_the_plain_one_beside_it_nothing
+	right T
+	needs ltlsynt
+	> realizable F (o1[t-1]:bv[1] = 1 && !(o2[t-1*]:bv[1] = 1))
+
+# The starred read is true at step 0, so the plain one decides there.
+starred_read_beside_a_plain_one_that_decides_is_refused
+	right text at step 0 is a read before step 0
+	needs ltlsynt
+	> realizable G (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1)
+
+# o1 = 0 and o2 = i1 at every step meets both. The start of the rule of o1 is a time
+# constraint, so the rule of o2 does not have to remember 48 steps.
+rule_that_reads_far_ahead_beside_another
+	right T
+	> realizable G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
+
+# The rule leaves o1[0] free, so its normal form is not `always o1[t] = 0`.
+normal_form_says_where_a_rule_that_reads_ahead_starts
+	right text \[t < 1\]
+	> n G (o1[t+1]:bv[1] = 0)
+
+# The first rule asks nothing of o1 at steps 0 and 1.
+normal_form_says_where_each_of_two_rules_starts
+	right text \[t < 2\]
+	> n G (o1[t+2]:bv[1] = 0) && G (o2[t]:bv[1] = 1)
+
+# F asks for a step from step 2 on, so o1 = 0 at step 0 alone is no witness.
+normal_form_says_from_where_a_goal_that_reads_ahead_counts
+	right text \[t >= 2\]
+	> n F (o1[t+2]:bv[1] = 0)
+
+# o3 = 0 at every step meets the rule. The time constraint covers the read of o2 before step 0.
+constraint_in_a_conjunction_covers_a_read_beside_a_read_ahead
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_in_a_conjunction_covers_a_read_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
+# At step 0 the constraint is false, so o3[0] = 1 breaks the rule.
+constraint_in_a_conjunction_forbids_the_first_step
+	right F
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# A negated comparison is false where its starred read falls before step 0. o3 = 0 meets the rule.
+starred_read_beside_a_read_ahead_in_a_negated_comparison
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> o1[t+1]:bv[1] != o2[t-1*]:bv[1])
+
+# o3 = 0 at every step chooses the second branch.
+constraint_in_a_branch_covers_a_read_beside_a_read_ahead
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 ? ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]) : o1[t+1]:bv[1] = 0)
+
+# o3[0] = 1 meets the since at step 0, and o4 = i1 the rule.
+since_that_reads_ahead_beside_a_rule_that_reads_far_ahead
+	right T
+	> realizable G (o2[t+20]:bv[1] = 0) && G (o4[t]:bv[1] = i1[t]:bv[1]) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))
+
+# The formula asks nothing of o1[0], with G or without.
+normal_form_of_a_formula_without_an_operator_says_its_start
+	right text \[t < 1\]
+	> n o1[t+1]:bv[1] = 0
+
+# Over finite traces each rule asks for its own steps: o1[1] is asked for by the first, however far the second reads.
+finite_rule_keeps_its_steps_beside_one_that_reads_further
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+finite_rule_leaves_its_first_step_beside_one_that_reads_further
+	right T
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 1
+finite_conjunction_keeps_the_steps_of_both_parts
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0 && o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+finite_plain_read_past_the_end_breaks_the_rule
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+finite_disjunction_ends_with_the_rule_that_reads_nothing_ahead
+	right T
+	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0 || o2[t]:bv[1] = 1) && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 1
+
+# o1 = 0 at every step meets the rule, however far the two reads are apart.
+reads_far_ahead_and_far_back_in_one_rule
+	right T
+	> realizable G ([t > 9999] -> (o1[t+10000]:bv[1] = 0 || o1[t-10000]:bv[1] = 0))
+
+# Each side asks for a step after 0, so the rule fails at step 0. Its parts may not assume it of each other.
+constraints_on_both_sides_do_not_excuse_each_other
+	right F
+	> realizable G ((([t > 0] && o2[t-1]:bv[1] = 1) || ([t > 0] && o1[t+1]:bv[1] = 1)) && (([t > 0] && o3[t-1]:bv[1] = 1) || ([t > 0] && o3[t]:bv[1] = 1)))
+
+# A rule that a time constraint keeps false at step 0 covers a read back beside it, wherever the constraint stands.
+
+# At step 0 the constraint is false for every x, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_under_a_quantifier_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_a_quantifier_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_a_quantifier_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 no x meets the constraint, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_under_an_existential_quantifier_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_an_existential_quantifier_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_an_existential_quantifier_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# Both sides are false at step 0, so exactly one of them is not true there, and o3 = 0 meets the rule.
+constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_exclusive_or_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 the left side is false and the right one true, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_on_both_sides_of_an_equivalence_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_equivalence_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_equivalence_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 the choice takes F, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_as_the_condition_of_a_choice_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_as_the_condition_of_a_choice_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_as_the_condition_of_a_choice_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# solve and lgrs look for values and not for steps: a read ahead is a variable, and nothing is asked of a step.
+solve_of_two_equations_that_read_ahead
+	right text solution: \{
+	> solve o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
+solve_of_two_equations_that_no_value_meets
+	right text no solution
+	> solve o1[t+1]:bv[2] = {2}:bv[2] && o1[t+1] = {1}:bv[2]
+lgrs_of_an_equation_that_reads_ahead
+	right text solution: \{
+	> lgrs o1[t+1]:sbf & o2[t] = 0
+
+# The same of a formula that was typed before.
+solve_of_a_stored_formula_that_reads_ahead
+	right text solution: \{
+	> o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
+	> solve %1
+
+# `always p` with a since in p, beside a rule that reads a step back. Every statement starts at step 0, so at
+# step 0 a since holds only if its second side does. Read from step 1 on instead, each F here would be T.
+since_that_nothing_starts_at_step_0
+	right F
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_that_starts_at_step_0
+	right T
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[1]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_whose_first_side_breaks
+	right F
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[1]:sbf = 0 && o2[1]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+plain_part_beside_a_since_starts_at_step_0
+	right F
+	> sat G (o5[t]:sbf = 1 && ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && o5[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_in_one_of_two_ways
+	right F
+	> sat (G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) || G (o5[t]:sbf = 1)) && o3[0]:sbf = 0 && o5[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_in_the_other_of_two_ways
+	right T
+	> sat (G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) || G (o5[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+denial_of_a_since_that_nothing_starts
+	right T
+	> valid !(G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf))
+
+denial_of_a_since_that_can_start
+	right F
+	> valid !(G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf))
+
+since_that_an_input_would_have_to_start
+	right F
+	> realizable G ((o2[t]:sbf = 1) S (i1[t]:sbf = 1)) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+output_that_tells_a_since
+	right T
+	> realizable G ((o3[t]:sbf = 1) <-> ((i2[t]:sbf = 1) S (i1[t]:sbf = 1))) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+# From step 2 on o3 has to have been 1 at step 0, 1 or 2 with o2 at 1 since.
+since_from_step_2_on_that_nothing_starts
+	right F
+	> sat G ([t < 2] || ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && G (o3[t]:sbf = 0) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_from_step_2_on_that_step_0_starts
+	right T
+	> sat G ([t < 2] || ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && G ([t < 1] || o3[t]:sbf = 0) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+two_sinces_of_which_one_ends_the_other
+	right F
+	> sat G ((o3[t]:sbf = 1) <-> ((o2[t]:sbf = 1) S (o1[t]:sbf = 1))) && G ((o1[t]:sbf = 0) S (o3[t]:sbf = 0)) && o1[0]:sbf = 1 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+# The same of a formula that a command gave back: 1 for the read of o1, and 0 for x, is a solution.
+solve_of_what_dnf_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1
+solve_of_what_cnf_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> cnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1
+solve_of_what_subst_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> subst o1[t+1]:sbf = x [x / 1]
+	> solve %1
+
+solve_of_a_formula_with_what_dnf_gave_inside
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1 && y:sbf = 1
+
+solve_of_the_negation_of_what_dnf_gave
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve !%1
+
+# Step 0 asks nothing, so every x is a solution there: "no solution" is wrong.
+solve_of_an_entry_that_only_its_start_allows
+	right text type the formula again
+	right no no solution\b
+	> subst [t < 1] || (x:sbf = 0 && x:sbf = y:sbf) [y:sbf / 1]
+	> solve %1

@@ -8,6 +8,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -32,15 +33,114 @@ template <NodeType node>
 rr_sig get_rr_sig(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	// traverse to ref if n is a head wrapped as wff > wff_ref or bf > bf_ref,
-	// or if n is wff_ref or bf_ref
-	auto r = tt(n);
-	if (auto wrapped = r | tau::wff_ref; wrapped) r = wrapped;
-	else if (auto wrapped = r | tau::bf_ref; wrapped) r = wrapped;
-	if (auto r_as_child = r | tau::ref; r_as_child) r = r_as_child;
-	return { rr_dict(r | tau::sym | tt::string),
+	const tref ref = unwrap_to_ref<node>(n);
+	if (!ref) return {};
+	const auto r = tt(ref);
+	return { tau::get(ref).first_tree().get_string_id(),
 		(r | tau::offsets || tau::offset).size(),
 		(r | tau::ref_args || tau::ref_arg).size() };
+}
+
+// The signatures of the calls in @p n; none when it is null.
+template <NodeType node>
+std::vector<rr_sig> calls_in(tref n) {
+	using tau = tree<node>;
+	std::vector<rr_sig> calls;
+	if (n) for (tref call : tau::get(n).select_all(is<node, tau::ref>))
+		calls.push_back(get_rr_sig<node>(call));
+	return calls;
+}
+
+// The calls in @p n, also those in its constants of type tau, at any depth, except
+// the calls that a constant defines itself. @p all becomes false when it may hold
+// others: a source not read yet and a history reference are not looked into.
+template <NodeType node>
+trefs call_refs_at_any_depth(tref n, bool& all) {
+	using tau = tree<node>;
+	trefs calls = tau::get(n).select_all(is<node, tau::ref>);
+	auto add = [&](const htref& part, const std::vector<rr_sig>& own) {
+		if (part) for (tref c : call_refs_at_any_depth<node>(part->get(), all))
+			if (!defines_call(own, get_rr_sig<node>(c))) calls.push_back(c);
+	};
+	for (tref x : tau::get(n).select_all([](tref x) {
+		return tau::get(x).is(tau::history) || tau::get(x).is_ba_constant(); }))
+	{
+		const auto& t = tau::get(x);
+		if (t.is(tau::history)) all = false;
+		else if (t.data() == 0) all = all && t.children_size() == 0;
+		else if (is_spec_type<node>(t.get_ba_type())) std::visit([&](const auto& v) {
+			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
+				std::vector<rr_sig> own;
+				for (const auto& [head, _] : v.nso_rr.rec_relations)
+					own.push_back(get_rr_sig<node>(head->get()));
+				add(v.term, own);
+				add(v.nso_rr.main, own);
+				for (const auto& [_, body] : v.nso_rr.rec_relations)
+					add(body, own);
+			}
+		}, t.get_ba_constant());
+	}
+	return calls;
+}
+
+// The signatures of these calls.
+template <NodeType node>
+std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
+	std::vector<rr_sig> calls;
+	for (tref call : call_refs_at_any_depth<node>(n, all))
+		calls.push_back(get_rr_sig<node>(call));
+	return calls;
+}
+
+// The definitions that @p calls reach, each directly or through the body of
+// another one: their places in @p defs, in the order they are reached.
+// @p calls_of gives the calls of a body.
+template <NodeType node, typename calls_of_t>
+std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
+	const call_definitions<node>& defs, calls_of_t calls_of)
+{
+	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
+	for (const auto& [head, _] : defs)
+		heads.push_back(unwrap_to_ref<node>(head)
+			? std::optional(get_rr_sig<node>(head)) : std::nullopt);
+	std::vector<size_t> reached;
+	std::set<rr_sig> seen;
+	for (size_t i = 0; i < calls.size(); ++i) {
+		const rr_sig call = calls[i];
+		if (!seen.insert(call).second) continue;
+		for (size_t j = 0; j < defs.size(); ++j) {
+			if (!heads[j] || !defines_call(*heads[j], call)) continue;
+			heads[j].reset();
+			reached.push_back(j);
+			for (const rr_sig& c : calls_of(defs[j].second))
+				calls.push_back(c);
+		}
+	}
+	return reached;
+}
+
+// The heads and the bodies of @p rules.
+template <NodeType node>
+call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
+	call_definitions<node> defs;
+	for (const auto& [head, body] : rules)
+		defs.emplace_back(head ? head->get() : nullptr,
+			body ? body->get() : nullptr);
+	return defs;
+}
+
+// Those of @p rules that @p calls reach (definitions_reached), in the order of
+// @p rules.
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
+rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
+	const rewriter::rules& rules, calls_of_t calls_of = &calls_in<node>)
+{
+	auto places = definitions_reached<node>(calls,
+		heads_and_bodies<node>(rules), calls_of);
+	std::ranges::sort(places);
+	rewriter::rules reached;
+	for (size_t i : places) reached.push_back(rules[i]);
+	return reached;
 }
 
 /**
@@ -316,21 +416,8 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	{
 		if (!root) return true;
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
-			rr_sig sig = get_rr_sig<node>(call);
-			auto it = families.find(sig);
-			// An offset-free call to an indexed family is that
-			// family's fixpoint-call syntax (same lookup rule as
-			// is_functional_ref/find_fpcalls): check it against the
-			// family's argument types too.
-			if (it == families.end() && sig.offset_arity == 0)
-				for (auto jt = families.begin();
-						jt != families.end(); ++jt)
-					if (jt->first.name == sig.name
-						&& jt->first.arg_arity == sig.arg_arity
-						&& jt->first.offset_arity > 0) {
-						it = jt;
-						break;
-					}
+			const auto it = find_called(families,
+				get_rr_sig<node>(call));
 			if (it == families.end()) continue; // uninterpreted
 			auto args = collect_immediate_ref_arg_types<node>(call);
 			const auto& fs = it->second;
@@ -468,8 +555,8 @@ std::pair<tref, tref> definition_with_non_parameter_head(tref root) {
 // definitions, this one included (validate_rr_call_types_in). The typed
 // parse checks a call to a function of the same offset arity only; this
 // checks an offset-free (fixed-point) call to an indexed family and a call
-// to a predicate too. A registered rule of the same head is left out, as
-// definitions::add replaces it. Only the new definition is checked: a
+// to a predicate too. A registered rule that the new one takes the place of is
+// left out (definition_places). Only the new definition is checked: a
 // disagreement among the registered rules alone, or a registered rule that
 // calls the new one with other types, is reported when the rules are used
 // (get_nso_rr), as before. Returns true, or the type_error of the check
@@ -487,17 +574,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 			definition_head_non_parameter_message<node>(head, arg),
 			{{label::name, truncate_for_message(TAU_TO_STR(head))},
 			 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
-	const tref key = untyped_definition_head<node>(head);
-	// Only a registered head of the hash of the new one can be of its
-	// head: the others are kept without being untyped and compared.
-	const size_t hash = definition_head_hash<node>(head);
-	rewriter::rules rules;
-	for (const auto& rule : registered)
-		if (definition_head_hash<node>(rule.first->get()) != hash
-			|| !same_definition_head<node>(
-				untyped_definition_head<node>(
-					rule.first->get()), key))
-						rules.push_back(rule);
+	rewriter::rules rules = definitions_beside<node>({ head }, registered);
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
@@ -569,7 +646,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	const auto& t = tau::get(ref).is(tau::start) ? tau::get(ref)[0]
 						     : tau::get(ref);
 	ref = t.get();
-	if (t.is(tau::bf) || t.is(tau::ref))
+	if (t.is(tau::bf) || t.is(tau::wff) || t.is(tau::ref))
 		return r.with_value(rr<node>{ {}, tau::geth(ref) });
 	if (t.is(tau::rec_relation)) {
 		auto rec_only = rr<node>(get_rec_relations<node>(ctx, ref),
@@ -1674,7 +1751,7 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (!spec) return {};
-	std::vector<std::pair<tref, tref>> all;
+	call_definitions<node> all;
 	tref main = spec;
 	if (tau::get(main).is(tau::start) && tau::get(main).child_is(tau::spec))
 		main = tau::get(main).first();
@@ -1686,66 +1763,48 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	}
 	all.insert(all.end(), defs.begin(), defs.end());
-	// A call reaches the definitions of its signature (symbol, number of
-	// offsets, number of arguments), as call resolution matches them: an
-	// overload of another arity is not called. An offset-free call is the
-	// fixpoint call of an indexed family: it reaches the definitions of
-	// every offset arity (defines_call).
-	auto calls = [](tref f, std::set<rr_sig>& out) {
-		auto visit = [&out](tref n) {
-			if (tau::get(n).is(tau::ref))
-				out.insert(get_rr_sig<node>(n));
-			return true;
-		};
-		if (f) pre_order<node>(f).visit_unique(visit);
-	};
 	std::vector<std::string> names = free_variable_names<node>(main);
-	std::set<rr_sig> called;
-	calls(main, called);
-	std::vector<bool> done(all.size(), false);
-	for (bool more = true; more; ) {
-		more = false;
-		for (size_t i = 0; i < all.size(); ++i) {
-			auto [head, body] = all[i];
-			if (done[i] || !head) continue;
-			const rr_sig h = get_rr_sig<node>(head);
-			if (!std::ranges::any_of(called, [&h](const rr_sig& c) {
-				return defines_call(h, c); })) continue;
-			done[i] = more = true;
-			// the head's variables are its parameters and indices. A
-			// member `x.a` of a flattened tuple parameter is the
-			// parameter x, by which free_variable_names names a member
-			// read in the body.
-			std::set<std::string> params;
-			auto visit = [&params](tref n) {
-				if (!tau::get(n).is(tau::variable)) return true;
-				const std::string name = get_var_name<node>(n);
-				params.insert(name);
-				params.insert(name.substr(0, name.find('.')));
-				return false;
-			};
-			if (head) pre_order<node>(head).visit_unique(visit);
-			for (auto& n : free_variable_names<node>(body))
-				if (!params.contains(n)) names.push_back(std::move(n));
-			calls(body, called);
-		}
+	for (size_t i : definitions_reached<node>(calls_in<node>(main), all)) {
+		// the head's variables are its parameters and indices. A member
+		// `x.a` of a flattened tuple parameter is the parameter x, by
+		// which free_variable_names names a member read in the body.
+		std::set<std::string> params;
+		auto visit = [&params](tref n) {
+			if (!tau::get(n).is(tau::variable)) return true;
+			const std::string name = get_var_name<node>(n);
+			params.insert(name);
+			params.insert(name.substr(0, name.find('.')));
+			return false;
+		};
+		pre_order<node>(all[i].first).visit_unique(visit);
+		for (auto& n : free_variable_names<node>(all[i].second))
+			if (!params.contains(n)) names.push_back(std::move(n));
 	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
 	return names;
 }
 
-/** @internal @copydoc own_definition_heads @endinternal */
+/** @internal @copydoc stated_heads @endinternal */
 template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
+trefs stated_heads(tref fm) {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	std::vector<rr_sig> own;
-	if (!fm || !tau::get(fm).is(tau::spec)) return own;
+	trefs heads;
+	if (!fm || !tau::get(fm).is(tau::spec)) return heads;
 	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
 		if (tau::get(d).is(tau::rec_relation))
-			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				own.push_back(get_rr_sig<node>(h));
+			heads.push_back(tau::get(d).first());
+	return heads;
+}
+
+// The signatures of the heads of @p fm (stated_heads).
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm) {
+	std::vector<rr_sig> own;
+	for (tref head : stated_heads<node>(fm))
+		if (tref h = unwrap_to_ref<node>(head))
+			own.push_back(get_rr_sig<node>(h));
 	return own;
 }
 
@@ -1756,37 +1815,136 @@ rewriter::rules registered_definitions_called(tref fm,
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	if (!fm || registered.empty()
-		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	if (!fm || registered.empty()) return {};
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
 		|| tau::get(main).is(tau::bf))) return {};
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
-	std::vector<bool> joined(registered.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ fm };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second || std::ranges::any_of(own,
-				[&](const rr_sig& h) { return defines_call(h, sig); }))
-					continue;
-			for (size_t i = 0; i < registered.size(); ++i) {
-				tref h = unwrap_to_ref<node>(registered[i].first->get());
-				if (joined[i] || !h
-					|| !defines_call(get_rr_sig<node>(h), sig)) continue;
-				joined[i] = true;
-				todo.push_back(registered[i].second->get());
-			}
+	auto calls_of = [](tref n) {
+		// a constant not read yet finds its definitions when it is read
+		[[maybe_unused]] bool all = true;
+		return calls_at_any_depth<node>(n, all);
+	};
+	return rules_reached<node>(calls_of(fm),
+		definitions_beside<node>(stated_heads<node>(fm), registered), calls_of);
+}
+
+// A definition or a call by its name and its indexes, nothing for one that is no number.
+struct indexed_sig {
+	rr_sig sig;
+	std::vector<std::optional<int_t>> at;
+	bool any_arguments; // of a head: no parameter stands twice
+	auto operator<=>(const indexed_sig&) const = default;
+
+	bool at_numbers() const {
+		return !at.empty() && !std::ranges::contains(at, std::optional<int_t>());
+	}
+	// Whether a rule of this head can take @p call. A call without an index asks for
+	// the fixed point, which every rule has a part in.
+	bool can_take(const indexed_sig& call) const {
+		return defines_call(sig, call.sig) && (call.at.empty()
+			|| std::ranges::equal(at, call.at, [](const auto& a, const auto& b) {
+				return !a || !b || *a == *b; }));
+	}
+};
+
+template <NodeType node>
+indexed_sig get_indexed_sig(tref ref) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	indexed_sig s{ get_rr_sig<node>(ref), {}, false };
+	for (auto offset : (tt(ref) | tau::offsets || tau::offset)())
+		s.at.push_back(offset[0].is_integer()
+			? std::optional<int_t>(offset[0].get_integer()) : std::nullopt);
+	std::set<std::string> names;
+	for (tref v : (tt(ref) | tau::ref_args || tau::ref_arg || tau::bf
+		|| tau::variable || tau::var_name).values())
+			names.insert(tau::get(v).get_string());
+	s.any_arguments = names.size() == s.sig.arg_arity;
+	return s;
+}
+
+// Which of @p rules take a call in @p texts, or a call in the body of one that does, at any
+// depth. A call at numbers goes to the rule at these numbers, and beside it to others only
+// where that one repeats a parameter, which asks something of the arguments.
+template <NodeType node>
+std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) {
+	std::vector<indexed_sig> heads;
+	for (const auto& [head, _] : rules)
+		heads.push_back(get_indexed_sig<node>(unwrap_to_ref<node>(head->get())));
+	std::vector<bool> taken(rules.size());
+	std::vector<indexed_sig> calls;
+	auto add_calls = [&calls](tref text) {
+		[[maybe_unused]] bool all = true; // a constant not read yet looks for its own
+		for (tref call : call_refs_at_any_depth<node>(text, all))
+			calls.push_back(get_indexed_sig<node>(call));
+	};
+	for (tref text : texts) add_calls(text);
+	std::set<indexed_sig> seen;
+	for (size_t i = 0; i < calls.size(); ++i) {
+		const indexed_sig call = calls[i];
+		if (!seen.insert(call).second) continue;
+		const bool alone = call.at_numbers() && std::ranges::any_of(heads,
+			[&call](const indexed_sig& h) { return h.any_arguments
+				&& h.at == call.at && h.can_take(call); });
+		for (size_t j = 0; j < rules.size(); ++j) {
+			if (taken[j] || !heads[j].can_take(call)
+				|| (alone && heads[j].at != call.at)) continue;
+			taken[j] = true;
+			add_calls(rules[j].second->get());
 		}
 	}
-	rewriter::rules called;
-	for (size_t i = 0; i < registered.size(); ++i)
-		if (joined[i]) called.push_back(registered[i]);
-	return called;
+	return taken;
+}
+
+// @p fm, a formula, a term or a spec root whose main is a formula, as a
+// spec root whose definitions also hold the definitions of @p registered
+// that it calls (registered_definitions_called); @p fm itself when it
+// calls none. A registered head is untyped (get_definition), and a call
+// that inference types no longer matches it: joined, the two are typed
+// together, as a spec types its own definitions and the REPL its session
+// definitions.
+//
+// Of a rule that none of the calls takes, at its indexes, the head gives its types to the
+// other rules of the recurrence. A constant in its body would be read for nothing, and the
+// value of one can ask for @p fm again: so such a body is left out.
+template <NodeType node>
+tref join_registered_definitions(tref fm, const rewriter::rules& registered)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	rewriter::rules called = registered_definitions_called<node>(fm, registered);
+	if (called.empty()) return fm;
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	trefs defs, texts{ main };
+	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
+	for (tref d : defs) if (tau::get(d).is(tau::rec_relation))
+		texts.push_back(tau::get(d).second());
+	auto holds_programs = [](const rewriter::rule& rule) {
+		return tau::get(rule.second->get()).find_top([](tref n) {
+			return tau::get(n).is_ba_constant()
+				&& is_spec_type<node>(tau::get(n).get_ba_type()); }) != nullptr;
+	};
+	if (std::ranges::any_of(called, holds_programs)) {
+		const std::vector<bool> taken = rules_taken<node>(texts, called);
+		for (size_t i = 0; i < called.size(); ++i) {
+			auto& body = called[i].second;
+			if (taken[i] || !holds_programs(called[i])) continue;
+			const auto& t = tau::get(body->get());
+			body = tau::geth(t.is(tau::wff) ? tau::_T() : tau::_0(t.get_ba_type()));
+		}
+	}
+	return tau::get(tau::spec, tau::get(tau::definitions,
+		with_called_definitions<node>(std::move(defs), called)),
+		tau::get(tau::main, main));
+}
+
+// join_registered_definitions with the definitions registered now.
+template <NodeType node>
+tref join_registered_definitions(tref fm) {
+	return join_registered_definitions<node>(fm,
+		definitions<node>::instance().get_sym_defs());
 }
 
 // Whether the formula @p n calls a definition, whose body is not here to be read.
@@ -1798,9 +1956,32 @@ static bool calls_definition(tref n) {
 			&& !second_order::is_application<node>(x); }) != nullptr;
 }
 
+/// While a text is typed, its tree, after those of the texts it stands in. A
+/// constant of type tau in it is read and checked on its own meanwhile, and calls
+/// the definitions they state (expand_enclosing_definitions).
+inline thread_local trefs texts_around{};
+
+/// The extent of the typing of a text.
+struct text_around_scope {
+	explicit text_around_scope(tref text) { texts_around.push_back(text); }
+	~text_around_scope() { texts_around.pop_back(); }
+	text_around_scope(const text_around_scope&) = delete;
+	text_around_scope& operator=(const text_around_scope&) = delete;
+};
+
+// Whether @p n is a constant that calls a definition it does not state. While a text
+// around it is typed it waits: that text may state the definition.
+template <NodeType node>
+static bool is_calling_constant(tref n) {
+	bool all = true;
+	return tree<node>::get(n).is_ba_constant() && std::ranges::any_of(
+		call_refs_at_any_depth<node>(n, all), calls_definition<node>);
+}
+
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
-// (BA constant id 0) are skipped. Fails when is_closed fails.
+// (BA constant id 0) are skipped, and so are those that wait for the text around
+// them, which is checked in turn. Fails when is_closed fails.
 template <NodeType node>
 result<bool> has_open_tau_fm_in_constant(tref fm) {
 	using tau = tree<node>;
@@ -1812,7 +1993,9 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 		// Skip a ba_constant not converted to a constant yet; aborting
 		// the whole scan here would let an open tau constant hide
 		// behind an earlier unparsed one.
-		if (tau::get(ba_const).get_ba_constant_id() == 0) continue;
+		if (tau::get(ba_const).get_ba_constant_id() == 0
+			|| (!texts_around.empty()
+				&& is_calling_constant<node>(ba_const))) continue;
 		TAU_TRY(auto is_closed_val,
 			node::ba::is_closed(tt(ba_const) | tt::ba_constant));
 		if (!is_closed_val) {
@@ -2020,8 +2203,9 @@ bool can_replace(tref s, tref var, tref scope) {
 }
 
 // What the comparison @p fm says @p var is, nullptr when it says no such thing
-// or the term cannot go into @p scope: s for `var = s` and `s = var`, and s'
-// for `var' = s`; with @p differs the same of `!=`.
+// or the term cannot go into @p scope: s for `var = s` and `s = var`, s' for
+// `var' = s`, s ^ a for `var ^ a = s`, and over numbers, where sums wrap, s - a for
+// `var + a = s`; with @p differs the same of `!=`.
 template <NodeType node>
 tref value_of(tref fm, tref var, bool differs, tref scope) {
 	using tau = tree<node>;
@@ -2031,16 +2215,31 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	if (t.child_is(tau::wff_neg))
 		return value_of<node>(t[0].first(), var, !differs, scope);
 	if (!t.child_is(differs ? tau::bf_neq : tau::bf_eq)) return nullptr;
+	const size_t type = tau::get(var).get_ba_type();
+	// a rounded sum cannot be taken back
+	const bool wraps = !arith_overflow_off && !pack_widening_active<node>()
+		&& pack_modular_width<node>(type) && !pack_keeps_type<node>(type);
 	for (const bool left : { true, false }) {
-		const tref side = t[0].child(left ? 0 : 1);
-		const tref other = t[0].child(left ? 1 : 0);
-		if (!can_replace<node>(other, var, scope)) continue;
-		const tau& b = tau::get(side);
-		if (!b.has_child()) continue;
-		if (tau::subtree_equals(b.first(), var)) return other;
-		if (b.child_is(tau::bf_neg) && tau::subtree_equals(
-			tau::trim(b[0].first()), var))
-				return tau::build_bf_neg(other);
+		tref side = t[0].child(left ? 0 : 1), s = t[0].child(left ? 1 : 0);
+		while (s && can_replace<node>(s, var, scope)
+			&& tau::get(side).has_child())
+		{
+			const tau& b = tau::get(side)[0];
+			if (tau::subtree_equals(b.get(), var)) return s;
+			// what stands beside the variable goes to the other side
+			const size_t n = b.is(tau::bf_parenthesis) || b.is(tau::bf_neg)
+				? 1 : b.is(tau::bf_xor) || (wraps
+					&& (b.is(tau::bf_add) || b.is(tau::bf_sub))) ? 2 : 0;
+			if (!n || n != b.children_size()) break;
+			const bool in_first = occurs_free<node>(var, b.first());
+			const tref a = n == 2 ? b.child(in_first ? 1 : 0) : nullptr;
+			if (b.is(tau::bf_neg)) s = tau::build_bf_neg(s);
+			else if (b.is(tau::bf_xor)) s = tau::build_bf_xor(s, a);
+			else if (b.is(tau::bf_add)) s = tau::build_bf_sub(s, a);
+			else if (b.is(tau::bf_sub)) s = in_first
+				? tau::build_bf_add(s, a) : tau::build_bf_sub(a, s);
+			side = b.child(in_first ? 0 : 1);
+		}
 	}
 	return nullptr;
 }
@@ -2665,530 +2864,60 @@ bool is_quantifier_kept_over_time(tref n) {
 template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr);
 template <NodeType node>
-rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs);
-template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
 template <NodeType node>
-result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm);
+result<tref> calls_written_out(rr<node> defs);
 template <NodeType node>
-tref expansion_state(tref fm);
+bool calls_can_come_back(const rr<node>& defs);
 
-// Whether each call of e that `defined` tells, and each call its expansion
-// by rules holds, depth first, expands and ends: false when such a call is
-// left, one that no rule expands (a fixpoint call, a call of a definition
-// the rules leave out), or one of a recursion that does not end. A call
-// that its own expansion reaches again (the same call with the same
-// arguments, up to double negations and repeated operands of a chain, as
-// apply_rules_until_repeat compares the states it reaches) repeats without
-// end, and so does a call at variable indexes, or those variables less
-// numbers, that is on the path but for those indexes, each variable
-// lowered by a number of its own (lowered_key), which sets no @p grows,
-// with any arguments where the indexes alone select the rules (by_indexes),
-// and so does a call of a relation that calls itself again whatever its
-// arguments, on the path with any arguments (repeat_key), whose cycle
-// sets @p grows as below. A recursion that unrolls statically
-// lowers a constant index at each call, so no call repeats and it ends,
-// however deep. A safety bound far beyond any nesting of a specification
-// holds the walk, past which a call is left as well. Where no rule can tell
-// two indexes apart, variables lowered by any numbers are one (lowered_key).
-//
-// @p grows is set when a call repeats from below an operator other than a
-// negation, a conjunction or a disjunction in an expansion of its cycle
-// (`p() := F (o1[t]:sbf = 1) && G (p())`): each round of the expansion
-// then nests the formula one level deeper, and with nothing folded it
-// never comes back to a state it reached. Through those connectives alone
-// (`p() := !p()`) the expansion comes back to a state it reached, up to
-// double negations and repeated operands of a chain, which the expansion
-// refuses as a cycle (apply_rules_until_repeat).
-template <NodeType node, typename defined_t>
-bool calls_end_statically(tref e, const rewriter::rules& rules,
-	const defined_t& defined, bool& grows)
-{
+// @p n with each untyped argument of a call typed as its term, as the
+// construction hooks type it: the matcher compares the types, and a call read
+// with the hooks off (`f[n-1](0:sbf)` in the body of a definition) keeps its
+// arguments untyped. Nothing else of @p n is folded.
+template <NodeType node>
+tref type_call_arguments(tref n) {
+	using tau = tree<node>;
+	if (!n || !tau::get(n).find_top(is<node, tau::ref_arg>)) return n;
+	use_hooks_guard<node> hooks_off(false);
+	auto type_argument = [](tref m) {
+		const auto& t = tau::get(m);
+		if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
+			return t.replace_value(
+				t.value.ba_retype(t[0].get_ba_type()));
+		return m;
+	};
+	return post_order<node>(n).apply_unique(type_argument);
+}
+
+// Whether the arguments of the definition head @p h, a reference with captures,
+// are distinct variables: it then takes a call whatever the arguments of the
+// call. A head that repeats one (`h(x, x)`) selects by them.
+template <NodeType node>
+bool takes_any_arguments(tref h) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	constexpr size_t max_steps = 10000;
-	grows = false;
-	auto is_call = [&defined](tref n) {
-		const auto& t = tau::get(n);
-		return (t.is(tau::wff) || t.is(tau::bf)) && t.has_child()
-			&& defined(t.first());
-	};
-	// the calls of x reached through negations, conjunctions and
-	// disjunctions only
-	auto shallow_calls = [&is_call](tref x) {
-		subtree_set<node> out;
-		trefs stack{ x };
-		while (!stack.empty()) {
-			const tref n = stack.back();
-			stack.pop_back();
-			if (is_call(n)) { out.insert(n); continue; }
-			const auto& t = tau::get(n);
-			if (t.is(tau::wff) || t.is(tau::wff_parenthesis)
-				|| t.is(tau::wff_neg) || t.is(tau::wff_and)
-				|| t.is(tau::wff_or))
-					for (tref c : t.children()) stack.push_back(c);
-		}
-		return out;
-	};
-	// a call of the current path, with the calls of its expansion still to
-	// visit, those of them reached shallowly, and the call of its expansion
-	// the path went on with
-	struct call_step {
-		tref call;
-		trefs todo;
-		subtree_set<node> shallow;
-		tref next = nullptr;
-	};
-	// A call is on the path by its state (expansion_state): with the hooks
-	// off, as the checks expand, no double negation folds, and a
-	// definition that negates its own call (`f3(x):sbf := f3(x)'`, or
-	// `g2(x):sbf := h2(g2(x)). h2(x):sbf := x'`) never builds the same
-	// call twice. Compared exactly, the walk stacked a negation at each of
-	// its 10000 steps, each over the whole call, and the command ran past
-	// the test timeout; up to `x'' = x` it is back at its start after two.
-	auto call_state = [](tref c) { return expansion_state<node>(c); };
-	// the calls of the current path (their states), and those whose
-	// expansion is known to end
-	std::vector<call_step> path;
-	subtree_set<node> on_path, done;
-	size_t steps = 0;
-	// A call whose indexes that are no number are each a variable, or a
-	// variable less a number (`p[n-1](y)` in a definition body), matches
-	// no rule with a number at such an index, and the call its expansion
-	// makes of its relation may be the same but for those indexes, each
-	// variable lowered by a number of its own (`p[n-2](y)` from
-	// `p[n](y) := p[n-1](y)`, `g[n-1,n-2](Y)` from `g[n,n-1](Y)` under
-	// `g[n,m](Y) := !g[m,n-1](Y)`): it takes the same rules again, without
-	// end, as a call its expansion reaches again does. Two indexes over one
-	// variable are equal at one lowering exactly when they are at another,
-	// and indexes over two variables are never equal, so a rule matches
-	// the lowered call exactly when it matches the call. Its key is the
-	// call with each such index lowered as little as its variable allows:
-	// the least number below each variable taken off its indexes
-	// (`g[n-1,n-2](Y)` and `g[n,n-1](Y)` share `g[n,n-1](Y)`). nullptr for
-	// a call at numbers only, whose recursion ends, or with an index of
-	// another form.
-	// A variable less a number may be a shift of a shift, (n - 1) - 1: the
-	// substitution of the body builds it so with the hooks off
-	// (instantiate_body folds a shift of a number only), and read as no
-	// lowered index it let the walk stack a shift at each of its steps
-	// (`ro[n](y) := ra0[n-1](y)` after `ra0[n](y) := !ra0[n-1](y)` ran past
-	// the test timeout): the shifts are read down to their variable, less
-	// the sum of their numbers.
-	//
-	// Lowered together, the indexes keep their differences, which a rule
-	// reads only through a head that repeats an index variable
-	// (`g[n,n](x) := ...`). Where no head does, a rule matches a call by the
-	// places of its numbers alone, and the key keeps no more: every other
-	// index stands as one and the same variable. `g[n,m](x) := g[n-1,m](x)`
-	// lowers the first index of `g[n,n](x)` and never the second, so no
-	// call of that walk is another one lowered, and it would go on to its
-	// bound, each step over a longer shift.
-	bool head_repeats_index = false;
-	for (const auto& [head, _] : rules) {
-		const tref h = unwrap_to_ref<node>(head->get());
-		const tref ofs = h ? tt(h) | tau::offsets | tt::ref : nullptr;
-		if (!ofs) continue;
-		subtree_set<node> seen;
-		for (tref o : tau::get(ofs).get_children())
-			if (const auto& t = tau::get(o); t.has_child()
-				&& !t[0].is(tau::num) && !t[0].is(tau::integer)
-				&& !seen.insert(t.first()).second)
-					head_repeats_index = true;
-	}
-	tref some_index = nullptr; // the variable that stands for every index
-	auto lowered_key = [&](tref c) -> tref {
-		tref ofs = tt(tau::get(c).first()) | tau::ref | tau::offsets
-			| tt::ref;
-		if (!ofs) return nullptr;
-		auto is_var = [](const tau& v) {
-			return v.is(tau::variable) || v.is(tau::capture);
-		};
-		// each index that is no number: its variable and the number
-		// below it, the others no entry
-		trefs ch = tau::get(ofs).get_children();
-		std::vector<std::pair<tref, uint64_t>> below(ch.size(),
-			{ nullptr, 0 });
-		subtree_map<node, uint64_t> least;
-		for (size_t k = 0; k != ch.size(); ++k) {
-			const auto& t = tau::get(ch[k]);
-			if (!t.has_child() || t[0].is(tau::num)
-				|| t[0].is(tau::integer)) continue;
-			const auto& x = t[0];
-			if (is_var(x)) below[k] = { x.get(), 0 };
-			else {
-				// the operand of the shifts, (n - a) - b read as n
-				// less a + b
-				const tau* v = &x;
-				uint64_t by = 0;
-				while (v->is(tau::shift) && v->children_size() == 2
-					&& (*v)[1].is(tau::num))
-				{
-					by += (*v)[1].get_num();
-					v = &(*v)[0];
-				}
-				if (v == &x || !is_var(*v)) return nullptr;
-				below[k] = { v->get(), by };
-			}
-			auto [it, added] = least.try_emplace(below[k].first,
-				below[k].second);
-			if (!added) it->second = std::min(it->second,
-				below[k].second);
-		}
-		if (least.empty()) return nullptr;
-		if (!head_repeats_index) {
-			for (size_t k = 0; k != ch.size(); ++k) {
-				if (!below[k].first) continue;
-				if (!some_index) some_index = below[k].first;
-				ch[k] = tau::get(tau::offset, some_index);
-			}
-			return rewriter::replace<node>(c, ofs,
-				tau::get(tau::offsets, ch));
-		}
-		bool lowered = false;
-		for (size_t k = 0; k != ch.size(); ++k) {
-			const auto& [var, n] = below[k];
-			if (!var) continue;
-			const uint64_t m = least.find(var)->second;
-			if (m == 0) continue;
-			ch[k] = tau::get(tau::offset, n == m ? var
-				: tau::get(tau::shift, { var, tau::get_num(n - m) }));
-			lowered = true;
-		}
-		return lowered ? rewriter::replace<node>(c, ofs,
-			tau::get(tau::offsets, ch)) : c;
-	};
-	// Whether the arguments of the head @p h are distinct variables: it then
-	// matches a call whatever the arguments of the call.
-	auto takes_any_arguments = [](tref h) {
-		tref args = tt(h) | tau::ref_args | tt::ref;
-		if (!args) return true;
-		std::set<uint64_t> ids;
-		for (tref a : tau::get(args).get_children()) {
-			const auto& x = tau::get(a);
-			if (!x.has_child() || !x[0].has_child()
-				|| !x[0][0].is(tau::capture)
-				|| !ids.insert(x[0][0].data()).second) return false;
-		}
-		return true;
-	};
-	// The relations whose calls take their rules by their indexes alone:
-	// neither a head of theirs nor one of a relation their rules reach
-	// reads an argument. Such a call at a lower index takes the same rules
-	// again whatever its arguments, so its key leaves them out: under
-	// `u[n](x) := u[n-1](r[n-1](x))` the argument is longer at each step, so
-	// that no call with its arguments repeats, and the walk to its bound
-	// would take ever longer terms.
-	std::set<rr_sig> by_indexes;
-	// the relations that a rule defines
-	std::set<rr_sig> has_rule;
-	{
-		std::set<rr_sig> reads_arguments;
-		for (const auto& [head, _] : rules)
-			if (tref h = unwrap_to_ref<node>(head->get())) {
-				has_rule.insert(get_rr_sig<node>(h));
-				if (!takes_any_arguments(h))
-					reads_arguments.insert(get_rr_sig<node>(h));
-			}
-		by_indexes = has_rule;
-		for (bool grew = !reads_arguments.empty(); grew; ) {
-			grew = false;
-			for (const auto& [head, body] : rules) {
-				const tref h = unwrap_to_ref<node>(head->get());
-				if (!h || reads_arguments.contains(get_rr_sig<node>(h)))
-					continue;
-				const trefs called = tau::get(body->get()).select_all(
-					is<node, tau::ref>);
-				if (std::ranges::none_of(called, [&](tref rf) {
-					return reads_arguments.contains(
-						get_rr_sig<node>(rf)); })) continue;
-				reads_arguments.insert(get_rr_sig<node>(h));
-				grew = true;
-			}
-		}
-		for (const auto& s : reads_arguments) by_indexes.erase(s);
-	}
-	// The relations of which a call never ends: with no index and each
-	// rule head taking distinct variables as its arguments, the rule that
-	// rewrites a call does not depend on its arguments, and the bodies of
-	// such rules alone call the relation again (`add(x, y) := add(pred(x),
-	// succ(y))`, whose calls have new arguments at each step, so that no
-	// call repeats).
-	std::set<rr_sig> looping;
-	{
-		std::map<rr_sig, std::set<rr_sig>> calls_of;
-		std::set<rr_sig> patterned;
-		for (const auto& [head, body] : rules) {
-			const tref h = unwrap_to_ref<node>(head->get());
-			if (!h) continue;
-			const rr_sig s = get_rr_sig<node>(h);
-			if (s.offset_arity != 0 || !takes_any_arguments(h)) {
-				patterned.insert(s);
-				continue;
-			}
-			auto& out = calls_of[s];
-			for (tref rf : tau::get(body->get()).select_all(
-				is<node, tau::ref>)) out.insert(get_rr_sig<node>(rf));
-		}
-		for (const auto& s : patterned) calls_of.erase(s);
-		for (const auto& [s, _] : calls_of) {
-			std::set<rr_sig> seen;
-			std::vector<rr_sig> todo{ s };
-			bool back = false;
-			while (!todo.empty() && !back) {
-				const auto it = calls_of.find(todo.back());
-				todo.pop_back();
-				if (it == calls_of.end()) continue;
-				for (const auto& v : it->second) {
-					if (v == s) { back = true; break; }
-					if (seen.insert(v).second) todo.push_back(v);
-				}
-			}
-			if (back) looping.insert(s);
-		}
-	}
-	// A call of a looping relation on the path repeats whatever its
-	// arguments: its key is the call without them. Any other call has its
-	// lowered key, without the arguments where they select no rule
-	// (by_indexes).
-	auto looping_call = [&](tref c) {
-		const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
-		return rf && looping.contains(get_rr_sig<node>(rf));
-	};
-	auto without_arguments = [](tref c) -> tref {
-		const tref args = tt(tau::get(c).first()) | tau::ref
-			| tau::ref_args | tt::ref;
-		return args ? rewriter::replace<node>(c, args,
-			tau::get(tau::ref_args, trefs{})) : c;
-	};
-	auto repeat_key = [&](tref c) -> tref {
-		if (looping_call(c)) return without_arguments(c);
-		const tref key = lowered_key(c);
-		const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
-		return key && rf && by_indexes.contains(get_rr_sig<node>(rf))
-			? without_arguments(key) : key;
-	};
-	subtree_map<node, size_t> lowered_on_path;
-	// false when no rule expands c, the walk is too long, or c is a call
-	// on the path at a lower index or of a looping relation (repeat_key).
-	// Each step checks the limits of the command: a walk of many steps
-	// stops at a limit.
-	auto enter = [&](tref c) {
-		if (++steps > max_steps) return false;
-		check_limits();
-		// The rules can rewrite the calls in the arguments of c without
-		// end, and c is left all the same when no rule defines its
-		// relation: `u[n-1](r[n-1](x))` by the rules of r alone.
-		if (const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
-			rf && !has_rule.contains(get_rr_sig<node>(rf))) return false;
-		const tref key = repeat_key(c);
-		if (key && lowered_on_path.contains(key)) {
-			// the cycle of a looping relation grows as the cycle of a
-			// call reached again does (below)
-			if (looping_call(c))
-				for (size_t i = path.size(); i-- > 0;) {
-					if (!path[i].shallow.contains(path[i].next))
-						grows = true;
-					if (tau::subtree_equals(
-						repeat_key(path[i].call), key)) break;
-				}
-			return false;
-		}
-		const tref x = nso_rr_apply<node>(rules, c);
-		if (x == c) return false;
-		on_path.insert(call_state(c));
-		if (key) ++lowered_on_path[key];
-		path.push_back({ c, tau::get(x).select_all(is_call),
-			shallow_calls(x) });
-		return true;
-	};
-	for (tref c : tau::get(e).select_all(is_call)) {
-		if (done.contains(c)) continue;
-		if (!enter(c)) return false;
-		while (!path.empty()) {
-			if (path.back().todo.empty()) {
-				on_path.erase(call_state(path.back().call));
-				if (tref key = repeat_key(path.back().call)) {
-					auto it = lowered_on_path.find(key);
-					if (it != lowered_on_path.end() && !--it->second)
-						lowered_on_path.erase(it);
-				}
-				done.insert(path.back().call);
-				path.pop_back();
-				continue;
-			}
-			const tref d = path.back().todo.back();
-			path.back().todo.pop_back();
-			if (done.contains(d)) continue;
-			path.back().next = d;
-			if (const tref sd = call_state(d); on_path.contains(sd)) {
-				// the cycle runs from the step of d to the last one
-				for (size_t i = path.size(); i-- > 0;) {
-					if (!path[i].shallow.contains(path[i].next))
-						grows = true;
-					if (tau::subtree_equals(call_state(path[i].call), sd))
-						break;
-				}
-				return false;
-			}
-			if (!enter(d)) return false;
-		}
+	tref args = tt(h) | tau::ref_args | tt::ref;
+	if (!args) return true;
+	std::set<uint64_t> ids;
+	for (tref a : tau::get(args).get_children()) {
+		const auto& x = tau::get(a);
+		if (!x.has_child() || !x[0].has_child()
+			|| !x[0][0].is(tau::capture)
+			|| !ids.insert(x[0][0].data()).second) return false;
 	}
 	return true;
 }
 
-// e with the calls of definitions written out by rules as the evaluation
-// expands them (apply_defs_to_spec: the rules most specific first, applied
-// round by round), for expand_calls_for_check; `defined` tells a call of a
-// formula that some definition may define. nullptr when such a call is
-// left (calls_end_statically). Only when every call ends do the rounds
-// write e out, until no call is left, under the same safety bound.
-template <NodeType node, typename defined_t>
-static tref expand_calls_statically(tref e, const rewriter::rules& rules,
-	const defined_t& defined)
-{
+// Whether @p n is the wrapper of the reference of a call, of a formula or a
+// value. The application of a quantified function is none, and neither is the
+// wrapper of a formula around a call of a value (wff > wff_ref > bf): the call is
+// the bf inside.
+template <NodeType node>
+bool wraps_definition_call(tref n) {
 	using tau = tree<node>;
-	constexpr size_t max_steps = 10000;
-	bool grows = false;
-	if (!calls_end_statically<node>(e, rules, defined, grows))
-		return nullptr;
-	for (size_t i = 0; i < max_steps && tau::get(e).find_top(defined); ++i) {
-		check_limits();
-		const tref next = nso_rr_apply<node>(rules, e);
-		if (next == e) break;
-		e = next;
-	}
-	return tau::get(e).find_top(defined) ? nullptr : e;
-}
-
-// Whether a call of the main formula of @p nso_rr, or a call its expansion
-// holds, reaches itself again in its own expansion by the definitions of
-// @p nso_rr in a way that grows (calls_end_statically): with nothing folded
-// the expansion of such a recursion runs without end.
-template <NodeType node>
-bool calls_recur_growing(const rr<node>& nso_rr) {
-	using tau = tree<node>;
-	if (!nso_rr.main || nso_rr.rec_relations.empty()) return false;
-	std::set<size_t> names;
-	for (const auto& rule : nso_rr.rec_relations)
-		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-			names.insert(get_rr_sig<node>(h).name);
-	auto defined = [&names](tref n) {
-		if (!is<node>(n, tau::wff_ref)) return false;
-		tref ref = tau::get(n).find_top(is<node, tau::ref>);
-		return ref && names.contains(get_rr_sig<node>(ref).name);
-	};
-	if (!tau::get(nso_rr.main->get()).find_top(defined)) return false;
-	const rr<node> captured = transform_ref_args_to_captures<node>(nso_rr);
-	const rewriter::rules rules =
-		order_rules_most_specific_first<node>(captured.rec_relations);
-	bool grows = false;
-	calls_end_statically<node>(captured.main->get(), rules, defined, grows);
-	return grows;
-}
-
-// Each head untyped, kept so that a head is untyped once however often it
-// is looked up (definition_of_head).
-template <NodeType node>
-using untyped_heads = subtree_unordered_map<node, tref>;
-
-// @p head untyped as definitions::add and def_rr_cmd untype a head
-// (untyped_definition_head), from @p untyped when it was untyped before
-template <NodeType node>
-static tref untyped_head(tref head, untyped_heads<node>& untyped) {
-	if (auto it = untyped.find(head); it != untyped.end())
-		return it->second;
-	const tref key = untyped_definition_head<node>(head);
-	untyped.emplace(head, key);
-	return key;
-}
-
-// The index in @p rules of the rule whose head is @p head, up to its types
-// and the names of its parameters, as definitions::add and the REPL's
-// definition command (def_rr_cmd) find the definition a new one replaces:
-// the heads untyped (each once, kept in @p untyped), then compared
-// (same_definition_head). rules.size() when there is none. Heads of
-// another definition_head_hash are different heads, so only the heads of
-// the hash of @p head are untyped and compared.
-template <NodeType node>
-static size_t definition_of_head(const rewriter::rules& rules, tref head,
-	untyped_heads<node>& untyped)
-{
-	const size_t hash = definition_head_hash<node>(head);
-	tref key = nullptr;
-	for (size_t i = 0; i < rules.size(); ++i) {
-		const tref other = rules[i].first->get();
-		if (definition_head_hash<node>(other) != hash) continue;
-		if (!key) key = untyped_head<node>(head, untyped);
-		if (same_definition_head<node>(
-			untyped_head<node>(other, untyped), key))
-				return i;
-	}
-	return rules.size();
-}
-
-// @p rule put among @p rules as a later definition of a head is put: in
-// place of the rule of the same head (definition_of_head, the heads untyped
-// kept in @p untyped), else after them. So definitions::add registers a
-// definition, and tau_spec::get joins a command's own definitions to the
-// session's (add_session_defs): the command's own definition of a head
-// wins.
-template <NodeType node>
-static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
-	untyped_heads<node>& untyped)
-{
-	const size_t at = definition_of_head<node>(rules, rule.first->get(),
-		untyped);
-	if (at == rules.size()) rules.push_back(rule);
-	else rules[at] = rule;
-}
-
-// For each command of @p commands, the definitions in force when it runs,
-// before its own: those registered when fm is read, then, in a REPL line
-// (@p line), those of each definition command before it, put in as
-// def_rr_cmd puts them (put_definition), none from before a `reset` of the
-// line, which empties the registry. A definition written inside another
-// command is local to it (local_rules_guard) and is not among them.
-//
-// The REPL reads each command of a line after the commands before it ran
-// (eval): the definitions registered then are those in force, a refused
-// definition command having left the one it would replace. A line read
-// whole cannot tell whether a definition command will be refused: with
-// @p refused each definition command that replaces a definition in force
-// is read as refused, the one it replaces staying in force; @p replaces is
-// set when such a definition command has a command after it, which the
-// caller then checks under both readings.
-template <NodeType node>
-std::vector<rewriter::rules> definitions_in_force(
-	const trefs& commands, bool line, bool refused, bool& replaces)
-{
-	using tau = tree<node>;
-	replaces = false;
-	std::vector<rewriter::rules> in_force;
-	rewriter::rules now = definitions<node>::instance().get_sym_defs();
-	untyped_heads<node> untyped;
-	for (size_t i = 0; i < commands.size(); ++i) {
-		in_force.push_back(now);
-		if (!line) continue;
-		const auto& c = tau::get(commands[i]);
-		if (c.child_is(tau::reset_cmd)) {
-			now.clear();
-			continue;
-		}
-		if (!c.child_is(tau::def_rr_cmd)) continue;
-		for (tref d : c.select_all(is<node, tau::rec_relation>))
-			for (const auto& rule : get_rec_relations<node>(d)) {
-				const size_t at = definition_of_head<node>(now,
-					rule.first->get(), untyped);
-				if (at == now.size()) {
-					now.push_back(rule);
-					continue;
-				}
-				if (i + 1 < commands.size()) replaces = true;
-				if (!refused) now[at] = rule;
-			}
-	}
-	return in_force;
+	const auto& t = tau::get(n);
+	return (t.is(tau::wff_ref) && t.child_is(tau::ref))
+		|| (t.is(tau::bf_ref) && !t.child_is(tau::application));
 }
 
 // The outermost formulas of @p fm, a formula, a specification or a REPL line, that
@@ -3216,256 +2945,77 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 		return it == changes.end() ? n : it->second;
 	};
 	// The walk changes no node that it may not enter: a formula is entered where it
-	// is exchanged, and nowhere else.
-	auto enters = [&changed](tref n) {
+	// is exchanged, and nowhere else. A command that is exchanged for itself is not
+	// entered either.
+	auto enters = [&changes](tref n) {
+		if (const auto it = changes.find(n); it != changes.end())
+			return !tau::subtree_equals(it->second, n);
 		const auto& t = tau::get(n);
-		return !t.is(tau::rec_relation)
-			&& (!t.is(tau::wff) || !tau::subtree_equals(changed(n), n));
+		return !t.is(tau::rec_relation) && !t.is(tau::wff);
 	};
 	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
 }
 
-// fm, for the checks of the parse, with each outermost formula and each
-// definition body that calls a definition replaced by its text written out,
-// so that a formula with a call goes through the checks a formula typed
-// with each call replaced by its body goes through: the time check
-// (check_spec_time) reads the formula written out before the parse scopes
-// it, `scope` false, and missing_temp_quants after, `scope` true.
+// fm, for the checks of the parse, with each outermost formula that calls a
+// definition replaced by its text written out, so that a formula with a call goes
+// through the checks a formula typed with each call replaced by its body goes
+// through: the time check (check_spec_time) reads the formula written out before
+// the parse scopes it, and missing_temp_quants after.
 //
-// The definitions known at a part of fm are those the evaluation applies
-// there. A command, or a specification read whole, runs with the
-// definitions in force when it runs (definitions_in_force, under the
-// reading @p refused, @p replaces set as there), and with its own
-// definitions joined to them as tau_spec joins them (put_definition): a
-// specification's own definition of a head wins over the session's, and a
-// formula of it knows all of them. A definition written inside a command is
-// local to that command.
+// fm is one command, or a specification read whole: a line runs command by
+// command, each read after those before it ran. Its formulas know the definitions
+// the evaluation applies there: the registered ones, with those fm states joined to
+// them as tau_spec joins them (placed_definitions). The body of a definition is
+// read where it is called.
 //
-// An outermost formula has its calls expanded by the definitions it knows
-// (expand_calls_statically, the arguments read as captures as
-// apply_defs_to_spec reads them), and unnested as the parse unnests a
-// formula (unnest_nested_always). Neither check reads an implicit always
-// into it, as the parse reads none into a formula typed (`scope` is kept for
-// the callers and changes nothing): a bare conjunct reading t that a body
-// brings beside a temporal operator is refused as too open, as it is in the
-// formula written out (`sat o1[t]:sbf = 0 && F (o1[t]:sbf = 1)`), and the
-// scoping check refuses it as well.
+// A formula has its calls written out by them (calls_written_out), and is unnested
+// as the parse unnests one (unnest_nested_always). Neither check reads an implicit
+// always into it, as the parse reads none into a formula typed: a bare conjunct
+// reading t that a body brings beside a temporal operator is refused as too
+// open, as it is in the formula written out (`sat o1[t]:sbf = 0 &&
+// F (o1[t]:sbf = 1)`), and the scoping check refuses it as well.
 //
-// A definition body has its calls expanded by the definitions known where
-// it is stated: those in force when its command runs and the command's own
-// stated before it, but none of its own name or of the name of a later
-// definition of fm, whose calls stay calls. It is unnested as the parse
-// unnests a body, and gets its time scope at each call.
+// A formula with a call left stays as written: the check reads a call as an atom.
+// So does one with a call that can come back to itself (calls_can_come_back):
+// whether that ends, the command tells when it runs. nullptr when nothing changes.
 //
-// A formula or a body with a call left (expand_calls_statically) stays as
-// written: the check reads it as before, a call as an atom. nullptr when
-// nothing changes.
-//
-// Each command is written out on its own, so a tree written the same in two
-// commands (one tref) is read in each by the definitions in force there.
-// Within a command one replacement serves every copy of a tree: `differ` is
-// set when two copies there would read differently, and fm or a text
-// written out has a temporal quantifier (the caller then refuses fm).
-//
-// With @p terms the calls of functions are written out as well, and a part
+// With @p terms the calls of functions are written out as well, and a formula
 // with one left stays as written: the start at step 0 asks for it
 // (zero_write_out_calls). The checks read such a call as a term.
 template <NodeType node>
-tref expand_calls_for_check(tref fm, bool& differ,
-	[[maybe_unused]] bool scope, bool refused = false,
-	bool* replaces = nullptr, bool terms = false)
+tref expand_calls_for_check(tref fm, bool terms = false)
 {
 	using tau = tree<node>;
-	differ = false;
-	if (replaces) *replaces = false;
 	auto is_ref = [terms](tref n) {
 		return is<node>(n, tau::wff_ref)
 			|| (terms && is<node>(n, tau::bf_ref)); };
 	if (!tau::get(fm).find_top(is_ref)) return nullptr;
-	// the commands of a line, in the order they run; a specification is
-	// one command
-	const bool line = tau::get(fm).is(tau::cli);
-	const trefs commands = line ? tau::get(fm).get_children() : trefs{ fm };
-	// the definitions fm states, in order, one rule each, and the command
-	// that states each
-	trefs stated;
-	std::vector<size_t> command_of;
-	for (size_t i = 0; i < commands.size(); ++i)
-		for (tref d : tau::get(commands[i]).select_all(
-			is<node, tau::rec_relation>))
-		{
-			stated.push_back(d);
-			command_of.push_back(i);
-		}
-	rewriter::rules defs;
-	for (tref d : stated)
-		for (const auto& rule : get_rec_relations<node>(d))
-			defs.push_back(rule);
-	if (defs.size() != stated.size()) return nullptr;
-	// the definitions in force when each command runs, before its own
-	bool replacing = false;
-	const std::vector<rewriter::rules> session = definitions_in_force<node>(
-		commands, line, refused, replacing);
-	if (replaces) *replaces = replacing;
-	const auto registered = definitions<node>::instance().get_sym_defs();
-	if (defs.empty() && registered.empty()) return nullptr;
-	auto name_of = [](const rewriter::rule& rule) -> std::optional<size_t> {
-		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-			return get_rr_sig<node>(h).name;
-		return std::nullopt;
-	};
+	auto known = definitions<node>::instance().placed();
+	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+		for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
 	std::set<size_t> names;
-	for (const auto& rule : defs)
-		if (auto name = name_of(rule); name) names.insert(*name);
-	for (const auto& rule : registered)
-		if (auto name = name_of(rule); name) names.insert(*name);
+	for (const auto& [head, _] : known.rules)
+		if (tref h = unwrap_to_ref<node>(head->get()); h)
+			names.insert(get_rr_sig<node>(h).name);
 	// a call some definition may define
 	auto defined = [&names, &is_ref](tref n) {
 		if (!is_ref(n)) return false;
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && names.contains(get_rr_sig<node>(ref).name);
 	};
-	// the definitions known at a part of the command `command` after the
-	// first `at` definitions of fm: those in force when it runs, with the
-	// command's own among the first `at` put in as tau_spec puts them,
-	// none named in `left_out`
-	untyped_heads<node> untyped;
-	auto known_at = [&](size_t at, size_t command,
-		const std::set<size_t>& left_out) -> rewriter::rules
-	{
-		rewriter::rules all = session[command];
-		for (size_t j = 0; j < at; ++j)
-			if (command_of[j] == command)
-				put_definition<node>(all, defs[j], untyped);
-		rewriter::rules known;
-		for (const auto& rule : all)
-			if (auto name = name_of(rule);
-				!name || !left_out.contains(*name))
-					known.push_back(rule);
-		return known;
-	};
-	// w written out by the definitions ds, nullptr when a call is left
-	auto expand = [&defined](tref w, const rewriter::rules& ds,
-		bool body) -> tref
-	{
-		const rr<node> captured = transform_ref_args_to_captures<node>(
-			rr<node>(ds, tau::geth(w)));
-		const rewriter::rules rules =
-			order_rules_most_specific_first<node>(captured.rec_relations);
-		tref e = expand_calls_statically<node>(
-			body ? w : captured.main->get(), rules, defined);
-		if (!e) return nullptr;
-		return unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
-	};
-	// fm written out command by command, each by its own replacements,
-	// which replace whole parts and reach nothing within a part. Two copies
-	// of a part in one command differ when written out by different
-	// definitions, or when one is written out and the other kept as
-	// written. `temporal` tells whether fm or a text written out has a
-	// temporal quantifier: without one no reading of fm has one, and the
-	// check accepts it however its copies are read.
-	bool temporal = tau::get(fm).find_top(is_temporal_quantifier<node>)
-		!= nullptr;
-	bool changed = false;
-	trefs written;
-	// the parts of a command that are written out or kept as a whole
-	const auto top = is<node>({ tau::wff, tau::rec_relation });
-	// the definitions of fm stated before the current part
-	size_t seen = 0;
-	for (size_t i = 0; i < commands.size(); ++i) {
-		subtree_map<node, tref> changes;
-		// the parts of the command kept as written
-		trefs kept;
-		auto put = [&](tref w, tref e) {
-			if (!e || e == w) { kept.push_back(w); return; }
-			if (tau::get(e).find_top(is_temporal_quantifier<node>))
-				temporal = true;
-			if (auto it = changes.find(w); it != changes.end()) {
-				if (it->second != e) differ = true;
-				return;
-			}
-			changes.emplace(w, e);
-		};
-		for (tref w : tau::get(commands[i]).select_top(top)) {
-			if (tau::get(w).is(tau::wff)) {
-				if (!tau::get(w).find_top(defined)) {
-					put(w, nullptr);
-					continue;
-				}
-				// a command states its definitions together
-				const rewriter::rules known =
-					known_at(stated.size(), i, {});
-				put(w, known.empty() ? nullptr
-					: expand(w, known, false));
-				continue;
-			}
-			size_t at = seen;
-			while (at < stated.size() && stated[at] != w) ++at;
-			if (at == stated.size()) { put(w, nullptr); continue; }
-			seen = at + 1;
-			const tref body = tau::get(w).second();
-			if (!body || !tau::get(body).is(tau::wff)
-				|| !tau::get(body).find_top(defined))
-			{
-				put(w, nullptr);
-				continue;
-			}
-			std::set<size_t> later;
-			for (size_t j = at; j < stated.size(); ++j)
-				if (auto name = name_of(defs[j]); name)
-					later.insert(*name);
-			const rewriter::rules known = known_at(at, i, later);
-			const tref e = known.empty() ? nullptr
-				: expand(body, known, true);
-			if (!e || e == body) { put(w, nullptr); continue; }
-			subtree_map<node, tref> body_written{ { body, e } };
-			put(w, rewriter::replace<node>(w, body_written));
-		}
-		for (tref k : kept)
-			if (changes.find(k) != changes.end()) differ = true;
-		if (changes.empty()) {
-			written.push_back(commands[i]);
-			continue;
-		}
-		changed = true;
-		// the parts written out replaced, nothing within a part reached
-		auto replaced = [&changes](tref n) {
-			const auto it = changes.find(n);
-			return it == changes.end() ? n : it->second;
-		};
-		auto visit = [&changes, &top](tref n) {
-			return !top(n) || changes.find(n) != changes.end();
-		};
-		written.push_back(pre_order<node>(commands[i])
-			.apply_unique_until_change(replaced, visit));
+	subtree_map<node, tref> changes;
+	for (tref w : top_formulas<node>(fm)) {
+		if (!tau::get(w).find_top(defined)) continue;
+		const rr<node> with_defs(known.rules, tau::geth(w));
+		if (calls_can_come_back<node>(with_defs)) continue;
+		// a call without a text: the command says so when it runs
+		if (const auto e = calls_written_out<node>(with_defs);
+			e.has_value() && !tau::get(e.value()).find_top(defined))
+				changes.emplace(w, unnest_nested_always<node>(e.value()));
 	}
-	if (!temporal) differ = false;
-	if (!changed) return nullptr;
-	return line ? tau::get(tau::get(fm).value, written) : written[0];
+	if (changes.empty()) return nullptr;
+	return with_top_formulas<node>(fm, changes);
 }
-
-// If a temporal quantifier is found, all other parts of the formula
-// also have to be in the scope of a temporal quantifier.
-//
-// "Boolean glue" connectives (and, or, neg, xor, implication, biconditional,
-// conditional) are not themselves atoms — descending past them is fine,
-// because their operands will be scoped by their own temporal quantifiers.
-// Only a non-glue subterm reached without first crossing a temporal
-// quantifier is a violation. Returns true, with an info naming that
-// subterm, on a violation; false when fm has no temporal quantifier.
-//
-// A data quantifier is scoped by the temporal operators its exchanges move
-// it under (`all x G φ` is `G all x φ`, commute_quantifiers_over_time), so
-// the check reads fm after them. One that stays around a temporal operator is
-// asked at step 0, as any statement is, for one value of the whole trace: the
-// parts of its scope need what they need outside it, so the check reads the scope
-// in its place.
-//
-// A definition gets its time scope at each call. Read the formula with
-// those calls written out. A call that cannot expand statically stays
-// an atom.
-template <NodeType node>
-result<bool> missing_temp_quants_written_out(tref fm);
 
 // Whether @p n reads the hidden stream of the finite-trace guards.
 template <NodeType node>
@@ -3493,39 +3043,6 @@ tref without_ltl_guards_for_message(tref fm) {
 		m[c] = tau::_T();
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
-
-template<NodeType node>
-result<bool> missing_temp_quants(tref fm) {
-	result<bool> r;
-	// two copies of a tree in one command that read differently are not
-	// told apart by the written out fm: refused (expand_calls_for_check).
-	// A line read whole whose definition command may be refused is read
-	// with it run and with it refused (definitions_in_force): refused when
-	// either reading is.
-	bool differ = false, replaces = false;
-	const tref expanded = expand_calls_for_check<node>(fm, differ, true,
-		false, &replaces);
-	tref kept = nullptr;
-	if (!differ && replaces)
-		kept = expand_calls_for_check<node>(fm, differ, true, true);
-	if (differ) {
-		r.warning(messages::part_without_temporal_operator,
-			{{label::value, truncate_for_message(TAU_TO_STR(
-				without_ltl_guards_for_message<node>(fm)))}});
-		return r.with_value(true);
-	}
-	if (replaces) {
-		auto missing = missing_temp_quants_written_out<node>(
-			kept ? kept : fm);
-		if (!missing.has_value() || missing.value()) return missing;
-	}
-	return missing_temp_quants_written_out<node>(expanded ? expanded : fm);
-}
-
-/// While a text is typed, its tree, after those of the texts it stands in. A
-/// constant of type tau in it is read and checked on its own meanwhile, and calls
-/// the definitions they state (expand_enclosing_definitions).
-inline thread_local trefs texts_around{};
 
 // The calls that bring no time t of their own: no definition such a call can
 // reach, by name, reads a stream at a relative step or holds a time constraint
@@ -3633,10 +3150,36 @@ private:
 template <NodeType node>
 bool is_semantic_operator(tref n);
 
+
+// If a temporal quantifier is found, all other parts of the formula
+// also have to be in the scope of a temporal quantifier.
+//
+// "Boolean glue" connectives (and, or, neg, xor, implication, biconditional,
+// conditional) are not themselves atoms — descending past them is fine,
+// because their operands will be scoped by their own temporal quantifiers.
+// Only a non-glue subterm reached without first crossing a temporal
+// quantifier is a violation. Returns true, with a warning naming that
+// subterm, on a violation; false when fm has no temporal quantifier.
+//
+// A data quantifier is scoped by the temporal operators its exchanges move
+// it under (`all x G φ` is `G all x φ`, commute_quantifiers_over_time), so
+// the check reads fm after them. One that stays around a temporal operator is
+// asked at step 0, as any statement is, for one value of the whole trace: the
+// parts of its scope need what they need outside it, so the check reads the scope
+// in its place.
+//
+// A call of a definition is read as its expansion scopes it: the check
+// reads the formula written out (expand_calls_for_check), so it refuses a
+// formula with a call exactly when it refuses the formula written out. A call
+// that does not expand statically (a fixpoint call, a recursion that does not
+// end) is an atom. The body of a definition gets its scope at each call, and is
+// checked there.
 template <NodeType node>
-result<bool> missing_temp_quants_written_out(tref fm) {
+result<bool> missing_temp_quants(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
+	if (const tref written = expand_calls_for_check<node>(fm); written)
+		fm = written;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
 	// A side of -, &&& or ||| is a specification of its own: each is asked in the
@@ -3649,7 +3192,7 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 	{
 		use_hooks_guard<node> hooks_off(false);
 		for (tref side : tau::get(sides)[0].get_children()) {
-			TAU_TRY(bool missing, missing_temp_quants_written_out<node>(
+			TAU_TRY(bool missing, missing_temp_quants<node>(
 				rewriter::replace<node>(fm, sides,
 					tau::trim_right_sibling(side))));
 			if (missing) return r.with_value(true);
@@ -3706,22 +3249,23 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 	auto scoped = [&atom, &fixed](tref n) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
-	for (tref c : fms) {
-		if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
-			// a guard stands at the scope of the comparison it
-			// guards: name that comparison, or the clause without
-			// its guards where no comparison is left beside them
-			if (reads_ltl_guard_stream<node>(a)) {
-				const tref shown =
-					without_ltl_guards_for_message<node>(c);
-				const tref b = tau::get(shown).find_top_until(atom, scoped);
-				a = b ? b : shown;
-			}
-			r.warning(messages::part_without_temporal_operator,
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(a))}});
-			return r.with_value(true);
+	for (tref f : fms) {
+		// `subst` holds several formulas, each a text of its own
+		if (tau::get(f).is(tau::rec_relation)
+			|| !tau::get(f).find_top(is_temporal_quantifier<node>)) continue;
+		tref a = tau::get(f).find_top_until(atom, scoped);
+		if (!a) continue;
+		// a guard stands at the scope of the comparison it guards: name
+		// that comparison, or the formula without its guards where no
+		// comparison is left beside them
+		if (reads_ltl_guard_stream<node>(a)) {
+			const tref shown = without_ltl_guards_for_message<node>(f);
+			const tref b = tau::get(shown).find_top_until(atom, scoped);
+			a = b ? b : shown;
 		}
+		r.warning(messages::part_without_temporal_operator,
+			{{label::value, truncate_for_message(TAU_TO_STR(a))}});
+		return r.with_value(true);
 	}
 	return r.with_value(false);
 }
@@ -3874,45 +3418,26 @@ bool is_future_temporal_quantifier(tref n) {
 		&& !tau::get(n).is(tau::wff_trigger);
 }
 
-// A definition as its head and body: the definitions a formula states and
-// those registered.
-template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
-
 // The definitions of @p all that @p fm calls, directly or through the body
-// of another one, by signature: the name and the number of arguments, with
-// the same number of offsets or none (a fixpoint call `g(y)` of
-// `g[n](x) := ...`). A call is looked for outside the heads of the
-// definitions @p fm states, so that a head does not call itself; the body
-// of a definition @p fm states counts as a caller (a command that defines
+// of another one (definitions_reached). A call is looked for outside the heads
+// of the definitions @p fm states, so that a head does not call itself; the
+// body of a definition @p fm states counts as a caller (a command that defines
 // one).
 template <NodeType node>
 call_definitions<node> called_definitions(tref fm,
 	const call_definitions<node>& all)
 {
 	using tau = tree<node>;
-	call_definitions<node> out;
-	trefs parts;
+	std::vector<rr_sig> calls;
 	for (tref n : tau::get(fm).select_top([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::ref) || t.is(tau::rec_relation); }))
-		parts.push_back(tau::get(n).is(tau::ref) ? n
-			: tau::get(n).second());
-	std::vector<bool> taken(all.size(), false);
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>)) {
-			const rr_sig k = get_rr_sig<node>(call);
-			for (size_t j = 0; j < all.size(); ++j) {
-				if (taken[j]) continue;
-				const rr_sig h = get_rr_sig<node>(all[j].first);
-				if (h.name != k.name || h.arg_arity != k.arg_arity
-					|| (h.offset_arity != k.offset_arity
-						&& k.offset_arity != 0)) continue;
-				taken[j] = true;
-				out.push_back(all[j]);
-				parts.push_back(all[j].second);
-			}
-		}
+		for (const rr_sig& call : calls_in<node>(
+			tau::get(n).is(tau::ref) ? n : tau::get(n).second()))
+				calls.push_back(call);
+	call_definitions<node> out;
+	for (size_t i : definitions_reached<node>(std::move(calls), all))
+		out.push_back(all[i]);
 	return out;
 }
 
@@ -3946,20 +3471,12 @@ static call_definitions<node> definitions_of_calls(tref fm) {
 template <NodeType node>
 static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 {
-	using tau = tree<node>;
-	trefs parts{ c };
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
-			for (const auto& [head, body] : defs) {
-				// as the api matches a call to its definition
-				if (!defines_call(get_rr_sig<node>(head),
-					get_rr_sig<node>(call))) continue;
-				if (std::ranges::find(parts, body) == parts.end())
-					parts.push_back(body);
-			}
-	return std::ranges::any_of(parts, [](tref p) {
-		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
-			!= nullptr; });
+	const auto future = [](tref n) {
+		return tree<node>::get(n).find_top(
+			is_future_temporal_quantifier<node>) != nullptr; };
+	return future(c) || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(c), defs),
+		[&](size_t i) { return future(defs[i].second); });
 }
 
 // Wraps in `always` every top-level conjunct of the wff `fm` that has no
@@ -4061,26 +3578,15 @@ template <NodeType node>
 trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 	using tau = tree<node>;
 	trefs out;
+	call_definitions<node> stated;
+	for (tref d : defs) if (const auto& t = tau::get(d); t.is(tau::rec_relation))
+		stated.emplace_back(t[0].get(), t[1].get());
 	// whether c, with the bodies of the definitions it calls, holds a
 	// future operator, and whether it reads a stream at a relative step
 	auto inspect = [&](tref c, bool& future, bool& current) {
 		trefs parts{ c };
-		for (size_t i = 0; i < parts.size(); ++i)
-			for (tref call : tau::get(parts[i]).select_all(
-				is<node, tau::ref>))
-				for (tref d : defs) {
-					const auto& def = tau::get(d);
-					if (!def.is(tau::rec_relation)) continue;
-					// the head is a call wrapped in a formula
-					// or a term
-					tref head = def[0].find_top(is<node, tau::ref>);
-					if (!head || !defines_call(get_rr_sig<node>(head),
-						get_rr_sig<node>(call))) continue;
-					tref body = def[1].get();
-					bool seen = false;
-					for (tref p : parts) seen = seen || p == body;
-					if (!seen) parts.push_back(body);
-				}
+		for (size_t i : definitions_reached<node>(calls_in<node>(c), stated))
+			parts.push_back(stated[i].second);
 		for (tref p : parts) {
 			future = future || tau::get(p).find_top(
 				is_future_temporal_quantifier<node>);
@@ -4171,15 +3677,20 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
+// Whether @p nt is a command that decides or runs a specification.
+inline bool decides_or_runs(size_t nt) {
+	return nt == tau_parser::sat_cmd || nt == tau_parser::unsat_cmd
+		|| nt == tau_parser::valid_cmd || nt == tau_parser::realizable_cmd
+		|| nt == tau_parser::unrealizable_cmd
+		|| nt == tau_parser::unrealizable_core_cmd
+		|| nt == tau_parser::explain_cmd || nt == tau_parser::run_cmd
+		|| nt == tau_parser::ltl_cmd;
+}
+
 // Whether @p n is a command that decides or runs a specification.
 template <NodeType node>
 static bool takes_specification(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::sat_cmd) || t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
-		|| t.is(tau::realizable_cmd) || t.is(tau::unrealizable_cmd)
-		|| t.is(tau::unrealizable_core_cmd) || t.is(tau::explain_cmd)
-		|| t.is(tau::run_cmd) || t.is(tau::ltl_cmd);
+	return decides_or_runs(tree<node>::get(n).get_type());
 }
 
 // Only a command deciding or running a specification binds time here.
@@ -4207,89 +3718,14 @@ trefs input_specifications(tref fm) {
 	return targets;
 }
 
-// Whether each command of the REPL line @p fm runs with definitions other
-// than those registered when fm is read: one after a definition command or
-// a `reset` of the line. Empty when fm is no line.
-template <NodeType node>
-static std::vector<bool> runs_with_other_definitions(tref fm) {
-	using tau = tree<node>;
-	std::vector<bool> other;
-	if (!fm || !tau::get(fm).is(tau::cli)) return other;
-	bool after = false;
-	for (tref c : tau::get(fm).get_children()) {
-		other.push_back(after);
-		if (tau::get(c).child_is(tau::def_rr_cmd)
-			|| tau::get(c).child_is(tau::reset_cmd)) after = true;
-	}
-	return other;
-}
-
-// The specifications of @p fm (input_specifications) whose calls the time
-// check of the specification as written (check_spec_time) reads by the
-// definitions in force: all of them, but in a REPL line read whole none of
-// a command that runs with other definitions than those registered now
-// (runs_with_other_definitions), which check_spec_time_written_out reads.
-template <NodeType node>
-static trefs input_specifications_of_registered(tref fm) {
-	using tau = tree<node>;
-	const std::vector<bool> other = runs_with_other_definitions<node>(fm);
-	if (std::find(other.begin(), other.end(), true) == other.end())
-		return input_specifications<node>(fm);
-	const trefs commands = tau::get(fm).get_children();
-	trefs now;
-	for (size_t i = 0; i < commands.size(); ++i)
-		if (!other[i]) now.push_back(commands[i]);
-	if (now.empty()) return {};
-	return input_specifications<node>(tau::get(tau::get(fm).value, now));
-}
-
-// The specification @p s, a formula or a specification a command decides
-// or runs, with the definitions of @p in_force it calls joined to its own,
-// as join_registered_definitions joins the registered ones: the time check
-// then reads its calls by them, and joins none registered for a call they
-// or its own define.
-template <NodeType node>
-static tref with_definitions_in_force(tref s, const rewriter::rules& in_force)
-{
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	const rewriter::rules called =
-		registered_definitions_called<node>(s, in_force);
-	if (called.empty()) return s;
-	const bool spec = tau::get(s).is(tau::spec);
-	const tref main = spec ? (tt(s) | tau::main | tau::wff | tt::ref) : s;
-	if (!main) return s;
-	trefs defs;
-	if (spec) defs = tt(s) | tau::definitions || tt::children || tt::refs;
-	for (const auto& [head, body] : called)
-		defs.push_back(tau::get(tau::rec_relation, head->get(),
-			body->get()));
-	return tau::get(tau::spec, tau::get(tau::definitions, defs),
-		tau::get(tau::main, main));
-}
-
-// The time check @p check (check_spec_time) of each specification a
-// command of the REPL line @p fm decides or runs (input_specifications),
-// read with its calls written out by the definitions in force when the
-// command runs (expand_calls_for_check, unscoped): a formula with a call is
+// The time check @p check (check_spec_time) of each specification the REPL
+// command @p fm decides or runs (input_specifications), read with its calls
+// written out (expand_calls_for_check): a formula with a call is
 // refused as too open exactly when the formula typed with each call
-// replaced by its body, at the call site, would be. The check of the
-// formula as written reads a call by the definitions registered when the
-// line is read, and a definition the line states is registered only when
-// its command runs: a body's bare conjunct reading t, which no temporal
-// operator at the call binds, is found here. A specification read whole
+// replaced by its body, at the call site, would be. A specification read whole
 // (a file) has its definitions expanded by check_spec_time itself, and is
 // left to it. A formula with a call left (a fixpoint call, a recursion that
 // does not end) is read as written.
-//
-// The REPL reads each command of a line after the commands before it ran,
-// with the definitions they left registered. In a line read whole, a
-// command after a definition command or a `reset` runs with other
-// definitions than those registered: the check of its specifications as
-// written (input_specifications_of_registered leaves them out) is made here,
-// with the definitions in force when it runs joined to them
-// (with_definitions_in_force). A definition command that may be refused is
-// read both run and refused (definitions_in_force).
 template <NodeType node>
 result<bool> check_spec_time_written_out(tref fm,
 	result<bool> (*check)(tref))
@@ -4298,46 +3734,10 @@ result<bool> check_spec_time_written_out(tref fm,
 	result<bool> r;
 	if (!fm || !check || !tau::get(fm).is(tau::cli))
 		return r.with_value(true);
-	const trefs commands = tau::get(fm).get_children();
-	const std::vector<bool> other = runs_with_other_definitions<node>(fm);
-	// without a call, and with each command run with the definitions
-	// registered now, the check as written read fm
-	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)
-		&& std::find(other.begin(), other.end(), true) == other.end())
-			return r.with_value(true);
-	// the definitions in force with each definition command run, and
-	// whether one may be refused, which is read so too
-	bool replaces = false;
-	const std::vector<rewriter::rules> run = definitions_in_force<node>(
-		commands, true, false, replaces);
-	for (const bool refused : { false, true }) {
-		if (refused && !replaces) break;
-		bool differ = false, unused = false;
-		const tref written = expand_calls_for_check<node>(fm, differ,
-			false, refused);
-		const trefs parts = written ? tau::get(written).get_children()
-			: commands;
-		const std::vector<rewriter::rules> in_force = refused
-			? definitions_in_force<node>(commands, true, true, unused)
-			: run;
-		for (size_t i = 0; i < commands.size() && i < parts.size(); ++i) {
-			// a command written out, as typed so
-			if (parts[i] != commands[i])
-				for (tref spec : input_specifications<node>(tau::get(
-					tau::get(fm).value, trefs{ parts[i] })))
-				{
-					TAU_TRY([[maybe_unused]] bool bound, check(spec));
-				}
-			if (!other[i]) continue;
-			for (tref spec : input_specifications<node>(tau::get(
-				tau::get(fm).value, trefs{ commands[i] })))
-			{
-				TAU_TRY([[maybe_unused]] bool bound,
-					check(with_definitions_in_force<node>(spec,
-						in_force[i])));
-			}
+	if (const tref written = expand_calls_for_check<node>(fm))
+		for (tref spec : input_specifications<node>(written)) {
+			TAU_TRY([[maybe_unused]] bool bound, check(spec));
 		}
-	}
 	return r.with_value(true);
 }
 
@@ -5436,9 +4836,11 @@ template <NodeType node>
 bool waits_for_expansion(tref fm) {
 	using tau = tree<node>;
 	return fm && (holds_partial_cast<node>(fm)
+		|| (!texts_around.empty()
+			&& tau::get(fm).find_top(is_calling_constant<node>))
 		|| (ltl_finite_routing() && !reads_as_written
-		&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
-			|| calls_definition<node>(fm))));
+			&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
+				|| calls_definition<node>(fm))));
 }
 
 /** @internal @copydoc reget_read_now @endinternal */
@@ -5517,6 +4919,32 @@ tref where_all_reads_exist(tref fm, bool rewritten = false) {
 		else if (decided(n, tau::ctn_lt, back)) m[n] = tau::_F();
 	}
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
+// @p fm, whose reads are values (reads_as_written), without the starts
+// `[t < k] || A` of its conjuncts: `solve` takes no time constraint. From step k on
+// the two say the same. For an entry that a command gave back, which keeps the start
+// of the formula that it was made from.
+template <NodeType node>
+tref without_starts(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).is(tau::wff)) return fm;
+	auto is_start = [](tref n) {
+		if (!tau::get(n).child_is(tau::constraint)) return false;
+		const auto& c = tau::get(tau::get(n).first())[0];
+		return c.is(tau::ctn_lt) && c.children_size() == 2
+			&& c[1].is(tau::num);
+	};
+	bool changed = false;
+	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
+	for (tref& c : conjuncts) {
+		trefs parts = get_dnf_wff_clauses<node>(c);
+		const size_t starts = std::erase_if(parts, is_start);
+		if (!starts || parts.empty()) continue;
+		c = tau::build_wff_or(parts);
+		changed = true;
+	}
+	return changed ? tau::build_wff_and(conjuncts) : fm;
 }
 
 // Adds to @p m each time constraint of @p part with its numbers @p delta later.
@@ -5713,46 +5141,6 @@ static bool reads_now_or_before(tref part) {
 	return false;
 }
 
-// The first io variable of `n` read at a relative step, null when none is.
-template <NodeType node>
-static tref first_relative_read(tref n) {
-	using tau = tree<node>;
-	for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
-		if (!is_io_initial<node>(x)) return x;
-	return nullptr;
-}
-
-// `part` with the written literal `v[t] = v[t]` on its first relative io
-// variable `v`, or on the first one of `clause` when `part` reads none,
-// conjoined at the body of child `i` when `part` is a statement, a since or a
-// trigger, else at the top. A statement starts at its deepest written lookback
-// (pin_written_warm_ups), so once delayed the literal keeps the start a
-// statement without a reference at `t` or before would lose; one that reads
-// no relative stream, such as `F [t < 0]`, has its time constraints delayed
-// all the same.
-template <NodeType node>
-tref anchor_at_now(tref part, size_t i, bool statement,
-	tref clause = nullptr)
-{
-	using tau = tree<node>;
-	tref v = first_relative_read<node>(part);
-	if (!v && clause) v = first_relative_read<node>(clause);
-	if (!v) return part;
-	// v at `t`: `x[t+k]` delayed by k, `x[t-k]` by -k
-	const auto& off = tau::get(io_var_node<node>(v))[1][0];
-	const int_t ahead = off.is(tau::shift) ? -get_io_shift<node>(v)
-		: forward_offset<node>(v);
-	// typed like the read it copies: the caller builds with the hooks
-	// off, where a node does not take the type of its child
-	tref at = delay_part<node>(v, ahead);
-	tref now = tau::get_typed(tau::bf, at, tau::get(at).get_ba_type());
-	tref lit = tau::build_bf_eq(now, now);
-	if (!statement) return tau::build_wff_and(part, lit);
-	trefs ch = tau::get(part)[0].get_children();
-	ch[i] = tau::build_wff_and(ch[i], lit);
-	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
-}
-
 template <NodeType node>
 static int_t zero_lookback(tref n);
 template <NodeType node>
@@ -5860,6 +5248,96 @@ static tref local_values_written(tref f) {
 	return all_of_them<node>(beside);
 }
 
+// The choice `c ? a : b` @p choice, or its negation with @p negate, as the rules
+// `c -> a` and `!c -> b`.
+template <NodeType node>
+static tref choice_as_rules(tref choice, bool negate) {
+	using tau = tree<node>;
+	const auto& t = tau::get(choice);
+	auto branch = [&](size_t i) { return negate
+		? tau::build_wff_neg(t.child(i)) : t.child(i); };
+	tref c = t.child(0);
+	return tau::build_wff_and(
+		tau::build_wff_or(tau::build_wff_neg(c), branch(1)),
+		tau::build_wff_or(c, branch(2)));
+}
+
+// What the formula @p m asks of the step alone, and what its negation asks: its time
+// constraints, with every comparison left open. nullptr where it asks nothing. One
+// walk gives both, since `<->` and `^^` need both of each side.
+template <NodeType node>
+static std::pair<tref, tref> asked_of_the_step(tref m) {
+	using tau = tree<node>;
+	tref o = zero_op<node>(m);
+	if (!o) return { nullptr, nullptr };
+	const auto& t = tau::get(o);
+	auto both = [](tref a, tref b) {
+		return a && b ? tau::build_wff_and(a, b) : a ? a : b; };
+	auto either = [](tref a, tref b) -> tref {
+		return a && b ? tau::build_wff_or(a, b) : nullptr; };
+	auto of = [&t](size_t i) { return asked_of_the_step<node>(t.child(i)); };
+	if (t.is(tau::wff_t)) return { nullptr, tau::_F() };
+	if (t.is(tau::wff_f)) return { tau::_F(), nullptr };
+	if (t.is(tau::constraint)) return { m, tau::build_wff_neg(m) };
+	if (t.is(tau::wff_all) || t.is(tau::wff_ex))
+		return of(t.children_size() - 1);
+	if (t.is(tau::wff_neg)) {
+		const auto [a, not_a] = of(0);
+		return { not_a, a };
+	}
+	if (t.is(tau::wff_conditional)) {
+		const auto [c, not_c] = of(0);
+		const auto [a, not_a] = of(1);
+		const auto [b, not_b] = of(2);
+		return { both(either(not_c, a), either(c, b)),
+			both(either(not_c, not_a), either(c, not_b)) };
+	}
+	if (!is<node>({ tau::wff_and, tau::wff_or, tau::wff_imply,
+		tau::wff_rimply, tau::wff_equiv, tau::wff_xor })(o))
+			return { nullptr, nullptr };
+	auto [a, not_a] = of(0);
+	auto [b, not_b] = of(1);
+	if (t.is(tau::wff_and)) return { both(a, b), either(not_a, not_b) };
+	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
+		tref same = both(either(not_a, b), either(a, not_b));
+		tref apart = both(either(not_a, not_b), either(a, b));
+		return t.is(tau::wff_equiv) ? std::pair{ same, apart }
+			: std::pair{ apart, same };
+	}
+	// `a -> b` is `!a || b`
+	if (t.is(tau::wff_imply)) std::swap(a, not_a);
+	if (t.is(tau::wff_rimply)) std::swap(b, not_b);
+	return { either(a, b), both(not_a, not_b) };
+}
+
+// The parts @p parts of the conjunction @p m, each to be read without the others:
+// `[t > 0] && B` as `[t > 0]` and `[t > 0] -> B`, since B alone would read before step
+// 0. What @p m asks of the step is a part of its own, which the parts that read back
+// may assume. A part may not assume what another one asks: two that ask the same would
+// excuse each other.
+template <NodeType node>
+static trefs reads_back_covered(trefs parts, tref m) {
+	using tau = tree<node>;
+	auto reads_back = [](tref p) { return zero_lookback<node>(p) > 0; };
+	if (parts.size() < 2 || std::ranges::none_of(parts, reads_back))
+		return parts;
+	tref asked = asked_of_the_step<node>(m).first;
+	if (!asked) return parts;
+	const bool stated = std::ranges::any_of(parts, [asked](tref p) {
+		return tau::subtree_equals(p, asked); });
+	for (tref& p : parts)
+		if (reads_back(p)) p = tau::build_wff_imply(asked, p);
+	if (!stated) parts.insert(parts.begin(), asked);
+	return parts;
+}
+
+// The conjuncts of the body of the statement `always B` @p c (reads_back_covered).
+template <NodeType node>
+static trefs conjuncts_of_body(tref c) {
+	tref body = tree<node>::get(c)[0].first();
+	return reads_back_covered<node>(get_cnf_wff_clauses<node>(body), body);
+}
+
 // The formula @p m without temporal operators, or its negation with @p negate,
 // as the conjunction of parts that read ahead by different steps, or as it is
 // where there is no such part. A condition over two rules is the condition over
@@ -5886,7 +5364,8 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 	auto both = [&](tref a, tref b, bool n) {
 		trefs parts = parts_by_reads_ahead<node>(a, n);
 		for (tref p : parts_by_reads_ahead<node>(b, n)) parts.push_back(p);
-		return apart(parts);
+		return reads_back_covered<node>(apart(parts),
+			tau::build_wff_and(negated(a, n), negated(b, n)));
 	};
 	// `a || b`, @p na and @p nb for the negation of a side
 	auto either = [&](tref a, bool na, tref b, bool nb) {
@@ -5917,10 +5396,9 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 			: either(a, true, b, false);
 	}
 	if (t.is(tau::wff_conditional)) {
-		tref c = t.child(0);
-		return both(tau::build_wff_or(tau::build_wff_neg(c),
-				negated(t.child(1), negate)),
-			tau::build_wff_or(c, negated(t.child(2), negate)), false);
+		trefs parts = parts_by_reads_ahead<node>(
+			choice_as_rules<node>(o, negate));
+		return parts.size() > 1 ? parts : whole;
 	}
 	if (t.is(tau::wff_ex) && !negate) {
 		tref written = local_values_written<node>(m);
@@ -5949,7 +5427,7 @@ static void rules_beside_operators(tref c, trefs& out) {
 		return;
 	}
 	trefs plain, others;
-	for (tref m : get_cnf_wff_clauses<node>(tau::get(c)[0].first())) {
+	for (tref m : conjuncts_of_body<node>(c)) {
 		tref alone = tau::build_wff_always(m);
 		if (is_plain_always<node>(alone)) plain.push_back(m);
 		else others.push_back(alone);
@@ -5988,7 +5466,7 @@ tref delay_plain_always_alone(tref fm) {
 		}
 		changed = true;
 		trefs now, members;
-		for (tref m : get_cnf_wff_clauses<node>(tau::get(c)[0].first()))
+		for (tref m : conjuncts_of_body<node>(c))
 			for (tref p : parts_by_reads_ahead<node>(m))
 				members.push_back(p);
 		for (tref m : members) {
@@ -6135,30 +5613,29 @@ static tref delay_statements_alone(tref c) {
 	return later.empty() ? c : rewriter::replace<node>(c, later);
 }
 
-// The formula @p fm of a run that takes updates (it has the stream `u`), with
-// its plain always statements delayed one by one (delay_plain_always_alone).
-// What it yields reads back, so it has to be started at step 0
-// (start_reads_at_zero), which keeps the start of every clause beside them:
-// one that reads fixed steps or no stream and a goal as they are, any other
-// with its first steps written out. Of the clauses that read ahead themselves,
-// a goal of its own (F, U, R, W) is delayed alone by
-// shift_forward_references_of_wff, `G F B` says the same read k steps later,
-// and the statements of any other are delayed where they stand
-// (delay_statements_alone). @p fm itself where they cannot be, or where a
-// quantifier stands over a temporal operator, whose first steps
-// start_reads_at_zero cannot write out: every always statement is delayed
+// The formula @p fm, which a decision or a run takes from step 0, with each of
+// its statements that reads ahead delayed by itself, so that a rule beside it
+// keeps the step it speaks of: its plain always statements
+// (delay_plain_always_alone), and of the other clauses `G F B`, which says the
+// same read k steps later, and any other whose statements can be delayed where
+// they stand (delay_statements_alone). A clause that is F, U, R, W, a since or a
+// trigger is left to shift_forward_references_of_wff, which delays it alone too.
+// What this yields reads back, so it has to be started at step 0
+// (start_reads_at_zero), which keeps the start of every clause beside a delayed
+// one: one that reads fixed steps or no stream and a goal as they are, any other
+// with its first steps written out. @p fm itself where a statement cannot be
+// delayed so, where a quantifier stands over a temporal operator, whose first
+// steps start_reads_at_zero cannot write out, or where the reads ahead and back
+// together pass the steps it writes out: every always statement is delayed
 // together then.
 template <NodeType node>
-tref delay_alone_for_updates(tref fm) {
+tref delay_alone(tref fm) {
 	using tau = tree<node>;
 	const int_t ahead = max_forward_offset<node>(fm);
-	if (ahead == 0 || static_cast<size_t>(ahead) > zero_start_max_lookback
+	if (ahead == 0 || int64_t{ahead} + zero_lookback<node>(fm)
+			> static_cast<int64_t>(zero_start_max_lookback)
 		|| tau::get(fm).find_top(is<node, tau::ref>)
 		|| tau::get(fm).find_top(is<node, tau::capture>)) return fm;
-	bool updates = false;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		updates = updates || get_var_name<node>(v) == "u";
-	if (!updates) return fm;
 	use_hooks_guard<node> hooks_off(false);
 	trefs clauses;
 	for (tref c : get_cnf_wff_clauses<node>(fm))
@@ -6175,7 +5652,9 @@ tref delay_alone_for_updates(tref fm) {
 		if (k == 0 || t.child_is(tau::wff_sometimes)
 			|| t.child_is(tau::wff_until)
 			|| t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until)) continue;
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger)) continue;
 		tref goal = t.child_is(tau::wff_always) ? t[0].first() : nullptr;
 		const bool recurs = goal
 			&& tau::get(goal).child_is(tau::wff_sometimes)
@@ -6190,35 +5669,29 @@ tref delay_alone_for_updates(tref fm) {
 	return delay_plain_always_alone<node>(all_of_them<node>(clauses));
 }
 
-// shift_forward_references on one outermost formula. In a formula with a
-// future operator the top-level `always` clauses, whatever their bodies,
-// are one always part (README "Lookback initialization"): they share one
-// start, so they are delayed together by the furthest forward reference
-// among them, and each is anchored at that delay. A conjunct with a
-// statement that joins them from under `||`, `!` or `->` is delayed with
-// them, by the furthest forward reference among them all. Any other
-// top-level clause is delayed alone, and each statement in it starts at its
-// own lookback. A statement read `delta` steps later starts `delta` steps
-// later, so each keeps its meaning. A formula without a future operator
-// (below) keeps the old grouping: only the always
-// clauses whose bodies have no temporal operator are its always part, with
-// one anchor. Unless @p joint_always, a formula keeps the grouping above
-// with one anchor too, as it was before every statement started at step
-// 0: the caller clears @p joint_always for a formula a command takes over
-// finite traces and one no decision takes on the line it is read on.
+// shift_forward_references on one outermost formula: a clause that reads ahead is
+// read later, by its furthest forward reference, and each of its statements keeps its
+// start in the text, as a time constraint (with_start). So the text says when a
+// statement starts, whatever becomes of its reads.
+//
+// The engine starts all `always` statements of a formula that it decides or runs
+// together, whatever their bodies (README "Lookback initialization"). Those that
+// delay_alone left are delayed together there, by the furthest forward reference
+// among them, and so is a conjunct with a statement that joins them from under `||`,
+// `!` or `->`: none would lose its first steps then. The caller clears @p together for
+// a formula that no decision takes on the line it is read on. There, in a constant and
+// in an update each rule is delayed alone.
 template <NodeType node>
-result<tref> shift_forward_references_of_wff(tref fm,
-	bool joint_always = true)
-{
+result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	using tau = tree<node>;
 	result<tref> r;
-	// the written literals must reach the decision procedures unfolded
+	// the time constraints must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
-	// The statements of a constant and of an update keep their starts by time
-	// constraints, so they need no shared delay.
-	const bool constrained = tau_constant_shift || tau_value_shift
+	// a constant or an update, which speaks of the steps from a later one on
+	const bool floats = tau_constant_shift || tau_value_shift
 		|| missing_in_update;
-	if (constrained) fm = delay_plain_always_alone<node>(fm);
+	const bool alone = floats || !together;
+	if (alone) fm = delay_plain_always_alone<node>(fm);
 	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
 	// A command line leaves a formula that calls a definition as written:
 	// its command shifts it with the calls expanded, so that a clause moves
@@ -6265,33 +5738,6 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
-	// A formula without a future operator (bare_past) has no always
-	// statement: each conjunct of it, one with since or trigger too, is
-	// read from its own lookback and delayed alone (`((o1[t+1] = 1) S
-	// (o3[t] = 1)) && o3[0] = 0` is unsat: the since asks o3[0] = 1). A
-	// formula the caller does not start at step 0 (not @p joint_always)
-	// keeps the grouping of the others, a conjunct that joins the always
-	// part from under a connective included, and has the one anchor below.
-	const bool old_grouping = bare_past;
-	// A top-level clause that is an always statement. Otherwise every
-	// always statement of the formula belongs to one group, also one whose
-	// body holds a temporal operator, such as `G (a S b)` or `G F b`: the
-	// engine starts all of them together, so the group is delayed by one
-	// amount, and each member is anchored at that delay below. A member
-	// with since, trigger or a future operator in its body, delayed alone,
-	// would move the start of the always part by its lookback, and the
-	// other always statements would lose their first steps.
-	auto is_always = [&](tref c) {
-		return tau::get(c).child_is(tau::wff_always)
-			&& (!old_grouping
-				|| !is_temporal(tau::get(c)[0].first()));
-	};
-	// the body a statement's anchor joins: the right side of U, R and W
-	auto body_of = [](tref st) -> size_t {
-		const auto& t = tau::get(st);
-		return t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until) ? 1 : 0;
-	};
 	auto is_statement = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_always) || t.child_is(tau::wff_sometimes)
@@ -6300,14 +5746,11 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	};
 	// Whether a statement of the conjunct `c` joins the always part from
 	// under a Boolean connective: an `always` statement read positively, or
-	// a `sometimes` statement read under a negation, with a body is_always
-	// would accept. The normalizer merges it with the top-level always
-	// clauses in each clause of the disjunctive normal form that holds it
-	// (merge_clause_always_statements), where they share one start.
+	// a `sometimes` statement read under a negation. The normalizer merges it
+	// with the top-level always clauses in each clause of the disjunctive normal
+	// form that holds it (merge_clause_always_statements), where they share one
+	// start.
 	auto joins_always_part = [&](tref c) {
-		auto body_joins = [&](tref body) {
-			return !old_grouping || !is_temporal(body);
-		};
 		// how a subformula is read: 1 positively, 2 under a negation, 3 both
 		std::vector<std::pair<tref, int>> todo{ { c, 1 } };
 		while (!todo.empty()) {
@@ -6319,10 +5762,10 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			const int negated = read == 3 ? 3 : 3 - read;
 			switch (op.value.nt) {
 			case tau::wff_always:
-				if ((read & 1) && body_joins(op.first())) return true;
+				if (read & 1) return true;
 				break;
 			case tau::wff_sometimes:
-				if ((read & 2) && body_joins(op.first())) return true;
+				if (read & 2) return true;
 				break;
 			case tau::wff_parenthesis:
 			case tau::wff_and:
@@ -6394,62 +5837,22 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			if (!is_temporal(e) && reads_relative_stream(e)) return true;
 		return false;
 	};
+	auto in_always_part = [&](tref c) {
+		return tau::get(c).child_is(tau::wff_always) || joins_always_part(c);
+	};
+	// Delayed alone, a statement that joins the always part from under a connective
+	// would read further back than the always clauses it is merged with, and the
+	// deepest lookback starts them all: in `(G a) && ((G b) || (G c))` with a
+	// forward reference in b and in c, `G a` would start one step late, and with
+	// one in `G a`, b and c would.
 	int_t always_ahead = 0;
-	// An always member that reads a relative stream: its read carries the
-	// anchor of a member that reads none (anchor_at_now puts its literal
-	// on a relative stream).
-	tref always_reader = nullptr;
-	// with one anchor: whether a member of the group reads at `t` or before
-	bool always_now = false;
-	for (tref c : conjuncts) if (is_always(c)) {
+	for (tref c : conjuncts) if (in_always_part(c))
 		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
-		always_now = always_now || reads_now_or_before<node>(c);
-		if (!always_reader && reads_relative_stream(c)) always_reader = c;
-	}
-	// The furthest forward reference among the conjuncts that join the
-	// always part from under a connective. Delayed alone, their always
-	// statements would read further back than the always clauses they are
-	// merged with, and the deepest lookback starts them all: in
-	// `(G a) && ((G b) || (G c))` with a forward reference in b and in c,
-	// `G a` would start one step late, and with one in `G a`, b and c would.
-	for (tref c : conjuncts) if (!is_always(c) && joins_always_part(c))
-		always_ahead = std::max(always_ahead,
-			max_forward_offset<node>(c));
 	auto delay_of = [&](tref c) {
-		if (constrained && is_plain_always<node>(c)) return int_t{0};
-		return is_always(c) || joins_always_part(c) ? always_ahead
+		if (alone && is_plain_always<node>(c)) return int_t{0};
+		return in_always_part(c) ? always_ahead
 			: max_forward_offset<node>(c);
 	};
-	// With no always member that reads a relative stream, the anchor of a
-	// member with a time constraint sits on the read of a conjunct that
-	// joins the always part from under a connective: the delay comes from
-	// such a conjunct then. `G ([t < 0] -> o1[0] = 1)` beside
-	// `(G F o2[t+1] = 1) || (G F o3[t+1] = 1)` is delayed to `[t < 1]`,
-	// which must not hold at step 0.
-	tref group_reader = always_reader;
-	if (!group_reader)
-		for (tref c : conjuncts)
-			if (!is_always(c) && joins_always_part(c)
-				&& reads_relative_stream(c))
-			{
-				group_reader = c;
-				break;
-			}
-	// one anchor on the first member that reads a relative stream
-	const bool one_anchor = old_grouping || !joint_always;
-	// Under a quantifier a statement can lose the literal that keeps its
-	// start: the normalizer splits it by the values of the variable, takes it
-	// out and joins it with the always statements beside it, and nothing looks
-	// after the literal there (pin_written_warm_ups leaves a quantifier as
-	// written). A formula with a quantifier around a temporal operator writes
-	// every start as a time constraint, as a constant does (constant_start).
-	// One that looks back needs none: the start at step 0 has written it
-	// (start_reads_at_zero).
-	const bool start_in_text = !constrained && joint_always
-		&& !ltl_finite_reading() && zero_lookback<node>(fm) == 0
-		&& std::ranges::any_of(conjuncts, [](tref c) {
-			return tau::get(c).find_top(is_quantifier_over_time<node>)
-				!= nullptr; });
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
@@ -6457,26 +5860,29 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref c : conjuncts)
 			if (delay_of(c) > 0 && has_past(c))
 				return r.with_value(fm);
-	// In a constant of type tau (tau_constant_shift), and beside a quantifier
-	// around a temporal operator (start_in_text), a delayed statement
-	// keeps its start with a time constraint, which the construction hooks
-	// keep, where anchor_at_now writes a literal they fold away. The bound
-	// is written at 0 and delay_part moves it to the delay: `always ([t <
-	// 0] || b)` becomes `always ([t < k] || b')`, which asks nothing before
-	// step k, and `sometimes ([t >= 0] && b)` takes no witness before it.
-	// `a U b` becomes `([t < k] || a') U ([t >= k] && b')`, `a W b` the same,
-	// and `a R b` `([t >= k] && a') R ([t < k] || b')`: true where the
-	// statement is at step k. A since or a trigger outside every statement
-	// becomes `([t != k] || a') W F` (past_at_start).
-	// One that reads at `t` or before gets it too: in a constant it would
-	// start there by its own lookback once delayed, but an update asks its
-	// statements from its first step on. One that reads no relative stream
-	// and has no time constraint says the same at every step. Where no
-	// constraint keeps the start, `refused` names why.
-	auto constant_start = [&](tref c, bool aw, const char*& refused)
-		-> tref
-	{
-		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(c));
+	// The clause @p c with the start of each of its outermost statements written,
+	// at 0: delay_part moves it to the delay. `always b` becomes `always ([t <
+	// 0] || b)` and then `always ([t < k] || b')`, which asks nothing before
+	// step k, and `sometimes b` `sometimes ([t >= 0] && b)`, which takes no
+	// witness before it. `a U b` becomes `([t < k] || a') U ([t >= k] && b')`,
+	// `a W b` the same, and `a R b` `([t >= k] && a') R ([t < k] || b')`: true
+	// where the statement is at step k. A since or a trigger outside every
+	// statement becomes `([t != k] || a') W F` (past_at_start). A statement that
+	// reads no relative stream and has no time constraint says the same at every
+	// step and needs none.
+	auto with_start = [&](tref c) -> result<tref> {
+		result<tref> r;
+		auto refused = [&](const char* why) -> result<tref> {
+			return r.with_error(code::unsupported_operation, why,
+				{{label::value, as_written(c)}});
+		};
+		if (tau_constant_shift
+			&& tau::get(c).find_top(is<node, tau::ref>))
+				return refused("a forward reference [t+k] in a constant "
+					"of type tau is not supported in a clause that calls "
+					"a definition");
+		const std::string tvar = relative_time_variable<node>(c);
+		tref v = tau::get(tau::ctnvar, tvar);
 		tref zero = tau::get_num(size_t{0});
 		// @p body, true (@p holds) or false before the start
 		auto bound = [&](bool holds, tref body) -> tref {
@@ -6489,7 +5895,27 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			return reads_relative_stream(n) || tau::get(n).find_top(
 				is<node, tau::constraint>);
 		};
-		auto guarded = [&](tref st) -> tref {
+		// A formula without a temporal operator is one invariant, and so is
+		// a conjunct of a constant. Elsewhere a `t` under no operator is no
+		// statement, and is refused as typed. Where each read is a variable
+		// (reads_as_written) no step is asked for.
+		if (!is_temporal(c)) return r.with_value(
+			(floats || (!future && !bare_past && !reads_as_written))
+				&& needs(c) ? bound(true, c) : c);
+		if (tau_constant_shift)
+			for (tref d : get_dnf_wff_clauses<node>(c))
+				if (!tau::get(d).find_top(
+						is_future_temporal_quantifier<node>)
+					&& !reads_now_or_before<node>(d) && bare_reads(d))
+					return refused("a forward reference [t+k] in a "
+						"constant of type tau is not supported in a "
+						"disjunct beside a temporal statement");
+		subtree_map<node, tref> starts;
+		for (tref st : tau::get(c).select_top([&](tref n) {
+			return is_statement(n) || is_past(n); }))
+		{
+			if (is_past(st)) starts[st] = past_at_start(st, tvar);
+			if (is_past(st) || !needs(st)) continue;
 			const auto& t = tau::get(st);
 			trefs ch = t[0].get_children();
 			if (ch.size() == 1)
@@ -6499,122 +5925,31 @@ result<tref> shift_forward_references_of_wff(tref fm,
 				ch[0] = bound(!release, ch[0]);
 				ch[1] = bound(release, ch[1]);
 			}
-			return tau::get(tau::wff, tau::get(t[0].value, ch));
-		};
-		if (tau::get(c).find_top(is<node, tau::ref>)) {
-			refused = "a forward reference [t+k] in a constant of type "
-				"tau is not supported in a clause that calls a "
-				"definition";
-			return c;
-		}
-		if (aw) return needs(c) ? guarded(c) : c;
-		// a formula without a temporal operator is one invariant
-		if (!is_temporal(c)) return needs(c) ? bound(true, c) : c;
-		for (tref d : get_dnf_wff_clauses<node>(c))
-			if (!tau::get(d).find_top(is_future_temporal_quantifier<node>)
-				&& !reads_now_or_before<node>(d)
-				&& bare_reads(d)
-				&& (tau_constant_shift || !has_past(d)))
-			{
-				refused = "a forward reference [t+k] in a constant of "
-					"type tau is not supported in a disjunct beside "
-					"a temporal statement";
-				return c;
-			}
-		subtree_map<node, tref> starts;
-		for (tref st : tau::get(c).select_top([&](tref n) {
-			return is_statement(n) || is_past(n); }))
-		{
-			if (is_statement(st)) {
-				if (needs(st)) starts[st] = guarded(st);
-			} else starts[st] = past_at_start(st,
-				relative_time_variable<node>(c));
+			starts[st] = tau::get(tau::wff, tau::get(t[0].value, ch));
 		}
 		if (auto whole = starts.find(c); whole != starts.end())
-			return whole->second;
-		return starts.empty() ? c : rewriter::replace<node>(c, starts);
+			return r.with_value(whole->second);
+		return r.with_value(starts.empty() ? c
+			: rewriter::replace<node>(c, starts));
 	};
 	for (tref& c : conjuncts) {
-		const bool aw = is_always(c);
 		const int_t delta = delay_of(c);
 		if (delta == 0) continue;
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
-		// since or trigger is refused there, as it was.
+		// since or trigger is refused there.
 		if (ltl_finite_reading() && has_past(c))
 			return r.with_error(code::unsupported_operation,
 				"a forward reference [t+k] in a clause with since or "
 				"trigger is not supported over finite traces",
 				{{label::value, as_written(c)}});
-		// Each member of the always group starts at the shared delay on
-		// its own: one that reads at `t` or before does once delayed, and
-		// one that reads only ahead gets the anchor. A single anchor on
-		// one member would hold only where the engine joins the group into
-		// one always part, which it does not for a body with a nested
-		// temporal operator. A member that reads no relative stream gets
-		// its anchor on the read of another member when the delay moves
-		// its time constraints: `G ([t < 0] -> F o1[0] = 1)` beside
-		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
-		// step 0. With fixed steps only, it says the same at every step
-		// and needs none.
-		const char* refused = nullptr;
-		const bool by_constraint = constrained
-			|| (start_in_text && is_temporal(c));
-		tref started = by_constraint ? constant_start(c, aw, refused) : c;
-		if (refused && tau_constant_shift)
-			return r.with_error(code::unsupported_operation,
-				refused, {{label::value, as_written(c)}});
-		if (by_constraint && !refused) c = started;
-		else if (aw && one_anchor) {
-			if (!always_now && c == always_reader)
-				c = anchor_at_now<node>(c, 0, true);
-		} else if (aw) {
-			if (!reads_now_or_before<node>(c)
-				&& (reads_relative_stream(c)
-					|| tau::get(c).find_top(is<node, tau::constraint>)))
-				c = anchor_at_now<node>(c, 0, true, group_reader);
-		} else if (!is_temporal(c)) {
-			if (!reads_now_or_before<node>(c))
-				c = anchor_at_now<node>(c, 0, false);
-		} else {
-			subtree_map<node, tref> anchored;
-			for (tref st : tau::get(c).select_top([&](tref n) {
-				return is_statement(n) || is_past(n); }))
-			{
-				if (is_past(st)) anchored[st] = past_at_start(st,
-					relative_time_variable<node>(c));
-				else if (!reads_now_or_before<node>(st))
-					anchored[st] = anchor_at_now<node>(st,
-						body_of(st), true, c);
-			}
-			// so does what a disjunct reads outside every temporal
-			// operator: it starts at its own lookback, which the delay
-			// must move with it
-			for (tref d : get_dnf_wff_clauses<node>(c)) {
-				if (tau::get(d).find_top(
-						is_future_temporal_quantifier<node>)
-					|| reads_now_or_before<node>(d)) continue;
-				if (!has_past(d))
-					anchored[d] = anchor_at_now<node>(d, 0, false);
-				else for (tref e : get_cnf_wff_clauses<node>(d))
-					if (!is_temporal(e) && reads_relative_stream(e))
-						anchored[e] = anchor_at_now<node>(e, 0,
-							false);
-			}
-			if (auto whole = anchored.find(c); whole != anchored.end())
-				c = whole->second;
-			else if (!anchored.empty())
-				c = rewriter::replace<node>(c, anchored);
-		}
+		TAU_TRY(c, with_start(c));
 		// a since or a trigger keeps to the steps it read before
 		c = keep_past_ranges<node>(delay_part<node>(c, delta), delta,
-			relative_time_variable<node>(c), constrained);
+			relative_time_variable<node>(c), floats);
 	}
-	tref out = conjuncts[0];
-	for (size_t i = 1; i < conjuncts.size(); ++i)
-		out = tau::build_wff_and(out, conjuncts[i]);
-	return r.with_value(out);
+	return r.with_value(all_of_them<node>(conjuncts));
 }
 
 // A starred lookback `x[t-k*]` makes its comparison true at a step t < k
@@ -6802,16 +6137,17 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // same under both starts, or refuses it:
 //
 // - `G B`, B free of temporal operators, becomes the instances of B at the
-//   fixed steps 0 to K-1 and `G ([t > K-1] -> B)`, K the deepest lookback of
-//   the formula. An instance reads `x[t+j]` at the fixed step `u+j` and
+//   fixed steps 0 to K-1 and `G B`, K the deepest lookback of the formula. A
+//   conjunct of B that a read before step 0 leaves open, as in a constant,
+//   stands there under `[t > K-1]`. An instance reads `x[t+j]` at the fixed step `u+j` and
 //   evaluates each time constraint at u. A comparison that reads a step
 //   before 0 there must drop out once the constraints are T or F (`[t > 0]
 //   -> ...` at step 0); otherwise the formula is refused, naming the read.
 //   One that drops out is not read by the instance, and the comparison at
 //   that step is asked nowhere else, so no choice changes the truth.
 // - `F B`, B free of temporal operators with lookback k > 0, becomes the
-//   instances of B at the steps 0 to k-1, joined by `||`, and
-//   `F ([t > k-1] && B)`, with the same refusal.
+//   instances of B at the steps 0 to k-1, joined by `||`, and `F B`, B under
+//   `[t > k-1]` where such a read leaves it open, with the same refusal.
 // - `G F B` and `F G B`, B free of temporal operators, are kept: on infinite
 //   traces they depend neither on the step they start at nor on B at
 //   finitely many steps.
@@ -6827,14 +6163,15 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   in negation normal form (zero_nnf), so that each one occurs positively
 //   (`!G B` is `F !B`, `a -> b` is `!a || b`, ...). A disjunction of
 //   statements is read like a conjunction, each statement where it stands;
-//   a `F B` under `||` takes the instances 0 to K-1 and `[t > K-1]`, so
-//   that its truth is the same from any start up to K, and a U, R or W
-//   there is written out (zero_unroll).
-// - In a formula that only sat, unsat or valid take, a comparison that
-//   still reads before step 0 at a fixed step, where its polarity is
-//   known, becomes a mark (zero_open_mark) instead of a refusal. The
-//   command fixes each mark to the bound of its polarity and accepts only
-//   the verdict that holds for every choice (repl_evaluator::verdict_cmd).
+//   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
+//   the same from any start up to K, and a U, R or W there is written out
+//   (zero_unroll).
+// - In a formula that only sat, unsat, valid, realizable or unrealizable
+//   take, a comparison that still reads before step 0 at a fixed step,
+//   where its polarity is known, becomes a mark (zero_open_mark) instead
+//   of a refusal. The command fixes each mark to the bound of its polarity
+//   and accepts the verdict when it holds for every choice
+//   (repl_evaluator::verdict_cmd).
 // - A formula with no temporal operator is an invariant B, which the engine
 //   reads from step K on: it becomes the instances of B at the fixed steps
 //   0 to K-1 and B, with the same refusal.
@@ -6845,10 +6182,11 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   every step, and every part of the result is then scoped by a temporal
 //   quantifier, as the semantic check asks.
 //
-// The result reads a relative stream back only under `[t > K-1]`, under
-// `[t > k-1]` in its own statement, in `G F` and `F G`, or in an invariant
-// the engine reads from step K on, and the engine starts each clause at
-// most at K, so its start no longer matters. A formula with no read back
+// The result reads a relative stream back only where a time constraint of its
+// own covers the read, under `[t > K-1]`, under `[t > k-1]` in its own
+// statement, in `G F` and `F G`, or in an invariant the engine reads from step
+// K on, and the engine starts each clause at most at K, so its start no longer
+// matters. A formula with no read back
 // is left as it is. One that reads back and holds a capture
 // is refused. The caller leaves a formula read over finite traces as it is:
 // there each comparison says itself whether the step it reads exists
@@ -7501,7 +6839,7 @@ private:
 			either(zero_not<node>(formula(first())), held));
 		// `kept` holds at the steps before K, so the value there does not
 		// depend on `a`. Where `a` reads back it says so itself: a start
-		// written over this one (keep_rule_steps_for_updates) would find a
+		// written over this one (delay_and_start) would find a
 		// read before step 0 in it, without the constraint that covered it.
 		const bool reads_back = a.kind == zv::formula_v
 			&& zero_lookback<node>(a.fm) > 0;
@@ -7548,15 +6886,29 @@ static bool zero_reads_relative(tref c) {
 	return false;
 }
 
+// Refuses the statement @p c when the start at step 0 would have to write it out
+// at more than zero_start_max_lookback first steps, @p k of them.
+template <NodeType node>
+static result<void> first_steps_can_be_written(tref c, int_t k) {
+	result<void> r;
+	if (static_cast<size_t>(k) <= zero_start_max_lookback) return r;
+	return r.with_error(code::unsupported_operation,
+		"a read " + std::to_string(k) + " steps before the current "
+		"step is not supported, as every statement starts at step 0 "
+		"and is written out at each step before its lookback: a "
+		"formula may read at most "
+		+ std::to_string(zero_start_max_lookback) + " steps back",
+		{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+}
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
 // deepest lookback of the whole formula. With @p under_or a disjunction is
 // above @p c: the clause the engine reads it in can then start anywhere up
-// to K, so a sometimes statement takes the instances up to K and the guard
-// `[t > K-1]`, which give the same truth from any start up to K, and a
-// statement that only holds from step 0 is written out (zero_unroll). Its
-// value is T when a disjunct is.
+// to K, so a sometimes statement takes the instances up to K, with which it is
+// as true from any start up to K, and a statement that only holds from step 0
+// is written out (zero_unroll). Its value is T when a disjunct is.
 template <NodeType node>
 static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	bool mark, trefs& out)
@@ -7618,15 +6970,20 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(c);
 		return r.with_value(tau::_T());
 	}
-	// An always statement of a constant that nests a temporal operator and
-	// reads no earlier step is written as the clause of its own it is, `φ W
-	// F`, which starts at step 0 whatever stands beside it. Written out over
-	// the steps before K, each copy of a since in it would be one more for the
-	// game to follow. The p of `always (p && q)` without such an operator stays
-	// an always statement: an update of a run overrules it at one step alone,
-	// where `(p && q) W F` would end for good.
-	if (reads_before_start_are_past && !under_or && is_op(o, tau::wff_always)
-		&& !b && zero_lookback<node>(c) == 0)
+	// a sometimes statement outside a disjunction takes its own first steps
+	TAU_TRY_VOID(first_steps_can_be_written<node>(c,
+		sometimes && b && !under_or ? zero_lookback<node>(b) : K));
+	// An always statement that nests a temporal operator and reads no earlier
+	// step is written as the clause of its own it is, `φ W F`, which starts at
+	// step 0 whatever stands beside it. Written out over the steps before K,
+	// each copy of a since in it would be one more for the game to follow: with
+	// eleven rules, five of them with a since, it filled the memory. That is for
+	// a constant, and for a formula that a command only decides (@p mark): an
+	// update of a run overrules a rule at one step alone, where `φ W F` would
+	// end for good. So the p of `always (p && q)` without such an operator stays
+	// an always statement.
+	if ((mark || reads_before_start_are_past) && !under_or
+		&& is_op(o, tau::wff_always) && !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
 		trefs plain, nested;
@@ -7642,6 +6999,36 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			tau::_F()));
 		return r.with_value(tau::_T());
 	}
+	// Whether @p m says the same at the steps before @p k whatever stood before step
+	// 0. It needs no guard then: it does not look back, or has a guard of its own.
+	auto told_from_0 = [](tref m, int_t k) {
+		// a read before step 0 is left open here, neither the past nor marked
+		struct open_reads_scope {
+			const bool saved = std::exchange(
+				reads_before_start_are_past, false);
+			~open_reads_scope() { reads_before_start_are_past = saved; }
+		} open;
+		for (int_t u = 0; u < k; ++u)
+			if (zero_at<node>(m, u).kind == zero_value::open_v)
+				return false;
+		return true;
+	};
+	// The statement is met by its first steps and asks nothing more. A run still plays
+	// the outputs that it names.
+	auto met = [&] {
+		std::set<std::string> names;
+		if (!mark && !under_or) for (tref v : tau::get(c)
+			.select_top(is_child<node, tau::io_var>))
+		{
+			const std::string& name = get_var_name<node>(v);
+			if (io_var_direction<node>(tau::trim(v)) == 1
+				|| !names.insert(name).second) continue;
+			tref o = tau::build_out_var_at_t(build_var_name<node>(name),
+				find_ba_type<node>(v));
+			out.push_back(tau::build_wff_always(tau::build_bf_eq(o, o)));
+		}
+		return tau::_T();
+	};
 	if (always && b) {
 		// The instances are one statement, `always` over their
 		// conjunction: K statements of their own would make an always
@@ -7661,30 +7048,12 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
-		// A conjunct of a constant that reads nothing before step 0 is asked at
-		// every step, so it needs no guard: it does not look back, or has a
-		// guard of its own. Behind the one guard of the others a decision
-		// reads each comparison of it as a proposition of its own, and grows
-		// with their number.
+		// Behind one guard for all conjuncts a decision reads each comparison as
+		// a proposition of its own, and grows with their number.
 		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
-		auto asked_always = [&](tref m) {
-			// a read before step 0 is left open here, not read as the past
-			struct open_reads_scope {
-				const bool saved = std::exchange(
-					reads_before_start_are_past, false);
-				~open_reads_scope() {
-					reads_before_start_are_past = saved; }
-			} open;
-			for (int_t u = 0; u < K; ++u)
-				if (zero_at<node>(m, u).kind == zero_value::open_v)
-					return false;
-			return true;
-		};
 		trefs later;
-		if (!reads_before_start_are_past)
-			later.push_back(tau::build_wff_imply(after, b));
-		else for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
-			asked_always(m) ? m : tau::build_wff_imply(after, m));
+		for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
+			told_from_0(m, K) ? m : tau::build_wff_imply(after, m));
 		out.push_back(tau::build_wff_always(
 			zero_balanced<node>(later, 0, later.size(), false)));
 		return r.with_value(tau::_T());
@@ -7698,7 +7067,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return zero_open_read<node>(c, x);
 			if (x.kind == zero_value::t_v) {
 				++early_steps_written;
-				return r.with_value(tau::_T());
+				return r.with_value(met());
 			}
 			if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
@@ -7706,9 +7075,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (!instances.empty()) ++early_steps_written;
 		tref alts = instances.empty() ? nullptr
 			: zero_balanced<node>(instances, 0, instances.size(), true);
-		tref later = tau::build_wff_sometimes(tau::build_wff_and(
-			zero_after<node>(relative_time_variable<node>(b), k - 1),
-			b));
+		tref later = tau::build_wff_sometimes(told_from_0(b, k) ? b
+			: tau::build_wff_and(zero_after<node>(
+				relative_time_variable<node>(b), k - 1), b));
 		out.push_back(alts
 			? tau::build_wff_or(at_every_step(alts), later) : later);
 		return r.with_value(tau::_T());
@@ -7719,6 +7088,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
 	if (x.kind == zero_value::open_v) return zero_open_read<node>(c, x);
+	if (x.kind == zero_value::t_v) return r.with_value(met());
 	if (x.kind == zero_value::f_v) out.push_back(tau::_F());
 	if (x.kind == zero_value::formula_v) {
 		std::map<tref, tref> done;
@@ -7770,7 +7140,7 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 
 // The definitions @p fm calls (called_definitions), among those it is read
 // with: the registered ones, with its own and then those of @p stated put in
-// as tau_spec puts them (put_definition), so that a specification's own
+// as tau_spec puts them (placed_definitions), so that a specification's own
 // definition of a head wins over the session's.
 template <NodeType node>
 static call_definitions<node> definitions_read_by_calls(tref fm,
@@ -7778,18 +7148,14 @@ static call_definitions<node> definitions_read_by_calls(tref fm,
 {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	rewriter::rules rules = definitions<node>::instance().get_sym_defs();
-	untyped_heads<node> untyped;
-	auto put = [&](tref head, tref body) {
-		put_definition<node>(rules,
-			{ tau::geth(head), tau::geth(body) }, untyped);
-	};
+	placed_definitions<node> known = definitions<node>::instance().placed();
 	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
 		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
-			put(h, tau::get(d).second());
-	for (const auto& [head, body] : stated) put(head, body);
+			known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
+	for (const auto& [head, body] : stated)
+		known.put({ tau::geth(head), tau::geth(body) });
 	call_definitions<node> all;
-	for (const auto& [head, body] : rules)
+	for (const auto& [head, body] : known.rules)
 		if (tref h = unwrap_to_ref<node>(head->get()); h)
 			all.emplace_back(h, body->get());
 	return called_definitions<node>(fm, all);
@@ -7818,24 +7184,18 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 }
 
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)
-// written out: each is replaced by the body of its definition as the
-// evaluation replaces it (nso_rr_apply(rules), the most specific head
-// first), and the text is read as the parse reads a formula typed so. A call
-// is short for its body, so the text means what @p fm means, and it can be
-// started at step 0. The binders of @p fm and of each body are numbered first
-// (canonize_quantifier_ids): the evaluation tells a binder from an argument
-// and from a parameter by its number, and what is read here, with the
-// definitions of the same text, still has the names it was written with.
-// `q(x) := ex w w != x` called in `all w q(w)` would read `ex w w != w`.
+// written out (calls_written_out), and the text is read as the parse reads a
+// formula typed so. A call is short for its body, so the text means what @p fm
+// means, and it can be started at step 0.
 // nullptr when a call has no such text here:
-// - its definition is a recurrence or reaches itself again;
+// - it asks for the fixed point of a recurrence;
 // - the types of its arguments, or of a stream its body reads, are not those
 //   the definition was read with: the evaluation infers the types of both
 //   together;
 // - a starred read is left, which is decided before the start.
 // @p why then says which calls these are, as in "the call of @p why".
-// An error when the evaluation refuses the call as well
-// (refuse_undecided_calls).
+// An error when the call comes back to itself, or its arguments leave open which
+// rule takes it.
 template <NodeType node>
 static result<tref> write_calls_out(tref fm,
 	const call_definitions<node>& called, std::string_view* why = nullptr)
@@ -7846,53 +7206,28 @@ static result<tref> write_calls_out(tref fm,
 		if (why) *why = calls;
 		return r.with_value(nullptr);
 	};
-	constexpr std::string_view indexed = "an indexed definition such as "
-			"`f[n](x)`", recursive = "a recursive definition",
-		other_types = "a definition at other types than it was defined with";
+	constexpr std::string_view other_types
+		= "a definition at other types than it was defined with";
 	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
-	std::map<rr_sig, std::set<rr_sig>> calls_of;
-	for (const auto& [head, body] : called) {
-		const rr_sig s = get_rr_sig<node>(head);
-		if (s.offset_arity != 0) return no_text(indexed);
-		auto& out = calls_of[s];
-		for (tref c : tau::get(body).select_all(is<node, tau::ref>))
-			out.insert(get_rr_sig<node>(c));
-	}
-	// Every definition that calls none of those left ends: what is left
-	// when there is none such reaches itself.
-	for (std::map<rr_sig, std::set<rr_sig>> left = calls_of; !left.empty(); ) {
-		const size_t before = left.size();
-		std::erase_if(left, [&left](const auto& d) {
-			return std::ranges::none_of(d.second, [&left](const rr_sig& c) {
-				return left.contains(c); }); });
-		if (left.size() == before) return no_text(recursive);
-	}
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
 		const bool formula = tau::get(body).is(tau::wff);
 		const size_t type = tau::get(body).get_ba_type();
 		const tref head = formula
-			? tau::get(tau::wff, tau::get(tau::wff_ref, ref))
-			: tau::get_typed(tau::bf,
-				tau::get_typed(tau::bf_ref, ref, type), type);
-		rules.emplace_back(tau::geth(head),
-			tau::geth(canonize_quantifier_ids<node>(body)));
+			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
+		rules.emplace_back(tau::geth(head), tau::geth(body));
 	}
-	tref e = canonize_quantifier_ids<node>(fm);
-	rules = order_rules_most_specific_first<node>(
-		transform_ref_args_to_captures<node>(
-			rr<node>(rules, tau::geth(e))).rec_relations);
-	auto called_here = [&calls_of](tref n) {
-		return tau::get(n).is(tau::ref)
-			&& calls_of.contains(get_rr_sig<node>(n)); };
-	// no definition reaches itself, so the rounds end
-	while (tau::get(e).find_top(called_here)) {
-		check_limits();
-		TAU_TRY(e, refuse_undecided_calls<node>(rules, e));
-		const tref next = nso_rr_apply<node>(rules, e);
-		if (next == e) return no_text(other_types);
-		e = next;
-	}
+	TAU_TRY(tref e, calls_written_out<node>(rr<node>(rules, tau::geth(fm))));
+	// a call left asks for a fixed point, or no rule has its types
+	for (tref c : tau::get(e).select_all(is<node, tau::ref>))
+		for (const auto& [head, _] : called) {
+			const rr_sig h = get_rr_sig<node>(head),
+				s = get_rr_sig<node>(c);
+			if (defines_call(h, s))
+				return no_text(h.offset_arity == s.offset_arity
+					? other_types : "an indexed definition "
+						"such as `f[n](x)`");
+		}
 	std::map<std::string, size_t> type_of;
 	for (tref v : tau::get(e).select_all(is_child<node, tau::io_var>)) {
 		const size_t type = tau::get(v).get_ba_type();
@@ -7903,8 +7238,7 @@ static result<tref> write_calls_out(tref fm,
 	if (tau::get(e).find_top(is<node, tau::weak_mark>))
 		return no_text("a definition with or beside a starred read such as "
 			"`o1[t+1*]`");
-	return r.with_value(unnest_nested_always<node>(
-		canonize_quantifier_ids<node>(e)));
+	return r.with_value(unnest_nested_always<node>(e));
 }
 
 // How many first steps the start at step 0 writes out for the formula @p fm: up to
@@ -8066,18 +7400,15 @@ static bool calls_read_a_value_over_time(tref fm) {
 	}) != nullptr;
 }
 
-// @p fm, a REPL line or a specification, with the calls written out in each
+// @p fm, a REPL command or a specification, with the calls written out in each
 // formula of @p zero, the formulas that start at step 0, whose calls the
 // start has to move and finds no text for (calls_need_the_command), and in each
 // formula a decision or a run takes whose calls read a value over time
 // (calls_read_a_value_over_time). The text is the one the time check reads
-// (expand_calls_for_check): each call replaced by its body by the definitions
-// in force when the command runs, so the formula starts as the same formula
-// typed without calls does. A command that takes a call
-// alone (`sat p()`), in @p calls as a formula, takes that formula. A
-// formula stays as written when a call would be left in it, when two copies
-// of it in one command read differently, and in a line whose definition
-// command may be refused.
+// (expand_calls_for_check): each call replaced by its body, so the formula
+// starts as the same formula typed without calls does. A command that takes a
+// call alone (`sat p()`), in @p calls as a formula, takes that formula. A
+// formula stays as written when a call would be left in it.
 template <NodeType node>
 static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	const trefs& calls, const call_definitions<node>& stated)
@@ -8097,77 +7428,39 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 			alone[tau::get(w)[0].first()] = w;
 		}
 	if (moved.empty()) return fm;
-	const bool line = tau::get(fm).is(tau::cli);
-	const trefs commands = line ? tau::get(fm).get_children() : trefs{ fm };
-	auto whole = [&](const trefs& parts) {
-		return line ? tau::get(tau::get(fm).value, parts) : parts[0]; };
-	trefs formulas = commands;
-	for (tref& c : formulas) c = with_top_formulas<node>(c, alone);
-	bool differ = false, replaces = false;
-	const tref written = expand_calls_for_check<node>(whole(formulas),
-		differ, false, false, &replaces, true);
-	if (!written || differ || replaces) return fm;
-	const trefs texts = line ? tau::get(written).get_children()
-		: trefs{ written };
+	const tref formulas = with_top_formulas<node>(fm, alone);
+	const tref written = expand_calls_for_check<node>(formulas, true);
+	if (!written) return fm;
 	// the parts a text replaces, in the same order in both
-	trefs out = commands;
-	bool changed = false;
-	for (size_t i = 0; i < formulas.size() && i < texts.size(); ++i) {
-		const trefs was = top_formulas<node>(formulas[i]);
-		const trefs now = top_formulas<node>(texts[i]);
-		if (was.size() != now.size()) continue;
-		subtree_map<node, tref> m;
-		for (size_t j = 0; j < was.size(); ++j)
-			if (was[j] != now[j] && moved.contains(was[j]))
-				m[was[j]] = now[j];
-		if (m.empty()) continue;
-		out[i] = with_top_formulas<node>(formulas[i], m);
-		changed = true;
-	}
-	return changed ? whole(out) : fm;
-}
-
-// Whether the formula @p fm calls a definition and, read with the bodies
-// @p called of its calls (definitions_read_by_calls), takes updates (it has
-// the stream `u`) and reads ahead. delay_alone_for_updates has to see its
-// statements then, and those of the bodies: the stream, the read ahead and the
-// rule beside it can each stand in a body.
-template <NodeType node>
-static bool calls_hide_delays_from_updates(tref fm,
-	const call_definitions<node>& called)
-{
-	using tau = tree<node>;
-	if (called.empty()) return false;
-	bool updates = false, ahead = false;
-	auto look = [&](tref part) {
-		ahead = ahead || max_forward_offset<node>(part) > 0;
-		for (tref v : tau::get(part).select_top(
-			is_child<node, tau::io_var>))
-				updates = updates || get_var_name<node>(v) == "u";
-	};
-	look(fm);
-	for (const auto& [head, body] : called) look(body);
-	return updates && ahead;
+	const trefs was = top_formulas<node>(formulas);
+	const trefs now = top_formulas<node>(written);
+	if (was.size() != now.size()) return fm;
+	subtree_map<node, tref> m;
+	for (size_t j = 0; j < was.size(); ++j)
+		if (was[j] != now[j] && moved.contains(was[j])) m[was[j]] = now[j];
+	return m.empty() ? fm : with_top_formulas<node>(formulas, m);
 }
 
 // The text of a formula read whole that calls registered definitions, as
-// delay_alone_for_updates is asked about it: the one the start reads
-// (calls_written_for_start), and @p fm with its calls written out also where
-// only that question needs them (calls_hide_delays_from_updates). Such a
-// formula is delayed before its calls are expanded, so the question cannot wait
-// for nso_rr_apply_to_run. One with a call that has no text to stand in its
-// place, or that the evaluation has to refuse, stays as it is, and its
+// delay_alone is asked about it: the one the start reads
+// (calls_written_for_start), and with every call written out where the formula or
+// a body it calls reads ahead: the read and the rule beside it can each stand in a
+// body. Such a formula is delayed before its calls are expanded, so the question
+// cannot wait for nso_rr_apply_to_run. One with a call that has no text to stand
+// in its place, or that the evaluation has to refuse, stays as it is, and its
 // statements share one delay.
 template <NodeType node>
-static result<tref> calls_written_for_updates(tref fm,
+static result<tref> calls_written_for_delay(tref fm,
 	const call_definitions<node>& stated)
 {
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	TAU_TRY(tref text, calls_written_for_start<node>(fm, stated));
 	const auto called = definitions_read_by_calls<node>(text, stated);
-	if (!calls_hide_delays_from_updates<node>(text, called))
-		return r.with_value(text);
+	if (called.empty() || (max_forward_offset<node>(text) == 0
+		&& std::ranges::none_of(called, [](const auto& d) {
+			return max_forward_offset<node>(d.second) > 0; })))
+				return r.with_value(text);
 	auto written = write_calls_out<node>(text, called);
 	return r.with_value(written.has_value() && written.value()
 		? written.value() : text);
@@ -8197,18 +7490,9 @@ result<tref> start_reads_at_zero(tref fm,
 			if (tref both = comparisons_of_interval<node>(n)) m[n] = both;
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
-	// The instances below are written out at each of the K steps before
-	// the lookback, and read up to the step K-1 plus the furthest forward
-	// reference: a lookback past zero_start_max_lookback, or a step past
-	// the last one an int_t holds, is refused before any is written.
-	if (static_cast<size_t>(K) > zero_start_max_lookback)
-		return r.with_error(code::unsupported_operation,
-			"a read " + std::to_string(K) + " steps before the current "
-			"step is not supported, as every statement starts at step 0 "
-			"and is written out at each step before its lookback: a "
-			"formula may read at most "
-			+ std::to_string(zero_start_max_lookback) + " steps back",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	// The instances below read up to the step K-1 plus the furthest forward
+	// reference: one past the last step an int_t holds is refused before any
+	// is written.
 	if (const int64_t last = int64_t{K} - 1
 			+ int64_t{max_forward_offset<node>(fm)};
 		last > int64_t{std::numeric_limits<int_t>::max()})
@@ -8230,6 +7514,7 @@ result<tref> start_reads_at_zero(tref fm,
 	// K-1, and B itself, which reads no step before 0 from K on. `o1[t] = 0
 	// && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1` is asked at step 0 too.
 	if (!zero_has_temporal<node>(fm)) {
+		TAU_TRY_VOID(first_steps_can_be_written<node>(fm, K));
 		trefs instances;
 		for (int_t u = 0; u < K; ++u) {
 			const zero_value x = zero_at<node>(fm, u, mark);
@@ -8304,7 +7589,7 @@ static tref lone_calls_as_formulas(tref fm) {
 			if (std::ranges::none_of(called, [&s](const auto& d) {
 				return get_rr_sig<node>(d.first) == s
 					&& tau::get(d.second).is(tau::wff); })) continue;
-			a = tau::get(tau::wff, tau::get(tau::wff_ref, a));
+			a = build_wff_ref<node>(a);
 			changed = true;
 		}
 		if (changed) changes[cmd] = tau::get(tau::get(cmd).value, args);
@@ -8312,16 +7597,16 @@ static tref lone_calls_as_formulas(tref fm) {
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
-/** @internal @copydoc keep_rule_steps_for_updates @endinternal */
+/** @internal @copydoc delay_and_start @endinternal */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm) {
+result<tref> delay_and_start(tref fm, bool mark) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_value(fm);
-	tref alone = delay_alone_for_updates<node>(fm);
+	tref alone = delay_alone<node>(fm);
 	if (alone == fm) return r.with_value(fm);
 	// no call is left in it: with one it would be fm
-	return start_reads_at_zero<node>(alone, {});
+	return start_reads_at_zero<node>(alone, {}, mark);
 }
 
 /** @internal @copydoc start_at_step_zero @endinternal */
@@ -8512,10 +7797,10 @@ result<tref> shift_forward_references(tref fm) {
 	// finite traces needs none of it (guard_reads_outside_trace). A command
 	// that takes a call alone
 	// (`sat p()`) takes the formula the call stands for: the call, written
-	// as a formula, goes to @p calls. A formula only sat, unsat or valid
-	// take goes to @p marked too: a read before step 0 that does not drop
-	// out may stay in it as a mark, which the command bounds
-	// (zero_open_mark).
+	// as a formula, goes to @p calls. A formula that only sat, unsat, valid,
+	// realizable or unrealizable take goes to @p marked too: a read before
+	// step 0 that does not drop out may stay in it as a mark, which the
+	// command bounds (zero_open_mark).
 	auto zero_starts = [&](tref f, trefs* calls = nullptr,
 		std::set<tref>* marked = nullptr)
 	{
@@ -8546,9 +7831,9 @@ result<tref> shift_forward_references(tref fm) {
 				else if (v == "infinite" || v.empty()) finite = false;
 				continue;
 			}
-			const bool bounds = tau::get(cmd).is(tau::sat_cmd)
-				|| tau::get(cmd).is(tau::unsat_cmd)
-				|| tau::get(cmd).is(tau::valid_cmd);
+			const bool bounds = is<node>({ tau::sat_cmd, tau::unsat_cmd,
+				tau::valid_cmd, tau::realizable_cmd,
+				tau::unrealizable_cmd })(cmd);
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))
@@ -8574,8 +7859,7 @@ result<tref> shift_forward_references(tref fm) {
 		for (const auto& [a, fin, bounds] : args) {
 			if (fin) continue;
 			if (tau::get(a).is(tau::ref)) {
-				if (calls) calls->push_back(tau::get(tau::wff,
-					tau::get(tau::wff_ref, a)));
+				if (calls) calls->push_back(build_wff_ref<node>(a));
 				continue;
 			}
 			for (tref w : top_formulas<node>(a)) {
@@ -8682,19 +7966,14 @@ result<tref> shift_forward_references(tref fm) {
 		TAU_TRY([[maybe_unused]] tref z,
 			start_reads_at_zero<node>(c, stated));
 	}
-	// The always statements of a formula that starts at step 0 are
-	// delayed as one group (shift_forward_references_of_wff). While a
-	// command line or a specification is read, any other formula keeps the
-	// old grouping: one a command takes over finite traces, which sees what
-	// it saw before the start at step 0, and one no decision or run takes
-	// there, such as one stored in the history, which a later command reads
-	// again (repl_evaluator::get_spec_as_written). Read later, by a command
-	// that shifts it over infinite traces, a formula has the group. One
-	// read over finite traces keeps the old grouping.
-	auto joint_always = [&](tref w) {
-		if (ltl_finite_reading()) return false;
-		if (start_reads_at_zero_on && !zero.contains(w)) return false;
-		return true;
+	// Whether the always statements of @p w that are not delayed alone share one
+	// delay, since the engine starts them together. While a command line or a
+	// specification is read, no decision takes a formula that is not started at
+	// step 0 there, such as one stored in the history: the command that reads it
+	// again asks anew.
+	auto together = [&](tref w) {
+		return !ltl_finite_reading()
+			&& (!start_reads_at_zero_on || zero.contains(w));
 	};
 	// The formula @p w of the line as its command reads it, started and delayed.
 	// With @p refutes the command decides the negation of @p w.
@@ -8706,41 +7985,38 @@ result<tref> shift_forward_references(tref fm) {
 		tref z = w;
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
-			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
-				marked.contains(w)));
-			if (!marked.contains(w)) {
-				// A rule keeps its step under an update whether it
-				// has a name or not. The calls the start left are
-				// expanded later on a command line and in a
-				// specification that states definitions, and the
-				// question is asked again then
-				// (nso_rr_apply_to_run).
-				const bool expanded_later =
-					defer_past_forward_shift || at_call_site;
-				TAU_TRY(tref text, expanded_later
-					? calls_written_for_start<node>(w, stated)
-					: calls_written_for_updates<node>(w, stated));
-				TAU_TRY(tref alone,
-					keep_rule_steps_for_updates<node>(text));
-				if (alone != text) z = alone;
-			}
+			const bool mark = marked.contains(w);
+			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));
+			// A rule keeps its step whether it has a name or not. The
+			// calls the start left are expanded later on a command line
+			// and in a specification that states definitions, and the
+			// question is asked again then (nso_rr_apply_to_run).
+			const bool expanded_later =
+				defer_past_forward_shift || at_call_site;
+			TAU_TRY(tref text, expanded_later
+				? calls_written_for_start<node>(w, stated)
+				: calls_written_for_delay<node>(w, stated));
+			TAU_TRY(tref alone, delay_and_start<node>(text, mark));
+			if (alone != text) z = alone;
 		}
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
 		if (at_call_site && tau::get(z).find_top(is<node, tau::ref>))
 			return r.with_value(z);
 		TAU_TRY(tref s,
-			shift_forward_references_of_wff<node>(z, joint_always(w)));
+			shift_forward_references_of_wff<node>(z, together(w)));
 		return r.with_value(s);
 	};
 	// valid decides the negation of its formula. The same formula can stand
 	// under another command of the line, which reads it as it is written, and a
 	// replaced node is not descended into: a valid command is replaced whole.
+	// So are solve and lgrs, which take each read as a variable.
 	const bool refuted = validity_asked && !tau_constant_shift
 		&& !tau_value_shift;
 	subtree_map<node, tref> changes;
 	for (tref x : tau::get(fm).select_top(is<node>({
-		tau::wff, tau::rec_relation, tau::valid_cmd })))
+		tau::wff, tau::rec_relation, tau::valid_cmd, tau::solve_cmd,
+		tau::lgrs_cmd })))
 	{
 		// a definition is left as written: what calls it moves it
 		if (tau::get(x).is(tau::rec_relation)) continue;
@@ -8749,12 +8025,16 @@ result<tref> shift_forward_references(tref fm) {
 			if (s != x) changes[x] = s;
 			continue;
 		}
+		std::optional<reads_as_written_scope> values;
+		if (asks_values<node>(x)) values.emplace();
 		subtree_map<node, tref> own;
 		for (tref w : top_formulas<node>(x)) {
-			TAU_TRY(tref s, shifted(w, true));
+			TAU_TRY(tref s, shifted(w, !values));
 			if (s != w) own[w] = s;
 		}
-		if (!own.empty()) changes[x] = with_top_formulas<node>(x, own);
+		// also where it is x itself: a change of the same formula under
+		// another command is none of x
+		changes[x] = with_top_formulas<node>(x, own);
 	}
 	return r.with_value(with_top_formulas<node>(fm, changes));
 }

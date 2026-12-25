@@ -246,13 +246,14 @@ tau> run 5 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && wind
 
 The first half reads: *whatever is said becomes a rule.* The second half is the heating of part 3. A rule is typed as it stands, without
 quotes. `T` is the rule that always holds, so it changes nothing: type it when nobody wants to say anything. Tau asks for `button`, `say`,
-`window`, in this order. Ana and Ben speak again:
+`window`, in this order, and for `window` only at a step where it can make a difference (`-` where it is not asked for). Ana and Ben speak
+again:
 
 | step | button | somebody says | window | heat | why |
 |---|---|---|---|---|---|
 | 0 | 1 | `always (button[t] = 1 -> heat[t] = 1)` | 1 | 0 | the window is open; a rule said now holds from the next step on |
-| 1 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | 1 | **1** | Ana's rule is newer and wins; what is said now has no program, and is not taken |
-| 2 | 0 | `always (window[t] = 1 -> heat[t] = 0)` | 0 | 0 | nobody pressed: Ana's rule leaves this open, and the first rule still holds |
+| 1 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | - | **1** | Ana's rule is newer and wins, open window or not; what is said now has no program, and is not taken |
+| 2 | 0 | `always (window[t] = 1 -> heat[t] = 0)` | - | 0 | nobody pressed: Ana's rule leaves this open, and the first rule still holds |
 | 3 | 1 | `T` | 1 | 0 | Ben's rule was said last and wins |
 | 4 | 1 | `T` | 0 | 1 | the first rule, Ana's and Ben's fit together |
 
@@ -289,8 +290,8 @@ So a rule that must hold whatever is said needs protection.
 
 ## 7. A rule nobody can remove
 
-The program of part 6 takes every order that has a program, whoever gives it: at step 1 it heated with the window open. We want a rule that
-no order can break: *never heat with the window open*. For an agent that takes commands, it would be its safety rule. (In the two runs below
+The program of part 6 takes every order that has a program, whoever gives it: at step 1 it heated without a look at the window. We want a rule
+that no order can break: *never heat with the window open*. For an agent that takes commands, it would be its safety rule. (In the two runs below
 this is the only rule for the heating, to keep the lines short. Both are in `demo_0.4-a_rule_nobody_can_remove.tau`, ready to run. The file
 further down has the rule for the button, too.)
 

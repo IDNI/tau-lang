@@ -26,13 +26,6 @@ std::unordered_map<std::string, size_t>& rule_hit_counts() {
 	return m;
 }
 
-/** @internal @copydoc earlier_rule_checks @endinternal */
-template <NodeType node>
-earlier_rule_check_counts& earlier_rule_checks() {
-	static earlier_rule_check_counts c;
-	return c;
-}
-
 // The printable form of @p r that keys the rule counts, printed once per
 // rule between two flushes (flush_rule_counts): printing it at every
 // application took about half the time of a fixed point search that
@@ -64,54 +57,103 @@ void flush_rule_counts(report& rep) {
 	rule_count_names<node>().clear();
 }
 
-// Returns @p r with its body's bound variables renamed clear of every
-// variable id of @p n, those inside its BDD-backed terms included, so that
-// applying it cannot capture an argument taken from @p n. A body without
-// bound variables (the common case) is returned as is, without scanning @p n.
+// The argument terms of a call or a definition head.
 template <NodeType node>
-rewriter::rule alpha_shift_rule_body(const rewriter::rule& r, tref n) {
+trefs ref_arg_terms(tref ref) {
 	using tau = tree<node>;
-	tref body = r.second->get();
-	if (find_biggest_var_id<node>(body) == 0) return r;
-	tref shifted = shift_bound_var_ids<node>(body,
-		find_biggest_var_id<node>(n));
-	if (shifted == body) return r;
-	return { r.first, tau::geth(shifted) };
+	trefs args;
+	const auto& t = tau::get(ref);
+	for (size_t i = 0; i < t.children_size(); ++i)
+		if (const auto& c = t[i]; c.is(tau::ref_args))
+			for (size_t j = 0; j < c.children_size(); ++j)
+				args.push_back(c[j].first());
+	return args;
 }
 
-// Follow pattern_matcher2::match, including its shortcut for equal
-// subtrees. With no environment this is just a cheap filter. With an
-// initially empty environment it also checks repeated captures and
-// records the bindings for substitution. Discard them on failure.
-// Read descendants through the matcher's changes. When checking a
-// priority decision the root itself still denotes the original call.
+// The rules @p rs with the rules of each head signature ordered most specific
+// first, each signature's rules kept in the places they had among the other
+// rules. A head comes first when it has fewer index variables (`f[0]` before
+// `f[n]`, `f[n,n]` before `f[n,m]`), then when its arguments hold more of a
+// pattern: more nodes other than parameters, plus one for each repeated use of
+// a parameter (`p(0)` before `p(x)`, `h(x, x)` before `h(x, y)`). So a head
+// comes before every head it is an instance of. Ties keep the order of the
+// definitions.
+// expansion_rules gives each call to the first of the rules that takes it, so
+// of two heads that fit a call the more specific one applies, whatever the
+// order in which they were defined.
 template <NodeType node>
-bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
-	bool n_as_is = false, subtree_map<node, tref>* env = nullptr)
-{
+rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 	using tau = tree<node>;
-	const auto& pt = tau::get(p);
-	if (pt.is(node::type::capture)) {
-		if (!env) return true;
-		auto [it, inserted] = env->emplace(p, n);
-		return inserted || tau::subtree_equals(it->second, n);
+	using tt = tau::traverser;
+#ifdef TAU_CACHE
+	// The order depends on nothing but the rules, and callers (the bit
+	// blasting rules of a width, say) apply the same rule set over and over:
+	// do the walk over the heads once per rule set.
+	using cache_t = std::map<rewriter::rules, rewriter::rules>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	if (auto it = cache.find(rs); it != cache.end()) return it->second;
+#endif // TAU_CACHE
+	// (index variables, pattern size of the arguments)
+	std::vector<std::pair<size_t, size_t>> key(rs.size());
+	std::map<rr_sig, std::vector<size_t>> places;
+	for (size_t i = 0; i < rs.size(); ++i) {
+		tref h = unwrap_to_ref<node>(rs[i].first->get());
+		if (!h) continue;
+		places[get_rr_sig<node>(h)].push_back(i);
+		std::set<uint64_t> indexes;
+		for (const auto& o : (tt(h) | tau::offsets || tau::offset)())
+			if (o[0].is(tau::capture)) indexes.insert(o[0].data());
+		key[i].first = indexes.size();
+		std::map<size_t, size_t> uses;
+		std::function<void(tref)> count = [&](tref m) {
+			const auto& t = tau::get(m);
+			if (t.is(tau::capture)) {
+				++uses[static_cast<size_t>(t.data())];
+				return;
+			}
+			++key[i].second;
+			for (tref c : t.children()) count(c);
+		};
+		for (tref a : ref_arg_terms<node>(h)) count(a);
+		for (const auto& u : uses) key[i].second += u.second - 1;
 	}
-	const auto& nt = tau::get(changes && !n_as_is
-		? get_cached<node>(n, *changes) : n);
-	if (!(pt.value == nt.value)) return false;
-	auto n_it = nt.children().begin();
-	for (tref pc : pt.children()) {
-		if (n_it == nt.children().end()
-			|| (!tau::subtree_equals(pc, *n_it)
-				&& !may_match<node>(pc, *n_it, changes, false, env)))
-			return false;
-		++n_it;
+	rewriter::rules out = rs;
+	for (const auto& [sig, at] : places) {
+		if (at.size() < 2) continue;
+		std::vector<size_t> order = at;
+		std::ranges::stable_sort(order, [&key](size_t a, size_t b) {
+			if (key[a].first != key[b].first)
+				return key[a].first < key[b].first;
+			return key[a].second > key[b].second;
+		});
+		for (size_t k = 0; k < at.size(); ++k) out[at[k]] = rs[order[k]];
 	}
-	return n_it == nt.children().end();
+#ifdef TAU_CACHE
+	cache.emplace(rs, out);
+#endif // TAU_CACHE
+	return out;
 }
 
-// Free names of a replacement. The matcher can bind a capture to the
-// child of a bf wrapper. get_free_vars expects the wrapper itself.
+// Whether @p n is a call of a definition: a formula or a term that wraps a
+// reference. The application of a quantified function is none.
+template <NodeType node>
+bool is_definition_call(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return (t.is(tau::wff) || t.is(tau::bf)) && t.has_child()
+		&& wraps_definition_call<node>(t.first());
+}
+
+// The signature of the call @p n of a definition, or none.
+template <NodeType node>
+std::optional<rr_sig> definition_call_signature(tref n) {
+	tref ref = is_definition_call<node>(n) ? unwrap_to_ref<node>(n) : nullptr;
+	if (!ref) return {};
+	return get_rr_sig<node>(ref);
+}
+
+// Free names of a replacement. A capture can stand for the child of a bf
+// wrapper. get_free_vars expects the wrapper itself.
 template <NodeType node>
 std::set<uint64_t> replacement_names(tref n) {
 	using tau = tree<node>;
@@ -145,7 +187,7 @@ std::set<uint64_t> replacement_names(tref n) {
 // A binder in a definition must leave the actual arguments free. A
 // binder around the call must leave free names in the definition free.
 // Do not change a closed argument merely because a name elsewhere in
-// the formula coincides with a binder. A literal head matches by text.
+// the formula coincides with a binder.
 template <NodeType node>
 tref avoid_functional_capture(tref root, const std::set<uint64_t>& avoid,
 	auto inserts)
@@ -201,88 +243,465 @@ tref avoid_functional_capture(tref root, const std::set<uint64_t>& avoid,
 // builds the index n-1 of a recursive call as written, and then no call
 // ever reaches the base case: each index n-1 that the substitution made
 // constant is folded as the shift hook folds it, and a negative one (the
-// rule does not apply) gives nullptr, as with the hooks on. No other node
+// rule does not apply) gives nullptr, as with the hooks on. An argument without
+// a variable or a call gets its value, `{2} - {1}` the value {1}. No other node
 // is folded: no read is dropped.
 template <NodeType node>
 tref instantiate_body(tref body, const subtree_map<node, tref>& env) {
 	using tau = tree<node>;
 	tref result = rewriter::replace<node>(body, env);
 	if (!result || tau::use_hooks) return result;
-	auto constant_shift = [](tref n) {
+	auto constant = [](tref n) {
 		const auto& t = tau::get(n);
+		if (t.is(tau::ref_arg)) return t.get_ba_type() != tau_type_id<node>()
+			&& !t.find_top(is<node>({ tau::variable, tau::capture,
+				tau::ref }));
 		return t.is(tau::shift) && (t.child_is(tau::integer)
 			|| t.child_is(tau::num));
 	};
 	subtree_map<node, tref> folded;
-	for (tref s : tau::get(result).select_top(constant_shift)) {
-		const auto& t = tau::get(s);
+	for (tref s : tau::get(result).select_top(constant)) {
 		tref f;
 		{
 			use_hooks_guard<node> hooks_on(true);
-			f = tau::get(t.value, t.get_children());
+			f = tau::reget(s);
 		}
 		if (!f) return nullptr;
-		folded.emplace(s, f);
+		if (f != s) folded.emplace(s, f);
 	}
 	return folded.empty() ? result : rewriter::replace<node>(result, folded);
 }
 
-// Use the actual substitution at each call. For an ordinary definition
-// with no binder and no free names the parser still does all the work.
-template <NodeType node, typename IsCapture>
-struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
+// -----------------------------------------------------------------------------
+// Which rule takes a call
+
+// What the arguments of a call say to a rule whose head has the shape of the
+// call.
+enum class rule_fit {
+	no,    // the head repeats a parameter at arguments that differ
+	takes, // the call is the rule's
+	waits, // told once the calls in the arguments are written out
+	open   // the arguments are equal for some values of theirs and not for all, or
+	       // a letter of the head stands at a constant, `f[<:c>](x)`
+};
+
+// Whether the arguments of each of @p pairs, at which a head repeats a parameter, are
+// equal: for every value of what they read (true), for none (false), or for
+// some (no value). A head `h(x, x)` takes the call where they are equal, by
+// their meaning and not by their text: a call is short for its body, so
+// `h(f(0), 0)` is `h(0, 0)` under `f(z) := z`, and a text would tell the two
+// apart, or would depend on what is written out first. This is the one place
+// that says so. In normalizer.tmpl.h.
+template <NodeType node>
+std::optional<bool> arguments_equal(
+	const std::vector<std::pair<tref, tref>>& pairs);
+
+// The rules of an expansion, by the calls they take.
+//
+// A call belongs to one rule, whatever the order in which the rules were
+// written and whatever else is written out first: the most specific of the
+// rules (order_rules_most_specific_first) whose head has the name and the
+// types of the call, at an index of the head from which its body can be
+// built, and whose repeated parameters stand at equal arguments. rule_of tells
+// it from the call alone, and everything that asks which rule applies asks it.
+template <NodeType node>
+struct expansion_rules {
 	using tau = tree<node>;
-	const rewriter::rule& rule;
-	bool binds;
-	std::set<uint64_t> free_names;
-	subtree_map<node, std::set<uint64_t>> inserted;
-	using base = rewriter::pattern_matcher2<node, IsCapture>;
-	definition_matcher(const rewriter::rule& r, const IsCapture& capture)
-		: base(r, capture), rule(r), binds(tau::get(r.second->get())
-			.find_top(is_functional_quantifier<node>) != nullptr) {
-		if (tau::get(r.second->get()).find_top(is<node, tau::variable>))
-			free_names = replacement_names<node>(r.second->get());
+
+	// a rule, whether its body binds a function variable, and the names free
+	// in the body: what a substitution has to keep apart
+	struct entry {
+		rewriter::rule rule;
+		bool binds;
+		std::set<uint64_t> free_names;
+
+		explicit entry(const rewriter::rule& r) : rule(r) {
+			const auto& body = tau::get(r.second->get());
+			binds = body.find_top(is_functional_quantifier<node>) != nullptr;
+			if (body.find_top(is<node, tau::variable>))
+				free_names = replacement_names<node>(r.second->get());
+		}
+	};
+
+	// The rule that takes a call, and its body at the arguments.
+	struct taker {
+		rule_fit fit = rule_fit::no;
+		size_t rule = 0;
+		tref body = nullptr;
+	};
+
+	explicit expansion_rules(const rewriter::rules& rs)
+		: ordered(order_rules_most_specific_first<node>(rs))
+	{
+		rules.reserve(ordered.size());
+		for (const auto& r : ordered) {
+			const size_t i = rules.size();
+			rules.emplace_back(r);
+			partial |= holds_partial_cast<node>(r.second->get());
+			tref h = unwrap_to_ref<node>(r.first->get());
+			if (!h) { anywhere.push_back(i); continue; }
+			const rr_sig sig = get_rr_sig<node>(h);
+			by_call[sig].push_back(i);
+			// A call without an index of a relation that has one asks for
+			// its fixed point, unless a definition without an index stands
+			// beside it, which was stated later (definition_places). Of
+			// relations of one name that differ in the number of their
+			// indexes the one with the fewest is meant.
+			if (sig.offset_arity == 0) continue;
+			rr_sig call = sig;
+			call.offset_arity = 0;
+			auto [it, fresh] = fixed_points.emplace(call, sig);
+			if (!fresh && sig.offset_arity < it->second.offset_arity)
+				it->second = sig;
+		}
+		std::erase_if(fixed_points, [this](const auto& f) {
+			return by_call.contains(f.first); });
 	}
-	// A call whose body cannot be built (a shift below index zero) is
-	// no match at that call only. The parser's matcher would return
-	// false there, which ends the whole traversal and drops every
-	// rewrite this rule made elsewhere in the formula.
-	bool operator()(tref m) {
-		if (this->changes.contains(m)
-			|| !may_match<node>(rule.first->get(), m, &this->changes, true))
-			return base::operator()(m);
-		subtree_map<node, tref> env;
-		if (!may_match<node>(rule.first->get(), m, &this->changes, true, &env))
-			return base::operator()(m);
-		tref body = binds ? prepare_body(env) : rule.second->get();
-		tref result = instantiate_body<node>(body, env);
-		if (!result) {
-			// Rebuild m from its children, as the parser's matcher
-			// does when nothing matches.
-			const auto& t = tau::get(m);
-			trefs ch;
-			for (tref c : t.children())
-				ch.push_back(idni::get_cached<node>(c, this->changes));
-			tref rebuilt = lcrs_tree<node>::get(t.value, ch);
-			if (!rebuilt) return false;
-			this->changes[m] = rebuilt;
-			return true;
+
+	// The rules that may take @p n: those of its name, number of indexes and
+	// number of arguments. A fixed point is calculated and not written out.
+	const std::vector<size_t>& candidates(tref n) const {
+		const auto sig = definition_call_signature<node>(n);
+		if (!sig || asks_fixed_point(*sig)) return anywhere;
+		const auto it = by_call.find(*sig);
+		return it == by_call.end() ? anywhere : it->second;
+	}
+
+	bool asks_fixed_point(const rr_sig& call) const {
+		return fixed_points.contains(call);
+	}
+
+	// Whether the head @p p has the shape of @p n: the same names and types,
+	// the same number at each index that is one. @p env gets what each
+	// variable of the head stands for, @p equated the pairs of arguments that
+	// the head takes for one and that are not the same text.
+	static bool has_shape(tref p, tref n, subtree_map<node, tref>& env,
+		std::vector<std::pair<tref, tref>>& equated)
+	{
+		subtree_map<node, tref> argument; // of each parameter, the first
+		return has_shape(p, n, env, argument, equated);
+	}
+
+	// The rule that takes @p call, or why none does yet: `waits` and `open` name
+	// the first rule that the arguments leave in doubt. @p build gives the body of
+	// a rule for what its variables stand for, or nullptr at an index from which it
+	// would step back below 0, where the rule says nothing.
+	template <typename build_t>
+	taker rule_of(tref call, build_t&& build) const {
+		for (size_t i : candidates(call)) {
+			subtree_map<node, tref> env;
+			std::vector<std::pair<tref, tref>> equated;
+			if (!has_shape(rules[i].rule.first->get(), call, env, equated))
+				continue;
+			tref body = build(i, env);
+			if (!body) continue;
+			if (const rule_fit fit = fits(equated); fit != rule_fit::no)
+				return { fit, i, body };
 		}
-		if (!free_names.empty()) {
-			auto names = inserted_names(body, env, result);
-			if (!names.empty()) inserted.emplace(m, std::move(names));
+		return {};
+	}
+	// Whether a rule takes @p call. The body is built only to see whether the
+	// rule has one at the index of the call: its bound variables are not kept
+	// apart from those of the arguments, so it is given to nobody.
+	rule_fit fit_of(tref call) const {
+		return rule_of(call, [this](size_t i,
+			const subtree_map<node, tref>& env) {
+				return instantiate_body<node>(
+					rules[i].rule.second->get(), env); }).fit;
+	}
+
+	// Whether @p argument holds no call that still gets a value, and no
+	// parameter of the rule whose body it stands in.
+	bool is_written_out(tref argument) const {
+		return !tau::get(argument).find_top([this](tref n) {
+			if (tau::get(n).is(tau::capture)) return true;
+			const auto sig = definition_call_signature<node>(n);
+			return sig && (asks_fixed_point(*sig)
+				|| fit_of(n) != rule_fit::no);
+		});
+	}
+
+	bool partial = false;
+	std::vector<entry> rules; // the most specific first
+	rewriter::rules ordered;  // the same, as the key of a cache
+	std::unordered_map<rr_sig, std::vector<size_t>> by_call;
+	std::vector<size_t> anywhere; // heads that wrap no reference
+	// The indexed relation whose fixed point a call without an index asks for,
+	// by the signature of the call.
+	std::unordered_map<rr_sig, rr_sig> fixed_points;
+
+private:
+	static bool has_shape(tref p, tref n, subtree_map<node, tref>& env,
+		subtree_map<node, tref>& argument,
+		std::vector<std::pair<tref, tref>>& equated)
+	{
+		const auto& pt = tau::get(p);
+		const auto& nt = tau::get(n);
+		if (!(pt.value == nt.value)
+			|| pt.children_size() != nt.children_size()) return false;
+		for (size_t i = 0; i != pt.children_size(); ++i) {
+			tref pc = pt.child(i), nc = nt.child(i);
+			const auto& c = tau::get(pc);
+			if (c.is(tau::capture)) {
+				const bool same = [&] {
+					auto [it, fresh] = env.emplace(pc, nc);
+					return fresh
+						|| tau::subtree_equals(it->second, nc);
+				}();
+				if (pt.is(tau::bf)) {
+					auto [it, fresh] = argument.emplace(pc, n);
+					if (!same && !fresh)
+						equated.emplace_back(it->second, n);
+				// two indexes are equal when they are written so
+				} else if (!same) return false;
+				else if (tau::get(nc).find_top(is<node, tau::uconst_name>))
+					equated.emplace_back(pc, nc);
+				continue;
+			}
+			if (tau::subtree_equals(pc, nc)) continue;
+			// A rule that is no definition can hold a term without a
+			// parameter in its head: it stands for its value.
+			if (pt.is(tau::ref_arg) && c.is(tau::bf)
+				&& c.value == tau::get(nc).value
+				&& !c.find_top(is<node, tau::capture>))
+			{
+				equated.emplace_back(pc, nc);
+				continue;
+			}
+			if (!has_shape(pc, nc, env, argument, equated)) return false;
 		}
-		this->changes[m] = result;
 		return true;
 	}
-	// A name from an argument may also occur free in the definition.
-	// Separate those occurrences before construction can fold y ^ y
-	// to 0. Mark only the argument, so a surviving y is from the body.
+
+	rule_fit fits(const std::vector<std::pair<tref, tref>>& equated) const {
+		if (equated.empty()) return rule_fit::takes;
+		std::vector<std::pair<tref, tref>> written;
+		for (const auto& [a, b] : equated)
+			if (is_written_out(a) && is_written_out(b))
+				written.emplace_back(a, b);
+		// arguments that differ are enough, whatever the others will be
+		const std::optional<bool> equal = arguments_equal<node>(written);
+		if (equal && !*equal) return rule_fit::no;
+		// a letter is a number, and that of a constant is not known
+		if (std::ranges::any_of(equated, [](const auto& e) {
+			return tau::get(e.first).is(tau::capture); }))
+				return rule_fit::open;
+		return written.size() != equated.size() ? rule_fit::waits
+			: equal ? rule_fit::takes : rule_fit::open;
+	}
+};
+
+// The expansion_rules of @p rs.
+template <NodeType node>
+std::shared_ptr<const expansion_rules<node>> rules_of(const rewriter::rules& rs) {
+	using table_t = std::shared_ptr<const expansion_rules<node>>;
+#ifdef TAU_CACHE
+	// callers apply the same rule set over and over: make its table once
+	using cache_t = std::map<rewriter::rules, table_t>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	if (auto it = cache.find(rs); it != cache.end()) return it->second;
+#endif // TAU_CACHE
+	table_t table = std::make_shared<const expansion_rules<node>>(rs);
+#ifdef TAU_CACHE
+	cache.emplace(rs, table);
+#endif // TAU_CACHE
+	return table;
+}
+
+// What one round of an expansion made of a formula.
+struct expansion_round {
+	// the formula with each call that a rule takes replaced by the body of the
+	// rule, or the formula itself where no rule takes a call
+	tref fm = nullptr;
+	// whether a rule took a call, also one whose body is the call again
+	bool took = false;
+	// the first call whose arguments leave open which rule takes it, if any
+	tref open = nullptr;
+	// the rules that a call was held against, and those that took one
+	std::vector<size_t> tried, hit;
+
+	void for_each_tref(const auto& f) const {
+		f(fm);
+		if (open) f(open);
+	}
+};
+
+// One round: every call of @p subject is held against the rules once, those in
+// the arguments of another first.
+template <NodeType node>
+struct expansion_pass {
+	using tau = tree<node>;
+	using entry = typename expansion_rules<node>::entry;
+	const expansion_rules<node>& rules;
+	expansion_round& round;
+	subtree_map<node, tref> changes;
+	// the names a body brought in free, by the call it was brought in for
+	subtree_map<node, std::set<uint64_t>> brought;
+	// whether a binder of the subject can catch one
+	bool binders = false;
+	// whether a node could not be built again: the formula is left as it is
+	bool failed = false;
+	// each body with its bound variables out of the way (body_apart)
+	std::map<const entry*, tref> bodies;
+	int_t largest_id = 0;
+	// What is known of a call beside the rules: no value leaves it to them. Its value
+	// is the body of @p value, whose head stands at @p as; without one the call stays.
+	struct told {
+		const entry* value = nullptr;
+		tref as = nullptr;
+	};
+	std::function<std::optional<told>(tref call)> tell;
+
+	expansion_pass(const expansion_rules<node>& rules, expansion_round& round)
+		: rules(rules), round(round) {}
+
+	// @p subject with every call that a rule takes replaced.
+	tref operator()(tref subject) {
+		largest_id = find_biggest_var_id<node>(subject);
+		binders = tau::get(subject).find_top(is_functional_quantifier<node>)
+			!= nullptr;
+		tref result = walk(subject);
+		if (brought.empty()) return result;
+		// A signature alone says nothing about which rule took a call.
+		// Record what was brought in during the ordinary pass, then repeat
+		// it only if a binder of the subject stands over a free name of a
+		// definition. Never try to recover a captured name from the
+		// simplified result.
+		std::set<uint64_t> names;
+		for (const auto& [_, free] : brought)
+			names.insert(free.begin(), free.end());
+		tref apart = avoid_functional_capture<node>(subject, names,
+			[this](const tau& t, uint64_t name) {
+				return t.find_top([&](tref c) {
+					auto it = brought.find(c);
+					return it != brought.end()
+						&& it->second.contains(name);
+				}) != nullptr;
+			});
+		if (apart == subject) return result;
+		binders = false;
+		return walk(apart);
+	}
+
+	// The rule that takes the call @p call alone, and its body there. Calls taken by
+	// one pass get the bound variables of a rule under the same ids.
+	typename expansion_rules<node>::taker rule_of(tref call) {
+		largest_id = std::max(largest_id, find_biggest_var_id<node>(call));
+		return rules.rule_of(call, [this](size_t i,
+			const subtree_map<node, tref>& env) {
+				return instantiate_body<node>(
+					body_apart(rules.rules[i], env), env); });
+	}
+
+private:
+	tref walk(tref root) {
+		changes.clear();
+		brought.clear();
+		auto visit = [this](tref m) { return replace(m); };
+		post_order<node>(root).search_unique(visit);
+		return get_cached<node>(root, changes);
+	}
+
+	bool replace(tref m) {
+		if (changes.contains(m)) return true;
+		const auto& t = tau::get(m);
+		trefs ch;
+		for (tref c : t.children()) ch.push_back(get_cached<node>(c, changes));
+		// tau::get would also give an untyped parent the type of its child
+		tref rebuilt = lcrs_tree<node>::get(t.value, ch);
+		if (!rebuilt) {
+			failed = true;
+			return false;
+		}
+		changes[m] = rebuilt;
+		subtree_map<node, tref> at;
+		tref body = nullptr;
+		const entry* by = nullptr;
+		auto build = [&](const entry& rule, const subtree_map<node, tref>& env) {
+			at = env;
+			body = body_apart(rule, env);
+			return instantiate_body<node>(body, env);
+		};
+		if (const auto known = tell && is_definition_call<node>(rebuilt)
+			? tell(rebuilt) : std::nullopt)
+		{
+			by = known->value;
+			if (!by) return true;
+			subtree_map<node, tref> env;
+			std::vector<std::pair<tref, tref>> equated;
+			if (!expansion_rules<node>::has_shape(
+				by->rule.first->get(), known->as, env, equated)) return true;
+			changes[m] = build(*by, env);
+		} else {
+			const auto& candidates = rules.candidates(rebuilt);
+			if (candidates.empty()) return true;
+			// An argument just expanded can require a domain check at
+			// this call before the body moves or discards the argument.
+			if (rules.partial && !tau::subtree_equals(m, rebuilt)) return true;
+			round.tried.insert(round.tried.end(),
+				candidates.begin(), candidates.end());
+			const auto taken = rules.rule_of(rebuilt, [&](size_t i,
+				const subtree_map<node, tref>& env) {
+					return build(rules.rules[i], env); });
+			if (taken.fit == rule_fit::open && !round.open)
+				round.open = rebuilt;
+			if (taken.fit != rule_fit::takes) return true;
+			round.hit.push_back(taken.rule);
+			by = &rules.rules[taken.rule];
+			changes[m] = taken.body;
+		}
+		round.took = true;
+		if (binders && !by->free_names.empty()) {
+			auto names = brought_names(body, at, changes[m], by->free_names);
+			if (!names.empty()) brought.emplace(m, std::move(names));
+		}
+		return true;
+	}
+
+	// The body of @p rule to put @p env in. A definition body carries
+	// bound-variable ids numbered per formula (canonize_quantifier_ids), so
+	// the body's `ex 1` and a call site's `all 1` are the same name: splicing
+	// the body in as it stands would capture the argument. Its ids are moved
+	// above every id in use (the result is renumbered once the expansion has
+	// settled), and a binder of a function variable that an argument holds is
+	// renamed.
+	tref body_apart(const entry& rule, const subtree_map<node, tref>& env) {
+		auto [it, fresh] = bodies.try_emplace(&rule, rule.rule.second->get());
+		if (fresh)
+			if (const int_t own = find_biggest_var_id<node>(it->second)) {
+				it->second = shift_bound_var_ids<node>(it->second,
+					largest_id);
+				largest_id += own;
+			}
+		if (!rule.binds) return it->second;
+		std::set<uint64_t> names;
+		subtree_map<node, std::set<uint64_t>> by_parameter;
+		for (auto [param, arg] : env) {
+			auto ns = replacement_names<node>(arg);
+			names.insert(ns.begin(), ns.end());
+			by_parameter.emplace(param, std::move(ns));
+		}
+		return avoid_functional_capture<node>(it->second, names,
+			[&](const tau& t, uint64_t name) {
+				return t.find_top([&](tref c) {
+					if (!tau::get(c).is(tau::capture)) return false;
+					auto it = by_parameter.find(c);
+					return it != by_parameter.end()
+						&& it->second.contains(name);
+				}) != nullptr;
+			});
+	}
+
+	// The names of @p free_names that @p result, the body @p body at @p env,
+	// holds from the body. A name from an argument may also occur free in the
+	// definition. Separate those occurrences before construction can fold
+	// y ^ y to 0. Mark only the argument, so a surviving y is from the body.
 	// For k(b,a) := (b & (a ^ y)) | b', k(0,y) needs no renaming
 	// and k(1,y) does. Neither a list of actual arguments nor the
 	// simplified result alone distinguishes these cases.
-	std::set<uint64_t> inserted_names(tref body,
-		const subtree_map<node, tref>& env, tref result) const
+	static std::set<uint64_t> brought_names(tref body,
+		const subtree_map<node, tref>& env, tref result,
+		const std::set<uint64_t>& free_names)
 	{
 		subtree_map<node, tref> probe;
 		{
@@ -311,277 +730,123 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 			result = rewriter::replace<node>(body, probe);
 			if (!result) return free_names;
 		}
-		return replacement_names<node>(result);
-	}
-	tref prepare_body(const subtree_map<node, tref>& env) const {
-		std::set<uint64_t> names;
-		subtree_map<node, std::set<uint64_t>> by_parameter;
-		for (auto [param, arg] : env) {
-			auto ns = replacement_names<node>(arg);
-			names.insert(ns.begin(), ns.end());
-			by_parameter.emplace(param, std::move(ns));
-		}
-		return avoid_functional_capture<node>(rule.second->get(), names,
-			[&](const tau& t, uint64_t name) {
-				return t.find_top([&](tref c) {
-					if (!tau::get(c).is(tau::capture)) return false;
-					auto it = by_parameter.find(c);
-					return it != by_parameter.end() && it->second.contains(name);
-				}) != nullptr;
-			});
-	}
-	// A signature alone says nothing about which rule fired. Record
-	// actual insertions during the ordinary pass, then retry only if
-	// one lies under a binder of a free name in the definition. Never
-	// try to recover a captured name from the simplified result.
-	tref apply(tref n, auto& visitor) {
-		if (!free_names.empty()
-			&& !tau::get(n).find_top(is_functional_quantifier<node>))
-			free_names.clear();
-		post_order<node>(n).search_unique(visitor);
-		if (inserted.empty()) return this->replace_root(n);
-		tref subject = avoid_functional_capture<node>(n, free_names,
-			[&](const tau& t, uint64_t name) {
-				return t.find_top([&](tref c) {
-					auto it = inserted.find(c);
-					return it != inserted.end() && it->second.contains(name);
-				}) != nullptr;
-			});
-		if (subject == n) return this->replace_root(n);
-		this->changes.clear();
-		inserted.clear();
-		free_names.clear();
-		post_order<node>(subject).search_unique(visitor);
-		tref result = this->replace_root(subject);
-		return result == subject ? n : result;
+		std::set<uint64_t> names = replacement_names<node>(result);
+		std::erase_if(names, [&free_names](uint64_t name) {
+			return !free_names.contains(name); });
+		return names;
 	}
 };
 
-/** @internal @copydoc nso_rr_apply(const rewriter::rule&, const tref&) @endinternal */
+// The wrapped reference @p call with each argument replaced by what @p value gives
+// for it and its type, or nullptr where that is one.
 template <NodeType node>
-tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
-	static const auto is_capture = [](const tref& n) {
-		return tree<node>::get(n).is(node::type::capture);
-	};
-	auto count_rule_application = [&r, &n](tref nn) {
-		const std::string& name = rule_count_name<node>(r);
-		++rule_apply_counts<node>()[name];
-		if (n != nn) ++rule_hit_counts<node>()[name];
-	};
+tref with_arguments(tref call, auto&& value) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	tref args = tt(call) | tt::only_child | tau::ref | tau::ref_args | tt::ref;
+	if (!args) return call;
+	trefs values;
+	for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+		const auto& arg = tau::get(args)[k];
+		tref v = value(arg.first(), arg.get_ba_type());
+		if (!v) return nullptr;
+		values.push_back(tau::get_typed(tau::ref_arg, v, arg.get_ba_type()));
+	}
+	subtree_map<node, tref> changes{
+		{ args, tau::get(tau::ref_args, values) }};
+	return rewriter::replace<node>(call, changes);
+}
 
+// One round of the expansion of @p n by @p rules (expansion_pass).
+template <NodeType node>
+expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
+	using tau = tree<node>;
+	expansion_round round;
+	round.fm = n;
+	// most formulas hold no call
+	if (rules.rules.empty() || (rules.anywhere.empty()
+		&& !tau::get(n).find_top(is_definition_call<node>))) return round;
+	auto count = [&rules](const expansion_round& done) {
+		if (!rule_counting) return;
+		for (size_t i : done.tried) ++rule_apply_counts<node>()[
+			rule_count_name<node>(rules.rules[i].rule)];
+		for (size_t i : done.hit) ++rule_hit_counts<node>()[
+			rule_count_name<node>(rules.rules[i].rule)];
+	};
 #ifdef TAU_CACHE
-	// apply_rule below rebuilds nodes via ordinary construction, which runs
-	// a widening-capable BA's own construction-time folding hooks -- key on
-	// pack_widening_active so a stale entry built under one setting is not
-	// replayed after the setting flips. Construction hooks also matter
-	// independently of widening: substituting identical arguments in
-	// x = y folds it to T only when the caller enables hooks.
-	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, int>,
-		tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const bool widening = pack_widening_active<node>();
-	const int hooks = hooks_state<node>();
-	if (auto it = cache.find({r, n, widening, hooks}); it != cache.end()) {
-		if (rule_counting) count_rule_application(it->second);
+	// The round builds nodes by ordinary construction, whose hooks fold, those of
+	// an algebra that can widen a value too: identical arguments put into x = y
+	// make it T only when the caller enables hooks.
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
+		expansion_round>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	const std::tuple<rewriter::rules, tref, bool, bool> key{ rules.ordered, n,
+		pack_widening_active<node>(), tau::use_hooks };
+	if (auto it = cache.find(key); it != cache.end()) {
+		count(it->second);
 		return it->second;
 	}
 #endif // TAU_CACHE
-
-	// A definition body carries bound-variable ids numbered per formula
-	// (canonize_quantifier_ids), so the body's `ex 1` and a call site's
-	// `all 1` are the same name: splicing the body in as it stands would
-	// capture the argument. Move the body's ids above every id n uses.
-	// Recomputed per application -- an expansion earlier in the same round
-	// may itself have introduced shifted ids. The result is renumbered once
-	// the expansion has settled, in the rr overload below.
-	const rewriter::rule ar = alpha_shift_rule_body<node>(r, n);
-	definition_matcher<node, decltype(is_capture)> matcher(ar, is_capture);
-	tref nn = matcher.apply(n, matcher);
-	if (rule_counting) count_rule_application(nn);
-	if (n != nn) {
-		LOG_DEBUG << "Rule " << LOG_RULE(r) << " rewrote " << LOG_FM(n)
-			<< " to " << LOG_FM(nn);
+	{
+		expansion_pass<node> pass(rules, round);
+		// A round in which no rule takes a call leaves the formula as it
+		// was: the pass only builds its nodes again.
+		tref result = pass(n);
+		if (pass.failed) round.took = false;
+		if (round.took) round.fm = result;
 	}
-
-#ifdef TAU_CACHE
-	cache[{r, n, widening, hooks}] = nn;
-#endif // TAU_CACHE
-
-	return nn;
-}
-
-// An earlier rule owns the call if its head matches and its body
-// can be built (a shift below index zero can fail). Even a body that
-// returns the call itself takes precedence over a less specific rule.
-template <NodeType node>
-bool rule_rewrites_at(const rewriter::rule& r, tref n,
-	const subtree_map<node, tref>* changes = nullptr)
-{
-	subtree_map<node, tref> env;
-	return may_match<node>(r.first->get(), n, changes, true, &env)
-		&& instantiate_body<node>(r.second->get(), env) != nullptr;
-}
-
-// nso_rr_apply(rs[i], n), except at a call that one of the rules rs[j], j in
-// @p earlier, rewrites: that call is theirs and is left as it is. The check
-// is made on the call as the rule sees it, after the calls in its arguments
-// were rewritten, so a call whose arguments only now match an earlier head
-// is left too.
-template <NodeType node>
-tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
-	const std::vector<size_t>& earlier, tref n)
-{
-	using tau = tree<node>;
-	static const auto is_capture = [](const tref& c) {
-		return tau::get(c).is(node::type::capture);
-	};
-#ifdef TAU_CACHE
-	// The result depends on the rule, on the earlier rules that can own a
-	// call (by their text, not their indices: the same rules meet the same
-	// n in other lists too), and on the settings nso_rr_apply(rule, n)
-	// keys on, for the same reasons.
-	using cache_t = std::map<std::tuple<rewriter::rule, rewriter::rules,
-		tref, bool, int>, tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const bool widening = pack_widening_active<node>();
-	const int hooks = hooks_state<node>();
-	rewriter::rules earlier_rules;
-	earlier_rules.reserve(earlier.size());
-	for (size_t j : earlier) earlier_rules.push_back(rs[j]);
-	// A hit would skip the counting below and the head checks counted in
-	// own_call; while rules are counted the application runs again.
-	if (!rule_counting)
-		if (auto it = cache.find({rs[i], earlier_rules, n, widening, hooks});
-			it != cache.end())
-			return it->second;
-#endif // TAU_CACHE
-	const rewriter::rule ar = alpha_shift_rule_body<node>(rs[i], n);
-	auto own_call = [&](tref call, const subtree_map<node, tref>& changes) {
-		// Test every candidate on the call the matcher saw. Replacing
-		// captures in the head would run construction hooks again.
-		for (size_t j : earlier) {
-			if (!may_match<node>(rs[j].first->get(), call, &changes, true))
-				continue;
-			if (rule_counting) ++earlier_rule_checks<node>().heads;
-			if (rule_rewrites_at<node>(rs[j], call, &changes))
-				return false;
-		}
-		return true;
-	};
-	// The post-order matcher of rewriter::apply_rule, with a match at a
-	// call that is not the rule's own undone (the node is rebuilt from its
-	// children, as the matcher does when nothing matches). A false from the
-	// matcher ends the traversal, as in apply_rule.
-	struct guarded {
-		definition_matcher<node, decltype(is_capture)> base;
-		decltype(own_call)& own;
-		tref head;
-		bool operator()(tref m) {
-			// The matcher tries the head on m itself (m is not in its
-			// changes then; when it is, the matcher does nothing). When
-			// the head cannot match m, the matcher only rebuilds m from
-			// its children and there is no match to check: most nodes
-			// of a formula leave here, at their first node that
-			// differs from the head, as in rewriter::apply_rule.
-			if (!may_match<node>(head, m, &base.changes, true))
-				return base(m);
-			if (base.changes.contains(m)) return true;
-			if (!base(m)) return false;
-			const auto it = base.changes.find(m);
-			if (it == base.changes.end()) return true;
-			if (rule_counting) ++earlier_rule_checks<node>().nodes;
-			const auto& t = tau::get(m);
-			trefs ch;
-			for (tref c : t.children())
-				ch.push_back(get_cached<node>(c, base.changes));
-			// Match the parser's fallback exactly. tau::get can also
-			// propagate a child type into an untyped parent.
-			tref rebuilt = lcrs_tree<node>::get(t.value, ch);
-			if (it->second != rebuilt && !own(m, base.changes)) {
-				base.inserted.erase(m);
-				it->second = rebuilt;
-			}
-			return true;
-		}
-	} matcher{ { ar, is_capture }, own_call, ar.first->get() };
-	tref nn = matcher.base.apply(n, matcher);
-	if (rule_counting) {
-		const std::string& name = rule_count_name<node>(rs[i]);
-		++rule_apply_counts<node>()[name];
-		if (n != nn) ++rule_hit_counts<node>()[name];
+	for (auto* of : { &round.tried, &round.hit }) {
+		std::ranges::sort(*of);
+		of->erase(std::ranges::unique(*of).begin(), of->end());
 	}
-	if (n != nn) {
-		LOG_DEBUG << "Rule " << LOG_RULE(rs[i]) << " rewrote " << LOG_FM(n)
-			<< " to " << LOG_FM(nn);
-	}
+	count(round);
+	if (round.took) for (size_t i : round.hit)
+		LOG_DEBUG << "Rule " << LOG_RULE(rules.rules[i].rule)
+			<< " took a call of " << LOG_FM(n);
 #ifdef TAU_CACHE
-	cache[{rs[i], std::move(earlier_rules), n, widening, hooks}] = nn;
+	cache.emplace(key, round);
 #endif // TAU_CACHE
-	return nn;
+	return round;
 }
 
 /** @internal @copydoc nso_rr_apply(const rewriter::rules&, tref) @endinternal */
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n) {
-#ifdef TAU_CACHE
-	// A hit bypasses the single-rule cache. Use both settings here too.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, int>,
-		tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const bool widening = pack_widening_active<node>();
-	const int hooks = hooks_state<node>();
-	// A hit here would skip every rule application below; while rules
-	// are counted, the applications run and hit their own cache instead.
-	if (!rule_counting)
-		if (auto it = cache.find({rs, n, widening, hooks}); it != cache.end())
-			return it->second;
-#endif // TAU_CACHE
+	return rs.empty() ? n : expand_once<node>(*rules_of<node>(rs), n).fm;
+}
 
-	if (rs.empty()) return n;
+/** @internal @copydoc nso_rr_apply(const rewriter::rule&, const tref&) @endinternal */
+template <NodeType node>
+tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
+	return nso_rr_apply<node>(rewriter::rules{ r }, n);
+}
+
+// The error at @p call, of which the arguments or a constant index leave open which
+// rule takes it (rule_fit::open).
+template <NodeType node>
+result<tref> rule_depends_on_values(tref call) {
 	using tau = tree<node>;
-	// A definition head has captures only inside its offsets and
-	// arguments, so it matches only where its reference signature occurs:
-	// skip a rule whose head signature is absent instead of traversing the
-	// formula for nothing. `present` only has to be a superset of the
-	// signatures in `nn`; a hit can add only those of the rule body. A head
-	// that wraps no reference is never skipped.
-	std::unordered_set<rr_sig> present;
-	auto add_sigs = [&present](tref m) {
-		for (tref ref : tau::get(m).select_all(is<node, tau::ref>))
-			present.insert(get_rr_sig<node>(ref));
-	};
-	add_sigs(n);
-	// A call belongs to the first rule of the list whose head rewrites it;
-	// the rules of one head signature come most specific first
-	// (order_rules_most_specific_first). So a rule leaves alone a call that
-	// an earlier rule of its signature rewrites. Such a call can show up
-	// after that rule's turn: a body brings it in, or a rewrite of its
-	// arguments makes it match. It is rewritten in the next round.
-	std::unordered_map<rr_sig, std::vector<size_t>> earlier;
-	tref nn = n;
-	for (size_t i = 0; i < rs.size(); ++i) {
-		const auto& r = rs[i];
-		std::vector<size_t>* same = nullptr;
-		if (tref h = unwrap_to_ref<node>(r.first->get())) {
-			const rr_sig s = get_rr_sig<node>(h);
-			same = &earlier[s];
-			if (!present.contains(s)) { same->push_back(i); continue; }
-		}
-		tref next = same && !same->empty()
-			? nso_rr_apply_unless_earlier<node>(rs, i, *same, nn)
-			: nso_rr_apply<node>(r, nn);
-		if (same) same->push_back(i);
-		if (next != nn) nn = next, add_sigs(r.second->get());
-	}
-
-#ifdef TAU_CACHE
-	cache[{rs, n, widening, hooks}] = nn;
-#endif // TAU_CACHE
-	return nn;
+	result<tref> r;
+	const tref indexes = tau::get(call).find_top(is<node, tau::offsets>);
+	if (indexes && tau::get(indexes).find_top(is<node, tau::uconst_name>))
+		return r.with_error(code::unsupported_operation,
+			"the index of this call is a constant whose value is not known, "
+			"so no rule of its definition is taken for it; write the index "
+			"as a number, as in f[3](x)",
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+	return r.with_error(code::unsupported_operation,
+		"which definition rule applies to this call depends on the "
+		"values of its arguments: a head of its definition repeats a "
+		"parameter and takes the call where the two arguments are "
+		"equal, and these are equal for some values only; write the "
+		"heads with distinct parameters only and put the case split in "
+		"the body (h(x, y) := (x = y && ...) || (x != y && ...))",
+		{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 }
 
 template <NodeType node>
-result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm);
+result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
+	bool keep_open = false);
 
 // Bottom-up tree transformer that finds fixpoint calls in a formula (an
 // offset-free reference to a recurrence defined with offsets, e.g. `g(y)`
@@ -595,12 +860,12 @@ struct fixed_point_transformer {
 	using tt = tau::traverser;
 	using type = typename node::type;
 
-	// Keeps a copy of @p defs and builds its fixpoint-call table.
+	// Keeps a copy of @p defs.
 	fixed_point_transformer(const rr<node>& defs)
-		: defs(defs), fpcalls(find_fpcalls(defs)) {}
+		: defs(defs), rules(rules_of<node>(defs.rec_relations)) {}
 
 	// Visitor step: when @p n is a wff- or bf-wrapped reference whose
-	// signature names a fixpoint call (see find_fpcalls), calculate the
+	// signature names a fixpoint call (see fpcall), calculate the
 	// fixpoint in @p n's own world (wff or bf, from the wrapper) and
 	// memoize it in `changes`; otherwise return @p n as is (the caller
 	// substitutes `changes` afterwards). A call of a relation with several
@@ -608,15 +873,11 @@ struct fixed_point_transformer {
 	// (build_enumerated_main_step). Returns nullptr on a failed fixpoint
 	// calculation, which aborts the traversal; the cause is in `outcome`.
 	tref operator()(tref n) {
-		const auto& t = tau::get(n);
-		if (!t.has_child()) return n;
+		if (!is_definition_call<node>(n)) return n;
 		if (auto it = changes.find(n); it != changes.end())
 			return it->second;
+		const auto& t = tau::get(n);
 		tref ref = t.first();
-		bool is_ref = (t.is(tau::wff) && is<node, tau::wff_ref>(ref))
-			|| (t.is(tau::bf) && is<node, tau::bf_ref>(ref)
-				&& !tau::get(ref).child_is(tau::application));
-		if (!is_ref) return n;
 		auto sig = get_rr_sig<node>(ref);
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
 			auto offset_arity = fpopt.value().offset_arity;
@@ -642,7 +903,8 @@ struct fixed_point_transformer {
 	// nullptr with the cause in `outcome`. The enumeration reads only the
 	// rules the called relation reaches (rules_reached_by_call) and reads any
 	// other call as opaque, so the arguments of `q(f(x))` need their values
-	// before; a call no rule rewrites stays as it is. A call that reaches a
+	// before, and so does a constant that calls a definition; a call no rule
+	// rewrites stays as it is. A call that reaches a
 	// relation whose value depends on itself stays opaque too
 	// (reaches_circular_value), and n is then as written.
 	tref expand_arguments(tref n) {
@@ -650,17 +912,8 @@ struct fixed_point_transformer {
 			| tt::ref;
 		if (!args || !tau::get(args).find_top(is<node, tau::ref>)
 			|| reaches_circular_value(args)) return n;
-		trefs expanded;
-		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
-			const auto& arg = tau::get(args)[k];
-			tref value = expand_term(arg.first());
-			if (!value) return nullptr;
-			expanded.push_back(tau::get_typed(tau::ref_arg, value,
-				arg.get_ba_type()));
-		}
-		subtree_map<node, tref> with_values{
-			{ args, tau::get(tau::ref_args, expanded) }};
-		return rewriter::replace<node>(n, with_values);
+		return with_arguments<node>(n,
+			[this](tref arg, size_t) { return expand_term(arg); });
 	}
 
 	// @p term with its calls expanded, the fixpoint calls first, as
@@ -679,8 +932,7 @@ struct fixed_point_transformer {
 				term = rewriter::replace<node>(term, changes);
 			}
 			auto value = outcome.merge_take(
-				apply_rules_until_repeat<node>(
-					defs.rec_relations, term));
+				expand_until_settled<node>(*rules, term));
 			if (!value) return nullptr;
 			term = *value;
 			if (!holds_fpcall(term) || !seen.insert(term).second)
@@ -754,7 +1006,8 @@ struct fixed_point_transformer {
 	// Whether @p fm holds a call the fixpoint pass calculates.
 	bool holds_fpcall(tref fm) const {
 		for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
-			if (fpcalls.contains(get_rr_sig<node>(ref))) return true;
+			if (rules->asks_fixed_point(get_rr_sig<node>(ref)))
+				return true;
 		return false;
 	}
 
@@ -769,40 +1022,11 @@ struct fixed_point_transformer {
 		return fallback | tt::only_child | tt::ref;
 	}
 
-	// Builds the fixpoint-call table from the definitions: for every
-	// rule head with a nonzero offset arity, maps the OFFSET-FREE
-	// signature (same name and argument arity, offset arity 0) to the
-	// indexed one -- that offset-free form is how a fixpoint call is
-	// written. When several offset arities share a name, the least one
-	// wins (see the in-body TODO).
-	std::unordered_map<rr_sig, rr_sig> find_fpcalls(const rr<node>& defs) {
-		std::unordered_map<rr_sig, rr_sig> fpcalls;
-		for (const auto& [head, _] : defs.rec_relations) {
-			rr_sig sig = get_rr_sig<node>(tau::trim(head->get()));
-			// TODO (LOW) decide how to call fp calculation for various
-			// offset arity rels with otherwise same signature.
-			// We currently call the rel with the least offset arity.
-			// Should we provide a way how to specify exact relation to call?
-			if (sig.offset_arity > 0) {
-				rr_sig fp_sig(sig);
-				fp_sig.offset_arity = 0;
-				if (auto fp_exists = fpcall(fp_sig); fp_exists) {
-					if (sig.offset_arity < fp_exists.value().offset_arity)
-						fpcalls[fp_sig] = sig;
-				} else {
-					fpcalls.emplace(fp_sig, sig);
-				}
-			}
-		}
-		LOG_DEBUG << "Fixed point calls, call signature := indexed "
-			"definition: " << LOG_VAL(fpcalls);
-		return fpcalls;
-	}
-
 	// Returns the indexed signature the fixpoint call @p fp_sig calculates,
 	// or no value when @p fp_sig is not a fixpoint call.
 	std::optional<rr_sig> fpcall(const rr_sig& fp_sig) const {
-		if (auto it = fpcalls.find(fp_sig); it != fpcalls.end())
+		const auto& calls = rules->fixed_points;
+		if (auto it = calls.find(fp_sig); it != calls.end())
 			return { it->second };
 		return {};
 	}
@@ -813,8 +1037,8 @@ struct fixed_point_transformer {
 	result<tref> outcome;
 	// The recurrence relation the calls are calculated against.
 	rr<node> defs;
-	// Offset-free call signature -> indexed definition signature.
-	std::unordered_map<rr_sig, rr_sig> fpcalls;
+	// Its rules, by the calls they take and the fixed points they give.
+	std::shared_ptr<const expansion_rules<node>> rules;
 	// The relations that reach one whose value depends on itself, once
 	// asked for (reaches_circular_value).
 	std::optional<std::set<rr_sig>> reach_circular;
@@ -932,7 +1156,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			&& tau::subtree_equals(tau::trim(n), tau::trim(param)));
 	};
 	auto transform = [&](const htref& h, bool def = false) {
-		tref n = pre_order<node>(h->get())
+		tref n = pre_order<node>(type_call_arguments<node>(h->get()))
 				.apply_unique_until_change(transformer, visit);
 		if (def && !collecting
 			&& tau::get(n).find_top(is_functional_quantifier<node>))
@@ -967,314 +1191,6 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	return ret;
 }
 
-// The argument terms of a call or a definition head.
-template <NodeType node>
-trefs ref_arg_terms(tref ref) {
-	using tau = tree<node>;
-	trefs args;
-	const auto& t = tau::get(ref);
-	for (size_t i = 0; i < t.children_size(); ++i)
-		if (const auto& c = t[i]; c.is(tau::ref_args))
-			for (size_t j = 0; j < c.children_size(); ++j)
-				args.push_back(c[j].first());
-	return args;
-}
-
-// The rules @p rs with the rules of each head signature ordered most specific
-// first, each signature's rules kept in the places they had among the other
-// rules. A head comes first when it has fewer relative indices (`f[0]` before
-// `f[n]`: an initial condition before its recurrence), then when its
-// arguments hold more of a pattern: more nodes other than parameters, plus
-// one for each repeated use of a parameter (`p(0)` before `p(x)`, `h(x, x)`
-// before `h(x, y)`). So a head comes before every head it is an instance of:
-// an instance binds a relative index to a number, which lowers the first
-// count, or a parameter of the arguments to a term or to another parameter,
-// which raises the second. Ties keep the order of the definitions.
-// nso_rr_apply(rules) gives each call to the first of the rules whose head
-// rewrites it, so of two heads that match a call the more specific one
-// applies, whatever the order in which they were defined.
-template <NodeType node>
-rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-#ifdef TAU_CACHE
-	// The order depends on nothing but the rules, and callers apply the same
-	// rule set over and over: do the walk over the heads once per rule set.
-	using cache_t = std::map<rewriter::rules, rewriter::rules>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(rs); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	// (relative indices, pattern size of the arguments)
-	std::vector<std::pair<size_t, size_t>> key(rs.size());
-	std::map<rr_sig, std::vector<size_t>> places;
-	for (size_t i = 0; i < rs.size(); ++i) {
-		tref h = unwrap_to_ref<node>(rs[i].first->get());
-		if (!h) continue;
-		places[get_rr_sig<node>(h)].push_back(i);
-		for (const auto& o : (tt(h) | tau::offsets || tau::offset)())
-			if (o[0].get_type() == tau::capture) ++key[i].first;
-		std::map<size_t, size_t> uses;
-		std::function<void(tref)> count = [&](tref m) {
-			const auto& t = tau::get(m);
-			if (t.is(tau::capture)) {
-				++uses[static_cast<size_t>(t.data())];
-				return;
-			}
-			++key[i].second;
-			for (tref c : t.children()) count(c);
-		};
-		for (tref a : ref_arg_terms<node>(h)) count(a);
-		for (const auto& u : uses) key[i].second += u.second - 1;
-	}
-	rewriter::rules out = rs;
-	for (const auto& [sig, at] : places) {
-		if (at.size() < 2) continue;
-		std::vector<size_t> order = at;
-		std::ranges::stable_sort(order, [&key](size_t a, size_t b) {
-			if (key[a].first != key[b].first)
-				return key[a].first < key[b].first;
-			return key[a].second > key[b].second;
-		});
-		for (size_t k = 0; k < at.size(); ++k) out[at[k]] = rs[order[k]];
-	}
-#ifdef TAU_CACHE
-	cache.emplace(rs, out);
-#endif // TAU_CACHE
-	return out;
-}
-
-// The first call in @p fm whose definition rule depends on the values of its
-// arguments, not on their text, or nullptr.
-//
-// A definition head holds parameters (README, "Functions and predicates"),
-// but a parameter may be repeated (`h(x, x) := T`); a written head holding a
-// constant or a compound term is refused where it is defined
-// (definition_head_non_parameter), and is still handled here for rules built
-// otherwise. The rewriter matches such a head by the text of the call:
-// `h(a, a)` matches `h(x, x)`, while `h(a, b)` matches only the catch-all
-// `h(x, y)`, although it is `h(a, a)` for a = b.
-// So a call whose argument at such a position is not a constant (it holds a
-// variable, bound or free, or a stream read) cannot choose its rule by its
-// text, and is reported here, to be refused rather than committed to the
-// rule its text happens to match. So is a call of another definition that
-// passes such an argument on to such a position: the normalizer of `sat`
-// and `valid` expands the registered definitions only after it has
-// eliminated the quantifiers, when a bound argument no longer shows its
-// binder. Calls with constant arguments and names whose heads hold only
-// distinct parameters are matched as before. A name is its symbol and its
-// number of arguments, so that a fixpoint call `h(z)` of a recurrence
-// `h[n](x)` counts as a call of it.
-template <NodeType node>
-tref undecided_call(const rewriter::rules& rules, tref fm) {
-	using tau = tree<node>;
-	using name_key = std::pair<size_t, size_t>;
-	auto key_of = [](tref ref) {
-		const rr_sig s = get_rr_sig<node>(ref);
-		return name_key{ s.name, s.arg_arity };
-	};
-	// the argument terms of a call or a head
-	auto args_of = [](tref ref) { return ref_arg_terms<node>(ref); };
-	auto capture_of = [](tref arg) -> tref {
-		const auto& t = tau::get(arg);
-		if (t.is(tau::capture)) return arg;
-		return t.has_child() && t[0].is(tau::capture) ? t.first() : nullptr;
-	};
-	// a term holding a variable (bound or free), a stream read or a
-	// parameter; an uninterpreted constant names one object
-	// whether a term holds a free variable (a variable of the formula
-	// around it, bound there or not), a stream read or a parameter, by
-	// scope: a variable bound inside the term itself (`fex x x`) is no
-	// value the term depends on, a variable of the same name outside that
-	// binder is (`z & (fex z z)`); an uninterpreted constant names one
-	// object
-	std::function<bool(tref, std::set<std::string>&, bool)> has_free =
-		[&](tref n, std::set<std::string>& bound, bool params) -> bool
-	{
-		const auto& t = tau::get(n);
-		if (t.is(tau::capture)) return params;
-		if (t.is(tau::variable)) {
-			if (t.find_top(is<node, tau::uconst_name>)) return false;
-			if (t.child_is(tau::io_var)) return true;
-			return !bound.contains(get_var_name<node>(n));
-		}
-		if (t.is(tau::bf_fex) || t.is(tau::bf_fall)) {
-			std::vector<std::string> added;
-			for (size_t i = 0; i + 1 < t.children_size(); ++i)
-				for (tref v : t[i].select_all(is<node, tau::variable>))
-					if (auto nm = get_var_name<node>(v);
-						bound.insert(nm).second) added.push_back(nm);
-			const bool r = has_free(t.child(t.children_size() - 1),
-				bound, params);
-			for (const auto& nm : added) bound.erase(nm);
-			return r;
-		}
-		for (size_t i = 0; i < t.children_size(); ++i)
-			if (has_free(t.child(i), bound, params)) return true;
-		return false;
-	};
-	auto symbolic = [&has_free](tref a, bool params = true) {
-		std::set<std::string> bound;
-		return has_free(a, bound, params);
-	};
-	// two closed arguments a head can tell apart or match by their text:
-	// the same text, or no term binder and no operator in either (`fall x x`
-	// is 0 under another text; function calls and constants are matched by
-	// their text, as the definitions are on the base)
-	auto term_binder = [](tref a) {
-		return tau::get(a).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf_fex) || t.is(tau::bf_fall)
-				|| second_order::is_step_call<node>(n); }) != nullptr;
-	};
-	auto holds_operator = [](tref a) {
-		return tau::get(a).find_top(second_order::is_step_call<node>)
-			!= nullptr;
-	};
-	auto by_text = [&](tref a, tref b) {
-		return tau::subtree_equals(a, b)
-			|| (!term_binder(a) && !term_binder(b));
-	};
-	// the heads of each name, and the argument positions at which a head
-	// holds something other than a parameter seen once
-	std::map<name_key, std::vector<trefs>> heads;
-	std::map<name_key, std::set<size_t>> patterned;
-	for (const auto& rule : rules) {
-		tref ref = unwrap_to_ref<node>(rule.first->get());
-		if (!ref) continue;
-		const name_key k = key_of(ref);
-		trefs hargs = args_of(ref);
-		std::map<size_t, size_t> first_at;
-		for (size_t i = 0; i < hargs.size(); ++i) {
-			tref c = capture_of(hargs[i]);
-			if (!c) { patterned[k].insert(i); continue; }
-			auto [it, fresh] = first_at.emplace(tau::get(c).data(), i);
-			if (!fresh) patterned[k].insert({ it->second, i });
-		}
-		heads[k].push_back(std::move(hargs));
-	}
-	if (patterned.empty()) return nullptr;
-	// the positions whose parameter a rule passes on, inside an argument,
-	// to a position in `tainted` of another call, closed under that
-	std::map<name_key, std::set<size_t>> tainted = patterned, passed;
-	// whether a call of name @p k with arguments @p cargs depends on the
-	// values of its arguments (@p params: whether a parameter counts)
-	auto undecided = [&](const name_key& k, const trefs& cargs,
-		bool params) -> bool
-	{
-		if (auto it = passed.find(k); it != passed.end())
-			for (size_t j : it->second)
-				if (j < cargs.size() && symbolic(cargs[j], params))
-					return true;
-		if (!patterned.contains(k)) return false;
-		// a head decides the call by its text when each of its
-		// arguments is a parameter seen once, a parameter repeated over
-		// arguments it tells apart or matches by their text, or a
-		// constant met by an argument it tells apart or matches so
-		for (const trefs& hargs : heads[k]) {
-			if (hargs.size() != cargs.size()) continue;
-			std::map<size_t, tref> bound;
-			for (size_t j = 0; j < cargs.size(); ++j) {
-				tref a = cargs[j];
-				const bool open = symbolic(a, params);
-				if (tref c = capture_of(hargs[j])) {
-					auto [b, fresh] = bound.emplace(
-						tau::get(c).data(), a);
-					if (fresh || tau::subtree_equals(b->second, a))
-						continue;
-					if (open || symbolic(b->second, params))
-						return true;
-					// of no use to wait for the parameters: the text of
-					// an operator never shows its value
-					if (holds_operator(a) || holds_operator(b->second))
-						return true;
-					// a parameter: decided where the body is expanded
-					if (symbolic(a) || symbolic(b->second)) continue;
-					if (!by_text(a, b->second)) return true;
-				} else if (open || (!symbolic(a) && !by_text(a, hargs[j])))
-					return true;
-			}
-		}
-		return false;
-	};
-	// the names a call of which is undecided whatever its arguments: a
-	// rule body calls such a head with a variable of the body (`q(x) :=
-	// all y p(y)`), which the rewriting reaches within one round and the
-	// fixpoints without any check, or calls such a name
-	std::set<name_key> always;
-	for (bool changed = true; changed; ) {
-		changed = false;
-		for (const auto& rule : rules) {
-			tref ref = unwrap_to_ref<node>(rule.first->get());
-			if (!ref) continue;
-			const name_key k = key_of(ref);
-			const trefs hargs = args_of(ref);
-			for (tref call : tau::get(rule.second->get()).select_all(
-				is<node, tau::ref>))
-			{
-				const name_key ck = key_of(call);
-				const trefs cargs = args_of(call);
-				if (!always.contains(k) && (always.contains(ck)
-					|| undecided(ck, cargs, false)))
-				{
-					always.insert(k);
-					changed = true;
-				}
-				auto it = tainted.find(ck);
-				if (it == tainted.end()) continue;
-				const std::set<size_t> at = it->second;
-				for (size_t j : at) {
-					if (j >= cargs.size()) continue;
-					for (size_t i = 0; i < hargs.size(); ++i) {
-						tref c = capture_of(hargs[i]);
-						if (!c) continue;
-						const auto id = tau::get(c).data();
-						if (!tau::get(cargs[j]).find_top(
-							[id](tref n) {
-								const auto& t = tau::get(n);
-								return t.is(tau::capture)
-									&& t.data() == id;
-							})) continue;
-						if (tainted[k].insert(i).second)
-							changed = true;
-						if (passed[k].insert(i).second)
-							changed = true;
-					}
-				}
-			}
-		}
-	}
-	for (tref w : tau::get(fm).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return (t.is(tau::wff) && t.child_is(tau::wff_ref))
-			|| (t.is(tau::bf) && t.child_is(tau::bf_ref)); }))
-	{
-		tref ref = unwrap_to_ref<node>(w);
-		if (!ref) continue;
-		const name_key k = key_of(ref);
-		if (always.contains(k) || undecided(k, args_of(ref), true))
-			return w;
-	}
-	return nullptr;
-}
-
-// @p fm, or an error naming its first call whose definition rule depends on
-// the values of its arguments (undecided_call).
-template <NodeType node>
-result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
-	result<tref> r;
-	if (tref w = undecided_call<node>(rules, fm))
-		return r.with_error(code::unsupported_operation,
-			"which definition rule applies to this call depends on the "
-			"values of its arguments, which are not constants: a "
-			"definition it uses has a head that repeats a parameter, "
-			"and such a head is "
-			"matched by the text of the arguments; write the heads with "
-			"distinct parameters only and put the case split in the body "
-			"(h(x, y) := (x = y && ...) || (x != y && ...))",
-			{{label::value, truncate_for_message(TAU_TO_STR(w))}});
-	return r.with_value(fm);
-}
-
 // The names of the definitions @p fm calls, each once and in the order of
 // their first call ("f, g"), or empty when it calls none.
 template <NodeType node>
@@ -1282,7 +1198,7 @@ std::string called_definition_names(tref fm) {
 	using tau = tree<node>;
 	std::vector<std::string> names;
 	for (tref ref : tau::get(fm).select_all(is<node, tau::ref>)) {
-		const std::string& name = rr_dict_name(
+		const std::string& name = dict(
 			get_rr_sig<node>(ref).name);
 		if (std::ranges::find(names, name) == names.end())
 			names.push_back(name);
@@ -1400,20 +1316,20 @@ tref expansion_state(tref fm) {
 		without_double_negations<node>(fm));
 }
 
-// The error of a definition expansion that comes back to @p at, a form it
-// had reached before. Every step of the expansion is a function of the form
-// it starts from, so from there it goes round the same forms for ever: the
-// definitions do not terminate for this argument. That is a fault of the
-// definitions the user wrote, not a give-up of Tau, so it is a user error
-// (code::invalid_argument) that names the definitions @p at calls and @p at
-// itself.
+// The error of a definition expansion that comes back to @p at, a form it had
+// before: a call in it leads to itself. It names the definitions @p at calls and
+// @p at itself. With @p renamed the arguments are the same but for the names of
+// bound variables: `p(x) := x = {0} || ex y (y < x && p(y))` has a value at {1}, but
+// no text.
 template <NodeType node>
-result<tref> definition_expansion_cycles(tref at) {
+result<tref> definition_expansion_cycles(tref at, bool renamed = false) {
 	result<tref> r;
-	static constexpr std::string_view msg =
-		"definition expansion oscillates without reaching a normal "
-		"form: unfolding the definitions comes back to a form it "
-		"reached before, so they do not terminate for this argument";
+	const std::string_view msg = renamed
+		? "a call of a definition comes back to itself with another "
+			"bound variable in its arguments, so writing it out has "
+			"no end"
+		: "a call of a definition comes back to itself with the same "
+			"arguments, so it has no value";
 	const std::string value = truncate_for_message(TAU_TO_STR(at));
 	if (std::string names = called_definition_names<node>(at);
 		!names.empty())
@@ -1467,6 +1383,47 @@ result<tref> refuse_value_as_formula(tref fm, bool whole) {
 	return r.with_value(fm);
 }
 
+// The error of the call @p ref, which no definition takes, with @p note behind it.
+template <NodeType node>
+static result<tref> no_definition_applies(tref ref, const std::string& note) {
+	result<tref> r;
+	return r.with_error(code::not_found, "unresolved function or predicate "
+		"symbol: no definition applies to it" + note,
+		{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+}
+
+// The error of a call in @p fm that stands as a value, `p(y) = 0`, and of which the
+// definitions, those of its name and number of arguments among @p rules and the
+// session's, are formulas: `p(x) := x = 0`. One that is only a call can be either.
+template <NodeType node>
+static result<tref> refuse_formula_as_value(tref fm, rewriter::rules rules) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !calls_definition<node>(fm)) return r.with_value(fm);
+	for (auto& rule : definitions<node>::instance().get_sym_defs())
+		rules.push_back(std::move(rule));
+	auto stands_as_value = [&rules](tref n) {
+		if (!tau::get(n).is(tau::bf_ref)) return false;
+		const rr_sig sig = get_rr_sig<node>(tau::get(n).first());
+		bool formula = false;
+		for (const auto& [head, body] : rules) {
+			const tref h = unwrap_to_ref<node>(head->get());
+			if (!h) continue;
+			const rr_sig of = get_rr_sig<node>(h);
+			if (of.name != sig.name || of.arg_arity != sig.arg_arity)
+				continue;
+			if (!tau::get(body->get()).is(tau::wff)
+				|| unwrap_to_ref<node>(body->get())) return false;
+			formula = true;
+		}
+		return formula;
+	};
+	const tref at = tau::get(fm).find_top(stands_as_value);
+	if (!at) return r.with_value(fm);
+	return no_definition_applies<node>(tau::get(at).first(), "; its definition is "
+		"a formula, true or false, and the call stands where a value is expected");
+}
+
 /** @internal @copydoc refuse_unresolved_calls(tref) @endinternal */
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm) {
@@ -1518,29 +1475,6 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 		if (member) note += " (a tuple argument is passed as one "
 			"argument per member)";
 		return note;
-	};
-	// The call stands as a value and the definitions of its name and number
-	// of arguments are formulas, true or false: `p(y) = 0` for
-	// `p(x) := x = 0`.
-	auto kind_note = [&rules](tref ref) -> std::string {
-		const rr_sig sig = get_rr_sig<node>(ref);
-		bool formula = false, value = false;
-		auto see = [&](const rewriter::rules& defs) {
-			for (const auto& [h_tree, body] : defs) {
-				const tref head = unwrap_to_ref<node>(h_tree->get());
-				if (!head) continue;
-				const rr_sig h = get_rr_sig<node>(head);
-				if (h.name != sig.name || h.arg_arity != sig.arg_arity)
-					continue;
-				(tau::get(body->get()).is(tau::wff) ? formula : value)
-					= true;
-			}
-		};
-		see(rules);
-		see(definitions<node>::instance().get_sym_defs());
-		if (!formula || value) return {};
-		return "; its definition is a formula, true or false, and the call "
-			"stands where a value is expected";
 	};
 	// A value applied by a name that has no definition at all can be meant as
 	// a function: say how it is written. A predicate, a call with an index or a
@@ -1605,13 +1539,11 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"with an index, as q[n]() calls q[n-1](), and q[0]() starts it",
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 		std::string note = arity_note(ref);
-		if (note.empty() && as_value) note = kind_note(ref);
 		if (note.empty() && as_value) note = function_note(ref);
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it" + note,
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+		return no_definition_applies<node>(ref, note);
 	};
 	TAU_TRY(fm, refuse_value_as_formula<node>(fm, false));
+	TAU_TRY(fm, refuse_formula_as_value<node>(fm, rules));
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
 	if (!first) return r.with_value(fm);
 	if (rules.empty()) return refuse(first, tau::get(fm).find_top(
@@ -1620,29 +1552,12 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	// the rules and the calls as nso_rr_apply matches them
 	const rr<node> captured = transform_ref_args_to_captures<node>(
 		rr<node>(rules, tau::geth(fm)));
-	auto is_call = [](tref n) {
-		const auto& t = tau::get(n);
-		return (t.is(tau::wff) && t.child_is(tau::wff_ref))
-			|| (t.is(tau::bf) && t.child_is(tau::bf_ref));
-	};
+	auto is_call = is_definition_call<node>;
+	const auto table = rules_of<node>(captured.rec_relations);
 	for (tref call : tau::get(captured.main->get()).select_all(is_call)) {
 		tref ref = unwrap_to_ref<node>(call);
-		if (!ref) continue;
-		const rr_sig sig = get_rr_sig<node>(ref);
-		// a rule of the call's head rewrites it (an offset-free call of an
-		// indexed family is its fixpoint call)
-		const bool applies = std::ranges::any_of(captured.rec_relations,
-			[&](const rewriter::rule& rule) {
-				tref head = unwrap_to_ref<node>(rule.first->get());
-				if (!head) return false;
-				const rr_sig h = get_rr_sig<node>(head);
-				return h.name == sig.name && h.arg_arity == sig.arg_arity
-					&& (h.offset_arity == sig.offset_arity
-						|| sig.offset_arity == 0)
-					&& tau::get(nso_rr_apply<node>(rule, call))
-						!= tau::get(call);
-			});
-		if (!applies) return refuse(ref, tau::get(call).is(tau::bf));
+		if (ref && table->fit_of(call) == rule_fit::no)
+			return refuse(ref, tau::get(call).is(tau::bf));
 	}
 	return r.with_value(fm);
 }
@@ -1654,119 +1569,303 @@ bool has_partial_body(const rewriter::rules& rules) {
 	});
 }
 
-// Expand arguments before the predicate can move them under a negation
-// or discard them. Keep the cases of each head together, in priority order.
-template <NodeType node>
-tref expand_arguments_first(const std::unordered_map<rr_sig, rewriter::rules>& cases,
-	tref fm)
-{
-	using tau = tree<node>;
-	tref next = fm;
-	std::unordered_set<rr_sig> tried;
-	for (auto kind : { tau::bf_ref, tau::wff_ref }) {
-		auto expand = [&](tref n) {
-			const auto& t = tau::get(n);
-			if (!t.is(kind) || !t.child_is(tau::ref)) return true;
-			auto sig = get_rr_sig<node>(t.first());
-			if (!tried.insert(sig).second) return true;
-			if (auto it = cases.find(sig); it != cases.end())
-				next = nso_rr_apply<node>(it->second, fm);
-			return next == fm;
-		};
-		post_order<node>(fm).search_unique(expand);
-		if (next != fm) break;
-	}
-	return next;
-}
-
 /**
  * @internal
- * @brief Applies @p rules round by round until the formula stops changing.
+ * @brief Applies @p rules round by round until no rule takes a call.
  *
- *  A round that leaves the formula as it was is a fixpoint, unless a rule
- *  still rewrites it: the rules of the round then led back to the start
- *  (`a(x) := b(x). b(x) := a(x).`). A formula that comes back to an earlier
- *  state after a change is a cycle of two rounds or more. Neither is a
- *  result: the formula reached would still hold unexpanded calls, which
- *  looks like a real answer to every caller, so both are an error that
- *  blames the definitions, as in expand_defs_until_settled. An expansion
- *  that keeps growing never repeats a state: it runs until a limit of the
+ *  A formula that comes back to an earlier state after a round, also after
+ *  one alone (`a(x) := a(x).`), is a cycle. It is no result: the formula
+ *  reached would still hold unexpanded calls, which looks like a real answer
+ *  to every caller, so it is an error that blames the definitions, as in
+ *  expand_defs_until_settled. So is a call left of which the arguments do not
+ *  tell the rule (rule_fit::open), unless @p keep_open. An expansion that keeps
+ *  growing never repeats a state: it runs until a limit of the
  *  command is reached (global_limits.h).
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
+ * @param keep_open Whether a call that the arguments leave open stays: in the
+ * body of a definition, whose parameters get their values later.
  * @return The formula reached, or an error report if the expansion cycles.
  * @throws limit_reached when a limit of the command is reached first.
  * @endinternal
  */
 template <NodeType node>
-result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
-	using tau = tree<node>;
+result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
+	bool keep_open)
+{
 	result<tref> r;
 	// the start belongs to the states: coming back to it is a cycle; the
 	// states are compared up to double negations, which the expansion
 	// builds and does not fold with the hooks off, and up to repeated
 	// operands of a chain (expansion_state)
 	std::unordered_set<tref> visited{ expansion_state<node>(fm) };
-	// A rule rewrites a call, the reference its head wraps: a formula with
-	// no call left is expanded, as in expand_defs_until_settled. A rule
-	// applied to it can still rebuild it (its traversal builds the nodes
-	// again, the construction hooks included), which is no expansion: read
-	// as one, that rebuild was refused as a cycle (`qz(p.a)`, whose fixed
-	// point leaves `p.a = 0`). Only when every head wraps a reference.
-	const bool heads_are_calls = std::ranges::all_of(rules,
-		[](const rewriter::rule& rule) {
-			return unwrap_to_ref<node>(rule.first->get()) != nullptr; });
-	std::unordered_map<rr_sig, rewriter::rules> cases;
-	if (heads_are_calls && has_partial_body<node>(rules))
-		for (const auto& rule : rules)
-			cases[get_rr_sig<node>(unwrap_to_ref<node>(rule.first->get()))]
-				.push_back(rule);
-	auto expanded = [&](tref f) {
-		return heads_are_calls
-			&& !tree<node>::get(f).find_top(is<node, tree<node>::ref>);
-	};
 	for (;;) {
 		check_limits();
-		if (expanded(fm)) return r.with_value(fm);
-		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
-		tref next = cases.empty() ? nso_rr_apply<node>(rules, fm)
-			: expand_arguments_first<node>(cases, fm);
-		if (next == fm) {
-			// A cycle closing within one round leaves fm as it was
-			// too: a rule that still rewrites it tells it apart. As in
-			// nso_rr_apply(rules, fm), a rule whose head signature
-			// occurs nowhere in fm cannot rewrite it and is not tried
-			// (a head that wraps no reference always is).
-			std::unordered_set<rr_sig> present;
-			for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
-				present.insert(get_rr_sig<node>(ref));
-			for (const auto& rule : rules) {
-				if (tref h = unwrap_to_ref<node>(rule.first->get());
-					h && !present.contains(get_rr_sig<node>(h)))
-						continue;
-				if (nso_rr_apply<node>(rule, fm) != fm)
-					return definition_expansion_cycles<node>(fm);
-				// An identity rule matches and returns exactly its call.
-				// Check the match too, since another case of the same
-				// family may have a different index or argument.
-				if (tau::subtree_equals(rule.first->get(), rule.second->get())
-					&& unwrap_to_ref<node>(rule.first->get())
-					&& tau::get(fm).find_top([&](tref n) {
-						return rule_rewrites_at<node>(rule, n);
-					})) return definition_expansion_cycles<node>(fm);
-			}
+		const expansion_round round = expand_once<node>(rules, fm);
+		if (!round.took) {
+			if (round.open && !keep_open)
+				return rule_depends_on_values<node>(round.open);
 			return r.with_value(fm);
 		}
-		fm = next;
-		if (!cases.empty() && tau::get(fm).is(tau::wff)
+		fm = round.fm;
+		if (rules.partial && tree<node>::get(fm).is(tree<node>::wff)
 			&& holds_partial_cast<node>(fm)) {
 			TAU_TRY(fm, guard_partial_casts<node>(fm));
 		}
-		if (expanded(fm)) return r.with_value(fm);
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
 	}
+}
+
+// An error when an index in the formula @p fm, with captures, is a letter.
+template <NodeType node>
+result<void> refuse_letter_index(tref fm) {
+	using tau = tree<node>;
+	result<void> r;
+	for (tref at : tau::get(fm).select_all(is<node, tau::offsets>))
+		if (tau::get(at).find_top(is<node, tau::capture>))
+			return r.with_error(code::type_error,
+				"an index in a formula is a number, as in f[3](x): a "
+				"letter counts only in a definition, which binds it "
+				"in its head", {{label::value,
+				truncate_for_message(TAU_TO_STR(at))}});
+	return r.with_value();
+}
+
+// An error when the head of one of @p rules has a shifted index, as `g[n-1](x)`.
+template <NodeType node>
+result<void> refuse_shifted_head(const rewriter::rules& rules) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	result<void> r;
+	for (const auto& [head, _] : rules)
+		if (tref h = unwrap_to_ref<node>(head->get()); h && (tt(h)
+			| tau::offsets || tau::offset || tau::shift).size())
+			return r.with_error(code::type_error,
+				"a recurrence relation head contains an offset shift",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(head->get()))}});
+	return r.with_value();
+}
+
+// The text of a formula with its calls written out: each replaced by the body of
+// the rule that takes it, as by hand, with nothing folded, so that no read is
+// dropped. T, or 0 for a value, stands for a call that has no say and no text:
+// `p({7})` once the text is `T || p({7})`, where p calls itself.
+//
+// A copy of the formula tells the calls without a say. It is folded while the calls
+// are written out in rounds, the outermost first, and a call that is gone from it has
+// no say. A call that keeps its say and comes back to itself has no text: an error, as
+// in expand_until_settled. A call whose arguments tell no rule yet waits for the calls
+// in them. One without a rule stays, with the calls in its arguments written out, and
+// so does one that asks for a fixed point.
+template <NodeType node>
+struct call_writer {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+
+	// @p circles says whether a call to be written out can come back to itself
+	call_writer(const expansion_rules<node>& rules, bool circles)
+		: rules(rules), circles(circles)
+	{
+		for (const auto& rule : rules.rules) free_names.insert(
+			rule.free_names.begin(), rule.free_names.end());
+	}
+
+	result<tref> operator()(tref fm) {
+		result<tref> r;
+		use_hooks_guard<node> hooks_off(false);
+		fm = binders_apart(fm);
+		int_t largest_id = find_biggest_var_id<node>(fm);
+		// what stands for the calls that the round before brought in
+		std::vector<subtree_map<node, tref>> rounds;
+		tref copy = folded(fm, false);
+		// The rounds in a row without a new state. A call that ends does so
+		// in fewer rounds than there are states.
+		size_t idle = 0;
+		for (trefs todo = calls(fm); !todo.empty(); ) {
+			const subtree_set<node> say = set_of(calls(copy));
+			const size_t known = states.size();
+			auto& texts = rounds.emplace_back();
+			subtree_map<node, tref> values; // the texts, folded
+			trefs brought;
+			expansion_round round;
+			expansion_pass<node> pass(rules, round);
+			pass.largest_id = largest_id;
+			for (tref c : todo) {
+				check_limits();
+				if (texts.contains(c) || left.contains(c)) continue;
+				if (say.contains(c)) {
+					const tref asked =
+						expansion_state<node>(folded(c, true));
+					const tref before = states.try_emplace(
+						bound_by_order(asked), asked).first->second;
+					if (idle > states.size())
+						return definition_expansion_cycles<node>(c,
+							!tau::subtree_equals(asked, before));
+				}
+				const tref text = step(c, say, pass);
+				texts.emplace(c, text);
+				values.emplace(c, folded(text, false));
+				std::ranges::copy(calls(text), std::back_inserter(brought));
+			}
+			largest_id = pass.largest_id;
+			idle = states.size() == known ? idle + 1 : 0;
+			{
+				use_hooks_guard<node> hooks(!finite);
+				copy = rewriter::replace<node>(copy, values);
+			}
+			if (finite) copy = folded(copy, false);
+			todo = std::move(brought);
+		}
+		if (tref c = tau::get(copy).find_top([this](tref n) {
+			return rules.fit_of(n) == rule_fit::open; }); c)
+				return rule_depends_on_values<node>(c);
+		for (size_t k = rounds.size(); k-- > 0; ) {
+			auto put = [&](tref n) {
+				return rewriter::replace<node>(n, rounds[k]); };
+			if (k == 0) fm = put(fm);
+			else for (auto& [_, text] : rounds[k - 1]) text = put(text);
+		}
+		return r.with_value(fm);
+	}
+
+private:
+	const expansion_rules<node>& rules;
+	const bool circles;
+	subtree_map<node, bool> endless; // by the call, whether it can come back
+	// the rules that can_come_back is following, each with the indexes of its call
+	std::vector<std::pair<size_t, tref>> above;
+	std::set<uint64_t> free_names; // of the bodies
+	// Whether a comparison can read a step that does not exist. What reads another
+	// step is folded only beside T or F then.
+	const bool finite = ltl_finite_routing() && !reads_as_written;
+	// the calls written out, folded, by what they are with their bound variables
+	// numbered in order (bound_by_order)
+	subtree_map<node, tref> states;
+	subtree_set<node> left;   // the calls without a rule
+
+	bool is_call(tref n) const { return !rules.candidates(n).empty(); }
+
+	// the outermost calls of @p n
+	trefs calls(tref n) const {
+		return tau::get(n).select_top([this](tref m) { return is_call(m); });
+	}
+
+	// @p n with no binder of a function around a call that has the name of a free
+	// variable of a body
+	tref binders_apart(tref n) const {
+		return avoid_functional_capture<node>(n, free_names,
+			[this](const tau& t, uint64_t) {
+				return !calls(t.get()).empty(); });
+	}
+
+	// @p n folded, @p inside its calls as well
+	tref folded(tref n, bool inside) const {
+		auto enter = [&](tref m) { return inside || !is_call(m); };
+		auto fold = [this](tref m) {
+			const auto& t = tau::get(m);
+			const trefs ch = t.get_children();
+			use_hooks_guard<node> hooks(!finite
+				|| std::ranges::any_of(ch, [](tref c) {
+					return tau::get(c).equals_T()
+						|| tau::get(c).equals_F(); })
+				|| !reads_other_steps<node>(m));
+			return tau::get(t.value, ch);
+		};
+		return post_order<node>(n).apply_unique(fold, enter);
+	}
+
+	// The call @p c with its bound variables numbered in the order they appear in it:
+	// with `p(x) := ex y p(y)` each round asks the same call.
+	static tref bound_by_order(tref c) {
+		subtree_map<node, tref> numbered;
+		for (tref v : tau::get(c).select_all(is<node, tau::variable>))
+			if (is_bound_var_name(get_var_name<node>(v)))
+				numbered.try_emplace(v, tau::build_variable(
+					std::to_string(numbered.size()),
+					tau::get(v).get_ba_type()));
+		return rewriter::replace<node>(c, numbered);
+	}
+
+	static subtree_set<node> set_of(const trefs& ns) {
+		return subtree_set<node>(ns.begin(), ns.end());
+	}
+
+	// Whether writing out @p c may have no end. Where names and indexes leave it
+	// open, the rules are followed that take the call and those in its body: it
+	// has an end unless one of them is met again at its indexes.
+	bool can_come_back(tref c, expansion_pass<node>& pass) {
+		if (!circles) return false;
+		if (const auto it = endless.find(c); it != endless.end())
+			return it->second;
+		bool back = calls_can_come_back<node>(
+			rr<node>(rules.ordered, tau::geth(c)));
+		if (back) if (const auto taken = pass.rule_of(c);
+			taken.fit == rule_fit::takes)
+		{
+			const tref at = tt(unwrap_to_ref<node>(c)) | tau::offsets | tt::ref;
+			back = std::ranges::any_of(above, [&](const auto& a) {
+				return a.first == taken.rule && (!at
+					|| tau::subtree_equals(a.second, at)); });
+			if (!back) {
+				above.emplace_back(taken.rule, at);
+				back = std::ranges::any_of(calls(taken.body),
+					[&](tref b) { return can_come_back(b, pass); });
+				above.pop_back();
+			}
+		}
+		// below another call a yes can come from the rules above alone
+		if (!back || above.empty()) endless.emplace(c, back);
+		return back;
+	}
+
+	// What a round puts in place of the call @p c: the body of the rule that takes
+	// it, or @p c with a step made in its arguments where these tell no rule yet.
+	// @p say holds the calls beside @p c that have a say.
+	tref step(tref c, const subtree_set<node>& say, expansion_pass<node>& pass) {
+		if (left.contains(c)) return c;
+		const auto& t = tau::get(c);
+		auto nothing = [&t] { return t.is(tau::wff) ? tau::_T()
+			: tau::_0(t.get_ba_type()); };
+		const bool has_say = say.contains(c);
+		if (!has_say && can_come_back(c, pass)) return nothing();
+		if (const auto taken = pass.rule_of(c); taken.fit == rule_fit::takes)
+			return binders_apart(taken.body);
+		subtree_map<node, tref> steps;
+		for (tref a : ref_arg_terms<node>(unwrap_to_ref<node>(c))) {
+			const subtree_set<node> kept = set_of(calls(folded(a, false)));
+			for (tref b : calls(a)) steps.emplace(b, step(b, kept, pass));
+		}
+		const tref text = rewriter::replace<node>(c, steps);
+		if (!tau::subtree_equals(text, c)) return text;
+		if (!has_say) return nothing();
+		left.insert(c);
+		return c;
+	}
+};
+
+// The main formula of @p defs with its calls written out by the rules (call_writer).
+// The binders are numbered first: a body is kept apart from an argument by the
+// numbers, and a text that is being read still has the names it was typed with.
+template <NodeType node>
+result<tref> calls_written_out(rr<node> defs) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto number = [](htref& h) {
+		h = tau::geth(canonize_quantifier_ids<node>(h->get())); };
+	for (auto& [_, body] : defs.rec_relations) number(body);
+	number(defs.main);
+	defs = transform_ref_args_to_captures<node>(defs);
+	TAU_TRY_VOID(refuse_shifted_head<node>(
+		rules_reached_from_main<node>(defs).rec_relations));
+	const bool circles = calls_can_come_back<node>(defs);
+	// a letter steps down for ever, `f[n]` to `f[n-1]`
+	if (circles) TAU_TRY_VOID(refuse_letter_index<node>(defs.main->get()));
+	const auto rules = rules_of<node>(defs.rec_relations);
+	TAU_TRY(tref text, call_writer<node>(*rules, circles)(defs.main->get()));
+	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 
 // The rules @p rules as the fixed points are calculated with them over finite
@@ -1794,37 +1893,36 @@ static result<rewriter::rules> rules_over_finite(const rewriter::rules& rules)
 // The rules of @p nso_rr that its main formula reaches, with the calls in their
 // bodies of definitions without an index expanded by @p rules, the rules of
 // @p nso_rr with captures: an argument is then in the comparisons that read it.
-// @p fpcalls: fixed_point_transformer. The result has captures.
+// A call of which the parameters leave open which rule takes it stays: it is
+// told where the parameters have their values. The result has captures.
 template <NodeType node>
 static result<rr<node>> with_definitions_in_bodies_expanded(
-	const rr<node>& nso_rr, const rewriter::rules& rules,
-	const std::unordered_map<rr_sig, rr_sig>& fpcalls)
+	const rr<node>& nso_rr, const expansion_rules<node>& rules)
 {
 	using tau = tree<node>;
 	result<rr<node>> r;
 	rewriter::rules plain;
-	for (const auto& rule : rules) {
+	for (const auto& rule : rules.ordered) {
 		const rr_sig sig = get_rr_sig<node>(tau::trim(rule.first->get()));
-		if (sig.offset_arity == 0 && !fpcalls.contains(sig))
+		if (sig.offset_arity == 0 && !rules.asks_fixed_point(sig))
 			plain.push_back(rule);
 	}
+	const auto by_plain = rules_of<node>(plain);
 	rr<node> out = rules_reached_from_main<node>(nso_rr);
 	for (auto& [head, body] : out.rec_relations) {
-		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain, body->get()));
+		TAU_TRY(tref expanded, expand_until_settled<node>(*by_plain,
+			body->get(), true));
 		if (expanded != body->get())
 			body = tau::geth(canonize_quantifier_ids<node>(expanded));
 	}
-	out = transform_ref_args_to_captures<node>(out);
-	out.rec_relations = order_rules_most_specific_first<node>(
-		out.rec_relations);
-	return r.with_value(std::move(out));
+	return r.with_value(transform_ref_args_to_captures<node>(out));
 }
 
 // The first call in @p fm that asks the fixed point of a recurrence of
 // @p nso_rr for a value of another step, or nullptr. A comparison in the
 // recurrence that reads that value is decided by whether the step exists, and
 // shows only once the calls are expanded; the calculation has folded it by then.
-// @p fpcalls: fixed_point_transformer.
+// @p fpcalls: expansion_rules::fixed_points.
 template <NodeType node>
 static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
@@ -1906,59 +2004,16 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
-// Whether @p n compares terms that have no type by an order.
-template <NodeType node>
-bool orders_untyped_terms(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.is(tau::wff) || !t.has_child()) return false;
-	switch (t[0].value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
-	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
-	default: return false;
-	}
-}
-
-// The first `<=`, `>=` or interval between terms without a type that reads another
-// step in a rule the fixed points called in @p fm reach, or nullptr. Where the step
-// does not exist it is true between numbers, whose `<=` is the negation of `>`, and
-// false in a Boolean algebra; the calculation has to know which before it folds.
-// @p fpcalls: fixed_point_transformer.
-template <NodeType node>
-static tref untyped_order_of_other_step(const rr<node>& nso_rr,
-	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
-{
-	using tau = tree<node>;
-	auto depends = [](tref n) {
-		if (!orders_untyped_terms<node>(n)) return false;
-		const auto& op = tau::get(n)[0];
-		return !op.is(tau::bf_lt) && !op.is(tau::bf_nlt)
-			&& !op.is(tau::bf_gt) && !op.is(tau::bf_ngt)
-			&& reads_other_steps<node>(n);
-	};
-	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
-		auto it = fpcalls.find(get_rr_sig<node>(call));
-		if (it == fpcalls.end()) continue;
-		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
-			it->second).rec_relations)
-				if (tref order = tau::get(rule.second->get())
-					.find_top(depends)) return order;
-	}
-	return nullptr;
-}
-
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	using tau = tree<node>;
 	result<tref> r;
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
-	rr_.rec_relations = order_rules_most_specific_first<node>(
-		rr_.rec_relations);
+	auto rules = rules_of<node>(rr_.rec_relations);
 	// the calls the fixpoint pass computes, by their offset-free signature
 	const fixed_point_transformer<node> fpt(rr_);
-	const auto& fpcalls = fpt.fpcalls;
+	const auto& fpcalls = fpt.rules->fixed_points;
 	auto has_fpcall = [&fpt](tref fm) { return fpt.holds_fpcall(fm); };
 	// the rules as calculated with over finite traces, and before their
 	// comparisons are constrained
@@ -1971,7 +2026,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			node>(rr<node>(rr_.rec_relations, tau::geth(fm)));
 		if (!expanded && fixed_point_of_other_step<node>(rr_, fpcalls, fm)) {
 			TAU_TRY(expanded, with_definitions_in_bodies_expanded<node>(
-				nso_rr, rr_.rec_relations, fpcalls));
+				nso_rr, *rules));
 			finite_rules.reset();
 		}
 		if (tref call = expanded ? fixed_point_of_other_step<node>(
@@ -1984,18 +2039,6 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					"recurrence with that stream",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))}});
-		if (tref order = !bodies_typed_next ? nullptr
-			: untyped_order_of_other_step<node>(
-				expanded ? *expanded : rr_, fpcalls, fm); order)
-				return r.with_error(code::unsupported_operation,
-					"over finite traces the fixed point of a "
-					"recurrence is not computed yet for an order "
-					"without a type that reads another step (x[t-1], "
-					"x[t+1]): what it says where the step does not "
-					"exist depends on the type: write the types in "
-					"the definition",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(order))}});
 		if (!finite_rules) {
 			TAU_TRY(finite_rules, rules_over_finite<node>(
 				(expanded ? *expanded : rr_).rec_relations));
@@ -2003,27 +2046,21 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 		return calculate_all_fixed_points<node>(
 			rr<node>(*finite_rules, tau::geth(fm)));
 	};
-	// before the fixpoints, which expand their calls rule by rule
-	{
-		TAU_TRY(tref checked, refuse_undecided_calls<node>(
-			rr_.rec_relations, rr_.main->get()));
-		(void)checked;
-	}
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate(rr_.main->get());
 	}));
 	// Substitute function and recurrence relation definitions.
 	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
-		return apply_rules_until_repeat<node>(rr_.rec_relations, main);
+		return expand_until_settled<node>(*rules, main);
 	}));
 	// The fixpoint pass above saw only the calls written in the main
 	// formula. A call that a definition body brings in (`p(y) := h(y)` for
 	// `h[n](x) := ...`) is offset-free, so no rule head matches it and the
 	// expansion leaves it as an opaque call. Calculate such calls now and
 	// expand what their values bring in, until no call is left to
-	// calculate, or a formula repeats: a relation whose rule asks for its
-	// own fixed point (`q[n]() := q() && x = 0`) brings the same call in
-	// again with one more operand each time, and the call stays as written.
+	// calculate or a formula repeats (expansion_state): the steps of
+	// `q[n]() := q() && x = 0` ask for the fixed point of q, so its value
+	// holds the call again with one more operand each time.
 	{
 		std::unordered_set<tref> seen{ expansion_state<node>(new_main) };
 		while (has_fpcall(new_main)) {
@@ -2037,8 +2074,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			if (again == new_main || !seen.insert(
 				expansion_state<node>(again)).second) break;
 			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
-				return apply_rules_until_repeat<node>(
-					rr_.rec_relations, again);
+				return expand_until_settled<node>(*rules, again);
 			}));
 			seen.insert(expansion_state<node>(new_main));
 		}
@@ -2058,7 +2094,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	TAU_TRY(new_main, second_order::eliminate_operators<node>(new_main));
 	TAU_TRY_VOID(second_order::operators_apart<node>(new_main));
 	// The expanded bodies came in with their ids shifted out of the way
-	// (alpha_shift_rule_body). Renumber so the formula leaves with the
+	// (expansion_pass). Renumber so the formula leaves with the
 	// canonical numbering every other pass assumes: within a scope the
 	// outer quantifier holds the larger id.
 	if (new_main != main)
@@ -2094,6 +2130,9 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 			hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
+	TAU_TRY(new_main, refuse_value_as_formula<node>(new_main, false));
+	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
+		nso_rr.rec_relations));
 	// the constraints of a formula read under `ltl-semantics finite`, over
 	// the traces read now
 	if (!ltl_finite_reading()) new_main = end_guards_held<node>(new_main);
@@ -2106,21 +2145,15 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// (shift_forward_references_of_wff), so the formula gets the answer of
 	// the same formula written in place. A command line that defers the
 	// delay to a later command keeps the formula as it is.
-	// A body without types is typed next (applied_bodies_typed), and only then
-	// are its comparisons constrained and its starred reads decided.
-	const bool typed_next = bodies_typed_next
-		&& !calls_definition<node>(new_main)
-		&& tau::get(new_main).find_top(is_untyped_term<node>);
-	const bool starred_next = typed_next && !reads_as_written
-		&& !ltl_finite_reading() && has_weak_read<node>(new_main);
-	if (!defer_past_forward_shift && !ltl_finite_reading() && !starred_next
+	if (!defer_past_forward_shift && !ltl_finite_reading()
 		&& (max_forward_offset<node>(new_main) > 0
 			|| (calls && has_weak_read<node>(new_main))))
 	{
 		// asked here and not at the parse: every call is expanded, one
 		// of a recurrence too, and has the types of the formula
 		if (run && !ltl_finite_routing()) {
-			TAU_TRY(new_main, keep_rule_steps_for_updates<node>(new_main));
+			const decided_by_negation_scope negated(validity_asked);
+			TAU_TRY(new_main, delay_and_start<node>(new_main));
 		}
 		// as the start at step 0 does for a formula written in place
 		// (start_reads_at_zero); the statements of a constant and of an
@@ -2158,16 +2191,9 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 						&& tau::get(rule.second->get()).find_top(
 							pack_is_lowered_comparison<node>)
 								!= nullptr; });
-		if (typed_next) {
-			if (guards.refuse_orders_over_bits && !r.merge_ok(
-				refuse_orders_over_bits<node>(new_main))) return r;
-		} else {
-			TAU_TRY(new_main, comparisons_over_finite<node>(new_main,
-				guards));
-			if (calls && tau::use_hooks)
-				new_main = tau::reget(new_main);
-		}
-	} else if (!finite && !starred_next) {
+		TAU_TRY(new_main, comparisons_over_finite<node>(new_main, guards));
+		if (calls && tau::use_hooks) new_main = tau::reget(new_main);
+	} else if (!finite) {
 		// a definition read over finite traces, or a starred read that
 		// nothing shifted
 		if (tau::get(new_main).find_top(pack_lowers<node>)) {

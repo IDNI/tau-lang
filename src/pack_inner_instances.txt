@@ -160,10 +160,10 @@ definitions_in_reach Bool
 definitions_in_reach bv_Bool
 definitions_in_reach bv_sbf
 definitions_in_reach sbf_Bool
-delay_alone_for_updates Bool
-delay_alone_for_updates bv_Bool
-delay_alone_for_updates bv_sbf
-delay_alone_for_updates sbf_Bool
+delay_alone Bool
+delay_alone bv_Bool
+delay_alone bv_sbf
+delay_alone sbf_Bool
 discharge bv_Bool
 discharge bv_sbf
 discharge sbf_Bool
@@ -239,10 +239,6 @@ function_type sbf_Bool
 fuse_constants bv_Bool
 fuse_constants bv_sbf
 fuse_constants sbf_Bool
-get_function_signature Bool
-get_function_signature bv_Bool
-get_function_signature bv_sbf
-get_function_signature sbf_Bool
 get_typeable_type_ids_by_type Bool
 get_typeable_type_ids_by_type bv_Bool
 get_typeable_type_ids_by_type bv_sbf
@@ -263,10 +259,6 @@ incidence Bool
 incidence bv_Bool
 incidence bv_sbf
 incidence sbf_Bool
-input_specifications_of_registered Bool
-input_specifications_of_registered bv_Bool
-input_specifications_of_registered bv_sbf
-input_specifications_of_registered sbf_Bool
 io_context::update_types Bool
 io_context::update_types bv_Bool
 io_context::update_types bv_sbf
@@ -414,9 +406,6 @@ record_uconst_types Bool
 record_uconst_types bv_Bool
 record_uconst_types bv_sbf
 record_uconst_types sbf_Bool
-refuse_undecided_calls bv_Bool
-refuse_undecided_calls bv_sbf
-refuse_undecided_calls sbf_Bool
 replacement_names Bool
 replacement_names bv_Bool
 replacement_names bv_sbf

@@ -1397,3 +1397,10 @@ point_from_a_call_in_a_meet
 	right text The type :qlt is not a Boolean algebra
 	> k() := {2}:qlt
 	> i (a+b=c || x:sbf & y:sbf = z:sbf) [x:sbf/k(),y:sbf/k(),z:sbf/k()]
+
+# Of two alternatives that say the same, one may go for the other, not both:
+# at x = 0 and b = 0 the formula holds.
+two_alternatives_do_not_both_go_for_each_other
+	right text %2: T
+	> n (<:x>:bv[1] = 0 && (<:a>:bv[1] = 1 || <:b>:bv[1] = 0)) || ((<:b>:bv[1] = 0 || <:a>:bv[1] = 1) && (((<:b>:bv[1] = 0 || <:a>:bv[1] = 1) && ((<:x>:bv[1] = 0 && <:b>:bv[1] = 1) || (<:x>:bv[1] = 0 && (<:b>:bv[1] = 0 || <:a>:bv[1] = 1)))) || <:x>:bv[1] = 1))
+	> valid (%1) <-> (<:b>:bv[1] = 0 || <:a>:bv[1] = 1)

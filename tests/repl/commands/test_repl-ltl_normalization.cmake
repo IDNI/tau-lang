@@ -256,9 +256,10 @@ if(NOT WIN32)
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
 		REQUIRES hostfs bv ltlsynt
 		ENV TAU_LTL_FIXPOINT_ROUTE=off)
+	# The program then carries the machine that plays what `run` plays.
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
-		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
+		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo AS_RUN; r=$?; rm -rf \"$d\"; exit $r"
+		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*AS_RUN|AS_RUN.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endif()

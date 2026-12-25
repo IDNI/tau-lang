@@ -612,9 +612,7 @@ TEST_SUITE("LTL correctness: adversarial strategy verifier") {
 //
 //        π,i ⊨ φ T ψ   ⇒   π,i ⊨ ψ        (for every i, unconditionally)
 //
-//   A tau spec must hold at every step of the run (the pure-past execution
-//   path in compile_since_trigger encodes the top-level operator as a
-//   G-invariant), therefore
+//   A tau spec must hold at every step of the run, therefore
 //
 //        spec "φ T ψ."   ⇒   ψ holds at EVERY step, t = 0 included.
 //
@@ -714,7 +712,7 @@ TEST_SUITE("LTL correctness: Trigger (T) semantics") {
 
 // ── LT-2: outer-flag propagation on the pure-past execution path ─────────────
 //
-// `compile_since_trigger_rec` gives the OUTERMOST S the treatment
+// The OUTERMOST S can be given the treatment
 // `G(curr && rhs)` — "this Since must hold at every step".  That treatment is
 // only correct when the S is asserted positively by the top-level conjunct
 // spine.  Propagating `is_outer` through negation and disjunction makes the
@@ -760,9 +758,7 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 	//  * α is false at every step INCLUDING t=0, and it is both the φ and
 	//    the ψ of its Since, so `curr ↔ (ψ ∨ (φ ∧ prev))` pins that
 	//    auxiliary to 0 without even needing the t=0 anchor — a phantom
-	//    `aux[-1]` could never leak in through a false φ.  (Since LA-N3
-	//    both inner auxiliaries are additionally seeded to 0 by
-	//    seed_since_aux_bits, which agrees with the pinned value.)
+	//    `aux[-1]` could never leak in through a false φ.
 	//  * neither disjunct is an `always`, so the obligation wraps as
 	//    `G(curr0 || curr1)` rather than a nested `G(… || G(…))`.
 	//
@@ -900,11 +896,7 @@ TEST_SUITE("LTL correctness: strategy must survive into execution (LT-6)") {
 // these cases pin: the spec below is UNREALIZABLE, yet the unanchored
 // execution ran it forever.
 //
-// The fix seeds every inner S auxiliary to bv-0 at t = formula_time_point - 1
-// through the same memory pre-population the Mealy state bits use — a
-// single-type, non-negative-time encoding of S(-1) = false.  (The cross-type
-// `curr@0 ↔ ψ@0` initial condition remains a do-not-retry trap; see the
-// revert note in compile_since_trigger_rec.)
+// The game anchors S(-1) = false in the testers of its skeleton.
 
 TEST_SUITE("LTL correctness: inner S/T anchored at t=0 (LA-N3)") {
 

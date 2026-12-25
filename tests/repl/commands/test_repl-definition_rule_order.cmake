@@ -47,7 +47,7 @@ add_repl_test(def_rule_order-compound_head_refused
 # a truth value for a call whose selected definition never resolves.
 add_repl_test(def_rule_order-self_call_at_fixed_index
 	"valid p[n]() := F. p[0]() := p[0](). p[0]()."
-	"unresolved function or predicate symbol|oscillates without reaching"
+	"unresolved function or predicate symbol|comes back to itself with the same arguments"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|[Aa]ssertion|terminate called")
 
 # Registering a definition looked for its head among all the registered ones,

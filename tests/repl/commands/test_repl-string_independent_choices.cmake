@@ -71,7 +71,7 @@ add_multiline_repl_test(string_independent-choices-012
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 
 add_multiline_repl_test(string_independent-choices-013
-	"[\r\n]o1\\[0\\] := \"a\"[\r\n]+o2\\[0\\] := \"a\"[\r\n].*[\r\n]o1\\[1\\] := \"\"[\r\n]+o2\\[1\\] := \"\"[\r\n].*[\r\n]o1\\[2\\] := #x01[\r\n]+o2\\[2\\] := #x01[\r\n].*[\r\n]o1\\[3\\] := \"\"[\r\n]+o2\\[3\\] := \"\"[\r\n]"
+	"[\r\n]o1\\[0\\] := \"a\"[\r\n]+o2\\[0\\] := #x00[\r\n].*[\r\n]o1\\[1\\] := \"\"[\r\n]+o2\\[1\\] := \"\"[\r\n].*[\r\n]o1\\[2\\] := \"\"[\r\n]+o2\\[2\\] := #x01[\r\n].*[\r\n]o1\\[3\\] := \"\"[\r\n]+o2\\[3\\] := \"\"[\r\n]"
 	STDIN "disable benchmarks\\nrun 4 steps always (([t = 0] -> (((o2[t]:str = i2[t]:str) || (o2[t]:str = i1[t]:str)) && (((o1[t]:str = { \"a\" }:str) || (o1[t]:str = i1[t]:str)) || (o1[t]:str = i2[t]:str)))) && ([t > 0] -> ((((o2[t]:str != i1[t]:str) && (o2[t]:str != o2[t-1]:str)) && (o2[t]:str != i2[t-1]:str)) && ((o1[t]:str != i2[t]:str) && (o1[t]:str != i2[t-1]:str))))).\\n#x00\\n\"a\"\\n\"a\"\\n\"a\"\\n\"0\"\\n#x00\\n\"it's\"\\n\"a}b\"\\nq\\n"
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 
@@ -81,7 +81,7 @@ add_multiline_repl_test(string_independent-choices-014
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 
 add_multiline_repl_test(string_independent-choices-015
-	"[\r\n]o1\\[0\\] := \"\"[\r\n]+o2\\[0\\] := \"say \"\"[}]\"\" # x\"[\r\n].*[\r\n]o1\\[1\\] := \"say \"\"[}]\"\" # x\"[\r\n]+o2\\[1\\] := \"\"[\r\n].*[\r\n]o1\\[2\\] := \"%1: T\"[\r\n]+o2\\[2\\] := #x01[\r\n].*[\r\n]o1\\[3\\] := #x00[\r\n]+o2\\[3\\] := #x02[\r\n]"
+	"[\r\n]o1\\[0\\] := \"\"[\r\n]+o2\\[0\\] := \"say \"\"[}]\"\" # x\"[\r\n].*[\r\n]o1\\[1\\] := \"say \"\"[}]\"\" # x\"[\r\n]+o2\\[1\\] := \"\"[\r\n].*[\r\n]o1\\[2\\] := \"%1: T\"[\r\n]+o2\\[2\\] := #x00[\r\n].*[\r\n]o1\\[3\\] := #x00[\r\n]+o2\\[3\\] := \"\"[\r\n]"
 	STDIN "disable benchmarks\\nrun 4 steps always (([t = 0] -> ((((i1[t]:str = { \"say \"\"}\"\" # x\" }:str) -> (((o2[t]:str = i1[t]:str) || (o2[t]:str = i2[t]:str)) || (o2[t]:str = { \"say \"\"}\"\" # x\" }:str))) && ((i1[t]:str != { \"say \"\"}\"\" # x\" }:str) -> (((o2[t]:str = i1[t]:str) || (o2[t]:str = { \"say \"\"}\"\" # x\" }:str)) || (o2[t]:str = i2[t]:str)))) && (o1[t]:str != i2[t]:str))) && ([t > 0] -> (((o1[t]:str = i1[t]:str) || (o1[t]:str = i2[t-1]:str)) && ((o2[t]:str != i1[t]:str) && (o2[t]:str != i2[t]:str))))).\\n#x00\\n\"say \"\"}\"\" # x\"\\n\"say \"\"}\"\" # x\"\\n#x00\\n\"%1: T\"\\n\"\"\\n#x00\\n#x00\\nq\\n"
 	FAIL_REGEX "UNKNOWN|Assertion|Aborted" REQUIRES str)
 

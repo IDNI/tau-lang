@@ -8,16 +8,17 @@ heat   : bv[1] := out console
 
 # What is written to the special output `u` becomes a rule of the running
 # program. Here it is whatever comes in on `say`, a stream that carries rules
-# (type tau). T says nothing new. Each step asks for button, say and window.
+# (type tau). T says nothing new. A step asks for button and say, and for window
+# where it can make a difference.
 
 say : tau := in console
 
 # Step 0: a press with the window open does not heat, and somebody says Ana's
 #         rule of part 1: a press heats.
-# Step 1: the same press heats, the newer rule wins. What is said has no program
-#         and is not taken.
-# Step 2: nobody presses, and it does not heat: here the old rule still holds.
-#         Ben's rule of part 2 is said.
+# Step 1: the same press heats, the newer rule wins, so the window is not asked
+#         for. What is said has no program and is not taken.
+# Step 2: nobody presses, and it does not heat, whatever the window is: here the
+#         old rule still holds. Ben's rule of part 2 is said.
 # Step 3: a press with the window open does not heat, the newest rule wins.
 # Step 4: a press with the window closed heats. Here all the rules fit together.
 
@@ -27,10 +28,8 @@ always (button[t] = 1 -> heat[t] = 1)
 1
 1
 always (heat[t] = 1 && heat[t] = 0)
-1
 0
 always (window[t] = 1 -> heat[t] = 0)
-0
 1
 T
 1

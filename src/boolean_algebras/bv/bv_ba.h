@@ -127,6 +127,18 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// (bv_decide_what_cvc5_left).
 inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
+/// The work cvc5 may do for a question of the quick decision
+/// (closed_decision::quick), in the units of its own option `rlimit`, which
+/// count steps of the search and no time. The questions it is for take less than
+/// 2^14 of them, as ten outputs that all differ, sixteen in a ring or three products
+/// o * a >= a; 2^16 of them take up to a quarter of a second.
+inline constexpr size_t bv_quick_units = size_t{1} << 16;
+
+/// The gates that the products and quotients of such a question may have. cvc5 writes
+/// their circuits before it searches and does not count that work: a quotient of 32
+/// bits took it 0.4 s for each question of a loop, and none of 60 was answered.
+inline constexpr size_t bv_quick_gates = size_t{1} << 9;
+
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. A formula holding fex or fall is taken
@@ -194,7 +206,9 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
  * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
  * two unbounded strategies agree on unsat). Callers treat a definite answer
- * as truth, so a bounded run here would silently corrupt results.
+ * as truth, so a bounded run here would silently corrupt results. The quick
+ * decision (`closed_decision::quick`) has such a limit and reads a `sat` of a
+ * formula with quantifiers as no answer.
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --
@@ -365,6 +379,9 @@ enum class bv_sat_status { sat, unsat, unknown };
  * tries the matrix on its bits within `bv_bitblast_qf_max_nodes` first.
  * Every BDD step and cvc5 check of either ends by `bv_question_deadline`.
  * Each decision keeps its own memo.
+ *
+ * The `quick` decision gives up after a small table for the bits and
+ * `bv_quick_units` of cvc5's work. The plain one begins with it.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @param decision The decision to pose.

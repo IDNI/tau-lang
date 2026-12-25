@@ -204,8 +204,13 @@ TEST_CASE("the ':' of a type beside a conditional") {
 		== "type A = bv[2]. x^A = 0 ? y = z^A : w = 0" );
 	for (const char* s : { "r = {2}:bv[2]", "a ? <b:sbf> = 0 : < c:sbf > = 0",
 		"a ? b = 0 : bv[2] = 0", "a ? b = 0:bvs[2] = 0", "{ a ? b:sbf : c }:tau",
-		"a # ? b:sbf" })
+		"a # ? b:sbf", "a ? b = 0:A = 0", "atype A = 0 ? b:A : c" })
 		CHECK( colons(s) == s );
+	// a type that the text declares, before the conditional or after it
+	CHECK( colons("type A = sbf. a = 0 ? y = z:A : b:sbf = 0")
+		== "type A = sbf. a = 0 ? y = z^A : b^sbf = 0" );
+	CHECK( colons("y:P = 0 ? a : b. type P of (Q) = {x:Q}. type Q = sbf")
+		== "y^P = 0 ? a : b. type P of (Q) = {x:Q}. type Q = sbf" );
 }
 
 TEST_CASE("a variable that starts like an operator") {

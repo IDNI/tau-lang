@@ -42,7 +42,15 @@ set(TAU_CORE_HEADERS
 	base_ba_dispatcher.h
 	interpreter.h
 	pointwise_revision.h
+	revision_by_rule.h
+	revision_goal.h
+	revision_memory.h
+	revision_rule.h
+	revision_rule_bits.h
+	revision_rule_codes.h
+	revision_rule_text.h
 	revision_rules.h
+	revision_union.h
 	tau_diagnostics.h  # idni::tau_lang aliases for the parser library's diagnostics types
 	tau_memory_budget.h # cap on the interned tree store, checked on entry to each api call
 	api.h

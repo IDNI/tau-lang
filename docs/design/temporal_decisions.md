@@ -76,11 +76,9 @@ value. The constraint does not make the value look a step back. A part that look
 back than it is written is asked a step later, and so is each part beside it. An output at a
 fixed step needs none of this, as the program can take one value for both.
 
-`run` of a specification made of plain `always` statements needs no game: there is
-no goal that could be put off, so each step takes any values from which the rest
-can go on. Any other specification is run by the strategy of the game that decided
-it. (An `always` run that an update gives a `sometimes` goes on without a game, see
-[revision.md](revision.md).)
+`run` plays the strategy of the game that decided the specification, also one of plain
+`always` statements: there is no goal that could be put off, and the region it stays in is
+the histories after which every later step has an answer.
 
 ## The data game
 
@@ -249,8 +247,9 @@ with each other fills any table, arbiters make formulas explode), and the formul
 not tell beforehand which it is. The
 budgets count table nodes and formula sizes, not seconds, so that every machine
 takes the same way, and no answer depends on them: both forms are exact. Games with
-bitvector arithmetic have no such turns: there the work of a formula is done inside
-a solver, where it cannot be counted. The price is paid by a game that needs a large
+bitvector arithmetic have one such turn: there the work of a formula is done inside a
+solver, which is asked a few questions of little work each once a table of the second
+size is full, and the table of full size comes next. The price is paid by a game that needs a large
 table: the smaller tables before it are begun anew each time, and with the formulas'
 turns between them cost about as much again (a delay of ten steps that the
 environment wins: 8 s in place of 4 s).
@@ -279,6 +278,19 @@ satisfied by never meeting it. So a strategy keeps the distance to the goal
 (the round in which a position was won) and each move lowers it. A verdict needs
 no distance, a program does. Whoever changes the solver should run
 `tests/unit/test_fixpoint_route.cpp` for goals that conflict at every step.
+
+**A preference is asked among the winning moves.** `output-prefer` cannot be asked after
+the strategy has chosen, since by then every output has one value. So the step of a strategy
+takes the preferred values one after the other and keeps each with which a winning move is
+left (`data_game_strategy::step`). The moves are those that come nearer to the goal, so no
+preference puts a goal off for ever. A Mealy machine has one move for each case and nothing to
+choose from: there a preference reaches only what the case leaves open.
+
+**A step asks only for the inputs that something reads.** An input is asked for at a step
+where a label or a move depends on it, or where a vertex that the play can come to reads it
+later, as far back as the window goes (`data_game_strategy::direct_reads`). It is looked up on
+the vertices, not on the atoms of the formula: once a goal is met, the input it compares with
+is no longer asked for.
 
 **`ltlsynt` runs as a separate program and is never linked.** Spot has the GPL
 licence, which Tau does not. The wrapper in `backends/spot` therefore exchanges

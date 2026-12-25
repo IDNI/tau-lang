@@ -547,6 +547,7 @@ result<std::shared_ptr<ltl_aba_solution<node>>> route_machine(tref fm) {
 	if (tree<node>::get(fm).find_top(is_uconst<node>))
 		return r.with_value(nullptr);
 	std::shared_ptr<data_game_strategy<node>> strategy;
+	const machine_chooses_scope chooses;
 	TAU_TRY(const fixpoint_verdict v, fixpoint_route_strategy<node>(
 		inputs_before_start_as_outputs<node>(
 			flatten_always_conjuncts<node>(fm)), strategy, true));

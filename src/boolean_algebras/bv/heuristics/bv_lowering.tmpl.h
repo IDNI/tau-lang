@@ -1102,10 +1102,7 @@ struct raiser {
 			else own = int_type_id<node>(std::min<size_t>(
 				ts::width(type) + 1, 0xffff));
 		}
-		tref call = tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-			tau::get(tau::ref, trefs{ tau::get(tau::sym, "neg"),
-				tau::get(tau::ref_args, tau::get(tau::ref_arg, a)) }),
-			own), own);
+		tref call = build_bf_ref<node>(build_ref<node>("neg", { a }), own);
 		return own == type ? call : ts::cast(call, type);
 	}
 

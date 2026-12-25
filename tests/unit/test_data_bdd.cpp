@@ -421,6 +421,21 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( bdd.collections > 5 );
 	}
 
+	// The steps of a window that atoms read 24 apart stand in 24 chains, and a step
+	// later the first chain is the last.
+	TEST_CASE("a renaming may change the order of the variables") {
+		data_bdd bdd(size_t{1} << 16);
+		const std::vector<uint32_t> to{ 2, 0, 1 };
+		const id f = bdd.disj(bdd.conj(bdd.var(0), bdd.neg(bdd.var(1))),
+			bdd.var(2));
+		const id wanted = bdd.disj(bdd.conj(bdd.var(2), bdd.neg(bdd.var(0))),
+			bdd.var(1));
+		bool ok = true;
+		CHECK( bdd.rename(f, to, ok) == wanted );
+		CHECK( bdd.rename_kept(f, to, ok) == wanted );
+		CHECK( ok );
+	}
+
 	// A repeated quantification and renaming walk no node again, also
 	// after a collection that keeps the function; one that frees it drops
 	// the entries with it.
@@ -523,5 +538,79 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		bool ok = true;
 		CHECK( bdd.rename_kept(bdd.var(1), part, ok) == bdd.var(2) );
 		CHECK( ok );
+	}
+
+	TEST_CASE("quantify with known variables walks what they leave") {
+		data_bdd bdd(size_t{1} << 20);
+		const id f = bdd.ite(bdd.var(0), bdd.var(1), bdd.var(2));
+		const std::vector<bool> second{ false, true, false };
+		const std::vector<int> one{ 1, -1, -1 }, zero{ 0, -1, -1 };
+		CHECK( bdd.quantify(f, second, true, &one) == data_bdd::T );
+		CHECK( bdd.quantify(f, second, false, &one) == data_bdd::F );
+		CHECK( bdd.quantify(f, second, false, &zero) == bdd.var(2) );
+		const size_t before = bdd.walks;
+		CHECK( bdd.quantify(f, second, true, &zero) == bdd.var(2) );
+		CHECK( bdd.walks - before == 2 );
+	}
+
+	// `z <-> o_1 || ... || o_n` beside `o_k <-> a_k && b_k` for each k. In the order in
+	// which they are read here the table remembers all the o before it meets an a. The
+	// order that keeps the parts together has a few nodes for each k.
+	TEST_CASE("the variables that are false wherever a function holds") {
+		data_bdd bdd(size_t{1} << 20);
+		std::vector<id> pool{ data_bdd::F, data_bdd::T };
+		for (uint32_t v = 0; v < nv; ++v) pool.push_back(bdd.var(v));
+		random_ops gen(20261225);
+		size_t some = 0;
+		for (size_t i = 0; i < 2000; ++i) {
+			const auto o = gen.next(pool.size());
+			const id f = pool[o.to] = run(bdd, o, pool);
+			// a few variables made false, as a random function has none
+			const id g = bdd.conj(f, bdd.conj(bdd.var(o.v, false),
+				bdd.var((o.v + 3) % nv, false)));
+			for (const id x : { f, g }) {
+				const auto none = bdd.false_in(x, nv);
+				REQUIRE(none.size() == nv);
+				for (uint32_t v = 0; v < nv; ++v) {
+					CHECK(none[v] == (bdd.conj(x, bdd.var(v)) == data_bdd::F));
+					some += none[v];
+				}
+				CHECK(bdd.false_in(x, 4) == std::vector<bool>(
+					none.begin(), none.begin() + 4));
+			}
+		}
+		CHECK(some > 0);
+	}
+
+	TEST_CASE("an order that keeps the parts together keeps the table small") {
+		constexpr uint32_t many = 12;
+		std::vector<std::vector<uint32_t>> parts(1);
+		for (uint32_t v = 0; v <= many; ++v) parts[0].push_back(v);
+		for (uint32_t k = 0; k < many; ++k) parts.push_back(
+			{ 1 + k, 1 + many + 2 * k, 2 + many + 2 * k });
+		const uint32_t n = 1 + 3 * many;
+		auto nodes = [&](const std::vector<uint32_t>& order) {
+			std::vector<uint32_t> at(n);
+			for (uint32_t i = 0; i < n; ++i) at[order[i]] = i;
+			data_bdd bdd(size_t{1} << 20);
+			id some = data_bdd::F, all = data_bdd::T;
+			for (uint32_t k = 0; k < many; ++k) {
+				const auto& p = parts[1 + k];
+				const id o = bdd.var(at[p[0]]);
+				some = bdd.disj(some, o);
+				all = bdd.conj(all, bdd.iff(o,
+					bdd.conj(bdd.var(at[p[1]]), bdd.var(at[p[2]]))));
+			}
+			all = bdd.conj(all, bdd.iff(bdd.var(at[0]), some));
+			bdd.collect([&](auto&& keep) { keep(all); });
+			return bdd.size();
+		};
+		std::vector<uint32_t> as_read(n);
+		for (uint32_t v = 0; v < n; ++v) as_read[v] = v;
+		const auto close = close_order(n, parts);
+		CHECK( std::ranges::is_permutation(close, as_read) );
+		CHECK( nodes(as_read) > (size_t{1} << many) );
+		CHECK( nodes(close) < 16 * many );
+		CHECK( close_order(3, {}) == std::vector<uint32_t>{ 0, 1, 2 } );
 	}
 }

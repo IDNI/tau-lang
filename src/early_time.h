@@ -204,6 +204,9 @@ std::string early_time_warning(tref spec);
  * with that type. Without it every constant written without a type is read
  * as tau.
  *
+ * The operand of a semantic negation `-` is rewritten as a specification of its own,
+ * every start as a guard. One written with `&&&` or `|||` is refused.
+ *
  * The rewrite of a formula that needs none is the formula itself.
  */
 template <NodeType node>

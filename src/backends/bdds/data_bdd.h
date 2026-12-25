@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -291,14 +292,22 @@ struct data_bdd {
 		return r;
 	}
 	// Quantifies the variables flagged in `qs`, existentially when
-	// `exists`, else universally.
-	id quantify(id a, const std::vector<bool>& qs, bool exists) {
+	// `exists`, else universally, with the variables that `known` gives, 0 or 1,
+	// put in: only what they leave of `a` is walked.
+	id quantify(id a, const std::vector<bool>& qs, bool exists,
+		const std::vector<int>* known = nullptr)
+	{
 		std::unordered_map<id, id> seen;
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T || full) return n <= T ? n : F;
 			if (auto it = seen.find(n); it != seen.end()) return it->second;
 			++walks;
 			const nd x = nodes[n];
+			if (const int is = known ? (*known)[x.var] : -1; is >= 0) {
+				const id r = go(is ? x.hi : x.lo);
+				seen.emplace(n, r);
+				return r;
+			}
 			const id lo = go(x.lo), hi = go(x.hi);
 			const id r = x.var < qs.size() && qs[x.var]
 				? apply(exists ? 1 : 0, lo, hi) : mk(x.var, lo, hi);
@@ -307,9 +316,13 @@ struct data_bdd {
 		};
 		return go(a);
 	}
+	// `v ? hi : lo`, where these may read variables before v.
+	id choice(uint32_t v, id lo, id hi) {
+		return v < nodes[lo].var && v < nodes[hi].var ? mk(v, lo, hi)
+			: ite(var(v), hi, lo);
+	}
 	// Every variable v of `a` renamed to[v]; false in `ok` when to[v] is
-	// `leaf`. The renaming must keep the order of the variables it meets.
-	// It ends with the first variable that fails and with a full table: the
+	// `leaf`. It ends with the first variable that fails and with a full table: the
 	// result has no meaning then, and nothing more is remembered of the
 	// nodes walked, so the walk would take each path to a node again.
 	id rename(id a, const std::vector<uint32_t>& to, bool& ok) {
@@ -323,7 +336,8 @@ struct data_bdd {
 				ok = false;
 				return F;
 			}
-			const id r = mk(to[x.var], go(x.lo), go(x.hi));
+			const id lo = go(x.lo), hi = go(x.hi);
+			const id r = choice(to[x.var], lo, hi);
 			seen.emplace(n, r);
 			return r;
 		};
@@ -403,27 +417,55 @@ struct data_bdd {
 				return F;
 			}
 			const id lo = go(x.lo), hi = go(x.hi);
-			const id r = mk(to[x.var], lo, hi);
+			const id r = choice(to[x.var], lo, hi);
 			if (ok && !full) remember(op, n, F, r);
 			return r;
 		};
 		return go(a);
 	}
 
-	// The variables `a` reads.
-	std::set<uint32_t> support(id a) const {
-		std::set<uint32_t> vs;
+	// Calls f(n) once for each node of `a`; how many there are.
+	size_t each_node(id a, auto&& f) const {
 		std::unordered_set<id> seen;
 		std::vector<id> todo{ a };
 		while (!todo.empty()) {
 			const id n = todo.back();
 			todo.pop_back();
 			if (n <= T || !seen.insert(n).second) continue;
-			vs.insert(nodes[n].var);
+			f(nodes[n]);
 			todo.push_back(nodes[n].lo);
 			todo.push_back(nodes[n].hi);
 		}
+		return seen.size();
+	}
+
+	// The variables `a` reads.
+	std::set<uint32_t> support(id a) const {
+		std::set<uint32_t> vs;
+		each_node(a, [&](const auto& n) { vs.insert(n.var); });
 		return vs;
+	}
+
+	// Which of the first `vars` variables are false wherever `a` holds.
+	std::vector<bool> false_in(id a, uint32_t vars) const {
+		std::vector<bool> out(vars, true);
+		// a way through `a` that leaves out variables leaves them open
+		std::vector<int64_t> open(size_t{ vars } + 1);
+		auto way = [&](uint32_t from, id to) {
+			if (to == F) return;
+			++open[std::min(from, vars)];
+			--open[to == T ? vars : std::min<uint32_t>(nodes[to].var, vars)];
+		};
+		way(0, a);
+		each_node(a, [&](const auto& n) {
+			if (n.hi != F && n.var < vars) out[n.var] = false;
+			way(n.var + 1, n.lo), way(n.var + 1, n.hi);
+		});
+		for (uint32_t v = 0; v < vars; ++v) {
+			if (v) open[v] += open[v - 1];
+			if (open[v]) out[v] = false;
+		}
+		return out;
 	}
 
 	// Whether the table is full enough that a caller holding its roots at
@@ -638,6 +680,50 @@ inline bool divide(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
 }
 
 } // namespace bit_circuits
+
+/// An order of the variables 0 to @p n - 1 for the table of a function, in which the
+/// variables of each of its parts @p parts stand close to each other. The table grows
+/// with what a part leaves open at a place, and not with the number of parts, where
+/// each of them is read in one go. Every variable moves to the middle of the parts it
+/// stands in, as long as that makes the parts shorter. A short part pulls harder, by the
+/// square of its length: a long one would draw all its variables to one place, away
+/// from the short ones they stand in.
+inline std::vector<uint32_t> close_order(uint32_t n,
+	const std::vector<std::vector<uint32_t>>& parts)
+{
+	std::vector<uint32_t> order(n), place(n);
+	std::iota(order.begin(), order.end(), 0u);
+	place = order;
+	auto length = [&](const std::vector<uint32_t>& at) {
+		uint64_t all = 0;
+		for (const auto& p : parts) {
+			const auto [lo, hi] = std::ranges::minmax(p, {},
+				[&](uint32_t v) { return at[v]; });
+			all += at[hi] - at[lo];
+		}
+		return all;
+	};
+	// whole numbers, so that every machine finds the same order
+	for (uint64_t now = length(place); ; ) {
+		check_limits();
+		std::vector<uint64_t> pulled(n, 0), by(n, 0);
+		for (const auto& p : parts) {
+			uint64_t middle = 0;
+			for (uint32_t v : p) middle += place[v];
+			middle = (middle << 8) / p.size();
+			const uint64_t pull = std::max<uint64_t>(1,
+				(uint64_t{1} << 16) / (p.size() * p.size()));
+			for (uint32_t v : p) pulled[v] += middle * pull, by[v] += pull;
+		}
+		std::vector<uint32_t> next = order, at(n);
+		std::ranges::stable_sort(next, {}, [&](uint32_t v) {
+			return by[v] ? pulled[v] / by[v] : uint64_t{ place[v] } << 8; });
+		for (uint32_t i = 0; i < n; ++i) at[next[i]] = i;
+		const uint64_t then = length(at);
+		if (then >= now) return order;
+		now = then, order = std::move(next), place = std::move(at);
+	}
+}
 
 } // namespace idni::tau_lang
 

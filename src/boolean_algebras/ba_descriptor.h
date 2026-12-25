@@ -323,9 +323,18 @@ concept ba_has_closed_linear_decision = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::decide_closed_linear(f) }
 			-> std::same_as<result<std::optional<bool>>>; };
 
+/// decide_closed_quick decides as decide_closed does, within a small amount of
+/// work that is counted and not timed: nullopt when that is not enough.
+template <typename Node, typename BA>
+concept ba_has_closed_quick_decision = ba_has_descriptor_v<Node, BA>
+	&& requires(tref f) {
+		{ ba_descriptor<BA, Node>::decide_closed_quick(f) }
+			-> std::same_as<result<std::optional<bool>>>; };
+
 /// Which decision of a closed formula a caller poses: the owner's closed
-/// decision, or its decision for content whose arithmetic is linear.
-enum class closed_decision { plain, linear };
+/// decision, its decision for content whose arithmetic is linear, or the one
+/// that gives up after a little work.
+enum class closed_decision { plain, linear, quick };
 
 /// decide_ground decides a formula without variables, streams or temporal
 /// operators whose constants are all of the type, which simplification leaves

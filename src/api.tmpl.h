@@ -1423,28 +1423,9 @@ template <NodeType node>
 std::vector<bool> definitions_called(tref expr,
 	const rewriter::rules& rules)
 {
-	using tau = tree<node>;
 	std::vector<bool> called(rules.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ expr };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		if (!n) continue;
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second) continue;
-			for (size_t i = 0; i < rules.size(); ++i) {
-				if (called[i] || !rules[i].first) continue;
-				tref h = unwrap_to_ref<node>(rules[i].first->get());
-				if (!h || !defines_call(get_rr_sig<node>(h), sig))
-					continue;
-				called[i] = true;
-				if (rules[i].second)
-					todo.push_back(rules[i].second->get());
-			}
-		}
-	}
+	for (size_t i : definitions_reached<node>(calls_in<node>(expr),
+		heads_and_bodies<node>(rules))) called[i] = true;
 	return called;
 }
 
@@ -1720,10 +1701,8 @@ specialized_definitions definitions_specialized(tref expr,
 			{
 				const rr_sig s = get_rr_sig<node>(call);
 				const name_key callee{ s.name, s.arg_arity };
-				if (!group.contains(callee) || std::ranges::any_of(
-					own, [&](const rr_sig& h) {
-						return defines_call(h, s); }))
-							open.insert(key);
+				if (!group.contains(callee) || defines_call(own, s))
+					open.insert(key);
 				else calls[key].insert(callee);
 			}
 		}
@@ -1747,9 +1726,7 @@ specialized_definitions definitions_specialized(tref expr,
 	// when it calls no definition of @p rules or no such argument is typed
 	auto key_of = [&](tref call) -> std::optional<copy_key> {
 		const rr_sig sig = get_rr_sig<node>(call);
-		if (std::ranges::any_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return std::nullopt;
+		if (defines_call(own, sig)) return std::nullopt;
 		auto it = group.find({ sig.name, sig.arg_arity });
 		if (it == group.end() || open.contains(it->first))
 			return std::nullopt;
@@ -1826,7 +1803,7 @@ specialized_definitions definitions_specialized(tref expr,
 			typed.emplace_back(tau::geth(t.first()),
 				tau::geth(t.second()));
 		}
-		const std::string from = rr_dict_name(key.first.first);
+		const std::string from = dict(key.first.first);
 		std::string name = from + "#";
 		for (size_t k = 0; k < key.second.size(); ++k)
 			name += (k ? "_" : "") + std::to_string(key.second[k]);
@@ -1886,7 +1863,7 @@ tref copies_renamed_back(tref fm,
 	auto rename = [&](tref n) {
 		if (!tau::get(n).is(tau::ref)) return n;
 		auto it = copied_from.find(
-			rr_dict_name(get_rr_sig<node>(n).name));
+			dict(get_rr_sig<node>(n).name));
 		return it == copied_from.end()
 			? n : ref_named<node>(n, it->second);
 	};
@@ -2012,7 +1989,7 @@ inline std::vector<htref> heads_of(const rewriter::rules& rules) {
 // until no call is retyped, and an expansion that keeps growing runs until
 // a limit of the command is reached (check_limits). A formula that comes
 // back to an earlier state after a change is a cycle, an error that
-// blames the definitions, as apply_rules_until_repeat refuses it, never a
+// blames the definitions, as expand_until_settled refuses it, never a
 // result holding the calls left. The calls of a definition @p expr defines
 // itself are left as they are.
 template <NodeType node>
@@ -2037,13 +2014,12 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 		if (next == again) break;
 		// a rule rewrote the retyped calls back to the formula before
 		// them (a definition that calls itself, `f(x) := f(x)`): a
-		// cycle, refused as apply_rules_until_repeat refuses it
+		// cycle, refused as expand_until_settled refuses it
 		if (next == applied
-			|| !seen.insert(expansion_state<node>(next)).second)
-			return r.with_assert_check_error(
-			code::solver_error, "definition expansion oscillates "
-			"without reaching a normal form; the definitions in use "
-			"are most likely non-terminating for this argument");
+			|| !seen.insert(expansion_state<node>(next)).second) {
+			r.append(definition_expansion_cycles<node>(next).report());
+			return r;
+		}
 		applied = next;
 	}
 	return r.with_assert_check_value(applied);
@@ -2136,10 +2112,11 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 					// the application's own report, apart from r
 					result<tref> r;
 					TAU_TRY(auto nso_rr, get_nso_rr(e));
-					for (const auto& [head, body] : given)
-						nso_rr.rec_relations.emplace_back(head,
-							tau::geth(resolve_io_vars<node>(
-								ctx, body->get())));
+					rewriter::rules classified = given;
+					for (auto& [_, body] : classified) body = tau::geth(
+						resolve_io_vars<node>(ctx, body->get()));
+					add_given_definitions<node>(nso_rr.rec_relations,
+						classified);
 					rules = nso_rr.rec_relations;
 					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
 					return r.with_assert_check_value(applied);
@@ -2207,8 +2184,7 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 					// the application's own report, apart from r
 					result<tref> r;
 					TAU_TRY(auto nso_rr, get_nso_rr(e));
-					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-						defs.begin(), defs.end());
+					add_given_definitions<node>(nso_rr.rec_relations, defs);
 					rules = nso_rr.rec_relations;
 					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
 					return r.with_assert_check_value(applied);
@@ -2415,9 +2391,6 @@ rewriter::rules registered_definitions_called(tref fm,
 
 template <NodeType node>
 tref calls_typed_as_registered(tref fm);
-
-template <NodeType node>
-tref join_registered_definitions(tref fm);
 
 // A normal form of @p expr: simplified with the registered definitions it
 // calls (join_registered_definitions), its definitions applied, then
@@ -2635,7 +2608,6 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	if (!refuse_unresolved) {
 		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
-		TAU_TRY(normal, refuse_value_as_formula<node>(normal, false));
 		return r.with_value(normal);
 	}
 	// normalizer(nso_rr) in two parts, with the check between them: the
@@ -4245,9 +4217,8 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 			if (tau::get(simplified).find_top(is<node, tau::ref>)) {
 				TAU_TRY(auto own, get_nso_rr(spec_root));
 				rewriter::rules rules = own.rec_relations;
-				const auto& defs =
-					definitions<node>::instance().get_sym_defs();
-				rules.insert(rules.end(), defs.begin(), defs.end());
+				add_given_definitions<node>(rules,
+					definitions<node>::instance().get_sym_defs());
 				TAU_TRY(simplified, refuse_unresolved_calls<node>(
 					simplified, rules));
 			}
@@ -4481,43 +4452,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					is_over_time<node>(as_given)));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
-		// A formula a decision takes over infinite traces was started at
-		// step 0 when it was read (start_reads_at_zero): each statement
-		// holds from step 0, and the parts the start writes say the same
-		// from any start up to their deepest lookback. The forward shift
-		// that follows delays the always statements as one group with one
-		// start, the deepest lookback k of the always part, which sat and
-		// realizable merge into one (flatten_always_conjuncts):
-		// `always o1[t+1] = 1` is read as `always o1[t] = 1` from step 1,
-		// with a literal that reads t-1. Each always conjunct is checked
-		// with an anchor at k, so dropping the conjunct that reads k does
-		// not start the others earlier: without the anchors a subset could
-		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces every conjunct starts
-		// at step 0 and needs none (body_max_lookback). The core
-		// prints the conjuncts of the formula as it was given.
-		auto always_body = [](tref c) -> tref {
-			const auto& t = tau::get(c);
-			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-		};
-		int_t k = 0;
-		for (tref c : cs)
-			if (tref b = always_body(c))
-				k = std::max(k, body_max_lookback<node>(b));
-		// A conjunct with no stream of its own at a relative step (it
-		// reads fixed steps, or the step in a time constraint, only) is
-		// anchored on a stream of the formula: k > 0, so the conjunct
-		// that reads k has one. Unanchored, `always [t >= 1]` would be
-		// checked from step 0, where it fails.
-		trefs checked = cs;
-		for (tref& c : checked)
-			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k) {
-				tref a = lookback_anchor<node>(b, k);
-				if (!a) a = lookback_anchor<node>(fm, k);
-				if (!a) continue;
-				use_hooks_guard<node> hooks_off(false);
-				c = tau::build_wff_always(tau::build_wff_and(b, a));
-			}
 		// An undecided sub-check is a losing candidate, not a failure of
 		// the core: its error is demoted to a warning in its own scope and
 		// its conjunct stays.
@@ -4561,15 +4495,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
 		for (size_t i = 0; i < cs.size() && cs.size() > 1; ) {
-			trefs rest, rest_checked;
+			trefs rest;
 			for (size_t j = 0; j < cs.size(); ++j)
-				if (j != i) {
-					rest.push_back(cs[j]);
-					rest_checked.push_back(checked[j]);
-				}
-			if (auto c = conflicts(rest_checked); c && *c) {
+				if (j != i) rest.push_back(cs[j]);
+			if (auto c = conflicts(rest); c && *c) {
 				cs = std::move(rest);
-				checked = std::move(rest_checked);
 				continue;
 			}
 			++i;
@@ -5233,7 +5163,7 @@ result<bool> check_spec_time(tref input) {
 	if (tau::get(fm).find_top_until(is<node, tau::ref>,
 		is_temporal_quantifier<node>))
 	{
-		tref joined = join_registered_definitions<node>(spec);
+		const tref joined = join_registered_definitions<node>(spec);
 		if (tau::get(joined).is(tau::spec)) {
 			// If every read in the definitions and the call arguments
 			// is already bound, expansion cannot expose a free time.
@@ -5244,10 +5174,17 @@ result<bool> check_spec_time(tref input) {
 					|| tau::get(n).is(tau::ba_constant);
 			})) return r.with_value(true);
 			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
-			// A recursion whose expansion grows without end with
-			// nothing folded: its call is read as written, an atom,
-			// as the scoping check reads it (expand_calls_for_check).
-			if (!calls_recur_growing<node>(defs)) {
+			// first the fixed points, as in the evaluation: a call
+			// beside one can have no say then
+			if (!ltl_finite_routing()) {
+				TAU_TRY(fm, calculate_all_fixed_points<node>(
+					transform_ref_args_to_captures<node>(defs)));
+				defs.main = tau::geth(fm);
+			}
+			TAU_TRY(fm, calls_written_out<node>(defs));
+			// a fixed point that a body asks for
+			if (tau::get(fm).find_top(is_definition_call<node>)) {
+				defs.main = tau::geth(fm);
 				TAU_TRY(fm, nso_rr_apply<node>(defs));
 				if (!fm) return r.with_value(true);
 			}
@@ -5323,10 +5260,9 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
-	// An output the user wrote is an output of the run, also when the
-	// normalization dropped its constraint (one that holds for every
-	// value): it gets a value at every step like any free output.
-	result<bool> kept = r.value().keep_written_outputs(written, normalized);
+	// An output the user wrote is an output of the run, also when nothing
+	// constrains it: it gets a value at every step like any free output.
+	result<bool> kept = r.value().keep_written_outputs(written);
 	if (!kept.has_value()) {
 		result<interpreter<node>> failed;
 		failed.append(std::move(r).report());
@@ -5483,9 +5419,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			!called.empty())
 		{
 			tau_spec<node> with_called = spec;
-			for (const auto& [head, body] : called)
-				with_called.add(tau::get(tau::rec_relation,
-					head->get(), body->get()));
+			add_called_definitions<node>(with_called, built, called);
 			TAU_TRY(built, with_called.get());
 		}
 		TAU_TRY(auto nso_rr, get_nso_rr(built));
@@ -5594,13 +5528,16 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		LOG_TRACE << "infer/expr: " << LOG_FM(expr);
 
 		auto& defs = definitions<node>::instance();
-		auto infer_result = infer_ba_types<node>(expr,
-			defs.get_global_scope(),
-			defs.get_definition_heads(),
-			{ .use_defaults = use_defaults,
-				.default_type = default_type,
-				.diagnostics = &r.report(),
-				.comparisons_wait = true });
+		auto infer_result = [&] {
+			const text_around_scope text(expr);
+			return infer_ba_types<node>(expr,
+				defs.get_global_scope(),
+				defs.get_definition_heads(),
+				{ .use_defaults = use_defaults,
+					.default_type = default_type,
+					.diagnostics = &r.report(),
+					.comparisons_wait = true });
+		}();
 		tref inferred = canonize_quantifier_ids<node>(infer_result.first);
 		if (!inferred) {
 			LOG_DEBUG << "Type inference produced no formula for: "
@@ -5709,65 +5646,6 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 	});
 }
 
-// refuse_undecided_calls (nso_rr.tmpl.h) for @p fm, a formula or a spec
-// root, against its own definitions and the registered ones.
-template <NodeType node>
-result<tref> refuse_undecided_calls_with_defs(tref fm) {
-	using tau = tree<node>;
-	result<tref> r;
-	const tref given = fm;
-	if (!fm || !tau::get(fm).find_top(is<node, tau::ref>))
-		return result<tref>(fm);
-	// a spec root is unwrapped to its definitions and main formula
-	if (tau::get(fm).is(tau::start) && tau::get(fm).child_is(tau::spec))
-		fm = tau::get(fm).first();
-	rr<node> nso_rr;
-	if (tau::get(fm).is(tau::spec)) {
-		TAU_TRY(nso_rr, tau_lang::get_nso_rr<node>(
-			*definitions<node>::instance().get_io_context(), fm));
-	} else nso_rr.main = tau::geth(fm);
-	const auto& defs = definitions<node>::instance().get_sym_defs();
-	nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-		defs.begin(), defs.end());
-	const rr<node> captured = transform_ref_args_to_captures<node>(nso_rr);
-	TAU_TRY(tref checked, refuse_undecided_calls<node>(
-		captured.rec_relations, captured.main->get()));
-	(void)checked;
-	return r.with_value(given);
-}
-
-// @p fm, a formula, a term or a spec root whose main is a formula, as a
-// spec root whose definitions also hold the definitions of @p registered
-// that it calls (registered_definitions_called); @p fm itself when it
-// calls none. A registered head is untyped (get_definition), and a call
-// that inference types no longer matches it: joined, the two are typed
-// together, as a spec types its own definitions and the REPL its session
-// definitions.
-template <NodeType node>
-tref join_registered_definitions(tref fm, const rewriter::rules& registered)
-{
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	const rewriter::rules called =
-		registered_definitions_called<node>(fm, registered);
-	if (called.empty()) return fm;
-	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	trefs defs;
-	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
-	for (const auto& [head, body] : called)
-		defs.push_back(tau::get(tau::rec_relation, head->get(), body->get()));
-	return tau::get(tau::spec, tau::get(tau::definitions, defs),
-		tau::get(tau::main, main));
-}
-
-// join_registered_definitions with the definitions registered now.
-template <NodeType node>
-tref join_registered_definitions(tref fm) {
-	return join_registered_definitions<node>(fm,
-		definitions<node>::instance().get_sym_defs());
-}
-
 // @p fm, inferred, with each call of a definition of @p rules typed as the
 // head of the definition has it: the argument of a parameter is wrapped in
 // the type of the parameter, and an argument the head holds itself
@@ -5847,9 +5725,7 @@ tref calls_typed_as(tref fm, const rewriter::rules& rules,
 	auto retype = [&](tref n) -> tref {
 		if (!tau::get(n).is(tau::ref)) return n;
 		const rr_sig sig = get_rr_sig<node>(n);
-		if (std::ranges::any_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return n;
+		if (defines_call(own, sig)) return n;
 		trefs heads;
 		for (const auto& [head, _] : rules)
 			if (tref h = unwrap_to_ref<node>(head->get());
@@ -5904,11 +5780,7 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		tref e = reget_canonized<node>(pinned);
 		if (!e) r.error(code::internal_error, "Simplification failed");
 		else {
-			// A call whose definition rule depends on the values of
-			// its arguments is refused here, while its binders are in
-			// place: the normalizer eliminates the quantifiers before
-			// it expands the registered definitions.
-			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
+			tref checked = e;
 			// a formula or a term comes back as such, its calls applied;
 			// the operators between algebras leave with them
 			// (expand_calls), and their applications are no calls that
