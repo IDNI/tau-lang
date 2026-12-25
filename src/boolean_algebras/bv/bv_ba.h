@@ -129,8 +129,10 @@ inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
 /// The work cvc5 may do for a question of the quick decision
 /// (closed_decision::quick), in the units of its own option `rlimit`, which
-/// count steps of the search and no time. 2^18 of them take up to a second.
-inline constexpr size_t bv_quick_units = size_t{1} << 18;
+/// count steps of the search and no time. The questions it is for take less than
+/// 2^14 of them, as ten outputs that all differ, sixteen in a ring or three products
+/// o * a >= a; 2^16 of them take up to a quarter of a second.
+inline constexpr size_t bv_quick_units = size_t{1} << 16;
 
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider

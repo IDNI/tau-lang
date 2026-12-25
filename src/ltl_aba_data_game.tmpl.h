@@ -4876,6 +4876,23 @@ struct data_game_strategy {
 			w[s][0] = x;
 		}
 		const auto outputs = outputs_in_order();
+		// What is chosen at a vertex hangs on the values it reads alone, but for
+		// a wish and a rule that reads the number of the step (own_rule). So what
+		// was chosen there is not asked for again.
+		choice now{ at, {}, {} };
+		const bool kept = !sink && wishes.empty() && std::ranges::none_of(outputs,
+			[&](size_t s) { return own_rule(s); });
+		if (kept) for (size_t i = 0; i < slots_at(at).size(); ++i)
+			if (tref x = w[i / (depth + 1)][i % (depth + 1)]; slots_at(at)[i])
+				now.read.push_back(x ? tau::geth(x) : nullptr);
+		const auto before = !kept ? choices.end() : std::ranges::find_if(choices,
+			[&](const choice& c) { return c.at == at && std::ranges::equal(
+				c.read, now.read, [](const htref& a, const htref& b) {
+					return a == b || (a && b
+						&& tau::subtree_equals(a->get(), b->get())); }); });
+		const bool again = before != choices.end();
+		if (again) for (size_t i = 0; i < outputs.size(); ++i)
+			w[outputs[i]][0] = before->chosen[i]->get();
 		values out;
 		for (size_t s : outputs) {
 			if (w[s][0]) continue;
@@ -4898,6 +4915,11 @@ struct data_game_strategy {
 				}
 			}
 			else w[s][0] = free_output_value<node>(streams[s].tid);
+		}
+		if (kept && !again) {
+			for (size_t s : outputs) now.chosen.push_back(tau::geth(w[s][0]));
+			choices.push_back(std::move(now));
+			if (choices.size() > most_choices) choices.pop_front();
 		}
 		for (size_t s = 0; s < streams.size(); ++s) {
 			if (streams[s].input) continue;
@@ -5338,6 +5360,15 @@ protected:
 	}
 	virtual std::vector<bool> find_slots(size_t i) const = 0;
 	mutable std::map<size_t, std::vector<bool>> slots_of_vertex;
+
+	// The last choices of step(): the vertex, the values it reads and those of the
+	// outputs, in their order.
+	struct choice {
+		size_t at;
+		std::vector<htref> read, chosen;
+	};
+	std::deque<choice> choices;
+	static constexpr size_t most_choices = 64;
 
 	// Whether the labels and moves of vertex `i` depend on the value that input
 	// `s` has at a step, with the values before it that `w` has.
