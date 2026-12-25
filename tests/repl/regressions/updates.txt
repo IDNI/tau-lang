@@ -4098,9 +4098,34 @@ once_beside_a_condition_and_an_update_with_another_input
 	> F
 	> F
 
-# The update asks o1 = 1 where i1 = 1 after i2 was 1 once; o1 follows i3 elsewhere.
+# The update asks o1 = 1 where i1 = 1 after i2 was 1 once; o1 follows i3 elsewhere. The run reads i2 from step 0 on.
 an_update_that_remembers
 	right o1 0 1 0 1 0 1 1 1 1 1
+	input i1 0 0 0 0 1 0 0 1 0 1
+	input i2 0 0 0 0 0 1 0 0 0 0
+	input i3 0 1 0 1 0 1 1 0 1 1
+	> o1 : bv[1] := out console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i3[t]:bv[1]) && G (o2[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> F
+	> G (i1[t]:bv[1] = 1 && O (i2[t]:bv[1] = 1) -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# No step before the update read i2, so nobody knows whether it was 1 there, and the update is refused (README,
+# Past operators). o1 follows i3 on.
+an_update_that_remembers_an_input_that_no_step_read
+	right o1 0 1 0 1 0 1 1 0 1 1
+	right no Updated specification
 	input i1 0 0 0 0 1 0 0 1 0 1
 	input i2 0 0 0 0 0 1 0 0 0 0
 	input i3 0 1 0 1 0 1 1 0 1 1

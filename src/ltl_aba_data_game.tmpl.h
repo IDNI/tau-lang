@@ -8551,18 +8551,18 @@ result<data_game_verdict> solve_data_game_once(
 	if (data_game_test_no_formulas) formulas = false;
 	const data_game_question* question = std::exchange(data_game_asked,
 		nullptr);
-	// Every stream an atom reads is an input or an output, read at a step
-	// relative to t: the pipeline reads a fixed step through a stream of
+	// Every stream an atom reads is an input or an output, read at the step
+	// t or so many back: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
 	// of hold_fixed_steps_beside_relative).
 	for (auto& [atom, _] : atoms)
 		for (tref var : tau::get(atom).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(var)
+			if (is_io_initial<node>(var) || get_io_var_shift<node>(var) < 0
 				|| io_var_direction<node>(tau::trim(var)) == 0)
 					return r.with_error(code::internal_error,
 						"the data game was given an atom that reads a "
-						"fixed step or a stream that is neither an input "
-						"nor an output",
+						"fixed step, a step ahead or a stream that is "
+						"neither an input nor an output",
 						{{label::value, truncate_for_message(
 							tau::get(atom).to_str())}});
 	// Reports of the deciders this call tries; a caller that decides demotes
