@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <map>
-#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -138,7 +137,6 @@ struct adt_field {
 template <NodeType node>
 struct adt_resolution {
 	using tau = tree<node>;
-	enum kind_t { k_not_adt, k_alias, k_full_leaf, k_partial } kind = k_not_adt;
 	tref head = nullptr;
 	tref alias_target = nullptr;
 	bool locally_typed = false;
@@ -274,7 +272,6 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 				"the variable has no members: its type is a name for a type "
 				"of values, not a tuple",
 				{{label::value, dict(key.first)}, {label::type_name, dict(adt_sid)}});
-		r.kind = adt_resolution<node>::k_alias;
 		r.alias_target = reg.alias_target(adt_sid);
 		return rep.with_value(std::move(r));
 	}
@@ -329,7 +326,6 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		}
 	}
 
-	r.kind = r.base_type ? adt_resolution<node>::k_full_leaf : adt_resolution<node>::k_partial;
 	if (!path && pinned && r.locally_typed && !r.matches(reg.members(adt_sid)))
 		return conflict();
 	if (!path || !annotation) return rep.with_value(std::move(r));
