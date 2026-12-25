@@ -50,10 +50,8 @@ which its body can be built, and whose repeated parameters stand at equal argume
   stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`. That is
   refused.
 
-The types that are compared stand on the arguments. `transform_ref_args_to_captures`, which
-prepares every set of rules and the formula they are applied to, gives each argument of a
-call the type of its term (`type_call_arguments`): a body read as typed has none on the
-`0:sbf` of `f[n-1](0:sbf)`.
+The types that are compared stand on the arguments: an argument has the type of its term
+from the moment it is built.
 
 A round (`expand_once`) holds every call against the rules once, the inner ones first. A
 call that waits is asked again in the next round. So neither the order of the definitions
