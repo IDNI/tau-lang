@@ -123,27 +123,9 @@ result<tref> solved_value(tref t) {
 		&& v.child_is(tree<node>::ba_constant)));
 }
 
-/**
- * @brief Recursive worker solving one equality f = 0 by successive
- * variable elimination (TABA Theorem 3.1, quoted in the body).
- * find_solution(eq), find_maximal_solution and find_minimal_solution
- * seed @p substitution and call it; lgrs and solve_minterm_system reach
- * it through find_solution(eq).
- *
- * Each level picks the first variable x of f, forms g = f[x:=1] and
- * h = f[x:=0], and recurses on g & h = 0; while unwinding, x is assigned
- * h(Z) (g'(Z) in maximum mode) evaluated under the deeper assignments,
- * so on success @p substitution maps every variable of f to a constant.
- *
- * @param substitution In-out. Callers pre-seed a default value for every
- * variable (1 for maximum, 0 for minimum); entries are overwritten in
- * place and the map is also returned.
- * @param mode maximum assigns g'(Z) per variable, any other mode h(Z).
- * @return nullopt when @p eq has no bf_eq child, when the variable-free
- * residual g & h is non-zero (the equality is unsatisfiable), or when f
- * itself has no variables (callers handle constant equalities upfront);
- * the report of a failed `bf_reduce_canonical` otherwise.
- */
+// Eliminate x from f = 0 by meeting its cofactors g = f(1) and h = f(0).
+// Once the remaining variables are fixed, x ranges from h to g' (TABA 3.1).
+// Save only the chosen end. The seed covers variables lost to reduction.
 template <NodeType node>
 result<std::optional<solution<node>>> find_solution(equality eq,
 	solution<node>& substitution, solver_mode mode)
@@ -151,84 +133,31 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<std::optional<solution<node>>> r;
-	// We would use the algorithm subyaccent to the following theorem (of Taba Book):
-	//
-	// Theorem 3.1. For f (x,X) = xg (X) + x′h (X), let Z be a zero of
-	// g (Z) h (Z) (which is guaranteed to exist by Boole’s consistency condition).
-	// Then both f (h (Z) ,Z) = 0 and f (g′ (Z) ,Z) = 0.
-	// find a variable, say x, in the equality
-	LOG_TRACE << "find_solution/eq: " << LOG_FM(eq);
-	auto has_no_var = [](tref f) {
-		return !tau::get(f).find_top(is_child<node, tau::variable>);
-	};
-
-	if (!(tt(eq) | tau::bf_eq).has_value()) {
-		LOG_DEBUG << "Not an equation f = 0, no solution: " << LOG_FM(eq);
-		return r.with_value(std::nullopt);
-	}
-
-	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
-
-	// FIXME convert vars to a set
-	if (trefs vars = tau::get(f)
-		.select_top(is_child<node, tau::variable>); vars.size())
-	{
-		// compute g(X) and h(X) from the equality by substituting x with 0 and 1
-		// with x <- h(Z)
-		tref g = rewriter::replace<node>(f, vars[0], tau::_1(find_ba_type<node>(vars[0])));
-		tref h = rewriter::replace<node>(f, vars[0], tau::_0(find_ba_type<node>(vars[0])));
-		TAU_TRY(tref gh, solver_reduce<node>(
-			(tau::get(g) & tau::get(h)).get()));
-		LOG_DEBUG << "Eliminating " << LOG_FM(vars[0])
-			<< " (Theorem 3.1): g = " << LOG_FM(g) << ", h = "
-			<< LOG_FM(h) << ", residual g & h = " << LOG_FM(gh);
-
-		if (has_no_var(gh)) {
+	std::vector<std::pair<tref, tref>> ends;
+	for (;;) {
+		tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
+		if (!f) return r.with_value(std::nullopt);
+		tref x = tau::get(f).find_top(is_child<node, tau::variable>);
+		if (!x) return r.with_value(std::nullopt);
+		const size_t type = find_ba_type<node>(x);
+		tref g = rewriter::replace<node>(f, x, tau::_1(type));
+		tref h = rewriter::replace<node>(f, x, tau::_0(type));
+		TAU_TRY(tref gh, solver_reduce<node>((tau::get(g) & tau::get(h)).get()));
+		ends.emplace_back(x, mode == maximum ? g : h);
+		if (!tau::get(gh).find_top(is_child<node, tau::variable>)) {
 			TAU_TRY(bool consistent, reduced_is_zero<node>(gh));
-			if (!consistent) {
-				LOG_DEBUG << "Variable-free residual g & h is not 0, "
-					<< "the equation is unsat: " << LOG_FM(gh);
-				return r.with_value(std::nullopt);
-			}
-			else {
-				TAU_TRY(substitution[vars[0]],
-					solved_value<node>(mode
-						== solver_mode::maximum
-					? rewriter::replace<node>(
-						(~tau::get(g)).get(),
-								substitution)
-					: rewriter::replace<node>(h,
-								substitution)));
-				LOG_DEBUG << "Residual g & h = 0, last variable "
-					<< LOG_FM(vars[0]) << " assigned: "
-					<< LOG_FM(substitution.at(vars[0]));
-				LOG_TRACE << "find_solution/substitution: "
-					<< LOG_VAL(substitution);
-				return r.with_value(substitution);
-			}
+			if (!consistent) return r.with_value(std::nullopt);
+			break;
 		}
-		TAU_TRY(auto restricted, find_solution<node>(
-			build_bf_eq_0<node>(gh), substitution, mode));
-		if (restricted) {
-			//solution.insert(restricted.value().begin(), restricted.value().end());
-			TAU_TRY(substitution[vars[0]],
-				solved_value<node>(
-				mode == solver_mode::maximum
-					? rewriter::replace<node>(
-						(~tau::get(g)).get(),
-							restricted.value())
-					: rewriter::replace<node>(h,
-							restricted.value())));
-			LOG_DEBUG << "Back-substituted " << LOG_FM(vars[0])
-				<< " := " << LOG_FM(substitution.at(vars[0]));
-			LOG_TRACE << "find_solution/substitution: "
-				<< LOG_VAL(substitution);
-			return r.with_value(substitution);
-		}
+		eq = build_bf_eq_0<node>(gh);
 	}
-
-	LOG_DEBUG << "No solution of " << LOG_FM(f);
-	return r.with_value(std::nullopt);
+	for (auto it = ends.rbegin(); it != ends.rend(); ++it) {
+		auto [x, end] = *it;
+		if (mode == maximum) end = (~tau::get(end)).get();
+		TAU_TRY(substitution[x], solved_value<node>(
+			rewriter::replace<node>(end, substitution)));
+	}
+	return r.with_value(std::move(substitution));
 }
 
 /**
@@ -372,18 +301,7 @@ result<std::optional<solution<node>>> find_minimal_solution(
 /** @internal @copydoc find_solution(equality) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> find_solution(equality eq) {
-	using tau = tree<node>;
-	result<std::optional<solution<node>>> r;
-	trefs vars = get_variables<node>(eq);
-	if (vars.empty()) {
-		TAU_TRY(bool holds, var_free_holds<node>(eq));
-		return r.with_value(holds
-			? std::optional<solution<node>>{ solution<node>() }
-			: std::nullopt);
-	}
-	auto substitution = solution<node>();
-	for (tref var : vars) substitution[var] = tau::_1(find_ba_type<node>(var));
-	return find_solution<node>(eq, substitution, solver_mode::maximum);
+	return find_extreme_solution<node>({ eq, {} }, maximum);
 }
 
 /** @internal @copydoc lgrs @endinternal */
@@ -2783,104 +2701,40 @@ result<bool> check_extreme_solution(const equation_system<node>& system,
 	return r.with_value(true);
 }
 
-/**
- * @brief Tries the maximal solution of the equality part and keeps it
- * only if it also satisfies the inequalities; nullopt otherwise,
- * letting solve_system fall back to other strategies.
- */
+// General solve tries the two ends in this order before constructing a
+// witness. A failed check is still relevant if no other attempt succeeds.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_maximum_system(
-	const equation_system<node>& system)
+result<std::optional<solution<node>>> solve_system(
+	const equation_system<node>& system, const solver_options& options)
 {
-	result<std::optional<solution<node>>> r;
-	TAU_TRY(auto s, find_maximal_solution<node>(system));
-	if (!s) return r.with_value(std::nullopt);
-	TAU_TRY(bool ok, check_extreme_solution<node>(system, *s));
-	return r.with_value(ok ? std::move(s)
-		: std::optional<solution<node>>());
-}
-
-/**
- * @brief Tries the minimal solution of the equality part and keeps it
- * only if it also satisfies the inequalities; nullopt otherwise,
- * letting solve_system fall back to other strategies.
- */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_minimum_system(
-	const equation_system<node>& system)
-{
-	result<std::optional<solution<node>>> r;
-	TAU_TRY(auto s, find_minimal_solution<node>(system));
-	if (!s) return r.with_value(std::nullopt);
-	TAU_TRY(bool ok, check_extreme_solution<node>(system, *s));
-	return r.with_value(ok ? std::move(s)
-		: std::optional<solution<node>>());
-}
-
-/** @internal @copydoc solve_system @endinternal */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_system(const equation_system<node>& system,
-					const solver_options& options)
-{
-	result<std::optional<solution<node>>> r;
-	LOG_TRACE << "solve_system/system.first: " << LOG_VAL(system.first);
-	LOG_TRACE << "solve_system/system.second: " << LOG_VAL(system.second);
-	// An extreme candidate whose check is left undecided (a comparison of
-	// constants the hooks do not decide) is not taken. In its own mode it
-	// is the answer, so its error is; otherwise the other strategies are
-	// tried, and when none finds a solution the error is the answer, not
-	// "no solution": the candidate may have been one.
-	std::optional<result<std::optional<solution<node>>>> undecided;
-	auto extreme = [&](result<std::optional<solution<node>>>&& sr,
-		solver_mode own, const char* found, const char* none)
-		-> std::optional<result<std::optional<solution<node>>>>
-	{
-		if (!sr.has_value()) {
-			if (options.mode == own) return std::move(sr);
-			if (!undecided) undecided.emplace(std::move(sr));
-			return std::nullopt;
+	using answer = result<std::optional<solution<node>>>;
+	answer r;
+	auto attempt = [&](solver_mode mode) -> answer {
+		answer r;
+		TAU_TRY(auto s, find_extreme_solution<node>(system, mode));
+		if (s) {
+			TAU_TRY(bool holds, check_extreme_solution<node>(system, *s));
+			if (!holds) s.reset();
 		}
-		auto solution = r.merge_take(std::move(sr)).value();
-		if (solution) {
-			LOG_DEBUG << found << LOG_VAL(solution);
-			return std::move(r.with_value(std::move(solution)));
-		}
-		if (options.mode == own) {
-			LOG_DEBUG << none;
-			return std::move(r.with_value(std::nullopt));
-		}
-		return std::nullopt;
+		return r.with_value(std::move(s));
 	};
-	// we try to find a maximal solution
-	if (options.mode != solver_mode::minimum)
-		if (auto done = extreme(solve_maximum_system<node>(system),
-			solver_mode::maximum, "Maximal solution found: ",
-			"No maximal solution in maximum mode")) return std::move(*done);
-	// if it fails, we try a minimum solution
-	if (auto done = extreme(solve_minimum_system<node>(system),
-		solver_mode::minimum, "Minimal solution found: ",
-		"No minimal solution in minimum mode")) return std::move(*done);
-	auto rest = [&]() -> result<std::optional<solution<node>>> {
-		// if we have no equality we try to solve the inequalities
-		if (!system.first.has_value()) {
-			LOG_DEBUG << "No extreme solution, solving the inequalities "
-				<< "through minterm systems";
-			return solve_inequality_system<node>(system.second, options);
+	if (options.mode != general) return attempt(options.mode);
+	std::optional<answer> undecided;
+	for (solver_mode mode : { maximum, minimum }) {
+		auto end = attempt(mode);
+		if (!end.has_value()) {
+			if (!undecided) undecided.emplace(std::move(end));
+			continue;
 		}
-		// otherwise we try a general solution
-		LOG_DEBUG << "No extreme solution, solving the general system "
-			<< "with the LGRS of the equation";
-		return solve_general_system<node>(system, options);
-	}();
-	if (undecided && rest.has_value() && !rest.value()) {
-		LOG_DEBUG << "No solution found, and an extreme candidate was "
-			<< "left undecided";
+		TAU_TRY(auto s, std::move(end));
+		if (s) return r.with_value(std::move(s));
+	}
+	TAU_TRY(auto s, solve_general_system<node>(system, options));
+	if (!s && undecided) {
 		r.merge(std::move(*undecided));
 		return r;
 	}
-	auto found = r.merge_take(std::move(rest));
-	if (!found) return r;
-	return r.with_value(std::move(*found));
+	return r.with_value(std::move(s));
 }
 
 // Returns true if n is an ordering atom: wff with bf_lt/bf_gt/bf_lteq/bf_gteq
