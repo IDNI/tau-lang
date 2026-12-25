@@ -580,7 +580,6 @@ recurrence_that_exchanges_two_goals
 
 # With o2 = 0 at step 0 every round holds, so F is wrong; a refusal is not.
 recurrence_that_exchanges_arguments_over_a_since
-	open
 	right no %[0-9]+: F
 	right ends
 	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)

@@ -286,8 +286,8 @@ weak_until_is_one_operator_after_a_term
 	> realizable o1[t]:sbf = i1[t] weak_until o2[t]:sbf = 0
 
 weak_until_keeps_its_whole_name
-	right text %1: .* W .*
-	right no weak_
+	right text %1: foo = bar W baz = 0
+	right no %1: [^\n]*weak_
 	> set charvar off
 	> foo = bar weak_until baz = 0
 
