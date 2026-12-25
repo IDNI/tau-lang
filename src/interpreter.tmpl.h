@@ -13595,8 +13595,18 @@ result<typename interpreter<node>::update_plan>
 				TAU_TRY(stay, rule_revised<node>(*older_asks,
 					*update_asks, (int_t)time_point));
 			}
-			if (stay) rules_left = stay->statement();
-			else if (!nothing_to_revise)
+			if (stay) {
+				rules_left = stay->statement();
+				// what the rules left meet by themselves stays unsaid
+				trefs open;
+				for (tref goal : goals_brought) {
+					TAU_TRY(const bool met, pwr_rules_keep<node>(
+						trefs{ rules_left }, goal, (int_t)time_point,
+						(int_t)time_point));
+					if (!met) open.push_back(goal);
+				}
+				goals_brought = std::move(open);
+			} else if (!nothing_to_revise)
 				r.info("what the running rules leave to the update is not "
 					"decided from their meaning alone; the revision goes by "
 					"their statements");

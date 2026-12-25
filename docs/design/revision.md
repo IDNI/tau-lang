@@ -62,8 +62,8 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
   up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
   specification says the stage as it was given.
-- **A goal of the update** is no step, so the rule does not speak of it. Where the rules that
-  are left never meet it, the update is taken with the goal at one step, the first at which a
+- **A goal of the update** is no step, so the rule does not speak of it. One that the rules
+  left meet by themselves stays unsaid. Where they never meet it, the update is taken with the goal at one step, the first at which a
   program can meet it (`src/revision_goal.h`), and what gives way is told as before.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.

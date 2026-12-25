@@ -3111,3 +3111,14 @@ update_whose_last_step_leaves_no_first
 	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 1
 	> F
 	> F
+
+# o1 is 1 at every step, so the goal is met, and beside a rule about another output as well.
+goal_that_the_rules_meet_is_not_said
+	right o1 1 1 1 1
+	right o2 0 0 1 1
+	right text Updated specification [^F]*o2\[t\]:bv\[1\] = 1[^F]*i1\[2\]
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
+	> F
+	> G (o2[t]:bv[1] = 1) && F (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> F
+	> F
