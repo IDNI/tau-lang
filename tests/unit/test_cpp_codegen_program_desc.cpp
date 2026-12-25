@@ -835,14 +835,34 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	// The view of a strategy on the order types of qlt values places each
-	// value among the last ones and the constants.
+	// value among the last ones and the constants. Here one value is left to
+	// o1 in each case, a constant or the input of the step before.
 	TEST_CASE("compile_spec: the data game's Mealy view on order types is carried as a table") {
+		for (const char* spec : {
+			"(always (i1[t]:qlt > {3}:qlt -> o1[t]:qlt = {7}:qlt)) "
+			"&& (always (i1[t]:qlt <= {3}:qlt -> o1[t]:qlt = {2}:qlt)) "
+			"&& (sometimes (i1[t]:qlt > {3}:qlt || o1[t]:qlt = {2}:qlt))",
+			"(always ([t > 0] -> o1[t]:qlt = i1[t-1]:qlt)) "
+			"&& (always ([t = 0] -> o1[t]:qlt = {2}:qlt)) "
+			"&& (sometimes (o1[t]:qlt = {2}:qlt))" })
+		{
+			CAPTURE(spec);
+			const std::string m = emitted_main(spec, "dg_view_order");
+			CHECK(has(m, "t.from_start = true;"));
+			CHECK_FALSE(has(m, "program::run_spec("));
+		}
+	}
+
+	// A run plays 0 here at each input but 0, and 1 at that one: 0 is no point of
+	// the order types, so no case of them has one value. A table that asks for
+	// o1 < i1 would play below -3 at the input -3.
+	TEST_CASE("compile_spec: a choice among the values of an order type is made step by step") {
 		const std::string m = emitted_main(
 			"((i1[t]:qlt <= i1[t+1]:qlt && i1[t]:qlt > o1[t]:qlt)) "
 			"U ((o1[t+1]:qlt != i1[t+1]:qlt && o1[t]:qlt != i1[t]:qlt))",
-			"dg_view_order");
-		CHECK(has(m, "t.from_start = true;"));
-		CHECK_FALSE(has(m, "program::run_spec("));
+			"dg_order_choice");
+		CHECK(has(m, "program::run_spec("));
+		CHECK_FALSE(has(m, "program::run_table("));
 	}
 
 	// Every atom of the view reads the step played, but the strategy

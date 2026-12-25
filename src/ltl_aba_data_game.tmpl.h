@@ -7069,7 +7069,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// left, as in a run, 1 where any value but finitely many is, and is else known only
 	// where nothing but one value is left. An
 	// output with a rule of its own (own_rule) is known there alone: that rule reads
-	// the values of the run. More cases with a value to choose than `most_asked` make no
+	// the values of the run. So is one of an order type, which is looked at when it has
+	// its place (only_place). More cases with a value to choose than `most_asked` make no
 	// machine: the question of each takes about as long as a step, and the program asks
 	// for its steps when it runs.
 	size_t asked = 0;
@@ -7090,7 +7091,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	{
 		for (size_t s : this->outputs_in_order()) {
 			const auto& x = w.streams[s];
-			if (x.order) return false;
+			if (x.order) continue;
 			auto left = [&](size_t c) {
 				std::vector<int> with = b;
 				set_code(with, s, 0, c);
@@ -7351,6 +7352,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				const data_bdd::id any = any_move(next);
 				if (bdd.full) return false;
+				const std::vector<int> unchosen = full;
 				auto choose_codes = [&](data_bdd::id rest, std::vector<int>& b) {
 					return (machine_chooses || as_a_run(rest, b, open, split))
 						&& pick(rest, b, &open, &split); };
@@ -7358,6 +7360,30 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (bdd.full) return false;
 					if (split != data_bdd::leaf) return branch();
 					return false;
+				}
+				// whether an order output has the value of a point, and no move
+				// gives it another one; an input nothing asks for is no such point
+				auto only_place = [&](const order_slot& x) {
+					const auto p = std::ranges::find_if(x.beside, [&](size_t q) {
+						const auto& at = w.points[q];
+						return w.relation(x.slot, q)
+							&& !w.compare(full, x.slot, q)
+							&& !(at.slot() && !at.k && streams[at.s].input
+								&& !need[at.s]); });
+					if (p == x.beside.end()) return false;
+					std::vector<int> two = unchosen;
+					return !settle(bdd.conj(any, bdd.var(
+						w.relation(x.slot, *p)->first + 1, false)), two, slots,
+						[&](data_bdd::id rest, std::vector<int>& b) {
+							return pick(rest, b, &open, &split); },
+						&open, &split);
+				};
+				if (!machine_chooses) for (const order_slot& x : slots) {
+					if (streams[w.points[x.slot].s].input) continue;
+					const bool only = only_place(x);
+					if (bdd.full) return false;
+					if (split != data_bdd::leaf) return branch();
+					if (!only) return false;
 				}
 				for (uint32_t x = 0; x < V; ++x)
 					if (open[x] && bits[x] < 0) full[x] = -1;
