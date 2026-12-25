@@ -83,10 +83,10 @@ exactly when `W && !S` holds on no trace. That is the question `valid (B || !B)`
 formula B as typed: the pass that starts it gives the comparisons of B and of its
 negation marks of their own, and with all marks at their strongest it is `S || !W`. Then
 the first verdict is the answer. (`sat` cannot ask it: its F may be the doing of an
-input.) A formula without such a read pays for neither
-question. That the verdicts for W and for S are equal is not enough: two traces can
-make up for each other, and the rule speaks of the truth on each trace. `run` and the
-other commands take a formula and no verdict, so they keep refusing.
+input.) A formula without such a read is asked the first question alone. That the
+verdicts for W and for S are equal is not enough: two traces can make up for each other,
+and the rule speaks of the truth on each trace. `run` and the other commands take a
+formula and no verdict, so they keep refusing.
 
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a

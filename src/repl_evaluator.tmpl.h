@@ -2925,14 +2925,18 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
 	// Whether a choice for the open reads can change the truth of the formula
-	// on a trace, as it can when its negation cannot be started; nothing when
-	// an error was printed.
+	// on a trace, as it can when its negation cannot be started: `unasked` says
+	// why then. Nothing when an error was printed.
+	report unasked;
 	auto a_choice_matters = [&]() -> std::optional<bool> {
 		if (!cmd_before_shift_) return true;
-		tref either = or_its_negation_at_strongest<node>(cmd_before_shift_)
-			.value_or(nullptr);
-		if (!either) return true;
-		either = read(either, true);
+		auto asked = or_its_negation_at_strongest<node>(cmd_before_shift_);
+		if (!asked.has_value()) {
+			unasked = asked.report();
+			unasked.demote_errors_to_warnings();
+			return true;
+		}
+		tref either = read(asked.value(), true);
 		if (!either || reject_unsupported_spec(either)) return {};
 		auto agree = tau_api::valid(either);
 		print_benchmarks(agree);
@@ -2967,6 +2971,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			"statement starts at step 0, and a stream has no value "
 			"before it. "
 			+ cover_read_advice<node>(written, deepest));
+		print_warnings(unasked);
 		return nullptr;
 	}
 	print_warnings(res.report());

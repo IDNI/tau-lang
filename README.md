@@ -2402,9 +2402,9 @@ printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a st
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
-that step. A specification is accepted when no choice of these values
-changes its truth on any trace, and its verdict is then the one all
-choices give. Otherwise it is rejected, naming a read. Over infinite
+that step. Two comparisons with the same text are two, each with its own.
+A specification is accepted when no choice of these values changes its truth
+on any trace, and its verdict is then the one all choices give. Otherwise it is rejected, naming a read. Over infinite
 traces the interpreter decides this rule for the shapes below and refuses
 the others as not supported yet, also beside a capture; it gives no
 verdict there that the rule does not give. Over finite traces no choice is
@@ -2471,9 +2471,10 @@ left: each comparison says itself whether the step it reads exists (see
    step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is
    refused: on a constant trace it holds exactly when the value chosen
    for `o1[t-1]` at step 0 makes the comparison false. `valid (always
-   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, a file,
-   and a formula taken through a history reference refuse such a read as
-   2 says.
+   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands,
+   a file, and a formula taken through a history reference refuse such a read
+   as 2 says. So do `realizable` and `unrealizable` with `after`, where the
+   value can be given instead.
 8. **Any other temporal statement beside a read back**: an `until`,
    `release` or `weak_until`, a past operator, and temporal operators over
    each other, also under a negation. The steps before the deepest lookback
