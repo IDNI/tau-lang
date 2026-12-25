@@ -94,7 +94,7 @@ TEST_SUITE("function type grammar") {
 		check("x:bf<sbf>[1->1]>y", tau::wff, tau::bf_gt);
 		check("x:bf<sbf>[1->1]<=y", tau::wff, tau::bf_lteq);
 		check("x:bf<sbf>[1->1]>=y", tau::wff, tau::bf_gteq);
-		check("x:bf<sbf>>y", tau::wff, tau::bf_gt);
+		check("x:bf<sbf> > y", tau::wff, tau::bf_gt);
 		check("x:bf<sbf>=y", tau::wff, tau::bf_eq);
 		check("x:bf<sbf>[1->1]<<y", tau::bf, tau::bf_shl);
 		check("x:bf<sbf>[1->1]>>y", tau::bf, tau::bf_shr);
