@@ -185,6 +185,44 @@ TEST_SUITE("term Boole decomposition") {
 	}
 }
 
+// --- commute_quantifiers_over_time --------------------------------------------
+
+TEST_SUITE("a value that every step names") {
+
+	bool stays(const std::string& fm) {
+		tref q = commute_quantifiers_over_time<node_t>(
+			parse_wff_or_fail(fm), true);
+		REQUIRE( q != nullptr );
+		return tau::get(q).find_top(is_quantifier<node_t>) != nullptr;
+	}
+
+	// `ex x always B` is no quantifier any more where an equation of B says what x
+	// is at a step, beside other terms too.
+	TEST_CASE("an equation names it on either side of a sum") {
+		for (const std::string t : { "bv[6]", "int[6]" })
+			for (const std::string eq : { "x = o2 - o1", "o1 + x = o2",
+				"x + o1 = o2", "o2 = o1 + x", "x - o1 = o2", "o1 - x = o2",
+				"(o1 + (x - i1)) = o2" })
+		{
+			std::string fm = "ex x:" + t + " always (" + eq
+				+ " && o3 != x + {1}:" + t + ")";
+			for (const std::string s : { "o1", "o2", "o3", "i1" })
+				for (size_t at = 0; (at = fm.find(s, at)) != fm.npos; )
+					fm.replace(at, 2, s + "[t]:" + t), at += 5 + t.size();
+			CAPTURE(fm);
+			CHECK( !stays(fm) );
+		}
+		CHECK( !stays("ex x:sbf always (o1[t]:sbf ^ x = o2[t]:sbf "
+			"&& o3[t]:sbf != x)") );
+	}
+
+	// A rounded sum does not say what was added.
+	TEST_CASE("a rounded sum names nothing") {
+		CHECK( stays("ex x:f16 always (o1[t]:f16 + x = o2[t]:f16 "
+			"&& o3[t]:f16 != x)") );
+	}
+}
+
 // --- is_non_temp_nso_unsat / anti_prenexing::anti_prenex ---------------------------
 
 TEST_SUITE("non-temporal satisfiability predicates") {
