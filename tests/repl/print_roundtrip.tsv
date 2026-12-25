@@ -1,6 +1,7 @@
 # The corpus of the printer round trip (check_print_roundtrip.cmake):
 # expectation <TAB> kind (w formula, b term) <TAB> setup <TAB> formula
-# [<TAB> paths, default echo n dnf]. A line marked `known <cause>
+# [<TAB> paths, default echo n dnf [<TAB> typed free functions for decisions]].
+# A line marked `known <cause>
 # path:symptom ...` shows exactly those symptoms today; the fix of the
 # cause removes them. The ok lines are commands of the REPL tests whose
 # printed texts read back, and cases of the printer reviews.
@@ -16,7 +17,7 @@
 # is refused rather than decided: under <-> always (equiv), and for sat
 # where the verdict could depend on the missing sample (sat).
 # known undefined-call: n reorders the operands of a formula that calls a
-# function with no definition. No verdict is given on such a call, so valid
+# predicate with no definition. No verdict is given on such a call, so valid
 # cannot compare the two texts; it answers only where they are the same.
 # known exact-width: under `overflow off` the casts n writes around a
 # difference of signed values keep its value, and the text read again is
@@ -238,27 +239,27 @@ ok	w	overflow off.	neg(x:int[3]) < 0
 ok	w	overflow off.	ex x neg(x:int[3]) = z:int[4]
 # a call that no definition expands: its arguments print the type they have,
 # those of a function when nothing else in the atom gives it
-ok	w		h(x:bv[8]) = 0
-ok	w		h(x:sbf) = 0
-ok	w		h(x:sbf) = y
-ok	w		h(x:sbf) = h(y)
-known undefined-call n:equiv	w		h(x:sbf & y) & h(z) = 1
-ok	w		h(1:sbf) = 0
-ok	w		h({ a }:sbf) = 0
-ok	w		h(h(x:int[4])) = 0
+ok	w		h(x:bv[8]) = 0		h:bf[1]<bv[8]>
+ok	w		h(x:sbf) = 0		h:bf[1]<sbf>
+ok	w		h(x:sbf) = y		h:bf[1]<sbf>
+ok	w		h(x:sbf) = h(y)		h:bf[1]<sbf>
+ok	w		h(x:sbf & y) & h(z) = 1		h:bf[1]<sbf>
+ok	w		h(1:sbf) = 0		h:bf[1]<sbf>
+ok	w		h({ a }:sbf) = 0		h:bf[1]<sbf>
+ok	w		h(h(x:int[4])) = 0		h:bf[1]<int[4]>
 ok	w		p(x:sbf)
 known undefined-call n:equiv	w		p(x:sbf, y:bv[4]) && y = 0
 ok	w		p(1:bv[4])
-ok	w		p(h(x:bv[4]))
+ok	w		p(h(x:bv[4]))		h:bf[1]<bv[4]>
 ok	w		ex x p(x:sbf)
-ok	b		h(x:sbf)
+ok	b		h(x:sbf)		h:bf[1]<sbf>
 # a comparison of signed numbers without its sum
 ok	w		x:int[8] + { 100 }:int[8] < 0
 ok	w		abs(x:int[3]) >= 0
 ok	w		neg(x:int[4]) < 0
 # the type of the argument of an unknown call
-ok	w		h(x:int[4]) = 0
-ok	w		h(x:bv[8]) = 0
+ok	w		h(x:int[4]) = 0		h:bf[1]<int[4]>
+ok	w		h(x:bv[8]) = 0		h:bf[1]<bv[8]>
 # the widths of a sum without wrap-around
 ok	w	overflow off.	x:bv[2] + y:bv[2] = { 3 }:bv[3]
 # a result that is one variable
