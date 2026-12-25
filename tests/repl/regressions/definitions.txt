@@ -1654,7 +1654,6 @@ head_with_an_index_shifted_by_0
 
 # No recurrence has the index -1, at any step.
 call_below_index_0_beside_a_time_constraint
-	open
 	right refused
 	> a[n](x:sbf) := o1[t-1]:sbf = x
 	> sat G ([t > 0] -> a[-1](0:sbf))

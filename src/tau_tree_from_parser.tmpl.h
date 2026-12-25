@@ -1731,6 +1731,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				? scoped(unnest_nested_always<node>(as_typed))
 				: transformed;
 		const tref unshifted = transformed;
+		// the start at step 0 writes calls out, and the index is gone then
+		TAU_TRY(const bool below_0, has_negative_offset<node>(transformed));
+		if (below_0) return r.with_error(code::type_error,
+			messages::formula_has_semantic_error);
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
