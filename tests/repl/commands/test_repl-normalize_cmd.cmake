@@ -416,15 +416,15 @@ add_repl_test(normalize_cmd-fp_equal_steps_before_convergence
 add_repl_test(normalize_cmd-fp_repeated_value_before_convergence
 	"f[0](x) := F. f[1](x) := F. f[2](x) := T. f[n](x) := f[n-2](x) || (f[n-1](x) && f[n-3](x)). normalize f(x)"
 	"%1: T[\r\n]")
-# g is 0, 1, 1, 0, 0, 1, ...: a loop of four steps, so the fallback. The
-# loop shows at step 5, whose value is 1; the step before it is 0.
+# g is 0, 1, 1, 0, 0, 1, ...: a loop of four steps, so the fallback. It
+# begins at step 0, whose value is 0; the step before 0 comes back is step 3.
 set(_fp_two_back "g[0](x):sbf := 0. g[1](x):sbf := 1. g[n](x):sbf := g[n-2](x)'")
 add_repl_test(normalize_cmd-fp_two_step_cycle
 	"${_fp_two_back}. normalize g(y:sbf) fallback y:sbf"
 	"%1: y:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_first
 	"${_fp_two_back}. normalize g(y:sbf) fallback first"
-	"%1: 1:sbf[\r\n]")
+	"%1: 0:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_last
 	"${_fp_two_back}. normalize g(y:sbf) fallback last"
 	"%1: 0:sbf[\r\n]")

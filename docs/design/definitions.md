@@ -154,6 +154,12 @@ What the repeat says is told before any value is chosen:
 3. steps of which it is not decided whether they differ: an error;
 4. a loop, which alone has a first value, a last value and a default.
 
+**Where a loop begins.** The states repeat from some step on, the values possibly from an
+earlier one: a state holds the steps a rule reaches back to, and is compared only past the
+largest number written. `first` and `last` belong to the values. So from the state that repeats
+the search goes back as long as the value before is the one a turn later. A step without a value
+ends the way back.
+
 ## What has to stay true
 
 - Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
@@ -179,9 +185,6 @@ What the repeat says is told before any value is chosen:
   falls further behind at each step, so the calls the search has to follow have no end.
 - The fixed point of a rule that calls its own index is refused, also where the argument comes
   to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
-- A loop can begin at an index at which it does not go round yet, where a rule calls a later
-  second index: the search begins at the largest number written. Then `first` and `last` take
-  the wrong steps.
 - A loop that hangs on a fixed point which a name without a definition leaves open, or on a
   call that no rule covers, is given its default (the questions marked `open` in
   `tests/repl/regressions/definitions.txt`).

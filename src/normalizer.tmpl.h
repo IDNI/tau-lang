@@ -5253,9 +5253,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// once, below.
 	trefs values; // of the call, from `start` on; 0 where only its class
 	auto unfolded_value = [&](size_t k) -> result<tref> {
-		if (tref v = values[k - start]) {
+		if (k >= start && values[k - start]) {
 			result<tref> got;
-			return got.with_value(v);
+			return got.with_value(values[k - start]);
 		}
 		return value_at(0, k);
 	};
@@ -5360,6 +5360,26 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				"is kept: " << LOG_FM(form);
 			return r.with_value(form);
 		}
+		// The first step from which the values go round. The states can repeat from
+		// a later one on: a rule reaches back to a call whose own values go round
+		// from later on, or a number is written that the loop does not need.
+		size_t begin = from;
+		if (first || last) {
+			std::vector<size_t> loop( // the classes from begin on
+				classes[0].begin() + static_cast<std::ptrdiff_t>(from - start),
+				classes[0].begin() + static_cast<std::ptrdiff_t>(i - start));
+			for (; begin; --begin) {
+				size_t before;
+				if (begin > start) before = classes[0][begin - 1 - start];
+				else if (in_circle(0, begin - 1)) break; // no value
+				else {
+					TAU_TRY(tref value, value_at(0, begin - 1));
+					TAU_TRY(before, class_of(0, value));
+				}
+				if (before != loop.back()) break;
+				std::ranges::rotate(loop, loop.end() - 1);
+			}
+		}
 		// Where all its values may be equal, the loop may be a fixed point.
 		// Where two of them may be, the values may repeat from an earlier step
 		// on, whose first and last value can be others.
@@ -5374,9 +5394,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return r;
 		}
 		if (first || last) {
-			TAU_TRY(tref one, unfolded_value(first ? i : i - 1));
-			LOG_DEBUG << "Loop without fixed point at step "
-				<< LOG_VAL(i) << ", returning its "
+			TAU_TRY(tref one, unfolded_value(
+				first ? begin : begin + (i - from) - 1));
+			LOG_DEBUG << "Loop without fixed point from step "
+				<< LOG_VAL(begin) << " on, returning its "
 				<< (first ? "first" : "last") << " value: "
 				<< LOG_FM(one);
 			return r.with_value(one);
