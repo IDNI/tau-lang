@@ -5759,9 +5759,10 @@ tref delay_part(tref part, int_t delta) {
 		const int_t back = off.is(tau::shift) ? get_io_shift<node>(v)
 			: -forward_offset<node>(v);
 		tref tv = shifted ? off.first() : off.get();
-		const size_t sh = static_cast<size_t>(back + delta);
+		const int_t sh = back + delta;
 		m[v] = io_var_read_at<node>(v, sh == 0 ? tv
-			: tau::get(tau::shift, tv, tau::get_num(sh)));
+			: tau::get(sh > 0 ? tau::shift : tau::fwd_shift, tv,
+				tau::get_num(static_cast<size_t>(std::abs(sh)))));
 	}
 	constraints_later<node>(part, delta, m);
 	return m.empty() ? part : rewriter::replace<node>(part, m);

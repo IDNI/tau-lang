@@ -985,3 +985,13 @@ starred_lookback_given_to_a_predicate_with_an_inequality
 	right F
 	> p(x:sbf) := x != 0
 	> sat G ([t > 0] || p(o1[t-1*]:sbf))
+
+# Each x would have to be i1 - o1 at every step: a step after o1 = i1 - 1 there is none.
+no_value_of_16_bits_is_named_by_every_step
+	right T
+	> realizable all x:bv[16] F (o1[t]:bv[16] != i1[t]:bv[16] - x)
+
+# o1 - i1 is one value for ever, and some i1 makes o1 = 5.
+value_of_16_bits_that_every_step_names_and_an_input
+	right F
+	> realizable ex x:bv[16] G (i1[t]:bv[16] + x = o1[t]:bv[16] && o1[t]:bv[16] != {5}:bv[16])
