@@ -46,6 +46,7 @@ using adt_scope = std::map<adt_scope_key, adt_scope_entry>;
 struct adt_scope_stack {
 	std::vector<adt_scope> open;
 	std::map<tref, adt_scope_entry> binders;
+	std::set<tref> applied;
 
 	const adt_scope_entry* lookup(adt_scope_key key) const {
 		for (auto it = open.rbegin(); it != open.rend(); ++it)
@@ -403,15 +404,25 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 	using tau = tree<node>;
 	result<bool> r;
 	std::map<adt_scope_key, trefs> bound;
-	struct item { tref n; bool leave = false; };
+	// At scope exit a call of the bound name belongs to the body if
+	// its number reaches first_call. Nested binders can share a name.
+	std::map<size_t, size_t> last_call;
+	size_t next_call = 1;
+	struct item { tref n; size_t first_call = 0; };
 	std::vector<item> todo;
 	if (root) todo.push_back({ root });
 	while (!todo.empty()) {
-		auto [n, leave] = todo.back();
+		auto [n, first_call] = todo.back();
 		todo.pop_back();
 		const auto& t = tau::get(n);
-		if (leave) {
-			bound[adt_flatten_var_key<node>(t.first())].pop_back();
+		if (first_call) {
+			auto key = adt_flatten_var_key<node>(t.first());
+			auto& active = bound[key];
+			auto it = last_call.find(key.first);
+			if (it != last_call.end() && it->second >= first_call)
+				scopes.applied.insert(active.back());
+			active.pop_back();
+			if (active.empty()) bound.erase(key);
 			continue;
 		}
 		poll_limits();
@@ -420,9 +431,11 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 			tref v = t.first();
 			if (tau::get(v).is(tau::variable)) {
 				bound[adt_flatten_var_key<node>(tau::get(v).first())].push_back(n);
-				todo.push_back({ v, true });
+				todo.push_back({ v, next_call });
 			}
-		}
+		} else if (!bound.empty() && t.is(tau::bf_ref) && t.has_child()
+			&& t[0].is(tau::ref) && t[0].has_child() && t[0][0].is(tau::sym))
+			last_call[t[0][0].get_string_id()] = next_call++;
 		const bool stream = t.is(tau::input_def) || t.is(tau::output_def);
 		if (!stream && !t.is(tau::variable)) {
 			auto kids = t.get_children();
@@ -438,16 +451,11 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 		auto key = adt_flatten_var_key<node>(t.first());
 		if (stream) key.second = true;
 		auto it = bound.find(key);
-		tref binder = it == bound.end() || it->second.empty() ? nullptr : it->second.back();
+		tref binder = it == bound.end() ? nullptr : it->second.back();
 		auto& e = binder ? scopes.binders[binder] : local[key];
 		if (!e.adt_sid) e.adt_sid = type;
-		else if (!e.conflict && !reg.same_type(e.adt_sid, type)) {
-			e.conflict = type;
-			if (!binder) {
-				e.valid(r, key);
-				return r;
-			}
-		}
+		else if (!e.conflict && !reg.same_type(e.adt_sid, type)) e.conflict = type;
+		if (!binder && !e.valid(r, key)) return r;
 	}
 	return r.with_value(true);
 }
@@ -553,7 +561,6 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 	using tau = tree<node>;
 	result<std::vector<tref>> r;
 	tref bound_var = tau::get(n).first();
-	tref body = tau::get(n).second();
 	poll_limits();
 	adt_scope& local = scopes.open.emplace_back();
 	if (!tau::get(bound_var).is(tau::variable)) return r.with_value(trefs{ bound_var });
@@ -569,14 +576,10 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 		return r.with_value(trefs{ adt_scalar_variable<node>(bound_var, res, reg, true) });
 
 	// f(0) in the scope of a tuple binder f cannot be a call.
-	const size_t name = adt_flatten_var_key<node>(res.head).first;
-	if (tau::get(body).find_top([name](tref x) {
-		const auto& c = tau::get(x);
-		return c.is(tau::bf_ref) && c.has_child() && c[0].is(tau::ref)
-			&& c[0][0].is(tau::sym) && c[0][0].get_string_id() == name;
-	})) return r.with_error(code::type_error,
-		"a variable of a tuple type is applied to arguments",
-		{{label::name, dict(name)}});
+	if (scopes.applied.contains(n))
+		return r.with_error(code::type_error,
+			"a variable of a tuple type is applied to arguments",
+			{{label::name, adt_flatten_head_str<node>(res.head)}});
 	trefs binders;
 	binders.reserve(res.members.size());
 	for (auto m : res.members) binders.push_back(res.variable(m, true));
