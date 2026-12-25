@@ -314,7 +314,6 @@ result<bool> trace_is_admissible(const std::string& spec_src,
 		TAU_TRY(auto full, ltl_to_safety_formula_full<node_t>(spec_fm));
 		auto& [safety_spec, ltl_sol] = full;
 		(void)ltl_sol;
-		(void)_aux;
 		if (!safety_spec) return r.with_error(code::internal_error,
 			"the synthesis produced no safety formula");
 		TAU_TRY(auto normalized, normalizer<node_t>(safety_spec));

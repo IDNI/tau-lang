@@ -1290,16 +1290,19 @@ TEST_SUITE("BDD find_biggest_var_id") {
 				&& get_var_name<node_t>(m) == "1";
 		}) == nullptr);
 		REQUIRE(find_biggest_var_id<node_t>(n) == 1);
-		// A definition body binding the same id: applied as it stands,
-		// its `ex 1` would capture an argument carrying that 1.
-		tref body = tau::build_wff_ex(bvar(1),
-			tau::build_bf_eq_0(tau::build_bf_and(bbf(1), pbf("w"))),
-			false);
-		REQUIRE(find_biggest_var_id<node_t>(body) == 1);
-		const rewriter::rule r{ tau::geth(n), tau::geth(body) };
-		tref shifted =
-			alpha_shift_rule_body<node_t>(r, n).second->get();
-		CHECK(find_biggest_var_id<node_t>(shifted) == 2);
+		// A definition whose body binds the same id. Put in as it stands,
+		// its `ex 1` would capture a term that carries that 1.
+		auto spec = get_nso_rr("hb(u) := ex w (w & u = 0 && w != 0). hb(v).");
+		REQUIRE(spec.has_value());
+		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+		REQUIRE(rr.rec_relations.size() == 1);
+		REQUIRE(find_biggest_var_id<node_t>(
+			rr.rec_relations[0].second->get()) == 1);
+		const auto round = expand_once<node_t>(
+			*rules_of<node_t>(rr.rec_relations),
+			tau::build_wff_and(rr.main->get(), n));
+		CHECK(round.took);
+		CHECK(find_biggest_var_id<node_t>(round.fm) == 2);
 	}
 }
 
