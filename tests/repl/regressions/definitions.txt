@@ -1642,3 +1642,297 @@ call_that_comes_back_to_itself_and_reads_back_over_finite_traces
 	> set ltl-semantics finite
 	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x))
 	> sat G ([t > 0] -> p({2}:bv[4]))
+
+# p({2}) is `{2} = {0} || (o1[t-1] = 0 && ({1} = {0} || (o1[t-1] = 0 && ({0} = {0} || ...))))`:
+# the call after `{0} = {0}` has no say.
+recursion_that_ends_where_a_comparison_folds_and_reads_back
+	right T
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat G ([t > 0] -> p({2}:bv[4]))
+
+recursion_that_ends_where_a_comparison_folds_and_reads_back_a_1
+	right F
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat (G ([t > 0] -> p({2}:bv[4]))) && o1[0]:sbf = 1
+
+# w[2](o1[t]) is `[t = 0] || ([t = 0] || o1[t] = 0)`.
+recursion_over_an_index_beside_a_read_back_that_fails
+	right F
+	> w[n](x:sbf) := [t = 0] || w[n-1](x)
+	> w[0](x:sbf) := x = 0
+	> sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf)) && o1[1]:sbf = 1
+
+# Whether p({2}) holds hangs on p({2}).
+call_that_comes_back_to_itself_and_reads_back
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	right text comes back to itself
+	> p(x:bv[4]) := (o1[t-1]:sbf = 0 && p(x)) || o2[t]:sbf = 0
+	> sat G ([t > 0] -> p({2}:bv[4]))
+
+# q(0) says 0 = 1, so l(0) beside it has no say, whatever it calls.
+call_that_comes_back_to_itself_beside_a_false_one
+	flags --time-limit 10
+	right T
+	> r(x:sbf) := q(x)
+	> q(x:sbf) := x = 1 && o1[t-1]:sbf = 0
+	> l(x:sbf) := l(x)
+	> sat G ([t > 0] -> !(r(0) && l(0)))
+
+# The body does not hold x.
+call_that_comes_back_to_itself_in_an_argument_that_the_body_does_not_use
+	flags --time-limit 10
+	right T
+	> a(x:sbf, y:sbf) := y = 0 && o1[t-1]:sbf = 0
+	> l(x:sbf):sbf := l(x)
+	> sat G ([t > 0] -> a(l(0), 0))
+
+# f(0) is 0, so the call is h(0, 0), which says o1[t-1] = 0.
+rule_for_equal_arguments_told_by_a_call_and_reading_back
+	right T
+	> h(x:sbf, x:sbf) := o1[t-1] = x
+	> h(x:sbf, y:sbf) := F
+	> f(z:sbf):sbf := z
+	> sat G ([t > 0] -> h(f(0), 0))
+
+# `o1[t-1] & 0` is 0 at every step but step 0, which has no step before it.
+read_before_step_0_that_a_call_would_fold_away
+	right refused
+	right text before step 0
+	> q(x:sbf) := x = 0
+	> r(x:sbf) := q(o1[t-1]:sbf & x)
+	> sat G (r(0) && o2[t]:sbf = 0)
+
+# A name that a quantifier binds is no call of the definition of that name.
+quantified_function_with_the_name_of_a_definition
+	right T
+	> f(x:bv[1]):bv[1] := 0
+	> sat ex f all x:bv[1] f(x):bv[1] = x
+
+# f in the body of p is the definition: it says 0 = 0.
+quantified_function_around_a_call_of_the_definition_of_its_name
+	right T
+	> f(x:bv[1]):bv[1] := 0
+	> p(x:bv[1]) := f(x) = 0
+	> sat ex f all x:bv[1] (f(x):bv[1] = 1:bv[1] && p(x))
+
+# g() is T, so l(0) beside it has no say.
+call_that_comes_back_to_itself_beside_a_true_fixed_point
+	flags --time-limit 10
+	right T
+	> g[0]() := T
+	> g[n]() := g[n-1]()
+	> l(x:sbf) := l(x) && o1[t]:sbf = 0
+	> sat g() || l(0)
+
+# Whether p(x) ends, a command tells and not the definition of q.
+definition_that_calls_a_recursion_without_an_end
+	flags --time-limit 10
+	right T
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> q(x:bv[4]) := p(x)
+	> sat G ([t > 0] -> q({2}:bv[4]))
+
+# The w of c[0] is not the w around the call: no value is equal to all others.
+quantified_name_of_a_body_beside_the_same_name_around_its_call
+	right F
+	> sat c[0](x:sbf) := all w w:sbf = x. c[n](x:sbf) := c[n-1](x) && o2[t-1]:sbf = 0. G ([t > 0] -> all w c[1](w:sbf))
+
+# Every value has another one that differs from it.
+quantified_name_of_a_body_that_differs_beside_the_same_name_around_its_call
+	right T
+	> sat c[0](x:sbf) := ex w w:sbf != x. c[n](x:sbf) := c[n-1](x) && o2[t-1]:sbf = 0. G ([t > 0] -> all w c[1](w:sbf))
+
+# A letter for an index counts only in a definition: f[n] would step down for ever.
+letter_for_an_index_beside_a_read_back
+	flags --time-limit 10
+	right refused
+	right text an index in a formula is a number
+	> f[0](x:sbf) := x = 0
+	> f[n](x:sbf) := f[n-1](x) && o2[t]:sbf = 0
+	> sat G ([t > 0] -> (f[n](o1[t]:sbf) && o1[t-1]:sbf = 0))
+
+# h({0}, {3}) counts up to 3 in its first argument, and each step nests one call deeper.
+calls_that_nest_in_their_arguments_and_read_back
+	flags --time-limit 10
+	right T
+	> h(x:bv[4], x:bv[4]):bv[4] := x
+	> h(x:bv[4], y:bv[4]):bv[4] := h(h(x + {1}, y), y)
+	> p(x:bv[4]) := h(x, {3}) = {3} && o1[t-1]:sbf = 0
+	> sat G ([t > 0] -> p({0}:bv[4]))
+
+calls_that_nest_in_their_arguments_and_read_back_false
+	flags --time-limit 10
+	right F
+	> h(x:bv[4], x:bv[4]):bv[4] := x
+	> h(x:bv[4], y:bv[4]):bv[4] := h(h(x + {1}, y), y)
+	> p(x:bv[4]) := h(x, {3}) = {2} && o1[t-1]:sbf = 0
+	> sat G ([t > 0] -> p({0}:bv[4]))
+
+# The recursion is stated in the command itself.
+recursion_stated_in_the_command_that_reads_back
+	flags --time-limit 10
+	right T
+	> sat p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})). G ([t > 0] -> p({2}:bv[4]))
+
+# p({0}) holds, and p({1}) does not: a call is one with its argument.
+one_call_under_two_quantifiers
+	right T
+	> p(x:bv[2]) := x = {0}
+	> sat (ex x:bv[2] p(x)) && (ex x:bv[2] !p(x))
+
+one_call_under_all_and_ex
+	right T
+	> p(x:bv[2]) := x = {0}
+	> sat (ex x:bv[2] p(x)) && !(all x:bv[2] p(x))
+
+one_call_for_all_or_for_none
+	right F
+	> p(x:bv[2]) := x = {0}
+	> valid (all x:bv[2] p(x)) || (all x:bv[2] !p(x))
+
+one_call_at_step_0_and_later
+	right T
+	> p(x:sbf) := x = 0
+	> sat p(o1[0]:sbf) && F !p(o1[t]:sbf)
+
+one_call_at_a_step_and_not_at_the_next
+	right T
+	> p(x:sbf) := x = 0
+	> sat G (p(o1[t]:sbf) <-> !p(o1[t+1]:sbf))
+
+one_call_under_two_binders_of_one_name
+	right T
+	> p(x:bv[2]) := x = {0}
+	> sat ex x:bv[2] (p(x) && ex x:bv[2] !p(x))
+
+# At the last step no comparison that reads the next one holds, and o2 is never 0.
+call_beside_a_comparison_past_the_end
+	right F
+	> set ltl-semantics finite
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) || o1[t+1]:sbf = o1[t+1]:sbf) && G (o2[t]:sbf != 0)
+
+call_beside_a_comparison_with_the_next_step
+	right T
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) || o1[t+1]:sbf = o1[t+1]:sbf) && G (o2[t]:sbf != 0)
+
+call_beside_less_equal_and_more_past_the_end
+	right F
+	> set ltl-semantics finite
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) || o1[t+1]:bv[2] < {1} || o1[t+1]:bv[2] = {1} || o1[t+1]:bv[2] > {1}) && G (o2[t]:sbf != 0)
+
+call_beside_less_equal_and_more_at_the_next_step
+	right T
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) || o1[t+1]:bv[2] < {1} || o1[t+1]:bv[2] = {1} || o1[t+1]:bv[2] > {1}) && G (o2[t]:sbf != 0)
+
+# != is the negation of =, so one of the two holds past the end as well.
+call_beside_equal_and_not_equal_past_the_end
+	right T
+	> set ltl-semantics finite
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) || o1[t+1]:sbf = 0 || o1[t+1]:sbf != 0) && G (o2[t]:sbf != 0)
+
+call_beside_a_contradiction_past_the_end
+	right F
+	> set ltl-semantics finite
+	> p(x:sbf) := x = 0
+	> sat G (p(o2[t]:sbf) && !(o1[t+1]:sbf = 0 && o1[t+1]:sbf != 0)) && G (o2[t]:sbf != 0)
+
+# Each round asks p at a bound variable again: the text has no end.
+call_that_comes_back_under_a_quantifier_and_reads_back
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	right text writing it out has no end
+	> p(x:bv[2]) := (ex y:bv[2] p(y)) && o1[t-1]:sbf = 0
+	> sat G ([t > 0] -> p({0}:bv[2]))
+
+# The same without a read back.
+call_that_comes_back_under_a_quantifier
+	open
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	> p(x:bv[2]) := ex y:bv[2] p(y)
+	> sat p({0}:bv[2])
+
+call_under_a_quantifier_that_ends_by_a_comparison
+	flags --time-limit 10
+	right T
+	> p(x:bv[2]) := x = {0} || (ex y:bv[2] (y < x && p(y)))
+	> sat p({0}:bv[2])
+
+call_that_comes_back_to_itself_beside_true
+	flags --time-limit 10
+	right T
+	> p(x:bv[2]) := !p(x)
+	> sat (T || p({0}:bv[2]))
+
+value_that_comes_back_to_itself_below_0
+	flags --time-limit 10
+	right T
+	> f(x:bv[2]):bv[2] := f(x) + {1}
+	> sat (f({0}:bv[2]) & {0}:bv[2]) = {0}
+
+argument_with_the_name_of_a_quantified_variable_of_the_body
+	right T
+	> q(x:bv[2]) := ex y:bv[2] y != x
+	> valid all y:bv[2] q(y)
+
+argument_with_the_name_of_a_quantified_variable_of_the_body_false
+	right F
+	> q(x:bv[2]) := all y:bv[2] y = x
+	> sat ex y:bv[2] q(y)
+
+# A body gets its scope where it is called: under this G every part of it is read at
+# each step. The definition was refused, though the text of the call is T.
+alternative_of_sometimes_in_a_body_under_always
+	right T
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat G (q())
+
+# o1 is never 0 and o2 never 1
+alternative_of_sometimes_in_a_body_under_always_against_it
+	right F
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat (G q()) && (G (o1[t]:sbf = 1)) && G (o2[t]:sbf = 0)
+
+alternative_of_sometimes_in_a_body_is_not_valid
+	right F
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> valid G (q())
+
+request_that_is_answered_as_a_definition
+	right T
+	> answered(x:bv[8]) := i1[t] = x -> F (o1[t] = x)
+	> realizable G answered({1}:bv[8])
+
+# after a request 1 that is the last one, i1 = 0 need not come
+request_that_only_the_input_can_answer
+	right F
+	> answered(x:bv[8]) := i1[t] = x -> F (o1[t] = x && i1[t] = 0)
+	> realizable G answered({1}:bv[8])
+
+# h[1](1) is o1 = 1 || F (1 = 0)
+alternative_of_sometimes_in_a_recurrence_under_always
+	right F
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := o1[t]:sbf = x || F (h[n-1](x))
+	> sat (G h[1](1:sbf)) && G (o1[t]:sbf = 0)
+
+alternative_of_sometimes_in_a_body_called_under_no_operator
+	right refused
+	right text Time t occurs outside a temporal operator
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat q()
+
+alternative_of_sometimes_in_a_body_called_beside_always
+	right refused
+	right text Time t occurs outside a temporal operator
+	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
+	> sat q() && G (o3[t]:sbf = 0)

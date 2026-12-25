@@ -186,10 +186,10 @@ add_multiline_repl_test(first_program-look_back_in_a_name_beside_one_ahead
 	STDIN "r() := G (o5[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && r() && G (o7[t+1]:bv[1] = i2[t]:bv[1])\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[0-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
-# a recurrence is no text: its calls stay refused beside a read back
+# w has no types, so it takes tau; at sbf its call stays refused beside a read back
 add_repl_test(first_program-recurrence_beside_read_back
 	"w[n](x) := [t = 0] || w[n-1](x). w[0](x) := x = 0. sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf))"
-	"the call of an indexed definition such as `f.n.[(]x[)]` is not supported yet"
+	"the call of a definition at other types than it was defined with is not supported yet"
 	FAIL_REGEX "${_no_verdict}")
 # A file runs its named rules: o1 gives back the input of the step before.
 add_raw_repl_test(first_program-file_runs_named_rules

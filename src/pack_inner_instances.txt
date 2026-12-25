@@ -149,10 +149,6 @@ implicit_always_warning bv_Bool
 implicit_always_warning bv_sbf
 implicit_always_warning sbf_Bool
 incidence Bool
-input_specifications_of_registered Bool
-input_specifications_of_registered bv_Bool
-input_specifications_of_registered bv_sbf
-input_specifications_of_registered sbf_Bool
 io_context::update_types Bool
 io_context::update_types bv_Bool
 io_context::update_types bv_sbf
@@ -228,9 +224,6 @@ record_uconst_types Bool
 record_uconst_types bv_Bool
 record_uconst_types bv_sbf
 record_uconst_types sbf_Bool
-refuse_undecided_calls bv_Bool
-refuse_undecided_calls bv_sbf
-refuse_undecided_calls sbf_Bool
 resimplify_rewritten Bool
 resolve_plain_chains Bool
 same_definition_head Bool
