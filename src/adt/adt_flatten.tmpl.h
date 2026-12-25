@@ -76,7 +76,7 @@ tref adt_flatten_find_child(tref n, size_t nt) {
 template <NodeType node>
 adt_scope_key adt_flatten_var_key(tref head) {
 	using tau = tree<node>;
-	auto t = tau::get(head);
+	const auto& t = tau::get(head);
 	if (t.is(tau::io_var))
 		return { tau::get(t.first()).get_string_id(), true };
 	return { t.get_string_id(), false };
@@ -113,8 +113,8 @@ std::string adt_flatten_describe_var(tref var_node) {
 template <NodeType node>
 size_t adt_type_name(tref typed) {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	return typed ? (tt(typed) | tau::type | tt::data) : 0;
+	tref type = typed ? adt_flatten_find_child<node>(typed, tau::type) : nullptr;
+	return type ? static_cast<size_t>(tau::get(type).data()) : 0;
 }
 
 inline std::string adt_member_name(std::string name, std::span<const size_t> path) {
@@ -1255,7 +1255,9 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// In the common case one walk suffices. A dotted name can come from
 	// printed text even when the text declares no types.
 	bool types = session_type_defs && !session_type_defs->empty();
-	bool paths = false;
+	bool paths = false, nested_types = false;
+	const bool session_streams = ctx && !ctx->adt_streams.empty();
+	std::set<size_t> referenced;
 	trefs inputs, outputs;
 	auto collect = [&](tref n) {
 		const auto& t = tau::get(n);
@@ -1263,6 +1265,10 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		else if (t.is(tau::member_path)) paths = true;
 		else if (t.is(tau::input_def)) inputs.push_back(n);
 		else if (t.is(tau::output_def)) outputs.push_back(n);
+		else if (session_streams && t.is(tau::io_var) && t.has_child())
+			referenced.insert(adt_flatten_var_key<node>(n).first);
+		else if (!nested_types && t.is(tau::type))
+			nested_types = adt_flatten_find_child<node>(n, tau::type) != nullptr;
 		return true;
 	};
 	pre_order<node>(spec).visit_unique(collect);
@@ -1271,15 +1277,13 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		TAU_TRY(reg, adt_registry<node>::build(spec, session_type_defs));
 	}
 	// Check inputs before outputs, even with an empty registry.
-	std::set<size_t> declared;
 	for (const auto* defs : { &inputs, &outputs })
 		for (tref d : *defs) {
 			if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
 				|| !r.merge_take(adt_flatten_check_io_def_type<node>(d, reg)))
 				return r;
-			if (ctx && !ctx->adt_streams.empty()
-				&& adt_flatten_find_child<node>(d, tau::typed))
-				declared.insert(tau::get(tau::get(d).first()).get_string_id());
+			if (!referenced.empty() && adt_flatten_find_child<node>(d, tau::typed))
+				referenced.erase(tau::get(tau::get(d).first()).get_string_id());
 		}
 
 	// The text of a tau constant can use a stream from the session
@@ -1303,26 +1307,25 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 				{{label::name, dict(tname)}});
 	}
 
-	TAU_TRY(spec, adt_flatten_function_types<node>(spec, reg));
+	if (nested_types) {
+		TAU_TRY(spec, adt_flatten_function_types<node>(spec, reg));
+	}
 
 	adt_scope_stack scopes;
 	auto& global = scopes.open.emplace_back();
 	if (!r.merge_take(adt_flatten_collect_local_walk<node>(spec, reg, global, scopes)))
 		return r;
 	if (ctx) {
-		// A tuple-typed stream an earlier parse declared (a REPL line)
-		// carries no annotation here: its layout names its type and its
-		// members, unless this spec declares the stream again with an
-		// annotation of its own. An un-annotated redeclaration keeps the
-		// layout (adt_flatten_rewrite_io_def), so the stream stays typed
-		// for the formulas of this spec too.
-		for (const auto& [root, layout] : ctx->adt_streams) {
-			// The layout is the stream's tuple type, also when its name
-			// now names another type.
-			if (!layout.type_sid || declared.contains(root)) continue;
+		// Only a stream mentioned here and without a fresh annotation
+		// needs the members saved by its earlier declaration.
+		for (size_t root : referenced) {
+			auto it = ctx->adt_streams.find(root);
+			if (it == ctx->adt_streams.end() || !it->second.type_sid) continue;
+			const auto& layout = it->second;
 			global.try_emplace(adt_scope_key{ root, true },
 				adt_scope_entry{ layout.type_sid });
 			std::vector<adt_member<node>> members;
+			members.reserve(layout.components.size());
 			for (const auto& c : layout.components)
 				members.push_back({ c.path, c.base_type });
 			reg.pin_stream(root, layout.type_sid, std::move(members));
@@ -1337,10 +1340,6 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		}
 	}
 
-	// `definitions` (and, within it, type_def erasure) is handled generically
-	// by adt_flatten_rewrite wherever normal recursive descent from @p spec
-	// reaches it -- see that function's header comment. No special-casing of
-	// @p spec's own shape is needed here.
 	TAU_TRY(tref flattened, adt_flatten_rewrite<node>(spec, reg, scopes, ctx));
 	return r.with_value(flattened);
 }
