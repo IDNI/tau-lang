@@ -78,6 +78,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   bits in it: the operator stands there again. Each group of outputs is
   said by the statements given about it, but for the steps at which they give way, since a
   group of its own would repeat what the others ask of the bits.
+  When every valuation of a step preserves the truth already reached,
+  `fold_run_history` keeps that truth directly. For instance a trigger whose
+  right operand holds for every input stays true.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
@@ -223,6 +226,9 @@ steps before (`sample_at`), where their text names a step already played (`playe
 the values a new game starts from (`prior_of`). Without a value the game would start afresh
 and ask nothing for as many steps as it looks back. For the update such an input can matter,
 so it is not 0 there but every value (`whatever_was_not_read`).
+The same walk (`reads_before`) finds the samples the update asks for when
+revising a rule and when starting its game. The equations of the memory bits
+stand on both sides of a revision, even for a sample only the older rule reads.
 
 A candidate whose first steps read an input that the update asks for and the run did not read
 is decided by the forms with those steps written out. Its own game would start from values of its own

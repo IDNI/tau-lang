@@ -7924,6 +7924,13 @@ private:
 		if (!a || !b) return nullptr;
 		return tau::build_wff_or(a, b);
 	}
+	// One step of since or trigger, including an unknown operand.
+	static std::pair<tref, tref> past_step(bool since, tref left, tref right,
+		tref prev)
+	{
+		tref inner = since ? and3(left, prev) : or3(left, prev);
+		return { inner, constant(since ? or3(right, inner) : and3(right, inner)) };
+	}
 	static tref neg3(tref a) { return a ? neg(a) : nullptr; }
 	static bool is_temporal(size_t nt) {
 		return nt == tau::wff_always || nt == tau::wff_sometimes
@@ -8236,10 +8243,10 @@ private:
 			// the inner operation, then the outer one: each unknown
 			// because of such a carry when one of the unknown values it
 			// reads is
-			tref inner = since ? and3(f, prev) : or3(f, prev);
+			auto [inner, next] = past_step(since, f, p, prev);
 			const bool inner_lost = !inner
 				&& (lost(phi, i) || (!prev && prev_lost));
-			prev = constant(since ? or3(p, inner) : and3(p, inner));
+			prev = next;
 			prev_lost = !prev && (lost(psi, i) || inner_lost);
 			if (at_memo.emplace(std::make_pair(fm, i), prev).second
 				&& prev_lost) lost_at.emplace(fm, i);
@@ -8373,6 +8380,20 @@ private:
 				return nullptr;
 			}
 			tref phi = done[0];
+			// No memory is needed if every valuation leaves the bit
+			// where the played steps put it.
+			if (is_T(h) || is_F(h)) {
+				tref next = past_step(since, phi, done[1], h).second;
+				if (!has_temporal(next)) {
+					next = constraints_decided_from<node>(next, start);
+					const tref stays = is_T(h) ? next : neg(next);
+					if (is_T(stays)) return h;
+					if (!is_F(stays) && !is_atomic_fm<node>(stays)
+						&& !tau::get(stays).find_top(is<node, tau::constraint>)
+						&& is_T(for_every_value<node>(stays,
+							tau::get(stays).get_free_vars()))) return h;
+				}
+			}
 			tref from_here = since
 				? tau::build_wff_since(phi, done[1])
 				: tau::build_wff_trigger(phi, done[1]);
@@ -9095,12 +9116,57 @@ result<typename interpreter<node>::update_plan>
 				&& !holds_past_operator<node>(body)
 				&& !t.find_top(is_child<node, tau::wff_always>));
 	};
+	// The samples before this step read by @p fm on the game's clock.
+	// A time constraint counts beside a read in the same operand.
+	using prior_reads = std::set<std::pair<std::string, int_t>>;
+	auto reads_before = [&](tref fm) {
+		prior_reads read;
+		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
+			is_child<node, tau::io_var>); };
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		// `a S b` and `a T b` are b at their first step: a is asked from the next on
+		auto reads_of = [&](auto&& self, tref f, const int_t first,
+			prior_reads& into) -> void
+		{
+			subtree_map<node, tref> operators; // each as a value nobody knows
+			for (tref n : tau::get(f).select_top(
+				is_child_temporal_quantifier<node>))
+			{
+				const auto& op = tau::get(n)[0];
+				const bool past = op.is(tau::wff_since)
+					|| op.is(tau::wff_trigger);
+				for (size_t i = 0; i < op.children_size(); ++i)
+					self(self, op.child(i), past && !i, into);
+				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
+					"_said" + std::to_string(operators.size()), type),
+					build_bf_t_type<node>(type)));
+			}
+			if (!operators.empty())
+				f = rewriter::replace<node>(f, operators);
+			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
+				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
+					if (get_io_var_shift<node>(v) > u)
+						into.emplace(get_var_name<node>(v),
+							(int_t)time_point + u
+							- get_io_var_shift<node>(v));
+		};
+		reads_of(reads_of, fm, 0, read);
+		return read;
+	};
+	auto update_reads = [&] {
+		if (shifted_update) return reads_before(shift_time_constraints<node>(
+			shifted_update, -(int_t)time_point));
+		return reads_before(update);
+	};
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
 	// no output fits them all.
 	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
+		// Both sides contain the equations of the memory bits. A sample
+		// only the running rule reads has its value from prior_of.
+		std::optional<prior_reads> asked;
 		std::vector<asked_steps> out;
 		int_t u = (int_t)time_point;
 		bool changed = false;
@@ -9122,8 +9188,11 @@ result<typename interpreter<node>::update_plan>
 							&& !played_value(tau::trim(
 								build_in_var_at_n<node>(
 									get_var_name_node<node>(v), at,
-									tau::get(v).get_ba_type()))))
-							missing.push_back(v);
+									tau::get(v).get_ba_type())))) {
+							if (!asked) asked = update_reads();
+							if (asked->contains({ get_var_name<node>(v), at }))
+								missing.push_back(v);
+						}
 					}
 					if (missing.empty()) continue;
 					const tref all = for_every_value<node>(c, missing);
@@ -9997,8 +10066,8 @@ result<typename interpreter<node>::update_plan>
 		// i1[t-1] = 1` reads no step before the first. A read ahead moves the
 		// statement that holds it, so nothing is known then.
 		std::set<std::string> names, inputs;
-		using reads = std::set<std::pair<std::string, int_t>>;
-		reads read, by_update;
+		const auto read = reads_before(fm);
+		const auto by_update = told_by_rules ? prior_reads{} : update_reads();
 		bool ahead = false;
 		for (tref v : tau::get(fm).select_all(
 			is_child<node, tau::io_var>))
@@ -10009,38 +10078,6 @@ result<typename interpreter<node>::update_plan>
 			if (tau::get(v).is_input_variable())
 				inputs.insert(get_var_name<node>(v));
 		}
-		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
-			is_child<node, tau::io_var>); };
-		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		// `a S b` and `a T b` are b at their first step: a is asked from the next on
-		auto reads_of = [&](auto&& self, tref f, const int_t first,
-			reads& into) -> void
-		{
-			subtree_map<node, tref> operators; // each as a value nobody knows
-			for (tref n : tau::get(f).select_top(
-				is_child_temporal_quantifier<node>))
-			{
-				const auto& op = tau::get(n)[0];
-				const bool past = op.is(tau::wff_since)
-					|| op.is(tau::wff_trigger);
-				for (size_t i = 0; i < op.children_size(); ++i)
-					self(self, op.child(i), past && !i, into);
-				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
-					"_said" + std::to_string(operators.size()), type),
-					build_bf_t_type<node>(type)));
-			}
-			if (!operators.empty())
-				f = rewriter::replace<node>(f, operators);
-			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
-				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
-					if (get_io_var_shift<node>(v) > u)
-						into.emplace(get_var_name<node>(v),
-							(int_t)time_point + u
-							- get_io_var_shift<node>(v));
-		};
-		reads_of(reads_of, fm, 0, read);
-		if (!told_by_rules) reads_of(reads_of, shift_time_constraints<node>(
-			shifted_update, -(int_t)time_point), 0, by_update);
 		const unread_step unread = [&, oldest = oldest_kept_step()](
 			const std::string& name, int_t at)
 		{
