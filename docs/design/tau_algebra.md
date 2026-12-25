@@ -180,7 +180,10 @@ program has no value at a step. Under `always` or a quantifier the question "whi
 program?" has no one answer, so it is refused with a message. The top of a constant's
 body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`. A side stays a
 formula until the command is typed as a whole, so a stream has one type on both sides,
-and becomes its constant from its tree (`with_program_sets`). To print a side and read
+and becomes its constant from its tree (`with_program_sets`). That tree is built as the
+body of a constant is, with the construction hooks on, though the command around it is
+typed with them off: the hooks type the arguments of a call, and without these types no
+definition with a parameter matches a call in the side. To print a side and read
 the text as a constant was the other way: every form whose text reads back as something
 else then changed the meaning of the specification without a word: `1 <= x & S & y <= 1`
 with typed names prints as `1 <= x S y <= 1`, a since of two comparisons.
