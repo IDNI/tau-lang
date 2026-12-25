@@ -34,29 +34,9 @@ def read(p):
 
 def strip_comments(s):
     """Blank comments and string literals, keeping newlines (line numbers)."""
-    out, i, n = [], 0, len(s)
-    while i < n:
-        c = s[i]
-        if s.startswith("//", i):
-            j = s.find("\n", i); j = n if j < 0 else j
-            i = j
-        elif s.startswith("/*", i):
-            j = s.find("*/", i + 2); j = n if j < 0 else j + 2
-            out.append("\n" * s.count("\n", i, j)); i = j
-        elif c == '"':
-            j = i + 1
-            while j < n and s[j] != '"':
-                j += 2 if s[j] == "\\" else 1
-            out.append('""'); i = j + 1
-        elif c == "'" and not (out and out[-1][-1:].isalnum()):
-            # a character, such as '"'; after a digit it separates thousands
-            j = i + 1
-            while j < n and s[j] != "'":
-                j += 2 if s[j] == "\\" else 1
-            out.append("' '"); i = j + 1
-        else:
-            out.append(c); i += 1
-    return "".join(out)
+    # a quote after a digit separates thousands
+    return re.sub(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*"|(?<![0-9A-Za-z])'(?:\\.|[^'\\])*'""",
+        lambda m: {"/": "\n" * m[0].count("\n"), '"': '""', "'": "' '"}[m[0][0]], s, flags=re.S)
 
 def norm(sig):
     s = re.sub(r"\s+", " ", sig).strip()
@@ -165,7 +145,9 @@ class Index:
     def __init__(self, root):
         self.fn = collections.defaultdict(list)
         self.cls = set()
-        self.alias = {}
+        # those of the parser library, which is no part of this tree
+        self.alias = {"trefs": "std::vector<tref>", "htref": "std::shared_ptr<htree>",
+            "htrefs": "std::vector<htref>"}
         files = []
         for d in ("src", "src/boolean_algebras", "src/parser"):
             for e in ("*.h", "*.hpp", "*.cpp"):
@@ -292,10 +274,9 @@ def check_mirror(root):
                     err(f, 0, "includes pack_core.def but does not define " + u)
 
 # ---------------------------------------------------------------- B
-def check_lists(root):
+def check_lists(root, idx):
     lib = os.path.join(root, "src/pack_instances.def")
     tst = os.path.join(root, "src/test_pack_instances.def")
-    idx = Index(root)
     shards = {int(m.group(1)) for f in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))
               for m in [re.search(r"_(\d+)\.cpp$", f)] if m}
     libsig = {}
@@ -331,10 +312,10 @@ def check_lists(root):
                 err("src/test_pack_instances.def", ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
             check_entry(idx, "src/test_pack_instances.def", ln, sig)
 
-def check_entries(root):
+def check_entries(root, idx):
     f = "src/test_pack_entries.def"
     if not os.path.exists(os.path.join(root, f)): err(f, 0, "missing"); return
-    idx = Index(root); seen = {}
+    seen = {}
     for ln, _, a in def_rows(os.path.join(root, f), r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
         sig = ",".join(a[1:]); n = norm(sig)
         if not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % a[0])):
@@ -392,7 +373,8 @@ def main():
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     if len(a) != 1: print(__doc__); return 2
     root = a[0]
-    check_mirror(root); check_lists(root); check_entries(root)
+    idx = Index(root)
+    check_mirror(root); check_lists(root, idx); check_entries(root, idx)
     for f, l, m in errors: print("ERROR %s:%s: %s" % (f, l, m))
     for f, l, m in warns: print("WARN  %s:%s: %s" % (f, l, m))
     print("check_pack: %d error(s), %d warning(s)" % (len(errors), len(warns)))
