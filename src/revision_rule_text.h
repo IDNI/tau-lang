@@ -358,7 +358,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 {
 	using rule = revision_rule<R>;
 	const typename rule::group bits = memory.among(r);
-	rule of(r, {}, bits);
+	rule of(r, {}, bits, elapsed);
 	auto said = [&](const std::vector<asked_steps>& asks) {
 		typename rule::steps out;
 		for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
@@ -446,37 +446,12 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
 		found.as_before = of.same_after_all(parts, after);
-		// A choice made to satisfy a later step cannot supply a rule
-		// for a step already played where neither operand asked for one.
-		std::map<std::string, size_t> first;
-		if (elapsed) for (const auto* side : { &older, &by }) {
-			size_t n = 0;
-			for (const auto& stage : *side) {
-				for (tref v : pwr_step_outputs<node>(stage.asks)) {
-					auto [it, fresh] = first.try_emplace(get_var_name<node>(v), n);
-					if (!fresh) it->second = std::min(it->second, n);
-				}
-				n += stage.steps;
-				if (n >= elapsed) break;
-			}
-		}
-		trefs said_as = bodies(after);
+		const trefs said_as = bodies(after);
 		for (size_t i = 0; i < after.size(); ++i)
 			// a part of bits alone, or one that the others tell, says nothing
 			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T()) {
 				const auto& stages = after[i].asks;
 				const auto [pos, offset] = at_step(stages, elapsed);
-				size_t from = elapsed;
-				if (elapsed) for (size_t k : after[i].outputs)
-					if (auto it = first.find(r.name_of_output(k)); it != first.end())
-						from = std::min(from, it->second);
-				if (from && ((stages.size() > 1 && stages.front().times < from)
-					|| !of.same(stages.front().asks, r.top()))) {
-					const auto [j, used] = at_step(stages, from);
-					auto asks = text(stages, j, used);
-					asks.insert(asks.begin(), asked_steps{ tree<node>::_T(), from });
-					said_as[i] = body(asks);
-				}
 				found.rules.push_back({ text(stages, pos, offset), said_as[i],
 					shown(of.answered(stages[pos].asks)) });
 			}

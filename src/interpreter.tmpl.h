@@ -9263,7 +9263,8 @@ result<typename interpreter<node>::update_plan>
 		const std::function<bool(tref)>& begins = {})
 	{
 		return clocked
-			? rule_revised_whole<node>(older, by, 0, goals, begins, bits, time_point)
+			? rule_revised_whole<node>(older, by, 0, goals, begins, bits,
+				static_cast<size_t>(time_point))
 			: rule_revised<node>(older, by, (int_t)time_point, goals, begins, bits);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of

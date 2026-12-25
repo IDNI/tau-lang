@@ -709,6 +709,38 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(now == rule::steps{ { other, 1000000 }, zero });
 	}
 
+	// An update comes in the middle of a run. What it chooses for the steps to come does
+	// not go by those that are over. One of these that it says nothing of asks what it
+	// did, or what the steps to come ask where they are in one stage with it.
+	TEST_CASE("steps that are over") {
+		std::mt19937 rng(9);
+		size_t asked = 0, differ = 0;
+		for (size_t round = 0; round < 2000; ++round) {
+			table t(1 + rng() % 2, 2 + rng() % 2, 2);
+			const region first = any_rule(t, rng, 3), then = any_rule(t, rng, 3),
+				by = any_rule(t, rng, 3);
+			const size_t change = 1 + rng() % 4, begins = 1 + rng() % 5,
+				over = rng() % (begins + 1);
+			const rule::steps older{ { first, change }, then },
+				update{ { t.r.top(), begins }, by };
+			if (!any(t.kept(then)) || !any(t.kept(by))) continue;
+			const auto all = updated(rule(t.r), older, update, t.all()),
+				now = updated(rule(t.r, {}, {}, over), older, update, t.all()),
+				was = rule(t.r, {}, {}, over).lasting(older);
+			for (size_t k = 0; k < 12; ++k) {
+				const region& here = at_step(now, k);
+				if (k >= over) CHECK(here == at_step(all, k));
+				else if (was.size() > 1 && k < change && change <= over)
+					CHECK(here == first);
+				else CHECK((here == at_step(was, k) || here == at_step(now, over)));
+				differ += here != at_step(all, k);
+			}
+			++asked;
+		}
+		CHECK(asked > 1000);
+		CHECK(differ > 50);
+	}
+
 	// A counter that runs down leaves no choice, so its values are not counted.
 	TEST_CASE("steps with one answer are not weighed") {
 		struct counted : finite_regions {
