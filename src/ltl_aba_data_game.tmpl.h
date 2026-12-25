@@ -6897,7 +6897,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				continue;
 			}
 			if (split != data_bdd::leaf) return false;
-			if (!blasted(s) && (!x.values.empty() || !x.classes.empty())) {
+			if (!x.values.empty() || !x.classes.empty()) {
 				auto says = [&](size_t c, tref y) { return x.classes.empty()
 					? tau::build_bf_eq(y, x.values[c]->get())
 					: x.template at<node>(x.classes[c]->get(), y); };
