@@ -290,7 +290,9 @@ chooses, over finite traces as over infinite ones.
   (`reads_back_covered`): `[t > 0] && B` is `[t > 0]` and `[t > 0] -> B`, since B alone
   would read before step 0. A part must not assume what another part asks: in `(p && [t
   > 0] || q && [t > 0]) && (r && [t > 0] || s && [t > 0])` the two sides would excuse
-  each other at step 0. The start at step 0 puts such a condition, `[t > K-1]`, over a
+  each other at step 0. What is asked is read through every connective, a choice, a
+  quantifier, `T` and `F` (`asked_of_the_step`), as the start at step 0 folds them: a
+  constraint that only the start sees would be lost by the split. The start at step 0 puts such a condition, `[t > K-1]`, over a
   whole statement, and people write one over several rules. A local value is written
   where it is used first (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1]
   = x)` is two rules, however the equations are ordered. The input gives the value: with

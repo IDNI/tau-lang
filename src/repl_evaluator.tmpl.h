@@ -170,11 +170,17 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 		return { { tau::geth(canonize_quantifier_ids<node>(
 			tau::get(line.value())[0][0].first())), pos } };
 	}
-	if (!ltl_finite_routing()) return found;
-	if (reads_as_written) return { { tau::geth(typed
+	std::optional<defer_past_forward_shift_scope> defer;
+	if (!ltl_finite_routing()) {
+		// the entry holds the start of a formula that reads ahead, which
+		// says nothing where each read is a variable
+		if (!reads_as_written || !typed || !history_infinite(pos))
+			return found;
+		defer.emplace();
+	} else if (reads_as_written) return { { tau::geth(typed
 		? strip_weak_marks<node>(H_before_shift[pos]->get())
 		: where_all_reads_exist<node>(H[pos]->get(), true)), pos } };
-	if (refused_over_finite(pos)) {
+	else if (refused_over_finite(pos)) {
 		if (!silent) refuse_relative_entry(tau::get(n | tt::ref).to_str());
 		return {};
 	}

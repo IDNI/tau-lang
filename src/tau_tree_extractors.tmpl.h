@@ -5169,29 +5169,52 @@ static tref choice_as_rules(tref choice, bool negate) {
 		tau::build_wff_or(c, branch(2)));
 }
 
-// What the formula @p m, or its negation with @p negate, asks of the step alone: its
-// time constraints, with every comparison left open. nullptr where it asks nothing.
+// What the formula @p m asks of the step alone, and what its negation asks: its time
+// constraints, with every comparison left open. nullptr where it asks nothing. One
+// walk gives both, since `<->` and `^^` need both of each side.
 template <NodeType node>
-static tref asked_of_the_step(tref m, bool negate = false) {
+static std::pair<tref, tref> asked_of_the_step(tref m) {
 	using tau = tree<node>;
 	tref o = zero_op<node>(m);
-	if (!o) return nullptr;
+	if (!o) return { nullptr, nullptr };
 	const auto& t = tau::get(o);
-	if (t.is(tau::constraint)) return negate ? tau::build_wff_neg(m) : m;
-	if (t.is(tau::wff_neg))
-		return asked_of_the_step<node>(t.first(), !negate);
-	if (t.is(tau::wff_conditional))
-		return asked_of_the_step<node>(choice_as_rules<node>(o, negate));
-	if (!t.is(tau::wff_and) && !t.is(tau::wff_or)
-		&& !t.is(tau::wff_imply) && !t.is(tau::wff_rimply)) return nullptr;
+	auto both = [](tref a, tref b) {
+		return a && b ? tau::build_wff_and(a, b) : a ? a : b; };
+	auto either = [](tref a, tref b) -> tref {
+		return a && b ? tau::build_wff_or(a, b) : nullptr; };
+	auto of = [&t](size_t i) { return asked_of_the_step<node>(t.child(i)); };
+	if (t.is(tau::wff_t)) return { nullptr, tau::_F() };
+	if (t.is(tau::wff_f)) return { tau::_F(), nullptr };
+	if (t.is(tau::constraint)) return { m, tau::build_wff_neg(m) };
+	if (t.is(tau::wff_all) || t.is(tau::wff_ex))
+		return of(t.children_size() - 1);
+	if (t.is(tau::wff_neg)) {
+		const auto [a, not_a] = of(0);
+		return { not_a, a };
+	}
+	if (t.is(tau::wff_conditional)) {
+		const auto [c, not_c] = of(0);
+		const auto [a, not_a] = of(1);
+		const auto [b, not_b] = of(2);
+		return { both(either(not_c, a), either(c, b)),
+			both(either(not_c, not_a), either(c, not_b)) };
+	}
+	if (!is<node>({ tau::wff_and, tau::wff_or, tau::wff_imply,
+		tau::wff_rimply, tau::wff_equiv, tau::wff_xor })(o))
+			return { nullptr, nullptr };
+	auto [a, not_a] = of(0);
+	auto [b, not_b] = of(1);
+	if (t.is(tau::wff_and)) return { both(a, b), either(not_a, not_b) };
+	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
+		tref same = both(either(not_a, b), either(a, not_b));
+		tref apart = both(either(not_a, not_b), either(a, b));
+		return t.is(tau::wff_equiv) ? std::pair{ same, apart }
+			: std::pair{ apart, same };
+	}
 	// `a -> b` is `!a || b`
-	tref a = asked_of_the_step<node>(t.first(),
-		negate != t.is(tau::wff_imply));
-	tref b = asked_of_the_step<node>(t.second(),
-		negate != t.is(tau::wff_rimply));
-	if (t.is(tau::wff_and) != negate)
-		return a && b ? tau::build_wff_and(a, b) : a ? a : b;
-	return a && b ? tau::build_wff_or(a, b) : nullptr;
+	if (t.is(tau::wff_imply)) std::swap(a, not_a);
+	if (t.is(tau::wff_rimply)) std::swap(b, not_b);
+	return { either(a, b), both(not_a, not_b) };
 }
 
 // The parts @p parts of the conjunction @p m, each to be read without the others:
@@ -5205,7 +5228,7 @@ static trefs reads_back_covered(trefs parts, tref m) {
 	auto reads_back = [](tref p) { return zero_lookback<node>(p) > 0; };
 	if (parts.size() < 2 || std::ranges::none_of(parts, reads_back))
 		return parts;
-	tref asked = asked_of_the_step<node>(m);
+	tref asked = asked_of_the_step<node>(m).first;
 	if (!asked) return parts;
 	const bool stated = std::ranges::any_of(parts, [asked](tref p) {
 		return tau::subtree_equals(p, asked); });
@@ -5781,10 +5804,11 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 		};
 		// A formula without a temporal operator is one invariant, and so is
 		// a conjunct of a constant. Elsewhere a `t` under no operator is no
-		// statement, and is refused as typed.
+		// statement, and is refused as typed. Where each read is a variable
+		// (reads_as_written) no step is asked for.
 		if (!is_temporal(c)) return r.with_value(
-			(floats || (!future && !bare_past)) && needs(c)
-				? bound(true, c) : c);
+			(floats || (!future && !bare_past && !reads_as_written))
+				&& needs(c) ? bound(true, c) : c);
 		if (tau_constant_shift)
 			for (tref d : get_dnf_wff_clauses<node>(c))
 				if (!tau::get(d).find_top(
@@ -8084,11 +8108,13 @@ result<tref> shift_forward_references(tref fm) {
 	// valid decides the negation of its formula. The same formula can stand
 	// under another command of the line, which reads it as it is written, and a
 	// replaced node is not descended into: a valid command is replaced whole.
+	// So are solve and lgrs, which take each read as a variable.
 	const bool refuted = validity_asked && !tau_constant_shift
 		&& !tau_value_shift;
 	subtree_map<node, tref> changes;
 	for (tref x : tau::get(fm).select_top(is<node>({
-		tau::wff, tau::rec_relation, tau::valid_cmd })))
+		tau::wff, tau::rec_relation, tau::valid_cmd, tau::solve_cmd,
+		tau::lgrs_cmd })))
 	{
 		// a definition is left as written: what calls it moves it
 		if (tau::get(x).is(tau::rec_relation)) continue;
@@ -8097,9 +8123,11 @@ result<tref> shift_forward_references(tref fm) {
 			if (s != x) changes[x] = s;
 			continue;
 		}
+		std::optional<reads_as_written_scope> values;
+		if (asks_values<node>(x)) values.emplace();
 		subtree_map<node, tref> own;
 		for (tref w : top_formulas<node>(x)) {
-			TAU_TRY(tref s, shifted(w, true));
+			TAU_TRY(tref s, shifted(w, !values));
 			if (s != w) own[w] = s;
 		}
 		if (!own.empty()) changes[x] = with_top_formulas<node>(x, own);

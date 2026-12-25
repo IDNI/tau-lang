@@ -698,8 +698,9 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
-/// True while the reads of streams stay as written over finite traces, without
-/// the constraints of guard_reads_outside_trace. `solve` and `lgrs` look for
+/// True while the reads of streams stay as written, without the constraints of
+/// guard_reads_outside_trace over finite traces and without a start over infinite
+/// ones (shift_forward_references_of_wff). `solve` and `lgrs` look for
 /// values, and take each read as a variable. A formula parsed without its types
 /// does not show which of its comparisons are negations: it gets the
 /// constraints when its types are inferred.

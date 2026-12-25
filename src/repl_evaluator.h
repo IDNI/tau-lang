@@ -661,9 +661,10 @@ private:
 	/// apart. Such an entry that was derived from a formula that reads at
 	/// another step (H_relative) is refused. A solver, for which a read is a
 	/// value (reads_as_written), gets no constraint of a read
-	/// (where_all_reads_exist). An entry typed alone keeps a quantifier whose
-	/// value a stream keeps as written; every command but those that keep it
-	/// too (quantified_values_as_written) gets the stream in its place.
+	/// (where_all_reads_exist), nor the start of a formula that reads ahead. An
+	/// entry typed alone keeps a quantifier whose value a stream keeps as
+	/// written; every command but those that keep it too
+	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
 	/// @brief Whether the entry at 0-based position @p pos was stored while

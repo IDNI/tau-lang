@@ -1196,3 +1196,77 @@ reads_far_ahead_and_far_back_in_one_rule
 constraints_on_both_sides_do_not_excuse_each_other
 	right F
 	> realizable G ((([t > 0] && o2[t-1]:bv[1] = 1) || ([t > 0] && o1[t+1]:bv[1] = 1)) && (([t > 0] && o3[t-1]:bv[1] = 1) || ([t > 0] && o3[t]:bv[1] = 1)))
+
+# A rule that a time constraint keeps false at step 0 covers a read back beside it, wherever the constraint stands.
+
+# At step 0 the constraint is false for every x, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_under_a_quantifier_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_a_quantifier_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_a_quantifier_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 no x meets the constraint, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_under_an_existential_quantifier_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_an_existential_quantifier_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_under_an_existential_quantifier_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# Both sides are false at step 0, so exactly one of them is not true there, and o3 = 0 meets the rule.
+constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_exclusive_or_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 the left side is false and the right one true, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_on_both_sides_of_an_equivalence_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_equivalence_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_on_both_sides_of_an_equivalence_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# At step 0 the choice takes F, so o3[0] = 0, and o3 = 0 meets the rule.
+constraint_as_the_condition_of_a_choice_covers_a_read_back
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_as_the_condition_of_a_choice_covers_a_read_back_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_as_the_condition_of_a_choice_forbids_the_first_step
+	right F
+	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# solve and lgrs look for values and not for steps: a read ahead is a variable, and nothing is asked of a step.
+solve_of_two_equations_that_read_ahead
+	right text solution: \{
+	> solve o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
+solve_of_two_equations_that_no_value_meets
+	right text no solution
+	> solve o1[t+1]:bv[2] = {2}:bv[2] && o1[t+1] = {1}:bv[2]
+lgrs_of_an_equation_that_reads_ahead
+	right text solution: \{
+	> lgrs o1[t+1]:sbf & o2[t] = 0
+
+# The same of a formula that was typed before.
+solve_of_a_stored_formula_that_reads_ahead
+	right text solution: \{
+	> o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
+	> solve %1
