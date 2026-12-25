@@ -27,10 +27,10 @@ set(DG_FORMULA_SPEC "(always ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf
 
 # With widening a bv[2] stream is no modular type: a comparison other than
 # an equality gives its streams the four values of the type as codes, and o2
-# stays above i2 unless i2 is 3.
+# stays above i2 unless i2 is 3: the first value above it.
 add_data_game_run_test(widened_bv_values_run
 	"set bv-widening on\\nrun 5 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\n0\\n2\\nq\\n"
-	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 2\n.*o2\\[3\\] := 2\n.*o2\\[4\\] := 3"
+	"o2\\[0\\] := 3\n.*o2\\[1\\] := \\{ 1 \\}\n.*o2\\[2\\] := 2\n.*o2\\[3\\] := \\{ 1 \\}\n.*o2\\[4\\] := 3"
 	"unrealizable|no strategy|not executable")
 
 # the retired ltl-mealy-max-states has no effect on a run: the same game, played
@@ -39,7 +39,7 @@ add_data_game_run_test(widened_bv_values_run
 # statement is met, so the three steps read four values.
 add_data_game_run_test(widened_bv_values_without_mealy_view
 	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\nq\\n"
-	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 2"
+	"o2\\[0\\] := 3\n.*o2\\[1\\] := \\{ 1 \\}\n.*o2\\[2\\] := 2"
 	"unrealizable|no strategy|not executable")
 
 # The elements of a type are counted once per type and solver budget: the
@@ -59,7 +59,7 @@ add_multiline_repl_test(ltl_data_game-widened_values_cache_and_reset
 # goal at step 0 with a value other than 0 and i1.
 add_data_game_run_test(widened_equalities_take_values
 	"set bv-widening on\\nrun 3 steps (always ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2])) && (sometimes (o2[t]:bv[2] != i1[t]:bv[2] && o2[t]:bv[2] != {0}:bv[2])).\\n2\\nq\\n"
-	"o1\\[0\\] := 0\n.*o2\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0"
+	"o1\\[0\\] := 0\n.*o2\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := \\{ 1 \\}\n.*o1\\[2\\] := 0"
 	"unrealizable|no strategy|not executable")
 
 # a widened bv[5] has more elements than a value code holds: its streams,
@@ -234,7 +234,7 @@ add_repl_test(ltl_data_game-formula_regions_decide
 # from the revision step on, not only 1, 2, 1.
 add_data_game_run_test(revision_starts_from_value_codes
 	"set bv-widening on\\nrun 8 steps (always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
-	"o1\\[3\\] := [0-3]\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
+	"o1\\[3\\] := (\\{ )?[0-3]( \\})?\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
 # values played, and o2 stays strictly below the last i1, X or Y, and is not Z
