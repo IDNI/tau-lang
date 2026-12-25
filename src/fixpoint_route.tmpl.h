@@ -75,11 +75,13 @@ tref constraints_at(tref f, int_t t) {
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
 // fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
-// reads it at step s, where every position it reads is known.
+// reads it at step s, where every position it reads is known. The reads are built with
+// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
 template <NodeType node>
 tref read_from(tref f, int_t t, int_t s) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
 	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 		const int_t back = is_io_initial<node>(v)
 			? s - get_io_time_point<node>(v)
@@ -96,6 +98,7 @@ tref read_from(tref f, int_t t, int_t s) {
 				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
 				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
 	}
+	one_spelling.reset();
 	return m.empty() ? f : rewriter::replace<node>(f, m);
 }
 
@@ -161,7 +164,13 @@ class letters {
 			const int_t back = get_io_var_shift<node>(v);
 			least = std::min(least.value_or(back), back);
 		}
-		return least.value_or(0) ? read_from<node>(f, *least, 0) : f;
+		return read_from<node>(f, least.value_or(0), 0);
+	}
+	// @p f spelled as its copies at other steps are (read_from). A read that was typed
+	// prints the same and can be another tree, so it would be another predicate with a
+	// place of its own.
+	static tref as_a_copy(tref f) {
+		return last_fixed_step<node>(f) < 0 ? read_from<node>(f, 0, 0) : f;
 	}
 	uint32_t new_place() {
 		copies_.push_back(0);
@@ -181,6 +190,8 @@ class letters {
 	}
 	// a predicate, or the negation of one met before
 	int atom(tref f) {
+		if (tref copy = as_a_copy(f); !tau::subtree_equals(copy, f))
+			return number(copy);
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
@@ -226,10 +237,26 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
-	// Gives the predicates of @p fms the first places, those that one part of them
-	// reads close to each other (close_order). In the order a formula has them,
+	// Whether the table of @p fms has no more than @p most nodes with the predicates
+	// @p read in the order @p order.
+	static bool fits(const trefs& fms, const std::vector<trefs>& read,
+		const std::vector<uint32_t>& order, int_t from, size_t most)
+	{
+		letters l(from, {});
+		l.functions_.max_nodes = l.functions_.limit = most;
+		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
+		return std::ranges::all_of(fms, [&](tref f) {
+			l.number(f);
+			return !l.functions_.full;
+		});
+	}
+	// Gives the predicates of @p fms the first places, in the order a formula has them
+	// or with those that one part of it reads close to each other (close_order),
+	// whichever has the smaller table. As it is written,
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
-	// remembers all the outputs before it reads the first a.
+	// remembers all the outputs before it reads the first a. But with the a that every
+	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
+	// the cases, it remembers each case before that.
 	void number_close(const trefs& fms) {
 		// the predicates of each place, the places as they are met
 		std::vector<trefs> read;
@@ -277,8 +304,33 @@ class letters {
 			return known.emplace(f, std::move(all)).first->second;
 		};
 		for (tref fm : fms) of(of, fm);
-		for (uint32_t v : close_order(static_cast<uint32_t>(read.size()), parts))
-			for (tref f : read[v]) number(f);
+		std::vector<uint32_t> order(read.size());
+		std::iota(order.begin(), order.end(), 0u);
+		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
+		if (close != order) {
+			// the largest formulas of a step
+			trefs steps, todo = fms;
+			while (!todo.empty()) {
+				tref f = todo.back();
+				todo.pop_back();
+				if (!tau::get(f).find_top(is_temporal_quantifier<node>))
+					steps.push_back(f);
+				else for (tref c : tau::get(f)[0].get_children())
+					if (tau::get(c).is(tau::wff)) todo.push_back(c);
+			}
+			// The two take turns with more and more room, so the trials cost a
+			// small multiple of the smaller table.
+			for (size_t most = 1 << 10; ; most *= 2) {
+				if (fits(steps, read, order, from_, most)) break;
+				if (most > data_bdd::max_ids / 2
+					|| fits(steps, read, close, from_, most))
+				{
+					order = close;
+					break;
+				}
+			}
+		}
+		for (uint32_t v : order) for (tref f : read[v]) number(f);
 	}
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.

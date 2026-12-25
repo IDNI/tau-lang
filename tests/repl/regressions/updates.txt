@@ -3091,6 +3091,168 @@ counter_of_an_input_that_leaves_out_a_value
 	> F
 	> 1
 
+# The tie leaves 1, 1 and 2, 2, one change each. The run plays the lesser one, and the
+# specification keeps both: the next update asks for 2, which the other one has already.
+other_way_of_a_tie_is_kept_for_the_next_update
+	right o1 x 2 1 1 2 2
+	right o2 1 1 1 1 2 2
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[2] = {1}:bv[2])
+	> G (o1[t]:bv[2] = {2}:bv[2])
+	> G (o1[t]:bv[2] = o2[t]:bv[2])
+	> F
+	> G (o2[t]:bv[2] = {2}:bv[2])
+	> F
+	> F
+
+other_way_of_a_tie_is_kept_beside_an_update_of_another_output
+	right o1 x 2 1 1 2 2
+	right o2 1 1 1 1 2 2
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[2] = {1}:bv[2])
+	> G (o1[t]:bv[2] = {2}:bv[2])
+	> G (o1[t]:bv[2] = o2[t]:bv[2])
+	> G (o3[t]:bv[2] = {3}:bv[2])
+	> G (o2[t]:bv[2] = {2}:bv[2])
+	> F
+	> F
+
+# Neighbours of names.txt that do not go through the text of a rule over numbers. In each of them the
+# update says o1 = 0 (or the running rule o1 = 1) and only names the other output, so that one keeps its rule.
+names_beside_a_goal_in_the_update
+	right o1 1 0 0 0
+	right o2 1 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> G ((o2[t]:bv[1] = o1[t]:bv[1] || o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0)) && G F (o3[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+names_beside_a_goal_in_the_running_one
+	right o1 1 0 0 0
+	right o2 1 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 1)
+	> G ((o2[t]:bv[1] = o1[t]:bv[1] || o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+
+names_over_sets
+	right o1 1 0 0 0
+	right o2 1 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf = 1) && G (o2[t]:sbf = 1)
+	> G ((o2[t]:sbf = o1[t]:sbf || o1[t]:sbf = 0) && (o1[t]:sbf = 0 || o2[t]:sbf = 0))
+	> F
+	> F
+	> F
+
+names_over_wide_numbers
+	right o1 5 0 0 0
+	right o2 7 7 7 7
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[8] = {5}:bv[8]) && G (o2[t]:bv[8] = {7}:bv[8])
+	> G ((o2[t]:bv[8] = o1[t]:bv[8] || o1[t]:bv[8] = 0) && (o1[t]:bv[8] = 0 || o2[t]:bv[8] != o1[t]:bv[8]))
+	> F
+	> F
+	> F
+
+a_name_that_says_nothing_at_all
+	right o1 1 0 0 0
+	right o2 1 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 0 || o2[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+
+names_in_the_running_rule
+	right o1 1 1 1 1
+	right o2 0 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G ((o2[t]:bv[1] = o1[t]:bv[1] || o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 || o2[t]:bv[1] != o1[t]:bv[1]))
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+a_name_a_step_before
+	right o1 1 0 0 0
+	right o2 1 1 1 1
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 0) && G ([t > 0] -> (o2[t-1]:bv[1] = 0 || o2[t-1]:bv[1] = 1 || o1[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+
+# The update speaks of step 4 alone.
+an_update_of_one_step_leaves_the_rule
+	right o2 1 1 1 1 0 1 1 1 1 1
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G ([t < 10] -> o2[t]:bv[1] = 1) && G (F (o2[t]:bv[1] = 0))
+	> F
+	> F
+	> o2[1]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# phase counts 0 1 2 and is not spoken of by the update.
+update_that_reads_an_output_leaves_it
+	right phase 0 1 2 0 1 2 0 1 2
+	right red 1 0 0 1 0 0 1 0 1
+	> phase : bv[2] := out console
+	> red : bv[1] := out console
+	> i0 : tau := in console
+	> run 9 steps (always (phase[t] = {2}:bv[2] ? phase[t+1] = 0 : phase[t+1] = phase[t] + {1})) && phase[0] = 0 && (always (phase[t] = 0 ? red[t] = 1 : red[t] = 0)) && (always u[t] = i0[t])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> always (phase[t]:bv[2] != { 1 }:bv[2] ? red[t]:bv[1] = 1 : red[t]:bv[1] = 0)
+	> F
+	> F
+
+# What step t writes begins at step t+1 as its own step 0: o3[0] = 0 of step 0 asks o3[1] = 0, and
+# o3[1] = 0 of step 1 asks o3[3] = 0.
+counter_that_writes_itself_back
+	right o3 0 0 1 0 1
+	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
+
+# No step has read i3[0], so it can have been 1: o1 is 1 at step 1, whatever i3 was. i3[1] is 1.
+update_that_looks_back_at_an_input_nobody_read
+	right o1 0 1 1
+	input i3 x 1 0
+	> i3:sbf := in file("i3")
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0) && G([t > 5] -> o3[t]:sbf = i3[t]:sbf)
+	> G(i3[t-1]:sbf = 1 -> o1[t]:sbf = 1)
+	> F
+	> F
+
+# Two steps back: neither i3[0] nor i3[1] was read, and i3[2] is 0.
+update_that_looks_back_two_steps_at_an_input_nobody_read
+	right o1 0 0 1 1 0
+	input i3 x x 0 0 0
+	> i3:bv[1] := in file("i3")
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> F
+	> G(i3[t-2]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The until ends with o5 = 1, against the older rule. o5 is met where it first can be.
+update_with_an_until_that_an_older_rule_holds_back
+	right o4 x x 0 x x
+	right o5 0 0 1 x x
+	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])
+	> F
+	> (o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
 # Which of the two values o1 has at a step is told by the last of the 200000 steps. The
 # specification says the rule as it was given.
 update_whose_last_step_tells_its_first

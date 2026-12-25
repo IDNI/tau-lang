@@ -4826,16 +4826,14 @@ struct data_game_strategy {
 		using tau = tree<node>;
 		std::set<std::string> names;
 		if (!p.state) {
-			const auto d = direct_reads(p);
 			window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
 			if (get) for (size_t s = 0; s < streams.size(); ++s)
 				for (size_t k = 1; k <= depth; ++k)
 					w[s][k] = value_at(p, get, s, k, t);
+			const auto asked = inputs_asked(p, [&](size_t i, size_t s) {
+				return !get || reads_now(i, w, s); });
 			for (size_t s = 0; s < streams.size(); ++s)
-				if (streams[s].input && (d.later[s] || (d.asked[s]
-					&& (!get || std::ranges::any_of(d.now, [&](size_t i) {
-						return reads_now(i, w, s); })))))
-							names.insert(streams[s].name);
+				if (asked[s]) names.insert(streams[s].name);
 			return names;
 		}
 		// many edges read few atoms
@@ -5330,6 +5328,18 @@ protected:
 		std::vector<bool> slots, asked, later;
 		std::vector<size_t> now = {};
 	};
+	// Per stream, whether it is an input that the step after `p` asks for: a later
+	// step reads it, or this one, where `read(i, s)` says that vertex i does.
+	template <typename Read>
+	std::vector<bool> inputs_asked(const place& p, Read&& read) const {
+		const auto d = direct_reads(p);
+		std::vector<bool> asked(streams.size());
+		for (size_t s = 0; s < streams.size(); ++s)
+			asked[s] = streams[s].input && (d.later[s] || (d.asked[s]
+				&& std::ranges::any_of(d.now, [&](size_t i) {
+					return read(i, s); })));
+		return asked;
+	}
 	slot_reads direct_reads(const place& p) const {
 		const size_t row = depth + 1;
 		slot_reads d{ std::vector<bool>(streams.size() * row),
@@ -6363,8 +6373,11 @@ protected:
 	bool reads_now(size_t i, const window& win, size_t s) override {
 		if (w.streams[s].set != SIZE_MAX) return true;
 		auto known = encode(values_read(with_unread_sets(win), i));
-		if (!known.has_value() || !known.value()) return true;
-		const std::vector<int>& bits = *known.value();
+		return !known.has_value() || !known.value()
+			|| reads_beside(i, *known.value(), s);
+	}
+	// The same with the values of the window as `bits`, -1 for an unknown one.
+	bool reads_beside(size_t i, const std::vector<int>& bits, size_t s) {
 		std::map<std::array<size_t, 3>, size_t> made;
 		std::unordered_map<data_bdd::id, size_t> seen{
 			{ data_bdd::F, data_bdd::F }, { data_bdd::T, data_bdd::T } };
@@ -6408,6 +6421,26 @@ protected:
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
+	// The variables that `f` reads beside those `bits` know, -1 for an unknown one:
+	// of a table that remembers forty values a step looks at one way through it.
+	std::set<uint32_t> read_beside(data_bdd::id f, const std::vector<int>& bits)
+		const
+	{
+		std::set<uint32_t> out;
+		std::unordered_set<data_bdd::id> seen;
+		std::vector<data_bdd::id> todo{ f };
+		while (!todo.empty()) {
+			const data_bdd::id n = todo.back();
+			todo.pop_back();
+			if (n <= data_bdd::T || !seen.insert(n).second) continue;
+			const auto& x = bdd.nodes[n];
+			if (bits[x.var] < 0) out.insert(x.var);
+			if (bits[x.var] <= 0) todo.push_back(x.lo);
+			if (bits[x.var]) todo.push_back(x.hi);
+		}
+		return out;
+	}
+
 	// left_to(i, s, win) with `bits` in place, what they do not know said of `x`,
 	// output `s` of the step.
 	result<tref> left_in_words(size_t i, const window& win, size_t s, tref x,
@@ -6418,7 +6451,7 @@ protected:
 		if (bdd.full) return r.with_error(code::internal_error,
 			"the data game strategy has no room to choose a move");
 		std::map<uint32_t, tref> said;
-		for (uint32_t v : bdd.support(f)) if (bits[v] < 0 && !codes(v)) {
+		for (uint32_t v : read_beside(f, bits)) if (!codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}
@@ -6564,11 +6597,10 @@ result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm,
 // are a cube over the same terms: equalities, `x = c` for a modular output,
 // and for an order output the point it equals, else the points right below
 // and above it, of those it is compared with. A slot of the window that no
-// label or move reads is left out of the state, and an input read by none
-// of the step's labels and moves nor ever from the window is not read at
-// all. The machine found is minimized, and a state's guards drop the inputs
-// its moves do not depend on. An order input that only a later step reads
-// is compared with 0, so that its own step reads it. Every case plays what a run
+// label or move reads is left out of the state, and a step reads the
+// inputs that a run asks for there (inputs_asked): one that no guard names is compared
+// with 0, so that its own step reads it. The machine found is minimized. Every case
+// plays what a run
 // plays there: where one move for the case cannot, there is no machine (as_a_run).
 // It becomes `view`, a
 // solution over those atoms, read at the absolute step played, with
@@ -6672,6 +6704,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			: (int)(c >> (x.width - 1));
 		return c < w.named_count(x.tid) ? (int)c : -1;
 	};
+	// Whether the machine asks of a value of stream s if it is the constant c. Of a
+	// program it asks only what a run does: that is a question about all its runs. An
+	// output is no such constant there then, but one of the values a step has.
+	auto counts = [&](size_t s, size_t c) {
+		return !is_tau_type<node>(streams[s].tid) || constant_counts(s, c); };
 	// how many named values the codes of an equality or orbit code have
 	auto constants = [&](size_t s) {
 		return w.streams[s].orbit ? size_t{ 2 }
@@ -6944,7 +6981,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				return pick(rest, with, &open, &split);
 			};
 			if (!this->own_rule(s) && x.values.empty() && x.classes.empty()
-				&& left(0))
+				&& counts(s, 0) && left(0))
 			{
 				set_code(b, s, 0, 0);
 				continue;
@@ -6986,7 +7023,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				};
 				// A value without a name is left, so all but finitely many are: of
 				// an algebra without atoms none of them is the least, and 1 is next.
-				if (!x.two && !x.orbit && left(1)
+				if (!x.two && !x.orbit && counts(s, 1) && left(1)
 					&& pack_type_is_atomless<node>(streams[s].tid))
 				{
 					size_t other = 2;
@@ -7003,7 +7040,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (split != data_bdd::leaf || (some && only)) return false;
 					if (some) only = c;
 				}
-				const bool named = only && constant(s, *only) >= 0;
+				const bool named = only && constant(s, *only) >= 0
+					&& counts(s, static_cast<size_t>(constant(s, *only)));
 				if (!named && !(only && held(*only))) return false;
 				set_code(b, s, 0, *only);
 				continue;
@@ -7013,7 +7051,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				&& !(v < w.code_vars() && w.slot(v) == std::pair{ s, size_t{ 0 } });
 			const data_bdd::id f = bdd.quantify(rest, gone, true);
 			if (bdd.full) return false;
-			for (uint32_t v : bdd.support(f)) if (b[v] < 0 && open[v]) {
+			for (uint32_t v : read_beside(f, b)) if (open[v]) {
 				split = v;
 				return false;
 			}
@@ -7104,43 +7142,28 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		if (start[v] > 0) return false;
 	const size_t first = state(this->follow(this->init), canonical(start));
 
+	std::vector<std::vector<bool>> asked_at; // per state, by stream
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (states.size() > max_states || edge_count > max_edges)
 			return false;
 		const size_t vx = states[q].first;
 		std::vector<int> cbits = states[q].second;
+		asked_at.emplace_back(S, false);
 		if (vs[vx].picks != 0) {
 			// a sink: the play is decided
 			edges[q].push_back({ {}, {}, q });
 			++edge_count;
 			continue;
 		}
-		// the inputs this step reads
-		std::vector<bool> need(S, false);
-		{
-			std::set<data_bdd::id> seen;
-			std::function<void(data_bdd::id)> scan = [&](data_bdd::id n) {
-				if (n <= data_bdd::T || !seen.insert(n).second) return;
-				const uint32_t x = bdd.nodes[n].var;
-				bool now = false;
-				for (auto [s, k] : slots_of(x))
-					if (!k) {
-						now = true;
-						if (streams[s].input) need[s] = true;
-					}
-				if (!now) { scan(cbits[x] ? bdd.nodes[n].hi
-					: bdd.nodes[n].lo); return; }
-				scan(bdd.nodes[n].lo);
-				scan(bdd.nodes[n].hi);
-			};
-			for (size_t j = 0; j < vs[vx].dst.size(); ++j) {
-				scan(labels[vx][j]);
-				const size_t u = this->follow(vs[vx].dst[j]);
-				if (vs[u].picks == 1) for (auto m : moves[u]) scan(m);
-			}
-			for (size_t s = 0; s < S; ++s)
-				if (streams[s].input && reach[s]) need[s] = true;
-		}
+		// the inputs that a run asks for here
+		typename base::place here;
+		here.at = vx;
+		std::vector<int> before = cbits;
+		for (uint32_t x = 0; x < V; ++x) for (auto [s, k] : slots_of(x))
+			if (!k) before[x] = -1;
+		const std::vector<bool> need = this->inputs_asked(here,
+			[&](size_t i, size_t s) { return reads_beside(i, before, s); });
+		asked_at.back() = need;
 		std::vector<size_t> ins;
 		for (size_t s = 0; s < S; ++s) if (need[s]) ins.push_back(s);
 		const std::vector<order_slot> slots = step_slots(need);
@@ -7264,7 +7287,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 							= c == val ? 1 : -1;
 				else {
 					for (size_t val = 0; val < constants(s); ++val)
-						e.guard[atom(true, 0, s, 0, 0, val)]
+						if (counts(s, val)) e.guard[atom(true, 0, s, 0, 0, val)]
 							= constant(s, c) == (int)val ? 1 : -1;
 					for (auto [s2, k2] : partners(s, need)) {
 						const size_t c2 = code_of(bits, s2, k2);
@@ -7434,7 +7457,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				for (size_t j = 0; j < i; ++j) before_s[ins[j]] = true;
 				for (auto [s2, k2] : partners(s, before_s)) {
 					const size_t c2 = code_of(bits, s2, k2);
-					if (constant(s, c2) < 0)
+					if (constant(s, c2) < 0 || !counts(s, c2))
 						held_codes.insert(x.orbit ? c2 & pair_mask(s) : c2);
 				}
 				size_t fresh = x.orbit ? 1 : constants(s);
@@ -7450,7 +7473,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					}
 				} else {
 					for (size_t c = 0; c < constants(s); ++c)
-						codes.push_back(c);
+						if (counts(s, c)) codes.push_back(c);
 					for (size_t c : held_codes) {
 						if (c >> x.width) return false;
 						codes.push_back(c);
@@ -7469,9 +7492,13 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	if (states.size() > max_states || edge_count > max_edges)
 		return false;
 
-	// minimization: states with the same edges into the same blocks
+	// minimization: states that ask for the same inputs, with the same edges into
+	// the same blocks
 	std::vector<size_t> block(states.size(), 0);
-	for (size_t blocks = 1;;) {
+	std::map<std::vector<bool>, size_t> askings;
+	for (size_t q = 0; q < states.size(); ++q)
+		block[q] = askings.emplace(asked_at[q], askings.size()).first->second;
+	for (size_t blocks = askings.size();;) {
 		using sig_t = std::vector<std::tuple<std::vector<std::pair<size_t,
 			int8_t>>, std::vector<size_t>, size_t>>;
 		std::map<std::pair<size_t, sig_t>, size_t> ids;
@@ -7504,11 +7531,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	std::vector<bool> done(blocks, false);
 	using medges = std::vector<typename base::mealy_edge>;
 	std::vector<medges> machine(blocks);
-	std::vector<bool> decided(blocks, false);
+	std::vector<std::vector<bool>> inputs_of_block(blocks);
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (done[block[q]]) continue;
 		done[block[q]] = true;
-		decided[block[q]] = vs[states[q].first].picks != 0;
+		inputs_of_block[block[q]] = asked_at[q];
 		for (const auto& e : edges[q])
 			machine[block[q]].push_back({ { e.guard.begin(), e.guard.end() },
 				e.out, block[e.dst] });
@@ -7520,111 +7547,16 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			|| kind == 8;
 		return s1 == s || (slot && k2 == 0 && s2 == s);
 	};
-	// Whether some atom of the machine reads an earlier value of input `s`,
-	// which only a read of that value at its own step can supply.
-	auto read_later = [&](size_t s) {
-		auto back = [&](size_t a) {
-			const auto& [eq, kind, s1, s2, k2, val] = atom_key[a];
-			return k2 > 0 && s2 == s && (kind == 2 || kind == 3
-				|| kind == 6 || kind == 7 || kind == 8);
-		};
-		for (const auto& es : machine)
-			for (const auto& e : es) {
-				for (auto g : e.guard) if (back(g.first)) return true;
-				for (size_t a : e.out) if (back(a)) return true;
-			}
-		return false;
-	};
-	// What a guard says of the questions about the inputs, by question: the
-	// atoms that place a value below, above or at one point (kinds 6, 7, 8) are
-	// the three answers to one question, each written as an atom that holds; any
-	// other atom is a question of its own, answered by its sign.
-	std::map<akey, int> questions;
-	using answers = std::vector<std::pair<int, int>>;
-	auto answers_of = [&](const auto& guard) {
-		answers given;
-		for (const auto& [a, sign] : guard) {
-			akey k = atom_key[a];
-			int said = sign;
-			if (int& kind = std::get<1>(k); kind >= 6 && kind <= 8)
-				said = kind, kind = 6, std::get<0>(k) = true;
-			given.emplace_back(questions.emplace(k,
-				(int)questions.size()).first->second, said);
-		}
-		std::ranges::sort(given);
-		return given;
-	};
-	// Whether no input fits both guards, as they answer a question differently.
-	// Answers about different points can exclude each other as well (below 1,
-	// above 2): that is not seen, and costs a read of the input.
-	auto apart = [](const answers& x, const answers& y) {
-		for (auto i = x.begin(), j = y.begin(); i != x.end() && j != y.end();)
-			if (i->first < j->first) ++i;
-			else if (j->first < i->first) ++j;
-			else if (i->second != j->second) return true;
-			else ++i, ++j;
-		return false;
-	};
-	// Whether every two of the edges that one input can fit give the same
-	// outputs and the same next state, so that any edge that fits is the right
-	// one. The guards need not be equal for that: a bit of a modular input is
-	// split only where the move reads it, so with `o1 = 1 <-> (i1 = 1 &&
-	// i2 = 3)` over eight bits the edges without i1 are `true`, `i2 = 3` and
-	// `i2 != 3`, and the first fits every i2.
-	auto one_move = [&](const medges& of) {
-		std::vector<answers> asked;
-		for (const auto& e : of) asked.push_back(answers_of(e.guard));
-		for (size_t i = 0; i < of.size(); ++i) {
-			check_limits();
-			for (size_t j = i + 1; j < of.size(); ++j)
-				if ((of[i].out != of[j].out || of[i].dst != of[j].dst)
-					&& !apart(asked[i], asked[j])) return false;
-		}
-		return true;
-	};
-	// An input a state's move does not depend on is not read there: its
-	// atoms leave the guards when the edges that are left agree on the
-	// outputs and the next state wherever one input fits both (one_move),
-	// and no output is compared with it.
-	for (auto& es : machine)
-		for (size_t s = S; s-- > 0;) {
-			if (!streams[s].input || read_later(s)) continue;
-			bool read_here = false;
-			for (const auto& e : es)
-				for (size_t a : e.out)
-					read_here = read_here || reads_input(a, s);
-			if (read_here) continue;
-			medges merged;
-			std::map<std::vector<std::pair<size_t, int8_t>>, size_t> at;
-			bool agree = true, asked = false;
-			for (const auto& e : es) {
-				typename base::mealy_edge m{ {}, e.out, e.dst };
-				for (auto g : e.guard)
-					if (!reads_input(g.first, s)) m.guard.push_back(g);
-					else asked = true;
-				auto [it, fresh] = at.emplace(m.guard, merged.size());
-				if (fresh) merged.push_back(std::move(m));
-				else if (merged[it->second].out != e.out
-					|| merged[it->second].dst != e.dst)
-						{ agree = false; break; }
-			}
-			if (agree && (!asked || one_move(merged)))
-				es = std::move(merged);
-		}
-	// A step asks for the inputs its atoms name (reads), and an input a later
-	// step reads is to be read at its own step, also where no atom of the
-	// state names it: an input over an order that no point of the state is
-	// compared with. The edges of such a state are split by the first of these
-	// inputs that is 0, if one is, which names them all with one edge more
-	// for each. Split by every one of them they would double each time.
-	std::vector<size_t> read_back;
-	for (size_t s = 0; s < S; ++s)
-		if (streams[s].input && ordered(s) && read_later(s))
-			read_back.push_back(s);
+	// A step asks for the inputs its atoms name (reads), which are to be those a run
+	// asks for: also one that only a later step reads, and one whose value makes no
+	// difference once the outputs are chosen, which a run cannot know before. The
+	// edges of a state are split by the first of these inputs that is 0, if one is,
+	// which names them all with one edge more for each. Split by every one of them
+	// they would double each time.
 	for (size_t q = 0; q < blocks; ++q) {
-		if (decided[q]) continue;
 		std::vector<size_t> unread;
-		for (size_t s : read_back) {
+		for (size_t s = 0; s < S; ++s) {
+			if (!inputs_of_block[q][s]) continue;
 			bool here = false;
 			for (const auto& e : machine[q]) {
 				for (auto g : e.guard)
@@ -7632,7 +7564,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				for (size_t a : e.out)
 					here = here || reads_input(a, s);
 			}
-			if (!here) unread.push_back(atom(true, 9, s, 0, 0, 0));
+			if (here) continue;
+			// whether a program is 0 is a question about all its runs
+			if (is_tau_type<node>(streams[s].tid)) return false;
+			unread.push_back(atom(true, ordered(s) ? 9 : 0, s, 0, 0,
+				w.streams[s].two));
 		}
 		if (unread.empty()) continue;
 		medges split;
@@ -8831,8 +8767,9 @@ result<data_game_verdict> solve_data_game_once(
 				count_solve(true, turn.nodes);
 				if (keep && wins && *wins && !have_strategy && !constants_won)
 					std::swap(known, wins), end->full = true;
-				// codes given up for another reason give up in any table
-				if (wins || !end->full || !formulas) break;
+				// Codes that decline the game do so in any table. A circuit past
+				// its share of a small one, as a sum of floats, can fit a large one.
+				if (wins || !(end->full || end->bounded) || !formulas) break;
 				end.reset();
 				time_budget_handled budget;
 				if (closed) regions.quick_left = data_game_quick_questions;

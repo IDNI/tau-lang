@@ -1082,3 +1082,41 @@ value_chosen_beside_another_that_is_open
 	right text <:d>:sbf := 0\n
 	right o1 1
 	> run 1 steps G (o1[t]:sbf = <:c>:sbf) && <:c>:sbf & <:d>:sbf = 0 && <:c>:sbf != 0
+
+# The first steps of a rule with a time constraint are played without asking whether to go
+# on: up to one step after its last change, t = 1, and one that it looks back.
+first_steps_of_a_time_constraint_are_not_asked_for
+	right o1 1 0 1
+	right no o1\[3\]
+	> run G ([t > 0] -> o1[t]:bv[8] != o1[t-1]:bv[8]) && o1[0]:bv[8] = {1}:bv[8]
+	> q
+
+# Every step names x, as o2 - o1, so none of its 2^32 values is written out.
+run_with_a_value_of_32_bits_that_every_step_names
+	right o1 0 1 1
+	right o2 0 1 1
+	> set memory-limit 500
+	> run 3 steps ex x:bv[32] always (o1[t]:bv[32] + x = o2[t]:bv[32] && o1[t+1]:bv[32] = x + {1}:bv[32])
+
+# An equation in which the value stands under an operator that is written out. hemi(1 -> 1)(x)
+# is 1 where x is not 0, so hemi(1 -> 1)(o1')' = 0 says o1 != 1, and hemi(1 -> 1)(o1) = 1
+# says o1 != 0. Neither says that o1 lies between two values.
+operator_that_says_not_everything
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf')' = 0 && o1[t]:sbf != 0)
+
+operator_beside_an_equation
+	right text o1\[0\] := a'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf')' = 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf != 0)
+
+operator_that_says_not_nothing
+	right text o1\[0\] := a'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf) = 1 && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf = 0)
+
+two_operators_and_nothing_else
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> 1:sbf)(o1[t]:sbf) = 1 && hemi(1:sbf -> 1:sbf)(o1[t]:sbf') = 1)
+
+operator_onto_another_value
+	right text o1\[0\] := x1'
+	> run 1 steps G (hemi(1:sbf -> {b}:sbf)(o1[t]:sbf) = {b}:sbf && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf != 0)

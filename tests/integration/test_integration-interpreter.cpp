@@ -802,14 +802,9 @@ TEST_SUITE("Execution") {
 		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
-	// An update bridging two parts that BOTH already carry a fallback
-	// alternative (from earlier input-conflicting updates) merges them via
-	// the cross product of their alternative lists, deduplicated -- the
-	// `merged`/`seen` block of interpreter::update. Each update bounds o2 or o3
-	// by i4 where the rule before bounds it by i2 or i3: `o2 = 0` alone would
-	// leave one alternative, since it says all of `i2 & o2' = 0 && o2 = 0`
-	// wherever that has a solution.
-	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
+	// An update that ties two outputs whose rules both gave way before, each
+	// where the inputs ask for it.
+	TEST_CASE("u[t] = i1[t]: tie_of_two_outputs_revised_before") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
 		strings i1_values = { "F", "always i4[t] & o2[t] = 0",
@@ -846,32 +841,18 @@ TEST_SUITE("Execution") {
 			"always i4[t]:tau & o3[t]:tau = 0") );
 		CHECK( matches_wff_str_mod_and_or(u_values[3],
 			"always o2[t]:tau = o3[t]:tau") );
-		// the o2 and o3 parts (2 alternatives each) merged into one part
-		// holding the 2x2 cross product of their alternatives
-		const auto& parts = maybe_i.value().original_spec;
-		REQUIRE( parts.size() == 2 );
-		size_t max_alts = 0;
-		for (const auto& [alts, _] : parts)
-			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts == 4 );
 	}
 
-	// I1 (factored spec storage): an update that conflicts with the spec
-	// for SOME inputs only (the plain-conjunction sat check treats inputs
-	// universally) appends the update clause as a last-resort alternative
-	// instead of embedding the guarded ¬∃outs.(S∧U) ∨ (S∧U) disjunction
-	// into one stored formula. The stored alternatives must stay
-	// quantifier-free (no embedded guard), the strong S∧U alternative must
-	// fire when the inputs allow it and the update-only alternative when
-	// they do not.
-	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
+	// An update that conflicts with the running rule for some inputs only: both
+	// hold where the inputs allow it, the update alone where they do not, and the
+	// specification says so without a quantifier.
+	TEST_CASE("u[t] = i1[t]: rule_that_gives_way_for_some_inputs") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
 		strings i3_values = { "T", "T", "T", "T" };
-		// Pre-update o1 covers i2; post-update the S∧U alternative
-		// (i2 <= o1 && i3 & o1 = 0) fires at step 3 (i2 = F) and the
-		// update-only alternative (i3 & o1 = 0) at step 2 (i2 = T).
+		// Before the update o1 covers i2. After it both rules hold at step 3
+		// (i2 = F), and i3 & o1 = 0 alone at step 2 (i2 = T).
 		strings o1_expected = { "F", "F", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -887,26 +868,12 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values() == o1_expected );
-		size_t max_alts = 0;
-		bool has_quantifier = false;
-		for (const auto& [alts, _] : maybe_i.value().original_spec) {
-			max_alts = std::max(max_alts, alts.size());
-			for (const auto& h : alts)
-				if (tau::get(h->get()).find_top(
-						is<node_t, tau::wff_ex>)
-					|| tau::get(h->get()).find_top(
-						is<node_t, tau::wff_all>))
-					has_quantifier = true;
-		}
-		CHECK( max_alts >= 2 );
-		CHECK( !has_quantifier );
+		const std::string running = maybe_i.value().current_spec();
+		CHECK( running.find("ex ") == std::string::npos );
+		CHECK( running.find("all ") == std::string::npos );
 	}
 
-	// I1: repeated input-conflicting updates keep the stored specification
-	// bounded -- per-part alternatives grow by at most one per update and
-	// dead or duplicate alternatives are dropped, where the old
-	// guarded-disjunction embedding doubled the stored formula on every
-	// conflicting update.
+	// The specification of a run stays short however many updates conflict with it.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = i2[t]).");
 		strings i1_values = { "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'",
@@ -924,22 +891,12 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 8);
 		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values().size() == 8 );
-		size_t spec_size = 0;
-		for (const auto& [alts, _] : maybe_i.value().original_spec) {
-			CHECK( alts.size() <= 3 );
-			for (const auto& h : alts)
-				spec_size += tau::get(h->get()).to_str().size();
-		}
-		CHECK( spec_size < 1000 );
+		CHECK( maybe_i.value().current_spec().size() < 1000 );
 	}
 
-	// Every preference tier of a revised part is kept: no option drops
-	// one, since a dropped tier makes the run play another program. On
-	// this conflicting-update workload one update clause appends a
-	// last-resort alternative (1 -> 2), the next one is revised with both
-	// and with the guards after them, and the run keeps them through its
-	// eight steps.
-	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
+	// Three updates of one output: o1 is 0 from step 2 on, the complement of i2 at
+	// steps 4 and 5, and 0 again.
+	TEST_CASE("u[t] = i1[t]: three updates of one output") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F",
 			"always i3[t] & o1[t] = i3[t] & i2[t]'",
@@ -959,11 +916,8 @@ TEST_SUITE("Execution") {
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
 		REQUIRE( maybe_i.has_value() );
-		CHECK( o1->get_values().size() == 8 );
-		size_t max_alts = 0;
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			max_alts = std::max(max_alts, alts.size());
-		CHECK( max_alts >= 2 );
+		CHECK( o1->get_values()
+			== strings{ "F", "F", "F", "F", "T", "F", "F", "F" } );
 	}
 
 	// The gc knobs must never change observable behavior: an
@@ -1039,8 +993,6 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK( maybe_i.has_value() );
 		CHECK( o1->get_values() == o1_expected );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 
 	// interpreter.tmpl.h:1335-1348 -- the !any_always arm. The
@@ -1088,8 +1040,6 @@ TEST_SUITE("Execution") {
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
 		CHECK( values_match_normalized(u_values, u_expected) );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 
 	// interpreter.tmpl.h:1663-1666 (warn_if_update_dropped, called from
@@ -1132,8 +1082,6 @@ TEST_SUITE("Execution") {
 		CHECK( values_match_normalized(o1_values, o1_expected) );
 		auto u_values = u->get_values();
 		CHECK( values_match_normalized(u_values, u_expected) );
-		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() == 1 );
 	}
 }
 

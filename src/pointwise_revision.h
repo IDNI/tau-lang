@@ -522,37 +522,19 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  *   of o1[1]);
  * - between two cuts the constraints are T or F, and the body is dropped
  *   there when it has no solution with the update. A conflict that depends
- *   on more than the step is left to the caller, but with @p by_played for
- *   one that reads an output of a step before: the body is asked there
- *   where the values played let it hold with the update.
+ *   on more than the step is left to the caller.
  * Where neither names a step from @p start_time on, the body stays as it is.
- * The more steps are cut, the more has to be decided of the result: a caller
- * that could not decide it asks again without the steps only the body names.
  * @tparam node Tree node type.
  * @param written A non-temporal formula, the running always body.
  * @param update A non-temporal formula, the always body of the update, with
  * its steps on the clock of @p written.
  * @param start_time The first step the update holds at.
- * @param by_played True for a caller that plays the result as it is; false
- * for one that builds the operator of it, which binds the outputs of the
- * step itself (semantic_revise_atoms).
- * @param next_plays True for an alternative of a rule with another one after
- * it, which plays where @p written has no solution by itself. There it does
- * not give way: it is asked, and is not the one that plays.
- * @param waits Set to true, when given, where @p next_plays made that
- * difference at a step: the result then has no solution at some steps by
- * intent, and need not hold at every step.
- * @param own_steps When given, false leaves @p written as it is where the update
- * names no step. Set to whether the result gives way at steps cut only because
- * the body names them.
  * @return @p written, or `body || c` with c the steps where it is not asked and
  * body what pwr_fixed_at_their_step gives; an error when a normalization fails.
  */
 template <NodeType node>
 result<tref> pwr_free_where_named(tref written, tref update,
-	const int_t start_time, const bool by_played = false,
-	const bool next_plays = false, bool* waits = nullptr,
-	bool* own_steps = nullptr)
+	const int_t start_time)
 {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
@@ -574,27 +556,12 @@ result<tref> pwr_free_where_named(tref written, tref update,
 				if (hi != early_time_never) cut(hi + 1);
 			}
 	};
-	// whether fm, a formula of the steps from `at` on, reads an output of a
-	// step before its own
-	auto reads_played_output = [](tref fm, int_t at) {
-		return tau::get(fm).find_top([&](tref v) {
-			return is_child<node, tau::io_var>(v)
-				&& tau::get(v).is_output_variable()
-				&& (is_io_initial<node>(v)
-					? get_io_time_point<node>(v) < at
-					: get_io_var_shift<node>(v) > 0);
-		}) != nullptr;
-	};
 	for (tref v : tau::get(update).select_top(is_child<node, tau::io_var>))
 		if (is_io_initial<node>(v)
 			&& get_io_time_point<node>(v) >= start_time)
 				points.insert(get_io_time_point<node>(v));
 	cut_at_constraints(update);
-	const bool update_names = !points.empty() || !cuts.empty();
-	if (!update_names && own_steps && !*own_steps)
-		return r.with_value(written);
 	cut_at_constraints(body);
-	if (own_steps) *own_steps = !update_names && !cuts.empty();
 	if (points.empty() && cuts.empty()) return r.with_value(written);
 	for (int_t p : points) cut(static_cast<size_t>(p)),
 		cut(static_cast<size_t>(p) + 1);
@@ -609,8 +576,7 @@ result<tref> pwr_free_where_named(tref written, tref update,
 		const int_t at = *it;
 		const auto next = std::next(it);
 		const bool last = next == cuts.end();
-		// `alone`: whether the body has a solution without the update
-		tref where, holds, psi, alone = tau::_T();
+		tref where, holds, psi;
 		// ex o. fm, o the outputs at step `at` a formula of fixed steps
 		// reads, after `all i. ex o.` of each later step it names
 		auto some_outputs_at = [&](tref fm) {
@@ -646,12 +612,6 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			holds = both.kind == zero_value::t_v ? tau::_T()
 				: both.kind == zero_value::f_v ? tau::_F() : both.fm;
 			holds = some_outputs_at(holds);
-			if (next_plays) {
-				const auto mine = zero_at<node>(body, at);
-				alone = mine.kind == zero_value::f_v ? tau::_F()
-					: mine.kind == zero_value::formula_v
-						? some_outputs_at(mine.fm) : tau::_T();
-			}
 			where = tau::build_wff_ctn_eq(tv, num(at));
 		} else {
 			auto here = [&](tref fm) {
@@ -667,10 +627,6 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			psi = here(update);
 			TAU_TRY(holds, pwr_exists_current_outputs<node>(
 				build_wff_and<node>(here(body), psi)));
-			if (next_plays) {
-				TAU_TRY(alone,
-					pwr_exists_current_outputs<node>(here(body)));
-			}
 			where = last ? tau::build_wff_ctn_gteq(tv, num(at))
 				: *next == at + 1 ? tau::build_wff_ctn_eq(tv, num(at))
 				: build_wff_and<node>(tau::build_wff_ctn_gteq(tv, num(at)),
@@ -682,33 +638,17 @@ result<tref> pwr_free_where_named(tref written, tref update,
 		TAU_TRY(tref refuted, normalize_non_temp<node>(
 			build_wff_and<node>(build_wff_neg<node>(holds), psi)));
 		if (tau::get(refuted).equals_F()) continue;
-		if (next_plays) {
-			TAU_TRY(alone, normalize_non_temp<node>(alone));
-			TAU_TRY(tref gives_way, normalize_non_temp<node>(
-				build_wff_and<node>(alone, refuted)));
-			if (waits && !tau::get(alone).equals_T()) *waits = true;
-			if (tau::get(gives_way).equals_F()) continue;
-			if (!tau::get(alone).equals_T())
-				where = build_wff_and<node>(where, alone);
-		}
 		// between the named steps a conflict the inputs decide is left to
-		// the alternatives of the revision, which are tried at each step.
-		// One that a played output decides is none of theirs: a body with
-		// memory that no run keeps through the step is no alternative.
+		// the operator, which asks at each step
 		if (!points.contains(at)) {
 			TAU_TRY(tref some, normalize_non_temp<node>(
 				build_wff_and<node>(holds, psi)));
-			const bool never = tau::get(some).equals_F();
-			if (!never && !(by_played
-				&& reads_played_output(holds, at))) continue;
-			if (!never) where = build_wff_and<node>(where,
-				build_wff_neg<node>(holds));
+			if (!tau::get(some).equals_F()) continue;
 		} else if (!tau::get(holds).equals_F())
 			where = build_wff_and<node>(where,
 				build_wff_neg<node>(holds));
 		freed = freed ? build_wff_or<node>(freed, where) : where;
 	}
-	if (!freed && own_steps) *own_steps = false;
 	return r.with_value(freed ? build_wff_or<node>(body, freed) : written);
 }
 

@@ -2016,8 +2016,9 @@ bool can_replace(tref s, tref var, tref scope) {
 }
 
 // What the comparison @p fm says @p var is, nullptr when it says no such thing
-// or the term cannot go into @p scope: s for `var = s` and `s = var`, and s'
-// for `var' = s`; with @p differs the same of `!=`.
+// or the term cannot go into @p scope: s for `var = s` and `s = var`, s' for
+// `var' = s`, s ^ a for `var ^ a = s`, and over numbers, where sums wrap, s - a for
+// `var + a = s`; with @p differs the same of `!=`.
 template <NodeType node>
 tref value_of(tref fm, tref var, bool differs, tref scope) {
 	using tau = tree<node>;
@@ -2027,16 +2028,32 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	if (t.child_is(tau::wff_neg))
 		return value_of<node>(t[0].first(), var, !differs, scope);
 	if (!t.child_is(differs ? tau::bf_neq : tau::bf_eq)) return nullptr;
+	const auto type = get_ba_type_name<node>(tau::get(var).get_ba_type());
+	const bool wraps = type.has_value() && !arith_overflow_off
+		&& !pack_widening_active<node>()
+		&& (type.value().starts_with("bv[")
+			|| type.value().starts_with("int["));
 	for (const bool left : { true, false }) {
-		const tref side = t[0].child(left ? 0 : 1);
-		const tref other = t[0].child(left ? 1 : 0);
-		if (!can_replace<node>(other, var, scope)) continue;
-		const tau& b = tau::get(side);
-		if (!b.has_child()) continue;
-		if (tau::subtree_equals(b.first(), var)) return other;
-		if (b.child_is(tau::bf_neg) && tau::subtree_equals(
-			tau::trim(b[0].first()), var))
-				return tau::build_bf_neg(other);
+		tref side = t[0].child(left ? 0 : 1), s = t[0].child(left ? 1 : 0);
+		while (s && can_replace<node>(s, var, scope)
+			&& tau::get(side).has_child())
+		{
+			const tau& b = tau::get(side)[0];
+			if (tau::subtree_equals(b.get(), var)) return s;
+			// what stands beside the variable goes to the other side
+			const size_t n = b.is(tau::bf_parenthesis) || b.is(tau::bf_neg)
+				? 1 : b.is(tau::bf_xor) || (wraps
+					&& (b.is(tau::bf_add) || b.is(tau::bf_sub))) ? 2 : 0;
+			if (!n || n != b.children_size()) break;
+			const bool in_first = occurs_free<node>(var, b.first());
+			const tref a = n == 2 ? b.child(in_first ? 1 : 0) : nullptr;
+			if (b.is(tau::bf_neg)) s = tau::build_bf_neg(s);
+			else if (b.is(tau::bf_xor)) s = tau::build_bf_xor(s, a);
+			else if (b.is(tau::bf_add)) s = tau::build_bf_sub(s, a);
+			else if (b.is(tau::bf_sub)) s = in_first
+				? tau::build_bf_add(s, a) : tau::build_bf_sub(a, s);
+			side = b.child(in_first ? 0 : 1);
+		}
 	}
 	return nullptr;
 }
