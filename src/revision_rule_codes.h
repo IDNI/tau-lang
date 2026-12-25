@@ -522,7 +522,8 @@ private:
 			size_t read = (size_t{ 1 } << sets[g].constants) - 1;
 			for (const auto& [s, k] : sets[g].slots) if (reads(in, sets[g],
 				sets[g].value(s, k))) read |= size_t{ 1 } << sets[g].value(s, k);
-			for (size_t c = 0; c <= read; ++c) if ((c & read) == c) {
+			// where none is read the one cell is all there is
+			for (size_t c = 0; read && c <= read; ++c) if ((c & read) == c) {
 				std::string one(sets[g].size(), '0');
 				for (size_t p = c; p < one.size(); ++p)
 					if ((p & read) == c) one[p] = '1';
