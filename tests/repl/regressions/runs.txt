@@ -1392,3 +1392,12 @@ union_decided_by_a_previous_input_takes_no_line_for_the_other
 	> 0
 	> 0
 	> 1
+
+# A name and step introduce a value. q is outside the numbers of bv[8].
+a_named_quit_word_is_a_refused_number
+	right text failed to parse the input value
+	right no no more input
+	right text o1\[0\] := 5
+	> run 1 step G (o1[t]:bv[8] = i1[t]:bv[8])
+	> i1[0] := q
+	> 5
