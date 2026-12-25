@@ -55,6 +55,22 @@ that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
 A compiler reads an array of any length at once, but optimizes a function with a
 statement per edge for a time that grows faster than its length.
 
+**The library class plays a fixed table in place.** The executable reads its
+variable-length records once to set up the interpreter, including atoms that need
+solving. The standalone class needs only the flags and the numbers of its witness
+values. Its fixed-width records let `step()` go straight to a row without building
+vectors. Small tables can use the same initializer as a revisable class at compile
+time. A revisable class keeps the vectors that `strategy()` exposes and `revise()`
+replaces.
+
+The fixed table groups each state's edges by a prefix of input and step bits
+that every edge tests. The first bit has weight one. The index stops before a
+free slot and before another bit would cost more rows than there are edges.
+Within each row the edges keep their original order. The same comparison as for
+a revision picks the first match on the remaining slots. With exactly one edge
+per valuation the key itself selects the edge. Each distinct pair of output
+and value has one number and is built on first use.
+
 **A term is built, not parsed.** An atom reaches the program as calls of the tree
 builders. Its text could read differently there: the types were inferred over the whole
 specification, and definitions and options change what a text means.
