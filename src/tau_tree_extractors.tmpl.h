@@ -55,12 +55,12 @@ std::vector<rr_sig> calls_in(tref n) {
 // the calls that a constant defines itself. @p all becomes false when it may hold
 // others: a source not read yet and a history reference are not looked into.
 template <NodeType node>
-std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
+trefs call_refs_at_any_depth(tref n, bool& all) {
 	using tau = tree<node>;
-	std::vector<rr_sig> calls = calls_in<node>(n);
+	trefs calls = tau::get(n).select_all(is<node, tau::ref>);
 	auto add = [&](const htref& part, const std::vector<rr_sig>& own) {
-		if (part) for (const rr_sig& c : calls_at_any_depth<node>(part->get(), all))
-			if (!defines_call(own, c)) calls.push_back(c);
+		if (part) for (tref c : call_refs_at_any_depth<node>(part->get(), all))
+			if (!defines_call(own, get_rr_sig<node>(c))) calls.push_back(c);
 	};
 	for (tref x : tau::get(n).select_all([](tref x) {
 		return tau::get(x).is(tau::history) || tau::get(x).is_ba_constant(); }))
@@ -80,6 +80,15 @@ std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
 			}
 		}, t.get_ba_constant());
 	}
+	return calls;
+}
+
+// The signatures of these calls.
+template <NodeType node>
+std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
+	std::vector<rr_sig> calls;
+	for (tref call : call_refs_at_any_depth<node>(n, all))
+		calls.push_back(get_rr_sig<node>(call));
 	return calls;
 }
 
@@ -1820,6 +1829,74 @@ rewriter::rules registered_definitions_called(tref fm,
 		own_definition_heads<node>(fm), calls_of);
 }
 
+// A definition or a call by its name and its indexes, nothing for one that is no number.
+struct indexed_sig {
+	rr_sig sig;
+	std::vector<std::optional<int_t>> at;
+	bool any_arguments; // of a head: no parameter stands twice
+	auto operator<=>(const indexed_sig&) const = default;
+
+	bool at_numbers() const {
+		return !at.empty() && !std::ranges::contains(at, std::optional<int_t>());
+	}
+	// Whether a rule of this head can take @p call. A call without an index asks for
+	// the fixed point, which every rule has a part in.
+	bool can_take(const indexed_sig& call) const {
+		return defines_call(sig, call.sig) && (call.at.empty()
+			|| std::ranges::equal(at, call.at, [](const auto& a, const auto& b) {
+				return !a || !b || *a == *b; }));
+	}
+};
+
+template <NodeType node>
+indexed_sig get_indexed_sig(tref ref) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	indexed_sig s{ get_rr_sig<node>(ref), {}, false };
+	for (auto offset : (tt(ref) | tau::offsets || tau::offset)())
+		s.at.push_back(offset[0].is_integer()
+			? std::optional<int_t>(offset[0].get_integer()) : std::nullopt);
+	std::set<std::string> names;
+	for (tref v : (tt(ref) | tau::ref_args || tau::ref_arg || tau::bf
+		|| tau::variable || tau::var_name).values())
+			names.insert(tau::get(v).get_string());
+	s.any_arguments = names.size() == s.sig.arg_arity;
+	return s;
+}
+
+// Which of @p rules take a call in @p texts, or a call in the body of one that does, at any
+// depth. A call at numbers goes to the rule at these numbers, and beside it to others only
+// where that one repeats a parameter, which asks something of the arguments.
+template <NodeType node>
+std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) {
+	std::vector<indexed_sig> heads;
+	for (const auto& [head, _] : rules)
+		heads.push_back(get_indexed_sig<node>(unwrap_to_ref<node>(head->get())));
+	std::vector<bool> taken(rules.size());
+	std::vector<indexed_sig> calls;
+	auto add_calls = [&calls](tref text) {
+		[[maybe_unused]] bool all = true; // a constant not read yet looks for its own
+		for (tref call : call_refs_at_any_depth<node>(text, all))
+			calls.push_back(get_indexed_sig<node>(call));
+	};
+	for (tref text : texts) add_calls(text);
+	std::set<indexed_sig> seen;
+	for (size_t i = 0; i < calls.size(); ++i) {
+		const indexed_sig call = calls[i];
+		if (!seen.insert(call).second) continue;
+		const bool alone = call.at_numbers() && std::ranges::any_of(heads,
+			[&call](const indexed_sig& h) { return h.any_arguments
+				&& h.at == call.at && h.can_take(call); });
+		for (size_t j = 0; j < rules.size(); ++j) {
+			if (taken[j] || !heads[j].can_take(call)
+				|| (alone && heads[j].at != call.at)) continue;
+			taken[j] = true;
+			add_calls(rules[j].second->get());
+		}
+	}
+	return taken;
+}
+
 // @p fm, a formula, a term or a spec root whose main is a formula, as a
 // spec root whose definitions also hold the definitions of @p registered
 // that it calls (registered_definitions_called); @p fm itself when it
@@ -1827,18 +1904,37 @@ rewriter::rules registered_definitions_called(tref fm,
 // that inference types no longer matches it: joined, the two are typed
 // together, as a spec types its own definitions and the REPL its session
 // definitions.
+//
+// Of a rule that none of the calls takes, at its indexes, the head gives its types to the
+// other rules of the recurrence. A constant in its body would be read for nothing, and the
+// value of one can ask for @p fm again: so such a body is left out.
 template <NodeType node>
 tref join_registered_definitions(tref fm, const rewriter::rules& registered)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	const rewriter::rules called =
-		registered_definitions_called<node>(fm, registered);
+	rewriter::rules called = registered_definitions_called<node>(fm, registered);
 	if (called.empty()) return fm;
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	trefs defs;
+	trefs defs, texts{ main };
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
+	for (tref d : defs) if (tau::get(d).is(tau::rec_relation))
+		texts.push_back(tau::get(d).second());
+	auto holds_programs = [](const rewriter::rule& rule) {
+		return tau::get(rule.second->get()).find_top([](tref n) {
+			return tau::get(n).is_ba_constant()
+				&& is_spec_type<node>(tau::get(n).get_ba_type()); }) != nullptr;
+	};
+	if (std::ranges::any_of(called, holds_programs)) {
+		const std::vector<bool> taken = rules_taken<node>(texts, called);
+		for (size_t i = 0; i < called.size(); ++i) {
+			auto& body = called[i].second;
+			if (taken[i] || !holds_programs(called[i])) continue;
+			const auto& t = tau::get(body->get());
+			body = tau::geth(t.is(tau::wff) ? tau::_T() : tau::_0(t.get_ba_type()));
+		}
+	}
 	return tau::get(tau::spec, tau::get(tau::definitions,
 		with_called_definitions<node>(std::move(defs), called)),
 		tau::get(tau::main, main));
