@@ -13510,7 +13510,7 @@ result<typename interpreter<node>::update_plan>
 	};
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
-	// no output fits them all (as first_steps_of_body asks it).
+	// no output fits them all.
 	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
