@@ -1142,48 +1142,6 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 	return r.with_value(x);
 }
 
-// Whole-system entry point for the fast path above: `gs` (already XOR-
-// folded, per solve_inequality_system_atomless) constrains exactly one
-// variable `var` -- the shape ocltl_direct_decode_edge always hands in.
-// Cofactor computation mirrors atomless_witness's own (rewriter::replace +
-// bf_reduce_canonical, syntactic, no solver call); atomless_witness's own
-// recursion is not needed since there is nothing left to eliminate after
-// `var`.
-template <NodeType node>
-result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
-	const trefs& gs, tref var, const solver_options& options)
-{
-	using tau = tree<node>;
-	result<std::optional<solution<node>>> r;
-	size_t type = find_ba_type<node>(var);
-
-	auto cofactor = [&](tref g, bool value) {
-		tref v = value ? tau::_1(type) : tau::_0(type);
-		return solver_reduce<node>(
-			rewriter::replace<node>(g, var, v));
-	};
-
-	std::vector<std::pair<tref, tref>> cofactors;
-	cofactors.reserve(gs.size());
-	for (tref g : gs) {
-		TAU_TRY(tref c0, cofactor(g, false));
-		TAU_TRY(tref c1, cofactor(g, true));
-		cofactors.emplace_back(c0, c1);
-	}
-
-	TAU_TRY(auto x, atomless_choose_value_ledger<node>(cofactors, type, options));
-	if (!x) {
-		LOG_DEBUG << "Ledger fast path declined for " << LOG_FM(var);
-		return r.with_value(std::nullopt);
-	}
-
-	solution<node> sol;
-	sol[var] = *x;
-	LOG_DEBUG << "Ledger fast path: fresh value for " << LOG_FM(var)
-		<< " := " << LOG_FM(*x);
-	return r.with_value(std::move(sol));
-}
-
 // Registers a committed witness with the ledger and shrinks its fresh
 // region to exclude it: every later mint must stay disjoint from everything
 // ever committed, regardless of which solver sub-path produced the value.
@@ -1620,63 +1578,68 @@ result<std::optional<tref>> atomless_choose_value(
 	return r.with_value(x);
 }
 
-// Per-variable elimination witness for a pure atomless inequality system:
-// eliminate `var` via g_i(0,.)|g_i(1,.), recurse for a solution s', then
-// pick var's value from the ground cofactors. Boole's expansion guarantees
-// g_i not identically zero implies the eliminated form isn't either, so no
-// per-step re-check is needed.
+// Eliminate in the stable variable order. Keep the two cofactors together
+// for back-substitution, including those computed for a ledger attempt.
 template <NodeType node>
 result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 	const trefs& vars, const solver_options& options)
 {
 	using tau = tree<node>;
+	using pairs = std::vector<std::pair<tref, tref>>;
 	result<std::optional<solution<node>>> r;
-
-	if (vars.empty()) return r.with_value(solution<node>{});
-
-	LOG_TRACE << "atomless_witness/gs: " << LOG_VAL(gs);
-	tref var = vars.front();
-	trefs rest_vars(vars.begin() + 1, vars.end());
-	size_t type = find_ba_type<node>(var);
-
-	auto cofactor = [&](tref g, bool value) {
-		tref v = value ? tau::_1(type) : tau::_0(type);
-		return solver_reduce<node>(
-			rewriter::replace<node>(g, var, v));
+	auto cofactors = [](const trefs& rows, tref v) -> result<pairs> {
+		result<pairs> r;
+		pairs out;
+		out.reserve(rows.size());
+		const size_t type = find_ba_type<node>(v);
+		for (tref g : rows) {
+			TAU_TRY(tref a, solver_reduce<node>(
+				rewriter::replace<node>(g, v, tau::_0(type))));
+			TAU_TRY(tref b, solver_reduce<node>(
+				rewriter::replace<node>(g, v, tau::_1(type))));
+			out.emplace_back(a, b);
+		}
+		return r.with_value(std::move(out));
 	};
-
-	trefs c0s, c1s, gs_elim;
-	c0s.reserve(gs.size()); c1s.reserve(gs.size()); gs_elim.reserve(gs.size());
+	std::vector<pairs> saved;
+	saved.reserve(vars.size());
+	if (options.ledger && vars.size() == 1) {
+		TAU_TRY(auto row, cofactors(gs, vars.front()));
+		TAU_TRY(auto fresh, atomless_choose_value_ledger<node>(
+			row, find_ba_type<node>(vars.front()), options));
+		if (fresh) return r.with_value(solution<node>{{vars.front(), *fresh}});
+		saved.push_back(std::move(row));
+	}
 	for (tref g : gs) {
-		TAU_TRY(tref c0, cofactor(g, false));
-		TAU_TRY(tref c1, cofactor(g, true));
-		c0s.push_back(c0); c1s.push_back(c1);
-		TAU_TRY(tref elim, solver_reduce<node>(
-			(tau::get(c0) | tau::get(c1)).get()));
-		gs_elim.push_back(elim);
+		TAU_TRY(tref dnf, bf_reduced_dnf<node>(g));
+		TAU_TRY(bool zero, reduced_is_zero<node>(dnf));
+		if (zero) return r.with_value(std::nullopt);
 	}
-	LOG_DEBUG << "Eliminated " << LOG_FM(var) << ", rows g(0) | g(1): "
-		<< LOG_VAL(gs_elim);
-
-	TAU_TRY(auto rest, atomless_witness<node>(gs_elim, rest_vars, options));
-	if (!rest) return r.with_value(std::nullopt);
-
-	std::vector<std::pair<tref, tref>> cofactors;
-	cofactors.reserve(gs.size());
-	for (size_t i = 0; i < gs.size(); ++i) {
-		TAU_TRY(tref c0, solver_reduce<node>(
-			rewriter::replace<node>(c0s[i], rest.value())));
-		TAU_TRY(tref c1, solver_reduce<node>(
-			rewriter::replace<node>(c1s[i], rest.value())));
-		cofactors.emplace_back(c0, c1);
+	trefs residual;
+	for (size_t i = saved.size(); i < vars.size(); ++i) {
+		TAU_TRY(auto row, cofactors(i ? residual : gs, vars[i]));
+		if (i + 1 < vars.size()) {
+			residual.clear();
+			residual.reserve(gs.size());
+			for (auto [a, b] : row) {
+				TAU_TRY(tref g, solver_reduce<node>((tau::get(a) | tau::get(b)).get()));
+				residual.push_back(g);
+			}
+		}
+		saved.push_back(std::move(row));
 	}
-
-	TAU_TRY(auto value, atomless_choose_value<node>(cofactors, var, options));
-	if (!value) return r.with_value(std::nullopt);
-
-	solution<node> sol = std::move(rest).value();
-	sol[var] = value.value();
-	LOG_TRACE << "atomless_witness/sol: " << LOG_VAL(sol);
+	solution<node> sol;
+	for (size_t i = vars.size(); i-- > 0;) {
+		auto& row = saved.back();
+		for (auto& [a, b] : row) {
+			TAU_TRY(a, solver_reduce<node>(rewriter::replace<node>(a, sol)));
+			TAU_TRY(b, solver_reduce<node>(rewriter::replace<node>(b, sol)));
+		}
+		TAU_TRY(auto x, atomless_choose_value<node>(row, vars[i], options));
+		if (!x) return r.with_value(std::nullopt);
+		sol.emplace(vars[i], *x);
+		saved.pop_back();
+	}
 	return r.with_value(std::move(sol));
 }
 
@@ -1863,32 +1826,12 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 		}
 		vars.assign(vs.begin(), vs.end());
 	}
-	// Elimination order (atomless_witness always peels vars.front()) feeds
+	// Elimination order (atomless_witness starts at vars.front()) feeds
 	// intermediate-expression size directly: fix it to the same print-stable
 	// order as the rows, for the same reason.
 	vars = atomless_stable_sort<node>(std::move(vars));
 	LOG_DEBUG << "Atomless inequality system g_i != 0 with rows "
 		<< LOG_VAL(gs) << ", eliminating in order " << LOG_VAL(vars);
-
-	// Ledger fast path: only for the single-variable exclusion
-	// shape ocltl_direct_decode_edge hands in; runs ahead of the per-row
-	// zero pre-check below, which is provably redundant for that row shape
-	// (atomless_choose_value_ledger's own doc). Falls through unchanged on
-	// any other shape.
-	if (options.ledger && vars.size() == 1) {
-		TAU_TRY(auto fast, atomless_exclusion_system_ledger<node>(gs, vars.front(), options));
-		if (fast) return r.with_value(std::move(fast));
-	}
-
-	for (tref g : gs) {
-		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
-		if (zero) {
-			LOG_DEBUG << "Row is identically 0, the system is unsat: "
-				<< LOG_FM(g);
-			return r.with_value(std::nullopt);
-		}
-	}
 
 	TAU_TRY(auto sol, atomless_witness<node>(gs, vars, options));
 	LOG_TRACE << "solve_inequality_system_atomless/sol: " << LOG_VAL(sol);
