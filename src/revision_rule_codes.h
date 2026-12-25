@@ -74,11 +74,9 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 	for (size_t of : of_sets) {
 		if (w.streams[of].group != of) continue;
 		code_window::set_group g;
-		for (const auto& [s, c] : relate) if (w.streams[s].group == of)
-			for (tref b : tau::get(c).select_top(is_set_constant<node>))
-				if (std::ranges::none_of(g.constants, [&](const htref& x) {
-					return tau::subtree_equals(x->get(), b); }))
-						g.constants.push_back(tau::geth(b));
+		trefs read;
+		for (const auto& [s, c] : relate)
+			if (w.streams[s].group == of) read.push_back(c);
 		for (size_t s : of_sets) if (w.streams[s].group == of) {
 			w.streams[s].set = w.sets.size();
 			for (size_t k = 0; k <= w.streams[s].reach; ++k)
@@ -88,13 +86,10 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 		std::ranges::sort(g.slots, {}, [&](const auto& x) {
 			return std::tuple{ w.depth - x.second, !w.streams[x.first].input, x.first }; });
 		// and a value beside them (step_regions::set_values)
-		const size_t constants = g.constants.size(),
-			all = constants + g.slots.size() + 1;
-		if (all > max_set_values) return std::nullopt;
-		g.cells.values = { constants, constants, all };
-		auto empty = empty_cells<node>(g.constants, w.streams[of].tid, rep);
-		if (!empty) return std::nullopt;
-		g.cells.empty = std::move(*empty);
+		if (!set_constants<node>(g, read, w.streams[of].tid, max_set_values - 1,
+			rep)) return std::nullopt;
+		g.cells.values = { g.constants, g.constants,
+			g.constants + g.slots.size() + 1 };
 		w.sets.push_back(std::move(g));
 	}
 	depth = w.depth;
@@ -221,7 +216,7 @@ private:
 	{
 		std::vector<set_values> out;
 		for (const auto& g : w.sets) {
-			out.push_back({ g.cells, g.constants.size(), {} });
+			out.push_back({ g.cells, g.constants, {} });
 			for (const auto& [s, k] : g.slots) out.back().slots.emplace_back(
 				std::ranges::find(names, s) - names.begin(), k);
 		}
@@ -347,21 +342,47 @@ private:
 	}
 	// The set of those cells as a term.
 	tref term(const std::string& cells, size_t g) {
-		const size_t type = codes->w.streams[codes->w.sets[g].slots[0].first].tid;
+		const auto& set = codes->w.sets[g];
+		const size_t type = codes->w.streams[set.slots[0].first].tid;
 		if (cells.find('1') == cells.npos) return build_bf_f_type<node>(type);
 		if (cells.find('0') == cells.npos) return build_bf_t_type<node>(type);
-		// inside one value, or outside of it, before anything else
-		for (size_t i = 1; i < cells.size(); i *= 2) for (bool inside : { true, false }) {
-			std::string rest = cells;
-			bool all = true, tells = false;
-			for (size_t c = 0; c < cells.size(); ++c) if (((c & i) != 0) != inside) {
-				all = all && cells[c] != '1', tells = tells || cells[c] == '0';
-				rest[c] = '2';
+		// what lies outside of one side of `value`, or with `whole` that side and
+		// more; nullptr when it is neither
+		auto beside = [&](tref value, auto&& inside, bool whole) -> tref {
+			for (bool side : { false, true }) {
+				std::string rest = cells;
+				bool all = true, tells = false;
+				for (size_t c = 0; c < cells.size(); ++c) if (inside(c) == side) {
+					all = all && cells[c] != (whole ? '0' : '1');
+					tells = tells || cells[c] == (whole ? '1' : '0');
+					rest[c] = '2';
+				}
+				if (!all || !tells) continue;
+				const tref is = side == whole ? value : tau::build_bf_neg(value);
+				return whole ? tau::build_bf_or(is, term(rest, g))
+					: tau::build_bf_and(is, term(rest, g));
 			}
-			if (!all || !tells) continue;
-			const tref value = value_at(static_cast<size_t>(std::countr_zero(i)), g);
-			return tau::build_bf_and(inside ? value : tau::build_bf_neg(value),
-				term(rest, g));
+			return nullptr;
+		};
+		for (size_t i = set.constants; cells.size() >> i > 1; ++i)
+			if (tref x = beside(value_at(i, g), [&](size_t c) -> bool {
+				return c >> i & 1; }, false)) return x;
+		// cells of the constants alone are one constant
+		const bool alone = cells.size() == set.atoms.size();
+		for (bool whole : { false, true }) if (alone || !whole)
+			for (const auto& [name, atoms] : set.named)
+				if (tref x = beside(name->get(), [&](size_t c) -> bool {
+					return atoms[c % atoms.size()]; }, whole))
+						return alone ? fuse_constants<node>(x) : x;
+		if (alone) for (const auto& [name, atoms] : set.named) {
+			std::string none = cells, one = cells;
+			for (size_t c = 0; c < cells.size(); ++c) (atoms[c] ? none : one)[c] = '2';
+			if (none.find_first_not_of('2') == none.npos
+				|| one.find_first_not_of('2') == one.npos) continue;
+			const tref x = name->get();
+			return fuse_constants<node>(tau::build_bf_or(
+				tau::build_bf_and(x, term(one, g)),
+				tau::build_bf_and(tau::build_bf_neg(x), term(none, g))));
 		}
 		const auto [value, none, one] = halves(cells, g);
 		if (!value) return term(none, g);
@@ -373,9 +394,8 @@ private:
 		return tau::build_bf_or(tau::build_bf_and(value, term(one, g)),
 			tau::build_bf_and(tau::build_bf_neg(value), term(none, g)));
 	}
-	// The last value of the group that tells the cells apart, with those outside of it
-	// and those inside; no value where it is one that does not, with the cells of
-	// either side then.
+	// The last slot of the group where it tells the cells apart, with those outside of
+	// it and those inside; no value where it does not, with the cells of either side.
 	std::tuple<tref, std::string, std::string> halves(const std::string& cells, size_t g) {
 		std::string none = cells.substr(0, cells.size() / 2),
 			one = cells.substr(cells.size() / 2), either = none;
@@ -389,9 +409,7 @@ private:
 		return { value_at(i, g), none, one };
 	}
 	tref value_at(size_t i, size_t g) const {
-		const auto& constants = codes->w.sets[g].constants;
-		if (i < constants.size()) return constants[i]->get();
-		const auto& [s, k] = sets[g].slots[i - constants.size()];
+		const auto& [s, k] = sets[g].slots[i - sets[g].constants];
 		return value({ s, k });
 	}
 	// The cells of `none` where those of `one` are the others.

@@ -1161,15 +1161,20 @@ struct code_window {
 		htref constant;
 		bool slot() const { return s != SIZE_MAX; }
 	};
-	// A group of sets: the values `cells` numbers are its constants, bf nodes,
-	// and then its slots (stream, step back).
+	// A group of sets. Its constants cut 1 into atoms; the values `cells` numbers
+	// are the few that tell these apart, bit i of the number of an atom saying
+	// whether it lies inside value i, and then its slots (stream, step back).
 	struct set_group {
-		std::vector<htref> constants;
+		// the constants that comparisons name, bf nodes, each with the atoms in it
+		std::vector<std::pair<htref, std::vector<bool>>> named;
+		// by their numbers, none for a number that is left over
+		std::vector<htref> atoms;
+		size_t constants = 0;
 		std::vector<std::pair<size_t, size_t>> slots;
 		set_cells cells;
 		// the number of the value of a slot
 		size_t value(size_t s, size_t k) const {
-			return constants.size() + static_cast<size_t>(
+			return constants + static_cast<size_t>(
 				std::ranges::find(slots, std::pair{ s, k })
 				- slots.begin());
 		}
@@ -1664,32 +1669,59 @@ static bool is_set_constant(tref n) {
 		&& !t.equals_0() && !t.equals_1();
 }
 
-// Which cells of the Venn diagram of `constants`, bf nodes of type `tid`, are empty; one
-// cell without any. nullopt when that is not decided.
+// Gives the group `g`, whose slots are known, the constants of type `tid` in the
+// comparisons `read`. False with more than `most` values in all, or when it is not
+// decided which parts of its atoms are empty.
 template <NodeType node>
-static std::optional<std::vector<bool>> empty_cells(const std::vector<htref>& constants,
-	size_t tid, report& rep)
+static bool set_constants(code_window::set_group& g, const trefs& read, size_t tid,
+	size_t most, report& rep)
 {
 	using tau = tree<node>;
-	trefs inside{ build_bf_t_type<node>(tid) };
-	for (const auto& c : constants)
-		for (size_t i = 0, m = inside.size(); i < m; ++i) {
-			check_limits();
-			tref whole = inside[i];
-			inside.push_back(tau::build_bf_and(whole, c->get()));
-			inside[i] = tau::build_bf_and(whole, tau::build_bf_neg(c->get()));
+	// what of `atom` lies inside `x`, nullptr for nothing
+	auto part = [&](const htref& atom, tref x) -> std::optional<tref> {
+		check_limits();
+		auto inside = normalize_ba<node>(tau::build_bf_and(atom->get(), x));
+		if (!inside.has_value()) {
+			rep.append(std::move(inside).report());
+			return std::nullopt;
 		}
-	std::vector<bool> out(inside.size(), false);
-	for (size_t i = 0; i < inside.size() && !constants.empty(); ++i) {
-		auto x = normalize_non_temp<node>(tau::build_bf_eq_0(inside[i]));
-		const bool known = x.has_value() && x.value();
-		const bool yes = known && tau::get(x.value()).equals_T(),
-			no = known && tau::get(x.value()).equals_F();
-		rep.append(std::move(x).report());
+		auto none = normalize_non_temp<node>(tau::build_bf_eq_0(inside.value()));
+		const bool known = none.has_value() && none.value();
+		const bool yes = known && tau::get(none.value()).equals_T(),
+			no = known && tau::get(none.value()).equals_F();
+		rep.append(std::move(none).report());
 		if (!yes && !no) return std::nullopt;
-		out[i] = yes;
+		return yes ? nullptr : inside.value();
+	};
+	auto too_many = [&] {
+		g.constants = static_cast<size_t>(std::bit_width(g.atoms.size() - 1));
+		return g.constants + g.slots.size() > most;
+	};
+	g.atoms = { tau::geth(build_bf_t_type<node>(tid)) };
+	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
+		if (std::ranges::any_of(g.named, [&](const auto& x) {
+			return tau::subtree_equals(x.first->get(), c); })) continue;
+		std::vector<bool> in;
+		for (size_t a = 0, n = g.atoms.size(); a < n; ++a) {
+			const auto inner = part(g.atoms[a], c),
+				outer = part(g.atoms[a], tau::build_bf_neg(c));
+			if (!inner || !outer) return false;
+			in.push_back(*inner != nullptr);
+			if (!*inner || !*outer) continue;
+			g.atoms[a] = tau::geth(*inner);
+			g.atoms.push_back(tau::geth(*outer));
+			for (auto& [_, other] : g.named) other.push_back(other[a]);
+		}
+		g.named.emplace_back(tau::geth(c), std::move(in));
+		for (auto& [_, atoms] : g.named) atoms.resize(g.atoms.size());
+		if (too_many()) return false;
 	}
-	return out;
+	if (too_many()) return false;
+	g.atoms.resize(size_t{ 1 } << g.constants);
+	for (auto& [_, atoms] : g.named) atoms.resize(g.atoms.size());
+	g.cells.empty.clear();
+	for (const htref& a : g.atoms) g.cells.empty.push_back(!a);
+	return true;
 }
 
 // Gives the streams of type `tid` that comparisons read as sets their groups
@@ -1733,13 +1765,7 @@ static bool set_codes(code_window& w, size_t tid,
 	for (size_t s : as_sets) roots.insert(root(s));
 	for (size_t at : roots) {
 		code_window::set_group g;
-		for (auto& [s, c] : read) if (root(s) == at)
-			for (tref b : tau::get(c).select_top(is_set_constant<node>))
-				if (std::ranges::none_of(g.constants, [&](const htref& x) {
-					return tau::subtree_equals(x->get(), b); }))
-						g.constants.push_back(tau::geth(b));
 		auto& n = g.cells.values;
-		auto count = [&] { return g.constants.size() + g.slots.size(); };
 		auto add = [&](bool now, bool input) {
 			for (size_t s = 0; s < w.streams.size(); ++s) {
 				const auto& x = w.streams[s];
@@ -1748,16 +1774,17 @@ static bool set_codes(code_window& w, size_t tid,
 					g.slots.emplace_back(s, k);
 				else if (x.input == input) g.slots.emplace_back(s, 0);
 			}
-			return count();
+			return g.slots.size();
 		};
 		n[set_cells::kept] = add(false, false);
 		n[set_cells::inputs] = add(true, true);
 		n[set_cells::outputs] = add(true, false);
-		if (count() > (preferred ? max_set_values : max_set_values_again))
-			return false;
-		auto empty = empty_cells<node>(g.constants, tid, rep);
-		if (!empty) return false;
-		g.cells.empty = std::move(*empty);
+		trefs own;
+		for (auto& [s, c] : read) if (root(s) == at) own.push_back(c);
+		if (!set_constants<node>(g, own, tid,
+			preferred ? max_set_values : max_set_values_again, rep))
+				return false;
+		for (size_t& x : n) x += g.constants;
 		for (auto& [s, k] : g.slots) w.streams[s].set = w.sets.size();
 		w.sets.push_back(std::move(g));
 	}
@@ -3118,8 +3145,8 @@ struct code_regions {
 			// the values kept, by the numbers they have a step earlier
 			std::vector<size_t> from;
 			for (size_t i = 0; i < g.cells.values[set_cells::kept]; ++i) {
-				if (i < g.constants.size()) { from.push_back(i); continue; }
-				auto [s, k] = g.slots[i - g.constants.size()];
+				if (i < g.constants) { from.push_back(i); continue; }
+				auto [s, k] = g.slots[i - g.constants];
 				from.push_back(g.value(s, k - 1));
 			}
 			for (size_t c = 0; c < g.cells.cells(set_cells::kept); ++c)
@@ -3154,26 +3181,24 @@ struct code_regions {
 	std::optional<region> compare_sets(tref cmp,
 		const code_window::set_group& g)
 	{
-		auto value_of = [&](tref b) -> size_t {
-			tref v = tau::get(b).first();
-			if (is_child<node, tau::io_var>(v)) {
-				const size_t s = w.index.at(get_var_name<node>(v));
-				return g.value(s, (size_t)get_io_var_shift<node>(v));
-			}
-			size_t i = 0;
-			while (i < g.constants.size()
-				&& !tau::subtree_equals(g.constants[i]->get(), b)) ++i;
-			return i < g.constants.size() ? i : SIZE_MAX;
-		};
 		auto at = set_cells::kept;
 		size_t n = 0;
 		auto leaf = [&](tref b) -> std::optional<std::vector<bool>> {
-			const size_t i = value_of(b);
-			if (i >= g.constants.size() + g.slots.size())
-				return std::nullopt;
+			std::vector<bool> in(n);
+			tref v = tau::get(b).first();
+			if (!is_child<node, tau::io_var>(v)) {
+				const auto it = std::ranges::find_if(g.named, [&](const auto& x) {
+					return tau::subtree_equals(x.first->get(), b); });
+				if (it == g.named.end()) return std::nullopt;
+				for (size_t c = 0; c < n; ++c)
+					in[c] = it->second[c % g.atoms.size()];
+				return in;
+			}
+			const size_t i = g.value(w.index.at(get_var_name<node>(v)),
+				static_cast<size_t>(get_io_var_shift<node>(v)));
+			if (i >= g.constants + g.slots.size()) return std::nullopt;
 			while (g.cells.values[at] <= i)
 				at = static_cast<set_cells::stage>(at + 1);
-			std::vector<bool> in(n);
 			for (size_t c = 0; c < n; ++c) in[c] = c >> i & 1;
 			return in;
 		};
@@ -5799,15 +5824,12 @@ protected:
 		set_cells::stage st, const window& win)
 	{
 		result<std::optional<trefs>> r;
-		const size_t n = g.constants.size();
 		trefs cells(g.cells.cells(st), nullptr);
-		cells[0] = build_bf_t_type<node>(streams[g.slots[0].first].tid);
-		for (size_t i = 0; i < g.cells.values[st]; ++i) {
-			tref x = i < n ? g.constants[i]->get() : nullptr;
-			if (i >= n) {
-				auto [s, k] = g.slots[i - n];
-				x = k < win[s].size() ? win[s][k] : nullptr;
-			}
+		for (size_t c = 0; c < g.atoms.size(); ++c)
+			if (g.atoms[c]) cells[c] = g.atoms[c]->get();
+		for (size_t i = g.constants; i < g.cells.values[st]; ++i) {
+			auto [s, k] = g.slots[i - g.constants];
+			tref x = k < win[s].size() ? win[s][k] : nullptr;
 			if (!x) return r.with_value(std::nullopt);
 			for (size_t c = 0; c < size_t{ 1 } << i; ++c) {
 				tref whole = cells[c];
@@ -5975,10 +5997,8 @@ protected:
 				set_cells::outputs })
 			{
 				bool known = true;
-				for (size_t i = g.constants.size();
-					i < g.cells.values[st]; ++i)
-				{
-					auto [s, k] = g.slots[i - g.constants.size()];
+				for (size_t i = g.constants; i < g.cells.values[st]; ++i) {
+					auto [s, k] = g.slots[i - g.constants];
 					known = known && k < win[s].size() && win[s][k];
 				}
 				if (!known) break;
@@ -6422,7 +6442,7 @@ protected:
 				for (size_t i = from;
 					i < g.cells.values[set_cells::outputs]; ++i)
 				{
-					auto [s2, k] = g.slots[i - g.constants.size()];
+					auto [s2, k] = g.slots[i - g.constants];
 					tref y = value(s2, k);
 					// an open output was taken out of the cells
 					if (y) part = tau::build_bf_and(part,

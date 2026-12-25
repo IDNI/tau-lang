@@ -4106,3 +4106,22 @@ an_update_that_remembers
 	> F
 	> F
 	> F
+
+# Each update names a value of its own. Where i4 is 1 the last one leaves o5 to the
+# rules before it, which leave it to the first, o5 = i4; where i4 is 0 it leaves o4,
+# which is 1.
+six_updates_that_each_name_another_value
+	right o4 1 x x x x x a5 1
+	right o5 x x x x x x 1 a5
+	input i4 x x x x x x 1 0
+	> i0 : tau := in console
+	> i4 : sbf := in file("i4")
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = 1) && G (o5[t]:sbf = i4[t]:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a0}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a1}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a2}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a3}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a4}:sbf)
+	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a5}:sbf)
+	> F
+	> F

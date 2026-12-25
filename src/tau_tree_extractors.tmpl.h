@@ -6137,8 +6137,9 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // same under both starts, or refuses it:
 //
 // - `G B`, B free of temporal operators, becomes the instances of B at the
-//   fixed steps 0 to K-1 and `G ([t > K-1] -> B)`, K the deepest lookback of
-//   the formula. An instance reads `x[t+j]` at the fixed step `u+j` and
+//   fixed steps 0 to K-1 and `G B`, K the deepest lookback of the formula. A
+//   conjunct of B that a read before step 0 leaves open, as in a constant,
+//   stands there under `[t > K-1]`. An instance reads `x[t+j]` at the fixed step `u+j` and
 //   evaluates each time constraint at u. A comparison that reads a step
 //   before 0 there must drop out once the constraints are T or F (`[t > 0]
 //   -> ...` at step 0); otherwise the formula is refused, naming the read.
@@ -6181,10 +6182,11 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   every step, and every part of the result is then scoped by a temporal
 //   quantifier, as the semantic check asks.
 //
-// The result reads a relative stream back only under `[t > K-1]`, under
-// `[t > k-1]` in its own statement, in `G F` and `F G`, or in an invariant
-// the engine reads from step K on, and the engine starts each clause at
-// most at K, so its start no longer matters. A formula with no read back
+// The result reads a relative stream back only where a time constraint of its
+// own covers the read, under `[t > K-1]`, under `[t > k-1]` in its own
+// statement, in `G F` and `F G`, or in an invariant the engine reads from step
+// K on, and the engine starts each clause at most at K, so its start no longer
+// matters. A formula with no read back
 // is left as it is. One that reads back and holds a capture
 // is refused. The caller leaves a formula read over finite traces as it is:
 // there each comparison says itself whether the step it reads exists
@@ -7216,14 +7218,13 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
-		// A conjunct of a constant that reads nothing before step 0 is asked at
-		// every step, so it needs no guard: it does not look back, or has a
-		// guard of its own. Behind the one guard of the others a decision
-		// reads each comparison of it as a proposition of its own, and grows
-		// with their number.
+		// A conjunct that says the same at the first steps whatever stood before
+		// step 0 needs no guard: it does not look back, or has a guard of its
+		// own. Behind the one guard of the others a decision reads each comparison
+		// of it as a proposition of its own, and grows with their number.
 		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
 		auto asked_always = [&](tref m) {
-			// a read before step 0 is left open here, not read as the past
+			// a read before step 0 is left open here, neither the past nor marked
 			struct open_reads_scope {
 				const bool saved = std::exchange(
 					reads_before_start_are_past, false);
@@ -7236,9 +7237,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			return true;
 		};
 		trefs later;
-		if (!reads_before_start_are_past)
-			later.push_back(tau::build_wff_imply(after, b));
-		else for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
+		for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
 			asked_always(m) ? m : tau::build_wff_imply(after, m));
 		out.push_back(tau::build_wff_always(
 			zero_balanced<node>(later, 0, later.size(), false)));
