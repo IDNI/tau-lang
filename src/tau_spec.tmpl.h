@@ -28,6 +28,8 @@ tau_spec<node>::tau_spec() = default;
 // (or multiple if a new line is encountered)
 template <NodeType node>
 bool tau_spec<node>::parse(const std::string& tau_spec_part) {
+	// a name is known in the lines before the one that states it, too
+	names_before_.add(tau_spec_part);
 	std::istringstream ss(tau_spec_part);
 	std::string line;
 	while (std::getline(ss, line)) {

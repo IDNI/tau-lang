@@ -602,6 +602,22 @@ output_with_a_capital_declared_behind_its_use
 	right no \not\[
 	> run 2 steps G Hot[t]:sbf = 1. Hot:sbf := out console
 
+# The commands of a line run one by one: Hot has no direction yet, and it is Hot.
+stream_with_a_capital_declared_in_a_later_command_is_named
+	right text undefined I/O stream Hot:
+	right no ot\[0\]
+	> run 2 steps G Hot[t]:sbf = 1. Hot:sbf := out console
+
+# The declaration stands in the command itself, behind the words of `run`.
+stream_with_a_capital_declared_in_the_command_that_runs_it
+	right text Hot\[1\] := 1
+	> run 2 steps Hot:sbf := out console. G Hot[t]:sbf = 1
+
+# The call is one of Fun, which the line defines too late, and not `F un(1)`.
+function_with_a_capital_defined_in_a_later_command_is_named
+	right text no definition applies to it.*value=Fun\(1
+	> sat Fun(1:sbf) = 1. Fun(x:sbf):sbf := x
+
 # Not every element of sbf is 0; the inner x has a type of its own.
 two_quantifiers_with_one_name_and_two_types
 	right text %1: F

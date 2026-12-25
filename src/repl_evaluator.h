@@ -586,8 +586,9 @@ private:
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
 	/// @p text with its names marked for the parse (declared_names.h): the
-	/// streams and the definitions of the session, and those it states.
-	static std::string names_marked(const std::string& text);
+	/// streams and the definitions of the session, those it states, and those
+	/// of the line it stands in.
+	std::string names_marked(const std::string& text) const;
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
@@ -972,6 +973,9 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	// The names that a line states while eval() runs it command by command:
+	// each is known in the commands before it, too.
+	names_before line_names_{};
 	/// The stream types, directions and global type scope before a line
 	/// that eval() runs command by command, while it runs them: what type
 	/// inference finds for a stream lasts for the commands of the line and

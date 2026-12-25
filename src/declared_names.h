@@ -152,10 +152,13 @@ inline declared_name_set declared_names_in(const std::string& written) {
 		size_t left = p;
 		while (left > 0 && text[left - 1] != '\n'
 			&& !(text[left - 1] == '.' && is_space(text[left]))) --left;
-		while (left < p && is_space(text[left])) ++left;
-		size_t end = left;
-		while (end < p && in_word(text[end])) ++end;
-		if (end > left) out.emplace(text, left, end - left);
+		// the last word before the type: a command can stand before it,
+		// `run 2 steps Hot:sbf := out console`
+		size_t end = std::min(text.find(':', left), p);
+		while (end > left && is_space(text[end - 1])) --end;
+		size_t at = end;
+		while (at > left && in_word(text[at - 1])) --at;
+		if (end > at) out.emplace(text, at, end - at);
 	}
 	return out;
 }
@@ -544,7 +547,8 @@ inline definition_names value_definitions_in(const std::string& text) {
 	return out;
 }
 
-/// What a text can name beside what it states itself.
+/// What a part of a text can name beside what it states itself: the whole text it
+/// stands in counts, what follows the part too.
 struct names_before {
 	declared_name_set streams{};
 	definition_names definitions{};
