@@ -35,7 +35,8 @@
 //   int  fixed_step(int l)           the last step a letter over fixed
 //                                    steps alone reads
 //   int  fixed_instance(int l)       such a letter as that step reads it
-//   int  remembered(int i)           bit i as the step before set it
+//   int  remembered(int i, int l)    bit i as the step before set it; l is a letter
+//                                    its value reads, 0 for none
 //   void tick()                      called in every loop that can be long
 
 #ifndef __IDNI__TAU__FIXPOINT_REDUCTION_H__
@@ -2410,8 +2411,21 @@ private:
 	};
 	int flag_before(int i, const state& s) {
 		return !in_bits_ ? int{ s.flags[i] }
-			: s.first ? 0 : l_.remembered(i);
+			: s.first ? 0 : bit_of(i);
 	}
+	// The letter of flag i in bits. It is read beside what sets the flag: a table
+	// that has these letters first and all the bits after them remembers each
+	// set of flags.
+	int bit_of(int i) {
+		if (static_cast<size_t>(i) >= bits_.size()) bits_.resize(flags_.size(), -1);
+		if (bits_[i] >= 0) return bits_[i];
+		int read = 0;
+		std::set<int> seen;
+		each_node(flags_[i].b.back(), seen, [&](int y) {
+			if (!read && f_[y].k == op::letter) read = f_[y].a; });
+		return bits_[i] = l_.remembered(i, read);
+	}
+	int_vector<int> bits_;
 
 	// the letters the formulas say at the state read last, each with the
 	// number of its reading

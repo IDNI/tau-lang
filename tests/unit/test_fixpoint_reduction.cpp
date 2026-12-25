@@ -151,7 +151,7 @@ public:
 		for (const atom_t& a : atoms_in(x))
 			if (a.k != kind::read) at.insert({ a.b, a.b + 1 });
 	}
-	int remembered(int i) { return atom({ kind::bit, i, 0 }); }
+	int remembered(int i, int) { return atom({ kind::bit, i, 0 }); }
 	int clock() { return atom({ kind::clock, 0, 0 }); }
 	int clocked(int x, bool last) {
 		return replaced(x, [&](const atom_t& a) {
