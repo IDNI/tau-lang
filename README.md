@@ -7112,11 +7112,20 @@ step, for its input and the values played before, and not by how they are writte
 | `o1[t] = 1 && o2[t] = o1[t-1]` | `o1[t] = 0` | `o1 = 0`, and `o2` is 1 once more and then 0: it follows `o1`, though it was always 1 until now |
 | `o4[t] = 3 && o1[t] != 0` | `o4[t] = o1[t-1]` | `o1 = 3` from the first step on: at the next one nothing has to change |
 | `o1[t] = o1[t-1] + {1}` | `o1[t] != 0` | 1, 2, 3, 1, 2, 3: after 3 every value is a change, and after 1 the next one is the furthest away |
+| `o1[t] = 1 && o2[t] = 1` | `{ G (o1[t] = 0) } \| { G (o2[t] = 0) }` | `o1 = 0` and `o2 = 1`, and after the update `o1[t] = 1` then `o2 = 0`: the other side was still open |
 
 The result is a specification like any other. So what an earlier update took away does not come back by
 itself, and what a rule said beside others is no longer told apart: in the row with `o4`, `o1 = 3` runs then, and
 the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was asked at first. Say in the
 update what is to hold.
+
+**An update that is a union** goes on with the side for which the least gives way, and keeps to it
+whatever the inputs are. The order of its sides says nothing. Where several sides leave as much, the
+specification keeps them all: `this` is their union, and the next update can still take another one than
+the run plays. The run plays the first of them in the order of choice (see [Execution](#execution)):
+where their answers differ for the first time, for the least inputs, the side with the first answer. With
+`o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }` plays `o1 = i1`, since that answers 0
+to the input 0.
 
 **An update about some steps** is a rule that asks something at these steps only. The running rules give
 way there and hold on: with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` plays 0 once,

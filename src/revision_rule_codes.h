@@ -204,8 +204,14 @@ private:
 		const std::vector<size_t>& names)
 	{
 		std::vector<stream> out;
-		for (size_t s : names) out.push_back({ w.streams[s].input,
-			w.streams[s].set == SIZE_MAX ? w.streams[s].width : 0 });
+		for (size_t s : names) {
+			const auto& x = w.streams[s];
+			const auto width = static_cast<unsigned short>(x.width);
+			const bool bits = x.set == SIZE_MAX, below_0 = bits && x.modular
+				&& pack_type_of_reading<node>(x.tid, true, width) == x.tid
+				&& pack_type_of_reading<node>(x.tid, false, width) != x.tid;
+			out.push_back({ x.input, bits ? x.width : 0, below_0 });
+		}
 		return out;
 	}
 	static std::vector<set_values> sets_of(const code_window& w,
