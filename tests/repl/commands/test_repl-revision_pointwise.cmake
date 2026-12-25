@@ -3322,3 +3322,11 @@ add_multiline_repl_test(revision_pointwise-goal_beside_a_choice_is_met
 	"o4\\[[345]\\] := 5" STDIN "run 6 steps ${_updates}\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+
+# With o2 at 1 or 3 the second rule has a comparison that reads no stream. It says
+# nothing about any step, and the update is made at once (it did not end).
+add_multiline_repl_test(revision_pointwise-a_comparison_that_reads_nothing
+	"o1\\[2\\] := [{ ]*1.*o2\\[2\\] := [{ ]*1.*o1\\[3\\] := [{ ]*1.*o2\\[3\\] := [{ ]*1"
+	STDIN "i0:tau := in console. run 4 steps (always u[t]:tau = i0[t]:tau) && (always {1}:bv[2] + (o2[t]:bv[2] & {2}:bv[2]) = o2[t]:bv[2]) && (always ([t > 0] -> (o1[t-1]:bv[2] ^ o1[t-1]:bv[2] * o2[t]:bv[2]) < o2[t]:bv[2]))\\nF\\nalways o1[t]:bv[2] != {0}:bv[2]\\nF\\nF\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)

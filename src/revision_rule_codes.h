@@ -7,7 +7,6 @@
 #define __IDNI__TAU__REVISION_RULE_CODES_H__
 
 #include <algorithm>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -80,7 +79,7 @@ struct rule_codes : bit_regions {
 		// what it compares, at every step that can be read
 		for (tref c : tau::get(f).select_all(is_aba_comparison<node>)) {
 			if (reads_bound_value<node>(c)) continue;
-			int_t first = std::numeric_limits<int_t>::max(), last = 0;
+			int_t first = static_cast<int_t>(depth), last = 0;
 			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
 				const int_t k = get_io_var_shift<node>(v);
 				first = std::min(first, k), last = std::max(last, k);
