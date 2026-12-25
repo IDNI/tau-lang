@@ -3366,6 +3366,8 @@ outputs of a step and for the uninterpreted constants of a run alike:
 > and where no whole number does, the value nearest to 0; in a Boolean algebra 0,
 > else the least.
 
+* Every output that the specification names has a value at every step, also one that
+  nothing constrains.
 * A wish is an entry of the option `output-prefer`.
 * Names are compared character by character, as for the inputs: `o1`, `o10`,
   `o2`.

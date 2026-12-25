@@ -5235,10 +5235,9 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
-	// An output the user wrote is an output of the run, also when the
-	// normalization dropped its constraint (one that holds for every
-	// value): it gets a value at every step like any free output.
-	result<bool> kept = r.value().keep_written_outputs(written, normalized);
+	// An output the user wrote is an output of the run, also when nothing
+	// constrains it: it gets a value at every step like any free output.
+	result<bool> kept = r.value().keep_written_outputs(written);
 	if (!kept.has_value()) {
 		result<interpreter<node>> failed;
 		failed.append(std::move(r).report());

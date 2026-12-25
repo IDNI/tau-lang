@@ -843,6 +843,18 @@ positive_before_negative
 	right text o1\[0\] := 5\n
 	> run 1 steps G (o1[t]:int[8] = {-1}:int[8] || o1[t]:int[8] = {5}:int[8])
 
+# The goal is met at step 0, where it asks nothing, so nothing constrains o2.
+output_named_by_a_goal_is_played
+	right o2 0 0 0
+	input i1 2 1 0
+	> i1 : bv[2] := in file("i1")
+	> run 3 steps (G (o1[t]:bv[1] = 1)) && (F ([t >= 1] -> o2[t]:bv[2] = i1[t-1]:bv[2]))
+
+# The side that is not needed to keep the specification names o2 as well.
+output_named_by_one_side_of_a_choice_is_played
+	right o2 0 0
+	> run 2 steps (G (o1[t]:bv[2] = 1)) || (G (o2[t]:bv[2] = o2[t]:bv[2] + 1))
+
 # The same of an output beside others, whose values a step picks from its moves.
 nearest_to_0_beside_another_output
 	right o1 -4 -4 -4
