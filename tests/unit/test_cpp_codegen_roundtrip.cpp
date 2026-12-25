@@ -131,6 +131,23 @@ TEST_SUITE("cpp_codegen_roundtrip") {
 		CHECK(compile_and_run_echo(os.str()));
 	}
 
+	TEST_CASE("two self-contained classes can use the same strategy declarations"
+		* doctest::skip(!has_cxx())) {
+		std::ostringstream os;
+		for (auto name : {"First", "Second"}) {
+			auto d = build_program_desc_prop(echo_spec(), {"in_sig"}, {"out_sig"}, name);
+			REQUIRE(d.has_value());
+			REQUIRE(emit_program(*d, os).has_value());
+		}
+		auto result = compile_and_run(os.str(), R"(
+			auto a = First{}.step({true});
+			auto b = Second{}.step({false});
+			if (!a.ok || !b.ok || !a.out_sig || b.out_sig) return 1;
+			std::puts("OK");
+		)", "two_classes");
+		CHECK(result == "OK");
+	}
+
 	TEST_CASE("a mixed class sets only the chosen edge's values and advances on success"
 		* doctest::skip(!has_cxx())) {
 		program_desc d;

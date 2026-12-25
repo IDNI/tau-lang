@@ -19,6 +19,7 @@
 
 #include "dict.h"
 #include "io_context.h"
+#include "tau_artifact_template.h"
 #include "utility/escapes.h"
 
 namespace idni::tau_lang {
@@ -992,36 +993,6 @@ auto index_values(const program_desc& d, Emit emit) {
 	return index;
 }
 
-// No interpreter or Tau headers are needed for a pure flag strategy.
-// Keep this representation and matcher in sync with codegen_strategy.h.
-inline constexpr auto standalone_strategy = R"(
-namespace tau_codegen_detail {
-struct edge {
-	std::vector<std::int8_t> guard;
-	std::size_t dst = 0;
-};
-struct strategy {
-	std::size_t num_states = 0;
-	std::size_t initial_state = 0;
-	std::size_t num_inputs = 0;
-	std::vector<std::vector<edge>> edges;
-	std::vector<std::string> aps;
-};
-inline const edge* strategy_step(const strategy& s, std::size_t src, const bool* ap) {
-	if (src >= s.edges.size()) return nullptr;
-	for (const auto& e : s.edges[src]) {
-		std::size_t i = 0;
-		while (i < s.num_inputs && i < e.guard.size()) {
-			if (e.guard[i] == (ap[i] ? -1 : 1)) break;
-			++i;
-		}
-		if (i == s.num_inputs || i == e.guard.size()) return &e;
-	}
-	return nullptr;
-}
-} // namespace tau_codegen_detail
-)";
-
 inline constexpr auto revision_api = R"(
 	using strategy_type = tau_codegen_detail::strategy;
 	bool revise(strategy_type next) noexcept {
@@ -1156,18 +1127,14 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 // Do not edit by hand — regenerate from the source .tau spec.
 
 #pragma once
-#include <cstddef>
-#include <cstdint>
-#include <string>
 #include <utility>
-#include <vector>
 )";
 	if (d.needs_tau_link) out << R"(#include "program_main.h"
 #include "codegen_strategy.h"
 using tref = ::idni::tref;
-namespace tau_codegen_detail = ::idni::tau_lang::codegen;
 )";
-	else out << standalone_strategy;
+	else out << tau_codegen_strategy;
+	out << "\nnamespace tau_codegen_detail = ::idni::tau_lang::codegen;\n";
 
 	out << "\nclass " << d.class_name << " {\npublic:\n\tstruct inputs {\n";
 	for (const auto& f : d.inputs)
