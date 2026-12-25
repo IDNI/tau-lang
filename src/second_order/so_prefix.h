@@ -555,7 +555,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	if (!p) return std::nullopt;
 	std::set<vid> bound;
 	for (const auto& b : p->blocks) bound.insert(b.vars.begin(), b.vars.end());
-	if (op.hidden_in_leaf_t(p->term, bound)) return std::nullopt;
+	if (op.hidden_in_leaf(p->term, bound)) return std::nullopt;
 	auto apps = [&] { return op.apps_of(p->term, F); };
 	// an argument that is a compound term of bound variables or functions of F
 	// is opened at its position: f(.. t ..) = t f(.. 1 ..) | t' f(.. 0 ..)

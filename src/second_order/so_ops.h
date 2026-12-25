@@ -266,21 +266,24 @@ struct ops {
 		std::erase_if(out, [&](tid a) { return !F.contains(g.t(a).a); });
 		return out;
 	}
-	/// Does some leaf or opaque atom of φ hold one of the variables in V?
-	bool hidden_in_leaf(fid f, const std::set<vid>& V) {
+	/// Does a term or an atom that is not read, somewhere in @p x, hold a variable of V?
+	template <typename Id, typename Vars = vidset>
+	bool hidden_in_leaf(Id x, const Vars& V) {
+		if (!meets(g.unread, V)) return false;
 		bool found = false;
-		std::set<tid> seen;
-		g.visit(f, [&](fid x) {
-			const fnode& n = g.f(x);
-			if (n.is_atom()) found = found || hidden(n.a, V, seen);
+		auto in_term = [&](tid t) {
+			const tnode& n = g.t(t);
+			found = found || (n.k == tk::leaf && meets(g.leaf_fv[n.a], V));
+			return !found && meets(g.fv_t(t), V);
+		};
+		if constexpr (std::is_same_v<Id, tid>) g.visit(x, in_term);
+		else g.visit(x, [&](fid f) {
+			const fnode& n = g.f(f);
+			if (n.is_atom()) g.visit(n.a, in_term);
 			else if (n.k == fk::opaque) found = found || meets(g.opaque_fv[n.a], V);
 			return !found;
 		});
 		return found;
-	}
-	bool hidden_in_leaf_t(tid t, const std::set<vid>& V) {
-		std::set<tid> seen;
-		return hidden(t, V, seen);
 	}
 	/// Is one of the variables @p b in @p a?
 	template <typename Vars>
@@ -572,13 +575,6 @@ private:
 			const fid body = subst(n.ch[0], inner, hidden);
 			return hidden ? x : g.quant(n.k, n.vars, body);
 		})(f);
-	}
-
-	bool hidden(tid t, const std::set<vid>& V, std::set<tid>& seen) {
-		if (!seen.insert(t).second) return false;
-		const tnode& n = g.t(t);
-		if (n.k == tk::leaf) return meets(g.leaf_fv[n.a], V);
-		return std::ranges::any_of(n.ch, [&](tid c) { return hidden(c, V, seen); });
 	}
 };
 

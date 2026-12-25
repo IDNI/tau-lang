@@ -110,7 +110,7 @@ private:
 	bool buried(tid t, vid v) {
 		for (tid a : op.apps(t)) for (tid c : g.t(a).ch)
 			if (g.mentions_t(c, v)) return true;
-		return op.hidden_in_leaf_t(t, { v });
+		return op.hidden_in_leaf(t, { v });
 	}
 
 	/// ex V b, with the variables gone that can go.

@@ -216,6 +216,7 @@ struct ir {
 	std::deque<fnode> formulas;
 	std::vector<varset> leaf_fv;    // per leaf id
 	std::vector<varset> opaque_fv;  // per opaque id
+	varset unread;                  // the variables in all of them
 
 	// --- variables ----------------------------------------------------------
 
@@ -251,10 +252,12 @@ struct ir {
 	bool is_op(vid v) const { return vars[v].op != opkind::none; }
 	bool is_fn(vid v) const { return vars[v].fn; }
 	uint32_t new_leaf(varset fv) {
+		unread.insert(fv.begin(), fv.end());
 		leaf_fv.push_back(std::move(fv));
 		return static_cast<uint32_t>(leaf_fv.size() - 1);
 	}
 	uint32_t new_opaque(varset fv) {
+		unread.insert(fv.begin(), fv.end());
 		opaque_fv.push_back(std::move(fv));
 		return static_cast<uint32_t>(opaque_fv.size() - 1);
 	}

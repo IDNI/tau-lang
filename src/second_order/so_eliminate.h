@@ -540,10 +540,6 @@ private:
 		return std::ranges::any_of(g.t(a).ch,
 			[&](tid c) { return op.meets(g.fv_t(c), F); });
 	}
-	/// Does a term that is not read hold a variable of V in t?
-	template <typename Vars>
-	bool hides(tid t, const Vars& V) {
-		return op.hidden_in_leaf_t(t, vidset(V.begin(), V.end())); }
 	/// t with the variables xs put to @p to.
 	tid placed(tid t, const vids& xs, const std::vector<tid>& to) {
 		substitution s;
@@ -756,7 +752,7 @@ private:
 				const auto e = std::ranges::all_of(V, [&](vid v) {
 					return y.contains(v) || !in.contains(v); })
 					? without(E, V, y) : std::nullopt;
-				if (e && !hides(*e, *Y)) {
+				if (e && !op.hidden_in_leaf(*e, *Y)) {
 					if (!everywhere) whole.V = *Y, whole.at = g.t(*a).ch;
 					E_X = g.disj(E_X, *Y == whole.V ? *e : placed(*e, *Y, whole.at));
 					everywhere = true;
@@ -764,7 +760,7 @@ private:
 				}
 			}
 			open.push_back(m);
-			if (another || hides(E, V)) { other = true; return; }
+			if (another || op.hidden_in_leaf(E, V)) { other = true; return; }
 			const auto [lo, nhi] = halves(E, *a);
 			images.push_back({ V, g.t(*a).ch, lo, nhi });
 		};
@@ -970,7 +966,7 @@ private:
 		vids Z;
 		for (const auto& q : n.blocks) Z.insert(Z.end(), q.vars.begin(), q.vars.end());
 		const auto as = op.apps_of(n.term, { f });
-		if (as.size() != 1 || hides(n.term, Z)) return std::nullopt;
+		if (as.size() != 1 || op.hidden_in_leaf(n.term, Z)) return std::nullopt;
 		const auto z = tuple_of(as[0], Z);
 		if (!z || z->size() != Z.size()) return std::nullopt;
 		const auto at = g.t(as[0]).ch;
@@ -1066,7 +1062,7 @@ private:
 		for (vid v : V) {
 			if (keep.contains(v) || !g.mentions_t(E, v)) continue;
 			if (g.is_fn(v)) return std::nullopt;
-			if (++n > o.fold_max || op.hidden_in_leaf_t(E, { v })) return std::nullopt;
+			if (++n > o.fold_max || op.hidden_in_leaf(E, { v })) return std::nullopt;
 			E = g.disj({ op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()) });
 		}
 		return E;
@@ -1116,7 +1112,7 @@ private:
 	bool foldable(const vidset& F, tid t, const vids& Z) {
 		vidset in;
 		for (vid z : Z) if (g.mentions_t(t, z)) in.insert(z);
-		if (in.size() > o.fold_max || op.hidden_in_leaf_t(t, in)) return false;
+		if (in.size() > o.fold_max || op.hidden_in_leaf(t, in)) return false;
 		bool whole = false;
 		for (tid a : op.apps(t)) {
 			const tnode& n = g.t(a);
@@ -1188,7 +1184,7 @@ private:
 			const fnode& b = g.f(body);
 			if (std::ranges::find(n.vars, v) == n.vars.end() || !b.is_atom()
 				|| size(b.a, 100 * o.settle_size) > 100 * o.settle_size
-				|| op.hidden_in_leaf_t(b.a, { v })) return g.quant(n.k, n.vars, body);
+				|| op.hidden_in_leaf(b.a, { v })) return g.quant(n.k, n.vars, body);
 			const tid t0 = op.subst_var(b.a, v, g.zero());
 			const tid t1 = op.subst_var(b.a, v, g.one());
 			vids left = n.vars;
