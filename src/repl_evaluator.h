@@ -668,6 +668,10 @@ private:
 	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
+	/// @brief The entry at 0-based position @p pos, which a command gave back over
+	/// infinite traces, for `solve` and `lgrs`: without the start of the formula it
+	/// was made from, a time constraint (without_starts, start_left_out_).
+	tref for_solver(size_t pos) const;
 	/// @brief Whether the entry at 0-based position @p pos was stored while
 	/// decisions read infinite traces (H_infinite).
 	bool history_infinite(size_t pos) const;
@@ -920,6 +924,10 @@ private:
 	/// the const lookups' too. It colors the prompt and, with error_quits,
 	/// ends the REPL.
 	mutable bool error = false;
+	/// Whether the command being run solves an entry whose start was left out
+	/// (for_solver). A solution of the rest is one of the entry; that the rest has
+	/// none says nothing of the steps before the start.
+	mutable bool start_left_out_ = false;
 	/// Terminal colors, on when `opt.colors` is.
 	term::colors TC{};
 

@@ -2938,11 +2938,13 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 		return it == changes.end() ? n : it->second;
 	};
 	// The walk changes no node that it may not enter: a formula is entered where it
-	// is exchanged, and nowhere else.
-	auto enters = [&changed](tref n) {
+	// is exchanged, and nowhere else. A command that is exchanged for itself is not
+	// entered either.
+	auto enters = [&changes](tref n) {
+		if (const auto it = changes.find(n); it != changes.end())
+			return !tau::subtree_equals(it->second, n);
 		const auto& t = tau::get(n);
-		return !t.is(tau::rec_relation)
-			&& (!t.is(tau::wff) || !tau::subtree_equals(changed(n), n));
+		return !t.is(tau::rec_relation) && !t.is(tau::wff);
 	};
 	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
 }
@@ -4888,6 +4890,32 @@ tref where_all_reads_exist(tref fm, bool rewritten = false) {
 		else if (decided(n, tau::ctn_lt, back)) m[n] = tau::_F();
 	}
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
+// @p fm, whose reads are values (reads_as_written), without the starts
+// `[t < k] || A` of its conjuncts: `solve` takes no time constraint. From step k on
+// the two say the same. For an entry that a command gave back, which keeps the start
+// of the formula that it was made from.
+template <NodeType node>
+tref without_starts(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).is(tau::wff)) return fm;
+	auto is_start = [](tref n) {
+		if (!tau::get(n).child_is(tau::constraint)) return false;
+		const auto& c = tau::get(tau::get(n).first())[0];
+		return c.is(tau::ctn_lt) && c.children_size() == 2
+			&& c[1].is(tau::num);
+	};
+	bool changed = false;
+	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
+	for (tref& c : conjuncts) {
+		trefs parts = get_dnf_wff_clauses<node>(c);
+		const size_t starts = std::erase_if(parts, is_start);
+		if (!starts || parts.empty()) continue;
+		c = tau::build_wff_or(parts);
+		changed = true;
+	}
+	return changed ? tau::build_wff_and(conjuncts) : fm;
 }
 
 // The reads warn_reads_outside_trace has named in the command being run, so
@@ -8339,7 +8367,9 @@ result<tref> shift_forward_references(tref fm) {
 			TAU_TRY(tref s, shifted(w, !values));
 			if (s != w) own[w] = s;
 		}
-		if (!own.empty()) changes[x] = with_top_formulas<node>(x, own);
+		// also where it is x itself: a change of the same formula under
+		// another command is none of x
+		changes[x] = with_top_formulas<node>(x, own);
 	}
 	return r.with_value(with_top_formulas<node>(fm, changes));
 }
