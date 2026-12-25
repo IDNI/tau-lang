@@ -208,6 +208,25 @@ static tref input_text_as_written(const std::string& line, size_t type,
 	return nullptr;
 }
 
+// How the value @p line of a stream of type @p type types the streams it names, for its
+// reading and for the run's check of them; nullopt for a value of another type, one
+// that names no stream, and one that does not type, of which the reading says why.
+template <NodeType node>
+static std::optional<tau_stream_typing> typing_of_value(const std::string& line,
+	size_t type)
+{
+	if constexpr (pack_has_tau_ba_v<node>)
+		// a stream is written with its position in brackets
+		if (is_tau_type<node>(type) && line.find('[') != std::string::npos) {
+			// `{ v }:tau` is the value v
+			auto braced = split_braced_constant(line);
+			auto typing = typing_on_its_own<node>(
+				braced ? braced->first : line);
+			if (typing.has_value()) return std::move(typing.value());
+		}
+	return std::nullopt;
+}
+
 // The uninterpreted constant that @p value is when it is a named point of a
 // point type (README, type qlt: `{c}:qlt`, or `c` read on a qlt stream, is
 // the constant `<:c>:qlt`), as the `bf` over the typed name that a formula
@@ -446,7 +465,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			r.append(std::move(condition_failure));
 			return true;
 		};
+		auto typing = typing_of_value<node>(line, type);
 		auto cnst = r.merge_take(read_by_condition(!block, [&] {
+			const tau_stream_typing_scope as_typed(
+				typing ? &*typing : tau_stream_typing_in_force);
 			return ba_constants<node>::get_input(line,
 				get_ba_type_tree<node>(type)); }));
 		// A refused value is not read again when the step is entered
@@ -470,7 +492,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 
 		// a stream of the run the input annotates with another type
 		// refuses the input, as it refuses an update, and the run goes on
-		if (!r.merge_take(check_input_stream_types(line, type))) {
+		if (!r.merge_take(check_input_stream_types(typing))) {
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
@@ -9955,75 +9977,47 @@ result<tref> interpreter<node>::named_point_value(tref point) const {
 
 /** @internal @copydoc interpreter::check_stream_types @endinternal */
 template <NodeType node>
-result<bool> interpreter<node>::check_stream_types(tref typed,
-	std::string_view where, const std::set<std::string>* only) const
+result<bool> interpreter<node>::check_stream_types(tref typed) const {
+	for (tref v : tau::get(typed).select_top(is_child<node, tau::io_var>)) {
+		auto r = check_stream_type(get_var_name<node>(v),
+			tau::get(v).get_ba_type(), "the update");
+		if (!r.has_value()) return r;
+	}
+	return result<bool>{ true };
+}
+
+/** @internal @copydoc interpreter::check_stream_type @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::check_stream_type(const std::string& name,
+	size_t type, std::string_view where) const
 {
 	result<bool> r;
+	const size_t running = ctx.type_of(build_canonized_io_var<node>(name));
+	if (type == 0 || running == 0 || running == type)
+		return r.with_value(true);
 	auto type_name = [](size_t t) {
 		auto n = get_ba_type_name<node>(t);
 		return n.has_value() ? n.value() : std::string("none");
 	};
-	for (tref v : tau::get(typed).select_top(is_child<node, tau::io_var>)) {
-		const size_t type = tau::get(v).get_ba_type();
-		const size_t running = ctx.type_of(v);
-		if (type == 0 || running == 0 || running == type) continue;
-		const std::string name = get_var_name<node>(v);
-		if (only && !only->contains(name)) continue;
-		return r.with_error(code::type_error,
-			"a stream has another type than the run gives it; annotate "
-			"the stream with the run's type",
-			{{label::value, name + type_name(type) + " in "
-				+ std::string(where) + ", " + name + type_name(running)
-				+ " in the run"}});
-	}
-	return r.with_value(true);
+	return r.with_error(code::type_error,
+		"a stream has another type than the run gives it; annotate "
+		"the stream with the run's type",
+		{{label::value, name + type_name(type) + " in " + std::string(where)
+			+ ", " + name + type_name(running) + " in the run"}});
 }
 
 /** @internal @copydoc interpreter::check_input_stream_types @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_input_stream_types(
-	const std::string& line, size_t type) const
+	const std::optional<tau_stream_typing>& typing) const
 {
-	result<bool> r;
-	if constexpr (pack_has_tau_ba_v<node>) {
-		// a stream is written with its position in brackets
-		if (!is_tau_type<node>(type)
-			|| line.find('[') == std::string::npos)
-			return r.with_value(true);
-		// `{ v }:tau` is the value v
-		auto braced = split_braced_constant(line);
-		tref as_written = nullptr;
-		typename tau::get_options opts{
-			.parse = { .start = tau::spec_multiline },
-			.reget_with_hooks = false,
-			.definition_heads =
-				definitions<node>::instance().get_definition_heads(),
-			.as_written = &as_written };
-		// The line has been read as a value of the stream already, and
-		// that reading reports what is wrong with it: a line that is not
-		// typed by itself has nothing more to check.
-		auto typed = tau::get(braced ? braced->first : line, opts);
-		if (!typed.has_value() || !typed.value()) {
-			LOG_DEBUG << "Input not typed by itself, its streams are not "
-				"checked: " << line;
-			return r.with_value(true);
-		}
-		// One namespace of streams: a stream the line names without a
-		// type anywhere is the run's stream, of the run's type, which
-		// the reading of the value gave it (parse_tau); only a stream
-		// the line annotates can name another type.
-		std::set<std::string> annotated;
-		if (as_written)
-			for (tref v : tau::get(as_written).select_all([](tref x) {
-				const auto& t = tau::get(x);
-				return t.is(tau::variable) && t.child_is(tau::io_var); }))
-				for (tref c : tau::get(v).children())
-					if (tau::get(c).is(tau::typed))
-						annotated.insert(get_var_name<node>(v));
-		return check_stream_types(typed.value(), "the input",
-			as_written ? &annotated : nullptr);
+	if (typing) for (const std::string& name : typing->annotated) {
+		const auto type = typing->types.find(name);
+		if (type == typing->types.end()) continue;
+		auto r = check_stream_type(name, type->second, "the input");
+		if (!r.has_value()) return r;
 	}
-	return r.with_value(true);
+	return result<bool>{ true };
 }
 
 /** @internal @copydoc interpreter::held_constant_names @endinternal */
@@ -10525,7 +10519,7 @@ result<typename interpreter<node>::update_plan>
 	// otherwise, that is a conflict (check_stream_types), and Tau does not
 	// guess which type is meant.
 	TAU_TRY(update, typed_in_the_run_(update));
-	if (!r.merge_take(check_stream_types(update, "the update"))) return r;
+	if (!r.merge_take(check_stream_types(update))) return r;
 	// the early-time rule (early_time.h), while its warnings are switched
 	// on. A value on a tau stream is parsed before the run sees it, so a
 	// forward reference in an update is seen as the lookback it was

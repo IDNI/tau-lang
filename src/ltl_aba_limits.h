@@ -835,7 +835,12 @@ inline thread_local bool semantic_operators_allowed = true;
 struct tau_stream_typing {
 	bool keep_value_syntax = false;
 	bool typing = false;
+	/// whether the next constant read is one read on its own, whose streams the
+	/// session records (typing_on_its_own)
+	bool on_its_own = false;
 	std::map<std::string, size_t> types;
+	/// the streams a constant read on its own writes a type at
+	std::set<std::string> annotated;
 	/// the value of each constant read (of the reader's node type), by its
 	/// source text, whether it is read as a stream value, and the modes it
 	/// is read in, `overflow off` and the rounding: one command can hold one

@@ -5293,9 +5293,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 // types the command's typing gives its streams (tau_stream_typing): once
 // in each mode it stands in, its value kept for the rest of that typing, and
 // not at all while that typing runs, which types its body as a tree of its
-// own. A constant read on its own, a stream value or a constant of an API call, is typed so by
-// itself first, its text first and then the session (command_stream_types,
-// text_first), for the run to check its types against its own. A constant
+// own. A constant read on its own is typed so by itself first (typing_on_its_own),
+// here or by the run, which checks its types against its own. A constant
 // that does not type with those types is a type error, never read with
 // others.
 template <typename... BAs>
@@ -5320,26 +5319,12 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	std::optional<tau_stream_typing> own;
 	std::optional<tau_stream_typing_scope> own_in_force;
 	if (!typing) {
-		auto& defs = definitions<node>::instance();
-		report rep;
-		auto typed = command_stream_types<node>(nullptr,
-			tau_constant_bodies<node>(nullptr, { src },
-				defs.get_definition_heads()),
-			defs.get_global_scope(), defs.get_definition_heads(),
-			{ .diagnostics = &rep }, true);
-		if (!typed) {
-			r.append(std::move(rep));
-			if (!r.has_error()) r.error(code::type_error, "the streams of "
-				"the constant do not type: " + truncate_for_message(src));
-			return r;
-		}
-		own.emplace();
-		own->types = std::move(typed->second);
+		TAU_TRY(own, typing_on_its_own<node>(src));
 		own_in_force.emplace(&*own);
 		typing = &*own;
 	}
 	auto read = tau_ba_detail::read_tau_constant<BAs...>(src, as_value,
-		typing->types, own.has_value());
+		typing->types, std::exchange(typing->on_its_own, false));
 	if (read.has_value() && !own)
 		typing->read.emplace(key,
 			std::make_shared<const value_t>(read.value()));

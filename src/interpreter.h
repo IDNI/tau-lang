@@ -1858,21 +1858,22 @@ public:
 	/// read() refuses such an input and asks for another; the run goes on.
 	result<bool> check_input_constants(tref as_written) const;
 
-	/// @brief Whether @p typed gives each stream of the run the type the
-	/// run gives it: a code::type_error naming the first stream it types
-	/// otherwise and both types, where @p where names @p typed. With
-	/// @p only, the streams of those names alone are checked.
-	result<bool> check_stream_types(tref typed, std::string_view where,
-		const std::set<std::string>* only = nullptr) const;
+	/// @brief Whether the update @p typed gives each stream of the run the
+	/// type the run gives it: a code::type_error naming the first stream it
+	/// types otherwise and both types.
+	result<bool> check_stream_types(tref typed) const;
 
-	/// @brief check_stream_types on the streams the tau-typed input
-	/// @p line of a stream of type @p type annotates. A stream it names
-	/// without a type is the run's stream of that name, of the run's
-	/// type (one namespace of streams; the reading of the value gives it
-	/// that type, parse_tau). read() refuses an input it fails and asks
-	/// for another; the run goes on.
-	result<bool> check_input_stream_types(const std::string& line,
-		size_t type) const;
+	/// @brief The same of the streams an input, typed by @p typing
+	/// (typing_of_value), writes a type at. A stream it names without a type
+	/// is the run's stream of that name, of the run's type (one namespace of
+	/// streams). read() refuses an input it fails and asks for another; the
+	/// run goes on.
+	result<bool> check_input_stream_types(
+		const std::optional<tau_stream_typing>& typing) const;
+
+	/// @brief The same of one stream, @p name of type @p type in @p where.
+	result<bool> check_stream_type(const std::string& name, size_t type,
+		std::string_view where) const;
 
 	/// @brief Whether a read of an update whose step 0 is the step @p start
 	/// falls on a step that does not exist: one before step 0 of the run,
