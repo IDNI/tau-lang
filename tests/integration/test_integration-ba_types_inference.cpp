@@ -1391,6 +1391,21 @@ TEST_SUITE("infer_ba_types: definitions") {
 		CHECK( inferred == nullptr );
 	}
 
+	TEST_CASE("a predicate parameter takes the requested default or stays open") {
+		tref parsed = tau::get("p[n](x) := p[n-1](x:tau).",
+			parse_opts_definitions_no_infer).value_or(nullptr);
+		REQUIRE(parsed != nullptr);
+		type_inference_options opts{ .default_type = sbf_type_id<node_t>() };
+		CHECK_FALSE(infer_ba_types<node_t>(parsed, nullptr, nullptr, opts).first);
+		opts.use_defaults = false;
+		auto [typed, _] = infer_ba_types<node_t>(parsed, nullptr, nullptr, opts);
+		REQUIRE(typed != nullptr);
+		std::vector<std::pair<std::string, size_t>> expected{
+			{"n", untyped_type_id<node_t>()}, {"x", tau_type_id<node_t>()}
+		};
+		CHECK(check_vars(typed, expected));
+	}
+
 	TEST_CASE("predicate sbf: in the head") {
 		tref parsed = tau::get("g[n](x:sbf) := g[n-1](x) && T.", parse_opts_definitions_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
