@@ -1309,6 +1309,21 @@ loop_through_a_later_second_index
 	> g[0,1](x:sbf) := T. g[n,1](x:sbf) := g[n-1,0](x). g[n,0](x:sbf) := !g[n,1](x)
 	> normalize g(0) fallback last
 
+# g[<:c>](x) is T, and so is each step. A call at a constant is the same at every index.
+fixed_point_that_calls_a_constant_index
+	right T
+	> g[<:c>](x:sbf) := T
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
+	> normalize f(0)
+
+# Nothing says which of the rules of f the constant stands for.
+recurrence_called_at_a_constant_index
+	open
+	flags --time-limit 3
+	right no limit reached
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
+	> n f[<:c>](0:sbf)
+
 # T, F, F, T, F, T: the first F is followed by another one, so the values go round from
 # step 2 on.
 loop_that_begins_after_its_numbers

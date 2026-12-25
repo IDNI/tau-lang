@@ -4738,18 +4738,21 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				// arguments, whose calls this loop comes to
 				if (sig.offset_arity == 0) continue;
 				const trefs moving = args ? moving_refs(args) : trefs{};
-				auto ix = indexes_of(rf);
-				// unfolded from a call at a number, a rule gives
-				// numbers, none below 0 and none above the call's
-				if (!ix || ix->empty() || std::ranges::any_of(*ix,
-					[discover](int_t k) { return k < 0
-						|| static_cast<size_t>(k) > discover; }))
-						return r.with_error(code::internal_error,
-							"calculate_fixed_point: a call the "
-							"recurrence makes has an index that is "
-							"no number at or below the call's",
-							{{label::value, truncate_for_message(
-								TAU_TO_STR(call))}});
+				// Unfolded from a call at a number, a rule gives
+				// numbers, none below 0 and none above the call's. At
+				// a constant, g[<:c>](x), the call is the same at every
+				// index too.
+				const auto ix = indexes_of(rf);
+				if (!ix) {
+					if (std::ranges::none_of(indexes_of_ref<node>(rf),
+						[&](const call_index& at) { return moves(at.value)
+							&& at.kind == call_index::number; }))
+								continue;
+					return unsupported("a call has a constant beside "
+						"an index that moves with the step", call);
+				}
+				assert(std::ranges::none_of(*ix, [&](int_t k) {
+					return k < 0 || std::cmp_greater(k, discover); }));
 				// the largest moving index: the template's own
 				int_t top = -1;
 				for (int_t k : *ix) if (moves(k)) top = std::max(top, k);
@@ -4869,7 +4872,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// | B` reaches its fixed point at the value equal to the one before as
 	// a set. A class only decides the end of the search: every value read
 	// on, and the one returned, is the value as the rules computed it
-	// (values, unfolded_value), never a representative put in its place.
+	// (value_at), never a representative put in its place.
 	std::vector<trefs> reps(tmpl.size());
 	std::vector<subtree_map<node, size_t>> known(tmpl.size());
 	// Which classes surely differ. A loop is one only where two values in it do.
@@ -4978,22 +4981,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		return nullptr;
 	};
-	// The value of the fixed point call is the one it printed when it was
-	// unfolded in full, however the search found its class: the search
-	// reads the class of template 0 from a step that puts in the values
-	// known (value_at, known_too), which takes one round of the rules at
-	// each index, not the unfolding of every index before it. That step is
-	// the same value only up to equivalence, so only the classes come from
-	// it; the one or two values the search ends with are unfolded in full
-	// once, below.
-	trefs values; // of the call, from `start` on; 0 where only its class
-	auto unfolded_value = [&](size_t k) -> result<tref> {
-		if (k >= start && values[k - start]) {
-			result<tref> got;
-			return got.with_value(values[k - start]);
-		}
-		return value_at(0, k);
-	};
 	// Whether a step of the classes @p looped of the fixed point call holds a
 	// call of a name without a definition. Nothing is known of its value,
 	// so that a loop of steps that differ at it has no default. An
@@ -5018,16 +5005,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		check_limits();
 		for (size_t q = 0; q != tmpl.size(); ++q) {
 			if (open[q] || i < first_index[q]) continue;
-			result<tref> step;
-			bool from_known = false;
-			if (q == 0) {
-				// an error of this step is left to the unfolding in
-				// full, which is tried next and gives the error as
-				// before
-				step = value_at(0, i, true);
-				from_known = step.has_value();
-			}
-			if (!from_known) step = value_at(q, i);
+			// The class of the fixed point call is read from a step that puts
+			// in the values known, one round of the rules at each index. It
+			// is the same as the unfolding in full only up to equivalence,
+			// and that is the value the search gives, once it has ended, and
+			// the one whose error counts.
+			result<tref> step = value_at(q, i, true);
+			if (!q && !step.has_value()) step = value_at(0, i);
 			TAU_TRY(tref v, std::move(step));
 			// A value that holds an open call depends on a value the
 			// definitions leave open, which may differ at each index:
@@ -5045,7 +5029,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						TAU_TO_STR(oc))},
 					 {label::name, truncate_for_message(
 						TAU_TO_STR(form))}});
-			if (q == 0) values.push_back(from_known ? nullptr : v);
 			TAU_TRY(size_t cls, class_of(q, v));
 			classes[q].push_back(cls);
 			tref call = q ? at_index(q, i)
@@ -5073,12 +5056,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// The state at i is the one at `from`: the values repeat from
 		// `from` on, every i - from steps.
 		const size_t from = seen->second;
-		bool fixed = true;
-		for (size_t k = from; k != i; ++k)
-			fixed = fixed && classes[0][k - start]
-				== classes[0][i - start];
-		if (fixed) {
-			TAU_TRY(tref before, unfolded_value(i - 1));
+		const std::set<size_t> looped(
+			classes[0].begin() + static_cast<std::ptrdiff_t>(from - start),
+			classes[0].begin() + static_cast<std::ptrdiff_t>(i - start));
+		if (looped.size() == 1) {
+			TAU_TRY(tref before, value_at(0, i - 1));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
 				<< ": " << LOG_FM(before);
 			LOG_TRACE << "calculate_fixed_point/result: "
@@ -5087,9 +5069,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		// Several values repeat. What that means is told before one of them
 		// is chosen.
-		const std::set<size_t> looped(
-			classes[0].begin() + static_cast<std::ptrdiff_t>(from - start),
-			classes[0].begin() + static_cast<std::ptrdiff_t>(i - start));
 		if (undefined_in_loop(looped)) {
 			LOG_DEBUG << "Loop at a call without a definition, the call "
 				"is kept: " << LOG_FM(form);
@@ -5123,13 +5102,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				return looped.contains(d.first)
 					&& looped.contains(d.second); }))
 		{
-			TAU_TRY(tref now, unfolded_value(i));
+			TAU_TRY(tref now, value_at(0, i));
 			auto er = undecided_rounds(now);
 			r.merge(std::move(er));
 			return r;
 		}
 		if (first || last) {
-			TAU_TRY(tref one, unfolded_value(
+			TAU_TRY(tref one, value_at(0,
 				first ? begin : begin + (i - from) - 1));
 			LOG_DEBUG << "Loop without fixed point from step "
 				<< LOG_VAL(begin) << " on, returning its "
