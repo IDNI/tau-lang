@@ -2371,3 +2371,40 @@ value_called_in_a_comparison_is_taken_by_dnf
 	right text %1: y:sbf = 1
 	> f(x:sbf) := x'
 	> dnf f(y:sbf) = 0
+
+# h is k()', and k() is 1 over sbf, so h() is 0 over sbf, whichever of the two is stated first.
+function_that_calls_one_stated_after_it
+	open
+	right T
+	> h() := k()'
+	> k():sbf := 1
+	> sat o1[0]:sbf = h()
+
+function_with_a_parameter_that_calls_one_stated_after_it
+	open
+	right T
+	> h(x) := k(x)'
+	> k(x:sbf):sbf := x
+	> sat o1[0]:sbf = h(1)
+
+# A is sbf inside braces too.
+declared_type_of_the_session_in_a_constant
+	open
+	right T
+	> type A = sbf
+	> sat { G o1[t]:A = 0 }:tau != 0
+
+# neg is the bound function here, not the operation: some function maps 3 to 5.
+quantified_function_with_the_name_of_an_operation
+	open
+	right T
+	> set charvar off
+	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
+
+# neg is the definition: p = (0, 0) meets it.
+definition_over_a_tuple_with_the_name_of_an_operation
+	open
+	right T
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> sat ex p:P neg(p)
