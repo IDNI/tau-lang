@@ -2567,21 +2567,21 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 	}
 
 	TEST_CASE("a fallback call checks its arguments and its fallback") {
-		CHECK( !infers_spec(g_bv8 + "g(x:sbf, x:tau) fallback 0 = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x) fallback (x:sbf | x:tau) = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x:bv[8]):sbf fallback 0 = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x:bv[8]) fallback y:sbf = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x:sbf) fallback y:bv[8] = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x) fallback (1:sbf | 1:tau) = 0.") );
-		CHECK( !infers_spec(g_bv8 + "g(x) fallback (1:bv[8] | { 2 }:bv[16]) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x:sbf, x:tau) fallback 0) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x) fallback (x:sbf | x:tau)) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x:bv[8]):sbf fallback 0) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x:bv[8]) fallback y:sbf) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x:sbf) fallback y:bv[8]) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x) fallback (1:sbf | 1:tau)) = 0.") );
+		CHECK( !infers_spec(g_bv8 + "(g(x) fallback (1:bv[8] | { 2 }:bv[16])) = 0.") );
 		CHECK( !infers_spec("h(x:sbf) := x. g[n](x) := g[n-1](x). "
-				    "g[0](x) := x. g(x:bv[8]) fallback h(x) = 0.") );
+				    "g[0](x) := x. (g(x:bv[8]) fallback h(x)) = 0.") );
 		CHECK( !infers_spec("h(x:sbf) := x. g[n](x) := g[n-1](x). "
-				    "g[0](x) := x. g(x) fallback h(x):tau = 0.") );
+				    "g[0](x) := x. (g(x) fallback h(x):tau) = 0.") );
 		CHECK( !infers_spec("p[n](x) := p[n-1](x). p[0](x:sbf) := x = 0. "
 				    "p(x:sbf, x:tau) fallback T.") );
 		// a fallback agreeing with its enclosing binder is accepted
-		CHECK( infers_spec(g_bv8 + "all x:bv[8] g(x) fallback x:bv[8] = 0.") );
+		CHECK( infers_spec(g_bv8 + "all x:bv[8] (g(x) fallback x:bv[8]) = 0.") );
 	}
 
 	TEST_CASE("a predicate fallback may itself be a reference") {
