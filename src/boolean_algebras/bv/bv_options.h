@@ -14,6 +14,7 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_OPTIONS_H__
 
 #include <cstddef>
+#include <limits>
 
 #include "utility/options.h"
 #include "option_codecs.h"
@@ -22,13 +23,20 @@
 
 namespace idni::tau_lang {
 
-// Two options without an effect: the pass that rewrote bitvector operations
-// into predicates over single bits is gone. They can still be set and read.
+// Options without an effect: the passes that read them are gone. They can
+// still be set and read.
 //
 // NOT thread-safe: the tau library assumes single-threaded access. Do not
 // set them concurrently from multiple threads.
+
+// Of the rewriting of bitvector operations into predicates over single bits:
 inline bool bv_blasting = true;
 inline size_t bv_blasting_max_nodes = 500'000;
+
+// Of the split of a quantified variable that is compared with constants only:
+inline bool bv_case_split = true;
+inline size_t bv_case_split_max_tests = std::numeric_limits<size_t>::max();
+inline size_t bv_case_split_max_growth = 16;
 
 /// The options of bv. Each name carries the type prefix, so the command
 /// line, the REPL and the environment use one name.

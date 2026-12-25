@@ -498,15 +498,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief Eliminate a quantified bitvector variable tested only against
-	 * constants; returns @p n unchanged when `bv_case_split` is disabled.
-	 */
-	static tref case_split_quantifiers(tref n) {
-		return bv_case_split
-			? bv_case_split_quantifiers<node_t>(n) : n;
-	}
-
-	/**
 	 * @brief Substitute existentially quantified bitvector variables that a
 	 * total definition in their scope determines and drop their binders;
 	 * returns @p n unchanged when `bv_definitional_elimination` is disabled.

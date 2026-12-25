@@ -782,7 +782,7 @@ in that plugin instead (see below):
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:
 - `bv_lowering.h`, `float_lowering.h` — the operators of `int[n]` and `float[e,p]` over `bv[n]`
-- `bv_case_split.h`, `bv_definitional_elimination.h` — quantified variables compared with constants only, or determined by a definition
+- `bv_definitional_elimination.h` — quantified variables determined by a definition
 - `bv_widening.h` — the older option `bv-widening`; the widths of `overflow off` are part of type inference (`src/ba_types_inference_off.tmpl.h`)
 
 ### Parsers

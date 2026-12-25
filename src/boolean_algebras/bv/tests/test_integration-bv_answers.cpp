@@ -583,6 +583,82 @@ TEST_SUITE("answers over bitvectors") {
 			{ "T", "ex a ex x:bv[8] (a = 0 && x = 0)" },
 		});
 	}
+
+	// Constants cut the values of a variable into cells; a test of one of them, an
+	// order, a second variable of the same or of the other kind, and tests that
+	// cover every value.
+	TEST_CASE("a variable compared with constants") {
+		check_answers({
+			{ "T", "all a, b ((ex x:bv[8] ((x = { 1 }:bv[8] && a = 0) "
+				"|| (x != { 1 }:bv[8] && b = 0))) <-> (a = 0 || b = 0))" },
+			{ "T", "all a ((all x:bv[8] (x = { 1 }:bv[8] || a = 0)) <-> (a = 0))" },
+			{ "T", "all a, b, c ((ex x:bv[8] ((x = { 1 }:bv[8] || a = 0) "
+				"&& (x = { 2 }:bv[8] || b = 0) && (x != { 1 }:bv[8] "
+				"|| c = 0))) <-> (a = 0 || b = 0 && c = 0))" },
+			{ "T", "all a ((ex x:bv[4] (x > { 2 }:bv[4] && x < { 4 }:bv[4] "
+				"&& (x = { 3 }:bv[4] -> a = 0))) <-> (a = 0))" },
+			{ "T", "all a ((ex x:bv[4] (x > { 2 }:bv[4] && x < { 4 }:bv[4] && a = 0)) "
+				"<-> (a = 0))" },
+			{ "T", "all x:bv[4] (x < { 3 }:bv[4] || x >= { 3 }:bv[4])" },
+			{ "F", "ex x:bv[4] (x < { 2 }:bv[4] && x > { 5 }:bv[4])" },
+			{ "F", "ex x:bv[4] (x <= { 2 }:bv[4] && x != { 0 }:bv[4] && x != { 1 }:bv[4] "
+				"&& x != { 2 }:bv[4])" },
+			{ "T", "all x:bv[2] (x = { 0 }:bv[2] || x > { 0 }:bv[2])" },
+			{ "F", "ex x:bv[2] (x > { 3 }:bv[2])" },
+			{ "T", "all y:bv[4] ((ex x:bv[4] (x = { 1 }:bv[4] "
+				"&& y:bv[4] + { 1 }:bv[4] = { 3 }:bv[4])) "
+				"<-> (y:bv[4] = { 2 }:bv[4]))" },
+			{ "T", "all a, b ((ex x:bv[4] ((x = { 1 }:bv[4] || a = 0) && b = 0)) "
+				"<-> (b = 0))" },
+			{ "T", "all a, b ((all x:bv[4] ((x = { 1 }:bv[4] && a = 0) || b = 0)) "
+				"<-> (b = 0))" },
+			{ "T", "all a, y:bv[4] ((ex x:bv[4] (x = y:bv[4] && (x = { 1 }:bv[4] "
+				"-> a = 0))) <-> (y:bv[4] = { 1 }:bv[4] -> a = 0))" },
+			{ "T", "all a, y:bv[4] ((all x:bv[4] (x = { 2 }:bv[4] || x != y:bv[4] "
+				"|| a = 0)) <-> (y:bv[4] = { 2 }:bv[4] || a = 0))" },
+			{ "T", "all a ((ex x:bv[4] (x = { 1 }:bv[4] && all x:bv[4] (x = { 1 }:bv[4] "
+				"|| a = 0))) <-> (a = 0))" },
+			{ "T", "all a, b (ex x:bv[4] ex y:bv[4] ((x = { 1 }:bv[4] || a = 0) && y = x "
+				"&& (y = { 1 }:bv[4] || b = 0)))" },
+			{ "T", "all a, b ((all x:bv[4] all y:bv[4] ((x = { 1 }:bv[4] && a = 0) "
+				"|| y != x || b = 0)) <-> (b = 0))" },
+			{ "T", "all a ((all i:bv[1] all j:bv[1] ex x:bv[4] "
+				"ex y:bv[4] ((i = { 0 }:bv[1] -> x = { 2 }:bv[4]) "
+				"&& (i != { 0 }:bv[1] -> x = { 3 }:bv[4]) && (j = { 0 }:bv[1] "
+				"-> y = x) && (j != { 0 }:bv[1] -> y = { 4 }:bv[4]) "
+				"&& (y = { 3 }:bv[4] -> a = 0))) <-> (a = 0))" },
+			{ "T", "all a, b ((ex x:bv[4] ex y:bv[4] ((x = { 1 }:bv[4] || a = 0) && y = x "
+				"&& (y != { 1 }:bv[4] || b = 0))) <-> (a = 0 || b = 0))" },
+			{ "T", "all a, b ((ex x:bv[4] all y:bv[4] ((x = { 1 }:bv[4] || a = 0) "
+				"&& (y = x || b = 0))) <-> (b = 0))" },
+			{ "T", "all a, b ((all x:bv[4] ex y:bv[4] ((x = { 1 }:bv[4] && a = 0) "
+				"|| (y = x && b = 0))) <-> (b = 0))" },
+			{ "T", "all a, c, z:bv[4] ((ex x:bv[4] ex y:bv[4] ((x = { 1 }:bv[4] || a = 0) "
+				"&& (x = { 3 }:bv[4] || y = z:bv[4]) && (y = { 2 }:bv[4] "
+				"|| c = 0))) <-> (a = 0 || z:bv[4] = { 2 }:bv[4] || c = 0))" },
+			{ "T", "all a, y:bv[4] ((ex x:bv[4] ((x | y:bv[4] = { 3 }:bv[4] "
+				"|| x = { 1 }:bv[4]) && (x | y = { 3 }:bv[4] "
+				"|| x = { 2 }:bv[4]) && (x | y != { 3 }:bv[4] || a = 0))) "
+				"<-> (a = 0 && y:bv[4] & { 12 }:bv[4] = { 0 }:bv[4]))" },
+			{ "T", "ex x:bv[4] (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 8 }:bv[4])" },
+			{ "T", "all x:bv[1] (x = { 0 }:bv[1] || x = { 1 }:bv[1])" },
+			{ "F", "ex x:bv[1] (x != { 0 }:bv[1] && x != { 1 }:bv[1])" },
+			{ "T", "ex x:bv[4] (x = { 1 }:bv[4] || { 1 }:bv[4] = x || x = { 2 }:bv[4] "
+				"|| { 2 }:bv[4] = x || x = { 3 }:bv[4])" },
+			{ "T", "all a, b ((ex x:bv[4] (x = 0 && a = 0 || x = { 1 }:bv[4] && b = 0)) "
+				"<-> (a = 0 || b = 0))" },
+			{ "T", "all a, b ((ex x:bv[4] (x = 0 && a = 0 || x = 1 && b = 0)) <-> (a = 0 "
+				"|| b = 0))" },
+			{ "T", "all a, b ((ex x:bv[1] (x = 0 && a = 0 || x = 1 && b = 0)) <-> (a = 0 "
+				"|| b = 0))" },
+			{ "T", "all a ((all x:bv[4] (x != 1 || x = { 0 }:bv[4] || x = 0 || a = 0)) "
+				"<-> (a = 0))" },
+			{ "T", "all a ((all x:bv[4] (x != 0 || a = 0)) <-> (a = 0))" },
+			{ "T", "all a ((all x:bv[4] (x != { 2 }:bv[4] || a = 0)) <-> (a = 0))" },
+			{ "F", "all x:bv[4] all y:bv[4] ((x = { 1 }:bv[4] && y = { 2 }:bv[4]) "
+				"|| (x = { 3 }:bv[4] && y = { 4 }:bv[4]))" },
+		});
+	}
 }
 
 namespace {

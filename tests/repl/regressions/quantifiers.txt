@@ -32,3 +32,10 @@ condition_on_constants_that_implies_another
 condition_on_constants_that_no_value_meets
 	right T
 	> valid {!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}:tau & {always <:b>|<:d><:c> = 0}:tau = 0
+
+# o1 keeps its value where i1 is 1 and changes to the opposite elsewhere.
+output_that_a_command_keeps_or_turns
+	right o1 0 1 1 0
+	input i1 1 2 1 0
+	> i1 : bv[2] := in file("i1")
+	> run 4 steps o1[0]:sbf = 0 && (always ([t > 0] -> (i1[t]:bv[2] = {1}:bv[2] ? o1[t]:sbf = o1[t-1] : o1[t] = o1[t-1]')))

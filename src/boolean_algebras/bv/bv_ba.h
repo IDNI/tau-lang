@@ -742,7 +742,6 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 #include "boolean_algebras/bv/bv_ba_solver.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_helpers.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_hooks.tmpl.h"
-#include "boolean_algebras/bv/heuristics/bv_case_split.h"
 #include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
 #include "boolean_algebras/bv/heuristics/bv_lowering.h"
