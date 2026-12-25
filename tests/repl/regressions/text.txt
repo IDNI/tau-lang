@@ -126,6 +126,11 @@ conditional_with_a_type_that_its_own_text_declares
 	right T
 	> sat type A = sbf. ex x:A ex y:A ex z:A ex w:A (x:A = 0 ? y = z:A : w = 0)
 
+# A and B both denote sbf in this command, including the forward use of B.
+aliases_declared_in_a_command_without_a_conditional
+	right T
+	> sat type A = B. type B is sbf. ex x:A x = 1:B
+
 # x lies between z and y'.
 quantifier_over_a_meet_and_a_part_is_gone
 	right text %1: .

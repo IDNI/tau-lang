@@ -187,6 +187,12 @@ constants too (`calls_at_any_depth`), so each constant is written out when the t
 Otherwise a value remembered for the tree of a constant would outlive the definition it was
 calculated with.
 
+An alias at the start of a command argument can also read as an equation
+between products of letters. The same pass that collects declared type names
+for a conditional marks the declaration keyword before the parser divides
+the line into commands. The grammar still decides whether the declaration
+fits there. If it cannot, the REPL reads the letters as usual.
+
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
 the call. The binder is renamed where it would. The binders of elements are kept apart by

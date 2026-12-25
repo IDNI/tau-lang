@@ -765,7 +765,8 @@ definition_names definitions_in_reach(
 template <NodeType node>
 std::string with_names_marked(const std::string& text,
 	const io_context<node>* context, const std::vector<htref>* heads,
-	names_before before = {}, const std::vector<htref>* type_defs = nullptr)
+	names_before before = {}, const std::vector<htref>* type_defs = nullptr,
+	bool cli = false)
 {
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
@@ -780,7 +781,7 @@ std::string with_names_marked(const std::string& text,
 	}
 	return mark_names(text, [context](std::string_view name) {
 		return context && context->declared.contains(std::string(name)); },
-		std::move(before));
+		std::move(before), cli);
 }
 
 // Transformer from tau_parser::tree
@@ -1960,7 +1961,8 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
 	const std::string marked = with_names_marked<node>(source,
-		options.context, options.definition_heads, {}, options.session_type_defs);
+		options.context, options.definition_heads, {}, options.session_type_defs,
+		parse.start == tau_parser::cli);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);

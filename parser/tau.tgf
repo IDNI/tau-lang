@@ -53,7 +53,9 @@ stream                 => "file" _ '(' _ q_file_name  _ ')'
 
 # algebraic data types (ADTs)
 #
-type_def               => "type" __ chars:new_type_name
+# In a command the marked t keeps an alias from ending the command as a
+# product of letters ("sat type A = sbf. ...", src/declared_names.h).
+type_def               => ('t' | '\x1e') "ype" __ chars:new_type_name
                                 [ ( __ "of" __ | _ '/' _ ) type_parents ]
                                 ( __ "is" __ | _ '=' _ ) type_body.
 type_parents           => '(' _ type_ref_name (_ ',' _ type_ref_name)* _ ')'.
