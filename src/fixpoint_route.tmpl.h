@@ -1809,6 +1809,8 @@ public:
 	/// only a yes to the question is an answer.
 	static tref of(tref fm, bool& exact) {
 		if (!of_outputs_alone<node>(fm)) return nullptr;
+		// The reads change under the binders, the widths of the atoms stay.
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
 		// a name inside a constant is one value for all parts
 		if (const auto rigid = rigid_names<node>(fm);
 			!rigid || !rigid->empty()) return nullptr;
@@ -1843,6 +1845,9 @@ std::optional<bool> decided_by_parts(tref q, R& r) {
 		return decided_by_parts<node>(t[0].first(), r);
 	const bool all = t.child_is(tau::wff_and);
 	if (!all && !t.child_is(tau::wff_or)) {
+		// Substituting for a stream can fold the last cast of a widened
+		// product. Its factors still have the width of the whole product.
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
 		// a budget of a question that the user set and that runs out here is
 		// none of the command
 		time_budget_handled budget;
@@ -2252,9 +2257,12 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
 	const data_game_question_scope asked(one_step);
-	auto solve = [&] { return solve_data_game<node>(std::string{}, g->atoms,
-		{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
-		&g->arena); };
+	auto solve = [&] {
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
+		return solve_data_game<node>(std::string{}, g->atoms,
+			{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
+			&g->arena);
+	};
 	auto game = [&] {
 		const data_game_work_scope small(step ? size_t{ 1 } << 20
 			: data_game_most_work);

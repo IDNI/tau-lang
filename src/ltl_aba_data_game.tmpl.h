@@ -4897,6 +4897,9 @@ struct data_game_strategy {
 		const solver_fn& solve,
 		const std::vector<std::pair<std::string, tref>>& wishes = {})
 	{
+		// The game's atoms already have their widths. Keep them through
+		// the choice of each value and the check of the resulting move.
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
 		if (p.state) return play(p, get, t, solve);
 		result<values> r;
 		TAU_TRY(window w, known_at(p, get, t, solve));
