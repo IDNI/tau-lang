@@ -2430,7 +2430,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						|| (call_end && written == call_end + fallback_word.size()
 							&& last_text.ends_with(fallback_word));
 					out(keyword ? "&" : " ");
-				} else if (wrapped_next) out("&");
+				} else if (wrapped_next && last_written_char != '\'')
+					out("&"); // no complement is the name of a call
 				if (last_written_char != '&') {
 					if (l.child_is(bf_ref)) call_end = written;
 					if (syntax.comparison_left || call_end == written)

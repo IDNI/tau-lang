@@ -36,7 +36,7 @@ add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && 
 # at width 1 `x >> y` is `x & y'`, so the quantifier over x is eliminated
 add_repl_test(normalize_cmd-bv1_shift_quantifier_eliminated
 	"normalize ex x:bv[1] (x >> y:bv[1] = z:bv[1] && x & w:bv[1] = v:bv[1])"
-	": v(:bv\\[1\\])? ?&?\\(w'\\|y\\^z'\\)\\|v'&\\(wz\\|w'yz\\) = 0")
+	": v(:bv\\[1\\])? ?&?\\(w'\\|y\\^z'\\)\\|v'\\(wz\\|w'yz\\) = 0")
 
 # AP-N3 regression: get_type_and_arg() used to deref a null child. A call
 # with several indexes follows its first, the others at 0: g[i, 0](Y) is
