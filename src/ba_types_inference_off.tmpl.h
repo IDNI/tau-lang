@@ -2216,7 +2216,20 @@ struct term_typer {
 		if (err || top < 0) return { bfn, false };
 		if (!finish_types()) return { bfn, false };
 		operand_zero = zero_of(top);
-		tref e = operand_zero ? fit(top, top_zero_type(context)) : emit(top);
+		const size_t result = operand_zero ? top_zero_type(context) : type_of(top);
+		// A predicate receives the computed width. Once the argument
+		// has been emitted a width-zero value looks like a one-bit zero.
+		if (!wrapping && !infer && context && !type_needs_param<node>(context)
+			&& result != context && (operand_zero || (produced(find(top_seg))
+				&& off_width<node>(result) && off_width<node>(context))))
+		{
+			fail("the argument `" + off_str<node>(bfn) + "` "
+				+ (operand_zero ? "is an integer of width 0" : "has type " + named(result))
+				+ ", but the parameter has type " + named(context)
+				+ (off_width<node>(context) ? ": cast the argument" : ""));
+			return { bfn, false };
+		}
+		tref e = operand_zero ? fit(top, result) : emit(top);
 		if (!e || err) return { bfn, false };
 		return { e, true };
 	}

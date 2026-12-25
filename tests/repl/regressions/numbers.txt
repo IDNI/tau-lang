@@ -1232,6 +1232,25 @@ substitution_of_the_same_width_in_an_argument_below_a_sum
 	> f(x):bv[8] := x'
 	> s f(x:bv[8]) + {1}:bv[8] = 0 [x:bv[8] / w:bv[8]]
 
+# README 4430 to 4446: adding two eight-bit numbers gives nine bits.
+# Only a written conversion can drop the carry.
+sum_too_wide_for_a_predicate_parameter
+	right refused
+	right text bv\[9\].*bv\[8\].*cast the argument
+	> overflow off
+	> p(a:bv[8]) := a = 0
+	> sat ex x:bv[8] p(x + x)
+
+# The quotient needs no bits, but is still an integer. A one-bit
+# representation chosen for printing would be misleading here.
+zero_quotient_for_a_boolean_parameter
+	right refused
+	right text integer of width 0.*sbf
+	right no bv\[1\]
+	> overflow off
+	> p(a:sbf) := a = 0
+	> sat ex x:bv[2] (x != 0 && p(0 / x))
+
 # README 4192: a floating-point value meets an integer only through a cast. 0 / x is an integer,
 # also when it needs no bits.
 zero_quotient_of_integers_for_a_parameter_of_floats
