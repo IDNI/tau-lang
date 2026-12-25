@@ -1164,3 +1164,38 @@ refused_run_without_a_run_before_it_says_nothing_of_one
 	right refused
 	right no the run before this one
 	> run F
+
+# Each output follows from the one before under a condition of its own, or stays free.
+# The table of a step grew with 2^n here, for 14 outputs to four seconds.
+chain_of_outputs_each_under_its_own_condition
+	right o3 1 1
+	right o14 1 0
+	input i1 1 1
+	input i2 1 1
+	input i3 1 1
+	input i4 1 1
+	input i5 1 1
+	input i6 1 1
+	input i7 1 1
+	input i8 1 1
+	input i9 1 0
+	input i10 1 1
+	input i11 1 1
+	input i12 1 1
+	input i13 1 1
+	input i14 1 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i4:bv[1] := in file("i4")
+	> i5:bv[1] := in file("i5")
+	> i6:bv[1] := in file("i6")
+	> i7:bv[1] := in file("i7")
+	> i8:bv[1] := in file("i8")
+	> i9:bv[1] := in file("i9")
+	> i10:bv[1] := in file("i10")
+	> i11:bv[1] := in file("i11")
+	> i12:bv[1] := in file("i12")
+	> i13:bv[1] := in file("i13")
+	> i14:bv[1] := in file("i14")
+	> run 2 steps G (o1[t]:bv[1] = i1[t]:bv[1] && (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = o1[t]:bv[1]) && (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = o2[t]:bv[1]) && (i4[t]:bv[1] = 1 -> o4[t]:bv[1] = o3[t]:bv[1]) && (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = o4[t]:bv[1]) && (i6[t]:bv[1] = 1 -> o6[t]:bv[1] = o5[t]:bv[1]) && (i7[t]:bv[1] = 1 -> o7[t]:bv[1] = o6[t]:bv[1]) && (i8[t]:bv[1] = 1 -> o8[t]:bv[1] = o7[t]:bv[1]) && (i9[t]:bv[1] = 1 -> o9[t]:bv[1] = o8[t]:bv[1]) && (i10[t]:bv[1] = 1 -> o10[t]:bv[1] = o9[t]:bv[1]) && (i11[t]:bv[1] = 1 -> o11[t]:bv[1] = o10[t]:bv[1]) && (i12[t]:bv[1] = 1 -> o12[t]:bv[1] = o11[t]:bv[1]) && (i13[t]:bv[1] = 1 -> o13[t]:bv[1] = o12[t]:bv[1]) && (i14[t]:bv[1] = 1 -> o14[t]:bv[1] = o13[t]:bv[1]))
