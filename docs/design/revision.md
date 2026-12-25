@@ -213,8 +213,15 @@ The revision operator makes the groups from the clauses of both sides (`pwr_revi
 update of two outputs that has no answer beside the rule of one would else let the
 run off the rule of the other at that step as well.
 
-A candidate whose first steps read an input the run did not read is decided by the
-forms with those steps written out. Its own game would start from values of its own
+**An input that no step read did not matter to the rules that ran**, so any one value says
+the same for them. They have 0 there everywhere: where a past operator of theirs reads the
+steps before (`sample_at`), where their text names a step already played (`played`), and among
+the values a new game starts from (`prior_of`). Without a value the game would start afresh
+and ask nothing for as many steps as it looks back. For the update such an input can matter,
+so it is not 0 there but every value (`whatever_was_not_read`).
+
+A candidate whose first steps read an input that the update asks for and the run did not read
+is decided by the forms with those steps written out. Its own game would start from values of its own
 and ask nothing there, so it is not played once the form that leaves the unread
 input out is refuted: it asks more.
 

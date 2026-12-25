@@ -3885,8 +3885,9 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
 	return r.with_value(std::move(out));
 }
 
-/// Whether nothing a revised specification asks reads the stream of a name at
-/// a step before the revision (data_game_step_provider::prior_values).
+/// Whether nothing a revised specification asks depends on the stream of a name at
+/// a step before the revision at which the run has no value of it
+/// (data_game_step_provider::prior_values).
 using unread_step = std::function<bool(const std::string&, int_t)>;
 
 /**
@@ -4017,7 +4018,7 @@ struct data_game_step_provider : step_provider<node> {
 	// k steps before: from the first of `parts` that plays a stream of
 	// that name and type, the values its strategy started from before its
 	// first step, else from memory; 0 for a stream no part has and for a step
-	// @p unread says nothing reads the stream at. nullopt when one is not
+	// at which @p unread says nothing depends on it. nullopt when one is not
 	// known.
 	static std::optional<std::vector<std::vector<tref>>> prior_values_of(
 		const std::vector<const data_game_step_provider*>& parts,
@@ -8656,15 +8657,27 @@ result<typename interpreter<node>::update_plan>
 		tref x = history_.value(get_var_name<node>(v), type, input, tp);
 		return x ? tau::trim(x) : nullptr;
 	};
-	auto played = [&](tref fm) {
+	// An input that no step read did not matter to the rules that ran: with @p ran,
+	// where @p fm is one of them, it has the value the steps before are read with
+	// (fold_run_history::sample_at).
+	auto played = [&](tref fm, bool ran = false) {
 		fm = with_constraints_decided_from<node>(fm, (int_t)time_point);
 		subtree_map<node, tref> values;
 		for (tref v : tau::get(fm).select_top(
 			is_child<node, tau::io_var>))
 		{
 			if (!is_io_initial<node>(v)) continue;
-			if (get_io_time_point<node>(v) >= (int_t)time_point) continue;
-			if (tref x = played_value(v)) values.emplace(v, x);
+			const int_t at = get_io_time_point<node>(v);
+			if (at >= (int_t)time_point) continue;
+			tref x = played_value(v);
+			if (!x && ran && tau::get(v).is_input_variable()
+				&& at >= oldest_kept_step())
+			{
+				const size_t type = tau::get(v).get_ba_type();
+				x = tau::trim(input_before_start<node>(type,
+					pack_type_is_dense_order<node>(type)));
+			}
+			if (x) values.emplace(v, x);
 		}
 		return rewriter::replace<node>(fm, values);
 	};
@@ -8836,7 +8849,7 @@ result<typename interpreter<node>::update_plan>
 	} past_from_start;
 	ltl_past_from_start_time = true;
 	tref running = fixed_steps_asked_until_played<node>(
-		without_dead_sides<node>(played(running_spec)),
+		without_dead_sides<node>(played(running_spec, true)),
 		(int_t)time_point);
 	// As in plan_update, only the parts of the running spec that share an
 	// output with the update are revised; the others, the definition of
@@ -9801,7 +9814,10 @@ result<typename interpreter<node>::update_plan>
 	// stream that nothing asks for: further back than @p fm reads the stream
 	// (a stream an earlier update added may not have had a value there), and
 	// before step 0 when no statement of @p fm depends on a read of a step
-	// that does not exist. They are 0. Without a value there the revised
+	// that does not exist. They are 0, and so is an input that no step read,
+	// where the update does not ask for it: it did not matter to the rules that
+	// ran, and of an update that is told by rules nothing is left that asks for
+	// one (whatever_was_not_read). Without a value there the revised
 	// specification would restart (below), and no rule of the run would be
 	// asked for as many steps as the update looks back.
 	auto prior_of = [&](const data_game_strategy<node>& g, tref fm) {
@@ -9813,8 +9829,9 @@ result<typename interpreter<node>::update_plan>
 		// of their own, so each is looked at by itself, and whole: `[t > 0] &&
 		// i1[t-1] = 1` reads no step before the first. A read ahead moves the
 		// statement that holds it, so nothing is known then.
-		std::set<std::string> names;
-		std::set<std::pair<std::string, int_t>> read;
+		std::set<std::string> names, inputs;
+		using reads = std::set<std::pair<std::string, int_t>>;
+		reads read, by_update;
 		bool ahead = false;
 		for (tref v : tau::get(fm).select_all(
 			is_child<node, tau::io_var>))
@@ -9822,12 +9839,16 @@ result<typename interpreter<node>::update_plan>
 			if (tau::get(v).find_top(is<node, tau::fwd_shift>))
 				ahead = true;
 			names.insert(get_var_name<node>(v));
+			if (tau::get(v).is_input_variable())
+				inputs.insert(get_var_name<node>(v));
 		}
 		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
 			is_child<node, tau::io_var>); };
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		// `a S b` and `a T b` are b at their first step: a is asked from the next on
-		auto reads_of = [&](auto&& self, tref f, const int_t first) -> void {
+		auto reads_of = [&](auto&& self, tref f, const int_t first,
+			reads& into) -> void
+		{
 			subtree_map<node, tref> operators; // each as a value nobody knows
 			for (tref n : tau::get(f).select_top(
 				is_child_temporal_quantifier<node>))
@@ -9836,7 +9857,7 @@ result<typename interpreter<node>::update_plan>
 				const bool past = op.is(tau::wff_since)
 					|| op.is(tau::wff_trigger);
 				for (size_t i = 0; i < op.children_size(); ++i)
-					self(self, op.child(i), past && !i);
+					self(self, op.child(i), past && !i, into);
 				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
 					"_said" + std::to_string(operators.size()), type),
 					build_bf_t_type<node>(type)));
@@ -9846,15 +9867,20 @@ result<typename interpreter<node>::update_plan>
 			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
 				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
 					if (get_io_var_shift<node>(v) > u)
-						read.emplace(get_var_name<node>(v),
+						into.emplace(get_var_name<node>(v),
 							(int_t)time_point + u
 							- get_io_var_shift<node>(v));
 		};
-		reads_of(reads_of, fm, 0);
-		const unread_step unread = [&](const std::string& name, int_t at) {
+		reads_of(reads_of, fm, 0, read);
+		if (!told_by_rules) reads_of(reads_of, shift_time_constraints<node>(
+			shifted_update, -(int_t)time_point), 0, by_update);
+		const unread_step unread = [&, oldest = oldest_kept_step()](
+			const std::string& name, int_t at)
+		{
 			if (at < 0 && zero_before_start) return true;
-			return !ahead && names.contains(name)
-				&& !read.contains({ name, at });
+			if (ahead || !names.contains(name)) return false;
+			return !read.contains({ name, at }) || (at >= oldest
+				&& inputs.contains(name) && !by_update.contains({ name, at }));
 		};
 		return comp ? comp->prior_values(g, played, (int_t)time_point,
 				unread)
