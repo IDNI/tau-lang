@@ -3873,8 +3873,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						if (take_error(error, a)) break;
 					}
 				if (error) break;
-				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
-				if (!take_update(n, updated)) break;
+				// In the last round a closed binder must carry its type
+				// into calls before their definitions are specialized.
+				// Earlier rounds leave it open in the tree.
+				const bool settle = !options.use_defaults && state.round == state.finish;
+				auto update_scope = [&] {
+					return take_update(n, update<node>(resolver, new_n,
+						{ tau::variable }, options));
+				};
+				if (!settle && !update_scope()) break;
 				// A function has no default algebra: which functions there
 				// are, and so the answer, depends on it.
 				trefs open;
@@ -3907,8 +3914,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// one still untyped when the scope closes gets the pack's
 				// default type even with defaults off, and so does every free
 				// variable unified with it: a later different type is a mismatch.
-				// Assigned after the update, the scope's own nodes stay as
-				// they are, to be typed with the defaults.
 				if (!options.use_defaults) {
 					auto bound = get_typeable_type_ids_by_type<node>(
 						tau::get(new_n).child(0), { tau::variable });
@@ -3929,7 +3934,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								error = unknown(f);
 					if (error.has_value()) break;
 				}
-				if(resolver.close()) {
+				if (settle && !update_scope()) break;
+				if (resolver.close()) {
 					error = scope_error{n};
 					break;
 				}
