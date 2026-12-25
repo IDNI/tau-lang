@@ -109,10 +109,7 @@ TEST_SUITE("minterm_range") {
 
 	TEST_CASE("first variable forced negative") {
 		// x'y's single minterm carries a negated leading literal, so
-		// reaching it walks the counter's skip-zero-coefficient path.
-		// (update_choices_from's index-0 negative seeding is
-		// unreachable: a false first choice at index 0 only coincides
-		// with counter wrap-around, which exhausts first.)
+		// reaching it skips the zero coefficient of the first choice.
 		const char* sample = "x' & y = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
 		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
@@ -1070,7 +1067,7 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		auto rows = quad_system({ quad_atom("{a}:quad x:quad != 0."),
 			quad_atom("(x:quad)' != 0."), quad_atom("{b}:quad y:quad != 0."),
 			quad_atom("(y:quad)' != 0.") });
-		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		auto s = solve_minterms_on_parts<qnode>(rows, quad_options(quad_bf(1)));
 		REQUIRE(s.has_value());
 		REQUIRE(s.value().has_value());
 		for (tref f : rows) CHECK(quad_holds(f, *s.value()));
@@ -1079,7 +1076,7 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 	TEST_CASE("three pairwise incompatible rows cannot use just two parts") {
 		auto rows = quad_system({ quad_atom("x:quad y:quad != 0."),
 			quad_atom("(x:quad)' != 0."), quad_atom("x:quad (y:quad)' != 0.") });
-		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		auto s = solve_minterms_on_parts<qnode>(rows, quad_options(quad_bf(1)));
 		REQUIRE(s.has_value());
 		CHECK_FALSE(s.value().has_value());
 	}

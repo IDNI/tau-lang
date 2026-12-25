@@ -639,145 +639,81 @@ result<bool> minterm_is_zero(const tree<node>& product) {
 	return r.with_value(zero);
 }
 
-/**
- * @brief One step of minterm-system disjointing: rewrites @p m and the
- * members of @p disjoint so that any two minterms whose exponents
- * contradict each other end up with disjoint, still non-zero coefficients
- * (the five cases in the body; case 4, equal coefficients, needs a
- * splitter). Minterms whose exponents agree (exponents_agree) are left as
- * they are: they hold at one point together, so the equation
- * solve_minterm_system squeezes them into has a zero however their
- * coefficients overlap.
- *
- * Precondition: @p disjoint is already pairwise disjoint in this sense.
- * @param options type_id selects the algebra of the coefficients;
- * splitter_one must be set for splitting a coefficient equal to 1.
- * @return The enlarged system, or nullopt when the coefficient of @p m is
- * zero once its constants are merged, or when a required splitter is
- * missing or degenerates to 0: solve_minterm_system then decides by
- * solve_minterms_on_parts, so nullopt here is no answer of its own.
- */
+// Only a nonempty proper part separates contradictory literals. A missing
+// split can still be supplied by the coefficients of later rows.
+template <NodeType node>
+result<tref> minterm_split(tref part, const solver_options& options,
+	bool& supplied, const char* missing)
+{
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	result<tref> r;
+	const auto& p = tau::get(part);
+	tref s = options.splitter_one;
+	if (!p.equals_1()) {
+		tref value = tt(p) | tau::ba_constant | tt::ref;
+		if (!value) return r.with_error(code::unsupported_operation, missing);
+		TAU_TRY(s, tau_splitter(tau::get(value)));
+	}
+	supplied = s != nullptr;
+	if (!s || tau::get(s).equals_0()) return r.with_value(nullptr);
+	TAU_TRY(bool covers, minterm_is_zero<node>(p & ~tau::get(s)));
+	TAU_TRY(bool misses, minterm_is_zero<node>(p & tau::get(s)));
+	return r.with_value(covers || misses ? nullptr : s);
+}
+
+// Prefer the existing disjoint representatives. Where exponents conflict,
+// keep the part outside the other coefficient, preferring the earlier row.
+// Only equal coefficients require a split.
 template <NodeType node>
 result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 	const minterm_system<node>& disjoint, minterm m,
 	const solver_options& options)
 {
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<std::optional<minterm_system<node>>> r;
-
-	LOG_TRACE << "add_minterm_to_disjoint/disjoint: " << LOG_VAL(disjoint);
-	LOG_TRACE << "add_minterm_to_disjoint/m: " << LOG_FM(m);
-	tref new_m = fuse_constants<node>(m);
-	if (tau::get(new_m).equals_F()) {
-		LOG_DEBUG << "Coefficient is zero once merged, no solution: "
-			<< LOG_FM(m);
-		return r.with_value(std::nullopt);
-	}
-	minterm_system<node> new_disjoint;
-
+	m = fuse_constants<node>(m);
+	if (tau::get(m).equals_F()) return r.with_value(std::nullopt);
+	minterm_system<node> next;
+	const auto exponent = get_exponent<node>(m);
+	tref coefficient = nullptr;
 	for (tref d : disjoint) {
-		auto new_m_exp = get_exponent<node>(new_m);
-
-		// case 1: exponents that contradict each other in no variable
-		// (the same exponent, or xy' and y'z) need no disjoint
-		// coefficients. A split here would ask a two-element algebra,
-		// which has none, for a split it cannot make, and lose the
-		// solution that sets every variable the way both exponents say.
-		if (exponents_agree<node>(get_exponent<node>(d), new_m_exp)) {
-			LOG_DEBUG << "Case 1, exponent agreeing with that of "
-				<< LOG_FM(new_m) << ", kept: " << LOG_FM(d);
-			new_disjoint.insert(d);
+		if (exponents_agree<node>(get_exponent<node>(d), exponent)) {
+			next.insert(d);
 			continue;
 		}
 		TAU_TRY(tref a, minterm_coefficient_value<node>(
 			get_constant<node>(d, options.type_id)));
-		TAU_TRY(tref b, minterm_coefficient_value<node>(
-			get_constant<node>(new_m, options.type_id)));
-		const auto& d_cte = tau::get(a);
-		const auto& new_m_cte = tau::get(b);
-		// Each comparison is decided only where the cases below read it.
-		TAU_TRY(bool disjoint_ctes, minterm_is_zero<node>(d_cte & new_m_cte));
-		bool d_within_m = false, m_within_d = false;
-		if (!disjoint_ctes) {
-			TAU_TRY(bool within, minterm_is_zero<node>(d_cte & ~new_m_cte));
-			d_within_m = within;
+		if (!coefficient) {
+			TAU_TRY(coefficient, minterm_coefficient_value<node>(
+				get_constant<node>(m, options.type_id)));
 		}
-		if (d_within_m) {
-			TAU_TRY(bool within, minterm_is_zero<node>(~d_cte & new_m_cte));
-			m_within_d = within;
+		const auto& old = tau::get(a);
+		const auto& added = tau::get(coefficient);
+		TAU_TRY(bool apart, minterm_is_zero<node>(old & added));
+		if (apart) {
+			next.insert(d);
+			continue;
 		}
-		if (!disjoint_ctes) {
-			// case 2
-			if (!d_within_m) {
-				const auto& x = ~new_m_cte & tau::get(d);
-				new_disjoint.insert(x.get());
-				LOG_DEBUG << "Case 2, coefficients overlap and "
-					<< LOG_FM(d) << " is not within the coefficient of "
-					<< LOG_FM(new_m) << ", restricted to: "
-					<< LOG_FM(x.get());
-
-			// case 3
-			} else if (!m_within_d) {
-				new_disjoint.insert(d);
-				TAU_TRY(new_m, solver_reduce<node>(
-					(~d_cte & tau::get(new_m)).get()));
-				LOG_DEBUG << "Case 3, coefficient of " << LOG_FM(d)
-					<< " is strictly within that of the new minterm, "
-					<< "which is restricted to: " << LOG_FM(new_m);
-
-			// case 4
-			} else {
-				tref s = options.splitter_one;
-				if (!d_cte.equals_1()) {
-					tref value = tt(d_cte) | tau::ba_constant | tt::ref;
-					if (!value) return r.with_error(code::unsupported_operation,
-						"the common coefficient has no value to split");
-					TAU_TRY(s, tau_splitter(tau::get(value)));
-				}
-
-				// no splitter available (e.g. options.splitter_one
-				// unset for a coefficient of one), or one that is not strictly
-				// between 0 and the coefficient (an algebra that cannot
-				// split an atom gives the coefficient back): leave the
-				// system to the search over parts instead of dereferencing
-				// a null tref or inserting a 0 minterm, which drops its
-				// inequality.
-				bool degenerate = !s || tau::get(s).equals_0();
-				if (!degenerate) {
-					TAU_TRY(bool covers, minterm_is_zero<node>(
-						d_cte & ~tau::get(s)));
-					TAU_TRY(bool misses, minterm_is_zero<node>(
-						d_cte & tau::get(s)));
-					degenerate = covers || misses;
-				}
-				if (degenerate) {
-					LOG_DEBUG << "Case 4, no usable splitter of the "
-						<< "common coefficient, left to the search over "
-						<< "parts: "
-						<< LOG_FM(d_cte.get());
-					return r.with_value(std::nullopt);
-				}
-				const auto& st = tau::get(s);
-				new_disjoint.insert((st & tau::get(d)).get());
-				TAU_TRY(new_m, solver_reduce<node>(
-					(~st & tau::get(new_m)).get()));
-				LOG_DEBUG << "Case 4, equal coefficients "
-					<< LOG_FM(d_cte.get()) << " split by " << LOG_FM(s)
-					<< ": " << LOG_FM((st & tau::get(d)).get())
-					<< " and " << LOG_FM(new_m);
-			}
-		// case 5
-		} else {
-			new_disjoint.insert(d);
-			LOG_DEBUG << "Case 5, coefficients already disjoint, kept: "
-				<< LOG_FM(d);
+		TAU_TRY(bool within, minterm_is_zero<node>(old & ~added));
+		if (!within) {
+			next.insert((~added & tau::get(d)).get());
+			continue;
 		}
+		TAU_TRY(bool equal, minterm_is_zero<node>(~old & added));
+		if (equal) {
+			bool supplied;
+			TAU_TRY(a, minterm_split<node>(a, options, supplied,
+				"the common coefficient has no value to split"));
+			if (!a) return r.with_value(std::nullopt);
+			d = (tau::get(a) & tau::get(d)).get();
+		}
+		next.insert(d);
+		TAU_TRY(m, solver_reduce<node>((~tau::get(a) & tau::get(m)).get()));
+		coefficient = nullptr;
 	}
-	new_disjoint.insert(new_m);
-	LOG_TRACE << "add_minterm_to_disjoint/new_disjoint: "
-		<< LOG_VAL(new_disjoint);
-	return r.with_value(std::move(new_disjoint));
+	next.insert(m);
+	return r.with_value(std::move(next));
 }
 
 /**
@@ -795,115 +731,75 @@ result<std::optional<minterm_system<node>>> make_minterm_system_disjoint(
 	const minterm_system<node>& sys, const solver_options& options)
 {
 	result<std::optional<minterm_system<node>>> r;
-	LOG_TRACE << "make_minterm_system_disjoint/sys: " << LOG_VAL(sys);
-
-	minterm_system<node> disjoints;
-	for (auto it = sys.begin(); it != sys.end(); ++it) {
-		TAU_TRY(auto new_disjoints, add_minterm_to_disjoint<node>(disjoints, *it, options));
-		if (new_disjoints) disjoints = std::move(new_disjoints).value();
-		else {
-			LOG_DEBUG << "Minterm system cannot be made disjoint: "
-				<< LOG_VAL(sys);
-			return r.with_value(std::nullopt);
-		}
+	minterm_system<node> disjoint;
+	for (tref m : sys) {
+		TAU_TRY(auto next, add_minterm_to_disjoint<node>(disjoint, m, options));
+		if (!next) return r.with_value(std::nullopt);
+		disjoint = std::move(*next);
 	}
-	LOG_DEBUG << "Minterm system made disjoint: " << LOG_VAL(disjoints);
-	LOG_TRACE << "make_minterm_system_disjoint/disjoints: "
-		<< LOG_VAL(disjoints);
-
-	return r.with_value(std::move(disjoints));
+	return r.with_value(std::move(disjoint));
 }
 
-// An earlier split may have reserved for x' the very atom that a later
-// row requires of x. Try the original rows on the two parts of one, with
-// each variable constant on each part. This is complete for two atoms
-// when the splitter separates them. In a larger algebra it only finds
-// additional witnesses: failure here says nothing about finer splits.
-//
-// A row can use a part iff its coefficient meets that part. Two rows
-// requiring opposite literals must use opposite parts. In each connected
-// component the first row fixes all the others, so try both orientations.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_minterms_on_two_parts(
-	const minterm_system<node>& system, const solver_options& options)
+struct minterm_row {
+	subtree_set<node> literals;
+	std::vector<size_t> choices;
+	size_t next = 0;
+};
+
+// With two choices a conflict forces the other choice. Link the rows of
+// each variable by two stars and orient each component from its first row.
+// This avoids backtracking across unrelated components.
+template <NodeType node>
+bool choose_two_parts(const std::vector<minterm_row<node>>& rows,
+	std::vector<size_t>& chosen)
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	result<std::optional<solution<node>>> r;
-	if (!options.splitter_one) return r.with_value(std::nullopt);
-	const tref part[] = { options.splitter_one,
-		(~tau::get(options.splitter_one)).get() };
 	struct occurrences { std::vector<size_t> pos, neg; };
 	subtree_map<node, occurrences> uses;
-	std::vector<unsigned> allowed;
-	for (tref row : system) {
-		poll_limits();
-		const size_t i = allowed.size();
-		TAU_TRY(tref c, minterm_coefficient_value<node>(
-			get_constant<node>(row, options.type_id)));
-		unsigned mask = 0;
-		for (unsigned j : { 0u, 1u }) {
-			TAU_TRY(bool empty, minterm_is_zero<node>(
-				tau::get(c) & tau::get(part[j])));
-			if (!empty) mask |= 1u << j;
-		}
-		if (!mask) return r.with_value(std::nullopt);
-		allowed.push_back(mask);
-		for (tref lit : get_exponent<node>(row)) {
+	for (size_t i = 0; i < rows.size(); ++i)
+		for (tref lit : rows[i].literals) {
 			poll_limits();
 			if (tref v = tt(lit) | tau::bf_neg | tau::bf | tt::ref)
 				uses[v].neg.push_back(i);
 			else uses[lit].pos.push_back(i);
 		}
-	}
-
-	// A variable occurring both ways forces all its positive rows onto
-	// one side and all its negative rows onto the other. Two stars give
-	// the same constraints as every positive-negative pair.
-	std::vector<std::vector<size_t>> edges(system.size());
+	std::vector<std::vector<size_t>> edges(rows.size());
 	auto opposite = [&](size_t i, size_t j) {
 		poll_limits();
 		edges[i].push_back(j);
 		edges[j].push_back(i);
 	};
-	for (const auto& [v, rows] : uses) {
-		if (rows.pos.empty() || rows.neg.empty()) continue;
-		for (size_t i : rows.pos) opposite(i, rows.neg.front());
-		for (size_t j : rows.neg)
-			if (j != rows.neg.front()) opposite(rows.pos.front(), j);
+	for (const auto& [v, use] : uses) {
+		if (use.pos.empty() || use.neg.empty()) continue;
+		for (size_t i : use.pos) opposite(i, use.neg.front());
+		for (size_t j : use.neg)
+			if (j != use.neg.front()) opposite(use.pos.front(), j);
 	}
-	std::vector<int> side(system.size(), -1);
-	for (size_t root = 0; root < side.size(); ++root) {
-		if (side[root] != -1) continue;
+	for (size_t root = 0; root < rows.size(); ++root) {
+		if (chosen[root] != 2) continue;
 		std::vector<size_t> component{ root };
-		side[root] = 0;
-		bool keep = true, flip = true;
+		chosen[root] = 0;
+		std::optional<size_t> flip;
 		for (size_t k = 0; k < component.size(); ++k) {
 			poll_limits();
 			const size_t i = component[k];
-			keep = keep && (allowed[i] & (1u << side[i]));
-			flip = flip && (allowed[i] & (1u << (1 - side[i])));
-			if (!keep && !flip) return r.with_value(std::nullopt);
+			if (rows[i].choices.size() == 1) {
+				size_t required = chosen[i] ^ rows[i].choices.front();
+				if (flip && *flip != required) return false;
+				flip = required;
+			}
 			for (size_t j : edges[i]) {
-				if (side[j] == side[i]) return r.with_value(std::nullopt);
-				if (side[j] != -1) continue;
-				side[j] = 1 - side[i];
+				if (chosen[j] == chosen[i]) return false;
+				if (chosen[j] != 2) continue;
+				chosen[j] = 1 - chosen[i];
 				component.push_back(j);
 			}
 		}
-		if (!keep) for (size_t i : component) side[i] = 1 - side[i];
+		if (flip.value_or(0)) for (size_t i : component) chosen[i] ^= 1;
 	}
-
-	// Include exactly the parts on which a positive row requires v.
-	// Every negative occurrence therefore has v false on its chosen part.
-	solution<node> answer;
-	for (const auto& [v, rows] : uses) {
-		unsigned mask = 0;
-		for (size_t i : rows.pos) mask |= 1u << side[i];
-		answer.emplace(v, !mask ? tau::_0(options.type_id)
-			: mask == 3 ? tau::_1(options.type_id) : part[mask - 1]);
-	}
-	return r.with_value(std::move(answer));
+	return true;
 }
 
 // Each of n rows needs one piece meeting its coefficient. With n choices
@@ -918,7 +814,6 @@ result<trefs> minterm_parts(const trefs& coefficients,
 	const solver_options& options, tref* unsplit = nullptr)
 {
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<trefs> r;
 	trefs parts{ tau::_1(options.type_id) };
 	const size_t n = coefficients.size();
@@ -970,23 +865,16 @@ result<trefs> minterm_parts(const trefs& coefficients,
 			poll_limits();
 			const size_t j = hits[k];
 			const auto& p = tau::get(parts[j]);
-			tref s = options.splitter_one;
-			if (!p.equals_1()) {
-				tref value = tt(p) | tau::ba_constant | tt::ref;
-				if (!value) return r.with_error(code::unsupported_operation,
-					"the minterm part has no value to split");
-				TAU_TRY(s, tau_splitter(tau::get(value)));
-			}
-			if (!s) { not_split(parts[j], false); ++k; continue; }
-			const auto& a = p & tau::get(s);
-			const auto& b = p & ~tau::get(s);
-			TAU_TRY(bool left_empty, minterm_is_zero<node>(a));
-			TAU_TRY(bool right_empty, minterm_is_zero<node>(b));
-			if (left_empty || right_empty) {
-				not_split(parts[j], true);
+			bool supplied;
+			TAU_TRY(tref s, minterm_split<node>(parts[j], options, supplied,
+				"the minterm part has no value to split"));
+			if (!s) {
+				not_split(parts[j], supplied);
 				++k;
 				continue;
 			}
+			const auto& a = p & tau::get(s);
+			const auto& b = p & ~tau::get(s);
 			TAU_TRY(parts[j], minterm_coefficient_value<node>(a.get()));
 			TAU_TRY(tref other, minterm_coefficient_value<node>(b.get()));
 			hits.push_back(parts.size());
@@ -1028,19 +916,9 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 	}
 	tref unsplit = nullptr;
 	TAU_TRY(auto parts, minterm_parts<node>(coefficients, options, &unsplit));
-	if (parts.size() == 2) {
-		auto two = options;
-		two.splitter_one = parts.front();
-		TAU_TRY(auto answer, solve_minterms_on_two_parts<node>(system, two));
-		if (!answer) return minterm_parts_exhausted<node>(unsplit);
-		return r.with_value(std::move(answer));
-	}
-
-	struct row {
-		subtree_set<node> literals;
-		std::vector<size_t> choices;
-		size_t next = 0;
-	};
+	const bool two = parts.size() == 2;
+	if (two) parts.back() = (~tau::get(parts.front())).get();
+	using row = minterm_row<node>;
 	std::vector<row> rows;
 	for (tref m : system) {
 		const auto& c = tau::get(coefficients[rows.size()]);
@@ -1053,27 +931,32 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 		if (entry.choices.empty()) return r.with_value(std::nullopt);
 		rows.push_back(std::move(entry));
 	}
-	std::stable_sort(rows.begin(), rows.end(), [](const row& a, const row& b) {
-		return a.choices.size() < b.choices.size();
-	});
-	std::vector<std::vector<size_t>> occupants(parts.size());
-	std::vector<size_t> chosen(rows.size());
-	for (size_t i = 0; i < rows.size();) {
-		poll_limits();
-		auto& current = rows[i];
-		if (current.next == current.choices.size()) {
-			if (!i) return minterm_parts_exhausted<node>(unsplit);
-			current.next = 0;
-			--i;
-			occupants[chosen[i]].pop_back();
-			continue;
+	std::vector<size_t> chosen(rows.size(), parts.size());
+	if (two) {
+		if (!choose_two_parts<node>(rows, chosen))
+			return minterm_parts_exhausted<node>(unsplit);
+	} else {
+		std::stable_sort(rows.begin(), rows.end(), [](const row& a, const row& b) {
+			return a.choices.size() < b.choices.size();
+		});
+		std::vector<std::vector<size_t>> occupants(parts.size());
+		for (size_t i = 0; i < rows.size();) {
+			poll_limits();
+			auto& current = rows[i];
+			if (current.next == current.choices.size()) {
+				if (!i) return minterm_parts_exhausted<node>(unsplit);
+				current.next = 0;
+				--i;
+				occupants[chosen[i]].pop_back();
+				continue;
+			}
+			const size_t j = current.choices[current.next++];
+			if (std::ranges::any_of(occupants[j], [&](size_t prior) {
+				return !exponents_agree<node>(current.literals, rows[prior].literals);
+			})) continue;
+			occupants[j].push_back(i);
+			chosen[i++] = j;
 		}
-		const size_t j = current.choices[current.next++];
-		if (std::ranges::any_of(occupants[j], [&](size_t prior) {
-			return !exponents_agree<node>(current.literals, rows[prior].literals);
-		})) continue;
-		occupants[j].push_back(i);
-		chosen[i++] = j;
 	}
 
 	solution<node> answer;
@@ -1083,9 +966,14 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 			tref neg = tt(lit) | tau::bf_neg | tau::bf | tt::ref;
 			auto& value = answer[neg ? neg : lit];
 			if (!value) value = tau::_0(options.type_id);
-			if (!neg) {
+			if (neg) continue;
+			tref part = parts[chosen[i]];
+			if (two) {
+				if (tau::get(value).equals_0()) value = part;
+				else if (value != part) value = tau::_1(options.type_id);
+			} else {
 				TAU_TRY(value, minterm_coefficient_value<node>(
-					(tau::get(value) | tau::get(parts[chosen[i]])).get()));
+					(tau::get(value) | tau::get(part)).get()));
 			}
 		}
 	}
@@ -1131,8 +1019,8 @@ result<std::optional<solution<node>>> solve_minterm_system(
 	return find_solution<node>(eq);
 }
 
-// Splitter for a ba_constant coefficient, matching add_minterm_to_disjoint's
-// case-4 call: options.splitter_one for the top element, tau_splitter
+// Splitter for a ba_constant coefficient, as for minterm_split:
+// options.splitter_one for the top element, tau_splitter
 // otherwise. Re-normalizes first since red_and's AND of two DNF operands
 // isn't itself in DNF, which tau_splitter requires.
 template <NodeType node>
