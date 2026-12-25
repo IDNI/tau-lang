@@ -1832,3 +1832,21 @@ plain_predicate_beside_the_recurrence_of_the_same_name
 plain_function_before_an_indexed_head
 	right T
 	> sat f(a:bv[8]) := a. f[0](b:bv[16]) := b. f({1}:bv[8]) = {1}:bv[8]
+
+# The cast gives add an eight-bit argument. Its source remains the
+# one-bit stream whether or not the read repeats the declaration.
+cast_as_an_argument
+	right b 4 3 4
+	input a 1 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[8] := out console
+	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
+	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t])
+
+cast_as_an_argument_with_its_type
+	right b 4 3 4
+	input a 1 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[8] := out console
+	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
+	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t]:bv[1])
