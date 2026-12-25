@@ -658,3 +658,47 @@ part_over_a_value_that_the_specification_names
 	right text x := 
 	right no o__split
 	> solve x:tau != 0 && x < {always (o1[t]:sbf = {a}:sbf || o1[t]:sbf = {b}:sbf)}:tau
+
+# A side of |||, &&& or - says what the same formula says alone. With ||| F each
+# of these is the formula itself.
+# p holds from the first step on that has it, and o1 can be 1 at step 0.
+side_with_a_call_and_its_fallback_before_an_until
+	right T
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := p[n-1](x)
+	> realizable (always ((p(0:sbf) fallback first) U (o1[t]:sbf = 1))) ||| F
+
+# g of one argument is that argument, and fex x fex y (x & y) is 1.
+side_with_term_quantifiers_inside_an_argument
+	right T
+	> g(x:sbf):sbf := x
+	> g(x:sbf,y:sbf):sbf := 0
+	> realizable (always g(fex x:sbf fex y:sbf x & y) = 1) ||| F
+
+# S = 0 breaks it: 1 does not lie below 0. S is a variable, no since.
+side_with_a_variable_named_s
+	right F
+	> realizable (always (all S:sbf (1 <= o1[t]:sbf & S & i1[t]:sbf <= 1))) ||| F
+
+# The complement of the empty set of programs has every program.
+side_with_a_variable_named_s_under_a_complement
+	right T
+	> realizable -(always (all S:sbf (1 <= o1[t]:sbf & S & i1[t]:sbf <= 1)))
+
+# Each command has the q of its own line: 0 = 0 and then 0 = 1.
+same_sides_with_two_definitions
+	right text %1: T.*%2: F
+	> realizable q(x:sbf) := x = 0. q(0:sbf) &&& T. realizable q(x:sbf) := x = 1. q(0:sbf) &&& T
+
+# 3 + 1 is 4 in exact arithmetic, which no value of two bits is.
+side_in_exact_arithmetic
+	right F
+	> overflow off
+	> realizable (always (bv[3]) o1[t]:bv[2] = {3}:bv[2] + {1}:bv[2]) ||| F
+
+# One output has one value at a step.
+sides_from_the_history
+	right F
+	> always o1[t]:bv[8] = {1}:bv[8]
+	> always o1[t]:bv[8] = {2}:bv[8]
+	> realizable %1 &&& %2

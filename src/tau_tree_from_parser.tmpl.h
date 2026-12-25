@@ -423,17 +423,14 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 // sets of programs (complement, intersection, union), where !, && and || act
 // on traces. They are allowed only at the top level of a specification or
 // of a constant's body, above every syntactic operator: a specification is
-// then a semantic expression whose leaves are formulas. Each is the
-// operation of type tau on the values of its leaves, the sets of programs
+// then a semantic expression whose sides are formulas. Each is the
+// operation of type tau on the values of its sides, the sets of programs
 // that realize them: -S is {S}:tau', S1 &&& S2 is {S1}:tau & {S2}:tau and
-// S1 ||| S2 is {S1}:tau | {S2}:tau. A leaf is written back as the source
-// text of its constant `{ S }:tau` and read as such a constant is read: its
-// streams are those of the command, typed with the command and the bodies
-// of all its constants (command_stream_types, ba_types_inference.tmpl.h),
-// so that a stream has one type in the whole specification. A stream typed
-// where it is written in the expression is written so in every leaf. A
-// leaf that calls a definition reads the definitions of its specification
-// as its own, as the constant { defs. leaf } does.
+// S1 ||| S2 is {S1}:tau | {S2}:tau. The sides are typed as the formulas they
+// are, with the command, so that a stream has one type in the whole
+// specification. Typed, each becomes its constant (with_program_sets), with
+// the definitions of its specification if it calls one, as the constant
+// { defs. side } has them.
 template <NodeType node>
 bool is_semantic_operator(tref n) {
 	using tau = tree<node>;
@@ -451,222 +448,209 @@ inline const std::string& semantic_operator_nested_message() {
 	return m;
 }
 
-/// Whether `overflow off` is in force after the command @p c of a line, where
-/// arith_overflow_off is the mode before it: a directive sets the mode
-/// (`overflow off` is refused while bv-widening is on), `reset` restores the
-/// default.
+/// The semantic expressions of @p root, each with its specification or nullptr.
+/// An error if a semantic operator stands under another one.
 template <NodeType node>
-bool off_after_command(tref c);
-
-template <NodeType node>
-result<tref> desugar_semantic_operators(tref root) {
+result<std::vector<std::pair<tref, tref>>> semantic_expressions(tref root) {
 	using tau = tree<node>;
-	result<tref> r;
-	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
-		return r.with_value(root);
-	// the text of a side is read in the mode in force where its command stands
-	if (!arith_planned_run && tau::get(root).is(tau::cli)
-		&& tau::get(root).children_size() > 1)
-	{
-		overflow_mode_scope keep_mode(arith_overflow_off);
-		trefs commands;
-		for (tref c : tau::get(root).children()) {
-			arith_overflow_off = off_after_command<node>(c);
-			TAU_TRY(tref written, desugar_semantic_operators<node>(c));
-			commands.push_back(written);
+	result<std::vector<std::pair<tref, tref>>> r;
+	// The top of each semantic expression, a wff whose child is a
+	// semantic operator with only commands, specifications and
+	// other semantic operators above it, with the specification it is the
+	// main of, if any; the first nested one.
+	std::vector<std::pair<tref, tref>> tops;
+	tref spec = nullptr;
+	tref nested = nullptr;
+	auto keeps_top = [](const tau& t) {
+		return t.is(tau::wff) || t.is(tau::spec) || t.is(tau::main)
+			|| t.is(tau::start) || t.is(tau::cli)
+			|| t.is(tau::cli_command) || t.is(tau::sat_cmd)
+			|| t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
+			|| t.is(tau::realizable_cmd)
+			|| t.is(tau::unrealizable_cmd)
+			|| t.is(tau::unrealizable_core_cmd)
+			|| t.is(tau::explain_cmd) || t.is(tau::run_cmd)
+			|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd);
+	};
+	std::function<void(tref, bool, bool)> walk =
+		[&](tref n, bool top, bool inside) {
+		if (nested) return;
+		const auto& t = tau::get(n);
+		if (is_semantic_operator<node>(n)) {
+			if (!top) { nested = n; return; }
+			for (tref c : t.children()) walk(c, true, true);
+			return;
 		}
-		return r.with_value(tau::get(tau::get(root).value, commands));
+		if (!inside && top && t.is(tau::wff) && t.has_child()
+			&& is_semantic_operator<node>(t.first()))
+		{
+			tops.emplace_back(n, spec);
+			walk(t.first(), true, true);
+			return;
+		}
+		const bool k = top && keeps_top(t);
+		const tref outer = spec;
+		if (t.is(tau::spec)) spec = n;
+		for (tref c : t.children()) walk(c, k, inside);
+		spec = outer;
+	};
+	walk(root, true, false);
+	if (nested) {
+		// The grammar gives an unparenthesized argument of solve
+		// priority over an option, so `solve --min x = y` reads as
+		// `- - (m & i & n & x = y)`; beside a binary operator the
+		// negations sit on its first operand. Name the form that
+		// passes the option.
+		const auto& t = tau::get(nested);
+		auto under_solve = [&] {
+			for (tref s : tau::get(root).select_all(
+				is<node, tau::solve_cmd>))
+				if (tau::get(s).find_top([&](tref x) {
+					return x == nested; })) return true;
+			return false;
+		};
+		if (t.is(tau::wff_semantic_neg) && t.has_child()
+			&& tau::get(t.first()).child_is(tau::wff_semantic_neg)
+			&& under_solve())
+				return r.with_error(code::invalid_argument,
+					"solve read `--` as two semantic negations of "
+					"its formula; put the formula in parentheses to "
+					"pass an option: solve --min (x = y)");
+		return r.with_error(code::invalid_argument,
+			semantic_operator_nested_message(),
+			{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
 	}
-	if constexpr (!pack_has_tau_ba_v<node>) {
+	return r.with_value(std::move(tops));
+}
+
+/// Refuses the semantic operators of @p root where they are not allowed, and the
+/// sides that no run plays.
+template <NodeType node>
+result<bool> check_semantic_operators(tref root) {
+	using tau = tree<node>;
+	result<bool> r;
+	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
+		return r.with_value(true);
+	if constexpr (!pack_has_tau_ba_v<node>)
 		return r.with_error(code::invalid_argument, "the semantic "
 			"operators -, &&& and ||| need the tau algebra");
-	} else {
-		// a semantic operator inside a constant's own formula, or in a
-		// stream value (an update), is under the operators around it
-		if (!semantic_operators_allowed) return r.with_error(
-			code::invalid_argument, semantic_operator_nested_message());
-		// The top of each semantic expression, a wff whose child is a
-		// semantic operator with only commands, specifications and
-		// other semantic operators above it; the first nested one.
-		trefs tops;
-		// the specification each top is the main of, if any
-		std::map<tref, tref> spec_of;
-		tref spec = nullptr;
-		tref nested = nullptr;
-		auto keeps_top = [](const tau& t) {
-			return t.is(tau::wff) || t.is(tau::spec) || t.is(tau::main)
-				|| t.is(tau::start) || t.is(tau::cli)
-				|| t.is(tau::cli_command) || t.is(tau::sat_cmd)
-				|| t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
-				|| t.is(tau::realizable_cmd)
-				|| t.is(tau::unrealizable_cmd)
-				|| t.is(tau::unrealizable_core_cmd)
-				|| t.is(tau::explain_cmd) || t.is(tau::run_cmd)
-				|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd);
-		};
-		std::function<void(tref, bool, bool)> walk =
-			[&](tref n, bool top, bool inside) {
-			if (nested) return;
-			const auto& t = tau::get(n);
-			if (is_semantic_operator<node>(n)) {
-				if (!top) { nested = n; return; }
-				for (tref c : t.children()) walk(c, true, true);
-				return;
-			}
-			if (!inside && top && t.is(tau::wff) && t.has_child()
-				&& is_semantic_operator<node>(t.first()))
-			{
-				tops.push_back(n);
-				spec_of[n] = spec;
-				walk(t.first(), true, true);
-				return;
-			}
-			const bool k = top && keeps_top(t);
-			const tref outer = spec;
-			if (t.is(tau::spec)) spec = n;
-			for (tref c : t.children()) walk(c, k, inside);
-			spec = outer;
-		};
-		walk(root, true, false);
-		if (nested) {
-			// The grammar gives an unparenthesized argument of solve
-			// priority over an option, so `solve --min x = y` reads as
-			// `- - (m & i & n & x = y)`; beside a binary operator the
-			// negations sit on its first operand. Name the form that
-			// passes the option.
-			const auto& t = tau::get(nested);
-			auto under_solve = [&] {
-				for (tref s : tau::get(root).select_all(
-					is<node, tau::solve_cmd>))
-					if (tau::get(s).find_top([&](tref x) {
-						return x == nested; })) return true;
-				return false;
-			};
-			if (t.is(tau::wff_semantic_neg) && t.has_child()
-				&& tau::get(t.first()).child_is(tau::wff_semantic_neg)
-				&& under_solve())
-					return r.with_error(code::invalid_argument,
-						"solve read `--` as two semantic negations of "
-						"its formula; put the formula in parentheses to "
-						"pass an option: solve --min (x = y)");
-			return r.with_error(code::invalid_argument,
-				semantic_operator_nested_message(),
-				{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
-		}
-		auto is_stream = [](const tau& t) {
-			return t.is(tau::variable) && t.has_child()
-				&& t.child_is(tau::io_var);
-		};
-		// An operand of a specification is played from step 0, and its text
-		// becomes a constant of type tau below, which would read a fixed
-		// step before step 0 as a value of the past the program chooses,
-		// as the operands inside a constant's braces do.
-		if (!tau_constant_body_depth) for (tref top : tops)
-			for (tref v : tau::get(top).select_all(
-				[&](tref x) { return is_stream(tau::get(x)); }))
-				if (is_io_initial<node>(v)
-					&& get_io_time_point<node>(v) < 0)
-					return r.with_error(code::unsupported_operation,
-						"the stream position " + TAU_TO_STR(v)
-						+ " is before step 0, which no run plays",
-						{{label::value, truncate_for_message(
-							TAU_TO_STR(top))}});
-		auto typed_child = [](const tau& t) -> tref {
-			for (tref c : t.children())
-				if (tau::get(c).is(tau::typed)) return c;
-			return nullptr;
-		};
-		using tt = typename tau::traverser;
-		use_hooks_guard<node> hooks_off(false);
-		subtree_map<node, tref> changes;
-		for (tref top : tops) {
-			// the types written for the streams of this expression
-			std::map<std::string, tref> types;
-			for (tref v : tau::get(top).select_all(
-				[&](tref x) { return is_stream(tau::get(x)); }))
-				if (tref ty = typed_child(tau::get(v)))
-					types.emplace(get_var_name<node>(v), ty);
-			auto typed_leaf = [&](tref leaf) {
-				subtree_map<node, tref> add;
-				for (tref v : tau::get(leaf).select_all(
-					[&](tref x) { return is_stream(tau::get(x)); }))
-				{
-					const auto& t = tau::get(v);
-					// a stream of a history entry prints
-					// the type its node has
-					if (typed_child(t) || (t.get_ba_type()
-						&& !is_untyped<node>(t.get_ba_type())))
-							continue;
-					const std::string name = get_var_name<node>(v);
-					auto it = types.find(name);
-					if (it == types.end()) continue;
-					const tref ty = it->second;
-					trefs ch = t.get_children();
-					ch.push_back(ty);
-					add[v] = tau::get(t.value, ch);
-				}
-				return add.empty() ? leaf
-					: rewriter::replace<node>(leaf, add);
-			};
-			// A leaf that comes from a history entry is typed: a
-			// comparison of signed or floating-point values stands in it
-			// over the bits, and an operator typed under `overflow off`
-			// over operands cast to its width. Read under `overflow off`,
-			// which gives each operator its width again, the text needs
-			// the operators as they are written, which it has with every
-			// type. Read under `overflow on` it needs the casts.
-			auto leaf_text = [&](tref leaf) {
-				print_all_types_scope all_types(arith_overflow_off);
-				return TAU_TO_STR(with_written_sign_calls<node>(
-					typed_leaf(leaf)));
-			};
-			// the definitions of the specification, as source text
-			std::string defs_text;
-			if (tref sp = spec_of[top]) if (tref ds = tt(sp)
-				| tau::definitions | tt::ref)
-				for (tref d : tau::get(ds).children()) {
-					if (!tau::get(d).is(tau::rec_relation)) continue;
-					std::string def = leaf_text(d);
-					while (!def.empty() && std::isspace(
-						static_cast<unsigned char>(def.back())))
-						def.pop_back();
-					if (!def.ends_with('.')) def += '.';
-					defs_text += def + " ";
-				}
-			std::function<tref(tref)> build = [&](tref w) -> tref {
-				while (tau::get(w).is(tau::wff)
-					&& tau::get(w).children_size() == 1
-					&& tau::get(w).child_is(tau::wff))
-					w = tau::get(w).first();
-				const auto& t = tau::get(w);
-				if (t.is(tau::wff) && t.has_child()) {
-					const auto& o = tau::get(t.first());
-					if (o.is(tau::wff_semantic_neg))
-						return tau::get(tau::bf, tau::get(tau::bf_neg,
-							build(o.child(0))));
-					if (o.is(tau::wff_sem_and))
-						return tau::get(tau::bf, tau::get(tau::bf_and,
-							build(o.child(0)), build(o.child(1))));
-					if (o.is(tau::wff_sem_or))
-						return tau::get(tau::bf, tau::get(tau::bf_or,
-							build(o.child(0)), build(o.child(1))));
-				}
-				if (!tau_constant_body_depth)
-					warn_dead_time_constraints<node>(w, r);
-				// a leaf that calls a definition reads those of its
-				// specification as its own, before its formula; the
-				// leaf is the constant `{ S }:tau`, the set of programs
-				// that realize S
-				const std::string src = (tau::get(w).find_top(
-					is<node, tau::ref>) ? defs_text : std::string())
-					+ leaf_text(w);
-				return tau::get(tau::bf, tau::get(tau::ba_constant,
-					tau::get(tau::source, src), tau_type<node>()));
-			};
-			changes[top] = build(top);
-		}
-		return r.with_value(rewriter::replace<node>(root, changes));
+	// a semantic operator inside a constant's own formula, or in a
+	// stream value (an update), is under the operators around it
+	if (!semantic_operators_allowed) return r.with_error(
+		code::invalid_argument, semantic_operator_nested_message());
+	TAU_TRY(auto tops, semantic_expressions<node>(root));
+	if (tau_constant_body_depth) return r.with_value(true);
+	// A side of a specification is played from step 0, and it becomes a
+	// constant of type tau, which would read a fixed step before step 0 as a
+	// value of the past the program chooses, as the sides inside a
+	// constant's braces do.
+	for (const auto& [top, spec] : tops) {
+		for (tref v : tau::get(top).select_all(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+				return r.with_error(code::unsupported_operation,
+					"the stream position " + TAU_TO_STR(v)
+					+ " is before step 0, which no run plays",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(top))}});
+		warn_dead_time_constraints<node>(top, r);
 	}
+	return r.with_value(true);
+}
+
+/// The constant `{ S }:tau` of the typed specification @p spec, as the reading
+/// of a constant gives that of its text (tau_ba.tmpl.h).
+template <NodeType node>
+result<tref> constant_of_specification(tref spec);
+
+/// @p root, typed, with each semantic expression as the term over the constants of
+/// its sides. @p terms holds those terms in the order of the expressions: one
+/// that is there already is taken.
+template <NodeType node>
+result<tref> desugar_semantic_operators(tref root, trefs& terms) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<tref> r;
+	TAU_TRY(auto tops, semantic_expressions<node>(root));
+	subtree_map<node, tref> changes;
+	const size_t type = tau_type_id<node>();
+	for (size_t i = 0; i < tops.size(); ++i) {
+		const auto& [top, spec] = tops[i];
+		const tref defs = spec ? tt(spec) | tau::definitions | tt::ref : nullptr;
+		std::function<result<tref>(tref)> term = [&](tref w) -> result<tref> {
+			result<tref> r;
+			const auto& t = tau::get(w);
+			if (t.child_is(tau::wff)) return term(t.first());
+			if (is_semantic_operator<node>(t.first())) {
+				// the sides are folded as constants are, the term
+				// over them stays as it was written
+				const auto& o = t[0];
+				trefs sides;
+				for (tref c : o.children()) {
+					TAU_TRY(tref side, term(c));
+					sides.push_back(side);
+				}
+				use_hooks_guard<node> hooks_off(false);
+				return r.with_value(tau::get_typed(tau::bf,
+					tau::get_typed(o.is(tau::wff_semantic_neg)
+						? tau::bf_neg : o.is(tau::wff_sem_and)
+						? tau::bf_and : tau::bf_or, sides, type), type));
+			}
+			trefs parts;
+			if (defs && t.find_top(is<node, tau::ref>)) {
+				trefs called;
+				for (tref d : tau::get(defs).children())
+					if (tau::get(d).is(tau::rec_relation))
+						called.push_back(d);
+				if (!called.empty()) parts.push_back(
+					tau::get(tau::definitions, called));
+			}
+			parts.push_back(tau::get(tau::main,
+				tau::trim_right_sibling(w)));
+			return constant_of_specification<node>(
+				tau::get(tau::spec, parts));
+		};
+		if (i == terms.size()) {
+			TAU_TRY(tref made, term(top));
+			terms.push_back(made);
+		}
+		// in its own specification: the same expression can stand in
+		// another one, with other definitions
+		use_hooks_guard<node> hooks_off(false);
+		if (spec) changes[spec] = rewriter::replace<node>(spec, top, terms[i]);
+		else changes[top] = terms[i];
+	}
+	use_hooks_guard<node> hooks_off(false);
+	return r.with_value(rewriter::replace<node>(root, changes));
+}
+
+/** @internal @copydoc with_program_sets @endinternal */
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> with_program_sets(
+	std::pair<tref, subtree_map<node, size_t>> typed,
+	const type_inference_options& options)
+{
+	if constexpr (pack_has_tau_ba_v<node>) {
+		// no constant is read while the streams of a command are typed
+		if (!typed.first || (tau_stream_typing_in_force
+				&& tau_stream_typing_in_force->typing)
+			|| !tree<node>::get(typed.first).find_top(
+				is_semantic_operator<node>)) return typed;
+		trefs terms;
+		auto made = desugar_semantic_operators<node>(typed.first, terms);
+		if (made.has_value()) {
+			typed.first = made.value();
+			// the same constants in the tree as it was typed
+			if (!options.as_typed || !*options.as_typed) return typed;
+			made = desugar_semantic_operators<node>(*options.as_typed, terms);
+			if (made.has_value())
+				return *options.as_typed = made.value(), typed;
+		}
+		if (options.diagnostics)
+			options.diagnostics->append(std::move(made).report());
+		else LOG_ERROR << std::move(made).report();
+		return { nullptr, {} };
+	}
+	return typed;
 }
 
 /// The products of the parse tree @p shaped of @p text that are written without
@@ -1576,9 +1560,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// ex h, all h over operators, and what is applied in their scope,
 		// before the functions, whose arguments may hold an application.
-		// The parts of a semantic expression are texts of their own, read
-		// again as they were typed. The braces of constants are read by the
-		// inference below.
+		// The braces of constants are read by the inference below.
 		second_order::operator_constants applied;
 		const bool operators = second_order::uses_operators<node>(transformed);
 		if (operators || second_order::operator_constants::any_outside()) {
@@ -1587,8 +1569,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					options.operator_facts));
 		}
 		if (operators) {
-			TAU_TRY(transformed,
-				desugar_semantic_operators<node>(transformed));
 			TAU_TRY(transformed,
 				second_order::link_operators<node>(transformed));
 		}
@@ -1621,10 +1601,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			return r;
 		}
 
-		// -, &&& and ||| over specifications, as the sets of programs
-		// on braces they stand for, before the types are inferred
-		TAU_TRY(transformed,
-			desugar_semantic_operators<node>(transformed));
+		// -, &&& and ||| over specifications: the inference makes them
+		// the sets of programs they stand for (with_program_sets)
+		TAU_TRY([[maybe_unused]] bool allowed,
+			check_semantic_operators<node>(transformed));
 
 		// the tree get_options::before_shift receives
 		tref as_typed = nullptr;
@@ -1750,8 +1730,14 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			// inference that comes later guards it
 			std::optional<reads_untyped_scope> untyped;
 			if (!options.infer_ba_types) untyped.emplace();
-			TAU_TRY(transformed,
-				shift_forward_references<node>(transformed));
+			// a side of -, &&& or ||| that waits for its types is moved
+			// by itself (constant_of_specification)
+			if (options.infer_ba_types || !tau::get(transformed)
+				.find_top(is_semantic_operator<node>))
+			{
+				TAU_TRY(transformed,
+					shift_forward_references<node>(transformed));
+			}
 		}
 
 		if constexpr (pack_has_tau_ba_v<node>) {
