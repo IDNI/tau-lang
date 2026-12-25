@@ -124,6 +124,14 @@ inline bool opens_index(const std::string& text, size_t open) {
 
 } // namespace declared_names_detail
 
+/// Whether @p word is an operator over one formula, a temporal_word of
+/// parser/tau.tgf.
+inline bool is_temporal_word(std::string_view word) {
+	static constexpr std::array<std::string_view, 8> words{ "sometimes",
+		"always", "historically", "once", "F", "G", "H", "O" };
+	return std::ranges::find(words, word) != words.end();
+}
+
 /// The names @p written declares as streams: `Hot` in `Hot:sbf := out console`.
 inline declared_name_set declared_names_in(const std::string& written) {
 	using namespace declared_names_detail;
