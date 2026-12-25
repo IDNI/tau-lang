@@ -45,10 +45,12 @@ namespace detail {
 // into a lookup, and a row lives as long as its key tree.
 template <typename node>
 struct tau_decision_cache {
-	/// Memo of `normalize_tau`: main tree -> normalized main. One table
+	/// Memo of `normalize_tau`: main tree -> normalized main, or for a
+	/// term whose literals stayed the same, term -> rebuilt main. One table
 	/// for finite and one for infinite traces (`ltl-semantics`): the normal
 	/// forms can differ, and a constant is read over the same ones wherever
 	/// it is asked (`tau_constant_traces_scope`).
+	template <bool Term = false>
 	static auto& normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -229,7 +231,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
-		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf = nullptr);
+		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf = nullptr,
+	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized = nullptr);
 
 template <typename... BAs>
 tref term_with_fewer_literals(tref t);
@@ -3703,9 +3706,15 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// a value computed from the one before does not grow at every step.
 	if (tau_ba_detail::is_expression(fm)) {
 		result<tau_ba<BAs...>> r;
+		const tref t = fm.term->get();
+		const bool remember = run_values_depth && tree<node>::use_hooks
+			&& !fm.run_update && !fm.written_relative
+			&& fm.nso_rr.rec_relations.empty()
+			&& !tau_ba_detail::reads_definitions<node>(t);
 		TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(
-			fm.term->get(), [](const tau_ba<BAs...>& literal) {
-				return normalize_tau(literal); }));
+			t, [](const tau_ba<BAs...>& literal) {
+				return normalize_tau(literal); },
+			remember ? &cache::template normalize_memo<true>() : nullptr));
 		const auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(v);
 		return r.with_value(tau_ba_detail::marked_written_relative(
 			tau_ba<BAs...>(fewer ? *fewer : v, fm.run_update),
@@ -4079,7 +4088,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
-		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf)
+		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf,
+	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
@@ -4117,8 +4127,14 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 		if (!e) return refuse(t);
 		return mapped(*e);
 	}
+	// A value of a preceding step can be a whole operand of this one.
+	if (normalized) {
+		t = tau::trim_right_sibling(t);
+		if (auto it = normalized->find(t); it != normalized->end())
+			return r.with_value(tau_ba<BAs...>(rewriter::rules{}, it->second, t));
+	}
 	auto operand = [&](size_t i) {
-		return value_of_term<BAs...>(c.child(i), leaf);
+		return value_of_term<BAs...>(c.child(i), leaf, normalized);
 	};
 	if (c.is(tau::bf_neg)) {
 		TAU_TRY(auto a, operand(0));
@@ -4138,6 +4154,10 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 		else if (c.is(tau::bf_or)) acc.emplace(*acc | next);
 		else acc.emplace(*acc + next);
 	}
+	if (normalized && element_term_tree(*acc) == t && !acc->run_update
+		&& !acc->written_relative && acc->nso_rr.rec_relations.empty()
+		&& !bdd_node_table_exhausted)
+		normalized->emplace(t, element_main(*acc));
 	return r.with_value(std::move(*acc));
 }
 
