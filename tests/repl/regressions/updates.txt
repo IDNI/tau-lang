@@ -3684,3 +3684,46 @@ conditions_that_come_again
 	> F
 	> {9}
 	> {119}
+
+# At step 1 the first side is played: after o1 = 1 it says 0 and the other one 1. The second update says what both sides say
+# already, so nothing changes, though from step 2 on the other side would have the first answer.
+update_that_asks_nothing_new_of_two_ways_leaves_the_one_that_runs
+	right o1 1 0 1 0 1
+	right o2 1 0 1 0 1
+	right text says this already
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] != o1[t-1]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1]) }:tau | { G (o1[t]:bv[1] = o1[t-1]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1]) }:tau
+	> G (o2[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> F
+	> F
+
+update_that_asks_nothing_new_of_two_ways_leaves_the_one_that_runs_written_last
+	right o1 1 0 1 0 1
+	right o2 1 0 1 0 1
+	right text says this already
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = o1[t-1]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1]) }:tau | { G (o1[t]:bv[1] != o1[t-1]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1]) }:tau
+	> G (o2[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> F
+	> F
+
+# o1 = 0 at step 0. The side "o1 changes at every step" breaks nothing: 0 1 0 1 0. o1 = 1 breaks the rule at step 2.
+union_at_step_1_beside_a_rule_that_looks_two_steps_back
+	right o1 0 1 0 1 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1]) && G ([t < 1] -> o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau | { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+	> F
+
+union_at_step_1_beside_a_rule_that_looks_two_steps_back_written_last
+	right o1 0 1 0 1 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1]) && G ([t < 1] -> o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1) }:tau | { G (o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau
+	> F
+	> F
+	> F
+	> F
