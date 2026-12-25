@@ -50,7 +50,12 @@ struct rule_formulas : formula_regions<node> {
 		}
 	}
 
-	region said(tref f) { tref n = this->norm(f); return { n, n }; }
+	// Each read is spelled as `later` spells it: a text can spell the read of a step
+	// as another tree, and two trees are two values under a quantifier.
+	region said(tref f) {
+		const tref n = this->norm(shift_io_vars<node>(f, 0));
+		return { n, n };
+	}
 	void tick() const { check_limits(); }
 	region later(const region& x) {
 		return on(x, [](tref f) { return shift_io_vars<node>(f, 1); });
