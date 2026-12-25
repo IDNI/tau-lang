@@ -6146,8 +6146,8 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   One that drops out is not read by the instance, and the comparison at
 //   that step is asked nowhere else, so no choice changes the truth.
 // - `F B`, B free of temporal operators with lookback k > 0, becomes the
-//   instances of B at the steps 0 to k-1, joined by `||`, and
-//   `F ([t > k-1] && B)`, with the same refusal.
+//   instances of B at the steps 0 to k-1, joined by `||`, and `F B`, B under
+//   `[t > k-1]` where such a read leaves it open, with the same refusal.
 // - `G F B` and `F G B`, B free of temporal operators, are kept: on infinite
 //   traces they depend neither on the step they start at nor on B at
 //   finitely many steps.
@@ -6163,9 +6163,9 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   in negation normal form (zero_nnf), so that each one occurs positively
 //   (`!G B` is `F !B`, `a -> b` is `!a || b`, ...). A disjunction of
 //   statements is read like a conjunction, each statement where it stands;
-//   a `F B` under `||` takes the instances 0 to K-1 and `[t > K-1]`, so
-//   that its truth is the same from any start up to K, and a U, R or W
-//   there is written out (zero_unroll).
+//   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
+//   the same from any start up to K, and a U, R or W there is written out
+//   (zero_unroll).
 // - In a formula that only sat, unsat, valid, realizable or unrealizable
 //   take, a comparison that still reads before step 0 at a fixed step,
 //   where its polarity is known, becomes a mark (zero_open_mark) instead
@@ -7107,10 +7107,9 @@ static result<void> first_steps_can_be_written(tref c, int_t k) {
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
 // deepest lookback of the whole formula. With @p under_or a disjunction is
 // above @p c: the clause the engine reads it in can then start anywhere up
-// to K, so a sometimes statement takes the instances up to K and the guard
-// `[t > K-1]`, which give the same truth from any start up to K, and a
-// statement that only holds from step 0 is written out (zero_unroll). Its
-// value is T when a disjunct is.
+// to K, so a sometimes statement takes the instances up to K, with which it is
+// as true from any start up to K, and a statement that only holds from step 0
+// is written out (zero_unroll). Its value is T when a disjunct is.
 template <NodeType node>
 static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	bool mark, trefs& out)
@@ -7199,6 +7198,21 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			tau::_F()));
 		return r.with_value(tau::_T());
 	}
+	// Whether @p m says the same at the steps before @p k whatever stood before step
+	// 0. It needs no guard then: it does not look back, or has a guard of its own.
+	auto told_from_0 = [mark](tref m, int_t k) {
+		// a read before step 0 is left open here, neither the past nor marked
+		struct open_reads_scope {
+			const bool saved = std::exchange(
+				reads_before_start_are_past, false);
+			~open_reads_scope() { reads_before_start_are_past = saved; }
+		} open;
+		if (mark || open.saved) for (int_t u = 0; u < k; ++u)
+			if (zero_at<node>(m, u).kind == zero_value::open_v)
+				return false;
+		// elsewhere an open one has refused the formula
+		return true;
+	};
 	if (always && b) {
 		// The instances are one statement, `always` over their
 		// conjunction: K statements of their own would make an always
@@ -7218,27 +7232,12 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
-		// A conjunct that says the same at the first steps whatever stood before
-		// step 0 needs no guard: it does not look back, or has a guard of its
-		// own. Behind the one guard of the others a decision reads each comparison
-		// of it as a proposition of its own, and grows with their number.
+		// Behind one guard for all conjuncts a decision reads each comparison as
+		// a proposition of its own, and grows with their number.
 		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
-		auto asked_always = [&](tref m) {
-			// a read before step 0 is left open here, neither the past nor marked
-			struct open_reads_scope {
-				const bool saved = std::exchange(
-					reads_before_start_are_past, false);
-				~open_reads_scope() {
-					reads_before_start_are_past = saved; }
-			} open;
-			for (int_t u = 0; u < K; ++u)
-				if (zero_at<node>(m, u).kind == zero_value::open_v)
-					return false;
-			return true;
-		};
 		trefs later;
 		for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
-			asked_always(m) ? m : tau::build_wff_imply(after, m));
+			told_from_0(m, K) ? m : tau::build_wff_imply(after, m));
 		out.push_back(tau::build_wff_always(
 			zero_balanced<node>(later, 0, later.size(), false)));
 		return r.with_value(tau::_T());
@@ -7260,9 +7259,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (!instances.empty()) ++early_steps_written;
 		tref alts = instances.empty() ? nullptr
 			: zero_balanced<node>(instances, 0, instances.size(), true);
-		tref later = tau::build_wff_sometimes(tau::build_wff_and(
-			zero_after<node>(relative_time_variable<node>(b), k - 1),
-			b));
+		tref later = tau::build_wff_sometimes(told_from_0(b, k) ? b
+			: tau::build_wff_and(zero_after<node>(
+				relative_time_variable<node>(b), k - 1), b));
 		out.push_back(alts
 			? tau::build_wff_or(at_every_step(alts), later) : later);
 		return r.with_value(tau::_T());
