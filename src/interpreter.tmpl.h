@@ -5039,29 +5039,6 @@ static tref decide_time_constraints(tref f, const int_t t) {
 template <NodeType node>
 static bool goal_body_nests_temporal(tref body);
 
-// @p body with each of its time constraints that is the same at every step from step
-// @p from on decided.
-template <NodeType node>
-static tref constraints_decided_from(tref body, const int_t from) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(body).select_top(is<node, tau::constraint>)) {
-		// each kind is constant past its numeral
-		const auto& ctn = tau::get(c);
-		const int_t k = ctn[0][0].is(tau::num)
-			? get_payload_int<node>(ctn[0][0])
-			: get_payload_int<node>(ctn[0][1]);
-		const bool holds = ctn_holds_at<node>(c, from);
-		if ((k >= from && ctn_holds_at<node>(c, k) != holds)
-			|| ctn_holds_at<node>(c, std::max(from, k) + 1) != holds)
-				continue;
-		values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
-	}
-	if (values.empty()) return body;
-	use_hooks_guard<node> hooks_on(true);
-	return tau::reget(rewriter::replace<node>(body, values));
-}
-
 // @p fm with elapsed clocks of its always statements decided from @p from,
 // except where they still guard a read of an earlier step:
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
