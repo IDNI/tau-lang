@@ -4103,7 +4103,8 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  *  those of the template that makes it, or with an argument that holds a
  *  call whose index moves with the step, stands for its relation at fresh
  *  variables, unless its relation selects its rule by its arguments: such
- *  a relation is a template at its arguments, their calls written out. The
+ *  a relation is a template at its arguments, their calls written out, but
+ *  for the calls whose index moves: these move with the template. The
  *  state at i is the class, under equivalence, of each template's values at i
  *  and at the indexes before i that a rule reaches back to it.
  *
@@ -4139,9 +4140,12 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  *  parameter, or a rule hands a parameter to such a relation) selects it by
  *  their values. Without an index it is a function of the values of its
  *  arguments, so `h(z[n](x), 0)` needs nothing in the state but z. With an
- *  index, at an argument that holds a moving call, its value at i would be the
- *  relation at another argument at every index: that is refused, with an error
- *  that names the call. A value that depends on a call that no rule rewrites
+ *  index, at an argument that holds a moving call (`g[n](k[n-1](x), 1)`), the
+ *  value of that call, which is in the state, tells the rule at each step, and
+ *  the calls of every rule that it can be are templates. Where such a relation
+ *  hands the argument on to itself, the argument falls further behind at every
+ *  step and the templates have no end: that is refused, with an error that names
+ *  the call. A value that depends on a call that no rule rewrites
  *  past the fixed-index rules is an error too: the definitions leave its value
  *  open there.
  *
@@ -4369,8 +4373,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// same number at every index, or moves with the step, `delta` below
 	// the index the template is at (the pair holds whether it moves, and
 	// its number or its delta). At index i the template is its call with
-	// each moving index at i - delta; at least one has delta 0, and its
-	// largest delta is its `spread`.
+	// each moving index at i - delta, those of the calls in its arguments
+	// too; at least one of them has delta 0, and the largest delta is its
+	// `spread`.
 	using pattern_t = std::vector<std::pair<bool, int_t>>;
 	std::vector<tref> tmpl;  // each template's call, at index `discover`
 	std::vector<pattern_t> pattern;
@@ -4382,13 +4387,48 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// own. It is no part of the state; a value that depends on it is an
 	// error (below).
 	std::vector<char> open;
+	// The template whose argument, with a call at a moving index in it, a rule
+	// handed on to the template; itself where none was.
+	std::vector<size_t> handed_by;
+	size_t discover = 0;
+	// the indexes of the reference @p rf, when each is a number
+	auto indexes_of = [](tref rf) -> std::optional<std::vector<int_t>> {
+		std::vector<int_t> ix;
+		if (tref ofs = tt(rf) | tau::offsets | tt::ref)
+			for (size_t k = 0; k != tau::get(ofs).children_size(); ++k) {
+				const auto& o = tau::get(ofs)[k];
+				if (!o.has_child() || !o[0].is_integer()) return {};
+				ix.push_back(o[0].get_integer());
+			}
+		return ix;
+	};
+	// whether an index of a call at index `discover` moves with the step
+	auto moves = [&max_lookback](int_t k) {
+		return k < 0 || static_cast<size_t>(k) > max_lookback;
+	};
+	// the references in @p n that have such an index
+	auto moving_refs = [&](tref n) {
+		return tau::get(n).select_all([&](tref rf) {
+			if (!is<node, tau::ref>(rf)) return false;
+			const auto ix = indexes_of(rf);
+			return ix && std::ranges::any_of(*ix, moves);
+		});
+	};
+	// the smallest and the largest such index in @p n, which has one
+	auto moving_range = [&](tref n) {
+		std::vector<int_t> found;
+		for (tref rf : moving_refs(n)) {
+			const auto ix = indexes_of(rf);
+			std::ranges::copy_if(*ix, std::back_inserter(found), moves);
+		}
+		return std::ranges::minmax(found);
+	};
 	auto add_template = [&](tref call, const pattern_t& pat) {
 		tmpl.push_back(folded(call));
 		pattern.push_back(pat);
-		size_t s = 0;
-		for (const auto& [mv, d] : pat)
-			if (mv) s = std::max(s, static_cast<size_t>(d));
-		spread.push_back(s);
+		handed_by.push_back(handed_by.size());
+		spread.push_back(discover - static_cast<size_t>(
+			moving_range(call).min));
 		kinds.push_back(tau::get(call).get_type());
 		depth.push_back(1);
 		open.push_back(0);
@@ -4401,24 +4441,25 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// unfolding down to the fixed-index rules.
 	subtree_map<node, tref> known_values;
 	std::map<size_t, trefs> known_at;
-	// @p call, a wrapped reference, at index @p i of the pattern @p pat:
-	// each moving index at i - delta, the fixed ones kept (i is at least
-	// every delta of the pattern).
-	auto with_indexes = [](tref call, const pattern_t& pat, size_t i) {
-		tref ofs = tt(tau::get(call)[0][0].get()) | tau::offsets | tt::ref;
-		if (!ofs) return call;
-		trefs ch = tau::get(ofs).get_children();
-		for (size_t c = 0; c != ch.size() && c != pat.size(); ++c)
-			if (pat[c].first)
-				ch[c] = tau::get(tau::offset, tau::get_integer(
-					static_cast<int_t>(i) - pat[c].second));
-		subtree_map<node, tref> changes{
-			{ ofs, tau::get(tau::offsets, ch) }};
+	// @p call, one at index `discover`, @p by indexes later: the moving indexes in
+	// it, also those of the calls in its arguments.
+	auto later = [&](tref call, int_t by) {
+		subtree_map<node, tref> changes;
+		for (tref rf : moving_refs(call)) {
+			const auto ix = indexes_of(rf);
+			trefs ch;
+			for (int_t k : *ix)
+				ch.push_back(tau::get(tau::offset,
+					tau::get_integer(moves(k) ? k + by : k)));
+			changes.emplace(tt(rf) | tau::offsets | tt::ref,
+				tau::get(tau::offsets, ch));
+		}
 		return rewriter::replace<node>(call, changes);
 	};
 	// template @p q at index @p i
 	auto at_index = [&](size_t q, size_t i) {
-		return with_indexes(tmpl[q], pattern[q], i);
+		return later(tmpl[q],
+			static_cast<int_t>(i) - static_cast<int_t>(discover));
 	};
 	// Whether some call hands in an argument that reads the step it stands at. A
 	// constant, a variable, free or bound, and a read of a fixed step do not. A
@@ -4461,21 +4502,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// G (x != 0)` holds for each value x and not for each stream, and a step is
 	// normalized before it is compared, so a variable would be too late a stream.
 	auto with_fresh_args = [&](tref call) {
-		tref args = tt(tau::get(call)[0][0].get()) | tau::ref_args
-			| tt::ref;
-		if (!args) return call;
-		trefs fresh;
-		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
-			const size_t type = tau::get(args)[k].get_ba_type();
-			fresh.push_back(tau::get_typed(tau::ref_arg, arguments_move
+		return with_arguments<node>(call, [&](tref, size_t type) {
+			return arguments_move
 				? build_out_var_at_t<node>(build_var_name<node>(
 					moving_argument
 						+ std::to_string(moving_arguments++)), type)
-				: tau::build_bf_variable(type), type));
-		}
-		subtree_map<node, tref> changes{
-			{ args, tau::get(tau::ref_args, fresh) }};
-		return rewriter::replace<node>(call, changes);
+				: tau::build_bf_variable(type);
+		});
 	};
 	auto untyped_args = [&strip_types](tref call) {
 		trefs out;
@@ -4801,14 +4834,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// is a call of a relation that selects its rule by its arguments
 	// (`patterned`): its arguments are then the same at every index, and
 	// choose its rule by their values, the calls in them written out. For
-	// any other arguments the template is the relation at fresh variables (its value at the arguments is that value
-	// with the arguments put in), also for arguments that hold a call at an
+	// any other arguments the template is the relation at fresh variables
+	// (its value at the arguments is that value with the arguments put in),
+	// also for arguments that hold a call at an
 	// index that moves with the step (`g[n](h[n-2](x))`): that call is a
 	// template of its own (select_all visits it), and its value is put in
 	// as an argument. A relation that selects its rule by its arguments has
-	// no such value at fresh variables: called at an index with an argument
-	// that holds a moving call, it is refused. Without an index it is no
-	// template: it is a function of the values of its arguments.
+	// no such value at fresh variables: it is a template with that call in it,
+	// the largest of all their moving indexes at `discover`. Without an index it
+	// is no template: it is a function of the values of its arguments.
 	//
 	// That a template's moving indexes sit above max_lookback at
 	// `discover` needs discover > max_lookback + max_shift + its spread:
@@ -4818,29 +4852,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// spreads past it. A recurrence whose spreads keep growing (one that
 	// reaches back to unboundedly many values) runs until a limit of the
 	// command is reached.
-	size_t discover = 0;
-	// the indexes of the reference @p rf, when each is a number
-	auto indexes_of = [](tref rf) -> std::optional<std::vector<int_t>> {
-		std::vector<int_t> ix;
-		if (tref ofs = tt(rf) | tau::offsets | tt::ref)
-			for (size_t k = 0; k != tau::get(ofs).children_size(); ++k) {
-				const auto& o = tau::get(ofs)[k];
-				if (!o.has_child() || !o[0].is_integer()) return {};
-				ix.push_back(o[0].get_integer());
-			}
-		return ix;
-	};
-	auto moves = [&max_lookback](int_t k) {
-		return k < 0 || static_cast<size_t>(k) > max_lookback;
-	};
-	// whether @p args hold a call at an index that moves with the step
-	auto moving_args = [&](tref args) {
-		for (tref rf : tau::get(args).select_all(is<node, tau::ref>)) {
-			auto ix = indexes_of(rf);
-			if (!ix || std::ranges::any_of(*ix, moves)) return true;
-		}
-		return false;
-	};
 	auto unsupported = [&](const std::string& why, tref call) {
 		return r.with_error(code::unsupported_operation,
 			"the recurrence cannot be computed: " + why,
@@ -4873,6 +4884,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	using key_t = std::tuple<rr_sig, pattern_t, trefs>;
 	std::map<key_t, size_t> by_args;
 	std::map<std::pair<rr_sig, pattern_t>, size_t> generic;
+	// The templates that no rule, or none surely, takes at some index.
+	std::vector<size_t> open_tmpls;
 	for (size_t margin = 0; ; ) {
 		discover = max_lookback + max_shift + 1 + margin;
 		tmpl.clear();
@@ -4881,6 +4894,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		kinds.clear();
 		depth.clear();
 		open.clear();
+		open_tmpls.clear();
+		handed_by.clear();
 		by_args.clear();
 		generic.clear();
 		{
@@ -4910,40 +4925,53 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			if (in_circle(q, discover)) return cyclic();
 			// One step: the body of the rule that takes the template. An argument
 			// can be a bound variable of the formula the call stands in, with
-			// the number of one of the body.
-			const auto taken = take_call<node>(*rules, tmpl[q]);
+			// the number of one of the body. Where an argument holds a call at a
+			// moving index, its value at the step tells which rule that is, and
+			// the calls of each that can be are followed, and those in the
+			// arguments.
+			const auto takers = takers_of_call<node>(*rules, tmpl[q]);
 			// No rule gives the call a value at any index past its
 			// fixed-index rules: each index stands for a value of its
 			// own, which the definitions leave open (an open template,
 			// below). For the fixed point call itself value_at says so,
 			// at the first such index the enumeration reaches, before
 			// it compares a state.
-			if (taken.fit == rule_fit::no && q == 0) break;
-			if (taken.fit == rule_fit::no) {
+			if (takers.empty() && q == 0) break;
+			if (takers.empty() || takers.back().fit != rule_fit::takes)
+				open_tmpls.push_back(q);
+			if (takers.empty()) {
 				open[q] = 1;
 				continue;
 			}
-			if (taken.fit == rule_fit::open)
+			tref own_args = tt(tau::get(tmpl[q])[0][0].get())
+				| tau::ref_args | tt::ref;
+			const trefs own_refs = own_args
+				? moving_refs(own_args) : trefs{};
+			if (own_refs.empty() && takers[0].fit == rule_fit::open)
 				return rule_depends_on_values<node>(tmpl[q]);
 			// The calls in its arguments are written out, but for one
 			// whose value depends on itself (reaches_circular_value).
-			if (taken.fit == rule_fit::waits)
+			if (own_refs.empty() && takers[0].fit == rule_fit::waits)
 				return unsupported("a relation that selects its rule by "
 					"its arguments is called with an argument whose "
 					"value depends on itself", tmpl[q]);
-			const tref step = taken.body;
+			trefs calls = own_args
+				? tau::get(own_args).select_all(is_call) : trefs{};
+			for (const auto& taker : takers)
+				std::ranges::copy(tau::get(taker.body).select_all(
+					is_call), std::back_inserter(calls));
 			// Each template is one more call whose values the search
 			// enumerates; the limits of the command bound how many.
 			check_limits();
 			const trefs own = untyped_args(tmpl[q]);
-			for (tref call : tau::get(step).select_all(is_call)) {
+			for (tref call : calls) {
 				tref rf = tau::get(call)[0][0].get();
 				const rr_sig sig = get_rr_sig<node>(rf);
 				tref args = tt(rf) | tau::ref_args | tt::ref;
 				// the same at every index, or a function of its
 				// arguments, whose calls this loop comes to
 				if (sig.offset_arity == 0) continue;
-				const bool moving = args && moving_args(args);
+				const trefs moving = args ? moving_refs(args) : trefs{};
 				auto ix = indexes_of(rf);
 				// unfolded from a call at a number, a rule gives
 				// numbers, none below 0 and none above the call's
@@ -4960,27 +4988,51 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				int_t top = -1;
 				for (int_t k : *ix) if (moves(k)) top = std::max(top, k);
 				if (top < 0) continue; // every index fixed
+				// the rule is selected by the values of the arguments
 				const bool selects = patterned.contains(sig);
-				if (selects && moving)
+				const bool by_moving = selects && !moving.empty();
+				if (by_moving) top = moving_range(call).max;
+				const bool handed = by_moving && std::ranges::any_of(
+					moving, [&own_refs](tref rf) {
+						return std::ranges::find(own_refs, rf)
+							!= own_refs.end(); });
+				if (by_moving && others.holds_fpcall(args))
 					return unsupported("a relation that selects its "
-						"rule by its arguments is called at an index "
-						"that moves with the step, with an argument "
-						"that holds a call at such an index", call);
+						"rule by its arguments is called with an "
+						"argument that holds a call at an index that "
+						"moves with the step beside one without an "
+						"index", call);
+				// Handed on once more than it has places for it, the
+				// argument comes back to a place: from there on it falls
+				// behind the step for ever, a new template each time.
+				size_t before = 0;
+				if (handed) for (size_t p = q;; p = handed_by[p]) {
+					before += get_rr_sig<node>(
+						tau::get(tmpl[p])[0][0].get()) == sig;
+					if (p == handed_by[p]) break;
+				}
+				if (before > sig.arg_arity)
+					return unsupported("a relation that selects its "
+						"rule by its arguments hands on to itself, "
+						"from step to step, an argument that holds a "
+						"call at an index that moves with the step",
+						call);
 				pattern_t pat;
 				for (int_t k : *ix)
 					pat.emplace_back(moves(k), moves(k) ? top - k : k);
 				const size_t lag = discover - static_cast<size_t>(top);
-				// the rule is selected by the values of the arguments
-				if (selects && !(call = others.expand_arguments(call))) {
+				if (selects && !by_moving
+					&& !(call = others.expand_arguments(call)))
+				{
 					r.merge(std::exchange(others.outcome, {}));
 					return r;
 				}
 				// keyed at index `discover`, whatever its lag
-				tref at_top = with_indexes(call, pat, discover);
+				tref at_top = later(call, static_cast<int_t>(lag));
 				size_t target;
-				trefs args_of = untyped_args(call);
-				if (!moving && (selects
-					|| std::ranges::all_of(args_of, [&own](tref a) {
+				trefs args_of = untyped_args(at_top);
+				if (selects || (moving.empty()
+					&& std::ranges::all_of(args_of, [&own](tref a) {
 						return std::ranges::find(own, a)
 							!= own.end(); })))
 				{
@@ -4988,13 +5040,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 					auto [it, fresh] = by_args.try_emplace(
 						std::move(key), tmpl.size());
 					if (fresh) add_template(at_top, pat);
+					if (fresh && handed) handed_by.back() = q;
 					target = it->second;
 				} else {
 					std::pair<rr_sig, pattern_t> key{ sig, pat };
 					auto [it, fresh] = generic.try_emplace(
 						std::move(key), tmpl.size());
-					if (fresh) add_template(with_indexes(
-						with_fresh_args(call), pat, discover), pat);
+					if (fresh)
+						add_template(with_fresh_args(at_top), pat);
 					target = it->second;
 				}
 				depth[target] = std::max(depth[target], lag);
@@ -5133,9 +5186,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// the first call in @p v of an open template at some index: its
 	// relation, its fixed indexes, and its moving indexes each delta
 	// below one index. One left in a value is one no rule rewrote.
-	std::vector<size_t> open_tmpls;
-	for (size_t q = 0; q != tmpl.size(); ++q)
-		if (open[q]) open_tmpls.push_back(q);
 	auto open_call_in = [&](tref v) -> tref {
 		if (open_tmpls.empty()) return nullptr;
 		auto fits = [&](size_t q, const std::vector<int_t>& ix) {

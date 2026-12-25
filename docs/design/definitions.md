@@ -137,8 +137,15 @@ formula it comes back to.
 ## Fixed points and loops
 
 `calculate_fixed_point` enumerates the call at 0, 1, 2 and so on until the state of the
-recurrence repeats; its comment says what the state is. What the
-repeat says is told before any value is chosen:
+recurrence repeats; its comment says what the state is.
+
+**An argument can select another rule at each step.** With a head `g[n](x, x)`, the rule that
+takes `g[n](k[n-1](x), 1)` depends on the value of `k` at the step before. That value is in the
+state, so equal states still have equal next steps. What the state has to hold are the calls of
+every rule of `g` that can take the call, not of one. Such an argument is brought to its value
+before it is compared, since `2 | 1` and `(2 | 1) | 1` are one.
+
+What the repeat says is told before any value is chosen:
 
 1. one value over the whole repeat: the fixed point;
 2. steps that call a name without a definition: nothing is known of the loop.
@@ -151,8 +158,8 @@ repeat says is told before any value is chosen:
 
 - Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
   one head alone.
-- The body of a rule is put in by `expansion_pass` alone (a round, or one call for `take_call`
-  and `call_writer`). It moves the numbers of the bound variables out of the way first: `ex 1`
+- The body of a rule is put in by `expansion_pass` alone (a round, or one call for
+  `takers_of_call` and `call_writer`). It moves the numbers of the bound variables out of the way first: `ex 1`
   of a body and `ex 1` around the call are the same name.
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
@@ -167,9 +174,9 @@ repeat says is told before any value is chosen:
 
 ## What is missing
 
-- A recurrence that calls a relation with a repeated parameter at an index that moves, with
-  an argument that moves too (`g[n](h[n-2](x), x)`), is refused. Without an index
-  (`h(z[n](x), 0)`) it is calculated.
+- A relation with a repeated parameter that hands an argument which moves on to itself
+  (`g[n](x, y) := g[n-1](x, y)` called as `g[n](k[n-1](x), 1)`) is refused: the argument
+  falls further behind at each step, so the calls the search has to follow have no end.
 - The fixed point of a rule that calls its own index is refused, also where the argument comes
   to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
 - A loop can begin at an index at which it does not go round yet, where a rule calls a later

@@ -1393,9 +1393,40 @@ loop_whose_argument_is_computed_beside_a_repeated_parameter
 
 # k[n](0) is g[n](1, 1), which is 1.
 repeated_parameter_at_an_argument_that_moves_with_the_step
-	open
 	right T
 	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 1, g(1, 1) = 0, g(0, 1) = 1, 0 and so on: a loop, whose value is 0.
+repeated_parameter_that_two_rules_take_by_turns
+	right F
+	> g[n](x:sbf, x:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 0, h[0] = 0, h[1] = 0, h[2] = 0, h[3] = 1, and g(1, 1) = 1 from then
+# on. That four rounds are 0 says nothing while h can still change.
+repeated_parameter_whose_other_rule_calls_what_still_changes
+	right T
+	> h[0](x:sbf):sbf := 0. h[1](x:sbf):sbf := 0. h[2](x:sbf):sbf := 0. h[n](x:sbf):sbf := 1
+	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := h[n-1](0)
+	> k[0](x:sbf):sbf := 0. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 0, 1, 2, 3, g(3, 3) = 2, 3, 2 and so on.
+loop_that_a_repeated_parameter_closes
+	right T
+	> g[n](x:bv[2], x:bv[2]):bv[2] := {2}. g[n](x:bv[2], y:bv[2]):bv[2] := x + {1}
+	> k[0](x:bv[2]):bv[2] := x. k[n](x:bv[2]):bv[2] := g[n](k[n-1](x), {3}:bv[2])
+	> normalize (k({0}:bv[2]):bv[2] fallback last) = {3}:bv[2]
+
+# Every round is g[0](1, 1), which is 1. But g hands k[n-1](0) on to itself down to
+# index 0, further behind at each step.
+repeated_parameter_that_hands_a_moving_argument_on
+	open
+	right T
+	> g[0](x:sbf, x:sbf):sbf := 1. g[0](x:sbf, y:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := g[n-1](x, y)
 	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
 	> normalize k(0:sbf) = 1
 
