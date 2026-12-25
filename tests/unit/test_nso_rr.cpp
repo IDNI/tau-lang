@@ -713,10 +713,11 @@ TEST_SUITE("definition priority") {
 			const auto rules = rules_of<node_t>(rr.rec_relations);
 			REQUIRE(rules->rules.size() == 2);
 			tref call = rr.main->get();
-			const auto taken = takers_of_call<node_t>(*rules, call);
-			REQUIRE(taken.size() == 1);
-			CHECK(taken[0].fit == rule_fit::takes);
-			CHECK(taken[0].rule == 0);
+			expansion_round alone;
+			const auto taken = expansion_pass<node_t>(*rules, alone)
+				.rule_of(call);
+			CHECK(taken.fit == rule_fit::takes);
+			CHECK(taken.rule == 0);
 			// Keep the call for the solver to diagnose. The other
 			// rule cannot turn this cycle into a truth value.
 			const auto round = expand_once<node_t>(*rules, call);

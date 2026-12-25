@@ -1196,19 +1196,35 @@ loop_at_an_undefined_name_once_it_is_defined
 
 # The same through the fixed point of q, which u leaves open.
 loop_at_a_fixed_point_that_an_undefined_name_leaves_open
-	open
 	right text %1: p\(\) fallback first
 	> q[0]() := T. q[n]() := !q[n-1]() || (u(0:sbf) = 0:sbf)
 	> p[0]() := T. p[n]() := !p[n-1]() || q()
 	> normalize p() fallback first
 
-# The same through g[0], which no rule gives: with g[0](x) := T, p() is T. The error
-# names it.
+# The same through g[0], which no rule gives: with g[0](x) := T, p() is T.
 loop_at_an_index_without_a_rule
-	open
+	right text %1: p\(\)
+	> g[n](x:sbf) := g[n-1](x)
+	> p[0]() := T. p[n]() := !p[n-1]() || g[0](0:sbf)
+	> normalize p()
+
+loop_at_an_index_without_a_rule_is_decided_by_no_command
 	right refused
 	> g[n](x:sbf) := g[n-1](x)
 	> p[0]() := T. p[n]() := !p[n-1]() || g[0](0:sbf)
+	> sat p()
+
+loop_at_an_index_without_a_rule_at_equal_arguments
+	right text %1: p\(\)
+	> u[n](x:sbf) := u[n-1](x). a[n](x:sbf):sbf := x
+	> g[n](x:sbf, x:sbf) := u[0](0:sbf). g[n](x:sbf, y:sbf) := F
+	> p[0]() := T. p[n]() := !p[n-1]() || g[n](a[n](0), 0)
+	> normalize p()
+
+loop_at_an_index_that_got_its_rule
+	right T
+	> u[0](x:sbf) := T. u[n](x:sbf) := u[n-1](x)
+	> p[0]() := T. p[n]() := !p[n-1]() || u[0](0:sbf)
 	> normalize p()
 
 # Whatever g[0](0) is, the value is T: that of all steps, or the fallback of the loop.
@@ -1226,7 +1242,6 @@ loop_whatever_the_index_without_a_rule_says
 
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
-	open
 	right T
 	> k[0](x:bv[2]):bv[2] := q(x):bv[2]. k[n](x:bv[2]):bv[2] := k[n-1](x) + {1}
 	> sat (k({2}:bv[2]) fallback {3}:bv[2]) = {3}:bv[2]
@@ -1411,9 +1426,30 @@ fixed_point_that_calls_beside_a_circle
 # The steps of g go down without end in n - m, and each needs itself.
 circle_beside_indexes_that_move_apart
 	right refused
+	right text cyclic
+	> h[n](x:sbf) := g[n,n](x). g[n,0](x:sbf) := T
+	> g[n,m](x:sbf) := g[n,m-1](x) && g[n,m](x)
+	> normalize h(0)
+
+# g[n,m] is T || g[n,m], so no step needs the circle. But h asks for more calls at each step,
+# and the search runs until the limit that the question sets.
+circle_that_no_step_needs_beside_indexes_that_move_apart
+	flags --time-limit 5
+	right refused
 	> h[n](x:sbf) := g[n,n](x). g[n,0](x:sbf) := T
 	> g[n,m](x:sbf) := g[n,m-1](x) || g[n,m](x)
 	> normalize h(0)
+
+# Every step is T || b[n](0), as normalize f[1](0) says.
+fixed_point_beside_a_circle_that_no_step_needs
+	right T
+	> a[n](x:sbf) := T. b[n](x:sbf) := b[n](x). f[n](x:sbf) := a[n](x) || b[n](x)
+	> normalize f(0)
+
+fixed_point_beside_a_circle_that_no_step_needs_written_first
+	right T
+	> a[n](x:sbf) := T. b[n](x:sbf) := b[n](x). f[n](x:sbf) := b[n](x) || a[n](x)
+	> normalize f(0)
 
 fixed_point_past_a_very_large_index
 	right F
@@ -1515,11 +1551,114 @@ loop_that_a_repeated_parameter_closes
 # Every round is g[0](1, 1), which is 1. But g hands k[n-1](0) on to itself down to
 # index 0, further behind at each step.
 repeated_parameter_that_hands_a_moving_argument_on
-	open
 	right T
 	> g[0](x:sbf, x:sbf):sbf := 1. g[0](x:sbf, y:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := g[n-1](x, y)
 	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
 	> normalize k(0:sbf) = 1
+
+# A head h(x, x) takes a call whose two arguments are equal in value, and leaves the others
+# to the catch-all; the calls in the arguments are written out first. In a step of a fixed
+# point these can be calls at the index of the step and at a fixed one. Here they are 0 and 1
+# at every step, so every step is g[0](0, 1).
+repeated_parameter_at_a_fixed_and_a_moving_call_without_an_end
+	right T
+	> a[n](x:sbf):sbf := x. g[0](x:sbf, y:sbf) := T. g[n](x:sbf, x:sbf) := F
+	> g[n](x:sbf, y:sbf) := g[n-1](a[n](0), a[0](y))
+	> normalize g(0:sbf, 1:sbf)
+
+repeated_parameter_at_a_fixed_and_a_moving_call_at_an_index
+	right T
+	> a[n](x:sbf):sbf := x. g[0](x:sbf, y:sbf) := T. g[n](x:sbf, x:sbf) := F
+	> g[n](x:sbf, y:sbf) := g[n-1](a[n](0), a[0](y))
+	> normalize g[2](0:sbf, 1:sbf)
+
+# a[n](0) and the fixed point a(0) are both 0.
+repeated_parameter_at_a_step_and_its_fixed_point_refused
+	right T
+	> a[n](x:sbf):sbf := x. g[n](x:sbf, x:sbf) := T. g[n](x:sbf, y:sbf) := F
+	> p[n](x:sbf) := g[n](a[n](x), a(x))
+	> normalize p(0:sbf)
+
+# g[n,3](0, 0) comes down to g[n,0](0, 0), whose arguments are equal.
+repeated_parameter_three_calls_below_refused
+	right T
+	> a[n](x:sbf):sbf := x. g[n,0](x:sbf, x:sbf) := T
+	> g[n,m](x:sbf, y:sbf) := g[n,m-1](x, y). p[n](x:sbf) := g[n,3](a[n](x), x)
+	> normalize p(0:sbf)
+
+repeated_parameter_two_calls_below
+	right T
+	> a[n](x:sbf):sbf := x. g[n,0](x:sbf, x:sbf) := T
+	> g[n,m](x:sbf, y:sbf) := g[n,m-1](x, y). p[n](x:sbf) := g[n,2](a[n](x), x)
+	> normalize p(0:sbf)
+
+# b comes back to itself, but its rule takes no call: the arguments of g are equal.
+circle_in_a_rule_that_takes_no_call
+	right T
+	> a[n](x:sbf):sbf := x. b[n](x:sbf) := b[n](x)
+	> g[n](x:sbf, x:sbf) := T. g[n](x:sbf, y:sbf) := b[n](y)
+	> p[n](x:sbf) := g[n](a[n](x), x)
+	> normalize p(0:sbf)
+
+# g has no rule for a[0](0) = 0 beside 1, and no step asks for it: p[0] has its own rule.
+missing_rule_at_an_index_that_no_step_needs
+	right T
+	> a[0](x:sbf):sbf := 0. a[n](x:sbf):sbf := 1. g[n](x:sbf, x:sbf) := T
+	> p[0]() := T. p[n]() := g[n](a[n](0), 1)
+	> normalize p()
+
+# f[0] comes back to itself and has no value. From f[1] on the values go round, T first.
+first_value_of_a_loop_after_an_index_without_a_value
+	right T
+	> f[0](x:sbf, x:sbf) := f[0](x, x). f[1](x:sbf, y:sbf) := T
+	> f[n](x:sbf, y:sbf) := !f[n-1](x, y)
+	> normalize f(0:sbf, 0:sbf) fallback first
+
+first_value_of_a_loop_after_an_index_without_a_value_at_two_names
+	right T
+	> f[0](x:sbf, y:sbf) := f[0](x, y). f[1](x:sbf, y:sbf) := T
+	> f[n](x:sbf, y:sbf) := !f[n-1](x, y)
+	> normalize f(0:sbf, 0:sbf) fallback first
+
+# g[8] is what the rule gives there anyway, so the values go round from g[0] on.
+first_value_of_a_loop_before_a_number_that_changes_nothing
+	right T
+	> g[0]() := T. g[8]() := T. g[n]() := !g[n-1]()
+	> normalize g() fallback first
+
+# A rule applies from the index on from which its steps back stay at 0 or above: at
+# g[0,0] the more specific rule would call b[-1], so the other one takes the call.
+repeated_index_whose_rule_steps_below_0
+	right F
+	> b[n](x:sbf) := T. g[n,n](x:sbf, x:sbf) := b[n-1](x). g[n,m](x:sbf, y:sbf) := F
+	> normalize g[0,0](0:sbf, 0:sbf)
+
+repeated_index_whose_rule_steps_to_0
+	right T
+	> b[n](x:sbf) := T. g[n,n](x:sbf, x:sbf) := b[n-1](x). g[n,m](x:sbf, y:sbf) := F
+	> normalize g[1,1](0:sbf, 0:sbf)
+
+# a(0, 0) is o1 a step before, which has no value at step 0. The rule that comes back
+# to itself takes no call.
+read_before_step_0_beside_a_rule_that_takes_no_call
+	open
+	right refused
+	> a(x:sbf, x:sbf):sbf := o1[t-1]:sbf. a(x:sbf, y:sbf):sbf := a(x, y)
+	> sat G (a(0:sbf, 0:sbf) = a(0:sbf, 0:sbf))
+
+# A head has a number or a letter for its index: `n-0` is neither, no more than `n-1` is.
+head_with_an_index_shifted_by_0
+	open
+	right refused
+	> g[n-0](x:sbf) := F. g[n](x:sbf) := T
+	> normalize g[1](0:sbf)
+
+# No recurrence has the index -1, at any step.
+call_below_index_0_beside_a_time_constraint
+	open
+	right refused
+	> a[n](x:sbf) := o1[t-1]:sbf = x
+	> sat G ([t > 0] -> a[-1](0:sbf))
 
 # Of a recurrence and a definition of one name, a call without an index means the
 # one that was defined last.

@@ -5056,9 +5056,9 @@ the values. So is one with an operator there
 (`hemi({p} -> {q})({p})`, which is `{q}`), unless the two arguments are the same
 text, and a call of another definition that hands such arguments on (`q(z)`
 under `q(x) := h(x, 0)`, or `q(x) := all y h(y, x)`). `q(x) := h(x, x)` hands
-on equal ones, and `valid all y q(y)` is `T`. A fixed point is refused as well when a rule
-hands a value of its own recurrence to a repeated parameter:
-`k[n](x) := g[n](k[n-1](x), 1)` beside `g[n](x, x) := 1`.
+on equal ones, and `valid all y q(y)` is `T`. In the steps of a fixed point such an argument
+is brought to its value first: `k[n](x) := g[n](k[n-1](x), 1)` beside `g[n](x, x) := 1` takes
+`g[n](x, x)` at each step at which `k` was 1 at the step before.
 
 When the heads of two rules take a call, the more specific head applies,
 whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
@@ -5173,9 +5173,10 @@ The calls in the arguments of a fixpoint call are expanded first: after
 `c(z) := z'`, `normalize h(c(x),y,z,w)` is `normalize h(x',y,z,w)`. A fixpoint
 call that a rule brings in, as `w[n](x) := s[n-1](h(x))` does, counts with its
 value as well when the steps are compared. When the steps loop at a call of a
-name that has no definition, the fixpoint call is kept as written, a `fallback`
-included (a value, `first` or `last`), and a command that decides refuses it: a
-fallback stands for a loop, not for a name that means nothing.
+name that has no definition, or at an index that no rule covers, the fixpoint call is kept
+as written, a `fallback` included (a value, `first` or `last`), and a command that decides
+refuses it: a fallback stands for a loop, not for a call that means nothing. The answer is
+given all the same where it does not depend on what that call would be.
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
 `normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.

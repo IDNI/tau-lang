@@ -14,14 +14,15 @@ g[0](y) := F. g[n](y) := !g[n-1](y).       n g[3](a)             T
                                            n g(a) fallback last  the value of a loop
 ```
 
-A call is short for the body of its rule. Three questions come before a call is written out,
-and each has one place in the code that answers it:
+A call is short for the body of its rule. Each question about it has one place in the code
+that answers it:
 
 | question | place |
 |---|---|
 | which rule takes this call? | `expansion_rules::rule_of` |
 | what is the text of a formula with calls? | `call_writer` |
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
+| what is the value of a call that a step of a recurrence makes? | `recurrence_values` |
 | what does a repeated state of a recurrence mean? | the end of `calculate_fixed_point` |
 
 A body gets its scope where it is called, and is checked there (`expand_calls_for_check`).
@@ -170,22 +171,36 @@ That no rule calls a later index would be enough for an end, and is not needed f
 `g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
 all the same. Nor does a fixed point need it.
 
-A fixed point is refused when a call at an index it is calculated from comes back to itself
-(`circle_from`, asked by `calculate_fixed_point`). Relations and indexes that it does not
-reach do not count. Only the rule that surely takes a call is followed. Where the arguments
-select the rule the expansion tells, as it does for every call at numbers: it refuses a
-formula it comes back to.
+A fixed point has no value when the value of one of its steps holds a call that needs its own.
+Which calls a value holds is told when all is put in: `T || f[n](x)` holds none. So a circle
+among relations and indexes that no step needs does not count, and no walk over names and
+indexes decides it. That walk (`circle_from`) serves only the check of a definition, which is
+read before its arguments are known.
 
 ## Fixed points and loops
 
-`calculate_fixed_point` enumerates the call at 0, 1, 2 and so on until the state of the
-recurrence repeats; its comment says what the state is.
+`calculate_fixed_point` asks for the value of the call at 0, 1, 2 and so on until the state of
+the recurrence repeats: the values that the next step can read.
 
-**An argument can select another rule at each step.** With a head `g[n](x, x)`, the rule that
-takes `g[n](k[n-1](x), 1)` depends on the value of `k` at the step before. That value is in the
-state, so equal states still have equal next steps. What the state has to hold are the calls of
-every rule of `g` that can take the call, not of one. Such an argument is brought to its value
-before it is compared, since `2 | 1` and `(2 | 1) | 1` are one.
+**Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
+stands in the body is calculated when it is met, and remembered. So the state holds the calls
+that some step has needed, and nobody has to say beforehand which these are. A step that reads
+further back than every one before it makes the state larger, and the search goes on with that.
+
+**A call is remembered at fresh arguments**, and its value gets the arguments put in:
+`f[n](x) := f[n-1](x + {1})` has one value at each index and not one for each argument. Two kinds
+of calls are different:
+
+- One of a relation that selects its rule by its arguments, such as `g[n](x, x)`. It is
+  remembered at the values of its arguments, which are calculated first, since `2 | 1` and
+  `(2 | 1) | 1` are one argument. The rule that takes `g[n](k[n-1](x), 1)` depends on the value of
+  `k` at the step before, and that value is in the state.
+- One whose value holds a fixed point at its argument. The fixed point at a variable can be the
+  default of a loop where it settles at the argument, so it waits until the argument is put in.
+
+**A call without a value** needs its own, or no rule takes it where the definitions leave it
+open. That is an error for a value that holds the call when all is put in. For every other value
+the reason stays in the report and is not printed.
 
 What the repeat says is told before any value is chosen:
 
@@ -206,12 +221,16 @@ ends the way back.
 
 - Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
   one head alone.
-- The body of a rule is put in by `expansion_pass` alone (a round, or one call for
-  `takers_of_call` and `call_writer`). It moves the numbers of the bound variables out of the way first: `ex 1`
-  of a body and `ex 1` around the call are the same name.
+- The body of a rule is put in by `expansion_pass` alone: in a round, or for one call
+  (`recurrence_values`, `call_writer`). It moves the numbers of the bound variables out of the
+  way first: `ex 1` of a body and `ex 1` around the call are the same name.
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
-- Indexes need not fall. Whatever needs an end of the calls asks `index_relation` for it.
+- Indexes need not fall. What one step of a fixed point needs has an end because each of its
+  calls is calculated once; the check of a definition asks `index_relation`.
+- A value of a recurrence is reduced only after every call in it has its value or surely has
+  none. Two values are compared as the representatives of their classes, so that what is
+  calculated from them depends on the class alone.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
@@ -226,12 +245,6 @@ ends the way back.
   The constant is one number for the whole query, so the call is what it is at each number
   under the condition that the constant is that number. Only a head that has the constant
   itself, `g[<:c>](x) := ...`, takes it.
-- A relation with a repeated parameter that hands an argument which moves on to itself
-  (`g[n](x, y) := g[n-1](x, y)` called as `g[n](k[n-1](x), 1)`) is refused: the argument
-  falls further behind at each step, so the calls the search has to follow have no end.
 - The fixed point of a rule that calls its own index is refused, also where the argument comes
   to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
-- A loop that hangs on a fixed point which a name without a definition leaves open, or on a
-  call that no rule covers, is given its default (the questions marked `open` in
-  `tests/repl/regressions/definitions.txt`).
 - The default of a loop is not told when it is not decided whether two of its steps differ.
