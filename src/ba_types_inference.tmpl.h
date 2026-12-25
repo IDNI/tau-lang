@@ -2090,13 +2090,12 @@ std::set<tref> uconst_definitions_outside_program(tref n) {
 		}
 	bool all = true;
 	auto calls_of = [&all](tref t) { return calls_at_any_depth<node>(t, all); };
-	const auto reached = definitions_reached<node>(calls_of(main), parts,
-		calls_of);
+	for (size_t i : definitions_reached<node>(calls_of(main), parts, calls_of))
+		rels[i] = nullptr;
 	if (!all) return {};
 	std::set<tref> outside;
-	for (size_t i = 0; i < rels.size(); ++i)
-		if (!std::ranges::contains(reached, i) && uconst_command<node>(rels[i]))
-			outside.insert(rels[i]);
+	for (tref d : rels)
+		if (d && uconst_command<node>(d)) outside.insert(d);
 	return outside;
 }
 

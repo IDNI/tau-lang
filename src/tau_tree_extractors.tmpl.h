@@ -9,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <tuple>
@@ -100,24 +101,29 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	const call_definitions<node>& defs, calls_of_t calls_of)
 {
 	if (calls.empty() || defs.empty()) return {};
-	// Keep the order of cases of a symbol. A call visits only those
-	// cases, and no body goes into the queue twice.
-	std::multimap<size_t, std::pair<rr_sig, size_t>> heads;
+	struct entry { rr_sig sig; size_t at; };
+	std::vector<entry> heads;
+	heads.reserve(defs.size());
 	for (size_t i = 0; i < defs.size(); ++i)
-		if (tref h = unwrap_to_ref<node>(defs[i].first)) {
-			const auto sig = get_rr_sig<node>(h);
-			heads.emplace(sig.name, std::pair{ sig, i });
-		}
+		if (tref h = unwrap_to_ref<node>(defs[i].first))
+			heads.push_back({ get_rr_sig<node>(h), i });
 	std::vector<size_t> reached;
 	std::set<rr_sig> seen;
-	for (size_t i = 0; i < calls.size() && !heads.empty(); ++i) {
+	for (size_t i = 0; i < calls.size() && reached.size() < heads.size(); ++i) {
 		const rr_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
-		auto [it, end] = heads.equal_range(call.name);
-		while (it != end) {
-			const auto [sig, j] = it->second;
-			if (!defines_call(sig, call)) { ++it; continue; }
-			it = heads.erase(it);
+		// The first call needs one scan. For more, group the remaining
+		// cases by symbol in the same storage, keeping their written order.
+		auto cases = std::ranges::subrange(heads);
+		if (seen.size() > 1) {
+			if (seen.size() == 2) std::ranges::sort(heads, {}, [](const entry& e) {
+				return std::pair{ e.sig.name, e.at }; });
+			cases = std::ranges::equal_range(heads, call.name, {},
+				[](const entry& e) { return e.sig.name; });
+		}
+		for (auto& [sig, at] : cases) {
+			if (at == defs.size() || !defines_call(sig, call)) continue;
+			const size_t j = std::exchange(at, defs.size());
 			reached.push_back(j);
 			for (const rr_sig& c : calls_of(defs[j].second))
 				calls.push_back(c);
