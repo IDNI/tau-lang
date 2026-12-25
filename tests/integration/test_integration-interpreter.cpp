@@ -140,7 +140,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 			std::ofstream f(file_b);
 			f << "z1[t] = 1.\n" << "z2[t] = 1.\n" << "z3[t] = 1.\n";
 		}
-		tref spec = spec_or_fail("u[t] = i1[t].");
+		tref spec = spec_or_fail("always u[t] = i1[t].");
 		io_context<node_t> ctx;
 		tref i1_var = ctx.add_input_file("i1", tau_type_id<node_t>(), file_a);
 		htref i1_h = tree<node_t>::geth(i1_var);
@@ -204,7 +204,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 			std::ofstream f(in_file);
 			f << "T.\n";
 		}
-		tref spec = spec_or_fail("o1[t] = i1[t].");
+		tref spec = spec_or_fail("always o1[t] = i1[t].");
 		io_context<node_t> ctx;
 		ctx.add_input_file("i1", tau_type_id<node_t>(), in_file);
 		ctx.add_output("o1", tau_type_id<node_t>(),

@@ -5230,12 +5230,14 @@ TEST_SUITE("Data game strategy") {
 	}
 
 	// A strategy on the order types of qlt values is a Mealy machine whose
-	// atoms place each value among the last ones and the constants.
+	// atoms place each value among the last ones and the constants. It is made
+	// where a machine is shown; a run chooses among the moves.
 	TEST_CASE("a strategy on order types has a Mealy view") {
 		tref fm = spec_main("((i1[t-1]:qlt <= i1[t]:qlt "
 			"&& i1[t-1]:qlt > o1[t-1]:qlt)) U ((o1[t]:qlt != i1[t]:qlt "
 			"&& o1[t-1]:qlt != i1[t-1]:qlt)).");
 		REQUIRE(fm != nullptr);
+		const machine_chooses_scope shown;
 		std::shared_ptr<data_game_strategy<node_t>> data;
 		REQUIRE(ltl_to_safety_formula_full<node_t>(fm, &data).has_value());
 		REQUIRE(data != nullptr);
