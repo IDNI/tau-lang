@@ -754,24 +754,6 @@ std::variant<tref, inference_error, parse_error> update_tref(
 	return type ? update_tref<node>(n, type.value()) : n;
 }
 
-// bf_t/bf_f constants: plain update_tref retyping.
-template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_bf_constant(
-		type_scoped_resolver<node>& resolver, tref n,
-		const subtree_map<node, size_t>& types,
-		const type_inference_options& options) {
-	return update_tref<node>(resolver, n, types, options);
-}
-
-// Variables: plain update_tref retyping.
-template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_variable(
-		type_scoped_resolver<node>& resolver, tref n,
-		const subtree_map<node, size_t>& types,
-		const type_inference_options& options) {
-	return update_tref<node>(resolver, n, types, options);
-}
-
 // What is said of the text @p text of a constant that the type @p type does not
 // read when it is a number and the type, tau or sbf, has none but 0 and 1; empty
 // for any other.
@@ -1357,23 +1339,13 @@ std::variant<tref, inference_error, parse_error> update(
 		if (error.has_value()) return false;
 
 		switch (nt) {
-			case tau::variable: {
-				// Skip variables already typed by a previous infer_ba_types call.
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_variable<node>(resolver, n, types, options));
-				break;
-			}
-			case tau::ba_constant: {
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_ba_constant<node>(resolver, n, types, options));
-				break;
-			}
+			case tau::variable: case tau::ba_constant:
 			case tau::bf_t: case tau::bf_f: {
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_bf_constant<node>(resolver, n, types, options));
+				if (is_processed<node>(n) || !to_be_updated.contains(nt)) break;
+				// Only a written constant has text to read in its type.
+				take_leaf(n, nt == tau::ba_constant
+					? update_ba_constant<node>(resolver, n, types, options)
+					: update_tref<node>(resolver, n, types, options));
 				break;
 			}
 			case tau::bf:
