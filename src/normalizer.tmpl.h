@@ -2872,8 +2872,9 @@ std::optional<bool> arguments_equal(
 	return answer(equal);
 }
 
-// The main formula of @p own with the definitions in force there applied, each call by the
-// nearest one: those of @p own, then those of the texts @p around it, then the session's.
+// The main formula of @p own with the definitions in force there applied: those of @p own,
+// of the texts @p around it and of the session, the nearest one of each head
+// (add_given_definitions).
 // So are the calls in its constants of type tau (with_enclosing_definitions). nullptr where
 // there are texts around and none of their definitions takes a call.
 //
@@ -2886,13 +2887,18 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	result<tref> r;
 	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
-	rewriter::rules given = around;
-	add_given_definitions<node>(given, defs.get_sym_defs());
+	rewriter::rules in_force = own.rec_relations;
+	const size_t of_own = in_force.size();
+	add_given_definitions<node>(in_force, around);
+	const size_t stated = in_force.size();
+	add_given_definitions<node>(in_force, defs.get_sym_defs());
 	const bool taken = around.empty() || std::ranges::any_of(
-		definitions_reached<node>(calls_in<node>(text),
-			heads_and_bodies<node>(given), own_definition_heads<node>(text)),
-		[&around](size_t i) { return i < around.size(); });
-	const tref joined = join_registered_definitions<node>(text, given);
+		definitions_reached<node>(calls_in<node>(main),
+			heads_and_bodies<node>(in_force)),
+		[&](size_t i) { return of_own <= i && i < stated; });
+	const tref joined = join_registered_definitions<node>(text,
+		rewriter::rules(std::next(in_force.begin(),
+			std::ssize(own.rec_relations)), in_force.end()));
 	// Building a body asks for the value of the constants in it, so a definition
 	// can come back to a text through a constant.
 	static thread_local subtree_set<node> under_way;
@@ -2911,8 +2917,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
 			return r;
 		}
-		rewriter::rules in_force = own.rec_relations;
-		add_given_definitions<node>(in_force, around);
+		in_force.resize(stated);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
@@ -3793,8 +3798,6 @@ struct index_relation {
  */
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<bool> r;
 	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
@@ -3809,15 +3812,7 @@ result<bool> is_valid(const rr<node>& all_rules) {
 				truncate_for_message(TAU_TO_STR(ref))}});
 	}
 	TAU_TRY_VOID(refuse_letter_index<node>(nso_rr.main->get()));
-	for (const auto& rule : nso_rr.rec_relations)
-		if (tref h = get_ref<node>(rule.first->get()); h && (tt(h)
-			| tau::offsets || tau::offset || tau::shift).size())
-	{
-		return r.with_error(code::type_error,
-			"a recurrence relation head contains an offset shift",
-			{{label::value, truncate_for_message(
-				TAU_TO_STR(rule.first->get()))}});
-	}
+	TAU_TRY_VOID(refuse_shifted_head<node>(nso_rr.rec_relations));
 	LOG_DEBUG << "Recurrence relation is valid: every relative offset is "
 		"bound, and no head shifts";
 	return r.with_value(true);
@@ -4470,6 +4465,9 @@ private:
 	// moves.
 	result<size_t> remember(const frame& f, tref v) {
 		result<size_t> r;
+		// normalize numbers the quantifiers of each temporal part by itself: one can
+		// have the number of a variable that is free beside it
+		v = canonize_quantifier_ids<node>(v);
 		size_t c = 0;
 		const indexes at = indexes_of_ref<node>(ref_of(f.call));
 		if (const int_t top = top_of(at, f.moves); top >= 0) {
@@ -4839,7 +4837,16 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// The first step from which the values go round. The states can repeat from
 		// a later one on: a rule reaches back to a call whose own values go round
 		// from later on, or a number is written that the loop does not need.
+		// Where a call without a value leaves open whether a step belongs to the loop,
+		// each step it can begin at has its say.
 		size_t begin = from;
+		std::optional<size_t> asked; // the step of the first or last value
+		std::set<size_t> can_be;     // the classes of that value
+		bool itself = false;         // whether the call left open is this one
+		auto may_begin = [&] {
+			if (!asked) asked = first ? begin : begin + loop.size() - 1;
+			can_be.insert(first ? loop.front() : loop.back());
+		};
 		if (first || last) for (; begin; --begin) {
 			size_t before;
 			if (begin > start) before = classes[begin - 1 - start];
@@ -4853,11 +4860,20 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				return r;
 			}
 			if (before != loop.back()) {
-				if (open && !surely_differ(before, loop.back()))
-					return r.with_value(form);
-				break;
+				const tref v = values.reps[before];
+				const bool own = steps.holds_open_call(v, true);
+				if (!(open || own || steps.holds_open_call(v))
+					|| surely_differ(before, loop.back())) break;
+				itself = itself || own;
+				may_begin();
 			}
 			std::ranges::rotate(loop, loop.end() - 1);
+		}
+		may_begin();
+		if (can_be.size() > 1) {
+			if (!itself) return r.with_value(form);
+			r.merge(steps.cyclic().value);
+			return r;
 		}
 		// Where all its values may be equal, the loop may be a fixed point.
 		// Where two of them may be, the values may repeat from an earlier step
@@ -4871,12 +4887,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return r;
 		}
 		if (first || last) {
-			TAU_TRY(tref one, steps.value_at(first ? begin
-				: begin + (i - from) - 1, first ? loop.front() : loop.back()));
-			LOG_DEBUG << "Loop without fixed point from step "
-				<< LOG_VAL(begin) << " on, returning its "
-				<< (first ? "first" : "last") << " value: "
-				<< LOG_FM(one);
+			TAU_TRY(tref one, steps.value_at(*asked, *can_be.begin()));
+			LOG_DEBUG << "Loop without fixed point, returning its "
+				<< (first ? "first" : "last") << " value, of step "
+				<< LOG_VAL(*asked) << ": " << LOG_FM(one);
 			return r.with_value(one);
 		}
 		LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)

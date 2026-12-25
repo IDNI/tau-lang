@@ -1581,6 +1581,22 @@ result<void> refuse_letter_index(tref fm) {
 	return r.with_value();
 }
 
+// An error when the head of one of @p rules has a shifted index, as `g[n-1](x)`.
+template <NodeType node>
+result<void> refuse_shifted_head(const rewriter::rules& rules) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	result<void> r;
+	for (const auto& [head, _] : rules)
+		if (tref h = unwrap_to_ref<node>(head->get()); h && (tt(h)
+			| tau::offsets || tau::offset || tau::shift).size())
+			return r.with_error(code::type_error,
+				"a recurrence relation head contains an offset shift",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(head->get()))}});
+	return r.with_value();
+}
+
 // The text of a formula with its calls written out: each replaced by the body of
 // the rule that takes it, as by hand, with nothing folded, so that no read is
 // dropped. T, or 0 for a value, stands for a call that has no say and no text:
@@ -1790,6 +1806,8 @@ result<tref> calls_written_out(rr<node> defs) {
 	for (auto& [_, body] : defs.rec_relations) number(body);
 	number(defs.main);
 	defs = transform_ref_args_to_captures<node>(defs);
+	TAU_TRY_VOID(refuse_shifted_head<node>(
+		rules_reached_from_main<node>(defs).rec_relations));
 	const bool circles = calls_can_come_back<node>(defs);
 	// a letter steps down for ever, `f[n]` to `f[n-1]`
 	if (circles) TAU_TRY_VOID(refuse_letter_index<node>(defs.main->get()));

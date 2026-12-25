@@ -2825,7 +2825,11 @@ constant may still hold a comparison of constants inside its formula, as in
 
 A constant applies the definitions it holds first, then those of the
 specification it is written in (also from the body of another definition
-there, and in a constant inside a constant), then those of the session. In
+there, and in a constant inside a constant), then those of the session. They are read
+as one text, rule by rule: a definition further out counts beside the nearer ones unless
+one of them has the same head, or is a recurrence that takes its calls. So
+`sat f[n]() := T. { f[0]() := F. always f[0]() }:tau != 0` is `F`, and `T` with `f[1]()` in
+the place of the call. In
 `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
 `{ always o1[t]:sbf = 0 }:tau`. The calls in a definition go the same way: after
 `foo(x:sbf) := x = 1` and `bar(x:sbf) := foo(x)` in the session,
@@ -5182,7 +5186,8 @@ call that a rule brings in, as `w[n](x) := s[n-1](h(x))` does, counts with its
 value as well when the steps are compared. When the steps loop at a call of a
 name that has no definition, or at an index that no rule covers, the fixpoint call is kept
 as written, a `fallback` included (a value, `first` or `last`), and a command that decides
-refuses it: a fallback stands for a loop, not for a call that means nothing. The answer is
+refuses it: a fallback stands for a loop, not for a call that means nothing. So it is with
+`first` and `last` when such a call before the loop leaves open where the loop begins. The answer is
 given all the same where it does not depend on what that call would be.
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,

@@ -93,13 +93,11 @@ std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
 }
 
 // The definitions that @p calls reach, each directly or through the body of
-// another one: their places in @p defs, in the order they are reached. A call
-// that a definition of one of the heads @p own applies to reaches none.
+// another one: their places in @p defs, in the order they are reached.
 // @p calls_of gives the calls of a body.
 template <NodeType node, typename calls_of_t>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, const std::vector<rr_sig>& own,
-	calls_of_t calls_of)
+	const call_definitions<node>& defs, calls_of_t calls_of)
 {
 	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
 	for (const auto& [head, _] : defs)
@@ -109,7 +107,7 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	std::set<rr_sig> seen;
 	for (size_t i = 0; i < calls.size(); ++i) {
 		const rr_sig call = calls[i];
-		if (!seen.insert(call).second || defines_call(own, call)) continue;
+		if (!seen.insert(call).second) continue;
 		for (size_t j = 0; j < defs.size(); ++j) {
 			if (!heads[j] || !defines_call(*heads[j], call)) continue;
 			heads[j].reset();
@@ -135,11 +133,10 @@ call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
 // @p rules.
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
-	const rewriter::rules& rules, const std::vector<rr_sig>& own = {},
-	calls_of_t calls_of = &calls_in<node>)
+	const rewriter::rules& rules, calls_of_t calls_of = &calls_in<node>)
 {
 	auto places = definitions_reached<node>(calls,
-		heads_and_bodies<node>(rules), own, calls_of);
+		heads_and_bodies<node>(rules), calls_of);
 	std::ranges::sort(places);
 	rewriter::rules reached;
 	for (size_t i : places) reached.push_back(rules[i]);
@@ -570,20 +567,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 			definition_head_non_parameter_message<node>(head, arg),
 			{{label::name, truncate_for_message(TAU_TO_STR(head))},
 			 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
-	const tref key = untyped_definition_head<node>(head);
-	// Only a registered head of the hash of the new one can be of its
-	// head: the others are kept without being untyped and compared.
-	const size_t hash = definition_head_hash<node>(head);
-	const rr_sig new_sig = get_rr_sig<node>(head);
-	rewriter::rules rules;
-	for (const auto& rule : registered)
-		if (takes_calls_of(new_sig, get_rr_sig<node>(rule.first->get())))
-			continue;
-		else if (definition_head_hash<node>(rule.first->get()) != hash
-			|| !same_definition_head<node>(
-				untyped_definition_head<node>(
-					rule.first->get()), key))
-						rules.push_back(rule);
+	rewriter::rules rules = definitions_beside<node>({ head }, registered);
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
@@ -1794,17 +1778,26 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	return names;
 }
 
-/** @internal @copydoc own_definition_heads @endinternal */
+/** @internal @copydoc stated_heads @endinternal */
 template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
+trefs stated_heads(tref fm) {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	std::vector<rr_sig> own;
-	if (!fm || !tau::get(fm).is(tau::spec)) return own;
+	trefs heads;
+	if (!fm || !tau::get(fm).is(tau::spec)) return heads;
 	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
 		if (tau::get(d).is(tau::rec_relation))
-			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				own.push_back(get_rr_sig<node>(h));
+			heads.push_back(tau::get(d).first());
+	return heads;
+}
+
+// The signatures of the heads of @p fm (stated_heads).
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm) {
+	std::vector<rr_sig> own;
+	for (tref head : stated_heads<node>(fm))
+		if (tref h = unwrap_to_ref<node>(head))
+			own.push_back(get_rr_sig<node>(h));
 	return own;
 }
 
@@ -1825,8 +1818,8 @@ rewriter::rules registered_definitions_called(tref fm,
 		[[maybe_unused]] bool all = true;
 		return calls_at_any_depth<node>(n, all);
 	};
-	return rules_reached<node>(calls_of(fm), registered,
-		own_definition_heads<node>(fm), calls_of);
+	return rules_reached<node>(calls_of(fm),
+		definitions_beside<node>(stated_heads<node>(fm), registered), calls_of);
 }
 
 // A definition or a call by its name and its indexes, nothing for one that is no number.

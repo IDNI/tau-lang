@@ -82,7 +82,7 @@ p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})).
 p({1})      {1} = {0} || (o1[t-1]:sbf = 0 && ({0} = {0} || (o1[t-1]:sbf = 0 && T)))
 ```
 
-A command and all it calls are one text. A call means the nearest definition of its name, and
+A command and all it calls are one text. A call means the nearest definition of its head, and
 it is short for the body. So a formula with calls means the text a user would type who writes
 each body in place of its call. `calls_written_out` gives this text. The checks of time and the
 start at step 0 read it, and say of a formula with calls what they say of the text.
@@ -135,7 +135,10 @@ rounds of a fixed point. And it gives other answers than the command: `k() := 1`
 tau, and called beside a value of `sbf` it is refused inside braces as outside them.
 
 The nearest definition is the constant's own, then one of the text around the constant, from
-the inside out, and last the session's. This holds for the calls in a body as well. With
+the inside out, and last the session's. It hides one further out rule by rule, where it has
+the same head or is a recurrence that takes its calls (`gives_way`), in braces as outside. With
+`f[0]() := F` in the braces and `f[n]() := T` around them the steps of `f` are F, T, T, and so
+on. This holds for the calls in a body as well. With
 `foo(x) := x = 1` and `bar(x) := foo(x)` in the session, the constant in the command
 `foo(x) := x = 0. { G bar(0) }:tau != 0` calls the session's `bar`, and that calls the `foo` of
 the command. So such a constant is written out by all three lists at once, and not by one after
@@ -232,8 +235,13 @@ earlier one: a state holds the steps a rule reaches back to, and is compared onl
 largest number written. Every index that moves has to be past it: with `g[n,1]() := T` and
 `p[n]() := g[n,n-1]()` the step 2 still takes the rule of a number. `first` and `last` belong to
 the values. So from the state that repeats the search goes back as long as the value before is
-the one a turn later. A step without a value
-ends the way back.
+the one a turn later. A step without a value ends the way back.
+
+A step before the loop can call a name without a definition or an index without a rule. After
+`p[0]() := u(0) = 0`, `p[1]() := F` and `p[n]() := !p[n-1]()` the loop begins at step 0 if u(0)
+is 0, and at step 1 if not. Then the search goes on as if the step belonged to the loop, and
+notes what `first` or `last` is at each step where the loop can begin. One value is the answer,
+and with several the call stays as it was written.
 
 ## What has to stay true
 
