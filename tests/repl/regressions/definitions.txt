@@ -1386,7 +1386,6 @@ exact_function_whose_cast_has_no_value_called_under_overflow_on
 # README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
 # h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.
 definition_given_again_keeps_its_place_among_the_heads
-	open
 	right T
 	> sat h(x:sbf, x:sbf, y:sbf) := F. h(x:sbf, y:sbf, y:sbf) := F. h(x:sbf, x:sbf, y:sbf) := T. h(0:sbf, 0:sbf, 0:sbf)
 

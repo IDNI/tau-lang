@@ -1985,45 +1985,61 @@ template <NodeType node> tref untyped_definition_head(tref head);
 // a renaming of the parameters. Different indices keep different keys.
 template <NodeType node>
 struct declared_heads {
-	std::map<size_t, trefs> by_hash;
+	struct entry { tref head; size_t position; };
+	std::map<size_t, std::vector<entry>> by_hash;
 
-	bool contains(tref head) const {
+	std::optional<size_t> position(tref head) const {
 		auto it = by_hash.find(definition_head_hash<node>(head));
-		if (it == by_hash.end()) return false;
-		tref key = untyped_definition_head<node>(head);
-		return std::ranges::any_of(it->second, [&](tref other) {
-			return same_definition_head<node>(other, key);
-		});
+		if (it != by_hash.end()) {
+			tref key = untyped_definition_head<node>(head);
+			for (const auto& e : it->second)
+				if (same_definition_head<node>(e.head, key)) return e.position;
+		}
+		return std::nullopt;
 	}
-	void add(tref head) {
+	bool contains(tref head) const { return position(head).has_value(); }
+	void add(tref head, size_t position = 0) {
 		by_hash[definition_head_hash<node>(head)].push_back(
-			untyped_definition_head<node>(head));
+			{ untyped_definition_head<node>(head), position });
 	}
 };
 
-// Within a specification the last declaration of a head is the one
-// that types the calls. Keep the order of the surviving declarations
-// relative to directives and to the other cases.
+// A head gets its priority at its first declaration and its body at
+// its last. Only a specification split by directives needs both orders.
 template <NodeType node>
-tref effective_definitions(tref n) {
+tref effective_definitions(tref n, std::vector<size_t>& priority) {
 	using tau = tree<node>;
+	using tt = typename tau::traverser;
 	subtree_map<node, tref> changed;
 	for (tref ds : tau::get(n).select_all(is<node, tau::definitions>)) {
 		const auto& block = tau::get(ds);
 		if (block.children_size() < 2) continue;
 		declared_heads<node> seen;
-		trefs kept;
-		for (tref d : block.get_children() | std::views::reverse) {
+		const trefs written = block.get_children();
+		std::vector<size_t> last;
+		for (size_t i = 0; i < written.size(); ++i) {
 			poll_limits();
-			if (tau::get(d).is(tau::rec_relation)) {
-				tref head = tau::get(d).first();
-				if (seen.contains(head)) continue;
-				seen.add(head);
+			const auto& d = tau::get(written[i]);
+			if (d.is(tau::rec_relation)) {
+				if (auto p = seen.position(d.first())) {
+					last[*p] = i;
+					continue;
+				}
+				seen.add(d.first(), last.size());
 			}
-			kept.push_back(d);
+			last.push_back(i);
 		}
-		if (kept.size() == block.children_size()) continue;
-		std::reverse(kept.begin(), kept.end());
+		if (last.size() == written.size()) continue;
+		trefs kept;
+		if (tau::get(n).is(tau::spec)
+			&& tau::subtree_equals(ds, tt(n) | tau::definitions | tt::ref)
+			&& off_has_directive_parts<node>(n)) {
+			// Type each surviving body where it was written. The typed
+			// parts can then return to their positions in the block.
+			for (size_t i = 0; i < last.size(); ++i) priority.push_back(i);
+			std::ranges::sort(priority, {}, [&](size_t i) { return last[i]; });
+			for (size_t i : priority) kept.push_back(written[last[i]]);
+		} else for (size_t i : last) kept.push_back(written[i]);
 		changed.emplace(ds, tau::get(tau::definitions, kept));
 	}
 	return changed.empty() ? n : rewriter::replace<node>(n, changed);
@@ -3023,10 +3039,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		&& tau::get(n).children_size() > 1)
 			return infer_ba_types_by_command<node>(n, global_scope,
 				definition_heads, options);
-	if (n && tau::get(n).find_top(is<node, tau::definitions>)) {
-		use_hooks_guard<node> hooks_off(false);
-		n = effective_definitions<node>(n);
-	}
 	// A specification is typed without the definitions outside the program
 	// of its main formula that may hold a constant: they were typed when
 	// they were given, and their constants are not those of this program.
@@ -3169,8 +3181,26 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				*options.as_typed);
 		return r;
 	}
+	using tau = tree<node>;
+	std::vector<size_t> priority;
+	if (n && tau::get(n).find_top(is<node, tau::definitions>)) {
+		use_hooks_guard<node> hooks_off(false);
+		n = effective_definitions<node>(n, priority);
+	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
+	if (r.first && !priority.empty()) {
+		use_hooks_guard<node> hooks_off(false);
+		trefs parts = tau::get(r.first).get_children();
+		for (tref& d : parts) if (tau::get(d).is(tau::definitions)) {
+			const trefs typed = tau::get(d).get_children();
+			DBG(assert(typed.size() == priority.size());)
+			trefs ordered(typed.size());
+			for (size_t i = 0; i < typed.size(); ++i) ordered[priority[i]] = typed[i];
+			d = tau::get(tau::definitions, ordered);
+		}
+		r.first = tau::get(tau::get(r.first).value, parts);
+	}
 	return lower_inferred<node>(std::move(r), options);
 }
 
