@@ -574,6 +574,27 @@ TEST_CASE("only the rule of one direction") {
 	CHECK(n.st.direction > 200);
 }
 
+TEST_CASE("an operator in a term that is not read stays") {
+	sorted_masks A({ 1 });
+	ir g(A);
+	const vid h = g.new_op("h", opkind::hemi), k = g.new_op("k", opkind::hemi),
+		x = g.new_var("x");
+	const fid unread = g.ne0(g.leaf(g.new_leaf({ h }))),
+		other = g.ne0(g.app(k, { g.var(x) }));
+	for (const fid phi : { unread, g.conj(unread, other), g.disj(unread, other) }) {
+		operator_eliminator e(g, A);
+		CHECK_FALSE(e.run(g.ex({ h, k }, phi)));
+		REQUIRE(e.refused);
+		CHECK(e.refused->why == operator_refusal::reason::unread);
+		CHECK(e.refused->op == "h");
+	}
+	// the other operator leaves
+	operator_eliminator e(g, A);
+	const auto r = e.run(g.ex({ k }, g.conj(unread, other)));
+	REQUIRE(r);
+	CHECK_FALSE(g.mentions(*r, k));
+	CHECK(g.mentions(*r, h));
+}
 TEST_CASE("a refusal has the names of the text") {
 	// h and x are free as well, so the bound ones have other names inside
 	sorted_masks A({ 1 }, true);
