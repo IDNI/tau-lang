@@ -164,6 +164,13 @@ rule_updated_by_rules(first_steps_of_an_update
 rule_updated_by_rules(a_million_first_steps
 	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
 	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
+# Two rules with a time constraint: one is over when the update comes, and one, with the number
+# first, asks for one step to come. The update leaves both as they are.
+add_multiline_repl_test(rules_after_rules-a_time_constraint_that_is_over
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o2\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 1.*o1\\[5\\] := 0.*o2\\[5\\] := 0"
+	STDIN "run 6 steps G(u[t] = i1[t]) && G([t < 2] -> o1[t]:bv[1] = 1) && G([4 = t] -> o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = 1)\\nF\\nG(o2[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+
 # An update that says what holds already changes nothing, and no rule gives way for it.
 add_multiline_repl_test(rules_after_rules-an_update_said_again
 	"gives way.*The rule of u holds at every step.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0"
