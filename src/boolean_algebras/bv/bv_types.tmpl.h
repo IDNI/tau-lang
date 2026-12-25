@@ -149,13 +149,6 @@ size_t bv_type_id_like(size_t ba_type_id, size_t bitwidth) {
 		? int_type_id<node>(bitwidth) : bv_type_id<node>(bitwidth);
 }
 
-/** @internal @copydoc is_tref_bv_type_family @endinternal */
-template<NodeType node>
-bool is_tref_bv_type_family(tref t) {
-	using tau = tree<node>;
-	return is_bv_type_family<node>(tau::get(t).get_ba_type());
-}
-
 /** @internal @copydoc get_bv_width(tref) @endinternal */
 template <NodeType node>
 result<size_t> get_bv_width(tref t) {

@@ -1780,10 +1780,6 @@ bool is_temporal_quantifier(tref n);
 template <NodeType node>
 bool is_child_temporal_quantifier(tref n);
 
-/** @brief Return `true` if @p n is a BA element: a `ba_constant`, a `variable`, `1` or `0`. */
-template <NodeType node>
-bool is_ba_element(tref n);
-
 /** @brief Return `true` if @p n is an uninterpreted constant's name node (`uconst_name`). */
 template <NodeType node>
 bool is_uconst(tref n);

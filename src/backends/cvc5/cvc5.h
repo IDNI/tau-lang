@@ -89,13 +89,6 @@ inline std::uint64_t hash_bv_constant(const cvc5::Term& t) {
 }
 
 /**
- * @brief Bit width of a bitvector value.
- * @param b A bitvector value (DBG-asserted: `b.isBitVectorValue()`).
- * @return The width of the sort of `b`.
- */
-size_t get_cvc5_size(const cvc5::Term& b);
-
-/**
  * @brief Simplify a bv term with cvc5; defined in bv_ba.h.
  *
  * Declared here so templates that use it in lambdas find it under two-phase
@@ -246,8 +239,6 @@ inline cvc5::Term make_bitvector_value(size_t size, const std::string& value, co
 inline cvc5::Term make_bitvector_true();
 /// The Boolean constant `false` (not a bitvector).
 inline cvc5::Term make_bitvector_false();
-/// The value 1 of width `size`.
-inline cvc5::Term make_bitvector_one(size_t size);
 
 } // namespace idni::tau_lang
 
@@ -282,7 +273,6 @@ inline cvc5::Term operator>>(const cvc5::Term& lhs, const cvc5::Term& rhs);
 
 
 
-#include "backends/cvc5/cvc5_helpers.tmpl.h"
 #include "backends/cvc5/cvc5_builders.tmpl.h"
 #include "backends/cvc5/cvc5.tmpl.h"
 

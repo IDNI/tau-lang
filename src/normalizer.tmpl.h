@@ -1073,19 +1073,6 @@ result<tref> normalize_non_temp(tref fm) {
 	return r.with_assert_check_value(result);
 }
 
-/**
- * @internal
- * @brief Collects all variable and capture nodes from tree node @p n using `select_top`.
- * @tparam node Tree node type.
- * @param n The root node to search within.
- * @return A flat list of all variable and capture sub-nodes found.
- * @endinternal
- */
-template <NodeType node>
-trefs get_vars_from_nso(tref n) {
-	return tree<node>::get(n).select_top(is_var_or_capture<node>());
-}
-
 // Given a tref produce a number i such that the uninterpreted constant const_i is
 // not present
 /** @internal @copydoc get_new_uninterpreted_constant @endinternal */

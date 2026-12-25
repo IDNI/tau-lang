@@ -262,15 +262,11 @@ tref get_ba_type_tree(size_t ba_type_id);
 /**
  * @brief Return the string name for @p ba_type_id.
  *
- * Id 0 answers `":untyped"` without touching the registry. An id at or past
- * `get_ba_type_count()` is an out-of-range report, never a throw.
+ * Id 0 answers `":untyped"` without touching the registry. An id that is not
+ * registered is an out-of-range report, never a throw.
  */
 template <NodeType node>
 result<std::string> get_ba_type_name(size_t ba_type_id);
-
-/** @brief Number of registered ba_type ids; valid ids are `[0, count())`. */
-template <NodeType node>
-size_t get_ba_type_count();
 
 /** @brief Return `true` if @p t1 and @p t2 represent the same BA type. */
 template <NodeType node>

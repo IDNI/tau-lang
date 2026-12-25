@@ -1382,24 +1382,6 @@ result<tref> reduce_beside_always_parts(tref fm) {
 	return r.with_value(res);
 }
 
-// `true` when the sorted (by subtree_less) lists v1 and v2 share at least i
-// elements.
-template<NodeType node>
-bool is_ordered_overlap_at_least(size_t i, const trefs& v1, const trefs& v2) {
-	using tau = tree<node>;
-	if (v1.size() < i) return false;
-	if (v2.size() < i) return false;
-	size_t j = 0, k = 0;
-	while (j < v1.size() && k < v2.size()) {
-		if (i == 0) return true;
-		// Check match
-		if (tau::get(v1[j]) == tau::get(v2[k])) --i, ++j, ++k;
-		else if (tau::subtree_less(v1[j], v2[k])) ++j;
-		else ++k;
-	}
-	return i == 0;
-}
-
 // The number of elements the sorted (by subtree_less) lists v1 and v2
 // share.
 template<NodeType node>
