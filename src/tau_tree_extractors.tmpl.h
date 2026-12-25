@@ -3227,9 +3227,14 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 		const auto it = changes.find(n);
 		return it == changes.end() ? n : it->second;
 	};
-	auto above = [](tref n) {
-		return !is<node>({ tau::wff, tau::rec_relation })(n); };
-	return pre_order<node>(fm).apply_unique_until_change(changed, above);
+	// The walk changes no node that it may not enter: a formula is entered where it
+	// is exchanged, and nowhere else.
+	auto enters = [&changed](tref n) {
+		const auto& t = tau::get(n);
+		return !t.is(tau::rec_relation)
+			&& (!t.is(tau::wff) || !tau::subtree_equals(changed(n), n));
+	};
+	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
 }
 
 // fm, for the checks of the parse, with each outermost formula and each
