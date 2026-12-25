@@ -51,16 +51,46 @@ std::vector<rr_sig> calls_in(tref n) {
 	return calls;
 }
 
-// A definition as its head and body.
+// The calls in @p n, also those in its constants of type tau, at any depth, except
+// the calls that a constant defines itself. @p all becomes false when it may hold
+// others: a source not read yet and a history reference are not looked into.
 template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
+std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
+	using tau = tree<node>;
+	std::vector<rr_sig> calls = calls_in<node>(n);
+	auto add = [&](const htref& part, const std::vector<rr_sig>& own) {
+		if (part) for (const rr_sig& c : calls_at_any_depth<node>(part->get(), all))
+			if (!defines_call(own, c)) calls.push_back(c);
+	};
+	for (tref x : tau::get(n).select_all([](tref x) {
+		return tau::get(x).is(tau::history) || tau::get(x).is_ba_constant(); }))
+	{
+		const auto& t = tau::get(x);
+		if (t.is(tau::history)) all = false;
+		else if (t.data() == 0) all = all && t.children_size() == 0;
+		else if (is_spec_type<node>(t.get_ba_type())) std::visit([&](const auto& v) {
+			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
+				std::vector<rr_sig> own;
+				for (const auto& [head, _] : v.nso_rr.rec_relations)
+					own.push_back(get_rr_sig<node>(head->get()));
+				add(v.term, own);
+				add(v.nso_rr.main, own);
+				for (const auto& [_, body] : v.nso_rr.rec_relations)
+					add(body, own);
+			}
+		}, t.get_ba_constant());
+	}
+	return calls;
+}
 
 // The definitions that @p calls reach, each directly or through the body of
 // another one: their places in @p defs, in the order they are reached. A call
 // that a definition of one of the heads @p own applies to reaches none.
-template <NodeType node>
+// @p calls_of gives the calls of a body.
+template <NodeType node, typename calls_of_t>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {})
+	const call_definitions<node>& defs, const std::vector<rr_sig>& own,
+	calls_of_t calls_of)
 {
 	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
 	for (const auto& [head, _] : defs)
@@ -75,7 +105,7 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 			if (!heads[j] || !defines_call(*heads[j], call)) continue;
 			heads[j].reset();
 			reached.push_back(j);
-			for (const rr_sig& c : calls_in<node>(defs[j].second))
+			for (const rr_sig& c : calls_of(defs[j].second))
 				calls.push_back(c);
 		}
 	}
@@ -94,12 +124,13 @@ call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
 
 // Those of @p rules that @p calls reach (definitions_reached), in the order of
 // @p rules.
-template <NodeType node>
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
-	const rewriter::rules& rules, const std::vector<rr_sig>& own = {})
+	const rewriter::rules& rules, const std::vector<rr_sig>& own = {},
+	calls_of_t calls_of = &calls_in<node>)
 {
 	auto places = definitions_reached<node>(calls,
-		heads_and_bodies<node>(rules), own);
+		heads_and_bodies<node>(rules), own, calls_of);
 	std::ranges::sort(places);
 	rewriter::rules reached;
 	for (size_t i : places) reached.push_back(rules[i]);
@@ -615,7 +646,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	const auto& t = tau::get(ref).is(tau::start) ? tau::get(ref)[0]
 						     : tau::get(ref);
 	ref = t.get();
-	if (t.is(tau::bf) || t.is(tau::ref))
+	if (t.is(tau::bf) || t.is(tau::wff) || t.is(tau::ref))
 		return r.with_value(rr<node>{ {}, tau::geth(ref) });
 	if (t.is(tau::rec_relation)) {
 		auto rec_only = rr<node>(get_rec_relations<node>(ctx, ref),
@@ -1775,14 +1806,18 @@ rewriter::rules registered_definitions_called(tref fm,
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	if (!fm || registered.empty()
-		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	if (!fm || registered.empty()) return {};
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
 		|| tau::get(main).is(tau::bf))) return {};
-	return rules_reached<node>(calls_in<node>(fm), registered,
-		own_definition_heads<node>(fm));
+	auto calls_of = [](tref n) {
+		// a constant not read yet finds its definitions when it is read
+		[[maybe_unused]] bool all = true;
+		return calls_at_any_depth<node>(n, all);
+	};
+	return rules_reached<node>(calls_of(fm), registered,
+		own_definition_heads<node>(fm), calls_of);
 }
 
 // @p fm, a formula, a term or a spec root whose main is a formula, as a
@@ -3076,7 +3111,9 @@ result<bool> missing_temp_quants(tref fm) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
 	for (tref f : fms) {
-		if (tau::get(f).is(tau::rec_relation)) continue;
+		// `subst` holds several formulas, each a text of its own
+		if (tau::get(f).is(tau::rec_relation)
+			|| !tau::get(f).find_top(is_temporal_quantifier<node>)) continue;
 		tref a = tau::get(f).find_top_until(atom, scoped);
 		if (!a) continue;
 		// a guard stands at the scope of the comparison it guards: name
@@ -3184,8 +3221,12 @@ result<bool> has_semantic_error(tref fm) {
 	result<bool> r;
 	TAU_TRY(bool nesting, invalid_nesting_of_quants<node>(fm));
 	if (nesting) return r.with_assert_check_value(true);
-	TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
-	if (open_in_const) return r.with_assert_check_value(true);
+	// a constant in a constant can call a definition of the text around both, which
+	// checks it (with_enclosing_definitions)
+	if (texts_around.empty()) {
+		TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
+		if (open_in_const) return r.with_assert_check_value(true);
+	}
 	if (invalid_nesting_of_temp_quants<node>(fm)) return r.with_assert_check_value(true);
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);

@@ -12,32 +12,6 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Whether the variable @p v stands in an argument of a call in the term
- * @p t that is not read at 0 and 1: of a function over a type with arithmetic
- * or without a complement, or one with a `fallback`. Such a term is no Boolean
- * function of @p v.
- */
-template <NodeType node>
-bool stays_in_call(tref t, tref v) {
-	using tau = tree<node>;
-	return std::ranges::any_of(tau::get(t).select_all([](tref n) {
-		return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf_ref);
-	}), [v](tref n) {
-		const tref call = tau::get(n)[0].first();
-		// an application is a Boolean function of its arguments
-		if (second_order::is_application<node>(call)) return false;
-		const size_t type = tau::get(n).get_ba_type();
-		const bool read = anti_prenexing::is_read_at_corners<node>(type)
-			&& !(typename tau::traverser(call) | tau::fp_fallback);
-		return std::ranges::any_of(second_order::call_arguments<node>(call),
-			[&](tref a) {
-				return !(read && tau::get(a).get_ba_type() == type)
-					&& subtree_vec_contains<node>(
-						get_free_vars<node>(a), v); });
-	});
-}
-
-/**
  * @brief Do a single Boole decomposition step on term given the provided variable.
  * Assumes that the decomposition is valid.
  * @tparam node Tree node type
@@ -59,9 +33,7 @@ tref term_boole_decomposition(tref term, tref var) {
 			<< LOG_FM(term);
 		return term;
 	}
-	// a function in the term is no element of the algebra
-	if (second_order::application_of<node>(term, var)
-		|| stays_in_call<node>(term, var)) return term;
+	if (!is_boolean_in<node>(term, var)) return term;
 	var = tau::get(tau::bf, var);
 	tref p1 = tau::get(term).replace(var, tau::_1(find_ba_type<node>(var)));
 	// Ensure early detection of F
@@ -261,11 +233,9 @@ result<tref> term_boole_decomposition(tref term) {
 		return r.with_assert_check_value(term);
 	tref bd = push_negation_in<node, false>(term);
 	auto vars = get_free_vars_appearance_order<node>(bd);
-	// a function in the term is no element of the algebra
 	if (tau::get(bd).find_top(is<node, tau::bf_ref>))
 		std::erase_if(vars, [bd](tref v) {
-			return second_order::application_of<node>(bd, v)
-				|| stays_in_call<node>(bd, v); });
+			return !is_boolean_in<node>(bd, v); });
 	// No free var, so no boole decomposition step
 	if (vars.empty()) {
 		TAU_TRY(tref nb, normalize_ba<node>(bd));

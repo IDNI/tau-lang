@@ -372,6 +372,20 @@ template <NodeType node>
 std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
 
+template <NodeType node>
+std::vector<rr_sig> calls_in(tref n);
+template <NodeType node>
+std::vector<rr_sig> calls_at_any_depth(tref n, bool& all);
+
+// A definition as its head and body.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
+std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
+	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {},
+	calls_of_t calls_of = &calls_in<node>);
+
 /**
  * @brief The heads of the definitions of @p fm, a spec root; none for
  * anything else.
@@ -381,7 +395,8 @@ std::vector<rr_sig> own_definition_heads(tref fm);
 
 /**
  * @brief The definitions of @p registered that @p fm, a formula, a term or
- * a spec root whose main is a formula, calls, and those their bodies call;
+ * a spec root whose main is a formula, calls, and those their bodies call,
+ * also in the constants of type tau;
  * none for a head the spec defines itself, or when @p fm is a spec root
  * whose main is a term.
  */

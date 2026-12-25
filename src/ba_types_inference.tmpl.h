@@ -2576,31 +2576,6 @@ std::optional<rr_sig> uconst_ref_sig(tref t) {
 	return get_rr_sig<node>(ref);
 }
 
-// Calls @p f(signature) on every call in @p root, and in the formulas of
-// the tau constants already read in it, at any depth.
-template <NodeType node>
-void for_each_uconst_call(tref root, const auto& f) {
-	using tau = tree<node>;
-	if (!root) return;
-	for (tref n : tau::get(root).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::ref) || (t.is_ba_constant() && t.data() != 0
-			&& is_spec_type<node>(t.get_ba_type()));
-	})) {
-		const auto& t = tau::get(n);
-		if (t.is(tau::ref)) { f(get_rr_sig<node>(n)); continue; }
-		std::visit([&](const auto& v) {
-			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
-				if (v.term) for_each_uconst_call<node>(v.term->get(), f);
-				if (v.nso_rr.main) for_each_uconst_call<node>(
-					v.nso_rr.main->get(), f);
-				for (const auto& rel : v.nso_rr.rec_relations)
-					for_each_uconst_call<node>(rel.second->get(), f);
-			}
-		}, t.get_ba_constant());
-	}
-}
-
 // Whether the command @p c may hold an uninterpreted constant.
 template <NodeType node>
 bool uconst_command(tref c);
@@ -2613,8 +2588,8 @@ bool uconst_command(tref c);
 // stored definition (repl_evaluator::add_session_defs), and a constant of a
 // definition `p(x)` that a call `p()` does not reach has a type of its own
 // (seed_uconst_types_from_definitions). None when @p n is no specification
-// with definitions and a main formula, or holds a constant source not read
-// yet, whose calls are not seen.
+// with definitions and a main formula, or not all of its calls are seen
+// (calls_at_any_depth).
 template <NodeType node>
 std::set<tref> uconst_definitions_outside_program(tref n) {
 	using tau = tree<node>;
@@ -2623,43 +2598,21 @@ std::set<tref> uconst_definitions_outside_program(tref n) {
 	tref main = tt(n) | tau::main | tt::ref;
 	tref defs = tt(n) | tau::definitions | tt::ref;
 	if (!main || !defs) return {};
-	auto unread_source = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is_ba_constant() && t.data() == 0
-			&& t.children_size() > 0 && t.first_tree().is_string();
-	};
-	if (tau::get(main).find_top(unread_source)) return {};
 	trefs rels;
-	std::vector<std::optional<rr_sig>> heads;
+	call_definitions<node> parts;
 	for (tref d : tau::get(defs).children())
 		if (tau::get(d).is(tau::rec_relation)) {
 			rels.push_back(d);
-			heads.push_back(uconst_ref_sig<node>(tau::get(d).first()));
+			parts.emplace_back(tau::get(d).first(), tau::get(d).second());
 		}
-	std::vector<bool> reached(rels.size(), false);
-	std::set<rr_sig> seen;
-	std::vector<rr_sig> todo;
-	auto calls_in = [&](tref t) {
-		for_each_uconst_call<node>(t, [&](const rr_sig& s) {
-			if (seen.insert(s).second) todo.push_back(s);
-		});
-	};
-	calls_in(main);
-	while (!todo.empty()) {
-		const rr_sig s = todo.back();
-		todo.pop_back();
-		for (size_t i = 0; i < rels.size(); ++i) {
-			if (reached[i] || !heads[i]
-				|| !defines_call(*heads[i], s)) continue;
-			reached[i] = true;
-			if (tau::get(tau::get(rels[i]).second()).find_top(
-				unread_source)) return {};
-			calls_in(tau::get(rels[i]).second());
-		}
-	}
+	bool all = true;
+	auto calls_of = [&all](tref t) { return calls_at_any_depth<node>(t, all); };
+	const auto reached = definitions_reached<node>(calls_of(main), parts, {},
+		calls_of);
+	if (!all) return {};
 	std::set<tref> outside;
 	for (size_t i = 0; i < rels.size(); ++i)
-		if (!reached[i] && uconst_command<node>(rels[i]))
+		if (!std::ranges::contains(reached, i) && uconst_command<node>(rels[i]))
 			outside.insert(rels[i]);
 	return outside;
 }

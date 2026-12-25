@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <deque>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -2716,7 +2717,7 @@ result<bool> is_nso_impl(tref n1, tref n2) {
  */
 // An equality that does not normalize, or normalizes to neither T nor F, is
 // an error, not "not equal": calculate_fixed_point would open a class for
-// a value it has seen. Over tau, `x + y = 0` is the equality of sets of
+// a value it has seen. Over tau, `x = y` is the equality of sets of
 // programs (the symmetric difference of tau_ba is empty), never the
 // realizability of the exclusive or of two formulas.
 template <NodeType node>
@@ -2738,13 +2739,9 @@ result<bool> are_bf_equal(tref n1, tref n2) {
 
 	auto equal = [](tref a, tref b) -> result<bool> {
 		result<bool> er;
-		// Terms of an order that is no Boolean algebra (qlt) have no
-		// xor: their equality is the point equation itself.
-		const bool points
-			= pack_type_is_non_aba_omcat<node>(find_ba_type<node>(a))
-			|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(b));
-		tref bf_equal_fm = points ? tau::build_bf_eq(a, b)
-			: tau::build_bf_eq_0(tau::build_bf_xor(a, b));
+		// not `a ^ b = 0`: points of an order (qlt) have no xor, and that
+		// x + {1} and x + {2} differ is seen by the arithmetic of `=` alone
+		tref bf_equal_fm = tau::build_bf_eq(a, b);
 		LOG_DEBUG << "Equality to decide closed: " << LOG_FM(bf_equal_fm);
 
 		auto normalized = er.merge_take(
@@ -2875,28 +2872,59 @@ std::optional<bool> arguments_equal(
 	return answer(equal);
 }
 
-// @p own, a formula with the definitions it states, joined with those of the session
-// that it calls and typed with them as one text, as a command is: the session keeps a
-// definition as it was read, so one that states no types has none.
+// The main formula of @p own with the definitions in force there applied, each call by the
+// nearest one: those of @p own, then those of the texts @p around it, then the session's.
+// So are the calls in its constants of type tau (with_enclosing_definitions). nullptr where
+// there are texts around and none of their definitions takes a call.
+//
+// The text and the definitions it calls are typed as one, as a command is: the session keeps
+// a definition as it was read, so one that states no types has none.
 template <NodeType node>
-result<rr<node>> with_definitions_of_session(const rr<node>& own) {
-	result<rr<node>> r;
-	const tref main = own.main->get();
-	const tref text = text_of<node>(own);
-	const tref joined = join_registered_definitions<node>(text);
-	if (joined == text) return r.with_value(own);
+result<tref> apply_definitions_in_force(const rr<node>& own,
+	const rewriter::rules& around)
+{
+	result<tref> r;
+	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
-	const tref typed = infer_ba_types<node>(joined, defs.get_global_scope(),
-		defs.get_definition_heads(), { .diagnostics = &r.report(),
-			.comparisons_wait = true }).first;
-	if (!typed) {
-		if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
-			"does not type with the definitions it calls",
-			{{label::value, truncate_for_message(TAU_TO_STR(main))}});
-		return r;
+	rewriter::rules given = around;
+	add_given_definitions<node>(given, defs.get_sym_defs());
+	const bool taken = around.empty() || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(text),
+			heads_and_bodies<node>(given), own_definition_heads<node>(text)),
+		[&around](size_t i) { return i < around.size(); });
+	const tref joined = join_registered_definitions<node>(text, given);
+	// Building a body asks for the value of the constants in it, so a definition
+	// can come back to a text through a constant.
+	static thread_local subtree_set<node> under_way;
+	if (!under_way.insert(joined).second)
+		return definition_expansion_cycles<node>(main);
+	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ joined };
+	tref whole = joined;
+	{
+		use_hooks_guard<node> hooks_off(false); // for the same reason
+		if (joined != text) whole = infer_ba_types<node>(joined,
+			defs.get_global_scope(), defs.get_definition_heads(),
+			{ .diagnostics = &r.report(), .comparisons_wait = true }).first;
+		if (!whole) {
+			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
+				"does not type with the definitions it calls",
+				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
+			return r;
+		}
+		rewriter::rules in_force = own.rec_relations;
+		add_given_definitions<node>(in_force, around);
+		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
+		if (!taken && with == whole) return r.with_value(nullptr);
+		whole = with;
 	}
-	TAU_TRY(auto rules, get_nso_rr<node>(reget_canonized<node>(typed)));
-	return r.with_value(std::move(rules));
+	rr<node> rules = own;
+	if (whole != text) {
+		TAU_TRY(rules, get_nso_rr<node>(reget_canonized<node>(whole)));
+	}
+	TAU_TRY_OR(tref applied, nso_rr_apply<node>(rules), code::internal_error,
+		"failed to apply recurrence relations to the spec");
+	LOG_DEBUG << "Definitions in force applied: " << LOG_FM(applied);
+	return r.with_value(applied);
 }
 
 /**
@@ -2924,18 +2952,8 @@ result<tref> apply_defs_to_spec(const rr<node>& own) {
 	result<tref> r;
 	const tref spec = own.main->get();
 	LOG_TRACE << "apply_defs_to_spec/spec: " << LOG_FM(spec);
-	if (!tau::get(spec).find_top(is<node, tau::ref>)) return nso_rr_apply<node>(own);
-	// Building a body asks for the value of the constants in it, so a definition
-	// can come back to a formula through a constant.
-	static thread_local subtree_set<node> under_way;
-	const tref text = text_of<node>(own);
-	if (!under_way.insert(text).second)
-		return definition_expansion_cycles<node>(spec);
-	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ text };
-	TAU_TRY(const auto joined, with_definitions_of_session<node>(own));
-	TAU_TRY_OR(tref applied, nso_rr_apply<node>(joined), code::internal_error,
-		"failed to apply recurrence relations to the spec");
-	LOG_DEBUG << "Registered definitions applied to the spec: " << LOG_FM(applied);
+	TAU_TRY(tref applied, tau::get(spec).find_top(is<node, tau::ref>)
+		? apply_definitions_in_force<node>(own, {}) : nso_rr_apply<node>(own));
 	LOG_TRACE << "apply_defs_to_spec/result: " << LOG_FM(applied);
 	return r.with_value(applied);
 }
@@ -3591,7 +3609,7 @@ struct call_index {
 	enum kind_t { number, relative, other } kind = other;
 	int_t value = 0;   // the number, or what is taken off the variable
 	uint64_t name = 0; // of the variable, or of the constant
-	bool operator==(const call_index&) const = default;
+	auto operator<=>(const call_index&) const = default;
 };
 
 // The indexes of the reference @p ref, in their order. The variables that a
@@ -3685,21 +3703,19 @@ struct index_relation {
 		return v;
 	}
 
-	// The calls that the call @p s makes by the rule that surely takes it: none
-	// where a head that repeats a parameter comes first, since the arguments
-	// select the rule there. With @p any those it makes by each rule that may take
-	// it, and a call has no numbers there where one of its indexes is none.
-	std::vector<state_t> calls_of(const state_t& s, bool any = false) const {
+	// The calls that the call @p s can make: those of each rule that may take it,
+	// up to one that takes it whatever the arguments. A call has no numbers where
+	// one of its indexes is none.
+	std::vector<state_t> calls_of(const state_t& s) const {
 		std::vector<state_t> out;
 		auto it = of.find(s.first);
 		if (it == of.end()) return out;
-		const bool open = any && s.second.size() != s.first.offset_arity;
+		const bool open = s.second.size() != s.first.offset_arity;
 		for (size_t i : it->second) {
 			const auto v = open ? variables_t{}
 				: variables(rules[i], s.second);
 			if (!v) continue;
-			const bool sure = rules[i].any_arguments;
-			if (any || sure) for (const call& c : rules[i].calls) {
+			for (const call& c : rules[i].calls) {
 				numbers_t at;
 				for (const call_index& k : c.at) {
 					if (k.kind == call_index::number)
@@ -3709,26 +3725,23 @@ struct index_relation {
 							&& b != v->end())
 						at.push_back(b->second - k.value);
 				}
-				if (at.size() == c.at.size())
-					out.emplace_back(c.sig, std::move(at));
-				else if (any) out.emplace_back(c.sig, numbers_t{});
+				if (at.size() != c.at.size()) at.clear();
+				out.emplace_back(c.sig, std::move(at));
 			}
-			if (!any || (sure && !open)) break;
+			if (rules[i].any_arguments && !open) break;
 		}
 		return out;
 	}
 
-	// Whether the calls that @p next gives of a call lead from @p start into a
-	// circle. @p done holds the calls known to lead into none; a call that the walk
+	// Whether the calls that the rules can make lead from @p start into a circle.
+	// @p done holds the calls known to lead into none; a call that the walk
 	// is below has false there.
-	static bool circle_from(const state_t& start, std::map<state_t, bool>& done,
-		auto&& next)
-	{
+	bool circle_from(const state_t& start, std::map<state_t, bool>& done) const {
 		std::vector<std::pair<state_t, std::vector<state_t>>> path;
 		auto enter = [&](const state_t& s) {
 			check_limits();
 			done.emplace(s, false);
-			path.emplace_back(s, next(s));
+			path.emplace_back(s, calls_of(s));
 		};
 		if (!done.contains(start)) enter(start);
 		while (!path.empty()) {
@@ -3780,6 +3793,8 @@ struct index_relation {
  */
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
 	result<bool> r;
 	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
@@ -3795,11 +3810,8 @@ result<bool> is_valid(const rr<node>& all_rules) {
 	}
 	TAU_TRY_VOID(refuse_letter_index<node>(nso_rr.main->get()));
 	for (const auto& rule : nso_rr.rec_relations)
-		if (tref h = get_ref<node>(rule.first->get()); h
-			&& std::ranges::any_of(indexes_of_ref<node>(h),
-				[](const call_index& i) {
-					return i.kind == call_index::relative
-						&& i.value; }))
+		if (tref h = get_ref<node>(rule.first->get()); h && (tt(h)
+			| tau::offsets || tau::offset || tau::shift).size())
 	{
 		return r.with_error(code::type_error,
 			"a recurrence relation head contains an offset shift",
@@ -3832,9 +3844,7 @@ bool calls_can_come_back(const rr<node>& defs) {
 				return i.kind == call_index::number; }))
 					for (const call_index& i : at)
 						start.second.push_back(i.value);
-			return relation_t::circle_from(start, done,
-				[&relation](const state& s) {
-					return relation.calls_of(s, true); });
+			return relation.circle_from(start, done);
 		});
 }
 
@@ -3853,124 +3863,840 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
 		defs.rec_relations), defs.main);
 }
 
+// The values of the calls that a recurrence makes, each calculated when the value of
+// another call needs it, and remembered: what calculate_fixed_point compares from step
+// to step.
+//
+// A call is calculated by its rule. In the body, at the arguments, each call that has a
+// value is replaced by it, until none is left. A call whose arguments are not those of
+// the call it stands in is remembered at fresh arguments, and its value gets the
+// arguments put in: `f[n](x) := f[n-1](x + {1})` has one value at each index, not one for
+// each argument. A call of a relation that selects its rule by its arguments (selecting)
+// is remembered at the values of its arguments, which are calculated first.
+//
+// A call can have no value: it needs its own, or no rule takes it where the definitions
+// leave it open. That is an error where the value asked for holds the call when all is
+// put in, and nowhere else: `T || f[n](x)` needs no f[n](x).
+//
+// An index of a call moves when it is that of the fixed point call less a number; one that
+// a rule gives as a number is the same at every step. The values of two calls that differ
+// only in how far their indexes have moved are compared (values_of_call).
+template <NodeType node>
+struct recurrence_values {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	using entry = typename expansion_rules<node>::entry;
+	using told = typename expansion_pass<node>::told;
+	using indexes = std::vector<call_index>;
+	using moves_t = std::vector<bool>; // which indexes of a call move
+	// the calls that the body of a rule makes at numbers
+	using calls_t = std::map<std::pair<rr_sig, indexes>, moves_t>;
+
+	// The values that a call has at the steps, in classes of equal ones.
+	struct values_of_call {
+		typename node::type kind; // wff or bf
+		trefs reps = {};          // the first value of each class
+		subtree_map<node, size_t> known = {};
+		// Which classes surely differ. A loop is one only where two values in it do.
+		std::set<std::pair<size_t, size_t>> differ = {};
+		// Two values that are_rounds_equal leaves undecided, and that are equal while
+		// no stream changes, stay apart: the search goes on to one that repeats letter
+		// for letter. A search that makes more of them than most_kept_apart is
+		// undecided, so that one whose values never repeat has an end.
+		size_t kept_apart = 0;
+	};
+	static constexpr size_t most_kept_apart = 4;
+
+	// The value of a call, or why it has none. @p circle: it needs its own.
+	struct answer {
+		result<tref> value;
+		bool circle = false;
+	};
+	struct lack {
+		tref call;
+		answer why;
+	};
+	// A call whose value is being calculated.
+	struct frame {
+		tref call;
+		moves_t moves;
+		tref now = nullptr; // the body so far, none before a rule is taken
+		calls_t makes = {};
+		std::vector<lack> lacks = {}; // the calls in it that have no value
+		subtree_unordered_set<node> seen = {};
+	};
+	// A call that is asked for: as it is remembered, and as it stands in the body.
+	struct question {
+		tref call;
+		moves_t moves;
+		tref written;
+	};
+
+	const tref form; // the fixed point call, with @p arity indexes
+	const size_t arity;
+	const index_relation<node> relation;
+	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
+	// the relations that select their rule by the arguments
+	const std::set<rr_sig> selects;
+	// the relations whose fixed point a term step keeps as a call (reduced)
+	std::set<rr_sig> kept_in_terms, selects_fixed_point;
+	fixed_point_transformer<node> others; // the fixed points of other relations
+	// The largest number at an index of the rules and of the call, and the largest step
+	// back. Past both, which rule takes a call does not depend on an index that moves.
+	size_t max_lookback = 0, max_shift = 0;
+
+	size_t step = 0;
+	std::deque<values_of_call> values; // of the fixed point call first
+	// the place in values of a call: its name, type, indexes that move, indexes as what
+	// they are below the largest that moves, and arguments
+	std::map<std::tuple<rr_sig, size_t, moves_t, std::vector<int_t>>,
+		subtree_map<node, size_t>> places;
+	// the classes by the largest index that moves and the place
+	std::map<int_t, std::map<size_t, size_t>> classes;
+	// each value as a rule for its call, none for a call that stands for itself
+	std::map<moves_t, subtree_map<node, std::optional<entry>>> memory;
+	subtree_map<node, entry> unfolded; // see value_at_arguments
+	// How many steps back the next step reads, and the first step from which on the
+	// next one depends on what these hold alone (state).
+	size_t window = 0, comparable_from = 0;
+	// whether a call needed its own value: ever, and for want of it the last step has none
+	bool circles = false, needs_itself = false;
+	std::optional<question> asked;
+	// what the calculations report, and why one failed that has no result to return
+	result<tref> outcome;
+
+	// The comparisons over the traces the search may ask for: they tell the rounds of
+	// a recurrence that never repeats apart for ever.
+	size_t games_left = 64;
+	// Why two classes that are not known to differ were left undecided: none is set
+	// while every two classes surely differ.
+	std::optional<report> not_told;
+
+	// The fresh arguments, by place and type, their names, and what stands for them in a
+	// remembered value.
+	std::map<std::pair<size_t, size_t>, tref> fresh;
+	std::set<uint64_t> fresh_names;
+	subtree_map<node, tref> parameters;
+	std::string fresh_name = "o__argument_";
+	bool arguments_move = false; // whether an argument can read the step it stands at
+
+	recurrence_values(const rr<node>& defs, const rr<node>& reached, tref form,
+		size_t arity) : form(form), arity(arity), relation(reached.rec_relations),
+		rules(rules_of<node>(reached.rec_relations)),
+		untyped_rules(rules_of<node>(without_types(reached.rec_relations))),
+		selects(selecting(reached.rec_relations, std::identity{})), others(defs)
+	{
+		assert(relation.rules.size() == rules->rules.size());
+		auto read = [this](const indexes& at) {
+			for (const call_index& i : at) if (i.kind != call_index::other) {
+				size_t& largest = i.kind == call_index::number
+					? max_lookback : max_shift;
+				largest = std::max(largest, static_cast<size_t>(i.value));
+			}
+		};
+		for (const auto& rule : relation.rules) {
+			read(rule.at);
+			for (const auto& call : rule.calls) read(call.at);
+		}
+		// a call in an argument reads a fixed index too
+		for (tref ref : tau::get(form).select_all(is<node, tau::ref>))
+			read(indexes_of_ref<node>(ref));
+		window = std::max<size_t>(max_shift, 1) - 1;
+		comparable_from = std::max(max_lookback, window);
+
+		auto offset_free = [](rr_sig s) { s.offset_arity = 0; return s; };
+		selects_fixed_point = selecting(defs.rec_relations, offset_free);
+		for (const auto& [head, _] : defs.rec_relations)
+			if (tref h = unwrap_to_ref<node>(head->get()))
+				if (const rr_sig s = get_rr_sig<node>(h); s.offset_arity
+					&& !selects_fixed_point.contains(offset_free(s)))
+						kept_in_terms.insert(offset_free(s));
+
+		arguments_move = hands_in_a_step(form, true) || std::ranges::any_of(
+			reached.rec_relations, [](const rewriter::rule& rule) {
+				return hands_in_a_step(rule.second->get(), false); });
+		auto taken = [this](tref fm) {
+			return tau::get(fm).find_top([this](tref n) {
+				return is<node, tau::var_name>(n) && tau::get(n).get_string()
+					.starts_with(fresh_name); }) != nullptr;
+		};
+		while (taken(form) || std::ranges::any_of(reached.rec_relations,
+			[&taken](const rewriter::rule& rule) {
+				return taken(rule.first->get()) || taken(rule.second->get()); }))
+					fresh_name += "_";
+		moves_t moves(arity);
+		moves[0] = true;
+		place_of(main_at(0), moves);
+	}
+
+	// The class of the value of the fixed point call at index @p i.
+	result<size_t> at_step(size_t i) {
+		result<size_t> r;
+		if (std::cmp_greater(i, std::numeric_limits<int_t>::max()))
+			return r.with_error(code::unsupported_operation,
+				"the recurrence cannot be computed: its values neither "
+				"settle nor repeat up to the largest index",
+				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+		step = i;
+		const tref call = main_at(i);
+		moves_t moves(arity);
+		moves[0] = true;
+		if (memory[moves].contains(call))
+			return r.with_value(classes.at(static_cast<int_t>(i)).at(0));
+		std::vector<frame> stack;
+		for (asked = question{ call, moves, call };;) {
+			check_limits();
+			if (asked) {
+				const question q = *std::exchange(asked, {});
+				if (std::ranges::none_of(stack, [&q](const frame& f) {
+					return tau::subtree_equals(f.call, q.call); }))
+						stack.push_back({ q.call, q.moves });
+				else stack.back().lacks.push_back({ q.call, cyclic() });
+			}
+			std::optional<answer> got = advance(stack.back());
+			if (!got) continue;
+			const frame done = std::move(stack.back());
+			stack.pop_back();
+			if (tref value = got->value.has_value()
+				? *r.merge_take(std::move(got->value)) : nullptr)
+			{
+				TAU_TRY(const size_t c, remember(done, value));
+				if (!stack.empty()) continue;
+				r.merge(std::exchange(outcome, {}));
+				return r.with_value(c);
+			} else if (stack.empty()) {
+				needs_itself = got->circle;
+				r.merge(std::move(got->value));
+				return r;
+			} else stack.back().lacks.push_back(
+				{ done.call, std::move(*got) });
+		}
+	}
+
+	// The classes that the next step can read. Where they are those of an earlier step,
+	// from comparable_from on, all goes on as it did from there: a rule takes a call at
+	// every such index or at none, and equal values put into the same body are equal.
+	std::vector<size_t> state() const {
+		std::vector<size_t> out;
+		for (size_t back = 0; back <= std::min(window, step); ++back)
+			if (const auto it = classes.find(static_cast<int_t>(step - back));
+				it != classes.end())
+					for (const auto& [place, c] : it->second)
+						out.insert(out.end(), { back, place, c });
+		return out;
+	}
+
+	// The value of the fixed point call at index @p i, of class @p c, with every rule
+	// applied before it is reduced: its text does not hang on what was remembered. Where a
+	// call in it has no value it may have no such text.
+	result<tref> value_at(size_t i, size_t c) {
+		result<tref> r;
+		if (!circles) {
+			frame f{ main_at(i), {} };
+			auto text = expand_until_settled<node>(*rules, f.call);
+			if (text.has_value()) {
+				f.now = *r.merge_take(std::move(text));
+				put_in_fixed_points(f);
+				r.merge(std::exchange(outcome, {}));
+				if (f.lacks.empty()) {
+					TAU_TRY(tref value, reduced(f.now, values[0].kind));
+					return r.with_value(value);
+				}
+			}
+		}
+		return r.with_value(values[0].reps[c]);
+	}
+
+	// The class of the value @p v among the values @p of.
+	//
+	// Equal trees first, then equivalence with a representative of each class, the
+	// newest first: normalization is not canonical. Over tau the equality is that of sets
+	// of programs (are_bf_equal), a congruence of the operations the rules apply.
+	// The representatives are pairwise decided different, so a value decided equal to one
+	// of them is in its class whatever the other comparisons say. Only when none is, an
+	// undecided one is the error of the search: read as "not equivalent" it would open a
+	// class for a value already seen, and make a loop where there is a fixed point.
+	result<size_t> class_of(values_of_call& of, tref v) {
+		result<size_t> r;
+		// `always always p` is `always p`: without this each round of
+		// `r[n]() := always r[n-1]()` would be another text
+		if (of.kind == tau::wff) v = unnest_nested_always<node>(v);
+		if (auto it = of.known.find(v); it != of.known.end())
+			return r.with_value(it->second);
+		// the calls of the values no rule resolves are read as values
+		// of their own (read_unresolved_calls)
+		fixed_point_patterned_scope calls_of_values(&selects);
+		std::optional<result<bool>> undecided;
+		bool apart = false;
+		std::vector<size_t> differs;  // the classes v surely is not in
+		std::optional<report> unsure; // why v may be in another one
+		for (size_t c = of.reps.size(); c-- > 0; ) {
+			std::optional<bool> as_values;
+			auto same = of.kind == tau::wff
+				? are_rounds_equal<node>(v, of.reps[c], games_left, as_values)
+				: are_bf_equal<node>(v, of.reps[c]);
+			if (same.has_value()) {
+				if (*r.merge_take(std::move(same))) {
+					of.known.emplace(v, c);
+					return r.with_value(c);
+				}
+				differs.push_back(c);
+			// Equal or not as values, the two stay apart, and nothing is
+			// said of a loop that holds no others.
+			} else if (as_values) {
+				apart = apart || *as_values;
+				if (!unsure) unsure.emplace(std::move(same).report());
+			} else if (!undecided) undecided.emplace(std::move(same));
+		}
+		if (undecided) {
+			r.merge(std::move(*undecided));
+			return r;
+		}
+		if (apart && ++of.kept_apart > most_kept_apart) {
+			r.merge(undecided_rounds(v));
+			return r;
+		}
+		if (unsure && !not_told) not_told = std::move(unsure);
+		const size_t c = of.reps.size();
+		for (size_t other : differs) of.differ.emplace(other, c);
+		of.reps.push_back(v);
+		of.known.emplace(v, c);
+		return r.with_value(c);
+	}
+
+	result<tref> undecided_rounds(tref v) {
+		result<tref> r;
+		if (not_told) r.report().append(std::move(*not_told));
+		return r.with_error(code::solver_error, "the equivalence could not "
+			"be decided: whether the rounds of a recurrence come to a fixed "
+			"point depends on rounds that may be the same or not",
+			{{label::value, truncate_for_message(TAU_TO_STR(v))}});
+	}
+
+	// Keeps in @p r why @p what has no value, where the answer does not need it: for the
+	// debug log, not for the user.
+	static void not_needed(result<tref>& r, tref what, report&& why) {
+		append_rejected_candidate(r, "not needed for the value of the call",
+			TAU_TO_STR(what), std::move(why));
+		hide_rejected_candidates(r.report(), [](const std::string& m) {
+			LOG_DEBUG << "Not needed for a fixed point: " << m; });
+	}
+
+	// Whether @p v holds a call whose value is not known: of a name without a
+	// definition, at an index that no rule covers, or a fixed point call that is kept for
+	// one of these. An application of a quantified function is none, and neither is the
+	// fixed point that is calculated here, in its own value.
+	bool holds_open_call(tref v) {
+		return tau::get(v).find_top([this](tref n) {
+			return is_definition_call<node>(n)
+				&& !(others.fpcall(get_rr_sig<node>(ref_of(n)))
+					&& others.reaches_circular_value(n)); }) != nullptr;
+	}
+
+private:
+	tref main_at(size_t i) const {
+		return build_enumerated_main_step<node>(form, i, arity);
+	}
+
+	static tref ref_of(tref call) { return unwrap_to_ref<node>(call); }
+
+	static rewriter::rules without_types(const rewriter::rules& typed) {
+		auto strip = [](const htref& h) { return tau::geth(untyped(h->get())); };
+		rewriter::rules out;
+		for (const auto& [head, body] : typed)
+			out.emplace_back(strip(head), strip(body));
+		return out;
+	}
+	static tref untyped(tref n) {
+		auto strip = [](tref m) { return untype<node>(m); };
+		return pre_order<node>(n).apply_unique(strip);
+	}
+
+	// The relations of @p rules, by what @p key makes of their signature, whose value
+	// at given arguments is not their value at fresh variables with the arguments
+	// put in: one with a rule whose parameters are not distinct variables
+	// (`g[n](x, x) := T`), or which hands a parameter of its own to such a relation.
+	static std::set<rr_sig> selecting(const rewriter::rules& rules, auto key) {
+		std::set<rr_sig> found;
+		auto hands_parameter = [&](tref body) {
+			return tau::get(body).find_top([&](tref ref) {
+				return is<node, tau::ref>(ref)
+					&& found.contains(key(get_rr_sig<node>(ref)))
+					&& std::ranges::any_of(ref_arg_terms<node>(ref),
+						[](tref a) { return tau::get(a).find_top(
+							is<node, tau::capture>) != nullptr; });
+			}) != nullptr;
+		};
+		for (size_t before = 1; before != found.size(); ) {
+			before = found.size();
+			for (const auto& [head, body] : rules)
+				if (tref h = ref_of(head->get()); h
+					&& (!takes_any_arguments<node>(h)
+						|| hands_parameter(body->get())))
+					found.insert(key(get_rr_sig<node>(h)));
+		}
+		return found;
+	}
+
+	// Whether some call hands in an argument that reads the step it stands at. A
+	// constant, a variable, free or bound, and a read of a fixed step do not. A
+	// parameter hands on what its own call was given; what is put in later for one of
+	// the call calculated here, or for a call in an argument, is not known.
+	static bool hands_in_a_step(tref fm, bool in_form) {
+		auto moves = [in_form](tref n) {
+			return is<node, tau::ref>(n)
+				|| (in_form && is<node, tau::capture>(n))
+				|| (is_child<node>(n, tau::io_var)
+					&& !is_io_initial<node>(n));
+		};
+		return std::ranges::any_of(
+			tau::get(fm).select_all(is<node, tau::ref_args>),
+			[&moves](tref args) {
+				return tau::get(args).find_top(moves) != nullptr; });
+	}
+
+	answer needs_own_value(result<tref> why) {
+		circles = true;
+		return { std::move(why), true };
+	}
+	answer cyclic() {
+		result<tref> r;
+		return needs_own_value(r.with_error(code::type_error,
+			"the recurrence relation is cyclic",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
+	}
+
+	result<tref> unsupported(const char* why, tref call) const {
+		result<tref> r;
+		return r.with_error(code::unsupported_operation,
+			std::string("the recurrence cannot be computed: ") + why,
+			{{label::value, truncate_for_message(TAU_TO_STR(call))},
+			 {label::name, truncate_for_message(TAU_TO_STR(form))}});
+	}
+
+	// The largest of the indexes @p at that moves, or -1.
+	static int_t top_of(const indexes& at, const moves_t& moves) {
+		int_t top = -1;
+		for (size_t k = 0; k != at.size(); ++k)
+			if (moves[k]) top = std::max(top, at[k].value);
+		return top;
+	}
+
+	// Adds to @p f the calls that rule @p i makes at the indexes of its call. Below the
+	// numbers of the rules a call can be made by a number and by a letter: it moves then.
+	void add_calls(frame& f, size_t i) const {
+		const indexes at = indexes_of_ref<node>(ref_of(f.call));
+		const auto& rule = relation.rules[i];
+		std::map<uint64_t, std::pair<int_t, bool>> letters;
+		for (size_t k = 0; k != at.size(); ++k) {
+			auto& [value, moves] = letters[rule.at[k].name];
+			value = at[k].value;
+			moves = moves || f.moves[k];
+		}
+		for (const auto& call : rule.calls) {
+			indexes to = call.at;
+			moves_t moves;
+			for (call_index& k : to) {
+				const bool relative = k.kind == call_index::relative;
+				moves.push_back(relative && letters[k.name].second);
+				if (relative) k = { call_index::number,
+					letters[k.name].first - k.value, 0 };
+			}
+			moves_t& known = f.makes.try_emplace({ call.sig, to }, moves)
+				.first->second;
+			for (size_t k = 0; k != moves.size(); ++k)
+				known[k] = known[k] || moves[k];
+		}
+	}
+
+	moves_t moves_of(const frame& f, const rr_sig& sig, const indexes& at) const {
+		const auto it = f.makes.find({ sig, at });
+		return it == f.makes.end() ? moves_t(at.size()) : it->second;
+	}
+
+	// One round of the calculation of @p f: the value once there is nothing left to put
+	// in, none while it goes on, with the question in `asked` where it needs one.
+	std::optional<answer> advance(frame& f) {
+		expansion_round round;
+		expansion_pass<node> pass(*rules, round);
+		if (!f.now) {
+			const auto taken = pass.rule_of(f.call);
+			if (taken.fit != rule_fit::takes) return without_rule(f, taken.fit);
+			add_calls(f, taken.rule);
+			f.now = canonize_quantifier_ids<node>(taken.body);
+			return {};
+		}
+		pass.tell = [&](tref call) { return tell(f, call); };
+		const tref next = pass(f.now);
+		if (outcome.has_error()) return answer{ std::exchange(outcome, {}) };
+		if (asked && !tau::get(next).find_top([this](tref n) {
+			return tau::subtree_equals(n, asked->written); })) asked.reset();
+		if (round.took && !pass.failed) {
+			f.now = canonize_quantifier_ids<node>(next);
+			if (!f.seen.insert(expansion_state<node>(f.now)).second && !asked)
+				return needs_own_value(
+					definition_expansion_cycles<node>(f.now));
+			return {};
+		}
+		if (asked || put_in_fixed_points(f)) return {};
+		return finished(f);
+	}
+
+	// What is known of the call @p call in the body of @p f: its value, or that it stays,
+	// until an answer to what it asks for. The rules say what a call without an index is.
+	std::optional<told> tell(frame& f, tref call) {
+		const tref ref = ref_of(call);
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const indexes at = indexes_of_ref<node>(ref);
+		if (at.empty() || !relation.of.contains(sig) || std::ranges::any_of(at,
+			[](const call_index& i) { return i.kind != call_index::number; }))
+				return {};
+		const trefs args = ref_arg_terms<node>(ref);
+		tref as = call, key = call;
+		if (selects.contains(sig)) {
+			if (!std::ranges::all_of(args, [this](tref a) {
+				return rules->is_written_out(a); })) return told{};
+			as = key = with_computed_args(call);
+			if (!key) return told{};
+		} else {
+			const trefs own = ref_arg_terms<node>(ref_of(f.call));
+			if (!std::ranges::all_of(args, [&own](tref a) {
+				return std::ranges::any_of(own, [a](tref o) {
+					return tau::subtree_equals(a, o); }); }))
+						key = with_fresh_args(call);
+		}
+		const moves_t moves = moves_of(f, sig, at);
+		const auto& known = memory[moves];
+		const auto it = known.find(key);
+		if (it == known.end()) {
+			// the last one asked for: it may drop the calls in its arguments
+			if (std::ranges::none_of(f.lacks, [key](const lack& l) {
+				return tau::subtree_equals(l.call, key); }))
+					asked = question{ key, moves, call };
+			return told{};
+		}
+		read(top_of(at, moves));
+		if (!it->second) return told{};
+		if (holds_fresh(it->second->rule.second->get()))
+			return told{ value_at_arguments(f, key, call), call };
+		return told{ &*it->second, as };
+	}
+
+	// The value of @p call, remembered at fresh arguments as @p key, where that value reads
+	// an argument at another step than its own: by the rules, applied until none is left.
+	const entry* value_at_arguments(frame& f, tref key, tref call) {
+		if (auto it = unfolded.find(call); it != unfolded.end()) return &it->second;
+		auto value = expand_until_settled<node>(*rules, call);
+		if (value.has_value()) return &unfolded.emplace(call, entry({
+			tau::geth(call), tau::geth(*outcome.merge_take(std::move(value)))
+			})).first->second;
+		f.lacks.push_back({ key, { std::move(value) } });
+		return nullptr;
+	}
+
+	// @p call with each argument at its value: `y | x` at 2 and 1 is 3, and at 3 and 1
+	// again. As the rules write them, `2 | 1`, `(2 | 1) | 1` and so on, the arguments would
+	// make a new call of each step.
+	tref with_computed_args(tref call) {
+		return with_arguments<node>(call, [this](tref arg, size_t) {
+			if (tau::get(arg).find_top(is<node, tau::ref>)) return arg;
+			auto value = outcome.merge_take(
+				bf_reduced_dnf<node>(fuse_constants<node>(arg)));
+			return value ? *value : nullptr;
+		});
+	}
+
+	// @p call with each argument replaced by a fresh one of its type: a variable, or
+	// where an argument can read the step it stands at, a stream. `G (x = 0) ||
+	// G (x != 0)` holds for each value x and not for each stream, and a value is
+	// normalized before the argument is put in.
+	tref with_fresh_args(tref call) {
+		size_t k = 0;
+		return with_arguments<node>(call, [&](tref, size_t type) {
+			tref& arg = fresh[{ k++, type }];
+			if (arg) return arg;
+			const tref name = build_var_name<node>(
+				fresh_name + std::to_string(fresh.size()));
+			arg = arguments_move ? build_out_var_at_t<node>(name, type)
+				: tau::build_bf_variable(name, type);
+			fresh_names.insert(tau::get(name).data());
+			parameters.emplace(tau::get(arg).first(), tau::get(
+				node(tau::capture, tau::get(name).data())));
+			return arg;
+		});
+	}
+
+	bool holds_fresh(tref n) const {
+		return tau::get(n).find_top([this](tref m) {
+			return is<node, tau::var_name>(m)
+				&& fresh_names.contains(tau::get(m).data()); }) != nullptr;
+	}
+
+	// The value of a call at @p top, the largest index that moves, is used at this step.
+	void read(int_t top) {
+		if (top < 0 || step <= static_cast<size_t>(top) + window + 1) return;
+		window = step - static_cast<size_t>(top) - 1;
+		comparable_from = std::max(comparable_from, step);
+	}
+
+	// The place in `values` of the call @p call of which @p moves tells what moves.
+	size_t place_of(tref call, const moves_t& moves) {
+		const tref ref = ref_of(call);
+		const indexes at = indexes_of_ref<node>(ref);
+		const int_t top = top_of(at, moves);
+		std::vector<int_t> below;
+		for (size_t k = 0; k != at.size(); ++k)
+			below.push_back(moves[k] ? top - at[k].value : at[k].value);
+		const auto& t = tau::get(call);
+		const tref args = tt(ref) | tau::ref_args | tt::ref;
+		const size_t place = places[{ get_rr_sig<node>(ref), t.get_ba_type(), moves,
+			std::move(below) }].try_emplace(args ? args : tau::_T(), values.size())
+				.first->second;
+		if (place == values.size()) values.push_back({ t.get_type() });
+		return place;
+	}
+
+	// Keeps the value @p v of the call of @p f: the representative of its class, so that
+	// what is calculated from it depends on the class alone. The class, where an index
+	// moves.
+	result<size_t> remember(const frame& f, tref v) {
+		result<size_t> r;
+		size_t c = 0;
+		if (const int_t top = top_of(indexes_of_ref<node>(ref_of(f.call)), f.moves);
+			top >= 0)
+		{
+			const size_t place = place_of(f.call, f.moves);
+			TAU_TRY(c, class_of(values[place], v));
+			v = values[place].reps[c];
+			classes[top][place] = c;
+			read(top);
+			if (!past_numbers(top))
+				comparable_from = std::max(comparable_from, step);
+		}
+		auto& kept = memory[f.moves][f.call];
+		if (!tau::subtree_equals(v, f.call)) kept.emplace(rewriter::rule{
+			tau::geth(rewriter::replace<node>(f.call, parameters)),
+			tau::geth(rewriter::replace<node>(v, parameters)) });
+		return r.with_value(c);
+	}
+
+	// Whether which rule takes a call at the index @p top, which moves, is the same at
+	// every later one.
+	bool past_numbers(int_t top) const {
+		return std::cmp_greater(top, max_lookback)
+			&& std::cmp_greater_equal(top, max_shift);
+	}
+
+	// The answer for the call of @p f, which no rule surely takes. Where a number of the
+	// rules or a step back below 0 can be the reason, such as g[0](x) of a recurrence
+	// without a base rule, the call stands for itself.
+	answer without_rule(const frame& f, rule_fit fit) const {
+		result<tref> r;
+		if (auto why = why_left(f, f.call, fit)) return { std::move(*why) };
+		if (!past_numbers(top_of(indexes_of_ref<node>(ref_of(f.call)), f.moves)))
+			return { r.with_value(f.call) };
+		const std::string value = truncate_for_message(TAU_TO_STR(f.call));
+		if (!tau::subtree_equals(f.call, main_at(step))) return {
+			r.with_error(code::type_error, "no rule of the recurrence applies to a "
+				"call it makes, at the indexes past its fixed-index rules, and "
+				"the value of the call depends on it; the definitions leave its "
+				"value open there", {{label::value, value},
+				{label::name, truncate_for_message(TAU_TO_STR(form))}}) };
+		// The heads of the rules that define the call show which indexes and arguments
+		// the definitions cover.
+		std::string heads;
+		for (const auto& rule : rules->rules)
+			if (tref h = ref_of(rule.rule.first->get()); h && defines_call(
+				get_rr_sig<node>(h), get_rr_sig<node>(ref_of(f.call))))
+					heads += (heads.empty() ? "" : ", ")
+						+ TAU_TO_STR(rule.rule.first->get());
+		return { r.with_error(code::type_error, "no recurrence rule applies "
+			"to the call past its fixed-offset rules; it does not match its "
+			"definitions (an index no rule covers, such as one a rule would take "
+			"below 0, or an argument, kind or type mismatch between the call site "
+			"and the rules)", {{label::value, value},
+			{label::expected, truncate_for_message(heads)}}) };
+	}
+
+	// Why the call @p call has no value though a definition is there for it, or none where
+	// no rule covers it: it stands for itself then. One that only the types of its
+	// arguments keep from its rule would be a new value at each index.
+	std::optional<result<tref>> why_left(const frame& f, tref call, rule_fit fit)
+		const
+	{
+		result<tref> r;
+		if (fit == rule_fit::open) return rule_depends_on_values<node>(call);
+		if (fit != rule_fit::no) return unsupported("a relation that selects its "
+			"rule by its arguments is called with an argument whose value "
+			"depends on itself", call);
+		if (untyped_rules->fit_of(untyped(call)) != rule_fit::no)
+			return r.with_error(code::type_error, "a call remains after every rule "
+				"was applied: the definition that would expand it takes "
+				"arguments of other types",
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+		const indexes at = indexes_of_ref<node>(ref_of(call));
+		const moves_t moves = moves_of(f, get_rr_sig<node>(ref_of(call)), at);
+		if (top_of(at, moves) >= 0 && std::ranges::contains(at, call_index::other,
+			&call_index::kind)) return unsupported("a call has a constant beside "
+				"an index that moves with the step", call);
+		return {};
+	}
+
+	// Puts in the values of the fixed point calls of other relations that are left in the
+	// body of @p f, and tells whether that changed it. The call of a relation whose value
+	// depends on itself stays: that value is what is being calculated. So does one at a
+	// fresh argument, until the argument is put in: the fixed point at a variable can be
+	// the default of a loop where it settles at the argument.
+	bool put_in_fixed_points(frame& f) {
+		subtree_map<node, tref> changes;
+		for (tref call : tau::get(f.now).select_all(is_definition_call<node>)) {
+			if (!others.fpcall(get_rr_sig<node>(ref_of(call))) || holds_fresh(call)
+				|| others.reaches_circular_value(call)
+				|| std::ranges::any_of(f.lacks, [call](const lack& l) {
+					return tau::subtree_equals(l.call, call); })) continue;
+			const tref value = others.expand_term(call);
+			auto why = std::exchange(others.outcome, {});
+			if (!value && !why.has_error()) why.error(code::internal_error,
+				"calculate_fixed_point: a call in a step has no value",
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+			if (why.has_error()) {
+				f.lacks.push_back({ call, { std::move(why) } });
+				continue;
+			}
+			outcome.merge(std::move(why));
+			if (!tau::subtree_equals(value, call)) changes.emplace(call, value);
+		}
+		if (changes.empty()) return false;
+		f.now = canonize_quantifier_ids<node>(
+			rewriter::replace<node>(f.now, changes));
+		return true;
+	}
+
+	// The value of the call of @p f, whose body holds no call that gets a value any more.
+	answer finished(frame& f) {
+		const trefs left = tau::get(f.now).select_all(is_definition_call<node>);
+		for (tref call : left)
+			if (auto why = lacking(f, call) ? std::nullopt
+				: why_left(f, call, rules->fit_of(call)))
+					f.lacks.push_back({ call, { std::move(*why) } });
+		answer a{ reduced(f.now, tau::get(f.call).get_type()) };
+		// what the value does not hold it does not need
+		for (lack& l : f.lacks) {
+			if (!a.value.has_value() || same_call_in(a.value.value(), l.call))
+				return std::move(l.why);
+			not_needed(outcome, l.call, std::move(l.why.value).report());
+		}
+		return a;
+	}
+
+	static bool same_call(tref a, tref b) {
+		const tref ra = ref_of(a), rb = ref_of(b);
+		return get_rr_sig<node>(ra) == get_rr_sig<node>(rb)
+			&& indexes_of_ref<node>(ra) == indexes_of_ref<node>(rb);
+	}
+	static bool lacking(const frame& f, tref call) {
+		return std::ranges::any_of(f.lacks, [call](const lack& l) {
+			return same_call(l.call, call); });
+	}
+	// Whether @p v holds the call @p call at some arguments: to reduce a value can write
+	// them in another way.
+	static bool same_call_in(tref v, tref call) {
+		return tau::get(v).find_top([call](tref n) {
+			return is_definition_call<node>(n) && same_call(n, call); }) != nullptr;
+	}
+
+	// The body @p step with nothing left to put in, as it is compared: as the rules gave
+	// it where the fixed point of a call waits for an argument (put_in_fixed_points).
+	//
+	// A step that reads a stream or has a time constraint outside every temporal operator
+	// reads it at the step of the formula the call is in (`sometimes p(o1[t])`,
+	// `sometimes [t < 1]`): normalize would read it as a clause body under an always,
+	// which put the value under an always of its own inside the caller's temporal
+	// operator. It is normalized as the non-temporal formula it is.
+	result<tref> reduced(tref step, typename node::type kind) const {
+		result<tref> r;
+		const auto& t = tau::get(step);
+		const bool waits = t.find_top([this](tref n) {
+			return is_definition_call<node>(n) && holds_fresh(n)
+				&& others.fpcall(get_rr_sig<node>(ref_of(n))); }) != nullptr;
+		if (waits || (kind != tau::wff && holds_fixed_point_term(step)))
+			return r.with_value(step);
+		const bool here = kind == tau::wff && has_temp_var<node>(step)
+			&& !t.find_top(is_child_temporal_quantifier<node>);
+		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
+			: here ? normalize_non_temp<node>(step) : normalize<node>(step),
+			code::internal_error, "calculate_fixed_point: normalization of an "
+			"enumeration step failed");
+		LOG_DEBUG << "Step expanded and normalized: " << LOG_FM(value);
+		return r.with_value(value);
+	}
+
+	// Whether the term @p fm is left as the rules gave it, since it calls another
+	// recurrence by its fixed point (`q(x)` for `q[n](x) := x + {1}`). Boole's expansion
+	// over the arguments (`x q(1) | x' q(0)`) holds only for a Boolean body, which an
+	// arithmetic one is not. A relation that selects its rule by its arguments needs the
+	// expansion: its value at a variable is not that at the constants the expansion puts
+	// in.
+	bool holds_fixed_point_term(tref fm) const {
+		bool kept = false;
+		for (tref call : tau::get(fm).select_all(is_definition_call<node>)) {
+			if (!tau::get(call).is(tau::bf)) continue;
+			rr_sig sig = get_rr_sig<node>(ref_of(call));
+			kept = kept || kept_in_terms.contains(sig);
+			sig.offset_arity = 0;
+			if (selects_fixed_point.contains(sig)) return false;
+		}
+		return kept;
+	}
+};
+
 /**
  * @internal
- * @brief Enumerates the steps of a fixed point call until the state of its
- * recurrence repeats: a fixed point if the call kept one value over the
- * repeat, a loop otherwise.
+ * @brief The value of a fixed point call: the value its recurrence keeps from some
+ * index on, or what the call says for a loop.
  *
- *  Each step is the call at an index with every rule applied until none
- *  takes a call, in the rounds of the unfolding (expand_once). A call has one
- *  rule (expansion_rules::rule_of), so it has the value the unfolding gives it
- *  whichever rule brings it in. The step at i+1 is the body of the call's
- *  relative rule at i+1: its values up to `max_shift` (the largest step back of the rules) indexes before,
- *  and the values of the other calls the rule makes. Two equal steps are
- *  therefore not yet a fixed point: from T, F the steps of
- *  `f[n] := f[n-1] || !f[n-2]` are T, F, F, T, T, ..., and `rotate(0,0,1)`
- *  of `rotate[n](x,y,z) := rotate[n-1](y,z,x)` is 1, 0, 0, 1, ....
- *
- *  So the enumeration compares states. A template is a call the steps
- *  depend on, with its other indexes and its arguments: the call itself,
- *  and every call a template's rule makes, also in an argument of
- *  another, unfolded one rule at a time; a call with arguments other than
- *  those of the template that makes it, or with an argument that holds a
- *  call whose index moves with the step, stands for its relation at fresh
- *  variables, unless its relation selects its rule by its arguments: such
- *  a relation is a template at its arguments, their calls written out, but
- *  for the calls whose index moves: these move with the template. The
- *  state at i is the class, under equivalence, of each template's values at i
- *  and at the indexes before i that a rule reaches back to it.
- *
- *  A call with several indexes is enumerated on its first, its other
- *  indexes at 0 (`g(Y)` of `g[n, 0](Y) := g[n-1, 0](Y)` follows
- *  `g[i, 0](Y)`). A call a rule makes may have several indexes that move
- *  with the step (`g[n, m](Y) := g[m, n-1](Y)` makes `g[0, i-1](Y)` from
- *  `g[i, 0](Y)`): a template keeps each of its indexes fixed or at a
- *  delta below the index it is at, its pattern, and the templates are as
- *  many as their patterns, arguments and relations.
- *
- *  Why a repeated state decides: past the largest literal index of the
- *  rules (`max_lookback`) no initial condition applies, and from index
- *  `max_shift` on every step back lands on an index, so from
- *  max(max_lookback, max_shift - 1) plus the largest delta of a template
- *  on (and on until a call of an open template the step makes is past
- *  every literal index) the step from one state to the next does not
- *  depend on the index: the rule that rewrites a template there is the
- *  one that rewrites it at every later index, since a moving index never
- *  equals a literal one and two moving ones are equal at every index or
- *  at none. It depends on the state alone: each
- *  call a rule makes is a template at a lag the state keeps, or at a
- *  literal index, and the other indexes of a template are the same at
- *  every index; equivalent values put in the same context are
- *  equivalent, also as arguments; and a relation whose rules all have
- *  distinct variables for parameters, and pass its parameters only to
- *  such relations, has at any arguments its value at fresh variables
- *  with the arguments put in. A state seen at j < i thus repeats every
- *  i - j steps from j on: the call has a fixed point exactly if its value
- *  stayed the same from j to i.
- *
- *  A relation that selects its rule by its arguments (a head repeats a
- *  parameter, or a rule hands a parameter to such a relation) selects it by
- *  their values. Without an index it is a function of the values of its
- *  arguments, so `h(z[n](x), 0)` needs nothing in the state but z. With an
- *  index, at an argument that holds a moving call (`g[n](k[n-1](x), 1)`), the
- *  value of that call, which is in the state, tells the rule at each step, and
- *  the calls of every rule that it can be are templates. Where such a relation
- *  hands the argument on to itself, the argument falls further behind at every
- *  step and the templates have no end: that is refused, with an error that names
- *  the call. A value that depends on a call that no rule rewrites
- *  past the fixed-index rules is an error too: the definitions leave its value
- *  open there.
- *
- *  A step is normalized as a formula, or reduced as a term, before it is
- *  compared. A formula step that reads a stream outside every temporal
- *  operator is normalized without the always of a clause body
- *  (normalize_non_temp): the value stands in the caller's formula and reads
- *  the stream at the caller's step. A term step that holds a fixed point
- *  call of a function (an offset-free call of an indexed relation, whose
- *  value the caller calculates later) is left as the rules gave it:
- *  Boole's expansion over the call's arguments holds only for a Boolean
- *  body. A relation that selects its rule by its arguments, or hands a
- *  parameter to one, keeps the expansion: its value at a variable is not
- *  its value at the constants the expansion puts in. A formula step is
- *  normalized whatever calls it holds.
+ *  The call is followed at one index after another, its other indexes at 0 (`g(Y)`
+ *  of `g[n, 0](Y) := g[n-1, 0](Y)` follows `g[i, 0](Y)`). Two equal values are not yet
+ *  a fixed point: from T, F the values of `f[n] := f[n-1] || !f[n-2]` are T, F, F, T,
+ *  T, ..., and those of `rotate(0,0,1)` with `rotate[n](x,y,z) := rotate[n-1](y,z,x)`
+ *  are 1, 0, 0, 1, .... So the search compares states (recurrence_values::state): the
+ *  values that the next step can read. Past the numbers of the rules a state that comes
+ *  back brings back all that followed it. The call has a fixed point exactly if its
+ *  value stayed the same in between.
  *
  *  What a repeated state says is told once, before a value is chosen: a fixed
- *  point; steps that a call without a value leaves open; steps of which it is
+ *  point; values that a call without a value leaves open; values of which it is
  *  not decided whether they differ; or a loop. Only a loop has a first and a
- *  last value and a default. Where the steps hang on a name without a definition
- *  the fixed point call is returned as it is, with its fallback: a definition
- *  given later may make it a fixed point.
+ *  last value and a default. A looped value that holds a call whose value is not known
+ *  (recurrence_values::holds_open_call) can be any: the fixed point call is returned as
+ *  it is, with its fallback, unless the answer is the same whatever that value is. A
+ *  definition given later may make it a fixed point.
  *
  *  A recurrence that neither settles nor loops, or whose calls reach back
  *  to ever more values (`g[n, m](Y) := g[n, m-1](Y)` from `g[i, i](Y)`),
- *  runs until a limit of the command is reached (global_limits.h); the
- *  check that tells a
- *  type-blocked residual reference from an uninterpreted one always ends.
+ *  runs until a limit of the command is reached (global_limits.h).
  * @tparam node Tree node type.
  * @param defs The definitions the call can use.
- * @param form The main formula template to enumerate.
- * @param nt The non-terminal type (e.g. `wff` or `bf`) determining normalization and equivalence checks.
- * @param offset_arity The number of offsets in the main formula's reference.
- * @param fallback The formula to return when a loop (no fixed point) is
- * detected: a formula of type @p nt, or a `first_sym` / `last_sym` node to
+ * @param form The fixed point call.
+ * @param nt The non-terminal type (e.g. `wff` or `bf`) of the call.
+ * @param offset_arity The number of indexes of the relation called.
+ * @param fallback The formula to return for a loop (no fixed point): a formula of
+ * type @p nt, or a `first_sym` / `last_sym` node to
  * return the first or last value of the loop instead.
  * @param call_sig The signature of the call being resolved, when known:
  * only the rules of @p defs the call reaches (see rules_reached_by_call)
- * drive the iteration, and the type-mismatch check reads its own rules.
+ * drive the search, and the type-mismatch check reads its own rules.
  * Absent (the default), every rule of @p defs is used.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
- * relation with initial conditions alone, a value that needs itself, a call no
- * rule applies to
- * past the fixed-offset rules, a residual reference a type mismatch blocks, or a failed normalization
- * of a step.
+ * relation with initial conditions alone, a value that needs itself or a call that no
+ * rule takes past the numbers of the rules, or a failed normalization of a value.
  *
  * @par Example
  * @code{.cpp}
  * // h[n](X) := h[n-1](X)' with h[0](X) := X alternates between X and X'
- * // forever as n grows, so no single value is ever reached: the iteration
- * // loops and the supplied fallback (0) is returned instead.
+ * // forever as n grows, so no single value is ever reached: the
+ * // values loop and the supplied fallback (0) is returned instead.
  * auto nso_rr = get_bf_nso_rr(
  *     "h[n](X):tau := h[n - 1](X)'."
  *     "h[0](X):tau := X.", "h(Y)").value();
@@ -3988,9 +4714,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref fallback, std::optional<rr_sig> call_sig = {})
 {
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<tref> r;
-	// The enumeration reads the indexes a rule step gives as numbers: the
+	// The search reads the indexes a rule gives as numbers: the
 	// shift hook folds `n - 1` at n = 2 to 1, and does not take a step to
 	// an index below 0. Hooks on whatever the caller's setting, so that a
 	// caller writing calls out with the hooks off (check_spec_time) gets
@@ -3998,7 +4723,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	use_hooks_guard<node> hooks_on(true);
 	form = tau::reget(form);
 	// Only the rules the call reaches decide it: another relation's rule
-	// would move the first enumerated index, or fail the cycle check.
+	// would move the first index the search takes.
 	const rr<node> nso_rr = call_sig
 		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
@@ -4015,14 +4740,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	}
 
 	// The relative rule must be one of the called relation: with initial
-	// conditions alone it has nothing to enumerate, whatever the relations
+	// conditions alone it has no steps, whatever the relations
 	// it reaches have.
-	using relation_t = index_relation<node>;
-	const relation_t relation(nso_rr.rec_relations);
-	if (std::ranges::none_of(relation.rules, [&call_sig](const auto& rule) {
-		return (!call_sig || rule.sig == *call_sig)
-			&& std::ranges::contains(rule.at, call_index::relative,
-				&call_index::kind); }))
+	if (std::ranges::none_of(nso_rr.rec_relations, [&](const auto& rule) {
+		const tref head = unwrap_to_ref<node>(rule.first->get());
+		return head && (!call_sig || get_rr_sig<node>(head) == *call_sig)
+			&& std::ranges::contains(indexes_of_ref<node>(head),
+				call_index::relative, &call_index::kind); }))
 		return r.with_error(code::type_error, "write the index of the "
 			"call, as in f[0](x): without one it asks for a fixed point, "
 			"and the recurrence relation has no rules other than initial "
@@ -4049,945 +4773,54 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 	}
 
-	// The enumeration ends at a fixed point, a loop or an error; one whose
-	// normalized steps keep changing runs until a limit of the command is
-	// reached (check_limits at each step).
-
-	// The largest literal index of the rules, and their largest step back. A call
-	// in an argument of the fixed point call reads a fixed index too: past them
-	// all, an index is one that moves with the step.
-	size_t max_lookback = 0, max_shift = 0;
-	auto read = [&](const std::vector<call_index>& at) {
-		for (const call_index& i : at) if (i.kind != call_index::other) {
-			size_t& largest = i.kind == call_index::number
-				? max_lookback : max_shift;
-			largest = std::max(largest, static_cast<size_t>(i.value));
-		}
+	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
+	auto& values = steps.values[0];
+	// Whether the values of two classes differ whatever the calls in them stand for.
+	auto surely_differ = [&](size_t a, size_t b) {
+		const tref va = values.reps[a], vb = values.reps[b];
+		auto never = are_nso_equivalent<node>(nt == tau::wff
+			? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb), tau::_F());
+		return never.has_value() && *never;
 	};
-	for (const auto& rule : relation.rules) {
-		read(rule.at);
-		for (const auto& call : rule.calls) read(call.at);
-	}
-	for (tref rf : tau::get(form).select_all(is<node, tau::ref>))
-		read(indexes_of_ref<node>(rf));
-	LOG_DEBUG << "Largest literal index and step back of the rules: "
-		<< LOG_VAL(max_lookback) << ", " << LOG_VAL(max_shift);
-
-	auto do_untype = [](tref m) { return untype<node>(m); };
-	auto strip_types = [&do_untype](tref n) {
-		return pre_order<node>(n).apply_unique(do_untype);
-	};
-	// The state of the recurrence (see the function's doc). A template is
-	// a call the value of the fixed point call depends on: the call
-	// itself (template 0), and every call a template's relative rule
-	// makes, with its arguments. The state at index i holds, for each
-	// template, the classes of its values at i and at the indexes before
-	// i that a rule reaches back to it: `depth` of them.
-	//
-	// The indexes of a template follow its pattern: each is fixed, the
-	// same number at every index, or moves with the step, `delta` below
-	// the index the template is at (the pair holds whether it moves, and
-	// its number or its delta). At index i the template is its call with
-	// each moving index at i - delta, those of the calls in its arguments
-	// too; at least one of them has delta 0, and the largest delta is its
-	// `spread`.
-	using pattern_t = std::vector<std::pair<bool, int_t>>;
-	std::vector<tref> tmpl;  // each template's call, at index `discover`
-	std::vector<pattern_t> pattern;
-	std::vector<size_t> spread;
-	std::vector<typename node::type> kinds;  // its wff or bf
-	std::vector<size_t> depth;
-	// A template no rule rewrites past the fixed-index rules is open: the
-	// definitions leave its value at each such index open, a value of its
-	// own. It is no part of the state; a value that depends on it is an
-	// error (below).
-	std::vector<char> open;
-	// The template whose argument, with a call at a moving index in it, a rule
-	// handed on to the template; itself where none was.
-	std::vector<size_t> handed_by;
-	size_t discover = 0;
-	// the indexes of the reference @p rf, when each is a number
-	auto indexes_of = [](tref rf) -> std::optional<std::vector<int_t>> {
-		std::vector<int_t> ix;
-		for (const call_index& i : indexes_of_ref<node>(rf)) {
-			if (i.kind != call_index::number) return {};
-			ix.push_back(i.value);
-		}
-		return ix;
-	};
-	// whether an index of a call at index `discover` moves with the step
-	auto moves = [&max_lookback](int_t k) {
-		return k < 0 || static_cast<size_t>(k) > max_lookback;
-	};
-	// the references in @p n that have such an index
-	auto moving_refs = [&](tref n) {
-		return tau::get(n).select_all([&](tref rf) {
-			if (!is<node, tau::ref>(rf)) return false;
-			const auto ix = indexes_of(rf);
-			return ix && std::ranges::any_of(*ix, moves);
-		});
-	};
-	// the smallest and the largest such index in @p n, which has one
-	auto moving_range = [&](tref n) {
-		std::vector<int_t> found;
-		for (tref rf : moving_refs(n)) {
-			const auto ix = indexes_of(rf);
-			std::ranges::copy_if(*ix, std::back_inserter(found), moves);
-		}
-		return std::ranges::minmax(found);
-	};
-	auto add_template = [&](tref call, const pattern_t& pat) {
-		tmpl.push_back(call);
-		pattern.push_back(pat);
-		handed_by.push_back(handed_by.size());
-		spread.push_back(discover - static_cast<size_t>(
-			moving_range(call).min));
-		kinds.push_back(tau::get(call).get_type());
-		depth.push_back(1);
-		open.push_back(0);
-		return tmpl.size() - 1;
-	};
-	// The values computed so far, by the call they are the value of, at
-	// the indexes a rule can still reach back to: a template other than
-	// the fixed point call puts them in for the calls its rules make, so
-	// that its value at an index takes one round of the rules, not an
-	// unfolding down to the fixed-index rules.
-	subtree_map<node, tref> known_values;
-	std::map<size_t, trefs> known_at;
-	// @p call, one at index `discover`, @p by indexes later: the moving indexes in
-	// it, also those of the calls in its arguments.
-	auto later = [&](tref call, int_t by) {
-		subtree_map<node, tref> changes;
-		for (tref rf : moving_refs(call)) {
-			const auto ix = indexes_of(rf);
-			trefs ch;
-			for (int_t k : *ix)
-				ch.push_back(tau::get(tau::offset,
-					tau::get_integer(moves(k) ? k + by : k)));
-			changes.emplace(tt(rf) | tau::offsets | tt::ref,
-				tau::get(tau::offsets, ch));
-		}
-		return rewriter::replace<node>(call, changes);
-	};
-	// template @p q at index @p i
-	auto at_index = [&](size_t q, size_t i) {
-		return later(tmpl[q],
-			static_cast<int_t>(i) - static_cast<int_t>(discover));
-	};
-	// Whether some call hands in an argument that reads the step it stands at. A
-	// constant, a variable, free or bound, and a read of a fixed step do not. A
-	// parameter hands on what its own call was given; what is put in later for one of
-	// the call calculated here, or for a call in an argument, is not known.
-	auto hands_in_a_step = [](tref fm, bool parameters) {
-		auto moves = [parameters](tref n) {
-			return is<node, tau::ref>(n)
-				|| (parameters && is<node, tau::capture>(n))
-				|| (is_child<node>(n, tau::io_var)
-					&& !is_io_initial<node>(n));
-		};
-		return std::ranges::any_of(
-			tau::get(fm).select_all(is<node, tau::ref_args>),
-			[&moves](tref args) {
-				return tau::get(args).find_top(moves) != nullptr; });
-	};
-	const bool arguments_move = hands_in_a_step(form, true)
-		|| std::ranges::any_of(nso_rr.rec_relations,
-			[&](const rewriter::rule& rule) {
-				return hands_in_a_step(rule.second->get(), false); });
-	// The name of the streams put in for arguments that can move: no name of the call or
-	// of a rule begins with it.
-	std::string moving_argument = "o__argument_";
-	if (arguments_move) {
-		auto taken = [&moving_argument](tref fm) {
-			return tau::get(fm).find_top([&moving_argument](tref n) {
-				return is<node, tau::var_name>(n) && tau::get(n).get_string()
-					.starts_with(moving_argument); }) != nullptr;
-		};
-		while (taken(form) || std::ranges::any_of(nso_rr.rec_relations,
-			[&taken](const rewriter::rule& rule) {
-				return taken(rule.first->get())
-					|| taken(rule.second->get()); }))
-						moving_argument += "_";
-	}
-	size_t moving_arguments = 0; // how many there are
-	// @p call with each argument replaced by a fresh one of its type: a variable, or
-	// where an argument can read the step it stands at, a stream. `G (x = 0) ||
-	// G (x != 0)` holds for each value x and not for each stream, and a step is
-	// normalized before it is compared, so a variable would be too late a stream.
-	auto with_fresh_args = [&](tref call) {
-		return with_arguments<node>(call, [&](tref, size_t type) {
-			return arguments_move
-				? build_out_var_at_t<node>(build_var_name<node>(
-					moving_argument
-						+ std::to_string(moving_arguments++)), type)
-				: tau::build_bf_variable(type);
-		});
-	};
-	auto untyped_args = [&strip_types](tref call) {
-		trefs out;
-		if (tref args = tt(tau::get(call)[0][0].get()) | tau::ref_args
-			| tt::ref)
-				for (size_t k = 0;
-					k != tau::get(args).children_size(); ++k)
-						out.push_back(strip_types(
-							tau::get(args)[k].get()));
-		return out;
-	};
-	auto is_call = is_definition_call<node>;
-	// A rule may call another recurrence by its fixed point (`q(x)` for
-	// `q[n](x) := x + {1}`): no rule head matches that call, so it stays
-	// in the step until the caller calculates it, and its value is not
-	// known here. Boole's expansion over its arguments (`x q(1) | x'
-	// q(0)`) holds only for a Boolean body, which an arithmetic one is
-	// not: a term step holding such a call is not reduced. The offset-free
-	// signatures of the indexed relations of @p defs are those calls,
-	// except a relation that selects its rule by its arguments
-	// (`q[n](x, x) := 1`), or hands a parameter of its own to one: its value
-	// at a variable is not its value at the constants the variable takes,
-	// and Boole's expansion is what puts those constants in. The
-	// signatures are kept offset-free on both sides.
-	auto offset_free = [](rr_sig s) { s.offset_arity = 0; return s; };
-	// The relations of @p rules, by what @p key makes of their signature, whose value
-	// at given arguments is not their value at fresh variables with the arguments
-	// put in: one with a rule whose parameters are not distinct variables
-	// (`g[n](x, x) := T`), or which hands a parameter of its own to such a relation.
-	auto selecting = [](const rewriter::rules& rules, auto key) {
-		std::set<rr_sig> found;
-		auto hands_parameter = [&](tref body) {
-			for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
-				if (found.contains(key(get_rr_sig<node>(rf))))
-					if (tref args = tt(rf) | tau::ref_args | tt::ref;
-						args && tau::get(args).find_top(
-							is<node, tau::capture>))
-								return true;
-			return false;
-		};
-		for (size_t before = 1; before != found.size(); ) {
-			before = found.size();
-			for (const auto& [head, body] : rules)
-				if (tref h = unwrap_to_ref<node>(head->get()); h
-					&& (!takes_any_arguments<node>(h)
-						|| hands_parameter(body->get())))
-					found.insert(key(get_rr_sig<node>(h)));
-		}
-		return found;
-	};
-	const std::set<rr_sig> selects_by_args
-		= selecting(defs.rec_relations, offset_free);
-	std::set<rr_sig> fixed_point_sigs;
-	for (const auto& [head, _] : defs.rec_relations)
-		if (tref h = unwrap_to_ref<node>(head->get()); h) {
-			const rr_sig s = get_rr_sig<node>(h);
-			if (s.offset_arity == 0
-				|| selects_by_args.contains(offset_free(s)))
-					continue;
-			fixed_point_sigs.insert(offset_free(s));
-		}
-	// A term step is left unreduced only when it calls a plain fixed-point
-	// relation and no relation that selects its rule by its arguments: the
-	// latter needs the expansion over its arguments to pick its rule.
-	auto holds_fixed_point_term_call = [&](tref fm) {
-		if (fixed_point_sigs.empty()) return false;
-		bool plain = false;
-		for (tref call : tau::get(fm).select_all(is_call)) {
-			if (!tau::get(call).is(tau::bf)) continue;
-			const rr_sig sig = get_rr_sig<node>(tau::get(call)[0][0].get());
-			if (selects_by_args.contains(offset_free(sig))) return false;
-			if (fixed_point_sigs.contains(sig)) plain = true;
-		}
-		return plain;
-	};
-	// A step that reads a stream or has a time constraint outside every
-	// temporal operator reads it at the step of the formula the call is in
-	// (`sometimes p(o1[t])`, `sometimes [t < 1]`):
-	// normalize would read it as a clause body under an always, which put
-	// the value under an always of its own inside the caller's temporal
-	// operator. Such a step is normalized as the non-temporal formula it
-	// is, and keeps the caller's scope.
-	auto in_caller_scope = [](tref fm) {
-		const auto& t = tau::get(fm);
-		return has_temp_var<node>(fm)
-			&& t.find_top(is_child_temporal_quantifier<node>) == nullptr;
-	};
-
-	const std::set<rr_sig> patterned
-		= selecting(nso_rr.rec_relations, std::identity{});
-	// @p call of such a relation with each argument that holds no call at its value:
-	// `y | x` at 2 and 1 is 3, and at 3 and 1 again. As the rules write them, `2 | 1`,
-	// `(2 | 1) | 1` and so on, the arguments would make a new call of each step.
-	auto with_computed_args = [&](tref call) -> result<tref> {
-		result<tref> r;
-		tref computed = with_arguments<node>(call, [&r](tref arg, size_t) {
-			if (tau::get(arg).find_top(is<node, tau::ref>)) return arg;
-			auto value = r.merge_take(
-				bf_reduced_dnf<node>(fuse_constants<node>(arg)));
-			return value ? *value : nullptr;
-		});
-		if (!computed) return r;
-		return r.with_value(computed);
-	};
-	// @p fm with each call whose value is known replaced by it
-	auto with_known_values = [&](tref fm) -> result<tref> {
-		result<tref> r;
-		if (patterned.empty()) return r.with_value(
-			rewriter::replace<node>(fm, known_values));
-		subtree_map<node, tref> known = known_values;
-		for (tref call : tau::get(fm).select_all(is_call)) {
-			if (!patterned.contains(get_rr_sig<node>(
-				tau::get(call)[0][0].get()))) continue;
-			TAU_TRY(tref computed, with_computed_args(call));
-			if (auto it = known_values.find(computed);
-				it != known_values.end())
-					known.emplace(call, it->second);
-		}
-		return r.with_value(rewriter::replace<node>(fm, known));
-	};
-
-	// The rules as the unfolding applies them: one round after another, each
-	// call to the rule that takes it.
-	const auto rules = rules_of<node>(nso_rr.rec_relations);
-	rewriter::rules without_types;
-	for (const auto& [head, body] : nso_rr.rec_relations)
-		without_types.emplace_back(tau::geth(strip_types(head->get())),
-			tau::geth(strip_types(body->get())));
-	const auto untyped_rules = rules_of<node>(without_types);
-
-	// The fixed point calls of other relations that a step holds, with the
-	// values already calculated (put_in_values).
-	fixed_point_transformer<node> others(defs);
-	// @p step with the value of each fixed point call its rules bring in and
-	// none of them rewrites (`q(h[n-1](x))` in the rule of h[n](x), or h(x) in
-	// `w[n](x) := s[n-1](h(x))`). Read as opaque values such calls nest one
-	// deeper at each step, or make steps differ that are equal at their
-	// values. A step that reaches a relation whose value depends on itself
-	// keeps its calls: that value is what is being calculated.
-	auto put_in_values = [&](tref step) -> result<tref> {
-		result<tref> r;
-		if (!others.holds_fpcall(step)
-			|| others.reaches_circular_value(step))
-				return r.with_value(step);
-		// a rule body came in with its ids shifted out of the way
-		// (expansion_pass), the calculation expects canonical ones
-		tref value = others.expand_term(
-			canonize_quantifier_ids<node>(step));
-		r.merge(std::exchange(others.outcome, {}));
-		if (r.has_error()) return r;
-		if (!value) return r.with_error(code::internal_error,
-			"calculate_fixed_point: a call in a step has no value",
-			{{label::value, truncate_for_message(TAU_TO_STR(step))}});
-		return r.with_value(value);
-	};
-
-	// The value of template @p q at index @p i: the rules applied in
-	// rounds as the unfolding applies them (expand_once), until none takes
-	// a call, the residual references checked, the values of the
-	// fixed point calls put in, normalized. Only template 0 gets these
-	// values: another template can stand at variables of its own, and its
-	// value at an argument is that value with the argument put in, while
-	// the fixed point of a call at a variable can be the default of a loop
-	// where it settles at the argument.
-	// With @p known_too, the fixed point call (template 0) puts in the
-	// values known for the calls its rules make, as the other templates
-	// do: its step then takes one round of the rules, not an unfolding
-	// down to the fixed-index rules, but is not the unfolding it prints.
-	auto value_at = [&](size_t q, size_t i, bool known_too = false)
-		-> result<tref>
-	{
-		result<tref> r;
-		tref current = q ? at_index(q, i)
-			: build_enumerated_main_step<node>(form, i, offset_arity);
-		bool step_changed = false;
-		// A definition that calls itself (`f(x) := f(x)'`, whose `''` the
-		// hooks fold back) changes the step in every round without
-		// settling: a revisited step ends it, and one that keeps growing
-		// runs until a limit of the command is reached. Steps are compared
-		// up to double negations, which stay unfolded with the hooks off,
-		// and repeated operands of a chain (expansion_state).
-		subtree_unordered_set<node> step_states;
-		step_states.insert(expansion_state<node>(current));
-		for (;;) {
-			check_limits();
-			const expansion_round round
-				= expand_once<node>(*rules, current);
-			if (!round.took) {
-				if (round.open)
-					return rule_depends_on_values<node>(round.open);
-				break;
-			}
-			step_changed = true;
-			// a call whose value is known is that value (the fixed
-			// point call is unfolded in full, so that its printed
-			// value is the one it was, unless known_too: only its
-			// class is wanted then)
-			current = round.fm;
-			if ((q || known_too) && !known_values.empty()) {
-				TAU_TRY(current, with_known_values(current));
-			}
-			if (!step_states.insert(
-				expansion_state<node>(current)).second)
-				return definition_expansion_cycles<node>(current);
-		}
-
-		// Past max_lookback no fixed-offset rule matches the call, and
-		// from max_shift on every step back of a relative rule lands on
-		// an index: whether a relative rule matches the call no longer
-		// depends on the index. If no rule rewrites such a step, none
-		// rewrites any later one, and enumerating bare `name[i](args)`
-		// refs would never end. Below max_shift a relative rule that
-		// reaches back further than i does not apply, and a recurrence
-		// without base rules (`g[n](x) := g[n-2](x)'`) leaves its call at
-		// 0 and 1 as it is.
-		if (q == 0 && !step_changed && i > max_lookback
-			&& i >= max_shift)
-		{
-			// The heads of the rules that define the call, which it
-			// fails to match: they show which indexes and arguments
-			// the definitions cover.
-			std::string heads;
-			tref call = unwrap_to_ref<node>(current);
-			for (const auto& [head, _] : nso_rr.rec_relations) {
-				tref h = unwrap_to_ref<node>(head->get());
-				if (call && h && !defines_call(get_rr_sig<node>(h),
-					get_rr_sig<node>(call))) continue;
-				if (!heads.empty()) heads += ", ";
-				heads += TAU_TO_STR(head->get());
-			}
-			return r.with_error(code::type_error,
-				"no recurrence rule applies "
-				"to the call past its fixed-offset rules; it does "
-				"not match its definitions (an index no rule "
-				"covers, such as one a rule would take below 0, "
-				"or an argument, kind or type mismatch between "
-				"the call site and the rules)",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(current))},
-				 {label::expected, truncate_for_message(heads)}});
-		}
-
-		// A call that is left is one that no rule covers, such as g[0](x) of a
-		// recurrence without a base rule, and is read as an opaque value. One
-		// that only the types of its arguments keep from its rule is an error:
-		// read so, it would be a new value at each index.
-		for (tref call : tau::get(current).select_all(is_call))
-			if (rules->fit_of(call) == rule_fit::no
-				&& untyped_rules->fit_of(strip_types(call))
-					!= rule_fit::no)
-				return r.with_error(code::type_error,
-					"a call remains after every rule was applied: the "
-					"definition that would expand it takes arguments of "
-					"other types",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(call))}});
-		if (q == 0) {
-			TAU_TRY(current, put_in_values(current));
-		}
-		if (kinds[q] == tau::wff && in_caller_scope(current)) {
-			TAU_TRY_OR(current, normalize_non_temp<node>(current),
-				code::internal_error, "calculate_fixed_point: "
-				"normalization of an enumeration step failed");
-		} else if (kinds[q] == tau::wff) {
-			TAU_TRY_OR(current, normalize<node>(current),
-				code::internal_error, "calculate_fixed_point: "
-				"normalization of an enumeration step failed");
-		} else if (holds_fixed_point_term_call(current)) {
-			// a term step left as the rules gave it (see
-			// fixed_point_sigs): the comparisons read the call as an
-			// opaque value (read_unresolved_calls)
-			LOG_DEBUG << "Step holds a fixed point call of a function, "
-				"left unreduced: " << LOG_FM(current);
-		} else {
-			TAU_TRY_OR(current, bf_reduced_dnf<node>(current),
-				code::internal_error, "calculate_fixed_point: "
-				"reduction of an enumeration step failed");
-		}
-		LOG_DEBUG << "Step " << LOG_VAL(i) << " of template " << LOG_VAL(q)
-			<< " expanded and normalized: " << LOG_FM(current);
-		return r.with_value(current);
-	};
-
-	// The templates, found by unfolding one rule at a time from the call
-	// at an index `discover` past every literal index by more than every
-	// step back and every spread of a template: there an index above
-	// max_lookback moves with the step, its lag (discover - index) at most
-	// the spread of the template that makes it plus max_shift, and one at
-	// or below it is fixed, the same at every index. The fixed point call
-	// enumerates its first index, its other indexes at 0; a rule takes
-	// each index of a call from an index of its own (a moving one from a
-	// moving one, a fixed one from a fixed one) or from a literal. A call
-	// whose indexes all are fixed is the same at every index; any other is
-	// a template at its own pattern: its smallest lag is the lag of the
-	// template, and each moving index is its lag less that one below it.
-	// A template is a call at index `discover`, keyed by its relation, its
-	// pattern and its arguments. A call whose arguments are all
-	// arguments of the template that makes it is a template of its own, as
-	// is a call of a relation that selects its rule by its arguments
-	// (`patterned`): its arguments are then the same at every index, and
-	// choose its rule by their values, the calls in them written out. For
-	// any other arguments the template is the relation at fresh variables
-	// (its value at the arguments is that value with the arguments put in),
-	// also for arguments that hold a call at an
-	// index that moves with the step (`g[n](h[n-2](x))`): that call is a
-	// template of its own (select_all visits it), and its value is put in
-	// as an argument. A relation that selects its rule by its arguments has
-	// no such value at fresh variables: it is a template with that call in it,
-	// the largest of all their moving indexes at `discover`. Without an index it
-	// is no template: it is a function of the values of its arguments.
-	//
-	// That a template's moving indexes sit above max_lookback at
-	// `discover` needs discover > max_lookback + max_shift + its spread:
-	// the spreads are known only once the templates are, so the search
-	// starts with a margin of 0 (every spread 0 when only the first index
-	// of a call moves) and starts over with a wider margin when a template
-	// spreads past it. A recurrence whose spreads keep growing (one that
-	// reaches back to unboundedly many values) runs until a limit of the
-	// command is reached.
-	auto unsupported = [&](const std::string& why, tref call) {
-		return r.with_error(code::unsupported_operation,
-			"the recurrence cannot be computed: " + why,
-			{{label::value, truncate_for_message(TAU_TO_STR(call))},
-			 {label::name, truncate_for_message(TAU_TO_STR(form))}});
-	};
-	// Whether template @p q at index @p i leads to a call that comes back to itself, as
-	// far as names and indexes tell. A call of a definition without an index is not
-	// followed: the expansion tells whether it ends.
-	std::map<typename relation_t::state_t, bool> done;
-	auto in_circle = [&](size_t q, size_t i) {
-		typename relation_t::state_t at{
-			get_rr_sig<node>(tau::get(tmpl[q])[0][0].get()), {} };
-		for (const auto& [mv, d] : pattern[q])
-			at.second.push_back(mv ? static_cast<int_t>(i) - d : d);
-		return relation_t::circle_from(at, done, [&relation](const auto& s) {
-			auto calls = relation.calls_of(s);
-			std::erase_if(calls, [](const auto& c) {
-				return c.second.empty(); });
-			return calls;
-		});
-	};
-	auto cyclic = [&]() {
-		return r.with_error(code::type_error,
-			"the recurrence relation is cyclic",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
-	};
-	using key_t = std::tuple<rr_sig, pattern_t, trefs>;
-	std::map<key_t, size_t> by_args;
-	std::map<std::pair<rr_sig, pattern_t>, size_t> generic;
-	// The templates that no rule, or none surely, takes at some index.
-	std::vector<size_t> open_tmpls;
-	for (size_t margin = 0; ; ) {
-		discover = max_lookback + max_shift + 1 + margin;
-		tmpl.clear();
-		pattern.clear();
-		spread.clear();
-		kinds.clear();
-		depth.clear();
-		open.clear();
-		open_tmpls.clear();
-		handed_by.clear();
-		by_args.clear();
-		generic.clear();
-		{
-			tref call = build_enumerated_main_step<node>(
-				form, discover, offset_arity);
-			tref rf = tau::get(call)[0][0].get();
-			const auto ix = indexes_of(rf);
-			assert(ix && !ix->empty());
-			pattern_t pat;
-			pat.emplace_back(true, 0);
-			for (size_t k = 1; k != ix->size(); ++k)
-				pat.emplace_back(false, (*ix)[k]);
-			by_args.emplace(key_t{ get_rr_sig<node>(rf), pat,
-				untyped_args(call) }, add_template(call, pat));
-			kinds[0] = nt;
-		}
-		size_t wider = 0; // a spread past the margin, if any
-		for (size_t q = 0; q != tmpl.size(); ++q) {
-			if (spread[q] > margin) {
-				wider = spread[q];
-				break;
-			}
-			if (in_circle(q, discover)) return cyclic();
-			// One step: the body of the rule that takes the template. An argument
-			// can be a bound variable of the formula the call stands in, with
-			// the number of one of the body. Where an argument holds a call at a
-			// moving index, its value at the step tells which rule that is, and
-			// the calls of each that can be are followed, and those in the
-			// arguments.
-			const auto takers = takers_of_call<node>(*rules, tmpl[q]);
-			// No rule gives the call a value at any index past its
-			// fixed-index rules: each index stands for a value of its
-			// own, which the definitions leave open (an open template,
-			// below). For the fixed point call itself value_at says so,
-			// at the first such index the enumeration reaches, before
-			// it compares a state.
-			if (takers.empty() && q == 0) break;
-			if (takers.empty() || takers.back().fit != rule_fit::takes)
-				open_tmpls.push_back(q);
-			if (takers.empty()) {
-				open[q] = 1;
-				continue;
-			}
-			tref own_args = tt(tau::get(tmpl[q])[0][0].get())
-				| tau::ref_args | tt::ref;
-			const trefs own_refs = own_args
-				? moving_refs(own_args) : trefs{};
-			if (own_refs.empty() && takers[0].fit == rule_fit::open)
-				return rule_depends_on_values<node>(tmpl[q]);
-			// The calls in its arguments are written out, but for one
-			// whose value depends on itself (reaches_circular_value).
-			if (own_refs.empty() && takers[0].fit == rule_fit::waits)
-				return unsupported("a relation that selects its rule by "
-					"its arguments is called with an argument whose "
-					"value depends on itself", tmpl[q]);
-			trefs calls = own_args
-				? tau::get(own_args).select_all(is_call) : trefs{};
-			for (const auto& taker : takers)
-				std::ranges::copy(tau::get(taker.body).select_all(
-					is_call), std::back_inserter(calls));
-			// Each template is one more call whose values the search
-			// enumerates; the limits of the command bound how many.
-			check_limits();
-			const trefs own = untyped_args(tmpl[q]);
-			for (tref call : calls) {
-				tref rf = tau::get(call)[0][0].get();
-				const rr_sig sig = get_rr_sig<node>(rf);
-				tref args = tt(rf) | tau::ref_args | tt::ref;
-				// the same at every index, or a function of its
-				// arguments, whose calls this loop comes to
-				if (sig.offset_arity == 0) continue;
-				const trefs moving = args ? moving_refs(args) : trefs{};
-				// Unfolded from a call at a number, a rule gives
-				// numbers, none below 0 and none above the call's. At
-				// a constant, g[<:c>](x), the call is the same at every
-				// index too.
-				const auto ix = indexes_of(rf);
-				if (!ix) {
-					if (std::ranges::none_of(indexes_of_ref<node>(rf),
-						[&](const call_index& at) { return moves(at.value)
-							&& at.kind == call_index::number; }))
-								continue;
-					return unsupported("a call has a constant beside "
-						"an index that moves with the step", call);
-				}
-				assert(std::ranges::none_of(*ix, [&](int_t k) {
-					return k < 0 || std::cmp_greater(k, discover); }));
-				// the largest moving index: the template's own
-				int_t top = -1;
-				for (int_t k : *ix) if (moves(k)) top = std::max(top, k);
-				if (top < 0) continue; // every index fixed
-				// the rule is selected by the values of the arguments
-				const bool selects = patterned.contains(sig);
-				const bool by_moving = selects && !moving.empty();
-				if (by_moving) top = moving_range(call).max;
-				const bool handed = by_moving && std::ranges::any_of(
-					moving, [&own_refs](tref rf) {
-						return std::ranges::find(own_refs, rf)
-							!= own_refs.end(); });
-				if (by_moving && others.holds_fpcall(args))
-					return unsupported("a relation that selects its "
-						"rule by its arguments is called with an "
-						"argument that holds a call at an index that "
-						"moves with the step beside one without an "
-						"index", call);
-				// Handed on once more than it has places for it, the
-				// argument comes back to a place: from there on it falls
-				// behind the step for ever, a new template each time.
-				size_t before = 0;
-				if (handed) for (size_t p = q;; p = handed_by[p]) {
-					before += get_rr_sig<node>(
-						tau::get(tmpl[p])[0][0].get()) == sig;
-					if (p == handed_by[p]) break;
-				}
-				if (before > sig.arg_arity)
-					return unsupported("a relation that selects its "
-						"rule by its arguments hands on to itself, "
-						"from step to step, an argument that holds a "
-						"call at an index that moves with the step",
-						call);
-				pattern_t pat;
-				for (int_t k : *ix)
-					pat.emplace_back(moves(k), moves(k) ? top - k : k);
-				const size_t lag = discover - static_cast<size_t>(top);
-				if (selects && !by_moving) {
-					call = others.expand_arguments(call);
-					r.merge(std::exchange(others.outcome, {}));
-					if (!call) return r;
-				}
-				if (selects) {
-					TAU_TRY(call, with_computed_args(call));
-				}
-				// keyed at index `discover`, whatever its lag
-				tref at_top = later(call, static_cast<int_t>(lag));
-				size_t target;
-				trefs args_of = untyped_args(at_top);
-				if (selects || (moving.empty()
-					&& std::ranges::all_of(args_of, [&own](tref a) {
-						return std::ranges::find(own, a)
-							!= own.end(); })))
-				{
-					key_t key{ sig, pat, std::move(args_of) };
-					auto [it, fresh] = by_args.try_emplace(
-						std::move(key), tmpl.size());
-					if (fresh) add_template(at_top, pat);
-					if (fresh && handed) handed_by.back() = q;
-					target = it->second;
-				} else {
-					std::pair<rr_sig, pattern_t> key{ sig, pat };
-					auto [it, fresh] = generic.try_emplace(
-						std::move(key), tmpl.size());
-					if (fresh)
-						add_template(with_fresh_args(at_top), pat);
-					target = it->second;
-				}
-				depth[target] = std::max(depth[target], lag);
-			}
-		}
-		if (!wider) break;
-		margin = std::max(wider, 2 * margin);
-		// The indexes stay within those of an integer.
-		if (max_lookback + max_shift + 1 + margin > static_cast<size_t>(
-			std::numeric_limits<int_t>::max() / 2))
-				return unsupported("the indexes of the calls the "
-					"recurrence makes spread too far apart",
-					tmpl[0]);
-		LOG_DEBUG << "A template spreads past the margin, "
-			<< "the templates are found again with "
-			<< LOG_VAL(margin);
-	}
-	size_t widest = 0;
-	for (size_t s : spread) widest = std::max(widest, s);
-	// Two states are compared from compare_from on, where the step from
-	// a state to the next no longer depends on the index; the values a
-	// state there holds start at `start`. There each moving index of a
-	// template the state holds is past every literal index, and at least
-	// the largest step back. A call of an open template that the next
-	// step makes is then one no rule rewrites either: below that, a
-	// fixed-index rule could still give it a value, which no state holds.
-	size_t compare_from =
-		std::max(max_lookback, max_shift ? max_shift - 1 : 0) + widest;
-	for (size_t q = 0; q != tmpl.size(); ++q)
-		if (open[q]) compare_from = std::max(compare_from,
-			max_lookback + depth[q] + spread[q]);
-	const size_t start = std::min(max_lookback,
-		compare_from + 1 - std::ranges::max(depth));
-	std::vector<size_t> first_index(tmpl.size());
-	for (size_t q = 0; q != tmpl.size(); ++q)
-		first_index[q] = q ? compare_from + 1 - depth[q] : start;
-	// The indexes past compare_from are like `discover`.
-	for (size_t q = 0; q != tmpl.size(); ++q)
-		for (size_t i = first_index[q]; i <= compare_from; ++i)
-			if (in_circle(q, i)) return cyclic();
-	LOG_DEBUG << "Recurrence state: " << LOG_VAL(tmpl.size())
-		<< " templates, compared from "
-		<< LOG_VAL(compare_from) << ", enumerated from " << LOG_VAL(start);
-
-	// The class of each template's values: equal trees first, then
-	// equivalence with a representative of each class, the newest first
-	// (normalization is not canonical). Over tau the equality is that of
-	// sets of programs (are_bf_equal: the symmetric difference `+` is
-	// empty), a congruence of the operations `&`, `|`, `'` the rules apply,
-	// so a repeated state is a repeat of the values; `g[n](y) := g[n-1](y)
-	// | B` reaches its fixed point at the value equal to the one before as
-	// a set. A class only decides the end of the search: every value read
-	// on, and the one returned, is the value as the rules computed it
-	// (value_at), never a representative put in its place.
-	std::vector<trefs> reps(tmpl.size());
-	std::vector<subtree_map<node, size_t>> known(tmpl.size());
-	// Which classes surely differ. A loop is one only where two values in it do.
-	std::vector<std::set<std::pair<size_t, size_t>>> differ(tmpl.size());
-	// Two rounds that are_rounds_equal leaves undecided, and that are equal while no
-	// stream changes, stay apart: the search goes on to a round that repeats one letter
-	// for letter. A search that makes more of them than this is undecided, so that one
-	// whose rounds never repeat has an end.
-	std::vector<size_t> kept_apart(tmpl.size(), 0);
-	static constexpr size_t most_kept_apart = 4;
-	// The comparisons over the traces the search may ask for: they tell the rounds of
-	// a recurrence that never repeats apart for ever.
-	size_t games_left = 64;
-	// Why two classes that are not known to differ were left undecided: none is set
-	// while every two classes surely differ.
-	std::optional<report> not_told;
-	auto undecided_rounds = [&](tref v) {
-		result<size_t> er;
-		if (not_told) er.report().append(std::move(*not_told));
-		return er.with_error(code::solver_error, "the equivalence could not "
-			"be decided: whether the rounds of a recurrence come to a fixed "
-			"point depends on rounds that may be the same or not",
-			{{label::value, truncate_for_message(TAU_TO_STR(v))}});
-	};
-	// A comparison left undecided is the error of the search: read as
-	// "not equivalent" it opened a class for a value already seen, so the
-	// states never repeated (a search that ended only at the user's limit)
-	// or two equivalent values made a loop where there is a fixed point.
-	// The representatives are pairwise decided different, so a value
-	// decided equal to one of them is in its class whatever the other
-	// comparisons say: only when none is, an undecided one is the error.
-	auto class_of = [&](size_t q, tref v) -> result<size_t> {
-		result<size_t> cr;
-		// `always always p` is `always p`: without this each round of
-		// `r[n]() := always r[n-1]()` would be another text
-		if (kinds[q] == tau::wff) v = unnest_nested_always<node>(v);
-		if (auto it = known[q].find(v); it != known[q].end())
-			return cr.with_value(it->second);
-		// the calls of the values no rule resolves are read as values
-		// of their own (read_unresolved_calls)
-		fixed_point_patterned_scope calls_of_values(&patterned);
-		std::optional<result<bool>> undecided;
-		bool apart = false;
-		std::vector<size_t> others; // the classes v surely is not in
-		std::optional<report> unsure; // why v may be in another one
-		for (size_t c = reps[q].size(); c-- > 0; ) {
-			std::optional<bool> as_values;
-			auto same = kinds[q] == tau::wff
-				? are_rounds_equal<node>(v, reps[q][c],
-					games_left, as_values)
-				: are_bf_equal<node>(v, reps[q][c]);
-			if (same.has_value()) {
-				if (*cr.merge_take(std::move(same))) {
-					known[q].emplace(v, c);
-					return cr.with_value(c);
-				}
-				others.push_back(c);
-				continue;
-			}
-			// Equal or not as values, the two stay apart, and nothing is
-			// said of a loop that holds no others.
-			if (as_values) {
-				apart = apart || *as_values;
-				if (!unsure) unsure.emplace(std::move(same).report());
-				continue;
-			}
-			if (!undecided) undecided.emplace(std::move(same));
-		}
-		if (undecided) {
-			cr.merge(std::move(*undecided));
-			return cr;
-		}
-		if (apart && ++kept_apart[q] > most_kept_apart)
-			return undecided_rounds(v);
-		if (unsure && !not_told) not_told = std::move(unsure);
-		for (size_t c : others) differ[q].emplace(c, reps[q].size());
-		reps[q].push_back(v);
-		known[q].emplace(v, reps[q].size() - 1);
-		return cr.with_value(reps[q].size() - 1);
-	};
-
-	// the first call in @p v of an open template at some index: its
-	// relation, its fixed indexes, and its moving indexes each delta
-	// below one index. One left in a value is one no rule rewrote.
-	auto open_call_in = [&](tref v) -> tref {
-		if (open_tmpls.empty()) return nullptr;
-		auto fits = [&](size_t q, const std::vector<int_t>& ix) {
-			if (ix.size() != pattern[q].size()) return false;
-			std::optional<int_t> at;
-			for (size_t k = 0; k != ix.size(); ++k) {
-				const auto& [mv, d] = pattern[q][k];
-				if (!mv) {
-					if (ix[k] != d) return false;
-				} else if (!at) at = ix[k] + d;
-				else if (*at != ix[k] + d) return false;
-			}
-			return true;
-		};
-		for (tref rf : tau::get(v).select_all(is<node, tau::ref>)) {
-			auto ix = indexes_of(rf);
-			if (!ix || ix->empty()) continue;
-			const rr_sig sig = get_rr_sig<node>(rf);
-			for (size_t q : open_tmpls)
-				if (get_rr_sig<node>(tau::get(tmpl[q])[0][0].get())
-					== sig && fits(q, *ix)) return rf;
-		}
-		return nullptr;
-	};
-	// Whether a step of the classes @p looped of the fixed point call holds a
-	// call of a name without a definition. Nothing is known of its value,
-	// so that a loop of steps that differ at it has no default. An
-	// application `f(x)` of a quantified function is no such call: f is a
-	// variable, and a loop at the value of a variable has its default.
-	auto undefined_in_loop = [&](const std::set<size_t>& looped) {
-		auto undefined = [&](tref rf) {
-			return !second_order::is_application<node>(rf)
-				&& std::ranges::none_of(defs.rec_relations,
-				[&](const rewriter::rule& rule) {
-					tref h = unwrap_to_ref<node>(rule.first->get());
-					return h && defines_call(get_rr_sig<node>(h),
-						get_rr_sig<node>(rf)); });
-		};
-		return std::ranges::any_of(looped, [&](size_t c) {
-			return std::ranges::any_of(tau::get(reps[0][c]).select_all(
-				is<node, tau::ref>), undefined); });
-	};
-	std::vector<std::vector<size_t>> classes(tmpl.size());
-	std::map<std::vector<size_t>, size_t> states; // to its first index
+	const size_t start = steps.max_lookback - std::min(steps.max_lookback,
+		steps.window);
+	std::vector<size_t> classes; // of the call from start on
+	std::map<std::vector<size_t>, size_t> states; // to the last index
 	for (size_t i = start; ; ++i) {
-		check_limits();
-		for (size_t q = 0; q != tmpl.size(); ++q) {
-			if (open[q] || i < first_index[q]) continue;
-			// The class of the fixed point call is read from a step that puts
-			// in the values known, one round of the rules at each index. It
-			// is the same as the unfolding in full only up to equivalence,
-			// and that is the value the search gives, once it has ended, and
-			// the one whose error counts.
-			result<tref> step = value_at(q, i, true);
-			if (!q && !step.has_value()) step = value_at(0, i);
-			TAU_TRY(tref v, std::move(step));
-			// A value that holds an open call depends on a value the
-			// definitions leave open, which may differ at each index:
-			// no repeated state would show a repeat of the values.
-			// One that holds none is the same whatever those values
-			// are, and the state decides it as before.
-			if (tref oc = open_call_in(v))
-				return r.with_error(code::type_error,
-					"no rule of the "
-					"recurrence applies to a call it makes, at "
-					"the indexes past its fixed-index rules, and "
-					"the value of the call depends on it; the "
-					"definitions leave its value open there",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(oc))},
-					 {label::name, truncate_for_message(
-						TAU_TO_STR(form))}});
-			TAU_TRY(size_t cls, class_of(q, v));
-			classes[q].push_back(cls);
-			tref call = q ? at_index(q, i)
-				: build_enumerated_main_step<node>(form, i,
-					offset_arity);
-			known_values[call] = v;
-			known_at[i].push_back(call);
-		}
-		// a rule reaches back at most max_shift steps
-		while (!known_at.empty()
-			&& known_at.begin()->first + max_shift + widest < i)
-		{
-			for (tref c : known_at.begin()->second)
-				known_values.erase(c);
-			known_at.erase(known_at.begin());
-		}
-		if (i < compare_from) continue;
-		std::vector<size_t> state;
-		for (size_t q = 0; q != tmpl.size(); ++q)
-			if (!open[q]) for (size_t l = 0; l != depth[q]; ++l)
-				state.push_back(classes[q][i - l - first_index[q]]);
-		const auto [seen, fresh] = states.emplace(std::move(state), i);
+		TAU_TRY(const size_t c, steps.at_step(i));
+		classes.push_back(c);
+		const auto [seen, fresh] = states.emplace(steps.state(), i);
 		if (fresh) continue;
+		const size_t from = std::exchange(seen->second, i);
+		if (from < steps.comparable_from) continue;
 
-		// The state at i is the one at `from`: the values repeat from
-		// `from` on, every i - from steps.
-		const size_t from = seen->second;
-		const std::set<size_t> looped(
-			classes[0].begin() + static_cast<std::ptrdiff_t>(from - start),
-			classes[0].begin() + static_cast<std::ptrdiff_t>(i - start));
+		// The values repeat from `from` on, every i - from steps.
+		std::vector<size_t> loop(classes.begin()
+			+ static_cast<std::ptrdiff_t>(from - start), classes.end() - 1);
+		const std::set<size_t> looped(loop.begin(), loop.end());
 		if (looped.size() == 1) {
-			TAU_TRY(tref before, value_at(0, i - 1));
+			TAU_TRY(tref value, steps.value_at(i - 1, c));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
-				<< ": " << LOG_FM(before);
-			LOG_TRACE << "calculate_fixed_point/result: "
-				<< LOG_FM(before);
-			return r.with_value(before);
+				<< ": " << LOG_FM(value);
+			return r.with_value(value);
 		}
 		// Several values repeat. What that means is told before one of them
 		// is chosen.
-		if (undefined_in_loop(looped)) {
-			LOG_DEBUG << "Loop at a call without a definition, the call "
+		const bool open = std::ranges::any_of(looped, [&](size_t k) {
+			return steps.holds_open_call(values.reps[k]); });
+		if (open && std::ranges::none_of(looped, [&](size_t a) {
+			return std::ranges::any_of(looped, [&](size_t b) {
+				return a < b && surely_differ(a, b); }); }))
+		{
+			// Were it a fixed point, its value would be each of these: one that
+			// is the fallback leaves no other answer.
+			if (!first && !last) {
+				auto same = steps.class_of(values, fallback);
+				if (same.has_value() && looped.contains(*same))
+					return r.with_value(fallback);
+				steps.not_needed(r, fallback, std::move(same).report());
+			}
+			LOG_DEBUG << "Loop at a call without a value, the call "
 				"is kept: " << LOG_FM(form);
 			return r.with_value(form);
 		}
@@ -4995,38 +4828,39 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// a later one on: a rule reaches back to a call whose own values go round
 		// from later on, or a number is written that the loop does not need.
 		size_t begin = from;
-		if (first || last) {
-			std::vector<size_t> loop( // the classes from begin on
-				classes[0].begin() + static_cast<std::ptrdiff_t>(from - start),
-				classes[0].begin() + static_cast<std::ptrdiff_t>(i - start));
-			for (; begin; --begin) {
-				size_t before;
-				if (begin > start) before = classes[0][begin - 1 - start];
-				else if (in_circle(0, begin - 1)) break; // no value
-				else {
-					TAU_TRY(tref value, value_at(0, begin - 1));
-					TAU_TRY(before, class_of(0, value));
-				}
-				if (before != loop.back()) break;
-				std::ranges::rotate(loop, loop.end() - 1);
+		if (first || last) for (; begin; --begin) {
+			size_t before;
+			if (begin > start) before = classes[begin - 1 - start];
+			else if (auto step = steps.at_step(begin - 1); step.has_value())
+				before = *r.merge_take(std::move(step));
+			else if (steps.needs_itself) {
+				steps.not_needed(r, form, std::move(step).report());
+				break;
+			} else {
+				r.merge(std::move(step));
+				return r;
 			}
+			if (before != loop.back()) {
+				if (open && !surely_differ(before, loop.back()))
+					return r.with_value(form);
+				break;
+			}
+			std::ranges::rotate(loop, loop.end() - 1);
 		}
 		// Where all its values may be equal, the loop may be a fixed point.
 		// Where two of them may be, the values may repeat from an earlier step
 		// on, whose first and last value can be others.
-		if ((last || first) ? not_told.has_value()
-			: std::ranges::none_of(differ[0], [&](const auto& d) {
+		if ((last || first) ? steps.not_told.has_value()
+			: std::ranges::none_of(values.differ, [&](const auto& d) {
 				return looped.contains(d.first)
 					&& looped.contains(d.second); }))
 		{
-			TAU_TRY(tref now, value_at(0, i));
-			auto er = undecided_rounds(now);
-			r.merge(std::move(er));
+			r.merge(steps.undecided_rounds(values.reps[c]));
 			return r;
 		}
 		if (first || last) {
-			TAU_TRY(tref one, value_at(0,
-				first ? begin : begin + (i - from) - 1));
+			TAU_TRY(tref one, steps.value_at(first ? begin
+				: begin + (i - from) - 1, first ? loop.front() : loop.back()));
 			LOG_DEBUG << "Loop without fixed point from step "
 				<< LOG_VAL(begin) << " on, returning its "
 				<< (first ? "first" : "last") << " value: "
@@ -5037,11 +4871,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			<< ", returning the fallback: " << LOG_FM(fallback);
 		return r.with_value(fallback);
 	}
-	// Unreachable: every exit from the loop above is a return. The loop
-	// ends only on a fixed point, a loop, a failure or a limit of the
-	// command.
-	return r.with_error(code::internal_error,
-		"calculate_fixed_point: the enumeration ended without a result");
 }
 
 // Normalizes a Boolean function having no recurrence relation

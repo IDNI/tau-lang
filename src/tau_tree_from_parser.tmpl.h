@@ -328,79 +328,54 @@ result<trefs> join_statements(const trefs& ch) {
 	return r.with_value(std::move(joined));
 }
 
-// Defined in nso_rr.tmpl.h.
+// Defined in normalizer.tmpl.h.
 template <NodeType node>
-result<tref> definition_expansion_cycles(tref at, bool renamed = false);
+result<tref> apply_definitions_in_force(const rr<node>& own,
+	const rewriter::rules& around);
 
-// @p fm with the calls that @p rules take expanded in each constant of type tau in it,
-// also in the literals of a set expression and in a constant inside a constant. The
-// definitions a constant states come first, as when it is read. @p under_way: the
-// texts of the constants around, since a body can hold the constant that calls it.
+// @p fm with each constant of type tau in it that a definition of @p around takes a call of
+// written out, by the definitions in force there (apply_definitions_in_force). The literals
+// of a set expression and the constants inside a constant are read so too.
 template <NodeType node>
-result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& rules,
-	subtree_set<node>& under_way)
+result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 {
 	using tau = tree<node>;
 	result<tref> r;
+	if (around.empty()) return r.with_value(fm);
 	using constant = typename node::constant;
-	// outside of the generic lambda, in which clang leaves its destructor undefined
-	struct leave { subtree_set<node>& in; tref text;
-		~leave() { in.erase(text); } };
-	auto expanded = [&](const auto& v) -> result<std::optional<constant>> {
+	auto holds_programs = [](tref n) { return tau::get(n).is_ba_constant()
+		&& is_tau_type<node>(tau::get(n).get_ba_type()); };
+	auto written_out = [&](const auto& v) -> result<std::optional<constant>> {
 		using BA = std::decay_t<decltype(v)>;
 		result<std::optional<constant>> r;
 		if constexpr (is_tau_ba_v<BA>) {
 			if (v.term) {
 				const tref term = v.term->get();
-				TAU_TRY(tref inner, with_enclosing_definitions<node>(term,
-					rules, under_way));
+				TAU_TRY(tref inner,
+					with_enclosing_definitions<node>(term, around));
 				if (inner == term) return r.with_value(std::nullopt);
 				TAU_TRY(auto with, tau_with_term(v, inner));
 				return r.with_value(constant(std::in_place_type<BA>,
 					std::move(with)));
 			}
-			const tref main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
-			if (!main) return r.with_value(std::nullopt);
-			const tref text = text_of<node>(v.nso_rr);
-			if (!under_way.insert(text).second) {
-				r.append(definition_expansion_cycles<node>(main).report());
-				return r;
-			}
-			const leave on_exit{ under_way, text };
-			tref own = main, whole = main;
-			if (tau::get(main).find_top(is<node, tau::ref>)) {
-				// An indexed definition reaches its base case only when the
-				// hooks fold the offset of each call (is_tau_closed).
-				use_hooks_guard<node> hooks_on(true);
-				// a body the calls bring in is a part of the constant
-				// (apply_defs_to_constant)
-				tau_constant_shift_scope constant_shift(true);
-				TAU_TRY(own, nso_rr_apply<node>(v.nso_rr));
-				whole = own;
-				if (tau::get(own).find_top(is<node, tau::ref>)) {
-					rr<node> outer(rules, tau::geth(own));
-					TAU_TRY([[maybe_unused]] bool cases,
-						validate_rr_case_types<node>(outer));
-					TAU_TRY([[maybe_unused]] bool calls,
-						validate_rr_call_types<node>(outer));
-					TAU_TRY(whole, nso_rr_apply<node>(outer));
-				}
-			}
-			TAU_TRY(whole, with_enclosing_definitions<node>(whole, rules,
-				under_way));
-			if (whole == own) return r.with_value(std::nullopt);
+			if (!v.nso_rr.main || !tau::get(v.nso_rr.main).find_top([&](tref n) {
+				return tau::get(n).is(tau::ref) || holds_programs(n); }))
+					return r.with_value(std::nullopt);
+			// as in apply_defs_to_constant
+			use_hooks_guard<node> hooks_on(true);
+			tau_constant_shift_scope constant_shift(true);
+			TAU_TRY(tref whole,
+				apply_definitions_in_force<node>(v.nso_rr, around));
+			if (!whole) return r.with_value(std::nullopt);
 			return r.with_value(constant(std::in_place_type<BA>,
 				BA(BA{ whole }, false, v.written_relative)));
 		} else return r.with_value(std::nullopt);
 	};
 	subtree_map<node, tref> changes;
-	for (tref c : tau::get(fm).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is_ba_constant() && t.get_ba_constant_id()
-			&& is_tau_type<node>(t.get_ba_type()); }))
-	{
+	for (tref c : tau::get(fm).select_all(holds_programs)) {
 		const auto& t = tau::get(c);
-		TAU_TRY(auto value, std::visit(expanded, t.get_ba_constant()));
+		if (!t.get_ba_constant_id()) continue; // not read yet
+		TAU_TRY(auto value, std::visit(written_out, t.get_ba_constant()));
 		if (value) changes[c] = tau::get_ba_constant(*value, t.get_ba_type());
 	}
 	return r.with_value(changes.empty() ? fm
@@ -408,15 +383,17 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& rules,
 }
 
 // @p root with the calls in the constants of type tau of each specification in it that
-// a definition of that specification takes expanded (with_enclosing_definitions). A
+// a definition of that specification takes written out (with_enclosing_definitions). A
 // constant is a leaf of the specification: its definitions reach no call inside it
 // otherwise, and the closure check (has_open_tau_fm_in_constant) would refuse it. The
 // definitions stay the specification's: nothing is registered in the session, and an
-// equal constant in another specification is not rewritten.
+// equal constant in another specification is not rewritten. A constant that is read
+// while the text around it is typed waits for the definitions of that text.
 template <NodeType node>
 result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 	using tau = tree<node>;
 	result<tref> r;
+	if (!texts_around.empty()) return r.with_value(root);
 	// the specification is rebuilt as it was read; only the expansion
 	// runs with the hooks
 	use_hooks_guard<node> hooks_off(false);
@@ -428,10 +405,7 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 		for (const auto& rule : get_rec_relations<node>(
 			ctx ? *ctx : *definitions<node>::instance().get_io_context(), sp))
 				placed.put(rule, true);
-		if (placed.rules.empty()) continue;
-		subtree_set<node> under_way;
-		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules,
-			under_way));
+		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules));
 		if (with != sp) specs[sp] = with;
 	}
 	return r.with_value(specs.empty() ? root
@@ -1759,6 +1733,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				? scoped(unnest_nested_always<node>(as_typed))
 				: transformed;
 		const tref unshifted = transformed;
+		// the start at step 0 writes calls out, and the index is gone then
+		TAU_TRY(const bool below_0, has_negative_offset<node>(transformed));
+		if (below_0) return r.with_error(code::type_error,
+			messages::formula_has_semantic_error);
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
