@@ -750,3 +750,9 @@ quantifiers_over_numbers_leave_the_comparison_of_another_type
 quantifiers_over_numbers_stay_where_another_number_is_free
 	right text %1: .*all
 	> qelim all a:bv[3] (a * a < v || z:sbf = 0 && a !< v)
+
+# Of two alternatives that say the same, one may go for the other, not both:
+# at x = 0 and b = 0 the formula holds.
+two_alternatives_do_not_both_go_for_each_other
+	right text %1: b:bv\[1\] = 0 \|\| a:bv\[1\] = 1
+	> n (x:bv[1] = 0 && (a:bv[1] = 1 || b:bv[1] = 0)) || ((b:bv[1] = 0 || a:bv[1] = 1) && (((b:bv[1] = 0 || a:bv[1] = 1) && ((x:bv[1] = 0 && b:bv[1] = 1) || (x:bv[1] = 0 && (b:bv[1] = 0 || a:bv[1] = 1)))) || x:bv[1] = 1))
