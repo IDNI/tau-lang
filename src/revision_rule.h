@@ -248,6 +248,8 @@ public:
 					after.push_back(next);
 					const numbers here = i + 1 == of.size() ? last : weigh(c, next);
 					add(out, best(c, here, read_back, more), 1), ++n;
+					// no step before these is chosen by its number
+					if (i == open && n == c.times) break;
 					next = asked_before(c, here);
 					// when they come again, so do the steps before them; those are left
 					// out where all of them stay alike
