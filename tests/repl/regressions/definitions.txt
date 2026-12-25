@@ -1331,3 +1331,16 @@ exact_question_with_an_indexed_and_an_unindexed_head
 	right T
 	> overflow off
 	> sat f[0](b:bv[16]) := b. f(a:bv[8]) := a. f({1}:bv[8]) = {1}:bv[8]
+
+# The last definition of a head is meant, and this one has sixteen bits: 0 + 1 = 1.
+definition_typed_again_with_the_width_in_its_body_alone
+	right T
+	> f(x) := x + {1}:bv[8]
+	> f(x) := x + {1}:bv[16]
+	> sat f({0}) = {1}:bv[16]
+
+# README 4992 to 4993: a later definition of a head in a specification replaces an earlier one
+# there. The complement of 0 has sixteen ones.
+specification_defines_a_function_again_at_another_width
+	right T
+	> sat f(x:bv[8]) := x. f(x:bv[16]) := x'. f({0}:bv[16]) = {65535}:bv[16]

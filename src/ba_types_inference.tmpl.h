@@ -2074,6 +2074,56 @@ struct uconst_types {
 template <NodeType node> struct definitions;
 // Whether two heads are one definition, as definitions::add decides it.
 template <NodeType node> bool same_definition_head(tref a, tref b);
+template <NodeType node> size_t definition_head_hash(tref head);
+template <NodeType node> tref untyped_definition_head(tref head);
+
+// As in definitions::add, the key leaves out annotations and allows
+// a renaming of the parameters. Different indices keep different keys.
+template <NodeType node>
+struct declared_heads {
+	std::map<size_t, trefs> by_hash;
+
+	bool contains(tref head) const {
+		auto it = by_hash.find(definition_head_hash<node>(head));
+		if (it == by_hash.end()) return false;
+		tref key = untyped_definition_head<node>(head);
+		return std::ranges::any_of(it->second, [&](tref other) {
+			return same_definition_head<node>(other, key);
+		});
+	}
+	void add(tref head) {
+		by_hash[definition_head_hash<node>(head)].push_back(
+			untyped_definition_head<node>(head));
+	}
+};
+
+// Within a specification the last declaration of a head is the one
+// that types the calls. Keep the order of the surviving declarations
+// relative to directives and to the other cases.
+template <NodeType node>
+tref effective_definitions(tref n) {
+	using tau = tree<node>;
+	subtree_map<node, tref> changed;
+	for (tref ds : tau::get(n).select_all(is<node, tau::definitions>)) {
+		const auto& block = tau::get(ds);
+		if (block.children_size() < 2) continue;
+		declared_heads<node> seen;
+		trefs kept;
+		for (tref d : block.get_children() | std::views::reverse) {
+			poll_limits();
+			if (tau::get(d).is(tau::rec_relation)) {
+				tref head = tau::get(d).first();
+				if (seen.contains(head)) continue;
+				seen.add(head);
+			}
+			kept.push_back(d);
+		}
+		if (kept.size() == block.children_size()) continue;
+		std::reverse(kept.begin(), kept.end());
+		changed.emplace(ds, tau::get(tau::definitions, kept));
+	}
+	return changed.empty() ? n : rewriter::replace<node>(n, changed);
+}
 
 template <typename T>
 concept uconst_holds_spec = requires(const T& c) {
@@ -2329,32 +2379,20 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	// A rule of the line replaces the stored rule of the same head only,
 	// as definitions::add will (types left out): a stored rule of another
 	// head of its symbol stays in force.
-	auto untyped = [](tref h) {
-		// apply_unique takes its callback as an lvalue
-		auto untype = [](tref x) { return tau::untype(x); };
-		// children first, as untyped_definition_head: a node built
-		// untyped takes the type of its first typed child
-		return post_order<node>(h).apply_unique(untype);
-	};
 	using rule_t = std::pair<off_signature, std::pair<htref, htref>>;
 	std::multimap<size_t, rule_t> by_symbol;
-	std::vector<std::pair<off_signature, tref>> on_line;
+	declared_heads<node> on_line;
 	for (const auto& rule : uc.line_rules) {
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
-		on_line.emplace_back(*s, untyped(rule.first->get()));
+		on_line.add(rule.first->get());
 		by_symbol.emplace(std::get<0>(*s), rule_t{ *s, rule });
 	}
 	for (size_t i = 0; i < defs.size(); ++i) {
 		const auto rule = defs[i];
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
-		tref key = nullptr;
-		if (std::ranges::any_of(on_line, [&](const auto& l) {
-			if (l.first != *s) return false;
-			if (!key) key = untyped(rule.first->get());
-			return same_definition_head<node>(l.second, key);
-		})) continue;
+		if (on_line.contains(rule.first->get())) continue;
 		by_symbol.emplace(std::get<0>(*s), rule_t{ *s,
 			std::make_pair(rule.first, rule.second) });
 	}
@@ -2576,52 +2614,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
 	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
-		// A definition of @p n with a type in its head stands before the
-		// known one of the same head (same_definition_head, types left
-		// out), as it does when the calls are resolved: typed by the
-		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` would be refused in a
-		// session that has an f over bv[2]. A head without a type takes
-		// the known type, as one typed as a line of its own does.
-		auto is_type = [](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::typed) || (t.get_ba_type() != 0
-				&& !is_untyped<node>(t.get_ba_type()));
-		};
-		// the head without its types, written and inferred, the children
-		// first: a node built untyped takes the type of a typed child
-		auto without_types = [](tref h) {
-			auto bare = [](tref x) {
-				const auto& t = tau::get(x);
-				trefs ch;
-				bool written = false;
-				for (tref c : t.get_children())
-					if (tau::get(c).is(tau::typed)) written = true;
-					else ch.push_back(c);
-				return tau::untype(written
-					? tau::get(t.value, ch) : x);
-			};
-			return post_order<node>(h).apply_unique(bare);
-		};
-		std::vector<std::pair<off_signature, tref>> own;
-		for (tref rel : tau::get(n).select_all(
-			is<node, tau::rec_relation>))
-			if (tref h = unwrap_to_ref<node>(tau::get(rel).first());
-				h && tau::get(tau::get(rel).first()).find_top(is_type))
-					own.emplace_back(get_function_signature<node>(h),
-						without_types(h));
-		auto defined_here = [&](tref head, const off_signature& sig) {
-			tref key = nullptr;
-			return std::ranges::any_of(own, [&](const auto& o) {
-				if (o.first != sig) return false;
-				if (!key) key = without_types(head);
-				return same_definition_head<node>(o.second, key);
-			});
-		};
+		// A replacement can get its type solely from its body.
+		// Other heads of the same signature still constrain it.
+		declared_heads<node> own;
+		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
+			own.add(tau::get(rel).first());
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_function_signature<node>(func_def->get());
-			if (defined_here(func_def->get(), sig)) continue;
+			if (own.contains(func_def->get())) continue;
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
@@ -3120,6 +3122,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		&& tau::get(n).children_size() > 1)
 			return infer_ba_types_by_command<node>(n, global_scope,
 				definition_heads, options);
+	if (n && tau::get(n).find_top(is<node, tau::definitions>)) {
+		use_hooks_guard<node> hooks_off(false);
+		n = effective_definitions<node>(n);
+	}
 	// A specification is typed without the definitions outside the program
 	// of its main formula that may hold a constant: they were typed when
 	// they were given, and their constants are not those of this program.
