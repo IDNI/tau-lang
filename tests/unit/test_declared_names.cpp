@@ -200,6 +200,8 @@ TEST_CASE("the ':' of a type beside a conditional") {
 	CHECK( colons("a = 0 ? r = {2}:bv[2] : r = 0:sbf")
 		== "a = 0 ? r = {2}^bv[2] : r = 0^sbf" );
 	CHECK( colons("x:f16 = 0?y=0:z=0") == "x^f16 = 0?y=0:z=0" );
+	CHECK( colons("type A = bv[2]. x:A = 0 ? y = z:A : w = 0")
+		== "type A = bv[2]. x^A = 0 ? y = z^A : w = 0" );
 	for (const char* s : { "r = {2}:bv[2]", "a ? <b:sbf> = 0 : < c:sbf > = 0",
 		"a ? b = 0 : bv[2] = 0", "a ? b = 0:bvs[2] = 0", "{ a ? b:sbf : c }:tau",
 		"a # ? b:sbf" })

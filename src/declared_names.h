@@ -229,6 +229,30 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 	}
 }
 
+/// Type names introduced by this text, including forward declarations.
+inline void add_type_names(declared_name_set& types, const std::string& written) {
+	using namespace declared_names_detail;
+	if (written.find("type") == written.npos) return;
+	const auto text = outside_constants(written);
+	for (size_t at = text.find("type"); at != text.npos;
+		at = text.find("type", at + 4))
+	{
+		size_t first = at + 4;
+		if ((at && in_word(text[at - 1])) || first == text.size()
+			|| !is_space(text[first])) continue;
+		while (first < text.size() && is_space(text[first])) ++first;
+		size_t end = first;
+		while (end < text.size() && in_word(text[end])) ++end;
+		size_t body = end;
+		while (body < text.size() && is_space(text[body])) ++body;
+		if (end != first && body < text.size()
+			&& (text[body] == '=' || text[body] == '/'
+				|| text.compare(body, 2, "is") == 0
+				|| text.compare(body, 2, "of") == 0))
+			types.emplace(text, first, end - first);
+	}
+}
+
 /// Puts the mark @ref declared_names_detail::type_colon into @p out, a copy of
 /// @p written with other marks, for each ':' directly before one of the names
 /// @p types. A conditional `a ? b : c` has a ':' of its own, and what follows the
@@ -236,7 +260,7 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 /// stream `bv` at step 2, of a type `r`. Only a text with a '?' is marked.
 /// `<a:sbf>` is the name of a constant.
 inline void mark_type_colons(const std::string& written, std::string& out,
-	const std::vector<std::string_view>& types)
+	const declared_name_set& types)
 {
 	using namespace declared_names_detail;
 	const std::string text = outside_constants(written);
@@ -246,8 +270,8 @@ inline void mark_type_colons(const std::string& written, std::string& out,
 	{
 		size_t from = at, end = at + 1;
 		while (end < text.size() && in_word(text[end])) ++end;
-		if (std::ranges::find(types, std::string_view(text).substr(at + 1,
-			end - at - 1)) == types.end()) continue;
+		if (!types.contains(std::string_view(text).substr(at + 1,
+			end - at - 1))) continue;
 		while (from > 0 && in_word(text[from - 1])) --from;
 		while (from > 0 && is_space(text[from - 1])) --from;
 		while (end < text.size() && is_space(text[end])) ++end;
@@ -552,13 +576,13 @@ inline definition_names value_definitions_in(const std::string& text) {
 struct names_before {
 	declared_name_set streams{};
 	definition_names definitions{};
-	/// The names of the types of the algebras.
-	std::vector<std::string_view> types{};
+	declared_name_set types{};
 
 	/// Adds what @p text states.
 	void add(const std::string& text) {
 		streams.merge(declared_names_in(text));
 		definitions.merge(value_definitions_in(text));
+		add_type_names(types, text);
 	}
 };
 
@@ -575,13 +599,16 @@ struct names_before {
  */
 inline std::string mark_names(const std::string& text,
 	const std::function<bool(std::string_view)>& declared,
-	const names_before& before)
+	names_before before)
 {
 	using namespace declared_names_detail;
 	std::string out = mark_declared_names(text, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });
 	mark_decimal_points(text, out);
-	mark_type_colons(text, out, before.types);
+	if (text.find('?') != text.npos) {
+		add_type_names(before.types, text);
+		mark_type_colons(text, out, before.types);
+	}
 	mark_variables(text, out);
 	const definition_names here = value_definitions_in(text);
 	if (here.empty() && before.definitions.empty()) return out;

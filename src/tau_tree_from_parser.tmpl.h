@@ -745,7 +745,7 @@ definition_names definitions_in_reach(
 template <NodeType node>
 std::string with_names_marked(const std::string& text,
 	const io_context<node>* context, const std::vector<htref>* heads,
-	names_before before = {})
+	names_before before = {}, const std::vector<htref>* type_defs = nullptr)
 {
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
@@ -753,10 +753,14 @@ std::string with_names_marked(const std::string& text,
 			before.definitions.emplace(rr_dict_name(sig.name),
 				sig.arg_arity);
 		}
-	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);
+	if (text.find('?') != text.npos) {
+		for (const auto n : node::ba::type_names()) before.types.emplace(n);
+		if (type_defs) for (const htref& h : *type_defs)
+			before.types.emplace(tree<node>::get(h->get())[0].get_string());
+	}
 	return mark_names(text, [context](std::string_view name) {
 		return context && context->declared.contains(std::string(name)); },
-		before);
+		std::move(before));
 }
 
 // Transformer from tau_parser::tree
@@ -1915,7 +1919,7 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
 	const std::string marked = with_names_marked<node>(source,
-		options.context, options.definition_heads);
+		options.context, options.definition_heads, {}, options.session_type_defs);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);
