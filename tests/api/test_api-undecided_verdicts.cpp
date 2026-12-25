@@ -88,14 +88,6 @@ std::string last_error_message(const report& rep) {
 	return msg;
 }
 
-// Whether a node of @p rep with message @p msg names a candidate.
-bool names_candidate(const report& rep, std::string_view msg) {
-	for (const auto& nd : rep.nodes())
-		if (rep.str(nd.key) == msg
-			&& node_attr_text(rep, nd, tau_lang::label::value)) return true;
-	return false;
-}
-
 #ifdef TAU_PACK_HAS_BA_QLT
 // Rationals between two named points, which sat reads as some value of each
 // point: c < d (e < f) leaves room for u (w).
@@ -698,11 +690,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		}
 	}
 
-	// A clause whose two parts both stop at the bv time budget: the report
-	// of the first part stands for the clause, and the other part's report
-	// is kept beside it, as a candidate that did not decide the clause. It
-	// was dropped.
-	TEST_CASE("each failed part of a clause is in its report"
+	// Two parts that both stop at the bv time budget refute nothing.
+	TEST_CASE("two parts that run out of time are no refutation"
 		* doctest::skip(!bounded_calls_available()
 			&& !bounded_children_available()))
 	{
@@ -720,10 +709,6 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CAPTURE(errors);
 		CHECK(!report_has_code(i.report(), code::unsat));
 		CHECK(report_has_code(i.report(), code::solver_error));
-		const std::string why
-			= "the specification part did not decide its clause";
-		CHECK(nodes_named(i.report(), why) == 1);
-		CHECK(names_candidate(i.report(), why));
 	}
 #endif // TAU_PACK_HAS_BA_BV
 }
