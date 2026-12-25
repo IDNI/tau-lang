@@ -542,6 +542,16 @@ struct expansion_round {
 	}
 };
 
+// A substitution can leave a constant under a binder. Construction alone
+// keeps the binder, since a caller can still need the formula as written.
+template <NodeType node>
+inline tref fold_constant_scope(tref fm) {
+	if (!is_child_quantifier<node>(fm)) return fm;
+	const tref body = tree<node>::get(fm)[0].second();
+	const auto& t = tree<node>::get(body);
+	return t.equals_T() || t.equals_F() ? body : fm;
+}
+
 // One round: every call of @p subject is held against the rules once, those in
 // the arguments of another first.
 template <NodeType node>
@@ -640,6 +650,8 @@ private:
 			failed = true;
 			return false;
 		}
+		if (tau::use_hooks && t.is(tau::wff))
+			rebuilt = fold_constant_scope<node>(rebuilt);
 		changes[m] = rebuilt;
 		subtree_map<node, tref> at;
 		tref body = nullptr;

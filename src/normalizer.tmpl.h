@@ -3119,12 +3119,6 @@ tref fold_trivial_quantifiers(tref fm) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff)) return n;
 		const auto& c = t[0];
-		// ex x T/F → T/F, all x T/F → T/F
-		if (c.is(tau::wff_ex) || c.is(tau::wff_all)) {
-			tref body = c.second();
-			if (tau::get(body).equals_T() || tau::get(body).equals_F())
-				return body;
-		}
 		// !T → F, !F → T
 		if (c.is(tau::wff_neg)) {
 			tref b = c.first();
@@ -3146,7 +3140,7 @@ tref fold_trivial_quantifiers(tref fm) {
 			if (tau::get(l).equals_F()) return r;
 			if (tau::get(r).equals_F()) return l;
 		}
-		return n;
+		return fold_constant_scope<node>(n);
 	};
 	return post_order<node>(fm).apply_unique(f);
 }

@@ -80,6 +80,10 @@ One case is left to the order of the definitions: two heads that fit a call and 
 index variables and as many repeated parameters, `h(x, x, y)` beside `h(x, y, y)` at
 `h(0, 0, 0)`. The one defined first takes it.
 
+When folding is on, the round drops a quantifier whose body has become
+`T` or `F` on the way back up (`fold_constant_scope`). A caller of
+`nso_rr_apply` gets the constant without a second normalisation.
+
 **Equal is a matter of value.** `arguments_equal` asks for every value whether the arguments
 of each repeated parameter are equal, then whether they never are all equal, and gives no
 answer when neither holds. The text of an argument would not do: it depends on what has been
