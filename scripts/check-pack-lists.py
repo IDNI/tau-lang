@@ -195,12 +195,31 @@ class Index:
             self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1,
                 lo, hi, ps, (k == 0 or t[k - 1] == "\n") and not before.endswith("::")))
 
+    @staticmethod
+    def written(param):
+        """The type of a declared parameter as it is written, without the name."""
+        return re.sub(r"(?<=[\s&*>])\w+$", "", param.split("=")[0].strip())
+
+    def unaliased(self, param):
+        """The same with the aliases of src written out."""
+        s = self.written(param)
+        while (t := re.sub(r"(?<!:)\b\w+\b(?!:)", lambda m: self.alias.get(m[0], m[0]), s)) != s: s = t
+        return s
+
+    def names_kept(self, param, given):
+        """Does the type `given` of a list name every class of src that the
+        declared parameter names, or the parameter's own words? `node` is left
+        out, the template parameter of nearly every declaration, and so is a
+        name behind `::`, which may be an alias of its namespace."""
+        words = lambda s: set(re.findall(r"(?<!:)\b[A-Za-z_]\w*", s)) - {"const", "node", "tree", "std"}
+        has = set(re.findall(r"\w+", given))
+        own = words(self.written(param))
+        return words(self.unaliased(param)) & self.cls <= has or bool(own) and own <= has
+
     def spelled(self, param):
         """The type of a declared parameter as `plain` gives it; None where it
         names more than built-in types and those of the standard library."""
-        s = re.sub(r"(?<=[\s&*>])\w+$", "", param.split("=")[0].strip())
-        while (t := re.sub(r"(?<!:)\b\w+\b(?!:)", lambda m: self.alias.get(m[0], m[0]), s)) != s: s = t
-        s = plain(s)
+        s = plain(self.unaliased(param))
         known = r"(?:std::\w+|htree|long|unsigned|int|bool|char|double|[<>,&*])+"
         return s if s and re.fullmatch(known, s) else None
 
@@ -363,8 +382,9 @@ def check_entry(idx, f, ln, sig):
         return
     given = [plain(p) for p in split_args(sig[params_at(sig) + 1:-1])]
     def fits(d):
-        return d[2] <= n <= d[3] and all(t in (None, g)
-            for t, g in zip(map(idx.spelled, d[4]), given))
+        return d[2] <= n <= d[3] and all(
+            idx.spelled(p) in (None, g) and idx.names_kept(p, g)
+            for p, g in zip(d[4], given))
     if not any(map(fits, free)):
         err(f, ln, "'%s' takes other types than its declarations: signature drift? (%s:%d)" % (
             name, free[0][0], free[0][1]))
