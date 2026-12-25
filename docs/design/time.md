@@ -183,16 +183,10 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   expanded in the body first (`with_definitions_in_bodies_expanded`). A recurrence
   called with one, or with a function that reads one, is refused: the comparisons its
   argument stands in are seen only once the rounds are done. To calculate it, a round
-  would carry for each argument whether the step it reads exists. So is one a constant
-  of type tau calls whose body states no types and reads another step by `<=` or `>=`
-  (`untyped_order_of_other_step`): the body is typed only after the calculation, and
-  the constraint depends on the type.
+  would carry for each argument whether the step it reads exists.
 - `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
   for them (`reads_as_written`), and `explicit`, which prints the formula as written,
   takes the types from the inferred one.
-  A definition that states no types brings a body without them into a constant of type
-  `tau`, so there the expanded formula is typed first, then constrained
-  (`bodies_typed_next`).
 
 `overflow off` writes `x / y = z` as `x / y = z && y != 0`, a comparison and the
 condition under which it has a value. The steps they read decide the two as one: with

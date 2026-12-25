@@ -207,10 +207,6 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr);
 template <NodeType node>
 rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig);
 
-/// Whether @p n is a term that has no type.
-template <NodeType node>
-bool is_untyped_term(tref n);
-
 } // namespace idni::tau_lang
 
 #include "nso_rr.tmpl.h"

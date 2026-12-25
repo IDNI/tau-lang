@@ -729,23 +729,6 @@ struct reads_untyped_scope {
 	reads_untyped_scope& operator=(const reads_untyped_scope&) = delete;
 };
 
-/// True while the calls of a constant of type tau are expanded, whose bodies are
-/// typed with it afterwards (applied_bodies_typed). The comparisons of an expanded
-/// formula with a term that has no type are constrained there over finite traces,
-/// and their starred reads decided there over infinite ones, not before: `a <= b` is
-/// a negation over numbers and none over a Boolean algebra.
-inline thread_local bool bodies_typed_next = false;
-
-/// The extent of bodies_typed_next.
-struct bodies_typed_next_scope {
-	bool saved = bodies_typed_next;
-	explicit bodies_typed_next_scope(bool on) { bodies_typed_next = on; }
-	~bodies_typed_next_scope() { bodies_typed_next = saved; }
-	bodies_typed_next_scope(const bodies_typed_next_scope&) = delete;
-	bodies_typed_next_scope& operator=(const bodies_typed_next_scope&)
-		= delete;
-};
-
 /// The extent in which a constant of type tau is decided, normalized, split or
 /// combined with others. Such a constant is one value, the set of the programs
 /// of its specification, so it is read over the traces `ltl-semantics` names
@@ -756,10 +739,8 @@ struct tau_constant_traces_scope {
 	size_t depth = std::exchange(ltl_decision_depth, 0);
 	bool finite = std::exchange(ltl_finite_decision, false);
 	bool written = std::exchange(reads_as_written, false);
-	bool typed_next = std::exchange(bodies_typed_next, false);
 	tau_constant_traces_scope() {}
 	~tau_constant_traces_scope() {
-		bodies_typed_next = typed_next;
 		reads_as_written = written;
 		ltl_decision_depth = depth;
 		ltl_finite_decision = finite;

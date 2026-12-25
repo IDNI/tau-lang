@@ -838,21 +838,20 @@ foreach(_at "back|t-1" "ahead|t+1")
 		"${_p}. sat { p() && o1[0]:sbf = 1 && o2[0]:sbf = 0 }:tau != 0" F)
 	kept_read_test(typeless_strict_order_of_numbers_${_n}
 		"p() := G o1[${_t}] > o2[t]. sat { p() && ${_bv} }:tau != 0" F)
+	# a function has the type of its own text, so the head states it
 	kept_read_test(typeless_function_${_n}
-		"k() := o2[${_t}]. sat { G o1[t]:f16 = k() }:tau != 0" F)
+		"k():f16 := o2[${_t}]. sat { G o1[t]:f16 = k() }:tau != 0" F)
 	kept_read_test(typeless_function_unequal_${_n}
-		"k() := o2[${_t}]. sat { G o1[t]:f16 != k() }:tau != 0" T)
-	# in a recurrence the order would be constrained before it has a type
+		"k():f16 := o2[${_t}]. sat { G o1[t]:f16 != k() }:tau != 0" T)
+	# in a recurrence the order has its type before the rounds are calculated
 	set(_r "r[n]() := r[n-1](). r[0]() := o1[${_t}]")
 	set(_ask "sat { (G r()) && o1[0]:bv[2] = {1}:bv[2] }:tau != 0")
 	foreach(_op "less_or_equal|<=" "greater_or_equal|>=")
 		string(REPLACE "|" ";" _op "${_op}")
 		list(GET _op 0 _name)
 		list(GET _op 1 _sym)
-		kept_read_refused(typeless_${_name}_in_a_recurrence_${_n}
-			"${_r} ${_sym} o2[t]. ${_ask}"
-			"not computed yet for an order without a type"
-			TAU_LTL_SEMANTICS=finite)
+		kept_read_test(typeless_${_name}_in_a_recurrence_${_n}
+			"${_r} ${_sym} o2[t]. ${_ask}" T)
 		kept_read_test(typed_${_name}_in_a_recurrence_${_n}
 			"${_r}:bv[2] ${_sym} o2[t]:bv[2]. ${_ask}" T)
 	endforeach()

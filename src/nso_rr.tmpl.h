@@ -774,11 +774,11 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 	// The round builds nodes by ordinary construction, whose hooks fold, those of
 	// an algebra that can widen a value too: identical arguments put into x = y
 	// make it T only when the caller enables hooks.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, int>,
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
 		expansion_round>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	const std::tuple<rewriter::rules, tref, bool, int> key{ rules.ordered, n,
-		pack_widening_active<node>(), hooks_state<node>() };
+	const std::tuple<rewriter::rules, tref, bool, bool> key{ rules.ordered, n,
+		pack_widening_active<node>(), tau::use_hooks };
 	if (auto it = cache.find(key); it != cache.end()) {
 		count(it->second);
 		return it->second;
@@ -1915,48 +1915,6 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
-// Whether @p n compares terms that have no type by an order.
-template <NodeType node>
-bool orders_untyped_terms(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.is(tau::wff) || !t.has_child()) return false;
-	switch (t[0].value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
-	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
-	default: return false;
-	}
-}
-
-// The first `<=`, `>=` or interval between terms without a type that reads another
-// step in a rule the fixed points called in @p fm reach, or nullptr. Where the step
-// does not exist it is true between numbers, whose `<=` is the negation of `>`, and
-// false in a Boolean algebra; the calculation has to know which before it folds.
-// @p fpcalls: expansion_rules::fixed_points.
-template <NodeType node>
-static tref untyped_order_of_other_step(const rr<node>& nso_rr,
-	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
-{
-	using tau = tree<node>;
-	auto depends = [](tref n) {
-		if (!orders_untyped_terms<node>(n)) return false;
-		const auto& op = tau::get(n)[0];
-		return !op.is(tau::bf_lt) && !op.is(tau::bf_nlt)
-			&& !op.is(tau::bf_gt) && !op.is(tau::bf_ngt)
-			&& reads_other_steps<node>(n);
-	};
-	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
-		auto it = fpcalls.find(get_rr_sig<node>(call));
-		if (it == fpcalls.end()) continue;
-		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
-			it->second).rec_relations)
-				if (tref order = tau::get(rule.second->get())
-					.find_top(depends)) return order;
-	}
-	return nullptr;
-}
-
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
@@ -1992,18 +1950,6 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					"recurrence with that stream",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))}});
-		if (tref order = !bodies_typed_next ? nullptr
-			: untyped_order_of_other_step<node>(
-				expanded ? *expanded : rr_, fpcalls, fm); order)
-				return r.with_error(code::unsupported_operation,
-					"over finite traces the fixed point of a "
-					"recurrence is not computed yet for an order "
-					"without a type that reads another step (x[t-1], "
-					"x[t+1]): what it says where the step does not "
-					"exist depends on the type: write the types in "
-					"the definition",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(order))}});
 		if (!finite_rules) {
 			TAU_TRY(finite_rules, rules_over_finite<node>(
 				(expanded ? *expanded : rr_).rec_relations));
@@ -2105,14 +2051,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// (shift_forward_references_of_wff), so the formula gets the answer of
 	// the same formula written in place. A command line that defers the
 	// delay to a later command keeps the formula as it is.
-	// A body without types is typed next (applied_bodies_typed), and only then
-	// are its comparisons constrained and its starred reads decided.
-	const bool typed_next = bodies_typed_next
-		&& !calls_definition<node>(new_main)
-		&& tau::get(new_main).find_top(is_untyped_term<node>);
-	const bool starred_next = typed_next && !reads_as_written
-		&& !ltl_finite_reading() && has_weak_read<node>(new_main);
-	if (!defer_past_forward_shift && !ltl_finite_reading() && !starred_next
+	if (!defer_past_forward_shift && !ltl_finite_reading()
 		&& (max_forward_offset<node>(new_main) > 0
 			|| (calls && has_weak_read<node>(new_main))))
 	{
@@ -2157,16 +2096,9 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 						&& tau::get(rule.second->get()).find_top(
 							pack_is_lowered_comparison<node>)
 								!= nullptr; });
-		if (typed_next) {
-			if (guards.refuse_orders_over_bits && !r.merge_ok(
-				refuse_orders_over_bits<node>(new_main))) return r;
-		} else {
-			TAU_TRY(new_main, comparisons_over_finite<node>(new_main,
-				guards));
-			if (calls && tau::use_hooks)
-				new_main = tau::reget(new_main);
-		}
-	} else if (!finite && !starred_next) {
+		TAU_TRY(new_main, comparisons_over_finite<node>(new_main, guards));
+		if (calls && tau::use_hooks) new_main = tau::reget(new_main);
+	} else if (!finite) {
 		// a definition read over finite traces, or a starred read that
 		// nothing shifted
 		if (tau::get(new_main).find_top(pack_lowers<node>)) {

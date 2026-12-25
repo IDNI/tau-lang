@@ -2844,14 +2844,6 @@ std::optional<bool> arguments_equal(
 	return answer(equal);
 }
 
-/** @internal @copydoc is_untyped_term @endinternal */
-template <NodeType node>
-bool is_untyped_term(tref n) {
-	const auto& t = tree<node>::get(n);
-	return t.is(tree<node>::bf) && (!t.get_ba_type()
-		|| is_untyped<node>(t.get_ba_type()));
-}
-
 // @p own, a formula with the definitions it states, joined with those of the session
 // that it calls and typed with them as one text, as a command is: the session keeps a
 // definition as it was read, so one that states no types has none.
