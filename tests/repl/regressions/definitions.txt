@@ -1373,6 +1373,24 @@ parameter_repeated_three_times_at_arguments_that_are_never_all_equal
 	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
 	> valid all a !h(a:sbf, 0, 1)
 
+# The second argument is 2, then 3 at every step. Beside a head with a repeated
+# parameter it stays as written, 2 | 1, 2 | 1 | 1 and so on, a new value each time.
+fixed_point_whose_argument_is_computed_beside_a_repeated_parameter
+	open
+	right T
+	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := f[n-1](x, y | x)
+	> f[n](x:bv[2], x:bv[2]) := T
+	> set time-limit 5
+	> valid f({1}:bv[2], {2}:bv[2])
+
+loop_whose_argument_is_computed_beside_a_repeated_parameter
+	open
+	right F
+	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := !f[n-1](x, y | x)
+	> f[n](x:bv[2], x:bv[2]) := T
+	> set time-limit 5
+	> valid f({1}:bv[2], {2}:bv[2])
+
 # k[n](0) is g[n](1, 1), which is 1.
 repeated_parameter_at_an_argument_that_moves_with_the_step
 	open
