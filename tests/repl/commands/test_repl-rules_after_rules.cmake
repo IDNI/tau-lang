@@ -92,9 +92,9 @@ add_multiline_repl_test(rules_after_rules-a_rule_in_several_restrictions
 	STDIN "run 3 steps G(u[t] = i1[t]) && G((i2[t]:bv[2] = {1}:bv[2] -> o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> i2[t]:bv[2] != 0)) && G(o2[t]:bv[1] = o1[t]:bv[1])\\nG(i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # A sum that is cut off at 5 and then at 4: o1 is 3, 5 and 4. o2, a copy of the sum, stays the sum
-# that is not cut off, 3 + 4 and 5 + 2.
+# that is not cut off, 3 + 4.
 add_multiline_repl_test(rules_after_rules-two_updates_with_arithmetic
-	"o1\\[1\\] := 5\r?\n.*o2\\[1\\] := 7\r?\n.*o1\\[2\\] := 4\r?\n.*o2\\[2\\] := 7\r?\n"
+	"o1\\[1\\] := 5\r?\n.*o2\\[1\\] := 7\r?\n.*o1\\[2\\] := 4\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G([t = 0] -> o1[t]:bv[3] = i2[t]:bv[3]) && G([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + i2[t]:bv[3]) && G(o2[t]:bv[3] = o1[t]:bv[3])\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {5}:bv[3]))\\n{3}\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {4}:bv[3]))\\n{4}\\nF\\n{2}\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 

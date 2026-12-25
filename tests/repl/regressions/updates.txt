@@ -1036,9 +1036,10 @@ rule_that_fits_again_after_one_step
 	> F
 	> F
 
-# o7 keeps the 3 it was set to.
+# o7 is what o8 was, and keeps its value. With o8 = 2 both hold again once o7 is 2; with 3 one of
+# them would be broken at every step.
 update_about_two_outputs_leaves_the_others
-	right o7 x x x x x 3 3 3 3
+	right o7 x x x x x 3 2 2 2
 	input i1 3 3 3 3 0 {1} 2 0 0
 	> i0 : tau := in console
 	> i1:bv[2] := in file("i1")
@@ -1545,9 +1546,11 @@ three_plain_updates_each_step_for_itself
 	> F
 	> F
 
-# o3 = 1 asks o1 = 1.
+# o1 = 0 and o3 = 1 cannot both stay. One change is enough either way, and the run takes the
+# lesser values.
 newest_rule_beside_a_tie_of_two_outputs
-	right o1 x x x 1 1 1
+	right o1 x x x 0 0 0
+	right o3 x x x 0 0 0
 	> i1 : tau := in console
 	> run 7 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 0) && F (o9[t]:bv[1] = 1)

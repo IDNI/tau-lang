@@ -3003,19 +3003,20 @@ foreach(_type "bv[2]" "sbf")
 		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 endforeach()
 
-# With i1 = 0 the first update leaves o2 = 1 and o3 = 0. The next one says a rule of the
-# program once more. One change is enough for it either way, but 0, 0 would give up the
-# first update, which is newer than `o2 = i1` and can hold. In the last case the second
-# update can be had by changing o1 alone, which would give up `o1 = o3`.
-add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_rule_said_again
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o3\\[4\\] := 1\n.*o2\\[5\\] := 1\n.*o3\\[5\\] := 1\n"
+# With i1 = 0 the first update leaves o2 = 1 and o3 = 0, as o3 is what i1 is by the rules it came to.
+# The next one says that both are equal. One change is enough for it either way, at every step
+# again, so 0, 0 and 1, 1 are as good, and the run takes the lesser values.
+add_multiline_repl_test(revision_pointwise-a_rule_said_again_ties_two_outputs
+	"o2\\[2\\] := 1\n.*o3\\[2\\] := 1\n.*o2\\[3\\] := 0\n.*o3\\[3\\] := 0\n.*o2\\[4\\] := 0\n.*o3\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o3\\[5\\] := 0\n"
 	STDIN "run 6 steps ${_u_takes} && G (o2[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = o2[t]:bv[1])\\nG (o2[t]:bv[1] = 1)\\n1\\nG (o3[t]:bv[1] = o2[t]:bv[1])\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[[1-5]\\] := 0|o3\\[[2-5]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	FAIL_REGEX "o2\\[[12]\\] := 0|o3\\[2\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
-add_multiline_repl_test(revision_pointwise-older_update_stays_beside_a_smaller_change
-	"o1\\[3\\] := (\\{ )?1.*o3\\[3\\] := (\\{ )?1"
+# The first update leaves 0, 0 and 2, 2 for o1 and o3, one change each. Beside o1 = 1 one output
+# changes with o3 = 0 and with o3 = 2, and both do with o3 = 1.
+add_multiline_repl_test(revision_pointwise-one_change_and_not_two_beside_a_tie
+	"o1\\[3\\] := (\\{ )?1.*o3\\[3\\] := 0"
 	STDIN "run 4 steps ${_u_takes} && G (o3[t]:bv[2] = 0) && G (o2[t]:bv[2] = {1}:bv[2]) && G (o1[t]:bv[2] = o2[t]:bv[2]')\\nG (o1[t]:bv[2] = o3[t]:bv[2])\\nF\\nG (o1[t]:bv[2] = {1}:bv[2])\\nF\\nq\\nq\\n"
-	FAIL_REGEX "o3\\[3\\] := (\\{ )?[023]|no update was performed|not supported|Error|Assertion|Aborted"
+	FAIL_REGEX "o3\\[3\\] := (\\{ )?[13]|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 # The newest statement wins also where an update ties outputs that were apart until then:
 # o2 = 0 is newer than o1 = 1. Said once more before the tie, o1 = 1 is the newer one.
