@@ -1306,10 +1306,10 @@ add_repl_test(normalize_cmd-disjunction_syntax_error
 # The normal form is satisfiable, also after normalizing it again.
 add_repl_test(normalize_cmd-merged_eventualities_sat
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). sat %"
-	"%1: .+[\r\n].*%[12]: T[\r\n]" FAIL_REGEX ": F|not supported|rror" TIMEOUT 60)
+	"%1: .+[\r\n].*%[12]: T[\r\n]" FAIL_REGEX ": F[\r\n]|not supported|rror" TIMEOUT 60)
 add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). n %. sat %"
-	"%1: .+[\r\n].*%[123]: T[\r\n]" FAIL_REGEX ": F|not supported|rror" TIMEOUT 60)
+	"%1: .+[\r\n].*%[123]: T[\r\n]" FAIL_REGEX ": F[\r\n]|not supported|rror" TIMEOUT 60)
 # Without a lookback to keep the normal form is unchanged.
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"

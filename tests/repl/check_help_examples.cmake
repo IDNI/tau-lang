@@ -82,13 +82,13 @@ foreach(_name IN LISTS _names)
 	endif()
 endforeach()
 
-# Each other command stores one result: %1, %2, ...
-foreach(_k RANGE 1 ${_commands})
-	if(NOT _all MATCHES "%${_k}: ")
-		message(FATAL_ERROR "the commands of the examples stored no "
-			"result %${_k}")
-	endif()
-endforeach()
+# Each other command prints its result; an equal one has the number it had.
+string(REGEX MATCHALL "%[0-9]+: " _results "${_all}")
+list(LENGTH _results _n_results)
+if(_n_results LESS _commands)
+	message(FATAL_ERROR "the ${_commands} commands of the examples printed "
+		"${_n_results} results")
+endif()
 
 file(REMOVE_RECURSE "${TMP}")
 message("all ${_n_names} definitions and ${_commands} commands of help examples ran")
