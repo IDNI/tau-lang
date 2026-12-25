@@ -4,6 +4,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "normal_forms.h"
 #include "normalizer.h"
 #include "tau_bdd.h"
 
@@ -46,6 +47,14 @@ void check_prints(const std::vector<print_pin>& pins) {
 } // namespace
 
 TEST_SUITE("hash order") {
+
+	TEST_CASE("the typed coefficients of a reference in reduced DNF") {
+		tref t = parse_bf_or_fail("f(ab|ab')", false);
+		auto r = bf_reduce_canonical<node_t>()(t);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value() != nullptr);
+		CHECK_EQ(tau::get(r.value()).to_str(), "f(0)a'|f(1)a");
+	}
 
 	TEST_CASE("untyped names") {
 		check_hashes({
