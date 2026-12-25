@@ -17,6 +17,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <type_traits>
@@ -126,25 +127,43 @@ constexpr size_t longest(const auto& words) {
 	return size;
 }
 
-// A name can supply both the operator and the start of its right term.
-// A number other than the bare bits is protected by mark_variables.
-inline bool starts_infix(std::string_view name, bool whole = false) {
-	for (auto word : declared_names_detail::infix_words)
+using declared_names_detail::infix_words;
+using declared_names_detail::prefix_words;
+using words = std::span<const std::string_view>;
+
+// Among possible splits the first production wins, then the shortest
+// left operand. A sign already in the text thus competes with both its
+// spellings on the left, but only earlier productions on the right.
+using limit = unsigned char;
+constexpr limit all_words = infix_words.size();
+constexpr limit competing(production op, bool left) {
+	if (op.sign == " T ") return 0; // T cannot be a factor
+	const auto it = std::ranges::find(infix_words, op.sign.substr(1, 1));
+	return static_cast<limit>(it - infix_words.begin() + (left ? 2 : 0));
+}
+
+// A name can supply both the operator and its operand. A number other
+// than the bare bits is protected by mark_variables.
+inline bool splits(std::string_view name, words candidates, bool whole) {
+	if (name.empty()) return false;
+	for (auto word : candidates)
 		if (name.starts_with(word)) {
 			const auto rest = name.substr(word.size());
-			return rest.empty() ? whole : rest == "0" || rest == "1"
-				|| std::isalpha(static_cast<unsigned char>(rest.front()));
+			if (rest.empty()) return whole;
+			if (std::isalpha(static_cast<unsigned char>(rest.front()))) return true;
+			return (rest.front() == '0' || rest.front() == '1')
+				&& (rest.size() == 1 || is_temporal_word(word));
 		}
 	return false;
 }
 
-// Joining alway and s1 finishes "always" and starts its operand. Joining
-// alway and s only completes the word, so the next boundary can protect it.
+// Joining alway and s1 finishes "always" and starts its operand. If
+// the next token is a temporal sign it can itself start the operand.
 constexpr bool joins_word(std::string_view head, std::string_view next,
-	std::string_view word)
+	std::string_view word, bool whole = false)
 {
 	return !head.empty() && head.size() < word.size() && word.starts_with(head)
-		&& head.size() + next.size() > word.size()
+		&& (whole || head.size() + next.size() > word.size())
 		&& next.starts_with(word.substr(head.size()));
 }
 
@@ -1454,6 +1473,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	};
 	using print_syntax::level;
 	using print_syntax::wrap;
+	using print_syntax::words;
+	using print_syntax::all_words;
+	using print_syntax::infix_words;
+	using print_syntax::prefix_words;
+	using print_syntax::splits;
 	// Whether the text of the node @p r may end in a type annotation
 	// (`x:sbf`, `{ a }:bv[8]`, `s[t]:sbf`): the rightmost path of the
 	// node reaches a typed node, a constant or a variable that is printed
@@ -1486,9 +1510,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// last k characters. Thus ySi can split at S, but Si cannot.
 	constexpr std::string_view fallback_word = "fallback";
 	constexpr size_t suffix_size = std::max(fallback_word.size(),
-		print_syntax::longest(declared_names_detail::infix_words));
-	constexpr size_t head_size = std::max(print_syntax::longest(
-		declared_names_detail::prefix_words),
+		print_syntax::longest(infix_words));
+	constexpr size_t head_size = std::max(print_syntax::longest(prefix_words),
 		print_syntax::longest(print_syntax::expression_commands));
 	std::string last_text;
 	std::bitset<suffix_size + 1> formula_ends;
@@ -1503,17 +1526,6 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// term or command starts a formula too.
 	size_t since_wff = 0;
 	std::string since_wff_head;
-	// whether @p name begins with a prefix word and goes on with what can
-	// start a term (a letter, `0`, `1`): `G1` reads as `always 1`, `Gx` as
-	// `always x`, `Go1[0]` as `always o1[0]`; `G2` reads as one name
-	auto starts_with_prefix_word = [&](const std::string& name) {
-		for (size_t k = 1; k < name.size(); ++k) {
-			if (!is_temporal_word(name.substr(0, k))) continue;
-			const unsigned char c = static_cast<unsigned char>(name[k]);
-			if (std::isalpha(c) || c == '0' || c == '1') return true;
-		}
-		return false;
-	};
 	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
 	// The printed names of bound variables. A bound variable is named
 	// b<id + offset> as before; a name that some free variable or another
@@ -1736,61 +1748,35 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		}
 	};
 
-	// The name that the text of the wff or bf node @p n starts with when
-	// that node is a plain variable (no stream, no constant) or a call; ""
-	// otherwise. @p call tells a call, whose name a '(' follows.
-	auto leading_name = [&](tref n, bool& call) -> std::string_view {
-		call = false;
-		const auto& c = get(n);
-		if (!c.has_child()) return "";
+	struct initial_name {
+		std::string_view name;
+		const tau* call = nullptr;
+
+		// If the entire name is the sign, what remains of until(x)
+		// is a term, and what remains of until(p(x)) can be a formula.
+		bool operand(bool term) const {
+			if (!call || call->children_size() != 2) return false;
+			const auto& args = (*call)[1];
+			return args.is(ref_args) && args.children_size() == 1
+				&& (term || (args[0].child_is(bf) && args[0][0].child_is(bf_ref)));
+		}
+	};
+	auto leading_name = [&](const tau& c) -> initial_name {
+		if (!c.has_child()) return {};
 		const auto& f = c[0];
 		if (f.is(variable)) {
 			// a stream by the name of its base (`Go1` of `Go1[0]`)
 			if (f.has_child() && f[0].is(io_var) && f[0].has_child())
-				return f[0][0].get_string();
-			if (!f.has_child() || !f[0].is(var_name)) return "";
+				return { f[0][0].get_string() };
+			if (!f.child_is(var_name)) return {};
 			const std::string& s = f[0].get_string();
 			// a bound variable prints as b<digits>
-			if (is_bound_var_name(s)) return "b";
-			return s;
+			if (is_bound_var_name(s)) return { "b" };
+			return { s };
 		}
-		if ((f.is(bf_ref) || f.is(wff_ref)) && f.has_child()) {
-			const auto& r = f[0];
-			if (!r.has_child() || !r[0].is(sym)) return "";
-			call = true;
-			return r[0].get_string();
-		}
-		return "";
-	};
-	// Whether the wff or bf node @p n, of type @p nt, is a variable or a
-	// call written at the start of a formula whose name would read as a
-	// prefix operator applied to the rest (`G1 = 0`, `G(x) = 0`, `Gp(x)`):
-	// it is then written in parentheses.
-	auto reads_as_prefix = [&](tref n, size_t nt) {
-		if (nt == bf && since_wff != 0) return false;
-		bool call = false;
-		const std::string name(leading_name(n, call));
-		if (name.empty()) return false;
-		return starts_with_prefix_word(name)
-			|| (call && is_temporal_word(name));
-	};
-	// In the middle term of an interval the spaces of a quantifier can
-	// split two formulas too: x <= fall b1 Sy <= z. Here a sign cannot
-	// replace the space, so close the quantified term instead.
-	auto split_quantifier = [&](const tau& q) {
-		if (const auto* name = quant_binder(q);
-			name && print_syntax::starts_infix(*name, true)) return true;
-		if (q.children_size() != 2) return false;
-		tref first = q.second();
-		while (get(first).has_child()) {
-			const auto& op = get(first)[0];
-			if (!print_syntax::of(op.get_type()).term() || op.is(bf_cast)
-				|| !op.child_is(bf) || !op[0].has_child()
-				|| wrap(op[0][0].get_type(), op.get_type())) break;
-			first = op.first();
-		}
-		bool call;
-		return print_syntax::starts_infix(leading_name(first, call));
+		if ((f.is(bf_ref) || f.is(wff_ref)) && f.has_child() && f[0].child_is(sym))
+			return { f[0][0].get_string(), &f[0] };
+		return {};
 	};
 	// An occurrence inherits the syntax still open around it. A parenthesis
 	// ends that context. In particular a shared subtree can be an argument
@@ -1800,7 +1786,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		level following = level::none;
 		arguments args = arguments::shared;
 		bool comma = false, continued = false;
-		bool comparison_left = false, comparison_right = false;
+		// How many temporal spellings can split off a formula on each
+		// side. A comparison admits all of them, a call can stand alone.
+		print_syntax::limit left = 0, right = 0;
+		words candidates(bool lhs_call = false, bool rhs_call = false) const {
+			return words(infix_words).first(std::min(
+				left && !lhs_call ? left : all_words,
+				right && !rhs_call ? right : all_words));
+		}
 	};
 	struct position {
 		size_t child = 0;
@@ -1810,6 +1803,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		bool applied = false, step = false;
 	};
 	std::vector<position> path(1);
+	// At its right edge a comparison can absorb another factor even
+	// under F. At its left edge only a prefix made of variables can join it.
+	auto comparison = [&](tref n, bool left) {
+		while (get(n).child_is(wff_always) || (left && get(n).child_is(wff_sometimes)))
+			n = get(n)[0].first();
+		return get(n).has_child()
+			&& print_syntax::of(get(n)[0].get_type()).binding == level::comparison;
+	};
 	auto enter = [&](const tau& t, size_t pnt) {
 		context pos = path.back().syntax;
 		const auto op = print_syntax::of(pnt);
@@ -1819,35 +1820,79 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			// first U z = 0 can be a comparison. In first U T the T
 			// cannot continue a term, nor can a parenthesized formula.
 			const auto& rhs = t.right_sibling_tree();
+			if (comparison(rhs.get(), false))
+				pos.right = print_syntax::competing(op, true);
 			if (rhs.has_child() && !print_syntax::atom(rhs[0].get_type())
 				&& !rhs.child_is(wff_ref) && !rhs.child_is(wff_always))
 					pos.following = level::delimited;
 		}
 		if (op.binding == level::delimited || pnt == ref_arg) {
 			pos.following = level::delimited;
-			pos.comparison_left = pos.comparison_right = false;
+			pos.left = pos.right = 0;
 			pos.comma = pnt == ref_arg;
 		}
 		if (op.binding == level::comparison) {
-			pos.comparison_left = path.back().child != 0;
-			pos.comparison_right = t.has_right_sibling();
+			if (path.back().child) pos.left = all_words;
+			if (t.has_right_sibling()) pos.right = all_words;
 		}
 		return position{ .syntax = pos };
+	};
+	// A prefix can start any formula. An infix can start here too if
+	// the text already ends in a formula, as in F Up(x).
+	auto splits_name = [&](const tau& t, const context& pos) {
+		if (t.is(bf) && since_wff) return false;
+		const auto h = leading_name(t);
+		return splits(h.name, prefix_words, h.call)
+			|| (formula_ends[0] && splits(h.name, pos.candidates(), h.operand(pos.right)));
+	};
+	// The spaces of a binder are compulsory. Close the term if one of
+	// them would expose an operator, even in the name of a call.
+	auto split_quantifier = [&](const tau& q, const context& pos) {
+		if (!pos.left || q.children_size() != 2) return false;
+		if (const auto* name = quant_binder(q);
+			pos.right && name && splits(*name, pos.candidates(), true)) return true;
+		tref first = q.second();
+		while (get(first).has_child()) {
+			const auto& op = get(first)[0];
+			if (!print_syntax::of(op.get_type()).term() || op.is(bf_cast)
+				|| !op.child_is(bf) || !op[0].has_child()
+				|| wrap(op[0][0].get_type(), op.get_type())) break;
+			first = op.first();
+		}
+		const auto h = leading_name(get(first));
+		const bool predicate = h.call && first == q.second();
+		const bool last = !h.call && pos.right && pos.following == level::temporal
+			&& first == q.second();
+		return (pos.right || predicate)
+			&& splits(h.name, pos.candidates(false, predicate), last || h.operand(pos.right));
 	};
 	// A fallback can take all the text that follows the call. Even first
 	// and last can start a term. A temporal sign between two formulas can
 	// extend it just as a term operator can (first U x = 0).
 	auto open_fallback = [&](const tau& t, size_t pnt, level following) {
 		const auto op = print_syntax::of(pnt);
-		if (following == level::none || op.binding == level::none
+		if (op.binding == level::none
 			|| op.binding == level::delimited || !t.has_child()
 			|| !(t[0].is(bf_ref) || t[0].is(wff_ref))
 			|| !t[0].has_child()) return false;
 		for (tref ch : t[0][0].children()) {
 			const auto& fb = get(ch);
 			if (!fb.is(fp_fallback)) continue;
-			return op.term() || following == level::temporal
-				|| !fb.has_child() || !(fb[0].is(first_sym) || fb[0].is(last_sym));
+			if (following != level::none)
+				return op.term() || following == level::temporal
+					|| !fb.has_child() || !(fb[0].is(first_sym) || fb[0].is(last_sym));
+			// At the end, a looser connective can escape the call
+			// and take the surrounding operator as its left operand.
+			if (!fb.child_is(wff)) return false;
+			tref value = fb.first();
+			while (get(value).has_child()) {
+				const auto& outer = get(value)[0];
+				const auto inner = print_syntax::of(outer.get_type());
+				if (!inner.quantifier())
+					return inner.binding != level::none && inner.binding < op.binding;
+				value = outer.second();
+			}
+			return false;
 		}
 		return false;
 	};
@@ -2071,13 +2116,18 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						? size_t{ bf_cast } : t.first_tree().get_type();
 				const size_t index = path[path.size() - 2].child;
 				const auto inner = print_syntax::of(op);
+				if (nt == wff) {
+					// F alone is false. A temporal sign after a comparison
+					// can be its last factor instead.
+					if (pnt == wff_sometimes) syntax.left = 0;
+					if (pnt == wff_sometimes || syntax.left) formula_ends.set(0);
+				}
 				pos.wrapped = parent && (wrap(op, pnt, index == 1)
-					|| reads_as_prefix(ref, nt)
+					|| splits_name(t, syntax)
 					// Close q_vars before a comma can open another argument.
 					|| (syntax.comma && inner.quantifier()
 						&& t[0].children_size() == 2 && t[0][1].child_is(op))
-					|| (syntax.comparison_left && syntax.comparison_right
-						&& inner.term() && inner.quantifier() && split_quantifier(t[0]))
+					|| (inner.term() && inner.quantifier() && split_quantifier(t[0], syntax))
 					|| open_fallback(t, pnt, syntax.following)
 					// A conditional groups to the right. A type at the end
 					// of the then branch can take in its separating colon.
@@ -2088,14 +2138,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (outer.quantifier()) {
 					// Only the immediate body can continue the binder list.
 					out(syntax.continued ? ", " : " ");
-					if (outer.term() && syntax.comparison_left)
+					if (outer.term() && syntax.left)
 						formula_ends.set(0);
 				}
 				if (pos.wrapped) {
 					out("(");
 					if (nt == wff) depth++, break_line();
 					syntax.following = level::none;
-					syntax.comma = syntax.comparison_left = syntax.comparison_right = false;
+					syntax.left = syntax.right = 0;
+					syntax.comma = false;
 				}
 				if (nt == wff) since_wff = 0, since_wff_head.clear();
 				break;
@@ -2317,40 +2368,40 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 #endif
 		const size_t index = path.back().child++;
 		const auto production = print_syntax::of(pnt);
-		const auto& syntax = path.back().syntax;
-		if (!production.sign.empty() && !production.quantifier()) {
-			out(production.sign);
-			return true;
-		}
-
-		// A word can straddle any number of factors. Only the actual text
-		// matters here, so a type, a complement or an explicit sign in the
-		// middle already rules out that reading.
-		auto infix_between_formulas = [&](std::string_view next) {
-			if (!syntax.comparison_right && !p[1].child_is(bf_ref))
-				return false;
+		auto& syntax = path.back().syntax;
+		// A word can span several factors. A call at its left edge
+		// is a formula even without the comparison to its left.
+		auto ends_infix = [&](std::string_view next = {}, bool last = false,
+			bool call = false) {
 			if (formula_ends.none()) return false;
-			for (auto word : declared_names_detail::infix_words) {
-				if (formula_ends[word.size()] && last_text.ends_with(word))
-					return true;
-				// A final letter with a subscript can start the next
-				// operand inside the name itself (unti and l1).
-				if (next.size() != 2 || (next[1] != '0' && next[1] != '1')
-					|| word.size() < 2) continue;
+			const auto tail = std::string_view(last_text);
+			const auto candidates = syntax.candidates(true, call);
+			const bool letter = (last && next.size() == 1) || (next.size() == 2
+				&& (next[1] == '0' || next[1] == '1'));
+			for (size_t i = 0; i < candidates.size(); ++i) {
+				const auto word = candidates[i];
+				auto starts = [&](size_t k) {
+					return formula_ends[k] && (!syntax.left || i < syntax.left
+						|| (call_end && written == call_end + k));
+				};
+				if (starts(word.size()) && tail.ends_with(word)) return true;
+				// The last letter can carry a subscript (unti and l1).
 				const auto k = word.size() - 1;
-				if (formula_ends[k] && last_text.size() >= k
-					&& print_syntax::joins_word(std::string_view(last_text)
-						.substr(last_text.size() - k), next, word)) return true;
+				if (letter && k && starts(k) && tail.size() >= k && print_syntax::joins_word(
+					tail.substr(tail.size() - k), next, word, last)) return true;
 			}
 			return false;
 		};
-		auto completes_prefix_word = [](std::string_view head,
-			std::string_view next)
-		{
-			for (auto w : declared_names_detail::prefix_words)
-				if (print_syntax::joins_word(head, next, w)) return true;
-			return false;
-		};
+		if (!production.sign.empty() && !production.quantifier()) {
+			// Like F, T can be a formula where one is expected (x = yU T Sp(x)).
+			const bool truth = pnt == wff_trigger && ends_infix();
+			if (production.binding == level::temporal && comparison(left, true))
+				syntax.left = print_syntax::competing(production, false);
+			out(production.sign);
+			if (truth) formula_ends.set(0);
+			return true;
+		}
+
 		switch (pnt) {
 			case bf_and: {
 				if (!pretty_printer_charvar) {
@@ -2395,21 +2446,27 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						&& name.get_string().find('.')
 							!= std::string::npos;
 				}();
-				bool call = false;
-				const auto next = leading_name(start, call);
-				// Text that starts a formula and is a prefix word so far
-				// (`G` in `Gx = 0`, `always` spelled by the variables a,
-				// l, w, a, y, s) reads as that prefix operator whatever
-				// follows, a space included: such a conjunction keeps
-				// its sign.
+				const auto h = leading_name(r);
+				const auto next = h.name;
+				// A word can start, end or straddle this boundary. In
+				// x = GU R y = z even the final U has a right operand.
+				auto infix = [&] {
+					if (!syntax.right && !h.call) return false;
+					const bool last = !h.call && !stream && syntax.right
+						&& syntax.following == level::temporal && start == p[1].get();
+					if ((syntax.left || l.child_is(bf_ref))
+						&& splits(next, syntax.candidates(l.child_is(bf_ref), h.call),
+							last || h.operand(syntax.right)))
+							return true;
+					return ends_infix(h.call || stream ? std::string_view{} : next, last, h.call);
+				};
 				if (l.child_is(bf_cast) || r.child_is(bf_cast)
-					|| infix_between_formulas(next)
-					|| ((syntax.comparison_left || l.child_is(bf_ref))
-						&& (syntax.comparison_right || r.child_is(bf_ref))
-						&& print_syntax::starts_infix(next))
+					|| infix()
 					|| (since_wff == since_wff_head.size()
-						&& (is_temporal_word(since_wff_head)
-						|| completes_prefix_word(since_wff_head, next))))
+						&& std::ranges::any_of(prefix_words, [&](auto word) {
+							return since_wff_head == word || print_syntax::joins_word(
+								since_wff_head, next, word);
+						})))
 						out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
@@ -2433,7 +2490,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				} else if (wrapped_next) out("&");
 				if (last_written_char != '&') {
 					if (l.child_is(bf_ref)) call_end = written;
-					if (syntax.comparison_left || call_end == written)
+					if (syntax.left || call_end == written)
 						formula_ends.set(0);
 				}
 				break;

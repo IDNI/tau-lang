@@ -8521,6 +8521,26 @@ They distinguish the following readings.
   just as it does on its own. For example, `1:sbf` adds four characters
   to distinguish it from the default `1` of type `tau`.
 
+The same rule applies beside temporal operators. `F` can stand alone for
+false, and `U`, `R`, `W` and `S` can be factors. For example, without the
+`&` in `F U&x = y`, Tau reads `F U (x = y)`. These examples show what
+the signs and parentheses keep together.
+
+| Result | What to keep together |
+| --- | --- |
+| `F U&x = y` | The product of `U` and `x` under `F` |
+| `F (U0) = y` | The variable `U0` under `F` |
+| `F (Up(x))` | The predicate `Up` under `F` |
+| `F (Uf(x)) = y` | The function `Uf` in the comparison under `F` |
+| `x = z R U&x = y` | The product on the right of release |
+| `x = z R (U0) = y` | The variable on the right of release |
+| `x = G&U R y = z` | The last factor `U` on the left of release |
+| `x = G&U0 R y = z` | The last factor `U0` on the left of release |
+| `x = (fall b1 Sf(b1))` | The call of `Sf` inside the quantified term |
+| `x = fall b1 U&b1 U y = z` | The first `U` belongs to the quantified term, the second means *until* |
+| `x <= (fall b1 until(b1)) <= y` | The call named `until` inside the interval |
+| `F (p(x) fallback x = y && y = z)` | Both comparisons belong to the fallback under `F` |
+
 If you want to consult the REPL memory contents, you can use the following commands:
 
 * `history|hist`: show all the previously stored Tau expressions.

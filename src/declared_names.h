@@ -58,8 +58,9 @@ namespace declared_names_detail {
 inline constexpr std::array<std::string_view, 8> prefix_words{
 	"sometimes", "always", "historically", "once", "F", "G", "H", "O"
 };
+// In production order, the two spellings of each wff_tight_op together.
 inline constexpr std::array<std::string_view, 10> infix_words{
-	"weak_until", "until", "release", "since", "trigger", "S", "T", "U", "W", "R"
+	"U", "until", "R", "release", "W", "weak_until", "S", "since", "T", "trigger"
 };
 /// The builtin operations that give a number: the grammar reads a call of one as
 /// a term, never as a formula.
@@ -131,9 +132,8 @@ inline bool opens_index(const std::string& text, size_t open) {
 /// Whether @p word is an operator over one formula, a temporal_word of
 /// parser/tau.tgf.
 inline bool is_temporal_word(std::string_view word) {
-	static constexpr std::array<std::string_view, 8> words{ "sometimes",
-		"always", "historically", "once", "F", "G", "H", "O" };
-	return std::ranges::find(words, word) != words.end();
+	using declared_names_detail::prefix_words;
+	return std::ranges::find(prefix_words, word) != prefix_words.end();
 }
 
 /// The names @p written declares as streams: `Hot` in `Hot:sbf := out console`.
