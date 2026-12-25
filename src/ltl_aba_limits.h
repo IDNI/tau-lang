@@ -710,8 +710,9 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
-/// True while the reads of streams stay as written over finite traces, without
-/// the constraints of guard_reads_outside_trace. `solve` and `lgrs` look for
+/// True while the reads of streams stay as written, without the constraints of
+/// guard_reads_outside_trace over finite traces and without a start over infinite
+/// ones (shift_forward_references_of_wff). `solve` and `lgrs` look for
 /// values, and take each read as a variable. A formula parsed without its types
 /// does not show which of its comparisons are negations: it gets the
 /// constraints when its types are inferred.
@@ -942,11 +943,7 @@ inline bool keeps_quantifiers_as_written() {
 /// over finite traces each comparison says itself whether the step it reads
 /// exists (guard_reads_outside_trace). A definition
 /// is read where it is called, and a formula the engine builds is not
-/// rewritten. While it is set, the always statements of a formula that
-/// starts at step 0 are delayed as one group, and those of any other formula
-/// of the input keep the old grouping (one stored in the history, one a
-/// command takes over finite traces): a decision that reads the formula
-/// later over infinite traces shifts it again.
+/// rewritten.
 inline thread_local bool start_reads_at_zero_on = false;
 
 /// The deepest lookback the start at step 0 (start_reads_at_zero) writes
@@ -999,16 +996,17 @@ struct start_reads_at_zero_scope {
 };
 
 /// A comparison that reads before step 0 at a fixed step where the start at
-/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a
-/// sat, unsat or valid command takes. The comparison as written gets one
-/// truth value of its own there (README "Lookback initialization"). The
+/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a sat,
+/// unsat, valid, realizable or unrealizable command takes. The comparison as
+/// written gets one truth value of its own there (README "Lookback initialization"). The
 /// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
 /// zero_open_marks, at a place of known polarity in a formula whose
 /// statements are in negation normal form. The command fixes each mark to
-/// the value that makes the formula strongest (valid) or weakest (sat,
-/// unsat) and accepts only the verdict that then holds for every choice:
-/// T for valid and unsat, F for sat. Any other verdict is refused, naming
-/// every read left open. The command knows a mark by the name of its
+/// the value that makes the formula strongest (valid) or weakest (the others).
+/// A verdict that then holds for every choice stands: T for valid, unsat and
+/// unrealizable, F for sat and realizable. Any other stands when no choice
+/// changes the truth of the formula on a trace, which is a question of its own,
+/// and is refused otherwise, naming every read left open. The command knows a mark by the name of its
 /// stream (name), which the passes after this one keep, and not by the
 /// tree the pass built, which a later pass of the parse may rebuild. The
 /// name is reserved (is_reserved_stream_name): a stream the command names

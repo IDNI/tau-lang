@@ -1354,20 +1354,38 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 			"them by hand, or write the formula without them");
 	if (auto why = early_refusal_of<node>(spec); !why.empty())
 		return refused(why);
-	// The operands of a semantic operator are specifications of their
-	// own, each started on its own (walk): the rewrite of the formula
-	// around them would read them as one formula.
-	if (tree<node>::get(spec).find_top([](tref n) {
-		const auto& x = tree<node>::get(n);
-		return x.is(tree<node>::wff_semantic_neg)
-			|| x.is(tree<node>::wff_sem_and)
-			|| x.is(tree<node>::wff_sem_or); }))
-		return refused("explicit does not rewrite a specification "
-			"written with -, &&& or |||: rewrite each operand on its "
-			"own");
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	subtree_map<node, tref> m;
+	// The operands of a semantic operator are specifications of their
+	// own, each started on its own (walk): the rewrite of the formula
+	// around them would read them as one formula. The operand of `-` is
+	// the only one there, and gets its starts as guards.
+	auto is_semantic = [](tref n) {
+		const auto& x = tree<node>::get(n);
+		return x.is(tree<node>::wff_semantic_neg)
+			|| x.is(tree<node>::wff_sem_and)
+			|| x.is(tree<node>::wff_sem_or); };
+	if (tref op = tree<node>::get(spec).find_top(is_semantic)) {
+		tref operand = tree<node>::get(op).first();
+		if (!tree<node>::get(op).is(tree<node>::wff_semantic_neg)
+			|| tree<node>::get(operand).find_top(is_semantic)
+			|| ltl_finite_semantics())
+			return refused("explicit does not rewrite a specification "
+				"written with &&& or |||, or under another -, or with "
+				"- over finite traces: rewrite each operand on its own");
+		auto [n, why] = rewrite_main<node>(operand, false,
+			has_game_route_op<node>(operand), true, &types);
+		if (!why.empty()) return refused(why);
+		if (auto left = uncovered_reads<node>(n, {}); !left.empty())
+			return r.with_error(code::unsupported_operation,
+				"not rewritten: a read stays uncovered",
+				{{ label::value, early_time_read_str<node>(
+					left.front().read) + " in "
+					+ early_time_str<node>(n) }});
+		if (n != operand) m[operand] = n;
+		fms.clear();
+	}
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
 		auto [n, why] = rewrite_main<node>(fm, as_valid,

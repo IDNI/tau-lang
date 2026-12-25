@@ -744,10 +744,11 @@ add_repl_test(start_at_zero-valid_equivalence_covered
 add_repl_test(start_at_zero-sat_equivalence_open
 	"sat (G o1[t-1] = 0) <-> (G o2[t] = 0)"
 	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
-# realizable takes no bound: the read is refused as before
-add_repl_test(start_at_zero-realizable_implication_refused
+# On every trace, whatever o1[t-2] = o1[t-2] says at steps 0 and 1, o2 is 1 at every
+# step or the left side fails (README "Lookback initialization").
+add_repl_test(start_at_zero-realizable_implication
 	"realizable (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
-	"o1\\[t-2\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|before step 0|Assertion|Segmentation fault")
 # a negated U beside a read back is asked at step 0: o2[0] = o3[0] = 0 meets
 # it
 add_repl_test(start_at_zero-negated_until_beside_read_back

@@ -1078,12 +1078,13 @@ refers to the previous input and `o1[t+1]` to the next output, so
 `G(o1[t+1] = i1[t])` says that each next output copies the current input.  A
 forward reference is rewritten into lookbacks when the formula is read: each
 top-level clause is read k steps later, k its furthest forward reference, so
-`G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
-with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
-whatever their bodies, move together by the furthest forward reference
-among them, and each one is read from the step that delay starts at, so
-each still starts at step 0 (see
-[Lookback initialization](#lookback-initialization)). So does a conjunct
+`G(o1[t+1] = i1[t])` is `G([t < 1] || o1[t] = i1[t-1])`: the time constraint
+says where the statement starts. The time constraints written in the clause move
+with it (`[t >= 2]` becomes `[t >= 3]`). In a formula that a command decides or
+runs each `always` clause moves by its own forward references. Where that cannot
+be, as beside a quantifier over a temporal operator, the top-level `always` clauses
+move together by the furthest forward reference among them, and each still starts
+at step 0 (see [Lookback initialization](#lookback-initialization)). So does a conjunct
 with a statement that joins them from under `||`, `!` or `->`: in
 `(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1))` the invariant on
 `o1` holds from step 0. The rewrite keeps the meaning, also under `U`, `R`
@@ -2401,9 +2402,9 @@ printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a st
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
-that step. A specification is accepted when no choice of these values
-changes its truth on any trace, and its verdict is then the one all
-choices give. Otherwise it is rejected, naming a read. Over infinite
+that step. Two comparisons with the same text are two, each with its own.
+A specification is accepted when no choice of these values changes its truth
+on any trace, and its verdict is then the one all choices give. Otherwise it is rejected, naming a read. Over infinite
 traces the interpreter decides this rule for the shapes below and refuses
 the others as not supported yet, also beside a capture; it gives no
 verdict there that the rule does not give. Over finite traces no choice is
@@ -2422,10 +2423,10 @@ left: each comparison says itself whether the step it reads exists (see
    is refused, naming the read and the step. `always o1[t] = o1[t-1]` is
    refused: at step 0 its truth depends on the value chosen for
    `o1[t-1]`. Write `always ([t > 0] -> o1[t] = o1[t-1])`, or the forward
-   form `always o1[t+1] = o1[t]`. A formula whose deepest lookback is more
-   than 16384 steps is refused before any step is written out (`sat always
+   form `always o1[t+1] = o1[t]`. A statement that would be written out at
+   more than 16384 steps is refused before any is written (`sat always
    o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]` too, time constraint
-   or not), and so is one whose last step written out, the lookback less 1
+   or not), and so is a formula whose last step written out, the lookback less 1
    plus the furthest forward read, is past the last time point Tau
    represents.
 3. **`always sometimes` and `sometimes always`** over a formula without
@@ -2452,22 +2453,28 @@ left: each comparison says itself whether the step it reads exists (see
    takes the fixed steps up to the deepest lookback of the whole formula.
    So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
    && o1[t] != o1[t-1]))` is `T`.
-7. **A missing sample in `sat`, `unsat` and `valid`.** A comparison that
-   still reads a missing sample at a fixed step after the folding of 2,
-   where it is read under `!`, `&&`, `||`, `->` or a quantifier,
-   keeps a truth value of its own there. The command fixes it to the
-   value that makes the formula strongest (`valid`) or weakest (`sat`,
-   `unsat`), and accepts only the verdict that then holds for every
-   choice: `T` for `valid` and `unsat`, `F` for `sat`. Any other verdict
-   is refused, naming every read left open. So `valid (always (o2[t] = 1 && o1[t-2] =
+7. **A missing sample in `sat`, `unsat`, `valid`, `realizable` and
+   `unrealizable`.** A comparison that still reads a missing sample at a
+   fixed step after the folding of 2, where it is read under `!`, `&&`,
+   `||`, `->` or a quantifier, keeps a truth value of its own there. The
+   command fixes it to the value that makes the formula strongest
+   (`valid`) or weakest (the others). A verdict that then holds for every
+   choice is given at once: `T` for `valid`, `unsat` and `unrealizable`,
+   `F` for `sat` and `realizable`. For any other verdict the command asks
+   whether a choice changes the truth of the formula on some trace. If
+   none does, the verdict stands; else it is refused, naming every read
+   left open. So `realizable always (([t >= 1] || i1[t] = 0) && (sometimes
+   o1[t-1] = 1))` is `F`: the environment picks `i1[0]`, whatever `o1[t-1]`
+   reads at step 0. `valid (always (o2[t] = 1 && o1[t-2] =
    o1[t-2])) -> (always o2[t] = 1)` is `T`: on every trace, whatever
    `o1[t-2] = o1[t-2]` reads at steps 0 and 1, either `o2` is 1 at every
    step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is
    refused: on a constant trace it holds exactly when the value chosen
    for `o1[t-1]` at step 0 makes the comparison false. `valid (always
-   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
-   formula taken through a history reference, refuse such a read as 2
-   says.
+   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands,
+   a file, and a formula taken through a history reference refuse such a read
+   as 2 says. So do `realizable` and `unrealizable` with `after`, where the
+   value can be given instead.
 8. **Any other temporal statement beside a read back**: an `until`,
    `release` or `weak_until`, a past operator, and temporal operators over
    each other, also under a negation. The steps before the deepest lookback
@@ -2476,7 +2483,7 @@ left: each comparison says itself whether the step it reads exists (see
    a stream that remembers the step before: `realizable (always (i1[t] = 1
    -> (sometimes o1[t] = 1))) && (always ([t > 0] -> o2[t] = o1[t-1]))` is
    `T`. A comparison that reads before step 0 must drop out as in 2, and is
-   read as in 7 by `sat`, `unsat` and `valid`: `realizable
+   read as in 7 by the commands named there: `realizable
    (o1[t-1] = 1) until (o2[t] = 1)` is refused, since at step 0 it depends
    on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
@@ -6774,9 +6781,8 @@ and forward reads (`o1[t+1]`) need no cover. All time variables name the
 same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
 negation `-φ` is a specification of its own: its reads are covered only by
 a guard inside it, and they do not move the start of the statement around
-it. `explicit` writes the starts of `φ` into it as guards, as it does for a
-specification, and a statement that holds `-φ` is guarded, never shifted,
-since a shift would change `φ`.
+it. `explicit -φ` writes the starts of `φ` into it as guards. A specification
+written with `&&&` or `|||` is not rewritten: rewrite each operand on its own.
 
 The command `explicit <spec>` prints a specification with the start that
 the deepest-lookback rule gave each of its statements written into it. Every
@@ -8484,9 +8490,9 @@ prints the error.
   rule there does not decide is refused, naming the read, and gets no core.
   The conjuncts are those the start at step 0 writes: `always B` over a
   lookback k counts as its instances at the steps before k and
-  `always ([t > k-1] -> B)`. Every subset it checks keeps the one start that
-  reading ahead gives the always part: dropping a conjunct does not start
-  the others earlier.
+  `always ([t > k-1] -> B)`, and one that reads ahead is printed with the step it
+  starts at, `always ([t < k] || B)`. Each says its start itself: dropping a conjunct
+  does not start the others earlier.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy

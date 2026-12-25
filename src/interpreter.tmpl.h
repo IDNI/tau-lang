@@ -3105,7 +3105,7 @@ static int_t always_lookback_of_clause(tref clause) {
 // of the text loses, before there is an executable form.
 //
 // 0, so that the forms alone tell, in a run with the stream `u`: its first steps
-// are written out (delay_alone_for_updates), and an update before a later start
+// are written out (delay_alone), and an update before a later start
 // would be taken beside rules that are not asked yet. A lag on a program-set
 // stream starts nothing later.
 template <NodeType node>

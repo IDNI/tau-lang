@@ -84,7 +84,7 @@ add_repl_test(print_roundtrip-print_types_set "set print-types on. x:bv[8]^y:bv[
 # a time variable takes no type in the text: cores printed o1[t:nat]
 add_repl_test(print_roundtrip-core_prints_no_time_type
 	"unrealizable_core G(o1[t+1]:bv[1] = 1) && F(o1[t+1]:bv[1] = 0)"
-	"always o1\\[t\\]:bv\\[1\\] = 1" FAIL_REGEX "t:nat|Error" REQUIRES bv)
+	"always \\(\\[t < 1\\] \\|\\| o1\\[t\\]:bv\\[1\\] = 1\\)" FAIL_REGEX "t:nat|Error" REQUIRES bv)
 # defs prints the streams of the session with their files. The browser REPL
 # page shows a tab as spaces.
 add_repl_test(print_roundtrip-defs_shows_the_files_of_the_streams

@@ -729,8 +729,7 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	// Whether every term node `bf` of `fm` has its type, as a debug parse
-	// checks: the anchor of a delayed statement, built with the hooks off,
-	// was untyped and aborted the parse ("Untyped term node").
+	// checks.
 	static bool terms_typed(tref fm) {
 		for (tref n : tau::get(fm).select_all(is<node_t, tau::bf>))
 			if (tau::get(n).get_ba_type() == 0) return false;
@@ -738,26 +737,28 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	TEST_CASE("shift_forward_references: an always statement under || moves with the always clauses") {
-		// one step later, all of them: o1 is read at t-1, and each
-		// statement of the disjunction is anchored at the step it had
+		// one step later, all of them, each with its start as a time
+		// constraint: o1 is read at t-1, o2 and o3 at t
 		tref fm = shifted("(G(o1[t] = 0)) && "
 			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
 		CHECK( terms_typed(fm) );
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 0 );
+		CHECK( tau::get(fm).find_top(
+			is<node_t, tau::constraint>) != nullptr );
 		// the forward reference in an always clause
 		fm = shifted("(G(o1[t+1] = 0)) && "
 			"((G(o2[t] = 1)) || (G(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o1") == 0 );
 		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 1 );
 		// by the furthest forward reference among them all
 		fm = shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
 			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).");
 		CHECK( lookback(fm, "o1") == 2 );
-		CHECK( lookback(fm, "o2") == 2 );
-		CHECK( lookback(fm, "o3") == 2 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
 		CHECK( lookback(fm, "o4") == 2 );
 		CHECK( lookback(fm, "o5") == 3 );
 	}
@@ -766,7 +767,7 @@ TEST_SUITE("shift_forward_references") {
 		// !F is an always statement
 		tref fm = shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).");
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		// so is the F on the left of ->, as the G on its right
 		fm = shifted("(G(o1[t] = 0)) && "
 			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).");
@@ -787,23 +788,21 @@ TEST_SUITE("shift_forward_references") {
 		tref fm = shifted("(G(o1[t] = 0)) && "
 			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).");
 		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 0 );
 		// !G is a sometimes statement, as the G on the left of ->
 		fm = shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).");
 		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		fm = shifted("(G(o1[t] = 0)) && "
 			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
 		CHECK( lookback(fm, "o1") == 0 );
 		CHECK( lookback(fm, "o3") == 1 );
-		// and beside always clauses that move, it stays; the always
-		// clause that reads only ahead is anchored at the shared delay,
-		// so it reads o2 one step back
+		// and beside always clauses that move, it stays
 		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
 			"(F(o3[t] = 1)).");
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
 		CHECK( lookback(fm, "o3") == 0 );
 	}
 

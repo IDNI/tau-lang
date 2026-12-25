@@ -2412,23 +2412,28 @@ definition_over_a_tuple_with_the_name_of_an_operation
 # o2 is 1 at every step, step 0 too. The main part is a call and nothing beside it, so it is
 # the head once more; with `&& T` behind it the answer is right.
 rules_called_alone_start_at_step_0
-	open
 	right F
 	> sat rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. rules()
 
 rules_called_alone_are_run_from_step_0
-	open
 	right o2 1 1
 	> run 2 steps rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1). rules()
 
 # The main part is the text of the definition, which it does not call.
 main_part_with_the_text_of_a_definition_starts_at_step_0
-	open
 	right F
 	> sat rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0
 
 # On a constant trace it holds or not as o1[t-1] is taken to read at step 0.
 rules_called_alone_that_read_before_step_0
-	open
 	right refused
 	> sat rules() := G o1[t]:bv[1] = o1[t-1]:bv[1]. rules()
+
+# The body of p is the call q(), and so is the head of q.
+rules_called_through_another_definition_start_at_step_0
+	right F
+	> sat p() := q(). q() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. p()
+
+rules_called_alone_are_explained_from_step_0
+	right text unrealizable
+	> explain rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. rules()
