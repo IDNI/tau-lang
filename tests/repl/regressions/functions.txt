@@ -10,31 +10,31 @@ normalize_keeps_free_elements
 # Both calls apply the same function to the same argument.
 normalize_recognizes_a_free_function_on_both_sides
 	right T
-	> n f:bf[1]<sbf>(x) = f(x)
+	> n f:bf<sbf>[1->1](x) = f(x)
 
 # A function need not be idempotent. Both applications remain in the answer.
 normalize_keeps_a_nested_free_function_over_tau
 	right ends
-	right text %1: [^\n]*f:bf\[1\]<tau>
+	right text %1: [^\n]*f:bf<tau>\[1->1\]
 	right text %1: [^\n]*\(f\(x\)\)
-	> n f:bf[1]<tau>(x) = f(f(x))
+	> n f:bf<tau>[1->1](x) = f(f(x))
 
 qelim_keeps_a_nested_free_function_over_sbf
 	right ends
-	right text %1: [^\n]*f:bf\[1\]<sbf>
+	right text %1: [^\n]*f:bf<sbf>\[1->1\]
 	right text %1: [^\n]*\(f\(x\)\)
-	> qelim f:bf[1]<sbf>(x) = f(f(x))
+	> qelim f:bf<sbf>[1->1](x) = f(f(x))
 
 # Zero is in the range exactly when the meet of the two values is zero.
 normalize_eliminates_an_argument_of_a_free_function
 	right ends
-	right text %1: f:bf\[1\]<sbf>\(0\)[ &]*f\(1\) = 0|%1: f:bf\[1\]<sbf>\(1\)[ &]*f\(0\) = 0
-	> n ex x:sbf f:bf[1]<sbf>(x) = 0
+	right text %1: f:bf<sbf>\[1->1\]\(0\)[ &]*f\(1\) = 0|%1: f:bf<sbf>\[1->1\]\(1\)[ &]*f\(0\) = 0
+	> n ex x:sbf f:bf<sbf>[1->1](x) = 0
 
 qelim_eliminates_an_argument_of_a_free_function
 	right ends
-	right text %1: f:bf\[1\]<sbf>\(0\)[ &]*f\(1\) = 0|%1: f:bf\[1\]<sbf>\(1\)[ &]*f\(0\) = 0
-	> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+	right text %1: f:bf<sbf>\[1->1\]\(0\)[ &]*f\(1\) = 0|%1: f:bf<sbf>\[1->1\]\(1\)[ &]*f\(0\) = 0
+	> qelim ex x:sbf f:bf<sbf>[1->1](x) = 0
 
 # The argument supplies the algebra and the call gives the arity.
 normalize_infers_a_free_function_from_its_argument
@@ -47,9 +47,9 @@ normalize_infers_a_free_function_from_its_argument
 # Where a and b agree, g has the same value at both, so f(b) must vanish there.
 qelim_keeps_the_free_function_beside_a_bound_function
 	right ends
-	right text %1: [^\n]*f:bf\[1\]<sbf>\(b\)
+	right text %1: [^\n]*f:bf<sbf>\[1->1\]\(b\)
 	right no %1: [^\n]*(ex |all |g\()
-	> qelim ex g:bf[1]<sbf> (g(a) = f:bf[1]<sbf>(b) && g(b) = 0)
+	> qelim ex g:bf<sbf>[1->1] (g(a) = f:bf<sbf>[1->1](b) && g(b) = 0)
 
 qelim_infers_the_functions_from_their_calls
 	right ends
@@ -63,7 +63,7 @@ qelim_keeps_the_inner_free_function_in_the_other_argument
 	right text %1: [^\n]*\(0, *h
 	right text %1: [^\n]*\(1, *h
 	right no %1: [^\n]*(ex |all )
-	> qelim ex x:sbf f:bf[2]<sbf>(x, h:bf[1]<sbf>(a)) = 0
+	> qelim ex x:sbf f:bf<sbf>[2->1](x, h:bf<sbf>[1->1](a)) = 0
 
 normalize_infers_several_arguments_and_an_inner_function
 	right T
@@ -72,29 +72,29 @@ normalize_infers_several_arguments_and_an_inner_function
 # Two unary Boolean functions agree exactly when they agree at 0 and at 1.
 normalize_compares_whole_free_functions
 	right ends
-	right text %1: [^\n]*f:bf\[1\]<sbf>
-	right text %1: [^\n]*g:bf\[1\]<sbf>
+	right text %1: [^\n]*f:bf<sbf>\[1->1\]
+	right text %1: [^\n]*g:bf<sbf>\[1->1\]
 	right no %1: [^\n]*(ex |all |@)
-	> n f:bf[1]<sbf> = g
+	> n f:bf<sbf>[1->1] = g
 
 # The value at zero is unconstrained until the equation is imposed.
 normalize_keeps_the_type_of_a_free_function_at_zero
 	right ends
-	right text %1: f:bf\[1\]<sbf>\(0\) = 0
-	> n f:bf[1]<sbf>(0) = 0
+	right text %1: f:bf<sbf>\[1->1\]\(0\) = 0
+	> n f:bf<sbf>[1->1](0) = 0
 
 # A unary Boolean function is zero exactly when both corner values are zero.
 normalize_projects_both_corners_of_a_free_bitvector_function
 	right ends
-	right text %1: f:bf\[1\]<bv\[2\]>\(1\)\|f\(0\) = 0|%1: f:bf\[1\]<bv\[2\]>\(0\)\|f\(1\) = 0
-	> n f:bf[1]<bv[2]> = 0
+	right text %1: f:bf<bv\[2\]>\[1->1\]\(1\)\|f\(0\) = 0|%1: f:bf<bv\[2\]>\[1->1\]\(0\)\|f\(1\) = 0
+	> n f:bf<bv[2]>[1->1] = 0
 
 # A Boolean function over bitvectors is determined by its four corner values.
 normalize_compares_a_free_bitvector_function_with_zero
 	right ends
-	right text %1: [^\n]*f:bf\[2\]<bv\[2\]>
+	right text %1: [^\n]*f:bf<bv\[2\]>\[2->1\]
 	right no %1: [^\n]*(all |ex |@)
-	> n f:bf[2]<bv[2]> = 0
+	> n f:bf<bv[2]>[2->1] = 0
 
 # A function with Boolean coefficients can still be the zero function.
 normalize_keeps_a_free_function_with_boolean_coefficients
@@ -106,19 +106,19 @@ normalize_keeps_a_free_function_with_boolean_coefficients
 solve_takes_the_free_function_left_by_qelim
 	right ends
 	right text f\(x1\) :=
-	> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+	> qelim ex x:sbf f:bf<sbf>[1->1](x) = 0
 	> solve %1
 
 # Decisions require both names bound, even if the equation simplifies away.
 sat_names_a_free_function_and_its_argument_together
 	right refused
 	right text f, x are free variables
-	> sat f:bf[1]<tau>(x) = f(f(x))
+	> sat f:bf<tau>[1->1](x) = f(f(x))
 
 valid_names_each_free_function_and_element_once
 	right refused
 	right text f, h, x are free variables
-	> valid all y:sbf f:bf[2]<sbf>(x, h(y)) = f(x, h(y))
+	> valid all y:sbf f:bf<sbf>[2->1](x, h(y)) = f(x, h(y))
 
 # The parameter is bound by the definition. Its free function and y remain.
 sat_names_the_free_function_of_a_called_definition
@@ -187,14 +187,14 @@ constant_function_value_that_is_a_letter
 	right F
 	> valid ex f:sbf f(0) = {x1}:sbf
 
-# `f:bf[1]<sbf>(0)` applies a function that nothing declares.
+# `f:bf<sbf>[1->1](0)` applies a function that nothing declares.
 application_to_a_type_in_a_formula
 	right refused
-	> sat f:bf[1]<sbf>(0) = 1 && f(1) = 0
+	> sat f:bf<sbf>[1->1](0) = 1 && f(1) = 0
 
 function_over_a_finite_algebra_of_functions
 	right T
-	> valid all f:bf[2]<sbf[1]> (f(0,0) = f(0,0))
+	> valid all f:bf<sbf[1]>[2->1] (f(0,0) = f(0,0))
 
 # At the last step o1[t+1] is not there, and the statement is false.
 operator_reads_ahead_over_finite_traces
@@ -299,7 +299,7 @@ element_between_two_others
 join_over_a_variable_of_a_function_type
 	open
 	right T
-	> sat ex y:sbf y = (fex f:bf[1]<sbf> f(0))
+	> sat ex y:sbf y = (fex f:bf<sbf>[1->1] f(0))
 
 # b is one of two values where the algebra is split, so g(0) and g(1) decide.
 quantifier_over_the_argument_of_a_free_function_is_gone
@@ -371,40 +371,40 @@ self_check_of_a_quantified_function_raises_no_alarm
 # x is bound only inside fex. Its body f does not mention x, so the join is f.
 function_argument_captured_by_fex
 	right T
-	> valid all f:bf[1]<sbf> all x:sbf (fex x f)(x) = f(x)
+	> valid all f:bf<sbf>[1->1] all x:sbf (fex x f)(x) = f(x)
 
 # Likewise the meet is f. Elimination must leave the identity true for every x.
 function_argument_captured_by_fall_qelim
 	right T
-	> qelim all f:bf[1]<sbf> (fall x f)(x) = f(x)
+	> qelim all f:bf<sbf>[1->1] (fall x f)(x) = f(x)
 
 # The two sides are f at the same free x, whatever x and f are.
 function_argument_captured_in_solution_check
 	right text no solution
-	> solve (fex x f:bf[1]<sbf>)(x:sbf) != f(x)
+	> solve (fex x f:bf<sbf>[1->1])(x:sbf) != f(x)
 
 # At x = 0 this asks for f(0) = 1 and f(0) = 0.
 function_argument_captured_by_fex_has_no_solution
 	right F
-	> sat ex f:bf[1]<sbf> all x:sbf ((fex x f)(x) = 1 && f(0) = 0)
+	> sat ex f:bf<sbf>[1->1] all x:sbf ((fex x f)(x) = 1 && f(0) = 0)
 
 # f(x) is x & f(1) when f(0) is 0, so x has to be 1.
 function_argument_captured_by_fex_keeps_the_condition
 	right text %1: x(:sbf)?' = 0
-	> qelim ex f:bf[1]<sbf> ((fex x f)(x) = 1 && f(0) = 0)
+	> qelim ex f:bf<sbf>[1->1] ((fex x f)(x) = 1 && f(0) = 0)
 
 function_argument_captured_by_two_binders
 	right T
-	> valid all f:bf[1]<sbf> all x:sbf (fex x (fall x f))(x) = f(x)
+	> valid all f:bf<sbf>[1->1] all x:sbf (fex x (fall x f))(x) = f(x)
 
 # The g of g(0) is the function, not the element that fex binds.
 function_of_an_argument_captured_by_fex
 	right T
-	> valid all f:bf[1]<sbf> all g:bf[1]<sbf> (fex g f)(g(0)) = f(g(0))
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (fex g f)(g(0)) = f(g(0))
 
 function_argument_captured_by_fex_in_a_substitution
 	right T
-	> valid all f:bf[1]<sbf> all x:sbf (x:sbf):gh(fex x f) = f(x)
+	> valid all f:bf<sbf>[1->1] all x:sbf (x:sbf):gh(fex x f) = f(x)
 
 # Take h(x) = x & 01 and g the exchange of the bits. The meet is 10.
 hemi_polarity_under_another_map
@@ -433,19 +433,19 @@ hemi_polarity_under_itself
 # The element p does not belong to the four-element argument algebra of m.
 function_parentheses_skip_argument_algebra
 	right refused
-	> sat ex m:bf[1]<sbf[1]> (m)({p}:sbf) != 0
+	> sat ex m:bf<sbf[1]>[1->1] (m)({p}:sbf) != 0
 
 function_parentheses_skip_the_type_of_an_argument
 	right refused
-	> sat ex m:bf[1]<sbf[1]> ex g:bf[1]<sbf> (m)(g) != 0
+	> sat ex m:bf<sbf[1]>[1->1] ex g:bf<sbf>[1->1] (m)(g) != 0
 
 function_that_is_a_union_skips_argument_algebra
 	right refused
-	> sat ex m:bf[1]<sbf[1]> (m | m)({p}:sbf) != 0
+	> sat ex m:bf<sbf[1]>[1->1] (m | m)({p}:sbf) != 0
 
 function_in_parentheses_takes_an_element_of_its_algebra
 	right T
-	> sat ex m:bf[1]<sbf[1]> (m)({x1}:sbf) != 0
+	> sat ex m:bf<sbf[1]>[1->1] (m)({x1}:sbf) != 0
 
 # At (0,0) the kernel would give p. A coefficient of sbf[1] must be 0 or 1.
 written_kernel_outside_its_range
@@ -455,21 +455,21 @@ written_kernel_outside_its_range
 # Here the values are functions over sbf, and {p} is a constant one.
 written_kernel_with_an_element_in_its_range
 	right T
-	> sat {p}:lh<sbf[1],bf[1]<sbf>>(1) = {p}:sbf
+	> sat {p}:lh<sbf[1],bf<sbf>[1->1]>(1) = {p}:sbf
 
 # No constant-preserving substitution into sbf[1] can preserve the constant p.
 substitution_outside_its_range
 	right refused
-	> sat ex g:gh<bf[1]<sbf>,sbf[1]> g({p}:sbf) = {p}:sbf
+	> sat ex g:gh<bf<sbf>[1->1],sbf[1]> g({p}:sbf) = {p}:sbf
 
 # The range has bit coefficients. An unrestricted sbf kernel can let p escape.
 kernel_ignores_the_coefficient_algebra_of_its_range
 	right refused
-	> sat ex h:lh<bf[1]<sbf>,sbf[1]> h(1) = {p}:sbf
+	> sat ex h:lh<bf<sbf>[1->1],sbf[1]> h(1) = {p}:sbf
 
 kernel_ignores_the_base_of_its_range
 	right refused
-	> sat ex h:lh<bf[1]<bv[2]>,bf[1]<sbf>> h(1) = 0
+	> sat ex h:lh<bf<bv[2]>[1->1],bf<sbf>[1->1]> h(1) = 0
 
 # x has the wrong type for h. Recognizing the inflation axiom cannot erase it.
 hemi_axiom_erases_argument_type
@@ -484,7 +484,7 @@ hemi_axiom_of_two_erases_argument_type
 # The largest letter index was used as the width of a machine shift.
 gh_large_letter_erases_nonzero_constant
 	right F
-	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> s({x64}:sbf) = 0
+	> valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> s({x64}:sbf) = 0
 
 gh_written_large_letter_erases_nonzero_constant
 	right F
@@ -497,7 +497,7 @@ gh_written_large_letter_in_the_place_of_an_argument
 
 gh_keeps_the_letters_past_its_arguments
 	right T
-	> valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> (s({x64}:sbf) = {x64}:sbf && s({x3}:sbf) = {x3}:sbf)
+	> valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> (s({x64}:sbf) = {x64}:sbf && s({x3}:sbf) = {x3}:sbf)
 
 # The declaration bounds the number of arguments together, even when the
 # operator is unused. At the boundary the zero map exists.
@@ -525,7 +525,7 @@ hom_forgets_the_base_of_a_point
 
 xhemi_forgets_the_base_of_a_point
 	right refused
-	> sat ex h:xhemi<sbf[1],bf[1]<sbf>> h({3}:bv[2]) = {x1}:sbf
+	> sat ex h:xhemi<sbf[1],bf<sbf>[1->1]> h({3}:bv[2]) = {x1}:sbf
 
 # The result of h is in sbf even if its value is known or the whole
 # comparison is recognized as an axiom.
@@ -541,17 +541,17 @@ hemi_axiom_forgets_the_type_on_its_value
 # h gives functions over sbf, with no bit vector coefficients.
 written_kernel_forgets_its_base
 	right refused
-	> sat {p}:lh<bf[1]<bv[2]>,bf[1]<bv[2]>>(1) = {p}:sbf
+	> sat {p}:lh<bf<bv[2]>[1->1],bf<bv[2]>[1->1]>(1) = {p}:sbf
 
 kernel_forgets_the_type_on_its_value
 	right refused
-	> sat ex h:lh<bf[1]<sbf>,bf[1]<sbf>> h(1):bv[2] = 1
+	> sat ex h:lh<bf<sbf>[1->1],bf<sbf>[1->1]> h(1):bv[2] = 1
 
 # Only x1 and x2 name points in this kernel. Its value on 1 is the
 # constant function x3, which has a coefficient outside the bits of sbf[1].
 kernel_counts_a_coefficient_as_an_argument
 	right refused
-	> sat ex m:bf[1]<sbf[1]> (m)({x3}:lh<bf[1]<sbf>,bf[1]<sbf>>(1)) = {x3}:sbf
+	> sat ex m:bf<sbf[1]>[1->1] (m)({x3}:lh<bf<sbf>[1->1],bf<sbf>[1->1]>(1)) = {x3}:sbf
 
 # Even a constant function has typed arguments. Its argument is also a
 # read of this comparison, which is false at the last step.
@@ -720,16 +720,16 @@ two_operator_calls_leave_a_free_variable
 # be identity.
 kernel_counts_an_input_coefficient_as_an_argument
 	right refused
-	> sat ex m:bf[1]<sbf[1]> m({x2}:lh<bf[1]<sbf>,bf[1]<sbf>>({x2}:sbf)) = {x1 & x2}:sbf
+	> sat ex m:bf<sbf[1]>[1->1] m({x2}:lh<bf<sbf>[1->1],bf<sbf>[1->1]>({x2}:sbf)) = {x1 & x2}:sbf
 
 kernel_with_bit_coefficients_in_both_functions
 	right T
-	> sat ex m:bf[1]<sbf[1]> m({x2}:lh<bf[1]<sbf>,bf[1]<sbf>>({x1}:sbf)) = {x1}:sbf
+	> sat ex m:bf<sbf[1]>[1->1] m({x2}:lh<bf<sbf>[1->1],bf<sbf>[1->1]>({x1}:sbf)) = {x1}:sbf
 
 # In bv[2] the value 3 is top. Both points contribute top.
 written_kernel_over_the_declared_bit_vectors
 	right T
-	> sat {3}:lh<bf[1]<bv[2]>,bf[1]<bv[2]>>(1:bv[2]) = 1:bv[2]
+	> sat {3}:lh<bf<bv[2]>[1->1],bf<bv[2]>[1->1]>(1:bv[2]) = 1:bv[2]
 
 # The domain and range of a hemi may differ. Map each nonzero function to top.
 hemi_keeps_the_two_bases_separate
@@ -747,42 +747,42 @@ two_operator_calls_stay_bound_beside_a_star
 # on the left, so the right side must be completed with the same base.
 gh_omitted_range_loses_the_domain_base
 	right refused
-	> sat ex g:gh<bf[1]<sbf>,bf[1]> g(1) = 1:bv[2]
+	> sat ex g:gh<bf<sbf>[1->1],bf[1->1]> g(1) = 1:bv[2]
 
 # The written result constrains the base omitted in the declaration.
 # A comparison with a value of another type has to be refused.
 gh_omitted_base_loses_the_type_on_the_call
 	right refused
-	> sat ex h:gh<bf[1],bf[1]> h(1):bv[2] = 1:sbf
+	> sat ex h:gh<bf[1->1],bf[1->1]> h(1):bv[2] = 1:sbf
 
 lh_omitted_base_loses_the_type_on_the_call
 	right refused
-	> sat ex h:lh<bf[1],bf[1]> h(1):bv[2] = 1:sbf
+	> sat ex h:lh<bf[1->1],bf[1->1]> h(1):bv[2] = 1:sbf
 
 hemi_omitted_base_loses_the_type_on_the_call
 	right refused
-	> sat ex h:hemi<bf[1]<sbf>,bf[1]> h(1):bv[2] = 1:sbf
+	> sat ex h:hemi<bf<sbf>[1->1],bf[1->1]> h(1):bv[2] = 1:sbf
 
 # A hemi may have a different base on each side. Map every nonzero
 # element to top, with the result base supplied on the call.
 hemi_result_can_supply_a_different_base
 	right T
-	> sat ex h:hemi<bf[1],bf[1]> h(1:sbf):bv[2] = 1:bv[2]
+	> sat ex h:hemi<bf[1->1],bf[1->1]> h(1:sbf):bv[2] = 1:bv[2]
 
 # Either side of a kernel can supply its base. Over bv[2] the scalar
 # p is unavailable, while 3 is top. With both bases omitted the typed
 # argument and result give the same information.
 kernel_omitted_domain_loses_the_range_base
 	right refused
-	> sat {p}:lh<bf[1],bf[1]<bv[2]>>(1) = {p}:sbf
+	> sat {p}:lh<bf[1->1],bf<bv[2]>[1->1]>(1) = {p}:sbf
 
 kernel_range_can_supply_its_base
 	right T
-	> sat {3}:lh<bf[1],bf[1]<bv[2]>>(1:bv[2]) = 1:bv[2]
+	> sat {3}:lh<bf[1->1],bf<bv[2]>[1->1]>(1:bv[2]) = 1:bv[2]
 
 kernel_use_can_supply_its_base
 	right T
-	> sat {3}:lh<bf[1],bf[1]>(1:bv[2]) = 1:bv[2]
+	> sat {3}:lh<bf[1->1],bf[1->1]>(1:bv[2]) = 1:bv[2]
 
 # The join of y & x over all y is x.
 quantified_term_as_operand_of_a_bitvector_sum
@@ -797,12 +797,12 @@ quantified_terms_as_both_operands_of_a_bitvector_sum
 # f(1) is not 0, and no x cuts it in two. sbf has no such element.
 no_function_has_an_atom_at_1_over_sbf
 	right F
-	> sat ex f:bf[1]<sbf> all x:sbf (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
+	> sat ex f:bf<sbf>[1->1] all x:sbf (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
 
 # Over bitvectors one bit is such an element.
 function_with_an_atom_at_1_over_bitvectors
 	right T
-	> sat ex f:bf[1]<bv[2]> all x:bv[2] (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
+	> sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
 
 # The first algebra declared for h fixes the type of its argument.
 operator_conflict_names_the_domain
@@ -831,36 +831,36 @@ function_without_a_type_is_none_of_its_call_in_a_constant
 # The number of arguments of h must not count: only two of its points are asked for.
 two_values_of_a_function_with_2_arguments_can_be
 	right T
-	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[2->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_2_arguments_cannot_be
 	right F
-	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[2->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_2_arguments_are_enough_but_for_one_case
 	right T
-	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[2->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_12_arguments_can_be
 	right T
-	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[12->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_12_arguments_cannot_be
 	right F
-	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[12->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_12_arguments_are_enough_but_for_one_case
 	right T
-	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[12->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_16_arguments_can_be
 	right T
-	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[16->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_16_arguments_cannot_be
 	right F
-	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[16->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
 
 two_values_of_a_function_with_16_arguments_are_enough_but_for_one_case
 	right T
-	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[16->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))

@@ -17,675 +17,675 @@ include(add_repl_test)
 
 # combination accepted: f below the identity and a value at a point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_0_1_and
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) & x') = 0)) && ((f(0) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) & x') = 0)) && ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f below the identity or a value at a point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_0_1_or
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) & x') = 0)) || ((f(0) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) & x') = 0)) || ((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f below the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_0_1_not
-	"sat ex f:bf[1]<bv[1]> (!(all x:bv[1] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] (!(all x:bv[1] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f below the identity implies a value at a point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_0_1_implies
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) & x') = 0)) -> ((f(0) = 1)))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) & x') = 0)) -> ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and f monotone; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_2_and
-	"sat ex f:bf[1]<bv[1]> (((f(0) = 1)) && (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (((f(0) = 1)) && (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or f monotone; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_2_or
-	"sat ex f:bf[1]<bv[1]> (((f(0) = 1)) || (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (((f(0) = 1)) || (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a value at a point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_2_not
-	"sat ex f:bf[1]<bv[1]> (!((f(0) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] (!((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies f monotone; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_2_implies
-	"valid all f:bf[1]<bv[1]> (((f(0) = 1)) -> (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"valid all f:bf<bv[1]>[1->1] (((f(0) = 1)) -> (all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and an argument chosen below a universal; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_3_and
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or an argument chosen below a universal; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_3_or
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f monotone; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_3_not
-	"sat ex f:bf[1]<bv[1]> (!(all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (!(all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies an argument chosen below a universal; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_3_implies
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# combination accepted: an argument chosen below a universal and f as an element; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: an argument chosen below a universal and f as an element; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_3_4_and
-	"sat ex f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: an argument chosen below a universal or f as an element; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: an argument chosen below a universal or f as an element; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_3_4_or
-	"sat ex f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: an argument chosen below a universal; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_3_4_not
-	"sat ex f:bf[1]<bv[1]> (!(all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[1]>[1->1] (!(all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: for all f: an argument chosen below a universal implies f as an element; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: for all f: an argument chosen below a universal implies f as an element; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_3_4_implies
-	"valid all f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
+	"valid all f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: f as an element and two inequations at every point; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: f as an element and two inequations at every point; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_4_5_and
-	"sat ex f:bf[1]<bv[1]> ((((f != 0) && (f' != 0))) && (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] ((((f != 0) && (f' != 0))) && (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# combination accepted: f as an element or two inequations at every point; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: f as an element or two inequations at every point; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_4_5_or
-	"sat ex f:bf[1]<bv[1]> ((((f != 0) && (f' != 0))) || (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] ((((f != 0) && (f' != 0))) || (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: not: f as an element; answer by enumeration of every element and function over bf[1]<bv[1]>
+# combination accepted: not: f as an element; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_4_5_not
-	"sat ex f:bf[1]<bv[1]> (!(((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (!(((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: for all f: f as an element implies two inequations at every point; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# combination accepted: for all f: f as an element implies two inequations at every point; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_closure-bv1_4_5_implies
-	"valid all f:bf[1]<bv[1]> ((((f != 0) && (f' != 0))) -> (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<bv[1]>[1->1] ((((f != 0) && (f' != 0))) -> (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point and a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_5_6_and
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) && (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) && (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point or a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_5_6_or
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) || (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) || (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: two inequations at every point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_5_6_not
-	"sat ex f:bf[1]<bv[1]> (!(all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (!(all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: two inequations at every point implies a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_5_6_implies
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) -> (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) != 0) && (f(x)' != 0))) -> (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point and a join over the bitstrings; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_6_7_and
-	"sat ex f:bf[1]<bv[1]> ((ex x:bv[1] ((f(x) ^ x) = 0)) && (((fex x:bv[1] f(x)) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ((ex x:bv[1] ((f(x) ^ x) = 0)) && (((fex x:bv[1] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point or a join over the bitstrings; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_6_7_or
-	"sat ex f:bf[1]<bv[1]> ((ex x:bv[1] ((f(x) ^ x) = 0)) || (((fex x:bv[1] f(x)) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ((ex x:bv[1] ((f(x) ^ x) = 0)) || (((fex x:bv[1] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_6_7_not
-	"sat ex f:bf[1]<bv[1]> (!(ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] (!(ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a fixed point implies a join over the bitstrings; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_6_7_implies
-	"valid all f:bf[1]<bv[1]> ((ex x:bv[1] ((f(x) ^ x) = 0)) -> (((fex x:bv[1] f(x)) = 1)))"
+	"valid all f:bf<bv[1]>[1->1] ((ex x:bv[1] ((f(x) ^ x) = 0)) -> (((fex x:bv[1] f(x)) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings and f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_7_8_and
-	"sat ex f:bf[1]<bv[1]> ((((fex x:bv[1] f(x)) = 1)) && (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((((fex x:bv[1] f(x)) = 1)) && (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings or f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_7_8_or
-	"sat ex f:bf[1]<bv[1]> ((((fex x:bv[1] f(x)) = 1)) || (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((((fex x:bv[1] f(x)) = 1)) || (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a join over the bitstrings; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_7_8_not
-	"sat ex f:bf[1]<bv[1]> (!(((fex x:bv[1] f(x)) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] (!(((fex x:bv[1] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a join over the bitstrings implies f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_7_8_implies
-	"valid all f:bf[1]<bv[1]> ((((fex x:bv[1] f(x)) = 1)) -> (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<bv[1]>[1->1] ((((fex x:bv[1] f(x)) = 1)) -> (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution and f below the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_8_0_and
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(f(x)) ^ x) = 0)) && (all x:bv[1] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(f(x)) ^ x) = 0)) && (all x:bv[1] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution or f below the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_8_0_or
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(f(x)) ^ x) = 0)) || (all x:bv[1] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(f(x)) ^ x) = 0)) || (all x:bv[1] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_8_0_not
-	"sat ex f:bf[1]<bv[1]> (!(all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] (!(all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f an involution implies f below the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_8_0_implies
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1] ((f(f(x)) ^ x) = 0)) -> (all x:bv[1] ((f(x) & x') = 0)))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(f(x)) ^ x) = 0)) -> (all x:bv[1] ((f(x) & x') = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and two inequations at every point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_5_and
-	"sat ex f:bf[1]<bv[1]> (((f(0) = 1)) && (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (((f(0) = 1)) && (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or two inequations at every point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_5_or
-	"sat ex f:bf[1]<bv[1]> (((f(0) = 1)) || (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[1]>[1->1] (((f(0) = 1)) || (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies two inequations at every point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_1_5_implies
-	"valid all f:bf[1]<bv[1]> (((f(0) = 1)) -> (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<bv[1]>[1->1] (((f(0) = 1)) -> (all x:bv[1] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_6_and
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_6_or
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies a fixed point; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_2_6_implies
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:bv[1] ((f(x) ^ x) = 0)))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:bv[1] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal and f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_3_8_and
-	"sat ex f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) && (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) && (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal or f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_3_8_or
-	"sat ex f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) || (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) || (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: an argument chosen below a universal implies f an involution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_closure-bv1_3_8_implies
-	"valid all f:bf[1]<bv[1]> ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) -> (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<bv[1]>[1->1] ((all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))) -> (all x:bv[1] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f below the identity and a value at a point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_0_1_and
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) & x') = 0)) && ((f(0) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) & x') = 0)) && ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f below the identity or a value at a point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_0_1_or
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) & x') = 0)) || ((f(0) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) & x') = 0)) || ((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f below the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_0_1_not
-	"sat ex f:bf[1]<bv[2]> (!(all x:bv[2] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] (!(all x:bv[2] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f below the identity implies a value at a point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_0_1_implies
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) & x') = 0)) -> ((f(0) = 1)))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) & x') = 0)) -> ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and f monotone; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_2_and
-	"sat ex f:bf[1]<bv[2]> (((f(0) = 1)) && (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (((f(0) = 1)) && (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or f monotone; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_2_or
-	"sat ex f:bf[1]<bv[2]> (((f(0) = 1)) || (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (((f(0) = 1)) || (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a value at a point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_2_not
-	"sat ex f:bf[1]<bv[2]> (!((f(0) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] (!((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies f monotone; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_2_implies
-	"valid all f:bf[1]<bv[2]> (((f(0) = 1)) -> (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"valid all f:bf<bv[2]>[1->1] (((f(0) = 1)) -> (all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and an argument chosen below a universal; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_3_and
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or an argument chosen below a universal; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_3_or
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f monotone; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_3_not
-	"sat ex f:bf[1]<bv[2]> (!(all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (!(all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies an argument chosen below a universal; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_3_implies
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# combination accepted: an argument chosen below a universal and f as an element; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: an argument chosen below a universal and f as an element; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_3_4_and
-	"sat ex f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: an argument chosen below a universal or f as an element; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: an argument chosen below a universal or f as an element; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_3_4_or
-	"sat ex f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: an argument chosen below a universal; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_3_4_not
-	"sat ex f:bf[1]<bv[2]> (!(all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<bv[2]>[1->1] (!(all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: for all f: an argument chosen below a universal implies f as an element; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: for all f: an argument chosen below a universal implies f as an element; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_3_4_implies
-	"valid all f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
+	"valid all f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: f as an element and two inequations at every point; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: f as an element and two inequations at every point; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_4_5_and
-	"sat ex f:bf[1]<bv[2]> ((((f != 0) && (f' != 0))) && (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] ((((f != 0) && (f' != 0))) && (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: f as an element or two inequations at every point; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: f as an element or two inequations at every point; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_4_5_or
-	"sat ex f:bf[1]<bv[2]> ((((f != 0) && (f' != 0))) || (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] ((((f != 0) && (f' != 0))) || (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: not: f as an element; answer by enumeration of every element and function over bf[1]<bv[2]>
+# combination accepted: not: f as an element; answer by enumeration of every element and function over bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_4_5_not
-	"sat ex f:bf[1]<bv[2]> (!(((f != 0) && (f' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (!(((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# combination accepted: for all f: f as an element implies two inequations at every point; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# combination accepted: for all f: f as an element implies two inequations at every point; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_closure-bv2_4_5_implies
-	"valid all f:bf[1]<bv[2]> ((((f != 0) && (f' != 0))) -> (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<bv[2]>[1->1] ((((f != 0) && (f' != 0))) -> (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point and a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_5_6_and
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) && (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) && (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point or a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_5_6_or
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) || (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) || (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: two inequations at every point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_5_6_not
-	"sat ex f:bf[1]<bv[2]> (!(all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (!(all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: two inequations at every point implies a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_5_6_implies
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) -> (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) != 0) && (f(x)' != 0))) -> (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point and a join over the bitstrings; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_6_7_and
-	"sat ex f:bf[1]<bv[2]> ((ex x:bv[2] ((f(x) ^ x) = 0)) && (((fex x:bv[2] f(x)) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] ((ex x:bv[2] ((f(x) ^ x) = 0)) && (((fex x:bv[2] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point or a join over the bitstrings; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_6_7_or
-	"sat ex f:bf[1]<bv[2]> ((ex x:bv[2] ((f(x) ^ x) = 0)) || (((fex x:bv[2] f(x)) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] ((ex x:bv[2] ((f(x) ^ x) = 0)) || (((fex x:bv[2] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_6_7_not
-	"sat ex f:bf[1]<bv[2]> (!(ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] (!(ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a fixed point implies a join over the bitstrings; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_6_7_implies
-	"valid all f:bf[1]<bv[2]> ((ex x:bv[2] ((f(x) ^ x) = 0)) -> (((fex x:bv[2] f(x)) = 1)))"
+	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] ((f(x) ^ x) = 0)) -> (((fex x:bv[2] f(x)) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings and f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_7_8_and
-	"sat ex f:bf[1]<bv[2]> ((((fex x:bv[2] f(x)) = 1)) && (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((((fex x:bv[2] f(x)) = 1)) && (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings or f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_7_8_or
-	"sat ex f:bf[1]<bv[2]> ((((fex x:bv[2] f(x)) = 1)) || (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((((fex x:bv[2] f(x)) = 1)) || (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a join over the bitstrings; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_7_8_not
-	"sat ex f:bf[1]<bv[2]> (!(((fex x:bv[2] f(x)) = 1)))"
+	"sat ex f:bf<bv[2]>[1->1] (!(((fex x:bv[2] f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a join over the bitstrings implies f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_7_8_implies
-	"valid all f:bf[1]<bv[2]> ((((fex x:bv[2] f(x)) = 1)) -> (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<bv[2]>[1->1] ((((fex x:bv[2] f(x)) = 1)) -> (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution and f below the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_8_0_and
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(f(x)) ^ x) = 0)) && (all x:bv[2] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(f(x)) ^ x) = 0)) && (all x:bv[2] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution or f below the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_8_0_or
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(f(x)) ^ x) = 0)) || (all x:bv[2] ((f(x) & x') = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(f(x)) ^ x) = 0)) || (all x:bv[2] ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_8_0_not
-	"sat ex f:bf[1]<bv[2]> (!(all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] (!(all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f an involution implies f below the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_8_0_implies
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2] ((f(f(x)) ^ x) = 0)) -> (all x:bv[2] ((f(x) & x') = 0)))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(f(x)) ^ x) = 0)) -> (all x:bv[2] ((f(x) & x') = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and two inequations at every point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_5_and
-	"sat ex f:bf[1]<bv[2]> (((f(0) = 1)) && (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (((f(0) = 1)) && (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or two inequations at every point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_5_or
-	"sat ex f:bf[1]<bv[2]> (((f(0) = 1)) || (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<bv[2]>[1->1] (((f(0) = 1)) || (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies two inequations at every point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_1_5_implies
-	"valid all f:bf[1]<bv[2]> (((f(0) = 1)) -> (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<bv[2]>[1->1] (((f(0) = 1)) -> (all x:bv[2] ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_6_and
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_6_or
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies a fixed point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_2_6_implies
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:bv[2] ((f(x) ^ x) = 0)))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:bv[2] ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal and f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_3_8_and
-	"sat ex f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) && (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) && (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal or f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_3_8_or
-	"sat ex f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) || (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) || (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: an argument chosen below a universal implies f an involution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_closure-bv2_3_8_implies
-	"valid all f:bf[1]<bv[2]> ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) -> (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<bv[2]>[1->1] ((all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))) -> (all x:bv[2] ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f below the identity and a value at a point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_0_1_and
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(x) & x') = 0)) && ((f(0) = 1)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(x) & x') = 0)) && ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f below the identity or a value at a point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_0_1_or
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(x) & x') = 0)) || ((f(0) = 1)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(x) & x') = 0)) || ((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f below the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_0_1_not
-	"sat ex f:bf[1]<sbf> (!(all x:sbf ((f(x) & x') = 0)))"
+	"sat ex f:bf<sbf>[1->1] (!(all x:sbf ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f below the identity implies a value at a point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_0_1_implies
-	"valid all f:bf[1]<sbf> ((all x:sbf ((f(x) & x') = 0)) -> ((f(0) = 1)))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf ((f(x) & x') = 0)) -> ((f(0) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and f monotone; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_2_and
-	"sat ex f:bf[1]<sbf> (((f(0) = 1)) && (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<sbf>[1->1] (((f(0) = 1)) && (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or f monotone; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_2_or
-	"sat ex f:bf[1]<sbf> (((f(0) = 1)) || (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<sbf>[1->1] (((f(0) = 1)) || (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a value at a point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_2_not
-	"sat ex f:bf[1]<sbf> (!((f(0) = 1)))"
+	"sat ex f:bf<sbf>[1->1] (!((f(0) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies f monotone; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_2_implies
-	"valid all f:bf[1]<sbf> (((f(0) = 1)) -> (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"valid all f:bf<sbf>[1->1] (((f(0) = 1)) -> (all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and an argument chosen below a universal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_3_and
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or an argument chosen below a universal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_3_or
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f monotone; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_3_not
-	"sat ex f:bf[1]<sbf> (!(all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
+	"sat ex f:bf<sbf>[1->1] (!(all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies an argument chosen below a universal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_3_implies
-	"valid all f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal and f as an element; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_4_and
-	"sat ex f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) && (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal or f as an element; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_4_or
-	"sat ex f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
+	"sat ex f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) || (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: an argument chosen below a universal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_4_not
-	"sat ex f:bf[1]<sbf> (!(all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
+	"sat ex f:bf<sbf>[1->1] (!(all w:sbf ex x:sbf ((x = w) && (f(x) = w))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: an argument chosen below a universal implies f as an element; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_4_implies
-	"valid all f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
+	"valid all f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) -> (((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f as an element and two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_4_5_and
-	"sat ex f:bf[1]<sbf> ((((f != 0) && (f' != 0))) && (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<sbf>[1->1] ((((f != 0) && (f' != 0))) && (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f as an element or two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_4_5_or
-	"sat ex f:bf[1]<sbf> ((((f != 0) && (f' != 0))) || (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<sbf>[1->1] ((((f != 0) && (f' != 0))) || (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f as an element; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_4_5_not
-	"sat ex f:bf[1]<sbf> (!(((f != 0) && (f' != 0))))"
+	"sat ex f:bf<sbf>[1->1] (!(((f != 0) && (f' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f as an element implies two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_4_5_implies
-	"valid all f:bf[1]<sbf> ((((f != 0) && (f' != 0))) -> (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<sbf>[1->1] ((((f != 0) && (f' != 0))) -> (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point and a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_5_6_and
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) && (ex x:sbf ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) && (ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: two inequations at every point or a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_5_6_or
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) || (ex x:sbf ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) || (ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_5_6_not
-	"sat ex f:bf[1]<sbf> (!(all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<sbf>[1->1] (!(all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: two inequations at every point implies a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_5_6_implies
-	"valid all f:bf[1]<sbf> ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) -> (ex x:sbf ((f(x) ^ x) = 0)))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf ((f(x) != 0) && (f(x)' != 0))) -> (ex x:sbf ((f(x) ^ x) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point and a join over the bitstrings; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_6_7_and
-	"sat ex f:bf[1]<sbf> ((ex x:sbf ((f(x) ^ x) = 0)) && (((fex x:sbf f(x)) = 1)))"
+	"sat ex f:bf<sbf>[1->1] ((ex x:sbf ((f(x) ^ x) = 0)) && (((fex x:sbf f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a fixed point or a join over the bitstrings; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_6_7_or
-	"sat ex f:bf[1]<sbf> ((ex x:sbf ((f(x) ^ x) = 0)) || (((fex x:sbf f(x)) = 1)))"
+	"sat ex f:bf<sbf>[1->1] ((ex x:sbf ((f(x) ^ x) = 0)) || (((fex x:sbf f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_6_7_not
-	"sat ex f:bf[1]<sbf> (!(ex x:sbf ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] (!(ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a fixed point implies a join over the bitstrings; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_6_7_implies
-	"valid all f:bf[1]<sbf> ((ex x:sbf ((f(x) ^ x) = 0)) -> (((fex x:sbf f(x)) = 1)))"
+	"valid all f:bf<sbf>[1->1] ((ex x:sbf ((f(x) ^ x) = 0)) -> (((fex x:sbf f(x)) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings and f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_7_8_and
-	"sat ex f:bf[1]<sbf> ((((fex x:sbf f(x)) = 1)) && (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((((fex x:sbf f(x)) = 1)) && (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a join over the bitstrings or f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_7_8_or
-	"sat ex f:bf[1]<sbf> ((((fex x:sbf f(x)) = 1)) || (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((((fex x:sbf f(x)) = 1)) || (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: a join over the bitstrings; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_7_8_not
-	"sat ex f:bf[1]<sbf> (!(((fex x:sbf f(x)) = 1)))"
+	"sat ex f:bf<sbf>[1->1] (!(((fex x:sbf f(x)) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a join over the bitstrings implies f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_7_8_implies
-	"valid all f:bf[1]<sbf> ((((fex x:sbf f(x)) = 1)) -> (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<sbf>[1->1] ((((fex x:sbf f(x)) = 1)) -> (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution and f below the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_8_0_and
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(f(x)) ^ x) = 0)) && (all x:sbf ((f(x) & x') = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(f(x)) ^ x) = 0)) && (all x:sbf ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f an involution or f below the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_8_0_or
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(f(x)) ^ x) = 0)) || (all x:sbf ((f(x) & x') = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(f(x)) ^ x) = 0)) || (all x:sbf ((f(x) & x') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: not: f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_8_0_not
-	"sat ex f:bf[1]<sbf> (!(all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] (!(all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f an involution implies f below the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_8_0_implies
-	"valid all f:bf[1]<sbf> ((all x:sbf ((f(f(x)) ^ x) = 0)) -> (all x:sbf ((f(x) & x') = 0)))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf ((f(f(x)) ^ x) = 0)) -> (all x:sbf ((f(x) & x') = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point and two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_5_and
-	"sat ex f:bf[1]<sbf> (((f(0) = 1)) && (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<sbf>[1->1] (((f(0) = 1)) && (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: a value at a point or two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_5_or
-	"sat ex f:bf[1]<sbf> (((f(0) = 1)) || (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"sat ex f:bf<sbf>[1->1] (((f(0) = 1)) || (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: a value at a point implies two inequations at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_1_5_implies
-	"valid all f:bf[1]<sbf> (((f(0) = 1)) -> (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
+	"valid all f:bf<sbf>[1->1] (((f(0) = 1)) -> (all x:sbf ((f(x) != 0) && (f(x)' != 0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone and a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_6_and
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:sbf ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: f monotone or a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_6_or
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:sbf ((f(x) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) || (ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: f monotone implies a fixed point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_2_6_implies
-	"valid all f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:sbf ((f(x) ^ x) = 0)))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) -> (ex x:sbf ((f(x) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal and f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_8_and
-	"sat ex f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) && (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) && (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: an argument chosen below a universal or f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_8_or
-	"sat ex f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) || (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) || (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # combination accepted: for all f: an argument chosen below a universal implies f an involution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_closure-sbf_3_8_implies
-	"valid all f:bf[1]<sbf> ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) -> (all x:sbf ((f(f(x)) ^ x) = 0)))"
+	"valid all f:bf<sbf>[1->1] ((all w:sbf ex x:sbf ((x = w) && (f(x) = w))) -> (all x:sbf ((f(f(x)) ^ x) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)

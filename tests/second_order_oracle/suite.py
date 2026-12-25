@@ -115,7 +115,7 @@ class Registry:
         gives the same answer."""
         left, right = sides
         arity = 2 if re.search(r'\bg\([^()]*,', left + right) else 1
-        front = '%%s g:bf[%d]<sbf> %%s h:bf[1]<sbf> %%s a:sbf %%s c:sbf ' % arity
+        front = '%%s g:bf<sbf>[%d->1] %%s h:bf<sbf>[1->1] %%s a:sbf %%s c:sbf ' % arity
         body = '((%s) <-> (%s))' % sides
         ask = lambda q: P.parse(P.annotate(front % (q, q, q, q) + body)).decide()
         expect = ask('all')
@@ -178,7 +178,7 @@ def matrix_text(text, nfun):
                 c = toks[j]
                 if c in '<[':
                     depth += 1
-                elif c in '>]':
+                elif c == ']' or (c == '>' and toks[j - 1] != '-'):
                     depth -= 1
                 elif c == ' ' and depth == 0:
                     break
@@ -192,13 +192,13 @@ def matrix_text(text, nfun):
 
 def free_text(body, types):
     """`body` with the type of each function of `types`, which nothing binds in
-    it: at the first application of one of one argument, `f:bf[1]<sbf>(0)`, and
-    in an equation of its own, `f:bf[2]<sbf> = f`, for more arguments and for
+    it: at the first application of one of one argument, `f:bf<sbf>[1->1](0)`, and
+    in an equation of its own, `f:bf<sbf>[2->1] = f`, for more arguments and for
     sbf[n], where the type cannot stand before the parenthesis."""
     front = []
     for name, ftype in types:
         call = re.search(r'(?<![A-Za-z0-9])%s\(' % re.escape(name), body)
-        if ftype.startswith('bf[1]') and call:
+        if ftype.startswith('bf') and ftype.endswith('[1->1]') and call:
             at = call.end() - 1
             body = '%s:%s%s' % (body[:at], ftype, body[at:])
         else:

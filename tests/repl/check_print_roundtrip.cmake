@@ -3,7 +3,7 @@
 # A corpus line (print_roundtrip.tsv) is
 #   expectation <TAB> kind <TAB> setup <TAB> formula [<TAB> paths [<TAB> functions]]
 # functions declares the free functions for decisions alone, as in
-# `h:bf[1]<sbf>`. The printer and the reader see the original open text.
+# `h:bf<sbf>[1->1]`. The printer and the reader see the original open text.
 # kind is `w` (formula) or `b` (term); setup is the definitions the formula
 # needs; paths are the commands whose printed text is checked, separated by
 # spaces (default `echo n dnf`):

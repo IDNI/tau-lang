@@ -18,24 +18,24 @@ def short(B):
 
 SHAPES = [
     # name, prefix, leaves, must appear
-    ('two_universals', 'ex f:bf[1]<{B}> all x, y', ['x', 'y', 'f(x)', 'f(y)'], ['f(x)', 'f(y)']),
-    ('all_ex_all', 'ex f:bf[1]<{B}> all x ex y all z', ['x', 'y', 'z', 'f(x)', 'f(y)', 'f(z)'],
+    ('two_universals', 'ex f:bf<{B}>[1->1] all x, y', ['x', 'y', 'f(x)', 'f(y)'], ['f(x)', 'f(y)']),
+    ('all_ex_all', 'ex f:bf<{B}>[1->1] all x ex y all z', ['x', 'y', 'z', 'f(x)', 'f(y)', 'f(z)'],
      ['f(x)', 'f(y)', 'f(z)']),
-    ('three_universals', 'ex f:bf[1]<{B}> all x, y, z', ['x', 'y', 'z', 'f(x)', 'f(y)', 'f(z)'],
+    ('three_universals', 'ex f:bf<{B}>[1->1] all x, y, z', ['x', 'y', 'z', 'f(x)', 'f(y)', 'f(z)'],
      ['f(x)', 'f(y)', 'f(z)']),
-    ('all_ex', 'ex f:bf[1]<{B}> all x ex y', ['x', 'y', 'f(x)', 'f(y)', "f(x ^ y)"], ['f(x)', 'f(y)']),
-    ('henkin', 'ex f:bf[1]<{B}> ex g:bf[1]<{B}> all x, y', ['x', 'y', 'f(x)', 'g(y)'],
+    ('all_ex', 'ex f:bf<{B}>[1->1] all x ex y', ['x', 'y', 'f(x)', 'f(y)', "f(x ^ y)"], ['f(x)', 'f(y)']),
+    ('henkin', 'ex f:bf<{B}>[1->1] ex g:bf<{B}>[1->1] all x, y', ['x', 'y', 'f(x)', 'g(y)'],
      ['f(x)', 'g(y)']),
-    ('nested_apps', 'ex f:bf[1]<{B}> all x', ['x', 'f(x)', 'f(f(x))', "f(x')"], ['f(x)', 'f(f(x))']),
-    ('function_alternation', 'ex f:bf[1]<{B}> all g:bf[1]<{B}> ex h:bf[1]<{B}> all x',
+    ('nested_apps', 'ex f:bf<{B}>[1->1] all x', ['x', 'f(x)', 'f(f(x))', "f(x')"], ['f(x)', 'f(f(x))']),
+    ('function_alternation', 'ex f:bf<{B}>[1->1] all g:bf<{B}>[1->1] ex h:bf<{B}>[1->1] all x',
      ['x', 'f(x)', 'g(x)', 'h(x)', 'f(g(x))'], ['f(x)', 'h(x)', 'f(g(x))']),
-    ('all_f_ex_g', 'all f:bf[1]<{B}> ex g:bf[1]<{B}> all x ex y', ['x', 'y', 'f(x)', 'g(y)', 'g(x)'],
+    ('all_f_ex_g', 'all f:bf<{B}>[1->1] ex g:bf<{B}>[1->1] all x ex y', ['x', 'y', 'f(x)', 'g(y)', 'g(x)'],
      ['f(x)', 'g(y)', 'g(x)']),
 ]
 SHAPES2 = [
-    ('binary_swap', 'ex f:bf[2]<{B}> all x, y ex z', ['x', 'y', 'z', 'f(x,y)', 'f(y,z)', 'f(z,x)'],
+    ('binary_swap', 'ex f:bf<{B}>[2->1] all x, y ex z', ['x', 'y', 'z', 'f(x,y)', 'f(y,z)', 'f(z,x)'],
      ['f(x,y)', 'f(y,z)']),
-    ('binary_three', 'ex f:bf[2]<{B}> all x, y, z', ['x', 'y', 'z', 'f(x,y)', 'f(y,z)', 'f(x,z)'],
+    ('binary_three', 'ex f:bf<{B}>[2->1] all x, y, z', ['x', 'y', 'z', 'f(x,y)', 'f(y,z)', 'f(x,z)'],
      ['f(x,y)', 'f(y,z)', 'f(x,z)']),
 ]
 

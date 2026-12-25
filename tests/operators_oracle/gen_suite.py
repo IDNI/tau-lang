@@ -126,7 +126,7 @@ by_reason(W, 'product_beside', 'and an operator beside it is applied',
 
 # --- operators on functions -------------------------------------------------------------------------------------------
 F = 'functions'
-B1, S1, S2, BV = 'bf[1]<sbf>', 'sbf[1]', 'sbf[2]', 'bf[1]<bv[2]>'
+B1, S1, S2, BV = 'bf<sbf>[1->1]', 'sbf[1]', 'sbf[2]', 'bf<bv[2]>[1->1]'
 case(F, 'union', 'a function algebra is one algebra more', f'valid all h:hemi<{B1},sbf> all f:{B1} all g:{B1} h(f | g) = (h(f) | h(g))', 'T')
 case(F, 'meet', 'and a hemi on it keeps no intersections', f'valid all h:hemi<{B1},sbf> all f:{B1} all g:{B1} h(f & g) = (h(f) & h(g))', 'F')
 case(F, 'swap', 'a hom may exchange the values at 0 and 1',
@@ -144,7 +144,7 @@ case(F, 'bits_all', 'a hom that does it to every element', f"sat ex h:hom<{S1},{
 case(F, 'bits_onto', 'a relation of two points reaches all four elements', f'sat ex h:hemi<{S1},{S1}> all g:{S1} ex f:{S1} h(f) = g', 'T')
 case(F, 'bits_to_sbf', 'into sbf', f"sat ex h:hom<{S1},sbf> (h({{x1}}:sbf) = {{p}}:sbf && h({{x1'}}:sbf) = {{q}}:sbf)", 'F')
 case(F, 'sbf_to_bits', 'and from it', f"sat ex h:hom<sbf,{S1}> (h({{p}}:sbf) = {{x1}}:sbf && h({{q}}:sbf) = {{x1'}}:sbf)", 'T')
-case(F, 'finite_all', 'over finite algebras every quantifier pattern', f"sat ex h:hemi<bf[1]<bv[1]>,bv[2]> all y:bv[2] ex f:bf[1]<bv[1]> h(f) = y", 'T')
+case(F, 'finite_all', 'over finite algebras every quantifier pattern', f"sat ex h:hemi<bf<bv[1]>[1->1],bv[2]> all y:bv[2] ex f:bf<bv[1]>[1->1] h(f) = y", 'T')
 case(F, 'compose', 'f(g, h) with functions g, h is the composition', f'valid all f:{S2} all g:{S1} f(g, g) = f(g, g)', 'T')
 case(F, 'compose_order', 'where the order counts', f'valid all f:{S2} all g:{S1} all h:{S1} f(g, h) = f(h, g)', 'F')
 case(F, 'compose_values', 'it is taken point by point', f'valid all f:{B1} all g:{B1} all k:{B1} (f(g) = k -> (k(0) = f(g(0)) && k(1) = f(g(1))))', 'T')
@@ -262,7 +262,7 @@ refused('transitive', 'an axiom that is not among the two', "sat ex r:hemi<sbf,s
 refused('gh_on_elements', 'a gh is one on functions', 'sat ex s:gh<sbf,sbf> s(0) = 0', 'is one on functions')
 refused('gh_constant', 'a tuple that is a constant', f'sat <:s>:gh<{S1},{S1}>({{x1}}:sbf) = 0', 'a tuple or a kernel')
 refused('constant_on_functions', 'a constant on functions', f'sat <:r>:hemi<{S1},{S1}>({{x1}}:sbf) = 0', 'not supported yet')
-refused('other_arity', 'a function of two arguments where one of one stands', f'sat ex h:hemi<{B1},sbf> ex f:bf[2]<sbf> h(f) = 0', 'not one of 1 argument')
+refused('other_arity', 'a function of two arguments where one of one stands', f'sat ex h:hemi<{B1},sbf> ex f:bf<sbf>[2->1] h(f) = 0', 'not one of 1 argument')
 refused('no_bits', 'p is no element of sbf[1]', f'sat ex h:hemi<{S1},sbf> h({{p}}:sbf) = 0', 'not known to be of type sbf')
 refused('operators_of_operators', 'an operator on operators', 'sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0', 'maps operators')
 refused('no_algebra', 'the values of int[4] are numbers', 'sat ex h:hemi<int[4],sbf> h(0) = 0', 'Boolean algebras, and the values of int')
@@ -301,9 +301,9 @@ case(N, 'range_of_constant_hemi', '', 'sat <:r>:hemi<bv[1],bv[1]>({#b1}:bv[1]) !
 case(N, 'axiom_and_inner_name', 'h(a) lies above the g(a) of the outer g',
      'sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) <= h(x)) && g({a}:sbf) = 1 && ex g:hemi<sbf,sbf> (h({a}:sbf) = 0 && g({a}:sbf) = 0))', 'F')
 case(N, 'function_in_written', 'the value of a written operator at f(b) stays where f is bound',
-     'sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0', 'T')
+     'sat ex f:bf<sbf>[1->1] hemi(1 -> 1)(f({b}:sbf)) != 0', 'T')
 by_reason(N, 'function_hides_definition', 'and f is the bound one also when there is a definition of the name',
-          'f(x) := 0. sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0', 'T')
+          'f(x) := 0. sat ex f:bf<sbf>[1->1] hemi(1 -> 1)(f({b}:sbf)) != 0', 'T')
 case(N, 'definition_in_argument', 'a definition of a written operator inside the argument of one that all binds',
      'J(x) := hemi({p}:sbf -> {p}:sbf)(x). valid all h:hemi<sbf,sbf> h(J({a}:sbf)) = h({p}:sbf)', None)
 TABLE = 'hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)'
@@ -531,7 +531,7 @@ def written(m):
 def functions(m):
     """Operators on and into functions over sbf, sbf[1] and bv[1]."""
     r = m.r; k = r.choice(KINDS + ('gh', 'lh')); q = r.choice(('ex', 'all'))
-    X = r.choice((B1, S1, 'bf[1]<bv[1]>')); s = X if k in ('gh', 'lh') or r.random() < .6 else {B1: 'sbf', S1: 'sbf'}.get(X, 'bv[1]')
+    X = r.choice((B1, S1, 'bf<bv[1]>[1->1]')); s = X if k in ('gh', 'lh') or r.random() < .6 else {B1: 'sbf', S1: 'sbf'}.get(X, 'bv[1]')
     A, C = r.choice(((X, s), (s, X))) if k not in ('gh', 'lh') else (X, X)
     return (f"{r.choice(('sat', 'valid'))} {r.choice(('ex', 'all')) if 'bv' in X or X == S1 == A else q} f:{A} {q} h:{k}<{A},{C}> {q} g:{A} {q} y:{C} "
             + m.matrix({'f': A, 'g': A, 'y': C}, {'h': (A, C)}, [C], 2))
@@ -600,7 +600,7 @@ ZERO = '{{o{}[0]:sbf = 0}}:tau'
 
 def over_tau(command):
     """The command with tau in place of sbf, or None when it holds what is no element of sbf."""
-    if re.search(r'bv\[|bf\[|qint|:=|[lg]h<|\bG\b|always|\[t|\d:sbf|hemi\(|:sbf\(|:gh\(', command): return None
+    if re.search(r'bv\[|sbf\[|bf<|qint|:=|[lg]h<|\bG\b|always|\[t|\d:sbf|hemi\(|:sbf\(|:gh\(', command): return None
     letters = sorted({l for body in re.findall(r'\{([^}]*)\}', command) for l in re.findall(r'[a-z]\d*', body)})
     if len(letters) > 3 or 'sbf' not in command: return None
 
@@ -622,7 +622,7 @@ for g, name, note, command, ans, _ in list(cases):
 # without arithmetic a text means the same when widths are kept, where the types are found by other rules
 W, seen = 'overflow_off', {}
 for g, name, note, command, ans, _ in list(cases):
-    if not ans or g == V or re.search(r'overflow|set |[+*/%]|<<|>>', command): continue
+    if not ans or g == V or re.search(r'overflow|set |[+*/%]|<<|>>|>\[\d+->1\]>', command): continue
     if re.search(r':(x?hemi|hom)\b(?![<(])', command): continue  # the algebras have to be written there
     seen[g] = seen.get(g, 0) + 1
     if g in ('examples', 'readme') or seen[g] % 4 == 1:

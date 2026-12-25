@@ -257,7 +257,7 @@ TEST_CASE("a variable that starts like an operator") {
 	CHECK( variables("a12b3G4 = x") == "a12b3^G4 = x" );
 	// a declared stream, and types and constants beside a conditional
 	for (const char* s : { "oG2:bv[8] := out console", "G2:sbf := out console",
-		"iS3 : bf[2]<sbf> := in console", "GG2 := out console",
+		"iS3 : bf<sbf>[2->1] := in console", "GG2 := out console",
 		"p: H2 := in console. a = 0 ? b = 0 : c = 0",
 		"p : H2 := in console. a = 0 ? b = 0 : c = 0",
 		"(<: G2> = 0) ? x = 0 : y = 0", "(<a : G2> = 0) ? x = 0 : y = 0" })
@@ -272,8 +272,10 @@ TEST_CASE("a variable that starts like an operator") {
 	CHECK( variables("G2 = x [G2 = x / T]") == "^G2 = x [^G2 = x / T]" );
 	// a name that a quantifier binds
 	CHECK( variables("ex Gun Gun = 1") == "ex ^Gun ^Gun = 1" );
-	CHECK( variables("ex x:bv[8], Hash:bf[2]<sbf>, Op GHash = x && Op = 1 && G un = 0")
-		== "ex x:bv[8], ^Hash:bf[2]<sbf>, ^Op G^Hash = x && ^Op = 1 && G un = 0" );
+	CHECK( variables("ex x:bv[8], Hash:bf<sbf>[2->1], Op GHash = x && Op = 1 && G un = 0")
+		== "ex x:bv[8], ^Hash:bf<sbf>[2->1], ^Op G^Hash = x && ^Op = 1 && G un = 0" );
+	CHECK( variables("ex f:bf<bf<sbf>[1->1]>[1->1], Op Op = 1")
+		== "ex f:bf<bf<sbf>[1->1]>[1->1], ^Op ^Op = 1" );
 	CHECK( variables("fex Gun:sbf (Gun x)") == "fex ^Gun:sbf (^Gun x)" );
 	CHECK( variables("ex G1 G1 = 0") == "ex ^G1 ^G1 = 0" );
 	// neither, or a name of another kind

@@ -17,242 +17,242 @@ include(add_repl_test)
 
 # prefix E after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_e_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] (((a = 0) || (a = 1)) && ((a = 0) || (f(a) = 1) || (f(a) = 0)) && ((f(a) = 1) || (a = 1)) && ((f(a) = 1) || (a = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] (((a = 0) || (a = 1)) && ((a = 0) || (f(a) = 1) || (f(a) = 0)) && ((f(a) = 1) || (a = 1)) && ((f(a) = 1) || (a = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix E after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_e_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] (((f(a) = 0) || (a = 1)) && ((f(a) = 1) || (a = 1)) && ((a = 0) || (f(a) = 1)) && (a = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] (((f(a) = 0) || (a = 1)) && ((f(a) = 1) || (a = 1)) && ((a = 0) || (f(a) = 1)) && (a = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix E after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_e_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] (((f(a1,a2) = 0) || (a1 = 0) || (a2 = 0)) && ((a1 = 0) || (a2 = 1)) && ((a2 = 0) || (f(a1,a2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] (((f(a1,a2) = 0) || (a1 = 0) || (a2 = 0)) && ((a1 = 0) || (a2 = 1)) && ((a2 = 0) || (f(a1,a2) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix E after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_e_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ((f(a1,a2) = 1) && ((a1 = 1) || (a2 = 1)) && (f(a1,a2) = 0) && ((f(a1,a2) = 0) || (a2 = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ((f(a1,a2) = 1) && ((a1 = 1) || (a2 = 1)) && (f(a1,a2) = 0) && ((f(a1,a2) = 0) || (a2 = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix E after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_e_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] (((f(a) | {2}:bv[2])' | (f(a) ^ a'))' = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] (((f(a) | {2}:bv[2])' | (f(a) ^ a'))' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix E after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_e_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ((((a | f(a)) & ({2}:bv[2] & f(a))) = 0) && ((({2}:bv[2] & {1}:bv[2]) & f(a)) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ((((a | f(a)) & ({2}:bv[2] & f(a))) = 0) && ((({2}:bv[2] & {1}:bv[2]) & f(a)) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ee_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] (((a = 1) || (f(a) = f(b))) && ((f(a) = f(b)) || (f(b) = 0) || (f(a) = 1)) && ((f(a) != f(b)) || (f(a) = f(b)) || (f(a) = 1)) && (f(a) != f(b)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] (((a = 1) || (f(a) = f(b))) && ((f(a) = f(b)) || (f(b) = 0) || (f(a) = 1)) && ((f(a) != f(b)) || (f(a) = f(b)) || (f(a) = 1)) && (f(a) != f(b)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ee_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] ((f(b) = 1) && (f(b) = 0) && ((f(a) = 1) || (f(b) = 0) || (f(b) = 1)) && ((a = b) || (f(a) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] ((f(b) = 1) && (f(b) = 0) && ((f(a) = 1) || (f(b) = 0) || (f(b) = 1)) && ((a = b) || (f(a) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ee_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((a1 != b1) || (a2 = 0) || (f(b1,b2) = 1)) && ((a1 = 0) || (f(a1,a2) = 0)) && ((f(b1,b2) = f(a1,a2)) || (a2 = 0)) && ((f(a1,a2) = 1) || (f(b1,b2) != f(a1,a2)) || (f(a1,a2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((a1 != b1) || (a2 = 0) || (f(b1,b2) = 1)) && ((a1 = 0) || (f(a1,a2) = 0)) && ((f(b1,b2) = f(a1,a2)) || (a2 = 0)) && ((f(a1,a2) = 1) || (f(b1,b2) != f(a1,a2)) || (f(a1,a2) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ee_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((f(b1,b2) != f(a1,a2)) || (f(a1,a2) = 1)) && ((f(a1,a2) = 0) || (f(b1,b2) = f(a1,a2))) && ((f(b1,b2) = 0) || (f(a1,a2) != f(b1,b2))) && ((f(a1,a2) = 1) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((f(b1,b2) != f(a1,a2)) || (f(a1,a2) = 1)) && ((f(a1,a2) = 0) || (f(b1,b2) = f(a1,a2))) && ((f(b1,b2) = 0) || (f(a1,a2) != f(b1,b2))) && ((f(a1,a2) = 1) || (f(b1,b2) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_ee_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] ((({2}:bv[2] ^ (f(a) ^ a))' = 0) && (({1}:bv[2] ^ f(b)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] ((({2}:bv[2] ^ (f(a) ^ a))' = 0) && (({1}:bv[2] ^ f(b)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EE after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_ee_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] ((((f(a) ^ {1}:bv[2]) | (f(a) | {2}:bv[2])) = 0) && ((f(a) ^ f(b))' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] ((((f(a) ^ {1}:bv[2]) | (f(a) | {2}:bv[2])) = 0) && ((f(a) ^ f(b))' = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eee_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] ex c:bv[1] (((f(a) = 0) || (f(b) != f(c)) || (f(c) = 1)) && ((f(a) = 0) || (c = 1) || (f(a) = 1)) && ((b = a) || (f(c) != f(a))))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] ex c:bv[1] (((f(a) = 0) || (f(b) != f(c)) || (f(c) = 1)) && ((f(a) = 0) || (c = 1) || (f(a) = 1)) && ((b = a) || (f(c) != f(a))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eee_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] ex c:bv[1] (((f(b) = 0) || (c != b)) && ((f(c) = f(b)) || (f(a) = 0)) && (f(c) = 1) && ((f(c) = 0) || (c = b)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] ex c:bv[1] (((f(b) = 0) || (c != b)) && ((f(c) = f(b)) || (f(a) = 0)) && (f(c) = 1) && ((f(c) = 0) || (c = b)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eee_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = f(c1,c2)) || (f(a1,a2) != f(c1,c2)) || (b1 = c1)) && ((f(a1,a2) = 0) || (c1 = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = f(c1,c2)) || (f(a1,a2) != f(c1,c2)) || (b1 = c1)) && ((f(a1,a2) = 0) || (c1 = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eee_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(c1,c2) = 1) || (f(c1,c2) != f(b1,b2))) && ((f(c1,c2) = 0) || (f(c1,c2) = f(b1,b2))) && ((a2 = c2) || (f(c1,c2) != f(a1,a2))) && (f(b1,b2) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(c1,c2) = 1) || (f(c1,c2) != f(b1,b2))) && ((f(c1,c2) = 0) || (f(c1,c2) = f(b1,b2))) && ((a2 = c2) || (f(c1,c2) != f(a1,a2))) && (f(b1,b2) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eee_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(c)' & f(a)) ^ (({2}:bv[2])' & b')) = 0) && (((f(b) | f(c)) & f(b)) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(c)' & f(a)) ^ (({2}:bv[2])' & b')) = 0) && (((f(b) | f(c)) & f(b)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEE after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eee_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(c) & f(a)')' ^ (b & f(a))) = 0) && ((a' | f(b)) = 0) && (((c | a) | (f(a)' & f(b))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(c) & f(a)')' ^ (b & f(a))) = 0) && ((a' | f(b)) = 0) && (((c | a) | (f(a)' & f(b))) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_a_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] (((f(a) = 0) || (a = 0)) && ((f(a) = 0) || (a = 1)) && ((f(a) = 0) || (a = 0)) && ((a = 0) || (a = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] (((f(a) = 0) || (a = 0)) && ((f(a) = 0) || (a = 1)) && ((f(a) = 0) || (a = 0)) && ((a = 0) || (a = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_a_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ((a = 1) && ((a = 1) || (f(a) = 0)) && ((a = 0) || (f(a) = 0) || (f(a) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ((a = 1) && ((a = 1) || (f(a) = 0)) && ((a = 0) || (f(a) = 0) || (f(a) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_a_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] (((f(a1,a2) = 0) || (f(a1,a2) = 1) || (a2 = 1)) && ((a1 = 1) || (a1 = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] (((f(a1,a2) = 0) || (f(a1,a2) = 1) || (a2 = 1)) && ((a1 = 1) || (a1 = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_a_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] (((a1 = 0) || (a2 = 0)) && ((a1 = 0) || (f(a1,a2) = 1) || (a2 = 1)) && ((a2 = 0) || (f(a1,a2) = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] (((a1 = 0) || (a2 = 0)) && ((a1 = 0) || (f(a1,a2) = 1) || (a2 = 1)) && ((a2 = 0) || (f(a1,a2) = 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_a_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ((f(a) | ({1}:bv[2] & {2}:bv[2])) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ((f(a) | ({1}:bv[2] & {2}:bv[2])) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix A after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_a_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ((((f(a)' & {1}:bv[2]) | (a & f(a))') = 0) && (((f(a) | ({1}:bv[2])') | (a | f(a)))' = 0) && (((a | f(a)) & (a & f(a))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ((((f(a)' & {1}:bv[2]) | (a & f(a))') = 0) && (((f(a) | ({1}:bv[2])') | (a | f(a)))' = 0) && (((a | f(a)) & (a & f(a))) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] (((f(a) = f(b)) || (b = a) || (a != b)) && ((b = 1) || (f(b) != f(a))) && ((a = b) || (b = 0) || (a != b)) && ((f(a) = 0) || (f(a) != f(b))))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] (((f(a) = f(b)) || (b = a) || (a != b)) && ((b = 1) || (f(b) != f(a))) && ((a = b) || (b = 0) || (a != b)) && ((f(a) = 0) || (f(a) != f(b))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] (((f(b) = 1) || (f(b) != f(a))) && (f(a) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] (((f(b) = 1) || (f(b) != f(a))) && (f(a) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(b1,b2) = 0) || (b1 = 1)) && ((f(b1,b2) = 1) || (f(a1,a2) = 1) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(b1,b2) = 0) || (b1 = 1)) && ((f(b1,b2) = 1) || (f(a1,a2) = 1) || (f(b1,b2) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(b1,b2) != f(a1,a2)) || (b2 != a2)) && ((f(b1,b2) = 1) || (b1 = 1) || (f(a1,a2) != f(b1,b2))) && ((f(b1,b2) = 1) || (f(b1,b2) != f(a1,a2)) || (f(b1,b2) = f(a1,a2))))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(b1,b2) != f(a1,a2)) || (b2 != a2)) && ((f(b1,b2) = 1) || (b1 = 1) || (f(a1,a2) != f(b1,b2))) && ((f(b1,b2) = 1) || (f(b1,b2) != f(a1,a2)) || (f(b1,b2) = f(a1,a2))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_ea_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] ((f(b)' = 0) && ((f(a) & a)' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] ((f(b)' = 0) && ((f(a) & a)' = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_ea_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] (((({1}:bv[2] | b) | (a | f(b))) = 0) && ((a & (f(b) & f(a))')' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] (((({1}:bv[2] | b) | (a | f(b))) = 0) && ((a & (f(b) & f(a))')' = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eea_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] all c:bv[1] (((f(b) != f(c)) || (f(b) = 1) || (f(c) = 0)) && ((f(a) = f(b)) || (f(b) != f(c))) && ((f(c) = 1) || (f(b) = f(a))))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] all c:bv[1] (((f(b) != f(c)) || (f(b) = 1) || (f(c) = 0)) && ((f(a) = f(b)) || (f(b) != f(c))) && ((f(c) = 1) || (f(b) = f(a))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eea_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] ex b:bv[1] all c:bv[1] (((f(c) != f(b)) || (c = 0) || (f(a) != f(b))) && ((f(a) != f(b)) || (f(c) = 0)) && ((f(c) = 1) || (c != a)) && ((b = c) || (f(c) = f(b)) || (f(c) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] ex b:bv[1] all c:bv[1] (((f(c) != f(b)) || (c = 0) || (f(a) != f(b))) && ((f(a) != f(b)) || (f(c) = 0)) && ((f(c) = 1) || (c != a)) && ((b = c) || (f(c) = f(b)) || (f(c) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eea_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((c1 = 1) || (f(c1,c2) = 1)) && ((a2 = 0) || (f(b1,b2) = 0)) && ((a1 = 0) || (f(a1,a2) = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((c1 = 1) || (f(c1,c2) = 1)) && ((a2 = 0) || (f(b1,b2) = 0)) && ((a1 = 0) || (f(a1,a2) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eea_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) != f(a1,a2)) || (f(b1,b2) = f(c1,c2)) || (a1 != c1)) && ((a1 = c1) || (c2 = b2)) && ((f(c1,c2) != f(b1,b2)) || (f(c1,c2) = 1) || (c1 = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) != f(a1,a2)) || (f(b1,b2) = f(c1,c2)) || (a1 != c1)) && ((a1 = c1) || (c2 = b2)) && ((f(c1,c2) != f(b1,b2)) || (f(c1,c2) = 1) || (c1 = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eea_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] all c:bv[2] (((({2}:bv[2] & f(c)') & {2}:bv[2]) = 0) && ((f(b)' & f(a)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] all c:bv[2] (((({2}:bv[2] & f(c)') & {2}:bv[2]) = 0) && ((f(b)' & f(a)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EEA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eea_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] ex b:bv[2] all c:bv[2] ((((f(b) ^ a) ^ (f(a) | a')')' = 0) && ((c | f(c)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] ex b:bv[2] all c:bv[2] ((((f(b) ^ a) ^ (f(a) | a')')' = 0) && ((c | f(c)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] (((f(a) != f(b)) || (f(b) = f(a)) || (b = a)) && (f(a) = 0) && ((f(a) = 0) || (f(b) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] (((f(a) != f(b)) || (f(b) = f(a)) || (b = a)) && (f(a) = 0) && ((f(a) = 0) || (f(b) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] (((b = a) || (a = b)) && ((f(a) = f(b)) || (b = 1) || (f(a) = 1)) && ((f(a) != f(b)) || (f(b) = 0) || (f(a) = f(b))) && ((b = 0) || (b = a)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] (((b = a) || (a = b)) && ((f(a) = f(b)) || (b = 1) || (f(a) = 1)) && ((f(a) != f(b)) || (f(b) = 0) || (f(a) = f(b))) && ((b = 0) || (b = a)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((b1 = 1) || (f(a1,a2) != f(b1,b2)) || (f(a1,a2) = f(b1,b2))) && ((f(a1,a2) != f(b1,b2)) || (b1 = 1) || (f(b1,b2) = f(a1,a2))) && ((a1 = 1) || (f(a1,a2) = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((b1 = 1) || (f(a1,a2) != f(b1,b2)) || (f(a1,a2) = f(b1,b2))) && ((f(a1,a2) != f(b1,b2)) || (b1 = 1) || (f(b1,b2) = f(a1,a2))) && ((a1 = 1) || (f(a1,a2) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(a1,a2) = 1) || (f(a1,a2) != f(b1,b2))) && ((f(a1,a2) = 1) || (f(b1,b2) != f(a1,a2))) && ((f(a1,a2) = 0) || (b2 != a2) || (f(b1,b2) = f(a1,a2))) && ((f(a1,a2) = 0) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] (((f(a1,a2) = 1) || (f(a1,a2) != f(b1,b2))) && ((f(a1,a2) = 1) || (f(b1,b2) != f(a1,a2))) && ((f(a1,a2) = 0) || (b2 != a2) || (f(b1,b2) = f(a1,a2))) && ((f(a1,a2) = 0) || (f(b1,b2) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_aa_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] (((f(a) ^ f(b)) & (b' & {1}:bv[2])') = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] (((f(a) ^ f(b)) & (b' & {1}:bv[2])') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix AA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_aa_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] ((((f(a) | a) & (a | f(b)')) = 0) && (((b & a') | (f(a) & f(b))) != 0) && ((f(a) | (a' | f(b)')') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] ((((f(a) | a) & (a | f(b)')) = 0) && (((b & a') | (f(a) & f(b))) != 0) && ((f(a) | (a' | f(b)')') = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eaa_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] all c:bv[1] (((f(a) = f(b)) || (f(c) = 1)) && ((f(b) = 0) || (f(c) = 0) || (a = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] all c:bv[1] (((f(a) = f(b)) || (f(c) = 1)) && ((f(b) = 0) || (f(c) = 0) || (a = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eaa_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] all c:bv[1] ((b = c) && ((f(b) = 1) || (f(a) = f(b)) || (f(b) = f(c))) && ((a != c) || (f(b) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] all c:bv[1] ((b = c) && ((f(b) = 1) || (f(a) = f(b)) || (f(b) = f(c))) && ((a != c) || (f(b) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eaa_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(c1,c2) = 0) || (f(a1,a2) = 0)) && ((f(b1,b2) = 1) || (a1 = 1)) && ((f(c1,c2) = 0) || (a2 = c2) || (f(b1,b2) = 0)) && ((f(a1,a2) = f(c1,c2)) || (b2 = a2) || (c2 = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(c1,c2) = 0) || (f(a1,a2) = 0)) && ((f(b1,b2) = 1) || (a1 = 1)) && ((f(c1,c2) = 0) || (a2 = c2) || (f(b1,b2) = 0)) && ((f(a1,a2) = f(c1,c2)) || (b2 = a2) || (c2 = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_eaa_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(a1,a2) = 0) || (f(b1,b2) = f(c1,c2))) && ((f(a1,a2) = 1) || (f(b1,b2) = 1) || (f(b1,b2) != f(a1,a2))) && ((f(a1,a2) = 0) || (b2 = 1) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(a1,a2) = 0) || (f(b1,b2) = f(c1,c2))) && ((f(a1,a2) = 1) || (f(b1,b2) = 1) || (f(b1,b2) != f(a1,a2))) && ((f(a1,a2) = 0) || (b2 = 1) || (f(b1,b2) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eaa_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] all c:bv[2] (((f(a) | (b' & f(c))) = 0) && ((b & f(b)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] all c:bv[2] (((f(a) | (b' & f(c))) = 0) && ((b & f(b)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # prefix EAA after ex f (easy class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-easy_eaa_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] all c:bv[2] ((((c | f(c)') ^ (f(a)' | b)) = 0) && (((f(c) | f(a)) | a) != 0) && (((c | f(c))' | (f(b)' & {1}:bv[2])) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] all c:bv[2] ((((c | f(c)') ^ (f(a)' | b)) = 0) && (((f(c) | f(a)) | a) != 0) && (((c | f(c))' | (f(b)' & {1}:bv[2])) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- hard prefixes (a universal before an existential, or three universals)
@@ -260,260 +260,260 @@ add_repl_test(so_indep_prefix-easy_eaa_bv2_k1_f
 
 # prefix AE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] (((f(b) != f(a)) || (f(b) = 0) || (f(b) = 1)) && ((f(b) != f(a)) || (f(a) != f(b)) || (f(a) = 0)) && ((f(a) = 1) || (f(a) != f(b)) || (f(b) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] (((f(b) != f(a)) || (f(b) = 0) || (f(b) = 1)) && ((f(b) != f(a)) || (f(a) != f(b)) || (f(a) = 0)) && ((f(a) = 1) || (f(a) != f(b)) || (f(b) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] (((f(b) = 1) || (f(a) = 0) || (f(a) = f(b))) && (f(b) != f(a)) && ((b = 0) || (b != a)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] (((f(b) = 1) || (f(a) = 0) || (f(a) = f(b))) && (f(b) != f(a)) && ((b = 0) || (b != a)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((b2 = a2) || (f(a1,a2) = 0)) && ((b1 != a1) || (f(b1,b2) = 1)) && ((f(a1,a2) = 0) || (a1 = 0) || (a2 = 1)) && ((f(b1,b2) != f(a1,a2)) || (f(a1,a2) != f(b1,b2))))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((b2 = a2) || (f(a1,a2) = 0)) && ((b1 != a1) || (f(b1,b2) = 1)) && ((f(a1,a2) = 0) || (a1 = 0) || (a2 = 1)) && ((f(b1,b2) != f(a1,a2)) || (f(a1,a2) != f(b1,b2))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((a2 = 0) || (f(a1,a2) = 0)) && ((b2 = 0) || (f(b1,b2) = 1)) && ((a2 = 1) || (f(b1,b2) = 1)) && ((b2 != a2) || (f(a1,a2) = 0) || (b2 = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] (((a2 = 0) || (f(a1,a2) = 0)) && ((b2 = 0) || (f(b1,b2) = 1)) && ((a2 = 1) || (f(b1,b2) = 1)) && ((b2 != a2) || (f(a1,a2) = 0) || (b2 = 1)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_ae_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] ((((f(b)' | b)' | a)' = 0) && (((a & {2}:bv[2]) & (b ^ f(a))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] ((((f(b)' | b)' | a)' = 0) && (((a & {2}:bv[2]) & (b ^ f(a))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_ae_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] (((a & (b | f(b))) = 0) && ((f(a) | f(b)') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] (((a & (b | f(b))) = 0) && ((f(a) | f(b)') = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] all c:bv[1] (((b = c) || (f(c) = 1)) && ((c = 1) || (f(a) = 1) || (f(b) != f(a))) && ((f(a) = f(c)) || (f(a) != f(c))) && ((f(a) = 0) || (f(a) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] all c:bv[1] (((b = c) || (f(c) = 1)) && ((c = 1) || (f(a) = 1) || (f(b) != f(a))) && ((f(a) = f(c)) || (f(a) != f(c))) && ((f(a) = 0) || (f(a) = 1)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] all c:bv[1] (((b = 1) || (c = a) || (f(c) = 0)) && ((c = 0) || (f(c) = 1)) && ((b != a) || (b = 0) || (f(c) = 1)) && ((f(a) = 1) || (a = c) || (f(b) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] all c:bv[1] (((b = 1) || (c = a) || (f(c) = 0)) && ((c = 0) || (f(c) = 1)) && ((b != a) || (b = 0) || (f(c) = 1)) && ((f(a) = 1) || (a = c) || (f(b) = 1)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) = f(c1,c2)) || (c2 = 0) || (f(b1,b2) = 1)) && ((c1 != a1) || (f(a1,a2) = 0)) && ((f(c1,c2) != f(a1,a2)) || (f(a1,a2) = f(b1,b2))) && ((f(a1,a2) = 0) || (f(c1,c2) = 1) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) = f(c1,c2)) || (c2 = 0) || (f(b1,b2) = 1)) && ((c1 != a1) || (f(a1,a2) = 0)) && ((f(c1,c2) != f(a1,a2)) || (f(a1,a2) = f(b1,b2))) && ((f(a1,a2) = 0) || (f(c1,c2) = 1) || (f(b1,b2) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((b2 != a2) || (f(a1,a2) = 1)) && ((f(c1,c2) = 0) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((b2 != a2) || (f(a1,a2) = 1)) && ((f(c1,c2) = 0) || (f(b1,b2) = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aaa_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] all c:bv[2] ((((c & {1}:bv[2]) & (f(a) & b)) = 0) && ((f(a) | f(b)')' = 0) && ((f(c) & {1}:bv[2]) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] all c:bv[2] ((((c & {1}:bv[2]) & (f(a) & b)) = 0) && ((f(a) | f(b)')' = 0) && ((f(c) & {1}:bv[2]) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aaa_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] all c:bv[2] (((({1}:bv[2] | f(a)) & ({1}:bv[2] | b)) = 0) && ((f(c)' ^ f(b)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] all c:bv[2] (((({1}:bv[2] | f(a)) & ({1}:bv[2] | b)) = 0) && ((f(c)' ^ f(b)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_eae_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] ex c:bv[1] (((f(a) = 0) || (f(c) != f(b))) && ((f(c) != f(a)) || (b = 0)) && ((b = 0) || (f(c) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] ex c:bv[1] (((f(a) = 0) || (f(c) != f(b))) && ((f(c) != f(a)) || (b = 0)) && ((b = 0) || (f(c) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_eae_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> ex a:bv[1] all b:bv[1] ex c:bv[1] (((f(c) = 1) || (f(a) = 1)) && ((f(b) = 0) || (a = 1) || (f(a) = 0)) && (b = 1) && ((f(a) = 0) || (f(b) = f(c))))"
+	"sat ex f:bf<bv[1]>[1->1] ex a:bv[1] all b:bv[1] ex c:bv[1] (((f(c) = 1) || (f(a) = 1)) && ((f(b) = 0) || (a = 1) || (f(a) = 0)) && (b = 1) && ((f(a) = 0) || (f(b) = f(c))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_eae_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (b1 = 1) || (f(b1,b2) != f(c1,c2))) && ((f(c1,c2) = 1) || (f(a1,a2) != f(c1,c2))))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (b1 = 1) || (f(b1,b2) != f(c1,c2))) && ((f(c1,c2) = 1) || (f(a1,a2) != f(c1,c2))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_eae_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) != f(c1,c2)) || (c1 != b1)) && ((f(a1,a2) != f(b1,b2)) || (b1 != a1)) && ((c2 = 1) || (a1 = 0) || (c2 = a2)) && ((f(a1,a2) = 1) || (c2 = 0) || (b2 != c2)))"
+	"sat ex f:bf<bv[1]>[2->1] ex a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) != f(c1,c2)) || (c1 != b1)) && ((f(a1,a2) != f(b1,b2)) || (b1 != a1)) && ((c2 = 1) || (a1 = 0) || (c2 = a2)) && ((f(a1,a2) = 1) || (c2 = 0) || (b2 != c2)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_eae_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] ex c:bv[2] ((f(b) & (f(c) | f(a))) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] ex c:bv[2] ((f(b) & (f(c) | f(a))) = 0)"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_eae_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> ex a:bv[2] all b:bv[2] ex c:bv[2] ((((f(a)' ^ b) & (f(b) | c)) = 0) && (((f(b)' | {1}:bv[2]) | (f(c)' & {2}:bv[2])) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex a:bv[2] all b:bv[2] ex c:bv[2] ((((f(a)' ^ b) & (f(b) | c)) = 0) && (((f(b)' | {1}:bv[2]) | (f(c)' & {2}:bv[2])) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aea_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] all c:bv[1] (((f(b) = 0) || (c = 1) || (b != c)) && ((c != b) || (f(c) = 0) || (f(a) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] all c:bv[1] (((f(b) = 0) || (c = 1) || (b != c)) && ((c != b) || (f(c) = 0) || (f(a) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aea_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] all c:bv[1] (((b != a) || (f(b) = 0) || (c = 0)) && ((f(a) != f(c)) || (b != c) || (f(b) = 1)) && (c = 1))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] all c:bv[1] (((b != a) || (f(b) = 0) || (c = 0)) && ((f(a) != f(c)) || (b != c) || (f(b) = 1)) && (c = 1))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aea_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (b2 = 0) || (f(c1,c2) = f(a1,a2))) && ((b1 = 0) || (f(a1,a2) != f(b1,b2))))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (b2 = 0) || (f(c1,c2) = f(a1,a2))) && ((b1 = 0) || (f(a1,a2) != f(b1,b2))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aea_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((a1 = 0) || (f(c1,c2) != f(b1,b2))) && ((f(a1,a2) != f(c1,c2)) || (a2 = 0) || (a1 = 1)) && ((f(c1,c2) = 0) || (f(b1,b2) = 1) || (f(c1,c2) != f(a1,a2))))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] all c1:bv[1], c2:bv[1] (((a1 = 0) || (f(c1,c2) != f(b1,b2))) && ((f(a1,a2) != f(c1,c2)) || (a2 = 0) || (a1 = 1)) && ((f(c1,c2) = 0) || (f(b1,b2) = 1) || (f(c1,c2) != f(a1,a2))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aea_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] all c:bv[2] (((b & f(a)) ^ (f(b) | f(c))) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] all c:bv[2] (((b & f(a)) ^ (f(b) | f(c))) = 0)"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEA after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aea_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] all c:bv[2] (((({2}:bv[2] ^ f(b)) & (c' | b')') = 0) && ((a | f(a)) = 0) && ((f(c) | f(b))' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] all c:bv[2] (((({2}:bv[2] ^ f(b)) & (c' | b')') = 0) && ((a | f(a)) = 0) && ((f(c) | f(b))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aee_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] ex c:bv[1] (((f(b) = 1) || (f(c) = f(b))) && ((f(c) != f(a)) || (c = 0)) && ((c = 0) || (a = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] ex c:bv[1] (((f(b) = 1) || (f(c) = f(b))) && ((f(c) != f(a)) || (c = 0)) && ((c = 0) || (a = 1)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aee_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] ex b:bv[1] ex c:bv[1] (((f(c) = 1) || (f(b) = 1)) && ((b != c) || (f(c) = 1) || (f(b) = 0)) && ((f(a) != f(c)) || (f(b) = 1) || (f(a) = 0)) && ((f(a) != f(b)) || (f(a) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] ex b:bv[1] ex c:bv[1] (((f(c) = 1) || (f(b) = 1)) && ((b != c) || (f(c) = 1) || (f(b) = 0)) && ((f(a) != f(c)) || (f(b) = 1) || (f(a) = 0)) && ((f(a) != f(b)) || (f(a) = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aee_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(c1,c2) = 0) || (b2 = 1)) && ((f(b1,b2) = 1) || (b2 = c2)) && ((f(a1,a2) = 1) || (f(b1,b2) = f(a1,a2))))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(c1,c2) = 0) || (b2 = 1)) && ((f(b1,b2) = 1) || (b2 = c2)) && ((f(a1,a2) = 1) || (f(b1,b2) = f(a1,a2))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aee_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (f(c1,c2) != f(b1,b2))) && (f(a1,a2) = 0) && ((c2 = 1) || (f(a1,a2) = 0) || (f(b1,b2) = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] ex b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((f(b1,b2) = 1) || (f(c1,c2) != f(b1,b2))) && (f(a1,a2) = 0) && ((c2 = 1) || (f(a1,a2) = 0) || (f(b1,b2) = 1)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aee_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] ex c:bv[2] ((((a' | f(b))' | (f(a) & {1}:bv[2])')' = 0) && (((b & f(b)) & f(a)') = 0) && (({1}:bv[2] & f(c)') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] ex c:bv[2] ((((a' | f(b))' | (f(a) & {1}:bv[2])')' = 0) && (((b & f(b)) & f(a)') = 0) && (({1}:bv[2] & f(c)') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AEE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aee_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(b) ^ f(a)') | a) = 0) && (((f(c) | c)' | a) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] ex b:bv[2] ex c:bv[2] ((((f(b) ^ f(a)') | a) = 0) && (((f(c) | c)' | a) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aae_bv1_k1_t
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] ex c:bv[1] (((b = 1) || (f(a) = 1)) && ((f(b) = f(c)) || (f(b) = f(a))) && ((f(a) = 1) || (f(b) = 0) || (f(b) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] ex c:bv[1] (((b = 1) || (f(a) = 1)) && ((f(b) = f(c)) || (f(b) = f(a))) && ((f(a) = 1) || (f(b) = 0) || (f(b) = 1)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 1 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aae_bv1_k1_f
-	"sat ex f:bf[1]<bv[1]> all a:bv[1] all b:bv[1] ex c:bv[1] (((f(a) != f(c)) || (f(c) = 1)) && ((f(b) = 0) || (f(c) = 1)) && ((a = 0) || (b != c) || (f(a) = 0)) && ((f(c) != f(a)) || (f(c) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all a:bv[1] all b:bv[1] ex c:bv[1] (((f(a) != f(c)) || (f(c) = 1)) && ((f(b) = 0) || (f(c) = 1)) && ((a = 0) || (b != c) || (f(a) = 0)) && ((f(c) != f(a)) || (f(c) = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aae_bv1_k2_t
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((a2 = c2) || (f(a1,a2) = 1)) && ((f(b1,b2) = 1) || (f(a1,a2) = f(c1,c2))) && ((f(b1,b2) = 1) || (f(c1,c2) = 1) || (f(b1,b2) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] (((a2 = c2) || (f(a1,a2) = 1)) && ((f(b1,b2) = 1) || (f(a1,a2) = f(c1,c2))) && ((f(b1,b2) = 1) || (f(c1,c2) = 1) || (f(b1,b2) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 2 over bv[1], random matrix; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aae_bv1_k2_f
-	"sat ex f:bf[2]<bv[1]> all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] ((f(b1,b2) = 0) && ((a1 = 1) || (f(a1,a2) != f(b1,b2)) || (a2 = 1)) && ((f(c1,c2) = 1) || (f(c1,c2) = 0) || (f(a1,a2) = 1)) && ((f(a1,a2) = 0) || (f(c1,c2) != f(b1,b2)) || (f(a1,a2) = 1)))"
+	"sat ex f:bf<bv[1]>[2->1] all a1:bv[1], a2:bv[1] all b1:bv[1], b2:bv[1] ex c1:bv[1], c2:bv[1] ((f(b1,b2) = 0) && ((a1 = 1) || (f(a1,a2) != f(b1,b2)) || (a2 = 1)) && ((f(c1,c2) = 1) || (f(c1,c2) = 0) || (f(a1,a2) = 1)) && ((f(a1,a2) = 0) || (f(c1,c2) != f(b1,b2)) || (f(a1,a2) = 1)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aae_bv2_k1_t
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] ex c:bv[2] ((((f(c)' & c) | f(a))' = 0) && ((f(b) & ({1}:bv[2])') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] ex c:bv[2] ((((f(c)' & c) | f(a))' = 0) && ((f(b) & ({1}:bv[2])') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAE after ex f (hard class), f of arity 1 over bv[2], random matrix; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_prefix-hard_aae_bv2_k1_f
-	"sat ex f:bf[1]<bv[2]> all a:bv[2] all b:bv[2] ex c:bv[2] (((a ^ ({2}:bv[2] | f(a))) = 0) && (((b & f(c))' ^ f(a)) != 0) && (((f(b) & {1}:bv[2]) & f(a))' != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all a:bv[2] all b:bv[2] ex c:bv[2] (((a ^ ({2}:bv[2] | f(a))) = 0) && (((b & f(c))' ^ f(a)) != 0) && (((f(b) & {1}:bv[2]) & f(a))' != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EA after ex f (easy class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k3_t
-	"sat ex f:bf[3]<bv[1]> ex a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(b1,b2,b3) = 1) || (f(b1,b2,b3) = 0)) && ((b2 != a2) || (f(a1,a2,a3) = 1) || (f(a1,a2,a3) = 0)) && ((f(b1,b2,b3) = 0) || (f(b1,b2,b3) = 1)) && ((a3 = 0) || (f(a1,a2,a3) = 1) || (f(b1,b2,b3) = 1)))"
+	"sat ex f:bf<bv[1]>[3->1] ex a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(b1,b2,b3) = 1) || (f(b1,b2,b3) = 0)) && ((b2 != a2) || (f(a1,a2,a3) = 1) || (f(a1,a2,a3) = 0)) && ((f(b1,b2,b3) = 0) || (f(b1,b2,b3) = 1)) && ((a3 = 0) || (f(a1,a2,a3) = 1) || (f(b1,b2,b3) = 1)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EA after ex f (easy class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_ea_bv1_k3_f
-	"sat ex f:bf[3]<bv[1]> ex a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(a1,a2,a3) = 1) || (a2 = 1)) && ((f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = 1)) && ((f(b1,b2,b3) = 0) || (f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = 0)) && ((f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = f(b1,b2,b3))))"
+	"sat ex f:bf<bv[1]>[3->1] ex a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(a1,a2,a3) = 1) || (a2 = 1)) && ((f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = 1)) && ((f(b1,b2,b3) = 0) || (f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = 0)) && ((f(a1,a2,a3) != f(b1,b2,b3)) || (f(a1,a2,a3) = f(b1,b2,b3))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AA after ex f (easy class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k3_t
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(b1,b2,b3) != f(a1,a2,a3)) || (f(a1,a2,a3) = 1)) && ((f(b1,b2,b3) = 1) || (b2 = 1)))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((f(b1,b2,b3) != f(a1,a2,a3)) || (f(a1,a2,a3) = 1)) && ((f(b1,b2,b3) = 1) || (b2 = 1)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AA after ex f (easy class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-easy_aa_bv1_k3_f
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((a1 = b1) || (f(b1,b2,b3) != f(a1,a2,a3))) && ((b3 = a3) || (f(a1,a2,a3) != f(b1,b2,b3))) && ((f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 1) || (a2 = b2)))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] (((a1 = b1) || (f(b1,b2,b3) != f(a1,a2,a3))) && ((b3 = a3) || (f(a1,a2,a3) != f(b1,b2,b3))) && ((f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 1) || (a2 = b2)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k3_t
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] ex b1:bv[1], b2:bv[1], b3:bv[1] (((a1 = 1) || (f(b1,b2,b3) = 1) || (a1 = b1)) && ((f(b1,b2,b3) = 1) || (f(b1,b2,b3) = 0) || (a2 = 1)) && ((a3 = 0) || (f(a1,a2,a3) = 1) || (a2 = b2)))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] ex b1:bv[1], b2:bv[1], b3:bv[1] (((a1 = 1) || (f(b1,b2,b3) = 1) || (a1 = b1)) && ((f(b1,b2,b3) = 1) || (f(b1,b2,b3) = 0) || (a2 = 1)) && ((a3 = 0) || (f(a1,a2,a3) = 1) || (a2 = b2)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_ae_bv1_k3_f
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] ex b1:bv[1], b2:bv[1], b3:bv[1] ((f(a1,a2,a3) = 1) && ((a1 = 0) || (f(a1,a2,a3) = 0) || (f(b1,b2,b3) != f(a1,a2,a3))) && ((f(b1,b2,b3) = 1) || (f(a1,a2,a3) = f(b1,b2,b3))) && ((a3 = b3) || (f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 1)))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] ex b1:bv[1], b2:bv[1], b3:bv[1] ((f(a1,a2,a3) = 1) && ((a1 = 0) || (f(a1,a2,a3) = 0) || (f(b1,b2,b3) != f(a1,a2,a3))) && ((f(b1,b2,b3) = 1) || (f(a1,a2,a3) = f(b1,b2,b3))) && ((a3 = b3) || (f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 1)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k3_t
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] all c1:bv[1], c2:bv[1], c3:bv[1] (((b1 = 1) || (f(a1,a2,a3) = 0) || (a1 = 1)) && ((f(c1,c2,c3) = 0) || (f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 0)))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] all c1:bv[1], c2:bv[1], c3:bv[1] (((b1 = 1) || (f(a1,a2,a3) = 0) || (a1 = 1)) && ((f(c1,c2,c3) = 0) || (f(b1,b2,b3) = 1) || (f(a1,a2,a3) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AAA after ex f (hard class), f of arity 3 over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_prefix-hard_aaa_bv1_k3_f
-	"sat ex f:bf[3]<bv[1]> all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] all c1:bv[1], c2:bv[1], c3:bv[1] (((b3 = 1) || (f(c1,c2,c3) != f(a1,a2,a3)) || (a2 = b2)) && ((b3 = c3) || (f(b1,b2,b3) = 0)) && (f(c1,c2,c3) = 1) && ((f(c1,c2,c3) = 0) || (a1 = 0) || (f(c1,c2,c3) = f(a1,a2,a3))))"
+	"sat ex f:bf<bv[1]>[3->1] all a1:bv[1], a2:bv[1], a3:bv[1] all b1:bv[1], b2:bv[1], b3:bv[1] all c1:bv[1], c2:bv[1], c3:bv[1] (((b3 = 1) || (f(c1,c2,c3) != f(a1,a2,a3)) || (a2 = b2)) && ((b3 = c3) || (f(b1,b2,b3) = 0)) && (f(c1,c2,c3) = 1) && ((f(c1,c2,c3) = 0) || (a1 = 0) || (f(c1,c2,c3) = f(a1,a2,a3))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EA after ex f (easy class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-easy_ea_sbf_k1_t
-	"sat ex f:bf[1]<sbf> ex a:sbf all b:sbf ((((b | f(a)) | ({p & q'}:sbf ^ b))' = 0) && ((a | f(b)') = 0))"
+	"sat ex f:bf<sbf>[1->1] ex a:sbf all b:sbf ((((b | f(a)) | ({p & q'}:sbf ^ b))' = 0) && ((a | f(b)') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EA after ex f (easy class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-easy_ea_sbf_k1_f
-	"sat ex f:bf[1]<sbf> ex a:sbf all b:sbf (((f(b) ^ b) | (f(a) | ({q}:sbf)')) = 0)"
+	"sat ex f:bf<sbf>[1->1] ex a:sbf all b:sbf (((f(b) ^ b) | (f(a) | ({q}:sbf)')) = 0)"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AA after ex f (easy class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-easy_aa_sbf_k1_t
-	"sat ex f:bf[1]<sbf> all a:sbf all b:sbf ((f(b)' | f(a)') = 0)"
+	"sat ex f:bf<sbf>[1->1] all a:sbf all b:sbf ((f(b)' | f(a)') = 0)"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AA after ex f (easy class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-easy_aa_sbf_k1_f
-	"sat ex f:bf[1]<sbf> all a:sbf all b:sbf ((({p}:sbf & (a | f(b))) = 0) && (((f(a) & {q}:sbf) | f(a))' = 0) && ((({p}:sbf ^ b') | f(a)) = 0))"
+	"sat ex f:bf<sbf>[1->1] all a:sbf all b:sbf ((({p}:sbf & (a | f(b))) = 0) && (((f(a) & {q}:sbf) | f(a))' = 0) && ((({p}:sbf ^ b') | f(a)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-hard_ae_sbf_k1_t
-	"sat ex f:bf[1]<sbf> all a:sbf ex b:sbf ((((f(a) ^ a) | (f(a) & f(b)))' = 0) && (((b' & f(a)) & (a' | b)) = 0) && ((({p}:sbf & b)' & (f(b) | ({p}:sbf)'))' != 0))"
+	"sat ex f:bf<sbf>[1->1] all a:sbf ex b:sbf ((((f(a) ^ a) | (f(a) & f(b)))' = 0) && (((b' & f(a)) & (a' | b)) = 0) && ((({p}:sbf & b)' & (f(b) | ({p}:sbf)'))' != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix AE after ex f (hard class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-hard_ae_sbf_k1_f
-	"sat ex f:bf[1]<sbf> all a:sbf ex b:sbf (((f(a)' & (b & f(b))') = 0) && ((b' | f(b)) = 0) && (((b & f(b)) ^ (f(b)' ^ f(a))) != 0))"
+	"sat ex f:bf<sbf>[1->1] all a:sbf ex b:sbf (((f(a)' & (b & f(b))') = 0) && ((b' | f(b)) = 0) && (((b & f(b)) ^ (f(b)' ^ f(a))) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-hard_eae_sbf_k1_t
-	"sat ex f:bf[1]<sbf> ex a:sbf all b:sbf ex c:sbf ((f(c)' = 0) && ((f(a) & f(b)) = 0))"
+	"sat ex f:bf<sbf>[1->1] ex a:sbf all b:sbf ex c:sbf ((f(c)' = 0) && ((f(a) & f(b)) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # prefix EAE after ex f (hard class), f unary over the atomless sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_prefix-hard_eae_sbf_k1_f
-	"sat ex f:bf[1]<sbf> ex a:sbf all b:sbf ex c:sbf (((({p & q'}:sbf ^ b)' | (b | f(a))) = 0) && ((f(c) & f(a)') = 0) && (((f(c) & {p}:sbf) & f(b)') = 0))"
+	"sat ex f:bf<sbf>[1->1] ex a:sbf all b:sbf ex c:sbf (((({p & q'}:sbf ^ b)' | (b | f(a))) = 0) && ((f(c) & f(a)') = 0) && (((f(c) & {p}:sbf) & f(b)') = 0))"
 	": F" NO_TRACE TIMEOUT 120)

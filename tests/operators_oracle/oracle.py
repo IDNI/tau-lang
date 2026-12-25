@@ -13,7 +13,7 @@ It shares no code with Tau. What it rests on:
             hemi: c is in h(t) iff t meets R;  hom: R is one cell;  xhemi: c is in h(t) iff t has an odd number
             of the cells in R. Each c has its own R, so c by c some R is looked for.
             h(x) >= x for all x: c is in R; h(x) >= g(x) for all x: the R of h holds the R of g.
-  bf[k]<B>  the tables of 2^k elements of B, one for each point of 0 and 1 (the first argument is the lowest bit), with
+  bf<B>[k->1]  the tables of 2^k elements of B, one for each point of 0 and 1 (the first argument is the lowest bit), with
             f(a1, .., ak) the union over the points p of f(p) and the product of a_i or a_i' as p has 1 or 0 there.
             sbf[k] are the tables of 0 and 1. An operator from tables is one on the algebra of all the 2^k places at
             once, and one into tables is one for each place.
@@ -30,17 +30,17 @@ class Unsupported(Exception):
 
 
 # --- reading ----------------------------------------------------------------------------------------------------
-SORT = r'(?:sbf\[\d+\]|sbf|bv\[\d+\]|bf\[\d+\]<(?:sbf|bv\[\d+\])>)'
+SORT = r'(?:sbf\[\d+\]|sbf|bv\[\d+\]|bf<(?:sbf|bv\[\d+\])>\[\d+->1\])'
 TOKEN = re.compile(rf"""\s*(\{{[^}}]*\}}:(?:lh<{SORT},{SORT}>|{SORT}) | <:[A-Za-z]\w*> | <-> | -> | && | \|\| | != | <= | >= | :=
     | :(?:hemi|hom|xhemi|gh|lh)(?:<{SORT},{SORT}>)? | :{SORT} | [A-Za-z]\w* | \[t\] | \d+ | [()!=<>&|^',.] )""", re.X)
 
 
 def sort_of(text):
-    """'sbf', N for bv[N], ('fn', k, base) for bf[k]<base>, with the base 'bits' for sbf[k]."""
+    """'sbf', N for bv[N], ('fn', k, base) for bf<base>[k->1], with the base 'bits' for sbf[k]."""
     if text == 'sbf': return 'sbf'
     if text.startswith('sbf['): return ('fn', int(text[4:-1]), 'bits')
-    if text.startswith('bf['):
-        k, base = re.fullmatch(r'bf\[(\d+)\]<(.*)>', text).groups()
+    if text.startswith('bf<'):
+        base, k = re.fullmatch(r'bf<(.*)>\[(\d+)->1\]', text).groups()
         return ('fn', int(k), sort_of(base))
     return int(text[3:-1])
 
@@ -741,7 +741,7 @@ def decide(command):
     cmd, text = last.strip().split(' ', 1)
     temporal = text.lstrip().startswith(('G', 'always'))
     text = re.sub(r'\b(always|G)\s*(?=\()', '', text)
-    if re.search(r'\bF\s*\(|\bsometimes\b|\[t[-+]|\[\d+\]', re.sub(r'(bv|bf)\[', '', text)): raise Unsupported('time')
+    if re.search(r'\bF\s*\(|\bsometimes\b|\[t[-+]|\[\d+\]', re.sub(r'(bv|sbf)\[', '', text)): raise Unsupported('time')
     r = Reader(text, known)
     f = r.formula()
     if r.i != len(r.k): raise SyntaxError(f'rest: {r.k[r.i:]}')

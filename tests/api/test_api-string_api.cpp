@@ -330,7 +330,7 @@ TEST_SUITE("Tau API - string") {
 				CHECK(second.value() == answer);
 				return answer;
 			};
-			const auto meet = read_again("ex x:sbf f7:bf[1]<sbf>(x) = 0");
+			const auto meet = read_again("ex x:sbf f7:bf<sbf>[1->1](x) = 0");
 			auto solution = tau_api::solve(meet);
 			REQUIRE(solution.has_value());
 			CHECK(solution.value().contains("f7(x1)"));
@@ -348,16 +348,16 @@ TEST_SUITE("Tau API - string") {
 				REQUIRE(valid.has_value());
 				CHECK(valid.value());
 			};
-			equivalent("all f7:bf[1]<tau> all x:tau",
-				"f7:bf[1]<tau>(x) = f7(f7(x))", "f7(x) = f7(f7(x))");
-			equivalent("all f7:bf[1]<sbf> all a, b",
-				"ex g7:bf[1]<sbf> (g7(a) = f7:bf[1]<sbf>(b) && g7(b) = 0)",
+			equivalent("all f7:bf<tau>[1->1] all x:tau",
+				"f7:bf<tau>[1->1](x) = f7(f7(x))", "f7(x) = f7(f7(x))");
+			equivalent("all f7:bf<sbf>[1->1] all a, b",
+				"ex g7:bf<sbf>[1->1] (g7(a) = f7:bf<sbf>[1->1](b) && g7(b) = 0)",
 				"f7(b) & (a ^ b)' = 0");
-			equivalent("all f7:bf[2]<sbf> all h7:bf[1]<sbf> all a",
-				"ex x:sbf f7:bf[2]<sbf>(x, h7:bf[1]<sbf>(a)) = 0",
+			equivalent("all f7:bf<sbf>[2->1] all h7:bf<sbf>[1->1] all a",
+				"ex x:sbf f7:bf<sbf>[2->1](x, h7:bf<sbf>[1->1](a)) = 0",
 				"f7(0, h7(a)) & f7(1, h7(a)) = 0");
-			equivalent("all f7:bf[1]<sbf> all g7:bf[1]<sbf>",
-				"f7:bf[1]<sbf> = g7", "f7(0) = g7(0) && f7(1) = g7(1)");
+			equivalent("all f7:bf<sbf>[1->1] all g7:bf<sbf>[1->1]",
+				"f7:bf<sbf>[1->1] = g7", "f7(0) = g7(0) && f7(1) = g7(1)");
 		}
 	}
 
@@ -372,14 +372,14 @@ TEST_SUITE("Tau API - string") {
 		REQUIRE(f.has_value());
 		CHECK(f.value() == solution{ { "sv_f(x1)", "x1'" } });
 
-		auto h = tau_api::solve("all g:bf[1]<sbf> "
-			"h7:bf[1]<bf[1]<sbf>>(g) = g'");
+		auto h = tau_api::solve("all g:bf<sbf>[1->1] "
+			"h7:bf<bf<sbf>[1->1]>[1->1](g) = g'");
 		REQUIRE(h.has_value());
 		CHECK(h.value() == solution{ { "h7(x1, x2)", "x1'" } });
 
-		CHECK(tau_api::solve("f7:bf[1]<sbf>(0) = 1 && f7(1) = 0")
+		CHECK(tau_api::solve("f7:bf<sbf>[1->1](0) = 1 && f7(1) = 0")
 			.has_value());
-		CHECK(!tau_api::solve("f7:bf[1]<sbf>(0) = 1 && (all x f7(x) = 0)")
+		CHECK(!tau_api::solve("f7:bf<sbf>[1->1](0) = 1 && (all x f7(x) = 0)")
 			.has_value());
 	}
 	TEST_CASE_FIXTURE(api_fixture, "solve gives functions beside elements") {
@@ -391,11 +391,11 @@ TEST_SUITE("Tau API - string") {
 		CHECK(both.value().at("sv_f(x1)") == "x1'");
 		// what a quantifier binds is no unknown
 		auto bound = tau_api::solve(
-			"ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))");
+			"ex f:bf<sbf>[1->1] all x:sbf (f(x) = x' && y = f(0))");
 		REQUIRE(bound.has_value());
 		CHECK(bound.value().size() == 1);
 		CHECK(bound.value().contains("y"));
-		auto none = tau_api::solve("ex f:bf[1]<sbf> f(0) = 1");
+		auto none = tau_api::solve("ex f:bf<sbf>[1->1] f(0) = 1");
 		REQUIRE(none.has_value());
 		CHECK(none.value() == solution{});
 	}

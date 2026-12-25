@@ -700,7 +700,7 @@ add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_past_2
 	"sat (G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[1]:bv[1] = 0 && (sometimes !((o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1) S (o1[t]:bv[1] = 0)))"
 	": T" FLAGS --ltl-self-check-steps 0 REQUIRES bv)
 add_repl_test(fixpoint_route-steps_2_apart_with_a_shared_function
-	"realizable ex f:bf[1]<bv[1]> ((always ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = f(0) && o1[1]:bv[1] = f(0))"
+	"realizable ex f:bf<bv[1]>[1->1] ((always ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && o1[0]:bv[1] = f(0) && o1[1]:bv[1] = f(0))"
 	"one function for all time steps is not supported" REQUIRES bv)
 # Lost where one kind of steps is, also beside one that nobody decides: the even steps
 # ask for two factors below 2^64 of the prime 2^127 - 1.

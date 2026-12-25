@@ -15,29 +15,29 @@ include(add_repl_test)
 # --- L0 (i): a function never applied is an element of its algebra
 
 
-# L0 inside: bf[1]<bv[1]> is the 4-element power algebra, so f strictly between 0 and 1 exists; answer by enumeration of every element and function over bf[1]<bv[1]>
+# L0 inside: bf<bv[1]>[1->1] is the 4-element power algebra, so f strictly between 0 and 1 exists; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_ladder-l0_never_applied_two_atoms_over_bv1
-	"sat ex f:bf[1]<bv[1]> ((f != 0) && (f' != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# L0 inside: two disjoint nonzero elements not covering 1 need 3 atoms; bf[1]<bv[1]> has 2; answer by enumeration of every element and function over bf[1]<bv[1]>
+# L0 inside: two disjoint nonzero elements not covering 1 need 3 atoms; bf<bv[1]>[1->1] has 2; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_ladder-l0_never_applied_three_atoms_needed
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# L0 inside: bf[2]<bv[1]> has 4 atoms; answer by enumeration of every element and function over bf[2]<bv[1]>
+# L0 inside: bf<bv[1]>[2->1] has 4 atoms; answer by enumeration of every element and function over bf<bv[1]>[2->1]
 add_repl_test(so_indep_ladder-l0_never_applied_four_atoms
-	"sat ex f:bf[2]<bv[1]> ex g:bf[2]<bv[1]> ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))"
+	"sat ex f:bf<bv[1]>[2->1] ex g:bf<bv[1]>[2->1] ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# L0 inside: bf[1]<B> has an atom iff B is finite (atomless iff B is); answer by enumeration of every element and function over bf[1]<bv[2]>
+# L0 inside: bf<B>[1->1] has an atom iff B is finite (atomless iff B is); answer by enumeration of every element and function over bf<bv[2]>[1->1]
 add_repl_test(so_indep_ladder-l0_atom_of_power_algebra_bv2
-	"sat ex f:bf[1]<bv[2]> ((f != 0) && (all g:bf[1]<bv[2]> (((g & (f)') = 0) -> ((g = 0) || (g = f)))))"
+	"sat ex f:bf<bv[2]>[1->1] ((f != 0) && (all g:bf<bv[2]>[1->1] (((g & (f)') = 0) -> ((g = 0) || (g = f)))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# L0 inside: bf[1]<B> has an atom iff B is finite (atomless iff B is); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# L0 inside: bf<B>[1->1] has an atom iff B is finite (atomless iff B is); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-l0_atom_of_power_algebra_sbf
-	"sat ex f:bf[1]<sbf> ((f != 0) && (all g:bf[1]<sbf> ((g <= f) -> ((g = 0) || (g = f)))))"
+	"sat ex f:bf<sbf>[1->1] ((f != 0) && (all g:bf<sbf>[1->1] ((g <= f) -> ((g = 0) || (g = f)))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L0 inside: sbf[1] never applied is the finite algebra of the 4 simple functions, which has atoms; answer by enumeration of every element and function over sbf[1]
@@ -50,19 +50,19 @@ add_repl_test(so_indep_ladder-l0_sbf2_sixteen_elements
 	"sat ex f:sbf[2] ex g:sbf[2] ex h:sbf[2] ((f != 0) && (g != 0) && (h != 0) && ((f & g) = 0) && ((f & h) = 0) && ((g & h) = 0) && ((f | g | h) != 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# L0 inside: every function has a complement in bf[2]<bv[2]>; answer by enumeration of every element and function over bf[2]<bv[2]>
+# L0 inside: every function has a complement in bf<bv[2]>[2->1]; answer by enumeration of every element and function over bf<bv[2]>[2->1]
 add_repl_test(so_indep_ladder-l0_complement_in_power_algebra
-	"valid all f:bf[2]<bv[2]> ex g:bf[2]<bv[2]> (((f & g) = 0) && ((f | g) = 1))"
+	"valid all f:bf<bv[2]>[2->1] ex g:bf<bv[2]>[2->1] (((f & g) = 0) && ((f | g) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# L0 outside: applied too; f(0) = f(1) makes f a constant of bv[1], 0 or 1; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# L0 outside: applied too; f(0) = f(1) makes f a constant of bv[1], 0 or 1; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_ladder-l0_outside_also_applied_constant
-	"sat ex f:bf[1]<bv[1]> ((f != 0) && (f' != 0) && (f(0) = f(1)))"
+	"sat ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0) && (f(0) = f(1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# L0 outside: applied too; the identity is strictly between the constant functions 0 and 1; answer by enumeration of every element and function over bv[1], bf[1]<bv[1]>
+# L0 outside: applied too; the identity is strictly between the constant functions 0 and 1; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_ladder-l0_outside_also_applied_identity
-	"sat ex f:bf[1]<bv[1]> ((f != 0) && (f' != 0) && (f(0) = 0) && (f(1) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0) && (f(0) = 0) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- L0 (ii) FOLD: an equation under all whose tuple is only the full argument tuple
@@ -70,77 +70,77 @@ add_repl_test(so_indep_ladder-l0_outside_also_applied_identity
 
 # FOLD inside: under all x the equations fold to f <= id and id <= f, so f is the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-fold_inside_identity_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((f(x) & x') = 0) && ((x & f(x)') = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((f(x) & x') = 0) && ((x & f(x)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: folds to all f ex g (f & g = 0), g = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-fold_inside_two_functions_bv1
-	"valid all f:bf[2]<bv[1]> ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((f(x,y) & g(x,y)) = 0)"
+	"valid all f:bf<bv[1]>[2->1] ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((f(x,y) & g(x,y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: a bare argument folds into a projection; g = x1 & x2'; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-fold_inside_projection_bv1
-	"sat ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((g(x,y) ^ (x & y')) = 0)"
+	"sat ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((g(x,y) ^ (x & y')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an inequation under all does not fold (x = 0 makes f(x) & x zero); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-fold_outside_inequation_under_all_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((f(x) & x) != 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((f(x) & x) != 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an equation under ex is not f = id; f = 0 meets the identity at x = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-fold_outside_equation_under_ex_bv1
-	"sat ex f:bf[1]<bv[1]> ((ex x:bv[1] ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((ex x:bv[1] ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: under all x the equations fold to f <= id and id <= f, so f is the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-fold_inside_identity_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((f(x) & x') = 0) && ((x & f(x)') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((f(x) & x') = 0) && ((x & f(x)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: folds to all f ex g (f & g = 0), g = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-fold_inside_two_functions_bv2
-	"valid all f:bf[2]<bv[2]> ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((f(x,y) & g(x,y)) = 0)"
+	"valid all f:bf<bv[2]>[2->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((f(x,y) & g(x,y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: a bare argument folds into a projection; g = x1 & x2'; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-fold_inside_projection_bv2
-	"sat ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((g(x,y) ^ (x & y')) = 0)"
+	"sat ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((g(x,y) ^ (x & y')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an inequation under all does not fold (x = 0 makes f(x) & x zero); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-fold_outside_inequation_under_all_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((f(x) & x) != 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((f(x) & x) != 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an equation under ex is not f = id; f = 0 meets the identity at x = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-fold_outside_equation_under_ex_bv2
-	"sat ex f:bf[1]<bv[2]> ((ex x:bv[2] ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((ex x:bv[2] ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: under all x the equations fold to f <= id and id <= f, so f is the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-fold_inside_identity_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf (((f(x) & x') = 0) && ((x & f(x)') = 0))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (((f(x) & x') = 0) && ((x & f(x)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: folds to all f ex g (f & g = 0), g = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-fold_inside_two_functions_sbf
-	"valid all f:bf[2]<sbf> ex g:bf[2]<sbf> all x:sbf, y:sbf ((f(x,y) & g(x,y)) = 0)"
+	"valid all f:bf<sbf>[2->1] ex g:bf<sbf>[2->1] all x:sbf, y:sbf ((f(x,y) & g(x,y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD inside: a bare argument folds into a projection; g = x1 & x2'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-fold_inside_projection_sbf
-	"sat ex g:bf[2]<sbf> all x:sbf, y:sbf ((g(x,y) ^ (x & y')) = 0)"
+	"sat ex g:bf<sbf>[2->1] all x:sbf, y:sbf ((g(x,y) ^ (x & y')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an inequation under all does not fold (x = 0 makes f(x) & x zero); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-fold_outside_inequation_under_all_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf ((f(x) & x) != 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((f(x) & x) != 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # FOLD outside: an equation under ex is not f = id; f = 0 meets the identity at x = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-fold_outside_equation_under_ex_sbf
-	"sat ex f:bf[1]<sbf> ((ex x:sbf ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((ex x:sbf ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- L1 UNATE: every application of f with one polarity, f := 0 or f := 1
@@ -148,82 +148,82 @@ add_repl_test(so_indep_ladder-fold_outside_equation_under_ex_sbf
 
 # L1 inside: f only in "f(..) & t = 0" and "f(..)' & t != 0", f := 0 decides; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-unate_down_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] ((f(x) & x) = 0)) && ((f(1)' & {1}:bv[1]) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] ((f(x) & x) = 0)) && ((f(1)' & {1}:bv[1]) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 inside: f only upward, f := 1 decides; then x' != 0 fails at x = 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-unate_up_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(0) ^ 1 = 0 is not monotone in f(0); f := 0 would answer F; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-unate_outside_xor_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(x) | f(y)' = 0 is solvable iff x = y', not always; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-unate_outside_binate_points_bv1
-	"valid all x:bv[1], y:bv[1] ((ex f:bf[1]<bv[1]> ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
+	"valid all x:bv[1], y:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f inside g's argument; only f = id works, neither f := 0 nor f := 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-unate_outside_inside_argument_bv1
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 inside: f only in "f(..) & t = 0" and "f(..)' & t != 0", f := 0 decides; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_down_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] ((f(x) & x) = 0)) && ((f(1)' & {1}:bv[2]) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] ((f(x) & x) = 0)) && ((f(1)' & {1}:bv[2]) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 inside: f only upward, f := 1 decides; then x' != 0 fails at x = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_up_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(0) ^ 1 = 0 is not monotone in f(0); f := 0 would answer F; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_outside_xor_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(x) | f(y)' = 0 is solvable iff x = y', not always; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_outside_binate_points_bv2
-	"valid all x:bv[2], y:bv[2] ((ex f:bf[1]<bv[2]> ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
+	"valid all x:bv[2], y:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f inside g's argument; only f = id works, neither f := 0 nor f := 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_outside_inside_argument_bv2
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 inside: f only in "f(..) & t = 0" and "f(..)' & t != 0", f := 0 decides; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-unate_down_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf ((f(x) & x) = 0)) && ((f(1)' & {p}:sbf) != 0))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf ((f(x) & x) = 0)) && ((f(1)' & {p}:sbf) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 inside: f only upward, f := 1 decides; then x' != 0 fails at x = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-unate_up_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (((f(x)' & x) = 0) && ((f(x) & x') != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(0) ^ 1 = 0 is not monotone in f(0); f := 0 would answer F; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-unate_outside_xor_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<sbf>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f(x) | f(y)' = 0 is solvable iff x = y', not always; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-unate_outside_binate_points_sbf
-	"valid all x:sbf, y:sbf ((ex f:bf[1]<sbf> ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
+	"valid all x:sbf, y:sbf ((ex f:bf<sbf>[1->1] ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 outside: f inside g's argument; only f = id works, neither f := 0 nor f := 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-unate_outside_inside_argument_sbf
-	"sat ex f:bf[1]<sbf> all g:bf[1]<sbf> (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
+	"sat ex f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L1 per linked group: f(0) low, f(1) high, the points 0 and 1 never coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-unate_per_linked_group
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 0) && (f(1) = 1) && ((f(0)' & {1}:bv[2]) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f(1) = 1) && ((f(0)' & {1}:bv[2]) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- L2 NO SEPARATION: no universal between f and its argument variables
@@ -231,107 +231,107 @@ add_repl_test(so_indep_ladder-unate_per_linked_group
 
 # L2 inside: a is outer to f; f(a) = a', f(1) = 0 agree where a = 1 (f = complement); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outer_universal_bv1
-	"valid all a:bv[1] ex f:bf[1]<bv[1]> ((f(a) = a') && (f(1) = 0))"
+	"valid all a:bv[1] ex f:bf<bv[1]>[1->1] ((f(a) = a') && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 inside: f(a) = a and f(0) = 1 clash where a = 0, so not for every a; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outer_universal_false_bv1
-	"valid all a:bv[1] ex f:bf[1]<bv[1]> ((f(a) = a) && (f(0) = 1))"
+	"valid all a:bv[1] ex f:bf<bv[1]>[1->1] ((f(a) = a) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 inside: argument variables existential, no universal; f = complement, y = x'; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_inner_existentials_bv1
-	"sat ex f:bf[1]<bv[1]> ex x:bv[1], y:bv[1] ((f(x) = y) && (f(y) = x) && (x != y))"
+	"sat ex f:bf<bv[1]>[1->1] ex x:bv[1], y:bv[1] ((f(x) = y) && (f(y) = x) && (x != y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C1): x is chosen below the universal w; naming f(x) by one y would answer F; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outside_c1_bv1
-	"sat ex f:bf[1]<bv[1]> all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))"
+	"sat ex f:bf<bv[1]>[1->1] all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C2): f(0) cannot equal every w; naming with y innermost would answer T; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outside_c2_bv1
-	"sat ex f:bf[1]<bv[1]> all w:bv[1] ex x:bv[1] ((x = 0) && (f(x) = w))"
+	"sat ex f:bf<bv[1]>[1->1] all w:bv[1] ex x:bv[1] ((x = 0) && (f(x) = w))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): one application with a universal argument separates itself; f = x1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outside_c3_bv1
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], z:bv[1] (f(x,0) = x)"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], z:bv[1] (f(x,0) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): f(x, 0) cannot follow z, which is no argument; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nosep_outside_c3_false_bv1
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], z:bv[1] (f(x,0) = z)"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], z:bv[1] (f(x,0) = z)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 inside: a is outer to f; f(a) = a', f(1) = 0 agree where a = 1 (f = complement); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outer_universal_bv2
-	"valid all a:bv[2] ex f:bf[1]<bv[2]> ((f(a) = a') && (f(1) = 0))"
+	"valid all a:bv[2] ex f:bf<bv[2]>[1->1] ((f(a) = a') && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 inside: f(a) = a and f(0) = 1 clash where a = 0, so not for every a; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outer_universal_false_bv2
-	"valid all a:bv[2] ex f:bf[1]<bv[2]> ((f(a) = a) && (f(0) = 1))"
+	"valid all a:bv[2] ex f:bf<bv[2]>[1->1] ((f(a) = a) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 inside: argument variables existential, no universal; f = complement, y = x'; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_inner_existentials_bv2
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2], y:bv[2] ((f(x) = y) && (f(y) = x) && (x != y))"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2], y:bv[2] ((f(x) = y) && (f(y) = x) && (x != y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C1): x is chosen below the universal w; naming f(x) by one y would answer F; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outside_c1_bv2
-	"sat ex f:bf[1]<bv[2]> all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))"
+	"sat ex f:bf<bv[2]>[1->1] all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C2): f(0) cannot equal every w; naming with y innermost would answer T; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outside_c2_bv2
-	"sat ex f:bf[1]<bv[2]> all w:bv[2] ex x:bv[2] ((x = 0) && (f(x) = w))"
+	"sat ex f:bf<bv[2]>[1->1] all w:bv[2] ex x:bv[2] ((x = 0) && (f(x) = w))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): one application with a universal argument separates itself; f = x1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outside_c3_bv2
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], z:bv[2] (f(x,0) = x)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], z:bv[2] (f(x,0) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): f(x, 0) cannot follow z, which is no argument; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nosep_outside_c3_false_bv2
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], z:bv[2] (f(x,0) = z)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], z:bv[2] (f(x,0) = z)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 inside: a is outer to f; f(a) = a', f(1) = 0 agree where a = 1 (f = complement); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outer_universal_sbf
-	"valid all a:sbf ex f:bf[1]<sbf> ((f(a) = a') && (f(1) = 0))"
+	"valid all a:sbf ex f:bf<sbf>[1->1] ((f(a) = a') && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 inside: f(a) = a and f(0) = 1 clash where a = 0, so not for every a; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outer_universal_false_sbf
-	"valid all a:sbf ex f:bf[1]<sbf> ((f(a) = a) && (f(0) = 1))"
+	"valid all a:sbf ex f:bf<sbf>[1->1] ((f(a) = a) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 inside: argument variables existential, no universal; f = complement, y = x'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_inner_existentials_sbf
-	"sat ex f:bf[1]<sbf> ex x:sbf, y:sbf ((f(x) = y) && (f(y) = x) && (x != y))"
+	"sat ex f:bf<sbf>[1->1] ex x:sbf, y:sbf ((f(x) = y) && (f(y) = x) && (x != y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C1): x is chosen below the universal w; naming f(x) by one y would answer F; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outside_c1_sbf
-	"sat ex f:bf[1]<sbf> all w:sbf ex x:sbf ((x = w) && (f(x) = w))"
+	"sat ex f:bf<sbf>[1->1] all w:sbf ex x:sbf ((x = w) && (f(x) = w))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C2): f(0) cannot equal every w; naming with y innermost would answer T; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outside_c2_sbf
-	"sat ex f:bf[1]<sbf> all w:sbf ex x:sbf ((x = 0) && (f(x) = w))"
+	"sat ex f:bf<sbf>[1->1] all w:sbf ex x:sbf ((x = 0) && (f(x) = w))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): one application with a universal argument separates itself; f = x1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outside_c3_sbf
-	"sat ex f:bf[2]<sbf> all x:sbf, z:sbf (f(x,0) = x)"
+	"sat ex f:bf<sbf>[2->1] all x:sbf, z:sbf (f(x,0) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L2 outside (C3): f(x, 0) cannot follow z, which is no argument; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nosep_outside_c3_false_sbf
-	"sat ex f:bf[2]<sbf> all x:sbf, z:sbf (f(x,0) = z)"
+	"sat ex f:bf<sbf>[2->1] all x:sbf, z:sbf (f(x,0) = z)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- ADJOINT: f composed with given maps under a universal (thm:qadj)
@@ -339,67 +339,67 @@ add_repl_test(so_indep_ladder-nosep_outside_c3_false_sbf
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-adjoint_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f(x') = ((x' ^ {1}:bv[2]) ^ (x' | {2}:bv[2])))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f(x') = ((x' ^ {1}:bv[2]) ^ (x' | {2}:bv[2])))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-adjoint_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f((x & (x & {2}:bv[2]))') = (x' & (x | ({1}:bv[2])')))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f((x & (x & {2}:bv[2]))') = (x' & (x | ({1}:bv[2])')))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-adjoint_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f(({1}:bv[2] & (x' | ({1}:bv[2])'))) = ((x' | {1}:bv[2]) ^ (x' | {2}:bv[2]))')"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f(({1}:bv[2] & (x' | ({1}:bv[2])'))) = ((x' | {1}:bv[2]) ^ (x' | {2}:bv[2]))')"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-adjoint_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f((x & (x ^ {1}:bv[2])')) = ((x & {2}:bv[2]) | ({1}:bv[2] ^ x))')"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f((x & (x ^ {1}:bv[2])')) = ((x & {2}:bv[2]) | ({1}:bv[2] ^ x))')"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-adjoint_bv3_1f
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] (f(((x | {6}:bv[3]) | x)) = ((x | {4}:bv[3]) & (x & {3}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (f(((x | {6}:bv[3]) | x)) = ((x | {4}:bv[3]) & (x & {3}:bv[3])))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-adjoint_bv3_2f
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] (f((({5}:bv[3] | x) | (x ^ {1}:bv[3]))) = ((x | ({4}:bv[3])') | (x & {2}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (f((({5}:bv[3] | x) | (x ^ {1}:bv[3]))) = ((x | ({4}:bv[3])') | (x & {2}:bv[3])))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-adjoint_bv3_1t
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] (f(((x | {4}:bv[3]) | (x ^ {2}:bv[3])')') = (x | ({1}:bv[3] | {6}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (f(((x | {4}:bv[3]) | (x ^ {2}:bv[3])')') = (x | ({1}:bv[3] | {6}:bv[3])))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-adjoint_bv3_2t
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] (f((x & (x | {3}:bv[3]))) = ((x | {4}:bv[3]) ^ (x & {6}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (f((x & (x | {3}:bv[3]))) = ((x | {4}:bv[3]) ^ (x & {6}:bv[3])))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-adjoint_sbf_1t
-	"sat ex f:bf[1]<sbf> all x:sbf (f(x') = ((x | {p}:sbf)' & {p & q'}:sbf))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f(x') = ((x | {p}:sbf)' & {p & q'}:sbf))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-adjoint_sbf_1f
-	"sat ex f:bf[1]<sbf> all x:sbf (f((x ^ ({p & q'}:sbf | x'))) = ((x | ({p}:sbf)') | (x & {p | q}:sbf)))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f((x ^ ({p & q'}:sbf | x'))) = ((x | ({p}:sbf)') | (x & {p | q}:sbf)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-adjoint_sbf_2t
-	"sat ex f:bf[1]<sbf> all x:sbf (f(((x' ^ {p}:sbf) & (x ^ {p}:sbf)')') = ((x' | {p | q}:sbf) & (x ^ {q}:sbf)')')"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f(((x' ^ {p}:sbf) & (x ^ {p}:sbf)')') = ((x' | {p | q}:sbf) & (x ^ {q}:sbf)')')"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-adjoint_sbf_2f
-	"sat ex f:bf[1]<sbf> all x:sbf (f((x' & (x' & {p}:sbf)')') = ((x' | {q}:sbf) ^ x)')"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f((x' & (x' & {p}:sbf)')') = ((x' | {q}:sbf) ^ x)')"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ADJOINT with two maps: x & 1 and x | 2 meet at x = 1 where x and x' differ; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-adjoint_two_maps_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((f(x & {1}:bv[2]) = x) && (f(x | {2}:bv[2]) = x'))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((f(x & {1}:bv[2]) = x) && (f(x | {2}:bv[2]) = x'))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- L3 SKOLEM: ex f all x. g(x, f(x)) = 0 iff all x ex y. g(x, y) = 0
@@ -407,137 +407,137 @@ add_repl_test(so_indep_ladder-adjoint_two_maps_bv2
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x) & {1}:bv[1]) | (x | f(x))') | (f(x) ^ (f(x) & x')')') = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x) & {1}:bv[1]) | (x | f(x))') | (f(x) ^ (f(x) & x')')') = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x) & x)' ^ x) ^ (({1}:bv[1])' ^ (f(x)' & {1}:bv[1])')) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x) & x)' ^ x) ^ (({1}:bv[1])' ^ (f(x)' & {1}:bv[1])')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x) & x) ^ {1}:bv[1])' & (x' | (x & ({1}:bv[1])'))) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x) & x) ^ {1}:bv[1])' & (x' | (x & ({1}:bv[1])'))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x)' & x') ^ x')' & (({1}:bv[1] & x) | (f(x) | {1}:bv[1])')) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x)' & x') ^ x')' & (({1}:bv[1] & x) | (f(x) | {1}:bv[1])')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(x)' | x) | f(x)')' | ((f(x) & x) & (f(x)' & x))) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(x)' | x) | f(x)')' | ((f(x) & x) & (f(x)' & x))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(x) | x) ^ (f(x) & x)) | f(x))' = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(x) | x) ^ (f(x) & x)) | f(x))' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((x & f(x))' = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((x & f(x))' = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(x)' | x') & (x' & f(x))) ^ x) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(x)' | x') & (x' & f(x))) ^ x) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_sbf_1f
-	"sat ex f:bf[1]<sbf> all x:sbf ((((f(x) & ({p}:sbf)')' & (x | f(x)))' | (({p}:sbf)' | (f(x) ^ x))) = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((((f(x) & ({p}:sbf)')' & (x | f(x)))' | (({p}:sbf)' | (f(x) ^ x))) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_sbf_1t
-	"sat ex f:bf[1]<sbf> all x:sbf ((((x & f(x)) & x)' & ({p}:sbf & (f(x) ^ x))) = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((((x & f(x)) & x)' & ({p}:sbf & (f(x) ^ x))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_sbf_2t
-	"sat ex f:bf[1]<sbf> all x:sbf ((x | ((f(x) | x) & (f(x) | {q}:sbf)))' = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((x | ((f(x) | x) & (f(x) | {q}:sbf)))' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside: one equation, f applied only at the universal tuple; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_sbf_2f
-	"sat ex f:bf[1]<sbf> all x:sbf ((((x & {p | q}:sbf) | f(x)) ^ ((x & {p}:sbf) ^ (f(x) | x)))' = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((((x & {p | q}:sbf) | f(x)) ^ ((x & {p}:sbf) ^ (f(x) | x)))' = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside, arity 2: f(x,y) = x works; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_arity2_bv1
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] (((f(x,y) ^ x) & (f(x,y) ^ y')) = 0)"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] (((f(x,y) ^ x) & (f(x,y) ^ y')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM inside, arity 2: f(x,y) = x works; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_arity2_bv2
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[2] (((f(x,y) ^ x) & (f(x,y) ^ y')) = 0)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] (((f(x,y) ^ x) & (f(x,y) ^ y')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM outside: not one equation; all x ex y holds, no Boolean function does it; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_outside_general_matrix_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((x != 0) -> (((f(x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((x != 0) -> (((f(x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM outside: the same matrix over another algebra; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_outside_general_matrix_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((x != 0) -> ((f(x) <= x) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((x != 0) -> ((f(x) <= x) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM outside: the same matrix over another algebra; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-skolem_outside_general_matrix_bv3
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] (((x != 0) -> (((f(x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (((x != 0) -> (((f(x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM outside: the same matrix over another algebra; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_outside_general_matrix_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf (((x != 0) -> ((f(x) <= x) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (((x != 0) -> ((f(x) <= x) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_one_inequation_bv1_t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x) | x) | (f(x) | {1}:bv[1]))' = 0) && (((x ^ f(x)) ^ (f(x) & x)) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x) | x) | (f(x) | {1}:bv[1]))' = 0) && (((x ^ f(x)) ^ (f(x) & x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_one_inequation_bv1_f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((((f(x)' | x) ^ (x ^ f(x))')' = 0) && (((x | f(x))' ^ {1}:bv[1]) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((((f(x)' | x) ^ (x ^ f(x))')' = 0) && (((x | f(x))' ^ {1}:bv[1]) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_one_inequation_bv2_t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(x)' | x) ^ x) = 0) && (((f(x) | x) | f(x)) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(x)' | x) ^ x) = 0) && (((f(x) | x) | f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_one_inequation_bv2_f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((x' ^ (x & f(x))) = 0) && (((f(x) & x) | (x ^ {1}:bv[2])) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((x' ^ (x & f(x))) = 0) && (((f(x) & x) | (x ^ {1}:bv[2])) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_one_inequation_sbf_f
-	"sat ex f:bf[1]<sbf> all x:sbf ((((x | f(x)')' | f(x)) = 0) && (((x | f(x)') | (x & f(x)))' != 0))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((((x | f(x)')' | f(x)) = 0) && (((x | f(x)') | (x & f(x)))' != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM with one inequation (F1): exact in every algebra; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_one_inequation_sbf_t
-	"sat ex f:bf[1]<sbf> all x:sbf (((x ^ f(x)) = 0) && ((x | ({q}:sbf ^ x)) != 0))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (((x ^ f(x)) = 0) && ((x | ({q}:sbf ^ x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3 SKOLEM outside F1: two inequations over atoms; all x ex y holds, no Boolean function; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-skolem_outside_two_inequations_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((f(x)' & (x' | {1}:bv[2])) != 0) && ((({1}:bv[2] & x') | ({1}:bv[2] & x & f(x)) | ({2}:bv[2] & x & f(x)')) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((f(x)' & (x' | {1}:bv[2])) != 0) && ((({1}:bv[2] & x') | ({1}:bv[2] & x & f(x)) | ({2}:bv[2] & x & f(x)')) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # F1 with two inequations is exact over the atomless sbf (f constant strictly between 0 and 1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-skolem_two_inequations_atomless
-	"sat ex f:bf[1]<sbf> all x:sbf ((f(x) != 0) && (f(x)' != 0))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((f(x) != 0) && (f(x)' != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # F1 outside: two inequations over bv[1] (one atom) cannot both hold; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-skolem_two_inequations_one_atom
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((f(x) != 0) && (f(x)' != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((f(x) != 0) && (f(x)' != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- PIN (Theorem E): an equation that fixes f(z) at every z substitutes f everywhere
@@ -545,47 +545,47 @@ add_repl_test(so_indep_ladder-skolem_two_inequations_one_atom
 
 # PIN inside: f(z) = z & c fixes f; then f(1) = c != 0 and f(0) = 0 hold; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-pin_inside_bv1
-	"sat ex f:bf[1]<bv[1]> ((all z:bv[1] ((f(z) ^ (z & {1}:bv[1])) = 0)) && (f(1) != 0) && (f(0) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((all z:bv[1] ((f(z) ^ (z & {1}:bv[1])) = 0)) && (f(1) != 0) && (f(0) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN inside: with f = z & c, f(1) = c, which is 1 only over bv[1]; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-pin_inside_false_bv1
-	"sat ex f:bf[1]<bv[1]> ((all z:bv[1] ((f(z) ^ (z & {1}:bv[1])) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all z:bv[1] ((f(z) ^ (z & {1}:bv[1])) = 0)) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN outside: f(z) <= z is an interval of functions; the identity works, f := 0 does not; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-pin_outside_interval_bv1
-	"sat ex f:bf[1]<bv[1]> ((all z:bv[1] ((f(z) & z') = 0)) && (f(1) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((all z:bv[1] ((f(z) & z') = 0)) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN inside: f(z) = z & c fixes f; then f(1) = c != 0 and f(0) = 0 hold; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-pin_inside_bv2
-	"sat ex f:bf[1]<bv[2]> ((all z:bv[2] ((f(z) ^ (z & {1}:bv[2])) = 0)) && (f(1) != 0) && (f(0) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((all z:bv[2] ((f(z) ^ (z & {1}:bv[2])) = 0)) && (f(1) != 0) && (f(0) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN inside: with f = z & c, f(1) = c, which is 1 only over bv[1]; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-pin_inside_false_bv2
-	"sat ex f:bf[1]<bv[2]> ((all z:bv[2] ((f(z) ^ (z & {1}:bv[2])) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all z:bv[2] ((f(z) ^ (z & {1}:bv[2])) = 0)) && (f(1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # PIN outside: f(z) <= z is an interval of functions; the identity works, f := 0 does not; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-pin_outside_interval_bv2
-	"sat ex f:bf[1]<bv[2]> ((all z:bv[2] ((f(z) & z') = 0)) && (f(1) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((all z:bv[2] ((f(z) & z') = 0)) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN inside: f(z) = z & c fixes f; then f(1) = c != 0 and f(0) = 0 hold; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-pin_inside_sbf
-	"sat ex f:bf[1]<sbf> ((all z:sbf ((f(z) ^ (z & {p}:sbf)) = 0)) && (f(1) != 0) && (f(0) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((all z:sbf ((f(z) ^ (z & {p}:sbf)) = 0)) && (f(1) != 0) && (f(0) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # PIN inside: with f = z & c, f(1) = c, which is 1 only over bv[1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-pin_inside_false_sbf
-	"sat ex f:bf[1]<sbf> ((all z:sbf ((f(z) ^ (z & {p}:sbf)) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<sbf>[1->1] ((all z:sbf ((f(z) ^ (z & {p}:sbf)) = 0)) && (f(1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # PIN outside: f(z) <= z is an interval of functions; the identity works, f := 0 does not; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-pin_outside_interval_sbf
-	"sat ex f:bf[1]<sbf> ((all z:sbf ((f(z) & z') = 0)) && (f(1) != 0))"
+	"sat ex f:bf<sbf>[1->1] ((all z:sbf ((f(z) & z') = 0)) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- L3 NESTED: functions at nested sub-tuples, one equation (one term of fex/fall)
@@ -593,72 +593,72 @@ add_repl_test(so_indep_ladder-pin_outside_interval_sbf
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_chain_bv1_f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((((f(x) & {1}:bv[1]) | (f(x) | y))' & (g(x,y) | (x | y')'))' = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((((f(x) & {1}:bv[1]) | (f(x) | y))' & (g(x,y) | (x | y')'))' = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_chain_term_bv1_f
-	"valid (ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((((f(x) & {1}:bv[1]) | (f(x) | y))' & (g(x,y) | (x | y')'))' = 0)) <-> ((fex x:bv[1] (fall u:bv[1] (fex y:bv[1] (fall v:bv[1] (((u & {1}:bv[1]) | (u | y))' & (v | (x | y')'))')))) = 0)"
+	"valid (ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((((f(x) & {1}:bv[1]) | (f(x) | y))' & (g(x,y) | (x | y')'))' = 0)) <-> ((fex x:bv[1] (fall u:bv[1] (fex y:bv[1] (fall v:bv[1] (((u & {1}:bv[1]) | (u | y))' & (v | (x | y')'))')))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_chain_bv1_t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((g(x,y) & ((y ^ {1}:bv[1]) | (f(x) & {1}:bv[1])))' = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((g(x,y) & ((y ^ {1}:bv[1]) | (f(x) & {1}:bv[1])))' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_chain_term_bv1_t
-	"valid (ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((g(x,y) & ((y ^ {1}:bv[1]) | (f(x) & {1}:bv[1])))' = 0)) <-> ((fex x:bv[1] (fall u:bv[1] (fex y:bv[1] (fall v:bv[1] (v & ((y ^ {1}:bv[1]) | (u & {1}:bv[1])))')))) = 0)"
+	"valid (ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((g(x,y) & ((y ^ {1}:bv[1]) | (f(x) & {1}:bv[1])))' = 0)) <-> ((fex x:bv[1] (fall u:bv[1] (fex y:bv[1] (fall v:bv[1] (v & ((y ^ {1}:bv[1]) | (u & {1}:bv[1])))')))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nested_chain_bv2_f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((f(x)' ^ y') | (f(x) & g(x,y))) & ((y | f(x))' | (({1}:bv[2])' | y)))' = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((f(x)' ^ y') | (f(x) & g(x,y))) & ((y | f(x))' | (({1}:bv[2])' | y)))' = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nested_chain_term_bv2_f
-	"valid (ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((f(x)' ^ y') | (f(x) & g(x,y))) & ((y | f(x))' | (({1}:bv[2])' | y)))' = 0)) <-> ((fex x:bv[2] (fall u:bv[2] (fex y:bv[2] (fall v:bv[2] (((u' ^ y') | (u & v)) & ((y | u)' | (({1}:bv[2])' | y)))')))) = 0)"
+	"valid (ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((f(x)' ^ y') | (f(x) & g(x,y))) & ((y | f(x))' | (({1}:bv[2])' | y)))' = 0)) <-> ((fex x:bv[2] (fall u:bv[2] (fex y:bv[2] (fall v:bv[2] (((u' ^ y') | (u & v)) & ((y | u)' | (({1}:bv[2])' | y)))')))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nested_chain_bv2_t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((y & f(x))' ^ y) & (f(x) & g(x,y))') = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((y & f(x))' ^ y) & (f(x) & g(x,y))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-nested_chain_term_bv2_t
-	"valid (ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((y & f(x))' ^ y) & (f(x) & g(x,y))') = 0)) <-> ((fex x:bv[2] (fall u:bv[2] (fex y:bv[2] (fall v:bv[2] (((y & u)' ^ y) & (u & v)'))))) = 0)"
+	"valid (ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((y & f(x))' ^ y) & (f(x) & g(x,y))') = 0)) <-> ((fex x:bv[2] (fall u:bv[2] (fex y:bv[2] (fall v:bv[2] (((y & u)' ^ y) & (u & v)'))))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nested_chain_sbf_t
-	"sat ex f:bf[1]<sbf> ex g:bf[2]<sbf> all x:sbf, y:sbf ((((y & f(x)) | f(x)') ^ ((g(x,y) ^ f(x)') | (g(x,y)' & ({p}:sbf)'))') = 0)"
+	"sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x:sbf, y:sbf ((((y & f(x)) | f(x)') ^ ((g(x,y) ^ f(x)') | (g(x,y)' & ({p}:sbf)'))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nested_chain_term_sbf_t
-	"valid (ex f:bf[1]<sbf> ex g:bf[2]<sbf> all x:sbf, y:sbf ((((y & f(x)) | f(x)') ^ ((g(x,y) ^ f(x)') | (g(x,y)' & ({p}:sbf)'))') = 0)) <-> ((fex x:sbf (fall u:sbf (fex y:sbf (fall v:sbf (((y & u) | u') ^ ((v ^ u') | (v' & ({p}:sbf)'))'))))) = 0)"
+	"valid (ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x:sbf, y:sbf ((((y & f(x)) | f(x)') ^ ((g(x,y) ^ f(x)') | (g(x,y)' & ({p}:sbf)'))') = 0)) <-> ((fex x:sbf (fall u:sbf (fex y:sbf (fall v:sbf (((y & u) | u') ^ ((v ^ u') | (v' & ({p}:sbf)'))'))))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED inside: f(x), g(x,y) at nested tuples, one equation; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nested_chain_sbf_f
-	"sat ex f:bf[1]<sbf> ex g:bf[2]<sbf> all x:sbf, y:sbf (((({q}:sbf & f(x))' | f(x)') | ((y | g(x,y))' ^ (y | f(x)))) = 0)"
+	"sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x:sbf, y:sbf (((({q}:sbf & f(x))' | f(x)') | ((y | g(x,y))' ^ (y | f(x)))) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # NESTED: the sentence equals one equation of alternating fex/fall; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-nested_chain_term_sbf_f
-	"valid (ex f:bf[1]<sbf> ex g:bf[2]<sbf> all x:sbf, y:sbf (((({q}:sbf & f(x))' | f(x)') | ((y | g(x,y))' ^ (y | f(x)))) = 0)) <-> ((fex x:sbf (fall u:sbf (fex y:sbf (fall v:sbf ((({q}:sbf & u)' | u') | ((y | v)' ^ (y | u))))))) = 0)"
+	"valid (ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x:sbf, y:sbf (((({q}:sbf & f(x))' | f(x)') | ((y | g(x,y))' ^ (y | f(x)))) = 0)) <-> ((fex x:sbf (fall u:sbf (fex y:sbf (fall v:sbf ((({q}:sbf & u)' | u') | ((y | v)' ^ (y | u))))))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # NESTED outside: g(y) does not see x (incomparable sets), the chain term answers wrong; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_outside_incomparable_1
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((y & ((g(y) ^ x) & (f(x) & x)')') = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((y & ((g(y) ^ x) & (f(x) & x)')') = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # NESTED outside: g(y) does not see x (incomparable sets), the chain term answers wrong; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-nested_outside_incomparable_2
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((f(x) | ((y | x)' ^ (y | g(y))')) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((f(x) | ((y | x)' ^ (y | g(y))')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- L3' INTERVAL OF FUNCTIONS: lo <= f <= hi with data at points
@@ -666,47 +666,47 @@ add_repl_test(so_indep_ladder-nested_outside_incomparable_2
 
 # L3' inside: x & p <= f(x) <= x | q with f(r) = r & p; f(x) = x & p works; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-interval_data_atomless_true
-	"sat ex f:bf[1]<sbf> ((all x:sbf (((x & {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & (x | {q}:sbf)') = 0)) && (f({r}:sbf) = ({r & p}:sbf)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf (((x & {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & (x | {q}:sbf)') = 0)) && (f({r}:sbf) = ({r & p}:sbf)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3' inside: f(1) >= p is forced by the lower bound, so f(1) = 0 fails; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-interval_data_atomless_false
-	"sat ex f:bf[1]<sbf> ((all x:sbf (((x & {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & (x | {q}:sbf)') = 0)) && (f(1) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf (((x & {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & (x | {q}:sbf)') = 0)) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3' inside: lo <= hi fails (p & x' is in lo, not in hi); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-interval_empty_atomless
-	"sat ex f:bf[1]<sbf> ((all x:sbf (((x | {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & x') = 0)))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf (((x | {p}:sbf) & f(x)') = 0)) && (all x:sbf ((f(x) & x') = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3' inside: between x1 & x2 and x1 | x2 the projection x1 separates (1,0) from (0,1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-interval_written_bounds
-	"sat ex f:bf[2]<sbf> (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,0) != f(0,1)))"
+	"sat ex f:bf<sbf>[2->1] (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,0) != f(0,1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3' inside: x1 & x2 <= f forces f(1,1) = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-interval_written_bounds_false
-	"sat ex f:bf[2]<sbf> (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,1) != 1))"
+	"sat ex f:bf<sbf>[2->1] (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3' inside: the interval x & c <= f(x) <= x | d with one data point; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-interval_folded_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] (((x & {1}:bv[2]) & f(x)') = 0)) && (all x:bv[2] ((f(x) & (x | {2}:bv[2])') = 0)) && (f({2}:bv[2]) = {2}:bv[2]))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (((x & {1}:bv[2]) & f(x)') = 0)) && (all x:bv[2] ((f(x) & (x | {2}:bv[2])') = 0)) && (f({2}:bv[2]) = {2}:bv[2]))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3' inside: the lower bound x & c forces f(1) >= c != 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-interval_folded_clash_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] (((x & {1}:bv[2]) & f(x)') = 0)) && (f(1) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (((x & {1}:bv[2]) & f(x)') = 0)) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L3' inside: the interval x & c <= f(x) <= x | d with one data point; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-interval_folded_bv3
-	"sat ex f:bf[1]<bv[3]> ((all x:bv[3] (((x & {1}:bv[3]) & f(x)') = 0)) && (all x:bv[3] ((f(x) & (x | {6}:bv[3])') = 0)) && (f({6}:bv[3]) = {6}:bv[3]))"
+	"sat ex f:bf<bv[3]>[1->1] ((all x:bv[3] (((x & {1}:bv[3]) & f(x)') = 0)) && (all x:bv[3] ((f(x) & (x | {6}:bv[3])') = 0)) && (f({6}:bv[3]) = {6}:bv[3]))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L3' inside: the lower bound x & c forces f(1) >= c != 0; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-interval_folded_clash_bv3
-	"sat ex f:bf[1]<bv[3]> ((all x:bv[3] (((x & {1}:bv[3]) & f(x)') = 0)) && (f(1) = 0))"
+	"sat ex f:bf<bv[3]>[1->1] ((all x:bv[3] (((x & {1}:bv[3]) & f(x)') = 0)) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- L4: Horn (least solution by chaining), 2-CNF, affine
@@ -714,107 +714,107 @@ add_repl_test(so_indep_ladder-interval_folded_clash_bv3
 
 # Horn: p(0) = 1 <= q(0) <= p(1) is chained to p(1) = 1, so p(1) = 0 fails; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-horn_chain_false_bv1
-	"sat ex p:bf[1]<bv[1]> ex q:bf[1]<bv[1]> ((p(0) = 1) && (all z:bv[1] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
+	"sat ex p:bf<bv[1]>[1->1] ex q:bf<bv[1]>[1->1] ((p(0) = 1) && (all z:bv[1] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn: the least solution p = q = 1 at 0 and p(1) = 1, q(1) free; q(1) != 1 is not forced; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-horn_chain_true_bv1
-	"sat ex p:bf[1]<bv[1]> ex q:bf[1]<bv[1]> ((p(0) = 1) && (all z:bv[1] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
+	"sat ex p:bf<bv[1]>[1->1] ex q:bf<bv[1]>[1->1] ((p(0) = 1) && (all z:bv[1] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn, f defined by a positive recursion f(x) >= x | f(x'): least solution f = 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-horn_recursion_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1] (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): f monotone with f(0) = 1 forces f(1) = 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-two_universals_monotone_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): the identity is monotone; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-two_universals_monotone_true_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: f(x ^ y) = f(x) ^ f(y); the identity; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-affine_true_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: additivity forces f(0) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-affine_false_bv1
-	"sat ex f:bf[1]<bv[1]> ((all x:bv[1], y:bv[1] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((all x:bv[1], y:bv[1] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn: p(0) = 1 <= q(0) <= p(1) is chained to p(1) = 1, so p(1) = 0 fails; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-horn_chain_false_bv2
-	"sat ex p:bf[1]<bv[2]> ex q:bf[1]<bv[2]> ((p(0) = 1) && (all z:bv[2] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
+	"sat ex p:bf<bv[2]>[1->1] ex q:bf<bv[2]>[1->1] ((p(0) = 1) && (all z:bv[2] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn: the least solution p = q = 1 at 0 and p(1) = 1, q(1) free; q(1) != 1 is not forced; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-horn_chain_true_bv2
-	"sat ex p:bf[1]<bv[2]> ex q:bf[1]<bv[2]> ((p(0) = 1) && (all z:bv[2] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
+	"sat ex p:bf<bv[2]>[1->1] ex q:bf<bv[2]>[1->1] ((p(0) = 1) && (all z:bv[2] ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn, f defined by a positive recursion f(x) >= x | f(x'): least solution f = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-horn_recursion_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2] (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): f monotone with f(0) = 1 forces f(1) = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-two_universals_monotone_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): the identity is monotone; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-two_universals_monotone_true_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: f(x ^ y) = f(x) ^ f(y); the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-affine_true_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: additivity forces f(0) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-affine_false_bv2
-	"sat ex f:bf[1]<bv[2]> ((all x:bv[2], y:bv[2] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn: p(0) = 1 <= q(0) <= p(1) is chained to p(1) = 1, so p(1) = 0 fails; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-horn_chain_false_sbf
-	"sat ex p:bf[1]<sbf> ex q:bf[1]<sbf> ((p(0) = 1) && (all z:sbf ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
+	"sat ex p:bf<sbf>[1->1] ex q:bf<sbf>[1->1] ((p(0) = 1) && (all z:sbf ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn: the least solution p = q = 1 at 0 and p(1) = 1, q(1) free; q(1) != 1 is not forced; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-horn_chain_true_sbf
-	"sat ex p:bf[1]<sbf> ex q:bf[1]<sbf> ((p(0) = 1) && (all z:sbf ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
+	"sat ex p:bf<sbf>[1->1] ex q:bf<sbf>[1->1] ((p(0) = 1) && (all z:sbf ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn, f defined by a positive recursion f(x) >= x | f(x'): least solution f = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-horn_recursion_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): f monotone with f(0) = 1 forces f(1) = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-two_universals_monotone_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # 2-CNF (two universals): the identity is monotone; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-two_universals_monotone_true_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: f(x ^ y) = f(x) ^ f(y); the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-affine_true_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # affine: additivity forces f(0) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-affine_false_sbf
-	"sat ex f:bf[1]<sbf> ((all x:sbf, y:sbf ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
+	"sat ex f:bf<sbf>[1->1] ((all x:sbf, y:sbf ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # outside Horn (two equations in a clause): true over bv[2] since {1} is an atom; answer by enumeration of every element and function over bv[2]
@@ -834,22 +834,22 @@ add_repl_test(so_indep_ladder-capacity_atomless
 
 # a universal detects an atom: true over every finite algebra (f(1) an atom), false over sbf; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-finite_detects_atom_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a universal detects an atom: true over every finite algebra (f(1) an atom), false over sbf; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-finite_detects_atom_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a universal detects an atom: true over every finite algebra (f(1) an atom), false over sbf; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-finite_detects_atom_bv3
-	"sat ex f:bf[1]<bv[3]> all x:bv[3] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
+	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a universal detects an atom: true over every finite algebra (f(1) an atom), false over sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-finite_detects_atom_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- L5: several functions in a disjunction (colour the ONE conflict graph)
@@ -857,22 +857,22 @@ add_repl_test(so_indep_ladder-finite_detects_atom_sbf
 
 # L5: over bv[1] two functions always suffice; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-two_colouring_bv1
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> (((f(0) = 0) || (g(0) = 0)) && ((f(0) = 1) || (g(0) = 1)) && ((f(1) = 0) || (g(1) = 0)) && ((f(1) = 1) || (g(1) = 1)))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = 1) || (g(0) = 1)) && ((f(1) = 0) || (g(1) = 0)) && ((f(1) = 1) || (g(1) = 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # L5 erratum: per atom each conflict graph is bipartite, the union is a triangle; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-two_colouring_atoms_bv2
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {1}:bv[2]) || (g(0) = {1}:bv[2])) && ((f(0) = {2}:bv[2]) || (g(0) = {2}:bv[2])))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {1}:bv[2]) || (g(0) = {1}:bv[2])) && ((f(0) = {2}:bv[2]) || (g(0) = {2}:bv[2])))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L5 erratum: each atom gives one edge, their union a triangle: two functions fail; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-colouring_triangle_two_bv3
-	"sat ex f:bf[1]<bv[3]> ex g:bf[1]<bv[3]> (((f({4}:bv[3]) = 0) || (g({4}:bv[3]) = 0)) && ((f({2}:bv[3]) = {1}:bv[3]) || (g({2}:bv[3]) = {1}:bv[3])) && ((f({1}:bv[3]) = {6}:bv[3]) || (g({1}:bv[3]) = {6}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] ex g:bf<bv[3]>[1->1] (((f({4}:bv[3]) = 0) || (g({4}:bv[3]) = 0)) && ((f({2}:bv[3]) = {1}:bv[3]) || (g({2}:bv[3]) = {1}:bv[3])) && ((f({1}:bv[3]) = {6}:bv[3]) || (g({1}:bv[3]) = {6}:bv[3])))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # L5: the triangle is 3-colourable: three functions suffice; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_ladder-colouring_triangle_three_bv3
-	"sat ex f:bf[1]<bv[3]> ex g:bf[1]<bv[3]> ex h:bf[1]<bv[3]> (((f({4}:bv[3]) = 0) || (g({4}:bv[3]) = 0) || (h({4}:bv[3]) = 0)) && ((f({2}:bv[3]) = {1}:bv[3]) || (g({2}:bv[3]) = {1}:bv[3]) || (h({2}:bv[3]) = {1}:bv[3])) && ((f({1}:bv[3]) = {6}:bv[3]) || (g({1}:bv[3]) = {6}:bv[3]) || (h({1}:bv[3]) = {6}:bv[3])))"
+	"sat ex f:bf<bv[3]>[1->1] ex g:bf<bv[3]>[1->1] ex h:bf<bv[3]>[1->1] (((f({4}:bv[3]) = 0) || (g({4}:bv[3]) = 0) || (h({4}:bv[3]) = 0)) && ((f({2}:bv[3]) = {1}:bv[3]) || (g({2}:bv[3]) = {1}:bv[3]) || (h({2}:bv[3]) = {1}:bv[3])) && ((f({1}:bv[3]) = {6}:bv[3]) || (g({1}:bv[3]) = {6}:bv[3]) || (h({1}:bv[3]) = {6}:bv[3])))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- SBF variables: coefficients 0 or 1
@@ -888,9 +888,9 @@ add_repl_test(so_indep_ladder-sbf_not_skolem
 	"sat ex f:sbf[1] all x:sbf (f(x) = {p}:sbf)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# bf[1]<sbf>: the constant function p; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# bf<sbf>[1->1]: the constant function p; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-sbf_vs_bf_skolem
-	"sat ex f:bf[1]<sbf> all x:sbf (f(x) = {p}:sbf)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f(x) = {p}:sbf)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # first order: all x ex y. y = p holds, which no sbf function realizes; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
@@ -913,32 +913,32 @@ add_repl_test(so_indep_ladder-sbf_coefficient_split
 
 # dropped place: z fills the second place of every application only; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-dropped_place_bv1
-	"sat ex f:bf[2]<bv[1]> all z:bv[1] ((f(0,z) = 1) && (f(1,z) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all z:bv[1] ((f(0,z) = 1) && (f(1,z) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # dropped place outside: f(0,0) is not filled by z; z = 0 gives a clash; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-dropped_place_outside_bv1
-	"sat ex f:bf[2]<bv[1]> all z:bv[1] ((f(0,z) = 1) && (f(0,0) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all z:bv[1] ((f(0,z) = 1) && (f(0,0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # dropped place: z fills the second place of every application only; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-dropped_place_bv2
-	"sat ex f:bf[2]<bv[2]> all z:bv[2] ((f(0,z) = 1) && (f(1,z) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] all z:bv[2] ((f(0,z) = 1) && (f(1,z) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # dropped place outside: f(0,0) is not filled by z; z = 0 gives a clash; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-dropped_place_outside_bv2
-	"sat ex f:bf[2]<bv[2]> all z:bv[2] ((f(0,z) = 1) && (f(0,0) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] all z:bv[2] ((f(0,z) = 1) && (f(0,0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # dropped place: z fills the second place of every application only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-dropped_place_sbf
-	"sat ex f:bf[2]<sbf> all z:sbf ((f(0,z) = 1) && (f(1,z) = 0))"
+	"sat ex f:bf<sbf>[2->1] all z:sbf ((f(0,z) = 1) && (f(1,z) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # dropped place outside: f(0,0) is not filled by z; z = 0 gives a clash; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-dropped_place_outside_sbf
-	"sat ex f:bf[2]<sbf> all z:sbf ((f(0,z) = 1) && (f(0,0) = 0))"
+	"sat ex f:bf<sbf>[2->1] all z:sbf ((f(0,z) = 1) && (f(0,0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- JOIN-LINEAR: left sides that are joins of applications
@@ -946,62 +946,62 @@ add_repl_test(so_indep_ladder-dropped_place_outside_sbf
 
 # JOIN-LINEAR: the three coefficient equations clash (f(1,0) = 0 and f(0,0) = 0); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-join_linear_bv1
-	"sat ex f:bf[2]<bv[1]> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-join_linear_drop1_bv1
-	"sat ex f:bf[2]<bv[1]> (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-join_linear_drop2_bv1
-	"sat ex f:bf[2]<bv[1]> (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-join_linear_drop3_bv1
-	"sat ex f:bf[2]<bv[1]> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
+	"sat ex f:bf<bv[1]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: the three coefficient equations clash (f(1,0) = 0 and f(0,0) = 0); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-join_linear_bv2
-	"sat ex f:bf[2]<bv[2]> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-join_linear_drop1_bv2
-	"sat ex f:bf[2]<bv[2]> (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-join_linear_drop2_bv2
-	"sat ex f:bf[2]<bv[2]> (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-join_linear_drop3_bv2
-	"sat ex f:bf[2]<bv[2]> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
+	"sat ex f:bf<bv[2]>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: the three coefficient equations clash (f(1,0) = 0 and f(0,0) = 0); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-join_linear_sbf
-	"sat ex f:bf[2]<sbf> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<sbf>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-join_linear_drop1_sbf
-	"sat ex f:bf[2]<sbf> (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<sbf>[2->1] (((f(0,0) | f(1,0)) = 1) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-join_linear_drop2_sbf
-	"sat ex f:bf[2]<sbf> (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
+	"sat ex f:bf<sbf>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,1) | f(1,0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # JOIN-LINEAR: any two of the three hold together; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-join_linear_drop3_sbf
-	"sat ex f:bf[2]<sbf> (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
+	"sat ex f:bf<sbf>[2->1] (((f(0,0) | f(1,1)) = 0) && ((f(0,0) | f(1,0)) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- BF-2: existential points, then one universal point
@@ -1009,47 +1009,47 @@ add_repl_test(so_indep_ladder-join_linear_drop3_sbf
 
 # BF-2: f = id, x = 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-points_then_universal_bv1
-	"sat ex f:bf[1]<bv[1]> ex x:bv[1] all z:bv[1] ((f(x) = 1) && (f(z) <= z))"
+	"sat ex f:bf<bv[1]>[1->1] ex x:bv[1] all z:bv[1] ((f(x) = 1) && (f(z) <= z))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # BF-2: f(z) <= z & z' = 0 forces f = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-points_then_universal_two_bounds_bv1
-	"sat ex f:bf[1]<bv[1]> ex x:bv[1] all z:bv[1] ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))"
+	"sat ex f:bf<bv[1]>[1->1] ex x:bv[1] all z:bv[1] ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # BF-2: f = id cannot have f(x) = x'; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-points_then_universal_complement_bv1
-	"sat ex f:bf[1]<bv[1]> ex x:bv[1] all z:bv[1] ((f(x) = x') && (f(z) = z))"
+	"sat ex f:bf<bv[1]>[1->1] ex x:bv[1] all z:bv[1] ((f(x) = x') && (f(z) = z))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # BF-2: f = id, x = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-points_then_universal_bv2
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] all z:bv[2] ((f(x) = 1) && ((f(z) & (z)') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] all z:bv[2] ((f(x) = 1) && ((f(z) & (z)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # BF-2: f(z) <= z & z' = 0 forces f = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-points_then_universal_two_bounds_bv2
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] all z:bv[2] ((f(x) = 1) && ((f(z) & (z)') = 0) && ((f(z) & (z')') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] all z:bv[2] ((f(x) = 1) && ((f(z) & (z)') = 0) && ((f(z) & (z')') = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # BF-2: f = id cannot have f(x) = x'; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-points_then_universal_complement_bv2
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] all z:bv[2] ((f(x) = x') && (f(z) = z))"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] all z:bv[2] ((f(x) = x') && (f(z) = z))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # BF-2: f = id, x = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-points_then_universal_sbf
-	"sat ex f:bf[1]<sbf> ex x:sbf all z:sbf ((f(x) = 1) && (f(z) <= z))"
+	"sat ex f:bf<sbf>[1->1] ex x:sbf all z:sbf ((f(x) = 1) && (f(z) <= z))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # BF-2: f(z) <= z & z' = 0 forces f = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-points_then_universal_two_bounds_sbf
-	"sat ex f:bf[1]<sbf> ex x:sbf all z:sbf ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))"
+	"sat ex f:bf<sbf>[1->1] ex x:sbf all z:sbf ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # BF-2: f = id cannot have f(x) = x'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-points_then_universal_complement_sbf
-	"sat ex f:bf[1]<sbf> ex x:sbf all z:sbf ((f(x) = x') && (f(z) = z))"
+	"sat ex f:bf<sbf>[1->1] ex x:sbf all z:sbf ((f(x) = x') && (f(z) = z))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- OPEN: an argument cofactored through an application
@@ -1057,45 +1057,45 @@ add_repl_test(so_indep_ladder-points_then_universal_complement_sbf
 
 # OPEN is exact for every Boolean function; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-open_identity_bv1
-	"valid all f:bf[1]<bv[1]> all v:bv[1], a:bv[1], c:bv[1] (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
+	"valid all f:bf<bv[1]>[1->1] all v:bv[1], a:bv[1], c:bv[1] (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # OPEN: f(v & a) = v & f(a) is not an identity (f = 1, v = 0); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-open_wrong_identity_bv1
-	"valid all f:bf[1]<bv[1]> all v:bv[1], a:bv[1] (f(v & a) = (v & f(a)))"
+	"valid all f:bf<bv[1]>[1->1] all v:bv[1], a:bv[1] (f(v & a) = (v & f(a)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # OPEN on one place of a binary function; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_ladder-open_two_args_bv1
-	"valid all f:bf[2]<bv[1]> all v:bv[1], a:bv[1] (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
+	"valid all f:bf<bv[1]>[2->1] all v:bv[1], a:bv[1] (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # OPEN is exact for every Boolean function; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-open_identity_bv2
-	"valid all f:bf[1]<bv[2]> all v:bv[2], a:bv[2], c:bv[2] (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
+	"valid all f:bf<bv[2]>[1->1] all v:bv[2], a:bv[2], c:bv[2] (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # OPEN: f(v & a) = v & f(a) is not an identity (f = 1, v = 0); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-open_wrong_identity_bv2
-	"valid all f:bf[1]<bv[2]> all v:bv[2], a:bv[2] (f(v & a) = (v & f(a)))"
+	"valid all f:bf<bv[2]>[1->1] all v:bv[2], a:bv[2] (f(v & a) = (v & f(a)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # OPEN on one place of a binary function; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_ladder-open_two_args_bv2
-	"valid all f:bf[2]<bv[2]> all v:bv[2], a:bv[2] (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
+	"valid all f:bf<bv[2]>[2->1] all v:bv[2], a:bv[2] (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # OPEN is exact for every Boolean function; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-open_identity_sbf
-	"valid all f:bf[1]<sbf> all v:sbf, a:sbf, c:sbf (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
+	"valid all f:bf<sbf>[1->1] all v:sbf, a:sbf, c:sbf (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # OPEN: f(v & a) = v & f(a) is not an identity (f = 1, v = 0); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-open_wrong_identity_sbf
-	"valid all f:bf[1]<sbf> all v:sbf, a:sbf (f(v & a) = (v & f(a)))"
+	"valid all f:bf<sbf>[1->1] all v:sbf, a:sbf (f(v & a) = (v & f(a)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # OPEN on one place of a binary function; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_ladder-open_two_args_sbf
-	"valid all f:bf[2]<sbf> all v:sbf, a:sbf (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
+	"valid all f:bf<sbf>[2->1] all v:sbf, a:sbf (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))"
 	": T" NO_TRACE TIMEOUT 60)

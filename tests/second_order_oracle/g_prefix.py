@@ -87,7 +87,7 @@ def matrix_general(rng, n, k, B):
 
 
 def sentence(prefix, k, B, mat):
-    out = 'ex f:bf[%d]<%s>' % (k, B)
+    out = 'ex f:bf<%s>[%d->1]' % (B, k)
     for i, q in enumerate(prefix):
         vs = point_vars(i, k)
         out += ' %s %s' % ('ex' if q == 'E' else 'all', ', '.join('%s:%s' % (v, B) for v in vs))

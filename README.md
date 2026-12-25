@@ -3500,35 +3500,36 @@ does not have:
 
 | Command | Answer |
 |---|---|
-| `sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])` | `T` |
-| `sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])` | `F` |
+| `sat ex f:bf<bv[8]>[1->1] (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])` | `T` |
+| `sat ex f:bf<bv[8]>[1->1] (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])` | `F` |
 
 ### Types
 
-The number of arguments and the algebra are read from the formula: from the
-applications of the function and from what it is compared with. Both can be
-written:
+In `bf<B>[n->k]`, B is the algebra, n the number of arguments and k the
+number of results. Only `k = 1` is supported. For example, `bf<sbf>[2->1]`
+takes two elements of `sbf` and returns one. You can omit the algebra or the
+brackets when applications and comparisons determine them.
 
 | Type | Functions |
 |---|---|
 | `bf` | Boolean functions, the number of arguments and the algebra read from the formula |
-| `bf[2]` | of two arguments |
-| `bf<sbf>`, `bf[2]<bv[8]>` | with arguments and values in the algebra named |
-| `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
+| `bf[2->1]` | of two arguments |
+| `bf<sbf>`, `bf<bv[8]>[2->1]` | with arguments and values in the algebra named |
+| `bf<bf<sbf>[1->1]>[1->1]` | whose arguments and values are functions themselves |
 | `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
-| `bf[1]<sbf[1]>` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}:sbf` and `{x1'}:sbf` |
+| `bf<sbf[1]>[1->1]` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}:sbf` and `{x1'}:sbf` |
 | `sbf` | an element of `sbf` with any letters, see below |
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
-`f:bf[1]<sbf>`, and 0 or 1 for `f:sbf[1]`. What cannot be read from the formula has
-to be written, as in `ex f:bf[2]<sbf>` or after an application, as in
+`f:bf<sbf>[1->1]`, and 0 or 1 for `f:sbf[1]`. What cannot be read from the formula has
+to be written, as in `ex f:bf<sbf>[2->1]` or after an application, as in
 `f(x, y):sbf`: a command is refused when nothing gives the
 number of arguments of a function or its algebra. A function has no default
 algebra, unlike an element, which is of type `tau` when nothing types it. Refused
 as well is a function that is applied to different numbers of arguments, compared
 with an element, or written with a type other than the one it is bound with. A
 declared type stands for its definition here as well: with `type A = sbf`,
-`ex f:bf[1]<A>` is `ex f:bf[1]<sbf>`. A function takes elements of one algebra, no
+`ex f:bf<A>[1->1]` is `ex f:bf<sbf>[1->1]`. A function takes elements of one algebra, no
 tuples: a tuple as an argument counts as its members.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
@@ -3536,7 +3537,7 @@ Within the scope of a quantifier a name is what the quantifier binds. `f(0)` bel
 refused where f is an element, as below `ex f:bv[2]`. The same rule for free names
 applies to functions and elements. `n` and `qelim` leave them free, `solve` gives
 them values, and a command that decides a formula refuses it and names them all.
-For example, `sat f:bf[1]<tau>(x) = f(f(x))` names both `f` and `x`.
+For example, `sat f:bf<tau>[1->1](x) = f(f(x))` names both `f` and `x`.
 
 ### Applying a function
 
@@ -3568,7 +3569,7 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 |---|---|
 | `sat ex f:sbf (f(0) \| f(1)) = {x2}:sbf` | `T` |
 | `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
-| `sat ex f:bf[1]<sbf> f(0) = {x1}:sbf` | `T` |
+| `sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf` | `T` |
 
 This needs a formula without free variables; beside them it is not decided yet.
 `ex f:sbf f(0) = a` says of `a` that it does not have the letter `x1`, which is
@@ -3577,7 +3578,7 @@ does not give that formula itself. `solve` gives values and no formula, so there
 variables are allowed. With streams, `sat` answers when the formula reads output
 streams only, all at the current step: `sat always ex f:sbf f(0) = o1[t]` is `T`.
 Most other formulas with streams are refused, such as those that read `o1[t-1]`.
-`sbf[n]` and `bf[n]<sbf>` have no such restrictions.
+`sbf[n]` and `bf<sbf>[n->1]` have no such restrictions.
 
 ### `ex` and `all` beside `fex` and `fall`
 
@@ -3587,8 +3588,8 @@ they range over the elements `x` and give an element, the join or the meet of th
 values. They can be used together:
 
 ```
-valid all f:bf[1]<sbf> (f(0) & f(1) = fall x f(x))
-valid all f:bf[1]<sbf> ((all x f(x) = 0) <-> (fex x f(x)) = 0)
+valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
+valid all f:bf<sbf>[1->1] ((all x f(x) = 0) <-> (fex x f(x)) = 0)
 ```
 
 ### Comparing functions
@@ -3606,32 +3607,32 @@ less than 2, but `{1}:bv[2] & {2}:bv[2]'` is not 0.
 
 | Command | Answer |
 |---|---|
-| `valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f & g' = 0 -> f <= g)` | `T` |
-| `valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g -> f & g' = 0)` | `F` |
+| `valid all f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (f & g' = 0 -> f <= g)` | `T` |
+| `valid all f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (f <= g -> f & g' = 0)` | `F` |
 
 ### Examples
 
 | Command | Answer | Why |
 |---|---|---|
-| `valid all f:bf[2]<sbf> ex g f <= g` | `T` | `g = 1` is above every `f` |
-| `valid all f:bf[1]<sbf> ex g f < g` | `F` | nothing is above `f = 1` |
-| `sat ex f:bf[1]<sbf> all x f(x) != x` | `T` | `f(x) = x'` |
-| `valid all f:bf[1]<sbf> ex x f(x) = x` | `F` | the same function has no fixed point |
-| `sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))` | `F` | equal values at 0 and 1 make a constant |
+| `valid all f:bf<sbf>[2->1] ex g f <= g` | `T` | `g = 1` is above every `f` |
+| `valid all f:bf<sbf>[1->1] ex g f < g` | `F` | nothing is above `f = 1` |
+| `sat ex f:bf<sbf>[1->1] all x f(x) != x` | `T` | `f(x) = x'` |
+| `valid all f:bf<sbf>[1->1] ex x f(x) = x` | `F` | the same function has no fixed point |
+| `sat ex f:bf<sbf>[1->1] (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))` | `F` | equal values at 0 and 1 make a constant |
 
 A formula with free variables gives the condition on them. `n` and `qelim`
 eliminate the quantified function.
 
 | Command | Result |
 |---|---|
-| `n ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)` | `a:sbf^b' = 0`, that is `b = a'` |
-| `n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)` | `a:sbf^b = 0`, that is `a = b` |
+| `n ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)` | `a:sbf^b' = 0`, that is `b = a'` |
+| `n all f:bf<sbf>[1->1] (f(a) = 0 -> f(b) = 0)` | `a:sbf^b = 0`, that is `a = b` |
 
 When the function is free, its calls can remain in the answer. For example,
-`n f:bf[1]<sbf>(x) = f(x)` gives `T`, while `qelim ex x:sbf f:bf[1]<sbf>(x) = 0`
-gives the condition `f:bf[1]<sbf>(0) & f(1) = 0`. The first call gives the type
+`n f:bf<sbf>[1->1](x) = f(x)` gives `T`, while `qelim ex x:sbf f:bf<sbf>[1->1](x) = 0`
+gives the condition `f:bf<sbf>[1->1](0) & f(1) = 0`. The first call gives the type
 of `f` for the whole formula. The result can be typed again, given to `solve`
-or preceded by `ex f`. Comparing functions as in `n f:bf[1]<sbf> = g` compares
+or preceded by `ex f`. Comparing functions as in `n f:bf<sbf>[1->1] = g` compares
 their values at every argument.
 
 ### `solve`
@@ -3651,13 +3652,13 @@ solution: {
 |---|---|
 | `solve all x, y f(x,y):sbf = x & y'` | `f(x1, x2) := x1 x2'` |
 | `solve f({1}:bv[2]) = {2}:bv[2]` | `f(x1) := { 2 }:bv[2] x1'` |
-| `solve f:bf[1]<sbf>(0) = 1 && (all x f(x) = 0)` | no solution |
+| `solve f:bf<sbf>[1->1](0) = 1 && (all x f(x) = 0)` | no solution |
 | `solve f:sbf = f && f(0) = {p}:sbf && f(1) = 0` | `f := { p x1' }:sbf` |
 
 The number of arguments and the algebra are read from the formula, or written, as
 under a quantifier: at an application, `f(0):sbf`, or on the function itself,
-`f:bf[1]<sbf>(0)`. The same holds for several arguments, as in
-`f(x, y):sbf`, `f:bf[2]<sbf>(x, y)` or `f:bf[2]<sbf> = g`. When nothing
+`f:bf<sbf>[1->1](0)`. The same holds for several arguments, as in
+`f(x, y):sbf`, `f:bf<sbf>[2->1](x, y)` or `f:bf<sbf>[2->1] = g`. When nothing
 says the algebra, as in `solve f(0) = 1`, the command is refused and says what to
 write.
 
@@ -3666,8 +3667,8 @@ What `ex` or `all` binds is not solved for, a function as little as an element:
 | Command | Value |
 |---|---|
 | `solve (all x:sbf f(x) = x') && y = f(0)` | `y := { 1 }:sbf` and `f(x1) := x1'` |
-| `solve ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))` | `y := { 1 }:sbf` alone |
-| `solve ex f:bf[1]<sbf> f(0) = 1` | nothing to solve for: `solution: { }` |
+| `solve ex f:bf<sbf>[1->1] all x:sbf (f(x) = x' && y = f(0))` | `y := { 1 }:sbf` alone |
+| `solve ex f:bf<sbf>[1->1] f(0) = 1` | nothing to solve for: `solution: { }` |
 
 A name that has a definition is called and not solved for: after
 `h(x:sbf) := x'`, `solve all x:sbf f(x) = h(x)` gives `f` alone. A free function in
@@ -3690,7 +3691,7 @@ The options `--min` and `--max` are not available with functions.
 These are refused with a message:
 
 * one function for all steps, as in `ex f always ...`. A function can be chosen
-at each step, as in `always ex f:bf[1]<sbf> f(o1[t]) = 1`,
+at each step, as in `always ex f:bf<sbf>[1->1] f(o1[t]) = 1`,
 * streams whose values are functions, and functions passed to definitions,
 * more than 16 arguments, those of the values included when these are functions: a
 function is given by its values at the 2^n tuples of 0 and 1,
@@ -3754,7 +3755,7 @@ properties of its kind:
 them. A hemimorphism, the first kind, need not keep `&` or `'`; what follows from
 the two equations alone is that a larger argument has a larger value.
 
-A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf[k]<..>` and
+A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf<..>[k->1]` and
 `sbf[k]`. They can differ, as in `hemi<bv[4],sbf>`. They may be left out where the
 formula tells them, as in `ex h:hemi h(x:sbf) = y:bv[4]`; an operator whose algebras
 nothing tells is refused, and after `overflow off` they have to be written. The values
@@ -3816,7 +3817,7 @@ valid all x:sbf (x <= J(x) && J(J(x)) = J(x))
 It answers `T`. A `gh` is written as the functions it puts in the place of the
 arguments `x1`, `x2`, .... An `lh` is written as a relation, a function of the
 argument and then of the result. In a constant only the letters of the arguments
-are replaced, and the others stay: every `s:gh<bf[1]<sbf>,bf[1]<sbf>>` gives
+are replaced, and the others stay: every `s:gh<bf<sbf>[1->1],bf<sbf>[1->1]>` gives
 `{x3}` at `{x3}`. An `lh` between `sbf[k]` and `sbf[m]` relates their points, so it
 is written in the letters `x1` to `x(k+m)` alone:
 
@@ -3860,7 +3861,7 @@ choose the operator at each step. The same holds for `ex h p(h(o1[t]))` when the
 definition of `p` has a temporal operator, since a call stands for its definition,
 * constants of type `gh` and `lh`, and constants from or to functions,
 * a `gh` or an `lh` to functions over another algebra, as in
-`gh<bf[1]<sbf>,sbf[1]>`: both keep the elements that the functions are over, and
+`gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
 * an operator of another kind between functions with more than 16 arguments together,
 except a `hom` from `sbf[k]` to `sbf[m]`,
@@ -5091,7 +5092,7 @@ fallback or no arguments; any other applied name without a definition is a free
 function there, one of the unknowns. The transformations
 (`normalize`, `qelim` and the normal forms) keep the call as it is, since a
 definition given later may still apply to it. A function given its own type,
-as in `f:bf[1]<sbf>(x)`, is already a variable.
+as in `f:bf<sbf>[1->1](x)`, is already a variable.
 
 `normalize` and `qelim` eliminate a quantified element from the arguments of such a
 call. A function is read as a Boolean function of its arguments, which is given by its
@@ -5862,7 +5863,7 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 8. `str`: strings of bytes, compared with `=` and `!=` only (see [str](#str--strings-compared-for-equality)).
 
 Variables bound by `ex` and `all`, and the unknowns of `solve`, can also be Boolean functions over one of the
-Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
+Boolean algebras among these, with a type such as `bf<bv[8]>[2->1]` or `sbf[2]`; see
 section [Quantifiers over Boolean functions](#quantifiers-over-boolean-functions). Variables bound by `ex` and `all` can be operators from one
 Boolean algebra to another as well, `hemi<bv[4],sbf>`; see section
 [Operators between Boolean algebras](#operators-between-boolean-algebras).

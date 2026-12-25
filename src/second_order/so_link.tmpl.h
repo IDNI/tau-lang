@@ -148,9 +148,8 @@ std::string function_type(tref v, tref body) {
 	if (!a) return "";
 	const std::string& kind = tau::get(a)[0].get_string();
 	if (kind == apply_letters) return "sbf";
-	const std::string k = "[" + std::to_string(
-		tau::get(a)[1].children_size() - 1) + "]";
-	if (kind == apply_sbf) return "sbf" + k;
+	const size_t k = tau::get(a)[1].children_size() - 1;
+	if (kind == apply_sbf) return "sbf[" + std::to_string(k) + "]";
 	std::string base;
 	for (tref c : tau::get(v).children())
 		if (tau::get(c).is(tau::typed)) base = TAU_TO_STR(c);
@@ -159,7 +158,7 @@ std::string function_type(tref v, tref body) {
 		if (tref t = ba_types<node>::type_tree_or_null(type))
 			base = TAU_TO_STR(t);
 	while (!base.empty() && (base[0] == ':' || base[0] == ' ')) base.erase(0, 1);
-	return "bf" + k + (base.empty() ? "" : "<" + base + ">");
+	return "bf" + (base.empty() ? "" : "<" + base + ">") + function_arity(k);
 }
 
 template <NodeType node>
@@ -205,8 +204,7 @@ std::string unknown_algebra(tref v, tref n) {
 	if (k > 3) xs += ", .., x" + std::to_string(k);
 	return "the algebra of the function " + f + " is not known: write it after "
 		"an application, as in " + f + "(" + xs + "):sbf, or where ex or all "
-		"binds " + f + ", as in ex " + f + ":bf[" + std::to_string(k)
-		+ "]<sbf>";
+		"binds " + f + ", as in ex " + f + ":bf<sbf>" + function_arity(k);
 }
 
 template <NodeType node>
@@ -295,7 +293,7 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 template <NodeType node>
 struct linker {
 	using tau = tree<node>;
-	using dims_t = std::vector<size_t>; // bf[k]<bf[m]<B>>: k, m; 0 unknown
+	using dims_t = std::vector<size_t>; // bf<bf<B>[m->1]>[k->1]: k, m; 0 unknown
 
 	/// What a name stands for in the scope being read.
 	struct entry {
@@ -303,7 +301,7 @@ struct linker {
 		bool fn = false;
 		std::string apply{};   // the reserved name of its applications
 		bool letters = false;  // an sbf, applied by its letters x1, x2, ...
-		bool bits = false;     // coefficients 0 and 1: sbf[n], bf[k]<sbf[n]>
+		bool bits = false;     // coefficients 0 and 1: sbf[n], bf<sbf[n]>[k->1]
 		bool open = false;     // a function whose dims nothing has said yet
 		dims_t dims{};
 		size_t binder = 0;     // the binder's number in the order of the walk
@@ -400,9 +398,10 @@ struct linker {
 			read_bf(inner, dims, base, bits);
 		else base = inner;
 	}
-	/// A type as it is written, `bf[2]<bv[2]>`.
+	/// A type as it is written, `bf<bv[2]>[2->1]`.
 	static std::string type_text(tref type) {
 		std::string s = tau::get(type).get_string();
+		if (s == "bf") return TAU_TO_STR(type);
 		for (tref c : tau::get(type).children()) {
 			const auto& t = tau::get(c);
 			if (t.is(tau::subtype) && t.has_child())
@@ -513,8 +512,8 @@ struct linker {
 			fail(k && *k == 0 ? e.name + "() has no arguments: write the element "
 				+ e.name
 				: "the number of arguments of " + e.name + " is not known: write "
-				+ (dims.size() > 1 ? "it for each level, as in bf[1]<bf[1]<sbf>>"
-					: "it, as in " + e.name + ":bf[2]"));
+				+ (dims.size() > 1 ? "it for each level, as in bf<bf<sbf>[1->1]>[1->1]"
+					: "it, as in " + e.name + ":bf[2->1]"));
 			dims.assign(dims.size(), 1);
 		}
 		if (k && *k != dims[0]) fail(e.name + " takes " + std::to_string(dims[0])
@@ -552,12 +551,10 @@ struct linker {
 		return n;
 	}
 	static std::string shape(const dims_t& d) {
-		std::string s, close;
-		for (size_t i = 0; i < d.size(); ++i) {
-			s += (i ? "<" : "") + std::string("bf[") + std::to_string(d[i]) + "]";
-			if (i) close += ">";
-		}
-		return s + close;
+		std::string s;
+		for (auto i = d.rbegin(); i != d.rend(); ++i)
+			s = (s.empty() ? "bf" : "bf<" + s + ">") + function_arity(*i);
+		return s;
 	}
 	const entry* applied(const auto& ref_node) {
 		if (!ref_node.is(tau::bf_ref) || !plain_call_args<node>(ref_node.first()))
@@ -805,7 +802,7 @@ struct linker {
 		fail(e->name + " is an element here" + (e->type ? " of type "
 			+ type_text(e->type) : "") + ", but it is applied to arguments: a "
 			"function " + (e->free ? "has" : "is bound by ex or all, with")
-			+ " a type as in " + e->name + ":bf[1]<sbf>");
+			+ " a type as in " + e->name + ":bf<sbf>[1->1]");
 	}
 	/// A function in the term @p t, outside all arguments, that is over sbf[n]
 	/// once @p used of its levels have their arguments, or nullptr: the term
@@ -1076,7 +1073,7 @@ struct linker {
 			option = nullptr;
 			return rebuilt(n, ch);
 		}
-		// `type F = bf[1]<sbf>` names a type of functions
+		// `type F = bf<sbf>[1->1]` names a type of functions
 		if (t.is(tau::type_def) && !t.find_top(is<node, tau::tuple>)) return n;
 		if (t.is(tau::type) && t.get_string() == "bf") fail("the type "
 			+ type_text(n) + " is for the functions of ex and all: a stream, a "

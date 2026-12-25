@@ -117,12 +117,12 @@ add_multiline_repl_test(modes_and_text-exact_entry_under_overflow_on
 add_multiline_repl_test(modes_and_text-entry_with_a_function
 	"%2: T[\r\n]"
 	"overflow off"
-	"G(ex f:bf[1]<sbf> (f(0) = o1[t]:sbf && f(1) = 0))"
+	"G(ex f:bf<sbf>[1->1] (f(0) = o1[t]:sbf && f(1) = 0))"
 	"realizable %1 &&& G(o1[t] = 0)"
 	FAIL_REGEX "%2: F|is written with the type" REQUIRES ltlsynt)
 add_repl_test(modes_and_text-definition_shows_a_function
-	"set print-types on. p(x:sbf) := ex f:bf[1]<sbf> (f(0) = x && f(1) = 0)"
-	"\\[1\\] p[^\r\n]* := \\(ex b1:bf.1.<sbf> b1\\(0\\) = x:sbf && b1\\(1\\) = 0\\)")
+	"set print-types on. p(x:sbf) := ex f:bf<sbf>[1->1] (f(0) = x && f(1) = 0)"
+	"\\[1\\] p[^\r\n]* := \\(ex b1:bf<sbf>.1->1. b1\\(0\\) = x:sbf && b1\\(1\\) = 0\\)")
 # (bv[16]) x is the number x, bits(x) its pattern of the same width
 add_repl_test(modes_and_text-definition_shows_a_cast_of_the_number
 	"set print-types on. q(x:float[5,11], y:bv[16]) := y = (bv[16]) x"

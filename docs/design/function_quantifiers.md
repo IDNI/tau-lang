@@ -9,7 +9,7 @@ the README, [Quantifiers over Boolean functions](../../README.md#quantifiers-ove
 
 ```
 sat ex f all x f(x):sbf = x'        T    (f is the complement)
-n   ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)      a^b' = 0, that is b = a'
+n   ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)      a^b' = 0, that is b = a'
 ```
 
 A quantifier over functions is always eliminated: what is left is a formula
@@ -77,8 +77,8 @@ writes the type of `f` from its applications, since the tree has only B.
 
 The other alternative was a Boolean algebra `bf` of
 its own in the pack. It does not fit: whether an algebra is atomless is a constant
-of its C++ type here, and `bf[2]<B>` is atomless exactly when B is; and
-`bf[1]<bf[1]<B>>` would need a C++ type for each depth of nesting. A nested
+of its C++ type here, and `bf<B>[2->1]` is atomless exactly when B is; and
+`bf<bf<B>[1->1]>[1->1]` would need a C++ type for each depth of nesting. A nested
 function is flattened instead: `F(g)(z)` is a function of the arguments of both.
 
 **It runs before the push of anti-prenexing, not as a row of its table of
@@ -145,7 +145,7 @@ could be accepted alone and refused in a conjunction.
 require a closed formula. `spec_free_variables` collects the free names together
 before simplification, including those in definitions the formula calls. `solve`
 gives values to the free names. `n` and `qelim` leave them free. In
-`ex b:sbf g:bf[1]<sbf>(b) = 0` the element goes and the condition on g is
+`ex b:sbf g:bf<sbf>[1->1](b) = 0` the element goes and the condition on g is
 `g(0) & g(1) = 0`. The same elimination handles calls awaiting a definition,
 free Boolean functions and applied elements of type sbf (`CALLS_AT_CORNERS` in
 [anti_prenex.md](../../anti_prenex.md)).
@@ -226,7 +226,7 @@ function nothing is written twice, and they leave one by one.
 ## What is missing
 
 - Past the first two rules `sbf[k]` always costs 2^k variables. From about eight
-  arguments on it is slow even for a question about two points, where `bf[k]` is fast.
+  arguments on it is slow even for a question about two points, where `bf[k->1]` is fast.
 - Over a finite algebra the solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
 - One function for all steps, streams whose values are functions, and functions given

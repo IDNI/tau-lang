@@ -21,196 +21,196 @@ set(_so_indep_witness "${CMAKE_SOURCE_DIR}/tests/second_order_oracle/check_witne
 # two coefficients given; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-complement_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[1]>(0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[1]>[1->1](0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an interval of functions x & c <= f(x) <= x; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-interval_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((f:bf[1]<bv[1]>(x) & x') = 0) && ((x & {1}:bv[1]) <= f(x)))\" \"all x:bv[1] (((f(x) & x') = 0) && ((x & {1}:bv[1]) <= f(x)))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((f:bf<bv[1]>[1->1](x) & x') = 0) && ((x & {1}:bv[1]) <= f(x)))\" \"all x:bv[1] (((f(x) & x') = 0) && ((x & {1}:bv[1]) <= f(x)))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # a binary function fixed at every point; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-binary_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf[2]<bv[1]> = f) && (all x:bv[1], y:bv[1] (f(x,y) = (x & y')))\" \"all x:bv[1], y:bv[1] (f(x,y) = (x & y'))\" \"f:2:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf<bv[1]>[2->1] = f) && (all x:bv[1], y:bv[1] (f(x,y) = (x & y')))\" \"all x:bv[1], y:bv[1] (f(x,y) = (x & y'))\" \"f:2:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an argument chosen below a universal; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-inner_existential_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[1] ex x:bv[1] ((x = w) && (f:bf[1]<bv[1]>(x) = w))\" \"all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[1] ex x:bv[1] ((x = w) && (f:bf<bv[1]>[1->1](x) = w))\" \"all w:bv[1] ex x:bv[1] ((x = w) && (f(x) = w))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two functions in one equation; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-two_functions_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((f:bf[1]<bv[1]>(x) ^ g:bf[1]<bv[1]>(x)) = x) && (f(0) = 1))\" \"all x:bv[1] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[1] g:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((f:bf<bv[1]>[1->1](x) ^ g:bf<bv[1]>[1->1](x)) = x) && (f(0) = 1))\" \"all x:bv[1] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[1] g:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # nested application: f(1) = 0; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-nested_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[1]>(0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[1]>[1->1](0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two coefficients given; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-complement_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[2]>(0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[2]>[1->1](0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an interval of functions x & c <= f(x) <= x; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-interval_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((f:bf[1]<bv[2]>(x) & x') = 0) && ((((x & {1}:bv[2])) & (f(x))') = 0))\" \"all x:bv[2] (((f(x) & x') = 0) && ((((x & {1}:bv[2])) & (f(x))') = 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((f:bf<bv[2]>[1->1](x) & x') = 0) && ((((x & {1}:bv[2])) & (f(x))') = 0))\" \"all x:bv[2] (((f(x) & x') = 0) && ((((x & {1}:bv[2])) & (f(x))') = 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # a binary function fixed at every point; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-binary_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf[2]<bv[2]> = f) && (all x:bv[2], y:bv[2] (f(x,y) = (x & y')))\" \"all x:bv[2], y:bv[2] (f(x,y) = (x & y'))\" \"f:2:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf<bv[2]>[2->1] = f) && (all x:bv[2], y:bv[2] (f(x,y) = (x & y')))\" \"all x:bv[2], y:bv[2] (f(x,y) = (x & y'))\" \"f:2:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an argument chosen below a universal; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-inner_existential_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[2] ex x:bv[2] ((x = w) && (f:bf[1]<bv[2]>(x) = w))\" \"all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[2] ex x:bv[2] ((x = w) && (f:bf<bv[2]>[1->1](x) = w))\" \"all w:bv[2] ex x:bv[2] ((x = w) && (f(x) = w))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two functions in one equation; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-two_functions_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((f:bf[1]<bv[2]>(x) ^ g:bf[1]<bv[2]>(x)) = x) && (f(0) = 1))\" \"all x:bv[2] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[2] g:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((f:bf<bv[2]>[1->1](x) ^ g:bf<bv[2]>[1->1](x)) = x) && (f(0) = 1))\" \"all x:bv[2] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[2] g:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # nested application: f(1) = 0; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-nested_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[2]>(0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[2]>[1->1](0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two coefficients given; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-complement_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[3]>(0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[3]>[1->1](0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an interval of functions x & c <= f(x) <= x; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-interval_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[3] (((f:bf[1]<bv[3]>(x) & x') = 0) && ((((x & {1}:bv[3])) & (f(x))') = 0))\" \"all x:bv[3] (((f(x) & x') = 0) && ((((x & {1}:bv[3])) & (f(x))') = 0))\" \"f:1:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[3] (((f:bf<bv[3]>[1->1](x) & x') = 0) && ((((x & {1}:bv[3])) & (f(x))') = 0))\" \"all x:bv[3] (((f(x) & x') = 0) && ((((x & {1}:bv[3])) & (f(x))') = 0))\" \"f:1:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # a binary function fixed at every point; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-binary_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf[2]<bv[3]> = f) && (all x:bv[3], y:bv[3] (f(x,y) = (x & y')))\" \"all x:bv[3], y:bv[3] (f(x,y) = (x & y'))\" \"f:2:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf<bv[3]>[2->1] = f) && (all x:bv[3], y:bv[3] (f(x,y) = (x & y')))\" \"all x:bv[3], y:bv[3] (f(x,y) = (x & y'))\" \"f:2:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an argument chosen below a universal; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-inner_existential_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[3] ex x:bv[3] ((x = w) && (f:bf[1]<bv[3]>(x) = w))\" \"all w:bv[3] ex x:bv[3] ((x = w) && (f(x) = w))\" \"f:1:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:bv[3] ex x:bv[3] ((x = w) && (f:bf<bv[3]>[1->1](x) = w))\" \"all w:bv[3] ex x:bv[3] ((x = w) && (f(x) = w))\" \"f:1:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two functions in one equation; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-two_functions_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[3] (((f:bf[1]<bv[3]>(x) ^ g:bf[1]<bv[3]>(x)) = x) && (f(0) = 1))\" \"all x:bv[3] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[3] g:1:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[3] (((f:bf<bv[3]>[1->1](x) ^ g:bf<bv[3]>[1->1](x)) = x) && (f(0) = 1))\" \"all x:bv[3] (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:bv[3] g:1:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # nested application: f(1) = 0; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-nested_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[3]>(0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[3]>[1->1](0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two coefficients given; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-complement_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<sbf>(0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<sbf>[1->1](0) = 1) && (f(1) = 0))\" \"((f(0) = 1) && (f(1) = 0))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an interval of functions x & c <= f(x) <= x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-interval_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (((f:bf[1]<sbf>(x) & x') = 0) && ((x & {p}:sbf) <= f(x)))\" \"all x:sbf (((f(x) & x') = 0) && ((x & {p}:sbf) <= f(x)))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (((f:bf<sbf>[1->1](x) & x') = 0) && ((x & {p}:sbf) <= f(x)))\" \"all x:sbf (((f(x) & x') = 0) && ((x & {p}:sbf) <= f(x)))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # a binary function fixed at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-binary_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf[2]<sbf> = f) && (all x:sbf, y:sbf (f(x,y) = (x & y')))\" \"all x:sbf, y:sbf (f(x,y) = (x & y'))\" \"f:2:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf<sbf>[2->1] = f) && (all x:sbf, y:sbf (f(x,y) = (x & y')))\" \"all x:sbf, y:sbf (f(x,y) = (x & y'))\" \"f:2:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # an argument chosen below a universal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-inner_existential_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:sbf ex x:sbf ((x = w) && (f:bf[1]<sbf>(x) = w))\" \"all w:sbf ex x:sbf ((x = w) && (f(x) = w))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all w:sbf ex x:sbf ((x = w) && (f:bf<sbf>[1->1](x) = w))\" \"all w:sbf ex x:sbf ((x = w) && (f(x) = w))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two functions in one equation; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-two_functions_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (((f:bf[1]<sbf>(x) ^ g:bf[1]<sbf>(x)) = x) && (f(0) = 1))\" \"all x:sbf (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:sbf g:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (((f:bf<sbf>[1->1](x) ^ g:bf<sbf>[1->1](x)) = x) && (f(0) = 1))\" \"all x:sbf (((f(x) ^ g(x)) = x) && (f(0) = 1))\" \"f:1:sbf g:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # nested application: f(1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-nested_sbf
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<sbf>(0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<sbf>[1->1](0) = 1) && (f(f(0)) = 0))\" \"((f(0) = 1) && (f(f(0)) = 0))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # values at a point strictly between 0 and 1; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-point_data_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf[1]<bv[2]>({1}:bv[2]) = {2}:bv[2]) && (f(0) = {2}:bv[2]))\" \"((f({1}:bv[2]) = {2}:bv[2]) && (f(0) = {2}:bv[2]))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"((f:bf<bv[2]>[1->1]({1}:bv[2]) = {2}:bv[2]) && (f(0) = {2}:bv[2]))\" \"((f({1}:bv[2]) = {2}:bv[2]) && (f(0) = {2}:bv[2]))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two points of a binary function over bv[3]; answer by enumeration of every element and function over bv[3]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-point_data_bv3
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf[2]<bv[3]> = f) && (((f({1}:bv[3], {2}:bv[3]) = {4}:bv[3]) && (f({6}:bv[3], {5}:bv[3]) = {3}:bv[3])))\" \"((f({1}:bv[3], {2}:bv[3]) = {4}:bv[3]) && (f({6}:bv[3], {5}:bv[3]) = {3}:bv[3]))\" \"f:2:bv[3]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"(f:bf<bv[3]>[2->1] = f) && (((f({1}:bv[3], {2}:bv[3]) = {4}:bv[3]) && (f({6}:bv[3], {5}:bv[3]) = {3}:bv[3])))\" \"((f({1}:bv[3], {2}:bv[3]) = {4}:bv[3]) && (f({6}:bv[3], {5}:bv[3]) = {3}:bv[3]))\" \"f:2:bv[3]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # one equation and one inequation at the universal point; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-inequation_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ((f:bf[1]<bv[2]>(x) != 0) && ((f(x) & (x & {1}:bv[2])) = 0))\" \"all x:bv[2] ((f(x) != 0) && ((f(x) & (x & {1}:bv[2])) = 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ((f:bf<bv[2]>[1->1](x) != 0) && ((f(x) & (x & {1}:bv[2])) = 0))\" \"all x:bv[2] ((f(x) != 0) && ((f(x) & (x & {1}:bv[2])) = 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # two inequations: a constant strictly between 0 and 1; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-two_inequations_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ((f:bf[1]<bv[2]>(x) != 0) && (f(x)' != 0))\" \"all x:bv[2] ((f(x) != 0) && (f(x)' != 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ((f:bf<bv[2]>[1->1](x) != 0) && (f(x)' != 0))\" \"all x:bv[2] ((f(x) != 0) && (f(x)' != 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
@@ -231,21 +231,21 @@ endif()
 # a coefficient that is a letter of sbf; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-atomless_letter
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (f:bf[1]<sbf>(x) = (x & {p}:sbf))\" \"all x:sbf (f(x) = (x & {p}:sbf))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf (f:bf<sbf>[1->1](x) = (x & {p}:sbf))\" \"all x:sbf (f(x) = (x & {p}:sbf))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # over sbf: a value strictly between 0 and 1 at every point; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-atomless_between
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf ((f:bf[1]<sbf>(x) != 0) && (f(x)' != 0))\" \"all x:sbf ((f(x) != 0) && (f(x)' != 0))\" \"f:1:sbf\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:sbf ((f:bf<sbf>[1->1](x) != 0) && (f(x)' != 0))\" \"all x:sbf ((f(x) != 0) && (f(x)' != 0))\" \"f:1:sbf\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 60)
 endif()
 
 # the front function of a chain of function quantifiers; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-chain_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all c:bf[2]<bv[1]> ex d:bf[2]<bv[1]> all p:bv[1], s:bv[1] ((a:bf[1]<bv[1]>(p) = p) && (d(p,s) = (a(p) & c(p,s)')))\" \"all c:bf[2]<bv[1]> ex d:bf[2]<bv[1]> all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))\" \"a:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all c:bf<bv[1]>[2->1] ex d:bf<bv[1]>[2->1] all p:bv[1], s:bv[1] ((a:bf<bv[1]>[1->1](p) = p) && (d(p,s) = (a(p) & c(p,s)')))\" \"all c:bf<bv[1]>[2->1] ex d:bf<bv[1]>[2->1] all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))\" \"a:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
@@ -255,70 +255,70 @@ endif()
 # random two universals over bv[1], few functions are solutions; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_two_universals_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1] (((((f:bf[1]<bv[1]>(x) & y')' | x) != 0) || ((f(x)' | (f(x)' | f(y))) = 0)) && (((x & {1}:bv[1]) ^ (f(x) ^ {1}:bv[1]))' = 0))\" \"all x:bv[1], y:bv[1] (((((f(x) & y')' | x) != 0) || ((f(x)' | (f(x)' | f(y))) = 0)) && (((x & {1}:bv[1]) ^ (f(x) ^ {1}:bv[1]))' = 0))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1] (((((f:bf<bv[1]>[1->1](x) & y')' | x) != 0) || ((f(x)' | (f(x)' | f(y))) = 0)) && (((x & {1}:bv[1]) ^ (f(x) ^ {1}:bv[1]))' = 0))\" \"all x:bv[1], y:bv[1] (((((f(x) & y')' | x) != 0) || ((f(x)' | (f(x)' | f(y))) = 0)) && (((x & {1}:bv[1]) ^ (f(x) ^ {1}:bv[1]))' = 0))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random two universals over bv[2], few functions are solutions; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_two_universals_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2] (((f:bf[1]<bv[2]>(y)' ^ (x | y')) = 0) || (((y & f(x)) & (y ^ f(y)')) != 0))\" \"all x:bv[2], y:bv[2] (((f(y)' ^ (x | y')) = 0) || (((y & f(x)) & (y ^ f(y)')) != 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2] (((f:bf<bv[2]>[1->1](y)' ^ (x | y')) = 0) || (((y & f(x)) & (y ^ f(y)')) != 0))\" \"all x:bv[2], y:bv[2] (((f(y)' ^ (x | y')) = 0) || (((y & f(x)) & (y ^ f(y)')) != 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random three universals over bv[1], few functions are solutions; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_three_universals_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1], z:bv[1] (((f:bf[1]<bv[1]>(y) ^ (f(z) | y)) != 0) || (((f(x)' | f(y)) ^ z) != 0))\" \"all x:bv[1], y:bv[1], z:bv[1] (((f(y) ^ (f(z) | y)) != 0) || (((f(x)' | f(y)) ^ z) != 0))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1], z:bv[1] (((f:bf<bv[1]>[1->1](y) ^ (f(z) | y)) != 0) || (((f(x)' | f(y)) ^ z) != 0))\" \"all x:bv[1], y:bv[1], z:bv[1] (((f(y) ^ (f(z) | y)) != 0) || (((f(x)' | f(y)) ^ z) != 0))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random three universals over bv[2], few functions are solutions; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_three_universals_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2], z:bv[2] ((((z' ^ (f:bf[1]<bv[2]>(z)' & {2}:bv[2])) != 0) || ((f(y) | (x | f(x)))' != 0)) && ((((f(x) & f(z)) & (f(z) | z')) != 0) || ((f(x)' | (z ^ f(x))) = 0)))\" \"all x:bv[2], y:bv[2], z:bv[2] ((((z' ^ (f(z)' & {2}:bv[2])) != 0) || ((f(y) | (x | f(x)))' != 0)) && ((((f(x) & f(z)) & (f(z) | z')) != 0) || ((f(x)' | (z ^ f(x))) = 0)))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2], z:bv[2] ((((z' ^ (f:bf<bv[2]>[1->1](z)' & {2}:bv[2])) != 0) || ((f(y) | (x | f(x)))' != 0)) && ((((f(x) & f(z)) & (f(z) | z')) != 0) || ((f(x)' | (z ^ f(x))) = 0)))\" \"all x:bv[2], y:bv[2], z:bv[2] ((((z' ^ (f(z)' & {2}:bv[2])) != 0) || ((f(y) | (x | f(x)))' != 0)) && ((((f(x) & f(z)) & (f(z) | z')) != 0) || ((f(x)' | (z ^ f(x))) = 0)))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random henkin over bv[1], few functions are solutions; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_henkin_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1] (((((x & f:bf[1]<bv[1]>(x)) ^ (y | f(x)')) = 0) || (((g:bf[1]<bv[1]>(y)' & y') | (f(x) & x)) = 0)) && (((x ^ f(x)) ^ ({1}:bv[1] & g(y)))' != 0))\" \"all x:bv[1], y:bv[1] (((((x & f(x)) ^ (y | f(x)')) = 0) || (((g(y)' & y') | (f(x) & x)) = 0)) && (((x ^ f(x)) ^ ({1}:bv[1] & g(y)))' != 0))\" \"f:1:bv[1] g:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1], y:bv[1] (((((x & f:bf<bv[1]>[1->1](x)) ^ (y | f(x)')) = 0) || (((g:bf<bv[1]>[1->1](y)' & y') | (f(x) & x)) = 0)) && (((x ^ f(x)) ^ ({1}:bv[1] & g(y)))' != 0))\" \"all x:bv[1], y:bv[1] (((((x & f(x)) ^ (y | f(x)')) = 0) || (((g(y)' & y') | (f(x) & x)) = 0)) && (((x ^ f(x)) ^ ({1}:bv[1] & g(y)))' != 0))\" \"f:1:bv[1] g:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random henkin over bv[2], few functions are solutions; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_henkin_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2] ((((f:bf[1]<bv[2]>(x) ^ x) & g:bf[1]<bv[2]>(y)') != 0) && (((y & g(y)) | g(y)) = 0) && (((g(y)' ^ f(x)) & (x ^ {2}:bv[2])) = 0))\" \"all x:bv[2], y:bv[2] ((((f(x) ^ x) & g(y)') != 0) && (((y & g(y)) | g(y)) = 0) && (((g(y)' ^ f(x)) & (x ^ {2}:bv[2])) = 0))\" \"f:1:bv[2] g:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2], y:bv[2] ((((f:bf<bv[2]>[1->1](x) ^ x) & g:bf<bv[2]>[1->1](y)') != 0) && (((y & g(y)) | g(y)) = 0) && (((g(y)' ^ f(x)) & (x ^ {2}:bv[2])) = 0))\" \"all x:bv[2], y:bv[2] ((((f(x) ^ x) & g(y)') != 0) && (((y & g(y)) | g(y)) = 0) && (((g(y)' ^ f(x)) & (x ^ {2}:bv[2])) = 0))\" \"f:1:bv[2] g:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random nested apps over bv[1], few functions are solutions; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_nested_apps_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((((f:bf[1]<bv[1]>(f(x))' & f(x)) ^ (f(f(x)) & x)) = (x | f(x')')) || (f(f(x))' = 0)) && ((((x' | f(x')) | (x ^ f(x))') = 0) || ((x & (f(x) | f(x')')) = f(f(x)))))\" \"all x:bv[1] (((((f(f(x))' & f(x)) ^ (f(f(x)) & x)) = (x | f(x')')) || (f(f(x))' = 0)) && ((((x' | f(x')) | (x ^ f(x))') = 0) || ((x & (f(x) | f(x')')) = f(f(x)))))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] (((((f:bf<bv[1]>[1->1](f(x))' & f(x)) ^ (f(f(x)) & x)) = (x | f(x')')) || (f(f(x))' = 0)) && ((((x' | f(x')) | (x ^ f(x))') = 0) || ((x & (f(x) | f(x')')) = f(f(x)))))\" \"all x:bv[1] (((((f(f(x))' & f(x)) ^ (f(f(x)) & x)) = (x | f(x')')) || (f(f(x))' = 0)) && ((((x' | f(x')) | (x ^ f(x))') = 0) || ((x & (f(x) | f(x')')) = f(f(x)))))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random nested apps over bv[2], few functions are solutions; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_nested_apps_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((((f:bf[1]<bv[2]>(f(x)) & x)' & (f(x)' | f(x'))) = 0) || ((({1}:bv[2] & x) | (f(f(x)) ^ f(x))) = f(x')')) && ((((x | f(x')) ^ (f(x) & f(x'))) != 0) || (((f(x) & f(f(x))) | (f(x') & f(x)))' != 0)))\" \"all x:bv[2] (((((f(f(x)) & x)' & (f(x)' | f(x'))) = 0) || ((({1}:bv[2] & x) | (f(f(x)) ^ f(x))) = f(x')')) && ((((x | f(x')) ^ (f(x) & f(x'))) != 0) || (((f(x) & f(f(x))) | (f(x') & f(x)))' != 0)))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] (((((f:bf<bv[2]>[1->1](f(x)) & x)' & (f(x)' | f(x'))) = 0) || ((({1}:bv[2] & x) | (f(f(x)) ^ f(x))) = f(x')')) && ((((x | f(x')) ^ (f(x) & f(x'))) != 0) || (((f(x) & f(f(x))) | (f(x') & f(x)))' != 0)))\" \"all x:bv[2] (((((f(f(x)) & x)' & (f(x)' | f(x'))) = 0) || ((({1}:bv[2] & x) | (f(f(x)) ^ f(x))) = f(x')')) && ((((x | f(x')) ^ (f(x) & f(x'))) != 0) || (((f(x) & f(f(x))) | (f(x') & f(x)))' != 0)))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random all ex all over bv[1], few functions are solutions; answer by enumeration of every element and function over bv[1]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_all_ex_all_bv1
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] ex y:bv[1] all z:bv[1] (((f:bf[1]<bv[1]>(y) | y) = (y | z)) && ((((x | {1}:bv[1]) | (f(x)' ^ f(y)))' = (z | f(y))) || (((y' | f(y))' ^ (({1}:bv[1])' & f(y)))' = 0)) && ((f(y) ^ (z ^ f(z))') = 0))\" \"all x:bv[1] ex y:bv[1] all z:bv[1] (((f(y) | y) = (y | z)) && ((((x | {1}:bv[1]) | (f(x)' ^ f(y)))' = (z | f(y))) || (((y' | f(y))' ^ (({1}:bv[1])' & f(y)))' = 0)) && ((f(y) ^ (z ^ f(z))') = 0))\" \"f:1:bv[1]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[1] ex y:bv[1] all z:bv[1] (((f:bf<bv[1]>[1->1](y) | y) = (y | z)) && ((((x | {1}:bv[1]) | (f(x)' ^ f(y)))' = (z | f(y))) || (((y' | f(y))' ^ (({1}:bv[1])' & f(y)))' = 0)) && ((f(y) ^ (z ^ f(z))') = 0))\" \"all x:bv[1] ex y:bv[1] all z:bv[1] (((f(y) | y) = (y | z)) && ((((x | {1}:bv[1]) | (f(x)' ^ f(y)))' = (z | f(y))) || (((y' | f(y))' ^ (({1}:bv[1])' & f(y)))' = 0)) && ((f(y) ^ (z ^ f(z))') = 0))\" \"f:1:bv[1]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
 # random all ex all over bv[2], few functions are solutions; answer by enumeration of every element and function over bv[2]
 if(NOT CMAKE_HOST_WIN32)
 	add_raw_repl_test(so_indep_solve-random_all_ex_all_bv2
-		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ex y:bv[2] all z:bv[2] ((((f:bf[1]<bv[2]>(x) | f(z))' ^ y) != 0) && (((f(z) & x) ^ (f(y) | z)) != 0))\" \"all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(x) | f(z))' ^ y) != 0) && (((f(z) & x) ^ (f(y) | z)) != 0))\" \"f:1:bv[2]\""
+		"bash ${_so_indep_witness} \"${TAU_RUN}\" \"all x:bv[2] ex y:bv[2] all z:bv[2] ((((f:bf<bv[2]>[1->1](x) | f(z))' ^ y) != 0) && (((f(z) & x) ^ (f(y) | z)) != 0))\" \"all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(x) | f(z))' ^ y) != 0) && (((f(z) & x) ^ (f(y) | z)) != 0))\" \"f:1:bv[2]\""
 		"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" TIMEOUT 120)
 endif()
 
@@ -327,32 +327,32 @@ endif()
 
 # f(0) = 1 against f = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_solve-none_clash_bv2
-	"solve ((f:bf[1]<bv[2]>(0) = 1) && (all x:bv[2] (f(x) = 0)))"
+	"solve ((f:bf<bv[2]>[1->1](0) = 1) && (all x:bv[2] (f(x) = 0)))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # f(0) = 0 and f(P) = 1 clash where P is 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_solve-none_point_between_bv2
-	"solve ((f:bf[1]<bv[2]>(0) = 0) && (f({1}:bv[2]) = 1))"
+	"solve ((f:bf<bv[2]>[1->1](0) = 0) && (f({1}:bv[2]) = 1))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # nested applications; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_solve-none_nested_three_bv1
-	"solve ((f:bf[1]<bv[1]>(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
+	"solve ((f:bf<bv[1]>[1->1](0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # f(0) cannot follow w; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_solve-none_separated_bv2
-	"solve all w:bv[2] ex x:bv[2] ((x = 0) && (f:bf[1]<bv[2]>(x) = w))"
+	"solve all w:bv[2] ex x:bv[2] ((x = 0) && (f:bf<bv[2]>[1->1](x) = w))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # all x ex y holds, no Boolean function; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_solve-none_general_matrix_bv2
-	"solve all x:bv[2] (((x != 0) -> (((f:bf[1]<bv[2]>(x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
+	"solve all x:bv[2] (((x != 0) -> (((f:bf<bv[2]>[1->1](x) & (x)') = 0) && (f(x) != 0))) && ((x != 1) || (f(x) != 1)))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # f(1,0) asked 0 and 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_solve-none_two_orders_sbf
-	"solve (f:bf[2]<sbf> = f) && (all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0))"
+	"solve (f:bf<sbf>[2->1] = f) && (all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0))"
 	"no solution" NO_TRACE TIMEOUT 60)
 
 # no simple function is the constant p; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
@@ -362,5 +362,5 @@ add_repl_test(so_indep_solve-none_sbf_not_constant
 
 # x & y is no sum of a function of x and one of y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_solve-none_two_functions_bv1
-	"solve all x:bv[1], y:bv[1] ((f:bf[1]<bv[1]>(x) ^ g:bf[1]<bv[1]>(y)) = (x & y))"
+	"solve all x:bv[1], y:bv[1] ((f:bf<bv[1]>[1->1](x) ^ g:bf<bv[1]>[1->1](y)) = (x & y))"
 	"no solution" NO_TRACE TIMEOUT 60)

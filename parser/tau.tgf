@@ -443,11 +443,12 @@ type                   => type_name [ _ '[' _ num:subtype _ ']' ].
 # the cast in bf, which needs type closed to stay unambiguous with '(' bf ')'.
 type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ] | fn_type
                         | op_type.
-# the Boolean functions over a named base algebra, `bf<sbf>`, `bf[2]<bv[8]>`,
-# `bf[1]<bf[1]<sbf>>`. Without the base, `bf` and `bf[2]` are type_refs like
-# any other; with it, `bf` alone may stand before the `<`, so that `x:sbf < y`
-# stays a comparison.
-fn_type                => "bf" [ _ '[' _ num:subtype _ ']' ] '<' _ type_ref _ '>'.
+# Only bf takes an arrow. sbf[n] takes the single number of type_ref.
+# The last alternative lets the type reader diagnose the misplaced base.
+fn_type                => "bf" '<' _ type_ref _ '>'
+                           [ _ '[' _ num:subtype _ "->" _ digits _ ']' ]
+                        | "bf" _ '[' _ num:subtype _ "->" _ digits _ ']'
+                        | "bf" _ '[' _ num:subtype _ ']' '<' _ type_ref _ '>'.
 # the operators from one algebra to another, `hemi<bv[4],sbf>`; without the
 # algebras, `hemi` is a type_ref like any other.
 op_type                => ("hemi" | "hom" | "xhemi" | "gh" | "lh") '<' _ type_ref _ ',' _ type_ref _ '>'.

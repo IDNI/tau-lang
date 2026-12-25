@@ -319,7 +319,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<N>("sat G o1[t]:sbf = = 1")
 			.find("unknown type annotation") == std::string::npos);
 		// nor is the type of a function
-		CHECK(classify_parse_error<N>("sat ex f:bf[1]<sbf> f(0) = = 1")
+		CHECK(classify_parse_error<N>("sat ex f:bf<sbf>[1->1] f(0) = = 1")
 			.find("unknown type annotation") == std::string::npos);
 	}
 

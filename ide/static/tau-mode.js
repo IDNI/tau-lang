@@ -24,7 +24,7 @@ const TauSyntax = {
     'defs', 'definitions', 'hist', 'history',
   ],
   constants: ['T', 'F'],
-  types: ['bv', 'int', 'float', 'f16', 'f32', 'f64', 'f128', 'sbf', 'qlt', 'qint', 'nlang', 'tau'],
+  types: ['bf', 'bv', 'int', 'float', 'f16', 'f32', 'f64', 'f128', 'sbf', 'qlt', 'qint', 'nlang', 'tau'],
 
   /* Full grammar reference (fetched) */
   grammarData: null,
@@ -126,7 +126,7 @@ const TauSyntax = {
       }
 
       // Uninterpreted constants (from grammar: uconst => '<' ... '>')
-      if (src[i] === '<' && i + 1 < len && /[a-zA-Z_:]/.test(src[i + 1])) {
+      if (src[i] === '<' && /^<\s*(?:[a-zA-Z]\w*\s*)?:\s*[a-zA-Z]/.test(src.slice(i))) {
         let end = src.indexOf('>', i);
         if (end !== -1) {
           end++;
@@ -265,7 +265,7 @@ const TauSyntax = {
       ...this.keywords.map(w => ({ label: w, type: 'keyword', doc: '' })),
       ...this.temporalOps.map(w => ({ label: w, type: 'temporal', doc: 'LTL temporal operator' })),
       ...this.commands.map(w => ({ label: w, type: 'command', doc: '' })),
-      ...this.types.map(w => ({ label: w, type: 'type', doc: '' })),
+      ...this.types.map(w => ({ label: w === 'bf' ? 'bf<sbf>[2->1]' : w, type: 'type', doc: '' })),
     ];
 
     return allWords

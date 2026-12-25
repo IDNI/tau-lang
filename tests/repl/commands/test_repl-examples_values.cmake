@@ -228,7 +228,7 @@ add_repl_test(examples_values-members_of_a_record
 # f gives 1.
 add_multiline_repl_test(examples_values-function_with_overflow_off
 	": T"
-	STDIN "overflow off\\nsat ex f:bf[1]<bv[2]> f(0) = {1}:bv[2]\\nq\\nq\\n"
+	STDIN "overflow off\\nsat ex f:bf<bv[2]>[1->1] f(0) = {1}:bv[2]\\nq\\nq\\n"
 	REQUIRES bv)
 
 # f gives 1 everywhere.
@@ -238,13 +238,13 @@ add_repl_test(examples_values-function_of_ten_places
 
 # f(0) = 1.
 add_repl_test(examples_values-cast_of_an_application
-	"sat ex f:bf[1]<bv[2]> (bv[4]) f(0) = {1}:bv[4]"
+	"sat ex f:bf<bv[2]>[1->1] (bv[4]) f(0) = {1}:bv[4]"
 	": T"
 	REQUIRES bv)
 
 # f = 1 and o1[0] = 0.
 add_repl_test(examples_values-function_beside_a_stream
-	"sat (ex f:bf[1]<sbf> f(0) = 1) && o1[0]:sbf = 0"
+	"sat (ex f:bf<sbf>[1->1] f(0) = 1) && o1[0]:sbf = 0"
 	": T")
 
 # A half space is not empty.
@@ -357,7 +357,7 @@ add_repl_test(examples_values-stored_sum_is_cut_in_a_stream
 
 # 3 % 2 = 1, and the function x takes 1 to 1.
 add_repl_test(examples_values-remainder_beside_a_function
-	"sat ex f:bf[1]<int[4]> f({1}:int[4]) = {3}:int[4] % {2}:int[4]"
+	"sat ex f:bf<int[4]>[1->1] f({1}:int[4]) = {3}:int[4] % {2}:int[4]"
 	"%1: T"
 	FAIL_REGEX "Error|Assertion|Aborted"
 	REQUIRES bv)
@@ -422,13 +422,13 @@ add_repl_test(examples_values-head_that_repeats_a_parameter
 
 # (f)(0)' is the complement of f(0), not the product of f and 0'.
 add_repl_test(examples_values-complement_of_a_call_of_1
-	"sat ex f:bf[1]<sbf> (f(0) = 1 && (f)(0)' = 1)"
+	"sat ex f:bf<sbf>[1->1] (f(0) = 1 && (f)(0)' = 1)"
 	"%1: F")
 add_repl_test(examples_values-complement_of_a_call_of_1_is_0
-	"sat ex f:bf[1]<sbf> (f(0) = 1 && (f)(0)' = 0)"
+	"sat ex f:bf<sbf>[1->1] (f(0) = 1 && (f)(0)' = 0)"
 	"%1: T")
 add_repl_test(examples_values-complement_of_a_call_of_0
-	"sat ex f:bf[1]<sbf> (f(0) = 0 && (f)(0)' = 0)"
+	"sat ex f:bf<sbf>[1->1] (f(0) = 0 && (f)(0)' = 0)"
 	"%1: F")
 
 # A normal form keeps the meaning: some f is 1 at 0, none is 0 and 1 there.
@@ -436,12 +436,12 @@ add_repl_test(examples_values-minterm_form_of_a_function_that_exists
 	"mnf ex f:sbf f(0) = 1. sat %1"
 	"%2: T")
 add_repl_test(examples_values-minterm_form_of_a_function_that_does_not
-	"mnf ex f:bf[1]<sbf> (f(0) = 1 && f(0) = 0). sat %1"
+	"mnf ex f:bf<sbf>[1->1] (f(0) = 1 && f(0) = 0). sat %1"
 	"%2: F")
 
 # sbf[1] has finitely many elements, and f = 1 is a function over it.
 add_repl_test(examples_values-function_over_a_finite_algebra
-	"sat ex f:bf[1]<sbf[1]> f(0) = 1"
+	"sat ex f:bf<sbf[1]>[1->1] f(0) = 1"
 	"%1: T")
 
 # The complement is the only function with these two values.

@@ -22,37 +22,37 @@ def build(R):
     for B in BASES:
         b = short(B)
         first = B == BASES[0]
-        V('fex_is_join_%s' % b, 'all f:bf[1]<%s> ((fex x f(x)) = (f(0) | f(1)))' % B,
+        V('fex_is_join_%s' % b, 'all f:bf<%s>[1->1] ((fex x f(x)) = (f(0) | f(1)))' % B,
           'fex x f(x) = f(0) | f(1)', doc=True, verb='valid', section=sec if first else None)
-        V('fall_is_meet_%s' % b, 'all f:bf[1]<%s> ((fall x f(x)) = (f(0) & f(1)))' % B,
+        V('fall_is_meet_%s' % b, 'all f:bf<%s>[1->1] ((fall x f(x)) = (f(0) & f(1)))' % B,
           'fall x f(x) = f(0) & f(1)', doc=True, verb='valid')
         V('fex_fall_two_%s' % b,
-          'all f:bf[2]<%s> ((fex x (fall y f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))' % B,
+          'all f:bf<%s>[2->1] ((fex x (fall y f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))' % B,
           'fex x fall y f(x,y) over the four coefficients', doc=True, verb='valid')
         V('fex_fall_order_le_%s' % b,
-          'all f:bf[2]<%s> ((fex x (fall y f(x,y))) <= (fall y (fex x f(x,y))))' % B,
+          'all f:bf<%s>[2->1] ((fex x (fall y f(x,y))) <= (fall y (fex x f(x,y))))' % B,
           'fex x fall y <= fall y fex x always', doc=True, verb='valid')
         V('fex_fall_order_eq_%s' % b,
-          'all f:bf[2]<%s> ((fex x (fall y f(x,y))) = (fall y (fex x f(x,y))))' % B,
+          'all f:bf<%s>[2->1] ((fex x (fall y f(x,y))) = (fall y (fex x f(x,y))))' % B,
           'the two orders differ for f(x,y) = x ^ y', doc=False, verb='valid')
         V('ex_value_vs_fex_%s' % b,
-          'all f:bf[1]<%s> ((ex x (f(x) != 0)) <-> ((fex x f(x)) != 0))' % B,
+          'all f:bf<%s>[1->1] ((ex x (f(x) != 0)) <-> ((fex x f(x)) != 0))' % B,
           'ex x. f(x) != 0 iff the join of f is not 0', doc=True, verb='valid')
         V('all_value_vs_fall_%s' % b,
-          'all f:bf[1]<%s> ((all x (f(x) != 0)) <-> ((fall x f(x)) != 0))' % B,
+          'all f:bf<%s>[1->1] ((all x (f(x) != 0)) <-> ((fall x f(x)) != 0))' % B,
           'all x. f(x) != 0 iff the meet of f is not 0 (Boole: ex x. f(x) = 0 iff f(0) f(1) = 0)',
           doc=True, verb='valid')
         V('fall_wrong_for_all_%s' % b,
-          'all f:bf[1]<%s> ((all x (f(x) = 0)) <-> ((fall x f(x)) = 0))' % B,
+          'all f:bf<%s>[1->1] ((all x (f(x) = 0)) <-> ((fall x f(x)) = 0))' % B,
           'all x. f(x) = 0 is not fall x f(x) = 0 (f = id)', doc=False, verb='valid')
         V('fex_through_nested_%s' % b,
-          'all f:bf[1]<%s> ((fex x f(f(x))) = (f(f(0)) | f(f(1))))' % B,
+          'all f:bf<%s>[1->1] ((fex x f(f(x))) = (f(f(0)) | f(f(1))))' % B,
           'fex through a nested application', doc=True, verb='valid')
         V('fall_inside_ex_f_%s' % b,
-          "ex f:bf[1]<%s> (((fall x (f(x) ^ x)) = 0) && ((fex x (f(x) & x')) != 0))" % B,
+          "ex f:bf<%s>[1->1] (((fall x (f(x) ^ x)) = 0) && ((fex x (f(x) & x')) != 0))" % B,
           'fall and fex under ex f: f(0) & f(1)\' = 0 and f(0) != 0; f = 1', doc=True)
         V('fall_inside_ex_f_false_%s' % b,
-          "ex f:bf[1]<%s> (((fex x (f(x) ^ x)) = 0) && (f(0) != 0))" % B,
+          "ex f:bf<%s>[1->1] (((fex x (f(x) ^ x)) = 0) && (f(0) != 0))" % B,
           'fex x (f(x) ^ x) = 0 forces f = id, so f(0) = 0', doc=False)
     # the order of fex and fall matters even with no function
     sec = 'the order of fex and fall'
@@ -68,32 +68,32 @@ def build(R):
     for B in BASES:
         b = short(B)
         c = consts_of(B)[0]
-        V('element_before_function_%s' % b, 'all x ex f:bf[1]<%s> all y (f(y) = (x & y))' % B,
+        V('element_before_function_%s' % b, 'all x ex f:bf<%s>[1->1] all y (f(y) = (x & y))' % B,
           'f(y) = x & y chosen after x', doc=True, verb='valid',
           section=sec if B == BASES[0] else None)
-        V('element_after_function_%s' % b, 'ex f:bf[1]<%s> all x, y (f(y) = (x & y))' % B,
+        V('element_after_function_%s' % b, 'ex f:bf<%s>[1->1] all x, y (f(y) = (x & y))' % B,
           'one f for every x fails', doc=False)
         V('element_between_%s' % b,
-          "all x ex f:bf[1]<%s> ((f(x) = x') && (f(0) = 1))" % B,
+          "all x ex f:bf<%s>[1->1] ((f(x) = x') && (f(0) = 1))" % B,
           'f = complement for every x', doc=True, verb='valid')
         V('element_between_false_%s' % b,
-          "all x ex f:bf[1]<%s> ((f(x) = %s) && (f(0) = 0) && (f(1) = 0))" % (B, c),
+          "all x ex f:bf<%s>[1->1] ((f(x) = %s) && (f(0) = 0) && (f(1) = 0))" % (B, c),
           'f = 0 cannot take the value c', doc=False, verb='valid')
         V('function_between_elements_%s' % b,
-          "ex x all g:bf[1]<%s> ex y ((g(x) ^ g(y)) = (x ^ y))" % B,
+          "ex x all g:bf<%s>[1->1] ex y ((g(x) ^ g(y)) = (x ^ y))" % B,
           'x, then every g, then y: y = x', doc=True)
         V('function_between_elements_false_%s' % b,
-          "all x ex g:bf[1]<%s> all y ((g(y) & x) != (g(x) & y))" % B,
+          "all x ex g:bf<%s>[1->1] all y ((g(y) & x) != (g(x) & y))" % B,
           'y = x gives g(x) & x on both sides', doc=False, verb='valid')
 
     # random mixtures
     sec = 'random mixtures of function, first-order and functional quantifiers'
     rng = seeded('functional-random')
     shapes = [
-        ('ex f:bf[1]<{B}> all y', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
-        ('all f:bf[1]<{B}> ex y', ['f(x)', 'x', 'y', 'f(x & y)'], 'x'),
-        ('ex f:bf[2]<{B}> all y', ['f(x,y)', 'x', 'y', 'f(y,x)'], 'x'),
-        ('all y ex f:bf[1]<{B}>', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
+        ('ex f:bf<{B}>[1->1] all y', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
+        ('all f:bf<{B}>[1->1] ex y', ['f(x)', 'x', 'y', 'f(x & y)'], 'x'),
+        ('ex f:bf<{B}>[2->1] all y', ['f(x,y)', 'x', 'y', 'f(y,x)'], 'x'),
+        ('all y ex f:bf<{B}>[1->1]', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
     ]
     first = True
     for B in BASES:

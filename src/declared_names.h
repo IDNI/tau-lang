@@ -306,6 +306,27 @@ inline bool is_bare_number(std::string_view s) {
 		&& std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
 }
 
+/// Skip the base and the numbers of a type, including nested function types.
+inline void skip_type_parameters(const std::string& text, size_t& at) {
+	auto blanks = [&] {
+		while (at < text.size() && (is_space(text[at]) || text[at] == '~')) ++at;
+	};
+	blanks();
+	if (at < text.size() && text[at] == '<') {
+		size_t depth = 1;
+		for (++at; at < text.size() && depth; ++at) {
+			if (text[at] == '<') ++depth;
+			else if (text[at] == '>' && text[at - 1] != '-') --depth;
+		}
+		blanks();
+	}
+	if (at < text.size() && text[at] == '[') {
+		const size_t end = text.find(']', at);
+		at = end == text.npos ? text.size() : end + 1;
+		blanks();
+	}
+}
+
 /// The names that the quantifiers of @p text bind, `x` and `Gun` in
 /// `ex x:bv[8], Gun x = Gun`. @p text is one of outside_constants.
 inline declared_name_set bound_names_in(const std::string& text) {
@@ -337,16 +358,7 @@ inline declared_name_set bound_names_in(const std::string& text) {
 				++at;
 				skip_space();
 				word();
-				skip_space();
-				// `bv[8]`, `bf<sbf>`, `bf[2]<sbf>`
-				for (const auto [open, close] : { std::pair{ '[', ']' },
-					std::pair{ '<', '>' } })
-				{
-					if (at >= text.size() || text[at] != open) continue;
-					const size_t end = text.find(close, at);
-					at = end == text.npos ? text.size() : end + 1;
-					skip_space();
-				}
+				skip_type_parameters(text, at);
 			}
 			more = at < text.size() && text[at] == ',';
 			if (more) ++at;
@@ -380,17 +392,7 @@ inline bool states_word(const std::string& text, size_t at) {
 	++at;
 	skip(blank);
 	skip(in_word);
-	skip(blank);
-	// `bv[8]`, `bf<sbf>`, `bf[2]<sbf>`
-	for (const auto [open, close] : { std::pair{ '[', ']' },
-		std::pair{ '<', '>' } })
-	{
-		if (at >= text.size() || text[at] != open) continue;
-		const size_t end = text.find(close, at);
-		if (end == text.npos) return false;
-		at = end + 1;
-		skip(blank);
-	}
+	skip_type_parameters(text, at);
 	return text.compare(at, 2, ":=") == 0;
 }
 
