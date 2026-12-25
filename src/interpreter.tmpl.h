@@ -8817,13 +8817,32 @@ static result<void> keep_initial_stages(const trefs& from_start, tref update,
 	auto clocked = [](tref f) {
 		return tau::get(f).find_top(is<node, tau::constraint>) != nullptr;
 	};
-	if (!start || live.rules.empty()
-		|| (!clocked(update) && std::ranges::none_of(from_start, clocked)))
-			return r.with_value();
+	if (!start || live.rules.empty()) return r.with_value();
+	const bool has_clock = clocked(update);
+	if (!has_clock && std::ranges::none_of(from_start, clocked))
+		return r.with_value();
 	const tref older = rules_alone<node>(build_wff_and<node>(from_start));
-	const tref by = rules_alone<node>(update), on_run = rules_alone<node>(shifted);
-	if (!older || !by || !on_run) return r.with_value();
-	TAU_TRY(const trefs initial, rules_at_restart<node>(older, by, on_run, live));
+	tref by = rules_alone<node>(shifted);
+	if (!older || !by) return r.with_value();
+	// A delayed clause counts anew, even beside a rule that starts
+	// immediately. Deadlines and fixed reads stay on the run's clock.
+	bool delayed = false;
+	if (has_clock && !tau::get(update).find_top([](tref v) {
+		return is_child<node, tau::io_var>(v) && is_io_initial<node>(v);
+	})) {
+		const tref given = rules_alone<node>(update);
+		if (!given) return r.with_value();
+		trefs clauses;
+		gather_top_conjuncts<node>(given, clauses);
+		for (tref& c : clauses) {
+			if (!clocked(c)) continue;
+			if (tau::get(asked_at_step<node>(c, 0)).equals_T()) delayed = true;
+			else c = shift_time_constraints<node>(c, start, true);
+		}
+		if (delayed) by = build_wff_and<node>(clauses);
+	}
+	if (!delayed && !clocked(older)) return r.with_value();
+	TAU_TRY(const trefs initial, rules_at_restart<node>(older, by, live));
 	if (initial.empty()) return r.with_value();
 	for (auto& rule : live.rules) {
 		if (live.rules.size() == 1) rule.initial = build_wff_and<node>(initial);
@@ -8841,7 +8860,7 @@ static result<void> keep_initial_stages(const trefs& from_start, tref update,
 		}
 		// A single remaining stage has no lower bound of its own.
 		// Quoted on `this`, it must not read before the start of the run.
-		if (rule.asks.size() == 1 && get_deepest_lookback<node>(rule.body)) {
+		if (rule.asks.size() == 1 && clocked(rule.initial)) {
 			tref t = tau::get(tau::ctnvar, relative_time_var<node>(rule.body));
 			rule.body = tau::build_wff_imply(
 				steps_condition<node>(t, start, nullptr), rule.body);

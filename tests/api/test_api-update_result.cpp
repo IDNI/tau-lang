@@ -353,6 +353,23 @@ TEST_SUITE("the result of an update") {
 		}
 	}
 
+	TEST_CASE("an immediate rule beside a delayed one keeps both clocks") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		CHECK_UPDATE(run.give("always (([t > 0] && i8[t]:sbf = 1 -> "
+			"o5[t]:sbf = o5[t-1]:sbf) && o6[t]:sbf = 1).").update,
+			applied(1));
+		auto reset = run.i.reset();
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		for (const char* i7 : { "1", "0" }) {
+			auto done = tau_api::take_step(run.i,
+				{ { "i0", "F." }, { "i7", i7 }, { "i8", "1" } });
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			CHECK(run.output(done.value(), "o5") == "1");
+			CHECK(run.output(done.value(), "o6") == "1");
+		}
+	}
+
 	TEST_CASE("three and four guarded updates keep the first steps at reset") {
 		struct restore_check {
 			size_t steps = tau_api::get_ltl_self_check_steps();

@@ -286,8 +286,10 @@ stage in a single equality, as in `[t = 1] -> o3[t] = 0`.
 At reset each delayed start counts from zero. With a copy followed by
 two rules guarded by `[t > 0]` and `[t > 1]`, the copy decides step 0,
 the first revision decides step 1 and both apply from step 2 on.
-`keep_initial_stages` reads the clocks before the values played settle
-them. Where the new guard opens after the last change of the older rule,
+`keep_initial_stages` reads each clause's clock before the values played
+settle it. An immediate rule for a second output can stand beside a
+delayed one. A deadline stays on the run's clock.
+Where the new guard opens after the last change of the older rule,
 `rules_at_restart` keeps its first stages and uses the repeating stage
 already found. Where the clocks cross, the rules meet at their own steps.
 The player holds the resulting body alongside the continuation. A further

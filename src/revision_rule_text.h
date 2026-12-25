@@ -620,21 +620,11 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 /// A guard that opens after the older rule's last change leaves its first
 /// stages intact. The repeating step is already known from the continuation.
 template <NodeType node>
-result<trefs> rules_at_restart(tref older, tref by, tref on_run,
-	const rules_that_stay<node>& live)
+result<trefs> rules_at_restart(tref older, tref by, const rules_that_stay<node>& live)
 {
 	using tau = tree<node>;
 	result<trefs> r;
-	// Only a delayed start counts anew. A deadline and a named
-	// step keep their positions on the run's clock.
-	const bool delayed = tau::get(by).find_top(is<node, tau::constraint>)
-		&& tau::get(asked_at_step<node>(by, 0)).equals_T()
-		&& !tau::get(by).find_top([](tref v) {
-			return is_child<node, tau::io_var>(v) && is_io_initial<node>(v);
-		});
-	if (!delayed && !tau::get(older).find_top(is<node, tau::constraint>))
-		return r.with_value(trefs{});
-	const auto update = asked_from<node>(delayed ? by : on_run, 0);
+	const auto update = asked_from<node>(by, 0);
 	if (!update) return r.with_value(trefs{});
 	auto before = asked_from<node>(older, 0);
 	if (!before) return r.with_value(trefs{});
