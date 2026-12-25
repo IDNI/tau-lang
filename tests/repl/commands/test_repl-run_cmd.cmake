@@ -1047,7 +1047,7 @@ endforeach()
 add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 	"run 1 step always (all x (x + o1[t]:bv[4]) = 0)"
 	"Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided" REQUIRES bv)
 # A run whose only clause stops at the time budget the user set for a
 # bitvector question (bv-solve-timeout) is not refuted: the answer is that
 # limit, and no line says UNKNOWN.
@@ -1076,11 +1076,11 @@ endif()
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0)"
 	"Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0)"
 	"Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 # A refuted clause still makes the run unsat (a control), with no give-up
 # beside it.
 add_repl_test(run_cmd-refuted_clause_is_unsat
