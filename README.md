@@ -7219,6 +7219,10 @@ own clock, and the revised one is printed on that clock.
   `o1[s] = {4}`.
 - A read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
   free.
+After an update, `reset` starts the text on `this` from step 0. It is not the run from its
+beginning: a rule for a step already played is no longer in that text, and a read of a
+fixed step already played stands there as the value it had. So after `o1[0] = 1`, one step
+and an update of `o1`, a reset leaves `o1[0]` open.
 
 So an update can have no program although a run started with it has one. After `o1[s] = 0`, the update
 `always (o1[t]:bv[1] = o1[t-1]:bv[1] && o1[t]:bv[1] = 1)` is refused: `o1[s+1]` would have to be 0 and 1.
