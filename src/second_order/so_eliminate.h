@@ -10,10 +10,11 @@
  * inner quantifiers of phi, and new existential element variables that name
  * values or minterm coefficients. `all F phi` is `!ex F !phi`.
  *
- * THE LOOP. Quantifiers are narrowed first (`ex F` goes over a disjunction,
- * leaves the conjuncts without F outside, and splits into groups of
- * conjuncts that share a function). Then the rules below are tried, cheapest
- * first, and again after every step:
+ * The rules stand in a table, `eliminator::rules`, for the loop of so_rules.h.
+ * Quantifiers are narrowed first (`ex F` goes over a disjunction, leaves the
+ * conjuncts without F outside, and splits into groups of conjuncts that share a
+ * function). Then the rules below are tried, cheapest first, and again after
+ * every step:
  *
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
@@ -85,15 +86,12 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
 #include <array>
-#include <numeric>
 
 #include "so_horn.h"
 #include "so_prefix.h"
+#include "so_rules.h"
 
 namespace idni::tau_lang::second_order {
-
-using vids = std::vector<vid>;
-using vidset = std::set<vid>;
 
 /// The switches and budgets of the method. The rule switches exist for the
 /// tests, which run each rule against the oracle on its own.
@@ -135,6 +133,7 @@ struct elimination_stats {
 inline constexpr unsigned max_arity = 16;
 
 struct eliminator {
+	using options = elimination_options;
 	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}
 	ir& g;
 	ops op;
@@ -143,7 +142,7 @@ struct eliminator {
 
 	/// `ex F phi` without F, or nullopt when F cannot be eliminated.
 	std::optional<fid> ex_block(const vids& F, fid phi) {
-		return block({ F.begin(), F.end() }, phi, 0);
+		return by_rules(*this, { { F.begin(), F.end() }, phi });
 	}
 	/// `all F phi` without F.
 	std::optional<fid> all_block(const vids& F, fid phi) {
@@ -194,6 +193,51 @@ struct eliminator {
 		return g.conj(std::move(parts));
 	}
 
+	/// The rules, in the order in which they are tried.
+	static std::span<const rule<eliminator>> rules() {
+		using E = eliminator;
+		using O = elimination_options;
+		using B = quantified;
+		using enum after;
+		static constexpr rule<E> all[] = {
+			{ "unread terms", &E::unread },
+			{ "coefficients", &E::gives<&E::coefficients, done, refused>, {},
+				[](E& e, const B& b) { return b.round == e.o.max_rounds; } },
+			{ "Horn step", &E::on_elements, &O::horn },
+			{ "narrowing", &E::narrowing },
+			{ "parts", &E::parts },
+			{ "ex in front", &E::below_ex },
+			{ "constant", &E::gives<&E::constant, again>, &O::constant },
+			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
+			// the rows below give functions any values of the algebra
+			{ "coefficients 0 and 1", &E::bits },
+			// the rows below need a variable of its own for every quantifier
+			{ "lifting", &E::lifting },
+			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
+			{ "bounds", &E::bounds },
+			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
+			{ "inequations", &E::split_inequations, &O::inequations },
+			// the plan's size is known before a term is rewritten: a closed
+			// sentence with a large one goes to the solver first
+			{ "prefix", &E::prefix<&O::named_before_decide>, {}, solver_first },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn,
+				solver_first },
+			{ "solver", &E::gives<&E::decide, done>, {}, solver_first },
+			{ "prefix", &E::prefix<&O::max_named>, &O::prefix },
+			{ "flatten", &E::gives<&E::flatten, again> },
+			{ "fold", &E::gives<&E::fold, again>, &O::fold },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn },
+			// the hard core: open one variable, or give the rest away
+			{ "opening", &E::opening, &O::open,
+				[](E& e, const B& b) { return b.opens < e.o.opens_before_decide; } },
+			{ "solver", &E::gives<&E::decide, done> },
+			{ "opening", &E::opening, &O::open,
+				[](E& e, const B& b) { return b.opens >= e.o.opens_before_decide; } },
+			{ "coefficients", &E::gives<&E::coefficients, done, refused> }
+		};
+		return all;
+	}
+
 private:
 	fid horn(fid phi, const vidset& keep) {
 		horn_eliminator h(g, op);
@@ -204,6 +248,7 @@ private:
 	/// phi over the coefficients of F, when they are few and every quantifier
 	/// leaves by the Horn step; for finite algebras.
 	std::optional<fid> horn_block(const vidset& F, fid phi) {
+		if (g.C.atomless()) return std::nullopt;
 		size_t n = 0;
 		for (vid f : F) {
 			if (g.vars[f].arity > 16) return std::nullopt;
@@ -217,87 +262,14 @@ private:
 		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
 		horn_eliminator h(g, op);
 		const fid r = h.run(g.ex(std::move(all), *e));
-		if (!bound_in(r).empty()) return std::nullopt;
+		if (!op.bound_in(r).empty()) return std::nullopt;
 		st.horn += h.eliminated;
 		return r;
 	}
 
 	// --- helpers ------------------------------------------------------------------
 
-	std::vector<fid> members(fid phi, fk k) {
-		if (g.f(phi).k == k) return g.f(phi).ch;
-		return { phi };
-	}
-	tid subst(tid t, const substitution& s) {
-		auto r = op.subst(t, s);
-		return r ? *r : t; // callers have excluded variables in leaves
-	}
-	vidset bound_in(fid phi) {
-		vidset out;
-		g.visit(phi, [&](fid x) {
-			out.insert(g.f(x).vars.begin(), g.f(x).vars.end());
-			return true;
-		});
-		return out;
-	}
-	/// The variables in the arguments of the applications of F in phi.
-	vidset argument_vars(fid phi, const vidset& F) {
-		vidset out;
-		for (tid a : op.apps_of(phi, F))
-			for (tid c : g.t(a).ch)
-				for (vid v : g.fv_t(c)) out.insert(v);
-		return out;
-	}
-	// --- narrowing the quantifiers of phi --------------------------------------------
-
-	/// all over &&, ex over ||, and what does not mention the block goes out
-	/// of its scope. Never duplicates a conjunct or disjunct.
-	fid narrowed(fid phi) {
-		return once<fid>([&](fid x, auto& self) {
-			const fnode& n = g.f(x);
-			return n.binds() ? push(n.k, n.vars, self(n.ch[0])) : g.over(x, self);
-		})(phi);
-	}
-	fid push(fk k, const vids& vs, fid body) {
-		const fnode& n = g.f(body);
-		if (!n.joins()) return g.quant(k, vs, body);
-		if (n.k == (k == fk::ex ? fk::disj : fk::conj))
-			return g.over(body, [&](fid c) { return push(k, vs, c); });
-		const vidset V(vs.begin(), vs.end());
-		std::vector<fid> out, in;
-		for (fid c : n.ch) (op.meets(g.fv(c), V) ? in : out).push_back(c);
-		if (out.empty()) return g.quant(k, vs, body);
-		if (in.empty()) return body;
-		const fid kept = g.junction(n.k, in);
-		out.push_back(in.size() == 1 ? push(k, vs, kept) : g.quant(k, vs, kept));
-		return g.junction(n.k, std::move(out));
-	}
-
-	/// The existential quantifiers of phi that no `all` encloses and that bind
-	/// a variable in @p V, pulled to the front with fresh names. phi has a
-	/// variable for each quantifier (binders_apart).
-	fid lift(fid phi, const vidset& V, vids& front) {
-		return once<fid>([&](fid x, auto& self) -> fid {
-			const fnode& n = g.f(x);
-			// what stands below an `all` stays
-			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
-			const fid body = self(n.ch[0]);
-			vids stay;
-			substitution s;
-			for (vid v : n.vars) {
-				if (!V.contains(v) || g.is_fn(v)) { stay.push_back(v); continue; }
-				const vid w = g.fresh(g.vars[v].name);
-				front.push_back(w);
-				s.vars[v] = g.var(w);
-			}
-			const auto b = s.empty() ? std::optional<fid>(body) : op.subst(body, s);
-			if (b) return g.ex(stay, *b);
-			// a variable of V hidden in a leaf stays bound where it is
-			front.resize(front.size() - s.vars.size());
-			return g.ex(n.vars, body);
-		})(phi);
-	}
-
+	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
 	// --- the block ---------------------------------------------------------------------
 
 	fid innermost_first(fid phi) {
@@ -316,113 +288,86 @@ private:
 		})(phi);
 	}
 
-	std::optional<fid> block(vidset F, fid phi, size_t opens) {
-		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
-		for (size_t round = 0; round < o.max_rounds; ++round) {
-			if (o.horn) phi = horn(phi, argument_vars(phi, F));
-			phi = narrowed(settled(F, phi));
-			std::erase_if(F, [&](vid f) { return !g.mentions(phi, f); });
-			if (F.empty()) return phi;
-			const fnode n = g.f(phi);
-			// ex F goes over || and past ex x
-			if (n.k == fk::disj) {
-				std::vector<fid> m;
-				for (fid c : n.ch) {
-					auto r = block(F, c, opens);
-					if (!r) return r;
-					m.push_back(*r);
-				}
-				return g.disj(std::move(m));
-			}
-			if (n.k == fk::ex) {
-				auto r = block(F, n.ch[0], opens);
-				if (!r) return r;
-				return narrowed(g.ex(n.vars, *r));
-			}
-			if (n.k == fk::conj) {
-				const auto groups = grouped(n.ch, F);
-				if (groups.size() > 1) {
-					std::vector<fid> m;
-					for (const auto& grp : groups) {
-						auto r = block(F, g.conj(grp), opens);
-						if (!r) return r;
-						m.push_back(*r);
-					}
-					return g.conj(std::move(m));
-				}
-			}
-			if (o.constant)
-				if (auto r = constant(F, phi)) { phi = *r; continue; }
-			if (o.dropped)
-				if (auto r = dropped(F, phi)) { phi = *r; continue; }
-			vidset bits;
-			for (vid f : F) if (g.vars[f].bool_coeffs) bits.insert(f);
-			if (!bits.empty()) {
-				auto r = coefficients(bits, phi);
-				if (!r) return r;
-				phi = *r;
-				continue;
-			}
-			// an ex that no all encloses commutes with ex F
-			vids front;
-			{
-				binders_apart names(g, op);
-				phi = names.run(phi);
-				if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
-			}
-			const fid body = lift(phi, argument_vars(phi, F), front);
-			if (!front.empty()) {
-				auto r = block(F, body, opens);
-				if (!r) return r;
-				return narrowed(g.ex(std::move(front), *r));
-			}
-			if (o.colouring)
-				if (auto r = colouring(F, phi)) return r;
-			if (o.pinned || o.naming || o.inequations)
-				if (auto r = by_bounds(F, phi)) {
-					phi = narrowed(*r);
-					if (!op.meets(g.fv(phi), F)) return phi;
-					continue;
-				}
-			if (g.f(phi).k == fk::conj) {
-				if (o.pinned)
-					if (auto r = one_definition(F, phi)) { phi = *r; continue; }
-				if (o.inequations && g.C.atomless())
-					if (auto r = split_inequations(F, phi, opens)) return narrowed(*r);
-			}
-			if (o.prefix) {
-				// the plan's size is known before a term is rewritten: a
-				// closed sentence with a large one goes to the solver first
-				const bool closed = decidable(F, phi);
-				for (size_t most : { closed ? o.named_before_decide : o.max_named,
-					o.max_named })
-				{
-					if (auto r = name_in_prefix(g, op, F, phi, most,
-						st.opened, o.any_plan)) { ++st.prefix; return *r; }
-					if (!closed || most == o.max_named) break;
-					if (o.horn && !g.C.atomless())
-						if (auto r = horn_block(F, phi)) return r;
-					if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
-				}
-			}
-			if (auto r = flatten(F, phi)) { phi = *r; continue; }
-			if (o.fold)
-				if (auto r = fold(F, phi)) { phi = *r; continue; }
-			if (o.horn && !g.C.atomless())
-				if (auto r = horn_block(F, phi)) return r;
-			// the hard core: open one variable, or give the rest away
-			const auto v = o.open ? choose(F, phi) : std::nullopt;
-			std::optional<fid> next;
-			if (v) next = opened(F, *v, phi);
-			const bool fits = next && op.apps_of(*next, F).size() <= o.max_apps;
-			if (!fits || opens >= o.opens_before_decide)
-				if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
-			if (!fits) return coefficients(F, phi);
-			phi = *next;
-			++opens;
-			++st.opened;
-		}
-		return coefficients(F, phi);
+	/// The rule R as a row of the table: what follows when it fits, and when not.
+	template <auto R, after Fits, after Not = after::next>
+	after gives(quantified& b) {
+		const auto r = (this->*R)(b.F, b.phi);
+		if (!r) return Not;
+		b.phi = *r;
+		return Fits;
+	}
+	static bool solver_first(eliminator& e, const quantified& b) {
+		return e.o.prefix && e.o.named_before_decide != e.o.max_named
+			&& e.decidable(b.F, b.phi);
+	}
+
+	after unread(quantified& b) {
+		return op.hidden_in_leaf(b.phi, b.F) ? after::refused : after::next;
+	}
+	after on_elements(quantified& b) {
+		b.phi = horn(b.phi, op.argument_vars(b.phi, b.F));
+		return after::next;
+	}
+	after narrowing(quantified& b) {
+		b.phi = narrowed(settled(b.F, b.phi));
+		std::erase_if(b.F, [&](vid f) { return !g.mentions(b.phi, f); });
+		return b.F.empty() ? after::done : after::next;
+	}
+	after parts(quantified& b) { return by_parts(*this, b); }
+	/// ex F ex xs body, as ex xs of what the rules make of ex F body.
+	after below(vids xs, fid body, quantified& b) {
+		const auto r = by_rules(*this, { b.F, body, {}, b.opens });
+		if (!r) return after::refused;
+		b.phi = narrowed(g.ex(std::move(xs), *r));
+		return after::done;
+	}
+	after below_ex(quantified& b) {
+		const fnode n = g.f(b.phi);
+		return n.k == fk::ex ? below(n.vars, n.ch[0], b) : after::next;
+	}
+	/// Functions with coefficients 0 and 1 go to them.
+	after bits(quantified& b) {
+		vidset fs;
+		for (vid f : b.F) if (g.vars[f].bool_coeffs) fs.insert(f);
+		if (fs.empty()) return after::next;
+		const auto r = coefficients(fs, b.phi);
+		if (!r) return after::refused;
+		b.phi = *r;
+		return after::again;
+	}
+	/// An ex that no all encloses commutes with ex F.
+	after lifting(quantified& b) {
+		vids front;
+		binders_apart names(g, op);
+		b.phi = names.run(b.phi);
+		if (op.meets(g.fv(b.phi), names.shared))
+			return gives<&eliminator::coefficients, after::done, after::refused>(b);
+		const fid body = names.lifted(b.phi, op.argument_vars(b.phi, b.F), front);
+		return front.empty() ? after::next : below(std::move(front), body, b);
+	}
+	after bounds(quantified& b) {
+		if (!o.pinned && !o.naming && !o.inequations) return after::next;
+		const auto r = by_bounds(b.F, b.phi);
+		if (!r) return after::next;
+		b.phi = narrowed(*r);
+		return op.meets(g.fv(b.phi), b.F) ? after::again : after::done;
+	}
+	template <size_t elimination_options::* Most>
+	after prefix(quantified& b) {
+		const auto r = name_in_prefix(g, op, b.F, b.phi, o.*Most, st.opened, o.any_plan);
+		if (!r) return after::next;
+		++st.prefix;
+		b.phi = *r;
+		return after::done;
+	}
+	after opening(quantified& b) {
+		const auto v = choose(b.F, b.phi);
+		const auto r = v ? opened(b.F, *v, b.phi) : std::nullopt;
+		if (!r || op.apps_of(*r, b.F).size() > o.max_apps) return after::next;
+		b.phi = *r;
+		++b.opens;
+		++st.opened;
+		return after::again;
 	}
 
 	/// The number of distinct nodes of t, counted up to @p cap.
@@ -435,7 +380,7 @@ private:
 	/// quantifier scopes a single atom: they leave first, which often brings
 	/// one equation about.
 	fid settled(const vidset& F, fid phi) {
-		const vidset in = argument_vars(phi, F);
+		const vidset in = op.argument_vars(phi, F);
 		vids out;
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
@@ -450,37 +395,18 @@ private:
 		return phi;
 	}
 
-	/// The conjuncts grouped by the functions of F they share; one without
-	/// any is a group of its own.
-	std::vector<std::vector<fid>> grouped(const std::vector<fid>& ms, const vidset& F) {
-		std::vector<size_t> root(ms.size());
-		std::iota(root.begin(), root.end(), size_t(0));
-		std::function<size_t(size_t)> find = [&](size_t i) {
-			return root[i] == i ? i : root[i] = find(root[i]); };
-		std::map<vid, size_t> first;
-		for (size_t i = 0; i < ms.size(); ++i)
-			for (vid f : F) if (g.mentions(ms[i], f)) {
-				auto [it, fresh] = first.try_emplace(f, i);
-				if (!fresh) root[find(i)] = find(it->second);
-			}
-		std::map<size_t, std::vector<fid>> by;
-		for (size_t i = 0; i < ms.size(); ++i) by[find(i)].push_back(ms[i]);
-		std::vector<std::vector<fid>> out;
-		for (auto& [_, m] : by) out.push_back(std::move(m));
-		return out;
-	}
-
 	/// Is ex F phi a closed sentence, and is there a solver to ask?
 	bool decidable(const vidset& F, fid phi) {
 		return o.decide
 			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
-			&& std::ranges::none_of(bound_in(phi), [&](vid v) { return g.is_fn(v); });
+			&& std::ranges::none_of(op.bound_in(phi), [&](vid v) { return g.is_fn(v); });
 	}
-	std::optional<bool> decide(const vidset& F, fid phi) {
+	std::optional<fid> decide(const vidset& F, fid phi) {
 		if (!decidable(F, phi)) return std::nullopt;
-		auto r = o.decide(g, vids(F.begin(), F.end()), phi);
-		if (r) ++st.decided;
-		return r;
+		const auto r = o.decide(g, vids(F.begin(), F.end()), phi);
+		if (!r) return std::nullopt;
+		++st.decided;
+		return *r ? g.T() : g.F();
 	}
 	std::optional<fid> coefficients(const vidset& F, fid phi) {
 		std::map<vid, vids> cs;
@@ -504,7 +430,7 @@ private:
 				for (vid f : F) if (g.mentions_t(c, f)) can[f] = { false, false };
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
-			if (n.is_atom()) for (tid p : op.apps_in(n.a, F)) {
+			if (n.is_atom()) for (tid p : op.apps_of(n.a, F)) {
 				auto& [zero, one] = can[g.t(p).a];
 				if (!zero && !one) continue;
 				int d = op.polarity(n.a, p);
@@ -587,7 +513,7 @@ private:
 		for (size_t bit : { 0u, 1u }) {
 			substitution s;
 			s.apps[a] = bit ? g.one() : g.zero();
-			r[bit] = subst(t, s);
+			r[bit] = op.replaced(t, s);
 		}
 		return r;
 	}
@@ -608,21 +534,17 @@ private:
 		return std::ranges::any_of(g.t(a).ch,
 			[&](tid c) { return op.meets(g.fv_t(c), F); });
 	}
-	/// Does a term that is not read hold a variable of V in t?
-	template <typename Vars>
-	bool hides(tid t, const Vars& V) {
-		return op.hidden_in_leaf_t(t, vidset(V.begin(), V.end())); }
 	/// t with the variables xs put to @p to.
 	tid placed(tid t, const vids& xs, const std::vector<tid>& to) {
 		substitution s;
 		for (size_t i = 0; i < xs.size(); ++i) s.vars[xs[i]] = to[i];
-		return subst(t, s);
+		return op.replaced(t, s);
 	}
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
 		const fnode n = g.f(atom);
 		if (n.k != fk::eq0) return std::nullopt;
-		const auto as = op.apps_in(n.a, F);
+		const auto as = op.apps_of(n.a, F);
 		if (as.size() != 1) return std::nullopt;
 		// "not identically 0" is "not 0" for constants only: a leaf may be 0
 		// or not, whether or not it holds a variable
@@ -637,9 +559,9 @@ private:
 	std::optional<fid> colouring(const vidset& F, fid phi) {
 		if (F.size() < 2) return std::nullopt;
 		std::vector<std::vector<datum>> cls;
-		for (fid c : members(phi, fk::conj)) {
+		for (fid c : op.members(phi, fk::conj)) {
 			std::vector<datum> ds;
-			for (fid a : members(c, fk::disj)) {
+			for (fid a : op.members(c, fk::disj)) {
 				auto d = as_datum(a, F);
 				if (!d) return std::nullopt;
 				ds.push_back(std::move(*d));
@@ -765,7 +687,7 @@ private:
 	std::optional<fid> by_bounds(const vidset& F, fid phi) {
 		vids fs, front;
 		if (o.naming && F.size() > 1 && g.f(phi).is_atom()) {
-			const auto as = op.apps_in(g.f(phi).a, F);
+			const auto as = op.apps_of(g.f(phi).a, F);
 			if (std::ranges::none_of(as, [&](tid a) { return nested(a, F); })) {
 				std::map<vid, std::vector<tid>> points;
 				for (tid a : as) points[g.t(a).a].push_back(a);
@@ -810,7 +732,7 @@ private:
 			const fid m = g.all(V, g.eq0(E));
 			std::optional<tid> a;
 			bool another = false;
-			for (tid p : op.apps_in(E, F)) {
+			for (tid p : op.apps_of(E, F)) {
 				if (closed(p, V)) continue;
 				if (g.t(p).a != f) { another = true; continue; }
 				if (a) { open.push_back(m); other = true; return; }
@@ -820,11 +742,11 @@ private:
 			if (nested(*a, F)) { open.push_back(m); other = true; return; }
 			if (const auto Y = tuple_of(*a, V); Y && (o.pinned || o.tuple || o.inequations)) {
 				const vidset y(Y->begin(), Y->end());
-				const vidset in = y.size() == V.size() ? vidset{} : argument_vars(m, F);
+				const vidset in = y.size() == V.size() ? vidset{} : op.argument_vars(m, F);
 				const auto e = std::ranges::all_of(V, [&](vid v) {
 					return y.contains(v) || !in.contains(v); })
 					? without(E, V, y) : std::nullopt;
-				if (e && !hides(*e, *Y)) {
+				if (e && !op.hidden_in_leaf(*e, *Y)) {
 					if (!everywhere) whole.V = *Y, whole.at = g.t(*a).ch;
 					E_X = g.disj(E_X, *Y == whole.V ? *e : placed(*e, *Y, whole.at));
 					everywhere = true;
@@ -832,12 +754,12 @@ private:
 				}
 			}
 			open.push_back(m);
-			if (another || hides(E, V)) { other = true; return; }
+			if (another || op.hidden_in_leaf(E, V)) { other = true; return; }
 			const auto [lo, nhi] = halves(E, *a);
 			images.push_back({ V, g.t(*a).ch, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
-		for (fid m : members(phi, fk::conj)) {
+		for (fid m : op.members(phi, fk::conj)) {
 			const fnode& n = g.f(m);
 			if (!g.mentions(m, f) || n.is_atom()) { plain.push_back(m); continue; }
 			if (n.k == fk::all && g.f(n.ch[0]).k == fk::eq0
@@ -845,7 +767,7 @@ private:
 				for (tid e : parts_of(g.f(n.ch[0]).a)) bounds_in(n.vars, e);
 				continue;
 			}
-			const vidset in = bound_in(m);
+			const vidset in = op.bound_in(m);
 			if (std::ranges::all_of(op.apps_of(m, { f }),
 				[&](tid a) { return closed(a, in); })) {
 				plain.push_back(m);
@@ -868,7 +790,7 @@ private:
 		if (!o.tuple || F.size() < 2 || !is.everywhere || !is.open.empty()) return std::nullopt;
 		const vids& X = is.whole.V;
 		auto joined = [&](tid t) {
-			return std::ranges::any_of(op.apps_in(t, F), [&](tid a) {
+			return std::ranges::any_of(op.apps_of(t, F), [&](tid a) {
 				return std::ranges::any_of(X, [&](vid v) { return g.mentions_t(a, v); }); }); };
 		if (!single && (!joined(is.whole.lo) || !joined(is.whole.nhi))) return std::nullopt;
 		const vidset in(X.begin(), X.end());
@@ -878,7 +800,7 @@ private:
 		// Only the conjuncts still outside E need to be read for a new partner.
 		for (bool more = true; more; ) {
 			more = false;
-			for (tid a : op.apps_in(E, F)) {
+			for (tid a : op.apps_of(E, F)) {
 				const vid h = g.t(a).a;
 				if (at.contains(h)) continue;
 				const auto Y = tuple_of(a, in);
@@ -897,7 +819,7 @@ private:
 		vidset G;
 		for (const auto& [h, a] : at) G.insert(h);
 		std::vector<tid> as = op.apps_of(rest, G);
-		for (tid a : op.apps_in(E, G)) {
+		for (tid a : op.apps_of(E, G)) {
 			if (a == at[g.t(a).a]) continue;
 			if (op.meets(g.fv_t(a), in)) return std::nullopt;
 			if (std::ranges::find(as, a) == as.end()) as.push_back(a);
@@ -918,7 +840,7 @@ private:
 		if (!as.empty()) name_values(tb, G, front, side);
 		substitution s;
 		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = tb.values[g.t(as[k]).a][where[k]];
-		if (!s.empty()) E = subst(E, s);
+		if (!s.empty()) E = op.replaced(E, s);
 		vids ys;
 		substitution top;
 		for (const auto& [h, a] : at)
@@ -927,12 +849,12 @@ private:
 			substitution here;
 			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = tb.points[q][l];
 			for (const auto& [h, a] : at) here.apps[a] = tb.values[h][q];
-			side = g.disj(side, subst(E, here));
+			side = g.disj(side, op.replaced(E, here));
 		}
 		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
 		if (!r) return r;
 		++st.tuple;
-		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(subst(E, top)))) });
+		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(op.replaced(E, top)))) });
 	}
 	/// The terms that t joins.
 	std::vector<tid> parts_of(tid t) {
@@ -967,7 +889,7 @@ private:
 		const fid rest = g.conj(std::move(plain));
 		std::vector<tid> as = op.apps_of(rest, { f });
 		auto collect = [&](const bound& b) {
-			for (tid t : { b.lo, b.nhi }) for (tid a : op.apps_in(t, { f }))
+			for (tid t : { b.lo, b.nhi }) for (tid a : op.apps_of(t, { f }))
 				if (std::ranges::find(as, a) == as.end()) as.push_back(a); };
 		collect(whole);
 		std::ranges::for_each(images, collect);
@@ -990,8 +912,8 @@ private:
 		table tb = name_points(f, as, front, side, s);
 		if (!s.empty()) {
 			auto replace = [&](bound& b) {
-				b.lo = subst(b.lo, s);
-				b.nhi = subst(b.nhi, s);
+				b.lo = op.replaced(b.lo, s);
+				b.nhi = op.replaced(b.nhi, s);
 			};
 			replace(whole);
 			std::ranges::for_each(images, replace);
@@ -1016,7 +938,7 @@ private:
 					both.push_back(g.fresh(g.vars[v].name));
 					copy.vars[v] = g.var(both.back());
 				}
-				auto own = [&](tid t) { return subst(t, copy); };
+				auto own = [&](tid t) { return op.replaced(t, copy); };
 				const auto at = each(b.at, own);
 				tid clash = g.conj(a.lo, own(b.nhi));
 				if (i != j) clash = g.disj(clash, g.conj(own(b.lo), a.nhi));
@@ -1037,8 +959,8 @@ private:
 	std::optional<fid> met(vid f, const prefixed& n, const bound& b) {
 		vids Z;
 		for (const auto& q : n.blocks) Z.insert(Z.end(), q.vars.begin(), q.vars.end());
-		const auto as = op.apps_in(n.term, { f });
-		if (as.size() != 1 || hides(n.term, Z)) return std::nullopt;
+		const auto as = op.apps_of(n.term, { f });
+		if (as.size() != 1 || op.hidden_in_leaf(n.term, Z)) return std::nullopt;
 		const auto z = tuple_of(as[0], Z);
 		if (!z || z->size() != Z.size()) return std::nullopt;
 		const auto at = g.t(as[0]).ch;
@@ -1063,7 +985,7 @@ private:
 			bool data = false;
 			for (fid m : plain) {
 				const fnode& n = g.f(m);
-				const auto as = n.k == fk::eq0 ? op.apps_in(n.a, { f }) : std::vector<tid>{};
+				const auto as = n.k == fk::eq0 ? op.apps_of(n.a, { f }) : std::vector<tid>{};
 				if (as.size() != 1 || nested(as[0], { f })) { rest.push_back(m); continue; }
 				const auto [lo, nhi] = halves(n.a, as[0]);
 				const tid here = g.exponent(whole.at, g.t(as[0]).ch);
@@ -1088,6 +1010,7 @@ private:
 
 	/// A single conjunct may determine f even where the combined bounds mention f.
 	std::optional<fid> one_definition(const vidset& F, fid phi) {
+		if (g.f(phi).k != fk::conj) return std::nullopt;
 		const auto& ms = g.f(phi).ch;
 		for (fid m : ms) {
 			const fnode& n = g.f(m);
@@ -1107,23 +1030,25 @@ private:
 	}
 
 	/// Several prefixed inequations over an atomless algebra, with common equations.
-	std::optional<fid> split_inequations(const vidset& F, fid phi, size_t opens) {
-		prefix_reader reader(g, op, F);
+	after split_inequations(quantified& b) {
+		if (g.f(b.phi).k != fk::conj || !g.C.atomless()) return after::next;
+		prefix_reader reader(g, op, b.F);
 		std::vector<fid> eqs, nes;
-		for (fid m : g.f(phi).ch) {
+		for (fid m : g.f(b.phi).ch) {
 			auto p = reader.read(m);
-			if (!p) return std::nullopt;
+			if (!p) return after::next;
 			(p->eq ? eqs : nes).push_back(m);
 		}
-		if (nes.size() < 2) return std::nullopt;
+		if (nes.size() < 2) return after::next;
 		const fid common = g.conj(std::move(eqs));
 		for (fid& n : nes) {
-			auto r = block(F, g.conj(common, n), opens);
-			if (!r) return r;
+			const auto r = by_rules(*this, { b.F, g.conj(common, n), {}, b.opens });
+			if (!r) return after::next;
 			n = *r;
 		}
 		++st.inequations;
-		return g.conj(std::move(nes));
+		b.phi = narrowed(g.conj(std::move(nes)));
+		return after::done;
 	}
 
 	/// E with the variables of V not in @p keep quantified away:
@@ -1134,7 +1059,7 @@ private:
 		for (vid v : V) {
 			if (keep.contains(v) || !g.mentions_t(E, v)) continue;
 			if (g.is_fn(v)) return std::nullopt;
-			if (++n > o.fold_max || op.hidden_in_leaf_t(E, { v })) return std::nullopt;
+			if (++n > o.fold_max || op.hidden_in_leaf(E, { v })) return std::nullopt;
 			E = g.disj({ op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()) });
 		}
 		return E;
@@ -1143,10 +1068,10 @@ private:
 	/// f(.. h(t) ..) with f, h in F and nothing bound in t: h(t) gets a name z,
 	/// ex z (z = h(t) && phi[h(t) := z]).
 	std::optional<fid> flatten(const vidset& F, fid phi) {
-		const vidset bound = bound_in(phi);
+		const vidset bound = op.bound_in(phi);
 		for (tid a : op.apps_of(phi, F))
 			for (tid c : g.t(a).ch)
-				for (tid h : op.apps_in(c, F)) {
+				for (tid h : op.apps_of(c, F)) {
 					bool free = true;
 					for (tid x : g.t(h).ch) {
 						if (op.meets(g.fv_t(x), F)) free = false;
@@ -1184,9 +1109,9 @@ private:
 	bool foldable(const vidset& F, tid t, const vids& Z) {
 		vidset in;
 		for (vid z : Z) if (g.mentions_t(t, z)) in.insert(z);
-		if (in.size() > o.fold_max || op.hidden_in_leaf_t(t, in)) return false;
+		if (in.size() > o.fold_max || op.hidden_in_leaf(t, in)) return false;
 		bool whole = false;
-		for (tid a : op.apps_t(t)) {
+		for (tid a : op.apps(t)) {
 			const tnode& n = g.t(a);
 			if (!op.meets(g.fv_t(a), in)) continue;
 			vidset got;
@@ -1208,7 +1133,7 @@ private:
 	/// fewest applications doubled, then the fewest neighbours in arguments,
 	/// then the oldest.
 	std::optional<vid> choose(const vidset& F, fid phi) {
-		const vidset bound = bound_in(phi);
+		const vidset bound = op.bound_in(phi);
 		struct score { size_t apps = 0; vidset near_by{}; };
 		std::map<vid, score> cand;
 		for (tid a : op.apps_of(phi, F)) {
@@ -1256,7 +1181,7 @@ private:
 			const fnode& b = g.f(body);
 			if (std::ranges::find(n.vars, v) == n.vars.end() || !b.is_atom()
 				|| size(b.a, 100 * o.settle_size) > 100 * o.settle_size
-				|| op.hidden_in_leaf_t(b.a, { v })) return g.quant(n.k, n.vars, body);
+				|| op.hidden_in_leaf(b.a, { v })) return g.quant(n.k, n.vars, body);
 			const tid t0 = op.subst_var(b.a, v, g.zero());
 			const tid t1 = op.subst_var(b.a, v, g.one());
 			vids left = n.vars;

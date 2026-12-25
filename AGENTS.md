@@ -725,10 +725,10 @@ eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`)
 ### Quantifiers over functions (`src/second_order/`)
 
 `ex f`, `all f`. `so_link` reads applications, `so_tau` translates and is called by
-`anti_prenex`, `so_eliminate`, `so_prefix` and `so_horn` hold the rules, `so_cegar`
-decides what is left over a finite algebra with a SAT solver. An application is the
-call `@bf(f, x)` of a reserved name: a pass that looks for unexpanded calls
-(`tau::ref`) has to leave out `second_order::is_application`.
+`anti_prenex`, `so_eliminate`, `so_prefix` and `so_horn` hold the rules, `so_rules` the
+loop over them, `so_cegar` decides what is left over a finite algebra with a SAT
+solver. An application is the call `@bf(f, x)` of a reserved name: a pass that looks
+for unexpanded calls (`tau::ref`) has to leave out `second_order::is_application`.
 
 `ex h:hemi<A,C>`, `<:r>:hemi<A,C>(t)`: operators, which are no functions and leave in a
 pass of their own. `so_link_operators` reads them, `so_tau_operators` translates and is

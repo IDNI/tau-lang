@@ -574,6 +574,73 @@ TEST_CASE("only the rule of one direction") {
 	CHECK(n.st.direction > 200);
 }
 
+TEST_CASE("an operator in a term that is not read stays") {
+	sorted_masks A({ 1 });
+	ir g(A);
+	const vid h = g.new_op("h", opkind::hemi), k = g.new_op("k", opkind::hemi),
+		x = g.new_var("x");
+	const fid unread = g.ne0(g.leaf(g.new_leaf({ h }))),
+		other = g.ne0(g.app(k, { g.var(x) }));
+	for (const fid phi : { unread, g.conj(unread, other), g.disj(unread, other) }) {
+		operator_eliminator e(g, A);
+		CHECK_FALSE(e.run(g.ex({ h, k }, phi)));
+		REQUIRE(e.refused);
+		CHECK(e.refused->why == operator_refusal::reason::unread);
+		CHECK(e.refused->op == "h");
+	}
+	// the other operator leaves
+	operator_eliminator e(g, A);
+	const auto r = e.run(g.ex({ k }, g.conj(unread, other)));
+	REQUIRE(r);
+	CHECK_FALSE(g.mentions(*r, k));
+	CHECK(g.mentions(*r, h));
+}
+TEST_CASE("a refusal has the names of the text") {
+	// h and x are free as well, so the bound ones have other names inside
+	sorted_masks A({ 1 }, true);
+	ir g(A);
+	const vid h = g.new_op("h", opkind::hemi), k = g.new_op("k", opkind::hemi),
+		x = g.new_var("x");
+	const tid hx = g.app(h, { g.var(x) });
+	operator_options o;
+	o.columns = false;
+	for (const bool nested : { false, true }) {
+		const tid t = nested ? g.app(k, { hx }) : hx;
+		const fid phi = g.conj(g.ne0(hx),
+			g.ex({ h, k }, g.all({ x }, g.eq0(g.xr(t, g.var(x))))));
+		operator_eliminator e(g, A, o);
+		CHECK_FALSE(e.run(phi));
+		REQUIRE(e.refused);
+		CHECK((e.refused->op == "h" || e.refused->op == "k"));
+		CHECK(e.refused->var == "the variable x");
+	}
+}
+
+TEST_CASE("a long block of quantifiers is written once") {
+	// ex x_0 .. x_n over members that hold two neighbours and one far away: each
+	// variable has a scope of its own, and no formula is written again for the next
+	for (const int n : { 50, 400 }) {
+		sorted_masks A({ 1 }, true);
+		ir g(A);
+		const vid h = g.new_op("h", opkind::hemi), a = g.new_var("a"), z = g.new_var("z");
+		std::vector<vid> xs{ h };
+		std::vector<tid> x;
+		for (int i = 0; i <= n; ++i) {
+			xs.push_back(g.new_var("x" + std::to_string(i)));
+			x.push_back(g.var(xs.back()));
+		}
+		std::vector<fid> m{ g.all({ z }, g.eq0(g.conj(g.app(h, { g.var(z) }),
+			g.neg(g.var(a))))) };
+		for (size_t i = 0; i + 1 < x.size(); ++i) m.push_back(g.disj(
+			g.eq0(g.xr(x[i], x[i + 1])), g.ne0(x[i * 7 % (x.size() - 1)])));
+		const fid phi = g.ex(xs, g.conj(m));
+		const size_t before = g.formulas.size();
+		operator_eliminator e(g, A);
+		REQUIRE(e.run(phi));
+		CHECK(g.formulas.size() - before < 3 * static_cast<size_t>(n));
+	}
+}
+
 TEST_CASE("values in terms that are not read") {
 	const counts n = named_formulas(7, 2000, {});
 	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused; true at ",

@@ -158,7 +158,7 @@ private:
 		const std::set<vid> to(a.blocks[0].vars.begin(), a.blocks[0].vars.end());
 		const std::set<vid> from(b.blocks[0].vars.begin(), b.blocks[0].vars.end());
 		std::set<vid> used;
-		for (tid x : op.apps_in(b.term, F)) for (tid y : op.apps_in(a.term, F)) {
+		for (tid x : op.apps_of(b.term, F)) for (tid y : op.apps_of(a.term, F)) {
 			const tnode m = g.t(x), n = g.t(y);
 			if (m.a != n.a) continue;
 			std::map<vid, vid> add;
@@ -555,8 +555,8 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	if (!p) return std::nullopt;
 	std::set<vid> bound;
 	for (const auto& b : p->blocks) bound.insert(b.vars.begin(), b.vars.end());
-	if (op.hidden_in_leaf_t(p->term, bound)) return std::nullopt;
-	auto apps = [&] { return op.apps_in(p->term, F); };
+	if (op.hidden_in_leaf(p->term, bound)) return std::nullopt;
+	auto apps = [&] { return op.apps_of(p->term, F); };
 	// an argument that is a compound term of bound variables or functions of F
 	// is opened at its position: f(.. t ..) = t f(.. 1 ..) | t' f(.. 0 ..)
 	for (bool again = true; again; ) {

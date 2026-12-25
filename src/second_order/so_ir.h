@@ -28,6 +28,8 @@
  * builders fold constants and units; every binder introduces variables no
  * other binder of the same formula introduces (the translation and the
  * method only ever create fresh variables), so substitution never captures.
+ * A variable that a term not read holds is the exception, since it cannot be
+ * renamed: it may be bound twice, but not inside its own scope.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
@@ -155,6 +157,9 @@ struct var_info {
 	/// element and of a function `sort` is the algebra.
 	opkind op = opkind::none;
 	sid sort = 0, domain = 0;
+	/// What this variable was made for: the variable it renames, or the operator
+	/// that it is a value of.
+	std::optional<vid> from{};
 };
 
 struct tnode {
@@ -193,6 +198,8 @@ struct node_hash {
 /// Free variables of a node: element variables and function variables
 /// (the head of an application, or one recorded inside a leaf).
 using varset = std::set<vid>;
+using vids = std::vector<vid>;
+using vidset = std::set<vid>;
 
 /**
  * @brief The IR store: variables, hash-consed terms and formulas, and their
@@ -214,6 +221,7 @@ struct ir {
 	std::deque<fnode> formulas;
 	std::vector<varset> leaf_fv;    // per leaf id
 	std::vector<varset> opaque_fv;  // per opaque id
+	varset unread;                  // the variables in all of them
 
 	// --- variables ----------------------------------------------------------
 
@@ -243,16 +251,24 @@ struct ir {
 		const vid w = fresh(vars[v].name);
 		var_info like = vars[v];
 		like.name = vars[w].name;
+		like.from = v;
 		vars[w] = std::move(like);
 		return w;
+	}
+	/// The variable of the text that @p v was made for, or v itself.
+	vid origin(vid v) const {
+		while (vars[v].from) v = *vars[v].from;
+		return v;
 	}
 	bool is_op(vid v) const { return vars[v].op != opkind::none; }
 	bool is_fn(vid v) const { return vars[v].fn; }
 	uint32_t new_leaf(varset fv) {
+		unread.insert(fv.begin(), fv.end());
 		leaf_fv.push_back(std::move(fv));
 		return static_cast<uint32_t>(leaf_fv.size() - 1);
 	}
 	uint32_t new_opaque(varset fv) {
+		unread.insert(fv.begin(), fv.end());
 		opaque_fv.push_back(std::move(fv));
 		return static_cast<uint32_t>(opaque_fv.size() - 1);
 	}

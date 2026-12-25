@@ -27,8 +27,9 @@ the work is to do better than writing out 2^k elements.
 |---|---|
 | `so_link` | brings a parsed formula into the form below, before types are inferred |
 | `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
-| `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0" |
-| `so_eliminate` | the loop and the rules that remove a block of functions |
+| `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
+| `so_rules` | the loop over a table of rules, one for functions and for operators |
+| `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn` | removes element variables where one step is exact in every algebra |
 | `so_letters` | an `sbf` variable that is applied (`f:sbf`, no number of arguments) |
@@ -38,10 +39,14 @@ The way of a formula: `link_functions` when the text is read, type inference,
 then `eliminate_functions` inside `anti_prenex` after the operators are
 normalized and before any quantifier is pushed.
 
-The loop of `so_eliminate` first narrows the scope of `ex f`: it goes over `||`,
-leaves out the conjuncts without `f`, and splits conjuncts that share no
-function. Then it tries the rules, cheapest first, and starts again after each
-one that applies. The file header lists them. The central one is **bounds**: an
+The rules stand in one table (`eliminator::rules`), in the order in which they are
+tried: each with a name, its switch, and when it may be tried. A rule sees the block
+and says what follows: the next rule, the table from its first row, the end with a
+result, or the end without one. The loop (`by_rules`) knows none of them, so a new rule
+is a function and a row, and its place in the table is the only decision about order.
+The first rows narrow the scope of `ex f`: it goes over `||`, leaves out the
+conjuncts without `f`, and splits conjuncts that share no function. The others follow,
+cheapest first. The file header lists them. The central one is **bounds**: an
 equation with one `f(t)` in it gives that value a lower and an upper bound, and a
 function between all of them exists when no lower bound is above an upper one where
 two arguments agree. `all x (a & x <= f(x) && f(x) <= b)` leaves
@@ -177,12 +182,15 @@ function nothing is written twice, and they leave one by one.
   and a comparison keeps the stream reads in them.
 - Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
   quantifiers of `y`. A step that takes a quantifier out of its place once for each node would give
-  both scopes one witness. `binders_apart` gives each its own variable first; `lift` runs after it.
+  both scopes one witness. `binders_apart` gives each its own variable first; `lifted` runs after it.
 - Every rule is an equivalence, in every algebra unless the header of
   `so_eliminate.h` says otherwise. Each rule listed there has a flag in
   `elimination_options`, so that a test can run it alone against the oracle.
 - Every binder of the representation introduces variables that no other binder
-  has. Substitution never captures because of this, and only this.
+  has. Substitution never captures because of this, and only this. Only a variable that a term
+  not read holds may be bound twice, since that term cannot be written with another name, but not
+  inside its own scope. So `lifted` leaves its quantifier in place while another place binds the
+  name: free and bound at once, it would send the whole block to its coefficients.
 - A text has no such rule. When `so_link` applies a term, `(fex x f)(t)`, the argument moves
   below the binders in the term, and one whose name t uses gets another name before
   (`binder_apart`).

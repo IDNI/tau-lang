@@ -52,6 +52,8 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.failed += e.st.failed;
 	if (e.st.failed) return verdict::kept;
 	oracle a(g, w, 1000000), b(g, w, 1000000);
+	for (uint32_t l = 0; l < g.leaf_fv.size(); ++l) a.leaf_values.push_back(l);
+	b.leaf_values = a.leaf_values;
 	const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
 	a.env.resize(g.vars.size());
 	b.env.resize(g.vars.size());
@@ -295,7 +297,68 @@ fid with_inequations(ir& g, generator& r, unsigned w, int n, bool closed) {
 
 } // namespace
 
+/// Rules that note their name and say what follows.
+struct noted_rules {
+	struct options { bool third = true; };
+	explicit noted_rules(ir& g) : g(g), op(g) {}
+	ir& g;
+	ops op;
+	options o;
+	std::string tried{};
+	after last = after::done;
+
+	after first(quantified& b) {
+		tried += '1';
+		return b.phi == g.F() ? after::refused : by_parts(*this, b);
+	}
+	after second(quantified& b) {
+		tried += '2';
+		return b.round < 1 ? after::again : after::next;
+	}
+	after third(quantified&) { tried += '3'; return after::next; }
+	after fourth(quantified& b) { tried += '4'; b.phi = g.T(); return last; }
+	static std::span<const rule<noted_rules>> rules() {
+		using E = noted_rules;
+		static constexpr rule<E> all[] = {
+			{ "first", &E::first },
+			{ "second", &E::second },
+			{ "third", &E::third, &options::third },
+			{ "third", &E::third, {},
+				[](E& e, const quantified&) { return !e.o.third; } },
+			{ "fourth", &E::fourth }
+		};
+		return all;
+	}
+};
+
 TEST_SUITE("second order") {
+
+	TEST_CASE("the loop over a table of rules") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const fid one = g.ne0(g.app(f, { g.zero() })), other = g.ne0(g.app(h, { g.zero() }));
+		auto run = [&](fid phi, std::string_view tried, std::optional<fid> r,
+			bool third = true, after last = after::done)
+		{
+			noted_rules e(g);
+			e.o.third = third;
+			e.last = last;
+			CHECK(by_rules(e, { { f, h }, phi }) == r);
+			CHECK(e.tried == tried);
+		};
+		run(one, "121234", g.T());
+		// switched off, and the row whose condition holds then
+		run(one, "121234", g.T(), false);
+		run(one, "121234", std::nullopt, true, after::refused);
+		// no rule is left
+		run(one, "121234", std::nullopt, true, after::next);
+		run(g.F(), "1", std::nullopt);
+		// each part by itself, and none after one that is refused
+		run(g.disj(one, other), "1121234121234", g.T());
+		run(g.conj(one, other), "1121234121234", g.T());
+		run(g.conj(one, other), "1121234", std::nullopt, true, after::refused);
+	}
 
 	TEST_CASE("all rules, random formulas") {
 		const tally t = run(1200, 1, {}, [](ir& g, generator& r, unsigned w) {
@@ -824,6 +887,35 @@ TEST_SUITE("second order") {
 		CHECK(same > 1500 * rounds());
 		CHECK(coloured > 20 * rounds());
 	}
+	TEST_CASE("a quantifier goes to the front with a variable of an unread term") {
+		// ex x (.. L(x) .. && .. f(x) ..), beside others and at times once more below
+		// an all: its value has a name, and the coefficients are seldom needed
+		auto make = [](ir& g, generator& r, unsigned) {
+			const vid f = r.function(1), a = r.element(), x = r.element(), z = r.element();
+			auto atom = [&](tid s, const std::vector<vid>& xs) {
+				const tid t = r.chance(50) ? g.xr(s, r.leaf(xs)) : g.conj(s, r.leaf(xs));
+				return r.chance(50) ? g.eq0(t) : g.ne0(t);
+			};
+			const fid q = g.ex({ x }, g.conj(atom(g.leaf(g.new_leaf({ x })), { a, x }),
+				atom(g.app(f, { r.chance(60) ? g.var(x)
+					: g.conj(g.var(x), r.leaf({ a })) }), { a, x })));
+			const fid rest = r.formula({ a }, { f }, 1, r.roll(0, 1));
+			if (r.chance(40)) return g.ex({ f }, g.conj(q, rest));
+			const fid below = g.all({ z }, g.disj(r.formula({ z, a }, { f }, 0, 0),
+				g.conj(r.formula({ z, a }, { f }, 0, 0), q)));
+			return g.ex({ f }, g.conj(r.chance(70) ? q : rest, below));
+		};
+		for (const bool horn : { true, false }) {
+			elimination_options o;
+			o.horn = horn;
+			const tally t = run(300, 9, o, make, false, 1);
+			std::cout << "with a variable of an unread term: same " << t.same
+				<< ", true " << t.truths << ", by coefficients "
+				<< t.st.coefficients << "\n";
+			CHECK(t.same == 300 * rounds());
+			CHECK(t.st.coefficients * 3 < 300 * rounds());
+		}
+	}
 	TEST_CASE("the answer never holds the function that was eliminated") {
 		// all f ex h (f(0) = 0 || f(0) & h(1)' != 0): !(f(0) = 0 || f(0) != 0)
 		// folds to F, and !F is T, not the formula it came from
@@ -977,6 +1069,35 @@ TEST_SUITE("second order") {
 		s.may_keep = false;
 		CHECK(s.run(g.ex({ h }, g.eq0(g.app(h, std::vector<tid>(6, g.zero()))))));
 		CHECK(s.split == 6);
+	}
+	TEST_CASE("a quantifier that stands below an all as well stays in its place") {
+		// q = ex x (L(x) = a && f(x) = b) binds the one x that L can be read with. h has
+		// no part in q and leaves by its own rules, however many arguments it has
+		for (unsigned k : { 1u, 2u, 8u, 17u }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", k), a = g.new_var("a"),
+				b = g.new_var("b"), x = g.new_var("x"), z = g.new_var("z");
+			const fid q = g.ex({ x }, g.conj(
+				g.eq({ g.leaf(g.new_leaf({ x })), g.var(a) }),
+				g.eq({ g.app(f, { g.var(x) }), g.var(b) })));
+			std::vector<tid> at(k, g.var(a));
+			at[0] = g.var(z);
+			const fid phi = g.ex({ f, h }, g.conj({ q, g.ne0(g.conj(g.app(f, { g.var(a) }),
+					g.app(h, std::vector<tid>(k, g.var(b))))),
+				g.all({ z }, g.disj(g.eq({ g.app(h, at), g.var(z) }),
+					g.conj(q, g.ne0(g.var(z))))) }));
+			CAPTURE(k);
+			eliminator e(g, {});
+			CHECK_FALSE(g.mentions(e.eliminate_all(phi), h));
+			CHECK(e.st.failed == 0);
+			// h over its coefficients would make 2^k variables
+			CHECK(g.vars.size() < 40);
+			std::string why;
+			elimination_stats total;
+			INFO(why);
+			if (k < 3) CHECK(check(g, 1, phi, {}, total, &why) == verdict::same);
+		}
 	}
 	TEST_CASE("an sbf with arguments inside what is not read") {
 		// ex h O(h): that h(0) has no letter x1 is lost if O is kept
@@ -1298,10 +1419,7 @@ TEST_SUITE("second order") {
 			const fid phi = g.conj(m);
 			const auto p = prefix_reader(g, op, F).read(phi);
 			REQUIRE(p);
-			std::vector<tid> as;
-			std::set<tid> seen;
-			op.apps_t(p->term, as, seen);
-			CHECK(as.size() == 1);
+			CHECK(op.apps(p->term).size() == 1);
 			size_t opened = 0;
 			CHECK(name_in_prefix(g, op, F, phi, 64, opened));
 			CHECK(opened == 0);
