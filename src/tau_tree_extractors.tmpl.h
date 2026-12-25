@@ -7174,15 +7174,17 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// a sometimes statement outside a disjunction takes its own first steps
 	TAU_TRY_VOID(first_steps_can_be_written<node>(c,
 		sometimes && b && !under_or ? zero_lookback<node>(b) : K));
-	// An always statement of a constant that nests a temporal operator and
-	// reads no earlier step is written as the clause of its own it is, `φ W
-	// F`, which starts at step 0 whatever stands beside it. Written out over
-	// the steps before K, each copy of a since in it would be one more for the
-	// game to follow. The p of `always (p && q)` without such an operator stays
-	// an always statement: an update of a run overrules it at one step alone,
-	// where `(p && q) W F` would end for good.
-	if (reads_before_start_are_past && !under_or && is_op(o, tau::wff_always)
-		&& !b && zero_lookback<node>(c) == 0)
+	// An always statement that nests a temporal operator and reads no earlier
+	// step is written as the clause of its own it is, `φ W F`, which starts at
+	// step 0 whatever stands beside it. Written out over the steps before K,
+	// each copy of a since in it would be one more for the game to follow: with
+	// eleven rules, five of them with a since, it filled the memory. That is for
+	// a constant, and for a formula that a command only decides (@p mark): an
+	// update of a run overrules a rule at one step alone, where `φ W F` would
+	// end for good. So the p of `always (p && q)` without such an operator stays
+	// an always statement.
+	if ((mark || reads_before_start_are_past) && !under_or
+		&& is_op(o, tau::wff_always) && !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
 		trefs plain, nested;
