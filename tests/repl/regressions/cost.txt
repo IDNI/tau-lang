@@ -574,7 +574,6 @@ sixteen_differences_in_one_equation
 
 # Every output is computed from the past and the inputs, so a program exists.
 thirteen_requests_joined_by_one_output
-	open
 	slow
 	right T
 	flags --time-limit 50
