@@ -160,6 +160,10 @@ endforeach()
 rule_updated_by_rules(first_steps_of_an_update
 	"o1\\[1\\] := 3.*o1\\[2\\] := 3.*o1\\[3\\] := 2.*o1\\[6\\] := 2"
 	"G (o1[t]:bv[2] = {2}:bv[2])" "G ([t < 2] -> o1[t]:bv[2] = {3}:bv[2])")
+# The same for a million steps, with a choice at each.
+rule_updated_by_rules(a_million_first_steps
+	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
+	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
 # After a 2 the first update cannot be kept for every input, but it says what follows; the second
 # one leads there.
 add_raw_repl_test(rules_after_rules-after_a_value_without_program

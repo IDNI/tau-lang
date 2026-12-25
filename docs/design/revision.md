@@ -48,9 +48,12 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   numbers are found only as far as they tell steps apart: where the update leaves one
   answer, as in a counter that runs down, none is asked for.
 - **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
-  first steps. A rule is then a list of what it asks at each of them, the last one for
-  ever, and all of the above goes from the last one back to the first. A list has an entry for
-  each step, so a rule with more than 1000 of them is left to the rest of this page.
+  first steps. A rule is then a list of what it asks, each for a number of steps in a row and
+  the last one for ever, and all of the above goes from the last one back to the first. Steps
+  in a row that ask the same are worked out until one is like the step after it: the same
+  steps stay, and the numbers are the same or all greater by the same. Then so are those
+  before it. An update from step 1000000 on is no dearer than one from step 2 on unless the
+  numbers grow at different speeds after different values.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule

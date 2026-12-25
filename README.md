@@ -7103,9 +7103,8 @@ update what is to hold.
 
 This is so for `always` statements about a step and the values before it, also where they ask something
 else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update with a goal, such as `F`, a
-statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`, `(always A) || (always B)`, a
-time constraint about a step more than 1000 steps ahead, and rules that Tau cannot compare this way are
-revised by the steps below. The goals of the update are met there, and older goals
+statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`, `(always A) || (always B)`,
+and rules that Tau cannot compare this way are revised by the steps below. The goals of the update are met there, and older goals
 stay, one at a time in the order written, when they can still be met. A goal of the running
 specification beside an update that is a rule stays where it can be met beside what the rules
 leave. How much of the old is kept beside a goal may change.

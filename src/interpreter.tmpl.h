@@ -13420,7 +13420,9 @@ result<typename interpreter<node>::update_plan>
 	trefs goals_beside;
 	// what the always statements of @p fm ask at each step from now on; nullopt
 	// where a step and the values before it do not tell it
-	auto rule_steps = [&](tref fm, trefs* goals) -> std::optional<trefs> {
+	auto rule_steps = [&](tref fm, trefs* goals)
+		-> std::optional<std::vector<asked_steps>>
+	{
 		trefs statements, bodies;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
 		for (tref c : statements) {
@@ -14470,7 +14472,8 @@ result<typename interpreter<node>::update_plan>
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
 			if (const auto asks = rule_steps(part, nullptr)) {
-				TAU_TRY(alone, rule_revised<node>({ tau::_T() }, *asks,
+				TAU_TRY(alone, rule_revised<node>(
+					std::vector<asked_steps>{ { tau::_T() } }, *asks,
 					(int_t)time_point));
 			}
 			if (!alone) { stay.reset(); break; }

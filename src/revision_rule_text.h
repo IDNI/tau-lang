@@ -7,6 +7,7 @@
 #ifndef __IDNI__TAU__REVISION_RULE_TEXT_H__
 #define __IDNI__TAU__REVISION_RULE_TEXT_H__
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -125,44 +126,49 @@ private:
 template <NodeType node>
 static tref asked_at_step(tref c, const int_t u);
 
-/// What the always statement with the body @p body asks at step @p start, at the
-/// next, and so on; the last holds at every step from there on. nullopt when a
-/// fixed step is read at every step after it, or one before @p start is read: the
-/// values a rule reads back then do not tell what it asks. Also when it asks
-/// something else at more than 1000 first steps, each of which would be listed.
+/// What a rule asks at a number of steps in a row; of the last of several, at every
+/// step from there on.
+struct asked_steps { tref asks; size_t steps = 1; };
+
+/// What the always statement with the body @p body asks from step @p start on.
+/// nullopt when a step before @p start is read by its number, or when a number of
+/// steps in a row read the same one: the values a rule reads back do not tell what it
+/// asks then.
 template <NodeType node>
-std::optional<trefs> asked_from(tref body, const int_t start) {
+std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start) {
 	using tau = tree<node>;
 	auto reads = [](tref f) { return tau::get(f).select_top(
 		is_child<node, tau::io_var>); };
-	int_t last = start;
-	bool late = false;
-	auto until = [&](size_t step) {
-		if (step >= static_cast<size_t>(start) + 1000) late = true;
-		else last = std::max(last, static_cast<int_t>(step) + 1);
-	};
-	for (tref c : tau::get(body).select_top(is<node, tau::constraint>))
-		for (tref n : tau::get(c).select_top(is<node, tau::num>))
-			until(tau::get(n).get_num());
-	for (tref v : reads(body)) if (is_io_initial<node>(v))
-		until(static_cast<size_t>(get_io_time_point<node>(v)));
-	if (late) return std::nullopt;
-	std::vector<trefs> asked(static_cast<size_t>(last - start) + 1);
-	for (int_t s = start; s <= last; ++s) {
+	// the steps from which something else can be asked
+	std::map<int_t, trefs> asked;
+	for (int_t s : constraint_stretches<node>(trefs{ body }, start)) asked[s];
+	for (tref v : reads(body)) if (is_io_initial<node>(v)) {
+		const int_t at = get_io_time_point<node>(v);
+		if (at >= start) asked[at];
+		if (at >= start && at < std::numeric_limits<int_t>::max()) asked[at + 1];
+	}
+	for (auto it = asked.begin(); it != asked.end(); ++it) {
+		const int_t s = it->first;
+		const auto next = std::next(it);
 		trefs conjuncts;
 		::idni::tau_lang::gather_top_conjuncts<node>(
 			asked_at_step<node>(body, s), conjuncts);
 		for (tref c : conjuncts) {
+			int_t last = -1;
+			bool moves = false;
+			for (tref v : reads(c)) if (!is_io_initial<node>(v)) moves = true;
+				else last = std::max(last, get_io_time_point<node>(v));
+			if (last < 0) {
+				it->second.push_back(c);
+				continue;
+			}
+			if (moves && (last > s || next == asked.end()
+				|| next->first != s + 1)) return std::nullopt;
 			// what reads fixed steps alone is asked at the last of them
-			int_t at = -1;
-			for (tref v : reads(c)) at = std::max(at, is_io_initial<node>(v)
-				? get_io_time_point<node>(v) : s);
-			if (at < 0) at = s;
+			const int_t at = moves ? s : last;
 			if (at < start) return std::nullopt;
 			subtree_map<node, tref> back;
 			for (tref v : reads(c)) if (is_io_initial<node>(v)) {
-				if (at == last || get_io_time_point<node>(v) > at)
-					return std::nullopt;
 				const auto k = static_cast<size_t>(
 					at - get_io_time_point<node>(v));
 				const size_t type = tau::get(v).get_ba_type();
@@ -174,29 +180,33 @@ std::optional<trefs> asked_from(tref body, const int_t start) {
 					: in ? build_in_var_at_t_minus<node>(name, k, type)
 						: build_out_var_at_t_minus<node>(name, k, type)));
 			}
-			asked[static_cast<size_t>(at - start)].push_back(rewriter::replace<node>(c, back));
+			asked[at].push_back(rewriter::replace<node>(c, back));
 		}
 	}
-	trefs out;
-	for (const trefs& x : asked) out.push_back(build_wff_and<node>(x));
+	std::vector<asked_steps> out;
+	for (auto it = asked.begin(); it != asked.end(); ++it) {
+		const auto next = std::next(it);
+		out.push_back({ build_wff_and<node>(it->second), next == asked.end() ? 1
+			: static_cast<size_t>(next->first - it->first) });
+	}
 	return out;
 }
 
 /// The body of the always statement that asks @p asks from step @p start on.
 template <NodeType node>
-tref body_asking(const trefs& asks, const int_t start) {
+tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
 	using tau = tree<node>;
-	if (asks.size() == 1) return asks[0];
-	const tref t = tau::get(tau::ctnvar, relative_time_var<node>(
-		build_wff_and<node>(asks)));
+	if (asks.size() == 1) return asks[0].asks;
 	trefs all;
-	for (size_t i = 0, next; i < asks.size(); i = next) {
-		for (next = i + 1; next < asks.size()
-			&& tau::subtree_equals(asks[next], asks[i]); ) ++next;
-		const int_t until = start + (int_t)next;
-		all.push_back(tau::build_wff_imply(steps_condition<node>(t,
-			start + (int_t)i, next == asks.size() ? nullptr : &until),
-			asks[i]));
+	for (const auto& x : asks) all.push_back(x.asks);
+	const tref t = tau::get(tau::ctnvar, relative_time_var<node>(
+		build_wff_and<node>(all)));
+	all.clear();
+	for (const auto& x : asks) {
+		const int_t until = start + static_cast<int_t>(x.steps);
+		all.push_back(tau::build_wff_imply(steps_condition<node>(t, start,
+			&x == &asks.back() ? nullptr : &until), x.asks));
+		start = until;
 	}
 	return build_wff_and<node>(all);
 }
@@ -204,10 +214,10 @@ tref body_asking(const trefs& asks, const int_t start) {
 /// What stays when a rule is updated by a rule.
 template <NodeType node>
 struct rules_that_stay {
-	/// A rule of one group of outputs: what it asks at each step, the body of its
+	/// A rule of one group of outputs: what it asks at its steps, the body of its
 	/// always statement, and the values played after which it has a step for every
 	/// input.
-	struct one { trefs asks; tref body, after; };
+	struct one { std::vector<asked_steps> asks; tref body, after; };
 	std::vector<one> rules;
 	/// The bodies that met, the older one and the one of the update.
 	std::vector<std::pair<tref, tref>> met;
@@ -225,41 +235,44 @@ struct rules_that_stay {
 /// formulas do not decide it; the report says why. A rule that no program can
 /// keep stays alone, with no values to begin at.
 template <NodeType node>
-result<std::optional<rules_that_stay<node>>> rule_revised(const trefs& older,
-	const trefs& by, const int_t start)
+result<std::optional<rules_that_stay<node>>> rule_revised(
+	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
+	const int_t start)
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	const data_arena<node> no_game;
-	trefs both = older;
-	both.insert(both.end(), by.begin(), by.end());
+	trefs both;
+	for (const auto* asks : { &older, &by })
+		for (const auto& x : *asks) both.push_back(x.asks);
 	rule_formulas<node> formulas(no_game, both);
 	using rule = revision_rule<rule_formulas<node>>;
 	rule of(formulas);
-	auto said = [&](const trefs& asks) {
+	auto said = [&](const std::vector<asked_steps>& asks) {
 		typename rule::steps out;
-		for (tref f : asks) out.push_back(formulas.said(f));
+		for (const auto& x : asks)
+			out.emplace_back(formulas.said(x.asks), x.steps);
 		return out;
 	};
 	auto text = [&](const typename rule::steps& asks) {
-		trefs out;
-		for (const auto& x : asks) out.push_back(x.shown);
+		std::vector<asked_steps> out;
+		for (const auto& x : asks) out.push_back({ x.asks.shown, x.times });
 		return out;
 	};
-	auto body = [&](const trefs& asks) {
+	auto body = [&](const std::vector<asked_steps>& asks) {
 		return body_asking<node>(asks, start); };
 	const auto update = said(by);
 	std::optional<rules_that_stay<node>> found(std::in_place);
-	if (formulas.empty(of.lasting(update).front()))
+	if (formulas.empty(of.lasting(update).front().asks))
 		found->rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
 		for (const auto& p : of.revised(of.parts(said(older)), of.parts(update),
 			&met))
 		{
-			trefs asks = text(p.asks);
+			auto asks = text(p.asks);
 			const tref all = body(asks);
 			found->rules.push_back({ std::move(asks), all,
-				of.answered(p.asks.front()).shown });
+				of.answered(p.asks.front().asks).shown });
 		}
 		for (const auto& m : met)
 			found->met.emplace_back(body(text(m.older)), body(text(m.by)));
@@ -271,7 +284,7 @@ result<std::optional<rules_that_stay<node>>> rule_revised(const trefs& older,
 }
 
 /// The strategy that plays @p rule: at each step any outputs that its body
-/// allows.
+/// allows. A step starts at vertex 0; the first steps are played in layers.
 template <NodeType node>
 std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 	const typename rules_that_stay<node>::one& rule)
@@ -281,12 +294,13 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 	data_arena<node> steps;
 	auto st = std::make_shared<formula_strategy<node>>();
 	std::vector<std::pair<tref, std::string>> atoms;
-	for (size_t i = 0; i < rule.asks.size(); ++i) {
-		const tref asks = rule.asks[i];
-		const size_t next = 2 * std::min(i + 1, rule.asks.size() - 1);
-		steps.v.push_back({ 0, 1, chooser::inputs,
-			{ { tau::_T(), 2 * i + 1, false } } });
-		steps.v.push_back({ 1, 1, chooser::outputs, { { asks, next, true } } });
+	std::vector<typename data_game_strategy<node>::layer> layers;
+	for (size_t i = rule.asks.size(); i--; ) {
+		const auto& [asks, times] = rule.asks[i];
+		const size_t at = steps.v.size();
+		if (at) layers.insert(layers.begin(), { times, 0, 1, { { { 0, at } } } });
+		steps.v.push_back({ 0, 1, chooser::inputs, { { tau::_T(), at + 1, false } } });
+		steps.v.push_back({ 1, 1, chooser::outputs, { { asks, 0, true } } });
 		atoms.emplace_back(asks, "");
 		st->labels.push_back({ tau::geth(tau::_T()) });
 		st->labels.push_back({ tau::geth(asks) });
@@ -294,6 +308,7 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 		st->moves.push_back({ tau::geth(asks) });
 	}
 	describe_strategy<node>(*st, steps, atoms);
+	st->layers = std::move(layers);
 	st->won_init = tau::geth(rule.after);
 	return st;
 }
