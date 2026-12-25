@@ -89,11 +89,14 @@ reads a step before step 0. The same read behind a call has to be refused as wel
 on the way would take it away. Only an index and an argument without a variable get their
 value: `{1} - {1}` is `{0}`.
 
-**What falls away needs no body.** In the text above the call after `{0} = {0}` has no say, and
-nobody could write it out: its recursion has no end. So a copy of the formula is folded beside
-the text. The calls that are gone from the copy get `T`, or `0` where a value stands. A read
-inside such a call does not matter: by hand nobody could write that text, since it has no end,
-so there is nothing to compare with.
+**A recursion that falls away needs no body.** In the text above the call after `{0} = {0}` has
+no say, and nobody could write it out: its recursion has no end. So a copy of the formula is
+folded beside the text. A call that is gone from the copy and can come back to itself, or calls
+one that can, gets `T`, or `0` where a value stands. A read inside such a call does not matter:
+by hand nobody could write that text, since it has no end, so there is nothing to compare with.
+
+Every other call gets its body, also when it has no say. With `a():sbf := o1[t-1]` the question
+`sat G (a() = a())` is refused like `sat G (o1[t-1]:sbf = o1[t-1]:sbf)`.
 
 **No text.** A call that keeps its say and comes back to itself is refused. So is one that
 comes back with nothing but another bound variable, as `p(x) := ex y p(y)`: such a call can

@@ -2068,3 +2068,33 @@ alternative_of_sometimes_in_a_body_called_beside_always
 	right text Time t occurs outside a temporal operator
 	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
 	> sat q() && G (o3[t]:sbf = 0)
+
+# A call is short for its body, also where its answer falls away. By hand each of these
+# reads a step before step 0, or t outside a temporal operator, and is refused.
+function_equal_to_itself_reads_a_step_before
+	right refused
+	> a():sbf := o1[t-1]:sbf
+	> sat G (a() = a())
+
+relation_or_its_negation_reads_a_step_before
+	right refused
+	> a() := i1[t-1]:sbf = 0
+	> realizable G (a() || !a())
+
+read_a_step_before_behind_two_calls
+	right refused
+	> a() := o1[t-1]:sbf = 0
+	> b(y:sbf) := y = 0 || a()
+	> sat G b(0:sbf)
+
+read_of_t_behind_a_call_that_falls_away
+	right refused
+	> a() := o1[t]:sbf = 0
+	> sat 0:sbf = 0 || a()
+
+# The time constraint covers the read, so it matters at no step.
+guarded_read_behind_a_call_that_falls_away
+	right T
+	> a() := [t > 0] -> o1[t-1]:sbf = 0
+	> b(y:sbf) := y = 0 || a()
+	> sat G b(0:sbf)

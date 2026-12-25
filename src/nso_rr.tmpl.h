@@ -1554,20 +1554,23 @@ result<void> refuse_letter_index(tref fm) {
 
 // The text of a formula with its calls written out: each replaced by the body of
 // the rule that takes it, as by hand, with nothing folded, so that no read is
-// dropped. T, or 0 for a value, stands for a call without a say: `p({7})` once the
-// text is `T || p({7})`.
+// dropped. T, or 0 for a value, stands for a call that has no say and no text:
+// `p({7})` once the text is `T || p({7})`, where p calls itself.
 //
-// A copy of the formula tells these calls. It is folded while the calls are written
-// out in rounds, the outermost first, and a call that is gone from it has no say. A
-// call that keeps its say and comes back to itself has no text: an error, as in
-// expand_until_settled. A call whose arguments tell no rule yet waits for the calls
+// A copy of the formula tells the calls without a say. It is folded while the calls
+// are written out in rounds, the outermost first, and a call that is gone from it has
+// no say. A call that keeps its say and comes back to itself has no text: an error, as
+// in expand_until_settled. A call whose arguments tell no rule yet waits for the calls
 // in them. One without a rule stays, with the calls in its arguments written out, and
 // so does one that asks for a fixed point.
 template <NodeType node>
 struct call_writer {
 	using tau = tree<node>;
 
-	explicit call_writer(const expansion_rules<node>& rules) : rules(rules) {
+	// @p circles says whether a call to be written out can come back to itself
+	call_writer(const expansion_rules<node>& rules, bool circles)
+		: rules(rules), circles(circles)
+	{
 		for (const auto& rule : rules.rules) free_names.insert(
 			rule.free_names.begin(), rule.free_names.end());
 	}
@@ -1632,6 +1635,8 @@ struct call_writer {
 
 private:
 	const expansion_rules<node>& rules;
+	const bool circles;
+	subtree_map<node, bool> endless; // by the call, whether it can come back
 	std::set<uint64_t> free_names; // of the bodies
 	// Whether a comparison can read a step that does not exist. What reads another
 	// step is folded only beside T or F then.
@@ -1688,14 +1693,25 @@ private:
 		return subtree_set<node>(ns.begin(), ns.end());
 	}
 
+	// Whether writing out @p c may have no end, as far as names and indexes tell.
+	bool can_come_back(tref c) {
+		if (!circles) return false;
+		const auto [it, fresh] = endless.try_emplace(c, false);
+		if (fresh) it->second = calls_can_come_back<node>(
+			rr<node>(rules.ordered, tau::geth(c)));
+		return it->second;
+	}
+
 	// What a round puts in place of the call @p c: the body of the rule that takes
 	// it, or @p c with a step made in its arguments where these tell no rule yet.
 	// @p say holds the calls beside @p c that have a say.
 	tref step(tref c, const subtree_set<node>& say, expansion_pass<node>& pass) {
 		if (left.contains(c)) return c;
 		const auto& t = tau::get(c);
-		if (!say.contains(c)) return t.is(tau::wff) ? tau::_T()
-			: tau::_0(t.get_ba_type());
+		auto nothing = [&t] { return t.is(tau::wff) ? tau::_T()
+			: tau::_0(t.get_ba_type()); };
+		const bool has_say = say.contains(c);
+		if (!has_say && can_come_back(c)) return nothing();
 		if (const auto taken = pass.takers(c, true);
 			!taken.empty() && taken[0].fit == rule_fit::takes)
 				return binders_apart(taken[0].body);
@@ -1705,8 +1721,10 @@ private:
 			for (tref b : calls(a)) steps.emplace(b, step(b, kept, pass));
 		}
 		const tref text = rewriter::replace<node>(c, steps);
-		if (tau::subtree_equals(text, c)) left.insert(c);
-		return text;
+		if (!tau::subtree_equals(text, c)) return text;
+		if (!has_say) return nothing();
+		left.insert(c);
+		return c;
 	}
 };
 
@@ -1722,12 +1740,11 @@ result<tref> calls_written_out(rr<node> defs) {
 	for (auto& [_, body] : defs.rec_relations) number(body);
 	number(defs.main);
 	defs = transform_ref_args_to_captures<node>(defs);
+	const bool circles = calls_can_come_back<node>(defs);
 	// a letter steps down for ever, `f[n]` to `f[n-1]`
-	if (auto letter = refuse_letter_index<node>(defs.main->get());
-		letter.has_error() && calls_can_come_back<node>(defs))
-			TAU_TRY_VOID(std::move(letter));
+	if (circles) TAU_TRY_VOID(refuse_letter_index<node>(defs.main->get()));
 	const auto rules = rules_of<node>(defs.rec_relations);
-	TAU_TRY(tref text, call_writer<node>(*rules)(defs.main->get()));
+	TAU_TRY(tref text, call_writer<node>(*rules, circles)(defs.main->get()));
 	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 

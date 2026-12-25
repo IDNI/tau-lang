@@ -827,8 +827,8 @@ TEST_SUITE("definition expansion and construction hooks") {
 }
 
 // A call is short for its body, so the text of a formula with calls is the one that
-// writes each body in place of its call. Nothing in it is folded, and a call that has
-// no say gets no body (call_writer).
+// writes each body in place of its call. Nothing in it is folded. A call that has no say
+// and no text that ends gets no body (call_writer).
 TEST_SUITE("the text of a formula with calls") {
 
 	static result<tref> written(const std::string& sample) {
@@ -872,7 +872,24 @@ TEST_SUITE("the text of a formula with calls") {
 			== text("all z ex w w != z."));
 	}
 
-	TEST_CASE("a call without a say gets no body") {
+	TEST_CASE("a call without a say gets its body where the text has an end") {
+		const std::string d = "pd(x) := x = 1. pe(x, y) := x = 0 || pd(y). "
+			"fd(x) := x'. ";
+		CHECK(text(d + "pe(0, y).") == text("0 = 0 || y = 1."));
+		CHECK(text(d + "0 = 1 && pe(0, y).")
+			== text("0 = 1 && (0 = 0 || y = 1)."));
+		CHECK(text(d + "fd(y) = fd(y).") == text("y' = y'."));
+		CHECK(text(d + "pd(0) && !pd(fd(y)).")
+			== text("0 = 1 && !(y' = 1)."));
+		CHECK(text("gd[0](x) := x = 0. gd[n](x) := x = 1 || gd[n-1](x). "
+			"0 = 0 || gd[2](y).")
+				== text("0 = 0 || (y = 1 || (y = 1 || y = 0))."));
+		// the definition calls one whose text has no end
+		CHECK(text(d + "la(x) := la(x'). pl(x) := pd(x) && la(x). "
+			"0 = 0 || pl(y).") == text("0 = 0 || T."));
+	}
+
+	TEST_CASE("a call without a say gets no body where the text has no end") {
 		const std::string l = "la(x) := la(x'). ra(x) := x = 1. ";
 		CHECK(text(l + "ra(0) && la(y).") == text("0 = 1 && T."));
 		CHECK(text(l + "ra(0) || la(y).") == "refused");
