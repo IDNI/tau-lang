@@ -8871,6 +8871,9 @@ result<data_game_verdict> solve_data_game_once(
 		{
 			formula_regions<node> regions(arena, closed);
 			auto turn = data_game_turns;
+			// questions to a solver can take a second in all, and the
+			// second table fills in less
+			if (closed) turn.nodes *= turn.growth;
 			for (bool more = true; more && turn.nodes < size.nodes; ) {
 				end = on_codes(*window, { turn.nodes, size.memo, false,
 					false, data_game_turn_collections }, true);

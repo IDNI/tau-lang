@@ -247,8 +247,9 @@ with each other fills any table, arbiters make formulas explode), and the formul
 not tell beforehand which it is. The
 budgets count table nodes and formula sizes, not seconds, so that every machine
 takes the same way, and no answer depends on them: both forms are exact. Games with
-bitvector arithmetic have no such turns: there the work of a formula is done inside
-a solver, where it cannot be counted. The price is paid by a game that needs a large
+bitvector arithmetic have one such turn: there the work of a formula is done inside a
+solver, which is asked a few questions of little work each once a table of the second
+size is full, and the table of full size comes next. The price is paid by a game that needs a large
 table: the smaller tables before it are begun anew each time, and with the formulas'
 turns between them cost about as much again (a delay of ten steps that the
 environment wins: 8 s in place of 4 s).
