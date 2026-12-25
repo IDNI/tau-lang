@@ -21,6 +21,7 @@
 #include "pointwise_revision.h"
 #include "revision_rule_text.h"
 #include "revision_rules.h"
+#include "revision_union.h"
 #include "tau_bdd.h"
 #include "utility/term.h"
 
@@ -8783,15 +8784,75 @@ result<typename interpreter<node>::update_plan>
 		return asked_from<node>(played(build_wff_and<node>(bodies)),
 			(int_t)time_point);
 	};
+	// The sides that an update that is a union can take, where the rules tell, each
+	// with what it leaves of them: shifted_update is the first of them then. Several
+	// ask as much of the running rules.
+	std::vector<std::pair<union_side, rules_that_stay<node>>> sides;
+	const tref shifted_union = shifted_update;
+	auto choose_side = [&]() -> result<void> {
+		result<void> r;
+		const auto all = sides_of_union<node>(shifted_update);
+		if (all.size() < 2) return r.with_value();
+		std::vector<std::vector<asked_steps>> asks;
+		for (const union_side& side : all) {
+			auto steps = rule_steps(side.asks, nullptr);
+			if (!steps) return r.with_value();
+			asks.push_back(std::move(*steps));
+		}
+		TAU_TRY(const auto nearest, nearest_sides<node>(*older_asks, asks,
+			(int_t)time_point, [&](tref v, int_t step) -> tref {
+				const size_t type = tau::get(v).get_ba_type();
+				const bool input = tau::get(v).is_input_variable();
+				tref name = get_var_name_node<node>(v);
+				if (tref x = played_value(tau::trim(input
+					? build_in_var_at_n<node>(name, step, type)
+					: build_out_var_at_n<node>(name, step, type))))
+						return x;
+				// a stream that is new to the run
+				auto is_it = [&](const auto& s) {
+					return get_var_name<node>(s.first)
+						== get_var_name<node>(v); };
+				return std::ranges::any_of(inputs, is_it)
+					|| std::ranges::any_of(outputs, is_it) ? nullptr
+					: tau::trim(input_before_start<node>(type,
+						pack_type_is_dense_order<node>(type)));
+			}));
+		if (!nearest || nearest->empty()) return r.with_value();
+		// a goal, or what is no rule, can still tell sides apart that ask as
+		// much of the rules
+		auto is_rule = [&](tref part) {
+			return rule_steps(part, nullptr).has_value(); };
+		if (nearest->size() > 1 && !(goals_beside.empty()
+			&& std::ranges::all_of(untouched, is_rule))) return r.with_value();
+		decltype(sides) left;
+		for (size_t i : *nearest) {
+			TAU_TRY(auto rules, rule_revised<node>(*older_asks, asks[i],
+				(int_t)time_point));
+			if (!rules) return r.with_value();
+			// the union asks nothing new then
+			const bool as_before = rules->as_before;
+			if (as_before) left.clear();
+			left.emplace_back(all[i], std::move(*rules));
+			if (as_before) break;
+		}
+		sides = std::move(left);
+		shifted_update = sides.front().first.asks;
+		if (nothing_to_revise) revised_clause = shifted_update;
+		return r.with_value();
+	};
 	{
 		// the option goes by the rules as they are written, which their meaning
 		// does not tell
 		if (!revision_by_rule)
 			older_asks = rule_steps(revised_part, &goals_beside);
+		if (older_asks) TAU_TRY_VOID(choose_side());
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought);
 		if (update_asks && (goals_brought.empty() || !nothing_to_revise)) {
-			TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-				(int_t)time_point));
+			if (!sides.empty()) stay = sides.front().second;
+			else {
+				TAU_TRY(stay, rule_revised<node>(*older_asks,
+					*update_asks, (int_t)time_point));
+			}
 			if (stay) rules_left = stay->statement();
 			else if (!nothing_to_revise)
 				r.info("what the running rules leave to the update is not "
@@ -9631,6 +9692,8 @@ result<typename interpreter<node>::update_plan>
 	{
 		result<std::optional<update_plan>> r;
 		if (!goals_beside.empty()) return r.with_value(std::nullopt);
+		// what the update leaves alone stands before the rules it brings
+		std::vector<typename rules_that_stay<node>::one> rules;
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
 			if (const auto asks = rule_steps(part, nullptr)) {
@@ -9639,9 +9702,9 @@ result<typename interpreter<node>::update_plan>
 					(int_t)time_point));
 			}
 			if (!alone) return r.with_value(std::nullopt);
-			stay.rules.insert(stay.rules.end(), alone->rules.begin(),
-				alone->rules.end());
+			std::ranges::move(alone->rules, std::back_inserter(rules));
 		}
+		stay.rules.insert(stay.rules.begin(), rules.begin(), rules.end());
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> players;
 		bool lost = false;
 		for (const auto& rule : stay.rules) {
@@ -9658,11 +9721,36 @@ result<typename interpreter<node>::update_plan>
 				"played; no update was performed");
 			return r;
 		}
-		const tref revised = whole(stay.statement());
+		trefs statements;
+		for (const auto& part : kept_parts)
+			statements.push_back(part->spec->get());
+		statements.push_back(stay.statement());
+		const tref revised = unsqueeze_always(build_wff_and<node>(statements));
 		auto plan = plan_played_by(std::move(players), revised,
 			TAU_TO_STR(revised));
 		if (plan) tell_rules_met(*plan, stay.met);
 		return r.with_value(std::move(plan));
+	};
+	// The run plays the first of several sides, and its specification says all: what
+	// each leaves, where its constants choose it.
+	auto write_sides = [&](update_plan& plan) -> result<void> {
+		result<void> r;
+		trefs written, chosen;
+		for (const auto& [side, left] : sides) {
+			chosen.push_back(side.chosen);
+			trefs all = untouched;
+			all.push_back(left.statement());
+			written.push_back(tau::build_wff_imply(side.chosen,
+				whole(build_wff_and<node>(all))));
+		}
+		plan.played_choices = tau::geth(provider_spec_fm<node>(plan.provider));
+		written.push_back(build_wff_or<node>(chosen));
+		plan.written_choices = tau::geth(build_wff_and<node>(written));
+		plan.constants = constants_;
+		TAU_TRY(const auto values, choose_constant_values<node>(
+			sides.front().first.chosen, constants_of<node>(shifted_union)));
+		plan.constants.insert(plan.constants.end(), values.begin(), values.end());
+		return r.with_value();
 	};
 	// An update that asks nothing new leaves the run as it is.
 	if (by_rules && stay->as_before) {
@@ -9677,6 +9765,8 @@ result<typename interpreter<node>::update_plan>
 	if (by_rules) {
 		TAU_TRY(auto plan, played_as_rules(*stay));
 		if (unopened) return refuse_unopened(std::move(*unopened));
+		if (plan && sides.size() > 1)
+			TAU_TRY_VOID(write_sides(*plan));
 		if (plan) return r.with_assert_check_value(std::move(*plan));
 	}
 	// The goals of the update beside the rules left, then each at a step of its own
@@ -11249,7 +11339,7 @@ template <NodeType node>
 bool interpreter<node>::plan_changes_run(const update_plan& plan) const {
 	return !plan.keeps_run || plan.inputs.size() != inputs.size()
 		|| plan.outputs.size() != outputs.size()
-		|| plan.constants.size() != constants_.size();
+		|| plan.constants.size() > constants_.size();
 }
 
 /** @internal @copydoc interpreter::note_refusal @endinternal */
