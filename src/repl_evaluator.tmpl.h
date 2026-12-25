@@ -507,12 +507,6 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		fail(named);
 		return nullptr;
 	}
-	// A decision or a run of a history entry takes the formula the entry
-	// stands for, with every statement started at step 0, as it takes a
-	// formula written in its place (a call written alone is refused or
-	// kept when its line is read, shift_forward_references).
-	if (start_at_zero && tau::get(arg).is(tau::history))
-		if (arg = history_started_at_zero(arg); !arg) return nullptr;
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead. A reading as
 	// written that fails is read folded too, which refuses what it
@@ -534,47 +528,6 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		print_benchmarks(rep);
 	}
 	return get_any(arg, run);
-}
-
-/** @internal @copydoc repl_evaluator::history_started_at_zero @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
-	// over finite traces the entry says itself which of its reads exist
-	// (guard_reads_outside_trace)
-	if (ltl_finite_routing()) return arg;
-	auto h = history_retrieve(tt(arg), true);
-	if (!h) return arg;
-	const auto [entry, pos] = h.value();
-	tref stored = entry->get();
-	// The formula the entry was read from: the entry has its reads ahead
-	// moved back already, which the rule would read as reads before step
-	// 0. A result a command stored is the formula itself.
-	tref read = as_read_now(history_as_typed(pos));
-	// a stored call alone, as a formula
-	if (tau::get(read).is(tau::ref))
-		read = tau::get(tau::wff, tau::get(tau::wff_ref, read));
-	// an entry refused here (H_relative)
-	if (history_relative(pos)) {
-		refuse_relative_entry(tau::get(arg).to_str());
-		return nullptr;
-	}
-	if (!tau::get(read).is(tau::wff)) return arg;
-	const decided_by_negation_scope negated(validity_asked);
-	auto started = start_at_step_zero<node>(read);
-	if (!started.has_value()) {
-		fail(started);
-		return nullptr;
-	}
-	// No formula to start: the entry as it is.
-	if (!started.value()) return arg;
-	if (started.value() != read) return started.value();
-	// Nothing to rewrite. The entry had its reads ahead moved back when
-	// its line was read, with the always statements of the old grouping:
-	// read again, its always statements are delayed as one group.
-	if (read != stored && max_forward_offset<node>(read) > 0
-		&& max_forward_offset<node>(stored) == 0) return read;
-	return arg;
 }
 
 /** @internal @copydoc repl_evaluator::history_as_typed @endinternal */

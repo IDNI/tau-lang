@@ -795,22 +795,12 @@ private:
 	/// its warm-up (pin_written_warm_ups).
 	/// @param start_at_zero The command decides or runs the specification
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
-	/// explain, run, and ltl, which prints realizable's verdict): a
-	/// history entry or a call it takes is the formula it
-	/// stands for, and over infinite traces every statement of it starts
-	/// at step 0 (start_at_step_zero), as a formula written there does.
+	/// explain, run, and ltl, which prints realizable's verdict): over
+	/// infinite traces it refuses a formula that names an entry
+	/// H_relative marks.
 	/// @param run The command is `run`, over infinite traces (get_applied()).
 	tref get_spec_as_written(tref arg, bool start_at_zero = false,
 		bool run = false) const;
-	/// @brief The history entry @p arg, a formula, with every statement
-	/// started at step 0 when a command that decides it over infinite
-	/// traces takes it (get_spec_as_written): the formula it was read from
-	/// (H_before_shift) rewritten, or the entry itself, when nothing
-	/// changes.
-	/// @return @p arg, the formula that replaces it, or nullptr when the
-	/// rule refuses the formula, or the entry is refused there
-	/// (H_relative), with the error printed.
-	tref history_started_at_zero(tref arg) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
 	/// its forward references were shifted (H_before_shift); the entry
@@ -878,9 +868,8 @@ private:
 	/// formula typed and scoped, before its forward references were
 	/// shifted and its operators written over the types the engines read
 	/// (get_options::before_shift); empty for any other entry. A
-	/// decision over infinite traces starts every statement of it at step
-	/// 0 (history_started_at_zero): the entry itself has the reads ahead
-	/// already moved back.
+	/// decision or a run reads this formula (history_lookup): the entry
+	/// itself has the reads ahead already moved back.
 	std::vector<htref> H_before_shift;
 	/// For each history entry, whether a decision or a run over infinite
 	/// traces refuses it, alone, inside a formula, in a definition or in a
