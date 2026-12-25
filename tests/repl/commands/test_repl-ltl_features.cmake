@@ -528,11 +528,10 @@ add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_stat
 # A lookback under always sometimes starts nothing: such a statement
 # depends on no finitely many steps, and every statement starts at step 0,
 # so always o1[t] = 1 meets o1[0] = 0 as o3[0] = 1 meets o3[0] = 0. Either
-# pair is a core, and always o1[t] = 1 enters one as its instance at
-# step 0.
+# pair is a core, and always o1[t] = 1 enters one as it is written.
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_temporal_body
 	"unrealizable_core (always (sometimes o2[t-2]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
-	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|o1\\[0\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
+	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|always o1\\[t\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
 # an always conjunct with no stream at a relative step starts at step 0 like
 # every statement: `always [t >= 1]` fails there, so it is a core of its own
 # beside the two fixed positions (G F reads no step that matters, so it is

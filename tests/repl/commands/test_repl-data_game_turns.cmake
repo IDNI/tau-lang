@@ -42,10 +42,12 @@ turns_test(sbf_on_the_first_table
 # A formula of bitvector arithmetic can take a solver for ever, so it is asked a few
 # questions with little work each, once, and the codes have all of their table then.
 # These questions cost more than a table of the second turn, so that one comes first.
+# The pipeline asks the codes for themselves before any turn, and they decide this
+# game, so its turns are those of the direct fixpoint route.
 turns_test(arithmetic_has_one
 	"(always (o1[t+1]:bv[8] > o1[t]:bv[8])) && (always sometimes (o2[t]:bv[8] = {0}:bv[8]))"
 	"data_game_codes_gave_up:[^\n]*32.*data_game_formulas_gave_up:.*data_game_codes_decided:.*: F"
-	ENV TAU_TEST_DATA_GAME_TURNS=16,16,2)
+	ENV TAU_LTL_FIXPOINT_ROUTE=on TAU_TEST_DATA_GAME_TURNS=16,16,2)
 
 # The first codes give up a product of two wide streams, and the formulas are asked
 # next, without turns. One of 8 bits fits.
