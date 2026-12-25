@@ -2817,3 +2817,25 @@ update_beside_a_rule_that_looks_back
 	> F.
 	> F.
 	> F.
+
+# The update asks for another value than a step before, so o1 = 1 holds at every second
+# step and the run goes on.
+update_that_differs_from_the_step_before
+	right o1 1 0 1 0 1 0
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The value may not fall. It was 2, and 0 no longer fits: of 2 and 3, which both change
+# one output at each step for ever, the first.
+update_after_which_the_value_never_falls
+	right o1 2 2 2 2
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[2] = {2}:bv[2] && G ([t > 0] -> o1[t]:bv[2] = 0)
+	> G (o1[t]:bv[2] >= o1[t-1]:bv[2])
+	> F
+	> F
+	> F

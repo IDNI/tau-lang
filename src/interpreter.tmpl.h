@@ -2507,9 +2507,9 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   two by a splitter of each, and the first union of the cut rows is
 //   taken. The rows are searched lazily, a block at a time, with no cap
 //   on the atoms: the command's time and memory limits bound the work.
-//   A value the solver gives is taken only when @p cond leaves that one
-//   value, which is then the nearest; where the search does not decide and the
-//   value is not forced, the choice is refused.
+//   A value the solver gives is taken only when @p cond leaves no other, or, of
+//   these types, when it lies below all others; where the search does not decide
+//   and neither holds, the choice is refused.
 // One that @p cond does not read takes the type's zero ({0} of a dense
 // order). No form a session prints or orders decides a value. Where
 // Tau cannot decide whether a value meets @p cond, the choice is refused
@@ -2852,9 +2852,12 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				if (*ok) { value = p; break; }
 			}
 		} else {
+			const bool number = pack_type_has_arith_ops<node>(tid)
+				&& pack_modular_width<node>(tid);
 			// A value the solver gives is taken when cur leaves c no
-			// other. Otherwise it is the nearest number, or, of a type with
-			// no order of its own, the first value of the order of the rows
+			// other, or, of a type with no order of its own, none that it
+			// does not lie below. Otherwise it is the nearest number, or
+			// the first value of the order of the rows
 			// of the generators that is a union of rows and meets cur; when
 			// no union meets it, the first over the rows cut in two by a
 			// splitter of each. Any other value the solver gives is never
@@ -2865,12 +2868,11 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			report why;
 			tref v = solved_value(cur, c, why);
 			std::optional<bool> other = true;
-			if (v) other = sat(tau::build_wff_and(cur,
-				tau::build_bf_neq(c, v)));
+			if (v) other = sat(tau::build_wff_and(cur, number
+				? tau::build_bf_neq(c, v)
+				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
 			if (v && other && !*other) value = v;
-			else if (pack_type_has_arith_ops<node>(tid)
-				&& pack_modular_width<node>(tid))
-			{
+			else if (number) {
 				value = nearest_number<node>(cur, c, sat);
 				if (!value) return undecided(c);
 			}
