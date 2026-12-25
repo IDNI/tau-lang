@@ -68,9 +68,9 @@ constexpr production of(size_t nt) {
 		case wff_or:           return { level::disjunction, " || " };
 		case wff_xor:          return { level::exclusive, " ^^ " };
 		case wff_and:          return { level::conjunction, " && " };
+		case wff_weak_until:   return { level::temporal, " W " };
 		case wff_until:        return { level::temporal, " U " };
 		case wff_release:      return { level::temporal, " R " };
-		case wff_weak_until:   return { level::temporal, " W " };
 		case wff_since:        return { level::temporal, " S " };
 		case wff_trigger:      return { level::temporal, " T " };
 		case wff_neg: case wff_semantic_neg:

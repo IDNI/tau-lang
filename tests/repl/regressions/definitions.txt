@@ -1724,11 +1724,18 @@ fallback_is_a_call_under_overflow_off
 # README 4522 to 4528: an argument without a value makes the call of the predicate false, also where
 # the predicate negates a comparison. 20 does not fit four bits.
 function_without_a_value_as_an_argument
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> p(a:bv[8]) := !(a = {14})
+	> sat p(f({20}))
+
+# The declaration order cannot move the condition inside the negation.
+partial_argument_of_an_earlier_predicate
+	right F
+	> overflow off
+	> p(a:bv[8]) := !(a = {14})
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat p(f({20}))
 
 # The same argument written in place.
@@ -1740,11 +1747,23 @@ cast_without_a_value_as_an_argument
 
 # The comparison holds the cast, whatever its value would be combined with.
 function_without_a_value_below_a_zero
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat f({20}) & 0 = 0
+
+# Even a reflexive equality needs its operands to have a value.
+exact_cast_compared_with_itself
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) = f({20})
+
+exact_cast_of_a_small_number_compared_with_itself
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({14}) = f({14})
 
 cast_without_a_value_below_a_zero
 	right F
@@ -1772,3 +1791,62 @@ function_with_a_partial_conversion_on_a_small_number
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> n f({3})
+
+# A function and its body have one type. The complement of the sbf
+# top is zero, which the output can take at step zero.
+function_of_a_function_defined_after_it_takes_its_type
+	right T
+	> h() := k()'
+	> k():sbf := 1
+	> sat o1[0]:sbf = h()
+
+# The parameter shares the type of the result. At zero its complement
+# is the sbf top.
+function_of_an_argument_over_a_function_defined_after_it
+	right T
+	> h(x) := k(x)'
+	> k(x:sbf):sbf := x
+	> sat o1[0]:sbf = h(0:sbf)
+
+# Both calls in the chain are functions. The last body fixes the type
+# and the two complements cancel.
+function_chain_typed_from_the_last_body
+	right T
+	> sat f(x) := g(x)'. g(y) := h(y)'. h(z) := z:sbf. f(1:sbf) = 1:sbf
+
+# The comparison is the entire fallback. A function requires a term.
+formula_as_the_fallback_of_a_function
+	right refused
+	right text the fallback of the fixed point call does not have the type of the call
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)'
+	> n f(x):sbf fallback first = 0
+
+# The ordinary definition is false. Only the explicitly indexed call
+# reads the recurrence, whose value at every step is true.
+plain_predicate_beside_the_recurrence_of_the_same_name
+	right T
+	> sat p() := F. p[0]() := T. p[n]() := p[n-1](). !p() && p[1]()
+
+# The unindexed function is still the identity in the reverse order.
+plain_function_before_an_indexed_head
+	right T
+	> sat f(a:bv[8]) := a. f[0](b:bv[16]) := b. f({1}:bv[8]) = {1}:bv[8]
+
+# The cast gives add an eight-bit argument. Its source remains the
+# one-bit stream whether or not the read repeats the declaration.
+cast_as_an_argument
+	right b 4 3 4
+	input a 1 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[8] := out console
+	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
+	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t])
+
+cast_as_an_argument_with_its_type
+	right b 4 3 4
+	input a 1 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[8] := out console
+	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
+	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t]:bv[1])

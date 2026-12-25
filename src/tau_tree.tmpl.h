@@ -679,10 +679,29 @@ inline bool is_partial_cast(tref x) {
 	return t.is(tree<node>::bf_cast) && t.value.data == cast_partial;
 }
 
+template <NodeType node>
+bool holds_partial_cast(tref fm) {
+	using tau = tree<node>;
+#ifdef TAU_CACHE
+	using cache_t = subtree_unordered_map<node, bool>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	if (auto it = cache.find(fm); it != cache.end()) return it->second;
+#endif
+	const bool found = tau::get(fm).find_top(is_partial_cast<node>) != nullptr;
+#ifdef TAU_CACHE
+	cache.emplace(fm, found);
+#endif
+	return found;
+}
+
 /// Check an expanded term on its own, or constrain each atom of a
 /// formula while the predicates that receive the terms still stand.
 template <NodeType node>
 result<tref> guard_partial_casts(tref fm);
+
+/// The order to keep until its operands are typed, or null if ready to fold.
+template <NodeType node>
+tref pending_order(tref op);
 
 /// Both the meet and join over a variable need a value at every argument.
 template <NodeType node>
@@ -767,9 +786,8 @@ result<void> refuse_orders_over_bits(tref fm);
 template <NodeType node>
 result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g = {});
 
-/// Whether @p fm states or calls a definition over finite traces, where it
-/// keeps its comparisons as typed until the calls are expanded
-/// (comparisons_over_finite).
+/// Whether comparisons must wait for expansion to know the domain of
+/// a conversion or the steps read by a definition over finite traces.
 template <NodeType node>
 bool waits_for_expansion(tref fm);
 

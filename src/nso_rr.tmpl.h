@@ -769,34 +769,23 @@ struct fixed_point_transformer {
 		return fallback | tt::only_child | tt::ref;
 	}
 
-	// Builds the fixpoint-call table from the definitions: for every
-	// rule head with a nonzero offset arity, maps the OFFSET-FREE
-	// signature (same name and argument arity, offset arity 0) to the
-	// indexed one -- that offset-free form is how a fixpoint call is
-	// written. When several offset arities share a name, the least one
-	// wins (see the in-body TODO).
-	std::unordered_map<rr_sig, rr_sig> find_fpcalls(const rr<node>& defs) {
-		std::unordered_map<rr_sig, rr_sig> fpcalls;
+	// An unindexed call selects the least index arity, including
+	// zero. Only a positive arity asks for a fixed point.
+	static std::unordered_map<rr_sig, rr_sig> find_fpcalls(const rr<node>& defs) {
+		std::unordered_map<rr_sig, rr_sig> called;
 		for (const auto& [head, _] : defs.rec_relations) {
-			rr_sig sig = get_rr_sig<node>(tau::trim(head->get()));
-			// TODO (LOW) decide how to call fp calculation for various
-			// offset arity rels with otherwise same signature.
-			// We currently call the rel with the least offset arity.
-			// Should we provide a way how to specify exact relation to call?
-			if (sig.offset_arity > 0) {
-				rr_sig fp_sig(sig);
-				fp_sig.offset_arity = 0;
-				if (auto fp_exists = fpcall(fp_sig); fp_exists) {
-					if (sig.offset_arity < fp_exists.value().offset_arity)
-						fpcalls[fp_sig] = sig;
-				} else {
-					fpcalls.emplace(fp_sig, sig);
-				}
-			}
+			const rr_sig sig = get_rr_sig<node>(tau::trim(head->get()));
+			const rr_sig plain{ sig.name, 0, sig.arg_arity };
+			auto [it, added] = called.try_emplace(plain, sig);
+			if (!added && sig.offset_arity < it->second.offset_arity)
+				it->second = sig;
 		}
+		std::erase_if(called, [](const auto& e) {
+			return e.second.offset_arity == 0;
+		});
 		LOG_DEBUG << "Fixed point calls, call signature := indexed "
-			"definition: " << LOG_VAL(fpcalls);
-		return fpcalls;
+			"definition: " << LOG_VAL(called);
+		return called;
 	}
 
 	// Returns the indexed signature the fixpoint call @p fp_sig calculates,
@@ -1647,6 +1636,38 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	return r.with_value(fm);
 }
 
+template <NodeType node>
+bool has_partial_body(const rewriter::rules& rules) {
+	return std::ranges::any_of(rules, [](const rewriter::rule& rule) {
+		return holds_partial_cast<node>(rule.second->get());
+	});
+}
+
+// Expand arguments before the predicate can move them under a negation
+// or discard them. Keep the cases of each head together, in priority order.
+template <NodeType node>
+tref expand_arguments_first(const std::unordered_map<rr_sig, rewriter::rules>& cases,
+	tref fm)
+{
+	using tau = tree<node>;
+	tref next = fm;
+	std::unordered_set<rr_sig> tried;
+	for (auto kind : { tau::bf_ref, tau::wff_ref }) {
+		auto expand = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(kind) || !t.child_is(tau::ref)) return true;
+			auto sig = get_rr_sig<node>(t.first());
+			if (!tried.insert(sig).second) return true;
+			if (auto it = cases.find(sig); it != cases.end())
+				next = nso_rr_apply<node>(it->second, fm);
+			return next == fm;
+		};
+		post_order<node>(fm).search_unique(expand);
+		if (next != fm) break;
+	}
+	return next;
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until the formula stops changing.
@@ -1685,6 +1706,11 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	const bool heads_are_calls = std::ranges::all_of(rules,
 		[](const rewriter::rule& rule) {
 			return unwrap_to_ref<node>(rule.first->get()) != nullptr; });
+	std::unordered_map<rr_sig, rewriter::rules> cases;
+	if (heads_are_calls && has_partial_body<node>(rules))
+		for (const auto& rule : rules)
+			cases[get_rr_sig<node>(unwrap_to_ref<node>(rule.first->get()))]
+				.push_back(rule);
 	auto expanded = [&](tref f) {
 		return heads_are_calls
 			&& !tree<node>::get(f).find_top(is<node, tree<node>::ref>);
@@ -1693,7 +1719,8 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 		check_limits();
 		if (expanded(fm)) return r.with_value(fm);
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
-		tref next = nso_rr_apply<node>(rules, fm);
+		tref next = cases.empty() ? nso_rr_apply<node>(rules, fm)
+			: expand_arguments_first<node>(cases, fm);
 		if (next == fm) {
 			// A cycle closing within one round leaves fm as it was
 			// too: a rule that still rewrites it tells it apart. As in
@@ -1721,6 +1748,10 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_value(fm);
 		}
 		fm = next;
+		if (!cases.empty() && tau::get(fm).is(tau::wff)
+			&& holds_partial_cast<node>(fm)) {
+			TAU_TRY(fm, guard_partial_casts<node>(fm));
+		}
 		if (expanded(fm)) return r.with_value(fm);
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
@@ -1768,8 +1799,7 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 	}
 	rr<node> out = rules_reached_from_main<node>(nso_rr);
 	for (auto& [head, body] : out.rec_relations) {
-		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain,
-			typed_by_operands<node>(body->get())));
+		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain, body->get()));
 		if (expanded != body->get())
 			body = tau::geth(canonize_quantifier_ids<node>(expanded));
 	}
@@ -2049,7 +2079,8 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	tref new_main = nullptr;
 	{
 		std::optional<use_hooks_guard<node>> hooks_off;
-		if (waits) hooks_off.emplace(false);
+		if (waits || has_partial_body<node>(nso_rr.rec_relations))
+			hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
 	// the constraints of a formula read under `ltl-semantics finite`, over

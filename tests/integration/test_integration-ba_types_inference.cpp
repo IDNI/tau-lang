@@ -2512,10 +2512,39 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 		CHECK( !infers_defs("f(x) := x | { 1 }:sbf | { 0 }:tau.") );
 	}
 
+	TEST_CASE("a raw order waits for the width of arithmetic on either side") {
+		auto opts = parse_opts_wff_no_infer;
+		opts.reget_with_hooks = true;
+		for (const char* text : { "x + y <= z", "z <= x + y" }) {
+			tref fm = tau::get(text, opts).value_or(nullptr);
+			REQUIRE(fm != nullptr);
+			CHECK(tau::get(fm).child_is(tau::bf_lteq));
+			tref sum = tau::get(fm).find_top(is<node_t>(tau::bf_add));
+			REQUIRE(sum != nullptr);
+			CHECK(tau::get(sum).get_ba_type() == 0);
+		}
+	}
+
+	TEST_CASE("a call over finite traces leaves the working width open") {
+		tref fm = tau::get("((bv[8]) x) + f(y) <= z",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		const auto saved = std::exchange(ltl_semantics_param, "finite");
+		tref kept = reget_read_now<node_t>(fm);
+		ltl_semantics_param = saved;
+		REQUIRE(kept != nullptr);
+		tref sum = tau::get(kept).find_top(is<node_t>(tau::bf_add));
+		REQUIRE(sum != nullptr);
+		CHECK(tau::get(sum).get_ba_type() == 0);
+	}
+
 	TEST_CASE("a call inside a definition must match the callee's type") {
 		CHECK( !infers_defs("g(x:sbf) := x. f(x:tau) := g(x).") );
+		CHECK( !infers_defs("f(x:tau) := g(x). g(x:sbf) := x.") );
+		CHECK( !infers_defs("f(x:tau) := g(x). g(y) := h(y). h(z:sbf) := z.") );
 		CHECK( !infers_defs("g(x):sbf := x. f(x):tau := g(x).") );
 		CHECK( infers_defs("g(x:sbf) := x. f(x:sbf) := g(x).") );
+		CHECK( infers_defs("f(x:tau) := g(x). g(x:tau) := x = 0.") );
 	}
 
 	TEST_CASE("a binder must agree with a cast operand it binds") {
