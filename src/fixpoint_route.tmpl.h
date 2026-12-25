@@ -268,10 +268,11 @@ class letters {
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
 	// remembers all the outputs before it reads the first a. But with the a that every
 	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
-	// the cases, it remembers each case before that.
+	// the cases, it remembers each case before that. The time constraints come first: any
+	// number of parts can read `[t > 0]`, which would draw all they read to one place.
 	void number_close(const trefs& fms) {
-		// the predicates of each place, the places as they are met
-		std::vector<trefs> read;
+		// the predicates of each place, the places as they are met; first the constraints
+		std::vector<trefs> read(1);
 		subtree_map<node, uint32_t> place_of;
 		std::vector<std::vector<uint32_t>> parts;
 		subtree_map<node, std::set<uint32_t>> known;
@@ -281,6 +282,7 @@ class letters {
 			const auto& t = tau::get(f)[0];
 			const auto operands = t.get_children();
 			if (operands.empty()) {}
+			else if (t.is(tau::constraint)) read[0].push_back(f);
 			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
 				auto it = place_of.find(at_its_latest(f));
 				if (it == place_of.end()) it = place_of.find(
