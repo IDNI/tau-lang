@@ -222,7 +222,9 @@ What the repeat says is told before any value is chosen:
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an
 earlier one: a state holds the steps a rule reaches back to, and is compared only past the
-largest number written. `first` and `last` belong to the values. So from the state that repeats
+largest number written. Every index that moves has to be past it: with `g[n,1]() := T` and
+`p[n]() := g[n,n-1]()` the step 2 still takes the rule of a number. `first` and `last` belong to
+the values. So from the state that repeats
 the search goes back as long as the value before is the one a turn later. A step without a value
 ends the way back.
 

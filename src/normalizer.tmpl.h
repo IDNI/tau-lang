@@ -4462,16 +4462,18 @@ private:
 	result<size_t> remember(const frame& f, tref v) {
 		result<size_t> r;
 		size_t c = 0;
-		if (const int_t top = top_of(indexes_of_ref<node>(ref_of(f.call)), f.moves);
-			top >= 0)
-		{
+		const indexes at = indexes_of_ref<node>(ref_of(f.call));
+		if (const int_t top = top_of(at, f.moves); top >= 0) {
 			const size_t place = place_of(f.call, f.moves);
 			TAU_TRY(c, class_of(values[place], v));
 			v = values[place].reps[c];
 			classes[top][place] = c;
 			read(top);
-			if (!past_numbers(top))
-				comparable_from = std::max(comparable_from, step);
+			// each index that moves counts: in g[2,1] the second can still be
+			// at a number of a rule when the first is past them all
+			for (size_t k = 0; k != at.size(); ++k)
+				if (f.moves[k] && !past_numbers(at[k].value))
+					comparable_from = std::max(comparable_from, step);
 		}
 		auto& kept = memory[f.moves][f.call];
 		if (!tau::subtree_equals(v, f.call)) kept.emplace(rewriter::rule{
@@ -4480,11 +4482,11 @@ private:
 		return r.with_value(c);
 	}
 
-	// Whether which rule takes a call at the index @p top, which moves, is the same at
+	// Whether which rule takes a call with the index @p i, which moves, is the same at
 	// every later one.
-	bool past_numbers(int_t top) const {
-		return std::cmp_greater(top, max_lookback)
-			&& std::cmp_greater_equal(top, max_shift);
+	bool past_numbers(int_t i) const {
+		return std::cmp_greater(i, max_lookback)
+			&& std::cmp_greater_equal(i, max_shift);
 	}
 
 	// The answer for the call of @p f, which no rule surely takes. Where a number of the

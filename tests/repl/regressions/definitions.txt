@@ -1235,6 +1235,33 @@ loop_whatever_the_index_without_a_rule_says
 	> g[n](x:sbf) := !g[n-1](x)
 	> normalize g(x:sbf)
 
+# The steps are T, T, T, F, F, ...: g[2,1] still takes a rule with a number, though its first
+# index is past them all. Steps 1 and 2 are equal and no repeat.
+second_index_that_reaches_the_numbers_later
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p()
+
+second_index_that_reaches_the_numbers_later_with_a_fallback
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p() fallback T
+
+second_index_that_reaches_the_numbers_later_inside_braces
+	right F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := F
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> sat { p() }:tau != 0
+
+# T, T, T, F, T, F, ...: the loop begins at step 2.
+loop_behind_a_second_index_that_reaches_the_numbers_later
+	right text %[0-9]+: F
+	> g[n,0]() := T. g[n,1]() := T. g[n,m]() := !p[n-1]()
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p() fallback last
+
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
 	right T
