@@ -2450,16 +2450,19 @@ private:
 		return !in_bits_ ? int{ s.flags[i] }
 			: s.first ? 0 : bit_of(i);
 	}
-	// The letter of flag i in bits. It is read beside what sets the flag: a table
-	// that has these letters first and all the bits after them remembers each
-	// set of flags.
+	// The letter of flag i in bits. It is read beside what sets the flag, at the
+	// steps before too where the last ones set none: a table that has these letters
+	// first and all the bits after them remembers each set of flags.
 	int bit_of(int i) {
 		if (static_cast<size_t>(i) >= bits_.size()) bits_.resize(flags_.size(), -1);
 		if (bits_[i] >= 0) return bits_[i];
 		int read = 0;
 		std::set<int> seen;
-		each_node(flags_[i].b.back(), seen, [&](int y) {
-			if (!read && f_[y].k == op::letter) read = f_[y].a; });
+		const auto& b = flags_[i].b;
+		for (auto x = b.rbegin(); x != b.rend() && !read; ++x)
+			each_node(*x, seen, [&](int y) {
+				if (!read && f_[y].k == op::letter && f_[y].a > 1)
+					read = f_[y].a; });
 		return bits_[i] = l_.remembered(i, read);
 	}
 	int_vector<int> bits_;
