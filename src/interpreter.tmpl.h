@@ -3395,14 +3395,22 @@ result<interpreter<node>>
 	// undecided, and the answer keeps its code.
 	const code failed = last_error_code(full.report())
 		.value_or(code::solver_error);
+	const bool gave_up = !full.has_value(), goal = witness_ltl_route
+		|| block_route || realizability_has_game_operators<node>(spec);
+	const std::string too_large = failed == code::out_of_range
+		? encoding_too_large_message(full.report()) : std::string{};
 	r.append(std::move(full).report());
+	const std::string no_strategy = "Tau specification is not executable: "
+		+ (too_large.empty() ? "no strategy was synthesised (see "
+			"`realizable`)" : too_large);
 	if (unrealizable) return r.with_assert_check_error(code::unsat,
-		"Tau specification is not executable: it is unrealizable, no "
-		"choice of output values keeps it for all inputs. The command "
-		"unrealizable_core shows a smallest part of it that is");
+		gave_up ? no_strategy : goal ? "Tau specification is not "
+			"executable: it is unrealizable, no choice of output values "
+			"keeps it for all inputs" : "Tau specification is unsat");
 	return no_verdict(failed == code::unsat ? code::solver_error : failed,
-		"UNKNOWN: whether the Tau specification is realizable could not "
-		"be decided, so it cannot be executed");
+		gave_up || goal ? no_strategy : "UNKNOWN: whether the Tau "
+			"specification is realizable could not be decided, so it "
+			"cannot be executed");
 }
 
 /** @internal @copydoc interpreter::make_table_interpreter @endinternal */
@@ -5867,8 +5875,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 		int_t last_change = -1;
 		bool goal = false;
 		if (fm) {
-			goal = tau::get(fm).find_top(
-				is_child<node, tau::wff_sometimes>) != nullptr;
+			goal = realizability_has_game_operators<node>(fm);
 			for (tref c : tau::get(fm).select_all(
 				is<node, tau::constraint>))
 				if (const int_t k = fixpoint_route_detail
@@ -12276,85 +12283,10 @@ result<void> interpreter<node>::reset() {
 /** @internal @copydoc interpreter::current_state @endinternal */
 template <NodeType node>
 result<size_t> interpreter<node>::current_state() const {
-	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<size_t> r;
-	// A provider playing a Mealy machine itself knows its state.
-	if (provider_)
-		if (auto q = provider_->strategy_state())
-			return r.with_assert_check_value(*q);
-	// If the spec needed Mealy synthesis (general LTL with future operators),
-	// the strategy state is encoded in auxiliary bits `o__ltl_ms<i>__` that
-	// hold it in binary, per `encode_mealy_as_safety`: decode them at the
-	// most-recently committed time step.
-	if (!cached_solution.has_value()
-		|| cached_solution->aut.num_states <= 1) {
-		// Pure-safety / pure-past-LTL / single-state strategy: no Mealy
-		// state to extract. The interpreter's snapshot identity is
-		// fully captured by (time_point, memory) via opaque audit hash;
-		// for state ID purposes we report 0 (the only state).
-		return r.with_assert_check_value(0);
-	}
-
-	const size_t k = cached_solution->aut.num_states;
-	// At t=0 (no step yet committed), the encoding leaves the initial
-	// state unpinned — any valid code satisfies it, and none is
-	// distinguished. Report the HOA-declared initial_state in this case.
-	if (time_point == 0)
-		return r.with_assert_check_value(cached_solution->aut.initial_state);
-
-	// Read the bits at the most-recently committed step. `memory` holds
-	// the full history; we look up time_point - 1 because time_point has
-	// already advanced past the last commit.
-	//
-	// `mealy_state_literal` in encode_mealy_as_safety reads bit i as 1
-	// when `o__ltl_ms<i>__[t]` is the carrier type's one and as 0 for any
-	// other value, so the committed value is read the same way here.
-	//
-	// The bit is read semantically, not by formatting it: a value written as
-	// `bf_t` of the carrier type is the one, and a value written as a
-	// constant is asked whether it *is* the one. Comparing a serialization
-	// against "1" only worked while the carrier's one happened to print that
-	// way, which stops being true as soon as the carrier's width changes.
-	const int_t lookup_t = time_point - 1;
-	const std::vector<std::string> bits =
-		::idni::tau_lang::mealy_state_bits(k);
-	std::vector<std::optional<bool>> value(bits.size());
-	for (const auto& [var, val] : memory) {
-		tref trimmed = tau::trim(var);
-		const std::string& name = get_var_name<node>(trimmed);
-		auto it = std::ranges::find(bits, name);
-		if (it == bits.end()) continue;
-		// Not every memory entry matching the aux-name
-		// pattern is a position-carrying io_var -- get_io_time_point
-		// indexes [1][0] unguarded and aborts on any other shape, so
-		// verify it first.
-		tref ivn = io_var_node<node>(trimmed);
-		if (!ivn || tau::get(ivn).children_size() < 2
-			|| !tau::get(ivn)[1].has_child()) continue;
-		if (get_io_time_point<node>(trimmed) != lookup_t) continue;
-		const auto& v = tau::get(tau::trim(val));
-		bool one = v.is(tau::bf_t);
-		if (!one && v.is_ba_constant()) {
-			TAU_TRY(one, node::ba::is_one(v.get_ba_constant()));
-		}
-		value[static_cast<size_t>(it - bits.begin())] = one;
-	}
-	// A bit with no value at that step is a broken contract: every step
-	// at t >= 1 commits all the state bits, and reading the HOA initial
-	// state instead would report a state the run is not in.
-	size_t state = 0;
-	for (size_t i = 0; i < bits.size(); ++i) {
-		if (!value[i]) return r.with_error(code::internal_error,
-			"the state bit " + bits[i] + " of the strategy has no "
-			"value at time point " + std::to_string(lookup_t)
-			+ ", though every committed step holds all state bits");
-		if (*value[i]) state |= size_t{1} << i;
-	}
-	// mealy_valid_state forbids a code of no state at every step
-	if (state >= k) return r.with_error(code::internal_error,
-		"the state bits of the strategy name no state: code "
-		+ std::to_string(state) + " of " + std::to_string(k) + " states");
-	return r.with_assert_check_value(state);
+	// a run whose reset found no program has no player
+	const auto at = provider_ ? provider_->strategy_state() : std::nullopt;
+	return r.with_assert_check_value(at.value_or(0));
 }
 
 // ── admissible_outputs ────────────────────────────────────────────────────────

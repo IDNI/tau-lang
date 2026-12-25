@@ -8081,6 +8081,42 @@ result<std::shared_ptr<data_game_strategy<node>>> strategy_of_machine(
 	return r.with_value(std::move(st));
 }
 
+// The game on the machine of @p sol: a step takes an edge of the state it begins in,
+// and the system loses where the values leave it none.
+template <NodeType node>
+result<data_arena<node>> arena_of_machine(const ltl_aba_solution<node>& sol) {
+	using tau = tree<node>;
+	using arena = data_arena<node>;
+	result<arena> r;
+	arena a;
+	const auto& edges = sol.aut.edges;
+	// a machine without a state asks nothing of any step
+	const size_t states = std::max<size_t>(edges.size(), 1);
+	const size_t lost = 2 * states;
+	a.v.resize(2 * states + 1);
+	a.init = edges.empty() ? 0 : sol.aut.initial_state;
+	for (size_t q = 0; q < states; ++q) {
+		auto& step = a.v[q];
+		auto& outputs = a.v[states + q];
+		step.priority = outputs.priority = 1;
+		step.picks = arena::chooser::inputs;
+		step.edges.push_back({ tau::_T(), states + q, false });
+		outputs.mover = 1, outputs.picks = arena::chooser::outputs;
+		tref covered = edges.empty() ? tau::_T() : tau::_F();
+		if (edges.empty()) outputs.edges.push_back({ covered, q, true });
+		else for (const auto& e : edges[q]) {
+			TAU_TRY(tref move, guard_to_aba<node>(e.guard_label,
+				sol.aut.aps, sol.atoms));
+			move = shift_io_vars<node>(move, 0);
+			covered = tau::build_wff_or(covered, move);
+			outputs.edges.push_back({ move, e.dst, true });
+		}
+		outputs.edges.push_back({ tau::build_wff_neg(covered), lost, true });
+	}
+	a.v[lost].edges.push_back({ tau::_T(), lost, false });
+	return r.with_value(std::move(a));
+}
+
 // Gives the strategy `st` of `arena`, whose vertices, labels and moves are
 // those of the arena, the vertices of the steps in layers, with their moves
 // in `won` as `kept` keeps them.

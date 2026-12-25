@@ -3335,6 +3335,27 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 	r.merge(std::move(refined));
 
+	// The machine is played by the game on it, whose moves are its edges: the values
+	// chosen at a step leave an edge at every later one. The switches of the tests that
+	// leave a game undecided are about the game of the formula.
+	auto played_by_game = [&]() -> result<void> {
+		result<void> r;
+		struct test_switches {
+			size_t nodes = std::exchange(data_game_test_max_nodes, 0);
+			bool codes = std::exchange(data_game_test_no_formulas, false);
+			~test_switches() {
+				data_game_test_max_nodes = nodes;
+				data_game_test_no_formulas = codes;
+			}
+		} switches;
+		TAU_TRY(const auto arena, arena_of_machine<node>(sol));
+		auto game = solve_data_game<node>(std::string{}, sol.atoms, {}, {},
+			true, data_strategy, nullptr, false, true, &arena);
+		if (*data_strategy) r.merge(std::move(game));
+		else rejected("the game on the machine of the abstraction gives no "
+			"strategy to play", std::move(game).report());
+		return r;
+	};
 	// Over independent propositions the machine is the strategy. It chooses an
 	// edge by the data alone, so every proposition of the environment has to
 	// be one of the data, which a past tester of it is not.
@@ -3347,6 +3368,14 @@ ltl_strategy_as_safety_formula(tref fm,
 		TAU_TRY(*data_strategy, strategy_of_machine<node>(sol));
 		plays_abstraction();
 		return nothing();
+	}
+
+	if (data_strategy) {
+		TAU_TRY_VOID(played_by_game());
+		if (*data_strategy) {
+			plays_abstraction();
+			return r.with_value(full_t{ nullptr, std::move(sol), {} });
+		}
 	}
 
 	// Purely propositional: realizable but no data constraints to encode.
@@ -3593,12 +3622,22 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				r.append(std::move(cand));
 				out << "\nThe strategy is not executable\n";
 			} else {
-				tref safety = std::get<0>(full.value());
+				auto& [safety, machine, _] = full.value();
+				// a machine of the abstraction is shown as the formula
+				// that says its steps
+				if (data && machine && !machine->atoms.empty()
+					&& machine->aut.num_states)
+				{
+					auto said = mealy_as_safety_formula<node>(*machine);
+					if (said.has_value())
+						safety = said.value(), data = nullptr;
+				}
+				const tref shown = safety;
 				r.merge(std::move(full));
 				if (data) out << "\nExecution plays the strategy of the "
 					"data game\n";
-				else if (safety) out << "\nSafety formula: "
-					<< tau::get(safety).to_str() << "\n";
+				else if (shown) out << "\nSafety formula: "
+					<< tau::get(shown).to_str() << "\n";
 				else out << "\nThe strategy is not executable\n";
 			}
 		}

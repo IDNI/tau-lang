@@ -1112,7 +1112,8 @@ public:
 	 * @brief Definitional propagation before a step's paths are enumerated.
 	 *
 	 * For the outputs that are solved for from a formula at a step
-	 * (solve_step_outputs, a compiled program's table). The step formula
+	 * (solve_step_outputs): a move of the game, or an edge of a compiled
+	 * program's table. The step formula
 	 * keeps the clauses of its conditionals, and a guard
 	 * reading a value the same step's definitions determine is not folded
 	 * by the syntactic simplification, so `expression_paths` enumerates one
@@ -1488,15 +1489,8 @@ public:
 	///
 	/// Of two names only "the same" or "different" means something, and only
 	/// within one run and the runs of the same specification. The values of
-	/// earlier steps are no part of the place. A step provider that plays a
-	/// strategy says it. Otherwise, when `cached_solution` holds a
-	/// multi-state strategy, this is the state whose code the binary state
-	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
-	/// `memory` at the last committed step (the automaton's initial state
-	/// before the first step or when a bit has no value there). For
-	/// single-state Mealy or pure-safety specs it is 0.
-	/// @return The state; an error when a bit's value cannot be decided or
-	/// the bits name no state.
+	/// earlier steps are no part of the place.
+	/// @return The name; 0 also for a run without a program.
 	result<size_t> current_state() const;
 
 	/// @brief Whether pointwise-revising the running spec by @p psi would

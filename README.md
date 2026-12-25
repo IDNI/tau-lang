@@ -1914,12 +1914,9 @@ won, and met when one of its goals is. The run plays a revised specification tha
 the game has won, and no other. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
-Otherwise, when the data game gives no strategy (on codes, then on formulas),
-`run` executes the strategy of (4) and (5), as a safety formula
-(below). A specification whose `always` part reads a fixed step, such as
-`o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
-through that strategy as well: the step counter of the realizability check
-carries the fixed steps. The LTL formulas that the direct fixpoint route
+Where the data game leaves a formula undecided (on codes, then on formulas) and (4) and (5) give a
+strategy, `run` plays the data game on the machine of that strategy: each value it takes leaves an
+edge of the machine at every later step. The LTL formulas that the direct fixpoint route
 leaves (see [Direct fixpoint route](#direct-fixpoint-route)) need the
 external tool `ltlsynt` (part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
 the Spot folder of an installed package, which ships its own copy, then on the
@@ -3246,21 +3243,10 @@ walks every step as before, which is slow but gives the same answer; only the
 time and memory limits stop it. Under such a limit the outcome can differ from
 the step-by-step check alone: the walk may answer where that check would reach
 the limit, and a walk given back adds its own time to the check's. `run`, and
-the self-check of a T (`ltl-self-check-steps`), still build the program step
-by step, so for a far spec a T of `sat` is fast while the self-check is off (the default). With `sat`, the line
+the self-check of a T (`ltl-self-check-steps`), play the game of the specification, which takes the
+steps before a far one that read alike as one. With `sat`, the line
 that reports the fixpoint of such a spec prints the condition on its first
 steps that the walk found, not a program.
-
-`run` builds such a part quickly too when the part is an `always` body with no
-stream of type `tau` (not even `this`), no uninterpreted constant, no
-arithmetic, cast or quantifier, and no fixed position read by its relation
-(`o1[t] = o1[0]`), and the specification has a stream of a finite type, such as a
-bitvector: one over `sbf` alone is built step by step.
-Each step of the run then solves a formula of the size of the part's window
-with the same solutions as the step-by-step program under the values played,
-so memory, the steps the run pauses at and the inputs it reads are the same;
-which value a free output takes may differ. Where that formula gives up, the
-part takes the step-by-step program back and the step is solved again.
 
 An `always` body that reads its own step alone, such as
 `G([t > 100000] -> o1[t] = i1[t])`, starts quickly whatever else it holds,
@@ -3272,10 +3258,8 @@ whether it can be kept.
 A guard costs nothing where every step has a solution whatever was played before
 it and whatever its inputs are, as in a specification or an update that defines its
 outputs one by one: `[t > 19] -> o3[t] = o9[t-20]` beside `o9[t] = i2[t]`, over any type
-but `tau`, with any look back and any numeral. Each step is then asked by itself, with
-the guard read off the clock. Where a choice can leave a later step without a
-solution, as in `o1[t] = o1[t-1] && ([t > 50] -> o1[t] = 1)`, the program has to look
-ahead, and `run` builds it as said above.
+but `tau`, with any look back and any numeral. Where a choice can leave a later step without a
+solution, as in `o1[t] = o1[t-1] && ([t > 50] -> o1[t] = 1)`, the game looks ahead.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
@@ -7625,7 +7609,7 @@ over the variable:
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-| -t, --step-definitional-propagation | propagate the constants that a step of a table determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
+| -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
@@ -8017,8 +8001,7 @@ semantic revision it enabled is removed, and the default fast-mode pointwise
 revision revises. Setting it on prints a one-time warning. It is off by
 default.
 
-* `step-definitional-propagation`: Can be on/off. For a program that carries a table
-whose atoms do not name the value of an output. Before the paths of such a step
+* `step-definitional-propagation`: Can be on/off. Before the paths of a step
 are enumerated, normalizes the step formula once, substitutes every top-level
 `o = c` with `c` a constant and repeats until no new constant appears. It
 carries the values into the solution. A guard that reads a value the same step
@@ -8789,7 +8772,8 @@ prints the error.
   `T`), the first ltlsynt round, its strategy automaton and the feasibility
   checks of its edges; the trace says so when the verdict differs from the
   first round's. The last lines before the verdict say how `run` executes the
-  formula: the synthesized safety formula, or the strategy of the data game.
+  formula: the strategy of the data game, or the machine that ltlsynt gave, written as
+  the safety formula of its steps.
 
 # **Web IDE**
 

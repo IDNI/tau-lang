@@ -70,7 +70,6 @@ bare_one_notes Bool
 bare_one_notes bv_Bool
 bare_one_notes bv_sbf
 bare_one_notes sbf_Bool
-bf_reduce_canonical::operator() Bool
 bits_widths_written Bool
 bits_widths_written bv_Bool
 bits_widths_written bv_sbf

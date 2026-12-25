@@ -1127,13 +1127,60 @@ run_with_a_value_that_step_0_decides
 	right o2 0 1 1
 	> run 3 steps ex x:bv[4] always (o1[t]:bv[4] + x = o2[t]:bv[4] && o1[t+1]:bv[4] = x + {1}:bv[4])
 
-# Where a specification has no program, the refusal says how to find out why.
-refused_run_names_the_command_that_says_why
-	right text it is unrealizable.*unrealizable_core
-	> run G (o1[t]:bv[1] = i1[t+1]:bv[1]) && G (o2[t]:bv[1] = 0)
-
 # o1 has to be 1 for ever, since no step shows that i1 stays 1. So i1 does not matter.
 input_that_tells_nothing_the_play_goes_by
 	right no i1\[
 	right o1 1 1 1
 	> run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
+
+# `realizable` answers T for it, since the values of a type can be written one after the
+# other; `run` has no program for it, which would need a memory without an end (README,
+# Known LTL limitations). So the run may say that it has no program, and not that nobody
+# knows whether there is one.
+run_without_a_program_of_a_realizable_formula
+	right no o1\[0\] :=
+	right no whether the Tau specification is realizable could not be decided
+	> run 2 steps all x:sbf sometimes o1[t]:sbf = x
+
+# A run follows infinite traces, so under finite semantics it is refused for the setting.
+# Nothing about the specification is open.
+run_under_finite_traces_is_refused_for_the_setting
+	flags --ltl-semantics finite
+	right text over finite traces only
+	right no whether the Tau specification is realizable could not be decided
+	> run 1 steps G (o1[t]:bv[1] = 1)
+
+# The first steps of a specification that has time constraints and no goal are not asked
+# about (README, Input/output streams). The q behind the run is read after them.
+run_with_a_time_constraint_alone_is_not_asked_about_its_first_steps
+	right text o3\[4\] := 1
+	> run always ([t > 3] -> o3[t]:bv[1] = 1)
+
+# With a goal beside it the run asks after every step that reads nothing, so the q behind
+# it ends it after step 0.
+run_with_a_sometimes_and_a_time_constraint_asks_after_step_0
+	right text o3\[0\] :=
+	right no o3\[1\] :=
+	> run (sometimes o2[t]:bv[1] = 1) && (always ([t > 3] -> o3[t]:bv[1] = 1))
+
+# An until has a goal too, its right side.
+run_with_an_until_and_a_time_constraint_asks_after_step_0
+	right text o3\[0\] :=
+	right no o3\[1\] :=
+	> run ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1)) && (always ([t > 3] -> o3[t]:bv[1] = 1))
+
+# u takes a text that reads i2 one step before that update begins. The update holds from
+# step 3 on, so o1[3] is i2[2], a value the run played: it has to read i2 at step 2, although
+# no other statement does, also after the update of step 0.
+input_of_a_text_for_u_is_read_after_another_update
+	right o5 x 1 1 1
+	right o1 x x x 1
+	input i2 0 0 1 0
+	input i3 0 0 1 0
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 4 steps G ((i3[t]:bv[1] = 0 -> u[t]:tau = i1[t]:tau) && (i3[t]:bv[1] = 1 -> u[t]:tau = { o1[0]:bv[1] = i2[-1]:bv[1] }:tau))
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
