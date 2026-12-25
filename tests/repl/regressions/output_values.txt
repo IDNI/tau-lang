@@ -1,0 +1,35 @@
+# The first four steps are free. At the next one all the past values
+# are F. Of the two halves of T, o10 takes the negative half first,
+# leaving the positive half as the only whole row for o2.
+two_outputs_avoid_four_steps_of_both
+	right o10 0 0 0 0
+	right o2 0 0 0 0
+	right text o10\[4\] := \{ always o__split1\[t\]:tau = 0 \}:tau'\n
+	right text o2\[4\]  := always o__split1\[t\]:tau = 0\n
+	> run 5 steps G ([t > 3] -> (o2[t]:tau != 0 && o2[t]:tau != 1 && o2[t]:tau != o10[t]:tau && o2[t]:tau != o2[t-1]:tau && o2[t]:tau != o2[t-2]:tau && o2[t]:tau != o2[t-3]:tau && o2[t]:tau != o2[t-4]:tau && o2[t]:tau != o10[t-1]:tau && o2[t]:tau != o10[t-2]:tau && o2[t]:tau != o10[t-3]:tau && o2[t]:tau != o10[t-4]:tau && o10[t]:tau != 0 && o10[t]:tau != 1 && o10[t]:tau != o2[t-1]:tau && o10[t]:tau != o2[t-2]:tau && o10[t]:tau != o2[t-3]:tau && o10[t]:tau != o2[t-4]:tau && o10[t]:tau != o10[t-1]:tau && o10[t]:tau != o10[t-2]:tau && o10[t]:tau != o10[t-3]:tau && o10[t]:tau != o10[t-4]:tau))
+
+# o2 must copy the last o1. Choosing o1 first still has to leave
+# that value to o2, so o1 alternates from F.
+an_open_output_has_to_copy_a_value
+	right o1 0 1 0 1
+	right o2 0 0 1 0
+	> run 4 steps G ([t > 0] -> (o1[t]:tau != o2[t]:tau && o2[t]:tau = o1[t-1]:tau))
+
+# An input can repeat its value. Copying it then breaks the exclusion.
+cannot_copy_an_input_and_avoid_its_last_value
+	right F
+	> realizable G ([t > 0] -> (o1[t]:tau = i1[t]:tau && o1[t]:tau != i1[t-1]:tau))
+
+# The next step requires o1 to be nonzero even at step zero.
+an_exclusion_from_the_next_step
+	right o1 1 1 1
+	right o2 0 0 0
+	> run 3 steps G ([t > 0] -> (o1[t-1]:tau != 0 && o1[t]:tau != o2[t]:tau && o1[t]:tau != o2[t-1]:tau))
+
+# At step 1 the wish for o2 leaves T to o1. At step 2 the
+# complement of that T rules out the wish, so o1 takes F first.
+an_output_chosen_first_by_a_wish
+	flags --output-prefer o2=F
+	right o1 0 1 0
+	right o2 0 0 1
+	> run 3 steps G ([t > 0] -> (o1[t]:tau != o2[t]:tau && o2[t]:tau != o1[t-1]'))
