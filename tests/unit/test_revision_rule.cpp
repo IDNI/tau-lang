@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "finite_regions.h"
+#include "revision_goal.h"
 #include "revision_rule.h"
 #include "revision_rule_bits.h"
 
@@ -552,7 +553,7 @@ TEST_SUITE("a rule updated by a rule") {
 				met.push_back(std::move(from));
 			}
 			const size_t start = rng() % t.places;
-			const auto now = rule(t.r).once({ asks }, goal, [&](const region& w) {
+			const auto now = rule_meeting_goal(t.r, { asks }, goal, [&](const region& w) {
 				return w[t.at(start, 0, 0)]; });
 			const auto first = std::ranges::find_if(met,
 				[&](const auto& from) { return from[start]; });

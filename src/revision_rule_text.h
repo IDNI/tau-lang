@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "ltl_aba.h"
+#include "revision_goal.h"
 #include "revision_rule.h"
 #include "revision_rule_codes.h"
 #include "revision_rules.h"
@@ -243,7 +244,7 @@ struct rules_that_stay {
 /// nothing. nullopt when the regions do not decide it. A rule that no program can
 /// keep stays alone, with no values to begin at.
 /// The update meets each of @p goals too, at the first step at which it can
-/// (revision_rule::once); nullopt where there is none. @p begins tells whether the
+/// (rule_meeting_goal); nullopt where there is none. @p begins tells whether the
 /// values played meet a formula.
 template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
@@ -269,7 +270,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	rules_that_stay<node> found;
 	for (const auto& goal : goals) {
 		if (r.failed) return std::nullopt;
-		auto met = of.once(update, said(goal), [&](const auto& x) {
+		auto met = rule_meeting_goal(r, update, said(goal), [&](const auto& x) {
 			return begins(r.shown(x)); });
 		if (!met) return std::nullopt;
 		update = std::move(*met);
@@ -295,8 +296,10 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }
 
-/// The same by the bits of the values, or else by formulas; the report says why
-/// neither decides it.
+/// The same by the bits of the values where each stream holds two values or numbers
+/// of at most 64 bits, else, or where the table gets too large, by formulas. Both
+/// hold the same steps, so what stays is the same; only the time differs. The report
+/// says why neither decides it.
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,

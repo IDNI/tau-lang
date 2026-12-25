@@ -169,40 +169,15 @@ public:
 
 	explicit revision_rule(R& regions) : r(regions) {}
 
-	/// What @p rule asks when its program also meets @p goal once: at the first
-	/// step at which it can for every input. @p begins tells whether the values
-	/// played are among those of a region; nullopt when no step is one.
-	template <typename F>
-	std::optional<steps> once(const steps& rule, const steps& goal, F&& begins) {
-		size_t first = 0;
-		for (const steps* x : { &rule, &goal }) {
-			size_t n = 0;
-			for (const stage& s : *x) if (&s != &x->back()) n += s.times;
-			first = std::max(first, n);
-		}
-		// what has to be played before the step `first`; when it comes again, so
-		// does all that is asked before
-		std::vector<region> asked;
-		for (size_t n = 0; !r.failed; ++n) {
-			r.tick();
-			steps out = met_at(rule, goal, n);
-			const steps kept = lasting(out);
-			if (begins(answered(kept.front().asks))) return out;
-			if (n < first) continue;
-			region now = answered(at(kept, first));
-			if (std::ranges::any_of(asked, [&](const region& x) {
-				return same(x, now); })) break;
-			asked.push_back(std::move(now));
-		}
-		return std::nullopt;
-	}
-
 	/// What two rules ask of outputs that one of them ties together: the older
 	/// one and its update.
 	struct meeting {
 		group outputs;
 		steps older, by;
 	};
+
+	bool same(const region& x, const region& y) {
+		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); }
 
 	/// The values played after which there is a step of @p x for every input.
 	region answered(const region& x) {
@@ -418,8 +393,6 @@ private:
 		return out;
 	}
 
-	bool same(const region& x, const region& y) {
-		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); }
 	// Adds steps after those of `x`, to its last stage where they ask the same.
 	void add(steps& x, region asks, size_t times) {
 		if (!x.empty() && same(x.back().asks, asks)) x.back().times += times;
@@ -430,26 +403,6 @@ private:
 		std::ranges::reverse(x);
 		if (!x.empty()) x.back().times = 1;
 		return x;
-	}
-	// What a rule asks at its n-th step.
-	static const region& at(const steps& x, size_t n) {
-		size_t i = 0;
-		while (i + 1 < x.size() && n >= x[i].times) n -= x[i++].times;
-		return x[i].asks;
-	}
-	// `rule`, and `goal` too at the n-th step.
-	steps met_at(const steps& rule, const steps& goal, size_t n) {
-		steps out;
-		size_t i = 0, before = n;
-		for (; i + 1 < rule.size() && before >= rule[i].times; ++i)
-			before -= rule[i].times, out.push_back(rule[i]);
-		if (before) out.emplace_back(rule[i].asks, before);
-		out.emplace_back(r.conj(rule[i].asks, at(goal, n)));
-		if (i + 1 == rule.size() || before + 1 < rule[i].times)
-			out.emplace_back(rule[i].asks, i + 1 == rule.size() ? 1
-				: rule[i].times - before - 1);
-		for (++i; i < rule.size(); ++i) out.push_back(rule[i]);
-		return out;
 	}
 	// Calls `f` with what each rule asks, for as many steps in a row as neither
 	// asks something else.
