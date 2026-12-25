@@ -358,6 +358,58 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// tau_spec::add keeps the definitions of a specification apart from its
+	// main formula: an interpreter of it runs with them, as one of the text
+	// does, and names a free variable of either.
+	TEST_CASE("a specification given with add runs with its own definitions") {
+		tau_api::reset_definitions();
+		struct { const char* text; const char* one; const char* zero; } specs[] = {
+			{ "ow_n(x) := x'. always o1[t] = ow_n(i1[t]).", "F", "T" },
+			{ "ow_n(x) := x'. ow_m(x) := ow_n(ow_n(x)). "
+				"always o1[t] = ow_m(i1[t]).", "T", "F" },
+			{ "ow_e(x, y) := x = y. always ow_e(o1[t], i1[t]).", "T", "F" },
+			{ "ow_s(t) := o1[t] = i1[t]'. always ow_s(t).", "F", "T" } };
+		for (const auto& [text, one, zero] : specs) {
+			CAPTURE( text );
+			auto written = tau_api::get_spec_as_written(text);
+			REQUIRE( written.has_value() );
+			// a step of the other run may collect a tree that nothing holds
+			const htref held = tree<node_t>::geth(written.value());
+			tau_spec<node_t> added, parsed;
+			REQUIRE( added.add(written.value()) );
+			REQUIRE( parsed.parse(text) );
+			for (auto* spec : { &parsed, &added }) {
+				CAPTURE( spec == &added );
+				auto i = tau_api::get_interpreter(*spec);
+				INFO( printed(i.report()) );
+				CHECK( i.has_value() );
+				if (!i.has_value()) continue;
+				CHECK( step_with(i.value(), "T.")["o1"] == one );
+				CHECK( step_with(i.value(), "F.")["o1"] == zero );
+			}
+		}
+		struct { const char* text; const char* name; } refused[] = {
+			{ "ow_f(x) := x & y. always o1[t] = ow_f(i1[t]).", "y is a free" },
+			{ "ow_n(x) := x'. always o1[t] = ow_n(y).", "y is a free" },
+			{ "ow_n(x) := x'. always o1[t] = ow_g(i1[t]).", "Define ow_g" } };
+		for (const auto& [text, name] : refused) {
+			CAPTURE( text );
+			auto written = tau_api::get_spec_as_written(text);
+			REQUIRE( written.has_value() );
+			tau_spec<node_t> added, parsed;
+			REQUIRE( added.add(written.value()) );
+			REQUIRE( parsed.parse(text) );
+			for (auto* spec : { &parsed, &added }) {
+				CAPTURE( spec == &added );
+				auto i = tau_api::get_interpreter(*spec);
+				INFO( printed(i.report()) );
+				CHECK( !i.has_value() );
+				CHECK( printed(i.report()).find(name) != std::string::npos );
+			}
+		}
+		tau_api::reset_definitions();
+	}
+
 	// An interpreter runs the definitions registered when it is built. The
 	// REPL's `rd_z(x) := x = 0.`, `run 1 steps always rd_z(o1[t]).`,
 	// `rd_z(x) := x = 1.` and `run 1 steps` write F at both steps.
