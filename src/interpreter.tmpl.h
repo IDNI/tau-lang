@@ -3192,14 +3192,6 @@ result<interpreter<node>>
 	for (tref text : constant_choice_texts<node>)
 		for (tref c : constants_deep<node>(text))
 			text_constants.push_back(tau::geth(c));
-	// Every io_var must carry its input/output classification before the
-	// spec is stepped: transform_io_var refuses an unclassified one. The
-	// spec entry points resolve against ctx before reaching here, but the
-	// public run(tref, ctx) hands a bare-parsed formula straight in, so
-	// classify here, where both paths meet. A tree the spec path already
-	// resolved gets the same answer again: a registered stream still wins,
-	// and the name heuristic is deterministic.
-	spec = resolve_io_vars<node>(ctx, spec);
 	spec = fixed_copy_event<node>(spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
 	// An update the run carries is read inside the run by its
@@ -9922,8 +9914,6 @@ result<typename interpreter<node>::update_plan>
 	// update as a whole.
 	trefs later_clauses;
 	if (revised && revised_clause && !nothing_to_revise) {
-		TAU_TRY(tref normalized,
-			normalizer_keeping_parts<node>(shifted_update));
 		trefs clauses;
 		for (tref c : expression_paths<node>(normalized))
 			clauses.push_back(c);
@@ -12340,8 +12330,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (tref f : v) r.push_back(tree<node>::geth(f));
 		return r;
 	};
-	TAU_TRY(update, normalizer_keeping_parts<node>(update));
-	LOG_DEBUG << "Update normalized: " << LOG_FM(update);
 	// If the update is T, nothing changes
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";

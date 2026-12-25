@@ -1045,20 +1045,6 @@ result<codegen_result> gen_spec(
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
-	TAU_TRY(tref applied, nso_rr_apply<Node>(nso_rr));
-	// The program has the definitions of the spec only: a call that none
-	// of them applies to has none, and is refused as `run` refuses it.
-	TAU_TRY(applied, refuse_unresolved_calls<Node>(applied,
-		nso_rr.rec_relations));
-	// the form `run` builds its program from (run_normal_form)
-	tref fm = applied;
-	if (!fixpoint_route_plays<Node>(applied)) {
-		TAU_TRY(fm, normalizer_keeping_parts<Node>(applied, true));
-	}
-	// fm is checked before make_interpreter runs, so it is never a bare-reparsed atom.
-	TAU_TRY(bool has_free, has_free_vars<Node>(fm));
-	if (has_free) return r.with_error(code::invalid_argument,
-		"the specification contains free variables");
 	compile_detail::add_warnings(warnings, r.report(), first_warning);
 
 	// 2. Follow what `run` executes: make_interpreter chooses it, so a
