@@ -8021,10 +8021,11 @@ result<tref> shift_forward_references(tref fm) {
 		// under every command.
 		std::set<tref> unbounded;
 		std::map<tref, size_t> taken;
-		if (marked) for (const auto& [a, fin, bounds, run] : args)
+		if (marked) for (const auto& [a, fin, bounds, run] : args) {
 			for (tref w : top_formulas<node>(a))
 				if (!bounds || fin) unbounded.insert(w);
 				else ++taken[w];
+		}
 		for (const auto& [w, n] : taken) {
 			const tref x = w;
 			if (tau::get(f).select_all([x](tref y) { return y == x; })
