@@ -194,12 +194,12 @@ struct translation {
 		case tau::bf_f: return g.zero();
 		case tau::bf_t: return g.one();
 		case tau::bf_neg: return g.neg(l());
-		case tau::bf_and: return g.conj(l(), r());
-		case tau::bf_or: return g.disj(l(), r());
-		case tau::bf_xor: return g.xr(l(), r());
-		case tau::bf_nand: return g.neg(g.conj(l(), r()));
-		case tau::bf_nor: return g.neg(g.disj(l(), r()));
-		case tau::bf_xnor: return g.neg(g.xr(l(), r()));
+		case tau::bf_and: return g.conj({ l(), r() });
+		case tau::bf_or: return g.disj({ l(), r() });
+		case tau::bf_xor: return g.xr({ l(), r() });
+		case tau::bf_nand: return g.neg(g.conj({ l(), r() }));
+		case tau::bf_nor: return g.neg(g.disj({ l(), r() }));
+		case tau::bf_xnor: return g.neg(g.xr({ l(), r() }));
 		case tau::ba_constant: return g.cst(C.add(t));
 		case tau::variable: {
 			if (c.get_ba_type() != type) return leaf(t);
@@ -275,7 +275,7 @@ struct translation {
 				const auto f = below(y, x);
 				return f ? std::optional<fid>(g.neg(*f)) : f;
 			}
-			return g.conj(*below(x, y), g.ne0(g.xr(term(x), term(y))));
+			return g.conj({ *below(x, y), g.ne0(g.xr({ term(x), term(y) })) });
 		};
 		auto order = [&](const auto& holds, bool swap, bool negated) {
 			if (!here() || (m > 1 && (m > max_order_bits
@@ -287,15 +287,15 @@ struct translation {
 			return negated ? g.neg(*f) : *f;
 		};
 		switch (c.get_type()) {
-		case tau::wff_and: return g.conj(l(), r());
-		case tau::wff_or: return g.disj(l(), r());
+		case tau::wff_and: return g.conj({ l(), r() });
+		case tau::wff_or: return g.disj({ l(), r() });
 		case tau::wff_neg: return g.neg(l());
-		case tau::wff_imply: return g.disj(g.neg(l()), r());
-		case tau::wff_rimply: return g.disj(l(), g.neg(r()));
+		case tau::wff_imply: return g.disj({ g.neg(l()), r() });
+		case tau::wff_rimply: return g.disj({ l(), g.neg(r()) });
 		case tau::wff_equiv: { const fid x = l(), y = r();
-			return g.conj(g.disj(g.neg(x), y), g.disj(x, g.neg(y))); }
+			return g.conj({ g.disj(g.neg(x), y), g.disj(x, g.neg(y)) }); }
 		case tau::wff_xor: { const fid x = l(), y = r();
-			return g.conj(g.disj(x, y), g.disj(g.neg(x), g.neg(y))); }
+			return g.conj({ g.disj(x, y), g.disj({ g.neg(x), g.neg(y) }) }); }
 		case tau::wff_ex: case tau::wff_all: {
 			for (tref v : trefs(get_free_vars<node>(c.second())))
 				if (tau::subtree_equals(v, c.first())) {
@@ -308,9 +308,9 @@ struct translation {
 			return occurs(c.first(), c.second()) ? opaque(w) : r();
 		}
 		case tau::bf_eq:
-			return here() ? g.eq(term(c.first()), term(c.second())) : opaque(w);
+			return here() ? g.eq({ term(c.first()), term(c.second()) }) : opaque(w);
 		case tau::bf_neq:
-			return here() ? g.neg(g.eq(term(c.first()), term(c.second())))
+			return here() ? g.neg(g.eq({ term(c.first()), term(c.second()) }))
 				: opaque(w);
 		case tau::bf_lteq: return order(below, false, false);
 		case tau::bf_gteq: return order(below, true, false);

@@ -573,8 +573,8 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 				c0[i] = g.zero();
 				c1[i] = g.one();
 				substitution s;
-				s.apps[a] = g.disj(g.conj(t, g.app(n.a, std::move(c1))),
-					g.conj(g.neg(t), g.app(n.a, std::move(c0))));
+				s.apps[a] = g.disj({ g.conj(t, g.app(n.a, std::move(c1))),
+					g.conj({ g.neg(t), g.app(n.a, std::move(c0)) }) });
 				p->term = *op.subst(p->term, s);
 				again = true;
 			}
@@ -596,7 +596,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 		const tid v = g.var(it->second);
 		const auto [x0, x1] = pl.halves(x, it->second);
 		const tid w0 = write(x0), w1 = write(x1);
-		return written[x] = g.disj(g.conj(v, w1), g.conj(g.neg(v), w0));
+		return written[x] = g.disj({ g.conj(v, w1), g.conj(g.neg(v), w0) });
 	};
 	substitution all;
 	for (tid x : as) if (plan->end.opened.contains(x)) all.apps[x] = write(x);
@@ -619,8 +619,8 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	tid side = g.zero();
 	for (size_t i = 0; i < left.size(); ++i) for (size_t j = 0; j < i; ++j) {
 		if (g.t(left[i]).a != g.t(left[j]).a || pl.clash(left[i], left[j])) continue;
-		side = g.disj(side, g.conj(g.exponent(g.t(left[i]).ch, g.t(left[j]).ch),
-			g.xr(s.apps[left[i]], s.apps[left[j]])));
+		side = g.disj(side, g.conj({ g.exponent(g.t(left[i]).ch, g.t(left[j]).ch),
+			g.xr(s.apps[left[i]], s.apps[left[j]]) }));
 	}
 	const tid named = *op.subst(p->term, s);
 	fid r = p->eq ? g.eq0(g.disj(named, side)) : g.ne0(g.conj(named, g.neg(side)));

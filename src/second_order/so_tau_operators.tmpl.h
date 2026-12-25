@@ -217,12 +217,12 @@ struct operator_translation {
 		case tau::bf_f: return g.zero();
 		case tau::bf_t: return g.one();
 		case tau::bf_neg: return g.neg(l());
-		case tau::bf_and: return g.conj(l(), r());
-		case tau::bf_or: return g.disj(l(), r());
-		case tau::bf_xor: return g.xr(l(), r());
-		case tau::bf_nand: return g.neg(g.conj(l(), r()));
-		case tau::bf_nor: return g.neg(g.disj(l(), r()));
-		case tau::bf_xnor: return g.neg(g.xr(l(), r()));
+		case tau::bf_and: return g.conj({ l(), r() });
+		case tau::bf_or: return g.disj({ l(), r() });
+		case tau::bf_xor: return g.xr({ l(), r() });
+		case tau::bf_nand: return g.neg(g.conj({ l(), r() }));
+		case tau::bf_nor: return g.neg(g.disj({ l(), r() }));
+		case tau::bf_xnor: return g.neg(g.xr({ l(), r() }));
 		case tau::ba_constant:
 			return g.cst(C.add(t, C.sort_of(b.get_ba_type())));
 		// a constant <:c> is an element that is given, like a free variable
@@ -257,7 +257,7 @@ struct operator_translation {
 		tref h = applied_variable<node>(in);
 		const trefs t = call_arguments<node>(in), y = call_arguments<node>(out);
 		if (!h || t.size() != 2 || y.size() != 2) return opaque(w);
-		return g.eq(g.app(id_of(h), { term(t[1]) }), term(y[1]));
+		return g.eq({ g.app(id_of(h), { term(t[1]) }), term(y[1]) });
 	}
 	fid read_formula(tref w) {
 		const auto& b = tau::get(w);
@@ -286,18 +286,18 @@ struct operator_translation {
 			return negated ? g.neg(f) : f;
 		};
 		switch (c.get_type()) {
-		case tau::wff_and: return g.conj(l(), r());
-		case tau::wff_or: return g.disj(l(), r());
+		case tau::wff_and: return g.conj({ l(), r() });
+		case tau::wff_or: return g.disj({ l(), r() });
 		case tau::wff_neg: return g.neg(l());
-		case tau::wff_imply: return g.disj(g.neg(l()), r());
-		case tau::wff_rimply: return g.disj(l(), g.neg(r()));
+		case tau::wff_imply: return g.disj({ g.neg(l()), r() });
+		case tau::wff_rimply: return g.disj({ l(), g.neg(r()) });
 		case tau::wff_equiv: { const fid x = l(), y = r();
-			return g.conj(g.disj(g.neg(x), y), g.disj(x, g.neg(y))); }
+			return g.conj({ g.disj(g.neg(x), y), g.disj(x, g.neg(y)) }); }
 		case tau::wff_xor: { const fid x = l(), y = r();
-			return g.conj(g.disj(x, y), g.disj(g.neg(x), g.neg(y))); }
+			return g.conj({ g.disj(x, y), g.disj({ g.neg(x), g.neg(y) }) }); }
 		case tau::wff_conditional: {
 			const fid x = l(), y = r(), z = formula(c.third());
-			return g.conj(g.disj(g.neg(x), y), g.disj(x, z)); }
+			return g.conj({ g.disj(g.neg(x), y), g.disj(x, z) }); }
 		case tau::wff_ex: case tau::wff_all: {
 			// the operator is bound by the quantifier over its first variable
 			if (ranges.contains(c.first())) return r();
@@ -318,9 +318,9 @@ struct operator_translation {
 			return r();
 		}
 		case tau::bf_eq:
-			return here() ? g.eq(term(c.first()), term(c.second())) : opaque(w);
+			return here() ? g.eq({ term(c.first()), term(c.second()) }) : opaque(w);
 		case tau::bf_neq:
-			return here() ? g.neg(g.eq(term(c.first()), term(c.second())))
+			return here() ? g.neg(g.eq({ term(c.first()), term(c.second()) }))
 				: opaque(w);
 		case tau::bf_lteq: return below(false, false, false);
 		case tau::bf_gteq: return below(true, false, false);
