@@ -353,7 +353,8 @@ template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals,
-	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {})
+	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {},
+	size_t elapsed = 0)
 {
 	using rule = revision_rule<R>;
 	const typename rule::group bits = memory.among(r);
@@ -373,14 +374,35 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		if (fresh) it->second = read_at_time<node>(r.shown(x), time);
 		return it->second;
 	};
-	auto text = [&](const typename rule::steps& asks) {
+	auto text = [&](const typename rule::steps& asks, size_t pos = 0, size_t used = 0) {
 		std::vector<asked_steps> out;
-		for (const auto& x : asks) out.push_back({ shown(x.asks), x.times });
+		out.reserve(asks.size() - pos);
+		for (; pos < asks.size(); ++pos)
+			out.push_back({ shown(asks[pos].asks), asks[pos].times });
+		if (out.size() > 1) out.front().steps -= used;
 		return out;
 	};
 	auto body = [&](const std::vector<asked_steps>& asks) {
 		return body_asking<node>(asks, start); };
+	// The text names stages on the run's clock. The strategy enters
+	// the stage containing the next step, with its remaining duration.
+	auto at_step = [](const typename rule::steps& stages, size_t offset) {
+		size_t pos = 0;
+		while (pos + 1 < stages.size() && offset >= stages[pos].times)
+			offset -= stages[pos++].times;
+		return std::pair{ pos, offset };
+	};
 	auto update = said(by);
+	// A goal can first be met at the step the strategy enters.
+	typename rule::steps prefix;
+	if (elapsed && !goals.empty()) {
+		const auto [pos, offset] = at_step(update, elapsed);
+		const auto at = std::next(update.begin(), static_cast<std::ptrdiff_t>(pos));
+		prefix.assign(update.begin(), at);
+		if (offset) prefix.emplace_back(at->asks, offset);
+		update.erase(update.begin(), at);
+		if (update.size() > 1) update.front().times -= offset;
+	}
 	rules_that_stay<node> found;
 	for (const auto& goal : goals) {
 		if (r.failed) return std::nullopt;
@@ -389,6 +411,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		if (!met) return std::nullopt;
 		update = std::move(*met);
 	}
+	update.insert(update.begin(), prefix.begin(), prefix.end());
 	const auto asked = of.lasting(update), ran = said(older),
 		running = of.lasting(ran);
 	// The body of the statement that asks @p asks: as it was given where that asks the
@@ -415,7 +438,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		}
 		return out;
 	};
-	if (r.empty(asked.front().asks))
+	if (r.empty(asked[at_step(asked, elapsed).first].asks))
 		found.rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
@@ -423,13 +446,39 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
 		found.as_before = of.same_after_all(parts, after);
-		const trefs said_as = bodies(after);
+		// A choice made to satisfy a later step cannot supply a rule
+		// for a step already played where neither operand asked for one.
+		std::map<std::string, size_t> first;
+		if (elapsed) for (const auto* side : { &older, &by }) {
+			size_t n = 0;
+			for (const auto& stage : *side) {
+				for (tref v : pwr_step_outputs<node>(stage.asks)) {
+					auto [it, fresh] = first.try_emplace(get_var_name<node>(v), n);
+					if (!fresh) it->second = std::min(it->second, n);
+				}
+				n += stage.steps;
+				if (n >= elapsed) break;
+			}
+		}
+		trefs said_as = bodies(after);
 		for (size_t i = 0; i < after.size(); ++i)
 			// a part of bits alone, or one that the others tell, says nothing
 			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T()) {
 				const auto& stages = after[i].asks;
-				found.rules.push_back({ text(stages), said_as[i],
-					shown(of.answered(stages.front().asks)) });
+				const auto [pos, offset] = at_step(stages, elapsed);
+				size_t from = elapsed;
+				if (elapsed) for (size_t k : after[i].outputs)
+					if (auto it = first.find(r.name_of_output(k)); it != first.end())
+						from = std::min(from, it->second);
+				if (from && ((stages.size() > 1 && stages.front().times < from)
+					|| !of.same(stages.front().asks, r.top()))) {
+					const auto [j, used] = at_step(stages, from);
+					auto asks = text(stages, j, used);
+					asks.insert(asks.begin(), asked_steps{ tree<node>::_T(), from });
+					said_as[i] = body(asks);
+				}
+				found.rules.push_back({ text(stages, pos, offset), said_as[i],
+					shown(of.answered(stages[pos].asks)) });
 			}
 		auto names = [&](const auto& outputs) {
 			std::set<std::string> out;
@@ -480,7 +529,8 @@ template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
-	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {})
+	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {},
+	size_t elapsed = 0)
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	trefs all;
@@ -491,7 +541,7 @@ result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	std::optional<rules_that_stay<node>> found;
 	on_regions<node>(all, r.report(), [&](auto& regions) {
 		found = rule_revised_on<node>(regions, older, by, start, goals, begins,
-			memory); });
+			memory, elapsed); });
 	return r.with_value(std::move(found));
 }
 

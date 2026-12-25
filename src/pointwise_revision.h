@@ -366,28 +366,89 @@ bool pwr_has_no_solution(tref fm) {
 	return none;
 }
 
+// Defined in revision_rules.h.
+template <NodeType node>
+std::set<int_t> constraint_stretches(const trefs& bodies, int_t start);
+
+/// Relative reads whose value comes from an earlier step.
+template <NodeType node>
+trefs pwr_lookbacks(tref fm) {
+	return tree<node>::get(fm).select_top([](tref x) {
+		return is_child<node, tree<node>::io_var>(x) && get_io_var_shift<node>(x) > 0;
+	});
+}
+
 /**
- * @brief @p fm with each comparison of the clock with a number that has one value
- * at every step from @p start on replaced by that value.
+ * @brief Decide elapsed clocks, keeping the boundaries that open a read
+ * of a previous step in a rule still in force.
  * @tparam node Tree node type.
- * @param fm A formula without temporal operators, asked at no step before
- * @p start.
+ * @param fm The body of an always statement.
  * @param start The step from which on it is asked.
+ * @param keep_guards Keep the starting bounds in a statement of the run.
  * @return The formula, @p fm itself when no comparison is over.
  */
 template <NodeType node>
-tref pwr_asked_from(tref fm, int_t start) {
+tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 	using tau = tree<node>;
 	subtree_map<node, tref> over;
 	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
 		const auto& ctn = tau::get(c);
 		const int_t n = get_payload_int<node>(
 			ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]);
-		if (n < start) over[c] = tau::get(ctn_holds_at<node>(c, start)
-			? tau::_T() : tau::_F()).first();
+		const bool holds = ctn_holds_at<node>(c, start);
+		if (n >= start && (n == std::numeric_limits<int_t>::max()
+			|| ctn_holds_at<node>(c, n) != holds
+			|| ctn_holds_at<node>(c, n + 1) != holds)) continue;
+		over.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
 	}
-	return over.empty() ? fm
-		: tau::reget(rewriter::replace<node>(fm, over));
+	if (over.empty()) return fm;
+	use_hooks_guard<node> hooks_on(true);
+	auto decide = [&](tref f) { return tau::reget(rewriter::replace<node>(f, over)); };
+	const tref now = decide(fm);
+	if (!keep_guards || !start) return now;
+	trefs reads = pwr_lookbacks<node>(now);
+	if (reads.empty()) return now;
+
+	// A boundary belongs to both adjoining stages. Keep it once for
+	// each live read, at the beginning of its uninterrupted use.
+	const auto cuts = constraint_stretches<node>({ fm }, 0);
+	const auto all = over;
+	auto earlier = over;
+	std::set<tref> opened;
+	for (auto it = cuts.rbegin(); it != cuts.rend() && !reads.empty(); ++it) {
+		if (!*it || *it > start) continue;
+		for (auto& [c, value] : earlier)
+			value = tau::trim(ctn_holds_at<node>(c, *it - 1) ? tau::_T() : tau::_F());
+		const tref before = tau::reget(rewriter::replace<node>(fm, earlier));
+		const auto there = pwr_lookbacks<node>(before);
+		const size_t count = opened.size();
+		for (tref v : reads)
+			if (std::ranges::find(there, v) == there.end()) opened.insert(v);
+		if (opened.size() == count) continue;
+		reads = there;
+		for (const auto& [c, _] : all)
+			if (ctn_holds_at<node>(c, *it - 1) != ctn_holds_at<node>(c, *it))
+				over.erase(c);
+	}
+	if (over.empty()) return fm;
+	if (over.size() == all.size() && !tau::get(now).find_top(is<node, tau::constraint>))
+		return now;
+	// A stage whose end is still to come keeps its beginning. An
+	// expired bounded stage cannot become a new first stage either.
+	trefs parts;
+	gather_top_conjuncts<node>(fm, parts);
+	for (tref& p : parts) {
+		const tref left = tau::reget(rewriter::replace<node>(p, all));
+		if (tau::get(left).find_top(is<node, tau::constraint>)
+			|| !pwr_lookbacks<node>(left).empty()) continue;
+		if (tau::get(left).equals_T() && tau::get(p).find_top([&](tref x) {
+			return is<node, tau::constraint>(x) && over.contains(x)
+				&& ctn_holds_at<node>(x, 0) != ctn_holds_at<node>(x, start);
+		}))
+			p = tau::_T();
+		else p = decide(p);
+	}
+	return build_wff_and<node>(parts);
 }
 
 /**
@@ -403,9 +464,11 @@ template <NodeType node>
 tref pwr_without_past_constraints(tref clause, int_t start) {
 	using tau = tree<node>;
 	subtree_map<node, tref> values;
-	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>))
-		if (tref now = pwr_asked_from<node>(aw, start); now != aw)
-			values[aw] = now;
+	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>)) {
+		const tref body = tau::trim2(aw);
+		if (tref now = pwr_asked_from<node>(body, start); now != body)
+			values[aw] = tau::build_wff_always(now);
+	}
 	return values.empty() ? clause
 		: tau::reget(rewriter::replace<node>(clause, values));
 }

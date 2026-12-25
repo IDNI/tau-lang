@@ -4005,19 +4005,6 @@ struct data_game_step_provider : step_provider<node> {
 	// constraints absolute (the game read both from `offset`); a revision
 	// revises it.
 	htref spec;
-	// The rule on its written clock. A two-stage rule keeps the two
-	// bodies apart until reset or a revision with a different clock.
-	htref initial, repeating;
-	size_t first_steps = 0;
-	// A rule already known to ask the same at every step.
-	bool uniform = false;
-	const char* restart_error = nullptr;
-	tref from_start() const {
-		if (!initial) return spec->get();
-		if (!repeating) return initial->get();
-		return build_wff_always<node>(body_asking<node>({
-			{ initial->get(), first_steps }, { repeating->get() } }, 0));
-	}
 	// The absolute step the strategy's step 0 is: a revision re-solves
 	// the game from the step it is made at.
 	int_t offset = 0;
@@ -5052,31 +5039,8 @@ static tref decide_time_constraints(tref f, const int_t t) {
 template <NodeType node>
 static bool goal_body_nests_temporal(tref body);
 
-// @p body with each of its time constraints that is the same at every step from step
-// @p from on decided.
-template <NodeType node>
-static tref constraints_decided_from(tref body, const int_t from) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(body).select_top(is<node, tau::constraint>)) {
-		// each kind is constant past its numeral
-		const auto& ctn = tau::get(c);
-		const int_t k = ctn[0][0].is(tau::num)
-			? get_payload_int<node>(ctn[0][0])
-			: get_payload_int<node>(ctn[0][1]);
-		const bool holds = ctn_holds_at<node>(c, from);
-		if ((k >= from && ctn_holds_at<node>(c, k) != holds)
-			|| ctn_holds_at<node>(c, std::max(from, k) + 1) != holds)
-				continue;
-		values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
-	}
-	if (values.empty()) return body;
-	use_hooks_guard<node> hooks_on(true);
-	return tau::reget(rewriter::replace<node>(body, values));
-}
-
-// @p fm, a specification asked from step @p from on, with each time constraint
-// of its always statements that is the same at every step from there on decided:
+// @p fm with elapsed clocks of its always statements decided from @p from,
+// except where they still guard a read of an earlier step:
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
 // such a constraint guards is gone with it, a fixed step the run never read
 // among it. A body that holds a past operator, which reads the steps before,
@@ -5104,7 +5068,7 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 		if (tau::get(body).find_top([](tref n) {
 			return is_child<node>(n, tau::wff_since)
 				|| is_child<node>(n, tau::wff_trigger); })) return st;
-		tref decided = constraints_decided_from<node>(body, from);
+		tref decided = pwr_asked_from<node>(body, from);
 		if (decided == body || tau::get(decided).equals_F()
 			|| (!whole && tau::get(decided).equals_T())) return st;
 		return tau::build_wff_always(decided);
@@ -8406,7 +8370,7 @@ private:
 			if (is_T(h) || is_F(h)) {
 				tref next = past_step(since, phi, done[1], h).second;
 				if (!has_temporal(next)) {
-					next = constraints_decided_from<node>(next, start);
+					next = pwr_asked_from<node>(next, start, false);
 					const tref stays = is_T(h) ? next : neg(next);
 					if (is_T(stays)) return h;
 					if (!is_F(stays) && !is_atomic_fm<node>(stays)
@@ -8815,199 +8779,6 @@ static tref asked_from_step(tref fm, const int_t from) {
 	return started.empty() ? fm : rewriter::replace<node>(fm, started);
 }
 
-// At a restart the steps of every rule count from zero. A goal or a
-// rule of another output keeps its own statement, including fixed reads.
-template <NodeType node>
-static std::vector<rule_ways> statements_at_restart(tref fm) {
-	using tau = tree<node>;
-	std::vector<rule_ways> out;
-	trefs statements;
-	gather_top_conjuncts<node>(fm, statements);
-	for (tref s : statements) {
-		if (tau::get(s).equals_T()) continue;
-		if (!tau::get(s).child_is(tau::wff_always)) {
-			out.emplace_back().add<node>(s);
-			continue;
-		}
-		trefs bodies;
-		gather_top_conjuncts<node>(tau::trim2(s), bodies);
-		for (tref body : bodies)
-			out.emplace_back().add<node>(build_wff_always<node>(body));
-	}
-	return out;
-}
-
-// Both a strategy of rules and a game of the whole specification can
-// start after a clock has changed. Keep the first stages with the new
-// players before the old ones leave the run.
-template <NodeType node>
-static void keep_initial_stages(
-	const std::vector<const data_game_step_provider<node>*>& before,
-	tref update,
-	const std::vector<std::shared_ptr<data_game_step_provider<node>>>& players,
-	rules_that_stay<node>* live = nullptr)
-{
-	using tau = tree<node>;
-	if (players.empty() || !players.front()->offset) return;
-	auto unavailable = [&](const char* why) {
-		for (auto& p : players) p->restart_error = why;
-	};
-	auto has_start = [](tref fm) {
-		return tau::get(fm).find_top([](tref x) {
-			return is<node, tau::constraint>(x)
-				|| (is_child<node, tau::io_var>(x) && is_io_initial<node>(x));
-		}) != nullptr;
-	};
-	bool earlier = false;
-	for (const auto* p : before) {
-		if (p->restart_error) return unavailable(p->restart_error);
-		earlier = earlier || p->initial || (!p->uniform && has_start(p->spec->get()));
-	}
-	if (!earlier && !has_start(update) && (!live || std::ranges::none_of(
-		live->rules, [](const auto& rule) { return rule.asks.size() > 1; })))
-	{
-		if (live) for (auto& p : players) p->uniform = true;
-		return;
-	}
-	// The quote of a single remaining stage has no lower bound of its
-	// own. Its strategy already starts at the step of the update.
-	auto bound = [&](size_t i) {
-		if (!live || live->rules[i].asks.size() != 1) return;
-		auto& rule = live->rules[i];
-		tref t = tau::get(tau::ctnvar, relative_time_var<node>(rule.body));
-		rule.body = tau::build_wff_imply(
-			steps_condition<node>(t, players[i]->offset, nullptr), rule.body);
-		players[i]->spec = tau::geth(build_wff_always<node>(rule.body));
-	};
-	// For a row of rules opening at the same step, only the repeating
-	// body changes. It is the one already found for the run.
-	if (live && players.size() == 1 && before.size() <= 1) {
-		const auto* old = before.empty() ? nullptr : before.front();
-		if (tref body = rules_alone<node>(update);
-			body && (!earlier || old->repeating))
-		{
-			const auto by = asked_from<node>(body, 0);
-			if (by && by->size() == 2 && tau::get(by->front().asks).equals_T()
-				&& (!earlier || old->first_steps == by->front().steps))
-			{
-				const tref first = earlier ? old->initial->get()
-					: old ? rules_alone<node>(old->spec->get()) : tau::_T();
-				if (first) {
-					auto& p = *players.front();
-					p.initial = tau::geth(first);
-					p.first_steps = by->front().steps;
-					p.repeating = tau::geth(live->rules.front().asks.back().asks);
-					bound(0);
-					return;
-				}
-			}
-		}
-	}
-	// With one clock, the stages of the run count from the update.
-	// Fixed steps in a rule body have already become stage bounds. An
-	// input before the update can have been replaced by what was read.
-	if (live && !earlier && !tau::get(update).find_top([](tref x) {
-		if (is<node, tau::ctnvar>(x)) return tau::get(x).get_string() == run_time_variable;
-		if (!is_child<node, tau::io_var>(x)) return false;
-		if (is_io_initial<node>(x)) return get_io_time_point<node>(x) < 0;
-		return is_input_stream<node>(x) && get_io_var_shift<node>(x) > 0;
-	}))
-	{
-		for (size_t i = 0; i < players.size(); ++i) {
-			const auto& p = players[i];
-			const tref fm = shift_time_constraints<node>(p->spec->get(), -p->offset);
-			if (!tau::subtree_equals(fm, p->spec->get())) p->initial = tau::geth(fm);
-		}
-		return;
-	}
-	trefs old;
-	for (const auto* p : before) old.push_back(p->from_start());
-	const auto groups = ways_that_meet<node>(
-		statements_at_restart<node>(build_wff_and<node>(old)),
-		statements_at_restart<node>(update));
-	trefs statements;
-	for (const auto& group : groups) {
-		const tref a = group.older.ways.front()->get(), b = group.by.ways.front()->get();
-		if (tau::get(a).equals_T() || tau::get(b).equals_T()
-			|| tau::subtree_equals(a, b)) {
-			statements.push_back(tau::get(a).equals_T() ? b : a);
-			continue;
-		}
-		// A goal can stand beside a rule of the same output too.
-		auto steps = [&](tref fm, bool older) -> tref {
-			trefs bodies;
-			for (const auto& part : statements_at_restart<node>(fm)) {
-				const tref s = part.ways.front()->get();
-				if (tref body = rules_alone<node>(s)) bodies.push_back(body);
-				else {
-					const tref goal = tau::get(s).child_is(tau::wff_always)
-						? tau::trim2(s) : s;
-					if (!tau::get(goal).child_is(tau::wff_sometimes)) return nullptr;
-					// A revision can give up an older goal on these outputs.
-					if (older && std::ranges::none_of(players, [&](const auto& p) {
-						for (tref g : tau::get(p->spec->get()).select_top(
-							is_child<node, tau::wff_sometimes>))
-						{
-							if (tau::subtree_equals(g, goal)) return true;
-							rule_ways kept;
-							kept.add<node>(g);
-							if (kept.shares(part.outputs)) return true;
-						}
-						return false;
-					})) continue;
-					statements.push_back(s);
-				}
-			}
-			return build_wff_and<node>(bodies);
-		};
-		const tref left = steps(a, true), right = steps(b, false);
-		if (!left || !right) return unavailable("cannot reset: the first steps of "
-			"the overlapping temporal statements could not be determined");
-		if (tau::get(left).equals_T() || tau::get(right).equals_T()) {
-			statements.push_back(build_wff_always<node>(
-				tau::get(left).equals_T() ? right : left));
-			continue;
-		}
-		const auto older = asked_from<node>(left, 0), by = asked_from<node>(right, 0);
-		if (!older || !by) return unavailable("cannot reset: the revised rule "
-			"reads a fixed step whose value is unknown at the start of the run");
-		auto revised = rule_revised<node>(*older, *by, 0);
-		if (!revised.has_value() || !revised.value())
-			return unavailable("cannot reset: the first steps of "
-				"the revised rule could not be determined");
-		for (const auto& rule : revised.value()->rules)
-			statements.push_back(build_wff_always<node>(rule.body));
-	}
-	std::vector<trefs> assigned(players.size());
-	if (players.size() == 1) assigned.front() = std::move(statements);
-	else {
-		std::vector<rule_ways> outputs(players.size());
-		for (size_t i = 0; i < players.size(); ++i)
-			outputs[i].add<node>(players[i]->spec->get());
-		for (tref s : statements) {
-			rule_ways part;
-			part.add<node>(s);
-			size_t found = players.size();
-			for (size_t i = 0; i < players.size(); ++i) {
-				if (!part.shares(outputs[i].outputs)) continue;
-				if (found != players.size()) return unavailable(
-					"cannot reset: an initial rule joins outputs now played separately");
-				found = i;
-			}
-			// A goal already met can be absent from the continuation.
-			assigned[found == players.size() ? 0 : found].push_back(s);
-		}
-	}
-	for (size_t i = 0; i < players.size(); ++i) {
-		if (assigned[i].empty()) return unavailable(
-			"cannot reset: a revised output has no rule for its first steps");
-		const tref fm = build_wff_and<node>(assigned[i]);
-		if (tau::subtree_equals(fm, players[i]->spec->get())) continue;
-		players[i]->initial = tau::geth(fm);
-		if (has_start(fm)) bound(i);
-	}
-}
-
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -9084,11 +8855,7 @@ result<typename interpreter<node>::update_plan>
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
-	std::vector<const data_game_step_provider<node>*> from_start;
-	if (dg) {
-		started.emplace_back(running_spec, dg->offset);
-		from_start.push_back(dg.get());
-	}
+	if (dg) started.emplace_back(running_spec, dg->offset);
 	if (comp) {
 		// The outputs that the update reaches: a part ties its own together, and so
 		// do the ways of a union and, with the option, a rule as it is written.
@@ -9115,7 +8882,6 @@ result<typename interpreter<node>::update_plan>
 				tref revised = still_asked(fm, part->offset);
 				touched.push_back(revised);
 				started.emplace_back(revised, part->offset);
-				from_start.push_back(part.get());
 			} else kept_parts.push_back(part);
 		}
 		running_spec = build_wff_and<node>(touched);
@@ -9380,19 +9146,24 @@ result<typename interpreter<node>::update_plan>
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
 	// no output fits them all.
-	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
+	auto whatever_was_not_read = [&](std::vector<asked_steps> asks, int_t u) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
 		// Both sides contain the equations of the memory bits. A sample
 		// only the running rule reads has its value from prior_of.
 		std::optional<prior_reads> asked;
 		std::vector<asked_steps> out;
-		int_t u = time_point;
 		bool changed = false;
 		for (const asked_steps& x : asks) {
 			const bool last = &x == &asks.back();
 			const int_t end = last ? std::numeric_limits<int_t>::max()
 				: u + (int_t)x.steps;
+			if (u < (int_t)time_point) {
+				const int_t next = std::min(end, (int_t)time_point);
+				out.push_back({ x.asks, static_cast<size_t>(next - u) });
+				u = next;
+				if (u == end) continue;
+			}
 			const int_t looks_back = (int_t)time_point
 				+ get_max_shift<node>(reads(x.asks));
 			for (; u < std::min(end, looks_back); ++u) {
@@ -9428,9 +9199,10 @@ result<typename interpreter<node>::update_plan>
 		return changed ? out : asks;
 	};
 	// what the always statement with the body @p body asks at each step from now on
-	auto steps_of = [&](tref body) {
-		auto asks = asked_from<node>(played(body), time_point);
-		if (asks) asks = whatever_was_not_read(std::move(*asks));
+	auto steps_of = [&](tref body, bool clocked = false) {
+		const int_t from = clocked ? 0 : (int_t)time_point;
+		auto asks = asked_from<node>(played(body), from);
+		if (asks) asks = whatever_was_not_read(std::move(*asks), from);
 		return asks;
 	};
 	// what the always statements of @p fm ask at each step from now on, its goals
@@ -9438,7 +9210,7 @@ result<typename interpreter<node>::update_plan>
 	// not told by a step and the values before it. What a past operator remembers is
 	// a bit of @p remembered where that is given.
 	auto rule_steps = [&](tref fm, trefs* goals,
-		past_as_outputs<node>* remembered = nullptr)
+		past_as_outputs<node>* remembered = nullptr, bool clocked = false)
 		-> std::optional<std::vector<asked_steps>>
 	{
 		auto no_step = [](tref body) {
@@ -9471,7 +9243,28 @@ result<typename interpreter<node>::update_plan>
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;
 		}
-		return steps_of(build_wff_and<node>(bodies));
+		return steps_of(build_wff_and<node>(bodies), clocked);
+	};
+	// A clock that defers a read has to be in the stages of both
+	// operands. The running rule can itself have such a clock.
+	auto guards_read = [&](tref fm) {
+		if (!fm || !time_point || !tau::get(fm).find_top(is<node, tau::constraint>))
+			return false;
+		const auto all = pwr_lookbacks<node>(fm);
+		if (all.empty()) return false;
+		const auto first = pwr_lookbacks<node>(asked_at_step<node>(fm, 0));
+		return std::ranges::any_of(all, [&](tref v) {
+			return std::ranges::find(first, v) == first.end(); });
+	};
+	auto revise_steps = [&](const std::vector<asked_steps>& older,
+		const std::vector<asked_steps>& by, bool clocked,
+		const bits_of_memory& bits = {},
+		const std::vector<std::vector<asked_steps>>& goals = {},
+		const std::function<bool(tref)>& begins = {})
+	{
+		return clocked
+			? rule_revised_whole<node>(older, by, 0, goals, begins, bits, time_point)
+			: rule_revised<node>(older, by, (int_t)time_point, goals, begins, bits);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
@@ -9590,6 +9383,8 @@ result<typename interpreter<node>::update_plan>
 		shifted_update = build_wff_and<node>(asked);
 		return r.with_value(std::optional(std::move(all)));
 	};
+	const bool clocked = (guards_read(shifted_update) || guards_read(revised_part))
+		&& !holds_past_operator<node>(revised_part) && !holds_past_operator<node>(update);
 	{
 		if (revision_by_rule && update_ways.empty() && !nothing_to_revise) {
 			const tref rules = rules_alone<node>(revised_part),
@@ -9600,7 +9395,7 @@ result<typename interpreter<node>::update_plan>
 			}
 		}
 		if (!one_by_one.body)
-			older_asks = rule_steps(revised_part, &goals_beside, &remembered);
+			older_asks = rule_steps(revised_part, &goals_beside, &remembered, clocked);
 		if (older_asks) { TAU_TRY(stay, revise_ways()); }
 		if (!shifted_update) {
 			TAU_TRY(shifted_update, prepared(update));
@@ -9608,15 +9403,14 @@ result<typename interpreter<node>::update_plan>
 		}
 		if (nothing_to_revise) revised_clause = shifted_update;
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
-			&remembered);
+			&remembered, clocked);
 		if (update_asks && (goals_brought.empty()
 			|| (!nothing_to_revise && remembered.empty())))
 		{
 			std::optional<std::vector<asked_steps>> bits;
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
-				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-					(int_t)time_point, {}, {},
+				TAU_TRY(stay, revise_steps(*older_asks, *update_asks, clocked,
 					{ remembered.names(), bits.value_or(
 						std::vector<asked_steps>{}) }));
 				if (stay) remembered.say_as_operators(*stay);
@@ -10469,10 +10263,10 @@ result<typename interpreter<node>::update_plan>
 		std::vector<typename rules_that_stay<node>::one> rules;
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
-			if (const auto asks = rule_steps(part, nullptr)) {
-				TAU_TRY(alone, rule_revised<node>(
-					std::vector<asked_steps>{ { tau::_T() } }, *asks,
-					(int_t)time_point));
+			const bool guarded = guards_read(part);
+			if (const auto asks = rule_steps(part, nullptr, nullptr, guarded)) {
+				TAU_TRY(alone, revise_steps(
+					std::vector<asked_steps>{ { tau::_T() } }, *asks, guarded));
 			}
 			if (!alone) return r.with_value(std::nullopt);
 			std::ranges::move(alone->rules, std::back_inserter(rules));
@@ -10493,7 +10287,6 @@ result<typename interpreter<node>::update_plan>
 			r.warning(no_continuation);
 			return r;
 		}
-		keep_initial_stages<node>(from_start, update, players, &stay);
 		trefs statements;
 		for (const auto& part : kept_parts)
 			statements.push_back(part->spec->get());
@@ -10557,7 +10350,7 @@ result<typename interpreter<node>::update_plan>
 			if (!asks) return r.with_value(std::nullopt);
 			goals.push_back(std::move(*asks));
 		}
-		return rule_revised<node>(*older_asks, *update_asks, (int_t)time_point,
+		return revise_steps(*older_asks, *update_asks, clocked, {},
 			goals, [&](tref after) {
 				typename rules_that_stay<node>::one rule{
 					{ { after } }, after, after };
@@ -11193,9 +10986,6 @@ result<typename interpreter<node>::update_plan>
 		if (next->view && !comp) view = *next->view;
 		auto player = std::make_shared<data_game_step_provider<node>>(
 			std::move(next), alt, (int_t)time_point);
-		const tref written = brought.empty() ? update
-			: read_chosen_constants<node>(update, run_constants());
-		keep_initial_stages<node>(from_start, written, { player });
 		// the candidate prints as given
 		auto played_by = plan_played_by({ player }, whole(alt), TAU_TO_STR(whole(given)));
 		if (!played_by) return refuse_unopened(std::move(*unopened));
@@ -13034,22 +12824,16 @@ result<void> interpreter<node>::reset() {
 	};
 	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
 		game && game->needs_restart()) {
-		if (game->restart_error)
-			return r.with_error(code::unsupported_operation, game->restart_error);
-		TAU_TRY_VOID(prepare(game, game->from_start()));
+		TAU_TRY_VOID(prepare(game, game->spec->get()));
 	} else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
 		auto parts = group->parts;
-		for (const auto& part : parts) if (part->restart_error)
-			return r.with_error(code::unsupported_operation, part->restart_error);
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
-			TAU_TRY_VOID(prepare(part, part->from_start()));
+			TAU_TRY_VOID(prepare(part, part->spec->get()));
 			if (restart->formula_only_after_reset) {
 				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
-					trefs all;
-					for (const auto& p : group->parts) all.push_back(p->from_start());
-					TAU_TRY_VOID(prepare(part, build_wff_and<node>(all)));
+					TAU_TRY_VOID(prepare(part, provider_spec_fm<node>(provider_)));
 					if (!restart->formula_only_after_reset
 						&& restart->unsolved_after_reset)
 					{
