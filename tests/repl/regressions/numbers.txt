@@ -967,3 +967,11 @@ bare_one_as_the_count_of_a_signed_shift
 	right refused
 	right text write \{1\}
 	> sat {-4}:int[4] >> 1 = {-2}:int[4]
+
+# Two pairs of one substitution have nothing to do with each other: x becomes a value of sbf,
+# y one of bv[1]. The sum beside them has its own type.
+two_pairs_of_a_substitution_beside_a_sum
+	open
+	right ends
+	right no rejected|Incompatible
+	> s (x = 0 && y = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
