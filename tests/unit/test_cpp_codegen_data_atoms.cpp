@@ -15,6 +15,7 @@
 #include "ltl_aba.h"
 #include "tau_compile.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -44,12 +45,26 @@ static bool extract_printed_qlt(const std::string& s, long long& p, long long& q
 	return q != 0;
 }
 
-// How often @p pat occurs in @p s.
-static size_t count_of(const std::string& s, const std::string& pat) {
-	size_t n = 0;
-	for (auto pos = s.find(pat); pos != std::string::npos;
-		pos = s.find(pat, pos + pat.size())) ++n;
-	return n;
+// Each edge must set every output once, including a free output.
+// Equal values on different edges may share their setter.
+static size_t check_assignments(const program_desc& d, const std::string& header,
+	std::initializer_list<std::string> names)
+{
+	size_t edges = 0;
+	for (const auto& row : d.edges)
+		for (const auto& e : row) {
+			++edges;
+			for (const auto& name : names)
+				CHECK(std::count_if(e.witness_ctors.begin(), e.witness_ctors.end(),
+					[&](const auto& w) { return w.first == name; }) == 1);
+		}
+	for (const auto& name : names) CHECK(has(header, "o." + name + " = v;"));
+	std::string pattern = R"(\{)";
+	for (size_t i = 0; i < names.size(); ++i) pattern += "w[0-9]+,";
+	std::regex assignments(pattern + R"(\},)");
+	auto first = std::sregex_iterator(header.begin(), header.end(), assignments);
+	CHECK(size_t(std::distance(first, std::sregex_iterator{})) == edges);
+	return edges;
 }
 
 } // namespace
@@ -102,12 +117,7 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		emitted.print(why);
 		INFO(why.str());
 		REQUIRE(emitted.has_value());
-		std::string s = os.str();
-		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
-		REQUIRE(edges == 2);
-		// One assignment per edge and output, none skipped.
-		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
-		CHECK(count_of(s, "\t\t\t\to.o2 = w_s") == edges);
+		CHECK(check_assignments(*d, os.str(), {"o1", "o2"}) == 2);
 	}
 
 	// Control: o1 is in every cube, so each edge assigned it already.
@@ -118,11 +128,8 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
 		std::ostringstream os;
-		emit_program(*d, os);
-		std::string s = os.str();
-		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
-		REQUIRE(edges > 0);
-		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
+		REQUIRE(emit_program(*d, os).has_value());
+		CHECK(check_assignments(*d, os.str(), {"o1"}) > 0);
 	}
 
 	TEST_CASE("G(o1:qlt > 1/2): emits tref o1 with an exact-rational factory expression") {

@@ -980,22 +980,123 @@ result<program_desc> build_program_desc(
 	return r.with_value(std::move(d));
 }
 
-// Emit program_desc::atoms as a lookup table of (prop, lazily-built tref) entries, for a future runtime consumer (not read by step() itself).
-inline void emit_atoms_appendix(const program_desc& d, std::ostream& out) {
-	out << "\tstruct atom_entry { const char* prop; tref (*value)(); };\n";
-	out << "\tstatic const atom_entry* atoms() noexcept {\n";
-	out << "\t\tstatic const atom_entry table[] = {\n";
-	for (auto& a : d.atoms) {
-		out << "\t\t\t{\"" << a.prop << "\", []() -> tref {\n";
-		out << "\t\t\t\tstatic const tref v = " << a.ground_expr << ";\n";
-		out << "\t\t\t\treturn v;\n";
-		out << "\t\t\t}},\n";
-	}
-	out << "\t\t\t{nullptr, nullptr}\n";
-	out << "\t\t};\n\t\treturn table;\n\t}\n\n";
-	out << "\tstatic constexpr std::size_t atoms_count() noexcept {\n";
-	out << "\t\treturn " << d.atoms.size() << ";\n\t}\n\n";
+namespace codegen_detail {
+
+// Number each (output, expression) once, in first-use order. The executable
+// registers the value with the library, the class calls its setter lazily.
+template <typename Emit>
+auto index_values(const program_desc& d, Emit emit) {
+	std::map<std::pair<std::string_view, std::string_view>, size_t> index;
+	for (const auto& row : d.edges)
+		for (const auto& e : row)
+			for (const auto& w : e.witness_ctors)
+				if (auto [it, fresh] = index.emplace(w, index.size()); fresh)
+					emit(it->second, w.first, w.second);
+	return index;
 }
+
+// No interpreter or Tau headers are needed for a pure flag strategy.
+// Keep this representation and matcher in sync with codegen_strategy.h.
+inline constexpr auto standalone_strategy = R"(
+namespace tau_codegen_detail {
+struct edge {
+	std::vector<std::int8_t> guard;
+	std::size_t dst = 0;
+};
+struct strategy {
+	std::size_t num_states = 0;
+	std::size_t initial_state = 0;
+	std::size_t num_inputs = 0;
+	std::vector<std::vector<edge>> edges;
+	std::vector<std::string> aps;
+};
+inline const edge* strategy_step(const strategy& s, std::size_t src, const bool* ap) {
+	if (src >= s.edges.size()) return nullptr;
+	for (const auto& e : s.edges[src]) {
+		std::size_t i = 0;
+		while (i < s.num_inputs && i < e.guard.size()) {
+			if (e.guard[i] == (ap[i] ? -1 : 1)) break;
+			++i;
+		}
+		if (i == s.num_inputs || i == e.guard.size()) return &e;
+	}
+	return nullptr;
+}
+} // namespace tau_codegen_detail
+)";
+
+inline constexpr auto revision_api = R"(
+	using strategy_type = tau_codegen_detail::strategy;
+	bool revise(strategy_type next) noexcept {
+		if (next.initial_state >= next.num_states
+			|| next.edges.size() != next.num_states
+			|| next.num_inputs != strat_.num_inputs
+			|| (!next.aps.empty() && next.aps != program_aps())) return false;
+		for (const auto& row : next.edges)
+			for (const auto& e : row)
+				if (e.guard.size() != program_aps().size()
+					|| e.dst >= next.num_states) return false;
+		strat_ = std::move(next);
+		state_ = strat_.initial_state;
+		++revision_count_;
+		return true;
+	}
+	int revision_count() const noexcept { return revision_count_; }
+	const tau_codegen_detail::strategy& strategy() const noexcept {
+		return strat_;
+	}
+)";
+
+inline void emit_atoms_appendix(const program_desc& d, std::ostream& out) {
+	out << R"(
+	struct atom_entry { const char* prop; tref (*value)(); };
+	static const atom_entry* atoms() noexcept {
+		static const atom_entry table[] = {
+)";
+	for (const auto& a : d.atoms)
+		out << "\t\t\t{" << cpp_string(a.prop) << ", []() -> tref {\n"
+			"\t\t\t\tstatic const tref v = " << a.ground_expr << ";\n"
+			"\t\t\t\treturn v;\n\t\t\t}},\n";
+	out << R"(			{nullptr, nullptr}
+		};
+		return table;
+	}
+	static constexpr std::size_t atoms_count() noexcept {
+		return )" << d.atoms.size() << ";\n\t}\n";
+}
+
+// Each synthesized edge supplies every witness. A hand-built edge may
+// omit some, in which case the remaining setters are null.
+inline void emit_setters(const program_desc& d, std::ostream& out,
+	const std::map<std::string, std::string>& members, size_t width)
+{
+	const auto index = index_values(d, [&](size_t i, const auto& name, const auto& expr) {
+		out << "\t\tstatic constexpr auto w" << i << " = +[](outputs& o) {\n"
+			"\t\t\tstatic const tref v = " << expr << ";\n"
+			"\t\t\to." << members.at(name) << " = v;\n\t\t};\n";
+	});
+	size_t first = 0;
+	out << "\t\tstatic constexpr std::size_t first[] = {";
+	for (const auto& row : d.edges) {
+		out << first << ",";
+		first += row.size();
+	}
+	out << "};\n\t\tusing setter = void (*)(outputs&);\n"
+		"\t\tstatic constexpr setter values[][" << width << "] = {\n";
+	for (const auto& row : d.edges)
+		for (const auto& e : row) {
+			out << "\t\t\t{";
+			for (const auto& w : e.witness_ctors) out << "w" << index.at(w) << ",";
+			out << "},\n";
+		}
+	out << R"(		};
+		const auto k = e - strat_.edges[state_].data();
+		for (auto set : values[first[state_] + k])
+			if (set) set(o);
+)";
+}
+
+} // namespace codegen_detail
 
 /** @internal @copydoc emit_program @endinternal */
 inline result<bool> emit_program(const program_desc& d, std::ostream& out)
@@ -1004,10 +1105,8 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	result<bool> r;
 
 	const size_t nflag = num_flag_outputs(d);
-	const bool has_witness = nflag != d.outputs.size();
-	// Guard layout is [inputs][step guards][flag outputs] (edge_desc's own
-	// doc comment) -- nstepg is every offset below's addend between the two.
-	const size_t nstepg = d.step_guard_ks.size();
+	const bool revisable = d.revisable && nflag == d.outputs.size();
+	const size_t matched = d.inputs.size() + d.step_guard_ks.size();
 
 	// The standalone step() reads its atoms from step `lookback` on, with
 	// no values before step 0; a Mealy view reading earlier steps from
@@ -1021,324 +1120,122 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	// A witness-template output's value is solved at runtime from the atom
 	// templates; this standalone step() has no solver, so such programs run
 	// through the interpreter's table_step_provider instead.
-	for (auto& f : d.outputs)
-		if (f.kind == field_kind::witness_template) {
+	std::map<std::string, std::string> witness_member;
+	for (const auto& f : d.outputs) {
+		if (f.kind == field_kind::witness_template)
 			return r.with_assert_check_error(code::unsupported_operation,
 				"the output needs runtime witness solving, which the "
 				"standalone emitted step() does not support; drive the "
 				"program through the interpreter's table step provider",
 				{{label::name, f.prop}});
-		}
-	// An edge names a witness by the prop of its output, whose cpp_name is
-	// the member the witness sets.
-	std::map<std::string, std::string> witness_member;
-	for (auto& f : d.outputs)
 		if (f.kind == field_kind::witness) witness_member[f.prop] = f.cpp_name;
-	for (auto& edges : d.edges)
-		for (auto& e : edges)
-			for (auto& w : e.witness_ctors)
-				if (!witness_member.contains(w.first))
-					return r.with_assert_check_error(
-						code::invalid_argument,
+	}
+	size_t width = 0;
+	for (const auto& row : d.edges)
+		for (const auto& e : row) {
+			width = std::max(width, e.witness_ctors.size());
+			for (const auto& [name, expr] : e.witness_ctors)
+				if (!witness_member.contains(name))
+					return r.with_assert_check_error(code::invalid_argument,
 						"an edge gives a witness to no witness output",
-						{{label::name, w.first}});
+						{{label::name, name}});
+		}
 
-	// The names become members of the emitted `inputs` and `outputs` structs
-	// as sanitize left them, so a keyword, a repeated name (two props that
-	// sanitize alike, e.g. a-b and a_b) or the `ok` member that `outputs`
-	// always ends with would give a header that does not compile, or merge
-	// two fields; refuse the program, naming the prop, instead.
-	auto check_member_names = [&](const std::vector<field_desc>& fields,
-	    bool is_output) -> std::optional<std::string> {
+	// Distinct propositions may have the same sanitized C++ name.
+	for (const auto* fields : {&d.inputs, &d.outputs}) {
 		std::set<std::string> seen;
-		if (is_output) seen.insert("ok");
-		for (auto& f : fields) {
+		if (fields == &d.outputs) seen.insert("ok");
+		for (const auto& f : *fields)
 			if (is_cpp_reserved_word(f.cpp_name)
-			    || (f.kind != field_kind::flag && f.cpp_name == "tref")
-			    || !seen.insert(f.cpp_name).second)
-				return f.prop;
-		}
-		return std::nullopt;
-	};
-	for (bool is_output : {false, true})
-		if (auto bad = check_member_names(
-		        is_output ? d.outputs : d.inputs, is_output))
-			return r.with_assert_check_error(code::invalid_argument,
-				"a field name is a C++ keyword or another field's "
-				"name, or is `ok`, which the outputs struct reserves",
-				{{label::name, *bad}});
-
-	out << "// Auto-generated by tau-lang's C++ program emitter.\n";
-	out << "// Do not edit by hand — regenerate from the source .tau spec.\n\n";
-	out << "#pragma once\n";
-	out << "#include <cstdint>\n";
-	if (!d.needs_tau_link || !d.atoms.empty()) out << "#include <cstddef>\n";
-	if (!d.needs_tau_link) out << "#include <vector>\n";
-	if (!has_witness) out << "#include <utility>\n#include <string>\n";
-	if (d.needs_tau_link) {
-		// tref and the builders of the terms baked into step()
-		out << "#include \"program_main.h\"\n";
-		out << "using tref = ::idni::tref;\n";
-	}
-	out << "\n";
-
-	// The strategy shape (codegen::edge/strategy/strategy_step) is only
-	// needed for the flag-only (table-driven-capable) step(); a
-	// witness-bearing program never builds a strategy at all (see below).
-	if (!has_witness) {
-		if (d.needs_tau_link) {
-			out << "#include \"codegen_strategy.h\"\n";
-			out << "namespace tau_codegen_detail = ::idni::tau_lang::codegen;\n\n";
-		} else {
-			// Inlined so the artifact has no path dependency on this tree
-			// at compile time -- see codegen_strategy.h, whose shape this
-			// mirrors exactly.
-			out << "namespace tau_codegen_detail {\n";
-			out << "struct edge { std::vector<std::int8_t> guard; size_t dst = 0; };\n";
-			out << "struct strategy {\n";
-			out << "\tsize_t num_states = 0;\n";
-			out << "\tsize_t initial_state = 0;\n";
-			out << "\tsize_t num_inputs = 0;\n";
-			out << "\tstd::vector<std::vector<edge>> edges;\n";
-			out << "\tstd::vector<std::string> aps;\n";
-			out << "};\n";
-			out << "inline const edge* strategy_step(\n";
-			out << "    const strategy& s, size_t src, const bool* ap) {\n";
-			out << "\tif (src >= s.edges.size())\n";
-			out << "\t\treturn nullptr;\n";
-			out << "\tfor (const auto& e : s.edges[src]) {\n";
-			out << "\t\tbool match = true;\n";
-			out << "\t\tconst size_t n = s.num_inputs < e.guard.size()\n";
-			out << "\t\t            ? s.num_inputs : e.guard.size();\n";
-			out << "\t\tfor (size_t i = 0; i < n; ++i) {\n";
-			out << "\t\t\tif (e.guard[i] == 1 && !ap[i]) { match = false; break; }\n";
-			out << "\t\t\tif (e.guard[i] == -1 && ap[i]) { match = false; break; }\n";
-			out << "\t\t}\n";
-			out << "\t\tif (match) return &e;\n";
-			out << "\t}\n";
-			out << "\treturn nullptr;\n";
-			out << "}\n";
-			out << "} // namespace tau_codegen_detail\n\n";
-		}
+				|| (f.kind != field_kind::flag && f.cpp_name == "tref")
+				|| !seen.insert(f.cpp_name).second)
+				return r.with_assert_check_error(code::invalid_argument,
+					"a field name is a C++ keyword or another field's "
+					"name, or is `ok`, which the outputs struct reserves",
+					{{label::name, f.prop}});
 	}
 
-	out << "class " << d.class_name << " {\n";
-	out << "public:\n";
+	out << R"(// Auto-generated by tau-lang's C++ program emitter.
+// Do not edit by hand — regenerate from the source .tau spec.
 
-	out << "\tstruct inputs {\n";
-	for (auto& f : d.inputs)
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+)";
+	if (d.needs_tau_link) out << R"(#include "program_main.h"
+#include "codegen_strategy.h"
+using tref = ::idni::tref;
+namespace tau_codegen_detail = ::idni::tau_lang::codegen;
+)";
+	else out << standalone_strategy;
+
+	out << "\nclass " << d.class_name << " {\npublic:\n\tstruct inputs {\n";
+	for (const auto& f : d.inputs)
 		out << "\t\tbool " << f.cpp_name << " = false;\n";
-	out << "\t};\n\n";
-
-	out << "\tstruct outputs {\n";
-	for (auto& f : d.outputs) {
+	out << "\t};\n\tstruct outputs {\n";
+	for (const auto& f : d.outputs)
 		if (f.kind == field_kind::flag)
 			out << "\t\tbool " << f.cpp_name << " = false;\n";
-		else
-			out << "\t\ttref " << f.cpp_name << " = nullptr;"
-			       "  // witness computed at synthesis time\n";
-	}
-	out << "\t\tbool ok = true;  // false: no edge matched (synthesis invariant violated)\n";
-	out << "\t};\n\n";
-
-	// Driver loops read these to decide whether to keep stepping.
-	out << "\tstatic constexpr int lookback = " << d.lookback << ";\n";
-	out << "\tstatic constexpr int highest_initial_pos = "
-	    << d.highest_initial_pos << ";\n\n";
-
+		else out << "\t\ttref " << f.cpp_name << " = nullptr;\n";
+	out << "\t\tbool ok = true;  // false when no edge matched\n\t};\n"
+		"\tstatic constexpr int lookback = " << d.lookback << ";\n"
+		"\tstatic constexpr int highest_initial_pos = " << d.highest_initial_pos << ";\n"
+		"\tstd::size_t state() const noexcept { return state_; }\n";
 	if (!d.atoms.empty()) emit_atoms_appendix(d, out);
-
-	if (!has_witness) {
-		// ── Flag-only: one generic table-driven step(), shared by the
-		// propositional and PWR-capable shapes (revisable only changes
-		// whether revise()/revision_count()/strategy() are exposed).
-		out << "\t" << d.class_name << "() { load_initial_strategy(); }\n\n";
-		out << "\tsize_t state() const noexcept { return state_; }\n\n";
-
-		// Order (inputs, then step guards, then flag outputs) must match
-		// codegen_strategy.h's edge::guard -- revise() checks a strategy's
-		// aps against it.
-		out << "\tstatic const std::vector<std::string>& program_aps() noexcept {\n";
-		out << "\t\tstatic const std::vector<std::string> v = {\n";
-		for (auto& f : d.inputs)
-			out << "\t\t\t\"" << f.prop << "\",\n";
-		for (int_t k : d.step_guard_ks)
-			out << "\t\t\t\"__step_ge" << k << "\",\n";
-		for (size_t k = 0; k < nflag; ++k)
-			out << "\t\t\t\"" << d.outputs[k].prop << "\",\n";
-		out << "\t\t};\n";
-		out << "\t\treturn v;\n";
-		out << "\t}\n\n";
-
-		const size_t nmatched = d.inputs.size() + nstepg;
-		out << "\toutputs step(const inputs& in) noexcept {\n";
-		out << "\t\toutputs o;\n";
-		if (d.inputs.empty()) out << "\t\t(void)in;\n";
-		if (nmatched) {
-			out << "\t\tbool ap[" << nmatched << "] = {};\n";
-			for (size_t k = 0; k < d.inputs.size(); ++k)
-				out << "\t\tap[" << k << "] = in." << d.inputs[k].cpp_name << ";\n";
-			// Each __step_ge<k> slot is a deterministic function of the
-			// artifact's own step count, never a caller choice -- computed
-			// here rather than read off `in`, then matched like an input.
-			for (size_t k = 0; k < nstepg; ++k)
-				out << "\t\tap[" << d.inputs.size() + k << "] = step_ >= "
-				    << d.step_guard_ks[k] << ";\n";
-		}
-		out << "\t\tconst auto* e = tau_codegen_detail::strategy_step(\n";
-		out << "\t\t    strat_, state_, " << (nmatched ? "ap" : "nullptr") << ");\n";
-		out << "\t\tif (!e) { o.ok = false; return o; }\n";
-		for (size_t k = 0; k < nflag; ++k) {
-			out << "\t\tif (e->guard[" << d.inputs.size() + nstepg + k << "] == 1) o."
-			    << d.outputs[k].cpp_name << " = true;\n";
-			out << "\t\telse if (e->guard[" << d.inputs.size() + nstepg + k << "] == -1) o."
-			    << d.outputs[k].cpp_name << " = false;\n";
-		}
-		out << "\t\tstate_ = e->dst;\n";
-		if (nstepg) out << "\t\t++step_;\n";
-		out << "\t\treturn o;\n";
-		out << "\t}\n\n";
-
-		if (d.revisable) {
-			out << "\t// Swap the strategy at runtime (PWR). A malformed strategy\n";
-			out << "\t// is refused: revise() returns false and leaves the\n";
-			out << "\t// running strategy and state as they were. On success the\n";
-			out << "\t// state machine restarts at the new initial state, as a\n";
-			out << "\t// revised spec restarts the unbound continuation from the\n";
-			out << "\t// current time point in the interpreter.\n";
-			// Public alias for the strategy type revise()/strategy() trade in,
-			// so callers do not need to spell tau_codegen_detail::strategy.
-			out << "\tusing strategy_type = tau_codegen_detail::strategy;\n";
-			out << "\tbool revise(tau_codegen_detail::strategy new_strat) noexcept {\n";
-			out << "\t\tbool valid = new_strat.num_states > 0\n";
-			out << "\t\t\t&& new_strat.initial_state < new_strat.num_states\n";
-			out << "\t\t\t&& new_strat.num_inputs == " << d.inputs.size() + nstepg << "\n";
-			out << "\t\t\t&& new_strat.edges.size() == new_strat.num_states\n";
-			out << "\t\t\t// Empty aps means \"unset\"; only a non-empty, mismatching\n";
-			out << "\t\t\t// list is refused.\n";
-			out << "\t\t\t&& (new_strat.aps.empty() || new_strat.aps == program_aps());\n";
-			out << "\t\tif (valid)\n";
-			out << "\t\t\tfor (const auto& sv : new_strat.edges)\n";
-			out << "\t\t\t\tfor (const auto& e : sv)\n";
-			out << "\t\t\t\t\tvalid = valid\n";
-			out << "\t\t\t\t\t\t&& e.guard.size() == "
-			    << d.inputs.size() + nstepg + nflag << "\n";
-			out << "\t\t\t\t\t\t&& e.dst < new_strat.num_states;\n";
-			out << "\t\tif (!valid) return false;\n";
-			out << "\t\tstrat_ = std::move(new_strat);\n";
-			out << "\t\tstate_ = strat_.initial_state;\n";
-			out << "\t\t++revision_count_;\n";
-			out << "\t\treturn true;\n";
-			out << "\t}\n\n";
-			out << "\tint revision_count() const noexcept { return revision_count_; }\n";
-			out << "\tconst tau_codegen_detail::strategy& strategy() const noexcept {\n";
-			out << "\t\treturn strat_;\n\t}\n\n";
-		}
-
-		out << "\nprivate:\n";
-		out << "\tsize_t state_ = " << d.initial_state << ";\n";
-		if (nstepg) out << "\tstd::size_t step_ = 0;\n";
-		if (d.revisable) out << "\tint revision_count_ = 0;\n";
-		out << "\ttau_codegen_detail::strategy strat_;\n\n";
-		out << "\tvoid load_initial_strategy() {\n";
-		out << "\t\tstrat_.num_states = " << d.num_states << ";\n";
-		out << "\t\tstrat_.initial_state = " << d.initial_state << ";\n";
-		out << "\t\tstrat_.num_inputs = " << d.inputs.size() + nstepg << ";\n";
-		out << "\t\tstrat_.aps = program_aps();\n";
-		out << "\t\tstrat_.edges.resize(" << d.num_states << ");\n";
-		for (size_t s = 0; s < d.num_states; ++s) {
-			const auto& edges = s < d.edges.size()
-			                   ? d.edges[s]
-			                   : std::vector<edge_desc>{};
-			for (auto& e : edges) {
-				out << "\t\tstrat_.edges[" << s << "].push_back({{";
-				for (size_t k = 0; k < e.guard.size(); ++k) {
-					if (k) out << ",";
-					out << (int)e.guard[k];
-				}
-				out << "}, " << e.dst << "});\n";
-			}
-		}
-		out << "\t\tstate_ = strat_.initial_state;\n";
-		out << "\t}\n";
-	} else {
-		// ── Witness-bearing: a per-edge unrolled step() (revise()/
-		// table-driven is refused for this shape at build_program_desc()).
-		out << "\t" << d.class_name << "() = default;\n\n";
-		out << "\tsize_t state() const noexcept { return state_; }\n\n";
-
-		out << "\toutputs step(const inputs& in) noexcept {\n";
-		out << "\t\toutputs o;\n";
-		if (d.inputs.empty()) out << "\t\t(void)in;\n";
-		out << "\n\t\tswitch (state_) {\n";
-		for (size_t s = 0; s < d.num_states; ++s) {
-			out << "\t\tcase " << s << ": {\n";
-			const auto& edges = s < d.edges.size()
-			                   ? d.edges[s]
-			                   : std::vector<edge_desc>{};
-			bool first = true;
-			size_t edge_idx = 0;
-			for (auto& e : edges) {
-				std::ostringstream ig;
-				bool any = false;
-				for (size_t k = 0; k < d.inputs.size(); ++k) {
-					if (e.guard[k] == 0) continue;
-					if (any) ig << " && ";
-					if (e.guard[k] == -1) ig << "!";
-					ig << "in." << d.inputs[k].cpp_name;
-					any = true;
-				}
-				// Each __step_ge<k> slot matches like an input (see
-				// program_desc::step_guard_ks) even though its value comes
-				// from the artifact's own step count, never from `in`.
-				for (size_t k = 0; k < nstepg; ++k) {
-					std::int8_t g = e.guard[d.inputs.size() + k];
-					if (g == 0) continue;
-					if (any) ig << " && ";
-					if (g == -1) ig << "!";
-					ig << "(step_ >= " << d.step_guard_ks[k] << ")";
-					any = true;
-				}
-				out << "\t\t\t" << (first ? "if (" : "else if (")
-				    << (any ? ig.str() : "true") << ") {\n";
-				for (size_t k = 0; k < nflag; ++k) {
-					std::int8_t g = e.guard[d.inputs.size() + nstepg + k];
-					if (g == 0) continue;
-					out << "\t\t\t\to." << d.outputs[k].cpp_name << " = "
-					    << (g == 1 ? "true" : "false") << ";\n";
-				}
-				// Hoisted to a function-local static: the factory expression
-				// runs once (thread-safe, order-independent init) rather than
-				// re-registering the same constant on every step().
-				for (auto& [prop, expr] : e.witness_ctors) {
-					const std::string& cpp_name =
-						witness_member.find(prop)->second;
-					std::string sv = "w_s" + std::to_string(s) + "_e"
-						+ std::to_string(edge_idx) + "_" + cpp_name;
-					out << "\t\t\t\tstatic const tref " << sv << " = "
-					    << expr << ";\n";
-					out << "\t\t\t\to." << cpp_name << " = " << sv << ";\n";
-				}
-				out << "\t\t\t\tstate_ = " << e.dst << ";\n";
-				if (nstepg) out << "\t\t\t\t++step_;\n";
-				out << "\t\t\t\treturn o;\n";
-				out << "\t\t\t}\n";
-				first = false;
-				++edge_idx;
-			}
-			out << "\t\t\to.ok = false; return o;\n";
-			out << "\t\t}\n";
-		}
-		out << "\t\t}\n";
-		out << "\t\to.ok = false; return o;  // unreachable\n";
-		out << "\t}\n\n";
-
-		out << "\nprivate:\n";
-		out << "\tsize_t state_ = " << d.initial_state << ";\n";
-		if (nstepg) out << "\tstd::size_t step_ = 0;\n";
+	if (witness_member.empty()) {
+		out << R"(
+	static const std::vector<std::string>& program_aps() noexcept {
+		static const std::vector<std::string> v = {
+)";
+		for (const auto& f : d.inputs) out << "\t\t\t" << cpp_string(f.prop) << ",\n";
+		for (auto k : d.step_guard_ks) out << "\t\t\t\"__step_ge" << k << "\",\n";
+		for (const auto& f : d.outputs) out << "\t\t\t" << cpp_string(f.prop) << ",\n";
+		out << "\t\t};\n\t\treturn v;\n\t}\n";
 	}
-
-	out << "};\n";
+	if (revisable) out << revision_api;
+	out << "\n\toutputs step(const inputs& in) noexcept {\n\t\toutputs o;\n";
+	if (!revisable) out << "\t\tstatic const auto strat_ = load_initial_strategy();\n";
+	if (d.inputs.empty()) out << "\t\t(void)in;\n";
+	if (matched) out << "\t\tbool ap[" << matched << "];\n";
+	size_t slot = 0;
+	for (const auto& f : d.inputs)
+		out << "\t\tap[" << slot++ << "] = in." << f.cpp_name << ";\n";
+	for (auto k : d.step_guard_ks)
+		out << "\t\tap[" << slot++ << "] = step_ >= " << k << ";\n";
+	out << "\t\tconst auto* e = tau_codegen_detail::strategy_step(\n"
+		"\t\t\tstrat_, state_, " << (matched ? "ap" : "nullptr") << ");\n"
+		"\t\tif (!e) { o.ok = false; return o; }\n";
+	for (size_t k = 0; k < nflag; ++k)
+		out << "\t\tif (e->guard[" << matched + k << "] == 1) o."
+			<< d.outputs[k].cpp_name << " = true;\n";
+	if (width) emit_setters(d, out, witness_member, width);
+	out << "\t\tstate_ = e->dst;\n";
+	if (!d.step_guard_ks.empty()) out << "\t\t++step_;\n";
+	out << "\t\treturn o;\n\t}\n\nprivate:\n"
+		"\tstd::size_t state_ = " << d.initial_state << ";\n";
+	if (!d.step_guard_ks.empty()) out << "\tstd::size_t step_ = 0;\n";
+	if (revisable) out << "\tint revision_count_ = 0;\n"
+		"\tstrategy_type strat_ = load_initial_strategy();\n";
+	out << "\tstatic tau_codegen_detail::strategy load_initial_strategy() {\n"
+		"\t\ttau_codegen_detail::strategy strat_;\n"
+		"\t\tstrat_.num_states = " << d.num_states << ";\n"
+		"\t\tstrat_.initial_state = " << d.initial_state << ";\n"
+		"\t\tstrat_.num_inputs = " << matched << ";\n"
+		"\t\tstrat_.edges.resize(strat_.num_states);\n";
+	if (revisable) out << "\t\tstrat_.aps = program_aps();\n";
+	for (size_t s = 0; s < d.num_states && s < d.edges.size(); ++s)
+		for (const auto& e : d.edges[s]) {
+			out << "\t\tstrat_.edges[" << s << "].push_back({{";
+			for (size_t k = 0; k < std::max(matched + nflag, e.guard.size()); ++k) {
+				if (k) out << ",";
+				out << (k < e.guard.size() ? int{e.guard[k]} : 0);
+			}
+			out << "}, " << e.dst << "});\n";
+		}
+	out << "\t\treturn strat_;\n\t}\n};\n";
 	return r.with_assert_check_value(true);
 }
 

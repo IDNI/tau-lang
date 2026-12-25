@@ -390,7 +390,6 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 
 	// Each value once, however many edges give it.
 	std::map<std::string, size_t> atom_index;
-	std::map<std::pair<std::string, std::string>, size_t> value_index;
 	f << "\nstatic void terms(program::term_table& t) {\n";
 	if (d.atoms.empty() && d.constants.empty()) f << "\t(void) t;\n";
 	for (const auto& a : d.atoms) {
@@ -398,12 +397,10 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		f << "\tt.atom(" << cpp_string(a.prop) << ", " << a.ground_expr
 			<< ");\n";
 	}
-	for (const auto& from : d.edges)
-		for (const auto& e : from)
-			for (const auto& w : e.witness_ctors)
-				if (value_index.emplace(w, value_index.size()).second)
-					f << "\tt.value(" << cpp_string(w.first) << ", "
-						<< w.second << ");\n";
+	const auto value_index = codegen_detail::index_values(d,
+		[&](size_t, const auto& name, const auto& expr) {
+			f << "\tt.value(" << cpp_string(name) << ", " << expr << ");\n";
+		});
 	if (d.data_game) for (const auto& h : d.history)
 		f << "\tt.history(" << h << ");\n";
 	for (const auto& c : d.constants)

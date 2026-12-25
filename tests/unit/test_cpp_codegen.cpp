@@ -309,9 +309,9 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
 	}
 
-	TEST_CASE("a witness-bearing program unrolls each edge's guard") {
+	TEST_CASE("a witness-bearing program uses the same guard slots as a flag") {
 		program_desc d;
-		d.class_name = "Unrolled";
+		d.class_name = "Mixed";
 		d.num_states = 1;
 		d.inputs = { { "i", "i", field_kind::flag } };
 		d.outputs = { { "f", "f", field_kind::flag },
@@ -331,17 +331,18 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		auto r = emit_program(d, os);
 		REQUIRE(r.has_value());
 		const std::string s = os.str();
-		CHECK(has(s, "if (in.i && !(step_ >= 2)) {"));
-		CHECK(has(s, "o.f = true;"));
-		CHECK(has(s, "static const tref w_s0_e0_w = make_w();"));
-		CHECK(has(s, "o.w = w_s0_e0_w;"));
-		CHECK(has(s, "else if (!in.i && (step_ >= 2)) {"));
-		CHECK(has(s, "o.f = false;"));
-		CHECK(has(s, "else if (true) {"));
+		CHECK(has(s, "ap[0] = in.i;"));
+		CHECK(has(s, "ap[1] = step_ >= 2;"));
+		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
+		CHECK(has(s, "strat_.edges[0].push_back({{-1,1,-1}, 0});"));
+		CHECK(has(s, "strat_.edges[0].push_back({{0,0,0}, 0});"));
+		CHECK(has(s, "bool f = false;"));
+		CHECK(has(s, "if (e->guard[2] == 1) o.f = true;"));
+		CHECK(has(s, "static const tref v = make_w();"));
+		CHECK(has(s, "o.w = v;"));
+		CHECK(has(s, "{w0,},\n\t\t\t{},\n\t\t\t{},"));
 		CHECK(has(s, "++step_;"));
 		CHECK(has(s, "std::size_t step_ = 0;"));
-		// a witness-bearing step() builds no strategy table
-		CHECK(!has(s, "strat_"));
 	}
 
 	// An edge names a witness by the prop of its output, and the witness
@@ -361,8 +362,8 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		REQUIRE(r.has_value());
 		const std::string s = os.str();
 		CHECK(has(s, "tref o_a = nullptr;"));
-		CHECK(has(s, "static const tref w_s0_e0_o_a = make_a();"));
-		CHECK(has(s, "o.o_a = w_s0_e0_o_a;"));
+		CHECK(has(s, "static const tref v = make_a();"));
+		CHECK(has(s, "o.o_a = v;"));
 	}
 
 	TEST_CASE("a witness of a prop no witness output has is refused") {

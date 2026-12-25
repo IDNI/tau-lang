@@ -23,8 +23,8 @@
 //
 // A field is named by sanitize() of its proposition (field_desc::cpp_name),
 // and a witness output, a value of a data algebra, makes the program link
-// tau. A flag-only program carries its strategy as table data, its guards
-// laid out as codegen_strategy.h says; a revisable one also has revise(),
+// tau. The class matches the guards of codegen_strategy.h, then sets the
+// selected edge's witnesses lazily. A revisable one also has revise(),
 // revision_count() and strategy().
 //
 // The `ok` flag is false when the input combination matches no outgoing edge
