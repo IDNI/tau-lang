@@ -163,9 +163,10 @@ private:
 
 /// Each part is said in the shortest of these texts: what the older statements, the
 /// update or both ask of its outputs, but for the values before and inputs where
-/// something else is left; and what the bits alone tell of it. What the rules of the bits
-/// and the other parts tell already need not be said. So the parts take their texts one
-/// after the other, each beside those that have one and the rules of the others.
+/// something else is left; and what the bits alone tell of it, by the fewest of them.
+/// What the rules of the bits and the other parts tell already need not be said. So the
+/// parts take their texts one after the other, each beside those that have one and the
+/// rules of the others.
 template <NodeType node, typename R>
 std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	const std::vector<typename revision_rule<R>::part>& parts,
@@ -272,6 +273,8 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 					return of_others(k) && !is_bit(k); });
 				for (size_t k = 0; k < r.past_outputs(); ++k)
 					if (region y = r.past(x, k); fits(y)) x = y;
+				for (size_t k = 0; k < r.step_outputs(); ++k) if (is_bit(k))
+					if (region y = r.output(x, k, true); fits(y)) x = y;
 				if (region y = r.inputs(x, true); fits(y)) x = y;
 				offer(x), offer(asks[i]);
 			}

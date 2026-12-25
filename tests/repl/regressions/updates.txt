@@ -5109,3 +5109,76 @@ guard_as_the_other_way_out_on_the_left_of_since
 	> F
 	> F
 	> F
+
+# An update after a union whose sides hold several past operators. Nothing but the sides speaks of
+# o1, so o1 is what the update asks. Here both sides say o1 = 1, and (a = 0) S (a = 0) is a = 0. What
+# the operators remember is told by a, so the specification says nothing of a alone.
+update_beside_two_sides_that_remember
+	right o1 x x 1 1 1 0 0 0 0
+	right no a[t-1]
+	input a 0 0 0 0 0 1 0 0 0
+	input b 0 0 0 0 0 0 0 0 0
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> i0 : tau := in console
+	> ra : bv[1] := out console
+	> rb : bv[1] := out console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && G (ra[t]:bv[1] = a[t]:bv[1] && rb[t]:bv[1] = b[t]:bv[1])
+	> F
+	> { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> (((a[t]:bv[1] = 0) S (a[t]:bv[1] = 0)) S [t < 2]))) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> a[t]:bv[1] = 0)) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# The first side holds as a whole beside the update, so o1 follows a from step 5 on.
+update_on_an_input_beside_two_sides_that_remember
+	right o1 x x 1 1 1 0 1 1 0
+	input a 1 0 0 0 0 1 0 0 1
+	input b 0 1 1 0 1 0 0 1 0
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> i0 : tau := in console
+	> ra : bv[1] := out console
+	> rb : bv[1] := out console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && G (ra[t]:bv[1] = a[t]:bv[1] && rb[t]:bv[1] = b[t]:bv[1])
+	> F
+	> { G ((o1[t]:bv[1] = 1 <-> a[t]:bv[1] = 0) && (o2[t]:bv[1] = 1 <-> (((a[t]:bv[1] = 0) S (a[t]:bv[1] = 0)) S [t < 2]))) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> (b[t]:bv[1] = 0 && O (a[t]:bv[1] = 1)))) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 <-> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# The update has a past operator too, and there are three sides.
+update_with_a_past_operator_beside_three_sides
+	right o1 x x 0 0 0 0 1 0 1
+	right o2 x x 1 1 1 1 1 1 1
+	input a 0 0 1 0 1 0 1 1 1
+	input b 0 1 0 0 0 0 1 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> i0 : tau := in console
+	> ra : bv[1] := out console
+	> rb : bv[1] := out console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && G (ra[t]:bv[1] = a[t]:bv[1] && rb[t]:bv[1] = b[t]:bv[1])
+	> F
+	> { G ((o1[t]:bv[1] = 1 <-> b[t]:bv[1] = 0) && (o2[t]:bv[1] = 1 <-> ((b[t]:bv[1] = 1 && b[t]:bv[1] = 0) S (a[t]:bv[1] = 1)))) }:tau | { G (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 <-> O (O (a[t]:bv[1] = 1)))) }:tau | { G ((o1[t]:bv[1] = 1 <-> !((a[t]:bv[1] = 0) S (b[t]:bv[1] = 0))) && (o2[t]:bv[1] = 1 <-> !((a[t]:bv[1] = 1) S (b[t]:bv[1] = 0)))) }:tau
+	> G (o1[t]:bv[1] = 1 <-> !((a[t]:bv[1] = 0) S (b[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
