@@ -1110,6 +1110,20 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(tau_api::to_str(inferred_r.value()) == "x");
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
+	// Without types the sides of -, &&& and ||| stay the formulas they are.
+	TEST_CASE_FIXTURE(api_fixture, "get_formula reads the sides of a "
+		"semantic operator without types") {
+		for (const char* text : { "-(G o1[t-1] = 0)",
+			"(G o1[t-1] = 0) &&& -(G i1[t] = 0)",
+			"(G o1[t-1] = 0) ||| (G o2[t-2] = 0)" })
+		{
+			CAPTURE(text);
+			auto fm = tau_api::get_formula(text, false);
+			REQUIRE(fm.has_value());
+			CHECK(tau::get(fm.value()).find_top(
+				is_semantic_operator<node_t>) != nullptr);
+		}
+	}
 	// A conflicting type annotation is a user type error, not an
 	// internal one. The parse with simplified=false infers no types, so
 	// it accepts the conflict and infer is the call that refuses it. The
