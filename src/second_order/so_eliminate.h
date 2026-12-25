@@ -209,7 +209,9 @@ struct eliminator {
 			{ "ex in front", &E::below_ex },
 			{ "constant", &E::gives<&E::constant, again>, &O::constant },
 			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
+			// the rows below give functions any values of the algebra
 			{ "coefficients 0 and 1", &E::bits },
+			// the rows below need a variable of its own for every quantifier
 			{ "lifting", &E::lifting },
 			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
 			{ "bounds", &E::bounds },
@@ -268,10 +270,6 @@ private:
 	// --- helpers ------------------------------------------------------------------
 
 	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
-	tid subst(tid t, const substitution& s) {
-		auto r = op.subst(t, s);
-		return r ? *r : t; // callers have excluded variables in leaves
-	}
 	// --- the block ---------------------------------------------------------------------
 
 	fid innermost_first(fid phi) {
@@ -515,7 +513,7 @@ private:
 		for (size_t bit : { 0u, 1u }) {
 			substitution s;
 			s.apps[a] = bit ? g.one() : g.zero();
-			r[bit] = subst(t, s);
+			r[bit] = op.replaced(t, s);
 		}
 		return r;
 	}
@@ -540,7 +538,7 @@ private:
 	tid placed(tid t, const vids& xs, const std::vector<tid>& to) {
 		substitution s;
 		for (size_t i = 0; i < xs.size(); ++i) s.vars[xs[i]] = to[i];
-		return subst(t, s);
+		return op.replaced(t, s);
 	}
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
@@ -842,7 +840,7 @@ private:
 		if (!as.empty()) name_values(tb, G, front, side);
 		substitution s;
 		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = tb.values[g.t(as[k]).a][where[k]];
-		if (!s.empty()) E = subst(E, s);
+		if (!s.empty()) E = op.replaced(E, s);
 		vids ys;
 		substitution top;
 		for (const auto& [h, a] : at)
@@ -851,12 +849,12 @@ private:
 			substitution here;
 			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = tb.points[q][l];
 			for (const auto& [h, a] : at) here.apps[a] = tb.values[h][q];
-			side = g.disj(side, subst(E, here));
+			side = g.disj(side, op.replaced(E, here));
 		}
 		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
 		if (!r) return r;
 		++st.tuple;
-		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(subst(E, top)))) });
+		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(op.replaced(E, top)))) });
 	}
 	/// The terms that t joins.
 	std::vector<tid> parts_of(tid t) {
@@ -914,8 +912,8 @@ private:
 		table tb = name_points(f, as, front, side, s);
 		if (!s.empty()) {
 			auto replace = [&](bound& b) {
-				b.lo = subst(b.lo, s);
-				b.nhi = subst(b.nhi, s);
+				b.lo = op.replaced(b.lo, s);
+				b.nhi = op.replaced(b.nhi, s);
 			};
 			replace(whole);
 			std::ranges::for_each(images, replace);
@@ -940,7 +938,7 @@ private:
 					both.push_back(g.fresh(g.vars[v].name));
 					copy.vars[v] = g.var(both.back());
 				}
-				auto own = [&](tid t) { return subst(t, copy); };
+				auto own = [&](tid t) { return op.replaced(t, copy); };
 				const auto at = each(b.at, own);
 				tid clash = g.conj(a.lo, own(b.nhi));
 				if (i != j) clash = g.disj(clash, g.conj(own(b.lo), a.nhi));

@@ -102,6 +102,7 @@ struct operator_eliminator {
 			{ "narrowing", &E::narrowing },
 			{ "parts", &E::parts },
 			{ "ex in front", &E::below_ex },
+			// before the next row, which replaces only the applications that are read
 			{ "unread terms", &E::unread },
 			{ "one direction", &E::direction, &operator_options::direction },
 			{ "lifting", &E::lifting },
@@ -362,7 +363,7 @@ private:
 			vidset inner = bound;
 			std::vector<fid> defs;
 			for (tid a : op.apps_of(atom, { h })) { // innermost first
-				const tid t = subst(g.t(a).ch[0], s);
+				const tid t = op.replaced(g.t(a).ch[0], s);
 				if (op.meets(g.fv_t(t), inner)) {
 					s.apps[a] = value(t, names, defs);
 					inner.insert(names.begin(), names.end());
@@ -382,10 +383,6 @@ private:
 		});
 		front.push_back(phi);
 		return g.conj(std::move(front));
-	}
-	tid subst(tid t, const substitution& s) {
-		auto r = op.subst(t, s);
-		return r ? *r : t; // only applications are replaced: it cannot fail
 	}
 
 	// --- one direction -------------------------------------------------------------------
@@ -495,7 +492,7 @@ private:
 				it = tables.insert(tables.end(), op_table{ h, {}, {} });
 			const vid y = value_name(h);
 			names.insert(y);
-			it->at.push_back(subst(g.t(a).ch[0], s));
+			it->at.push_back(op.replaced(g.t(a).ch[0], s));
 			it->value.push_back(s.apps[a] = g.var(y));
 		}
 		return *op.subst(phi, s);

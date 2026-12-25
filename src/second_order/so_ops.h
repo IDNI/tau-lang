@@ -232,10 +232,11 @@ struct ops {
 		const fid r = subst(f, s, hidden);
 		return hidden ? std::nullopt : std::optional<fid>(r);
 	}
+	/// The same for a term that is known to have no substituted variable in a leaf.
+	tid replaced(tid t, const substitution& s) { return subst(t, s).value_or(t); }
 	tid subst_var(tid t, vid v, tid by) {
 		substitution s; s.vars[v] = by;
-		auto r = subst(t, s);
-		return r ? *r : t;
+		return replaced(t, s);
 	}
 
 	// --- applications ------------------------------------------------------------
