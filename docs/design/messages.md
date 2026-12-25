@@ -73,6 +73,13 @@ the corrected formula would be another one than the user believes to have asked.
   `messages::`. A changed text changes in one place.
 - `typed_text_now` holds the line only while a command reads it. A caller of the library has
   no line, and gets the message without the part that quotes it.
+- A type conflict names the occurrence that brought the two requirements
+  together. For an operator this includes the argument or value position.
+  A family still awaiting its parameter stays visible in the offending text.
+- If a comparison requires both a Boolean operation and a point type,
+  explain which operations the point type admits even when unification
+  stops before the check of the typed tree. A plain equality of points
+  imposes no such requirement.
 
 ## Known to be missing
 

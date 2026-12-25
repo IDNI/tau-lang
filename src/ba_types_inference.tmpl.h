@@ -432,8 +432,7 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 			bad = std::pair{ x, point_misuse::order };
 			return false;
 		}
-		if (!end && !fq && !t.is(tau::bf_and) && !t.is(tau::bf_or)
-			&& !t.is(tau::bf_xor) && !t.is(tau::bf_neg)) return true;
+		if (!end && !is_boolean_operation<node>(x)) return true;
 		const size_t type = fq ? find_ba_type<node>(x) : t.get_ba_type();
 		if (!type || !pack_type_is_non_aba_omcat<node>(type)) return true;
 		if (end) {
@@ -624,6 +623,31 @@ inline std::string point_type_misuse_message(const std::string& type_name,
 			? "= and !=." : "=, !=, <, <=, > and >=.");
 }
 
+// A conflict can stop a comparison before point_type_misuse sees it.
+// Only a Boolean operation at the comparison itself requires this type
+// to be an algebra. A cast or a nested argument has its own context.
+template <NodeType node>
+void explain_point_conflict(inference_error& e, tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::bf_eq) && !t.is(tau::bf_neq)
+		&& !is_order_comparison_nt<node>(t.get_type())) return;
+	for (tref side : t.children()) {
+		const auto& b = tau::get(side);
+		if (!b.is(tau::bf) || !b.has_child()
+			|| !is_boolean_operation<node>(b.first())) continue;
+		for (size_t type : { e.expected, e.found }) {
+			if (!type || !pack_type_is_non_aba_omcat<node>(type)) continue;
+			e.detail.error(code::type_error, point_type_misuse_message(
+				ba_types<node>::name_or_invalid(type), point_misuse::operation,
+				pack_type_is_equality_only<node>(type)),
+				{{label::value, truncate_for_message(TAU_TO_STR(side))}});
+			break;
+		}
+		return;
+	}
+}
+
 // Returns the type to assign to @p n: if @p n is already typed, the
 // unification of its effective type with the scope's entry (nullopt on
 // conflict); otherwise the scope's entry itself, or the default type
@@ -728,6 +752,11 @@ std::variant<tref, inference_error, parse_error> update_tref(
 	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
 	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
 	auto type = std::get<std::optional<size_t>>(resolved);
+	// Keep a written family on a variable until a round supplies its
+	// parameter. Dropping it now hides the unfinished type in a refusal.
+	if (type && *type && type_needs_param<node>(*type)
+		&& is<node, tree<node>::variable>(n)
+		&& get_effective_ba_type<node>(n) == *type) return n;
 	return type ? update_tref<node>(n, type.value()) : n;
 }
 
@@ -1041,7 +1070,7 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 // - every other node just absorbs child replacements (update_default);
 //   kinds without a case of their own are ignored even if listed.
 // Leaves already typed by a previous infer_ba_types run are skipped.
-// A quantifier nested in @p r that binds a name of the snapshot is walked
+// A quantifier or definition in @p r that binds a name of the snapshot is walked
 // on its own, with a snapshot without that name: its occurrences of the
 // name belong to its own scope, which retyped them when it closed or left
 // them for the defaults. Walked with the rest, they would take the
@@ -1070,14 +1099,19 @@ std::variant<tref, inference_error, parse_error> update(
 		-> std::optional<subtree_map<node, size_t>>
 	{
 		const auto& t = tau::get(q);
-		if (q == r || !(t.is(tau::wff_all) || t.is(tau::wff_ex)))
+		if (q == r || types.empty()) return std::nullopt;
+		const bool definition = t.is(tau::rec_relation);
+		if (!definition && !t.is(tau::wff_all) && !t.is(tau::wff_ex))
 			return std::nullopt;
 		// the name of an operator's value lives in the scope around its
 		// quantifier (see on_enter): nothing else types it
-		if (second_order::names_value<node>(t.child(0)))
+		if (!definition && second_order::names_value<node>(t.first()))
 			return std::nullopt;
+		// Match the variables that opened the scope, even when the
+		// head or the binder has yet to receive its default type.
 		std::optional<subtree_map<node, size_t>> inner;
-		for (tref v : tau::get(t.child(0)).select_all(is<node, tau::variable>)) {
+		for (tref v : t[0].select_all_until(is<node, tau::variable>,
+				is<node, tau::offset>)) {
 			tref key = canonize<node>(v);
 			if (!types.contains(key)) continue;
 			if (!inner) inner = types;
@@ -1502,13 +1536,17 @@ void inference_error_message(
 		if (inference_err.other && unknown(inference_err.expected))
 			return emit(code::type_error, unknown_type_message(
 				element_of(inference_err.other), expected));
-		// the element that gave the expected type, when one did
-		const std::string source = inference_err.other
+		// An operator's domain or range names the position of the
+		// offending term. An ordinary source is another term.
+		const std::string part = inference_err.other
+			? second_order::operator_part<node>(inference_err.other) : "";
+		const std::string source = inference_err.other && part.empty()
 			? " (" + element_of(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
+			+ (part.empty() ? "" : " as " + part)
 			+ ", expected " + expected + ", found " + found + source
 			// without another element one name has two types, and no cast
 			// helps
@@ -3819,7 +3857,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			break;
 		}
 
-		if (error) report(error.value());
+		if (error) {
+			if (auto e = std::get_if<inference_error>(&*error))
+				explain_point_conflict<node>(*e, n);
+			report(error.value());
+		}
 
 		// Stop traversal on error
 		return !error && !skip;
@@ -3964,8 +4006,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					.message = second_order::is_operator_variable<node>(f)
 						? second_order::unknown_operator_algebra<node>(f)
 						: second_order::unknown_algebra<node>(f, new_n) }; };
-				if (const tref v = canonize<node>(tau::get(new_n).child(0));
-					std::ranges::any_of(open, [v](tref f) {
+				// In exact mode both algebras must be on the binder,
+				// even if the body also determines them.
+				const tref binder = t.first();
+				const tref v = canonize<node>(binder);
+				if ((off && has_operators && second_order::is_operator_variable<node>(v)
+						&& !has_ba_type<node>(binder))
+					|| std::ranges::any_of(open, [v](tref f) {
 						return tau::subtree_equals(canonize<node>(f), v); }))
 				{
 					error = unknown(v);

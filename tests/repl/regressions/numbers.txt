@@ -1313,3 +1313,31 @@ zero_quotient_converted_for_a_parameter_keeps_its_condition
 	> overflow off
 	> p(a:f16) := a = {0.0}
 	> sat ex x:bv[2] (x = 0 && p((f16) (0 / x)))
+
+# The second x meets the width of y before its own annotation is read.
+repeated_variable_joins_two_widths
+	right text in x:bv\[10\], expected :bv\[8\], found :bv\[9\]
+	> overflow off
+	> n x:bv[8] + (y:bv[9] & x:bv[10])
+
+# A cast separates values. Both occurrences still name the same x.
+repeated_variable_joins_widths_across_a_cast
+	right text in x, expected :bv\[4\], found :bv\[8\]
+	> overflow off
+	> n (x & z:bv[8]) + ((bv[8]) x:bv[4])
+
+# Neither the source nor the comparison supplies a bit width.
+bare_family_visible_in_an_incomplete_comparison
+	right text Incomplete type :bv in \(bv\) x:sbf = y:bv
+	> n ((bv) x:sbf) = y:bv
+
+# Substitution must check the whole comparison before folding a meet.
+# Neither a definition nor a quantifier gives rational points a meet.
+point_in_a_comparison_with_a_bound_meet
+	right text The type :qlt is not a Boolean algebra
+	> s (a+b=c || ex v (v & v = z)) [z/w:qlt]
+
+point_from_a_call_in_a_meet
+	right text The type :qlt is not a Boolean algebra
+	> k() := {2}:qlt
+	> i (a+b=c || x:sbf & y:sbf = z:sbf) [x:sbf/k(),y:sbf/k(),z:sbf/k()]

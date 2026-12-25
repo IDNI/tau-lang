@@ -528,7 +528,10 @@ struct term_typer {
 		const auto& other = segs[b].inputs;
 		inputs.insert(inputs.end(), other.begin(), other.end());
 		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
-		set_type(a, segs[b].type, segs[b].source ? segs[b].source : what);
+		// The occurrence joining the segments is where their types
+		// must agree. Keep the earlier source when inheriting a type.
+		set_type(a, segs[b].type, !segs[a].type && segs[b].source
+			? segs[b].source : what);
 	}
 
 	// ---- reading the term ------------------------------------------
@@ -580,7 +583,7 @@ struct term_typer {
 		const auto& l = tau::get(bfn).first_tree();
 		size_t own = get_effective_ba_type<node>(l.get());
 		if (!own || is_untyped<node>(own)) return true;
-		if (bad_width(own, l.get())) return false;
+		if (bad_annotation(own, l.get())) return false;
 		// the written width of the amount is a width of the term too
 		if (auto w = off_width<node>(own); w && off_arith_type<node>(own)
 			&& *w > pack_type_max_width<node>(own))
@@ -652,9 +655,22 @@ struct term_typer {
 
 	item& itm(int i) { return items[static_cast<size_t>(i)]; }
 
-	/// An annotation with a width its type cannot have is an error.
-	bool bad_width(size_t t, tref where) {
-		if (!off_bad_width<node>(t)) return false;
+	/// Check an annotation before emitting a typed leaf drops its spelling.
+	/// A type id names the same family and parameters in every segment.
+	bool bad_annotation(size_t t, tref where) {
+		if (!t) return false;
+		enum status : unsigned char { unseen, valid, unknown, bad_width };
+		static std::vector<status> known;
+		if (t >= known.size()) known.resize(t + 1, unseen);
+		if (known[t] == unseen)
+			known[t] = !pack_owns_ba_type<node>(t) ? unknown
+				: off_bad_width<node>(t) ? bad_width : valid;
+		if (known[t] == valid) return false;
+		if (known[t] == unknown) {
+			if (!err) err = parse_error{ .element = canonize<node>(where),
+				.type_id = t, .unknown_type = true };
+			return true;
+		}
 		fail("`" + off_str<node>(where) + "` is written with the type "
 			+ ba_types<node>::name_or_invalid(t) + ", whose width is not "
 			"a width the type can have");
@@ -864,7 +880,7 @@ struct term_typer {
 		}
 		case tau::bf_cast: {
 			const size_t ct = in.get_ba_type();
-			if (bad_width(ct, it.bf)) return -1;
+			if (bad_annotation(ct, it.bf)) return -1;
 			set_type(s, ct, it.bf);
 			if (ct && !type_needs_param<node>(ct))
 				segs[find(s)].nonzero_leaf = true;
@@ -959,7 +975,7 @@ struct term_typer {
 			it.kind = i_var;
 			tref k = key_of(inner);
 			size_t own = get_effective_ba_type<node>(inner);
-			if (bad_width(own, inner)) return -1;
+			if (bad_annotation(own, inner)) return -1;
 			// A missing width leaves the family in force. The segment
 			// unifies it with the other readings of the variable.
 			segs[find(s)].nonzero_leaf = true;
@@ -993,7 +1009,7 @@ struct term_typer {
 		case tau::ba_constant: {
 			it.kind = i_const;
 			size_t own = get_effective_ba_type<node>(inner);
-			if (bad_width(own, inner)) return -1;
+			if (bad_annotation(own, inner)) return -1;
 			// A zero-width expression can vanish during emission. A
 			// written literal must still fit its own type.
 			if (own && !type_needs_param<node>(own) && !in.data()) {
@@ -1013,7 +1029,7 @@ struct term_typer {
 		case tau::bf_t: case tau::bf_f: {
 			it.kind = nt == tau::bf_t ? i_top : i_bottom;
 			size_t own = get_effective_ba_type<node>(inner);
-			if (bad_width(own, inner)) return -1;
+			if (bad_annotation(own, inner)) return -1;
 			set_type(s, own, inner);
 			if (own && !type_needs_param<node>(own)) {
 				segs[find(s)].nonzero_leaf = true;
@@ -1067,7 +1083,9 @@ struct term_typer {
 			set_type(s, declared_function_type(fsyms, it.sig), bfn);
 			// A written result type must agree with the declaration
 			// even when the call is itself the source of a conversion.
-			set_type(s, get_effective_ba_type<node>(ref), ref);
+			const size_t own = get_effective_ba_type<node>(ref);
+			if (bad_annotation(own, ref)) return -1;
+			set_type(s, own, ref);
 			set_type(s, in.get_ba_type(), bfn);
 			if (!segs[find(s)].type && !segs[find(s)].culprit)
 				segs[find(s)].culprit = bfn;
@@ -1088,7 +1106,7 @@ struct term_typer {
 					// a term quantifier ranges over the type of its body
 					tref k = key_of(v);
 					size_t own = get_effective_ba_type<node>(v);
-					if (bad_width(own, v)) return -1;
+					if (bad_annotation(own, v)) return -1;
 					bound_map[k] = s;
 					set_type(s, own, v);
 				}
