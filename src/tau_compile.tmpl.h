@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -1274,31 +1275,18 @@ result<codegen_result> gen_spec(
 	d.charvar = pretty_printer_charvar;
 	// A stream the strategy reads no atom of still prints, as in `run`, and
 	// so does one the spec names that its normalization dropped.
-	if (sol) compile_detail::add_written_outputs<Node>(run_outputs, written);
-	// An input no atom reads is opened too, and widens the prompts.
-	auto complete = [](std::vector<stream_desc>& streams,
-		const std::vector<std::pair<std::string, size_t>>& of_run,
-		const auto& bound)
-	{
-		for (const auto& [name, type] : of_run) {
-			if (std::ranges::any_of(streams,
-				[&](const auto& s) { return s.name == name; })) continue;
-			stream_desc sd;
-			sd.name = name;
-			sd.ba_type = type;
-			if (auto it = bound.find(build_canonized_io_var<Node>(name));
-				it != bound.end() && it->second != 0)
-			{
-				sd.bind = stream_desc::binding::file;
-				sd.filename = dict(it->second);
-			}
-			streams.push_back(std::move(sd));
-		}
-	};
 	if (sol) {
-		const auto& ctx = *definitions<Node>::instance().get_io_context();
-		complete(d.output_streams, run_outputs, ctx.outputs);
-		complete(d.input_streams, run_inputs, ctx.inputs);
+		compile_detail::add_written_outputs<Node>(run_outputs, written);
+		const auto* ctx = definitions<Node>::instance().get_io_context();
+		// An input no atom reads is opened too, and widens the prompts.
+		for (bool input : {false, true}) {
+			std::set<std::string> seen;
+			for (const auto& s : input ? d.input_streams : d.output_streams)
+				seen.insert(s.name);
+			for (const auto& [name, type] : input ? run_inputs : run_outputs)
+				if (seen.insert(name).second)
+					codegen_detail::add_stream(d, ctx, input, name, type);
+		}
 		// `run` asks nobody whether to go on before the last fixed step of
 		// the spec it plays, which the run tells: fm still names the fixed
 		// steps that the values of the constants settle, and a set of

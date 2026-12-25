@@ -769,6 +769,24 @@ result<void> prepare_table(const ltl_aba_solution<node>& sol,
 	return r.with_value();
 }
 
+// The context keys each flattened member by its canonical stream name.
+// Unbound streams and a description with no context use the console.
+template <NodeType node>
+void add_stream(program_desc& d, const io_context<node>* ctx,
+	bool input, const std::string& name, size_t type)
+{
+	auto& s = (input ? d.input_streams : d.output_streams).emplace_back();
+	s.name = name;
+	s.ba_type = type;
+	if (!ctx) return;
+	const auto& bound = input ? ctx->inputs : ctx->outputs;
+	if (auto it = bound.find(build_canonized_io_var<node>(name));
+		it != bound.end() && it->second) {
+		s.bind = stream_desc::binding::file;
+		s.filename = dict(it->second);
+	}
+}
+
 // Conjoin the signed literals for each baked value. The first literal
 // supplies the variable at this edge's position, which can differ from
 // the first position of the same stream elsewhere in the machine.
@@ -878,35 +896,14 @@ result<program_desc> build_program_desc(
 	// Real io streams, from the atoms' own variables; the counter's
 	// o__ltl_ctr streams are internal bookkeeping.
 	{
-		// Name -> stream_id from the spec's own io_context (0 == console,
-		// else a dict() id resolving to the bound filename), mirroring how
-		// the interpreter itself resolves a stream's binding
-		// (interpreter.tmpl.h's rebuild_inputs/rebuild_outputs).
-		std::map<std::string, size_t> stream_id_of_name;
-		if (stream_ctx) {
-			for (auto& [hv, sid] : stream_ctx->inputs)
-				stream_id_of_name[get_var_name<node>(hv->get())] = sid;
-			for (auto& [hv, sid] : stream_ctx->outputs)
-				stream_id_of_name[get_var_name<node>(hv->get())] = sid;
-		}
 		std::set<std::string> seen_streams;
-		for (auto& [atom_ref, prop] : sol.atoms)
-			for (tref v : get_free_vars<node>(atom_ref)) {
-				const std::string& nm = get_var_name<node>(v);
-				if (has_suffix_after(nm, "o__ltl_ctr")) continue;
-				if (!seen_streams.insert(nm).second) continue;
-				tref io_node = io_var_node<node>(v);
-				auto& list = io_var_direction<node>(io_node) == 1
-					? d.input_streams : d.output_streams;
-				stream_desc sd;
-				sd.name = nm;
-				sd.ba_type = tau::get(v).get_ba_type();
-				if (auto it = stream_id_of_name.find(nm);
-					it != stream_id_of_name.end() && it->second != 0) {
-					sd.bind = stream_desc::binding::file;
-					sd.filename = dict(it->second);
-				}
-				list.push_back(std::move(sd));
+		for (const auto& [atom, prop] : sol.atoms)
+			for (tref v : get_free_vars<node>(atom)) {
+				const auto& name = get_var_name<node>(v);
+				if (has_suffix_after(name, "o__ltl_ctr")
+					|| !seen_streams.insert(name).second) continue;
+				add_stream(d, stream_ctx, io_var_direction<node>(
+					io_var_node<node>(v)) == 1, name, tau::get(v).get_ba_type());
 			}
 		// Before the registry snapshot below: the type of a member no atom
 		// reads gets its id here.
