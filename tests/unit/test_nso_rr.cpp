@@ -888,6 +888,12 @@ TEST_SUITE("the text of a formula with calls") {
 		// the definition calls one whose text has no end
 		CHECK(text(d + "la(x) := la(x'). pl(x) := pd(x) && la(x). "
 			"0 = 0 || pl(y).") == text("0 = 0 || T."));
+		// the rule that comes back takes another call
+		const std::string s = "sa(x, x) := x = 0. sa(x, y) := sa(x, y). "
+			"sb(x) := sa(x, x). ";
+		CHECK(text(s + "0 = 0 || sa(y, y).") == text("0 = 0 || y = 0."));
+		CHECK(text(s + "0 = 0 || sb(y).") == text("0 = 0 || y = 0."));
+		CHECK(text(s + "0 = 0 || sa(0, 1).") == text("0 = 0 || T."));
 	}
 
 	TEST_CASE("a call without a say gets no body where the text has no end") {

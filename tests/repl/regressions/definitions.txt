@@ -1641,10 +1641,21 @@ repeated_index_whose_rule_steps_to_0
 # a(0, 0) is o1 a step before, which has no value at step 0. The rule that comes back
 # to itself takes no call.
 read_before_step_0_beside_a_rule_that_takes_no_call
-	open
 	right refused
 	> a(x:sbf, x:sbf):sbf := o1[t-1]:sbf. a(x:sbf, y:sbf):sbf := a(x, y)
 	> sat G (a(0:sbf, 0:sbf) = a(0:sbf, 0:sbf))
+
+read_before_step_0_in_a_call_beside_a_rule_that_takes_no_call
+	right refused
+	> a(x:sbf, x:sbf):sbf := o1[t-1]:sbf. a(x:sbf, y:sbf):sbf := a(x, y)
+	> b(x:sbf):sbf := a(x, x)
+	> sat G (b(0:sbf) = b(0:sbf))
+
+# a(0, 1) comes back to itself and has no text, so nobody could write a read there.
+call_that_comes_back_to_itself_on_both_sides
+	right T
+	> a(x:sbf, x:sbf):sbf := o1[t-1]:sbf. a(x:sbf, y:sbf):sbf := a(x, y)
+	> sat G (a(0:sbf, 1:sbf) = a(0:sbf, 1:sbf))
 
 # A head has a number or a letter for its index: `n-0` is neither, no more than `n-1` is.
 head_with_an_index_shifted_by_0

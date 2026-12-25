@@ -1595,6 +1595,7 @@ result<void> refuse_letter_index(tref fm) {
 template <NodeType node>
 struct call_writer {
 	using tau = tree<node>;
+	using tt = tau::traverser;
 
 	// @p circles says whether a call to be written out can come back to itself
 	call_writer(const expansion_rules<node>& rules, bool circles)
@@ -1666,6 +1667,8 @@ private:
 	const expansion_rules<node>& rules;
 	const bool circles;
 	subtree_map<node, bool> endless; // by the call, whether it can come back
+	// the rules that can_come_back is following, each with the indexes of its call
+	std::vector<std::pair<size_t, tref>> above;
 	std::set<uint64_t> free_names; // of the bodies
 	// Whether a comparison can read a step that does not exist. What reads another
 	// step is folded only beside T or F then.
@@ -1722,13 +1725,32 @@ private:
 		return subtree_set<node>(ns.begin(), ns.end());
 	}
 
-	// Whether writing out @p c may have no end, as far as names and indexes tell.
-	bool can_come_back(tref c) {
+	// Whether writing out @p c may have no end. Where names and indexes leave it
+	// open, the rules are followed that take the call and those in its body: it
+	// has an end unless one of them is met again at its indexes.
+	bool can_come_back(tref c, expansion_pass<node>& pass) {
 		if (!circles) return false;
-		const auto [it, fresh] = endless.try_emplace(c, false);
-		if (fresh) it->second = calls_can_come_back<node>(
+		if (const auto it = endless.find(c); it != endless.end())
+			return it->second;
+		bool back = calls_can_come_back<node>(
 			rr<node>(rules.ordered, tau::geth(c)));
-		return it->second;
+		if (back) if (const auto taken = pass.rule_of(c);
+			taken.fit == rule_fit::takes)
+		{
+			const tref at = tt(unwrap_to_ref<node>(c)) | tau::offsets | tt::ref;
+			back = std::ranges::any_of(above, [&](const auto& a) {
+				return a.first == taken.rule && (!at
+					|| tau::subtree_equals(a.second, at)); });
+			if (!back) {
+				above.emplace_back(taken.rule, at);
+				back = std::ranges::any_of(calls(taken.body),
+					[&](tref b) { return can_come_back(b, pass); });
+				above.pop_back();
+			}
+		}
+		// below another call a yes can come from the rules above alone
+		if (!back || above.empty()) endless.emplace(c, back);
+		return back;
 	}
 
 	// What a round puts in place of the call @p c: the body of the rule that takes
@@ -1740,7 +1762,7 @@ private:
 		auto nothing = [&t] { return t.is(tau::wff) ? tau::_T()
 			: tau::_0(t.get_ba_type()); };
 		const bool has_say = say.contains(c);
-		if (!has_say && can_come_back(c)) return nothing();
+		if (!has_say && can_come_back(c, pass)) return nothing();
 		if (const auto taken = pass.rule_of(c); taken.fit == rule_fit::takes)
 			return binders_apart(taken.body);
 		subtree_map<node, tref> steps;
