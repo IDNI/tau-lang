@@ -3900,6 +3900,21 @@ counter_that_writes_itself_back_without_self_check
 	right o3 0 0 1 0 1
 	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
 
+# The value read back at step 2 already exists. The clock on u counts
+# the steps of the run, so the update keeps the 1 of step 1.
+star_on_an_update_shows_the_clock_of_the_run
+	right o5 x 1 1 1
+	right text u\[1\] +:= [^\n]*\[run < 1\]
+	right no t__run
+	input i7 x 1 0 0
+	> i0:tau := in console
+	> i7:sbf := in file("i7")
+	> run 4 steps G(u[t] = i0[t])
+	> G(o5[t]:sbf = i7[t]:sbf)
+	> G(o5[t]:sbf = o5[t-1*]:sbf)
+	> F
+	> F
+
 # The first clock reaches 1 at step 3 and the second reaches 2 at step 5.
 # The second rule then takes the 0 of step 3 and the 1 of step 4 in turn.
 two_lookbacks_begin_on_their_own_clocks
