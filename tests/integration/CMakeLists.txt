@@ -34,7 +34,6 @@ set(TESTS
 	heuristics-simplify_using_equality
 	heuristics-syntactic_path_simplification
 	heuristics-ex_subs_based_elimination
-	heuristics-trivial_skolem
 	program_set
 	program_set_execution
 	program_set_crosscheck

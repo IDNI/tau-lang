@@ -776,7 +776,6 @@ in that plugin instead (see below):
 - `normalize_arith.h` — NORMALIZE_ARITH, the one spelling of a term of an arithmetic type; bv simplifies its terms with it
 - `simplify_using_equality.h` — congruence-closure simplification
 - `syntactic_path_simplification.h` — path-wise syntactic simplification
-- `trivial_skolem.h` — trivially skolemizable existential blocks
 - `replace_at_current_step.h` — replacing a formula by its value at the current step only, never below a temporal operator, a quantifier or a constant
 - `preprocess_placement.h` — parameters without an effect, kept because options and api setters name them
 

@@ -177,6 +177,33 @@ TEST_SUITE("answers of eliminations") {
 		});
 	}
 
+	// The equation is under every connective, also negated, and beside parts that
+	// do not read the variable.
+	TEST_CASE("a variable that an equation gives") {
+		check_answers({
+			{ "T", "all c, d, e ((ex a (a = c && d = e)) <-> (d = e))" },
+			{ "T", "all c, d ((ex a (c = d)) <-> (c = d))" },
+			{ "T", "all c, d ((ex a (a = c && a = d)) <-> (c = d))" },
+			{ "T", "all c (ex a (a&c = 0))" },
+			{ "T", "all c ((ex a, b (a = b && c = 0)) <-> (c = 0))" },
+			{ "T", "all c (ex a (a' = c))" },
+			{ "T", "all c, d (ex a (a ^ c = d))" },
+			{ "T", "all c, d (ex a (c ^ a = d))" },
+			{ "T", "all b, c, e ((ex a (e = 0 && (b = 0 || a = c))) <-> (e = 0))" },
+			{ "T", "all b, c (ex a ((a = c) -> (b = 0)))" },
+			{ "T", "all b, c (ex a ((a = c) ^^ (b = 0)))" },
+			{ "T", "all b, c (ex a ((b = 0) <- (a = c)))" },
+			{ "T", "all b, c (ex a ((a = c) <-> (b = 0)))" },
+			{ "T", "all b, c, d, e ((ex a ((b = 0) ? (a = c) : (d = e))) <-> (b = 0 "
+				"|| d = e))" },
+			{ "T", "all c (ex a (a != c))" },
+			{ "T", "ex a, b (a = b)" },
+			{ "T", "all c, d, e ((ex a (!(a = c) && d = e)) <-> (d = e))" },
+			{ "T", "all c, d ((ex a (a = c && !(a = d))) <-> (c != d))" },
+			{ "T", "all c ((ex a ((ex y a = y) && c = 0)) <-> (c = 0))" },
+		});
+	}
+
 	TEST_CASE("only disequations") {
 		check_answers({
 			{ "T", "all y, z ((all b (b&y = 0 || b&z = 0)) <-> (y = 0 || z = 0))" },
