@@ -306,8 +306,12 @@ struct bit_regions : step_regions {
 		: step_regions(bdd, std::move(of), depth, std::move(var), {}, copies) {}
 
 	/// The steps of @p here, and those of @p go that lead to a step of either for
-	/// all inputs to come; nullopt where both the inputs and the outputs can choose.
+	/// all inputs to come; nullopt where both the inputs and the outputs can choose,
+	/// and where no step reads one before: every step is followed by the same ones then.
 	std::optional<region> for_ever(region here, region go) {
+		auto before = [](size_t, size_t k) { return k > 0; };
+		if (!reads_some(here, before) && !reads_some(go, before))
+			return std::nullopt;
 		if (reads_input(here) || reads_input(go)) {
 			const region on = minus(go, outputs(here, true));
 			if (!one_each(on)) return std::nullopt;
@@ -393,12 +397,17 @@ private:
 	region copy_now(region x, size_t c, bool in, bool some) {
 		return over(x, some, [&](size_t s, size_t k) {
 			return k == c * apart && streams[s].input == in; }); }
-	bool reads_input(region x) const {
+	// Whether `x` hangs on a value with which(stream, steps back).
+	template <typename Which>
+	bool reads_some(region x, Which&& which) const {
 		const auto read = bdd.support(x);
 		bool any = false;
-		each_bit([&](size_t s, size_t, uint32_t v, size_t) {
-			any = any || (streams[s].input && read.contains(v)); });
+		each_bit([&](size_t s, size_t k, uint32_t v, size_t) {
+			any = any || (which(s, k) && read.contains(v)); });
 		return any;
+	}
+	bool reads_input(region x) const {
+		return reads_some(x, [&](size_t s, size_t) { return streams[s].input; });
 	}
 
 	// `x` with the values of its first copy read in the copy `first`, and those of
