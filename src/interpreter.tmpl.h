@@ -9161,19 +9161,23 @@ result<typename interpreter<node>::update_plan>
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
 	// no output fits them all.
-	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
+	auto whatever_was_not_read = [&](std::vector<asked_steps> asks, int_t u) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
 		// Both sides contain the equations of the memory bits. A sample
 		// only the running rule reads has its value from prior_of.
 		std::optional<prior_reads> asked;
 		std::vector<asked_steps> out;
-		int_t u = (int_t)time_point;
 		bool changed = false;
 		for (const asked_steps& x : asks) {
 			const bool last = &x == &asks.back();
 			const int_t end = last ? std::numeric_limits<int_t>::max()
 				: u + (int_t)x.steps;
+			if (u < (int_t)time_point) {
+				const int_t until = std::min(end, (int_t)time_point);
+				out.push_back({ x.asks, static_cast<size_t>(until - u) });
+				u = until;
+			}
 			const int_t looks_back = (int_t)time_point
 				+ get_max_shift<node>(reads(x.asks));
 			for (; u < std::min(end, looks_back); ++u) {
@@ -9209,9 +9213,10 @@ result<typename interpreter<node>::update_plan>
 		return changed ? out : asks;
 	};
 	// what the always statement with the body @p body asks at each step from now on
-	auto steps_of = [&](tref body) {
-		auto asks = asked_from<node>(played(body), (int_t)time_point);
-		if (asks) asks = whatever_was_not_read(std::move(*asks));
+	auto steps_of = [&](tref body, bool from_zero = false) {
+		const int_t from = from_zero ? 0 : (int_t)time_point;
+		auto asks = asked_from<node>(played(body), from);
+		if (asks) asks = whatever_was_not_read(std::move(*asks), from);
 		return asks;
 	};
 	// what the always statements of @p fm ask at each step from now on, its goals
@@ -9219,7 +9224,7 @@ result<typename interpreter<node>::update_plan>
 	// not told by a step and the values before it. What a past operator remembers is
 	// a bit of @p remembered where that is given.
 	auto rule_steps = [&](tref fm, trefs* goals,
-		past_as_outputs<node>* remembered = nullptr)
+		past_as_outputs<node>* remembered = nullptr, bool* from_zero = nullptr)
 		-> std::optional<std::vector<asked_steps>>
 	{
 		auto no_step = [](tref body) {
@@ -9252,7 +9257,18 @@ result<typename interpreter<node>::update_plan>
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;
 		}
-		return steps_of(build_wff_and<node>(bodies));
+		const tref body = build_wff_and<node>(bodies);
+		// Keep the stages in which a guarded lookback leaves the older
+		// rule in force, even those only a restart can play.
+		if (from_zero && time_point && goals->empty() && remembered->empty()
+			&& tau::get(body).find_top(is<node, tau::constraint>)
+			&& get_deepest_lookback<node>(body)) {
+			if (auto asks = steps_of(body, true)) {
+				*from_zero = true;
+				return asks;
+			}
+		}
+		return steps_of(body);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
@@ -9388,18 +9404,25 @@ result<typename interpreter<node>::update_plan>
 			if (!shifted_update) return r;
 		}
 		if (nothing_to_revise) revised_clause = shifted_update;
+		bool from_zero = false;
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
-			&remembered);
+			&remembered, !stay && goals_beside.empty() ? &from_zero : nullptr);
 		if (update_asks && (goals_brought.empty()
 			|| (!nothing_to_revise && remembered.empty())))
 		{
 			std::optional<std::vector<asked_steps>> bits;
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
-				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-					(int_t)time_point, {}, {},
-					{ remembered.names(), bits.value_or(
-						std::vector<asked_steps>{}) }));
+				if (from_zero) {
+					older_asks->front().steps += time_point;
+					TAU_TRY(stay, rule_revised_whole<node>(*older_asks,
+						*update_asks, 0, {}, {}, {}, time_point));
+				} else {
+					TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
+						(int_t)time_point, {}, {},
+						{ remembered.names(), bits.value_or(
+							std::vector<asked_steps>{}) }));
+				}
 				if (stay) remembered.say_as_operators(*stay);
 			}
 			if (stay) {
@@ -12787,6 +12810,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 /** @internal @copydoc interpreter::reset @endinternal */
 template <NodeType node>
 result<void> interpreter<node>::reset() {
+	result<void> r;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	run_session_scope<node> session(ctx);
 	using game_provider = data_game_step_provider<node>;
@@ -12795,26 +12819,31 @@ result<void> interpreter<node>::reset() {
 	game_ptr restart;
 	// Prepare a revised strategy before changing the current snapshot.
 	// A part that already starts at step zero can wait until commit.
-	auto prepare = [&](const game_ptr& game, tref fm) {
+	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
+		result<void> r;
+		if (!ltl_finite_reading() && start_lookback<node>(fm)) {
+			TAU_TRY(fm, start_at_step_zero<node>(fm));
+			fm = tau::reget(fm);
+		}
 		restart = std::make_shared<game_provider>(game->strategy, fm);
 		restart->reset_from_start(true);
+		return r.with_value();
 	};
 	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
-		game && game->needs_restart())
-		prepare(game, game->spec->get());
-	else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
+		game && game->needs_restart()) {
+		TAU_TRY_VOID(prepare(game, game->spec->get()));
+	} else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
 		auto parts = group->parts;
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
-			prepare(part, part->spec->get());
+			TAU_TRY_VOID(prepare(part, part->spec->get()));
 			if (restart->formula_only_after_reset) {
 				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
-					prepare(part, provider_spec_fm<node>(provider_));
+					TAU_TRY_VOID(prepare(part, provider_spec_fm<node>(provider_)));
 					if (!restart->formula_only_after_reset
 						&& restart->unsolved_after_reset)
 					{
-						result<void> r;
 						r.append(std::move(restart->reset_report));
 						// a strategy too large to execute says so
 						const std::string too_large =
@@ -12861,7 +12890,7 @@ result<void> interpreter<node>::reset() {
 	stream_since_.clear();
 	// A new strategy can require a different lookback.
 	compute_lookback_and_initial();
-	return result<void>{}.with_value();
+	return r.with_value();
 }
 
 /** @internal @copydoc interpreter::current_state @endinternal */

@@ -270,6 +270,13 @@ its value (`pwr_without_past_constraints`). The rules of the part as they were w
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
+At reset the revised statements start at step 0, with the same check of missing
+reads as `run` (`start_at_step_zero`). The check precedes replacement of the
+strategies and clearing of the history. A star on a relative read keeps the
+guard for the beginning of the run even when the update has the sample.
+The text keeps the stages in which that guard lets the older rule decide the
+output. A strategy continuing the run skips the stages already played.
+
 A step still to come that a rule names, as every rule does right after an update about the
 next step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`).
 As `o1[3] = 1` it would be false for ever once a later update overrules it there, and the rules

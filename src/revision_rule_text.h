@@ -313,12 +313,14 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 /// The update meets each of @p goals too, at the first step at which it can
 /// (rule_meeting_goal); nullopt where there is none. @p begins tells whether the
 /// values played meet a formula. A change of a bit of @p memory is not counted, and
-/// what its rules ask stays unsaid.
+/// what its rules ask stays unsaid. The first @p played steps count for
+/// the text at a restart, but the strategy begins after them.
 template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals,
-	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {})
+	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {},
+	size_t played = 0)
 {
 	using rule = revision_rule<R>;
 	const typename rule::group bits = memory.among(r);
@@ -380,7 +382,13 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		}
 		return out;
 	};
-	if (r.empty(asked.front().asks))
+	auto first = [played](const typename rule::steps& steps) {
+		size_t i = 0, n = played;
+		while (i + 1 < steps.size() && n >= steps[i].times)
+			n -= steps[i++].times;
+		return std::pair{ i, n };
+	};
+	if (r.empty(asked[first(asked).first].asks))
 		found.rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
@@ -391,9 +399,15 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		const trefs said_as = bodies(after);
 		for (size_t i = 0; i < after.size(); ++i)
 			// a part of bits alone, or one that the others tell, says nothing
-			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T())
-				found.rules.push_back({ text(after[i].asks), said_as[i],
-					shown(of.answered(after[i].asks.front().asks)) });
+			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T()) {
+				const auto& stages = after[i].asks;
+				const auto [at, used] = first(stages);
+				auto left = text(stages);
+				if (at) left.erase(left.begin(), left.begin() + at);
+				if (left.size() > 1) left.front().steps -= used;
+				found.rules.push_back({ std::move(left), said_as[i],
+					shown(of.answered(stages[at].asks)) });
+			}
 		auto names = [&](const auto& outputs) {
 			std::set<std::string> out;
 			for (size_t k : outputs) if (!bits.contains(k))
@@ -443,7 +457,8 @@ template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
-	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {})
+	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {},
+	size_t played = 0)
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	trefs all;
@@ -454,7 +469,7 @@ result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	std::optional<rules_that_stay<node>> found;
 	on_regions<node>(all, r.report(), [&](auto& regions) {
 		found = rule_revised_on<node>(regions, older, by, start, goals, begins,
-			memory); });
+			memory, played); });
 	return r.with_value(std::move(found));
 }
 
