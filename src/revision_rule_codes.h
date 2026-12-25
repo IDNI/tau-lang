@@ -695,11 +695,20 @@ private:
 		const auto& op = tau::get(f)[0];
 		if (op.value.nt == tau::wff_and || op.value.nt == tau::wff_or) {
 			const bool both = op.value.nt == tau::wff_and;
+			// one side can tell all, or nothing: an older rule has one such place
+			// for each update, and what lies beside it can be long
+			const region all = both ? bottom() : among, none = both ? among : bottom();
 			const auto [a, left] = where_it_counts(op.child(0), among, of_inputs);
-			const auto [b, right] = where_it_counts(op.child(1), among, of_inputs);
-			if (a && b) x = both ? bdd.conj(*a, *b) : bdd.disj(*a, *b);
-			f = both ? tau::build_wff_and(left, right)
-				: tau::build_wff_or(left, right);
+			if (a == all) x = all;
+			else {
+				const auto [b, right] = where_it_counts(op.child(1), among,
+					of_inputs);
+				if (b == all || a == none) x = b;
+				else if (b == none) x = a;
+				else if (a && b) x = both ? bdd.conj(*a, *b) : bdd.disj(*a, *b);
+				f = both ? tau::build_wff_and(left, right)
+					: tau::build_wff_or(left, right);
+			}
 		} else if (std::ranges::all_of(tau::get(f).select_top(
 			is_child<node, tau::io_var>), [&](tref v) {
 				return codes->w.index.contains(get_var_name<node>(v))
