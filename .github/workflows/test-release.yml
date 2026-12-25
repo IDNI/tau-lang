@@ -1046,11 +1046,15 @@ jobs:
           && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
-      - name: Collect the compiler crash reports
+      # The system writes a report with the stack trace when the compiler, or a
+      # Spot tool that a test runs, crashes.
+      - name: Collect the crash reports
         if: failure()
         run: |
           d="${{ runner.temp }}/clang-crash"
-          cp ~/Library/Logs/DiagnosticReports/clang* "$d"/ 2>/dev/null || true
+          for p in clang ltlsynt autfilt ltlfilt ltl2tgba; do
+            cp ~/Library/Logs/DiagnosticReports/"$p"* "$d"/ 2>/dev/null || true
+          done
           ls -la "$d"
           for f in "$d"/*.ips "$d"/*.crash; do
             [ -f "$f" ] || continue
@@ -1058,11 +1062,11 @@ jobs:
             cat "$f"
           done
 
-      - name: Upload the compiler crash reproducers
+      - name: Upload the crash reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-x86_64-clang-crash-${{ matrix.shard }}
+          name: macos-x86_64-crash-reports-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
@@ -1281,11 +1285,15 @@ jobs:
           && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
-      - name: Collect the compiler crash reports
+      # The system writes a report with the stack trace when the compiler, or a
+      # Spot tool that a test runs, crashes.
+      - name: Collect the crash reports
         if: failure()
         run: |
           d="${{ runner.temp }}/clang-crash"
-          cp ~/Library/Logs/DiagnosticReports/clang* "$d"/ 2>/dev/null || true
+          for p in clang ltlsynt autfilt ltlfilt ltl2tgba; do
+            cp ~/Library/Logs/DiagnosticReports/"$p"* "$d"/ 2>/dev/null || true
+          done
           ls -la "$d"
           for f in "$d"/*.ips "$d"/*.crash; do
             [ -f "$f" ] || continue
@@ -1293,11 +1301,11 @@ jobs:
             cat "$f"
           done
 
-      - name: Upload the compiler crash reproducers
+      - name: Upload the crash reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-arm64-clang-crash-${{ matrix.shard }}
+          name: macos-arm64-crash-reports-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
