@@ -201,7 +201,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
 		const std::string out = cg_tmp("_tau_fake_native_prog");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out);
 		CHECK(std::filesystem::exists(out));
@@ -214,7 +214,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
 		const std::string out = cg_tmp("_tau_fake_wasm_prog");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out + ".js");
 		CHECK(std::filesystem::exists(out + ".js"));
@@ -231,7 +231,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
 		const std::string out = cg_tmp("_tau_fake_wasm_sim");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		REQUIRE(r.has_value());
 		std::ifstream in(out + ".js");
 		std::string loader((std::istreambuf_iterator<char>(in)),
@@ -254,7 +254,7 @@ TEST_SUITE("run_compile_script") {
 			out + ".tau-build.0.js" };
 		for (const auto& name : names) std::ofstream(name) << "keep";
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		CHECK(r.has_error());
 		for (const auto& name : names) {
 			CAPTURE(name);
@@ -272,7 +272,7 @@ TEST_SUITE("run_compile_script") {
 		const auto out = cg_tmp("_tau_keep_dir");
 		REQUIRE(std::filesystem::create_directory(out));
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		CHECK(r.has_error());
 		CHECK(std::filesystem::is_directory(out));
 	}
@@ -285,7 +285,7 @@ TEST_SUITE("run_compile_script") {
 		std::ofstream(out + ".js") << "old";
 		REQUIRE(std::filesystem::create_directory(out + ".wasm"));
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		CHECK(r.has_error());
 		std::string value;
 		std::ifstream(out + ".js") >> value;
@@ -304,7 +304,7 @@ TEST_SUITE("run_compile_script") {
 		const size_t saved = compile_build_timeout;
 		api<node_t>::set_compile_build_timeout(1);
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		compile_build_timeout = saved;
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out);
@@ -326,7 +326,7 @@ TEST_SUITE("run_compile_script") {
 			limits_scope command;
 			try {
 				compile_detail::run_compile_script(sdk,
-					sdk + "/artifact", out, "", "", {}, sdk, true);
+					sdk + "/artifact", out, "", "", {});
 			} catch (const limit_reached& e) { reached = e.kind; }
 		}
 		const auto took = std::chrono::steady_clock::now() - start;

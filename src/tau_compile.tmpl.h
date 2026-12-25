@@ -101,16 +101,14 @@ inline std::string retarget_wasm_loader(std::string loader,
 // the failing stage; its exit code is the verdict. The check that out_exe
 // exists only catches a script that reported success without copying. The
 // script output goes to compile.log there, and a failure reports its end.
-// `native` selects the running tau's own build over a platform preset;
-// `target_sdk`, when not empty, is the SDK the configure resolves from.
+// An empty platform selects the running tau's native build.
 // The build has no limit of its own: spawn_capture ends the script, and
 // throws limit_reached, when the command reaches its time or memory limit.
 // Returns the program path: out_exe, or out_exe.js for a wasm build.
 inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	const std::string& artifact_dir, const std::string& out_exe,
-	const std::string& cxx, const std::string& preset,
-	const std::vector<std::string>& extra_args, const std::string& target_sdk,
-	bool native)
+	const std::string& cxx, const std::string& platform,
+	const std::vector<std::string>& extra_args)
 {
 	result<std::string> r;
 	namespace fs = std::filesystem;
@@ -171,21 +169,14 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	}
 	const std::string temp_base = temps.front();
 
-	std::vector<std::string> argv = { "cmake" };
-	argv.push_back("-DTAU_ARTIFACT_DIR=" + artifact_dir);
-	argv.push_back("-DTAU_OUTPUT=" + temp_base);
-	if (native) argv.push_back("-DTAU_NATIVE=ON");
-	else argv.push_back("-DTAU_PRESET=" + (preset.empty()
-		? std::string("release") : preset));
+	std::vector<std::string> argv = { "cmake",
+		"-DTAU_ARTIFACT_DIR=" + artifact_dir, "-DTAU_OUTPUT=" + temp_base,
+		platform.empty() ? "-DTAU_NATIVE=ON" : "-DTAU_PRESET=" + platform,
+		"-DTAU_SDK_DIR=" + sdk_dir };
 	if (!joined.empty()) argv.push_back("-DTAU_EXTRA_ARGS=" + joined);
-	// A platform SDK is passed only when one was found: for a tau preset name
-	// that maps to another platform, the script reads it from the artifact's
-	// own presets file instead.
-	if (!target_sdk.empty()) argv.push_back("-DTAU_SDK_DIR=" + target_sdk);
 	if (!cxx.empty()) argv.push_back("-DTAU_CXX=" + cxx);
-	fs::path deps = fs::path(target_sdk.empty() ? sdk_dir : target_sdk)
-		/ "tau-sdk-deps.cmake";
-	if (fs::exists(deps, ec) && !ec)
+	const auto deps = fs::path(sdk_dir) / "tau-sdk-deps.cmake";
+	if (fs::exists(deps, ec))
 		argv.push_back("-DTAU_SDK_DEPS=" + deps.string());
 	argv.push_back("-P");
 	argv.push_back(script.string());
@@ -896,23 +887,6 @@ inline result<std::string> preset_platform(const std::string& preset) {
 		"unknown --preset '" + preset + "'; known platforms: " + known);
 }
 
-// The build-tree SDK of one platform: <exe_dir>/../<platform>/sdk. Empty when
-// the executable runs outside a source tree or that platform was not built.
-inline std::string platform_sdk_dir(const std::string& platform) {
-#if defined(__EMSCRIPTEN__)
-	(void)platform;
-	return {};
-#else
-	if (platform.empty()) return {};
-	std::string self = self_exe_path();
-	if (self.empty()) return {};
-	namespace fs = std::filesystem;
-	fs::path dir = fs::path(self).parent_path() / ".." / platform / "sdk";
-	if (!has_sdk_config(dir)) return {};
-	return dir.lexically_normal().string();
-#endif
-}
-
 // A native compile takes the SDK of the platform that built this tau.
 // A multiarch prefix can hold several copies. Prefer lib, then lib64,
 // then multiarch names in lexical order, independently of directory order.
@@ -922,10 +896,10 @@ inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
 	namespace fs = std::filesystem;
 	const std::string want = platform.empty()
 		? std::string(tau_build_platform) : platform;
-	// A binary in a build tree builds for this machine with the SDK of its
-	// own build folder, whatever that folder is called now.
-	if (platform.empty() && has_sdk_config(exe_dir / "sdk"))
-		return (exe_dir / "sdk").lexically_normal().string();
+	// A native build tree can be renamed. A preset names its sibling.
+	const auto built = platform.empty() ? exe_dir / "sdk"
+		: exe_dir / ".." / platform / "sdk";
+	if (has_sdk_config(built)) return built.lexically_normal().string();
 	std::vector<fs::path> candidates;
 	const auto box = fs::path("tau") / "sdk" / want / "lib" / "cmake" / "Tau";
 	const auto lib = exe_dir / ".." / "lib";
@@ -1000,11 +974,6 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			return r.with_value(dir.string());
 		return r.with_error(code::not_found,
 			"tau SDK not found at --sdk-dir / TAU_SDK_DIR: " + sdk_dir);
-	}
-	// A source tree keeps every platform's SDK under <exe_dir>/../<platform>.
-	if (!platform.empty()) {
-		std::string built = compile_detail::platform_sdk_dir(platform);
-		if (!built.empty()) return r.with_value(built);
 	}
 	std::string self = self_exe_path();
 	if (self.empty())
@@ -1410,44 +1379,19 @@ result<codegen_result> compile_spec(
 	namespace stdfs = std::filesystem;
 	result<codegen_result> r;
 
-	// 1. Emit the artifact (parse, synthesize, write main.cpp and the project
-	// files from the templates compiled into tau). The messages name the verb.
 	TAU_TRY(auto gen, gen_spec<Node>(spec_src, build_dir, "program",
 		"compile", machine));
 
-	// 2. Build through the SDK's cmake script, which writes its logs into the
-	// artifact dir and prints the failing stage. Without --preset the build is
-	// native: the SDK of the running tau, found by the path of its binary, and
-	// the compiler that built it. With --preset the name maps to a platform whose
-	// SDK box and toolchain build the artifact.
-	std::string dest = out_exe.empty()
-		? (stdfs::path(gen.exe_path) / "program").string()
-		: out_exe;
-	if (preset.empty()) {
-		TAU_TRY(std::string found, resolve_sdk_dir("", sdk_dir));
-		TAU_TRY(std::string built, compile_detail::run_compile_script(
-			found, gen.exe_path, dest, cxx, "", extra_args, found,
-			true));
-		codegen_result res;
-		res.exe_path = std::move(built);
-		return r.with_assert_check_value(std::move(res));
+	std::string platform;
+	if (!preset.empty()) {
+		TAU_TRY(platform, compile_detail::preset_platform(preset));
 	}
-	TAU_TRY(std::string platform, compile_detail::preset_platform(preset));
-	TAU_TRY(std::string found, resolve_sdk_dir(platform, sdk_dir));
-	// The SDK the configure resolves dependencies from is the platform's box
-	// when this tree has it, else the box that was found.
-	std::string target_sdk = sdk_dir;
-	if (target_sdk.empty()) {
-		target_sdk = compile_detail::platform_sdk_dir(platform);
-		if (target_sdk.empty()) target_sdk = found;
-	}
-	TAU_TRY(std::string built, compile_detail::run_compile_script(
-		found, gen.exe_path, dest, cxx, platform, extra_args, target_sdk,
-		false));
-
-	codegen_result res;
-	res.exe_path = std::move(built);
-	return r.with_assert_check_value(std::move(res));
+	TAU_TRY(auto found, resolve_sdk_dir(platform, sdk_dir));
+	const auto dest = out_exe.empty()
+		? (stdfs::path(gen.exe_path) / "program").string() : out_exe;
+	TAU_TRY(auto built, compile_detail::run_compile_script(found, gen.exe_path,
+		dest, cxx, platform, extra_args));
+	return r.with_assert_check_value(codegen_result{ std::move(built) });
 }
 
 } // namespace idni::tau_lang
