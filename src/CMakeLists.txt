@@ -46,6 +46,8 @@ set(TAU_CORE_HEADERS
 	interpreter.h
 	pointwise_revision.h
 	revision_rule.h
+	revision_rule_bits.h
+	revision_rule_codes.h
 	revision_rule_text.h
 	revision_rules.h
 	tau_diagnostics.h  # idni::tau_lang aliases for the parser library's diagnostics types

@@ -11,7 +11,11 @@
 #include <cstddef>
 #include <vector>
 
-struct finite_regions {
+#include "revision_rule.h"
+
+struct finite_regions : idni::tau_lang::orders_by_region<finite_regions,
+	std::vector<bool>>
+{
 	struct step { size_t from, in, to; };
 	using region = std::vector<bool>;
 
