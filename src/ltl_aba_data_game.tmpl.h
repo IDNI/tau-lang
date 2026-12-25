@@ -6827,7 +6827,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// A number is asked of the operation that chooses for a run. Any other output is
 	// 0 where that is left, as in a run, and is else known only where nothing but one
 	// value is left. An output with a rule of its own (own_rule) is known there alone:
-	// that rule reads the values of the run.
+	// that rule reads the values of the run. More cases with a number to choose than
+	// `most_asked` make no machine: the question of each takes about as long as a step,
+	// and the program asks for its steps when it runs.
+	size_t asked = 0;
+	constexpr size_t most_asked = 64;
 	auto as_a_run = [&](data_bdd::id rest, std::vector<int>& b,
 		const std::vector<bool>& open, uint32_t& split) -> bool
 	{
@@ -6876,6 +6880,23 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				split = v;
 				return false;
 			}
+			// one value that is left is no choice
+			std::vector<int> one = b;
+			if (!pick(f, one, &open, &split)) return false;
+			data_bdd::id other = data_bdd::F;
+			for (size_t i = 0; i < x.width; ++i) {
+				const uint32_t v = w.var(s, 0, i);
+				other = bdd.disj(other, bdd.var(v, one[v] <= 0));
+			}
+			std::vector<int> two = b;
+			const bool choice = pick(bdd.conj(f, other), two, &open, &split);
+			if (bdd.full || split != data_bdd::leaf) return false;
+			if (!choice) {
+				for (size_t i = 0; i < x.width; ++i)
+					b[w.var(s, 0, i)] = one[w.var(s, 0, i)] > 0;
+				continue;
+			}
+			if (++asked > most_asked) return false;
 			const tref out = build_out_var_at_n<node>(streams[s].name, 0,
 				streams[s].tid);
 			std::map<uint32_t, tref> said;
