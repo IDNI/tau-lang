@@ -897,9 +897,10 @@ nearest_to_0_for_a_constant
 	right text <:c>:int\[8\] := { -1 }:int\[8\]\n
 	> run 1 steps G (o1[t]:int[8] = <:c>:int[8]) && <:c> < {0}:int[8]
 
-# a needs one name of the condition and b another; the last names are left out first.
+# Of the parts that a and b cut the sets into, a b' is the first one that only one of the
+# two has. The value without it comes first (README, Uninterpreted constants).
 one_of_two_sets_at_every_step
-	right o1 a a a a
+	right o1 b b b b
 	> run 4 steps G (o1[t]:sbf = {b}:sbf || o1[t]:sbf = {a}:sbf)
 
 # The names are compared character by character, so o10 is chosen before o2.
