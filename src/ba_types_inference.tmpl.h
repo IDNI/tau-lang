@@ -501,42 +501,43 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 	return bad;
 }
 
-// What to write where two types of numbers of one algebra meet: a signed and an
-// unsigned one (`x:int[4] < y:bv[4]`), the cast that says which number is
-// meant; two widths (`x:bv[8] = y:bv[16]`), the cast to the wider. Empty for any
-// other two types.
+// Defined with the other operations on widths below.
+template <NodeType node> std::optional<size_t> off_width(size_t type);
+template <NodeType node> std::string off_type_name(size_t type);
+
+// The integer type that holds every value on either side, if one exists.
+// A bv beside an int needs one more bit. Clamping that width to the
+// largest int would change the numbers the proposed cast compares.
+template <NodeType node>
+std::optional<size_t> comparison_type(size_t a, size_t b) {
+	const auto wa = off_width<node>(a), wb = off_width<node>(b);
+	if (!wa || !wb || pack_keeps_type<node>(a) || pack_keeps_type<node>(b))
+		return std::nullopt;
+	const bool ua = pack_ends_order<node>(a), ub = pack_ends_order<node>(b);
+	if (ua == ub) {
+		if (*wa == *wb) return std::nullopt;
+		const size_t wide = *wa > *wb ? a : b;
+		const auto widened = pack_type_with_width<node>(wide == a ? b : a,
+			static_cast<unsigned short>(std::max(*wa, *wb)));
+		if (widened != wide) return std::nullopt;
+		return wide;
+	}
+	const size_t width = std::max(*wa + ua, *wb + ub);
+	if (width > pack_type_max_width<node>(a)) return std::nullopt;
+	return pack_type_of_reading<node>(a, true, static_cast<unsigned short>(width));
+}
+
+// What to write where two types of numbers of one algebra meet.
 template <NodeType node>
 std::string mixed_readings_hint(size_t a, size_t b) {
 	const auto algebra = pack_owner_index<node>(a);
 	if (!algebra || algebra != pack_owner_index<node>(b)) return {};
-	auto width = [](size_t t) -> size_t {
-		tref tt = ba_types<node>::type_tree_or_null(t);
-		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
-	};
-	auto with_width = [](size_t t, size_t w) {
-		return pack_type_with_width<node>(t, static_cast<unsigned short>(
-			std::min<size_t>(w, 0xffff))); };
-	auto name_of = [](size_t t) {
-		std::string name = ba_types<node>::name_or_invalid(t);
-		if (!name.empty() && name.front() == ':') name.erase(0, 1);
-		return name;
-	};
-	if (pack_ends_order<node>(a) == pack_ends_order<node>(b)) {
-		const size_t wa = width(a), wb = width(b);
-		if (!wa || !wb || wa == wb) return {};
-		const size_t wide = wa > wb ? a : b, narrow = wide == a ? b : a;
-		const auto widened = with_width(narrow, std::max(wa, wb));
-		// two types of one family only: no whole number beside a fraction
-		return !widened || *widened != wide ? std::string()
-			: ". Two widths meet through a cast: `(" + name_of(wide)
-				+ ")` before the narrower value keeps its number";
-	}
-	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
-	const size_t ws = width(s), wu = width(u);
-	if (!ws || !wu) return {};
-	const auto both = with_width(s, std::max(ws, wu + 1));
+	const auto both = comparison_type<node>(a, b);
 	if (!both) return {};
-	const std::string name = name_of(*both);
+	const std::string name = off_type_name<node>(*both);
+	if (pack_ends_order<node>(a) == pack_ends_order<node>(b))
+		return ". Two widths meet through a cast: `(" + name
+			+ ")` before the narrower value keeps its number";
 	return ". A signed and an unsigned value meet through a cast: `(" + name
 		+ ")` on both keeps the numbers";
 }

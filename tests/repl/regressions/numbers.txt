@@ -689,6 +689,20 @@ mixed_division_wraps_internal_width
 	> overflow off
 	> sat {1}:int[2] / {1}:bv[65535] = {1}:int[3]
 
+# README 4050 and 4446–4449. Keeping every unsigned value needs a sign bit
+# in addition to the 65535 bits of x. No such signed type exists.
+exact_comparison_suggests_a_cast_that_loses_the_top_bit
+	right refused
+	right text have types int\[3\] and bv\[65535\]
+	right no to compare exactly
+	> overflow off
+	> sat {2}:bv[2] - {1}:bv[2] = x:bv[65535]
+
+wrapping_comparison_suggests_a_cast_that_loses_the_top_bit
+	right refused
+	right no keeps the numbers
+	> sat <:x>:bv[65535] < <:y>:int[3]
+
 # 0 << 3 has width 3. Add a two-bit 1 to get a four-bit 1.
 # Its complement is 14, so the signed difference is 12.
 subtraction_changes_unsigned_shift_width

@@ -1204,13 +1204,7 @@ struct term_typer {
 		const size_t lw = *off_width<node>(left), rw = *off_width<node>(right);
 		const size_t low = lw <= rw ? left : right;
 		const bool mixed = reads_signed(left) != reads_signed(right);
-		std::optional<size_t> wide = lw > rw ? left : right;
-		if (mixed) {
-			const size_t width = std::max(lw + !reads_signed(left),
-				rw + !reads_signed(right));
-			wide = pack_type_of_reading<node>(left, true,
-				static_cast<unsigned short>(std::min<size_t>(width, 0xffff)));
-		}
+		const auto wide = comparison_type<node>(left, right);
 		auto at = [&](size_t i, size_t type, size_t to) {
 			const auto& side = tau::get(atom)[i];
 			const std::string text = off_str<node>(side.get());
