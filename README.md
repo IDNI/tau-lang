@@ -1443,11 +1443,11 @@ read: with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`), or with `set
 ltl-semantics finite` before the command, also earlier on the same line or
 in the same `-e`, since a REPL command reads its formula when it runs. A
 formula stored in the history as it was typed, and the body of a definition,
-are read again under the semantics of the command that uses them. What no
-longer says how it was typed is refused there, and the message asks to type the
-formula again: the result of a command, such as `normalize`, stored under
-`infinite` from a formula that reads ahead or back. A `{ }:tau` constant keeps the
-constraints of the semantics it was read under. After a change of setting,
+are read again under the semantics of the command that uses them. A result
+derived from a formula that reads ahead or back can lose the comparison
+that says what happens at a missing step.
+After a change of semantics, type that formula again before deciding it.
+A `{ }:tau` constant keeps the semantics it was read under. After a change of setting,
 the REPL refuses a history entry or a definition holding such a constant
 and asks for the line again. Register definitions given to the library
 again after changing the setting.
@@ -2373,30 +2373,13 @@ Every statement of a specification starts at step 0: the formula that
 of `realizable`) takes, and the main formula of a spec file, is asked from
 step 0 on, each `always`, `sometimes` and `until` statement and each
 fixed position alike. So is the formula such a command takes through a
-history reference (`sat %1`) or a call written alone (`sat p()`). An
-entry typed as a formula alone stands for that formula as it was typed,
-not for the stored tree, whose reads ahead are already moved back, alone
-and inside a formula. An entry that a command stored as its result
-(`n`, `dnf`, `subst`, `select` and the others) is decided, run, or used
-inside a formula that is decided or run over infinite traces only when
-neither the result nor the formulas it was derived from, through the
-entries it names, read at a relative step other than `t`: a read ahead
-`x[t+k]` or back `x[t-k]` (also in a definition called there) refuses
-it, and so does a formula typed alone that names such an entry; type the
-formula again instead. When the only relative reads in a normal form
-were introduced to keep a quantified value constant, a decision can
-use the original quantified formula if it contains no calls or quoted
-specifications. A `T` or `F` such a command stored is refused
-alike: `n` may fold to `F` a formula that reads back and that the rule
-below does not decide. Over infinite traces such an
-entry is refused in a value a run reads too, and in a definition, even one
-that nothing decides or runs. The verdict `T` or `F` that `sat`, `unsat`,
-`valid`, `realizable` or `unrealizable` stored was decided from step 0
-already and is never refused. Over finite traces nothing is refused, and
-nor is one under a semantic operator (`-`, `&&&`, `|||`) of a
-formula decided or run: each operand is a set of programs that keeps its
-own start (see "Program-level combination of specifications"). Listing or
-printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a step before
+history reference (`sat %1`) or a call written alone (`sat p()`). A
+formula entered alone stands for the formula as typed. A result stored
+by a command stands for the result, with the start of each delayed
+statement written as a time constraint. Both can be used alone, inside
+a formula or in a definition under the same trace semantics.
+
+A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
@@ -8282,6 +8265,11 @@ syntax for `<repl_memory>`:
 the same)
 * `%<number>`: to retrieve the Tau expression stored at position `<number>`
 * `%-<number>`: to retrieve the Tau expression stored at the latest position minus `<number>`
+
+For example, `n always o1[t+1]:bv[1] = 0` leaves step 0 free. Its
+result says so with `[t < 1]`. With that result at `%1`,
+`sat (%1 && o1[0]:bv[1] = 1)` gives `T`. After `q() := %1`,
+`sat (q() && o1[1]:bv[1] = 1)` gives `F`.
 
 A stored formula used inside another formula keeps its free variables free: a
 quantifier written around it does not bind them, wherever the position stands.
