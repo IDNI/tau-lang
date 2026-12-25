@@ -2619,6 +2619,8 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 	// branch builds only its own blocks, never the whole set of rows.
 	// Only the rows between the two values of @p range are searched: what lies in
 	// the first is in c, and what lies outside the second is not.
+	// With @p only_row the lower bound is 0 and has already failed.
+	// Record the upper bound there if no generator cuts it.
 	auto least_union = [&](tref c, const trefs& gs,
 		const std::pair<tref, tref>& range, tref* only_row = nullptr)
 		-> std::optional<tref>
@@ -2644,17 +2646,19 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		// takes the block p of depth j in; false when no value meets cur
 		// so, nullopt when that is undecided
 		auto take_in = [&](tref p, size_t j) -> std::optional<bool> {
+			const bool whole = only_row && j == 0;
 			// a generator that does not cut the block has no halves
 			for (; j < n; ++j) {
+				if (tau::subtree_equals(p, gs[j])) continue;
 				tref half = reduce(tau::build_bf_and(p, gs[j]));
 				if (!half) return std::nullopt;
 				if (!tau::get(half).equals_0()
 					&& !tau::subtree_equals(half, p)) break;
 			}
 			if (j == n) {
-				if (only_row && tau::subtree_equals(p, range.second))
-					*only_row = p;
-				tref taken = tau::build_wff_and(fixed, on(p));
+				if (whole) *only_row = p;
+				tref taken = whole ? with(fixed, c, p)
+					: tau::build_wff_and(fixed, on(p));
 				auto ok = sat(taken);
 				if (ok && *ok) {
 					fixed = taken;
@@ -2698,8 +2702,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			if (!p) return std::nullopt;
 			if (tau::get(p).equals_0()) continue;
 			// Leaving out the whole range would give 0, already tried.
-			if (!only_row || !tau::subtree_equals(p, range.second))
-			{
+			if (!only_row || j != 0) {
 				tref left_out = tau::build_wff_and(fixed, off(p));
 				auto ok = sat(left_out);
 				if (!ok) return std::nullopt;
@@ -2946,16 +2949,16 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					// so that values between them are let in, where no
 					// union of the rows themselves, @p first, meets cur;
 					// nullptr for none
-					auto over = [&](const trefs& names,
-						const std::optional<tref>& first,
+					auto over = [&](const trefs& names, tref first,
 						const std::pair<tref, tref>& range, tref row)
 						-> std::optional<tref>
 					{
-						if (!first || *first) return first;
+						if (first) return first;
 						// without a constant in cur nothing tells yet
 						// whether those of the type have atoms
 						tref sp = atoms_alone ? new_atom(names, tid) : nullptr;
-						if (!sp) sp = splitter_of_rows(names, tid, range.second);
+						if (!sp) sp = row ? splitter_of_rows({}, tid, row)
+							: splitter_of_rows(names, tid, range.second);
 						if (!sp) return std::nullopt;
 						// Every proper nonzero part of the only row meets
 						// the same unary tests. Leave out its positive half.
@@ -2977,9 +2980,10 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 						|| !tau::get(range.second).equals_1()))
 					{
 						const std::pair all{ tau::_0(tid), tau::_1(tid) };
-						found = over({}, least_union(c, {}, all), all, nullptr);
+						// The unions over no names are 0 and 1. Both failed.
+						found = over({}, nullptr, all, nullptr);
 					}
-					if (found && !*found) found = over(gs, least, range, only_row);
+					if (found && !*found) found = over(gs, *least, range, only_row);
 					if (!found) return undecided(c);
 					value = *found;
 				}
