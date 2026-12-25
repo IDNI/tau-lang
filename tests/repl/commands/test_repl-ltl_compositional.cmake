@@ -324,10 +324,7 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 # the verdict is T. The guard "ltl_compositional_parts" keeps the case about
 # the anchor.
 # Every statement starts at step 0 now, where the guard fails and the
-# environment picks i1[0] != c: F whatever o1[t-1] reads before step 0. No
-# constraint covers that read, and it is refused today: no verdict and no
-# split. F is right: the open question `guard_on_a_constant_beside_a_goal_back`
-# of ../regressions/time.txt.
+# environment picks i1[0] != c: F whatever o1[t-1] reads before step 0.
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
 	"%1: F" NO_TRACE

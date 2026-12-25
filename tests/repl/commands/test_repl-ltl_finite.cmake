@@ -178,14 +178,12 @@ ltl_semantics_pair(valid_tautology_after_warm_up
 ltl_semantics_pair(sat_contradiction_beside_always
 	"sat (G(o1[t-1]:bv[1] != o1[t-1]:bv[1])) && (G(o2[t]:bv[1] = 1))" F T)
 # its negation needs a trace that reaches step 1, which the system can choose.
-# Over infinite traces every statement starts at step 0, where the read
-# before step 0 stays open in sat: the rule gives T (from step 1 on the
-# comparison holds), and sat accepts only an F that holds for every value
-# of the read, so it names the read, and the refusal is meant so.
+# Over infinite traces every statement starts at step 0. At step 1 the
+# comparison fails, so its negation holds whatever the read before step 0 is.
 set(_negated_contradiction "sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))")
 add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-infinite
-	"${_negated_contradiction}" "is a read before step 0"
-	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"${_negated_contradiction}" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 finite_verdict(sat_negated_contradiction_after_warm_up
 	"${_negated_contradiction}" ": T")
 # without a lookback the comparison reads a step of every trace

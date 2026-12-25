@@ -157,18 +157,18 @@ add_repl_test(ltl_decisions-ltl_agrees_with_realizable
 	"ltl G ((o1[1] = 1) && (o1[t+1] = o1[t]) && F (o1[t]=0))" "\nUNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
 # Every statement starts at step 0. Here G (o1[t] = 1) holds from step 0
 # and T U (o1[t] = 0) asks for o1 = 0, so whatever value a read before step
-# 0 takes the formula is false: UNREALIZABLE (F). For now the read of
-# o2[t-1] at step 0 is refused, naming it, by ltl as by realizable; never
-# REALIZABLE. (Before, the always part started at its deepest lookback,
-# step 1, and these were REALIZABLE.)
+# 0 takes the formula is false: F for realizable. ltl refuses the read of
+# o2[t-1] at step 0, naming it, or says UNREALIZABLE; never REALIZABLE.
+# (Before, the always part started at its deepest lookback, step 1, and these
+# were REALIZABLE.)
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up
 	"ltl (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
 	"o2\\[t-1\\] at step 0 is a read before step 0|\nUNREALIZABLE"
 	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-realizable_merged_always_warm_up
 	"realizable (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	"o2\\[t-1\\] at step 0 is a read before step 0"
-	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # with o2[t-1] = 0 read by the until, the value at step 0 decides it:
 # refused under the rule as well
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_input

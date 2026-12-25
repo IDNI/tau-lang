@@ -163,14 +163,11 @@ add_repl_test(self_check_stop-program_not_made
 # (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is, is won
 # by the system's tester, which may stay at or below it, and `run` plays it.)
 # Every statement starts at step 0, where i2[t-1] reads a missing sample
-# under O: the rule gives T, as the formula holds on every run, but no
-# constraint covers the read, and it is refused today. T is right: the open
-# question `past_over_a_future_that_holds_on_every_run` of
-# ../regressions/time.txt.
+# under O. The formula holds on every run whatever it is: T.
 add_repl_test(self_check_stop-hidden_tester_win
 	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
-	"reads? before step 0"
-	NO_TRACE FAIL_REGEX "contradicts itself|%1: [TF]|ssert|Segmentation|Aborted"
+	"%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 
 # A program that needs what the user has not set up proves nothing against

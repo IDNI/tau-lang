@@ -872,9 +872,8 @@ add_repl_test(realizable_cmd-by_grammar-shape_p_06_g_a1_w_a2_f_a3_a1 "realizable
 add_repl_test(realizable_cmd-by_grammar-shape_p_07_f_f_a1_f_a2_f_a3_f_a1 "realizable F (((F (o1[t]:qlt > {0}:qlt)) -> (F (o2[t]:qlt > {0}:qlt))) && ((F (o3[t]:qlt > {0}:qlt)) -> (F (o1[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_08_f_f_a1_g_f_a2_a3 "realizable F ((F (o1[t]:qlt > {0}:qlt)) <-> (G (F ((o2[t]:qlt > {0}:qlt) && (o3[t]:qlt > {0}:qlt)))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_09_g_f_b1_sbf_f_g_f_o2_bv_8 "realizable (G (F (o1[t]:sbf = {X | (Y & Z)}:sbf))) && (F (G (F (o2[t]:bv[8] = {181}:bv[8]))))." ": T" REQUIRES ltlsynt)
-# G F meets the goal past the reads back, so T is right; refused today: the open
-# question `goal_again_and_again_past_reads_back` of ../regressions/time.txt
-add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." "reads? before step 0" FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# G F meets the goal past the reads back, so no value of theirs matters.
+add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." "%1: T[\r\n]" FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_11_f_a1_f_a2_u_a3_g_a3_w_a2 "realizable F ((o1[t]:qlt > {0}:qlt) ? (F ((o2[t]:qlt > {0}:qlt) until (o3[t]:qlt > {0}:qlt))) : (G ((o3[t]:qlt > {0}:qlt) weak_until (o2[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_12_f_f_f_a1_g_g_g_a2_f_g_f_a3 "realizable (F (F (F (o1[t]:qlt > {0}:qlt)))) && (G (G (G (o2[t]:qlt > {0}:qlt)))) && (F (G (F (o3[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_q_01_f_a1_a1_u_a2_u_a2_s_a3_of_unary_u_as_u_left "realizable ((F (o1[t]:qlt > {0}:qlt)) || ((o1[t]:qlt > {0}:qlt) until (o2[t]:qlt > {0}:qlt))) until ((o2[t]:qlt > {0}:qlt) since (o3[t]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)

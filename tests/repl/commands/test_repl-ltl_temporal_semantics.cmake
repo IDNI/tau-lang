@@ -41,17 +41,15 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_later_step_unrealizable
 	"realizable (G([t > 5] || i1[1]:bv[1] = 0)) && (F(o3[t]:bv[1] = 1))"
 	": F" REQUIRES ltlsynt)
 # A hoisted conjunct is asked from the step its clause starts at, as the
-# rest of the clause is, so a time constraint in it has no effect before
-# that step. Each always clause below reads t-1 and starts at step 1, where
-# [t = 0] never holds and [t >= 1] always does.
+# rest of the clause is. Each always clause below reads t-1 and starts at step
+# 0, where its time constraint asks i1[0] = 0, which the environment refuses:
+# F whatever the read before step 0 is.
 add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
 	"realizable (G(([t = 0] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
-	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
 	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
-	"reads? before step 0" FAIL_REGEX "%1: [TF]|Assertion|Segmentation fault" REQUIRES ltlsynt)
-# the case above is refused today; F is right: the open question
-# `constraint_at_step_0_beside_a_goal_back` of ../regressions/time.txt
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # the instance of the step the clause starts at is asked (every statement
 # starts at step 0, so the clause is written with the forward read, whose
 # shift must not move the time constraint off step 0)
@@ -194,10 +192,10 @@ add_repl_test(ltl_temporal-false_until_does_not_imply_always
 # A past operator inside a clause that reads t-1: the clause starts at step 1,
 # so these agree with the same clause without `historically`.
 # Every statement starts at step 0, where no constraint covers the read back.
-# The first is F whatever o1[t-1] reads at step 0, and it is refused.
+# The first is F whatever o1[t-1] reads at step 0.
 add_repl_test(ltl_temporal-historically_in_lookback_clause_two_goals
 	"realizable (always (historically (o1[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)"
-	"reads? before step 0" FAIL_REGEX ": [TF]|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-historically_in_lookback_clause_warm_up_goal
 	"realizable (always (historically (o1[t]:bv[1] = i1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1)"
 	"reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
@@ -663,14 +661,13 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
 # neither i3 nor the hidden tester in its place; a constant output fails
 # too. Before: "not executable: no strategy was synthesised", and with the
 # default self-check, `realizable` gave the internal error. Every statement
-# starts at step 0, where i2[t-1] reads a missing sample under O: the rule
-# gives T (the clause holds on every run), but no constraint covers the read,
-# which is refused today, by realizable and run alike; the run takes no step.
+# starts at step 0, where i2[t-1] reads a missing sample under O. The clause
+# holds on every run, so realizable is T; run refuses the read and takes no step.
 set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])")
 add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	"realizable ${_hidden_win_copy}"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "contradicts itself|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
 	"reads? before step 0"
