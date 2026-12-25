@@ -135,10 +135,6 @@ function_type sbf_Bool
 fuse_constants bv_Bool
 fuse_constants bv_sbf
 fuse_constants sbf_Bool
-get_function_signature Bool
-get_function_signature bv_Bool
-get_function_signature bv_sbf
-get_function_signature sbf_Bool
 get_typeable_type_ids_by_type Bool
 get_typeable_type_ids_by_type bv_Bool
 get_typeable_type_ids_by_type bv_sbf

@@ -68,7 +68,6 @@
 #include <set>
 #include <sstream>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "global_limits.h"
@@ -76,9 +75,6 @@
 #include "overflow_mode.h"
 
 namespace idni::tau_lang {
-
-/// The signature of a definition: <symbol, offset arity, argument arity>.
-using off_signature = std::tuple<size_t, int_t, int_t>;
 
 /// The state of the `overflow off` typing of one part of a tree, shared by
 /// the rounds infer_ba_types makes over it.
@@ -91,7 +87,7 @@ struct overflow_off_state {
 	/// The first width error; the round stops on it.
 	std::optional<std::string> error;
 	/// The parameter types of the definitions known so far.
-	std::map<off_signature, std::vector<size_t>> params;
+	std::map<rr_sig, std::vector<size_t>> params;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
@@ -436,14 +432,14 @@ struct off_typer {
 	using tt = typename tau::traverser;
 
 	type_scoped_resolver<node>& resolver;
-	const std::map<off_signature, size_t>& fsyms;
+	const std::map<rr_sig, size_t>& fsyms;
 	overflow_off_state<node>& st;
 	/// A cast operand: its variables take their types from their own
 	/// annotations and the open scopes, and nothing is assigned back.
 	bool read_only = false;
 
 	off_typer(type_scoped_resolver<node>& r,
-		const std::map<off_signature, size_t>& f,
+		const std::map<rr_sig, size_t>& f,
 		overflow_off_state<node>& s, bool ro = false)
 		: resolver(r), fsyms(f), st(s), read_only(ro) {}
 
@@ -536,7 +532,7 @@ struct off_typer {
 		/// i_call: the ref, the arguments' items and the fallback item.
 		std::vector<int> args;
 		int fallback = -1;
-		off_signature sig{};
+		rr_sig sig{};
 		bool sig_known = false;
 		/// i_quant: the bound variables (bf-less variable nodes).
 		trefs bound;
@@ -612,7 +608,7 @@ struct off_typer {
 						return reads_signed(b->second);
 			}
 			if (t.is(tau::bf_ref)) {
-				auto f = fsyms.find(get_function_signature<node>(t.first()));
+				auto f = fsyms.find(get_rr_sig<node>(t.first()));
 				return f != fsyms.end() && reads_signed(f->second);
 			}
 			return false;
@@ -741,18 +737,20 @@ struct off_typer {
 				+ ba_types<node>::name_or_invalid(own));
 			return false;
 		}
-		if (type_needs_param<node>(own) || !l.is(tau::ba_constant)
-			|| l.data() != 0) return true;
-		auto saved_hooks = tau::use_hooks;
-		tau::use_hooks = true;
-		auto parsed = tau::get_ba_constant_from_source(
-			l.first_tree().get_string_id(), own);
-		tau::use_hooks = saved_hooks;
-		if (parsed.has_value() && parsed.value()) return true;
-		note_pending_failure(std::move(parsed));
-		fail("Unable to parse " + off_str<node>(l.get())
-			+ " as a constant of type " + off_type_name<node>(own));
-		return false;
+		return type_needs_param<node>(own) || !l.is(tau::ba_constant)
+			|| constant_as(l.get(), own) != nullptr;
+	}
+
+	/// The constant @p c as one of the type @p t; nullptr, and an error, when
+	/// its text is none.
+	tref constant_as(tref c, size_t t) {
+		auto read = read_constant_as<node>(c, t);
+		if (auto typed = std::get_if<tref>(&read)) return *typed;
+		if (auto why = std::get<parse_error>(read).detail;
+			why && why->has_error()) note_pending_report(std::move(*why));
+		fail("Unable to parse " + off_str<node>(c)
+			+ " as a constant of type " + off_type_name<node>(t));
+		return nullptr;
 	}
 
 	/// Whether the constant @p c is a written nonzero number.
@@ -1108,19 +1106,8 @@ struct off_typer {
 			// a written constant is a value of its written type, whatever
 			// its position does with it (a width-0 position builds no
 			// constant, so this is checked here)
-			if (own && !type_needs_param<node>(own) && in.data() == 0) {
-				auto saved_hooks = tau::use_hooks;
-				tau::use_hooks = true;
-				auto parsed = tau::get_ba_constant_from_source(
-					in.first_tree().get_string_id(), own);
-				tau::use_hooks = saved_hooks;
-				if (!parsed.has_value() || !parsed.value()) {
-					note_pending_failure(std::move(parsed));
-					fail("Unable to parse " + off_str<node>(inner)
-						+ " as a constant of type " + off_type_name<node>(own));
-					return -1;
-				}
-			}
+			if (own && !type_needs_param<node>(own)
+				&& !constant_as(inner, own)) return -1;
 			segs[find(s)].nonzero_leaf = true;
 			set_type(s, own, inner);
 			if ((!own || type_needs_param<node>(own))
@@ -1258,30 +1245,10 @@ struct off_typer {
 		case tau::bf_ref: {
 			it.kind = i_call;
 			tref ref = in.first();
-			const auto& r = tau::get(ref);
-			it.sig = get_function_signature<node>(ref);
+			it.sig = get_rr_sig<node>(ref);
 			segs[find(s)].nonzero_leaf = true;
-			// an offset-free call of an indexed function recurrence is
-			// the call of its fixed point (is_functional_ref)
-			off_signature lookup = it.sig;
-			auto typed_sym = [&](const off_signature& sg) {
-				auto f = fsyms.find(sg);
-				return f != fsyms.end() && f->second
-					&& !is_untyped<node>(f->second);
-			};
-			if (std::get<1>(lookup) == 0 && !typed_sym(lookup))
-				for (const auto& [fs, fty] : fsyms)
-					if (std::get<0>(fs) == std::get<0>(lookup)
-						&& std::get<2>(fs) == std::get<2>(lookup)
-						&& std::get<1>(fs) > 0 && fty
-						&& !is_untyped<node>(fty))
-					{
-						lookup = fs;
-						break;
-					}
-			if (auto f = fsyms.find(lookup); f != fsyms.end()
-				&& f->second && !is_untyped<node>(f->second))
-			{
+			const auto f = find_called(fsyms, it.sig, is_recorded_type<node>);
+			if (f != fsyms.end()) {
 				it.sig_known = true;
 				set_type(s, f->second, bfn);
 			} else if (size_t own = in.get_ba_type(); own
@@ -1289,9 +1256,8 @@ struct off_typer {
 				set_type(s, own, bfn);
 			else if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
 			const std::vector<size_t>* ps = nullptr;
-			if (auto p = st.params.find(lookup); p != st.params.end())
-				ps = &p->second;
-			(void)r;
+			if (auto p = st.params.find(f != fsyms.end() ? f->first
+				: it.sig); p != st.params.end()) ps = &p->second;
 			// the arguments, then the fallback (read_next)
 			return push_frame(std::move(it), 0, 0, ps);
 		}
@@ -1340,7 +1306,7 @@ struct off_typer {
 	}
 
 	/// A call argument's segment and the parameter it must match.
-	struct param_req { size_t type; off_signature sig; size_t index; tref arg; };
+	struct param_req { size_t type; rr_sig sig; size_t index; tref arg; };
 	std::map<size_t, param_req> param_of;
 
 	bool pending_cast = false;
@@ -2348,22 +2314,8 @@ struct off_typer {
 				e = wrap(it.inner, tau::get(it.inner).get_ba_type());
 				return true;
 			}
-			tref c = it.inner;
-			if (tau::get(c).data() == 0) {
-				auto saved_hooks = tau::use_hooks;
-				tau::use_hooks = true;
-				auto parsed = tau::get_ba_constant_from_source(
-					tau::get(c).first_tree().get_string_id(), t);
-				tau::use_hooks = saved_hooks;
-				if (!parsed.has_value() || parsed.value() == nullptr) {
-					note_pending_failure(std::move(parsed));
-					fail("Unable to parse " + off_str<node>(it.inner)
-						+ " as a constant of type " + off_type_name<node>(t));
-					return e = nullptr, true;
-				}
-				c = parsed.value();
-			}
-			e = wrap(update_tref<node>(c, t), t);
+			const tref c = constant_as(it.inner, t);
+			e = c ? wrap(c, t) : nullptr;
 			return true;
 		}
 		case i_top: case i_bottom: {
@@ -2892,8 +2844,8 @@ struct off_typer {
 		if (!err) solve();
 	}
 
-	static std::string sym_name(const off_signature& sig) {
-		return std::string(dict(std::get<0>(sig)));
+	static std::string sym_name(const rr_sig& sig) {
+		return dict(sig.name);
 	}
 
 	/// Every arithmetic operator is of a family with arithmetic, and no

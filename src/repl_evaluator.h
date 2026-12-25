@@ -926,12 +926,8 @@ private:
 	/// Each of rr_defs as typed, before its reads were shifted: read over
 	/// infinite traces it loses its stars, which finite traces tell apart.
 	htrefs rr_defs_typed;
-	/// The position in rr_defs of each stored head, by its
-	/// definition_head_hash: a new definition compares only with heads of
-	/// its own hash instead of rehashing every stored one. Kept wherever
-	/// rr_defs changes (cleared with it, a new head appended; a replaced
-	/// head keeps its hash and its position).
-	std::unordered_multimap<size_t, size_t> rr_def_index;
+	/// Where each of rr_defs stands, by its head untyped.
+	definition_places<node> rr_def_places;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
 	// ADT type_def statements accepted via def_type_cmd, kept so they can be

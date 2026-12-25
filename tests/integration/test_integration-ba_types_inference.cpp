@@ -2589,7 +2589,7 @@ TEST_SUITE("ba_types_inference: leaf updates report what update_tref reports") {
 		auto types = resolver.current_types();
 		return nt == tau::ba_constant
 			? update_ba_constant<node_t>(resolver, leaf, types, {})
-			: update_variable<node_t>(resolver, leaf, types, {});
+			: update_tref<node_t>(resolver, leaf, types, {});
 	}
 
 	TEST_CASE("a variable whose annotation does not unify with its scope") {

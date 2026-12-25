@@ -1089,40 +1089,21 @@ bool constant_reads_back(tref c);
 // `x[t-k]` with k > 0, covered or not: in its main formula m, in a
 // definition that m calls, directly or through other definitions (defs
 // holds the head and the body of each), or in a `{ }` constant inside them.
-// A call is matched to a definition as the api matches them (defines_call):
-// the same name and number of arguments, and the same number of offsets or
-// none. A definition that no call reaches reads nothing, and the offset of
-// a call such as `f[n-1](x)` indexes a recurrence: it reads no stream.
+// A definition that no call reaches (definitions_reached) reads nothing, and
+// the offset of a call such as `f[n-1](x)` indexes a recurrence: it reads no
+// stream.
 template <NodeType node>
 bool spec_reads_back(tref m, const std::vector<std::pair<tref, tref>>& defs)
 {
 	using tau = tree<node>;
-	std::vector<bool> joined(defs.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ m };
-	for (size_t i = 0; i < todo.size(); ++i) {
-		const tref n = todo[i];
-		if (reads_back<node>(n)) return true;
-		for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>))
-			if (constant_reads_back<node>(c)) return true;
-		for (tref r : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig call = get_rr_sig<node>(r);
-			if (!seen.insert(call).second) continue;
-			for (size_t j = 0; j < defs.size(); ++j) {
-				tref h = tau::get(defs[j].first).find_top(
-					is<node, tau::ref>);
-				if (joined[j] || !h) continue;
-				const rr_sig head = get_rr_sig<node>(h);
-				if (head.name != call.name
-					|| head.arg_arity != call.arg_arity
-					|| (head.offset_arity != call.offset_arity
-						&& call.offset_arity != 0)) continue;
-				joined[j] = true;
-				todo.push_back(defs[j].second);
-			}
-		}
-	}
-	return false;
+	const auto reads = [](tref n) {
+		return reads_back<node>(n) || std::ranges::any_of(
+			tau::get(n).select_all(is<node, tau::ba_constant>),
+			constant_reads_back<node>);
+	};
+	return reads(m) || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(m), defs),
+		[&](size_t i) { return reads(defs[i].second); });
 }
 
 // Whether the `{ }` constant c reads back: the specification it holds reads
@@ -1177,12 +1158,10 @@ bool constant_reads_back(tref c) {
 	return found;
 }
 
-// The definitions of spec that no call reaches. A call is matched to a
-// definition as spec_reads_back matches them (defines_call), from the calls
-// outside the definitions and then from the bodies of the definitions
-// reached; a call in the text or the value of a `{ }` constant outside
-// them (first_call) is taken to reach every definition. A definition that
-// no call reaches reads nothing and changes no verdict: it is kept as
+// The definitions of spec that no call outside the definitions reaches
+// (definitions_reached); a call in the text or the value of a `{ }` constant
+// outside them (first_call) is taken to reach every definition. A definition
+// that no call reaches reads nothing and changes no verdict: it is kept as
 // written, whatever it reads.
 template <NodeType node>
 std::set<tref> uncalled_definitions(tref spec) {
@@ -1195,27 +1174,16 @@ std::set<tref> uncalled_definitions(tref spec) {
 	for (tref c : tau::get(spec).select_all_until(
 			is<node, tau::ba_constant>, is_def))
 		if (first_call<node>(c)) return {};
-	std::set<rr_sig> seen;
-	trefs todo{ spec };
-	for (size_t i = 0; i < todo.size() && !uncalled.empty(); ++i) {
-		const trefs calls = i == 0
-			? tau::get(todo[i]).select_all_until(is<node, tau::ref>, is_def)
-			: tau::get(todo[i]).select_all(is<node, tau::ref>);
-		for (tref r : calls) {
-			const rr_sig call = get_rr_sig<node>(r);
-			if (!seen.insert(call).second) continue;
-			for (tref d : defs) {
-				const auto& t = tau::get(d);
-				if (!uncalled.contains(d) || t.children_size() < 2)
-					continue;
-				tref h = tau::get(t.child(0)).find_top(is<node, tau::ref>);
-				if (!h || !defines_call(get_rr_sig<node>(h), call))
-					continue;
-				uncalled.erase(d);
-				todo.push_back(t.child(1));
-			}
-		}
-	}
+	std::vector<rr_sig> calls;
+	for (tref r : tau::get(spec).select_all_until(is<node, tau::ref>, is_def))
+		calls.push_back(get_rr_sig<node>(r));
+	call_definitions<node> stated; // a null head where there is no body
+	for (tref d : defs)
+		if (const auto& t = tau::get(d); t.children_size() < 2)
+			stated.emplace_back(nullptr, nullptr);
+		else stated.emplace_back(t.child(0), t.child(1));
+	for (size_t i : definitions_reached<node>(std::move(calls), stated))
+		uncalled.erase(defs[i]);
 	return uncalled;
 }
 

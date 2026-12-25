@@ -411,6 +411,10 @@ template<NodeType node> tref build_rr_ref(const std::string& sym_name, tref offs
 /** @brief Build `sym_name[offset - shift](args)`, @p offset naming an untyped variable. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const std::string& offset, size_t shift, const trefs& args);
 
+/** @brief The reference @p ref as a formula. */
+template<NodeType node> tref build_wff_ref(tref ref);
+/** @brief The reference @p ref as a term of the type @p type. */
+template<NodeType node> tref build_bf_ref(tref ref, size_t type);
 
 } // namespace idni::tau_lang
 

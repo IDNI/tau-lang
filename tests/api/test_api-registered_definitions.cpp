@@ -1162,4 +1162,50 @@ TEST_SUITE("Tau API - registered definitions") {
 			answers(tau_api::realizable(spec));
 		}
 	}
+
+	// A text is read as stated after the registered definitions: of a recurrence and a
+	// definition without an index its own one has the calls without an index.
+	TEST_CASE("the definition of a text has the calls without an index") {
+		const std::string plain = "rd_h(x:sbf) := x = 1",
+			first = "rd_h[0](x:sbf) := x = 0",
+			next = "rd_h[n](x:sbf) := rd_h[n-1](x)";
+		auto answers = [](const std::vector<std::string>& registered,
+			const std::string& text, bool right)
+		{
+			CAPTURE( text );
+			tau_api::reset_definitions();
+			for (const std::string& d : registered)
+				REQUIRE( tau_api::get_definition(d).has_value() );
+			auto s = tau_api::sat(text);
+			INFO( printed(s.report()) );
+			REQUIRE( s.has_value() );
+			CHECK( s.value() == right );
+			tau_api::reset_definitions();
+		};
+		answers({ plain }, first + ". " + next + ". rd_h(1:sbf).", false);
+		answers({ first, next }, plain + ". rd_h(1:sbf).", true);
+		answers({ first, next }, plain + ". rd_h[2](0:sbf) && rd_h(1:sbf).",
+			true);
+		// among the registered ones the later has them
+		answers({ first, next, plain }, "rd_h(1:sbf)", true);
+		answers({ plain, first, next }, "rd_h(1:sbf)", false);
+		answers({ first, next, plain },
+			"rd_h[2](0:sbf) && { always rd_h(1:sbf) }:tau != 0", true);
+	}
+
+	// A recurrence removes the definition without an index of its name.
+	TEST_CASE("a recurrence takes the place of a registered definition") {
+		tau_api::reset_definitions();
+		auto rules_after = [](const char* text) {
+			REQUIRE( tau_api::get_definition(text).has_value() );
+			return definitions<node_t>::instance().size();
+		};
+		CHECK( rules_after("rd_h(x:sbf) := x = 1") == 1 );
+		CHECK( rules_after("rd_k(x:sbf) := x = 1") == 2 );
+		CHECK( rules_after("rd_h[0](x:sbf) := x = 0") == 2 );
+		CHECK( rules_after("rd_h[n](x:sbf) := rd_h[n-1](x)") == 3 );
+		CHECK( rules_after("rd_h(x:sbf) := x = 1") == 4 );
+		CHECK( rules_after("rd_h[0](x:sbf) := x = 0") == 3 );
+		tau_api::reset_definitions();
+	}
 }

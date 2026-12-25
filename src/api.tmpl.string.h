@@ -461,10 +461,7 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// prepare_realizability keeps it (pin_written_warm_ups): without
 	// definitions the formula is taken as written.
 	if (!fm || !defs.rec_relations.empty()) {
-		// The arguments of a call as written have no type, those of a
-		// head do.
-		TAU_TRY(fm, nso_rr_apply<node>(
-			tau_lang::own_call_arguments_typed<node>(defs)));
+		TAU_TRY(fm, nso_rr_apply<node>(defs));
 	}
 	// The formula realizable decides (realizability_target, whose checks
 	// of the spec as written are made above), so that the circuit and the

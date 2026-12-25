@@ -10,6 +10,7 @@ is known to be missing.
 | [temporal_decisions.md](temporal_decisions.md) | how `sat`, `realizable` and `run` decide: the routes, the data game, `ltlsynt` | `src/satisfiability.*`, `src/ltl_aba*`, `src/backends/spot` |
 | [fixpoint_route.md](fixpoint_route.md) | the game of a specification built from the formula itself | `src/fixpoint_*` |
 | [time.md](time.md) | every statement starts at step 0; reads before it | `src/tau_tree_extractors.tmpl.h`, `src/early_time.*` |
+| [definitions.md](definitions.md) | which rule takes a call, which recurrences are allowed, fixed points and loops | `src/nso_rr.*`, `src/normalizer.tmpl.h` |
 | [tau_algebra.md](tau_algebra.md) | type `tau`: sets of programs, `\|\|\|`, `&&&`, `-`, hidden streams | `src/boolean_algebras/tau`, `src/program_set.*` |
 | [revision.md](revision.md) | updating a running specification | `src/interpreter.*`, `src/pointwise_revision.h` |
 | [function_quantifiers.md](function_quantifiers.md) | `ex f`, `all f` over Boolean functions | `src/second_order` |

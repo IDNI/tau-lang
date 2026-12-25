@@ -768,7 +768,6 @@ stored_function_calls_the_neg_of_a_constant
 
 # The last definition typed is meant: 1 = 0 fails.
 definition_typed_again_after_a_recurrence_of_its_name
-	open
 	right F
 	> h(x:sbf) := x = 0
 	> h[0](x:sbf) := x = 1
@@ -1090,3 +1089,556 @@ fixed_point_beside_a_fixed_point_that_reads_a_stream
 	> g[n]() := g[n-3]()
 	> p[n]() := g[n]()
 	> valid p()
+
+# f(0) is 0, and h(0, 0) takes the head that repeats its parameter. The rules
+# of h were asked before f(0) was written out where they came first.
+call_in_an_argument_with_its_rule_last
+	right T
+	> h(x, x) := T. h(x, y) := F. f(z) := z. normalize h(f(0), 0)
+
+call_in_an_argument_with_its_rule_first
+	right T
+	> f(z) := z. h(x, x) := T. h(x, y) := F. normalize h(f(0), 0)
+
+call_in_an_argument_that_differs
+	right F
+	> h(x, x) := T. h(x, y) := F. f(z) := z'. normalize h(f(0), 0)
+
+# 1 + 1 is 2 in bv[2], also when a definition adds.
+equal_arguments_of_different_text
+	right T
+	> h(x:bv[2], x:bv[2]) := T. h(x:bv[2], y:bv[2]) := F. f(z:bv[2]) := z + {1}
+	> normalize h(f({1}:bv[2]), {2}:bv[2])
+
+different_arguments_of_different_text
+	right F
+	> h(x:bv[2], x:bv[2]) := T. h(x:bv[2], y:bv[2]) := F. f(z:bv[2]) := z + {1}
+	> normalize h(f({1}:bv[2]), {3}:bv[2])
+
+# a' is never a.
+arguments_that_never_meet
+	right F
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> valid ex a:sbf h(a, a')
+
+# c is 0 at every index, so its fixed point is 0 and p(1) is h(0, 0).
+fixed_point_in_an_argument_inside_a_definition
+	right T
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> c[0](x:sbf):sbf := 0. c[n](x:sbf):sbf := c[n-1](x)
+	> p(y:sbf) := h(c(y):sbf, 0:sbf)
+	> normalize p(1:sbf)
+
+fixed_point_in_an_argument_inside_a_definition_that_differs
+	right F
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> c[0](x:sbf):sbf := 0. c[n](x:sbf):sbf := c[n-1](x)
+	> p(y:sbf) := h(c(y):sbf, 1:sbf)
+	> normalize p(1:sbf)
+
+# u can be defined as 0 or as 1 later, and two constants can be one element.
+undefined_call_beside_a_repeated_parameter
+	right refused
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> normalize h(u(0:sbf):sbf, 0:sbf)
+
+two_constants_at_a_repeated_parameter
+	right refused
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> sat h(<:c>:sbf, <:d>:sbf)
+
+# Whatever u is, u(0) is u(0).
+undefined_call_twice_at_a_repeated_parameter
+	right T
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> normalize h(u(0:sbf):sbf, u(0:sbf):sbf)
+
+# q hands y on twice, which is one value.
+definition_that_hands_one_argument_on_twice
+	right T
+	> h(x, x) := T. h(x, y) := F. q(x) := h(x, x)
+	> valid all y q(y)
+
+definition_that_hands_two_arguments_on
+	right refused
+	> h(x, x) := T. h(x, y) := F. q(x, y) := h(x, y)
+	> valid all y, z q(y, z)
+
+# The rounds of f are h(z[n](0), 0): T, F, T, F, so f(0) is a loop and F.
+recurrence_that_compares_a_value_that_moves
+	right F
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> z[0](x:sbf):sbf := x. z[n](x:sbf):sbf := z[n-1](x)'
+	> f[n](x:sbf) := h(z[n](x), 0:sbf)
+	> normalize f(0:sbf)
+
+recurrence_that_compares_a_value_that_stays
+	right T
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> z[0](x:sbf):sbf := x. z[n](x:sbf):sbf := z[n-1](x)
+	> f[n](x:sbf) := h(z[n](x), 0:sbf)
+	> normalize f(0:sbf)
+
+# With u(0) = 0 every round is T and so is the fixed point, with another u the
+# rounds alternate: nothing is known before u has a definition.
+loop_at_an_undefined_name_with_first
+	right text %1: p\(\) fallback first
+	> p[0]() := T. p[n]() := !p[n-1]() || (u(0:sbf) = 0:sbf)
+	> normalize p() fallback first
+
+loop_at_an_undefined_name_with_last
+	right text %1: p\(\) fallback last
+	> p[0]() := T. p[n]() := !p[n-1]() || (u(0:sbf) = 0:sbf)
+	> normalize p() fallback last
+
+loop_at_an_undefined_name_once_it_is_defined
+	right T
+	> p[0]() := T. p[n]() := !p[n-1]() || (u(0:sbf) = 0:sbf)
+	> u(x:sbf):sbf := x
+	> normalize p() fallback last
+
+# The same through the fixed point of q, which u leaves open.
+loop_at_a_fixed_point_that_an_undefined_name_leaves_open
+	open
+	right text %1: p\(\) fallback first
+	> q[0]() := T. q[n]() := !q[n-1]() || (u(0:sbf) = 0:sbf)
+	> p[0]() := T. p[n]() := !p[n-1]() || q()
+	> normalize p() fallback first
+
+# The same through g[0], which no rule gives: with g[0](x) := T, p() is T. The error
+# names it.
+loop_at_an_index_without_a_rule
+	open
+	right refused
+	> g[n](x:sbf) := g[n-1](x)
+	> p[0]() := T. p[n]() := !p[n-1]() || g[0](0:sbf)
+	> normalize p()
+
+# Whatever g[0](0) is, the value is T: that of all steps, or the fallback of the loop.
+loop_at_an_index_without_a_rule_and_a_step_as_its_fallback
+	right T
+	> g[n](x:sbf) := g[n-1](x)
+	> p[0]() := T. p[n]() := !p[n-1]() || g[0](0:sbf)
+	> normalize p() fallback T
+
+# Whatever g[0](x) is, g[1](x) is its negation: a loop.
+loop_whatever_the_index_without_a_rule_says
+	right F
+	> g[n](x:sbf) := !g[n-1](x)
+	> normalize g(x:sbf)
+
+# The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
+loop_that_adds_one_to_an_undefined_value
+	open
+	right T
+	> k[0](x:bv[2]):bv[2] := q(x):bv[2]. k[n](x:bv[2]):bv[2] := k[n-1](x) + {1}
+	> sat (k({2}:bv[2]) fallback {3}:bv[2]) = {3}:bv[2]
+
+# The steps are q(0) and q(1) in turn, which are equal for some q.
+loop_between_two_undefined_values
+	right text %[0-9]+: r\(0, \{ 1 \}:bv\[2\]\) fallback 0
+	> r[0](x:bv[2], y:bv[2]):bv[2] := q(x):bv[2]. r[n](x:bv[2], y:bv[2]):bv[2] := r[n-1](y, x)
+	> normalize r({0}:bv[2], {1}:bv[2]) fallback 0
+
+# k may read a stream once it is defined: 0 at one step and 1 at another.
+eventually_of_an_undefined_call_and_of_its_negation
+	open
+	right no %1: F\n
+	right text %1: [^\n]*F k\(\)[^\n]* = 0[^\n]*F k\(\)
+	> normalize (F (k() = 0:sbf)) && (F (k() != 0:sbf))
+
+eventually_of_an_undefined_call_beside_always
+	open
+	right text %1: [^\n]*F p\(\)
+	> normalize (F p()) && G (o1[t]:sbf = 0)
+
+# (F here is the eventually; the value would be the whole line.)
+always_or_eventually_of_two_undefined_calls
+	open
+	right text %1: [^\n]*F q\(\)
+	> normalize (G p()) || F q()
+
+# It is read at step 0 alone, not at every step.
+undefined_call_beside_a_fixed_step
+	open
+	right no always
+	> normalize p() && o1[0]:sbf = 0
+
+# Without a temporal operator in the definition it is read off.
+eventually_of_a_call_of_a_constant
+	right T
+	> k():sbf := 0
+	> normalize F (k() = 0:sbf)
+
+fixed_index_against_a_variable_less_one_past_the_rules
+	right text %[0-9]+: g\[2, 0\]\(0
+	> g[0,0](x:sbf) := T. g[1,0](x:sbf) := F. g[1,n](x:sbf) := g[n-1,0](x)
+	> normalize g[1,3](0)
+
+fixed_point_of_a_rule_that_calls_a_later_number
+	right F
+	> f[0](x:sbf) := T. f[n](x:sbf) := g[2](x). g[n](x:sbf) := F
+	> normalize f(0)
+
+# g[n,0] is !g[n-1,0] by way of g[n,1]. The loop begins at g[1,0], F, and the
+# value before it comes back is T. The search begins at the largest number written.
+loop_through_a_later_second_index
+	open
+	right T
+	> g[0,1](x:sbf) := T. g[n,1](x:sbf) := g[n-1,0](x). g[n,0](x:sbf) := !g[n,1](x)
+	> normalize g(0) fallback last
+
+circle_through_a_later_second_index
+	right refused
+	> g[n,0](x:sbf) := g[n,1](x). g[n,1](x:sbf) := g[n,0](x)
+	> normalize g[2,0](0)
+
+circle_through_a_later_second_index_at_a_fixed_point
+	right refused
+	> g[n,0](x:sbf) := g[n,1](x). g[n,1](x:sbf) := g[n,0](x)
+	> normalize g(0)
+
+# g(0) asks g[i,0], which is T at every i. The circle is at g[1,1].
+fixed_point_beside_a_circle_it_does_not_reach
+	right T
+	> g[0,0](x:sbf) := T. g[n,0](x:sbf) := g[n-1,0](x). g[n,m](x:sbf) := g[m,n](x)
+	> normalize g(0)
+
+fixed_point_that_calls_beside_a_circle
+	right T
+	> g[1,0](x:sbf) := T. g[n,m](x:sbf) := g[m,n](x)
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[1,0](x)
+	> normalize f(0)
+
+# The steps of g go down without end in n - m, and each needs itself.
+circle_beside_indexes_that_move_apart
+	right refused
+	> h[n](x:sbf) := g[n,n](x). g[n,0](x:sbf) := T
+	> g[n,m](x:sbf) := g[n,m-1](x) || g[n,m](x)
+	> normalize h(0)
+
+fixed_point_past_a_very_large_index
+	right F
+	> f[1000000000](x:sbf) := T. f[n](x:sbf) := F
+	> normalize f(0)
+
+fixed_point_from_a_very_large_index
+	right T
+	> f[1000000000](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
+	> normalize f(0)
+
+# Every f[i](3) is T: the argument comes to 0.
+fixed_point_of_a_rule_that_calls_its_own_index_until_its_argument_ends
+	open
+	right T
+	> f[n](x:bv[8]) := x = {0} || f[n](x - {1})
+	> normalize f({3}:bv[8])
+
+# f[n,n] is one case of f[n,m].
+index_written_twice_before_two_indexes
+	right T
+	> f[n,m](x:sbf) := F. f[n,n](x:sbf) := T
+	> normalize f[2,2](0)
+
+index_written_twice_before_two_indexes_at_numbers_that_differ
+	right F
+	> f[n,n](x:sbf) := T. f[n,m](x:sbf) := F
+	> normalize f[2,3](0)
+
+# No a is both 0 and 1.
+parameter_repeated_three_times_at_arguments_that_are_never_all_equal
+	right T
+	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
+	> valid all a !h(a:sbf, 0, 1)
+
+# k[n](0) is g[n](1, 1), which is 1.
+repeated_parameter_at_an_argument_that_moves_with_the_step
+	open
+	right T
+	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# Of a recurrence and a definition of one name, a call without an index means the
+# one that was defined last.
+definition_after_a_recurrence_of_its_name
+	right T
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x
+	> valid all x:sbf h(x) = x
+
+definition_after_a_recurrence_of_its_name_in_a_body
+	right T
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x. b(x:sbf) := h(x)
+	> valid all x:sbf b(x) = x
+
+recurrence_after_a_definition_of_its_name
+	right F
+	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x)
+	> valid all x:sbf h(x) = x
+
+recurrence_after_a_definition_of_its_name_in_a_body
+	right F
+	> h(x:sbf) := x. h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). b(x:sbf) := h(x)
+	> valid all x:sbf b(x) = x
+
+# h[1](x) is x' whatever h(x) is.
+numbered_call_of_a_recurrence_before_a_definition_of_its_name
+	right F
+	> h[0](x:sbf) := x'. h[n](x:sbf) := h[n-1](x). h(x:sbf) := x
+	> valid all x:sbf h[1](x) = x
+
+# h[2](0) says 0 = 0, and h(1) says 1 = 1.
+both_calls_of_a_recurrence_and_a_definition_of_its_name
+	right T
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := h[n-1](x)
+	> h(x:sbf) := x = 1
+	> sat h[2](0:sbf) && h(1)
+
+# A text is read as stated after the definitions of the session: its own h(x) has
+# the calls without an index.
+definition_of_a_text_beside_a_recurrence_of_the_session
+	right T
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := h[n-1](x)
+	> sat h(x:sbf) := x = 1. h(1)
+
+recurrence_of_a_text_beside_a_definition_of_the_session
+	right F
+	> h(x:sbf) := x = 1
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := h[n-1](x). h(1)
+
+definition_of_a_constant_beside_a_recurrence_of_the_session
+	right T
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := h[n-1](x)
+	> sat { h(x:sbf) := x = 1. G h(1:sbf) }:tau != 0
+
+# b calls h by its name, so it follows h.
+recurrence_after_a_definition_of_its_name_that_another_one_calls
+	right F
+	> h(x:sbf) := x = 1
+	> b(x:sbf) := h(x)
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := h[n-1](x)
+	> sat b(1)
+
+recurrence_after_a_definition_of_its_name_says_that_it_replaces_it
+	right text this recurrence replaces a definition without an index
+	> h(x:sbf) := x = 1
+	> h[0](x:sbf) := x = 0
+
+# A case of the recurrence stated again is stated after h(x).
+case_stated_again_after_a_definition_of_its_name
+	right F
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := h[n-1](x)
+	> h(x:sbf) := x = 1
+	> h[0](x:sbf) := x = 0
+	> sat h(1)
+
+# The definition of neg makes Tau read h[0] again, which was not stated again: h(x)
+# is still the later one.
+case_read_again_after_a_definition_of_its_name
+	right T
+	> h[0](x:bv[8]) := neg(x) = {251}:bv[8]
+	> h[n](x:bv[8]) := h[n-1](x)
+	> h(x:bv[8]) := x = {5}
+	> neg(x:bv[8]):bv[8] := x + {1}
+	> sat h({5}:bv[8])
+
+recurrence_of_another_type_after_a_definition_of_its_name
+	right T
+	> k(x:sbf) := x = 0
+	> k[0](x:bv[2]) := x = {1}
+	> k[n](x:bv[2]) := k[n-1](x)
+	> sat k({1}:bv[2])
+
+definition_of_another_type_after_a_recurrence_of_its_name
+	right T
+	> k[0](x:bv[2]) := x = {1}
+	> k[n](x:bv[2]) := k[n-1](x)
+	> k(x:sbf) := x = 0
+	> sat k(0:sbf)
+
+# Both definitions without an index are gone, and the others keep their places.
+recurrence_after_two_definitions_of_its_name
+	right F
+	> h(x:sbf, x) := T
+	> b(x:sbf) := x = 1
+	> h(x:sbf, y:sbf) := T
+	> h[0](x:sbf, y:sbf) := x = 0 && y = 0
+	> h[n](x:sbf, y:sbf) := h[n-1](x, y)
+	> sat h(1, 1) || !b(1)
+
+# g[2,0] calls g[2,1], a later index, which has a rule.
+later_second_index_after_the_same_variable
+	right T
+	> g[n,0](x) := g[n,1](x). g[n,1](x) := T
+	> normalize g[2,0](0)
+
+earlier_second_index_after_the_same_variable
+	right T
+	> g[n,1](x) := g[n,0](x). g[n,0](x) := T
+	> normalize g[2,1](0)
+
+# The rule calls itself at the same index with another argument: 3, 2, 1, 0.
+rule_at_its_own_index_that_comes_to_an_end
+	right T
+	flags --time-limit 20
+	> f[n](x:bv[8]) := x = {0} || f[n](x - {1})
+	> normalize f[5]({3}:bv[8])
+
+rule_at_its_own_index_that_comes_to_an_end_at_f
+	right F
+	flags --time-limit 20
+	> f[n](x:bv[8]) := x != {0} && f[n](x - {1})
+	> sat f[5]({2}:bv[8])
+
+rule_that_comes_back_through_a_later_index
+	right T
+	flags --time-limit 20
+	> g[0,0](x:bv[8]) := x = {0} || g[0,1](x - {1}). g[0,1](x:bv[8]) := g[0,0](x)
+	> normalize g[0,0]({2}:bv[8])
+
+definition_that_comes_back_through_a_recurrence
+	right T
+	flags --time-limit 20
+	> p(x:bv[8]) := x = {0} || q[4](x - {1}). q[n](x:bv[8]) := p(x)
+	> normalize p({2}:bv[8])
+
+# A call in the argument of the same call is no recursion: y is negated three times.
+call_at_the_same_index_in_its_own_argument
+	right T
+	> g[0](x:sbf):sbf := x'. g[n](x:sbf):sbf := g[n-1](x)
+	> normalize g[0](g[0](g[2](y:sbf))) = y'
+
+# f[0,1] is another call than f[0,0], whose rule calls g[1,0], a later index.
+initial_condition_at_another_second_index
+	right T
+	> g[1,0](x) := T. f[0,1](x) := F. f[n,0](x) := g[1,0](x)
+	> normalize f[0,0](0)
+
+initial_condition_at_the_same_second_index
+	right T
+	> g[1,0](x) := T. f[0,0](x) := F. f[n,0](x) := g[1,0](x)
+	> normalize f[2,0](0)
+
+# The first index falls by one at each step.
+two_relations_of_a_second_index_that_take_turns
+	right T
+	> g[0,0](x) := T. g[0,1](x) := g[0,0](x)
+	> g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x)
+	> normalize g(x)
+
+# g[0] reads f[0], and f[0] is its initial condition: no circle. From 1 on both
+# are F.
+relations_that_meet_at_an_initial_condition
+	right F
+	> f[n](x:sbf) := g[n](x). g[0](x:sbf) := f[0](x)
+	> f[0](x:sbf) := T. g[n](x:sbf) := F
+	> normalize f(0:sbf)
+
+# At index 1 the two call each other.
+relations_that_call_each_other_at_one_index
+	right refused
+	> f[n](x:sbf) := g[n](x). g[1](x:sbf) := f[1](x)
+	> f[0](x:sbf) := T. g[n](x:sbf) := F
+	> normalize f(0:sbf)
+
+# Whether h takes the call depends on r[n](x), which is written out without end
+# while n has no number: the definition of p is stored all the same.
+definition_that_compares_a_recurrence_at_a_variable_index
+	right T
+	flags --time-limit 20
+	> r[0](x:sbf):sbf := x. r[n](x:sbf):sbf := r[n-1](x)
+	> h(x:sbf, x:sbf) := T
+	> p[n](x:sbf) := h(0:sbf, r[n](x))
+	> h(x:sbf, y:sbf) := F
+	> normalize p[3](0:sbf)
+
+# Every step of these is the same call again: the rule hands on what the call was given.
+fixed_point_of_a_rule_that_hands_on_the_constant_of_the_call
+	right T
+	> f[0](x:sbf):sbf := 1
+	> f[n](x:sbf):sbf := f[n-1](0:sbf)
+	> valid f(0:sbf) = 1
+
+fixed_point_of_a_rule_that_hands_on_a_term_equal_to_the_argument
+	right F
+	> f[0](x:sbf):sbf := x
+	> f[n](x:sbf):sbf := f[n-1](x & 1)
+	> valid f(0:sbf) = 1
+
+fixed_point_of_a_predicate_that_hands_on_the_number_of_the_call
+	right T
+	> p[0](x:bv[8]) := x = {3}
+	> p[n](x:bv[8]) := p[n-1]({3}:bv[8])
+	> sat p({3}:bv[8])
+
+fixed_point_at_its_own_constant_in_a_rule
+	right T
+	> f[0](x:sbf):sbf := x'
+	> f[n](x:sbf):sbf := f[n-1](1:sbf)
+	> realizable G (o1[t]:sbf = f(1:sbf))
+
+# valid p() is T, so the constant { p() } is realized by every program.
+definition_that_hands_on_a_constant_called_in_a_constant
+	right T
+	> q(x:sbf) := x = 0
+	> p() := q(0:sbf)
+	> valid {p()}:tau = 1
+
+definition_that_hands_on_a_compound_term_called_in_a_constant
+	right T
+	> q(x:sbf) := x = 0
+	> p(y:sbf) := q(y & 0)
+	> valid {p(0:sbf)}:tau = 1
+
+# A program writes o3 as it likes, and one of them writes 0 for ever.
+definition_that_hands_on_a_stream_called_in_a_constant
+	right F
+	> q(x:sbf) := x = 0
+	> p() := G q(o3[t]:sbf)
+	> valid {p()}:tau = 0
+
+# The update holds from the step after it came.
+definition_that_hands_on_a_stream_called_in_the_value_of_an_update
+	right o3 1 1 0 0
+	> q(x:bv[1]) := x = 0
+	> p() := G q(o3[t]:bv[1])
+	> run 4 steps G (o3[t]:bv[1] = 1) && G ([t = 1] -> u[t]:tau = {p()}:tau) && G ([t != 1] -> u[t]:tau = {T}:tau)
+
+# `sat F (o1[t-2]:sbf = 0)` is refused: the formula can depend on a step before step 0.
+# A call is short for its body.
+stated_definition_that_reads_before_step_0
+	open
+	right refused
+	> sat p() := F (o1[t-2]:sbf = 0). p()
+
+# The body does not hold x, so nothing reads i1.
+read_before_step_0_in_an_argument_that_the_body_does_not_use
+	open
+	right T
+	> a(x:sbf, y:sbf) := y = 0
+	> sat G a(i1[t-1]:sbf, 0:sbf)
+
+# Over finite traces nothing is folded while a call that reads another step is written
+# out. The recursion ends at 0 all the same, and o1 = 0 keeps the rule.
+recursion_that_reads_back_over_finite_traces
+	open
+	flags --time-limit 10
+	right T
+	> set ltl-semantics finite
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat G ([t > 0] -> p({2}:bv[4]))
+
+# p({2}) calls p({2}) again and has no value.
+call_that_comes_back_to_itself_and_reads_back_over_finite_traces
+	open
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	> set ltl-semantics finite
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x))
+	> sat G ([t > 0] -> p({2}:bv[4]))

@@ -13,12 +13,12 @@
 
 #include <map>
 #include <memory>
-#include <tuple>
 #include <vector>
 #include <ranges>
 #include <limits.h>
 
 #include "tau_tree.h"
+#include "ref_types_inference.h"
 #include "union_find.h"
 #include "ba_types.h"
 #include "overflow_mode.h"
@@ -57,12 +57,11 @@ struct type_inference_options {
 	/// under `overflow on`. Set by infer_ba_types, not by its callers.
 	void* off_state = nullptr;
 	/// Internal: the parameter types of the known definitions, by
-	/// signature <symbol id, offset arity, argument arity>, one type id per
-	/// position (0: none). Under `overflow on` a bare 0 or 1 passed to a
-	/// predicate takes its parameter's type from it. Set by
-	/// infer_ba_types, not by its callers.
-	const std::map<std::tuple<size_t, int_t, int_t>,
-		std::vector<size_t>>* definition_parameters = nullptr;
+	/// signature, one type id per position (0: none). Under `overflow on`
+	/// a bare 0 or 1 passed to a predicate takes its parameter's type from
+	/// it. Set by infer_ba_types, not by its callers.
+	const std::map<rr_sig, std::vector<size_t>>* definition_parameters
+		= nullptr;
 };
 
 /**

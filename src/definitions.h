@@ -12,7 +12,10 @@
 #ifndef DEFINITIONS_H
 #define DEFINITIONS_H
 
+#include <algorithm>
+#include <functional>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -179,6 +182,129 @@ size_t written_parameters(tref head) {
 }
 
 /**
+ * @brief Where each definition of a list stands, by its head. A definition takes the
+ * place of an earlier one of the same head (same_definition_head), and a new one stands
+ * at the end. A case `h[n](x)` of a recurrence takes the definitions `h(x)` out of the
+ * list, since a call `h(x)` asks for its fixed point from then on. So where a list holds
+ * both forms, `h(x)` was stated later and has the calls without an index.
+ */
+template <NodeType node>
+struct definition_places {
+	/// The place @p at of a definition once those at the places @p out, the last one
+	/// first, are gone from the list.
+	struct placed { size_t at; std::vector<size_t> out; };
+
+	/// Puts a definition of the head @p head in. The heads are compared as they are
+	/// given: untyped (untyped_definition_head) for a list that holds one definition
+	/// of a head whatever its types. A definition of the list that is not @p stated
+	/// again, only read again, takes none out.
+	placed put(tref head, bool stated = true) {
+		const size_t hash = definition_head_hash<node>(head);
+		placed p{ keys.size(), {} };
+		for (auto [k, end] = by_hash.equal_range(hash); k != end; ++k)
+			if (same_definition_head<node>(keys[k->second]->get(), head))
+				p.at = k->second;
+		const bool fresh = p.at == keys.size();
+		rr_sig sig = get_rr_sig<node>(head);
+		if (!sig.offset_arity) without_index.insert(sig);
+		else if (stated || fresh) {
+			sig.offset_arity = 0;
+			if (without_index.erase(sig))
+				for (size_t i = keys.size(); i-- > 0; )
+					if (get_rr_sig<node>(keys[i]->get()) == sig)
+						p.out.push_back(i);
+		}
+		put_at(keys, { p.at, {} }, tree<node>::geth(head));
+		if (fresh) by_hash.emplace(hash, p.at);
+		if (p.out.empty()) return p;
+		take_out(keys, p);
+		for (size_t i : p.out) if (i < p.at) --p.at;
+		by_hash.clear();
+		for (size_t i = 0; i < keys.size(); ++i) by_hash.emplace(
+			definition_head_hash<node>(keys[i]->get()), i);
+		return p;
+	}
+
+	/// Takes those that are gone out of @p list, one of those that stand in these
+	/// places.
+	template <typename T>
+	static void take_out(std::vector<T>& list, const placed& p) {
+		for (size_t i : p.out) list.erase(
+			list.begin() + static_cast<std::ptrdiff_t>(i));
+	}
+
+	/// Puts @p value into @p list at @p p.
+	template <typename T>
+	static void put_at(std::vector<T>& list, const placed& p, T value) {
+		take_out(list, p);
+		if (p.at == list.size()) list.push_back(std::move(value));
+		else list[p.at] = std::move(value);
+	}
+
+private:
+	std::vector<htref> keys; // the heads, which are pinned
+	std::unordered_multimap<size_t, size_t> by_hash; // their places
+	std::set<rr_sig> without_index;
+};
+
+/** @brief A list of definitions, each in its place (definition_places). */
+template <NodeType node>
+struct placed_definitions {
+	/// Puts @p rule in: true when it takes the place of another one. Two heads
+	/// that differ in their types are two with @p typed, as in one text, and one
+	/// without it, as in a session.
+	bool put(const rewriter::rule& rule, bool typed = false) {
+		const tref head = rule.first->get();
+		const auto p = places.put(typed ? head
+			: untyped_definition_head<node>(head));
+		const bool replaces = !p.out.empty() || p.at != rules.size();
+		definition_places<node>::put_at(rules, p, rule);
+		return replaces;
+	}
+
+	rewriter::rules rules;
+	definition_places<node> places;
+};
+
+/// Whether the definition @p own of a text has the name of a recurrence among @p called,
+/// definitions of the session, and no index. The session's count as stated before those
+/// of the text, so @p own stands behind them in a joined list.
+template <NodeType node>
+bool stands_behind(tref own, const rewriter::rules& called) {
+	const auto& d = tree<node>::get(own);
+	return d.is(tree<node>::rec_relation) && std::ranges::any_of(called,
+		[sig = get_rr_sig<node>(d.first())](const rewriter::rule& rule) {
+			return takes_calls_of(get_rr_sig<node>(rule.first->get()), sig);
+		});
+}
+
+/// The definitions @p own of a text joined with those @p called of the session.
+template <NodeType node>
+trefs with_called_definitions(trefs own, const rewriter::rules& called) {
+	using tau = tree<node>;
+	for (const auto& [head, body] : called)
+		own.push_back(tau::get(tau::rec_relation, head->get(), body->get()));
+	std::ranges::stable_partition(own, [&called](tref d) {
+		return !stands_behind<node>(d, called); });
+	return own;
+}
+
+/// Puts the definitions @p given behind @p own, those of a text, but for one whose calls
+/// a recurrence of the text takes (takes_calls_of).
+template <NodeType node>
+void add_given_definitions(rewriter::rules& own, const rewriter::rules& given) {
+	std::set<rr_sig> taken;
+	for (const auto& [head, _] : own)
+		if (rr_sig sig = get_rr_sig<node>(head->get()); sig.offset_arity) {
+			sig.offset_arity = 0;
+			taken.insert(sig);
+		}
+	for (const rewriter::rule& rule : given)
+		if (!taken.contains(get_rr_sig<node>(rule.first->get())))
+			own.push_back(rule);
+}
+
+/**
  * @brief Registry of function/predicate definitions and I/O stream bindings.
  *
  * Singleton (access via `instance()`). Stores ordered head–body rule pairs,
@@ -190,54 +316,29 @@ template<NodeType node>
 struct definitions {
 	using tau = tree<node>;
 
-	/** @brief What add() looks a head up by: the key of each head (the
-	 *  head untyped, without the wrappers of a typed head) in the order of
-	 *  `heads`, and the indices of the heads by the hash of their key.
-	 *  A snapshot carries it, so a restore needs no rebuild. */
-	struct head_index {
-		std::vector<htref> keys;
-		std::unordered_multimap<size_t, size_t> by_hash;
-	};
-
 	/**
 	 * @brief Add or update the rule @p head → @p body.
 	 *
 	 * If a rule with the same head, up to its types and the names of its
 	 * parameters, already exists, it is updated in-place: a head is
 	 * registered as written and again after type inference, and a second
-	 * copy would apply the rule twice per round. Found by the hash of its
-	 * head: only the heads of the same hash are compared.
+	 * copy would apply the rule twice per round. A case of a recurrence takes
+	 * the rules without an index of its name out (definition_places).
 	 * @param head Rewrite rule head.
 	 * @param body Rewrite rule body.
+	 * @param stated False for a rule of the table that is only read again.
 	 * @return Index of the (possibly updated) rule.
 	 */
-	size_t add(htref head, htref body) {
-		// Each head's key is kept beside it and found by its hash, so a
-		// registration untypes the new head only and compares it with the
-		// heads of its own hash, not with every head.
-		sync_index();
-		const tref key = head_key(head);
-		const size_t hash = definition_head_hash<node>(key);
-		// Check if rule is updated
-		size_t found = heads.size();
-		const auto range = index.by_hash.equal_range(hash);
-		for (auto it = range.first; it != range.second; ++it)
-			if (it->second < found && same_definition_head<node>(
-				index.keys[it->second]->get(), key))
-					found = it->second;
-		if (found < heads.size()) {
-			// update definition
-			heads[found] = head;
-			bodies[found] = body;
-			index.keys[found] = tau::geth(key);
-			return found;
-		}
-		heads.push_back(head);
-		bodies.push_back(body);
-		index.keys.push_back(tau::geth(key));
-		index.by_hash.emplace(hash, heads.size() - 1);
-		return heads.size() - 1;
+	size_t add(htref head, htref body, bool stated = true) {
+		const auto p = places.put(
+			untyped_definition_head<node>(head->get()), stated);
+		definition_places<node>::put_at(heads, p, std::move(head));
+		definition_places<node>::put_at(bodies, p, std::move(body));
+		return p.at;
 	}
+
+	/** @brief The rules in their places, for a list that begins with them. */
+	placed_definitions<node> placed() const { return { get_sym_defs(), places }; }
 
 	/** @brief Return a pointer to the ordered list of rule heads. */
 	const std::vector<htref>* get_definition_heads() const {
@@ -304,12 +405,12 @@ struct definitions {
 		std::vector<htref> bodies;
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
-		head_index index;
+		definition_places<node> places;
 	};
 
 	/** @brief A copy of the current rule table, I/O context and type scope. */
 	snapshot save() const {
-		return { heads, bodies, ctx, global_scope, index };
+		return { heads, bodies, ctx, global_scope, places };
 	}
 
 	/**
@@ -321,7 +422,7 @@ struct definitions {
 		bodies = std::move(s.bodies);
 		ctx = std::move(s.ctx);
 		global_scope = std::move(s.global_scope);
-		index = std::move(s.index);
+		places = std::move(s.places);
 	}
 
 	/** @brief Capture of the rule table alone (heads and bodies): not the
@@ -329,12 +430,12 @@ struct definitions {
 	struct rules_snapshot {
 		std::vector<htref> heads;
 		std::vector<htref> bodies;
-		head_index index;
+		definition_places<node> places;
 	};
 
 	/** @brief A copy of the current rule table only. */
 	rules_snapshot save_rules() const {
-		return { heads, bodies, index };
+		return { heads, bodies, places };
 	}
 
 	/**
@@ -345,7 +446,7 @@ struct definitions {
 	void restore_rules(rules_snapshot s) {
 		heads = std::move(s.heads);
 		bodies = std::move(s.bodies);
-		index = std::move(s.index);
+		places = std::move(s.places);
 	}
 
 	/** @brief Return a reference to the per-node type map in the I/O context. */
@@ -384,7 +485,7 @@ struct definitions {
 	void clear() {
 		heads.clear();
 		bodies.clear();
-		index = {};
+		places = {};
 		ctx.clear();
 		global_scope.clear();
 	}
@@ -405,29 +506,7 @@ private:
 
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};
-	head_index index; // keys of heads, by hash; see sync_index()
-
-	// The key of a head: its reference, untyped. The REPL registers a head
-	// as written (a bare reference) and again after type inference (wrapped
-	// in bf > bf_ref or wff > wff_ref): compare the references, so the typed
-	// rule replaces the provisional one instead of standing beside it.
-	static tref head_key(const htref& h) {
-		return definition_head_ref<node>(
-			untyped_definition_head<node>(h->get()));
-	}
-
-	// Builds the index when it does not describe `heads`: only add() changes
-	// the heads and keeps it, and a snapshot restores it with them, so this
-	// is a safeguard that costs one pass over the heads at most.
-	void sync_index() {
-		if (index.keys.size() == heads.size()) return;
-		index = {};
-		for (size_t i = 0; i < heads.size(); ++i) {
-			const tref key = head_key(heads[i]);
-			index.keys.push_back(tau::geth(key));
-			index.by_hash.emplace(definition_head_hash<node>(key), i);
-		}
-	}
+	definition_places<node> places; // of the heads, untyped
 
 	io_context<node> ctx; // input and output definitions
 	subtree_map<node, size_t> global_scope;

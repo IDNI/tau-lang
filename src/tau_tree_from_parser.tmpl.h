@@ -341,17 +341,12 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 				&& is_tau_type<node>(t.get_ba_type());
 		});
 		if (literals.empty()) continue;
-		// As in tau_spec::build, a later definition replaces the same head.
-		rewriter::rules rules;
+		// put in place as in tau_spec::build
+		placed_definitions<node> placed;
 		for (const auto& rule : get_rec_relations<node>(
 			ctx ? *ctx : *definitions<node>::instance().get_io_context(), sp))
-		{
-			auto prior = std::ranges::find_if(rules, [&](const auto& other) {
-				return same_definition_head<node>(
-					other.first->get(), rule.first->get()); });
-			if (prior == rules.end()) rules.push_back(rule);
-			else *prior = rule;
-		}
+				placed.put(rule, true);
+		const rewriter::rules& rules = placed.rules;
 		if (rules.empty()) continue;
 		subtree_map<node, tref> changes;
 		for (tref c : literals) {
@@ -747,7 +742,7 @@ definition_names definitions_in_reach(
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			out.emplace(rr_dict_name(sig.name), sig.arg_arity);
+			out.emplace(dict(sig.name), sig.arg_arity);
 		}
 	return out;
 }
@@ -763,7 +758,7 @@ std::string with_names_marked(const std::string& text,
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			before.definitions.emplace(rr_dict_name(sig.name),
+			before.definitions.emplace(dict(sig.name),
 				sig.arg_arity);
 		}
 	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);

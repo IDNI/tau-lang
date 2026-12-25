@@ -185,32 +185,21 @@ result<tref> tau_spec<node>::build() {
 	}
 	for (tref mode : added_main_modes) spec_defs.push_back(mode);
 	// A later function or predicate definition of the same head, up to the
-	// names of its parameters, replaces the earlier one in place. The heads
-	// are found by their hash, so each is compared with the kept heads of
-	// its own hash only, not with every other definition.
+	// names of its parameters, replaces the earlier one in place, and a
+	// recurrence takes those without an index out (definition_places).
 	{
-		trefs kept;
-		std::unordered_multimap<size_t, size_t> by_hash;
-		for (tref def : spec_defs) {
-			const auto& d = tau::get(def);
-			if (!d.is(tau::rec_relation)) {
-				kept.push_back(def);
-				continue;
-			}
-			const size_t hash = definition_head_hash<node>(d[0].get());
-			const auto range = by_hash.equal_range(hash);
-			auto same = range.second;
-			for (auto it = range.first; it != range.second; ++it)
-				if (same_definition_head<node>(tau::get(
-					kept[it->second])[0].get(), d[0].get()))
-						{ same = it; break; }
-			if (same != range.second) kept[same->second] = def;
-			else {
-				by_hash.emplace(hash, kept.size());
-				kept.push_back(def);
-			}
+		definition_places<node> places;
+		std::vector<size_t> at; // where the definition of each place stands
+		for (size_t i = 0; i < spec_defs.size(); ++i) {
+			const auto& d = tau::get(spec_defs[i]);
+			if (!d.is(tau::rec_relation)) continue;
+			const auto p = places.put(d[0].get());
+			for (size_t out : p.out) spec_defs[at[out]] = nullptr;
+			places.take_out(at, p);
+			if (p.at == at.size()) at.push_back(i);
+			else spec_defs[at[p.at]] = std::exchange(spec_defs[i], nullptr);
 		}
-		spec_defs = std::move(kept);
+		std::erase(spec_defs, nullptr);
 	}
 	if (spec_defs.size()) spec = tau::get(tau::spec,
 		tau::get(tau::definitions, spec_defs), main);
@@ -915,6 +904,24 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	children.insert(children.end(), more.begin(), more.end());
 	return r.with_value(children.empty() ? ptree::get(spec) // nothing
 		: ptree::get(spec, children));
+}
+
+/// Adds the definitions @p called of the session to @p spec, and those of its own, which
+/// the tree @p built has, that stand behind them (stands_behind). False when one cannot
+/// be added.
+template <NodeType node>
+bool add_called_definitions(tau_spec<node>& spec, tref built,
+	const rewriter::rules& called)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	for (const auto& [head, body] : called)
+		if (!spec.add(tau::get(tau::rec_relation, head->get(), body->get())))
+			return false;
+	if (tau::get(built).is(tau::start)) built = tau::get(built).first();
+	for (tref own : tt(built) | tau::definitions || tt::children || tt::refs)
+		if (stands_behind<node>(own, called) && !spec.add(own)) return false;
+	return true;
 }
 
 } // namespace idni::tau_lang
