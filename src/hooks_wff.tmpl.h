@@ -69,19 +69,6 @@ static size_t comparison_ba_type(const tree<node>& a1, const tree<node>& a2) {
 	return pack_type_is_non_aba_omcat<node>(tr) ? tr : tl;
 }
 
-// Whether no operand of the comparison @p op (a `bf_lteq`, a `bf_interval`)
-// has a type.
-template <NodeType node>
-static bool compares_untyped_terms(tref op) {
-	using tau = tree<node>;
-	const auto& t = tau::get(op);
-	for (size_t i = 0; i != t.children_size(); ++i) {
-		const size_t type = t[i].get_ba_type();
-		if (type && type != untyped_type_id<node>()) return false;
-	}
-	return true;
-}
-
 // The case split of the comparison @p atom on the first constant it reads
 // that is 0 or 1 by a condition P on the uninterpreted constants
 // (ba_has_one_condition): `(P && atom[1]) || (!P && atom[0])`. Nullopt when

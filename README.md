@@ -2818,7 +2818,7 @@ constant may still hold a comparison of constants inside its formula, as in
 
 A constant applies the definitions it holds first, then those of the
 specification it is written in (also from the body of another definition
-there), then those of the session. In
+there, and in a constant inside a constant), then those of the session. In
 `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
 `{ always o1[t]:sbf = 0 }:tau`. A redefinition changes the value from then on.
 
@@ -5099,8 +5099,9 @@ with quantified elements in more than 6 arguments, or when it has a `fallback`.
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:
 `sat ex y:sbf p(y)` and `sat ex y:sbf f(y) = 0`. The other way round is
-refused: `sat ex y:sbf p(y) = 0` with "its definition is a formula, true or
-false, and the call stands where a value is expected", and `sat ex y:sbf f(y)`
+refused, in every command: `sat ex y:sbf p(y) = 0` and `normalize p(y:sbf) = 0` with "its
+definition is a formula, true or false, and the call stands where a value is
+expected", and `sat ex y:sbf f(y)`
 with "takes a formula, and a value follows it". Of a value below a connective
 (`normalize f(y:sbf) && y = 0`) the message is "is a value, and a formula compares
 values".
@@ -5258,6 +5259,11 @@ meaning that they do not add to the general expressiveness.
 
 ### Known recurrence relation limitations
 
+- **An uninterpreted constant as an index**: with `g[0](x) := F` and
+  `g[n](x) := T` the call `g[<:c>](0)` is refused today, since no rule is taken for
+  an index whose number is not known. It will mean what `<:c>` means everywhere,
+  one value for the whole query: `sat` asks whether `g[c](0)` holds at some number
+  c, `valid` whether it holds at every one.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
@@ -5266,16 +5272,17 @@ meaning that they do not add to the general expressiveness.
   `g(x) = g(0)x' | g(1)x`, with any values at the corners `g(0)` and `g(1)`.
   This is exact, and decides, when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with at most 6
-  arguments, each of the call's own type and holding no call; when no
-  quantifier or temporal operator is in the two values; and when no rule
+  arguments, each of the call's own type and holding no call, and without a
+  `fallback`; when no quantifier or temporal operator is in the two values; and when no rule
   fixes the relation at some arguments. Over a type with arithmetic (`bv`),
   whose functions need not be Boolean, it decides only that two values
   differ. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
   `g[0](0:sbf) g[0](1)'`. Outside that fragment the comparison tries the
-  calls as values of their own, as constant functions and as projections
-  onto one argument; when none of these settles it, the command stops with
+  calls as values of their own, as constant functions, as projections
+  onto one argument and as loops, whose value the `fallback` of each call
+  says; when none of these settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
   resolves, and no meaning of those calls tried tells them apart" (or "the
   equivalence ..."), which names the two values and the reason the calls
@@ -8470,7 +8477,8 @@ stream reads `q` as the variable `q`, and there `quit.` ends the run.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more
-steps and a bare `run` continues it until it ends or needs input. A step that
+steps and a bare `run` continues it until it ends or needs input. A formula that
+is refused starts no run: the stored session stays, and a warning says so. A step that
 fails, for instance on an output file that cannot be written, ends the run and
 prints the error.
 

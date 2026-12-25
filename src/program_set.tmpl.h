@@ -598,9 +598,7 @@ result<tref> expand_literal(tref spec) {
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	if (!tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_value(spec);
-	// the bodies read ahead as the constant does (apply_defs_to_constant)
-	tau_constant_shift_scope constant_shift(true);
-	TAU_TRY(spec, apply_session_defs_to_constant<node>(spec));
+	TAU_TRY(spec, apply_defs_to_constant<node>(rr<node>(tau::geth(spec))));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",

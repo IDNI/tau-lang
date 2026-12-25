@@ -588,8 +588,9 @@ private:
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
 	/// @p text with its names marked for the parse (declared_names.h): the
-	/// streams and the definitions of the session, and those it states.
-	static std::string names_marked(const std::string& text);
+	/// streams, the definitions and the types of the session, and those it
+	/// states.
+	std::string names_marked(const std::string& text) const;
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
@@ -684,9 +685,9 @@ private:
 	/// the entry (H_relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
-	/// @brief Whether @p fm, or a definition it calls, holds a relative
-	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
-	/// the offsets of a call.
+	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
+	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
+	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
 	/// @brief The 0-based positions of the history entries that @p fm
 	/// names as history references.

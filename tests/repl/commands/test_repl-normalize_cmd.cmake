@@ -59,14 +59,19 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
 	"no recurrence rule applies to the call[^\r\n]*an index no rule covers" NO_FAIL_REGEX)
 # A rule that steps down in its second index only (g[n,m] from g[n,m-1]) is no
 # cycle: the call enumerates g[i,0], which the rule g[n,0] answers. It used to
-# be refused as cyclic because only the first offset was compared. The same
-# rule calling its own head at the same indexes is still a cycle.
+# be refused as cyclic because only the first offset was compared. Nor is a
+# rule that calls its own head at the same indexes, as long as no step needs it:
+# the call follows g[i,0], where the rule before it applies. Where the steps read
+# g[i,1], they need the call that comes back to itself.
 set(_multiindex_rows "g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,0](Y)")
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m - 1](Y) && Y != 1. normalize g(Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
-add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
+add_repl_test(normalize_cmd-multiindex_fixed_point_beside_a_circle
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
+	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
+add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
+	"g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,1](Y). g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
 # A rule may call a later index: the call has the value of that rule, and stays
 # where there is none.
@@ -323,13 +328,12 @@ add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
 add_repl_test(normalize_cmd-pred_shaped_def_used_as_argument
 	"foo(a) := bar(a). baz(x) := x. normalize baz(foo(1))"
 	"bar")
-# The same call under `!`: the check for a body that is nothing but a reference
-# read `!bar(a)` as the call `bar(a)`, so the definition was taken for a
-# function whose body is that call, and the result lost its `!` (%1: bar(1)).
+# The same call under `!`: `!bar(a)` is a formula whatever bar is, and baz gives its
+# argument as a value, so the call is refused, as `sat` refuses it.
 add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
 	"foo(a) := !bar(a). baz(x) := x. normalize baz(foo(1))"
-	"%[0-9]+: !bar\\(1\\)"
-	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
+	"its definition is a formula, true or false, and the call stands where a value is expected"
+	NO_TRACE FAIL_REGEX "%[0-9]+: ")
 
 # A head whose arguments hold calls (`succ(int[0](1)) := int[1](1)`) is no
 # head of variables, and refused where it is defined. With both refused,

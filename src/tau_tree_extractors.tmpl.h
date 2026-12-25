@@ -1785,6 +1785,37 @@ rewriter::rules registered_definitions_called(tref fm,
 		own_definition_heads<node>(fm));
 }
 
+// @p fm, a formula, a term or a spec root whose main is a formula, as a
+// spec root whose definitions also hold the definitions of @p registered
+// that it calls (registered_definitions_called); @p fm itself when it
+// calls none. A registered head is untyped (get_definition), and a call
+// that inference types no longer matches it: joined, the two are typed
+// together, as a spec types its own definitions and the REPL its session
+// definitions.
+template <NodeType node>
+tref join_registered_definitions(tref fm, const rewriter::rules& registered)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const rewriter::rules called =
+		registered_definitions_called<node>(fm, registered);
+	if (called.empty()) return fm;
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	trefs defs;
+	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
+	return tau::get(tau::spec, tau::get(tau::definitions,
+		with_called_definitions<node>(std::move(defs), called)),
+		tau::get(tau::main, main));
+}
+
+// join_registered_definitions with the definitions registered now.
+template <NodeType node>
+tref join_registered_definitions(tref fm) {
+	return join_registered_definitions<node>(fm,
+		definitions<node>::instance().get_sym_defs());
+}
+
 // Whether the formula @p n calls a definition, whose body is not here to be read.
 // An application `f(x)` of a quantified function is no such call.
 template <NodeType node>

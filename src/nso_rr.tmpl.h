@@ -281,7 +281,8 @@ enum class rule_fit {
 	no,    // the head repeats a parameter at arguments that differ
 	takes, // the call is the rule's
 	waits, // told once the calls in the arguments are written out
-	open   // the arguments are equal for some values of theirs and not for all
+	open   // the arguments are equal for some values of theirs and not for all, or
+	       // a letter of the head stands at a constant, `f[<:c>](x)`
 };
 
 // Whether the arguments of each of @p pairs, at which a head repeats a parameter, are
@@ -450,6 +451,8 @@ private:
 						equated.emplace_back(it->second, n);
 				// two indexes are equal when they are written so
 				} else if (!same) return false;
+				else if (tau::get(nc).find_top(is<node, tau::uconst_name>))
+					equated.emplace_back(pc, nc);
 				continue;
 			}
 			if (tau::subtree_equals(pc, nc)) continue;
@@ -476,6 +479,10 @@ private:
 		// arguments that differ are enough, whatever the others will be
 		const std::optional<bool> equal = arguments_equal<node>(written);
 		if (equal && !*equal) return rule_fit::no;
+		// a letter is a number, and that of a constant is not known
+		if (std::ranges::any_of(equated, [](const auto& e) {
+			return tau::get(e.first).is(tau::capture); }))
+				return rule_fit::open;
 		return written.size() != equated.size() ? rule_fit::waits
 			: equal ? rule_fit::takes : rule_fit::open;
 	}
@@ -767,11 +774,11 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 	// The round builds nodes by ordinary construction, whose hooks fold, those of
 	// an algebra that can widen a value too: identical arguments put into x = y
 	// make it T only when the caller enables hooks.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, int>,
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
 		expansion_round>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	const std::tuple<rewriter::rules, tref, bool, int> key{ rules.ordered, n,
-		pack_widening_active<node>(), hooks_state<node>() };
+	const std::tuple<rewriter::rules, tref, bool, bool> key{ rules.ordered, n,
+		pack_widening_active<node>(), tau::use_hooks };
 	if (auto it = cache.find(key); it != cache.end()) {
 		count(it->second);
 		return it->second;
@@ -811,11 +818,19 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nso_rr_apply<node>(rewriter::rules{ r }, n);
 }
 
-// The error at @p call, of which the arguments leave open which rule takes it
-// (rule_fit::open).
+// The error at @p call, of which the arguments or a constant index leave open which
+// rule takes it (rule_fit::open).
 template <NodeType node>
 result<tref> rule_depends_on_values(tref call) {
+	using tau = tree<node>;
 	result<tref> r;
+	const tref indexes = tau::get(call).find_top(is<node, tau::offsets>);
+	if (indexes && tau::get(indexes).find_top(is<node, tau::uconst_name>))
+		return r.with_error(code::unsupported_operation,
+			"the index of this call is a constant whose value is not known, "
+			"so no rule of its definition is taken for it; write the index "
+			"as a number, as in f[3](x)",
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 	return r.with_error(code::unsupported_operation,
 		"which definition rule applies to this call depends on the "
 		"values of its arguments: a head of its definition repeats a "
@@ -1304,7 +1319,7 @@ tref expansion_state(tref fm) {
 // bound variables: `p(x) := x = {0} || ex y (y < x && p(y))` has a value at {1}, but
 // no text.
 template <NodeType node>
-result<tref> definition_expansion_cycles(tref at, bool renamed = false) {
+result<tref> definition_expansion_cycles(tref at, bool renamed) {
 	result<tref> r;
 	const std::string_view msg = renamed
 		? "a call of a definition comes back to itself with another "
@@ -1365,6 +1380,47 @@ result<tref> refuse_value_as_formula(tref fm, bool whole) {
 	return r.with_value(fm);
 }
 
+// The error of the call @p ref, which no definition takes, with @p note behind it.
+template <NodeType node>
+static result<tref> no_definition_applies(tref ref, const std::string& note) {
+	result<tref> r;
+	return r.with_error(code::not_found, "unresolved function or predicate "
+		"symbol: no definition applies to it" + note,
+		{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+}
+
+// The error of a call in @p fm that stands as a value, `p(y) = 0`, and of which the
+// definitions, those of its name and number of arguments among @p rules and the
+// session's, are formulas: `p(x) := x = 0`. One that is only a call can be either.
+template <NodeType node>
+static result<tref> refuse_formula_as_value(tref fm, rewriter::rules rules) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !calls_definition<node>(fm)) return r.with_value(fm);
+	for (auto& rule : definitions<node>::instance().get_sym_defs())
+		rules.push_back(std::move(rule));
+	auto stands_as_value = [&rules](tref n) {
+		if (!tau::get(n).is(tau::bf_ref)) return false;
+		const rr_sig sig = get_rr_sig<node>(tau::get(n).first());
+		bool formula = false;
+		for (const auto& [head, body] : rules) {
+			const tref h = unwrap_to_ref<node>(head->get());
+			if (!h) continue;
+			const rr_sig of = get_rr_sig<node>(h);
+			if (of.name != sig.name || of.arg_arity != sig.arg_arity)
+				continue;
+			if (!tau::get(body->get()).is(tau::wff)
+				|| unwrap_to_ref<node>(body->get())) return false;
+			formula = true;
+		}
+		return formula;
+	};
+	const tref at = tau::get(fm).find_top(stands_as_value);
+	if (!at) return r.with_value(fm);
+	return no_definition_applies<node>(tau::get(at).first(), "; its definition is "
+		"a formula, true or false, and the call stands where a value is expected");
+}
+
 /** @internal @copydoc refuse_unresolved_calls(tref) @endinternal */
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm) {
@@ -1417,29 +1473,6 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"argument per member)";
 		return note;
 	};
-	// The call stands as a value and the definitions of its name and number
-	// of arguments are formulas, true or false: `p(y) = 0` for
-	// `p(x) := x = 0`.
-	auto kind_note = [&rules](tref ref) -> std::string {
-		const rr_sig sig = get_rr_sig<node>(ref);
-		bool formula = false, value = false;
-		auto see = [&](const rewriter::rules& defs) {
-			for (const auto& [h_tree, body] : defs) {
-				const tref head = unwrap_to_ref<node>(h_tree->get());
-				if (!head) continue;
-				const rr_sig h = get_rr_sig<node>(head);
-				if (h.name != sig.name || h.arg_arity != sig.arg_arity)
-					continue;
-				(tau::get(body->get()).is(tau::wff) ? formula : value)
-					= true;
-			}
-		};
-		see(rules);
-		see(definitions<node>::instance().get_sym_defs());
-		if (!formula || value) return {};
-		return "; its definition is a formula, true or false, and the call "
-			"stands where a value is expected";
-	};
 	// A value applied by a name that has no definition at all can be meant as
 	// a function: say how it is written. A predicate, a call with an index or a
 	// fallback, and one without arguments can only be defined.
@@ -1467,13 +1500,11 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	};
 	auto refuse = [&](tref ref, bool as_value) {
 		std::string note = arity_note(ref);
-		if (note.empty() && as_value) note = kind_note(ref);
 		if (note.empty() && as_value) note = function_note(ref);
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it" + note,
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+		return no_definition_applies<node>(ref, note);
 	};
 	TAU_TRY(fm, refuse_value_as_formula<node>(fm, false));
+	TAU_TRY(fm, refuse_formula_as_value<node>(fm, rules));
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
 	if (!first) return r.with_value(fm);
 	if (rules.empty()) return refuse(first, tau::get(fm).find_top(
@@ -1884,48 +1915,6 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
-// Whether @p n compares terms that have no type by an order.
-template <NodeType node>
-bool orders_untyped_terms(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.is(tau::wff) || !t.has_child()) return false;
-	switch (t[0].value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
-	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
-	default: return false;
-	}
-}
-
-// The first `<=`, `>=` or interval between terms without a type that reads another
-// step in a rule the fixed points called in @p fm reach, or nullptr. Where the step
-// does not exist it is true between numbers, whose `<=` is the negation of `>`, and
-// false in a Boolean algebra; the calculation has to know which before it folds.
-// @p fpcalls: expansion_rules::fixed_points.
-template <NodeType node>
-static tref untyped_order_of_other_step(const rr<node>& nso_rr,
-	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
-{
-	using tau = tree<node>;
-	auto depends = [](tref n) {
-		if (!orders_untyped_terms<node>(n)) return false;
-		const auto& op = tau::get(n)[0];
-		return !op.is(tau::bf_lt) && !op.is(tau::bf_nlt)
-			&& !op.is(tau::bf_gt) && !op.is(tau::bf_ngt)
-			&& reads_other_steps<node>(n);
-	};
-	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
-		auto it = fpcalls.find(get_rr_sig<node>(call));
-		if (it == fpcalls.end()) continue;
-		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
-			it->second).rec_relations)
-				if (tref order = tau::get(rule.second->get())
-					.find_top(depends)) return order;
-	}
-	return nullptr;
-}
-
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
@@ -1961,18 +1950,6 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					"recurrence with that stream",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))}});
-		if (tref order = !bodies_typed_next ? nullptr
-			: untyped_order_of_other_step<node>(
-				expanded ? *expanded : rr_, fpcalls, fm); order)
-				return r.with_error(code::unsupported_operation,
-					"over finite traces the fixed point of a "
-					"recurrence is not computed yet for an order "
-					"without a type that reads another step (x[t-1], "
-					"x[t+1]): what it says where the step does not "
-					"exist depends on the type: write the types in "
-					"the definition",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(order))}});
 		if (!finite_rules) {
 			TAU_TRY(finite_rules, rules_over_finite<node>(
 				(expanded ? *expanded : rr_).rec_relations));
@@ -2060,6 +2037,9 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		if (waits) hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
+	TAU_TRY(new_main, refuse_value_as_formula<node>(new_main, false));
+	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
+		nso_rr.rec_relations));
 	// the constraints of a formula read under `ltl-semantics finite`, over
 	// the traces read now
 	if (!ltl_finite_reading()) new_main = end_guards_held<node>(new_main);
@@ -2072,14 +2052,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// (shift_forward_references_of_wff), so the formula gets the answer of
 	// the same formula written in place. A command line that defers the
 	// delay to a later command keeps the formula as it is.
-	// A body without types is typed next (applied_bodies_typed), and only then
-	// are its comparisons constrained and its starred reads decided.
-	const bool typed_next = bodies_typed_next
-		&& !calls_definition<node>(new_main)
-		&& tau::get(new_main).find_top(is_untyped_term<node>);
-	const bool starred_next = typed_next && !reads_as_written
-		&& !ltl_finite_reading() && has_weak_read<node>(new_main);
-	if (!defer_past_forward_shift && !ltl_finite_reading() && !starred_next
+	if (!defer_past_forward_shift && !ltl_finite_reading()
 		&& (max_forward_offset<node>(new_main) > 0
 			|| (calls && has_weak_read<node>(new_main))))
 	{
@@ -2124,16 +2097,9 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 						&& tau::get(rule.second->get()).find_top(
 							pack_is_lowered_comparison<node>)
 								!= nullptr; });
-		if (typed_next) {
-			if (guards.refuse_orders_over_bits && !r.merge_ok(
-				refuse_orders_over_bits<node>(new_main))) return r;
-		} else {
-			TAU_TRY(new_main, comparisons_over_finite<node>(new_main,
-				guards));
-			if (calls && tau::use_hooks)
-				new_main = tau::reget(new_main);
-		}
-	} else if (!finite && !starred_next) {
+		TAU_TRY(new_main, comparisons_over_finite<node>(new_main, guards));
+		if (calls && tau::use_hooks) new_main = tau::reget(new_main);
+	} else if (!finite) {
 		// a definition read over finite traces, or a starred read that
 		// nothing shifted
 		if (tau::get(new_main).find_top(pack_lowers<node>)) {

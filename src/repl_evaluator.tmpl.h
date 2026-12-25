@@ -555,10 +555,10 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
 	if (!fm) return false;
 	auto relative = [](tref n) {
-		return tau::get(n).find_top([](tref x) {
+		return tau::get(n).find_top_until([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::shift) || t.is(tau::fwd_shift);
-		}) != nullptr;
+		}, is<node, tau::offsets>) != nullptr;
 	};
 	if (relative(fm)) return true;
 	return std::ranges::any_of(definitions_of_calls<node>(fm),
@@ -1700,6 +1700,11 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 	tref value = nullptr;
 	// the specification is a history reference, not a formula
 	bool by_reference = false;
+	// a refused specification replaces no session
+	auto refused = [this] {
+		if (running) print_warning("the run before this one is still there: "
+			"`run` and `run N steps` go on with it, `stop` discards it");
+	};
 	tau_spec<node> spec;
 	auto fc = bounded ? (n | tt::third) : (n | tt::second);
 	if (fc) {
@@ -1717,7 +1722,6 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			value = get_spec_as_written(fc | tt::ref, true,
 				!ltl_finite_routing());
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
-			// a specification given and refused: no run to continue
 			if (!value) return r.with_value(false);
 			if (reject_unsupported_spec(value)) return r.with_value(false);
 			// A run follows infinite traces: a formula read under finite
@@ -1739,8 +1743,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			return r.with_value(add_session_defs(spec, value, true));
 		});
 		// a limit reached during the preparation is its answer
-		if (!prepared.has_value()) { fail(prepared); return; }
-		if (!prepared.value()) return;
+		if (!prepared.has_value()) { fail(prepared); return refused(); }
+		if (!prepared.value()) return refused();
 	}
 
 	if (value) {
@@ -1775,7 +1779,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			// the failure it led to.
 			gi.append(std::move(setup_rep));
 			fail(gi);
-			return;
+			return refused();
 		}
 
 		// Shown before the run starts: the setup report itself prints
@@ -2810,6 +2814,20 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	if (!main || tau::get(main).is(tau::bf)) return false;
 	const auto names = spec_free_variables<node>(written);
 	if (names.empty()) return false;
+	// inside a formula an entry keeps its variables free
+	if (written == arg) for (size_t pos : expanded_history_refs_)
+		for (const auto& n : spec_free_variables<node>(
+			history_as_typed(pos)))
+	{
+		if (std::ranges::find(names, n) == names.end()) continue;
+		const std::string entry = "%" + std::to_string(pos + 1);
+		print_error(code::invalid_argument, n + " is a free variable of "
+			+ entry + ", and a quantifier written around " + entry
+			+ " does not bind it: type the formula of " + entry
+			+ " out, or give " + n + " a value there first, as in `s "
+			+ entry + " [" + n + "/0]`.");
+		return true;
+	}
 	print_error(code::invalid_argument,
 		spec_free_variables_message(names, formula,
 			is_over_time<node>(written)));
@@ -3654,10 +3672,10 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 /** @internal @copydoc repl_evaluator::names_marked @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads());
+		defs.get_definition_heads(), &names);
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
@@ -5853,8 +5871,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  stop                    discard the stored run session\n"
 		<< "  memory                  print the stored run session's current memory\n"
 		<< "\n"
-		<< "a new `run <tau>` replaces any stored session; `run` / `run N steps`\n"
-		<< "with no formula continue the stored one. `N step` (singular) also works.\n"
+		<< "a new `run <tau>` replaces any stored session, unless it is refused; `run` /\n"
+		<< "`run N steps` with no formula continue the stored one. `N step` (singular)\n"
+		<< "also works.\n"
 		<< "a step that fails, for instance on an output that cannot be written,\n"
 		<< "ends the run and prints the error.\n"
 		<< "\n"

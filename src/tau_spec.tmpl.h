@@ -581,7 +581,8 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 	// what one part declares or defines has its name in the parts after it
 	auto& defs = definitions<node>::instance();
 	const std::string marked = with_names_marked<node>(input,
-		defs.get_io_context(), defs.get_definition_heads(), names_before_);
+		defs.get_io_context(), defs.get_definition_heads(), &names_,
+		names_before_);
 	names_before_.add(input);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text,

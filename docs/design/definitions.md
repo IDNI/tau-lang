@@ -45,7 +45,9 @@ which its body can be built, and whose repeated parameters stand at equal argume
 - `no`: no rule does, and the call stays, since a definition given later may;
 - `waits`: an argument holds a call that is still written out, or a fixed point that is
   still calculated, and the rule depends on its value;
-- `open`: the arguments are equal for some values and not for others. That is refused.
+- `open`: the arguments are equal for some values and not for others, or a letter of the head
+  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`. That is
+  refused.
 
 The types that are compared stand on the arguments. `transform_ref_args_to_captures`, which
 prepares every set of rules and the formula they are applied to, gives each argument of a
@@ -105,6 +107,26 @@ a fixed point stays as it is, and so does one without a rule. A recursion that g
 arguments for ever runs until a limit of the user. So does one that comes back only inside a
 growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each round has a longer
 text, and that the same call stands in it is not noticed.
+
+**A constant of type tau.** Its value is asked for wherever a comparison with it is built, also
+while a definition that holds it is put in place. So `apply_defs_to_spec` gives it only the
+definitions of the session that its calls reach. With all of them, the definition that holds
+the constant would be among them, and building its body would ask for the constant again.
+A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
+refused like any other call that comes back to itself.
+
+The session keeps a definition as it was read, so one that states no types has none. The
+constant and the definitions it calls are therefore typed as one text before any call is
+written out (`with_definitions_of_session`), as a command and the definitions it calls are.
+The other order, the calls first and then the types, has to keep every rule that depends on a
+type from being used in between: an order between terms, a constant without its value, the
+rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
+tau, and called beside a value of `sbf` it is refused inside braces as outside them.
+
+A definition of the command itself never reaches the session, so it is put into the constants
+of the command when that is read (`expand_enclosing_definitions`), at every depth: a constant
+inside a constant, and the literals of a set expression. Left there, a call would be taken by
+a definition of the session with the same head, and answer another question.
 
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
@@ -183,6 +205,10 @@ ends the way back.
 
 ## What is missing
 
+- A call at a constant index, `g[<:c>](x)`, is refused where a letter of a head would take it.
+  The constant is one number for the whole query, so the call is what it is at each number
+  under the condition that the constant is that number. Only a head that has the constant
+  itself, `g[<:c>](x) := ...`, takes it.
 - A relation with a repeated parameter that hands an argument which moves on to itself
   (`g[n](x, y) := g[n-1](x, y)` called as `g[n](k[n-1](x), 1)`) is refused: the argument
   falls further behind at each step, so the calls the search has to follow have no end.
