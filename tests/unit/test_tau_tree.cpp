@@ -4,6 +4,8 @@
 #include "test_tau_helpers.h"
 #include <set>
 #include <algorithm>
+#include <initializer_list>
+#include <random>
 #include <string>
 
 // ── tree::build_shift(const std::string&, size_t) (TT-1) ────────────────────
@@ -2809,6 +2811,90 @@ TEST_SUITE("tree printers") {
 #endif
 	}
 
+	TEST_CASE("a temporal sign and a factor keep their places") {
+		for (const auto* src : {
+			"F (U & x = y).", "F (U0 = y).", "F (Up(x)).", "F (Uf(x) = y).",
+			"(x = z) R (U & x = y).", "(x = z) R (U0 = y).",
+			"(x = G & U) R (y = z).", "(x = G & U0) R (y = z).",
+			"x = (fall b (Sf(b))).", "(x = (fall b (U & b))) U (y = z).",
+			"x <= (fall b (until(b))) <= y.",
+			"F (p(x) fallback (x = y && y = z)).",
+			"F (u & n & t & i & l & x = y).",
+			"(x = z & u & n & t & i & l) R (y = z).",
+			"(x = (fex b U)) S (y = z).",
+			"(x = z) R (f(x) & S & y = z).",
+			"(x = z & S & f(x)) R (y = z).",
+			"(x = G & U) T (Sp(x)).",
+			"F (until(p(x))).",
+			"!(p(x) fallback (ex b (x = b && b = z))).",
+			"always (p(x) fallback (x = y || y = z))." })
+				copy_result(src);
+		// The existing split wins, or the sign cannot continue the term.
+		CHECK(raw("F (U2 = y).") == "F U2 = y.");
+		CHECK(raw("F (until(x)).") == "F until(x).");
+		CHECK(raw("(x = z) U (U & x = y).") == "x = z U Ux = y.");
+		CHECK(raw("(x = G & S) R (y = z).") == "x = GS R y = z.");
+		CHECK(raw("(x = G & U) T (y = z).") == "x = GU T y = z.");
+		CHECK(raw("F (p(x) fallback (x = y)).") == "F p(x) fallback x = y.");
+	}
+
+	TEST_CASE("random formulas with names that can be operators keep their tree") {
+		std::mt19937 rng(72031);
+		auto pick = [&](std::initializer_list<const char*> choices) {
+			return std::string(choices.begin()[rng() % choices.size()]);
+		};
+		auto term = [&] {
+			auto a = pick({"U", "R", "S", "W", "G", "H", "O", "x", "y"});
+			auto b = pick({"U", "S", "W", "R", "x", "U0", "G1", "S1", "U2"});
+			switch (rng() % 5) {
+				case 0: return "(" + b + ")";
+				case 1: return pick({"Sf", "Uf", "until", "release"}) + "(x)";
+				case 2: {
+					auto q = pick({"fall", "fex"});
+					return "(" + q + " b (" + pick({"Sf(b)", "until(b)",
+						"Upward(b)", a.c_str()}) + "))";
+				}
+				case 3: return "(fall b (" + a + " & b))";
+				default: return "(" + a + " & " + b + ")";
+			}
+		};
+		auto atom = [&] {
+			switch (rng() % 6) {
+				case 0: return pick({"Up(x)", "Sp(x)", "Rp(x)", "Wp(x)", "p(x)"});
+				case 1: return "x <= " + term() + " <= y";
+				case 2: return "p(x) fallback (x = y " + pick({"&&", "||", "->"})
+					+ " y = z)";
+				default: {
+					auto lhs = term();
+					return lhs + " = " + term();
+				}
+			}
+		};
+		for (size_t i = 0; i < 4200; ++i) {
+			CAPTURE(i);
+			auto fm = atom();
+			const auto depth = 1 + rng() % 3;
+			for (size_t j = 0; j < depth; ++j) {
+				if (rng() % 2) fm = pick({"F", "F", "always", "!"}) + " (" + fm + ")";
+				else {
+					auto other = atom();
+					if (rng() % 2) std::swap(fm, other);
+					fm = "(" + fm + ") " + pick({"U", "R", "W", "S", "T"})
+						+ " (" + other + ")";
+				}
+			}
+			CAPTURE(fm);
+			const tref original = raw_tree(fm + ".");
+			REQUIRE(original != nullptr);
+			const auto text = [&] {
+				print_read_back_types_scope read_back;
+				return tau::get(original).to_str();
+			}();
+			CAPTURE(text);
+			CHECK(raw_tree(text) == original);
+		}
+	}
+
 	TEST_CASE("an initial product stays a history entry") {
 		copy_result("n & o1[0]:tau = 0", tau::cli);
 		copy_result("r & o1[0]:tau = 0", tau::cli);
@@ -2823,6 +2909,9 @@ TEST_SUITE("tree printers") {
 		api<node_t>::set_charvar(false);
 		copy_result("x <= (fall b Sy) <= z.");
 		copy_result("x <= (fex b untilNext) <= z.");
+		copy_result("F (weak_untilNext = y).");
+		copy_result("(x = z) S (releaseNext = y).");
+		copy_result("x = (fex b (Sf(b))).");
 	}
 
 	TEST_CASE("a binder list belongs to its immediate body") {

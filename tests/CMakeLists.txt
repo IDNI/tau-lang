@@ -1258,6 +1258,9 @@ endif ()
 #
 find_program(TAU_PACK_CHECK_PYTHON NAMES python3 python)
 if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_print_grammar
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/lint/check_print_grammar.py")
 	add_test(NAME test_pack_lists_fresh
 		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
 			"${PROJECT_SOURCE_DIR}/scripts/check-pack-lists.py"

@@ -17,6 +17,35 @@ product_before_a_call_keeps_until_as_a_factor
 	right text %1: x = y(&U|U&)
 	> x = y & U & f(z)
 
+# F applies to the comparison. Without the sign false becomes the left
+# operand of until.
+sometimes_keeps_the_first_factor_of_a_product
+	right text %1: F U&x = y
+	> F (U & x = y)
+
+# The whole predicate name belongs under F.
+sometimes_keeps_a_call_whose_name_starts_with_until
+	right text %1: F \(Up\(x\)\)
+	> F (Up(x))
+
+# R separates two comparisons. It cannot join either product.
+release_keeps_the_last_factor_of_its_left_comparison
+	right text %1: x = G&U R y = z
+	> (x = G & U) R (y = z)
+release_keeps_the_initial_name_of_its_right_comparison
+	right text %1: x = z R \(U0\) = y
+	> (x = z) R (U0 = y)
+
+# The binder reaches the argument of Sf, which would otherwise split at S.
+quantified_call_stays_on_the_right_of_equality
+	right text %1: x = \(fall [^ ]* Sf\(
+	> x = (fall b (Sf(b)))
+
+# Both conjuncts supply the fallback under F.
+sometimes_keeps_the_whole_fallback
+	right text %1: F \(p\(x\) fallback x = y && y = z\)
+	> F (p(x) fallback (x = y && y = z))
+
 # The right term would start at y if the S of Sy were read as since.
 quantified_middle_term_keeps_the_whole_name
 	right text %1: x <= \(fall [^ ]* Sy\) <= z
