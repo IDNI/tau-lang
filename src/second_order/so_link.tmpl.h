@@ -16,6 +16,7 @@
 #include <set>
 
 #include "so_link_terms.h"
+#include "so_coefficients.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -52,7 +53,13 @@ tref as_calls(tref n) {
 
 template <NodeType node>
 tref as_applications(tref n) {
-	return detail::applications_as<node>(n, tree<node>::application);
+	using tau = tree<node>;
+	n = detail::applications_as<node>(n, tau::application);
+	// Before a value held across steps can be moved or enumerated, its
+	// quantifier must bind elements of the algebra.
+	if (!tau::get(n).find_top(is_quantifier_over_time<node>)) return n;
+	size_t names = detail::last_name<node>(n);
+	return detail::expand_functions<node>(n, names, true);
 }
 
 template <NodeType node>

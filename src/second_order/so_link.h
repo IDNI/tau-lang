@@ -62,8 +62,9 @@
  *                     which is its value at its own letters,
  *                     f({x1}:sbf, .., {xk}:sbf).
  *
- * A quantifier over functions around a temporal operator, function streams
- * and functions passed to definitions are refused.
+ * After inference a function chosen across time becomes its coefficients at
+ * the same quantifier. Function streams and functions passed to definitions
+ * are refused.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
@@ -80,6 +81,11 @@ namespace idni::tau_lang::second_order {
 
 inline std::string function_arity(size_t n) {
 	return "[" + std::to_string(n) + "->1]";
+}
+
+namespace detail {
+template <NodeType node>
+bool binds_variable(tref n);
 }
 
 /// The reserved names an application is kept under.
