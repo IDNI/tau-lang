@@ -9806,26 +9806,31 @@ result<typename interpreter<node>::update_plan>
 		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
 			is_child<node, tau::io_var>); };
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		auto reads_of = [&](auto&& self, tref f) -> void {
+		// `a S b` and `a T b` are b at their first step: a is asked from the next on
+		auto reads_of = [&](auto&& self, tref f, const int_t first) -> void {
 			subtree_map<node, tref> operators; // each as a value nobody knows
 			for (tref n : tau::get(f).select_top(
 				is_child_temporal_quantifier<node>))
 			{
-				for (tref x : tau::get(n)[0].get_children()) self(self, x);
+				const auto& op = tau::get(n)[0];
+				const bool past = op.is(tau::wff_since)
+					|| op.is(tau::wff_trigger);
+				for (size_t i = 0; i < op.children_size(); ++i)
+					self(self, op.child(i), past && !i);
 				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
 					"_said" + std::to_string(operators.size()), type),
 					build_bf_t_type<node>(type)));
 			}
 			if (!operators.empty())
 				f = rewriter::replace<node>(f, operators);
-			for (int_t u = 0; u < get_max_shift<node>(io_vars_of(f)); ++u)
+			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
 				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
 					if (get_io_var_shift<node>(v) > u)
 						read.emplace(get_var_name<node>(v),
 							(int_t)time_point + u
 							- get_io_var_shift<node>(v));
 		};
-		reads_of(reads_of, fm);
+		reads_of(reads_of, fm, 0);
 		const unread_step unread = [&](const std::string& name, int_t at) {
 			if (at < 0 && zero_before_start) return true;
 			return !ahead && names.contains(name)
