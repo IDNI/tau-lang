@@ -326,7 +326,8 @@ inline size_t data_game_mealy_states = 4096;
 /// @copydoc data_game_mealy_states
 inline size_t data_game_mealy_edges = size_t{1} << 16;
 
-/// While it lives, a strategy that is no program's gets no Mealy view.
+/// While it lives, a strategy that is no program's gets no Mealy view, and where
+/// every step is played for itself no table of its moves is made.
 struct no_mealy_view {
 	size_t saved = data_game_mealy_states;
 	no_mealy_view() { data_game_mealy_states = 0; }
@@ -440,14 +441,6 @@ struct machine_chooses_scope {
 	~machine_chooses_scope() { machine_chooses = outer; }
 	machine_chooses_scope(const machine_chooses_scope&) = delete;
 	machine_chooses_scope& operator=(const machine_chooses_scope&) = delete;
-};
-
-/// Whether the run that is made gives its table to a compiled program. Another run
-/// makes none where every step is played for itself.
-inline thread_local bool program_takes_table = false;
-struct program_takes_table_scope {
-	const bool outer = std::exchange(program_takes_table, true);
-	~program_takes_table_scope() { program_takes_table = outer; }
 };
 
 /// Whether the winning strategy is asked for beside the verdict
