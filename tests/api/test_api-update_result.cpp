@@ -301,6 +301,72 @@ TEST_SUITE("the result of an update") {
 		}
 	}
 
+	TEST_CASE("a clock that has already changed still decides the first step") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("always ([t = 0] ? "
+			"o5[t]:sbf = 1 : o5[t]:sbf = 0).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		auto& i = built.value();
+		for (int step = 0; step < 3; ++step)
+			REQUIRE(tau_api::take_step(i, {}).has_value());
+		auto told = tau_api::update(i,
+			"always ([t > 0] -> o5[t]:sbf = o5[t-1]:sbf).");
+		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+		REQUIRE(told.value());
+		auto reset = i.reset();
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		for (size_t step = 0; step < 3; ++step) {
+			auto done = tau_api::take_step(i, {});
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			REQUIRE(done.value().outputs.contains({ "o5", step }));
+			CHECK(done.value().outputs.at({ "o5", step }).text == "1");
+		}
+	}
+
+	TEST_CASE("three and four guarded updates keep the first steps at reset") {
+		struct restore_check {
+			size_t steps = tau_api::get_ltl_self_check_steps();
+			~restore_check() { tau_api::set_ltl_self_check_steps(steps); }
+		} restore;
+		for (size_t check : { 0u, 8u }) for (bool fourth : { false, true }) {
+			CAPTURE(check);
+			CAPTURE(fourth);
+			tau_api::set_ltl_self_check_steps(check);
+			auto run = router::make();
+			run.give("always o5[t]:sbf = i7[t]:sbf.");
+			for (size_t k = 1; k <= 3; ++k) {
+				const std::string rule = "always ([t >= " + std::to_string(k)
+					+ "] && i8[t]:sbf = 1 -> o5[t]:sbf = o5[t-"
+					+ std::to_string(k) + "]:sbf).";
+				CHECK_UPDATE(run.give(rule).update, applied(k));
+			}
+			// The fourth clock starts before the second and third.
+			if (fourth) CHECK_UPDATE(run.give("always ([t > 0] && "
+				"i9[t]:sbf = 1 -> o5[t]:sbf = o5[t-1]:sbf).").update,
+				applied(4));
+			for (int pass = 0; pass < 2; ++pass) {
+				auto reset = run.i.reset();
+				REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+				auto step = [&](const char* i7, const char* i8, const char* i9,
+					const char* expected)
+				{
+					std::map<std::string, std::string> ins{
+						{ "i0", "F." }, { "i7", i7 }, { "i8", i8 } };
+					if (fourth) ins.emplace("i9", i9);
+					auto done = tau_api::take_step(run.i, ins);
+					REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+					CHECK(run.output(done.value(), "o5") == expected);
+				};
+				step("1", "1", "1", "1");
+				step("0", "1", "0", "1");
+				step("0", "0", "0", "0");
+				step("0", "1", "1", fourth ? "0" : "1");
+				step("0", "1", "0", "1");
+				step("1", "1", "0", "0");
+			}
+		}
+	}
+
 	// A rule that asks something only of some inputs can be kept by every
 	// program, though no program can force its negation: it is applied, as
 	// the same rule written with ?: is.
