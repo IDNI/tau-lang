@@ -1123,10 +1123,12 @@ inline void emit_values(const program_desc& d, std::ostream& out,
 	const std::map<std::string_view, std::string_view>& members, size_t width,
 	const class_table& t)
 {
-	out << "\t\tenum : std::size_t { no_value,";
-	const auto index = index_values(d, [&](size_t i, const auto&, const auto&) {
-		out << "w" << i << ",";
+	out << "\t\tstatic constexpr tref outputs::*fields[] = {\n";
+	const auto index = index_values(d, [&](size_t, const auto& name, const auto&) {
+		out << "\t\t\t&outputs::" << members.at(name) << ",\n";
 	});
+	out << "\t\t};\n\t\tenum : std::size_t { no_value,";
+	for (size_t i = 0; i < index.size(); ++i) out << "w" << i << ",";
 	out << "};\n\t\tstatic constexpr "
 		<< (index.size() < 256 ? "std::uint8_t" : index.size() < 65536
 			? "std::uint16_t" : "std::size_t") << " values[][" << width << "] = {\n";
@@ -1135,12 +1137,24 @@ inline void emit_values(const program_desc& d, std::ostream& out,
 		for (const auto& w : e->witness_ctors) out << "w" << index.at(w) << ",";
 		out << "},\n";
 	}
-	out << "\t\t};\n\t\tfor (auto w : values[e - strat_.edges.data]) switch (w) {\n";
+	// Publish the address of the local static so even a null value is reusable.
+	out << "\t\t};\n\t\tstruct slot { std::atomic<const tref*> value{nullptr}; };\n"
+		"\t\tstatic slot cache[" << index.size() << "];\n"
+		R"(		for (auto w : values[e - strat_.edges.data]) {
+			if (w == no_value) continue;
+			auto& entry = cache[w - 1].value;
+			if (auto p = entry.load(std::memory_order_acquire)) {
+				o.*fields[w - 1] = *p;
+				continue;
+			}
+			switch (w) {
+)";
 	for (const auto& [value, i] : index)
-		out << "\t\tcase w" << i << ": {\n\t\t\tstatic const tref v = " << value.second
-			<< ";\n\t\t\to." << members.at(value.first) << " = v;\n"
-			"\t\t\tbreak;\n\t\t}\n";
-	out << "\t\t}\n";
+		out << "\t\t\tcase w" << i << ": {\n\t\t\t\tstatic const tref v = " << value.second
+			<< ";\n\t\t\t\to." << members.at(value.first) << " = v;\n"
+			"\t\t\t\tentry.store(&v, std::memory_order_release);\n"
+			"\t\t\t\tbreak;\n\t\t\t}\n";
+	out << "\t\t\t}\n\t\t}\n";
 }
 
 } // namespace codegen_detail
@@ -1208,6 +1222,7 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 #pragma once
 #include <utility>
 )";
+	if (width) out << "#include <atomic>\n";
 	if (d.needs_tau_link) out << R"(#include "program_main.h"
 #include "codegen_strategy.h"
 using tref = ::idni::tref;
