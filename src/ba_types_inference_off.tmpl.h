@@ -119,7 +119,7 @@ bool off_has_arith_or_call(tref n) {
 	}) != nullptr;
 }
 
-// Only a comparison without calls or conversions needs no term reader.
+// A bare call that defines an alias can still turn out to be a term.
 template <NodeType node>
 bool needs_term_types(tref n) {
 	using tau = tree<node>;
@@ -127,7 +127,8 @@ bool needs_term_types(tref n) {
 		const auto& t = tau::get(x);
 		return t.is(tau::bf_cast) || t.is(tau::bf_float_op)
 			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
-			|| t.is(tau::bf_ref);
+			|| t.is(tau::bf_ref)
+			|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()));
 	}) != nullptr;
 }
 
@@ -779,9 +780,12 @@ struct term_typer {
 			}
 			if (f.fallback_done) return std::nullopt;
 			f.fallback_done = true;
-			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
-				fb && (tau::get(fb).is(tau::bf) || tau::get(fb).is(tau::ref)))
-			{
+			tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
+			if (!fb) return std::nullopt;
+			if (tau::get(fb).is(tau::wff))
+				fail("the fallback of the fixed point call does not have "
+					"the type of the call: `" + off_str<node>(fb) + "` is a formula");
+			if (tau::get(fb).is(tau::bf) || tau::get(fb).is(tau::ref)) {
 				if (!wrapping && tau::get(fb).find_top([](tref x) {
 					return tau::get(x).is(tau::bf_div)
 						|| tau::get(x).is(tau::bf_mod); }))

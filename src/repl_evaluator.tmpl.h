@@ -3725,7 +3725,7 @@ requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads(), line_names_);
+		defs.get_definition_heads(), line_names_, &type_defs);
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */

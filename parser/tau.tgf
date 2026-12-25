@@ -162,10 +162,11 @@ wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) 
                         | wff_and.
 wff_and[general]       => ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand).
 # One level, grouped to the right. A binary temporal left operand needs
-# parentheses.
-wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
+# parentheses. Read weak_until before its suffix until, or the left
+# operand can take weak_ as a factor in a product of long names.
+wff_tight_op           => (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
+                        | (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
                         | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
-                        | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
                         | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
                         | (wff_temporal_lhs _ ("T" | "trigger") _ wff_or_operand)    :wff_trigger
                         | ('!' _ wff_or_operand)                     :wff_neg
@@ -244,6 +245,9 @@ bf[general]            => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                           | bf_t | bf_f | bf_neg | capture)
                                 :bf_neg_oprnd _ "'")         :bf_neg
                         | bf_nosep_or_capture.
+# A prime cannot supply the operand of a cast. Here the parenthesized
+# variable can have the name of a type as well, as in (sbf)'.
+bf_neg_oprnd[var]      => '(' _ variable _ ')'.
 bf_add_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
                         | (bf_add_level _ '+' _ (bf_mul_level & ~bf_past_add))
                                                              :bf_add

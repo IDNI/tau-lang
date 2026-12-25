@@ -405,6 +405,8 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	using namespace hooks_detail;
 	static constexpr order_rules R = order_rules_of(op);
 	HOOK_LOGGING(log(R.hook, v, ch, len, r);)
+	if (tref order = pending_order<node>(ch[0]))
+		return tau::get_raw(v, &order, 1, r);
 	// Two concrete types are a type error: no rule decides or rewrites it.
 	if (operand_types_clash(ch)) {
 		HOOK_LOGGING(applied("X " + std::string(R.sym)
@@ -484,6 +486,8 @@ tref get_hook<node>::wff_interval([[maybe_unused]] const node& v, const tref* ch
 	[[maybe_unused]] size_t len, [[maybe_unused]] tref r)
 {
 	HOOK_LOGGING(log("wff_interval", v, ch, len, r);)
+	if (tref order = pending_order<node>(ch[0]))
+		return tau::get_raw(v, &order, 1, r);
 	// whole until it has a type: its sides are widened together (below)
 	if (orders_wait_for_types && compares_untyped_terms<node>(ch[0]))
 		return tau::get_raw(v, ch, len, r);

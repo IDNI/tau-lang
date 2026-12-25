@@ -257,3 +257,43 @@ member_path_on_a_stream_without_tuple_type_is_not_dropped
 nlang_specification_says_that_it_is_not_supported
 	right text (not supported|unsupported|defunct)
 	> sat x:nlang = 0
+
+# The argument and the name after fallback are the same bound variable.
+# Its only type annotation must survive printing the two Boolean ends.
+bound_name_typed_in_a_predicate_fallback
+	right text ex b1:sbf .*p\(b1\) fallback .*b1 = 0
+	> ex x (p(x) fallback (x = 0:sbf))
+
+# An annotation on the middle operand leaves the following colon to the
+# conditional. The two readings with and without parentheses agree.
+conditional_with_a_declared_type_before_its_colon
+	right T
+	> type A = bv[2]
+	> valid all x:A, y:A, z:A, w:A ((x:A = 0 ? y = z:A : w = 0) <-> ((x = 0) ? (y = z) : (w = 0)))
+
+# Even when w is a type too, the last comparison is about the variable w.
+conditional_whose_last_variable_is_also_a_type_name
+	right T
+	> set charvar off
+	> type w = bv[2]
+	> type Abc = bv[2]
+	> valid all x:Abc, y:Abc, z:Abc, w:Abc ((x:Abc = 0 ? y = z:Abc : w = 0) <-> ((x = 0) ? (y = z) : (w = 0)))
+
+# The right operand can hold immediately by setting o2 to zero.
+weak_until_is_one_operator_after_a_term
+	right T
+	> set charvar off
+	> realizable o1[t]:sbf = i1[t] weak_until o2[t]:sbf = 0
+
+weak_until_keeps_its_whole_name
+	right text %1: .* W .*
+	right no weak_
+	> set charvar off
+	> foo = bar weak_until baz = 0
+
+# A prime complements the variable. A cast requires an operand after
+# the closing parenthesis.
+complement_of_a_parenthesized_type_name
+	right T
+	> set charvar off
+	> valid all sbf:sbf ((sbf)' = 0 <-> sbf = 1)
