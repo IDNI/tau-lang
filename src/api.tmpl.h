@@ -5241,15 +5241,6 @@ result<bool> check_spec_time(tref input) {
 				return is_temporal_quantifier<node>(n)
 					|| tau::get(n).is(tau::ba_constant);
 			})) return r.with_value(true);
-			// Match the typed captures of transform_ref_args_to_captures.
-			// Rebuilding the whole call with hooks could erase a read.
-			auto type_argument = [](tref n) {
-				const auto& t = tau::get(n);
-				if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
-					return t.replace_value(t.value.ba_retype(t[0].get_ba_type()));
-				return n;
-			};
-			joined = post_order<node>(joined).apply_unique(type_argument);
 			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
 			// A recursion whose expansion grows without end with
 			// nothing folded: its call is read as written, an atom,

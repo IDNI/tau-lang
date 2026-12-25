@@ -3166,6 +3166,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		for (tref& d : parts) if (tau::get(d).is(tau::definitions)) {
 			const trefs typed = tau::get(d).get_children();
 			DBG(assert(typed.size() == priority.size());)
+			if (typed.size() != priority.size()) {
+				const std::string msg = "typing changed the number of definitions";
+				if (options.diagnostics) options.diagnostics->error(code::internal_error, msg);
+				else LOG_ERROR << msg << "\n";
+				return { nullptr, {} };
+			}
 			trefs ordered(typed.size());
 			for (size_t i = 0; i < typed.size(); ++i) ordered[priority[i]] = typed[i];
 			d = tau::get(tau::definitions, ordered);
