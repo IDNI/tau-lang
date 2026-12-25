@@ -4348,9 +4348,8 @@ private:
 		const tref ref = ref_of(call);
 		const rr_sig sig = get_rr_sig<node>(ref);
 		const indexes at = indexes_of_ref<node>(ref);
-		if (at.empty() || !relation.of.contains(sig) || std::ranges::any_of(at,
-			[](const call_index& i) { return i.kind != call_index::number; }))
-				return {};
+		if (at.empty() || std::ranges::any_of(at, [](const call_index& i) {
+			return i.kind != call_index::number; })) return {};
 		const trefs args = ref_arg_terms<node>(ref);
 		tref as = call, key = call;
 		if (selects.contains(sig)) {

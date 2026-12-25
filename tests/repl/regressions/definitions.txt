@@ -1262,6 +1262,29 @@ loop_behind_a_second_index_that_reaches_the_numbers_later
 	> p[0]() := T. p[n]() := g[n,n-1]()
 	> normalize p() fallback last
 
+# Each step calls u at another index, and no rule gives any of these values: the search
+# would meet a new one for ever.
+undefined_name_at_every_index
+	right text no rule of the recurrence applies to a call it makes[^\n]*u\[
+	> p[n]() := u[n](0:sbf) = 0:sbf
+	> normalize p()
+
+undefined_name_at_every_index_is_decided_by_no_command
+	right refused
+	> p[n]() := u[n](0:sbf) = 0:sbf
+	> sat p()
+
+undefined_name_at_every_index_behind_another_call
+	right text no rule of the recurrence applies to a call it makes[^\n]*u\[
+	> g[n](x:sbf) := u[n](x) || x = 0
+	> p[0]() := T. p[n]() := g[n](1:sbf)
+	> normalize p()
+
+undefined_name_at_every_index_that_no_step_needs
+	right T
+	> p[0]() := T. p[n]() := p[n-1]() || u[n](0:sbf) = 0:sbf
+	> normalize p()
+
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
 	right T
