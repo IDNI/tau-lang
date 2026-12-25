@@ -351,10 +351,10 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }
 
-/// The same by the bits of the values where each stream holds two values or numbers
-/// of at most 64 bits, else, or where the table gets too large, by formulas. Both
-/// hold the same steps, so what stays is the same; only the time differs. The report
-/// says why neither decides it.
+/// The same by the bits of the values where each stream holds two values, numbers of
+/// at most 64 bits or values of an atomless algebra, else, or where the table gets too
+/// large, by formulas. All hold the same steps, so what stays is the same; only the
+/// time differs. The report says why none decides it.
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
@@ -376,9 +376,13 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 		return !regions.failed;
 	};
 	size_t depth = 0;
-	const auto w = window_of_rules<node>(all, depth);
-	if (!w || !on(rule_codes<node>(no_game, *w, depth)))
-		on(rule_formulas<node>(no_game, all));
+	report constants;
+	const auto w = window_of_rules<node>(all, depth, constants);
+	constants.demote_errors_to_warnings();
+	r.append(std::move(constants));
+	if (!w || !(w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
+		: on(rule_codes<node, cell_regions>(no_game, *w, depth))))
+			on(rule_formulas<node>(no_game, all));
 	return r.with_value(std::move(found));
 }
 
