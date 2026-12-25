@@ -2172,3 +2172,27 @@ definition_that_stood_before_in_the_constant_of_another
 	> q() := { p() }:tau = 1
 	> p() := { F }:tau = 0
 	> valid q()
+
+# A function without a definition is no Boolean function of a number: a later definition may add.
+number_in_a_call_without_a_definition_stays_there
+	right text %[0-9]+: q\(y(:bv\[2\])?\)(:bv\[2\])?\n
+	> n q(y:bv[2]):bv[2]
+
+call_without_a_definition_in_mnf_is_given_one_later
+	right T
+	> mnf q(o1[t]:bv[2]):bv[2]
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1 = o1[t] + {1}
+
+number_beside_a_call_with_itself_stays_there
+	right text q\(y
+	> mnf q(y:bv[2]):bv[2] & y = 0
+
+argument_of_a_call_with_a_fallback_stays_there
+	right no q\(0
+	> n q(y:sbf):sbf fallback 0
+
+# Over sbf it is one, given by its values at 0 and 1.
+argument_of_a_function_over_sbf_is_read_at_0_and_1
+	right text q\(0
+	> n q(y:sbf):sbf
