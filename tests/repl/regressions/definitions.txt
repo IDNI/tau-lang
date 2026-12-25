@@ -1390,6 +1390,21 @@ definition_given_again_keeps_its_place_among_the_heads
 	right T
 	> sat h(x:sbf, x:sbf, y:sbf) := F. h(x:sbf, y:sbf, y:sbf) := F. h(x:sbf, x:sbf, y:sbf) := T. h(0:sbf, 0:sbf, 0:sbf)
 
+# The fallback is in the scope of x and gives it type sbf. The recurrence
+# alternates, so the call takes the fallback, which is false at zero.
+type_written_only_after_fallback
+	right F
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := !p[n-1](x)
+	> sat ex x ((p(x) fallback (x = 1:sbf)) && x = 0)
+
+# The fallback shares x with the surrounding quantifier.
+fallback_conflicts_with_a_bound_name
+	right refused
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := !p[n-1](x)
+	> sat ex x:sbf (p(x) fallback (x = 1:bv[2]))
+
 # The argument is a value of tau and says so, so the refusal does not tell to write a type behind
 # it.
 refusal_of_a_call_does_not_type_a_value_twice

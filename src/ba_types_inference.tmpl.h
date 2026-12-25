@@ -3587,6 +3587,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				? !arg[0].find_top(is<node, tau::variable>)
 				: types_its_argument<node>(expected)
 					&& is_untyped_constant_argument<node>(ch[i]));
+			// A name without a type here can still be typed by the
+			// enclosing formula, including the fallback of this call.
+			if (!infer && arg[0].child_is(tau::variable)
+				&& !has_ba_type<node>(arg[0].first())
+				&& !resolver.type_id_of(canonize<node>(arg[0].first())))
+					continue;
 			auto ty = make_typer();
 			auto [value, ok] = ty.type_term(arg.first(), expected, infer);
 			if (failed(ty)) return;
@@ -3943,77 +3949,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (parent && is_functional_relation<node>(parent, available_function_symbols)) {
 					skip = true; break;
 				}
-				if (off) {
-					if (has_fallback<node>(n)) resolver.open();
-					break;
-				}
+				// A fallback binds no names. Its comparisons and the call's
+				// arguments refer to the same variables in the caller.
 				if (has_fallback<node>(n)) {
-					// we must deal with it as a rec relation
-					auto fallback = tt(n) | tau::fp_fallback | tt::first | tt::ref;
-					auto header_type = has_ba_type<node>(n)
-						? get_effective_ba_type<node>(n)
-						: get_effective_ba_type<node>(fallback);
-					auto arguments = get_typeable_type_ids_by_type<node>(n, { tau::variable });
-					if (take_error(error, arguments)) break;
-					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
-					// TI-2: a fallback is written at the call site, inside
-					// whatever scope encloses the reference, so its
-					// annotations have to agree with that scope. Both
-					// branches below open a fresh scope -- right for the
-					// reference's own arguments, which are treated as a rec
-					// relation -- but that let a fallback's `x:sbf` shadow an
-					// enclosing `x:bv[8]` instead of conflicting with it, so
-					// `all x:bv[8] g(x) fallback x:sbf = 0.` was accepted
-					// while the same annotation in a definition body is
-					// rejected. Check the fallback against the enclosing
-					// scope before the new one hides it.
-					if (tref fb = tt(n) | tau::fp_fallback | tt::first | tt::ref; fb) {
-						auto fb_types = get_typeable_type_ids_by_type<node>(
-							fb, { tau::variable });
-						if (take_error(error, fb_types)) break;
-						bool conflict = false;
-						for (const auto& [_, by_node] : std::get<
-							typeables_type_id_map<node>>(fb_types))
-						{
-							for (const auto& [canonized, tid] : by_node) {
-								size_t outer = resolver.type_id_of(canonized);
-								if (!outer || !tid
-									|| is_untyped<node>(outer)
-									|| is_untyped<node>(tid))
-										continue;
-								auto unified = unify<node>(outer, tid);
-								if (unified.has_value())
-									continue;
-								error = inference_error{ canonized,
-									outer, tid,
-									std::move(unified).report() };
-								conflict = true;
-								break;
-							}
-							if (conflict) break;
-						}
-						if (conflict) break;
+					if (parent && (is_cli_cmd<node>(parent)
+						|| is<node, tau::wff_ref>(parent))) {
+						if (!off && (is_functional_fallback<node>(n)
+							|| is_functional_ref<node>(n, available_function_symbols)))
+							open_term(n, false);
+						else resolver.open();
 					}
-					// A fallback call is also functional when it is an
-					// offset-free call to an indexed function recurrence
-					// (is_functional_ref's fixpoint-call matching); its own
-					// annotations alone cannot tell (is_functional_fallback).
-					if (is_functional_fallback<node>(n)
-						|| is_functional_ref<node>(n,
-							available_function_symbols)) {
-						LOG_DEBUG << "Functional call with fallback, typed "
-							"as a function definition: " << LOG_FM(n);
-						take_error(error, open_function_scope<node>(resolver, n,
-							arguments_map, header_type, available_function_symbols));
-						break;
-					}
-					// Otherwise, we have a predicate relation. We create a new scope
-					// with all the variables in the header.
-					open<node>(resolver, arguments_map);
-					LOG_DEBUG << "Predicate call with fallback, scope opened "
-						"for its arguments: " << LOG_FM(n);
 					break;
 				}
+				if (off) break;
 				if (is_functional_ref<node>(n, available_function_symbols)) {
 					auto arguments = get_scope_typeables<node>(n);
 					if (take_error(error, arguments)) break;
