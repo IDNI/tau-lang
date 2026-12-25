@@ -59,6 +59,7 @@ struct letter_spread {
 		if (own.empty()) return phi;
 		outside = g.fv(phi);
 		for (vid v : asked) outside.erase(v);
+		if (!outside.empty()) connected_to_functions(phi);
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
 		// one block binds what is asked for: those of type sbf come first
 		const bool below = std::ranges::any_of(asked, [&](vid v) {
@@ -81,14 +82,15 @@ struct letter_spread {
 	std::vector<vid> parts_for(vid v) {
 		if (!split) return { v };
 		if (own.contains(v)) return own_parts_of(v);
-		const var_info& i = g.vars[v];
-		if (i.bool_coeffs || (!i.fn && !in_terms.contains(v))) return { v };
+		if (!divides(v)) return { v };
 		return parts_of(v);
 	}
 	unsigned letters() const { return K; }
 
 private:
 	varset outside;              // parameters, including reads of streams
+	varset connected;
+	std::set<fid> affected;
 	std::set<vid> own;            // the functions of type sbf
 	unsigned K = 0;
 	bool failed = false;
@@ -108,25 +110,54 @@ private:
 			return true;
 		});
 	}
+	/// Only bound elements and functions carry a split from one atom to
+	/// another. A parameter keeps its value in every other atom.
+	void connected_to_functions(fid phi) {
+		std::map<vid, std::vector<fid>> uses;
+		g.visit(phi, [&](fid x) {
+			if (g.f(x).is_atom()) for (vid v : g.fv(x))
+				if (!outside.contains(v) && !g.vars[v].bool_coeffs)
+					uses[v].push_back(x);
+			return true;
+		});
+		connected = own;
+		std::vector<vid> todo(own.begin(), own.end());
+		while (!todo.empty()) {
+			const vid v = todo.back();
+			todo.pop_back();
+			for (fid x : uses[v]) if (affected.insert(x).second)
+				for (vid w : g.fv(x))
+					if (uses.contains(w) && connected.insert(w).second)
+						todo.push_back(w);
+		}
+	}
+	bool divides(vid v) const {
+		if (!outside.empty() && !connected.contains(v)) return false;
+		return !g.vars[v].bool_coeffs && (g.vars[v].fn || in_terms.contains(v));
+	}
+	bool independent(fid x) const {
+		return !outside.empty() && !affected.contains(x);
+	}
+
 	/// The conditions of the case where nothing spreads; @p inside: below a
 	/// quantifier over B.
 	bool keeps(fid x, bool inside) {
 		const fnode& n = g.f(x);
-		if (n.is_atom()) return no_letters(n.a);
+		if (n.is_atom()) return independent(x) || no_letters(n.a);
 		if (n.k == fk::opaque) return !splits(n.a);
 		// one block may bind both kinds: they commute, those of type sbf first
 		for (vid v : n.vars)
 			if (g.vars[v].letters && (inside || g.vars[v].arity != K))
 				return false;
 		for (vid v : n.vars)
-			if (!g.vars[v].letters && !g.vars[v].bool_coeffs) inside = true;
+			if (!g.vars[v].letters && divides(v)) inside = true;
 		return std::ranges::all_of(n.ch, [&](fid c) { return keeps(c, inside); });
 	}
 	/// Does the opaque atom @p o, which is not read, speak of what is split:
 	/// a function or an element?
 	bool splits(uint32_t o) const {
 		return std::ranges::any_of(g.opaque_fv[o], [&](vid v) {
-			return !outside.contains(v) && (g.vars[v].fn || in_terms.contains(v)); });
+			return divides(v); });
 	}
 	bool no_letters(tid t) {
 		bool ok = true;
@@ -224,6 +255,7 @@ private:
 	fid formula(fid phi) {
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
+			if (n.is_atom() && independent(x)) return x;
 			if (n.is_atom()) return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj,
 				[&] { std::vector<fid> m;
 					for (tid t : term(n.a)) m.push_back(g.atom(n.k, t));
@@ -232,11 +264,8 @@ private:
 			if (!n.binds()) return g.over(x, self);
 			std::vector<vid> vs;
 			for (vid v : n.vars) {
-				const var_info info = g.vars[v];
-				const bool whole = !info.letters && (info.bool_coeffs
-					|| (!info.fn && !in_terms.contains(v)));
-				if (whole) { vs.push_back(v); continue; }
-				const auto& p = info.letters ? own_parts_of(v) : parts_of(v);
+				if (!divides(v)) { vs.push_back(v); continue; }
+				const auto& p = own.contains(v) ? own_parts_of(v) : parts_of(v);
 				vs.insert(vs.end(), p.begin(), p.end());
 			}
 			return g.quant(n.k, vs, self(n.ch[0]));
