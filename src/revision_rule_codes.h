@@ -24,36 +24,6 @@
 
 namespace idni::tau_lang {
 
-/// Numbers the values of the streams @p of, whose type is infinite, that the
-/// comparisons @p read only compare for equality: 0, 1, the constants, and more for the
-/// values beside them, one that is none of these among them (step_regions::other).
-/// False when it is not decided that no two constants are equal.
-template <NodeType node>
-bool number_values(code_window& w, const std::vector<size_t>& of, const trefs& read,
-	report& rep)
-{
-	using tau = tree<node>;
-	const size_t tid = w.streams[of[0]].tid;
-	trefs values{ build_bf_f_type<node>(tid), build_bf_t_type<node>(tid) };
-	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
-		if (std::ranges::any_of(values, [&](tref x) {
-			return tau::subtree_equals(x, c); })) continue;
-		for (tref x : values) {
-			auto same = normalize_non_temp<node>(tau::build_bf_eq(x, c));
-			const bool other = same.has_value() && same.value()
-				&& tau::get(same.value()).equals_F();
-			rep.append(std::move(same).report());
-			if (!other) return false;
-		}
-		values.push_back(c);
-	}
-	auto& named = w.named[tid];
-	for (tref x : values) named.push_back(tau::geth(x));
-	for (size_t s : of) w.streams[s].width = static_cast<size_t>(std::bit_width(
-		values.size() + of.size() * (w.depth + 1)));
-	return true;
-}
-
 /// The window of the bits of what @p rules read, with room for the copies of a step
 /// where no value is read as a set; nullopt when the values of a stream are neither
 /// of an atomless algebra nor numbers of at most 64 bits, or comparisons relate too
