@@ -3959,3 +3959,15 @@ indexed_function_beside_a_later_predicate
 	> p[0](x:sbf):sbf := x
 	> p(x:sbf) := x = 0
 	> normalize p[0](0:sbf) = 0
+
+# The first question has a local definition. The second sees the
+# stored one, whose constant has one bit.
+local_constant_type_does_not_reach_the_next_command
+	right text %[0-9]+: T.*%[0-9]+: T
+	> p() := <:c>:bv[1] = 0
+	> sat p() := <:c>:sbf = 0. p(). sat p() && <:c>:bv[1] = 0
+
+# The predicate replaces the function before the last command is typed.
+predicate_replaces_a_function_on_one_line
+	right T
+	> p(x:sbf):sbf := x. p(y:sbf) := y = 0. sat p(0:sbf)

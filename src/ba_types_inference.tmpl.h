@@ -2469,8 +2469,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	const bool modes = !arith_planned_run && off_has_directive_parts<node>(n);
 	subtree_map<node, size_t> scope;
 	if (global_scope) scope = *global_scope;
+	// Until a command declares a rule, read the caller's table directly.
 	std::vector<htref> heads;
-	if (definition_heads) heads = *definition_heads;
+	definition_places<node> places;
+	auto put = [&](const htref& h) {
+		const auto p = places.put(untyped_definition_head<node>(h->get()));
+		places.put_at(heads, p, h);
+	};
 	type_inference_options command = options;
 	command.in_parts = true;
 	trefs out;
@@ -2493,18 +2498,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		}
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
-			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
+			tau::get(tau::get(n).value, trefs{ c }), &scope, definition_heads,
 			command);
 		if (!line) return { nullptr, {} };
 		const tref typed = tau::get(line).first();
 		out.push_back(typed);
 		for (auto& [k, v] : types) scope.insert_or_assign(k, v);
-		for (tref rr : tau::get(typed).select_all(
-				is<node, tau::rec_relation>)) {
-			heads.push_back(tau::geth(tau::get(rr).first()));
-			uc.line_rules.emplace_back(tau::geth(tau::get(rr).first()),
-				tau::geth(tau::get(rr).second()));
+		// A rule inside a specification belongs to that command alone.
+		const tref def = tau::get(typed).find_top(is<node, tau::def_rr_cmd>);
+		if (!def) continue;
+		if (definition_heads != &heads) {
+			if (definition_heads) for (const auto& h : *definition_heads) put(h);
+			definition_heads = &heads;
 		}
+		const auto& rr = tau::get(def).first_tree();
+		put(tau::geth(rr.first()));
+		uc.line_rules.emplace_back(tau::geth(rr.first()), tau::geth(rr.second()));
 	}
 	return { tau::get(tau::get(n).value, out), std::move(scope) };
 }
