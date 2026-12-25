@@ -186,6 +186,11 @@ struct adt_resolution {
 		return matches(layout);
 	}
 
+	bool plain_variable() const {
+		return head && !alias_target && !base_type && members.empty()
+			&& !tau::get(head).is(tau::uconst_name);
+	}
+
 	tref variable(adt_field m, bool bind) const {
 		return adt_flatten_build_flat_var<node>(head,
 			adt_member_name(flat_name, m.path), m.base_type, bind || !is_bound);
@@ -997,8 +1002,7 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 	// A printed member in a pattern keeps the annotation as written,
 	// so it can match the member of an earlier entry of the history.
 	auto plain = [&](tref c, const adt_resolution<node>& term) -> result<tref> {
-		if (term.head && term.kind == adt_resolution<node>::k_not_adt
-			&& !tau::get(term.head).is(tau::uconst_name)) {
+		if (term.plain_variable()) {
 			tref v = content(c);
 			tref folded = adt_flatten_fold_uconst_member<node>(v);
 			if (folded != v) return result<tref>{}.with_value(tau::get(tau::bf, folded));
@@ -1034,10 +1038,7 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 				return refuse("a tuple is replaced by a tuple of other members");
 		} else if (b.constant && !tau::get(value).has_child())
 			b.broadcast = with;
-		else if (b.head && b.kind == adt_resolution<node>::k_not_adt
-			&& !tau::get(b.head).is(tau::uconst_name)
-			&& !adt_flatten_find_child<node>(value, tau::typed)
-			&& !adt_flatten_find_child<node>(value, tau::member_path))
+		else if (b.plain_variable() && tau::get(value).children_size() == 1)
 			b.flat_name = adt_flatten_head_str<node>(b.head);
 		else return refuse("a tuple is replaced member by member: "
 			"replace it by 0, 1 or a variable of its type");
