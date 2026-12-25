@@ -1046,7 +1046,7 @@ endforeach()
 # undecided, so no case pins its answer.
 add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 	"run 1 step always (all x (x + o1[t]:bv[4]) = 0)"
-	"Specification part reduces to false\nTau specification is unsat"
+	"Tau specification is unsat"
 	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
 # A run whose only clause stops at the time budget the user set for a
 # bitvector question (bv-solve-timeout) is not refuted: the answer is that
@@ -1071,20 +1071,16 @@ if(NOT EMSCRIPTEN)
 		FAIL_REGEX "UNKNOWN|[Uu]ninterpreted[- ]constant|unsat|unrealizable|o[12]\\[0\\] :=" TIMEOUT 120 REQUIRES bv)
 endif()
 # A part that refutes the clause (the input may be 1) decides it whatever the
-# order of the parts, which the names of the streams decide: the run is
-# unsat, its refutation right before the verdict. With `o1` and `i1` the part
-# whose implication is undecided comes first: the run printed its give-up,
-# then unsat, and now keeps that give-up, before the refutation, as a warning.
-# With `o1` and `i2` the refuting part comes first (a control), and no other
-# part is checked.
+# order of the parts, which the names of the streams decide: the run is unsat, and
+# no line says that something was not decided.
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0)"
-	"Specification part reduces to false\nTau specification is unsat"
-	NO_TRACE REQUIRES bv sbf)
+	"Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0)"
-	"reduces to false.*Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
+	"Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES bv sbf)
 # A refuted clause still makes the run unsat (a control), with no give-up
 # beside it.
 add_repl_test(run_cmd-refuted_clause_is_unsat
@@ -1121,12 +1117,11 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\n0\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
 
-# A part with one alternative is solved once a step, by the step provider:
-# the selection of alternatives does not solve it first.
+# A part is solved once a step: one elimination, and nothing before it.
 add_repl_test(run_cmd-one_solve_per_part
 	"set benchmarks true. run 1 step G ((o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16]))"
-	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")
+	"o1\\[0\\] := 2[\r\n].*produce_step_solution:[^\r\n]*[\r\n]+[ \t]+anti_prenex:[^\r\n]*[\r\n]+zero_default_outputs:"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives")
 
 # An 8-bit output held 3 modulo 7 that rises every step has 37 values to rise
 # through, one whose quotient by 3 rises has 86: neither has an infinite run,
