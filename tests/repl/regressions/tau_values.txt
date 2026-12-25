@@ -658,3 +658,145 @@ part_over_a_value_that_the_specification_names
 	right text x := 
 	right no o__split
 	> solve x:tau != 0 && x < {always (o1[t]:sbf = {a}:sbf || o1[t]:sbf = {b}:sbf)}:tau
+
+# A side of |||, &&& or - says what the same formula says alone. With ||| F each
+# of these is the formula itself.
+# p holds from the first step on that has it, and o1 can be 1 at step 0.
+side_with_a_call_and_its_fallback_before_an_until
+	right T
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := p[n-1](x)
+	> realizable (always ((p(0:sbf) fallback first) U (o1[t]:sbf = 1))) ||| F
+
+# g of one argument is that argument, and fex x fex y (x & y) is 1.
+side_with_term_quantifiers_inside_an_argument
+	right T
+	> g(x:sbf):sbf := x
+	> g(x:sbf,y:sbf):sbf := 0
+	> realizable (always g(fex x:sbf fex y:sbf x & y) = 1) ||| F
+
+# S = 0 breaks it: 1 does not lie below 0. S is a variable, no since.
+side_with_a_variable_named_s
+	right F
+	> realizable (always (all S:sbf (1 <= o1[t]:sbf & S & i1[t]:sbf <= 1))) ||| F
+
+# The complement of the empty set of programs has every program.
+side_with_a_variable_named_s_under_a_complement
+	right T
+	> realizable -(always (all S:sbf (1 <= o1[t]:sbf & S & i1[t]:sbf <= 1)))
+
+# Each command has the q of its own line: 0 = 0 and then 0 = 1.
+same_sides_with_two_definitions
+	right text %1: T.*%2: F
+	> realizable q(x:sbf) := x = 0. q(0:sbf) &&& T. realizable q(x:sbf) := x = 1. q(0:sbf) &&& T
+
+# 3 + 1 is 4 in exact arithmetic, which no value of two bits is.
+side_in_exact_arithmetic
+	right F
+	> overflow off
+	> realizable (always (bv[3]) o1[t]:bv[2] = {3}:bv[2] + {1}:bv[2]) ||| F
+
+# One output has one value at a step.
+sides_from_the_history
+	right F
+	> always o1[t]:bv[8] = {1}:bv[8]
+	> always o1[t]:bv[8] = {2}:bv[8]
+	> realizable %1 &&& %2
+
+# off and the question on one line: 3 + 1 is 4, which two bits cannot hold.
+sides_off_on_the_same_line
+	right text F
+	> overflow off. realizable (always (bv[3]) o1[t]:bv[2] = {3}:bv[2] + {1}:bv[2]) ||| F
+
+# on again on one line, in a session that is off: 3 + 1 wraps to 0.
+sides_on_again_on_the_same_line
+	right text T
+	> overflow off
+	> overflow on. realizable (always o1[t]:bv[2] = {3}:bv[2] + i1[t]:bv[2] && o1[t]:bv[2] < {4}:bv[3]) ||| F
+
+# off for this line alone: 3 + 1 is 4, a number of three bits.
+sides_off_and_a_sum_of_its_width
+	right text T
+	> overflow off. realizable (always {3}:bv[2] + {1}:bv[2] = {4}:bv[3]) ||| F
+
+# on for this line, in a session that is off: 3 + 1 is 0, and not 4.
+sides_on_and_a_sum_that_wraps
+	right text T
+	> overflow off
+	> overflow on. realizable (always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]) ||| F
+
+# An entry typed under on, asked under off, keeps what it said.
+sides_entry_of_the_other_mode
+	right text T
+	> always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]
+	> overflow off
+	> realizable %1 ||| F
+
+# The call in the entry is the q of the session, that of the second command its own.
+sides_entry_and_a_command_with_its_own_definition
+	right text F
+	> q(x:sbf) := x = 0
+	> q(1:sbf) &&& T
+	> realizable %1
+
+sides_one_line_session_definition_and_own_definition
+	right text %1.*%2: T
+	> q(x:sbf) := x = 0
+	> q(1:sbf) &&& T. realizable q(x:sbf) := x = 1. q(1:sbf) &&& T
+
+# A definition that calls a second one, and one that reads the step before.
+sides_definitions_in_a_chain
+	right T
+	> realizable r(x:sbf) := x = 0. q(x:sbf) := r(x'). -(always !q(o1[t]:sbf)) &&& (always q(1:sbf))
+
+# Both sides name the same bound variable and the same stream.
+sides_with_one_bound_name
+	right F
+	> realizable (always (ex x:sbf x = o1[t]:sbf && x != 0)) &&& (always (all x:sbf (x & o1[t]:sbf = 0)))
+
+# The type stands only on the left side.
+sides_type_from_the_other_side
+	right F
+	> realizable (always o1[t]:bv[2] = 1) &&& (always o1[t] = 0)
+
+sides_inside_a_constant_with_a_definition
+	right T
+	> sat { q(x:sbf) := x = 0. (always q(o1[t]:sbf)) ||| (always o1[t]:sbf = 1) }:tau & { always o1[t]:sbf = 1 }:tau != 0
+
+sides_inside_a_constant_inside_a_side
+	right F
+	> realizable (always ((o1[t]:tau = { (always o2[t]:sbf = 0) &&& (always o2[t]:sbf = 1) }:tau) && (o1[t]:tau != 0))) ||| F
+
+# The side itself calls no definition, a constant in it does. No o1 is 0 and 1.
+sides_constant_that_calls_the_definition_of_the_command
+	right F
+	> realizable p(x:sbf) := x = 0 && x = 1. (always ((o2[t]:tau = { always p(o1[t]:sbf) }:tau) && (o2[t]:tau != 0))) ||| F
+
+sides_constant_that_calls_a_definition_and_has_a_program
+	right T
+	> realizable p(x:sbf) := x = 0. (always ((o2[t]:tau = { always p(o1[t]:sbf) }:tau) && (o2[t]:tau != 0))) ||| F
+
+# An entry that is a union itself, as a side: o1 is 0 or 1, and it is not 0.
+sides_an_entry_that_is_a_union
+	right text T
+	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
+	> realizable %1 &&& (always o1[t]:sbf != 0)
+
+sides_an_entry_that_is_a_union_and_what_neither_side_has
+	right text F
+	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
+	> realizable %1 &&& (always o1[t]:sbf = {a}:sbf)
+
+# A side that looks ahead: o1 follows the input one step late in both.
+sides_that_look_ahead
+	right T
+	> realizable (always o1[t+1]:sbf = i1[t]:sbf) &&& (always (o1[t+1]:sbf = 0 <-> i1[t]:sbf = 0))
+
+sides_that_look_back_and_ahead
+	right F
+	> realizable (always o1[t]:sbf = o1[t-1]:sbf) &&& (always o1[t+1]:sbf = o1[t]:sbf')
+
+# The same constant in both sides has one value.
+sides_one_constant_of_the_run
+	right F
+	> realizable (always o1[t]:sbf = <:c>:sbf && <:c> != 0) &&& (always o2[t]:sbf = <:c>:sbf && <:c> = 0)

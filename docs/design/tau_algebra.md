@@ -178,7 +178,12 @@ value broke `u[t] = i1[t]`, and the run ended.
 **Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
 program has no value at a step. Under `always` or a quantifier the question "which
 program?" has no one answer, so it is refused with a message. The top of a constant's
-body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`.
+body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`. A side stays a
+formula until the command is typed as a whole, so a stream has one type on both sides,
+and becomes its constant from its tree (`with_program_sets`). To print a side and read
+the text as a constant was the other way: every form whose text reads back as something
+else then changed the meaning of the specification without a word: `1 <= x & S & y <= 1`
+with typed names prints as `1 <= x S y <= 1`, a since of two comparisons.
 
 **Features must be closed under the operations.** Whatever a specification may contain,
 its complement and its union with another one must be decidable too, or `tau` stops

@@ -4044,7 +4044,7 @@ namespace tau_ba_detail {
 // a stream or a call in its main formula, or a stream in a definition
 // when that formula calls one. What tau_ba::written_relative marks.
 template <NodeType node>
-static bool written_reads_relative(tref written) {
+bool written_reads_relative(tref written) {
 	using tau = tree<node>;
 	if (!written) return false;
 	auto relative = [](tref n) {
@@ -5201,15 +5201,10 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// specification as written (before the semantic operators are read
 	// as the operations of type tau) holds no semantic operator then.
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {
-		auto semantic = [](tref n) {
-			const auto& x = tau::get(n);
-			return x.is(tau::wff_semantic_neg) || x.is(tau::wff_sem_and)
-				|| x.is(tau::wff_sem_or);
-		};
 		if (!as_value) {
 			tref written = s.as_written();
-			if (!written || !tau::get(written).find_top(semantic))
-				return refuse_term();
+			if (!written || !tau::get(written).find_top(
+				is_semantic_operator<node>)) return refuse_term();
 		}
 		auto v = tau_ba_detail::value_of_term<BAs...>(nso_rr.main->get());
 		if (!v.has_value()) {
@@ -5230,6 +5225,44 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 }
 
 } // namespace tau_ba_detail
+
+/** @internal @copydoc constant_of_specification @endinternal */
+template <NodeType node>
+result<tref> constant_of_specification(tref spec) {
+	using tau = tree<node>;
+	result<tref> r;
+	// read as the body of a constant is (read_tau_constant), but typed already,
+	// with its command
+	const tau_constant_traces_scope traces;
+	tau_ba_detail::own_types_scope<node> own_types({}, false);
+	tau_constant_body_scope constant_body;
+	tau_constant_shift_scope constant_shift(true);
+	const bool relative = tau_ba_detail::written_reads_relative<node>(spec);
+	TAU_TRY(spec, shift_forward_references<node>(unnest_nested_always<node>(
+		second_order::as_applications<node>(spec))));
+	TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
+		definitions<node>::instance().get_io_context()));
+	TAU_TRY(bool wrong, has_semantic_error<node>(spec));
+	if (wrong) return r.with_error(code::type_error,
+		messages::formula_has_semantic_error);
+	tau_spec<node> s;
+	s.no_implicit_always_warning();
+	if (tau_stream_typing_in_force
+		&& tau_stream_typing_in_force->keep_value_syntax) s.keep_as_written();
+	s.add(spec);
+	TAU_TRY(auto read, s.get_nso_rr());
+	auto packed = node::ba::pack_tau_ba(read.main->get());
+	DBG(assert(packed);)
+	return r.with_value(std::visit([&](const auto& v) -> tref {
+		using T = std::decay_t<decltype(v)>;
+		if constexpr (is_tau_ba_v<T>) return tau::build_bf_ba_constant(
+			typename node::constant(std::in_place_type<T>,
+				tau_ba_detail::marked_written_relative(T(
+					read.rec_relations, read.main), relative)),
+			tau_type_id<node>());
+		else return nullptr;
+	}, *packed));
+}
 
 // One namespace of streams: a stream a constant of type tau names is the
 // stream of that name of its command and of the session, at any depth of
