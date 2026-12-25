@@ -2149,3 +2149,26 @@ two_definitions_that_each_hold_a_constant_with_a_call
 	> q(x:tau) := x = { always p(o1[t]:sbf) }:tau
 	> r(x:tau) := x = { always p(o1[t]:sbf) || p(1) }:tau
 	> valid all x:tau (q(x) <-> r(x))
+
+# A redefinition counts from then on, also in the constant it holds itself.
+definition_that_comes_back_to_itself_through_its_constant
+	right refused
+	right text comes back to itself
+	> p(x:tau) := x = 0
+	> p(x:tau) := x = { always p(0) }:tau
+	> sat { always p(0) }:tau != 0
+
+two_definitions_that_come_back_through_their_constants
+	right refused
+	right text comes back to itself
+	> p() := T
+	> q() := { p() }:tau = 1
+	> p() := { q() }:tau = 1
+	> valid q()
+
+definition_that_stood_before_in_the_constant_of_another
+	right T
+	> p() := T
+	> q() := { p() }:tau = 1
+	> p() := { F }:tau = 0
+	> valid q()

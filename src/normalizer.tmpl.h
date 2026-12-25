@@ -2959,6 +2959,13 @@ result<tref> apply_defs_to_spec (tref spec) {
 	LOG_TRACE << "apply_defs_to_spec/spec: " << LOG_FM(spec);
 	rr<node> spec_with_defs {tau::geth(spec)};
 	if (tau::get(spec).find_top(is<node, tau::ref>)) {
+		// Building a body asks for the value of the constants in it, so
+		// a definition can come back to a formula through a constant.
+		static thread_local subtree_set<node> under_way;
+		if (!under_way.insert(spec).second)
+			return definition_expansion_cycles<node>(spec);
+		struct leave { tref spec; ~leave() { under_way.erase(spec); } }
+			on_exit{ spec };
 		// A registered body is kept as it was read. Its streams are
 		// classified here, against the session, as get_rec_relations
 		// classifies the bodies of a specification's own definitions: a
@@ -2967,9 +2974,8 @@ result<tref> apply_defs_to_spec (tref spec) {
 		// which no other classification reaches.
 		auto& registry = definitions<node>::instance();
 		const io_context<node>& ctx = *registry.get_io_context();
-		// Only those that the calls reach: building a body asks for the
-		// value of the constants in it, and one that calls @p spec's
-		// definitions would come back here without end.
+		// Only those that the calls reach: another one may hold a
+		// constant with these calls, and would come back here.
 		for (const auto& [head, body] : rules_reached<node>(
 			calls_in<node>(spec), registry.get_sym_defs()))
 		{
