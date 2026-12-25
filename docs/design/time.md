@@ -122,6 +122,10 @@ called without its index has no such text and is still refused, and so is a call
 other types than its definition was read with, since the evaluation infers the types
 of both together.
 
+Which formula of a specification is started is told by its place, the main part, and
+never by comparing it with the definitions: in `p() := ... . p()` the main part is the
+same tree as the head of p, and equal trees are one node (`top_formulas`).
+
 ### Finite traces
 
 Under `ltl-semantics finite` a read says itself whether the step it reads exists, and
