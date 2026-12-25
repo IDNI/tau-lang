@@ -337,12 +337,13 @@ public:
 		return out;
 	}
 
-	/// Whether a program that keeps @p older keeps @p now with the same steps.
-	bool go_on(const std::vector<part>& older, const std::vector<part>& now) {
+	/// Whether @p now asks what @p older does after every value played before, also
+	/// one after which the older one has no step: an update can lead there.
+	bool same_after_all(const std::vector<part>& older, const std::vector<part>& now) {
 		return std::ranges::equal(older, now, [&](const part& x, const part& y) {
 			bool alike = x.outputs == y.outputs;
 			together([&](const region& a, const region& b, size_t) {
-				alike = alike && same(a, r.conj(answered(a), b));
+				alike = alike && same(a, b);
 			}, x.asks, y.asks);
 			return alike;
 		});

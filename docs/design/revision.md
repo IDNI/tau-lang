@@ -67,6 +67,8 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   program can meet it (`src/revision_goal.h`), and what gives way is told as before.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
+  So an update says nothing new only where the rules stay as they are after every value. With
+  `o5[t-1] = 0 && o5[t] = 0`, "o5 stays as it was" is new: it goes on after an `o5 = 1`.
 - **The result is a rule again.** It depends on the values played and not on when a rule
   was broken. There is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own

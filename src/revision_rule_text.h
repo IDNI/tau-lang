@@ -338,7 +338,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		const auto parts = of.parts(running);
 		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
-		found.as_before = of.go_on(parts, after);
+		found.as_before = of.same_after_all(parts, after);
 		for (const auto& p : after) {
 			found.rules.push_back({ text(p.asks), written(p.asks),
 				shown(of.answered(p.asks.front().asks)) });
