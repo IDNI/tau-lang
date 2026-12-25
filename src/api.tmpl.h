@@ -4323,8 +4323,9 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 			const tref typed = read(written);
 			tref text = typed;
 			// a call is asked as the text of its definition, where it stands
-			if (typed && !registered_definitions_called<node>(typed,
-				defs.get_sym_defs()).empty())
+			if (typed && defs.size() && tau::get(typed).find_top(is<node, tau::ref>)
+				&& !registered_definitions_called<node>(typed,
+					defs.get_sym_defs()).empty())
 			{
 				use_hooks_guard<node> hooks_off(false);
 				if (auto applied = api<node>::apply_all_defs(typed);

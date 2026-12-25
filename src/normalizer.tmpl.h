@@ -2888,7 +2888,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	if (!under_way.insert(scope).second)
 		return definition_expansion_cycles<node>(main);
 	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ scope };
-	if (stated && defs.read_with) {
+	if ((stated || keep_syntax) && defs.read_with) {
 		TAU_TRY(auto called, (*defs.read_with)(scope));
 		for (const auto& d : called) {
 			const auto& t = tree<node>::get(d->get());
