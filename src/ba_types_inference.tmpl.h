@@ -180,23 +180,34 @@ bool is_processed(tref n) {
 		|| !type_needs_param<node>(t.get_ba_type()));
 }
 
-// Descends through the single-child wrappers the grammar puts around a
-// reference (`bf` > `bf_ref` > `ref`, `wff` > `wff_ref` > `ref`, and the
-// `wff` > `wff_ref` > `bf` > `bf_ref` > `ref` mix a reclassified head can
-// carry) and returns the `ref` inside, or nullptr if @p n does not wrap one.
-// Only those four kinds are wrappers. An operator with one operand (`!`,
-// `'`, a temporal operator, `-`) is not: `!q(x)` wraps
-// no reference, and read as one it lost its `!`.
-template<NodeType node>
-tref unwrap_to_ref(tref n) {
+// Look through the wrappers of a head or call, including a formula
+// reclassified as a term. A type beside the value is an annotation.
+// A unary operation such as ! is part of the value and stays.
+template <NodeType node>
+tref definition_head_ref(tref n) {
 	using tau = tree<node>;
-	while (n && !tau::get(n).is(tau::ref)) {
+	while (n) {
 		const auto& t = tau::get(n);
-		if (t.children_size() != 1 || !(t.is(tau::bf) || t.is(tau::bf_ref)
-			|| t.is(tau::wff) || t.is(tau::wff_ref))) return nullptr;
-		n = t.first();
+		if (!(t.is(tau::bf) || t.is(tau::bf_ref)
+			|| t.is(tau::wff) || t.is(tau::wff_ref))) break;
+		if (t.children_size() == 1) { n = t.first(); continue; }
+		tref value = nullptr;
+		for (tref c : t.children()) {
+			if (tau::get(c).is(tau::typed)) continue;
+			if (value) return n;
+			value = c;
+		}
+		if (!value) break;
+		n = value;
 	}
 	return n;
+}
+
+// A reference under those wrappers, or nullptr for any other expression.
+template <NodeType node>
+tref unwrap_to_ref(tref n) {
+	n = definition_head_ref<node>(n);
+	return n && tree<node>::get(n).is(tree<node>::ref) ? n : nullptr;
 }
 
 // True iff a bf under @p parent starts its own type context: the parent

@@ -25,32 +25,6 @@
 namespace idni::tau_lang {
 
 /**
- * @brief The reference of the definition head @p head below the wrappers
- * (bf, bf_ref, wff, wff_ref) that a head carries after type inference, a
- * type annotation beside it left out; @p head itself when it carries none.
- * A head is registered as written and again typed, a predicate's in
- * wff > wff_ref and a function's in bf > bf_ref: whether two heads are one
- * definition is decided on their references, so a later definition of the
- * same head replaces the earlier one whichever kind either was read as.
- */
-template <NodeType node>
-tref definition_head_ref(tref head) {
-	using tau = tree<node>;
-	while (head) {
-		const auto& t = tau::get(head);
-		if (t.is(tau::ref) || !(t.is(tau::bf) || t.is(tau::bf_ref)
-			|| t.is(tau::wff) || t.is(tau::wff_ref))) break;
-		tref only = nullptr;
-		size_t count = 0;
-		for (tref c : t.get_children())
-			if (!tau::get(c).is(tau::typed)) { only = c; ++count; }
-		if (count != 1) break;
-		head = only;
-	}
-	return head;
-}
-
-/**
  * @brief True when the definition heads @p a and @p b are one head up to the
  * names of their parameters: equal node for node, with a one-to-one renaming
  * between their variables, so `f(x)` matches `f(y)` and not `f(x, x)` `f(x, y)`.
