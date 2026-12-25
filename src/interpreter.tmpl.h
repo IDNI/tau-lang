@@ -1540,51 +1540,6 @@ inline std::optional<code> last_error_code(const report& rep) {
 	return last;
 }
 
-// Checks the parts of one clause in their order: `check` gives a result for
-// a part, `keep` takes each result whose part is executed, and `name` writes
-// a part for the report. Returns the report that stands for the clause when
-// a part fails, nullopt when every part is executable.
-//
-// A part whose check failed without refuting it (it gave up, say) does not
-// end the search for a part that refutes the clause: the parts come in an
-// order the names of the streams decide, and whether the clause is refuted
-// must not depend on it. After such a part, the others are checked only for
-// a refutation and are not kept. The report of a part that refutes the
-// clause stands for it; failing that, the report of the first part that
-// failed. It comes last, after the report of each other failed part, kept
-// as a rejected candidate whose errors are warnings: that part did not
-// decide the clause.
-template <typename Parts, typename Check, typename Keep, typename Name>
-std::optional<report> check_clause_parts(Parts&& parts, Check&& check,
-	Keep&& keep, Name&& name)
-{
-	report out;
-	auto set_aside = [&out](std::string_view part, report&& rep) {
-		append_rejected_candidate(out, "the specification part did not "
-			"decide its clause", part, std::move(rep));
-	};
-	// the first part that failed without a refutation, and its report
-	std::optional<std::pair<std::string, report>> unrefuted;
-	for (auto&& part : parts) {
-		auto checked = check(part);
-		if (checked.has_value()) {
-			if (!unrefuted) keep(std::move(checked));
-			continue;
-		}
-		if (report_refutes(checked.report())) {
-			if (unrefuted) set_aside(unrefuted->first,
-				std::move(unrefuted->second));
-			out.append(std::move(checked).report());
-			return out;
-		}
-		if (unrefuted) set_aside(name(part), std::move(checked).report());
-		else unrefuted.emplace(name(part), std::move(checked).report());
-	}
-	if (!unrefuted) return std::nullopt;
-	out.append(std::move(unrefuted->second));
-	return out;
-}
-
 // Where @p x first occurs in the printed @p text: the order of the text.
 // A form printed with its type is found without it too; npos when absent.
 template <NodeType node>
@@ -5828,20 +5783,6 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 			"every stream it reads in place, does not reduce to T or F",
 			{{label::value, truncate_for_message(TAU_TO_STR(value))}});
 	return r.with_assert_check_value(tau::get(value).equals_T());
-}
-
-/** @internal @copydoc probe_keeps_step_constraint @endinternal */
-template <NodeType node>
-result<bool> probe_keeps_step_constraint(tref constraint,
-	const assignment<node>& probe)
-{
-	using tau = tree<node>;
-	result<bool> r;
-	TAU_TRY(tref check, normalize_non_temp<node>(
-		rewriter::replace<node>(constraint, probe)));
-	if (tau::get(check).equals_T()) return r.with_assert_check_value(true);
-	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(check));
-	return r.with_assert_check_value(sat);
 }
 
 /** @internal @copydoc interpreter::is_memory_access_valid @endinternal */

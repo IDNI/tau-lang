@@ -5,8 +5,7 @@
  * @brief Temporal satisfiability checking for Tau formulas.
  *
  * Declares the public interface: `fm_at_time_point`,
- * `get_uninterpreted_constants_constraints`, `transform_to_execution`,
- * `is_tau_formula_sat`, `pin_written_warm_ups`, `is_tau_impl`,
+ * `transform_to_execution`, `is_tau_formula_sat`, `pin_written_warm_ups`, `is_tau_impl`,
  * `are_tau_equivalent`, and `simp_tau_unsat_valid`. Template implementations and internal helpers
  * reside in `satisfiability.tmpl.h`.
  */
@@ -55,43 +54,6 @@ namespace idni::tau_lang {
  */
 template <NodeType node>
 result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time_point);
-
-/**
- * @brief Compute constraints for uninterpreted constants in an unbounded continuation.
- *
- * Assumes @p fm is an unbound continuation formula. Instantiates @p fm at
- * its lookback plus @p start_time, quantifies its IO variables in
- * time-compatible order (inputs universally, outputs existentially),
- * existentially quantifies every other free variable except the
- * uninterpreted constants, and normalizes the result.
- * @tparam node Tree node type.
- * @param fm Unbounded continuation formula.
- * @param io_vars [in,out] IO variable nodes of @p fm on entry; consumed
- * (left empty) on exit.
- * @param start_time Time step at which the continuation was started.
- * @return A result carrying the formula constraining uninterpreted
- * constants, or `T` if none exist. A failed result means the continuation
- * could not be instantiated or normalized (e.g. a `bv_widening`
- * width-cap violation).
- *
- * @par Example
- * This function only operates on an already-transformed unbounded
- * continuation formula that contains uninterpreted constants (the `<:c>`
- * of a specification, after the transformations of the always part), so
- * there is no direct spec string to round-trip through `create_spec` here.
- * Conceptually: if the continuation says an output stream must equal a
- * constant that stands for "whatever value input stream `i1` would have
- * when the clause fires", this function quantifies away all the ordinary
- * IO variables of the continuation and returns the residual formula
- * relating only the
- * uninterpreted constants (e.g. forcing that guard constant to equal a
- * specific value if that is the only value consistent with the
- * continuation), defaulting any uninterpreted constant that drops out
- * entirely (no remaining constraint) to `0`, or simply `T` if no
- * uninterpreted constants are involved at all.
- */
-template <NodeType node>
-result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, int_t start_time);
 
 /**
  * @brief Who reads the value of `transform_to_execution` and

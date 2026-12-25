@@ -95,11 +95,6 @@ private:
 	bool saved;
 };
 
-/// The fixpoint lines (message, result) a `fixpoint_trace_hold` keeps back
-/// instead of printing; null when none is alive.
-inline thread_local std::vector<std::pair<std::string, std::string>>*
-	held_fixpoint_lines = nullptr;
-
 /// Prints one fixpoint line, via `LOG_INFO` or std::cerr.
 inline void emit_fixpoint_info(const std::string& message,
 	const std::string& result)
@@ -108,62 +103,6 @@ inline void emit_fixpoint_info(const std::string& message,
 		LOG_INFO << "\n" << message << "\n" << result << "\n\n";
 	else std::cerr << message << "\n" << result << "\n";
 }
-
-/// @p text with each whole stream name that @p renamed maps written as the
-/// name it maps to: a name is a maximal run of letters, digits and `_`, so
-/// `_f1` is not read inside `_f10`.
-inline std::string rename_streams_in_text(const std::string& text,
-	const std::map<std::string, std::string>& renamed)
-{
-	if (renamed.empty()) return text;
-	auto word = [](char c) {
-		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-	};
-	std::string out;
-	out.reserve(text.size());
-	for (size_t i = 0; i < text.size(); ) {
-		if (!word(text[i])) { out += text[i++]; continue; }
-		size_t j = i;
-		while (j < text.size() && word(text[j])) ++j;
-		const std::string name = text.substr(i, j - i);
-		const auto it = renamed.find(name);
-		out += it != renamed.end() ? it->second : name;
-		i = j;
-	}
-	return out;
-}
-
-/// While alive, keeps back the fixpoint lines `print_fixpoint_info` would
-/// print. The interpreter builds the parts of a run one by one, and each
-/// build names its flag streams from 0 (`_f0`, ...); the flags a part shares
-/// with an earlier part are renamed apart only after its build
-/// (keep_flags_apart). Holding its lines until then lets them name the
-/// flags the run uses: `release` prints them with those renames, and the
-/// destructor prints what is still held as it was built (a part whose build
-/// failed is not renamed). Inside another hold, the lines go to it.
-struct fixpoint_trace_hold {
-	fixpoint_trace_hold() : saved(std::exchange(held_fixpoint_lines,
-		&lines)) {}
-	~fixpoint_trace_hold() {
-		held_fixpoint_lines = saved;
-		release({});
-	}
-	void release(const std::map<std::string, std::string>& renamed) {
-		for (auto& [message, result] : lines) {
-			std::string named = rename_streams_in_text(result,
-				renamed);
-			if (saved) saved->emplace_back(std::move(message),
-				std::move(named));
-			else emit_fixpoint_info(message, named);
-		}
-		lines.clear();
-	}
-	fixpoint_trace_hold(const fixpoint_trace_hold&) = delete;
-	fixpoint_trace_hold& operator=(const fixpoint_trace_hold&) = delete;
-private:
-	std::vector<std::pair<std::string, std::string>> lines;
-	std::vector<std::pair<std::string, std::string>>* saved;
-};
 
 // Why the searches of the temporal normalization end. `find_fixpoint_phi`,
 // `find_fixpoint_chi` and the flag search of `to_unbounded_continuation`
@@ -285,11 +224,6 @@ inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
 	if (!output || !fixpoint_trace_on || !fixpoint_lines_on) return;
-	// a part being built prints its lines once its flags are renamed
-	if (held_fixpoint_lines) {
-		held_fixpoint_lines->emplace_back(message, result);
-		return;
-	}
 	emit_fixpoint_info(message, result);
 }
 
@@ -872,76 +806,6 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	if (tau::get(fm).equals_T()) return r.with_value(true);
 	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(fm));
 	return r.with_value(sat);
-}
-
-/** @internal @copydoc get_uninterpreted_constants_constraints @endinternal */
-template <NodeType node>
-result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, const int_t start_time) {
-	using tau = tree<node>;
-	result<tref> r;
-	// Substitute lookback as current time point
-	int_t look_back = get_max_shift<node>(io_vars);
-	TAU_TRY(const int_t uconst_point,
-		checked_time_point(int64_t{ look_back } + start_time));
-	TAU_TRY(tref uconst_ctns,
-		fm_at_time_point<node>(fm, io_vars, uconst_point));
-	io_vars = tau::get(uconst_ctns).select_top(is_child<node, tau::io_var>);
-
-	// All io_vars in fm have to refer to constant time positions
-	DBG(assert(std::all_of(io_vars.begin(), io_vars.end(),
-		[](tref el){ return is_io_initial<node>(el); }));)
-	std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
-
-	trefs free_io_vars(get_free_vars<node>(uconst_ctns));
-	while (io_vars.size()) {
-		if (!tau::contains_subtree(free_io_vars, io_vars.back()))
-		{
-			io_vars.pop_back();
-			continue;
-		}
-		auto& v = io_vars.back();
-
-		// free_io_vars is a copy of get_free_vars' result, which is sorted
-		// by subtree_less, so locate v by binary search instead of scanning
-		// the whole vector per io_var.
-		if (auto it = std::lower_bound(free_io_vars.begin(),
-			free_io_vars.end(), v, tau::subtree_less);
-			it != free_io_vars.end() && tau::subtree_equals(*it, v))
-				free_io_vars.erase(it);
-		uconst_ctns = tau::get(v).is_input_variable()
-			? tau::build_wff_all(v, uconst_ctns, false)
-			: tau::build_wff_ex( v, uconst_ctns, false);
-		io_vars.pop_back();
-	}
-	// Existentially quantify remaining variables
-	trefs uconsts;
-	for (tref v : free_io_vars) {
-		if (!tau::get(v).child_is(tau::uconst_name))
-			uconst_ctns = tau::build_wff_ex(v, uconst_ctns, false);
-		else uconsts.push_back(v);
-	}
-	// Eliminate all variables
-	TAU_TRY(tref normed_ctns, normalize_non_temp<node>(uconst_ctns));
-	uconst_ctns = normed_ctns;
-	// Now add all uninterpreted constants which disappeared during elimination of variables
-	// and set them to 0
-	trefs left_uconsts = tau::get(uconst_ctns).select_top(
-		is_child<node, tau::uconst_name>);
-	for (tref uc : uconsts) {
-		if (std::ranges::find_if(left_uconsts, [&uc](const auto& n) {
-			return tau::get(n) == tau::get(uc);
-		}) == left_uconsts.end())
-			uconst_ctns = tau::build_wff_and(uconst_ctns,
-				tau::build_bf_eq(tau::get(tau::bf, uc),
-					pack_zero_constant<node>(tau::get(uc).get_ba_type())
-					? pack_zero_constant<node>(tau::get(uc).get_ba_type())
-					: build_bf_f_type<node>(tau::get(uc).get_ba_type())));
-	}
-
-	LOG_DEBUG<<"Formula describing constraints on uninterpreted constants: "
-		<< LOG_FM(uconst_ctns);
-
-	return r.with_value(uconst_ctns);
 }
 
 // Whether `a` implies `b`, for a fixpoint search. An undecided implication

@@ -1880,81 +1880,12 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 // IAX-ZERO: the zero a step gives an output no provider set
 // ============================================================================
 
-// The bf key of the stream `name` read in `fm`, as the step keys memory.
-static tref stream_key(tref fm, const std::string& name) {
-	for (tref v : tau::get(fm).select_top(is_child<node_t, tau::io_var>))
-		if (get_var_name<node_t>(v) == name) return tau::get(tau::bf, v);
-	return nullptr;
-}
-
-// A ground formula, typed, not normalized.
-static tref ground_formula(const char* s) {
-	auto nso_rr = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
-	return nso_rr.has_value() ? nso_rr.value().main->get() : nullptr;
-}
-
 TEST_SUITE("[IAX-ZERO: zero defaults]") {
 
-	// The check the step makes before it commits the zero of an unset
-	// output: no specification found so far makes a step refuse that zero
-	// (the provider solves every part it is given, and leaves out only
-	// an output its solution does not constrain), so the check is tested
-	// on constraints the step would refuse.
-	TEST_CASE("[IAX-ZERO-01] a zero the constraint refuses is refused") {
-		tref fm = ground_formula("o1[0]:sbf != 0.");
-		REQUIRE(fm != nullptr);
-		tref o1 = stream_key(fm, "o1");
-		REQUIRE(o1 != nullptr);
-		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
-		assignment<node_t> zero, one;
-		zero[o1] = tau::_0(tid);
-		one[o1] = tau::_1(tid);
-		auto refused = probe_keeps_step_constraint<node_t>(fm, zero);
-		REQUIRE(refused.has_value());
-		CHECK_FALSE(refused.value());
-		auto kept = probe_keeps_step_constraint<node_t>(fm, one);
-		REQUIRE(kept.has_value());
-		CHECK(kept.value());
-		// nothing substituted: the constraint has a solution
-		auto open = probe_keeps_step_constraint<node_t>(fm, {});
-		REQUIRE(open.has_value());
-		CHECK(open.value());
-	}
-
-	// Satisfiability, not validity: a zero that leaves the constraint a
-	// solution over another unset output is kept, and refused once that
-	// output is zero too, as the step probes each output with the zeros
-	// it already committed.
-	TEST_CASE("[IAX-ZERO-02] a zero is checked with the zeros committed "
-		"before it")
-	{
-		tref fm = ground_formula("(o1[0]:sbf | o2[0]:sbf) != 0.");
-		REQUIRE(fm != nullptr);
-		tref o1 = stream_key(fm, "o1");
-		tref o2 = stream_key(fm, "o2");
-		REQUIRE(o1 != nullptr);
-		REQUIRE(o2 != nullptr);
-		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
-		assignment<node_t> probe;
-		probe[o1] = tau::_0(tid);
-		auto first = probe_keeps_step_constraint<node_t>(fm, probe);
-		REQUIRE(first.has_value());
-		CHECK(first.value());
-		probe[o2] = tau::_0(tid);
-		auto second = probe_keeps_step_constraint<node_t>(fm, probe);
-		REQUIRE(second.has_value());
-		CHECK_FALSE(second.value());
-	}
-
-	// A control with no probe: a revision with two alternatives is
-	// outside the direct decode, but o3 is read only one step later, so
-	// after the warm-up the grounded step spec of step t does not read
-	// o3[t], and its zero is committed with no solver check, as before
-	// the check existed. The steps complete with o3 at zero; the test
-	// passes without the check too, and guards that the check leaves
-	// this shape alone.
-	TEST_CASE("[IAX-ZERO-03] a revision's step commits the zero of an "
-		"output its constraint does not read, unprobed")
+	// o3 is read only one step later, by o4: the step that chooses it gives it 0,
+	// also after an update of o1.
+	TEST_CASE("[IAX-ZERO-03] an output that only the next step reads is 0, "
+		"also after a revision")
 	{
 		auto i = make("o1[t] = i1[t] && o4[t] = o3[t-1].");
 		REQUIRE(i.has_value());
@@ -1978,51 +1909,4 @@ TEST_SUITE("[IAX-ZERO: zero defaults]") {
 		}
 	}
 
-	// An output whose zero the step did not commit, and which the
-	// fallback solve left without a value. A zero check that gave up is
-	// never turned into a committed zero: the step fails with the
-	// check's code, also when a zero committed with no check (a state
-	// output's) took part, where a refused zero is committed with a
-	// warning instead.
-	TEST_CASE("[IAX-ZERO-04] a zero check that gave up fails the step "
-		"with its code")
-	{
-		using v = missing_witness_verdict;
-		const std::optional<code> none;
-		// the zero check gave up, the fallback solve found nothing
-		// either way: undecided, with the check's code
-		auto a = decide_missing_witness(code::solver_error, none,
-			false, false, false);
-		CHECK(a.kind == v::undecided);
-		CHECK(a.failure == code::solver_error);
-		// with an unchecked zero in memory: still undecided, never a
-		// committed zero, even if the fallback refuted the constraint
-		auto b = decide_missing_witness(code::solver_error, none,
-			false, false, true);
-		CHECK(b.kind == v::undecided);
-		CHECK(b.failure == code::solver_error);
-		auto c = decide_missing_witness(code::solver_error, none,
-			true, false, true);
-		CHECK(c.kind == v::undecided);
-		CHECK(c.failure == code::solver_error);
-		// the fallback that gave up keeps its own code
-		auto d = decide_missing_witness(code::solver_error,
-			code::internal_error, false, false, false);
-		CHECK(d.kind == v::undecided);
-		CHECK(d.failure == code::internal_error);
-		// a refuted constraint no unchecked zero took part in: unsat
-		auto e = decide_missing_witness(code::solver_error, none,
-			true, false, false);
-		CHECK(e.kind == v::unsat);
-		CHECK(e.failure == code::unsat);
-		// a refused zero (its check decided)
-		auto f = decide_missing_witness(none, none, true, false, false);
-		CHECK(f.kind == v::unsat);
-		CHECK(f.failure == code::unsat);
-		auto g = decide_missing_witness(none, none, false, true, false);
-		CHECK(g.kind == v::no_value);
-		CHECK(g.failure == code::internal_error);
-		auto h = decide_missing_witness(none, none, true, false, true);
-		CHECK(h.kind == v::commit_refused_zero);
-	}
 }

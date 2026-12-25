@@ -1181,41 +1181,6 @@ TEST_SUITE("satisfiability regression") {
 	}
 }
 
-	// Closes: SO-16. `get_uninterpreted_constants_constraints` is a live
-	// interpreter dependency (model computation for the uninterpreted
-	// constants of a specification during its execution) with zero direct
-	// coverage.
-	TEST_CASE("get_uninterpreted_constants_constraints: continuation with a constant") {
-		trefs with_inputs = spec_io_vars("always o1[t] = i1[t].");
-		REQUIRE( with_inputs.size() == 2 );
-		// `i = _i_0` for the input stream, as a continuation that pins an
-		// input to an uninterpreted constant
-		tref guard = tau::_T();
-		for (tref v : with_inputs) {
-			if (!tau::get(v).is_input_variable()) continue;
-			guard = tau::build_wff_and(guard, tau::build_bf_eq(
-				tau::get(tau::bf, v), tau::build_bf_uconst(
-					"_" + tau::get(v).to_str(), "0",
-					tau::get(v).get_ba_type())));
-		}
-		REQUIRE( guard != nullptr );
-		REQUIRE( guard != tau::_T() );
-		// The guard alone is a valid unbound continuation: its io_vars
-		// sit at constant time positions, per the function's contract.
-		trefs io_vars = tau::get(guard)
-			.select_top(is_child<node_t, tau::io_var>);
-		REQUIRE( !io_vars.empty() );
-		tref ctns = get_uninterpreted_constants_constraints<node_t>(
-			guard, io_vars, 0).value();
-		REQUIRE( ctns != nullptr );
-		// The function computes a MODEL for the guard's uninterpreted
-		// constants: no uconst survives into the returned constraints.
-		CHECK( tau::get(ctns).find_top(
-			is_child<node_t, tau::uconst_name>) == nullptr );
-		// io_vars is rewritten to constant-time instances by contract
-		for (tref v : io_vars)
-			CHECK( is_io_initial<node_t>(v) );
-	}
 // -----------------------------------------------------------------------------
 // pin_written_warm_ups reads the lookback a clause keeps off the body rebuilt
 // through the construction hooks, the tree the decision procedures normalize
@@ -1723,27 +1688,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );
 	}
 
-	TEST_CASE("fixpoint_trace_hold prints its lines with the flag renames") {
-		std::stringstream captured;
-		auto* old = std::cerr.rdbuf(captured.rdbuf());
-		const bool saved = use_debug_output_in_sat;
-		use_debug_output_in_sat = true;
-		{
-			fixpoint_trace_hold held;
-			print_fixpoint_info("m", "_f0[t] = 0 && _f10[t] = o1[t]",
-				true);
-			// nothing prints before the release
-			CHECK( captured.str().empty() );
-			held.release({ { "_f0", "_f1" } });
-			print_fixpoint_info("n", "_f0[t] = 0", true);
-		}
-		use_debug_output_in_sat = saved;
-		std::cerr.rdbuf(old);
-		// a whole name is renamed (_f10 stays); a line still held when
-		// the hold ends prints as built
-		CHECK( captured.str() == "m\n_f1[t] = 0 && _f10[t] = o1[t]\n"
-			"n\n_f0[t] = 0\n" );
-	}
 }
 
 TEST_SUITE("solver entry points") {
