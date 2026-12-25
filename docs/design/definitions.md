@@ -113,7 +113,9 @@ while a definition that holds it is put in place. So `apply_defs_to_spec` gives 
 definitions of the session that its calls reach. With all of them, the definition that holds
 the constant would be among them, and building its body would ask for the constant again.
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
-refused like any other call that comes back to itself.
+refused like any other call that comes back to itself. A constant is known by its main formula
+together with the definitions it states (`text_of`). A constant `{ q() := ... . q() }:tau` can
+hold another one with the main formula `q()`, whose `q` is another.
 
 The session keeps a definition as it was read, so one that states no types has none. The
 constant and the definitions it calls are therefore typed as one text before any call is

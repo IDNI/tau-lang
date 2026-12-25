@@ -335,7 +335,7 @@ result<tref> definition_expansion_cycles(tref at, bool renamed = false);
 // @p fm with the calls that @p rules take expanded in each constant of type tau in it,
 // also in the literals of a set expression and in a constant inside a constant. The
 // definitions a constant states come first, as when it is read. @p under_way: the
-// formulas of the constants around, since a body can hold the constant that calls it.
+// texts of the constants around, since a body can hold the constant that calls it.
 template <NodeType node>
 result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& rules,
 	subtree_set<node>& under_way)
@@ -344,8 +344,8 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& rules,
 	result<tref> r;
 	using constant = typename node::constant;
 	// outside of the generic lambda, in which clang leaves its destructor undefined
-	struct leave { subtree_set<node>& in; tref main;
-		~leave() { in.erase(main); } };
+	struct leave { subtree_set<node>& in; tref text;
+		~leave() { in.erase(text); } };
 	auto expanded = [&](const auto& v) -> result<std::optional<constant>> {
 		using BA = std::decay_t<decltype(v)>;
 		result<std::optional<constant>> r;
@@ -361,11 +361,12 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& rules,
 			}
 			const tref main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
 			if (!main) return r.with_value(std::nullopt);
-			if (!under_way.insert(main).second) {
+			const tref text = text_of<node>(v.nso_rr);
+			if (!under_way.insert(text).second) {
 				r.append(definition_expansion_cycles<node>(main).report());
 				return r;
 			}
-			const leave on_exit{ under_way, main };
+			const leave on_exit{ under_way, text };
 			tref own = main, whole = main;
 			if (tau::get(main).find_top(is<node, tau::ref>)) {
 				// An indexed definition reaches its base case only when the
