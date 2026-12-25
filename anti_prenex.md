@@ -1717,9 +1717,11 @@ The remaining primitives are defined by their contracts alone:
       x′ ∪ f₁  wherever f₀ = 1,   else the RING SUM  x + f₀  wherever f₁ = f₀′
   memoised per node, so shared nodes stay shared and the output is linear in
   the BDD; `FUSE_CONSTANTS`, which follows, merges the BA constants.
-  No `SIMPLIFY_TERM` follows: a reduced BDD's spelling leaves the path sweep and the cofactor
-  check nothing to do, and phase 5's two `SIMPLIFY`s, run just before, are
-  the last readers of the backed terms. A SOLVER QUERY is built in the same
+  An equation side with a free application takes the plain path sweep
+  after spelling. Its literals then have the order they get on input,
+  where the application has no fixed place after the decision variables.
+  No cofactor check follows. Phase 5's two `SIMPLIFY`s are the last
+  readers of the backed terms. A SOLVER QUERY is built in the same
   spelling, then passes `FUSE_CONSTANTS` (§7 `ASK`), so `solver_memo` keys
   are canonical.
 - `FUSE_CONSTANTS(φ)` — on the plain terms of `φ`, a formula or one term:

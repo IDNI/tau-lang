@@ -80,6 +80,10 @@ One case is left to the order of the definitions: two heads that fit a call and 
 index variables and as many repeated parameters, `h(x, x, y)` beside `h(x, y, y)` at
 `h(0, 0, 0)`. The one defined first takes it.
 
+When folding is on, the round drops a quantifier whose body has become
+`T` or `F` on the way back up (`fold_constant_scope`). A caller of
+`nso_rr_apply` gets the constant without a second normalisation.
+
 **Equal is a matter of value.** `arguments_equal` asks for every value whether the arguments
 of each repeated parameter are equal, then whether they never are all equal, and gives no
 answer when neither holds. The text of an argument would not do: it depends on what has been
@@ -292,8 +296,10 @@ and with several the call stays as it was written.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
-- The folded copy of `call_writer` decides which calls have a say, and nothing else. What it
-  folds never reaches the text.
+- `call_writer` folds a copy to tell which calls have a say. It folds the
+  arguments compared for a repeated parameter the same way, leaving calls
+  that still matter to be written out. Only the original arguments go into
+  the body.
 - A new way to tell two arguments apart belongs into `arguments_equal`, and "not decided"
   must stay without an answer there.
 

@@ -378,6 +378,7 @@ template <NodeType node>
 struct specification_variables {
 	std::vector<std::string> names;
 	tref function = nullptr;
+	bool function_in_body = false;
 	bool empty() const { return names.empty(); }
 };
 
@@ -452,7 +453,7 @@ inline std::string spec_free_variables_message(
 	}
 	const bool one = names.size() == 1;
 	std::string m = functions
-		? list + " are free variables. Use ex or all to quantify each element and function."
+		? list + " are free variables. Bind each name where it occurs or define the functions."
 		: formula && over_time
 		? list + (one ? " is a free variable: write " : " are free variables: write ")
 			+ uconsts + (one ? " for an uninterpreted constant, which has one "

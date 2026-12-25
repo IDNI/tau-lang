@@ -234,7 +234,8 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 	//    first-order one is pushed: their method reads the whole matrix
 	//    with its inner quantifiers (second_order/so_tau.h). What it
 	//    returns is first order, its binders numbered anew.
-	if (second_order::has_application<node>(phi)) {
+	const bool applications = second_order::has_application<node>(phi);
+	if (applications) {
 		TAU_TRY(phi, second_order::eliminate_functions<node>(phi));
 		phi = canonicalise_binder_ids<node>(phi);
 	}
@@ -288,7 +289,13 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 	if (call_failed())
 		return r.with_assert_check_error(call_failure().kind,
 			call_failure().message);
-	phi = term_handle<node>::convert_to_tau_terms(phi);
+	// A BDD spells the decision variables before its leaf, which can be a
+	// free application. Give the resulting products and sums the same
+	// literal order as a plain term on input.
+	phi = term_handle<node>::convert_to_tau_terms(phi, [applications](tref t) {
+		return applications && second_order::has_application<node>(t)
+			? syntactic_path_simplification<node>(t) : t;
+	});
 	// The spelling is total: no stored BDD leaves the call.
 	DBG(assert(tree<node>::get(phi).find_top([](tref m) {
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
