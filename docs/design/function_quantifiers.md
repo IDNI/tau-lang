@@ -190,8 +190,9 @@ function nothing is written twice, and they leave one by one.
   `elimination_options`, so that a test can run it alone against the oracle.
 - Every binder of the representation introduces variables that no other binder
   has. Substitution never captures because of this, and only this. Only a variable that a term
-  not read holds may be bound twice, since that term cannot be written with another name; there
-  the inner binder hides the outer one.
+  not read holds may be bound twice, since that term cannot be written with another name, but not
+  inside its own scope. So `lifted` leaves its quantifier in place while another place binds the
+  name: free and bound at once, it would send the whole block to its coefficients.
 - A text has no such rule. When `so_link` applies a term, `(fex x f)(t)`, the argument moves
   below the binders in the term, and one whose name t uses gets another name before
   (`binder_apart`).

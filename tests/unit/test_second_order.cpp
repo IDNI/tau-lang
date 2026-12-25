@@ -1070,6 +1070,35 @@ TEST_SUITE("second order") {
 		CHECK(s.run(g.ex({ h }, g.eq0(g.app(h, std::vector<tid>(6, g.zero()))))));
 		CHECK(s.split == 6);
 	}
+	TEST_CASE("a quantifier that stands below an all as well stays in its place") {
+		// q = ex x (L(x) = a && f(x) = b) binds the one x that L can be read with. h has
+		// no part in q and leaves by its own rules, however many arguments it has
+		for (unsigned k : { 1u, 2u, 8u, 17u }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", k), a = g.new_var("a"),
+				b = g.new_var("b"), x = g.new_var("x"), z = g.new_var("z");
+			const fid q = g.ex({ x }, g.conj(
+				g.eq({ g.leaf(g.new_leaf({ x })), g.var(a) }),
+				g.eq({ g.app(f, { g.var(x) }), g.var(b) })));
+			std::vector<tid> at(k, g.var(a));
+			at[0] = g.var(z);
+			const fid phi = g.ex({ f, h }, g.conj({ q, g.ne0(g.conj(g.app(f, { g.var(a) }),
+					g.app(h, std::vector<tid>(k, g.var(b))))),
+				g.all({ z }, g.disj(g.eq({ g.app(h, at), g.var(z) }),
+					g.conj(q, g.ne0(g.var(z))))) }));
+			CAPTURE(k);
+			eliminator e(g, {});
+			CHECK_FALSE(g.mentions(e.eliminate_all(phi), h));
+			CHECK(e.st.failed == 0);
+			// h over its coefficients would make 2^k variables
+			CHECK(g.vars.size() < 40);
+			std::string why;
+			elimination_stats total;
+			INFO(why);
+			if (k < 3) CHECK(check(g, 1, phi, {}, total, &why) == verdict::same);
+		}
+	}
 	TEST_CASE("an sbf with arguments inside what is not read") {
 		// ex h O(h): that h(0) has no letter x1 is lost if O is kept
 		mask_constants c(1);

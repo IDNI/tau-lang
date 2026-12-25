@@ -223,9 +223,10 @@ struct ops {
 		const tid r = replacing(s, hidden)(t);
 		return hidden ? std::nullopt : std::optional<tid>(r);
 	}
-	/// φ with the substitution applied to every term. Binders are unique
-	/// (so_ir.h), so nothing is captured; a binder of a substituted variable
-	/// shadows it in its scope.
+	/// φ with the substitution applied to every term. No variable is bound inside
+	/// its own scope (so_ir.h), so nothing is captured as long as no term is put
+	/// below a second binder of one of its variables. A binder of a substituted
+	/// variable shadows it in its scope.
 	std::optional<fid> subst(fid f, const substitution& s) {
 		bool hidden = false;
 		const fid r = subst(f, s, hidden);
@@ -601,9 +602,14 @@ struct binders_apart {
 	}
 	/// @p phi, made by `run`, with the quantifiers `ex v` that no `all` encloses
 	/// taken to the front, for the elements v in @p V, each under a new name. Where
-	/// v stands in a term that is not read it keeps its name, and stays in its
-	/// place if the name is `shared`.
+	/// v stands in a term that is not read it keeps its name, and leaves only if
+	/// this is the one place that binds the name.
 	fid lifted(fid phi, const vidset& V, vids& front) {
+		vidset elsewhere = shared;
+		if (op.meets(g.unread, V)) g.visit(phi, [&](fid x) {
+			if (g.f(x).k == fk::all) elsewhere.merge(op.bound_in(x));
+			return g.f(x).k != fk::all;
+		});
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
 			// what stands below an `all` stays
@@ -614,7 +620,7 @@ struct binders_apart {
 			for (vid v : n.vars) {
 				const bool moves = V.contains(v) && !g.is_fn(v) && !g.is_op(v),
 					kept = moves && op.hidden_in_leaf(body, { v });
-				if (!moves || (kept && shared.contains(v))) stay.push_back(v);
+				if (!moves || (kept && elsewhere.contains(v))) stay.push_back(v);
 				else {
 					front.push_back(kept ? v : g.again(v));
 					if (!kept) s.vars[v] = g.var(front.back());

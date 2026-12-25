@@ -681,3 +681,45 @@ function_without_a_type_is_none_of_its_call_in_a_constant
 	right no %[0-9]+: [TF]
 	> k() := o2[t-1]
 	> sat { G o1[t]:sbf = k() }:tau != 0
+
+# A quantifier whose variable stands in a sum, beside an all and once more below it, and a
+# second function with many arguments. f(x) = b with x + 1 = a leaves the bits of f(a) free
+# where a and x differ: bit 0 always, bit 1 where a is even. Below the all only z = 0 asks
+# something: h(0, a, .., a) = 0. So f(a) & h(b, .., b) can be made nonzero, but not for
+# a = b = 0, where h stands at the point 0, .., 0 both times.
+# The number of arguments of h must not count: only two of its points are asked for.
+two_values_of_a_function_with_2_arguments_can_be
+	right T
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_2_arguments_cannot_be
+	right F
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_2_arguments_are_enough_but_for_one_case
+	right T
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[2]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_12_arguments_can_be
+	right T
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_12_arguments_cannot_be
+	right F
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_12_arguments_are_enough_but_for_one_case
+	right T
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[12]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_16_arguments_can_be
+	right T
+	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_16_arguments_cannot_be
+	right F
+	> sat ex a:bv[2] ex b:bv[2] (a = 0 && b = 0 && (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+two_values_of_a_function_with_16_arguments_are_enough_but_for_one_case
+	right T
+	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf[1]<bv[2]> ex h:bf[16]<bv[2]> ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))

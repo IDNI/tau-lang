@@ -29,8 +29,7 @@
  * other binder of the same formula introduces (the translation and the
  * method only ever create fresh variables), so substitution never captures.
  * A variable that a term not read holds is the exception, since it cannot be
- * renamed: it may be bound twice, or bound once more in its own scope, and
- * the inner binder hides the outer one.
+ * renamed: it may be bound twice, but not inside its own scope.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
