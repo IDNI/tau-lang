@@ -610,7 +610,7 @@ add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
 set(_fp_circular "q[0](v:sbf) := v. q[n](v:sbf) := q[n-1](v). h[0](x:sbf) := x. h[n](x:sbf) := q(h(x))")
 add_repl_test(definitions-fixed_point_of_a_value_that_depends_on_itself
 	"${_fp_circular}. sat ex x:sbf h(x) = 0"
-	"no definition applies" FAIL_REGEX "%[0-9]+: |limit|Segmentation|Aborted"
+	"needs the value that it defines" FAIL_REGEX "%[0-9]+: |limit|Segmentation|Aborted"
 	TIMEOUT 60)
 add_repl_test(definitions-fixed_point_of_a_value_that_depends_on_itself_normalized
 	"${_fp_circular}. n h(x:sbf)" "%[0-9]+: [^\r\n]*h[(]"
