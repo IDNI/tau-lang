@@ -684,9 +684,9 @@ private:
 	/// the entry (H_relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
-	/// @brief Whether @p fm, or a definition it calls, holds a relative
-	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
-	/// the offsets of a call.
+	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
+	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
+	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
 	/// @brief The 0-based positions of the history entries that @p fm
 	/// names as history references.

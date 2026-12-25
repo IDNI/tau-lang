@@ -555,10 +555,10 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
 	if (!fm) return false;
 	auto relative = [](tref n) {
-		return tau::get(n).find_top([](tref x) {
+		return tau::get(n).find_top_until([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::shift) || t.is(tau::fwd_shift);
-		}) != nullptr;
+		}, is<node, tau::offsets>) != nullptr;
 	};
 	if (relative(fm)) return true;
 	return std::ranges::any_of(definitions_of_calls<node>(fm),

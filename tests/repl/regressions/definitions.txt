@@ -2196,3 +2196,25 @@ argument_of_a_call_with_a_fallback_stays_there
 argument_of_a_function_over_sbf_is_read_at_0_and_1
 	right text q\(0
 	> n q(y:sbf):sbf
+
+# The index n-1 of a recurrence reads no earlier step, so its value can be asked again.
+result_of_a_recurrence_is_asked_again
+	right T
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := r[n-1](x)
+	> n r[2](0:sbf)
+	> sat %1
+
+result_that_is_a_recurrence_over_an_output_is_asked_again
+	right F
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := r[n-1](x)
+	> n G r[2](o1[t]:sbf)
+	> valid %1
+
+recurrence_that_reads_a_step_back_is_not_asked_again
+	right refused
+	> r[0](x:sbf) := o1[t-1]:sbf = x
+	> r[n](x:sbf) := r[n-1](x)
+	> n G r[2](0:sbf)
+	> sat %1
