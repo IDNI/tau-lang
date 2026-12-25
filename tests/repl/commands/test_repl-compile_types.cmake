@@ -107,7 +107,7 @@ add_compile_same_test(compile_types-sbf_constant
 add_compile_same_test(compile_types-sbf_sometimes
 	"(always o1[t]:sbf = i1[t]:sbf) && (sometimes o2[t]:sbf = {X}:sbf)."
 	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X"
-	KIND SOLVING)
+	KIND TABLE)
 add_compile_same_test(compile_types-qint_echo
 	"always o1[t]:qint = i1[t]:qint."
 	INPUT "[0,1)~[2,3)~[0,5)"
@@ -116,7 +116,7 @@ add_compile_same_test(compile_types-qint_sometimes
 	"(always o1[t]:qint = i1[t]:qint) && (sometimes o2[t]:qint = {[0, 1)}:qint)."
 	INPUT "[0,1)~[2,3)~[0,5)"
 	EXPECT "o1[0] := [0, 1)~o1[1] := [2, 3)~o1[2] := [0, 5)"
-	KIND SOLVING)
+	KIND TABLE)
 add_compile_same_test(compile_types-hsb_echo
 	"always o1[t]:hsb = i1[t]:hsb."
 	INPUT "x[0] < 0~x[1] < 0~top"
