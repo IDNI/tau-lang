@@ -5,6 +5,8 @@
 #ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
+#include "union_find.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -1101,6 +1103,7 @@ struct code_window {
 		bool input = false;
 		bool two = false;       // a two-element type, one bit
 		bool orbit = false;     // an orbit code, see above
+		uint8_t comparisons = 0; // equalities on this output at t, up to two
 		std::vector<htref> values;   // a value code: the elements
 		size_t modular = 0;     // the width of a modular type, see above
 		bool order = false;     // read through the order relations
@@ -2334,6 +2337,11 @@ std::optional<code_window> make_code_window(
 			const size_t tid = w.streams[read.front()].tid;
 			const auto sides = code_equality<node>(c, equal, flip,
 				pack_type_is_atomless<node>(tid) && !is_spec_type<node>(tid));
+			if (sides) for (size_t i = 0; i < vars.size(); ++i) {
+				auto& s = w.streams[read[i]];
+				if (!s.input && s.comparisons < 2 && !get_io_var_shift<node>(vars[i]))
+					++s.comparisons;
+			}
 			if (sides && ((*sides)[0].point || (*sides)[1].point)
 				&& !pack_type_is_equality_only<node>(tid))
 					compared_sets[tid].push_back(c);
@@ -2771,6 +2779,7 @@ inline data_bdd::id quantify_slot(const code_window& w, data_bdd& bdd,
 		q.slot = bdd.caller_op();
 	}
 	if (const id* r = bdd.recall(q.slot, f, data_bdd::F)) return *r;
+	auto relates = [&](uint32_t v) { return v < q.vars.size() && q.vars[v]; };
 	// the points a node relates x to, each set kept once
 	using point_set = std::set<size_t>;
 	std::set<point_set> sets;
@@ -2782,10 +2791,11 @@ inline data_bdd::id quantify_slot(const code_window& w, data_bdd& bdd,
 		const data_bdd::nd y = bdd.nodes[n];
 		const point_set* lo = beside(y.lo);
 		const point_set* hi = beside(y.hi);
-		if (lo != hi || q.vars[y.var]) {
+		const bool mine = relates(y.var);
+		if (lo != hi || mine) {
 			point_set all = *lo;
 			all.insert(hi->begin(), hi->end());
-			if (q.vars[y.var]) {
+			if (mine) {
 				const auto& r = w.rel_points[(y.var - w.code_vars()) / 2];
 				all.insert(r.first == x ? r.second : r.first);
 			}
@@ -2811,7 +2821,7 @@ inline data_bdd::id quantify_slot(const code_window& w, data_bdd& bdd,
 		if (beside(n)->empty()) return n;
 		const data_bdd::nd y = bdd.nodes[n];
 		id r;
-		if (q.vars[y.var]) r = here(n);
+		if (relates(y.var)) r = here(n);
 		else {
 			// what x's place says of two points may read variables before y's
 			const id lo = go(y.lo), hi = go(y.hi);
@@ -2863,6 +2873,101 @@ data_bdd::id quantify_slots(const code_window& w, data_bdd& bdd,
 	}
 	return f;
 }
+
+// An equality involving an output of the step can be read as one test.
+// Its variable follows the window, and its definition reads the ordinary
+// bits of the codes. Only labels and moves keep these variables.
+struct code_equalities {
+	using id = data_bdd::id;
+	struct test {
+		id definition;
+		// One bit of each slot. A slot is always taken out as a whole.
+		uint32_t a, b;
+	};
+	std::vector<test> tests;
+	std::optional<uint32_t> separation;
+
+	// Substitute the tests in by. An empty map unfolds every definition.
+	id expand(data_bdd& bdd, uint32_t base, id f,
+		const std::map<uint32_t, id>& by = {}) const
+	{
+		std::unordered_map<id, id> seen;
+		auto go = [&](auto&& self, id n) -> id {
+			if (n <= data_bdd::T || bdd.full) return n;
+			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			const auto x = bdd.nodes[n];
+			const id lo = self(self, x.lo);
+			id out;
+			const auto at = by.find(x.var);
+			if (x.var < base || (!by.empty() && at == by.end()))
+				out = bdd.choice(x.var, lo, self(self, x.hi));
+			else {
+				const id when = by.empty() ? tests[x.var - base].definition
+					: at->second;
+				out = when == data_bdd::F ? lo
+					: bdd.ite(when, self(self, x.hi), lo);
+			}
+			seen.emplace(n, out);
+			return out;
+		};
+		return go(go, f);
+	}
+
+	// Tests sharing a slot are one group. If f reads only whether some
+	// test of each group holds, its tests can be quantified as bits.
+	// Fresh codes miss them all, and an open slot can meet any one.
+	// A group also read bit by bit needs its definitions.
+	id separate(data_bdd& bdd, const code_window& w, id f) {
+		if (tests.empty() || f <= data_bdd::T || bdd.full) return f;
+		if (!separation) separation = bdd.caller_op();
+		if (const id* r = bdd.recall(*separation, f, data_bdd::F)) return *r;
+		const uint32_t base = w.vars();
+		const auto used = bdd.support(f);
+		if (used.empty() || *used.rbegin() < base) return f;
+		union_find_by_less<uint32_t> slots;
+		for (uint32_t v : used) if (v >= base) {
+			const auto& t = tests[v - base];
+			slots.merge(t.a, t.b);
+		}
+		std::set<uint32_t> bits;
+		std::map<uint32_t, std::vector<uint32_t>> groups;
+		for (uint32_t v : used) {
+			if (v >= base) groups[slots.root(tests[v - base].a)].push_back(v);
+			else if (v < w.code_vars()) {
+				const auto [s, k] = w.slot(v);
+				const uint32_t a = w.var(s, k, 0);
+				if (slots.contains(a)) bits.insert(slots.root(a));
+			}
+		}
+		std::map<uint32_t, id> coupled;
+		for (const auto& [g, vs] : groups) {
+			if (!bits.contains(g)) {
+				if (vs.size() == 1) continue;
+				// Give the first test the union, the others false.
+				id any = data_bdd::F;
+				std::map<uint32_t, id> by;
+				for (auto it = vs.rbegin(); it != vs.rend(); ++it) {
+					any = bdd.mk(*it, any, data_bdd::T);
+					by[*it] = data_bdd::F;
+				}
+				by[vs.front()] = any;
+				if (expand(bdd, base, f, by) == f) continue;
+			}
+			for (uint32_t v : vs) coupled[v] = tests[v - base].definition;
+		}
+		const id out = coupled.empty() ? f : expand(bdd, base, f, coupled);
+		if (!bdd.full) bdd.remember(*separation, f, data_bdd::F, out);
+		return out;
+	}
+
+	void mark(std::vector<bool>& open) const {
+		if (tests.empty()) return;
+		const size_t base = open.size();
+		open.resize(base + tests.size());
+		for (size_t i = 0; i < tests.size(); ++i)
+			open[base + i] = open[tests[i].a] || open[tests[i].b];
+	}
+};
 
 // Regions as BDDs over the codes of a code_window.
 // The nodes and the memo entries the BDD of a data game over codes may
@@ -2959,6 +3064,9 @@ struct code_regions {
 	// them: labels share most of their parts, and a comparison may cost a
 	// normalization per value.
 	subtree_unordered_map<node, region> parts_read;
+	code_equalities equalities;
+	std::map<region, uint32_t> test_of;
+	bool defer_equalities = false;
 	// the slots of order streams quantified so far (quantify_slots)
 	slot_quantifiers slots;
 	// per slot (stream, step back) of a class code with conditions, the
@@ -3061,6 +3169,7 @@ struct code_regions {
 		moved.clear();
 		bdd.collect([&](auto&& mark) {
 			for (region l : labels) mark(l);
+			for (const auto& t : equalities.tests) mark(t.definition);
 			for (const auto& [_, c] : available) mark(c);
 			for (const auto& [_, c] : set_parts) mark(c);
 			for (const auto& [_, c] : next_cells) mark(c);
@@ -3103,6 +3212,7 @@ struct code_regions {
 					qs[w.var(s, k, b)] = true;
 		const auto st = inputs ? set_cells::inputs : set_cells::outputs;
 		if (!k) for (const auto& g : w.sets) g.cells.mark_new(st, qs);
+		if (!k && !inputs) equalities.mark(qs);
 		return qs;
 	}
 
@@ -3154,6 +3264,7 @@ struct code_regions {
 			it = step_ops.emplace(std::tuple{ k, inputs, exists },
 				std::pair{ std::move(qs), op }).first;
 		}
+		if (!k && !inputs) body = equalities.separate(bdd, w, body);
 		body = bdd.quantify_kept(body, it->second.first, exists,
 			it->second.second);
 		if (!w.has_order()) return body;
@@ -3249,6 +3360,8 @@ struct code_regions {
 	region code_eq(tref v, int c, tref u, bool flip = false) {
 		const size_t s = w.index.at(get_var_name<node>(v));
 		const size_t k = (size_t)get_io_var_shift<node>(v);
+		const size_t s2 = u ? w.index.at(get_var_name<node>(u)) : s;
+		const size_t k2 = u ? (size_t)get_io_var_shift<node>(u) : k;
 		const auto& x = w.streams[s];
 		// the last bit of an orbit code tells the value of its pair
 		const size_t last = x.orbit ? x.width - 1 : x.width;
@@ -3256,8 +3369,6 @@ struct code_regions {
 		for (size_t b = 0; b < x.width; ++b) {
 			region bit;
 			if (u) {
-				const size_t s2 = w.index.at(get_var_name<node>(u));
-				const size_t k2 = (size_t)get_io_var_shift<node>(u);
 				region p = bdd.var(w.var(s, k, b));
 				region q = bdd.var(w.var(s2, k2, b), !(flip && b == last));
 				bit = bdd.disj(bdd.conj(p, q),
@@ -3267,7 +3378,16 @@ struct code_regions {
 			else bit = bdd.var(w.var(s, k, b), (c >> b) & 1);
 			r = bdd.conj(r, bit);
 		}
-		return r;
+		if (!defer_equalities || bdd.full || r <= data_bdd::T
+			|| ((k || x.comparisons < 2) && (k2 || w.streams[s2].comparisons < 2)))
+				return r;
+		const uint32_t base = w.vars();
+		if (equalities.tests.size() >= data_bdd::freed - base) return r;
+		const uint32_t next = base + (uint32_t)equalities.tests.size();
+		auto [it, fresh] = test_of.try_emplace(r, next);
+		if (fresh) equalities.tests.push_back(
+			{ r, w.var(s, k, 0), w.var(s2, k2, 0) });
+		return bdd.var(it->second);
 	}
 
 	// A comparison over streams whose codes are their values, tabulated by
@@ -3686,6 +3806,10 @@ struct code_regions {
 		// the call stack for a game of many props.
 		if (nt == tau::wff_and || nt == tau::wff_or) {
 			region acc = nt == tau::wff_and ? data_bdd::T : data_bdd::F;
+			auto join = [&](region x, region y) {
+				return nt == tau::wff_and ? bdd.conj(x, y) : bdd.disj(x, y);
+			};
+			std::vector<region> tests;
 			std::vector<tref> todo;
 			for (size_t i = op.children_size(); i-- > 0; )
 				todo.push_back(op.child(i));
@@ -3703,10 +3827,18 @@ struct code_regions {
 				}
 				auto x = eval(c);
 				if (!x) return std::nullopt;
-				acc = nt == tau::wff_and ? bdd.conj(acc, *x)
-					: bdd.disj(acc, *x);
+				if (!equalities.tests.empty() && *x > data_bdd::T
+					&& bdd.nodes[*x].var >= w.vars()) tests.push_back(*x);
+				else acc = join(acc, *x);
 			}
-			return acc;
+			if (tests.empty()) return acc;
+			// Build from the last variable back. Appending each test to
+			// the end of a chain copies the prefix at every addition.
+			std::ranges::sort(tests, std::ranges::greater{},
+				[&](region x) { return bdd.nodes[x].var; });
+			region tail = tests.front();
+			for (size_t i = 1; i < tests.size(); ++i) tail = join(tail, tests[i]);
+			return join(acc, tail);
 		}
 		if (nt == tau::wff_imply || nt == tau::wff_rimply
 			|| nt == tau::wff_equiv || nt == tau::wff_xor)
@@ -3801,6 +3933,9 @@ struct code_regions {
 				for (;;) {
 					const size_t room = bdd.room();
 					r = eval(e.label);
+					if (r && !equalities.tests.empty()
+						&& x.picks != arena::chooser::outputs)
+							r = equalities.expand(bdd, w.vars(), *r);
 					if (!out_of_nodes()) break;
 					collect([](auto&&) {});
 					if (!bdd.worth_redoing(room)) {
@@ -3816,6 +3951,8 @@ struct code_regions {
 			}
 		}
 		parts_read = {};
+		test_of.clear();
+		defer_equalities = false;
 		return true;
 	}
 
@@ -5584,6 +5721,7 @@ struct code_strategy : data_game_strategy<node> {
 	code_window w;
 	// find_slots() asks it questions, which add nodes
 	mutable data_bdd bdd;
+	code_equalities equalities;
 	slot_quantifiers taken_out;
 	std::vector<std::vector<data_bdd::id>> labels, moves;
 	data_bdd::id won_init = data_bdd::F;
@@ -5624,6 +5762,10 @@ struct code_strategy : data_game_strategy<node> {
 					&std::pair<size_t, data_bdd::id>::first);
 				if (same == out.end()) out.emplace_back(of[v[i].dst[j]], f);
 				else same->second = bdd.disj(same->second, f);
+			}
+			if (!equalities.tests.empty()) {
+				for (auto& [_, f] : out) f = equalities.separate(bdd, w, f);
+				std::erase_if(out, [](const auto& e) { return e.second == data_bdd::F; });
 			}
 			return out;
 		};
@@ -5716,6 +5858,12 @@ protected:
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
 			for (size_t i : { p, q }) if (w.points[i].slot())
 				say(w.points[i].s, w.points[i].k);
+		} else if (!equalities.tests.empty() && x >= w.vars()) {
+			const auto& t = equalities.tests[x - w.vars()];
+			for (uint32_t v : { t.a, t.b }) {
+				const auto [s, k] = w.slot(v);
+				say(s, k);
+			}
 		}
 	}
 
@@ -5811,10 +5959,8 @@ protected:
 		auto [at, fresh] = slots_read.try_emplace(which);
 		if (fresh) {
 			at->second.assign(streams.size() * row, false);
-			for (uint32_t x : variables_read(which)) if (x < w.code_vars()) {
-				auto [s, k] = w.slot(x);
-				at->second[s * row + k] = true;
-			}
+			for (uint32_t x : variables_read(which)) slots_of(x,
+				[&](size_t s, size_t k) { at->second[s * row + k] = true; });
 			// a value read further back at a later step is kept until then
 			if (which == anywhere)
 				for (size_t s = 0; s < streams.size(); ++s)
@@ -6068,7 +6214,18 @@ protected:
 				for (size_t c = 0; c < cells->size(); ++c)
 					bits[g.cells.var(st, c)] = (*cells)[c] != nullptr;
 			}
+		read_equalities(bits);
 		return r.with_value(std::move(bits));
+	}
+
+	void read_equalities(std::vector<int>& bits) {
+		if (equalities.tests.empty()) return;
+		const size_t base = w.vars();
+		bits.resize(base + equalities.tests.size());
+		for (size_t i = 0; i < equalities.tests.size(); ++i) {
+			const auto holds = eval(equalities.tests[i].definition, bits);
+			bits[base + i] = holds ? (int)*holds : -1;
+		}
 	}
 
 	// Whether `bits` make `n` true; nullopt when it reads an unknown one,
@@ -6470,7 +6627,8 @@ protected:
 			} else for (size_t v = from; v < count; ++v)
 				if (is_open(v)) partial.emplace_back(&g.cells, v);
 		}
-		f = bdd.quantify(f, gone, true);
+		equalities.mark(gone);
+		f = bdd.quantify(equalities.separate(bdd, w, f), gone, true);
 		for (auto [cells, v] : partial) f = cells->for_some(bdd, f, v);
 		if (bdd.full) regions_left.erase(it);
 		else it->second = f;
@@ -6689,6 +6847,7 @@ protected:
 		for (size_t c = 0; c < count; ++c) {
 			for (size_t b = 0; b < ws.width; ++b)
 				(*known)[w.var(s, 0, b)] = (int)(c >> b & 1);
+			read_equalities(*known);
 			TAU_TRY(const tref when, left_in_words(i, win, s, x, *known));
 			if (tau::get(when).equals_F()) continue;
 			TAU_TRY(const tref is, decode(*known, win, {{ s, 0, x }}));
@@ -8872,6 +9031,10 @@ result<data_game_verdict> solve_data_game_once(
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route,
 			size.memo_bound);
 		codes.formulas_next = route && formulas;
+		// A Mealy view chooses the bits of a move directly.
+		const bool view = arena.layers.empty() && win.sets.empty()
+			&& !win.remembers_bits && (codes_only || data_game_mealy_states);
+		codes.defer_equalities = !keep || !view;
 		bool decided = false;
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its
@@ -8936,6 +9099,7 @@ result<data_game_verdict> solve_data_game_once(
 				codes.bdd.grow_freely();
 				auto st = std::make_shared<code_strategy<node>>(
 					win, std::move(codes.bdd));
+				st->equalities = std::move(codes.equalities);
 				describe_strategy<node>(*st, arena, atoms);
 				for (size_t i = 0; i < arena.v.size(); ++i) {
 					st->labels.emplace_back(
@@ -8954,8 +9118,11 @@ result<data_game_verdict> solve_data_game_once(
 				st->unbounded_view = codes_only;
 				// the view would hold every step of the layers
 				if (arena.layers.empty()) st->merge_places();
-				if (arena.layers.empty() && win.sets.empty()
-					&& !win.remembers_bits) st->build_mealy(
+				else if (!st->equalities.tests.empty())
+					for (auto* fs : { &st->labels, &st->moves })
+						for (auto& row : *fs) for (auto& f : row)
+							f = st->equalities.separate(st->bdd, win, f);
+				if (view) st->build_mealy(
 					st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
