@@ -234,7 +234,7 @@ TEST_SUITE("the result of an update") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
-			"o5[t-1]:sbf).").update, applied(1));
+			"o5[t-1*]:sbf).").update, applied(1));
 		REQUIRE(run.i.reset().has_value());
 		for (const char* i7 : { "1", "0" }) {
 			auto done = tau_api::take_step(run.i,
