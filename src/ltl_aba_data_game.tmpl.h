@@ -1690,18 +1690,16 @@ static bool set_constants(code_window::set_group& g, const trefs& read, size_t t
 	// what of `atom` lies inside `x`, nullptr for nothing
 	auto part = [&](const htref& atom, tref x) -> std::optional<tref> {
 		check_limits();
-		auto inside = normalize_ba<node>(tau::build_bf_and(atom->get(), x));
-		if (!inside.has_value()) {
-			rep.append(std::move(inside).report());
-			return std::nullopt;
-		}
-		auto none = normalize_non_temp<node>(tau::build_bf_eq_0(inside.value()));
+		tref inside = tau::build_bf_and(atom->get(), x);
+		if (auto short_form = normalize_ba<node>(inside); short_form.has_value())
+			inside = short_form.value();
+		auto none = normalize_non_temp<node>(tau::build_bf_eq_0(inside));
 		const bool known = none.has_value() && none.value();
 		const bool yes = known && tau::get(none.value()).equals_T(),
 			no = known && tau::get(none.value()).equals_F();
 		rep.append(std::move(none).report());
 		if (!yes && !no) return std::nullopt;
-		return yes ? nullptr : inside.value();
+		return yes ? nullptr : inside;
 	};
 	auto too_many = [&] {
 		g.constants = static_cast<size_t>(std::bit_width(g.atoms.size() - 1));
