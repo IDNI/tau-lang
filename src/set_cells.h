@@ -117,9 +117,9 @@ struct set_cells {
 		return { neither, bdd.disj(last, bdd.disj(other, both)) };
 	}
 
-	// `f`, which holds only where the cells of the outputs are `parts`, for
-	// some value of output `i`: the two parts it cuts a cell into are one cell
-	// again, read at the part outside of it.
+	// `f` for some value of output `i`: the two parts it cuts a cell into
+	// are one cell again, read at the part outside of it. When the remaining
+	// cells are read from sets, the relation to the input cells is implicit.
 	id for_some(data_bdd& bdd, id f, size_t i) const {
 		if (f <= data_bdd::T || bdd.full) return f;
 		const uint32_t base = at[outputs].front(), last = at[outputs].back();

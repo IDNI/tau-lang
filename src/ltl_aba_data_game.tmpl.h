@@ -6430,8 +6430,6 @@ protected:
 	data_bdd::id some_move(size_t i) {
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
-		for (const auto& g : w.sets)
-			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
 		return any;
 	}
 
@@ -6454,8 +6452,9 @@ protected:
 			const auto [s2, k] = w.slot(v);
 			gone[v] = open[s2 * row + k];
 		}
-		// With parts in some_move, the input cells already say which
-		// cells remain when every output of a group is open.
+		// A whole group is projected onto the input cells. Where an
+		// output stays, the cells are read from actual sets and already
+		// partition the input cells. Each open output splits them in two.
 		std::vector<std::pair<const set_cells*, size_t>> partial;
 		for (const auto& g : w.sets) {
 			const size_t from = g.cells.values[set_cells::inputs];
@@ -6465,8 +6464,10 @@ protected:
 				return open[s2 * row + k]; };
 			size_t first = from;
 			while (first < count && is_open(first)) ++first;
-			if (first == count) g.cells.mark_new(set_cells::outputs, gone);
-			else for (size_t v = from; v < count; ++v)
+			if (first == count) {
+				f = bdd.conj(f, g.cells.parts(bdd, set_cells::outputs));
+				g.cells.mark_new(set_cells::outputs, gone);
+			} else for (size_t v = from; v < count; ++v)
 				if (is_open(v)) partial.emplace_back(&g.cells, v);
 		}
 		f = bdd.quantify(f, gone, true);
@@ -6503,27 +6504,6 @@ protected:
 			return r.with_value(n % 2 ? tau::build_bf_eq(at(p), at(q))
 				: tau::build_bf_lt(at(p), at(q)));
 		}
-		for (const auto& g : w.sets)
-			for (size_t c = 0; c < g.cells.cells(set_cells::outputs); ++c) {
-				if (g.cells.var(set_cells::outputs, c) != v) continue;
-				TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
-				const size_t from = g.cells.values[set_cells::inputs];
-				tref part = known
-					? (*known)[c & ((size_t{1} << from) - 1)] : nullptr;
-				if (!known) return r.with_error(code::solver_error,
-					"the data game strategy cannot compare the values");
-				if (!part) return r.with_value(tau::_F());
-				for (size_t i = from;
-					i < g.cells.values[set_cells::outputs]; ++i)
-				{
-					auto [s2, k] = g.slots[i - g.constants];
-					tref y = value(s2, k);
-					// an open output was taken out of the cells
-					if (y) part = tau::build_bf_and(part,
-						c >> i & 1 ? y : tau::build_bf_neg(y));
-				}
-				return r.with_value(tau::build_bf_neq_0(part));
-			}
 		for (size_t i = 0; i < w.conditions.size(); ++i)
 			if (w.cond_var(i) == v) return r.with_value(w.conditions[i]->get());
 		return r.with_error(code::internal_error,
@@ -6653,7 +6633,34 @@ protected:
 		if (bdd.full) return r.with_error(code::internal_error,
 			"the data game strategy has no room to choose a move");
 		std::map<uint32_t, tref> said;
-		for (uint32_t v : read_beside(f, bits)) if (!codes(v)) {
+		auto read = read_beside(f, bits);
+		// Each group with some outputs still open can leave cells
+		// to read. Compute its common input partition once.
+		for (const auto& g : w.sets) {
+			if (read.empty()) break;
+			const size_t count = g.cells.cells(set_cells::outputs);
+			const auto first = read.lower_bound(g.cells.var(set_cells::outputs, 0));
+			if (first == read.end()
+				|| *first > g.cells.var(set_cells::outputs, count - 1)) continue;
+			TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
+			if (!known) return r.with_error(code::solver_error,
+				"the data game strategy cannot compare the values");
+			const size_t from = g.cells.values[set_cells::inputs];
+			for (size_t c = 0; c < count; ++c) {
+				const auto v = g.cells.var(set_cells::outputs, c);
+				if (!read.erase(v)) continue;
+				tref part = (*known)[c & (known->size() - 1)];
+				for (size_t j = from; part && j < g.cells.values[set_cells::outputs]; ++j) {
+					auto [s2, k] = g.slots[j - g.constants];
+					tref y = s2 == s && !k ? x : win[s2][k];
+					// An open output was taken out of the cells.
+					if (y) part = tau::build_bf_and(part,
+						c >> j & 1 ? y : tau::build_bf_neg(y));
+				}
+				said.emplace(v, part ? tau::build_bf_neq_0(part) : tau::_F());
+			}
+		}
+		for (uint32_t v : read) if (!codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}
