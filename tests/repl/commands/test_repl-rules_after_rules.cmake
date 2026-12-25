@@ -228,3 +228,14 @@ add_raw_repl_test(rules_after_rules-after_a_value_without_program
 	"o1\\[1\\] := 0.*o1\\[2\\] := 2.*o1\\[3\\] := [{ ]*1.*o1\\[4\\] := [{ ]*1.*o1\\[5\\] := 0"
 	FAIL_REGEX "Error|no update was performed|not decided|Assertion|Aborted"
 	REQUIRES bv hostfs)
+# A goal that comes again and again stays beside what the update leaves of the rules: o3, a copy of
+# o1, keeps the 0 it had.
+rule_updated_by_rules(a_recurring_goal_stays
+	"o1\\[1\\] := 1.*o3\\[1\\] := 0.*o1\\[4\\] := 1.*o3\\[4\\] := 0.*o2\\[[5-9]\\] := 1"
+	"G (o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = o1[t]:bv[1]) && G F (o2[t]:bv[1] = 1)"
+	"G (o1[t]:bv[1] = 1)")
+# It is lost as a whole where no program can keep it, and the rule of o3 is not lost with it.
+rule_updated_by_rules(a_recurring_goal_that_cannot_stay
+	"o1\\[1\\] := 1.*o3\\[1\\] := 1.*o1\\[4\\] := 1.*o3\\[4\\] := 1"
+	"G (o3[t]:bv[1] = 1) && G F (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)"
+	"G (o1[t]:bv[1] = 1)")

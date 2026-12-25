@@ -13419,8 +13419,18 @@ result<typename interpreter<node>::update_plan>
 	tref rules_left = nullptr;
 	trefs goals_beside, goals_brought;
 	std::optional<std::vector<asked_steps>> older_asks, update_asks;
-	// what the always statements of @p fm ask at each step from now on; nullopt
-	// where a step and the values before it do not tell it
+	// Whether a program can only keep @p body or lose it: it asks for something to
+	// come, and no rule with a memory or a choice of rules is in it.
+	auto is_goal = [](tref body) {
+		const auto& t = tau::get(body);
+		return t.child_is(tau::wff_sometimes)
+			|| (goal_body_nests_temporal<node>(body)
+				&& !holds_past_operator<node>(body)
+				&& !t.find_top(is_child<node, tau::wff_always>));
+	};
+	// what the always statements of @p fm ask at each step from now on, its goals
+	// put in @p goals; nullopt where another statement, or one with a constant, is
+	// not told by a step and the values before it
 	auto rule_steps = [&](tref fm, trefs* goals)
 		-> std::optional<std::vector<asked_steps>>
 	{
@@ -13429,16 +13439,19 @@ result<typename interpreter<node>::update_plan>
 		for (tref c : statements) {
 			const auto& t = tau::get(c);
 			if (t.equals_T()) continue;
-			if (goals && t.child_is(tau::wff_sometimes)) {
-				goals->push_back(c);
-				continue;
-			}
 			// what stands without `always` is asked at every step as well
-			tref body = t.child_is(tau::wff_always) ? tau::trim2(c) : c;
-			if (goal_body_nests_temporal<node>(body)
-				|| tau::get(body).find_top(is_uconst<node>))
-				return std::nullopt;
-			bodies.push_back(body);
+			const bool every_step = t.child_is(tau::wff_always);
+			trefs asked;
+			if (every_step) gather_top_conjuncts<node>(tau::trim2(c), asked);
+			else asked.push_back(c);
+			for (tref body : asked) {
+				if (goals && is_goal(body)) goals->push_back(every_step
+					? build_wff_always<node>(body) : body);
+				else if (goal_body_nests_temporal<node>(body)
+					|| tau::get(body).find_top(is_uconst<node>))
+						return std::nullopt;
+				else bodies.push_back(body);
+			}
 		}
 		// goals alone leave every step open
 		if (bodies.empty() && !goals) return std::nullopt;

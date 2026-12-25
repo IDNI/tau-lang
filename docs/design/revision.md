@@ -66,7 +66,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   no codes of a table: a constant that an update brings changes nothing in what is kept.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
-  update would leave other rules behind for a goal on an output of its own.
+  update would leave other rules behind for a goal on an output of its own. `G F A`,
+  `G (A -> F B)` and `A U B` are goals here as `F A` is: a statement that asks for something to
+  come, kept as a whole or lost.
 - **A goal of the update** has to be met. Where a program can promise it beside the result,
   nothing gives way for it. Else the older rules do, and only at one step: the update asks
   its goal at the first step at which it can be met for every input
@@ -74,7 +76,7 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   the next one in most cases. Waiting longer could spare a change where an input
   comes that meets the goal by itself, but no program could tell how long to wait.
 
-A goal with another temporal operator in it, a rule that a step and the values before it do
+A goal of the update with another temporal operator in it, a rule that a step and the values before it do
 not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
 quantifiers do not go away are revised as the rest of this page says.
 
