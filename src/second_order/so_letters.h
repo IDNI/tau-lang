@@ -94,7 +94,6 @@ private:
 	unsigned K = 0;
 	bool failed = false;
 	std::map<vid, std::vector<vid>> parts;    // an element or a bf<sbf>
-	std::map<vid, std::vector<vid>> own_parts;// by the bits past its letters
 	std::map<tid, std::vector<tid>> tmemo;
 	std::set<vid> in_terms;       // variables that are elements of B
 
@@ -179,16 +178,6 @@ private:
 			for (point p(K - kept); p; ++p)
 				it->second.push_back(info.fn ? g.new_fn(info.name + "_"
 					+ std::to_string(p.index), info.arity) : g.fresh(info.name));
-		}
-		return it->second;
-	}
-	const std::vector<vid>& own_parts_of(vid f) {
-		auto [it, fresh] = own_parts.try_emplace(f);
-		if (fresh) {
-			const var_info info = g.vars[f];
-			for (point p(K - info.arity); p; ++p)
-				it->second.push_back(g.new_fn(info.name + "_"
-					+ std::to_string(p.index), info.arity));
 		}
 		return it->second;
 	}
