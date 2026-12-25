@@ -49,14 +49,11 @@
  *                     it is for functions of one type, (f)(g). With a space,
  *                     `f (0)` is refused.
  *
- * In `solve phi` a name that phi applies and nothing binds is a FREE FUNCTION,
- * one of the unknowns, as a free variable that is not applied is a free element.
- * So is a free name written with a type of functions, `f:bf[1]<sbf>(0)`, or
- * compared with a function. It has the types and the arity that `ex f` in front
- * would give it, a mark beside phi names it (asked_prefix), and solve prints a
- * value for it. What `ex` or `all` binds is no unknown, function or element. A
- * name that has a definition is called and never solved for, whatever number of
- * arguments the definition takes: `f(x)` has one meaning in a session.
+ * A free name written with a type of functions, `f:bf[1]<sbf>(0)`, or compared
+ * with a function has the type and arity that `ex f` in front would give it.
+ * A call alone can still get a definition. When solve asks for a value, a
+ * called name without a definition is a free function too. Only solve marks
+ * the functions to give values for (asked_prefix).
  *
  *   f:sbf             applied to k arguments, the letters x1 .. xk of f are
  *                     replaced by them; any other letter stays in the value
@@ -115,6 +112,15 @@ tref as_applications(tref n);
 /// application the first is the function.
 template <NodeType node>
 trefs call_arguments(tref n);
+
+/// The argument list of a call without offsets or fallback, or nullptr.
+template <NodeType node>
+tref plain_call_args(tref n);
+
+/// A call in term position that can name a free function, before looking
+/// for a definition of that name. Predicates and recurrences need definitions.
+template <NodeType node>
+const std::string* function_call_name(tref n);
 
 /// The variable an application @p n applies, or nullptr when it applies a
 /// constant or a call.

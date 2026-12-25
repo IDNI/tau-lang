@@ -1646,9 +1646,10 @@ The remaining primitives are defined by their contracts alone:
   before this phase, so nothing is assumed of it. The comparison of two values
   with unresolved calls, and a call in a term that stands alone, assume the same.
 
-  WHICH CALLS. A function of a type whose algebra has a complement and no
-  arithmetic; `x + 1` is no Boolean function of `x`, so over a bitvector type a
-  call stays a leaf. A predicate is not given by its values at the corners and
+  WHICH CALLS. A free Boolean function over an algebra with a complement,
+  including a bitvector algebra. A call awaiting a definition over a type with
+  arithmetic stays a leaf since that definition could be `x + 1`.
+  A predicate is not given by its values at the corners and
   stays, and a call in ITS argument is read all the same, though the quantifier
   outside it stays. A call with a `fallback` stays: a recurrence takes it where
   it does not settle, and that is not told by 0 and 1. The application of a free

@@ -1297,7 +1297,7 @@ bool api<node>::has_free_revision(const interpreter<node>& i,
 	std::vector<std::pair<tref, tref>> defs;
 	for (const auto& [head, body] : i.registered_definitions)
 		defs.emplace_back(head->get(), body->get());
-	const auto names = spec_free_variable_names<node>(written.value(), defs);
+	const auto names = variables_as_written<node>(written.value(), defs);
 	if (names.empty()) return false;
 	// as plan_update rejects it: no candidate accepts the revision
 	r.warning(spec_free_variables_message(names)

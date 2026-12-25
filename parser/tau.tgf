@@ -782,6 +782,9 @@ help_arg               => rounding_sym.
 # text spells it like a call of a definition, `f(x)`; the tree holds it as a node
 # of its own below bf_ref, so that nothing takes it for one.
 unreachable            => application.
+# With one argument the product without a separator already reads f:B(x).
+bf_ref[has_call]       => var_name typed '(' _ ref_arg _ ',' _ ref_arg
+                          (_ ',' _ ref_arg)* _ ')'.
 
 # Quotes in the source of a constant. These rules stand near the end, so that no
 # other nonterminal changes its number.
