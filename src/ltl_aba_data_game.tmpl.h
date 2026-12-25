@@ -7048,7 +7048,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			std::vector<bool> gone(V, false);
 			for (uint32_t v = 0; v < V; ++v) gone[v] = b[v] < 0 && !open[v]
 				&& !(v < w.code_vars() && w.slot(v) == std::pair{ s, size_t{ 0 } });
-			const data_bdd::id f = bdd.quantify(rest, gone, true);
+			// the bits the case knows go in first: the whole table of a product of
+			// two inputs, walked for each of its cases, would take minutes
+			const data_bdd::id f = bdd.quantify(rest, gone, true, &b);
 			if (bdd.full) return false;
 			for (uint32_t v : read_beside(f, b)) if (open[v]) {
 				split = v;
