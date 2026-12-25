@@ -1552,6 +1552,23 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		REQUIRE(built.arena);
 		CHECK(built.beside_bits < 64);
 	}
+	// six past operators that each start from what a step before the statement said:
+	// one flag for each of these steps, not a statement for each set of their values
+	TEST_CASE("the steps behind a statement are remembered") {
+		std::string all = "p";
+		for (const char* of : { "i[", "p[" }) for (int k = 1; k < 4; ++k) {
+			const std::string n = std::to_string(k);
+			all = "(& (-> p@" + n + " (O (| (& i q@" + n + ") (& t=3 "
+				+ of + std::to_string(k - 1) + "])))) " + all + ")";
+		}
+		const spec s = conjuncts(parse("(G (-> t>0 " + all + "))"));
+		const game built = game::on_bits(s);
+		REQUIRE(built.arena);
+		CHECK(built.r.flags() < 24);
+		const game own(s);
+		REQUIRE(own.arena);
+		CHECK(realizable(own) == realizable(built));
+	}
 	TEST_CASE("a stronger or a weaker formula with the same winner") {
 		for (unsigned work : { 1u, 300u, 3000u }) {
 			CAPTURE(work);
