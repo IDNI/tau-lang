@@ -127,6 +127,12 @@ substitution_in_a_result_replaces_every_read
 	> whatis zz() := G(o2[t]:sbf = 0). zz() && (ex x:sbf (G(o1[t]:sbf = x)))
 	> subst %1 [o1[t]:sbf / o4[t]:sbf]
 
+# The part to be replaced is no specification, so it needs no G of its own. In a
+# stored formula it was replaced.
+part_under_a_temporal_operator_is_replaced_in_a_typed_formula
+	right text %1: always o1\[t\]:sbf = 0
+	> subst G (o1[t]:sbf = 0 && o2[t]:sbf = 1) [o2[t]:sbf = 1 / T]
+
 # Both sides say that c is not 1.
 one_equation_written_in_two_ways_is_one_equation
 	open

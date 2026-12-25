@@ -3088,7 +3088,9 @@ result<bool> missing_temp_quants(tref fm) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
 	for (tref f : fms) {
-		if (tau::get(f).is(tau::rec_relation)) continue;
+		// `subst` holds several formulas, each a text of its own
+		if (tau::get(f).is(tau::rec_relation)
+			|| !tau::get(f).find_top(is_temporal_quantifier<node>)) continue;
 		tref a = tau::get(f).find_top_until(atom, scoped);
 		if (!a) continue;
 		// a guard stands at the scope of the comparison it guards: name
