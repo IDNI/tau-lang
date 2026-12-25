@@ -385,6 +385,8 @@ struct term_typer {
 	struct seg_t {
 		/// 0 (nothing known), a family (`bv`), or a full type.
 		size_t type = 0;
+		/// The position that supplied the type, for a conflict.
+		tref source = nullptr;
 		/// Width 0: the zero of whatever it meets.
 		bool zero = false;
 		/// A leaf of it is not the untyped literal `0`.
@@ -490,15 +492,25 @@ struct term_typer {
 	/// error, worded by @p what.
 	void set_type(size_t s, size_t t, tref what) {
 		if (!t || is_untyped<node>(t)) return;
-		s = find(s);
-		size_t cur = segs[s].type;
-		if (!cur) { segs[s].type = t; return; }
-		auto u = unify<node>(cur, t);
-		if (!u.has_value()) {
-			if (!err) err = inference_error{what, cur, t, std::move(u).report()};
-			return;
+		auto& group = segs[find(s)];
+		if (group.type) {
+			auto u = unify<node>(group.type, t);
+			if (!u.has_value()) {
+				// Two operands can meet through a cast. Two annotations
+				// of the same name must agree at the binding.
+				tref other = group.source && is_typeable<node>(group.source)
+					? canonize<node>(group.source) : nullptr;
+				if (other && tau::get(other).is(tau::variable)
+					&& tau::subtree_equals(other, canonize<node>(what)))
+					other = nullptr;
+				if (!err) err = inference_error{what, group.type, t,
+					std::move(u).report(), other};
+				return;
+			}
+			t = u.value();
 		}
-		segs[s].type = u.value();
+		if (group.type != t) group.source = what;
+		group.type = t;
 	}
 
 	void merge(size_t a, size_t b, tref what) {
@@ -513,7 +525,7 @@ struct term_typer {
 		const auto& other = segs[b].inputs;
 		inputs.insert(inputs.end(), other.begin(), other.end());
 		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
-		set_type(a, segs[b].type, what);
+		set_type(a, segs[b].type, segs[b].source ? segs[b].source : what);
 	}
 
 	// ---- reading the term ------------------------------------------

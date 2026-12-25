@@ -311,6 +311,14 @@ stored_sum_with_a_value_cast_from_int
 	> set bv-widening on
 	> sat ex x:int[2], y:bv[4] (x = {-1} && y = (bv[4]) x + {1}:bv[4] && y = 0)
 
+# Four unsigned bits need five signed bits to preserve all their values.
+# The other operand must be identified so the two can be converted together.
+wrapping_sum_loses_the_source_of_a_type_conflict
+	right refused
+	right text <:x> has :int\[4\]
+	right text \(int\[5\]\)
+	> sat <:x>:int[4] + <:y>:bv[4] = 0
+
 # A negative int is not a shift distance.
 signed_negative_literal_treated_as_unsigned_shift_amount
 	right refused
