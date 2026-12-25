@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -301,16 +302,33 @@ tref text_of(const rr<node>& own) {
 			tau::get(tau::main, main));
 }
 
-/// Puts those of the definitions @p given behind @p own, those of a text, whose calls no
-/// definition of the text takes (defines_call).
+/// Whether a definition of the head @p other, stated earlier or further out, gives way to
+/// one of the head @p head: of two with the same head up to its types the later or nearer
+/// one counts, and a recurrence takes the calls without an index (definition_places).
+template <NodeType node>
+bool gives_way(tref other, tref head) {
+	const rr_sig sig = get_rr_sig<node>(other), by = get_rr_sig<node>(head);
+	return takes_calls_of(by, sig) || (by == sig && same_definition_head<node>(
+		untyped_definition_head<node>(other), untyped_definition_head<node>(head)));
+}
+
+/// Those of the definitions @p given, stated around a text, that count in it beside its
+/// own ones of the heads @p own: a text and those around it are read as one, rule by rule.
+template <NodeType node>
+rewriter::rules definitions_beside(const trefs& own, rewriter::rules given) {
+	std::erase_if(given, [&own](const rewriter::rule& rule) {
+		return std::ranges::any_of(own, [&rule](tref head) {
+			return gives_way<node>(rule.first->get(), head); }); });
+	return given;
+}
+
+/// Puts those of @p given that count beside @p own behind them (definitions_beside).
 template <NodeType node>
 void add_given_definitions(rewriter::rules& own, const rewriter::rules& given) {
-	std::vector<rr_sig> heads;
-	for (const auto& [head, _] : own)
-		heads.push_back(get_rr_sig<node>(head->get()));
-	for (const rewriter::rule& rule : given)
-		if (!defines_call(heads, get_rr_sig<node>(rule.first->get())))
-			own.push_back(rule);
+	trefs heads;
+	for (const auto& [head, _] : own) heads.push_back(head->get());
+	std::ranges::copy(definitions_beside<node>(heads, given),
+		std::back_inserter(own));
 }
 
 /**

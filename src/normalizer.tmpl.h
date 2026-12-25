@@ -2872,8 +2872,9 @@ std::optional<bool> arguments_equal(
 	return answer(equal);
 }
 
-// The main formula of @p own with the definitions in force there applied, each call by the
-// nearest one: those of @p own, then those of the texts @p around it, then the session's.
+// The main formula of @p own with the definitions in force there applied: those of @p own,
+// of the texts @p around it and of the session, the nearest one of each head
+// (add_given_definitions).
 // So are the calls in its constants of type tau (with_enclosing_definitions). nullptr where
 // there are texts around and none of their definitions takes a call.
 //
@@ -2886,13 +2887,18 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	result<tref> r;
 	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
-	rewriter::rules given = around;
-	add_given_definitions<node>(given, defs.get_sym_defs());
+	rewriter::rules in_force = own.rec_relations;
+	const size_t of_own = in_force.size();
+	add_given_definitions<node>(in_force, around);
+	const size_t stated = in_force.size();
+	add_given_definitions<node>(in_force, defs.get_sym_defs());
 	const bool taken = around.empty() || std::ranges::any_of(
-		definitions_reached<node>(calls_in<node>(text),
-			heads_and_bodies<node>(given), own_definition_heads<node>(text)),
-		[&around](size_t i) { return i < around.size(); });
-	const tref joined = join_registered_definitions<node>(text, given);
+		definitions_reached<node>(calls_in<node>(main),
+			heads_and_bodies<node>(in_force)),
+		[&](size_t i) { return of_own <= i && i < stated; });
+	const tref joined = join_registered_definitions<node>(text,
+		rewriter::rules(std::next(in_force.begin(),
+			std::ssize(own.rec_relations)), in_force.end()));
 	// Building a body asks for the value of the constants in it, so a definition
 	// can come back to a text through a constant.
 	static thread_local subtree_set<node> under_way;
@@ -2911,8 +2917,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
 			return r;
 		}
-		rewriter::rules in_force = own.rec_relations;
-		add_given_definitions<node>(in_force, around);
+		in_force.resize(stated);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;

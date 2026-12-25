@@ -2825,7 +2825,11 @@ constant may still hold a comparison of constants inside its formula, as in
 
 A constant applies the definitions it holds first, then those of the
 specification it is written in (also from the body of another definition
-there, and in a constant inside a constant), then those of the session. In
+there, and in a constant inside a constant), then those of the session. They are read
+as one text, rule by rule: a definition further out counts beside the nearer ones unless
+one of them has the same head, or is a recurrence that takes its calls. So
+`sat f[n]() := T. { f[0]() := F. always f[0]() }:tau != 0` is `F`, and `T` with `f[1]()` in
+the place of the call. In
 `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
 `{ always o1[t]:sbf = 0 }:tau`. The calls in a definition go the same way: after
 `foo(x:sbf) := x = 1` and `bar(x:sbf) := foo(x)` in the session,

@@ -82,7 +82,7 @@ p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})).
 p({1})      {1} = {0} || (o1[t-1]:sbf = 0 && ({0} = {0} || (o1[t-1]:sbf = 0 && T)))
 ```
 
-A command and all it calls are one text. A call means the nearest definition of its name, and
+A command and all it calls are one text. A call means the nearest definition of its head, and
 it is short for the body. So a formula with calls means the text a user would type who writes
 each body in place of its call. `calls_written_out` gives this text. The checks of time and the
 start at step 0 read it, and say of a formula with calls what they say of the text.
@@ -135,7 +135,10 @@ rounds of a fixed point. And it gives other answers than the command: `k() := 1`
 tau, and called beside a value of `sbf` it is refused inside braces as outside them.
 
 The nearest definition is the constant's own, then one of the text around the constant, from
-the inside out, and last the session's. This holds for the calls in a body as well. With
+the inside out, and last the session's. It hides one further out rule by rule, where it has
+the same head or is a recurrence that takes its calls (`gives_way`), in braces as outside. With
+`f[0]() := F` in the braces and `f[n]() := T` around them the steps of `f` are F, T, T, and so
+on. This holds for the calls in a body as well. With
 `foo(x) := x = 1` and `bar(x) := foo(x)` in the session, the constant in the command
 `foo(x) := x = 0. { G bar(0) }:tau != 0` calls the session's `bar`, and that calls the `foo` of
 the command. So such a constant is written out by all three lists at once, and not by one after
