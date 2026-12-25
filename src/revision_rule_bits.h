@@ -278,15 +278,7 @@ private:
 	}
 	// `x` with the region at[v] for each variable v.
 	region composed(region x, const std::vector<region>& at) {
-		std::unordered_map<region, region> seen;
-		std::function<region(region)> go = [&](region n) -> region {
-			if (n <= data_bdd::T || bdd.full) return n;
-			if (auto it = seen.find(n); it != seen.end()) return it->second;
-			const auto at_n = bdd.nodes[n];
-			const region lo = go(at_n.lo), hi = go(at_n.hi);
-			return seen[n] = bdd.ite(at[at_n.var], hi, lo);
-		};
-		return check(go(x));
+		return check(bdd.composed(x, [&](uint32_t v) { return at[v]; }));
 	}
 	// Where `x` holds with another value in place of `own`, and some cell with in(c),
 	// which reads the other one as the spare value, is not empty.

@@ -2891,26 +2891,11 @@ struct code_equalities {
 	id expand(data_bdd& bdd, uint32_t base, id f,
 		const std::map<uint32_t, id>& by = {}) const
 	{
-		std::unordered_map<id, id> seen;
-		auto go = [&](auto&& self, id n) -> id {
-			if (n <= data_bdd::T || bdd.full) return n;
-			if (auto it = seen.find(n); it != seen.end()) return it->second;
-			const auto x = bdd.nodes[n];
-			const id lo = self(self, x.lo);
-			id out;
-			const auto at = by.find(x.var);
-			if (x.var < base || (!by.empty() && at == by.end()))
-				out = bdd.choice(x.var, lo, self(self, x.hi));
-			else {
-				const id when = by.empty() ? tests[x.var - base].definition
-					: at->second;
-				out = when == data_bdd::F ? lo
-					: bdd.ite(when, self(self, x.hi), lo);
-			}
-			seen.emplace(n, out);
-			return out;
-		};
-		return go(go, f);
+		return bdd.composed(f, [&](uint32_t v) {
+			if (by.empty() && v >= base) return tests[v - base].definition;
+			const auto at = by.find(v);
+			return at == by.end() ? bdd.var(v) : at->second;
+		});
 	}
 
 	// Tests sharing a slot are one group. If f reads only whether some
@@ -3297,24 +3282,14 @@ struct code_regions {
 								return false;
 						return true; });
 		}
-		std::function<region(region)> go = [&](region x) -> region {
-			if (x <= data_bdd::T || bdd.full) return x;
-			if (auto it = moved.find(x); it != moved.end())
+		const region out = bdd.composed(r, [&](uint32_t v) {
+			if (auto it = next_cells.find(v); it != next_cells.end())
 				return it->second;
-			const auto n = bdd.nodes[x];
-			region at = data_bdd::F;
-			if (auto it = next_cells.find(n.var); it != next_cells.end())
-				at = it->second;
-			else if (w.shift[n.var] != data_bdd::leaf)
-				at = bdd.var(w.shift[n.var]);
-			else ok = false;
-			if (!ok) return data_bdd::F;
-			const region lo = go(n.lo), hi = go(n.hi);
-			const region out = bdd.ite(at, hi, lo);
-			if (ok && !bdd.full) moved.emplace(x, out);
-			return out;
-		};
-		return go(r);
+			return w.shift[v] == data_bdd::leaf ? data_bdd::leaf
+				: bdd.var(w.shift[v]);
+		}, moved);
+		ok = ok && out != data_bdd::leaf;
+		return ok ? out : data_bdd::F;
 	}
 
 	// A comparison of the sets of group `g`.

@@ -436,6 +436,54 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( ok );
 	}
 
+	// Functions in place of variables: under an assignment the result has the value that
+	// `f` has where each variable has the value of its function there.
+	TEST_CASE("functions in place of the variables") {
+		constexpr size_t pool = 8;
+		data_bdd bdd(size_t{1} << 20);
+		std::vector<id> p;
+		for (uint32_t v = 0; v < pool; ++v) p.push_back(bdd.var(v));
+		random_ops gen(20261225);
+		size_t moved = 0;
+		for (size_t step = 0; step < 800; ++step) {
+			const auto o = gen.next(pool);
+			const id f = p[o.to] = run(bdd, o, p);
+			if (step % 8) continue;
+			std::vector<id> at;
+			for (uint32_t v = 0; v < nv; ++v) switch (gen.pick(5)) {
+				case 0: at.push_back(gen.pick(2) ? data_bdd::T : data_bdd::F);
+					break;
+				case 1: at.push_back(bdd.var(v)); break;
+				case 2: at.push_back(bdd.var((uint32_t)gen.pick(nv))); break;
+				default: at.push_back(p[gen.pick(pool)]);
+			}
+			auto in_place = [&](uint32_t v) { return at[v]; };
+			std::vector<bool> wanted;
+			for (uint32_t a = 0; a < (1u << nv); ++a) {
+				uint32_t there = 0;
+				for (uint32_t v = 0; v < nv; ++v)
+					there |= (uint32_t)eval(bdd, at[v], a) << v;
+				wanted.push_back(eval(bdd, f, there));
+			}
+			const id r = bdd.composed(f, in_place);
+			REQUIRE( truth_table(bdd, r) == wanted );
+			moved += r != f;
+			// and the same from the memo, where it is walked once
+			const uint32_t op = bdd.caller_op();
+			CHECK( bdd.composed(f, in_place, op) == r );
+			const size_t before = data_bdd::walks;
+			CHECK( bdd.composed(f, in_place, op) == r );
+			CHECK( data_bdd::walks == before );
+			// one that is met has no function
+			for (uint32_t v : bdd.support(f))
+				CHECK( bdd.composed(f, [&](uint32_t w) {
+					return w == v ? data_bdd::leaf : bdd.var(w); })
+						== data_bdd::leaf );
+		}
+		CHECK( moved > 50 );
+		CHECK( !bdd.full );
+	}
+
 	// A repeated quantification and renaming walk no node again, also
 	// after a collection that keeps the function; one that frees it drops
 	// the entries with it.
