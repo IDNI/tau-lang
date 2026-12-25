@@ -576,7 +576,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		if (as_written)
 			if (tref at_values = read_by_condition(true, [&] {
 				return input_definitions_at_the_values(as_written,
-					type); }))
+					type, applied->first); }))
 			{
 				// its main formula as written, for the streams it names
 				tref main = tau::get(as_written).find_top(
@@ -2083,25 +2083,33 @@ static tref tau_expression_term(tref b) {
 	return term;
 }
 
-// The tau constant @p b, an expression (tau_expression_term), with @p term
-// over literals in place of its own: one constant again, as every value of a
-// run is, and not the term. nullptr when @p term is no such term.
+// The value of @p term over literals, keeping the marks of @p original.
+template <NodeType node>
+static result<typename node::constant> tau_value_with_term(
+	const typename node::constant& original, tref term)
+{
+	using constant = typename node::constant;
+	return std::visit([&](const auto& x) -> result<constant> {
+		using BA = std::decay_t<decltype(x)>;
+		result<constant> r;
+		if constexpr (is_tau_ba_v<BA>) {
+			TAU_TRY(auto v, tau_with_term(x, term));
+			return r.with_value(constant(std::in_place_type<BA>, std::move(v)));
+		} else return r.with_error(code::type_error, "expected a value of type tau");
+	}, original);
+}
+
+// The tau constant @p b with @p term in place of its own.
 template <NodeType node>
 static tref tau_constant_with_term(tref b, tref term) {
 	using tau = tree<node>;
-	auto cst = tau::get(tau::trim(b)).get_ba_constant();
-	std::optional<decltype(cst)> out;
-	std::visit([&](const auto& x) {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (is_tau_ba_v<BA>) {
-			auto v = tau_with_term(x, term);
-			if (v.has_value())
-				out.emplace(std::in_place_type<BA>, v.value());
-			else note_pending_failure(std::move(v));
-		}
-	}, cst);
-	if (!out) return nullptr;
-	return build_bf_ba_constant<node>(*out,
+	auto out = tau_value_with_term<node>(
+		tau::get(tau::trim(b)).get_ba_constant(), term);
+	if (!out.has_value()) {
+		note_pending_failure(std::move(out));
+		return nullptr;
+	}
+	return build_bf_ba_constant<node>(out.value(),
 		get_ba_type_id<node>(tau_type<node>()));
 }
 
@@ -6724,6 +6732,21 @@ result<tref> interpreter<node>::with_conditions_on_constants(tref fm) const {
 		{{label::value, truncate_for_message(TAU_TO_STR(undecided))}});
 }
 
+// Writing out the calls of an input can give a formula or a term over
+// specifications. Only the former is itself the main formula of a value.
+template <NodeType node>
+static result<typename node::constant> input_tau_value(tref text,
+	const typename node::constant& original)
+{
+	using constant = typename node::constant;
+	result<constant> r;
+	if (tree<node>::get(text).is(tree<node>::bf))
+		return tau_value_with_term<node>(original, text);
+	if (auto packed = node::ba::pack_tau_ba(text))
+		return r.with_value(std::move(*packed));
+	return r.with_error(code::type_error, "the input has no value of type tau");
+}
+
 /** @internal @copydoc interpreter::input_with_definitions @endinternal */
 template <NodeType node>
 result<typename node::constant_with_type>
@@ -6771,9 +6794,9 @@ result<typename node::constant_with_type>
 		// fold the offset of each call (is_tau_closed).
 		use_hooks_guard<node> hooks_on(true);
 		TAU_TRY(tref applied, nso_rr_apply<node>(joined));
-		if (auto packed = node::ba::pack_tau_ba(applied))
-			return r.with_value(typename node::constant_with_type{
-				std::move(*packed), c.second });
+		TAU_TRY(auto packed, input_tau_value<node>(applied, c.first));
+		return r.with_value(typename node::constant_with_type{
+			std::move(packed), c.second });
 	}
 	return r.with_value(std::move(c));
 }
@@ -6781,7 +6804,7 @@ result<typename node::constant_with_type>
 /** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */
 template <NodeType node>
 tref interpreter<node>::input_definitions_at_the_values(tref as_written,
-	size_t type) const
+	size_t type, const typename node::constant& original) const
 {
 	using tau = tree<node>;
 	if constexpr (pack_has_tau_ba_v<node>) {
@@ -6836,9 +6859,9 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 		// when the input defines another index of it. The caller refuses it.
 		if (in_session && constant_through_a_definition<node>(value,
 			nullptr, names)) return nullptr;
-		auto packed = node::ba::pack_tau_ba(value);
-		if (!packed) return nullptr;
-		return build_bf_ba_constant<node>(*packed, type);
+		auto packed = input_tau_value<node>(value, original);
+		if (!packed.has_value()) return nullptr;
+		return build_bf_ba_constant<node>(packed.value(), type);
 	}
 	return nullptr;
 }
