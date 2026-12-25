@@ -2685,8 +2685,10 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 	// is decided, c is that union (the blocks cover 1), and the value
 	// meets cur, which the satisfiability of each choice kept. Each
 	// branch builds only its own blocks, never the whole set of rows.
-	auto least_union = [&](tref c, size_t tid, const trefs& gs)
-		-> std::optional<tref>
+	// Only the rows between the two values of @p range are searched: what lies in
+	// the first is in c, and what lies outside the second is not.
+	auto least_union = [&](tref c, size_t tid, const trefs& gs,
+		const std::pair<tref, tref>& range) -> std::optional<tref>
 	{
 		const size_t n = gs.size();
 		auto off = [&](tref m) {
@@ -2695,8 +2697,9 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			return tau::build_bf_eq_0(tau::build_bf_and(
 				tau::build_bf_neg(c), m)); };
 		tref fixed = cur;
-		tref v = tau::_0(tid);
-		std::vector<block> pending{ { tau::_1(tid), 0 } };
+		tref v = range.first;
+		std::vector<block> pending{ { tau::build_bf_and(range.second,
+			tau::build_bf_neg(range.first)), 0 } };
 		// a block left out, to be taken in when that has no completion
 		struct choice {
 			tref fixed, v;
@@ -2708,6 +2711,13 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		// takes the block p of depth j in; false when no value meets cur
 		// so, nullopt when that is undecided
 		auto take_in = [&](tref p, size_t j) -> std::optional<bool> {
+			// a generator that does not cut the block has no halves
+			for (; j < n; ++j) {
+				tref half = reduce(tau::build_bf_and(p, gs[j]));
+				if (!half) return std::nullopt;
+				if (!tau::get(half).equals_0()
+					&& !tau::subtree_equals(half, p)) break;
+			}
 			if (j == n) {
 				tref taken = tau::build_wff_and(fixed, on(p));
 				auto ok = sat(taken);
@@ -2806,10 +2816,11 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 	// union of the cut rows meets a satisfiable cur (a value meets cur as
 	// each value of the same part, empty, whole or cut, of each row does).
 	// The rows are read in their order, a block that reduces to 0 not cut
-	// further. nullptr when a row has no splitter or does not reduce.
-	auto splitter_of_rows = [&](const trefs& gs, size_t tid) -> tref {
+	// further, and those outside @p within are left as they are. nullptr when a
+	// row has no splitter or does not reduce.
+	auto splitter_of_rows = [&](const trefs& gs, size_t tid, tref within) -> tref {
 		tref s = tau::_0(tid);
-		std::vector<block> pending{ { tau::_1(tid), 0 } };
+		std::vector<block> pending{ { within, 0 } };
 		while (!pending.empty()) {
 			check_limits();
 			auto [b, j] = pending.back();
@@ -2838,6 +2849,26 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			s = tau::build_bf_or(s, x);
 		}
 		return reduce(s);
+	};
+	// The least and the greatest value that the equations of cur leave c where they
+	// read nothing else: s(c) = 0 holds exactly from s(0) up to s(1)'.
+	auto range_of = [&](tref c, size_t tid) -> std::pair<tref, tref> {
+		tref low = tau::_0(tid), out = tau::_0(tid);
+		trefs parts;
+		gather_top_conjuncts<node>(cur, parts);
+		for (tref p : parts) {
+			const auto& t = tau::get(p);
+			if (!t.child_is(tau::bf_eq) || !present(p, c)) continue;
+			const tref side = tau::build_bf_xor(t[0].first(), t[0].second());
+			const tref at_0 = reduce(with(side, c, tau::_0(tid)));
+			const tref at_1 = reduce(with(side, c, tau::_1(tid)));
+			if (!at_0 || !at_1) continue;
+			low = tau::build_bf_or(low, at_0);
+			out = tau::build_bf_or(out, at_1);
+		}
+		low = reduce(low), out = reduce(tau::build_bf_neg(out));
+		if (!low || !out) return { tau::_0(tid), tau::_1(tid) };
+		return { low, out };
 	};
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
@@ -2904,9 +2935,12 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				value = nearest_number<node>(cur, c, sat);
 				if (!value) return undecided(c);
 			}
-			else if (const trefs gs = generators(tid);
-				std::optional<tref> least = least_union(c, tid, gs))
+			else if (const std::pair<trefs, std::pair<tref, tref>> rows{
+					generators(tid), range_of(c, tid) };
+				const std::optional<tref> least = least_union(c, tid,
+					rows.first, rows.second))
 			{
+				const auto& [gs, range] = rows;
 				value = *least;
 				// the first union is the least value where there is one
 				const tref one = tau::_1(tid);
@@ -2920,23 +2954,31 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					value = *ok ? one : nullptr;
 				}
 				if (!value) {
-					// The first union of the rows of @p names that meets cur,
-					// else of those rows cut in two each, so that values
-					// between them are let in; nullptr for none
-					auto over = [&](const trefs& names) -> std::optional<tref> {
-						auto first = least_union(c, tid, names);
+					// The first union of the rows of @p names cut in two each,
+					// so that values between them are let in, where no
+					// union of the rows themselves, @p first, meets cur;
+					// nullptr for none
+					auto over = [&](const trefs& names,
+						const std::optional<tref>& first,
+						const std::pair<tref, tref>& range)
+						-> std::optional<tref>
+					{
 						if (!first || *first) return first;
 						trefs cut = names;
 						const tref sp = atoms_alone ? new_atom(names, tid)
-							: splitter_of_rows(names, tid);
+							: splitter_of_rows(names, tid, range.second);
 						if (!sp) return std::nullopt;
 						cut.push_back(sp);
-						return least_union(c, tid, cut);
+						return least_union(c, tid, cut, range);
 					};
 					// A value that needs no name of the condition is made
 					// without them, so one that says nothing changes nothing.
-					auto found = over(atoms_alone ? trefs{} : gs);
-					if (atoms_alone && found && !*found) found = over(gs);
+					std::optional<tref> found = nullptr;
+					if (atoms_alone) {
+						const std::pair all{ tau::_0(tid), tau::_1(tid) };
+						found = over({}, least_union(c, tid, {}, all), all);
+					}
+					if (found && !*found) found = over(gs, least, range);
 					if (!found) return undecided(c);
 					value = *found;
 				}
