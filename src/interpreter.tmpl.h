@@ -4634,6 +4634,12 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
+		// The run chooses its outputs. A value given for one would stay in
+		// memory beside the value played, and the next steps would read it.
+		if (tau::get(var).is_output_variable())
+			return r.with_error(code::invalid_argument,
+				"a step takes the values of inputs, and the run chooses "
+				"those of outputs", {{label::name, get_var_name<node>(var)}});
 		// If there is at least one input, continue automatically in execution
 		auto_continue = true;
 		// An input is read with the constants at the values the run chose

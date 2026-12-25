@@ -987,7 +987,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		tref i1 = build_in_var_at_n<node_t>("i1", 0, tid);
 		tref o1 = build_out_var_at_n<node_t>("o1", 0, tid);
 		const size_t before = i->memory.size();
-		// a value given for the output that the spec does not allow
+		// a value given for an output, which the run chooses itself
 		assignment<node_t> clash;
 		clash[i1] = tau::_0(tid);
 		clash[o1] = tau::_1(tid);
