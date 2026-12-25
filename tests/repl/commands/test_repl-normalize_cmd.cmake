@@ -323,13 +323,12 @@ add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
 add_repl_test(normalize_cmd-pred_shaped_def_used_as_argument
 	"foo(a) := bar(a). baz(x) := x. normalize baz(foo(1))"
 	"bar")
-# The same call under `!`: the check for a body that is nothing but a reference
-# read `!bar(a)` as the call `bar(a)`, so the definition was taken for a
-# function whose body is that call, and the result lost its `!` (%1: bar(1)).
+# The same call under `!`: `!bar(a)` is a formula whatever bar is, and baz gives its
+# argument as a value, so the call is refused, as `sat` refuses it.
 add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
 	"foo(a) := !bar(a). baz(x) := x. normalize baz(foo(1))"
-	"%[0-9]+: !bar\\(1\\)"
-	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
+	"its definition is a formula, true or false, and the call stands where a value is expected"
+	NO_TRACE FAIL_REGEX "%[0-9]+: ")
 
 # A head whose arguments hold calls (`succ(int[0](1)) := int[1](1)`) is no
 # head of variables, and refused where it is defined. With both refused,

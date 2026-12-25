@@ -1380,6 +1380,47 @@ result<tref> refuse_value_as_formula(tref fm, bool whole) {
 	return r.with_value(fm);
 }
 
+// The error of the call @p ref, which no definition takes, with @p note behind it.
+template <NodeType node>
+static result<tref> no_definition_applies(tref ref, const std::string& note) {
+	result<tref> r;
+	return r.with_error(code::not_found, "unresolved function or predicate "
+		"symbol: no definition applies to it" + note,
+		{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+}
+
+// The error of a call in @p fm that stands as a value, `p(y) = 0`, and of which the
+// definitions, those of its name and number of arguments among @p rules and the
+// session's, are formulas: `p(x) := x = 0`. One that is only a call can be either.
+template <NodeType node>
+static result<tref> refuse_formula_as_value(tref fm, rewriter::rules rules) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !calls_definition<node>(fm)) return r.with_value(fm);
+	for (auto& rule : definitions<node>::instance().get_sym_defs())
+		rules.push_back(std::move(rule));
+	auto stands_as_value = [&rules](tref n) {
+		if (!tau::get(n).is(tau::bf_ref)) return false;
+		const rr_sig sig = get_rr_sig<node>(tau::get(n).first());
+		bool formula = false;
+		for (const auto& [head, body] : rules) {
+			const tref h = unwrap_to_ref<node>(head->get());
+			if (!h) continue;
+			const rr_sig of = get_rr_sig<node>(h);
+			if (of.name != sig.name || of.arg_arity != sig.arg_arity)
+				continue;
+			if (!tau::get(body->get()).is(tau::wff)
+				|| unwrap_to_ref<node>(body->get())) return false;
+			formula = true;
+		}
+		return formula;
+	};
+	const tref at = tau::get(fm).find_top(stands_as_value);
+	if (!at) return r.with_value(fm);
+	return no_definition_applies<node>(tau::get(at).first(), "; its definition is "
+		"a formula, true or false, and the call stands where a value is expected");
+}
+
 /** @internal @copydoc refuse_unresolved_calls(tref) @endinternal */
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm) {
@@ -1432,29 +1473,6 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"argument per member)";
 		return note;
 	};
-	// The call stands as a value and the definitions of its name and number
-	// of arguments are formulas, true or false: `p(y) = 0` for
-	// `p(x) := x = 0`.
-	auto kind_note = [&rules](tref ref) -> std::string {
-		const rr_sig sig = get_rr_sig<node>(ref);
-		bool formula = false, value = false;
-		auto see = [&](const rewriter::rules& defs) {
-			for (const auto& [h_tree, body] : defs) {
-				const tref head = unwrap_to_ref<node>(h_tree->get());
-				if (!head) continue;
-				const rr_sig h = get_rr_sig<node>(head);
-				if (h.name != sig.name || h.arg_arity != sig.arg_arity)
-					continue;
-				(tau::get(body->get()).is(tau::wff) ? formula : value)
-					= true;
-			}
-		};
-		see(rules);
-		see(definitions<node>::instance().get_sym_defs());
-		if (!formula || value) return {};
-		return "; its definition is a formula, true or false, and the call "
-			"stands where a value is expected";
-	};
 	// A value applied by a name that has no definition at all can be meant as
 	// a function: say how it is written. A predicate, a call with an index or a
 	// fallback, and one without arguments can only be defined.
@@ -1482,13 +1500,11 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	};
 	auto refuse = [&](tref ref, bool as_value) {
 		std::string note = arity_note(ref);
-		if (note.empty() && as_value) note = kind_note(ref);
 		if (note.empty() && as_value) note = function_note(ref);
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it" + note,
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+		return no_definition_applies<node>(ref, note);
 	};
 	TAU_TRY(fm, refuse_value_as_formula<node>(fm, false));
+	TAU_TRY(fm, refuse_formula_as_value<node>(fm, rules));
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
 	if (!first) return r.with_value(fm);
 	if (rules.empty()) return refuse(first, tau::get(fm).find_top(
@@ -2075,6 +2091,8 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		if (waits) hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
+	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
+		nso_rr.rec_relations));
 	// the constraints of a formula read under `ltl-semantics finite`, over
 	// the traces read now
 	if (!ltl_finite_reading()) new_main = end_guards_held<node>(new_main);
