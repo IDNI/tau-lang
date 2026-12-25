@@ -2804,8 +2804,9 @@ TEST_SUITE("tree printers") {
 #ifdef TAU_PACK_HAS_BA_SBF
 		copy_result("1 <= o1[0]:sbf & S & i1[0]:sbf <= 1.");
 		copy_result("all S:sbf x:sbf <= y & S & z <= 1.");
-		copy_result("x:sbf ^ y:sbf.");
-		copy_result("1:sbf.");
+		// a term, which is no specification unless its type is tau
+		copy_result("x:sbf ^ y:sbf", tau::bf);
+		copy_result("1:sbf", tau::bf);
 #endif
 	}
 
