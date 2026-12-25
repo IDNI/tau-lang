@@ -5062,8 +5062,8 @@ static tref constraints_decided_from(tref body, const int_t from) {
 	return tau::reget(rewriter::replace<node>(body, values));
 }
 
-// @p fm, a specification asked from step @p from on, with each time constraint
-// of its always statements that is the same at every step from there on decided:
+// @p fm with elapsed clocks of its always statements decided from @p from,
+// except where they still guard a read of an earlier step:
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
 // such a constraint guards is gone with it, a fixed step the run never read
 // among it. A body that holds a past operator, which reads the steps before,
@@ -5091,7 +5091,7 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 		if (tau::get(body).find_top([](tref n) {
 			return is_child<node>(n, tau::wff_since)
 				|| is_child<node>(n, tau::wff_trigger); })) return st;
-		tref decided = constraints_decided_from<node>(body, from);
+		tref decided = pwr_asked_from<node>(body, from);
 		if (decided == body || tau::get(decided).equals_F()
 			|| (!whole && tau::get(decided).equals_T())) return st;
 		return tau::build_wff_always(decided);
@@ -8393,7 +8393,7 @@ private:
 			if (is_T(h) || is_F(h)) {
 				tref next = past_step(since, phi, done[1], h).second;
 				if (!has_temporal(next)) {
-					next = constraints_decided_from<node>(next, start);
+					next = pwr_asked_from<node>(next, start, false);
 					const tref stays = is_T(h) ? next : neg(next);
 					if (is_T(stays)) return h;
 					if (!is_F(stays) && !is_atomic_fm<node>(stays)
@@ -8878,9 +8878,7 @@ result<typename interpreter<node>::update_plan>
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
-	if (dg) {
-		started.emplace_back(running_spec, dg->offset);
-	}
+	if (dg) started.emplace_back(running_spec, dg->offset);
 	if (comp) {
 		// The outputs that the update reaches: a part ties its own together, and so
 		// do the ways of a union and, with the option, a rule as it is written.
@@ -9171,19 +9169,24 @@ result<typename interpreter<node>::update_plan>
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
 	// no output fits them all.
-	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
+	auto whatever_was_not_read = [&](std::vector<asked_steps> asks, int_t u) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
 		// Both sides contain the equations of the memory bits. A sample
 		// only the running rule reads has its value from prior_of.
 		std::optional<prior_reads> asked;
 		std::vector<asked_steps> out;
-		int_t u = time_point;
 		bool changed = false;
 		for (const asked_steps& x : asks) {
 			const bool last = &x == &asks.back();
 			const int_t end = last ? std::numeric_limits<int_t>::max()
 				: u + (int_t)x.steps;
+			if (u < (int_t)time_point) {
+				const int_t next = std::min(end, (int_t)time_point);
+				out.push_back({ x.asks, static_cast<size_t>(next - u) });
+				u = next;
+				if (u == end) continue;
+			}
 			const int_t looks_back = (int_t)time_point
 				+ get_max_shift<node>(reads(x.asks));
 			for (; u < std::min(end, looks_back); ++u) {
@@ -9219,9 +9222,10 @@ result<typename interpreter<node>::update_plan>
 		return changed ? out : asks;
 	};
 	// what the always statement with the body @p body asks at each step from now on
-	auto steps_of = [&](tref body) {
-		auto asks = asked_from<node>(played(body), time_point);
-		if (asks) asks = whatever_was_not_read(std::move(*asks));
+	auto steps_of = [&](tref body, bool clocked = false) {
+		const int_t from = clocked ? 0 : (int_t)time_point;
+		auto asks = asked_from<node>(played(body), from);
+		if (asks) asks = whatever_was_not_read(std::move(*asks), from);
 		return asks;
 	};
 	// what the always statements of @p fm ask at each step from now on, its goals
@@ -9229,7 +9233,7 @@ result<typename interpreter<node>::update_plan>
 	// not told by a step and the values before it. What a past operator remembers is
 	// a bit of @p remembered where that is given.
 	auto rule_steps = [&](tref fm, trefs* goals,
-		past_as_outputs<node>* remembered = nullptr)
+		past_as_outputs<node>* remembered = nullptr, bool clocked = false)
 		-> std::optional<std::vector<asked_steps>>
 	{
 		auto no_step = [](tref body) {
@@ -9262,7 +9266,28 @@ result<typename interpreter<node>::update_plan>
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;
 		}
-		return steps_of(build_wff_and<node>(bodies));
+		return steps_of(build_wff_and<node>(bodies), clocked);
+	};
+	// A clock that defers a read has to be in the stages of both
+	// operands. The running rule can itself have such a clock.
+	auto guards_read = [&](tref fm) {
+		if (!fm || !time_point || !tau::get(fm).find_top(is<node, tau::constraint>))
+			return false;
+		const auto all = pwr_lookbacks<node>(fm);
+		if (all.empty()) return false;
+		const auto first = pwr_lookbacks<node>(asked_at_step<node>(fm, 0));
+		return std::ranges::any_of(all, [&](tref v) {
+			return std::ranges::find(first, v) == first.end(); });
+	};
+	auto revise_steps = [&](const std::vector<asked_steps>& older,
+		const std::vector<asked_steps>& by, bool clocked,
+		const bits_of_memory& bits = {},
+		const std::vector<std::vector<asked_steps>>& goals = {},
+		const std::function<bool(tref)>& begins = {})
+	{
+		return clocked
+			? rule_revised_whole<node>(older, by, 0, goals, begins, bits, time_point)
+			: rule_revised<node>(older, by, (int_t)time_point, goals, begins, bits);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
@@ -9381,6 +9406,8 @@ result<typename interpreter<node>::update_plan>
 		shifted_update = build_wff_and<node>(asked);
 		return r.with_value(std::optional(std::move(all)));
 	};
+	const bool clocked = (guards_read(shifted_update) || guards_read(revised_part))
+		&& !holds_past_operator<node>(revised_part) && !holds_past_operator<node>(update);
 	{
 		if (revision_by_rule && update_ways.empty() && !nothing_to_revise) {
 			const tref rules = rules_alone<node>(revised_part),
@@ -9391,7 +9418,7 @@ result<typename interpreter<node>::update_plan>
 			}
 		}
 		if (!one_by_one.body)
-			older_asks = rule_steps(revised_part, &goals_beside, &remembered);
+			older_asks = rule_steps(revised_part, &goals_beside, &remembered, clocked);
 		if (older_asks) { TAU_TRY(stay, revise_ways()); }
 		if (!shifted_update) {
 			TAU_TRY(shifted_update, prepared(update));
@@ -9399,15 +9426,14 @@ result<typename interpreter<node>::update_plan>
 		}
 		if (nothing_to_revise) revised_clause = shifted_update;
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
-			&remembered);
+			&remembered, clocked);
 		if (update_asks && (goals_brought.empty()
 			|| (!nothing_to_revise && remembered.empty())))
 		{
 			std::optional<std::vector<asked_steps>> bits;
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
-				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-					(int_t)time_point, {}, {},
+				TAU_TRY(stay, revise_steps(*older_asks, *update_asks, clocked,
 					{ remembered.names(), bits.value_or(
 						std::vector<asked_steps>{}) }));
 				if (stay) remembered.say_as_operators(*stay);
@@ -10260,10 +10286,10 @@ result<typename interpreter<node>::update_plan>
 		std::vector<typename rules_that_stay<node>::one> rules;
 		for (tref part : untouched) {
 			std::optional<rules_that_stay<node>> alone;
-			if (const auto asks = rule_steps(part, nullptr)) {
-				TAU_TRY(alone, rule_revised<node>(
-					std::vector<asked_steps>{ { tau::_T() } }, *asks,
-					(int_t)time_point));
+			const bool guarded = guards_read(part);
+			if (const auto asks = rule_steps(part, nullptr, nullptr, guarded)) {
+				TAU_TRY(alone, revise_steps(
+					std::vector<asked_steps>{ { tau::_T() } }, *asks, guarded));
 			}
 			if (!alone) return r.with_value(std::nullopt);
 			std::ranges::move(alone->rules, std::back_inserter(rules));
@@ -10347,7 +10373,7 @@ result<typename interpreter<node>::update_plan>
 			if (!asks) return r.with_value(std::nullopt);
 			goals.push_back(std::move(*asks));
 		}
-		return rule_revised<node>(*older_asks, *update_asks, (int_t)time_point,
+		return revise_steps(*older_asks, *update_asks, clocked, {},
 			goals, [&](tref after) {
 				typename rules_that_stay<node>::one rule{
 					{ { after } }, after, after };

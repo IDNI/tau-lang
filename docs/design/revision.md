@@ -270,12 +270,15 @@ not, such a choice may still be refused.
 
 **A rule for a step that is over leaves.** `[t = 3] -> o1 = 1` says nothing from step 4
 on, and a rule for one step that is sent again and again would make the text longer each
-time. Before a revision each comparison of the clock with an earlier step is replaced by
-its value (`pwr_without_past_constraints`) in the continuation.
+time. Before a revision, `pwr_asked_from` decides comparisons of the clock that have
+stopped changing. Where this would expose a read of a previous step, the boundary
+that opens the read stays in the statement, along with what the rule asks before it.
+For example, a copy can give the first value that the next stage reads back.
 
-**The first steps of a revised rule.** The text on `this` and the strategy
-of the continuing run start the revised stages at the step of the revision.
-The first of the remaining stages says nothing about the steps before it.
+**The first steps of a revised rule.** Both operands of a revision use
+the run's clock. The strategy enters the stage containing the next step.
+The text on `this` keeps the guards of the rule. Where neither statement
+asked for an output at a step already played, the revision leaves it open.
 For example, an update at step 1 can set a counter to 0 there and have it
 count from step 2 on. Quoting that rule leaves step 0 open.
 For display, `written_step_guards` joins the two bounds of a one-step
@@ -284,8 +287,8 @@ stage in a single equality, as in `[t = 1] -> o3[t] = 0`.
 Reset plays the running specification from step 0. As in the README,
 “The time of an update”, step 4 of an update received at step 2 remains
 step 6 of the run. Reset checks missing reads as `run` does
-(`start_at_step_zero`) before
-replacing the strategies or clearing the history. A star on a relative
+(`start_at_step_zero`) before replacing the strategies or clearing
+the history. A star on a relative
 read keeps the guard for the beginning of the run even when the update
 has the sample.
 
