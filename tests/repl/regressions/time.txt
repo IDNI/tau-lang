@@ -284,7 +284,6 @@ once_an_until_beside_a_rule_that_reads_ahead
 
 # "So far" at step 0 speaks of step 0 alone: o2 = 1 0 0 0 ...
 so_far_an_until_beside_rules_that_read_ahead
-	open
 	right T
 	> realizable (H ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))) && o2[0]:bv[1] = 1 && (always (o2[t+1]:bv[1] = 0 && o3[t+1]:bv[1] = 0))
 
@@ -477,7 +476,6 @@ constant_with_an_operator_after_a_switch_to_finite_traces
 
 # a W F is `always a`: o1 = 0 at step 0 and o1 = i1 after it.
 weak_until_nothing_beside_a_start
-	open
 	right T
 	> realizable ((o1[t+1]:bv[1] = i1[t+1]:bv[1]) W (F)) && (o1[0]:bv[1] = 0)
 
