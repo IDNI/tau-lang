@@ -775,7 +775,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	}
 	auto interp = compiled_program_set
 		? api<node>::get_interpreter(fm, memory_only.options)
-		: api<node>::get_interpreter(run_spec, memory_only.options);
+		: interpreter_from_spec<node>(run_spec, memory_only.options, true);
 	if (!interp.has_value()) {
 		// a user limit met while the program was built shows nothing
 		// against the verdict: the limit's own error is the answer

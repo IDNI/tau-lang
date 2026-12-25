@@ -4599,19 +4599,200 @@ result<bool> free_variable_refusal(tref normalized) {
 	return r.with_value(true);
 }
 
-// The form `run` builds its program from: the definitions and main formula
-// @p nso_rr applied, normalized; a failure is the error `run` gives. A
-// formula the direct fixpoint route plays (fixpoint_route_plays) stays as
-// written: the normal form of `(always a) -> (always b)` can need more events
-// than the formula itself, which the route refuses. With @p every_definition,
-// @p nso_rr holds every definition its main formula may call, the registered
-// ones too, so a call that none of them applies to has none, and `run`
-// refuses it (refuse_unresolved_calls).
+// A comparison that still needs a sample before step zero has one mark
+// per occurrence and step. Keep its two bounds until the whole formula
+// has been read. No mark may reach a strategy or its stream declarations.
 template <NodeType node>
-result<tref> run_normal_form(const rr<node>& nso_rr,
-	bool every_definition = false)
-{
+struct open_read_bounds {
+	using tau = tree<node>;
+	tref weak, strong;
+	struct choice {
+		tref variable, low, high;
+		std::string read;
+	};
+	std::vector<choice> choices;
+	std::vector<zero_open_mark> reads;
+
+	result<void> bind(tref fm, tref written, size_t first = 0) {
+		result<void> r;
+		weak = strong = fm;
+		if (first == zero_open_marks.size()) return r.with_value();
+		auto marks = tau::get(fm).select_all([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& t[0].child_is(tau::io_var)
+				&& get_var_name<node>(t.first()).starts_with(zero_open_mark_prefix);
+		});
+		if (marks.empty()) return r.with_value();
+		TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<node>(written));
+		std::unordered_map<std::string, size_t> by_name;
+		for (size_t i = first; i < zero_open_marks.size(); ++i)
+			by_name.emplace(zero_open_marks[i].name, i);
+		std::set<std::pair<std::string, long long>> listed;
+		subtree_map<node, tref> low, high;
+		for (tref b : marks) {
+			const auto at = by_name.find(get_var_name<node>(tau::get(b).first()));
+			if (!written || at == by_name.end())
+				return r.with_error(code::unsupported_operation,
+					"a read before step 0 is not supported yet in this formula");
+			const auto& m = zero_open_marks[at->second];
+			if (listed.emplace(m.read, m.step).second) reads.push_back(m);
+			const size_t type = tau::get(b).get_ba_type();
+			low[b] = m.positive ? tau::_0(type) : tau::_1(type);
+			high[b] = m.positive ? tau::_1(type) : tau::_0(type);
+			choices.push_back({ b, low[b], high[b], m.read });
+		}
+		use_hooks_guard<node> hooks_off(false);
+		weak = rewriter::replace<node>(fm, high);
+		strong = rewriter::replace<node>(fm, low);
+		return r.with_value();
+	}
+
+	// Both readings refer to the same trace. Validity, unlike a game
+	// against the inputs, ranges over every such trace.
+	result<void> check(tref fm, tref written) const {
+		result<void> r;
+		if (reads.empty()) return r.with_value();
+		using tt = typename tau::traverser;
+		auto main = [](tref f) -> tref {
+			return tau::get(f).is(tau::spec)
+				? (tt(f) | tau::main | tau::wff | tt::ref) : f;
+		};
+		const fixpoint_trace_scope no_trace(false);
+		const inner_question_scope quiet;
+		definitions_scope<node> session;
+		auto same = [&](tref lo, tref hi) {
+			tref either;
+			{
+				use_hooks_guard<node> hooks_off(false);
+				either = tau::build_wff_or(main(lo), tau::build_wff_neg(main(hi)));
+				if (fm != main(fm))
+					either = rewriter::replace<node>(fm, main(fm), either);
+			}
+			return api<node>::valid(either);
+		};
+		TAU_TRY(bool agree, same(strong, weak));
+		if (agree) return r.with_value();
+
+		// Vary one read with all other comparisons shared by both
+		// formulas. Each shared comparison keeps one free truth value
+		// on the trace, even if it occurs under a temporal operator.
+		std::map<std::string, bool> matters;
+		for (const auto& m : reads) matters[m.read] = true;
+		if (matters.size() > 1) {
+			std::set<std::string> used;
+			for (tref v : tau::get(fm).select_top(is_io_var<node>))
+				used.insert(get_var_name<node>(v));
+			subtree_map<node, tref> shared;
+			size_t next = 0;
+			for (const auto& c : choices) {
+				std::string name;
+				do name = "o_choice_" + std::to_string(next++);
+				while (used.contains(name) || is_declared_stream<node>(name));
+				shared[c.variable] = build_out_var_at_n<node>(name, 0,
+					tau::get(c.variable).get_ba_type());
+			}
+			for (auto& [read, matters_here] : matters) {
+				tref lo, hi;
+				{
+					use_hooks_guard<node> hooks_off(false);
+					auto low = shared, high = shared;
+					for (const auto& c : choices) if (c.read == read) {
+						low[c.variable] = c.low;
+						high[c.variable] = c.high;
+					}
+					lo = rewriter::replace<node>(fm, low);
+					hi = rewriter::replace<node>(fm, high);
+				}
+				TAU_TRY(bool unchanged, same(lo, hi));
+				matters_here = !unchanged;
+			}
+		}
+		std::vector<std::string> names;
+		long long deepest = 0;
+		for (const auto& m : reads) if (matters.at(m.read)) {
+			names.push_back(m.read + " at step " + std::to_string(m.step));
+			deepest = std::max(deepest, m.lookback);
+		}
+		std::string text;
+		for (size_t i = 0; i < names.size(); ++i)
+			text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+		return r.with_error(code::unsupported_operation, (names.size() == 1
+			? "the read " + text + " is a read before step 0"
+			: "the reads " + text + " are reads before step 0")
+			+ ", and the formula can depend on "
+			+ (names.size() == 1 ? "it" : "them") + " there: every "
+			"statement starts at step 0, and a stream has no value "
+			"before it. " + cover_read_advice<node>(written, deepest));
+	}
+};
+
+// An API call can run within a command. Its marks live only until the
+// specification has been read and must leave the command's marks intact.
+template <NodeType node>
+result<tref> read_run_spec(auto&& read, auto&& written) {
 	result<tref> r;
+	struct local_marks {
+		size_t first = zero_open_marks.size();
+		~local_marks() { zero_open_marks.resize(first); }
+	} marks;
+	auto started = [&] {
+		const marking_run_scope run;
+		return read();
+	}();
+	TAU_TRY(tref fm, std::move(started));
+	open_read_bounds<node> bounds;
+	TAU_TRY_VOID(bounds.bind(fm, written(), marks.first));
+	TAU_TRY_VOID(bounds.check(fm, written()));
+	return r.with_value(bounds.weak);
+}
+
+template <NodeType node>
+result<tref> run_program<node>::start(tref spec) {
+	if (ltl_finite_routing()) return result<tref>{}.with_value(spec);
+	return read_run_spec<node>([&] {
+		const start_reads_at_zero_scope zero;
+		use_hooks_guard<node> hooks_off(false);
+		return shift_forward_references<node>(spec);
+	}, [&] { return spec; });
+}
+
+template <NodeType node>
+result<tref> read_run_spec(tau_spec<node>& spec) {
+	spec.keep_as_written();
+	spec.check_spec_time(check_spec_time<node>);
+	return read_run_spec<node>([&] { return spec.get(); },
+		[&] { return spec.as_written(); });
+}
+
+template <NodeType node>
+result<tref> run_tree(tref spec, bool started) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (tau::get(spec).is(tau::start) && tau::get(spec).child_is(tau::spec))
+		spec = tau::get(spec).first();
+	// Type the calls with the registered definitions they reach.
+	if (tref joined = join_registered_definitions<node>(spec); joined != spec) {
+		TAU_TRY(spec, api<node>::simplify_as_written(joined));
+	}
+	if (!started) {
+		TAU_TRY(spec, run_program<node>::start(spec));
+	}
+	TAU_TRY(tref pinned, api<node>::pin_main(spec));
+	tref built = reget_canonized<node>(pinned);
+	if (!built) return r.with_error(code::internal_error,
+		"simplification failed (reget)");
+	return r.with_value(built);
+}
+
+// With every definition in hand a call that none applies to is an error.
+// The free-variable check of a decision can have fewer definitions.
+template <NodeType node>
+result<run_program<node>> run_program<node>::prepare(const rr<node>& nso_rr,
+	bool every_definition)
+{
+	using tau = tree<node>;
+	result<run_program> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply_to_run<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
 	// The callers check the specification as written; this is the check
@@ -4623,10 +4804,39 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
 			nso_rr.rec_relations));
 	}
-	if (fixpoint_route_plays<node>(applied)) return r.with_value(applied);
-	TAU_TRY_OR(tref normalized, normalizer_keeping_parts<node>(applied, true),
+	TAU_TRY_OR(tref normalized, normalize(applied, true),
 		code::internal_error, "Normalization failed");
-	return r.with_value(normalized);
+	TAU_TRY([[maybe_unused]] bool closed, free_variable_refusal<node>(normalized));
+	return r.with_value(run_program{ tau::geth(applied), tau::geth(normalized) });
+}
+
+template <NodeType node>
+result<tref> run_normal_form(const rr<node>& nso_rr, bool every_definition = false) {
+	result<tref> r;
+	TAU_TRY(auto program, run_program<node>::prepare(nso_rr, every_definition));
+	return r.with_value(program.formula->get());
+}
+
+// The caller supplies a formula without the parse of a specification.
+// Give its streams their directions before normalizing its parts.
+template <NodeType node>
+result<run_program<node>> run_program<node>::from_formula(tref spec,
+	const io_context<node>& ctx)
+{
+	using tau = tree<node>;
+	result<run_program> r;
+	if (!spec) return r.with_error(code::invalid_argument, messages::invalid_arguments);
+	// The low-level constructor also takes an unscoped invariant body.
+	// It has no statement to start. run() rejects free time at its boundary.
+	const bool fragment = tau::get(spec).is(tau::wff) && open_time_fragment<node>(spec);
+	TAU_TRY(spec, run_tree<node>(spec, fragment));
+	rr<node> rules;
+	if (tau::get(spec).is(tau::spec)) {
+		io_context<node> local = ctx;
+		TAU_TRY(rules, get_nso_rr<node>(local, spec));
+	} else rules.main = tau::geth(resolve_io_vars<node>(ctx, spec));
+	TAU_TRY(auto program, prepare(rules));
+	return r.with_value(std::move(program));
 }
 
 // What `run` reads of @p input: a spec or a formula, a parsed spec, which
@@ -4743,23 +4953,12 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	tref written = nullptr)
 {
 	result<interpreter<node>> r;
-	// both get_interpreter overloads join the registered definitions the
-	// specification calls
-	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr, true));
-	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.
-	TAU_TRY([[maybe_unused]] bool closed,
-		free_variable_refusal<node>(normalized));
-	// make_interpreter reads the remaps from the context it is given; ctx
-	// takes them only once the interpreter is built.
+	TAU_TRY(auto program, run_program<node>::prepare(nso_rr));
+	// Commit the remaps only after the interpreter opens its streams.
 	io_context<node> candidate = ctx;
 	candidate.input_remaps = options.input_remaps;
 	candidate.output_remaps = options.output_remaps;
-	// LT-7: make_interpreter reaches ltlsynt through
-	// ltl_to_safety_formula_full; a backend failure must not terminate the
-	// caller. make_interpreter's own result<T> error propagates through r
-	// and no interpreter is returned.
-	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
-		code::solver_error,
+	TAU_TRY_OR(r, program.open(candidate, written), code::solver_error,
 		"the specification could not be compiled");
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
@@ -4803,22 +5002,10 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
-		// typed again, with the registered definitions it calls
-		if (tref joined = join_registered_definitions<node>(spec);
-			joined != spec)
-		{
-			TAU_TRY(spec, simplify_as_written(joined));
-		}
-		// A run follows infinite traces: a formula read under finite
-		// semantics gets the infinite reading of its reads here, as a
-		// decision gets it when it infers the formula again.
-		if (!ltl_finite_routing()) {
-			TAU_TRY(spec, shift_forward_references<node>(spec));
-		}
-		TAU_TRY(spec, pin_main(spec));
-		spec = reget_read_now<node>(spec);
+		const tref written = spec;
+		TAU_TRY(spec, run_tree<node>(spec, false));
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));
-		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
+		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options, written),
 			code::solver_error,
 			"the specification could not be compiled");
 		DBG(assert(r.is_well_formed());)
@@ -4837,34 +5024,22 @@ result<interpreter<node>> api<node>::get_interpreter(
 }
 
 template <NodeType node>
-result<interpreter<node>> api<node>::get_interpreter(
-	tau_spec<node>& caller_spec,
-	interpreter_options& options)
+result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
+	const interpreter_options& options, bool started)
 {
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
-		// built in the modes below on a copy: the caller's spec keeps its own
+		// The caller keeps its own build mode.
 		tau_spec<node> spec = caller_spec;
 		// the warning is given here, about the specification as written
 		spec.no_implicit_always_warning();
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
 		auto& ctx = *definitions<node>::instance().get_io_context();
-		// The time constraints as written: a parsed spec is built once
-		// without hooks for it, whose report the build below repeats. A
-		// failed build returns its own report: the spec keeps only the text
-		// of the error, so a second build would lose its code and labels.
 		tref written = spec.main();
 		if (!written) {
-			spec.keep_as_written();
-			spec.check_spec_time(check_spec_time<node>);
-			auto w = spec.get();
-			if (w.has_error()) {
-				r.merge(std::move(w));
-				DBG(assert(r.is_well_formed());)
-				return r;
-			}
-			if (w.has_value()) written = w.value();
+			TAU_TRY(written, read_run_spec<node>(spec));
 		}
 		tref whole = written;
 		if (spec.main()) {
@@ -4894,21 +5069,15 @@ result<interpreter<node>> api<node>::get_interpreter(
 			TAU_TRY([[maybe_unused]] bool def_named,
 				reserved_stream_refusal<node>(def));
 		}
-		spec.keep_warm_ups();
-		TAU_TRY(tref built, spec.get());
-		// The registered definitions it calls are added to a copy, as the
-		// REPL's run adds its session definitions: typed with their calls
-		// (join_registered_definitions).
-		if (const rewriter::rules called =
-			registered_definitions_called<node>(built,
-				definitions<node>::instance().get_sym_defs());
-			!called.empty())
-		{
-			tau_spec<node> with_called = spec;
-			add_called_definitions<node>(with_called, built, called);
-			TAU_TRY(built, with_called.get());
+		tref built = written;
+		if (spec.main()) {
+			spec.keep_as_written();
+			TAU_TRY(built, spec.get());
 		}
-		TAU_TRY(auto nso_rr, get_nso_rr(built));
+		// A parsed main starts in the parser. A main supplied by add()
+		// starts here unless its command has already started it.
+		TAU_TRY(built, run_tree<node>(built, started || !spec.main()));
+		TAU_TRY(auto nso_rr, get_nso_rr<node>(ctx, built));
 		// The outputs as written: the hooks fold a constraint true for
 		// every value, and its stream with it. Those of the main formula
 		// alone: a definition need not be called.
@@ -4920,10 +5089,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			written_main),
 			code::solver_error,
 			"the specification could not be compiled");
-		// the early-time rule (early_time.h), while its warnings are
-		// switched on: a read the rule makes false. Here and not in the
-		// string overload, so that a caller with a tau_spec gets it too;
-		// a spec whose main came from add() has no tree as written.
+		// A spec whose main came from add() has no tree as written.
 		if (r.has_value() && early_time_warnings_on())
 			if (tref aw = spec.as_written(); aw)
 				if (auto w = early_time_warning<node>(aw); !w.empty())
@@ -4931,6 +5097,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::get_interpreter(
+	tau_spec<node>& spec, interpreter_options& options)
+{
+	return interpreter_from_spec<node>(spec, options, false);
 }
 
 // private helper methods
@@ -4961,10 +5134,7 @@ result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	}
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.
-	TAU_TRY(tref normalized, run_normal_form_if_open<node>(spec));
-	if (!normalized) return r.with_value(true);
-	TAU_TRY([[maybe_unused]] bool closed,
-		free_variable_refusal<node>(normalized));
+	TAU_TRY([[maybe_unused]] tref normalized, run_normal_form_if_open<node>(spec));
 	return r.with_value(true);
 }
 

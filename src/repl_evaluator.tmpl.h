@@ -1783,8 +1783,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			result<bool> r;
 			if (reject_free_variables(fc | tt::ref))
 				return r.with_value(false);
-			// over finite traces a formula is taken as it is guarded
-			value = get_spec_as_written(fc | tt::ref, true);
+			const tref arg = fc | tt::ref;
+			const tref written = cmd_before_shift_ ? cmd_before_shift_ : cmd_as_written_;
+			open_read_bounds<node> bounds;
+			TAU_TRY_VOID(bounds.bind(arg, written));
+			TAU_TRY_VOID(bounds.check(arg, written));
+			value = get_spec_as_written(bounds.weak, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			if (!value) return r.with_value(false);
 			if (reject_unsupported_spec(value)) return r.with_value(false);
@@ -1825,7 +1829,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			if (texts.empty()) texts.push_back(value);
 			constant_choice_text_scope<node> choice_text(
 				std::move(texts), true);
-			gi = tau_api::get_interpreter(spec);
+			gi = interpreter_from_spec<node>(spec, {}, true);
 		}
 		if (!gi.has_value()) {
 			// With the benchmarks on, the setup timing prints alongside
@@ -2912,6 +2916,9 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	tref arg = n[1].get();
 	const auto kind = n | tt::nt;
 	tref written = cmd_before_shift_ ? cmd_before_shift_ : cmd_as_written_;
+	open_read_bounds<node> bounds;
+	auto bound = bounds.bind(arg, written);
+	if (bound.has_error()) { fail(bound); return nullptr; }
 	auto read = [&](tref fm, bool validity) {
 		// a stored formula, and the calls applied here, are read as the
 		// negation valid decides reads them
@@ -2919,11 +2926,19 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 		if (validity) asked.emplace();
 		return get_spec_as_written(fm, true);
 	};
-	tref value = read(arg, kind == tau::valid_cmd);
+	const bool validity = kind == tau::valid_cmd;
+	tref value = read(validity ? bounds.strong : bounds.weak, validity);
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
+	// A refutation of the weakest or validity of the strongest already
+	// gives the same verdict for every choice.
+	if (res.value() == (kind == tau::sat_cmd || kind == tau::realizable_cmd)) {
+		auto agreement = bounds.check(arg, written);
+		print_benchmarks(agreement);
+		if (agreement.has_error()) { fail(agreement); return nullptr; }
+	}
 	print_warnings(res.report());
 	return res.value() ? tau::_T() : tau::_F();
 }

@@ -3146,6 +3146,29 @@ static tref fixed_copy_event(tref fm) {
 	return tau::build_wff_always(at.value());
 }
 
+// A revision has already read the steps before it. At the start of a
+// run the normal form keeps the starts of parts it separates. The direct
+// fixpoint route plays the original formula, whose normal form can need
+// more events than the route can represent.
+template <NodeType node>
+result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
+	if (from_its_start && (tree<node>::get(applied).is(tree<node>::bf)
+		|| fixpoint_route_plays<node>(applied)))
+			return result<tref>{}.with_value(applied);
+	return normalizer_keeping_parts<node>(applied, from_its_start);
+}
+
+template <NodeType node>
+result<interpreter<node>> run_program<node>::open(
+	const io_context<node>& ctx, tref written) const
+{
+	result<interpreter<node>> r;
+	TAU_TRY(auto run, interpreter<node>::play(formula->get(), ctx));
+	TAU_TRY([[maybe_unused]] bool kept, run.keep_written_outputs(written));
+	run.keep_written_rules(rules->get());
+	return r.with_value(std::move(run));
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -3156,6 +3179,17 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	const constant_choice_text_scope<node> choice_text(spec);
+	TAU_TRY(auto program, run_program<node>::from_formula(spec, given));
+	TAU_TRY(r, program.open(given, spec));
+	return r;
+}
+
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::play(tref spec,
+	const io_context<node>& given)
+{
+	result<interpreter<node>> r;
 	// every stream the specification or a constant in it names has a type
 	// from the start of the run
 	io_context<node> ctx = given;
@@ -3284,7 +3318,7 @@ result<interpreter<node>>
 			const data_game_work_scope quick(size_t{1} << 25);
 			const undecided_parts_scope fewer(
 				undecided_parts<node>(spec));
-			return make_interpreter(played, given);
+			return play(played, given);
 		}();
 		if (i.has_value()) {
 			LOG_DEBUG << "The run plays the specification with its "
@@ -5669,6 +5703,23 @@ typename interpreter<node>::decided_reads
 		}
 		return false;
 	};
+	// A revision with no earlier samples starts as a new specification.
+	// A revision reading the run's past must keep those reads relative.
+	auto starts_here = [&] {
+		if (!time_point) return true;
+		if (holds_past_operator<node>(update)) return false;
+		for (tref v : tau::get(update).select_top(is_child<node, tau::io_var>)) {
+			if (is_io_initial<node>(v)) continue;
+			for (int_t j = 0, k = get_io_var_shift<node>(v); j < k; ++j)
+				if (!missing(v, j) || is_dropped(v, j)) return false;
+		}
+		return true;
+	};
+	if (!ltl_finite_routing() && zero_lookback<node>(update) > 0 && starts_here()) {
+		auto started = run_program<node>::start(update);
+		if (started.has_value()) return { .update = started.value() };
+		// Locate a missing sample for the update diagnostic below.
+	}
 	// Each part counts at the steps the update can ask it at: a time
 	// constraint around a temporal operator leaves steps out for the parts
 	// below it too (early_time_detail::walk).
@@ -7304,6 +7355,7 @@ result<typename interpreter<node>::update_plan>
 			"of steps that do not exist decided: " << LOG_FM(reads.update);
 		update = reads.update;
 	}
+	const htref read_update = tau::geth(update);
 	// read() has put the conditions an input places on the constants it
 	// brings in its value; a formula handed to update() gets them here.
 	{
@@ -7401,6 +7453,7 @@ result<typename interpreter<node>::update_plan>
 	auto by_game = plan_data_game_update(update_as_given);
 	r.append(std::move(by_game).report());
 	if (!by_game.has_value()) return r;
+	by_game.value().read_update = read_update;
 	return r.with_assert_check_value(std::move(by_game.value()));
 }
 
@@ -7604,9 +7657,9 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			"no update was performed");
 		return r.with_value(nullptr);
 	}
-	TAU_TRY(tref prepared, normalizer_keeping_parts<node>(
+	TAU_TRY(tref prepared, run_program<node>::normalize(
 		conditions_as_statements<node>(
-			rewriter::replace<node>(shifted, memory))));
+			rewriter::replace<node>(shifted, memory)), false));
 	// The values played settled the past operators of the update, for whose
 	// sake the steps the run dropped were not asked for yet (plan_update).
 	if (reads_past && oldest_kept_step() > 0
@@ -8949,7 +9002,7 @@ result<typename interpreter<node>::update_plan>
 			last_update.reason = update_refusal::history;
 		}
 		if (!read || read == at_step) return r.with_value(read);
-		TAU_TRY(const tref out, normalizer_keeping_parts<node>(read));
+		TAU_TRY(const tref out, run_program<node>::normalize(read, false));
 		LOG_DEBUG << "Update read with the steps before it: " << LOG_FM(out);
 		return r.with_value(out);
 	};
@@ -9915,7 +9968,7 @@ result<typename interpreter<node>::update_plan>
 	trefs later_clauses;
 	if (revised && revised_clause && !nothing_to_revise) {
 		trefs clauses;
-		for (tref c : expression_paths<node>(normalized))
+		for (tref c : expression_paths<node>(shifted_update))
 			clauses.push_back(c);
 		auto at = std::ranges::find(clauses, revised_clause);
 		if (at != clauses.end())
@@ -11192,7 +11245,7 @@ result<bool> interpreter<node>::update(tref update) {
 	if (!plan_changes_run(*plan)) {
 		LOG_INFO << "The running specification says this already.\n\n";
 		given_ = std::make_shared<const std::vector<given_statement<node>>>(
-			given_after_(update, false, {}));
+			given_after_(plan->read_update->get(), false, {}));
 		last_update = update_result::accepted(spec_revision_, false);
 		applied.keep();
 		return r.with_assert_check_value(true);
@@ -11374,7 +11427,8 @@ result<bool> interpreter<node>::update(tref update) {
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
 	auto given = std::make_shared<const std::vector<given_statement<node>>>(
-		given_after_(update, true, term_added ? pending_term_ : htref{}));
+		given_after_(plan->read_update->get(), true,
+			term_added ? pending_term_ : htref{}));
 	// The files of new outputs are held open, and only then emptied,
 	// before anything changes (build_outputs defers them): a file that
 	// cannot be opened leaves the interpreter and every file as they were,
@@ -14198,7 +14252,6 @@ template <NodeType node>
 result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	const size_t steps)
 {
-	using tau = tree<node>;
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
@@ -14224,12 +14277,15 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	if (const std::string why = stream_before_start_message<node>(form);
 		!why.empty())
 			return r.with_error(code::invalid_argument, why);
+	const constant_choice_text_scope<node> choice_text(form);
+	TAU_TRY(auto program, run_program<node>::from_formula(form, ctx));
+
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).
 	definitions<node>::instance().clear();
 	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
-		interpreter<node>::make_interpreter(form, ctx));
+		program.open(ctx, form));
 	auto ran = r.merge_take(intrprtr.run_loop(steps, false, {},
 		[&r](report&& step) { r.append(std::move(step)); }));
 	if (!ran || !*ran) {

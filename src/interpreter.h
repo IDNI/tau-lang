@@ -497,6 +497,8 @@ inline std::vector<budget_carry> plan_budget_carry(
 template <NodeType node>
 struct api;
 template <NodeType node>
+struct run_program;
+template <NodeType node>
 struct checkpoint;
 // Defined in interpreter.tmpl.h.
 template <NodeType node>
@@ -1025,6 +1027,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	friend struct api<node>;
+	friend struct run_program<node>;
 	friend struct checkpoint<node>;
 
 	// The data is in the groups above. A template does not look into a base
@@ -1829,6 +1832,9 @@ public:
 	void keep_written_rules(tref applied);
 
 private:
+	/// Synthesize and open the streams of an already prepared formula.
+	static result<interpreter> play(tref spec, const io_context<node>& ctx);
+
 	/// @brief Give the refusal of an update plan_update turned down its
 	/// reason, where its @p rep tells it.
 	void note_refusal(const report& rep);
@@ -1962,6 +1968,9 @@ private:
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
 		htref prepared_update;
+		/// The typed statements on the update's own clock, before
+		/// conditions on the constants are added.
+		htref read_update;
 		/// The same with its rules as they are written (written_rules_after).
 		htref written_update;
 		/// Whether the running specification asks all that the update
@@ -2337,6 +2346,26 @@ private:
 		const io_context<N>&, const size_t);
 };
 
+struct interpreter_options;
+
+template <NodeType node>
+result<interpreter<node>> interpreter_from_spec(tau_spec<node>& spec,
+	const interpreter_options& options, bool started);
+
+/// The same application of the definitions gives the rules a revision
+/// reads and the formula a strategy plays.
+template <NodeType node>
+struct run_program {
+	htref rules, formula;
+
+	static result<tref> start(tref spec);
+	static result<tref> normalize(tref applied, bool from_its_start);
+	static result<run_program> prepare(const rr<node>& spec,
+		bool every_definition = true);
+	static result<run_program> from_formula(tref spec, const io_context<node>& ctx);
+	result<interpreter<node>> open(const io_context<node>& ctx, tref written) const;
+};
+
 /// @brief What an interpreter holds: its groups and its provider. It has the
 /// size of the interpreter as long as no other data member is added there.
 template <NodeType node>
@@ -2498,7 +2527,7 @@ std::string stream_before_start_message(tref fm);
  * semantics a run follows (shift_forward_references), and applies the
  * registered definitions it calls (api::add_definition), which the REPL
  * takes from its session. Then clears the global definitions<node>, builds
- * an interpreter with make_interpreter, and drives it with
+ * an interpreter from the prepared program, and drives it with
  * run_loop(@p steps).
  *
  * These checks read @p form as it is given, that is after the parser's

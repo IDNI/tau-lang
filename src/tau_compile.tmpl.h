@@ -992,20 +992,30 @@ result<codegen_result> gen_spec(
 				+ std::string(compile_detail::artifact_marker_file));
 	}
 
-	// 1. Parse the spec via get_spec -- the interpreter's own grammar
-	// (trailing '.', stream/rec-relation definitions) -- through the same
-	// nso_rr/normalizer pipeline get_interpreter uses.
-	using tau_api = api<Node>;
-	// What `run` says before its first step, in its order (get_interpreter).
-	// A program with a table does not read the spec, and says it from here.
-	std::vector<std::string> warnings;
-	const size_t first_warning = r.report().nodes().size();
+	// 1. Read the specification as for a run.
 	const typed_text_scope typed(spec_src, &is_declared_stream<Node>);
-	auto read = tau_api::get_spec_as_written(spec_src);
-	if (!read.has_value()) {
-		r.merge(std::move(read));
+	tau_spec<Node> spec;
+	spec.take_operator_facts(tree<Node>::facts_place::conjunct);
+	if (!spec.parse(spec_src)) {
+		for (const auto& error : spec.errors()) r.error(code::parse_error, error);
+		add_parse_hint<Node>(r, spec_src, spec.failed_at());
 		return r;
 	}
+	auto read = read_run_spec<Node>(spec);
+	if (!read.has_value()) {
+		r.merge(std::move(read));
+		add_command_statement_hint(r, spec_src);
+		return r;
+	}
+	std::string early;
+	if (early_time_warnings_on()) {
+		early = early_time_warning<Node>(spec.as_written());
+		if (!early.empty()) r.warning(early);
+	}
+	// A program with a table does not read the spec. Keep the warnings
+	// a run gives at startup, in the order it gives them.
+	std::vector<std::string> warnings;
+	const size_t first_warning = r.report().nodes().size();
 	tref spec_tree = read.value();
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
@@ -1024,8 +1034,7 @@ result<codegen_result> gen_spec(
 	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
-	TAU_TRY([[maybe_unused]] bool accepted,
-		tau_api::run_accepts(spec_tree, false));
+	TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<Node>(spec_tree));
 	// as written, for the outputs `run` prints
 	const tref written = spec_tree;
 	// The values of the uninterpreted constants are chosen from this text,
@@ -1033,9 +1042,10 @@ result<codegen_result> gen_spec(
 	// the order in which the constants stand.
 	constant_choice_text_scope<Node> choice_text(written);
 	// Each clause keeps the warm-up it is written with.
-	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
-	spec_tree = tree<Node>::reget(spec_tree);
+	TAU_TRY(spec_tree, run_tree<Node>(spec_tree, true));
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
+	TAU_TRY(auto program, run_program<Node>::prepare(nso_rr));
+	const tref fm = program.formula->get();
 	compile_detail::add_warnings(warnings, r.report(), first_warning);
 
 	// 2. Follow what `run` executes: make_interpreter chooses it, so a
@@ -1075,9 +1085,8 @@ result<codegen_result> gen_spec(
 		}
 	}
 	if (!sol) {
-		auto run_r = interpreter<Node>::make_interpreter(fm,
-			compile_detail::without_files(
-				*definitions<Node>::instance().get_io_context()));
+		auto run_r = program.open(compile_detail::without_files(
+			*definitions<Node>::instance().get_io_context()), nullptr);
 		if (run_r.has_value()) {
 			const auto& run = run_r.value();
 			compile_detail::add_warnings(warnings, run_r.report());
