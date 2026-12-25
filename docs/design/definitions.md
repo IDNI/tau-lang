@@ -149,7 +149,11 @@ definition, it stays as it is and asks the session when its value is asked for.
 
 The definitions of the session that a command does not call are not read with it
 (`definitions_read_with`). One that no longer types, or whose constant leads back to it, would
-refuse a command that has nothing to do with it.
+refuse a command that has nothing to do with it. The library reads a text in the same way with
+the registered definitions that it calls (`registered_definitions_called`). Both look into the
+constants too (`calls_at_any_depth`), so each constant is written out when the text is read.
+Otherwise a value remembered for the tree of a constant would outlive the definition it was
+calculated with.
 
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around

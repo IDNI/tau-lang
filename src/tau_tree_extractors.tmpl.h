@@ -124,12 +124,13 @@ call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
 
 // Those of @p rules that @p calls reach (definitions_reached), in the order of
 // @p rules.
-template <NodeType node>
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
-	const rewriter::rules& rules, const std::vector<rr_sig>& own = {})
+	const rewriter::rules& rules, const std::vector<rr_sig>& own = {},
+	calls_of_t calls_of = &calls_in<node>)
 {
 	auto places = definitions_reached<node>(calls,
-		heads_and_bodies<node>(rules), own);
+		heads_and_bodies<node>(rules), own, calls_of);
 	std::ranges::sort(places);
 	rewriter::rules reached;
 	for (size_t i : places) reached.push_back(rules[i]);
@@ -1805,14 +1806,18 @@ rewriter::rules registered_definitions_called(tref fm,
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	if (!fm || registered.empty()
-		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	if (!fm || registered.empty()) return {};
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
 		|| tau::get(main).is(tau::bf))) return {};
-	return rules_reached<node>(calls_in<node>(fm), registered,
-		own_definition_heads<node>(fm));
+	auto calls_of = [](tref n) {
+		// a constant not read yet finds its definitions when it is read
+		[[maybe_unused]] bool all = true;
+		return calls_at_any_depth<node>(n, all);
+	};
+	return rules_reached<node>(calls_of(fm), registered,
+		own_definition_heads<node>(fm), calls_of);
 }
 
 // @p fm, a formula, a term or a spec root whose main is a formula, as a

@@ -395,7 +395,8 @@ std::vector<rr_sig> own_definition_heads(tref fm);
 
 /**
  * @brief The definitions of @p registered that @p fm, a formula, a term or
- * a spec root whose main is a formula, calls, and those their bodies call;
+ * a spec root whose main is a formula, calls, and those their bodies call,
+ * also in the constants of type tau;
  * none for a head the spec defines itself, or when @p fm is a spec root
  * whose main is a term.
  */
