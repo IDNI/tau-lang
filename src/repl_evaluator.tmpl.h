@@ -174,8 +174,9 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 	if (!ltl_finite_routing()) {
 		// the entry holds the start of a formula that reads ahead, which
 		// says nothing where each read is a variable
-		if (!reads_as_written || !typed || !history_infinite(pos))
-			return found;
+		if (!reads_as_written || !history_infinite(pos)) return found;
+		if (!typed) return { { tau::geth(
+			without_starts<node>(H[pos]->get())), pos } };
 		defer.emplace();
 	} else if (reads_as_written) return { { tau::geth(typed
 		? strip_weak_marks<node>(H_before_shift[pos]->get())

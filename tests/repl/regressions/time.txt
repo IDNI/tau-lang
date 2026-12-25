@@ -1270,3 +1270,17 @@ solve_of_a_stored_formula_that_reads_ahead
 	right text solution: \{
 	> o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
 	> solve %1
+
+# The same of a formula that a command gave back: 1 for the read of o1, and 0 for x, is a solution.
+solve_of_what_dnf_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1
+solve_of_what_cnf_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> cnf o1[t+1]:sbf = 1 && x:sbf = 0
+	> solve %1
+solve_of_what_subst_gave_of_a_formula_that_reads_ahead
+	right text solution: \{
+	> subst o1[t+1]:sbf = x [x / 1]
+	> solve %1
