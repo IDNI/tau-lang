@@ -2869,7 +2869,7 @@ std::optional<bool> arguments_equal(
 // a definition as it was read, so one that states no types has none.
 template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
-	const rewriter::rules& around)
+	const rewriter::rules& around, bool keep_syntax)
 {
 	result<tref> r;
 	std::optional<use_hooks_guard<node>> hooks_off;
@@ -2896,7 +2896,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				tree<node>::geth(t.second()));
 		}
 	} else add_given_definitions<node>(in_force, defs.get_sym_defs());
-	const bool taken = around.empty()
+	const bool taken = keep_syntax || around.empty()
 		|| tree<node>::get(text).find_top(is_calling_constant<node>)
 		|| std::ranges::any_of(
 		definitions_reached<node>(calls_in<node>(main),
@@ -2911,7 +2911,8 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 			const text_around_scope typed(joined);
 			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
 				defs.get_definition_heads(), { .diagnostics = &r.report(),
-					.comparisons_wait = true }).first;
+					.comparisons_wait = true,
+					.keep_value_syntax = keep_syntax }).first;
 		}
 		if (!whole) {
 			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
@@ -2922,10 +2923,20 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 		// A value being evaluated needs the session's calls in its
 		// constants too. While reading an enclosing text, only its own
 		// definitions bind now. A session definition may still change.
-		if (!around.empty()) in_force.resize(stated);
-		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
+		if (!keep_syntax && !around.empty()) in_force.resize(stated);
+		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force,
+			keep_syntax));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
+	}
+	// The coordinates of an extremum include even a name in x = x.
+	if (keep_syntax) {
+		TAU_TRY(auto read, get_nso_rr<node>(whole));
+		TAU_TRY(tref written, calls_written_out<node>(read));
+		if (!calls_definition<node>(written)) return r.with_value(written);
+		read.main = tree<node>::geth(written);
+		TAU_TRY(written, nso_rr_apply<node>(read));
+		return r.with_value(written);
 	}
 	hooks_off.reset();
 	// a comparison with an open constant folds to a value and hides it

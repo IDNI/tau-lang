@@ -4334,11 +4334,19 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 				"type inference produced no tree");
 			// an argument that no definition reads comes after that text
 			std::set<std::string> listed;
-			for (tref part : { text, typed })
+			for (tref part : { text, typed }) {
+				if constexpr (pack_has_tau_ba_v<node>)
+					if (holds_tau_value<node>(part)) {
+						use_hooks_guard<node> hooks_off(false);
+						TAU_TRY(part, with_enclosing_definitions<node>(
+							part, {}, true));
+					}
 				for (tref v : solve_variables<node>(part))
 					if (tau::get(v).is(tau::variable)
 						&& listed.insert(variable_key<node>(v)).second)
 							vars.push_back(v);
+				if (text == typed) break;
+			}
 		}
 		TAU_TRY(auto s, api<node>::solve(fm, mode, vars));
 		return r.with_value(std::move(s));
