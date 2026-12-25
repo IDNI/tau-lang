@@ -8677,23 +8677,27 @@ result<typename interpreter<node>::update_plan>
 	std::vector<std::pair<tref, int_t>> started;
 	if (dg) started.emplace_back(running_spec, dg->offset);
 	if (comp) {
-		std::set<std::string> update_outputs;
-		for (tref v : tau::get(update).select_top(
-			is_child<node, tau::io_var>))
-				if (!tau::get(v).is_input_variable())
-					update_outputs.insert(get_var_name<node>(v));
-		for (const rule_ways& x : open_ways_) if (x.shares(update_outputs))
-			update_outputs.insert(x.outputs.begin(), x.outputs.end());
+		// The outputs that the update reaches: a part ties its own together, and so
+		// do the ways of a union and, with the option, a rule as it is written.
+		std::vector<rule_ways> tied = open_ways_;
+		rule_ways reached;
+		reached.add<node>(update);
+		for (const auto& part : comp->parts)
+			tied.emplace_back().add<node>(part->spec->get());
+		if (revision_by_rule && rules_written_)
+			for (tref c : get_cnf_wff_clauses<node>(rules_written_->get()))
+				tied.emplace_back().add<node>(c);
+		while (std::erase_if(tied, [&](const rule_ways& x) {
+			if (!x.shares(reached.outputs)) return false;
+			reached.outputs.insert(x.outputs.begin(), x.outputs.end());
+			return true; })) {}
 		trefs touched, every;
 		for (const auto& part : comp->parts) {
 			tref fm = part->spec->get();
 			every.push_back(fm);
-			const bool hit = std::ranges::any_of(tau::get(fm).select_top(
-				is_child<node, tau::io_var>), [&](tref v) {
-					return !tau::get(v).is_input_variable()
-						&& update_outputs.contains(
-							get_var_name<node>(v)); });
-			if (hit) {
+			rule_ways own;
+			own.add<node>(fm);
+			if (own.shares(reached.outputs)) {
 				// without the goals this part has met
 				tref revised = still_asked(fm, part->offset);
 				touched.push_back(revised);

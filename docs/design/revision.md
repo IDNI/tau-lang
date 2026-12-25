@@ -283,6 +283,8 @@ next: the rules of outputs that nothing changed as they were typed, and in place
 others what the update made of them. Where it made that by the meaning, no text is left of the rules
 it changed, and they are revised by the meaning from then on. A specification that does not
 define its outputs one after the other is revised by the meaning too.
+A rule as written ties its outputs: `o1 = 0 && o2 = o1` runs as two parts, `o1 = 0` and `o2 = 0`,
+and an update of o1 reaches both. The sides of a union tie theirs in the same way.
 
 **The game plays every revision.** Its candidates are whole formulas, strongest first:
 what the rule above leaves, or both; the operator as one formula; the update alone. A
