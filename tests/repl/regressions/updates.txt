@@ -3719,3 +3719,91 @@ text_of_a_sum_with_the_step_before
 	> F
 	> F
 	> F
+
+# o1 = 0 is played at step 1. "o1 stays and is not 0" is the other side. It has no step after 0, but after each other value
+# it asks nothing that o1 != 0 breaks, while o1 = 0 is broken at every step. So o1 stays from step 2 on, also at the 3
+# that the last update sets.
+way_that_has_no_step_after_the_values_played_is_still_open
+	right o1 2 0 1 3 3 3
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[2] = {2}:bv[2])
+	> { G (o1[t]:bv[2] = o1[t-1]:bv[2] && o1[t]:bv[2] != {0}:bv[2]) }:tau | { G (o1[t]:bv[2] = {0}:bv[2]) }:tau
+	> G (o1[t]:bv[2] != {0}:bv[2])
+	> o1[0]:bv[2] = {3}:bv[2]
+	> F
+	> F
+	> F
+
+# 0 0 0 is played at step 1. The second update leaves 1 1 2, one change from 1 1 1, or 2 2 0, two changes from 0 0 0.
+way_of_three_outputs_that_looks_back_changes_one_of_them
+	right o1 1 0 1 1
+	right o2 1 0 1 1
+	right o3 1 0 2 2
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[2] = {1}:bv[2] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] = {1}:bv[2])
+	> { G (o1[t-1]:bv[2] = {1}:bv[2] && o2[t-1]:bv[2] = {1}:bv[2] && o3[t-1]:bv[2] = {1}:bv[2] && o1[t]:bv[2] = {1}:bv[2] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] = {1}:bv[2]) }:tau | { G (o1[t]:bv[2] = {0}:bv[2] && o2[t]:bv[2] = {0}:bv[2] && o3[t]:bv[2] = {0}:bv[2]) }:tau
+	> G ((o1[t]:bv[2] = {1}:bv[2] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] = {2}:bv[2]) || (o1[t]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {2}:bv[2] && o3[t]:bv[2] = {0}:bv[2]))
+	> F
+	> F
+
+# Both sides leave as much. What the user wishes comes first in the order of choice.
+wish_tells_two_sides_apart
+	right o1 0 1 1
+	> set output-prefer "o1=1"
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# o3 has a goal of its own, which neither side speaks of. o1 = 1 breaks "o1 stays" once, the other side at every step.
+union_beside_a_goal_of_another_output
+	right o1 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t < 1] -> o1[t]:bv[1] = 0) && G F (o3[t]:bv[1] = 1)
+	> F
+	> { G (o1[t]:bv[1] = 1) }:tau | { G (o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+union_beside_a_goal_of_another_output_written_last
+	right o1 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t < 1] -> o1[t]:bv[1] = 0) && G F (o3[t]:bv[1] = 1)
+	> F
+	> { G (o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau | { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
+# Both sides want o1 = 0 at the step before, and 1 was played: refused, and o1 goes on.
+union_of_two_sides_without_a_program_after_the_values_played_is_refused
+	right o1 1 1 1
+	right text no update was performed
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> { G (o1[t-1]:bv[1] = 0 && o1[t]:bv[1] = 0) }:tau | { G (o1[t-1]:bv[1] = 0 && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The side without a program is left out.
+union_of_a_side_without_a_program_and_one_with
+	right o1 1 0 0
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 1 && o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau | { G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# Two unions one after the other about one output: 0 or 1, then 1 or 2. Only 1 is said by both.
+two_unions_that_have_one_value_in_common
+	right o1 0 0 1
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[2] = {0}:bv[2])
+	> { G (o1[t]:bv[2] = {0}:bv[2]) }:tau | { G (o1[t]:bv[2] = {1}:bv[2]) }:tau
+	> { G (o1[t]:bv[2] = {2}:bv[2]) }:tau | { G (o1[t]:bv[2] = {1}:bv[2]) }:tau
+	> F
+
+# o3 has nothing to do with the open sides of o1 and o2: they stay open, and o1 = 1 goes with o2 = 0.
+update_of_another_output_leaves_the_ways_open
+	right o1 1 0 0 1 1
+	right o2 1 1 1 0 0
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 0) }:tau
+	> G (o3[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
