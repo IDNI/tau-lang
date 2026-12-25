@@ -126,27 +126,11 @@ bool holds_operator_value(tref n) {
 template <NodeType node>
 trefs free_operators(tref n) {
 	using tau = tree<node>;
-	auto name = [](tref x) -> std::string {
-		const auto& t = tau::get(x);
-		return t.is(tau::variable) && t.child_is(tau::var_name)
-			? t[0].get_string() : std::string();
-	};
-	trefs out;
-	std::vector<std::string> bound;
-	std::function<void(tref)> read = [&](tref x) {
-		const auto& t = tau::get(x);
-		if (is_operator_call<node>(x) && (t[0].get_string() == apply_in
-			|| t[0].get_string() == apply_out))
-				if (tref h = applied_variable<node>(x);
-					h && std::ranges::find(bound, name(h)) == bound.end())
-						out.push_back(h);
-		const bool binds = t.is(tau::wff_ex) || t.is(tau::wff_all);
-		if (binds) bound.push_back(name(t.first()));
-		for (tref c : t.children()) read(c);
-		if (binds) bound.pop_back();
-	};
-	read(n);
-	return out;
+	return detail::free_heads<node>(n, [](tref x) {
+		if (!is_operator_call<node>(x)) return false;
+		const auto& name = tau::get(x)[0].get_string();
+		return name == apply_in || name == apply_out;
+	}, is_quantifier<node>);
 }
 
 template <NodeType node>
