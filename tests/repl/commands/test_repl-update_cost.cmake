@@ -57,8 +57,9 @@ add_multiline_repl_test(update_cost-arithmetic
 	"At a step where they contradict the new rule, the old rule of o1 gives way to the new one\\.\r?\nThe rules of u and o2 hold at every step\\..*o1\\[1\\] := 0\r?\n.*o2\\[1\\] := 10\r?\n.*o1\\[2\\] := 5\r?\n.*o2\\[2\\] := 6\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = i2[t]:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])\\nG(i2[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] = 0)\\n5\\nF\\n9\\nF\\n5\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
-# Kept as rules, only the rule of o1 gives way: o2 is o1 + 1 at step 1 too.
+# With the option revision-by-rule the rule of o2 is kept as it is written: o2 is
+# o1 + 1 at step 1 too.
 add_multiline_repl_test(update_cost-a_rule_kept
-	"the old rule of o1 gives way to the new one\\.\r?\nThe rules of u and o2 hold at every step\\..*o2\\[1\\] := 1.*o2\\[2\\] := 6"
-	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = i2[t]:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])\\nG(i2[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] = 0)\\n5\\nF\\n9\\nF\\n5\\nq\\nq\\n"
+	"the new rule takes the place of the rule of o1\\.\r?\nThe rules of u and o2 hold at every step\\..*o2\\[1\\] := 1\r?\n.*o2\\[2\\] := 6"
+	STDIN "set revision-by-rule on\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = i2[t]:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])\\nG(i2[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] = 0)\\n5\\nF\\n9\\nF\\n5\\nq\\nq\\n"
 	FAIL_REGEX "free|Error|Assertion|Aborted" REQUIRES bv)

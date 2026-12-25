@@ -22,6 +22,20 @@
 
 namespace idni::tau_lang {
 
+/// @p fm as one formula of a step; nullptr where it is not made of `always`
+/// statements about steps alone.
+template <NodeType node>
+tref rules_alone(tref fm) {
+	using tau = tree<node>;
+	trefs statements;
+	gather_top_conjuncts<node>(fm, statements);
+	for (tref& s : statements) {
+		if (tau::get(s).child_is(tau::wff_always)) s = tau::trim2(s);
+		if (tau::get(s).find_top(is_temporal_quantifier<node>)) return nullptr;
+	}
+	return build_wff_and<node>(statements);
+}
+
 /// The rule of one output of a step: the conjuncts that say what it is, given
 /// the outputs before it.
 struct rule_of_output {
@@ -378,6 +392,19 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 	done.body = revised;
 	for (auto& [_, g] : given) done.given.push_back(std::move(g));
 	return r.with_value(std::move(done));
+}
+
+/// The line for a rule that alone gives way, the others holding at every step.
+/// The output is in `free` when the update leaves it more than one value there.
+inline std::string rule_replaced_text(const rules_given_way& g,
+	const std::string& where, bool every_step)
+{
+	const std::string rule = "the new rule takes the place of the rule of "
+		+ list_of_names(g.rules) + (g.free.empty() ? "."
+			: ", and leaves it more than one value.");
+	return every_step ? "T" + rule.substr(1)
+		: (where.empty() ? "At a step where they contradict each other, "
+			: "Where " + where + ", ") + rule;
 }
 
 } // namespace idni::tau_lang

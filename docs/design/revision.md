@@ -245,6 +245,15 @@ The running rules can name a later step too, as an earlier update leaves it: wit
 the old rule of o5 may hold with it nowhere else. Those steps are cut in the same way, or
 the conflict at the others would take what was asked of step 2 along.
 
+**Rule by rule, as they are written** (`src/revision_by_rule.h`, the option
+`revision-by-rule`). `o1 = i2 && o2 = o1 + 1` says after every past that o2 is i2 + 1, so by the
+meaning o2 stays that where an update changes o1. Who wants o2 to follow the new o1 asks for the rules
+as they are written, and only the text has them. The run keeps that text from one update to the
+next: the rules of outputs that nothing changed as they were typed, and in place of the
+others what the update made of them. Where it made that by the meaning, no text is left of the rules
+it changed, and they are revised by the meaning from then on. A specification that does not
+define its outputs one after the other is revised by the meaning too.
+
 **The game plays every revision.** Its candidates are whole formulas, strongest first:
 what the rule above leaves, or both; the operator as one formula; the update alone. A
 candidate is decided as a whole, so "psi where phi had an answer" is no candidate: taken
