@@ -165,12 +165,23 @@ private:
 		return out;
 	}
 
+	// Whether `f` names no value but those that `x` hangs on.
+	bool names_only(tref f, region x) const {
+		std::set<std::pair<std::string, int_t>> read;
+		for (const slot& s : slots_of(x)) read.emplace(
+			codes->w.streams[at[s.stream]].name, static_cast<int_t>(s.back));
+		return std::ranges::all_of(tau::get(f).select_top(
+			is_child<node, tau::io_var>), [&](tref v) { return read.contains(
+				{ get_var_name<node>(v), get_io_var_shift<node>(v) }); });
+	}
+
+	// Who plays the text plays every stream it names, so it names those of `x` alone.
 	piece text(region x) {
 		if (x <= data_bdd::T) return { x ? tau::_T() : tau::_F(), 0 };
 		if (auto it = texts.find(x); it != texts.end()) return it->second;
 		const origin of = made[x];
 		piece out{ of.text, 1 };
-		if (!of.text) {
+		if (!of.text || !names_only(of.text, x)) {
 			auto best = whole(x);
 			if (!best && of.op != tau::nul) {
 				const piece a = text(of.x), b = text(of.y);
@@ -178,6 +189,7 @@ private:
 					? tau::build_wff_or(a.fm, b.fm) : tau::build_wff_and(a.fm,
 						of.op == tau::wff_and ? b.fm : tau::build_wff_neg(b.fm)),
 					a.size + b.size };
+				if (!names_only(best->fm, x)) best.reset();
 			}
 			if (!best || best->size > most_compared) {
 				derive();
@@ -279,7 +291,8 @@ private:
 		if (in == data_bdd::F) return piece{ tau::_F(), 0 };
 		if (in == among) return piece{ tau::_T(), 0 };
 		if (most < 1) return std::nullopt;
-		auto can = compared;
+		std::map<region, tref> can;
+		for (const auto& c : compared) if (names_only(c.second, x)) can.insert(c);
 		for (const slot& s : slots_of(in)) {
 			const uint64_t n = end_of(s, in, false);
 			can.emplace(is(s, n), tau::build_bf_eq(value(s), number(s, n)));
