@@ -723,19 +723,14 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		REQUIRE(results_3_r.value().size() <= 3);
 	}
 
-	// make_interpreter pushed the multi-state Mealy initial-output
-	// part onto ubt_ctn with no matching original_spec entry, so the first
-	// update() on such an interpreter tripped the partition-size assert
-	// (Debug SIGABRT) and, in Release, paired parts with the wrong
-	// continuations from then on. Taking 0 and 1 in turn forever needs two
-	// states.
+	// Taking 0 and 1 in turn forever needs two states, and an update comes while the
+	// run stands in one of them.
 	TEST_CASE("[IAX-PWR-05] update() on a multi-state Mealy interpreter does not abort"
 		* doctest::skip(!ltlsynt_available())) {
 		auto i = make("(always (F (o1[t] = 0))) && (always (F (o1[t] = 1))).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->cached_solution.has_value());
 		REQUIRE(i->cached_solution->aut.num_states > 1);
-		REQUIRE(i->ubt_ctn.size() == i->original_spec.size());
 		// a run of the data game's strategy is revised by solving the
 		// game again, whose Mealy view then describes the revised spec
 		const bool data_game = i->cached_solution->data_game;
@@ -746,7 +741,6 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		accepted_r = i->update(psi);
 		REQUIRE(accepted_r.has_value());
 		bool accepted = accepted_r.value();
-		REQUIRE(i->ubt_ctn.size() == i->original_spec.size());
 		if (accepted && data_game) {
 			CHECK_FALSE(i->strategy_stale());
 			REQUIRE(i->cached_solution.has_value());

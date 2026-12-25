@@ -4859,7 +4859,9 @@ struct data_game_strategy {
 					TAU_TRY(sol, left(s, point));
 					if (sol) break;
 				}
-				if (!sol) TAU_TRY(sol, left(s, nullptr));
+				if (!sol) {
+					TAU_TRY(sol, left(s, nullptr));
+				}
 				if (!sol) return r.with_error(code::internal_error,
 					"the data game strategy has no outputs in its move");
 				for (size_t s2 : outputs) {
