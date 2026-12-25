@@ -121,6 +121,7 @@ struct translation {
 	subtree_unordered_map<node, tid> tmemo;
 	subtree_unordered_map<node, fid> fmemo;
 	std::map<tid, tref> tback;
+	std::map<tid, letter_spread::projection> projections;
 	std::map<fid, tref> fback;
 
 	/// Records the functions applied anywhere in @p n over this type.
@@ -348,7 +349,11 @@ struct translation {
 		switch (n.k) {
 		case tk::zero: r = tau::_0(type); break;
 		case tk::one: r = tau::_1(type); break;
-		case tk::var: r = tau::get(tau::bf, variable(n.a)); break;
+		case tk::var:
+			if (auto it = projections.find(t); it != projections.end())
+				r = projection<node>(back_t(it->second.term), it->second.bits);
+			else r = tau::get(tau::bf, variable(n.a));
+			break;
 		case tk::cst: r = C.table[n.a]; break;
 		case tk::leaf: r = leaves[n.a]; break;
 		case tk::neg: r = tau::build_bf_neg(back_t(n.ch[0])); break;
@@ -371,8 +376,7 @@ struct translation {
 		const vids& asked = {})
 	{
 		auto result = s.run(phi, asked);
-		if (result) for (const auto& [x, p] : s.projections)
-			tback.emplace(x, projection<node>(back_t(p.term), p.bits));
+		if (result) projections = std::move(s.projections);
 		return result;
 	}
 	tref back(fid f) {

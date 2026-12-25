@@ -499,7 +499,8 @@ struct linker : function_syntax<node> {
 					&& tau::get(t.first())[0].get_string() == name)
 			{
 				const size_t a = element ? 1 : call_arguments<node>(t.first()).size();
-				if (k && *k != a && !projections) fail(name + " is applied to "
+				if (k && *k != a && (!projections || !a || !*k))
+					fail(name + " is applied to "
 					+ std::to_string(*k) + " and to " + std::to_string(a)
 					+ " arguments");
 				k = std::max(k.value_or(0), a);

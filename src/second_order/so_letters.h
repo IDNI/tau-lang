@@ -81,7 +81,6 @@ struct letter_spread {
 	/// bitstring of the letters past x1 .. xk.
 	std::vector<vid> parts_for(vid v) {
 		if (!split) return { v };
-		if (own.contains(v)) return own_parts_of(v);
 		if (!divides(v)) return { v };
 		return parts_of(v);
 	}
@@ -176,7 +175,8 @@ private:
 		auto [it, fresh] = parts.try_emplace(v);
 		if (fresh) {
 			const var_info info = g.vars[v];
-			for (point p(K); p; ++p)
+			const unsigned kept = info.letters ? info.arity : 0;
+			for (point p(K - kept); p; ++p)
 				it->second.push_back(info.fn ? g.new_fn(info.name + "_"
 					+ std::to_string(p.index), info.arity) : g.fresh(info.name));
 		}
@@ -202,11 +202,11 @@ private:
 	}
 
 	tid application(vid v, std::vector<tid> args, const point& p) {
-		const var_info f = g.vars[v];
+		const auto& f = g.vars[v];
 		if (f.bool_coeffs) return g.app(v, std::move(args));
 		if (!outside.contains(v)) {
-			const vid h = f.letters ? own_parts_of(v)[p.tail(f.arity)]
-				: parts_of(v)[p.index];
+			const auto i = f.letters ? p.tail(f.arity) : p.index;
+			const vid h = parts_of(v)[i];
 			return g.app(h, std::move(args));
 		}
 		if (f.letters) {
@@ -224,10 +224,12 @@ private:
 	const std::vector<tid>& term(tid t) {
 		if (auto it = tmemo.find(t); it != tmemo.end()) return it->second;
 		const tnode n = g.t(t);
-		std::vector<std::vector<tid>> ch;
-		for (tid c : n.ch) ch.push_back(term(c));
+		std::vector<const std::vector<tid>*> ch;
+		for (tid c : n.ch) ch.push_back(&term(c));
 		std::vector<tid> r;
-		for (point p(K); p; ++p) switch (n.k) {
+		point p(K);
+		auto at = [&](size_t i) { return (*ch[i])[p.index]; };
+		for (; p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
 		case tk::var:
 			r.push_back(outside.contains(n.a) ? project(t, p)
@@ -239,13 +241,13 @@ private:
 				return !outside.contains(v); })) failed = true;
 			r.push_back(project(t, p));
 			break;
-		case tk::neg: r.push_back(g.neg(ch[0][p.index])); break;
-		case tk::conj: r.push_back(g.conj(ch[0][p.index], ch[1][p.index])); break;
-		case tk::disj: r.push_back(g.disj(ch[0][p.index], ch[1][p.index])); break;
-		case tk::xr: r.push_back(g.xr(ch[0][p.index], ch[1][p.index])); break;
+		case tk::neg: r.push_back(g.neg(at(0))); break;
+		case tk::conj: r.push_back(g.conj(at(0), at(1))); break;
+		case tk::disj: r.push_back(g.disj(at(0), at(1))); break;
+		case tk::xr: r.push_back(g.xr(at(0), at(1))); break;
 		case tk::app: {
 			std::vector<tid> args;
-			for (const auto& c : ch) args.push_back(c[p.index]);
+			for (const auto* c : ch) args.push_back((*c)[p.index]);
 			r.push_back(application(n.a, std::move(args), p));
 			break;
 		}
@@ -265,7 +267,7 @@ private:
 			std::vector<vid> vs;
 			for (vid v : n.vars) {
 				if (!divides(v)) { vs.push_back(v); continue; }
-				const auto& p = own.contains(v) ? own_parts_of(v) : parts_of(v);
+				const auto& p = parts_of(v);
 				vs.insert(vs.end(), p.begin(), p.end());
 			}
 			return g.quant(n.k, vs, self(n.ch[0]));
