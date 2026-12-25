@@ -91,6 +91,23 @@ add_multiline_repl_test(start_at_zero-ahead_since_in_a_value_keeps_the_first_ste
 
 # ── a read before step 0 ────────────────────────────────────────────────────
 
+# The first rule supplies the consequent on every trace satisfying it.
+# No rule supplies the corresponding value of o2 at step 0.
+set(_fixed "(G (o1[t]:bv[1] = 1)) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))")
+set(_open "(G (o2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1))")
+add_repl_test(start_at_zero-run_consequent_already_required
+	"run 2 steps ${_fixed}"
+	"o1\\[0\\] := (\\{ )?1.*o1\\[1\\] := (\\{ )?1"
+	FAIL_REGEX "before step 0|rror" REQUIRES bv)
+foreach(_verb "run 2 steps" sat realizable)
+	string(REPLACE " " "_" _name "${_verb}")
+	add_repl_test(start_at_zero-only_dependent_read_${_name}
+		"${_verb} ${_fixed} && ${_open}"
+		"the read o2\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0"
+		FAIL_REGEX "o1\\[t-1\\](:bv\\[1\\])? at step|Execution step|${_zero_verdict}"
+		REQUIRES bv)
+endforeach()
+
 # at step 0 the truth of G depends on the value chosen for o5[t-1]
 add_repl_test(start_at_zero-uncovered_read_refused
 	"sat G o5[t-1] = 0"

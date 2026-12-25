@@ -1430,3 +1430,15 @@ a_named_quit_word_is_a_refused_number
 	> run 1 step G (o1[t]:bv[8] = i1[t]:bv[8])
 	> i1[0] := q
 	> 5
+
+# The first rule requires the consequent even at step 0.
+unconditional_consequent_covers_the_missing_sample
+	right o1 1 1
+	> run 2 steps (G (o1[t]:bv[1] = 1)) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))
+
+# Only the second output can be zero at step 0.
+only_the_second_implication_needs_a_missing_sample
+	right refused
+	right text o2\[t-1\](:bv\[1\])? at step 0
+	right no o1\[t-1\](:bv\[1\])? at step 0
+	> run 2 steps (G (o1[t]:bv[1] = 1)) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (o2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1))
