@@ -290,3 +290,10 @@ weak_until_keeps_its_whole_name
 	right no weak_
 	> set charvar off
 	> foo = bar weak_until baz = 0
+
+# A prime complements the variable. A cast requires an operand after
+# the closing parenthesis.
+complement_of_a_parenthesized_type_name
+	right T
+	> set charvar off
+	> valid all sbf:sbf ((sbf)' = 0 <-> sbf = 1)
