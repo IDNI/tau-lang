@@ -7379,8 +7379,9 @@ What a step before the update reads:
   An update whose past operator depends on a step without a value is refused too (below, "Past
   operators in an update");
 - an input at a step the run did not read it, and a step older than those the run keeps, have no
-  value. Which value a condition has there is not said, but equal conditions have equal ones: over
-  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names a step
+  value. A rule that looks back at such an input is asked for every value it can have had: after
+  `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output fits them all,
+  the rule asks nothing at that step. An update that names a step
   the run no longer keeps by a fixed position (`o9[-40]`) is refused, and the message
   names the step. So is one that can depend on such a step through a lookback, but for a value the
   running specification itself still looks back to: with the 32 steps a run keeps by default,
