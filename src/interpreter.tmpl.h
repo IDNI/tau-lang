@@ -18,6 +18,7 @@
 
 #include "atomless_decode.h"
 #include "ba_types.h"
+#include "independent_parts.h"
 #include "pointwise_revision.h"
 #include "revision_memory.h"
 #include "revision_rule_text.h"
@@ -3865,11 +3866,36 @@ result<std::optional<solution<node>>> nearest_step_outputs(tref fm, int_t t) {
 		return std::tuple{ is_io_var<node>(v) ? get_io_time_point<node>(v) : 0,
 			is_remembered_bit_name(name), name };
 	});
-	auto chosen = values_nearest_to_0<node>(fm, open, "an output");
+	std::vector<trefs> groups, asked;
+	if (open.size() > 1) {
+		// Normalization can put several equations into one union equal
+		// to zero. Let the same variables join its members and the
+		// other conjuncts in one partition.
+		trefs clauses;
+		for (tref c : get_cnf_wff_clauses<node>(fm)) {
+			if (!tau::get(c).child_is(tau::bf_eq))
+				clauses.push_back(c);
+			else for (tref p : equation_parts<node>(c,
+				[](tref) { return joining{}; })) clauses.push_back(p);
+		}
+		groups = independent_conjuncts<node>(clauses, open, asked, true);
+	}
+	auto choose = [](tref part, const trefs& order) {
+		return values_nearest_to_0<node>(part, order, "an output"); };
+	auto chosen = groups.empty() ? choose(fm, open)
+		: solve_groups<node>(groups, asked, choose);
+	if (!groups.empty() && !chosen.has_value() && !report_refutes(chosen.report())) {
+		auto whole = choose(fm, open);
+		if (whole.has_value() || report_refutes(whole.report())) {
+			append_rejected_candidate(r, "choice in independent parts",
+				TAU_TO_STR(fm), std::move(chosen).report());
+			chosen = std::move(whole);
+		} else chosen.append(std::move(whole).report());
+	}
 	if (!chosen.has_value() && report_refutes(chosen.report()))
 		return none(std::move(chosen).report());
 	TAU_TRY(auto values, std::move(chosen));
-	for (const auto& [x, v] : values) out.emplace(x, v);
+	out.merge(values);
 	return r.with_value(std::move(out));
 }
 

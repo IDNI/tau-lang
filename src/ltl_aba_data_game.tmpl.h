@@ -3064,18 +3064,8 @@ struct code_regions {
 				for (size_t b = 0; b < w.streams[s].width; ++b)
 					qs[w.var(s, k, b)] = true;
 		const auto st = inputs ? set_cells::inputs : set_cells::outputs;
-		for (const auto& g : w.sets)
-			if (!k && adds_values(g, st))
-				for (size_t c = 0; c < g.cells.cells(st); ++c)
-					qs[g.cells.var(st, c)] = true;
+		if (!k) for (const auto& g : w.sets) g.cells.mark_new(st, qs);
 		return qs;
-	}
-
-	// Whether the chooser of stage `st` chooses a set of group `g`.
-	static bool adds_values(const code_window::set_group& g,
-		set_cells::stage st)
-	{
-		return g.cells.values[st] != g.cells.values[st - 1];
 	}
 
 	// `body` with the chooser's values at step t-k quantified: over the
@@ -3093,7 +3083,7 @@ struct code_regions {
 			for (size_t i = 0; i < w.sets.size(); ++i) {
 				const auto& g = w.sets[i];
 				bool read = false;
-				for (size_t c = 0; adds_values(g, st) && !read
+				for (size_t c = 0; g.cells.adds_values(st) && !read
 					&& c < g.cells.cells(st); ++c)
 						read = used.contains(g.cells.var(st, c));
 				if (!read) continue;
@@ -5708,8 +5698,7 @@ protected:
 		};
 		data_bdd::id without = f;
 		for (auto st : { set_cells::inputs, set_cells::outputs }) {
-			if (st == set_cells::outputs && g.cells.values[st]
-				== g.cells.values[set_cells::inputs]) continue;
+			if (st == set_cells::outputs && !g.cells.adds_values(st)) continue;
 			for (size_t c = 0; c < g.cells.cells(st); ++c) {
 				if (c & inside) continue;
 				const uint32_t in = g.cells.var(st, c | inside);
@@ -6424,10 +6413,23 @@ protected:
 			const auto [s2, k] = w.slot(v);
 			gone[v] = open[s2 * row + k];
 		}
+		// With parts in some_move, the input cells already say which
+		// cells remain when every output of a group is open.
+		std::vector<std::pair<const set_cells*, size_t>> partial;
+		for (const auto& g : w.sets) {
+			const size_t from = g.cells.values[set_cells::inputs];
+			const size_t count = g.cells.values[set_cells::outputs];
+			auto is_open = [&](size_t value) {
+				const auto [s2, k] = g.slots[value - g.constants];
+				return open[s2 * row + k]; };
+			size_t first = from;
+			while (first < count && is_open(first)) ++first;
+			if (first == count) g.cells.mark_new(set_cells::outputs, gone);
+			else for (size_t v = from; v < count; ++v)
+				if (is_open(v)) partial.emplace_back(&g.cells, v);
+		}
 		f = bdd.quantify(f, gone, true);
-		for (const auto& g : w.sets) for (auto [s2, k] : g.slots)
-			if (open[s2 * row + k])
-				f = g.cells.for_some(bdd, f, g.value(s2, k));
+		for (auto [cells, v] : partial) f = cells->for_some(bdd, f, v);
 		if (bdd.full) regions_left.erase(it);
 		else it->second = f;
 		return f;

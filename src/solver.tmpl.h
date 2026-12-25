@@ -4059,25 +4059,20 @@ tref close_free_captures(tref form) {
 		rewriter::replace<node>(form, changes));
 }
 
-// The conjuncts of @p form in groups that share no variable, in the order
+// The conjuncts in groups that share no variable, in the order
 // of their first conjunct; empty when there are fewer than two groups or
 // when a conjunct may relate to another beyond its free variables: a
 // stream or a temporal operator (the steps link them), a constant of type
 // tau (an uninterpreted constant inside it is one value everywhere), or a
-// constant of a point type (a named point is one value everywhere).
+// constant of a point type (a named point is one value everywhere). In a
+// step a stream at a given time is one variable. The choice of a set also
+// reads the generators of its type throughout the condition.
 template <NodeType node>
-static std::vector<trefs> independent_conjuncts(tref form,
-	const trefs& request, std::vector<trefs>& asked)
+static std::vector<trefs> independent_conjuncts(const trefs& conjs,
+	const trefs& request, std::vector<trefs>& asked, bool step = false)
 {
 	using tau = tree<node>;
-	trefs conjs = get_cnf_wff_clauses<node>(form);
 	if (conjs.size() < 2) return {};
-	auto links_otherwise = [](tref n) {
-		const auto& t = tau::get(n);
-		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
-			|| (t.is_ba_constant() && (is_spec_type<node>(t.get_ba_type())
-				|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
-	};
 	std::vector<size_t> parent(conjs.size());
 	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
 	auto root = [&](size_t i) {
@@ -4085,16 +4080,29 @@ static std::vector<trefs> independent_conjuncts(tref form,
 		return i;
 	};
 	std::map<std::string, size_t> first_of;
+	std::map<size_t, size_t> sets;
 	for (size_t i = 0; i < conjs.size(); ++i) {
-		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
-		for (tref v : get_free_vars<node>(conjs[i])) {
-			auto [it, fresh] = first_of.emplace(variable_key<node>(v), i);
-			if (fresh) continue;
+		auto join = [&](auto& first, const auto& key) {
+			auto [it, fresh] = first.try_emplace(key, i);
+			if (fresh) return;
 			const size_t a = root(i), b = root(it->second);
 			// the smaller index stays the root: groups keep the order
 			// of their first conjunct
 			if (a < b) parent[b] = a; else parent[a] = b;
-		}
+		};
+		auto links_otherwise = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (step && (t.is(tau::variable) || t.is_ba_constant())
+				&& pack_type_is_atomless<node>(t.get_ba_type()))
+				join(sets, t.get_ba_type());
+			return (is_io_var<node>(n) && (!step || !is_io_initial<node>(n)))
+				|| is_temporal_quantifier<node>(n)
+				|| (t.is_ba_constant() && (is_spec_type<node>(t.get_ba_type())
+					|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
+		};
+		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
+		for (tref v : get_free_vars<node>(conjs[i]))
+			join(first_of, variable_key<node>(v));
 	}
 	std::vector<trefs> groups;
 	std::map<size_t, size_t> group_of;
@@ -4106,49 +4114,37 @@ static std::vector<trefs> independent_conjuncts(tref form,
 	if (groups.size() < 2) return {};
 	asked.resize(groups.size());
 	for (tref v : request) {
-		auto it = first_of.find(variable_key<node>(v));
+		auto it = first_of.find(variable_key<node>(step ? tau::trim(v) : v));
 		if (it == first_of.end()) return {};
 		asked[group_of.at(root(it->second))].push_back(v);
 	}
 	return groups;
 }
 
-// solve_form of @p form, in general mode a group of independent conjuncts
-// at a time. The solutions of a conjunction of formulas that share no
-// variable are the unions of a solution of each, so a model is a model of
-// each group. Solving the groups apart keeps the cost of each group to its
-// own alternatives, where the paths of the whole are the product of
-// theirs. Minimum and maximum mode keep the formula whole: they answer for
-// the variables as written, which a group may have lost to a fold.
-//
+// Solve the groups of independent_conjuncts, each with its own requests
+// in their original order. A refutation answers for the whole even when
+// another group was undecided.
 template <NodeType node>
-static result<solution<node>> solve_groups(tref form, const solver_options& options) {
-	if (options.mode != solver_mode::general)
-		return solve_form<node>(form, options);
-	std::vector<trefs> asked;
-	const auto groups = independent_conjuncts<node>(form, options.asked_points, asked);
-	if (groups.empty()) return solve_form<node>(form, options);
+static result<solution<node>> solve_groups(const std::vector<trefs>& groups,
+	std::vector<trefs>& asked, auto&& solve_part)
+{
 	LOG_DEBUG << "Solving " << groups.size() << " groups of conjuncts that "
 		<< "share no variable, one at a time";
-	// Every group is solved: one with no solution answers for the whole,
-	// whichever group left another undecided.
+	result<solution<node>> answer;
 	solution<node> all;
 	std::optional<result<solution<node>>> failed;
 	for (size_t g = 0; g < groups.size(); ++g) {
-		solver_options part = options;
-		part.asked_points = std::move(asked[g]);
-		auto r = solve_form<node>(
-			tree<node>::build_wff_and(groups[g]), part);
+		auto r = solve_part(tree<node>::build_wff_and(groups[g]), asked[g]);
 		if (r.has_value()) {
 			all.merge(r.value());
+			answer.append(std::move(r).report());
 			continue;
 		}
 		if (report_fails_only_with(r.report(), code::unsat)) return r;
 		if (!failed) failed.emplace(std::move(r));
 	}
 	if (failed) return std::move(*failed);
-	result<solution<node>> r;
-	return r.with_value(std::move(all));
+	return answer.with_value(std::move(all));
 }
 
 template <NodeType node>
@@ -4167,7 +4163,18 @@ result<solution<node>> solve(tref form, solver_options options) {
 				{ label::type_name, ba_types<node>::name_or_invalid(type) }});
 		}
 	}
-	return solve_groups<node>(form, options);
+	// An extreme answers for the variables as written, which a group
+	// may have lost to a fold.
+	if (options.mode != solver_mode::general)
+		return solve_form<node>(form, options);
+	std::vector<trefs> asked;
+	const auto groups = independent_conjuncts<node>(
+		get_cnf_wff_clauses<node>(form), options.asked_points, asked);
+	if (groups.empty()) return solve_form<node>(form, options);
+	return solve_groups<node>(groups, asked, [&](tref part, trefs& points) {
+		options.asked_points = std::move(points);
+		return solve_form<node>(part, options);
+	});
 }
 
 /** @internal @copydoc solve(const trefs&, solver_options) @endinternal */

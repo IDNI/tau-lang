@@ -730,6 +730,26 @@ TEST_SUITE("bounded bitvector decision") {
 		bv_solve_timeout = timeout;
 	}
 
+	TEST_CASE("the quick decision counts both signs of a closed question") {
+		const auto x = make_bitvector_var(bv_sort(12), "x");
+		const auto y = make_bitvector_var(bv_sort(12), "y");
+		const auto same = make_term_equal(make_bitvector_mul(x, x),
+			make_bitvector_mul(y, y));
+		// Two squares cost 288 gates once and 576 for both signs.
+		CHECK( bv_quick_circuit(same, false) );
+		CHECK( !bv_quick_circuit(make_term_forall(x,
+			make_term_exists(y, same)), true) );
+		CHECK( bv_quick_circuit(falling_chain(16, 12), true) );
+
+		// y = x answers every x.
+		const tref f = tau::get("all x:bv[12] ex y:bv[12] (y * y = x * x)",
+			wff_opts).value_or(nullptr);
+		REQUIRE( f );
+		CHECK( bv_formula_sat_status<node_t>(f, closed_decision::quick).value()
+			== bv_sat_status::unknown );
+		CHECK( bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat );
+	}
+
 	TEST_CASE("a bounded question decided sat is solved for its model") {
 		take_time_budget_exhausted();
 		tref f = tau::get("ex y:bv[8] z:bv[8] * y = {6}:bv[8]",

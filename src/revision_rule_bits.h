@@ -321,28 +321,12 @@ private:
 				one = both_parts(hi, first, second);
 			if (none != lo || one != hi) out = bdd.mk(v, none, one);
 		} else {
-			const auto [neither, last] = given(v == first ? lo : x, second);
-			const auto [other, both] = given(v == first ? hi : x, second);
-			const region some = bdd.disj(last, bdd.disj(other, both));
+			const auto [neither, some] = set_cells::joined(bdd, x, first, second);
 			out = bdd.mk(first, bdd.ite(bdd.var(second), some, neither), some);
 		}
 		if (x >= walked.size()) walked.resize(bdd.nodes.size());
 		walked[x] = { walk, out };
 		return out;
-	}
-	// `x` where the variable `v` is 0, and where it is 1.
-	std::pair<region, region> given(region x, uint32_t v) {
-		std::unordered_map<region, std::pair<region, region>> seen;
-		std::function<std::pair<region, region>(region)> go = [&](region n) {
-			const auto [at, lo, hi] = bdd.nodes[n];
-			if (n <= data_bdd::T || at > v) return std::pair{ n, n };
-			if (at == v) return std::pair{ lo, hi };
-			if (auto it = seen.find(n); it != seen.end()) return it->second;
-			const auto [a, b] = go(lo);
-			const auto [c, d] = go(hi);
-			return seen[n] = { bdd.mk(at, a, c), bdd.mk(at, b, d) };
-		};
-		return go(x);
 	}
 	// Reads each value of `g` that `x` hangs on as the value to(value): a cell of `x` is
 	// all the cells inside the same values then, and one inside a value that `x` does
