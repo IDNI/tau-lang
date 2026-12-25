@@ -508,7 +508,7 @@ add_repl_test(overflow_cmd-review2_history_off_round_trip
 # ---- third review ---------------------------------------------------------
 add_repl_test(overflow_cmd-review3_identity_without_width
 	"overflow off. f(x) := x. n f(({127}:bv[8]+{64}:bv[8])') = f({32}:bv[8]+{32}:bv[8]) && x:bv[8] = {0}:bv[8]"
-	"the argument `[(][{] 127 [}]:bv\\[8\\][+][{] 64 [}]:bv\\[8\\][)]'` has width 9, but the parameter of f has width 8: cast the argument"
+	"Incompatible type information in f[(][(][(]bv[[]9[]][)] [{] 127 [}]:bv[[]8[]][+][(]bv[[]9[]][)] [{] 64 [}]:bv[[]8[]][)]'[)], expected :tau, found :bv[[]9[]]"
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_complement_factors_have_no_width
 	"overflow off. valid (0 !& 0) * (0 !& 0) = {1}:bv[8]"

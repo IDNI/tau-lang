@@ -111,7 +111,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	{
 		const char* sample =
 			"o0seal[0]:tau = 1 && o0law[0]:tau = 1 && "
-			"( (i2[t]:bv[8] = { #x01 }:bv[8]) "
+			"G ([t > 0] -> ( (i2[t]:bv[8] = { #x01 }:bv[8]) "
 			"  ? ( (o0seal[t]:tau = o0law[t-1]:tau) "
 			"      && (o0law[t]:tau = o0law[t-1]:tau) "
 			"      && (o0res[t]:bv[8] = { #x05 }:bv[8]) ) "
@@ -120,17 +120,25 @@ TEST_SUITE("with inputs and outputs (bv)") {
 			"        ? ( (o0law[t]:tau = o0law[t-1]:tau & i1[t]:tau) "
 			"            && (o0res[t]:bv[8] = { #x09 }:bv[8]) ) "
 			"        : ( (o0law[t]:tau = o0law[t-1]:tau) "
-			"            && (o0res[t]:bv[8] = { #x08 }:bv[8]) ) ) ) ).";
+			"            && (o0res[t]:bv[8] = { #x08 }:bv[8]) ) ) ) )).";
 		io_context<node_t> ctx;
 		strings i1_values = { "T", "T" };
-		strings i2_values = { "{ #x01 }:bv[8]", "{ #x01 }:bv[8]" };
+		strings i2_values = { "{1}", "{1}" };
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
 		ctx.add_input("i2", bv_type_id<node_t>(8),
 			std::make_shared<vector_input_stream>(i2_values));
-		auto memory = run_test(sample, ctx, 1);
+		auto memory = run_test(sample, ctx, 2);
 		REQUIRE( memory.has_value() );
-		CHECK ( !memory.value().empty() );
+		const tref result = tau::build_out_var_at_n("o0res", 1,
+			bv_type_id<node_t>(8));
+		REQUIRE( memory.value().contains(result) );
+		auto five = tau::get("{5}:bv[8]", parse_bf());
+		REQUIRE( five.has_value() );
+		auto same = normalize_non_temp<node_t>(
+			tau::build_bf_eq(memory.value().at(result), five.value()));
+		REQUIRE( same.has_value() );
+		CHECK( tau::get(same.value()).equals_T() );
 	}
 
 	// `(a*b)/c` computed at the operand width wraps before the divide

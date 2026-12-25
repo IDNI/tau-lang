@@ -401,6 +401,7 @@ TEST_SUITE("the rule of a call") {
 			"qq(x) := hq(x,x). rq(x,y) := hq(x,y). ";
 		CHECK(tau::get(expanded(rules + "all y qq(y).")).equals_T());
 		CHECK(tau::get(expanded(rules + "all y rq(y,y).")).equals_T());
+		CHECK(tau::get(expanded(rules + "all y ex z rq(y,y').")).equals_F());
 		CHECK(expanded(rules + "all y rq(y,0).") == nullptr);
 	}
 
@@ -862,6 +863,7 @@ TEST_SUITE("the text of a formula with calls") {
 	}
 
 	TEST_CASE("a body stands in place of its call, and nothing is folded") {
+		CHECK(text("pa(x) := T. all y pa(y).") == text("all y T."));
 		CHECK(text("pa(x) := x = 0 || x = x. pa(y).")
 			== text("y = 0 || y = y."));
 		CHECK(text("fa(x) := x'. pb(x) := x = 0. pb(fa(y)).")
@@ -938,6 +940,9 @@ TEST_SUITE("the text of a formula with calls") {
 		CHECK(text(h + "0 = 1 && ha(y, 0).") == text("0 = 1 && T."));
 		// the loop falls away in the argument, and the rule is told then
 		CHECK(text(h + "lf(x) := lf(x)'. ha(0 & lf(y), 0).") == text("T."));
+		// Equality selects the rule by value, but x keeps its text.
+		CHECK(text("hb(x,x) := x = 0. hb(x,y) := F. hb(0 & z, 0).")
+			== text("0 & z = 0."));
 		// in the argument of another call as well
 		CHECK(text("hc(x, x) := x. hc(x, y) := y. hc(hc(y, 0), 0) = 0.")
 			== "refused");

@@ -1,7 +1,9 @@
 # The printer's round trip: what tau prints must read back as what it printed.
 #
 # A corpus line (print_roundtrip.tsv) is
-#   expectation <TAB> kind <TAB> setup <TAB> formula [<TAB> paths]
+#   expectation <TAB> kind <TAB> setup <TAB> formula [<TAB> paths [<TAB> functions]]
+# functions declares the free functions for decisions alone, as in
+# `h:bf[1]<sbf>`. The printer and the reader see the original open text.
 # kind is `w` (formula) or `b` (term); setup is the definitions the formula
 # needs; paths are the commands whose printed text is checked, separated by
 # spaces (default `echo n dnf`):
@@ -207,13 +209,18 @@ endfunction()
 # constants where that gives no verdict: a quantifier in front of a temporal
 # operator is decided for finite types only. A name is compared as a string: the
 # name `n` alone counts as false in if().
-function(rt_decide prefix pre cmd text)
+function(rt_decide prefix pre cmd functions text)
+	set(_q "ex")
+	if(cmd STREQUAL "valid")
+		set(_q "all")
+	endif()
+	# Bind the same functions on both sides before asking which elements
+	# remain free. A call cannot be replaced by an individual constant.
+	if(NOT functions STREQUAL "")
+		set(text "${_q} ${functions} (${text})")
+	endif()
 	rt_run(_p "" "${pre}${cmd} ${text}")
 	if(NOT _p_ok AND NOT _p_free STREQUAL "")
-		set(_q "ex")
-		if(cmd STREQUAL "valid")
-			set(_q "all")
-		endif()
 		set(_names "${_p_free}")
 		rt_run(_p "" "${pre}${cmd} ${_q} ${_names} (${text})")
 		if(NOT _p_ok)
@@ -345,7 +352,7 @@ while(TRUE)
 	if(_index LESS FIRST OR _index GREATER LAST)
 		continue()
 	endif()
-	if(NOT _row MATCHES "^([^\t]+)\t([wb])\t([^\t]*)\t([^\t]+)(\t([^\t]+))?$")
+	if(NOT _row MATCHES "^([^\t]+)\t([wb])\t([^\t]*)\t([^\t]+)(\t([^\t]*)(\t([^\t]+))?)?$")
 		message(SEND_ERROR "line ${_index}: malformed: ${_row}")
 		math(EXPR _failed "${_failed} + 1")
 		continue()
@@ -354,6 +361,7 @@ while(TRUE)
 	set(_kind "${CMAKE_MATCH_2}")
 	set(_setup "${CMAKE_MATCH_3}")
 	set(_fm "${CMAKE_MATCH_4}")
+	set(_functions "${CMAKE_MATCH_8}")
 	set(_paths "echo n dnf")
 	if(CMAKE_MATCH_6)
 		set(_paths "${CMAKE_MATCH_6}")
@@ -370,7 +378,7 @@ while(TRUE)
 	# must then not give either
 	set(_satF "")
 	if(_kind STREQUAL "w" AND NOT _paths STREQUAL "display")
-		rt_decide(_s "${_pre}" sat "${_fm}")
+		rt_decide(_s "${_pre}" sat "${_functions}" "${_fm}")
 		set(_satF "none")
 		if(_s_ok AND _s_n EQUAL 1)
 			set(_satF "${_s_1}")
@@ -485,12 +493,12 @@ while(TRUE)
 		endif()
 		if(_path MATCHES "^(echo|n|dnf|qelim)$")
 			if(_kind STREQUAL "w")
-				rt_decide(_v "${_pre}" valid "(${_P}) <-> (${_fm})")
+				rt_decide(_v "${_pre}" valid "${_functions}" "(${_P}) <-> (${_fm})")
 				if(NOT _v_ok)
-					rt_decide(_v "${_pre}" valid "G((${_P}) <-> (${_fm}))")
+					rt_decide(_v "${_pre}" valid "${_functions}" "G((${_P}) <-> (${_fm}))")
 				endif()
 			else()
-				rt_decide(_v "${_pre}" valid "(${_P}) = (${_fm})")
+				rt_decide(_v "${_pre}" valid "${_functions}" "(${_P}) = (${_fm})")
 			endif()
 			if(NOT _v_ok OR NOT _v_n EQUAL 1 OR NOT _v_1 STREQUAL "T")
 				string(APPEND _seen " ${_path}:equiv")
@@ -499,7 +507,7 @@ while(TRUE)
 			# sat of the text answers as sat of the formula: the same
 			# verdict, or none for both
 			if(_kind STREQUAL "w" AND NOT _satF STREQUAL "")
-				rt_decide(_q "${_pre}" sat "${_P}")
+				rt_decide(_q "${_pre}" sat "${_functions}" "${_P}")
 				set(_satP "none")
 				if(_q_ok AND _q_n EQUAL 1)
 					set(_satP "${_q_1}")
