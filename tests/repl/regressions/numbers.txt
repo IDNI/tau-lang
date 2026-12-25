@@ -1009,3 +1009,19 @@ exact_sum_in_a_cast_waits_for_a_name_beside_it
 	right T
 	> overflow off
 	> sat ex x:bv[8] ex y:bv[8] ex z ((bv[16]) (x + y) = (bv[16]) (z & {256}) && z = {256}:bv[9])
+
+# a has four bits by the second comparison, and so has the 3 beside it. a = 1 and b = 1 will do.
+number_in_a_cast_beside_a_name_typed_later
+	right T
+	> sat ex a ex b:bv[8] ((bv[8]) (a & {3}) + b = {2} && a = {1}:bv[4])
+
+number_in_a_cast_beside_a_name_typed_before
+	right T
+	> sat ex a ex b:bv[8] (a = {1}:bv[4] && (bv[8]) (a & {3}) + b = {2})
+
+# The call has the eight bits of b at once, and the comparison waits for c. The 3 in its argument
+# has eight bits too. a = 1, b = 1 and c = 1 will do.
+number_in_an_argument_beside_a_name_typed_later
+	right T
+	> f(x):bv[8] := x
+	> sat ex a ex b:bv[8] ex c ((f(a & {3}) | b) = (bv[8]) (c & {1}) && c = {1}:bv[4])

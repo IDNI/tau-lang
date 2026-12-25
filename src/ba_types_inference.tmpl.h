@@ -420,16 +420,25 @@ tref update_ba_symbol(tref n) {
 	return new_n;
 }
 
-// Whether an operand of the operator @p n has no type yet, or only the family
-// of one.
+// Whether something that the term or comparison @p n is computed from has no
+// type yet, or only the family of one. A cast has its type from the text and a
+// call that of its function, so they are asked for their source and their
+// arguments: with a type, an operator is not entered again (term_typer), and a
+// number below it that nobody has read would stay unread.
 template<NodeType node>
 bool has_open_operand(tref n) {
 	using tau = tree<node>;
-	for (tref c : tau::get(n).children()) {
-		const size_t type = tau::get(c).get_ba_type();
-		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
-			return true;
-	}
+	using tt = tau::traverser;
+	auto open = [](tref x) {
+		const size_t type = tau::get(x).get_ba_type();
+		return !type || is_untyped<node>(type) || type_needs_param<node>(type);
+	};
+	if (tau::get(n).is(tau::bf_ref))
+		return std::ranges::any_of((tt(n) | tau::ref | tau::ref_args
+			|| tau::ref_arg || tau::bf).values(), open);
+	for (tref c : tau::get(n).children())
+		if (open(c) || (tau::get(c).is(tau::bf_cast)
+			&& has_open_operand<node>(c))) return true;
 	return false;
 }
 
@@ -1465,8 +1474,9 @@ std::variant<tref, inference_error, parse_error> update(
 				// An atom's scope lists its references (tau::ref): it
 				// is the only scope that knows the type of a call
 				// without arguments.
-				if (!to_be_updated.contains(nt)
-					&& !to_be_updated.contains(tau::ref)) break;
+				if ((!to_be_updated.contains(nt)
+					&& !to_be_updated.contains(tau::ref))
+						|| has_open_operand<node>(nn)) break;
 				// TODO (HIGH) check if we need to pass options
 				if (auto updated = update_bf_ref<node>(nn, types); updated != n)
 					changes.insert_or_assign(n, updated);
