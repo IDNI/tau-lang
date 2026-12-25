@@ -7155,8 +7155,9 @@ update with the same operator.
 With the option `revision-by-rule` on (off by default), a specification that defines its outputs one after the
 other, `o2` from `o1` and the steps before, is revised by its rules as they are written instead: the update
 takes the place of the rule of an output it speaks of where they contradict each other, and the rules of
-the others hold on. So in the row above with `o2[t] = o1[t]`, `o2` follows the new `o1`. The run then also
-says when nothing settles what an output is where its rule gives way.
+the others hold on. So in the row above with `o2[t] = o1[t]`, `o2` follows the new `o1`. The rules that an update
+brings are read by its value, not by its words: `o1[t] = 0 && o2[t] = o1[t]` is the value `o1[t] = 0 && o2[t] = 0`.
+The run then also says when nothing settles what an output is where its rule gives way.
 
 **The parts an update does not touch** play on as if there had been none: their rules, time constraints and
 goals read the clock and the values of the run as before. An update that asks nothing new, after every past, leaves all as
