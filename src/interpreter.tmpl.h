@@ -14756,7 +14756,8 @@ result<typename interpreter<node>::update_plan>
 		std::vector<std::vector<asked_steps>> goals;
 		for (tref goal : goals_brought) {
 			const tref body = tau::trim2(goal);
-			auto asks = goal_body_nests_temporal<node>(body)
+			auto asks = !tau::get(goal).child_is(tau::wff_sometimes)
+				|| goal_body_nests_temporal<node>(body)
 				|| tau::get(body).find_top(is_uconst<node>) ? std::nullopt
 				: asked_from<node>(played(body), (int_t)time_point);
 			if (!asks) return r.with_value(std::nullopt);
