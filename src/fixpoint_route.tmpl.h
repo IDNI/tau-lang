@@ -2107,6 +2107,27 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 				own_bound);
 		if (v != fixpoint_verdict::not_taken) return r.with_value(v);
 	}
+	// Where every step is played for itself, all that meets the rules of a step is
+	// a move of the winner, so the verdict is enough. A program takes the table of
+	// the moves where that is small: three products o1[t] * i1[t] >= i1[t] of eight
+	// bits take gigabytes in one.
+	tref step = nullptr;
+	if (strategy && !needs_machine && start_time == 0 && warm_up == 0) {
+		TAU_TRY(tref written, widened<node>(fm));
+		step = each_step_alone<node>(written);
+	}
+	auto by_steps = [&]() -> result<fixpoint_verdict> {
+		*strategy = nullptr;
+		auto won = play<node>(fm, 0, 0, nullptr, false);
+		if (won.has_value() && won.value() == fixpoint_verdict::realizable)
+			*strategy = strategy_of_step<node>(step);
+		step = nullptr;
+		return won;
+	};
+	if (step && !program_takes_table) {
+		TAU_TRY(const fixpoint_verdict won, by_steps());
+		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
+	}
 	std::optional<report> undecided;
 	std::optional<bool> by_ltlsynt;
 	// Over finite traces the system ends the trace, and most formulas are won in its
@@ -2257,15 +2278,6 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	auto solve = [&] { return solve_data_game<node>(std::string{}, g->atoms,
 		{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
 		&g->arena); };
-	// Where every step is played for itself, all that meets the rules of a step is
-	// a move of the winner. So the table of the moves, which make the quickest
-	// steps, is made only when it is small, and else the verdict is enough: three
-	// products o1[t] * i1[t] >= i1[t] of eight bits take gigabytes in a table.
-	tref step = nullptr;
-	if (strategy && !needs_machine && start_time == 0 && warm_up == 0) {
-		TAU_TRY(tref written, widened<node>(fm));
-		step = each_step_alone<node>(written);
-	}
 	auto game = [&] {
 		const data_game_work_scope small(step ? size_t{ 1 } << 20
 			: data_game_most_work);
@@ -2274,11 +2286,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	if (step && (!game.has_value() || (!*strategy
 		&& game.value() != data_game_verdict::unrealizable)))
 	{
-		*strategy = nullptr;
-		TAU_TRY(const fixpoint_verdict won, play<node>(fm, 0, 0, nullptr,
-			false));
-		if (won == fixpoint_verdict::realizable)
-			*strategy = strategy_of_step<node>(step);
+		TAU_TRY(const fixpoint_verdict won, by_steps());
 		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
 		game = solve();
 	}
