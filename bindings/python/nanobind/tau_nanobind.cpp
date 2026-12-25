@@ -1332,7 +1332,8 @@ NB_MODULE(tau, m) {
 					[](interpreter_t& i) {
 						return tau_api::current_state(i); });
 			}, nb::kw_only(), "limits"_a.none() = nb::none(),
-			"Opaque Mealy-state index (0 if no Mealy strategy). "
+			"The name of the place of the strategy that the run stands at, 0 at "
+			"the start; of two names only the same or different means something. "
 			"Returns a result carrying the value and the report.")
 		.def("accumulator_state",
 			[](py_interpreter& self, const std::string& name,

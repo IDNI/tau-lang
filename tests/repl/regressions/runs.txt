@@ -1008,3 +1008,19 @@ input_of_a_switch_that_is_on
 	right o1 0 1 1
 	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))
 	> 1
+
+# Of two inputs a string is copied by its place, i1 before i2, and not by its text
+# (docs/design/strings.md, "Which string a program gives").
+string_copied_by_place
+	right text o1\[0\] := "bb"\n.*o1\[1\] := "bb"\n
+	> run 2 steps G (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)
+	> { "bb" }:str
+	> { "a" }:str
+	> { "bb" }:str
+	> { "a" }:str
+
+# The empty string stands beside o1 at every step, also where [t > 0] switches the
+# comparison off, so the first string that does not is taken from the start on.
+string_beside_a_comparison_that_is_off
+	right text o1\[0\] := #x00\n.*o1\[1\] := #x00\n
+	> run 2 steps always ([t > 0] -> o1[t]:str != { "" }:str)

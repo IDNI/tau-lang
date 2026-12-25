@@ -394,9 +394,9 @@ Tau-lang offers two ways to execute a specification:
    Use `tau`.  Best for iteration and REPL use.
 2. **Compile** the spec to a standalone executable ahead of time.
    Use `tau compile`.  Best for deployment: the program makes the moves
-   `tau` makes.  When `tau` plays a finite machine of at most
-   `compile-max-table-edges` edges, the synthesis happens once, at compile
-   time, and the program only steps that machine.
+   `tau` makes.  Where a finite machine of at most
+   `compile-max-table-edges` edges plays them, the synthesis happens once, at
+   compile time, and the program only steps that machine.
 
 Both use the same spec language.  You can start with the interpreter while
 authoring a spec and switch to the compiler for production.
@@ -461,8 +461,9 @@ does, and writes a small CMake project next to the spec (`<spec.tau>.build/`): o
 with one preset per platform (with the `platforms.json` and the
 `cmake/toolchains/` files those presets read). `tau compile` runs `gen` and
 then configures and builds that project with the SDK script, and copies the
-program to the requested path. The program makes the moves `run` makes. When
-`run` plays the finite machine of the data game's strategy, the program
+program to the requested path. The program makes the moves `run` makes. Where a
+finite machine of the data game's strategy plays in each of its cases the value that
+`run` takes there, the program
 carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written into it (`sbf`,
 `bv`, `int`, `float`, `qlt` and `qint` constants can), unless the specification revises itself through
@@ -7775,11 +7776,12 @@ on every failure, with the reason in the error message (see
 [Generate and compile a
 spec](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)).  The
 program makes the moves `run` makes, because `tau compile` asks the
-interpreter what it executes.  When `run` plays the Mealy machine of the data
-game's strategy, and the spec has no update stream `u`, the program carries
-that machine as a table of at most `--compile-max-table-edges` edges (400 by
-default).  A larger table would take the C++ compiler longer than the program
-below, which builds the machine when it starts, as `run` does.  Otherwise `run`
+interpreter what it executes.  Where a Mealy machine of the data game's strategy
+plays in each of its cases the value that `run` takes there, and the spec has no
+update stream `u`, the program carries that machine as a table of at most
+`--compile-max-table-edges` edges (400 by default).  A larger table would take
+the C++ compiler longer than the program below, which solves the game when it
+starts, as `run` does.  Otherwise `run`
 solves as it goes: each step through the safety pipeline, and, for a strategy of the
 abstraction or of a data game with no such machine, that game or synthesis
 when it starts.  The program then executes the embedded spec the same way,
@@ -8133,8 +8135,7 @@ the stream took at the step before. A step keeps all of them when it can, otherw
 in order that still leaves a move. Every move a step can make keeps the spec, so a
 preference never changes a verdict or whether a step runs. It applies to `run`
 and to programs `tau gen` builds, which read `TAU_OUTPUT_PREFER` when they
-run; a program that plays a table prefers only among the values that the edge
-it takes leaves open. An entry without `=`, a name that is not an identifier, or an empty value
+run. An entry without `=`, a name that is not an identifier, or an empty value
 is an error; a value the stream's type does not parse is an error of the run.
 In the REPL the value needs double quotes:
 `set output-prefer "o1=1,o2=prev"`. Empty by default.

@@ -1737,12 +1737,13 @@ public:
 	/// @return An error when an anchor's io var cannot be built.
 	result<void> seed_since_aux_bits();
 
-	/// @brief Opaque identifier for the current Mealy state (or interpreter
-	/// snapshot if the spec has no Mealy strategy).
+	/// @brief The name of the place of the strategy that the run stands at, 0 before
+	/// its first step.
 	///
-	/// Two states with the same identifier are equivalent for value-function
-	/// lookup and audit-log purposes. A step provider that plays a strategy
-	/// reports its own state. Otherwise, when `cached_solution` holds a
+	/// Of two names only "the same" or "different" means something, and only
+	/// within one run and the runs of the same specification. The values of
+	/// earlier steps are no part of the place. A step provider that plays a
+	/// strategy says it. Otherwise, when `cached_solution` holds a
 	/// multi-state strategy, this is the state whose code the binary state
 	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
 	/// `memory` at the last committed step (the automaton's initial state

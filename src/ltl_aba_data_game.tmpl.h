@@ -4782,9 +4782,11 @@ struct data_game_strategy {
 		return p.before[s][k - 1]->get();
 	}
 
-	// The state of the Mealy view at `p`, when the strategy plays one.
-	std::optional<size_t> state(const place& p) const {
-		return vertex_is_state ? std::optional(p.at) : p.state;
+	// The name of the place that a play stands at, 0 at the start: a state of the
+	// Mealy view where the play goes by it, else a vertex of the game.
+	size_t state(const place& p) const {
+		return p.state ? *p.state : vertex_is_state ? p.at
+			: p.at == init ? 0 : p.at + (p.at < init);
 	}
 
 	// The names of the input streams whose values at step `t`, the one after
@@ -4847,9 +4849,12 @@ struct data_game_strategy {
 			result<std::optional<values>> r;
 			const tref x = build_out_var_at_n<node>(streams[s].name, t,
 				streams[s].tid);
-			TAU_TRY(tref open, values_left(at, w, s, x, t));
-			if (wish) open = tau::build_wff_and(open, tau::build_bf_eq(x, wish));
-			return solve(open, t);
+			if (!wish) {
+				TAU_TRY(const tref open, choice_left(at, w, s, x, t));
+				return solve(open, t);
+			}
+			TAU_TRY(const tref open, values_left(at, w, s, x, t));
+			return solve(tau::build_wff_and(open, tau::build_bf_eq(x, wish)), t);
 		};
 		for (const auto& [name, x] : wishes) {
 			const auto it = index.find(name);
@@ -4862,18 +4867,15 @@ struct data_game_strategy {
 			}
 			w[s][0] = x;
 		}
-		// in the order of the names, a stream of the strategy's own last
-		std::map<std::pair<bool, std::string>, size_t> outputs;
-		for (size_t s = 0; s < streams.size(); ++s) if (!streams[s].input)
-			outputs.emplace(std::pair{ streams[s].own, streams[s].name }, s);
+		const auto outputs = outputs_in_order();
 		values out;
-		for (const auto& [_, s] : outputs) {
+		for (size_t s : outputs) {
 			if (w[s][0]) continue;
 			if (!sink) {
 				TAU_TRY(auto sol, left(s, nullptr));
 				if (!sol) return r.with_error(code::internal_error,
 					"the data game strategy has no outputs in its move");
-				for (const auto& [_, s2] : outputs) {
+				for (size_t s2 : outputs) {
 					if (w[s2][0] || (s2 != s && !together())) continue;
 					const auto it = sol->find(build_out_var_at_n<node>(
 						streams[s2].name, t, streams[s2].tid));
@@ -4925,12 +4927,9 @@ struct data_game_strategy {
 		std::vector<size_t> open;
 		TAU_TRY(window w, known_at(p, get, t, solve, &open));
 		const size_t inputs = open.size();
-		std::map<std::string, size_t> outputs;
-		for (size_t s = 0; s < streams.size(); ++s)
-			if (!streams[s].input && !streams[s].own
-				&& !is_reserved_stream_name(streams[s].name))
-					outputs.emplace(streams[s].name, s);
-		for (const auto& [_, s] : outputs) open.push_back(s);
+		for (size_t s : outputs_in_order())
+			if (!streams[s].own && !is_reserved_stream_name(streams[s].name))
+				open.push_back(s);
 		std::vector<values> all;
 		values chosen;
 		// the values of open[i] and of those after it
@@ -4945,19 +4944,20 @@ struct data_game_strategy {
 			const tref x = of.input
 				? build_in_var_at_n<node>(of.name, t, of.tid)
 				: build_out_var_at_n<node>(of.name, t, of.tid);
-			tref rest = tau::_T();
+			tref rest = tau::_T(), next = rest;
 			if (!of.input && v[at.at].picks == 1) {
 				TAU_TRY(rest, values_left(at.at, w, open[i], x, t));
+				TAU_TRY(next, choice_left(at.at, w, open[i], x, t));
 			}
 			while (all.size() < most) {
 				poll_limits();
-				TAU_TRY(const auto sol, solve(rest, t));
+				TAU_TRY(const auto sol, solve(next, t));
 				if (!sol) break;
 				const auto it = sol->find(x);
 				value = it != sol->end() ? it->second
 					: free_output_value<node>(of.tid);
 				chosen.insert_or_assign(x, value);
-				rest = tau::build_wff_and(rest, tau::build_wff_neg(
+				next = rest = tau::build_wff_and(rest, tau::build_wff_neg(
 					tau::build_bf_eq(x, value)));
 				TAU_TRY_VOID(from(i + 1, at));
 			}
@@ -5225,6 +5225,27 @@ protected:
 	virtual result<tref> values_left(size_t i, const window& w, size_t s,
 		tref x, int_t t) = 0;
 	virtual bool together() const { return true; }
+	// The same of the values among which output `s` is chosen: all of them but
+	// for a type with a rule of its own.
+	virtual result<tref> choice_left(size_t i, const window& w, size_t s,
+		tref x, int_t t) { return values_left(i, w, s, x, t); }
+	// Whether output `s` has a rule of its own (docs/design/strings.md). Those
+	// are chosen first, the shorter name first.
+	virtual bool own_rule(size_t s) const { return (void)s, false; }
+	// The outputs in the order in which a step chooses them: by their names, a
+	// stream of the strategy's own last.
+	std::vector<size_t> outputs_in_order() const {
+		std::map<std::tuple<bool, bool, size_t, std::string>, size_t> sorted;
+		for (size_t s = 0; s < streams.size(); ++s) if (!streams[s].input) {
+			const auto& x = streams[s];
+			const bool own = own_rule(s);
+			sorted.emplace(std::tuple{ x.own, !own, own ? x.name.size() : 0,
+				x.name }, s);
+		}
+		std::vector<size_t> out;
+		for (const auto& [_, s] : sorted) out.push_back(s);
+		return out;
+	}
 	// fills `before`
 	virtual result<bool> choose_before(place& p, const solver_fn& solve) = 0;
 
@@ -5872,6 +5893,60 @@ protected:
 		return out;
 	}
 
+	// The streams, the shorter name first.
+	std::vector<size_t> streams_by_name() const {
+		std::vector<size_t> sorted(streams.size());
+		std::iota(sorted.begin(), sorted.end(), size_t{ 0 });
+		std::ranges::sort(sorted, [&](size_t a, size_t b) {
+			const auto &x = streams[a].name, &y = streams[b].name;
+			return std::pair(x.size(), x) < std::pair(y.size(), y);
+		});
+		return sorted;
+	}
+
+	// The codes of output `s`, a stream of an equality-only type, in the order in
+	// which they are tried (pick_outputs), `chosen` the outputs before it.
+	std::vector<size_t> codes_in_order(size_t s, const std::vector<int>& bits,
+		const std::function<bool(size_t, size_t)>& known,
+		const std::function<bool(size_t, size_t)>& played,
+		const std::vector<size_t>& chosen) const
+	{
+		const auto sorted = streams_by_name();
+		const auto& x = w.streams[s];
+		std::vector<size_t> beside, held, given;
+		for (const auto& y : w.streams)
+			if (y.group == x.group) beside.insert(beside.end(),
+				y.literals.begin(), y.literals.end());
+		std::ranges::sort(beside);
+		auto add = [&](size_t s2, size_t k) {
+			if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2)
+				|| !known(s2, k)) return;
+			held.push_back(code_of(bits, s2, k));
+			if (w.streams[s2].group == x.group && played(s2, k)
+				&& k <= w.streams[s2].reach)
+					beside.push_back(held.back());
+		};
+		for (size_t s2 : sorted) if (streams[s2].input) add(s2, 0);
+		for (size_t s2 : sorted)
+			for (size_t k = 1; k <= w.depth; ++k) add(s2, k);
+		std::vector<size_t> copies = beside;
+		for (size_t s2 : chosen) if (w.streams[s2].tid == x.tid) {
+			given.push_back(code_of(bits, s2, 0));
+			if (w.streams[s2].group == x.group)
+				copies.push_back(given.back());
+		}
+		std::vector<size_t> codes;
+		auto ended = [&] { return !codes.empty()
+			&& !std::ranges::contains(given, codes.back()); };
+		for (size_t c = 0; !ended(); ++c)
+			if (c < 2 ? !std::ranges::contains(beside, c)
+				: c >= w.named_count(x.tid)
+					&& !std::ranges::contains(held, c))
+						codes.push_back(c);
+		codes.insert(codes.end(), copies.begin(), copies.end());
+		return codes;
+	}
+
 	// pick for a move `any` of a step, by the rule of an equality-only type
 	// for the outputs it lets several points stand at (docs/design/strings.md,
 	// "Which string a program gives"; choose_points does the same without a
@@ -5896,52 +5971,15 @@ protected:
 		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
 	{
 		if (w.named.empty()) return pick(any, bits, stop, met);
-		std::vector<size_t> sorted(streams.size());
-		std::iota(sorted.begin(), sorted.end(), size_t{ 0 });
-		std::ranges::sort(sorted, [&](size_t a, size_t b) {
-			const auto &x = streams[a].name, &y = streams[b].name;
-			return std::pair(x.size(), x) < std::pair(y.size(), y);
-		});
 		std::vector<size_t> chosen;
-		for (size_t s : sorted) {
+		for (size_t s : streams_by_name()) {
 			if (streams[s].input || !w.has_named_codes(s)) continue;
 			if (known(s, 0)) {
 				chosen.push_back(s);
 				continue;
 			}
 			const auto& x = w.streams[s];
-			std::vector<size_t> beside, held, given;
-			for (const auto& y : w.streams)
-				if (y.group == x.group) beside.insert(beside.end(),
-					y.literals.begin(), y.literals.end());
-			std::ranges::sort(beside);
-			auto add = [&](size_t s2, size_t k) {
-				if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2)
-					|| !known(s2, k)) return;
-				held.push_back(code_of(bits, s2, k));
-				if (w.streams[s2].group == x.group && played(s2, k)
-					&& k <= w.streams[s2].reach)
-						beside.push_back(held.back());
-			};
-			for (size_t s2 : sorted) if (streams[s2].input) add(s2, 0);
-			for (size_t s2 : sorted)
-				for (size_t k = 1; k <= w.depth; ++k) add(s2, k);
-			std::vector<size_t> copies = beside;
-			for (size_t s2 : chosen) if (w.streams[s2].tid == x.tid) {
-				given.push_back(code_of(bits, s2, 0));
-				if (w.streams[s2].group == x.group)
-					copies.push_back(given.back());
-			}
-			std::vector<size_t> codes;
-			auto ended = [&] { return !codes.empty()
-				&& !std::ranges::contains(given, codes.back()); };
-			for (size_t c = 0; !ended(); ++c)
-				if (c < 2 ? !std::ranges::contains(beside, c)
-					: c >= w.named_count(x.tid)
-						&& !std::ranges::contains(held, c))
-							codes.push_back(c);
-			codes.insert(codes.end(), copies.begin(), copies.end());
-			for (size_t c : codes) {
+			for (size_t c : codes_in_order(s, bits, known, played, chosen)) {
 				if (c >> x.width) continue;
 				std::vector<int> with = bits;
 				for (size_t b = 0; b < x.width; ++b)
@@ -6317,6 +6355,35 @@ protected:
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
+	// left_to(i, s, win) with `bits` in place, what they do not know said of `x`,
+	// output `s` of the step.
+	result<tref> left_in_words(size_t i, const window& win, size_t s, tref x,
+		const std::vector<int>& bits)
+	{
+		result<tref> r;
+		const data_bdd::id f = left_to(i, s, win);
+		if (bdd.full) return r.with_error(code::internal_error,
+			"the data game strategy has no room to choose a move");
+		std::map<uint32_t, tref> said;
+		for (uint32_t v : bdd.support(f)) if (bits[v] < 0 && !codes(v)) {
+			TAU_TRY(tref what, says(v, win, s, x));
+			said.emplace(v, what);
+		}
+		return r.with_value(in_words(f, bits, said));
+	}
+	// What is left to output `s` where it has code `c`; F for nothing.
+	result<tref> code_left(size_t i, const window& win, size_t s, size_t c,
+		tref x, std::vector<int> bits)
+	{
+		result<tref> r;
+		for (size_t b = 0; b < w.streams[s].width; ++b)
+			bits[w.var(s, 0, b)] = (int)(c >> b & 1);
+		TAU_TRY(const tref when, left_in_words(i, win, s, x, bits));
+		if (tau::get(when).equals_F()) return r.with_value(when);
+		TAU_TRY(const tref is, decode(bits, win, {{ s, 0, x }}));
+		return r.with_value(tau::build_wff_and(when, is));
+	}
+
 	// The values the moves of vertex i leave to output `s` of the step, said of
 	// `x` alone: some move is left for just these and some values of the
 	// outputs that `all` has no value for. A stream that the moves read bit by
@@ -6330,33 +6397,48 @@ protected:
 		TAU_TRY(auto known, encode(win));
 		if (!known) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
-		std::vector<int>& bits = *known;
-		const data_bdd::id f = left_to(i, s, win);
-		if (bdd.full) return r.with_error(code::internal_error,
-			"the data game strategy has no room to choose a move");
-		std::map<uint32_t, tref> said;
-		for (uint32_t v : bdd.support(f)) if (bits[v] < 0 && !codes(v)) {
-			TAU_TRY(tref what, says(v, win, s, x));
-			said.emplace(v, what);
-		}
 		const auto& ws = w.streams[s];
 		if (ws.modular || ws.order || ws.set != SIZE_MAX)
-			return r.with_value(in_words(f, bits, said));
+			return left_in_words(i, win, s, x, *known);
 		tref any = tau::_F();
 		const size_t count = !ws.values.empty() ? ws.values.size()
 			: !ws.classes.empty() ? ws.classes.size() : size_t{1} << ws.width;
 		subtree_set<node> seen;
 		for (size_t c = 0; c < count; ++c) {
-			for (size_t b = 0; b < ws.width; ++b)
-				bits[w.var(s, 0, b)] = (int)(c >> b & 1);
-			tref when = in_words(f, bits, said);
-			if (tau::get(when).equals_F()) continue;
-			TAU_TRY(tref is, decode(bits, win, {{ s, 0, x }}));
+			TAU_TRY(const tref one, code_left(i, win, s, c, x, *known));
 			// all codes that no value of the window has say the same
-			tref both = tau::build_wff_and(when, is);
-			if (seen.insert(both).second) any = tau::build_wff_or(any, both);
+			if (!tau::get(one).equals_F() && seen.insert(one).second)
+				any = tau::build_wff_or(any, one);
 		}
 		return r.with_value(any);
+	}
+
+	bool own_rule(size_t s) const override { return w.has_named_codes(s); }
+	result<tref> choice_left(size_t i, const window& all, size_t s, tref x,
+		int_t t) override
+	{
+		if (!own_rule(s)) return values_left(i, all, s, x, t);
+		result<tref> r;
+		const window win = values_read(with_unread_sets(all), i);
+		TAU_TRY(auto known, encode(win));
+		if (!known) return r.with_error(code::solver_error,
+			"the data game strategy cannot compare the values");
+		std::vector<size_t> chosen;
+		for (size_t s2 : streams_by_name())
+			if (!streams[s2].input && own_rule(s2) && all[s2][0])
+				chosen.push_back(s2);
+		// what start_from gives was played, by the run before this game
+		for (size_t c : codes_in_order(s, *known,
+			[&](size_t s2, size_t k) { return win[s2][k] != nullptr; },
+			[&](size_t, size_t k) {
+				return (int_t)k <= t || this->before_given.has_value(); },
+			chosen))
+		{
+			if (c >> w.streams[s].width) continue;
+			TAU_TRY(const tref one, code_left(i, win, s, c, x, *known));
+			if (!tau::get(one).equals_F()) return r.with_value(one);
+		}
+		return r.with_value(tau::_F());
 	}
 
 	result<bool> choose_before(typename base::place& p,
@@ -6405,6 +6487,11 @@ protected:
 	}
 };
 
+// The outputs that a run takes for the formula @p fm over them (interpreter.tmpl.h).
+template <NodeType node>
+result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm,
+	int_t t);
+
 // ── The Mealy view of a code_strategy ────────────────────────────────────────
 //
 // A state is a game vertex where a step starts and what the last `depth`
@@ -6428,7 +6515,9 @@ protected:
 // of the step's labels and moves nor ever from the window is not read at
 // all. The machine found is minimized, and a state's guards drop the inputs
 // its moves do not depend on. An order input that only a later step reads
-// is compared with 0, so that its own step reads it. It becomes `view`, a
+// is compared with 0, so that its own step reads it. Every case plays what a run
+// plays there: where one move for the case cannot, there is no machine (as_a_run).
+// It becomes `view`, a
 // solution over those atoms, read at the absolute step played, with
 // `history` giving the values before step 0; false, and no view, when it
 // exceeds `max_states` or `max_edges`; with `unbounded_view` only the room
@@ -6766,6 +6855,82 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		return it->second;
 	};
 
+	// Gives the outputs of a case in `b` the values that a run takes where the
+	// moves `rest` are left; false where the case has no such value for all of its
+	// inputs, or where one hangs on an input bit that is split on first (`split`).
+	// A number is asked of the operation that chooses for a run. Any other output is
+	// 0 where that is left, as in a run, and is else known only where nothing but one
+	// value is left. An output with a rule of its own is left to pick_outputs, which
+	// has that rule.
+	auto as_a_run = [&](data_bdd::id rest, std::vector<int>& b,
+		const std::vector<bool>& open, uint32_t& split) -> bool
+	{
+		for (size_t s : this->outputs_in_order()) {
+			if (w.has_named_codes(s)) continue;
+			const auto& x = w.streams[s];
+			if (x.order) return false;
+			auto left = [&](size_t c) {
+				std::vector<int> with = b;
+				set_code(with, s, 0, c);
+				return pick(rest, with, &open, &split);
+			};
+			if (x.values.empty() && x.classes.empty() && left(0)) {
+				set_code(b, s, 0, 0);
+				continue;
+			}
+			if (split != data_bdd::leaf) return false;
+			if (!blasted(s)) {
+				std::optional<size_t> only;
+				for (size_t c = 0; c < size_t{1} << x.width; ++c) {
+					const bool some = left(c);
+					if (split != data_bdd::leaf || (some && only)) return false;
+					if (some) only = c;
+				}
+				const bool named = only && (!x.values.empty()
+					|| (x.classes.empty() && constant(s, *only) >= 0));
+				bool held = false;
+				if (only && !named && x.classes.empty())
+					for (size_t s2 = 0; s2 < S; ++s2)
+						for (size_t k = 0; k <= d; ++k)
+							held = held || (streams[s2].tid == streams[s].tid
+								&& coded(s2) && (k ? kept(s2, k)
+									: streams[s2].input && b[w.var(s2, 0, 0)] >= 0)
+								&& code_of(b, s2, k) == *only);
+				if (!named && !held) return false;
+				set_code(b, s, 0, *only);
+				continue;
+			}
+			std::vector<bool> gone(V, false);
+			for (uint32_t v = 0; v < V; ++v) gone[v] = b[v] < 0 && !open[v]
+				&& !(v < w.code_vars() && w.slot(v) == std::pair{ s, size_t{ 0 } });
+			const data_bdd::id f = bdd.quantify(rest, gone, true);
+			if (bdd.full) return false;
+			for (uint32_t v : bdd.support(f)) if (b[v] < 0 && open[v]) {
+				split = v;
+				return false;
+			}
+			const tref out = build_out_var_at_n<node>(streams[s].name, 0,
+				streams[s].tid);
+			std::map<uint32_t, tref> said;
+			for (size_t i = 0; i < x.width; ++i) {
+				auto what = this->says(w.var(s, 0, i), {}, s, out);
+				if (!what.has_value()) return false;
+				said.emplace(w.var(s, 0, i), what.value());
+			}
+			auto chosen = nearest_step_outputs<node>(
+				this->in_words(f, b, said), 0);
+			if (!chosen.has_value() || !chosen.value()) return false;
+			const auto it = chosen.value()->find(out);
+			const auto digits = it == chosen.value()->end() ? std::nullopt
+				: pack_modular_bits<node>(streams[s].tid, it->second);
+			if (!digits || digits->size() > 64) return false;
+			uint64_t value;
+			bits_to_words(*digits, { &value, 1 });
+			set_code(b, s, 0, value);
+		}
+		return true;
+	};
+
 	struct medge {
 		std::map<size_t, int8_t> guard;  // input atom -> 1 or -1
 		std::vector<size_t> out;         // output atoms, all positive
@@ -6814,6 +6979,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	if (bdd.full || !settle(won_init, start, start_slots, [&](
 		data_bdd::id rest, std::vector<int>& b) { return pick(rest, b); }))
 			return false;
+	// A run chooses the values before step 0 one by one where 0 for all of them
+	// does not win.
+	if (!from) for (uint32_t v = 0; v < w.code_vars(); ++v)
+		if (start[v] > 0) return false;
 	// With named codes a state also counts the steps played, up to the
 	// depth of the window, those before `from` among them: what stands for
 	// steps before the first one is no value beside an output (pick_outputs).
@@ -6937,8 +7106,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				auto played = [&](size_t, size_t k) {
 					return (int)k <= age; };
 				auto choose_codes = [&](data_bdd::id rest, std::vector<int>& b) {
-					return pick_outputs(rest, b, known, played, &open,
-						&split); };
+					return as_a_run(rest, b, open, split)
+						&& pick_outputs(rest, b, known, played, &open,
+							&split); };
 				if (!settle(any, full, slots, choose_codes, &open, &split)) {
 					if (bdd.full) return false;
 					if (split != data_bdd::leaf) return branch();
