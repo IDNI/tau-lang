@@ -226,10 +226,26 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
-	// Gives the predicates of @p fms the first places, those that one part of them
-	// reads close to each other (close_order). In the order a formula has them,
+	// Whether the table of @p fms has no more than @p most nodes with the predicates
+	// @p read in the order @p order.
+	static bool fits(const trefs& fms, const std::vector<trefs>& read,
+		const std::vector<uint32_t>& order, int_t from, size_t most)
+	{
+		letters l(from, {});
+		l.functions_.max_nodes = l.functions_.limit = most;
+		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
+		return std::ranges::all_of(fms, [&](tref f) {
+			l.number(f);
+			return !l.functions_.full;
+		});
+	}
+	// Gives the predicates of @p fms the first places, in the order a formula has them
+	// or with those that one part of it reads close to each other (close_order),
+	// whichever has the smaller table. As it is written,
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
-	// remembers all the outputs before it reads the first a.
+	// remembers all the outputs before it reads the first a. But with the a that every
+	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
+	// the cases, it remembers each case before that.
 	void number_close(const trefs& fms) {
 		// the predicates of each place, the places as they are met
 		std::vector<trefs> read;
@@ -277,8 +293,33 @@ class letters {
 			return known.emplace(f, std::move(all)).first->second;
 		};
 		for (tref fm : fms) of(of, fm);
-		for (uint32_t v : close_order(static_cast<uint32_t>(read.size()), parts))
-			for (tref f : read[v]) number(f);
+		std::vector<uint32_t> order(read.size());
+		std::iota(order.begin(), order.end(), 0u);
+		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
+		if (close != order) {
+			// the largest formulas of a step
+			trefs steps, todo = fms;
+			while (!todo.empty()) {
+				tref f = todo.back();
+				todo.pop_back();
+				if (!tau::get(f).find_top(is_temporal_quantifier<node>))
+					steps.push_back(f);
+				else for (tref c : tau::get(f)[0].get_children())
+					if (tau::get(c).is(tau::wff)) todo.push_back(c);
+			}
+			// The two take turns with more and more room, so the trials cost a
+			// small multiple of the smaller table.
+			for (size_t most = 1 << 10; ; most *= 2) {
+				if (fits(steps, read, order, from_, most)) break;
+				if (most > data_bdd::max_ids / 2
+					|| fits(steps, read, close, from_, most))
+				{
+					order = close;
+					break;
+				}
+			}
+		}
+		for (uint32_t v : order) for (tref f : read[v]) number(f);
 	}
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.
