@@ -2810,6 +2810,20 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	if (!main || tau::get(main).is(tau::bf)) return false;
 	const auto names = spec_free_variables<node>(written);
 	if (names.empty()) return false;
+	// inside a formula an entry keeps its variables free
+	if (written == arg) for (size_t pos : expanded_history_refs_)
+		for (const auto& n : spec_free_variables<node>(
+			history_as_typed(pos)))
+	{
+		if (std::ranges::find(names, n) == names.end()) continue;
+		const std::string entry = "%" + std::to_string(pos + 1);
+		print_error(code::invalid_argument, n + " is a free variable of "
+			+ entry + ", and a quantifier written around " + entry
+			+ " does not bind it: type the formula of " + entry
+			+ " out, or give " + n + " a value there first, as in `s "
+			+ entry + " [" + n + "/0]`.");
+		return true;
+	}
 	print_error(code::invalid_argument,
 		spec_free_variables_message(names, formula,
 			is_over_time<node>(written)));
