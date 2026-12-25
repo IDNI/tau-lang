@@ -430,6 +430,51 @@ result<tref> boole_decompose_equation_terms(tref fm) {
 	return r.with_value(fm);
 }
 
+// The equations among @p atms that say what an earlier one says, each with that one.
+// Two equations are one when their sides are swapped or when their sides differ in the
+// same way: `a = b` says a ^ b = 0, so `c = 1`, `c' = 0` and `c ^ d = d'` are one. The
+// difference is compared as a diagram of terms, which equal Boolean functions share.
+// Where the sides are no elements of a Boolean algebra (split_on_operands) only the
+// swapped sides count. Only equations over the same variables are compared.
+template <NodeType node>
+static subtree_map<node, tref> equations_said_twice(const trefs& atms) {
+	using tau = tree<node>;
+	subtree_map<node, tref> twice;
+	std::map<std::pair<size_t, trefs>, trefs> alike;
+	for (tref a : atms) {
+		const auto& eq = tau::get(a)[0];
+		if (!eq.is(tau::bf_eq)) continue;
+		trefs vars = get_free_vars<node>(a);
+		for (tref& v : vars) v = tau::trim_right_sibling(v);
+		alike[{ find_ba_type<node>(eq.first()), std::move(vars) }]
+			.push_back(a);
+	}
+	use_hooks_guard<node> hooks_off(false);
+	for (const auto& [key, eqs] : alike) {
+		if (eqs.size() < 2) continue;
+		const size_t type = key.first;
+		const bool algebra = !pack_type_is_non_aba_omcat<node>(type)
+			&& !pack_widening_holds_folds<node>(type);
+		std::vector<std::pair<tref, std::optional<term_handle<node>>>> kept;
+		for (tref a : eqs) {
+			const auto& eq = tau::get(a)[0];
+			std::optional<term_handle<node>> differ;
+			if (algebra) differ = term_handle<node>::build(
+				tau::build_bf_xor(eq.first(), eq.second()));
+			auto same = std::ranges::find_if(kept, [&](const auto& k) {
+				const auto& e = tau::get(k.first)[0];
+				return (differ && *differ == *k.second)
+					|| (tau::subtree_equals(e.first(), eq.second())
+						&& tau::subtree_equals(e.second(),
+							eq.first()));
+			});
+			if (same != kept.end()) twice[a] = same->first;
+			else kept.emplace_back(a, std::move(differ));
+		}
+	}
+	return twice;
+}
+
 /** @internal @copydoc boole_normal_form @endinternal */
 template<NodeType node>
 result<tref> boole_normal_form(tref formula) {
@@ -491,6 +536,12 @@ result<tref> boole_normal_form(tref formula) {
 	std::ranges::stable_sort(atms, atm_formula_order_for_simplification<node>);
 	LOG_DEBUG << "Boole normal form, step 4, decomposing on the atomic"
 		" formulas " << LOG_VAL(atms);
+	if (const auto twice = equations_said_twice<node>(atms); !twice.empty()) {
+		eq_bnf = rewriter::replace<node>(eq_bnf, twice);
+		std::erase_if(atms, [&twice](tref a) { return twice.contains(a); });
+		LOG_DEBUG << "Boole normal form, each equation said once: "
+			<< LOG_FM(eq_bnf);
+	}
 	// Apply Boole decomposition
 	eq_bnf = rec_boole_decomposition<node>(eq_bnf, atms, 0);
 	// Convert !(=) to != again

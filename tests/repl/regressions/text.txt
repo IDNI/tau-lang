@@ -163,15 +163,33 @@ substitution_in_a_result_replaces_every_read
 
 # Both sides say that c is not 1.
 one_equation_written_in_two_ways_is_one_equation
-	open
 	right T
 	> n (c:sbf != 1) <-> (c' != 0)
 
 # Both sides say that c and d differ.
 difference_written_in_two_ways_is_one_equation
-	open
 	right T
 	> n (c:sbf != d) <-> ((c ^ d) != 0)
+equation_of_two_complements_is_the_equation_of_the_two
+	right T
+	> n (c:sbf = d) <-> (c' = d')
+meet_that_is_0_is_the_join_of_the_complements_that_is_1
+	right T
+	> n (c:bv[4] & d = 0) <-> (c' | d' = 1)
+equation_of_specifications_written_in_two_ways_is_one_equation
+	right T
+	> n (c:tau = d) <-> (c' = d')
+equation_of_two_strings_has_no_first_side
+	right T
+	> n (a:str = b) <-> (b = a)
+equation_written_in_two_ways_under_an_operator_is_one_equation
+	right text %1: T
+	> n G ((o1[t]:sbf = i1[t]) <-> (o1[t]' = i1[t]'))
+
+# With c = d = 0 the first equation holds and the second does not.
+equation_with_a_complement_is_another_equation
+	right text %1: .*c
+	> n (c:sbf = d) <-> (c = d')
 
 # The member of a constant is written <:c>.a.
 member_of_a_constant_prints_as_it_is_typed
