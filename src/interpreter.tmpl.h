@@ -2687,7 +2687,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 	// branch builds only its own blocks, never the whole set of rows.
 	// Only the rows between the two values of @p range are searched: what lies in
 	// the first is in c, and what lies outside the second is not.
-	auto least_union = [&](tref c, size_t tid, const trefs& gs,
+	auto least_union = [&](tref c, const trefs& gs,
 		const std::pair<tref, tref>& range) -> std::optional<tref>
 	{
 		const size_t n = gs.size();
@@ -2937,7 +2937,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			}
 			else if (const std::pair<trefs, std::pair<tref, tref>> rows{
 					generators(tid), range_of(c, tid) };
-				const std::optional<tref> least = least_union(c, tid,
+				const std::optional<tref> least = least_union(c,
 					rows.first, rows.second))
 			{
 				const auto& [gs, range] = rows;
@@ -2969,14 +2969,14 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 							: splitter_of_rows(names, tid, range.second);
 						if (!sp) return std::nullopt;
 						cut.push_back(sp);
-						return least_union(c, tid, cut, range);
+						return least_union(c, cut, range);
 					};
 					// A value that needs no name of the condition is made
 					// without them, so one that says nothing changes nothing.
 					std::optional<tref> found = nullptr;
 					if (atoms_alone) {
 						const std::pair all{ tau::_0(tid), tau::_1(tid) };
-						found = over({}, least_union(c, tid, {}, all), all);
+						found = over({}, least_union(c, {}, all), all);
 					}
 					if (found && !*found) found = over(gs, least, range);
 					if (!found) return undecided(c);
