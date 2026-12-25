@@ -684,6 +684,10 @@ inline bool is_partial_cast(tref x) {
 template <NodeType node>
 result<tref> guard_partial_casts(tref fm);
 
+/// The order to keep until its operands are typed, or null if ready to fold.
+template <NodeType node>
+tref pending_order(tref op);
+
 /// Both the meet and join over a variable need a value at every argument.
 template <NodeType node>
 inline tref condition_under_binder(tref x, tref g) {

@@ -1686,6 +1686,30 @@ std::string signed_amount_message(tref amount) {
 
 namespace idni::tau_lang {
 
+// A raw parse can request rewriting without inference. An unfinished
+// operation can still get a numeric order, so the Boolean order law must
+// wait. In wrapping mode the atom itself has the common type of its
+// scope, even when a capture keeps an operand open.
+template <NodeType node>
+tref pending_order(tref op) {
+	using tau = tree<node>;
+	const auto& t = tau::get(op);
+	for (tref side : t.children()) {
+		if (tau::get(side).get_ba_type() || !needs_term_types<node>(side)) continue;
+		if (arith_overflow_off || t.get_ba_type()) return op;
+		use_hooks_guard<node> hooks_off(false);
+		auto scope = get_scope_typeables<node>(op);
+		if (auto types = std::get_if<typeables_type_id_map<node>>(&scope)) {
+			auto common = unify<node>(*types, untyped_type_id<node>());
+			if (auto type = std::get_if<size_t>(&common);
+				type && *type && !type_needs_param<node>(*type))
+					return t.replace_value(t.value.ba_retype(*type));
+		}
+		return op;
+	}
+	return nullptr;
+}
+
 // A term on its own has no enclosing formula. Every condition must
 // reduce to true before the value can be stored or folded.
 template <NodeType node>
