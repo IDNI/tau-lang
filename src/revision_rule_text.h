@@ -280,21 +280,41 @@ struct rules_that_stay {
 	}
 };
 
+/// Outputs that remember what a past operator reads (revision_memory.h): their
+/// rules at the first step and at those after it, which both rules ask.
+struct bits_of_memory {
+	std::set<std::string> names = {};
+	tref first = nullptr, later = nullptr;
+	bool empty() const { return names.empty(); }
+};
+
+/// The texts of @p parts, the rules left of @p older and @p by, beside the rules of the
+/// bits of @p memory (revision_memory.h).
+template <NodeType node, typename R>
+std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
+	const std::vector<typename revision_rule<R>::part>& parts,
+	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
+	const bits_of_memory& memory);
+
 /// What stays when a rule that asks @p by from step @p start on updates one that
 /// asks @p older, by the regions @p r; the groups of @p by where @p older asks
 /// nothing. nullopt when the regions do not decide it. A rule that no program can
 /// keep stays alone, with no values to begin at.
 /// The update meets each of @p goals too, at the first step at which it can
 /// (rule_meeting_goal); nullopt where there is none. @p begins tells whether the
-/// values played meet a formula.
+/// values played meet a formula. A change of a bit of @p memory is not counted, and
+/// what its rules ask stays unsaid.
 template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals,
-	const std::function<bool(tref)>& begins)
+	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {})
 {
 	using rule = revision_rule<R>;
-	rule of(r);
+	typename rule::group bits;
+	for (size_t k = 0; !memory.empty() && k < r.step_outputs(); ++k)
+		if (memory.names.contains(r.name_of_output(k))) bits.insert(k);
+	rule of(r, {}, bits);
 	auto said = [&](const std::vector<asked_steps>& asks) {
 		typename rule::steps out;
 		for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
@@ -342,6 +362,16 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 							return body(text(*given_as));
 		return body(text(asks));
 	};
+	auto bodies = [&](const std::vector<typename rule::part>& parts) {
+		trefs out;
+		if (memory.empty())
+			for (const auto& p : parts) out.push_back(written(p.asks));
+		else for (auto& asks : said_beside_bits<node>(r, parts, older, by, memory)) {
+			for (auto& x : asks) x.asks = read_at_time<node>(x.asks, time);
+			out.push_back(body(asks));
+		}
+		return out;
+	};
 	if (r.empty(asked.front().asks))
 		found.rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
@@ -350,17 +380,23 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
 		found.as_before = of.same_after_all(parts, after);
-		for (const auto& p : after) {
-			found.rules.push_back({ text(p.asks), written(p.asks),
-				shown(of.answered(p.asks.front().asks)) });
-		}
+		const trefs said_as = bodies(after);
+		for (size_t i = 0; i < after.size(); ++i)
+			// a part of bits alone, or one that the others tell, says nothing
+			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T())
+				found.rules.push_back({ text(after[i].asks), said_as[i],
+					shown(of.answered(after[i].asks.front().asks)) });
 		auto names = [&](const auto& outputs) {
 			std::set<std::string> out;
-			for (size_t k : outputs) out.insert(r.name_of_output(k));
+			for (size_t k : outputs) if (!bits.contains(k))
+				out.insert(r.name_of_output(k));
 			return out;
 		};
-		for (const auto& m : met) found.met.push_back({ written(m.older),
-			written(m.by), names(m.changed), names(m.free) });
+		for (const auto& m : met) if (auto changed = names(m.changed);
+			!changed.empty()) found.met.push_back({
+				bodies({ { m.outputs, m.older } }).front(),
+				bodies({ { m.outputs, m.by } }).front(),
+				std::move(changed), names(m.free) });
 	}
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }
@@ -393,7 +429,7 @@ template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
-	const std::function<bool(tref)>& begins = {})
+	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {})
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	trefs all;
@@ -403,7 +439,8 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 	for (const auto& goal : goals) names(goal);
 	std::optional<rules_that_stay<node>> found;
 	on_regions<node>(all, r.report(), [&](auto& regions) {
-		found = rule_revised_on<node>(regions, older, by, start, goals, begins); });
+		found = rule_revised_on<node>(regions, older, by, start, goals, begins,
+			memory); });
 	return r.with_value(std::move(found));
 }
 

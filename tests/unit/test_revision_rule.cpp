@@ -739,6 +739,47 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(!rule.same_after_all(older, now));
 	}
 
+	// The first of two outputs changes with either answer to the update, or the
+	// second one does. Where a change of the first is no change, nothing else does.
+	TEST_CASE("an output whose changes are not counted") {
+		table t(2, 2, 2);
+		const auto at = [](size_t a, size_t b) { return 2 * a + b; };
+		const auto older = t.r.where([&](size_t, size_t x, size_t y) {
+				return y == at(x, x); }),
+			by = t.r.where([&](size_t, size_t x, size_t y) {
+				return y == at(!x, x) || y == at(x, !x); }),
+			first = t.r.where([&](size_t, size_t x, size_t y) {
+				return y == at(!x, x); });
+		CHECK(updated(rule(t.r), { older }, { by }, t.all())
+			== rule::steps{ by });
+		CHECK(updated(rule(t.r, {}, { 0 }), { older }, { by }, t.all())
+			== rule::steps{ first });
+	}
+
+	// The first of three outputs says which of two rules is kept. With 0 the others are
+	// 1 for ever, with 1 they stay as they are. After 0 0 0 the first rule has no step,
+	// and goes on as from 0 1 1. The second one has a step from 1 0 0, which is nearer
+	// but is about the other rule.
+	TEST_CASE("an output that never changes is no part of a distance") {
+		table t(3, 2, 1);
+		const auto older = t.r.where([](size_t p, size_t, size_t y) {
+				return p / 4 == 0 ? p == 3 && y == 3 : y == p; }),
+			by = t.r.where([](size_t p, size_t, size_t y) {
+				return p / 4 == y / 4; });
+		const auto after_0 = [&](const rule::steps& now) {
+			std::vector<size_t> to;
+			for (size_t y = 0; y < 8; ++y)
+				if (!t.r.empty(t.r.conj(now.back().asks, t.r.where(
+					[&](size_t p, size_t, size_t q) { return !p && q == y; }))))
+						to.push_back(y);
+			return to;
+		};
+		CHECK(after_0(updated(rule(t.r, { 0 }), { older }, { by }, t.all()))
+			== std::vector<size_t>{ 3 });
+		CHECK(after_0(updated(rule(t.r), { older }, { by }, t.all()))
+			== std::vector<size_t>{ 1, 2 });
+	}
+
 	// What an update asks at its first one or three steps only.
 	TEST_CASE("first steps of their own") {
 		std::mt19937 rng(3);

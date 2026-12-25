@@ -168,13 +168,15 @@ public:
 	};
 
 	/// The outputs @p fixed never change, so values before a step that have others of
-	/// them are not near, however few of the rest differ.
-	explicit revision_rule(R& regions, group fixed = {})
-		: r(regions), fixed(std::move(fixed)) {}
+	/// them are not near, however few of the rest differ. A change of the outputs
+	/// @p uncounted is no change.
+	explicit revision_rule(R& regions, group fixed = {}, group uncounted = {})
+		: r(regions), fixed(std::move(fixed)), uncounted(std::move(uncounted)) {}
 
 	/// What two rules ask of outputs that one of them ties together: the older
 	/// one and its update.
 	struct meeting {
+		group outputs;
 		steps older, by;
 		/// The outputs that change where the older one gives way: a step has values
 		/// of theirs that it does not allow there. Outputs that it tied for the values
@@ -341,8 +343,8 @@ public:
 			}
 			const steps now = update(x.older, x.by, x.outputs);
 			if (met) {
-				meeting m{ std::move(x.older), std::move(x.by), {}, {} };
-				tell_changes(m, now, x.outputs);
+				meeting m{ x.outputs, std::move(x.older), std::move(x.by), {}, {} };
+				tell_changes(m, now);
 				if (!m.changed.empty()) met->push_back(std::move(m));
 			}
 			// what the update has tied can fall apart again
@@ -367,9 +369,10 @@ public:
 private:
 	R& r;
 	const group fixed;
+	const group uncounted;
 
 	// What gives way of the older rule `m` where the steps `now` are left.
-	void tell_changes(meeting& m, const steps& now, const group& outputs) {
+	void tell_changes(meeting& m, const steps& now) {
 		group bound;
 		together([&](const region& older, const region& left, size_t) {
 			const region lost = r.conj(r.minus(left, older),
@@ -382,9 +385,9 @@ private:
 			const region there = r.outputs(lost, true),
 				before = r.conj(older, there), after = r.conj(left, there);
 			for (const group& g : apart(before, any))
-				if (!r.empty(r.minus(lost, any(before, without(outputs, g)))))
+				if (!r.empty(r.minus(lost, any(before, without(m.outputs, g)))))
 					m.changed.insert(g.begin(), g.end());
-			for (size_t k : outputs) {
+			for (size_t k : m.outputs) {
 				if (!same(before, any(before, { k }))) m.free.insert(k);
 				if (!same(after, any(after, { k }))) bound.insert(k);
 			}
@@ -520,6 +523,7 @@ private:
 				pasts = std::move(more);
 				close = r.disj(close, r.conj(pasts, none));
 			}
+			for (size_t k : uncounted) close = r.output(close, k, true);
 			c.now.push_back(std::move(close));
 		}
 		while (c.now.size() <= std::min(n, r.step_outputs())) {
