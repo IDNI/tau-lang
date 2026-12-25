@@ -3685,3 +3685,37 @@ union_at_step_1_beside_a_rule_that_looks_two_steps_back_written_last
 	> F
 	> F
 	> F
+
+# o2 = o2[t-1] | o1 says o2 = o2[t-1] | i2 beside o1 = i2, and stays so in one piece where o1 = i2 gives way.
+text_of_a_sum_of_bits_of_the_step_before
+	right o1 0 5 0 2
+	right o2 0 5 13 15
+	right text (o2\[t-1\][^=&]*[|+][^=&]*i2\[t\]|i2\[t\][^=&]*[|+][^=&]*o2\[t-1\])
+	right no { (1|2|4|8) }:bv
+	input i2 0 5 9 2
+	input i3 0 0 3 0
+	> i1 : tau := in console
+	> i2 : bv[4] := in file("i2")
+	> i3 : bv[4] := in file("i3")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[4] = i2[t]:bv[4] && ([t > 0] -> o2[t]:bv[4] = (o2[t-1]:bv[4] | o1[t]:bv[4])))
+	> G (i3[t]:bv[4] = { 3 }:bv[4] -> o1[t]:bv[4] = 0)
+	> F
+	> F
+	> F
+
+# The same with a sum of numbers.
+text_of_a_sum_with_the_step_before
+	right o1 0 5 0 2
+	right o2 0 5 14 0
+	right text (o2\[t-1\][^=&]*[|+][^=&]*i2\[t\]|i2\[t\][^=&]*[|+][^=&]*o2\[t-1\])
+	right no { (1|2|4|8) }:bv
+	input i2 0 5 9 2
+	input i3 0 0 3 0
+	> i1 : tau := in console
+	> i2 : bv[4] := in file("i2")
+	> i3 : bv[4] := in file("i3")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[4] = i2[t]:bv[4] && ([t > 0] -> o2[t]:bv[4] = (o2[t-1]:bv[4] + o1[t]:bv[4])))
+	> G (i3[t]:bv[4] = { 3 }:bv[4] -> o1[t]:bv[4] = 0)
+	> F
+	> F
+	> F
