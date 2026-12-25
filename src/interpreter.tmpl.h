@@ -2903,7 +2903,8 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					tau::build_wff_neg(build_bf_lteq<node>(value, c))))
 					: std::optional<bool>(true);
 				if (!above) return undecided(c);
-				if (*above) {
+				// Without a union of whole rows, 1 is ruled out too.
+				if (value && *above) {
 					const auto ok = sat(with(cur, c, one));
 					if (!ok) return undecided(c);
 					value = *ok ? one : nullptr;
@@ -2931,7 +2932,10 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					// A value that needs no name of the condition is made
 					// without them, so one that says nothing changes nothing.
 					std::optional<tref> found = nullptr;
-					if (atoms_alone) {
+					if (atoms_alone && (!gs.empty()
+						|| !tau::get(range.first).equals_0()
+						|| !tau::get(range.second).equals_1()))
+					{
 						const std::pair all{ tau::_0(tid), tau::_1(tid) };
 						found = over({}, least_union(c, {}, all), all);
 					}
@@ -2967,15 +2971,15 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		// Every branch above takes a value that keeps cur satisfiable: one
 		// that does not, or none, is a state the steps above rule out.
+		if (value) cur = with(cur, c, value);
 		const std::optional<bool> meets = !value ? false
-			: value == zero ? true : sat(with(cur, c, value));
+			: value == zero ? true : sat(cur);
 		if (!meets) return undecided(c);
 		if (!*meets) return r.with_error(code::internal_error,
 			"the value chosen for " + what + " does not meet the condition it "
 			"is chosen from, which some value meets",
 			{{label::value, shown_name(c)}});
 		model.emplace(c, value);
-		cur = with(cur, c, value);
 	}
 	for (tref c : order) if (!model.contains(c)) model.emplace(c,
 		typed_default_constant<node>(tau::get(c).get_ba_type()));
