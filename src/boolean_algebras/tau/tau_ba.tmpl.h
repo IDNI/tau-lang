@@ -55,14 +55,6 @@ struct tau_decision_cache {
 		static cache_t& fin = tree<node>::template create_cache<cache_t>();
 		return ltl_finite_routing() ? fin : inf;
 	}
-	/// Memo of `normalize_for_splitter`: main tree -> normalized formula,
-	/// one table per reading as for `normalize_memo`.
-	static auto& splitter_normalize_memo() {
-		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& inf = tree<node>::template create_cache<cache_t>();
-		static cache_t& fin = tree<node>::template create_cache<cache_t>();
-		return ltl_finite_routing() ? fin : inf;
-	}
 	/// The main of a complement built by `operator~` -> the main of the
 	/// element it negates (`negates_realizable`). Simplified complements
 	/// keep that link only under the reading that simplified them.
@@ -3751,39 +3743,6 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		}
 	}
 	return r.with_value(with_term(simplified));
-}
-
-/// Memoized normalized_constant<node>(nso_rr) for the splitter's
-/// normalized-formula precondition (ba_descriptor<tau_ba<...>>::splitter), called once per
-/// candidate inside atomless_choose_value's splitter ladder. Deliberately a
-/// separate cache from normalize_memo: normalizer() only normalizes, unlike
-/// normalize_tau's own simp_tau_unsat_valid pass, so the two aren't
-/// interchangeable. Returns the normalized formula (never null) or the
-/// normalizer's report.
-template <typename node>
-result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
-	const tau_constant_traces_scope traces;
-	using cache = detail::tau_decision_cache<node>;
-	// The main tref identifies the rr only when it carries no rec
-	// relations and calls no definition, so only that case may use the memo.
-	bool memoize = nso_rr.rec_relations.empty()
-		&& !tau_ba_detail::reads_definitions<node>(nso_rr.main->get());
-	auto& memo = cache::splitter_normalize_memo();
-	tref key = nso_rr.main->get();
-	if (memoize) {
-		if (auto it = memo.find(key); it != memo.end())
-			return result<tref>{it->second};
-	}
-	result<tref> r;
-	TAU_TRY(tref normalized, normalized_constant<node>(nso_rr));
-	// The normalizer never succeeds with a null formula; a null here is
-	// the normalizer breaking its contract.
-	if (!normalized)
-		return r.with_error(code::runtime_error,
-			"normalizer returned a null formula");
-	if (memoize && !bdd_node_table_exhausted)
-		memo.insert_or_assign(key, normalized);
-	return r.with_value(normalized);
 }
 
 /// Purely syntactic check: a literal whose main formula is literally T. No

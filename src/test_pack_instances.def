@@ -144,7 +144,6 @@ TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> guard_to_aba<test_node_t >(
 TAU_TEST_PACK_LIB(1, idni::diagnostics::result<tref> make_initial_run<test_node_t >(tref, int, int, int))
 TAU_TEST_PACK_LIB(6, idni::diagnostics::result<tref> normalize<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> normalize_ba<test_node_t >(tref))
-TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> normalize_for_splitter<test_node_t >(rr<test_node_t > const&))
 TAU_TEST_PACK_LIB(2, idni::diagnostics::result<tref> normalize_non_temp<test_node_t >(tref))
 TAU_TEST_PACK_LIB(6, idni::diagnostics::result<tref> normalize_temporal_quantifiers<test_node_t, true>(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> normalize_with_temp_simp<test_node_t >(tref))

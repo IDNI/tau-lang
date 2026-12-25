@@ -401,22 +401,20 @@ requires BAsPack<BAs...>
 result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term);
 
 /**
- * @brief Splits the given tau_ba based on splitter type.
- *
- * Normalizes the spec (memoized when it has no recurrence relations) and
- * runs `tau_splitter` on the result.
+ * @brief A proper nonzero part of the nonzero value @p fm, as a set of
+ * programs: @p fm intersected with a test of an output it reads when one gives
+ * such a part, else with a test of an output no literal of it reads.
  * @tparam BAs Variadic template parameters.
  * @param fm Reference to tau_ba.
- * @param st Splitter type.
- * @return Split tau_ba, with no recurrence relations, or the report of a
- * failed normalization or split.
+ * @param st Splitter type; every one gives the same part.
+ * @return The part; of a zero @p fm, zero.
  */
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type st);
 
 /**
- * @brief Returns a splitter of the top element: `tau_bad_splitter` of `T`.
+ * @brief Returns a splitter of the top element: the test of `o__split1` alone.
  *
  * @tparam BAs Variadic template parameters.
  * @return A tau_ba strictly between bottom and top.
