@@ -1648,6 +1648,44 @@ static bool set_comparison(tref cmp, size_t n,
 // number doubles with each value.
 inline constexpr size_t max_set_values = 8, max_set_values_again = 16;
 
+// A bf node with a constant other than 0 and 1.
+template <NodeType node>
+static bool is_set_constant(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::bf) && t.children_size() == 1
+		&& tau::get(t.first()).is_ba_constant()
+		&& !t.equals_0() && !t.equals_1();
+}
+
+// Which cells of the Venn diagram of `constants`, bf nodes of type `tid`, are empty; one
+// cell without any. nullopt when that is not decided.
+template <NodeType node>
+static std::optional<std::vector<bool>> empty_cells(const std::vector<htref>& constants,
+	size_t tid, report& rep)
+{
+	using tau = tree<node>;
+	trefs inside{ build_bf_t_type<node>(tid) };
+	for (const auto& c : constants)
+		for (size_t i = 0, m = inside.size(); i < m; ++i) {
+			check_limits();
+			tref whole = inside[i];
+			inside.push_back(tau::build_bf_and(whole, c->get()));
+			inside[i] = tau::build_bf_and(whole, tau::build_bf_neg(c->get()));
+		}
+	std::vector<bool> out(inside.size(), false);
+	for (size_t i = 0; i < inside.size() && !constants.empty(); ++i) {
+		auto x = normalize_non_temp<node>(tau::build_bf_eq_0(inside[i]));
+		const bool known = x.has_value() && x.value();
+		const bool yes = known && tau::get(x.value()).equals_T(),
+			no = known && tau::get(x.value()).equals_F();
+		rep.append(std::move(x).report());
+		if (!yes && !no) return std::nullopt;
+		out[i] = yes;
+	}
+	return out;
+}
+
 // Gives the streams of type `tid` that comparisons read as sets their groups
 // (code_window::sets), each with the streams comparisons relate it to. The
 // streams only equalities relate keep the codes of values. False when some
@@ -1690,11 +1728,7 @@ static bool set_codes(code_window& w, size_t tid,
 	for (size_t at : roots) {
 		code_window::set_group g;
 		for (auto& [s, c] : read) if (root(s) == at)
-			for (tref b : tau::get(c).select_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::bf) && t.children_size() == 1
-					&& tau::get(t.first()).is_ba_constant()
-					&& !t.equals_0() && !t.equals_1(); }))
+			for (tref b : tau::get(c).select_top(is_set_constant<node>))
 				if (std::ranges::none_of(g.constants, [&](const htref& x) {
 					return tau::subtree_equals(x->get(), b); }))
 						g.constants.push_back(tau::geth(b));
@@ -1715,31 +1749,9 @@ static bool set_codes(code_window& w, size_t tid,
 		n[set_cells::outputs] = add(true, false);
 		if (count() > (preferred ? max_set_values : max_set_values_again))
 			return false;
-		// which cells of the constants are empty
-		trefs inside{ build_bf_t_type<node>(tid) };
-		for (const auto& c : g.constants)
-			for (size_t i = 0, m = inside.size(); i < m; ++i) {
-				check_limits();
-				tref whole = inside[i];
-				tref in = tau::build_bf_and(whole, c->get());
-				tref out = tau::build_bf_and(whole,
-					tau::build_bf_neg(c->get()));
-				inside.push_back(in);
-				inside[i] = out;
-			}
-		g.cells.empty.assign(inside.size(), false);
-		for (size_t i = 0; i < inside.size() && !g.constants.empty(); ++i) {
-			auto x = normalize_non_temp<node>(tau::build_bf_eq_0(inside[i]));
-			if (!x.has_value() || !x.value()) {
-				rep.append(std::move(x).report());
-				return false;
-			}
-			const bool yes = tau::get(x.value()).equals_T();
-			const bool no = tau::get(x.value()).equals_F();
-			rep.append(std::move(x).report());
-			if (!yes && !no) return false;
-			g.cells.empty[i] = yes;
-		}
+		auto empty = empty_cells<node>(g.constants, tid, rep);
+		if (!empty) return false;
+		g.cells.empty = std::move(*empty);
 		for (auto& [s, k] : g.slots) w.streams[s].set = w.sets.size();
 		w.sets.push_back(std::move(g));
 	}
@@ -3180,7 +3192,7 @@ struct code_regions {
 		size_t n = 0;
 		auto leaf = [&](tref b) -> std::optional<std::vector<bool>> {
 			const size_t i = value_of(b);
-			if (i >= g.cells.values[set_cells::outputs])
+			if (i >= g.constants.size() + g.slots.size())
 				return std::nullopt;
 			while (g.cells.values[at] <= i)
 				at = static_cast<set_cells::stage>(at + 1);
