@@ -2717,7 +2717,7 @@ result<bool> is_nso_impl(tref n1, tref n2) {
  */
 // An equality that does not normalize, or normalizes to neither T nor F, is
 // an error, not "not equal": calculate_fixed_point would open a class for
-// a value it has seen. Over tau, `x + y = 0` is the equality of sets of
+// a value it has seen. Over tau, `x = y` is the equality of sets of
 // programs (the symmetric difference of tau_ba is empty), never the
 // realizability of the exclusive or of two formulas.
 template <NodeType node>
@@ -2739,13 +2739,9 @@ result<bool> are_bf_equal(tref n1, tref n2) {
 
 	auto equal = [](tref a, tref b) -> result<bool> {
 		result<bool> er;
-		// Terms of an order that is no Boolean algebra (qlt) have no
-		// xor: their equality is the point equation itself.
-		const bool points
-			= pack_type_is_non_aba_omcat<node>(find_ba_type<node>(a))
-			|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(b));
-		tref bf_equal_fm = points ? tau::build_bf_eq(a, b)
-			: tau::build_bf_eq_0(tau::build_bf_xor(a, b));
+		// not `a ^ b = 0`: points of an order (qlt) have no xor, and that
+		// x + {1} and x + {2} differ is seen by the arithmetic of `=` alone
+		tref bf_equal_fm = tau::build_bf_eq(a, b);
 		LOG_DEBUG << "Equality to decide closed: " << LOG_FM(bf_equal_fm);
 
 		auto normalized = er.merge_take(
