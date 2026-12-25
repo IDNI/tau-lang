@@ -536,11 +536,6 @@ struct linker : function_syntax<node> {
 		e.fn = true;
 		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;
-		if (!e.free && tau::get(body).find_top(is_temporal_quantifier<node>))
-			fail("the quantifier over the function " + e.name + " holds a "
-				"temporal operator: one function for all time steps is not "
-				"supported yet. A function chosen at each step is written "
-				"under the operator, as in always (ex " + e.name + " ...)");
 		// the variable keeps the type of its base algebra
 		if (e.letters) base = tau::get(node(tau::type, dict("sbf")));
 		else if (auto it = found_base.find(e.binder);
