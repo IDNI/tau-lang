@@ -2563,20 +2563,14 @@ void repl_evaluator<BAs...>::print_solver_result(
 	result<subtree_map<node, tref>>& res, tref value)
 {
 	print_benchmarks(res);
-	const bool none = res.has_value() ? !res.value()
-		: report_fails_only_with(res.report(), code::unsat);
-	if (none && start_left_out_) {
-		print_error(code::unsupported_operation, "the history entry asks "
-			"nothing before its start, where every value is a solution, and "
-			"none was found after it; type the formula again");
-		return;
-	}
 	if (!res.has_value()) {
 		// a part the solver could not decide (code::unsupported_operation)
 		// is no proof of unsat
-		if (report_fails_only_with(res.report(), code::unsat))
-			out << "no solution\n";
-		else fail(res);
+		if (!report_fails_only_with(res.report(), code::unsat)) fail(res);
+		else if (start_left_out_) print_error(code::unsupported_operation,
+			"the history entry asks nothing before its start, where every value "
+			"is a solution, and none was found after it; type the formula again");
+		else out << "no solution\n";
 		return;
 	}
 	print_warnings(res.report());
