@@ -300,7 +300,7 @@ bound_name_typed_in_a_predicate_fallback
 
 # An annotation on the middle operand leaves the following colon to the
 # conditional. The two readings with and without parentheses agree.
-conditional_with_a_declared_type_before_its_colon
+conditional_with_a_declared_type_reads_as_with_parentheses
 	right T
 	> type A = bv[2]
 	> valid all x:A, y:A, z:A, w:A ((x:A = 0 ? y = z:A : w = 0) <-> ((x = 0) ? (y = z) : (w = 0)))
