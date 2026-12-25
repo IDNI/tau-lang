@@ -910,7 +910,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	enum class float_cast { no, hidden, bits, frombits, rebits };
 	auto float_cast_of = [&bf_type](const tau& c) {
 		if (!c.is(bf_cast) || c.value.data == cast_written
-			|| !c.has_child())
+			|| c.value.data == cast_partial || !c.has_child())
 			return float_cast::no;
 		// the family and, of `float[e,p]`, the format
 		using reading = std::pair<std::string, float_core::format>;

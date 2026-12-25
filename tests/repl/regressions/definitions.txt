@@ -1368,7 +1368,6 @@ specification_defines_a_function_again_at_another_width
 # README 4188 to 4191: 20 is no number of bv[4], so the inner cast has no value, and the
 # comparison around it is false. (15, the nearest number, is the answer of `overflow on`.)
 exact_function_whose_cast_has_no_value
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
@@ -1376,12 +1375,40 @@ exact_function_whose_cast_has_no_value
 
 # README 4411 to 4414: a definition keeps the arithmetic it was made under.
 exact_function_whose_cast_has_no_value_called_under_overflow_on
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> overflow on
 	> sat f({20}) = {15}
+
+# Only the comparison with the out-of-range argument is false. Its
+# condition stays inside the negation (README 4186 to 4191).
+exact_function_has_a_condition_at_each_call
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({3}) = {3} && !(f({20}) = {15})
+
+# A conversion defined with overflow on keeps the nearest value.
+wrapping_function_called_under_overflow_off
+	right T
+	> overflow on
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> overflow off
+	> sat f({20}) = {15}
+
+# README 4434 and 4488 to 4493. A cast of 20 to four bits leaves 4.
+# The minimum of 4 and 20 is 4 at the wider width.
+minimum_of_different_widths_under_a_cast
+	right T
+	> overflow off
+	> sat (bv[8]) min((bv[4]) {20}:bv[8], {20}:bv[8]) = {4}:bv[8]
+
+minimum_of_different_widths_under_a_cast_in_a_function
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) min((bv[4]) x, x)
+	> sat f({20}) = {4}
 
 # README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
 # h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.

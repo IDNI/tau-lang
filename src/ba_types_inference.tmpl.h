@@ -1723,6 +1723,10 @@ std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(t
 		todo.pop_back();
 		const auto& t = tau::get(x);
 		if (t.is(tau::offset)) continue;
+		// Exact min and max compute a width from their operands. Only
+		// the result shares the type of the function.
+		if (arith_overflow_off && (t.is(tau::bf_min) || t.is(tau::bf_max)))
+			continue;
 		if (is_typeable<node>(x) || t.is(tau::bf_cast)) found.push_back(x);
 		for (size_t i = t.children_size(); i > 0; --i)
 			if (!separate_operand<tau>(t.get_type(), i - 1))
@@ -3651,8 +3655,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			tref head = unwrap_to_ref<node>(tau::get(relation).first());
 			DBG(assert(head && head_refs.contains(head));)
 			if (head) required = resolver.type_id_of(canonize<node>(head));
-			// A function has one type under `overflow off` as well.
-			ty.wrapping = true;
+			ty.function_body = true;
 		}
 		auto [typed, ok] = nt == tau::bf
 			? ty.type_term(n, required) : ty.type_atom(n);
@@ -3661,7 +3664,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (typed != n) transformed.insert_or_assign(n, typed);
 		// A definition is evaluated where it is called. Its casts
 		// remain in the body for the enclosing comparison.
-		if (ty.wrapping) return;
+		if (ty.wrapping || relation) return;
 		if (nt == tau::bf) {
 			// a term on its own: no formula to make false. Each
 			// condition `d != 0` of its divisors, and that of a cast

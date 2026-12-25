@@ -59,7 +59,9 @@ enum cast_mark : size_t {
 	/// Converts the number: a cast as it is written, `(T) x`.
 	cast_written = 1,
 	/// Keeps the bits: `bits(x)` and `frombits(b)`, as they are written.
-	cast_bits = 2
+	cast_bits = 2,
+	/// Converts the number with a domain condition at the use of a function.
+	cast_partial = 3
 };
 
 // -----------------------------------------------------------------------------

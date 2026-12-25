@@ -672,6 +672,15 @@ result<tref> shift_forward_references(tref fm);
 template <NodeType node>
 tref condition_of_comparison(tref c, bool mark = true);
 
+/// Both the meet and join over a variable need a value at every argument.
+template <NodeType node>
+inline tref condition_under_binder(tref x, tref g) {
+	using tau = tree<node>;
+	for (tref y : get_free_vars<node>(g))
+		if (tau::subtree_equals(y, x)) return tau::build_wff_all(x, g, false);
+	return g;
+}
+
 /// Whether @p c is marked by condition_of_comparison.
 template <NodeType node>
 bool is_condition_of_comparison(tref c);

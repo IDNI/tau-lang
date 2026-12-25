@@ -364,9 +364,8 @@ struct term_typer {
 	type_scoped_resolver<node>& resolver;
 	const std::map<off_signature, size_t>& fsyms;
 	term_typing_state<node>& st;
-	/// Whether the operands of an operator and its result have one type: so
-	/// under `overflow on`, and in the body of a function under either mode.
-	bool wrapping = st.wrapping;
+	const bool wrapping = st.wrapping;
+	bool function_body = false;
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
@@ -1581,6 +1580,12 @@ struct term_typer {
 			if (const size_t t = segs[x].type; t && pack_keeps_type<node>(t))
 				return one_type_step(c);
 		if (c.k == c_shr) return false;
+		// In a function the declared result also types a bare operand.
+		// A cast or an operator supplies its own width.
+		if (function_body && resolved(r))
+			for (size_t x : { a, b })
+				if (!segs[x].type && !produced(x))
+					set_type(x, segs[r].type, itm(c.item).bf);
 		// A signed result alone cannot distinguish its operands' readings.
 		bool changed = give_family(segs[a].type, b);
 		changed |= give_family(segs[b].type, a);
@@ -1886,13 +1891,9 @@ struct term_typer {
 	/// leaves the quantifier without them.
 	void close_guards(const item& it, size_t t, size_t first) {
 		for (size_t i = first; i < guards_out.size(); ++i)
-			for (auto v = it.bound.rbegin(); v != it.bound.rend(); ++v) {
-				tref x = update_tref<node>(*v, t);
-				if (std::ranges::any_of(get_free_vars<node>(guards_out[i]),
-					[&](tref y) { return tau::subtree_equals(y, x); }))
-						guards_out[i] = tau::build_wff_all(x,
-							guards_out[i], false);
-			}
+			for (auto v = it.bound.rbegin(); v != it.bound.rend(); ++v)
+				guards_out[i] = condition_under_binder<node>(
+					update_tref<node>(*v, t), guards_out[i]);
 	}
 
 	/// The item of @p f built from its operands, all built (or, when it
@@ -1914,6 +1915,9 @@ struct term_typer {
 			tref op = f.got[0];
 			if (!wrapping && tau::get(it.inner).value.data == cast_written)
 				if (tref guard = pack_cast_guard<node>(op, t); guard) {
+					if (function_body)
+						return wrap(tau::get(node(tau::bf_cast,
+							cast_partial, 1, t), op), t);
 					partial_cast = true;
 					guards_out.push_back(guard);
 				}

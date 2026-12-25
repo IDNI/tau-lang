@@ -523,6 +523,7 @@ tref term_cast(tref symbol, size_t target_type_id) {
 	}
 
 	// a cast of a program from or to a floating-point type, or the bits of one
+	if (tau::get(symbol)[0].value.data == cast_partial) return symbol;
 	if (reads_float<node>(tau::get(symbol)[0]))
 		return lower_float_symbol<node>(symbol);
 	const bool is_float = is_float_type_family<node>(src_type_id)
@@ -555,6 +556,7 @@ tref term_cast(tref symbol, size_t target_type_id) {
 	// keeps the bits, so one over another cast that keeps every bit it passes
 	// on reads through it. A call keeps the one cast over it.
 	if (target_width == src_width && operand_value.is(tau::bf_cast)
+		&& operand_value.value.data == cast_lowered
 		&& (from_int || is_int_type_family<node>(target_type_id) || is_float))
 	{
 		tref inner = tau::trim_right_sibling(operand_value.first());

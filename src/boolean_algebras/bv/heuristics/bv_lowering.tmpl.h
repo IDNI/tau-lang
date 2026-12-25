@@ -364,6 +364,53 @@ bool lowers_bv_reading(tref x) {
 		|| reads_float<node>(o);
 }
 
+// A partial conversion in a function gets its operand at expansion. Only
+// now is there an atom to make false, inside any negation or quantifier.
+template <NodeType node>
+tref guard_partial_casts(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	auto partial = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_cast) && t.value.data == cast_partial;
+	};
+	auto release = [&](tref x) {
+		const auto& t = tau::get(x);
+		return partial(x) ? t.replace_value(t.value.replace_data(cast_written)) : x;
+	};
+	auto guard = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !(is_atomic_fm<node>(n)
+			|| t.child_is(tau::bf_interval) || t.child_is(tau::bf_float_test)
+			|| t.child_is(tau::wff_ref)) || !t.find_top(partial)) return n;
+		trefs guards;
+		std::vector<size_t> starts;
+		auto down = [&](tref x) {
+			const auto& a = tau::get(x);
+			if (partial(x))
+				guards.push_back(float_cast_guard<node>(a.first(), a.get_ba_type()));
+			if (is_functional_quantifier<node>(x)) starts.push_back(guards.size());
+			return true;
+		};
+		auto up = [&](tref x) {
+			if (!is_functional_quantifier<node>(x)) return;
+			const auto& q = tau::get(x);
+			for (size_t j = q.children_size() - 1; j > 0; --j)
+				for (tref v : q[j - 1].select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+					for (size_t i = starts.back(); i < guards.size(); ++i)
+						guards[i] = condition_under_binder<node>(v, guards[i]);
+			starts.pop_back();
+		};
+		auto visit = [](tref) { return true; };
+		pre_order<node>(n).visit(down, visit, up);
+		for (tref g : guards)
+			n = tau::build_wff_and(n, condition_of_comparison<node>(g));
+		return post_order<node>(n).apply_unique(release);
+	};
+	return post_order<node>(fm).apply_unique(guard);
+}
+
 /** @internal @copydoc lower_bv_readings @endinternal */
 template <NodeType node>
 result<tref> lower_bv_readings(tref fm, bool all) {
@@ -379,8 +426,10 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 			|| !float_refusal<node>(o).empty();
 	};
 	if (!fm || !tau::get(fm).find_top(concerns)) return r.with_value(fm);
+	bool partial = false;
 	for (tref x : tau::get(fm).select_all(concerns)) {
 		const auto& o = tau::get(x);
+		partial |= o.is(tau::bf_cast) && o.value.data == cast_partial;
 		if (std::string why = float_refusal<node>(o); !why.empty())
 			return r.with_error(code::type_error, why);
 		if (o.is(tau::bf_max) && is_written_call<node>(o)) {
@@ -393,6 +442,7 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 					+ "` is unsigned");
 		}
 	}
+	if (partial) fm = guard_partial_casts<node>(fm);
 	subtree_map<node, tref> changes;
 	auto rebuild = [&changes](tref x) {
 		trefs ch;
@@ -454,6 +504,11 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::bf) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
+			// Still in a definition, waiting for an atom at the call.
+			if (o.is(tau::bf_cast) && o.value.data == cast_partial) {
+				if (n != x) changes.insert_or_assign(x, n);
+				return true;
+			}
 			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
 			else if (reads_sign<node>(o)) {
 				if (all) n = evaluated(n);
