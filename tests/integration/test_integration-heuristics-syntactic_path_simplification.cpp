@@ -1407,6 +1407,31 @@ TEST_SUITE("syntactic_path_simplification_fact_sets") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// Each member of the disjunction follows from the other, so only one of
+	// them may be shortened by it.
+	TEST_CASE("two members do not both give way to what the other was") {
+		tref small = parsed("x:bv[1] = 0 && (a:bv[1] = 1 || b:bv[1] = 0).");
+		tref large = parsed("(b:bv[1] = 0 || a:bv[1] = 1)"
+			" && (x:bv[1] = 1 || (b:bv[1] = 0 || a:bv[1] = 1)"
+			" && ((b:bv[1] = 0 || a:bv[1] = 1) && x:bv[1] = 0"
+				" || b:bv[1] = 1 && x:bv[1] = 0)).");
+		tref holds = parsed("x:bv[1] = 0 && b:bv[1] = 0.");
+		for (bool small_first : { true, false }) {
+			tref fm = small_first ? tau::build_wff_or(small, large)
+				: tau::build_wff_or(large, small);
+			tref res = syntactic_path_simplification_unchanged_negations<
+				node_t>(fm, [](tref m) {
+					return anti_prenexing::guard_neg<node_t>(m); },
+				anti_prenexing::guard_size_max);
+			CAPTURE(small_first);
+			CAPTURE(tau::get(res).to_str());
+			CHECK(tau::get(syntactic_path_simplification_under<node_t>(
+				holds, res)).equals_T());
+		}
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
 	TEST_CASE("a key captured by a binder is no fact of its body") {
 		tref key = parsed("x = 0.");
 		tref s = parsed("x = 0 || y = 0.");

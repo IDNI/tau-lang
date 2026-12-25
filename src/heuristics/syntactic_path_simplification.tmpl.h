@@ -630,9 +630,14 @@ struct path_sweep {
 
 private:
 	// ── environment ───────────────────────────────────────────────────
+	/// The place of a compound member among those of its join: its size,
+	/// then its position, counted from 1.
+	using rank = std::pair<size_t, size_t>;
 	/// `bound_mark`: the bound stack's depth when the key was pushed;
-	/// only binders entered since can capture the key.
-	struct entry { bool value; unsigned suspended; size_t bound_mark; };
+	/// only binders entered since can capture the key. `join`: the frame it
+	/// belongs to. `of`: the rank of the member it stands for, {} when that
+	/// is an atom.
+	struct entry { bool value; size_t bound_mark; size_t join; rank of; };
 	/// The record that undoes one `push_key`, down to the version the
 	/// environment had before it.
 	struct undo_record {
@@ -675,13 +680,22 @@ private:
 	/// matters to a node by its own list, not by being on the node's.
 	static bool compound(tref k) { return L::is_connective(tau::get(k)[0]); }
 
-	/// The key's entry if it applies here: in force, not suspended, and
-	/// not captured by a binder entered since its push.
+	/// The key's entry if it applies here: in force, holding in the member
+	/// swept, and not captured by a binder entered since its push.
 	const entry* find_active(tref n) const {
 		auto it = keys.find(n);
-		if (it == keys.end() || it->second.suspended) return nullptr;
+		if (it == keys.end() || !holds_here(it->second)) return nullptr;
 		if (captured(n, it->second)) return nullptr;
 		return &it->second;
+	}
+	/// A member may come back rewritten, and what it was is then no fact
+	/// for the members its own rewriting rests on. So the key of a compound
+	/// member holds in the members of its join after it by rank only: by
+	/// size, as a key occurs whole in nothing smaller than itself. An atom
+	/// is never rewritten and holds in every member.
+	bool holds_here(const entry& e) const {
+		return e.of == rank{} || e.join >= frames.size()
+			|| e.of < frames[e.join].member;
 	}
 	bool captured(tref key, const entry& e) const {
 		if (bound.size() <= e.bound_mark) return false; // no binder since
@@ -706,9 +720,9 @@ private:
 	/// `true` when the RANGE the key tightens crosses; @p source, when
 	/// given, receives what the key sets in a RANGE.
 	bool push_key(tref key, bool value,
-		std::optional<range_source>* source = nullptr)
+		std::optional<range_source>* source = nullptr, rank of = {})
 	{
-		const entry e{value, 0, bound.size()};
+		const entry e{value, bound.size(), frames.size(), of};
 		auto [it, fresh] = keys.try_emplace(key, e);
 		undo.push_back({key, !fresh, fresh ? entry{} : it->second,
 				version});
@@ -836,27 +850,29 @@ private:
 	/// because it names them: most are built for it and occur in no tree.
 	struct listed {
 		trefs keys;
+		size_t size; // the literals and the nodes listed on their own in it
 		void for_each_tref(auto&& f) const { for (tref k : keys) f(k); }
 	};
 	/// The LIST of @p n: the keys of the literals the sweep meets in it,
 	/// the keys derived from them and the terms they bound, sorted. A link
 	/// of a chain in it adds its operands to the chain's node, as it has
 	/// no list of its own.
-	const trefs& list_of(tref n) {
+	const trefs& list_of(tref n) { return listed_of(n).keys; }
+	const listed& listed_of(tref n) {
 		static by_node<node, listed>& cache =
 			tau::template create_cache<by_node<node, listed>>();
 		const size_t mode = size_t{ opts.units_opaque }
 			| size_t{ is_wff && opts.backed_terms } << 1;
 		if (const auto it = cache.find({ n, mode }); it != cache.end())
-			return it->second.keys;
+			return it->second;
 		auto less = [](tref a, tref b) { return tau::subtree_less(a, b); };
 		auto equal = [](tref a, tref b) { return tau::subtree_equals(a, b); };
 		// What the node being listed holds so far: single keys in
 		// `loose`, lists of nodes listed on their own in `parts`.
-		struct owner { tref at; size_t loose_mark, parts_mark; };
+		struct open_list { tref at; size_t loose_mark, parts_mark, size = 1; };
 		trefs loose;
 		std::vector<const trefs*> parts;
-		std::vector<owner> owners;
+		std::vector<open_list> open;
 		subtree_unordered_set<node> opened;
 		auto add_range_term = [&](tref key) {
 			tref h = nullptr;
@@ -867,6 +883,7 @@ private:
 			if (L::is_true(m) || L::is_false(m)) return;
 			const tref key = tau::trim_right_sibling(L::canon(m).key);
 			loose.push_back(key);
+			if (!open.empty()) ++open.back().size;
 			if constexpr (is_wff) {
 				add_range_term(key);
 				for_each_derived_key<node>(key, true, [&](tref k, bool) {
@@ -876,7 +893,7 @@ private:
 				});
 			}
 		};
-		auto combine = [&](const owner& f) {
+		auto combine = [&](const open_list& f) {
 			for (size_t i = f.parts_mark; i < parts.size(); ++i)
 				loose.insert(loose.end(), parts[i]->begin(),
 					parts[i]->end());
@@ -906,43 +923,48 @@ private:
 					it != cache.end())
 				{
 					parts.push_back(&it->second.keys);
+					open.back().size += it->second.size;
 					return false;
 				}
 			}
-			owners.push_back({ m, loose.size(), parts.size() });
+			open.push_back({ m, loose.size(), parts.size() });
 			return true;
 		};
 		auto up = [&](tref m) {
-			if (owners.empty() || owners.back().at != m) return;
-			const owner f = owners.back();
-			owners.pop_back();
-			const trefs& l = cache.emplace(std::pair{ m, mode },
-				listed{ combine(f) }).first->second.keys;
-			if (!owners.empty()) parts.push_back(&l);
+			if (open.empty() || open.back().at != m) return;
+			const open_list f = open.back();
+			open.pop_back();
+			const listed& l = cache.emplace(std::pair{ m, mode },
+				listed{ combine(f), f.size }).first->second;
+			if (open.empty()) return;
+			parts.push_back(&l.keys);
+			open.back().size += l.size;
 		};
 		auto visit = [](tref m) { return L::visit(m); };
 		pre_order<node>(n).visit(down, visit, up);
 		// A leaf owns nothing: its keys are its list.
 		if (const auto it = cache.find({ n, mode }); it != cache.end())
-			return it->second.keys;
+			return it->second;
 		return cache.emplace(std::pair{ n, mode },
-			listed{ combine({ n, 0, 0 }) }).first->second.keys;
+			listed{ combine({ n, 0, 0 }), 1 }).first->second;
 	}
 
 	// ── frames ────────────────────────────────────────────────────────
+	static constexpr rank after_all{ static_cast<size_t>(-1), 0 };
+	/// An open join.
 	struct frame {
-		enum kind_t : uint8_t { join, scope } kind;
-		explicit frame(kind_t k) : kind(k) {}
-		bool conj = true;               // join: conjunction or disjunction
+		bool conj = true;               // conjunction or disjunction
 		size_t undo_mark = 0;
-		uint64_t version_before = 0;                // scope
-		std::unordered_set<tref> literal_positions; // join
-		/// join: a compound member's position -> the keys it suspends
-		std::unordered_map<tref, trefs> compound_positions;
-		std::unordered_set<tref> spine;             // join: inner wrappers
-		subtree_unordered_map<node, bool> pushed;   // join: its keys
-		trefs literal_results;                      // join
-		trefs suspended;                            // scope
+		uint64_t version = 0;           // the environment's between members
+		/// The compound member being swept; after them all when it has no
+		/// key, as nothing rests on it then.
+		rank member = after_all;
+		std::unordered_set<tref> literal_positions;
+		/// The compound members that have a key, by position.
+		std::unordered_map<tref, rank> ranks;
+		std::unordered_set<tref> spine;             // inner wrappers
+		subtree_unordered_map<node, bool> pushed;   // its keys
+		trefs literal_results;
 	};
 	std::vector<frame> frames;
 
@@ -954,23 +976,16 @@ private:
 		if (s < sweep_base + 2) return nullptr;
 		if (const kind_t k = markers[s - 2].kind; k != join_top && k != spine)
 			return nullptr;
-		DBG(assert(frames.back().kind == frame::join);)
 		return &frames.back();
 	}
-	void open_scope(trefs suspended) {
-		frame fr(frame::scope);
-		fr.suspended = std::move(suspended);
-		for (tref k : fr.suspended) ++keys.find(k)->second.suspended;
-		fr.version_before = version;
+	/// Between the two, the keys in force are those before @p r by rank.
+	void enter_member(rank r) {
+		frames.back().member = r;
 		version = ++next_version;
-		frames.push_back(std::move(fr));
 	}
-	void close_scope() {
-		frame& fr = frames.back();
-		DBG(assert(fr.kind == frame::scope);)
-		for (tref k : fr.suspended) --keys.find(k)->second.suspended;
-		version = fr.version_before;
-		frames.pop_back();
+	void leave_member() {
+		frames.back().member = after_all;
+		version = frames.back().version;
 	}
 	// ── per-node markers ──────────────────────────────────────────────
 	enum kind_t : uint8_t {
@@ -979,10 +994,11 @@ private:
 		spine,       // inner spine wrapper of the innermost join
 		join_top,    // opened a join frame
 		binder_,     // put its variable on the bound stack
-		literal_pos, // a literal conjunct's position; may hold a scope / a bound variable
+		literal_pos, // a literal conjunct's position; may hold a bound variable
 	};
 	struct marker {
-		tref orig; kind_t kind; bool scoped;
+		tref orig; kind_t kind;
+		bool ranked; // a compound member that has a key
 		/// The environment's version when the node's own computation
 		/// starts. `up` is back at that state by the time it memoises.
 		uint64_t version;
@@ -1076,7 +1092,7 @@ private:
 	size_t facts_of(const trefs& list) {
 		collected.clear();
 		auto add_key = [this](tref k, const entry& e) {
-			if (e.suspended || compound(k) || captured(k, e)) return;
+			if (compound(k) || !holds_here(e) || captured(k, e)) return;
 			collected.push_back({ k, e.value ? fact::key_true
 				: fact::key_false });
 		};
@@ -1221,12 +1237,9 @@ private:
 				m.kind = spine;
 				return markers.push_back(m), n;
 			}
-			// A compound key is not assumed inside its own member.
-			if (const auto it = fr->compound_positions.find(n);
-				it != fr->compound_positions.end())
-			{
-				open_scope(it->second);
-				m.scoped = true;
+			if (const auto it = fr->ranks.find(n); it != fr->ranks.end()) {
+				enter_member(it->second);
+				m.ranked = true;
 				m.version = version;
 			}
 		}
@@ -1259,7 +1272,7 @@ private:
 	}
 
 	tref open_join(tref n, marker m, bool conj) {
-		frame fr(frame::join);
+		frame fr;
 		fr.conj = conj;
 		fr.undo_mark = undo.size();
 		trefs leaves, inner;
@@ -1290,7 +1303,9 @@ private:
 			}
 			std::optional<range_source> source;
 			// A crossing RANGE decides the join as a key held both ways.
-			if (push_key(key, value, &source)
+			const rank of = L::is_connective(under_negation(l))
+				? next_rank(l, fr) : rank{};
+			if (push_key(key, value, &source, of)
 				|| push_asymmetry(key, value))
 			{
 				pop_keys_to(fr.undo_mark);
@@ -1316,9 +1331,17 @@ private:
 		}
 		for (tref s : inner)
 			if (tau::get(s).is(L::top)) fr.spine.insert(s);
+		fr.version = version;
 		frames.push_back(std::move(fr));
 		m.kind = join_top;
 		return markers.push_back(m), n;
+	}
+
+	/// The rank of the compound member @p l, which it is filed under.
+	rank next_rank(tref l, frame& fr) {
+		const rank r{ listed_of(l).size, fr.ranks.size() + 1 };
+		fr.ranks.emplace(l, r);
+		return r;
 	}
 
 	/// The keys of `open_join`'s loop for the conjuncts of @p context,
@@ -1363,19 +1386,13 @@ private:
 		if (opts.compound_neg == nullptr) return false;
 		const tref nl = opts.compound_neg(l);
 		if (nl == nullptr) return false;
-		trefs own;
-		for (const auto& [key, value] : { std::pair{ l, conj },
-			std::pair{ nl, !conj } })
-		{
-			if (const entry* e = find_governed(key)) {
-				if (e->value != value) return true;
-				continue;
-			}
-			push_key(key, value);
-			own.push_back(key);
-		}
-		if (!own.empty() && tau::subtree_equals(own.front(), l))
-			fr.compound_positions.emplace(l, std::move(own));
+		// A member that is a key already folds by it.
+		if (const entry* e = find_governed(l)) return e->value != conj;
+		const entry* e = find_governed(nl);
+		if (e && e->value == conj) return true;
+		const rank of = next_rank(l, fr);
+		push_key(l, conj, nullptr, of);
+		if (!e) push_key(nl, !conj, nullptr, of);
 		return false;
 	}
 
@@ -1385,27 +1402,28 @@ private:
 		return markers.push_back(m), n;
 	}
 
+	/// The atom, binder or connective that the (possibly negated) literal
+	/// @p n is made of.
+	static const tau& under_negation(tref n) {
+		const tau& c = tau::get(n)[0];
+		return c.is(L::lneg) ? c[0][0] : c;
+	}
+
 	tref enter_literal(tref n, marker m) {
 		m.kind = literal_pos;
-		const tau& c = tau::get(n)[0];
-		const bool negated = c.is(L::lneg);
-		// The node under the literal's own wrapper: the atom, binder or
-		// connective that the (possibly negated) literal is made of.
-		const tau& inner = negated ? c[0][0] : c;
+		const tau& inner = under_negation(n);
 		// An atom-shaped literal is re-emitted verbatim: nothing inside it
 		// can hold a key, and its own key must not fire on itself.
 		if (!L::is_connective(inner)) return finish_literal(m, n);
 		if (L::is_binder(inner) && opts.units_opaque) return finish_literal(m, n);
-		// Compound literal: enter under the keys in force, its own key
-		// suspended so it cannot fire on its own subtree (`!(ex v B)`
-		// holds its own atom); a binder's variable goes on the bound
-		// stack first, so the scope records the version after it.
+		// Compound literal: entered as the member it is, so its own key
+		// does not fire on its own subtree (`!(ex v B)` holds its own atom).
 		if (L::is_binder(inner)) {
 			push_bound(inner.first());
 			m.bound = true;
 		}
-		open_scope(trefs{L::canon(n).key});
-		m.scoped = true;
+		enter_member(frames.back().ranks.at(n));
+		m.ranked = true;
 		return markers.push_back(m), n;
 	}
 
@@ -1413,7 +1431,6 @@ private:
 	/// (verbatim) form through the literal path of `up`.
 	tref finish_literal(marker m, tref n) {
 		m.kind = literal_pos;
-		m.scoped = false;
 		markers.push_back(m);
 		no_descend = true;
 		return n;
@@ -1435,12 +1452,12 @@ private:
 	tref leave(const marker& m, tref r) {
 		switch (m.kind) {
 		case final_:
-			if (m.scoped) close_scope();
+			if (m.ranked) leave_member();
 			return r;
 		case spine: return r;
 		case plain: {
 			tref res = post_check(fold_binder(r), m);
-			if (m.scoped) close_scope();
+			if (m.ranked) leave_member();
 			else if (m.memo) memo_store(m, res);
 			return res;
 		}
@@ -1452,11 +1469,10 @@ private:
 			return res;
 		}
 		case literal_pos: {
-			if (m.scoped) close_scope();
-			if (m.bound) { pop_bound(); version = m.version; }
+			if (m.bound) pop_bound();
+			if (m.ranked) leave_member();
 			r = fold_binder(r);
 			frame& fr = frames.back();
-			DBG(assert(fr.kind == frame::join);)
 			const bool conj = fr.conj;
 			if (conj ? L::is_false(r) : L::is_true(r)) return r; // decides the join
 			if (conj ? L::is_true(r) : L::is_false(r)) return r; // vanished
@@ -1479,7 +1495,7 @@ private:
 				if (exposes_new_literal(r, fr)) res = resweep(res, m);
 			}
 			res = post_check(res, m);
-			if (m.scoped) close_scope();
+			if (m.ranked) leave_member();
 			else if (m.memo) memo_store(m, res);
 			return res;
 		}
