@@ -2024,7 +2024,7 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 		expr));
 	TAU_TRY_OR(tref applied, apply(typed, true),
 		code::internal_error, "Failed to apply definitions");
-	std::unordered_set<tref> seen{ applied };
+	std::unordered_set<tref> seen{ expansion_state<node>(applied) };
 	for (;;) {
 		check_limits();
 		TAU_TRY(tref again, calls_typed_for_defs<node>(applied, rules,
@@ -2038,7 +2038,8 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 		// a rule rewrote the retyped calls back to the formula before
 		// them (a definition that calls itself, `f(x) := f(x)`): a
 		// cycle, refused as apply_rules_until_repeat refuses it
-		if (next == applied || !seen.insert(next).second)
+		if (next == applied
+			|| !seen.insert(expansion_state<node>(next)).second)
 			return r.with_assert_check_error(
 			code::solver_error, "definition expansion oscillates "
 			"without reaching a normal form; the definitions in use "

@@ -589,8 +589,8 @@ result<bool> has_negative_offset(tref fm);
 /**
  * @brief Aggregate front-end validity gate: true when any of
  * invalid_nesting_of_quants, has_open_tau_fm_in_constant,
- * invalid_nesting_of_temp_quants, missing_temp_quants,
- * has_negative_offset or has_missplaced_fallback rejects @p fm.
+ * invalid_nesting_of_temp_quants, missing_temp_quants or
+ * has_negative_offset rejects @p fm.
  * Each check that rejects records a warning naming the offending part.
  * Fails when a check that can fail does.
  */

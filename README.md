@@ -5155,10 +5155,11 @@ fp_fallback => "first" | "last" | term | local_spec
 * any term or formula returns that value verbatim (it must have the same type as
   the recurrence relation).
 
-A fallback reads as far as it can, so inside an atom write the call and its
-fallback in parentheses, `(rotate(x,y,z):sbf fallback last) = 0`: in
-`rotate(x,y,z):sbf fallback first = 0` the fallback is the formula `first = 0`,
-and the call is refused.
+A fallback belongs to its call wherever the call stands, also when the call is the whole
+body of a definition, as in `q() := p() fallback T`. It reads as far as it can, so
+inside an atom write the call and its fallback in parentheses, `(rotate(x,y,z):sbf
+fallback last) = 0`: in `rotate(x,y,z):sbf fallback first = 0` the fallback is the
+formula `first = 0`, and the call is refused.
 
 One repeated step is not yet a fixpoint or a loop: the next steps read every
 step the rules reach back to, and the values of the other relations they call,

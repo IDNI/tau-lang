@@ -1315,3 +1315,79 @@ rules_called_through_another_definition_start_at_step_0
 rules_called_alone_are_explained_from_step_0
 	right text unrealizable
 	> explain rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. rules()
+
+# The steps of p are T, F, T, ..., a loop, whose value is the fallback of the call.
+fallback_as_the_whole_body_of_a_definition
+	right T
+	> p[0]() := T
+	> p[n]() := !p[n-1]()
+	> q() := p() fallback T
+	> sat q()
+
+fallback_as_the_whole_body_of_a_definition_that_is_false
+	right F
+	> p[0]() := T
+	> p[n]() := !p[n-1]()
+	> q() := p() fallback F
+	> sat q()
+
+# g is x, x', x, ..., which are two values at every x.
+fallback_as_the_whole_body_of_a_function
+	right T
+	> g[0](x:sbf):sbf := x
+	> g[n](x:sbf):sbf := g[n-1](x')
+	> f(x:sbf):sbf := g(x) fallback 1
+	> valid all x:sbf f(x) = 1
+
+fallback_in_a_body_that_reads_the_parameter
+	right T
+	> p[0]() := T
+	> p[n]() := !p[n-1]()
+	> q(x:sbf) := p() fallback x = 0
+	> valid all x:sbf (q(x) <-> x = 0)
+
+# A call with an index has no fixed point to fall back from.
+fallback_on_the_step_before_is_refused
+	right text applies only to a fixed-point call
+	> q[0]() := T
+	> q[n]() := q[n-1]() fallback T
+	> sat q()
+
+# q has no steps, so its call has no loop that the fallback stands for.
+fallback_on_a_definition_that_calls_itself_ends
+	right text no definition applies to it
+	> q() := q() fallback T
+	> sat q()
+
+fallback_on_two_definitions_that_call_each_other_ends
+	right text no definition applies to it
+	> p() := q() fallback T
+	> q() := p() fallback T
+	> sat q()
+
+# The value of q at each step asks for the fixed point of q: it has none.
+fixed_point_that_asks_for_itself_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := q() && <:a>:sbf = 0
+	> sat q()
+
+fixed_point_that_asks_for_itself_with_a_fallback_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := (q() fallback T) && <:a>:sbf = 0
+	> sat q()
+
+fixed_points_that_ask_for_each_other_end
+	right text no definition applies to it|without reaching a normal form
+	> q[0]() := T
+	> q[n]() := p() && <:a>:sbf = 0
+	> p[0]() := T
+	> p[n]() := q() && <:a>:sbf = 0
+	> sat q()
+
+fixed_point_that_asks_for_itself_at_another_argument_ends
+	right text no definition applies to it|without reaching a normal form
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q(x') && <:a>:sbf = 0
+	> sat ex x:sbf q(x)
