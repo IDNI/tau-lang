@@ -769,23 +769,34 @@ struct fixed_point_transformer {
 		return fallback | tt::only_child | tt::ref;
 	}
 
-	// An unindexed call selects the least index arity, including
-	// zero. Only a positive arity asks for a fixed point.
-	static std::unordered_map<rr_sig, rr_sig> find_fpcalls(const rr<node>& defs) {
-		std::unordered_map<rr_sig, rr_sig> called;
+	// Builds the fixpoint-call table from the definitions: for every
+	// rule head with a nonzero offset arity, maps the OFFSET-FREE
+	// signature (same name and argument arity, offset arity 0) to the
+	// indexed one -- that offset-free form is how a fixpoint call is
+	// written. When several offset arities share a name, the least one
+	// wins (see the in-body TODO).
+	std::unordered_map<rr_sig, rr_sig> find_fpcalls(const rr<node>& defs) {
+		std::unordered_map<rr_sig, rr_sig> fpcalls;
 		for (const auto& [head, _] : defs.rec_relations) {
-			const rr_sig sig = get_rr_sig<node>(tau::trim(head->get()));
-			const rr_sig plain{ sig.name, 0, sig.arg_arity };
-			auto [it, added] = called.try_emplace(plain, sig);
-			if (!added && sig.offset_arity < it->second.offset_arity)
-				it->second = sig;
+			rr_sig sig = get_rr_sig<node>(tau::trim(head->get()));
+			// TODO (LOW) decide how to call fp calculation for various
+			// offset arity rels with otherwise same signature.
+			// We currently call the rel with the least offset arity.
+			// Should we provide a way how to specify exact relation to call?
+			if (sig.offset_arity > 0) {
+				rr_sig fp_sig(sig);
+				fp_sig.offset_arity = 0;
+				if (auto fp_exists = fpcall(fp_sig); fp_exists) {
+					if (sig.offset_arity < fp_exists.value().offset_arity)
+						fpcalls[fp_sig] = sig;
+				} else {
+					fpcalls.emplace(fp_sig, sig);
+				}
+			}
 		}
-		std::erase_if(called, [](const auto& e) {
-			return e.second.offset_arity == 0;
-		});
 		LOG_DEBUG << "Fixed point calls, call signature := indexed "
-			"definition: " << LOG_VAL(called);
-		return called;
+			"definition: " << LOG_VAL(fpcalls);
+		return fpcalls;
 	}
 
 	// Returns the indexed signature the fixpoint call @p fp_sig calculates,
