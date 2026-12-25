@@ -4680,6 +4680,11 @@ struct term_function {
 		return { s.bdd.var((uint32_t)n), 1 };
 	}
 
+	// Follow a path to true, taking a direct edge to true first.
+	static bool take_high(const data_bdd::nd& x) {
+		return x.lo != data_bdd::T && x.hi != data_bdd::F;
+	}
+
 	// Whether no program makes @p f true, a function of the literals, as far as
 	// their statements show it. Each round takes a choice of literals that f allows
 	// and learns why it is impossible; true when none is left. The bounds cost no
@@ -4712,8 +4717,7 @@ struct term_function {
 			std::vector<uint32_t> held, failed;
 			for (auto n = left; n != data_bdd::T; ) {
 				const auto x = table.nodes[n];
-				const bool holds = x.lo != data_bdd::T
-					&& x.hi != data_bdd::F;
+				const bool holds = take_high(x);
 				(holds ? held : failed).push_back(x.var);
 				n = holds ? x.hi : x.lo;
 			}
@@ -4870,14 +4874,12 @@ struct term_function {
 	}
 };
 
-// Whether the expression @p key is empty, when its literals are independent
-// of each other; nullopt when they are not, or that is not seen here.
+// Whether the expression @p key is empty by its form, or has a path to true
+// over independent literals. Otherwise nullopt.
 //
-// The literals are independent when no two share an output stream or an
-// uninterpreted constant, and none is empty or holds every program. The
-// expression is then empty exactly when it is as a propositional formula over
-// them. Two literals of which one lies below the other share their outputs, so
-// they are not independent.
+// The literals of the path are independent when no two share an output
+// stream or an uninterpreted constant, and none is empty or holds every
+// program. The other literals can share outputs freely.
 //
 // A value the solver computes in a run is of this kind: each literal
 // speaks of a splitter stream or a constant of its own. Compiled, one such
@@ -4902,7 +4904,10 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 	if (fn.s.bdd.full) return std::nullopt;
 	std::vector<tau_ba<BAs...>> literals;
 	std::set<std::string> taken; // the outputs and constants of literals read
-	for (tref l : fn.literals) {
+	for (auto n = p.f; n != data_bdd::T; ) {
+		const auto x = fn.s.bdd.nodes[n];
+		n = fn.take_high(x) ? x.hi : x.lo;
+		const tref l = fn.literals[x.var];
 		auto c = constant_of_term<BAs...>(l);
 		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
 			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;
