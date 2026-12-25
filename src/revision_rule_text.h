@@ -199,6 +199,34 @@ std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start)
 	return out;
 }
 
+/// The time variable of the first of @p rules that reads a stream at the step.
+template <NodeType node>
+tref time_variable_of(const trefs& rules) {
+	using tau = tree<node>;
+	for (tref f : rules)
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+			if (is_io_initial<node>(v)) continue;
+			const auto& at = tau::get(io_var_node<node>(v))[1][0];
+			return at.is(tau::shift) ? at.first() : at.get();
+		}
+	return nullptr;
+}
+
+/// @p fm with every stream read at the time variable @p time. A stream is found by
+/// its tree, so the text of a rule has to read it as the statements beside it do.
+template <NodeType node>
+tref read_at_time(tref fm, tref time) {
+	using tau = tree<node>;
+	subtree_map<node, tref> reads;
+	if (time) for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const int_t back = get_io_var_shift<node>(v);
+		reads.emplace(v, io_var_read_at<node>(v, !back ? time : tau::get(
+			tau::shift, time, tau::get_num(static_cast<uint64_t>(back)))));
+	}
+	return reads.empty() ? fm : rewriter::replace<node>(fm, reads);
+}
+
 /// The body of the always statement that asks @p asks from step @p start on.
 template <NodeType node>
 tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
@@ -259,9 +287,15 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
 		return out;
 	};
+	trefs given;
+	for (const auto* rules : { &older, &by })
+		for (const auto& x : *rules) given.push_back(x.asks);
+	const tref time = time_variable_of<node>(given);
+	auto shown = [&](const auto& x) {
+		return read_at_time<node>(r.shown(x), time); };
 	auto text = [&](const typename rule::steps& asks) {
 		std::vector<asked_steps> out;
-		for (const auto& x : asks) out.push_back({ r.shown(x.asks), x.times });
+		for (const auto& x : asks) out.push_back({ shown(x.asks), x.times });
 		return out;
 	};
 	auto body = [&](const std::vector<asked_steps>& asks) {
@@ -271,7 +305,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	for (const auto& goal : goals) {
 		if (r.failed) return std::nullopt;
 		auto met = rule_meeting_goal(r, update, said(goal), [&](const auto& x) {
-			return begins(r.shown(x)); });
+			return begins(shown(x)); });
 		if (!met) return std::nullopt;
 		update = std::move(*met);
 	}
@@ -288,7 +322,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 			auto asks = text(p.asks);
 			const tref all = body(asks);
 			found.rules.push_back({ std::move(asks), all,
-				r.shown(of.answered(p.asks.front().asks)) });
+				shown(of.answered(p.asks.front().asks)) });
 		}
 		for (const auto& m : met)
 			found.met.emplace_back(body(text(m.older)), body(text(m.by)));

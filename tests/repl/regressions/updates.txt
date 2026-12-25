@@ -3049,3 +3049,13 @@ two_conditions_that_leave_an_output_out
 	> F
 	> F
 	> F
+
+# The rule of o1 is lost only where the new one asks something else.
+preview_says_where_a_rule_is_lost
+	right text always o1\[t\]:sbf = 0\n +where i1\[t\]:sbf != 0\n
+	> i0:tau := in console
+	> run 2 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = 0)
+	> preview G (o1[t]:sbf = i1[t]:sbf)
+	> 0
+	> F
+	> 0
