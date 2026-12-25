@@ -578,11 +578,9 @@ recurrence_that_exchanges_two_goals
 	> r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)
 	> sat G r(0, 1)
 
-# With o2 = 0 at step 0 every round holds, so F is wrong; a refusal is not.
+# With o2 = 0 at step 0 every round holds.
 recurrence_that_exchanges_arguments_over_a_since
-	open
-	right no %[0-9]+: F
-	right ends
+	right T
 	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
 	> r[0](x:bv[1], y:bv[1]) := (o1[t]:bv[1] = 1) || ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0))
 	> sat (always r(1, 0)) && o1[0]:bv[1] = 0
