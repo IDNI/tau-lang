@@ -2870,25 +2870,6 @@ result<tref> calls_written_out(rr<node> defs);
 template <NodeType node>
 bool calls_can_come_back(const rr<node>& defs);
 
-// @p n with each untyped argument of a call typed as its term, as the
-// construction hooks type it: the matcher compares the types, and a call read
-// with the hooks off (`f[n-1](0:sbf)` in the body of a definition) keeps its
-// arguments untyped. Nothing else of @p n is folded.
-template <NodeType node>
-tref type_call_arguments(tref n) {
-	using tau = tree<node>;
-	if (!n || !tau::get(n).find_top(is<node, tau::ref_arg>)) return n;
-	use_hooks_guard<node> hooks_off(false);
-	auto type_argument = [](tref m) {
-		const auto& t = tau::get(m);
-		if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
-			return t.replace_value(
-				t.value.ba_retype(t[0].get_ba_type()));
-		return m;
-	};
-	return post_order<node>(n).apply_unique(type_argument);
-}
-
 // Whether the arguments of the definition head @p h, a reference with captures,
 // are distinct variables: it then takes a call whatever the arguments of the
 // call. A head that repeats one (`h(x, x)`) selects by them.

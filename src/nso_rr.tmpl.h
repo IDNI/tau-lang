@@ -1156,7 +1156,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			&& tau::subtree_equals(tau::trim(n), tau::trim(param)));
 	};
 	auto transform = [&](const htref& h, bool def = false) {
-		tref n = pre_order<node>(type_call_arguments<node>(h->get()))
+		tref n = pre_order<node>(h->get())
 				.apply_unique_until_change(transformer, visit);
 		if (def && !collecting
 			&& tau::get(n).find_top(is_functional_quantifier<node>))
