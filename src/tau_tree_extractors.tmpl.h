@@ -7298,17 +7298,16 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	}
 	// Whether @p m says the same at the steps before @p k whatever stood before step
 	// 0. It needs no guard then: it does not look back, or has a guard of its own.
-	auto told_from_0 = [mark](tref m, int_t k) {
+	auto told_from_0 = [](tref m, int_t k) {
 		// a read before step 0 is left open here, neither the past nor marked
 		struct open_reads_scope {
 			const bool saved = std::exchange(
 				reads_before_start_are_past, false);
 			~open_reads_scope() { reads_before_start_are_past = saved; }
 		} open;
-		if (mark || open.saved) for (int_t u = 0; u < k; ++u)
+		for (int_t u = 0; u < k; ++u)
 			if (zero_at<node>(m, u).kind == zero_value::open_v)
 				return false;
-		// elsewhere an open one has refused the formula
 		return true;
 	};
 	if (always && b) {
@@ -7349,6 +7348,10 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return zero_open_read<node>(c, x);
 			if (x.kind == zero_value::t_v) {
 				++early_steps_written;
+				// met at its first steps; a run still plays the outputs
+				// that it names
+				if (!mark && !under_or && told_from_0(b, k))
+					out.push_back(c);
 				return r.with_value(tau::_T());
 			}
 			if (x.kind == zero_value::formula_v)
