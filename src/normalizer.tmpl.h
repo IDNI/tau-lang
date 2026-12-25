@@ -2872,15 +2872,23 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	const rewriter::rules& around)
 {
 	result<tref> r;
+	std::optional<use_hooks_guard<node>> hooks_off;
+	hooks_off.emplace(false);
 	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
 	rewriter::rules in_force = own.rec_relations;
 	const size_t of_own = in_force.size();
 	add_given_definitions<node>(in_force, around);
 	const size_t stated = in_force.size();
+	// Identify the question before reading any session body. Its constants
+	// can ask the same question while that body is being typed.
+	const tref scope = stated == of_own ? text
+		: text_of<node>(rr<node>{ in_force, own.main });
+	static thread_local subtree_set<node> under_way;
+	if (!under_way.insert(scope).second)
+		return definition_expansion_cycles<node>(main);
+	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ scope };
 	if (stated && defs.read_with) {
-		const tref scope = stated == of_own ? text
-			: text_of<node>(rr<node>{ in_force, own.main });
 		TAU_TRY(auto called, (*defs.read_with)(scope));
 		for (const auto& d : called) {
 			const auto& t = tree<node>::get(d->get());
@@ -2897,15 +2905,8 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	const tref joined = join_registered_definitions<node>(text,
 		rewriter::rules(std::next(in_force.begin(),
 			std::ssize(own.rec_relations)), in_force.end()));
-	// Building a body asks for the value of the constants in it, so a definition
-	// can come back to a text through a constant.
-	static thread_local subtree_set<node> under_way;
-	if (!under_way.insert(joined).second)
-		return definition_expansion_cycles<node>(main);
-	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ joined };
 	tref whole = joined;
 	{
-		use_hooks_guard<node> hooks_off(false); // for the same reason
 		if (joined != text) {
 			const text_around_scope typed(joined);
 			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
@@ -2918,11 +2919,15 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
 			return r;
 		}
-		in_force.resize(stated);
+		// A value being evaluated needs the session's calls in its
+		// constants too. While reading an enclosing text, only its own
+		// definitions bind now. A session definition may still change.
+		if (!around.empty()) in_force.resize(stated);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
 	}
+	hooks_off.reset();
 	// a comparison with an open constant folds to a value and hides it
 	TAU_TRY(const bool open, has_open_tau_fm_in_constant<node>(whole));
 	if (open) return r.with_error(code::type_error,
