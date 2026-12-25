@@ -762,11 +762,12 @@ definition_names definitions_in_reach(
 
 // @p text with its names marked for the parse (declared_names.h): the streams
 // declared in @p context, if there is one, the definitions of @p heads, if any,
-// and those of @p before, the parts of the same text read earlier.
+// the types that the parses before kept in @p types, if any, and what @p before
+// has, the parts of the same text read earlier.
 template <NodeType node>
 std::string with_names_marked(const std::string& text,
 	const io_context<node>* context, const std::vector<htref>* heads,
-	names_before before = {})
+	const tau_dynamic_context* types, names_before before = {})
 {
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
@@ -774,7 +775,9 @@ std::string with_names_marked(const std::string& text,
 			before.definitions.emplace(dict(sig.name),
 				sig.arg_arity);
 		}
-	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);
+	for (const auto n : node::ba::type_names()) before.types.emplace(n);
+	if (types) for (const auto& [_, names] : types->values)
+		before.types.insert(names.begin(), names.end());
 	return mark_names(text, [context](std::string_view name) {
 		return context && context->declared.contains(std::string(name)); },
 		before);
@@ -1932,7 +1935,7 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
 	const std::string marked = with_names_marked<node>(source,
-		options.context, options.definition_heads);
+		options.context, options.definition_heads, parse.dynamic_ctx);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);

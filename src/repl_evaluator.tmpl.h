@@ -3668,10 +3668,10 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 /** @internal @copydoc repl_evaluator::names_marked @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads());
+		defs.get_definition_heads(), &names);
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */

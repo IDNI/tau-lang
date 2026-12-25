@@ -27,6 +27,9 @@
  * space, `G 2 = x`. `G0` and `G1` stay the operator over a truth value of the
  * algebra. And a name that a quantifier of the text binds is that variable:
  * `ex Gun Gun = 1` speaks of Gun (@ref mark_variables).
+ *
+ * And in a text with a conditional the ':' before the name of a type, one of an
+ * algebra or a declared one, is that of the type (@ref mark_type_colons).
  */
 
 #ifndef __IDNI__TAU__DECLARED_NAMES_H__
@@ -214,25 +217,45 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 	}
 }
 
+/// The names of the types that the text @p text declares, one of outside_constants:
+/// `A` in `type A = sbf` and in `type A of (B) = {x:sbf}`.
+inline declared_name_set declared_types_in(const std::string& text) {
+	using namespace declared_names_detail;
+	declared_name_set out;
+	for (size_t at = text.find("type"); at != text.npos;
+		at = text.find("type", at + 4))
+	{
+		size_t left = at + 4;
+		if ((at > 0 && in_word(text[at - 1])) || left >= text.size()
+			|| !is_space(text[left])) continue;
+		while (left < text.size() && is_space(text[left])) ++left;
+		size_t right = left;
+		while (right < text.size() && in_word(text[right])) ++right;
+		if (right > left) out.emplace(text, left, right - left);
+	}
+	return out;
+}
+
 /// Puts the mark @ref declared_names_detail::type_colon into @p out, a copy of
 /// @p written with other marks, for each ':' directly before one of the names
-/// @p types. A conditional `a ? b : c` has a ':' of its own, and what follows the
-/// one of a type can be read as its last part: in `a ? r = {2}:bv[2] : r = {3}` the
-/// stream `bv` at step 2, of a type `r`. Only a text with a '?' is marked.
-/// `<a:sbf>` is the name of a constant.
+/// @p types or of a type that @p written declares. A conditional `a ? b : c` has a
+/// ':' of its own, and what follows the one of a type can be read as its last part:
+/// in `a ? r = {2}:bv[2] : r = {3}` the stream `bv` at step 2, of a type `r`. Only a
+/// text with a '?' is marked. `<a:sbf>` is the name of a constant.
 inline void mark_type_colons(const std::string& written, std::string& out,
-	const std::vector<std::string_view>& types)
+	const declared_name_set& types)
 {
 	using namespace declared_names_detail;
 	const std::string text = outside_constants(written);
 	if (text.find('?') == text.npos) return;
+	const declared_name_set here = declared_types_in(text);
 	for (size_t at = text.find(':'); at != text.npos;
 		at = text.find(':', at + 1))
 	{
 		size_t from = at, end = at + 1;
 		while (end < text.size() && in_word(text[end])) ++end;
-		if (std::ranges::find(types, std::string_view(text).substr(at + 1,
-			end - at - 1)) == types.end()) continue;
+		const auto name = std::string_view(text).substr(at + 1, end - at - 1);
+		if (!types.contains(name) && !here.contains(name)) continue;
 		while (from > 0 && in_word(text[from - 1])) --from;
 		while (from > 0 && is_space(text[from - 1])) --from;
 		while (end < text.size() && is_space(text[end])) ++end;
@@ -536,8 +559,8 @@ inline definition_names value_definitions_in(const std::string& text) {
 struct names_before {
 	declared_name_set streams{};
 	definition_names definitions{};
-	/// The names of the types of the algebras.
-	std::vector<std::string_view> types{};
+	/// The names of the types, those of the algebras and declared ones.
+	declared_name_set types{};
 
 	/// Adds what @p text states.
 	void add(const std::string& text) {
