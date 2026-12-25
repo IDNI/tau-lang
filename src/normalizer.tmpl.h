@@ -2892,7 +2892,9 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	add_given_definitions<node>(in_force, around);
 	const size_t stated = in_force.size();
 	add_given_definitions<node>(in_force, defs.get_sym_defs());
-	const bool taken = around.empty() || std::ranges::any_of(
+	const bool taken = around.empty()
+		|| tree<node>::get(text).find_top(is_calling_constant<node>)
+		|| std::ranges::any_of(
 		definitions_reached<node>(calls_in<node>(main),
 			heads_and_bodies<node>(in_force)),
 		[&](size_t i) { return of_own <= i && i < stated; });
@@ -2908,9 +2910,12 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	tref whole = joined;
 	{
 		use_hooks_guard<node> hooks_off(false); // for the same reason
-		if (joined != text) whole = infer_ba_types<node>(joined,
-			defs.get_global_scope(), defs.get_definition_heads(),
-			{ .diagnostics = &r.report(), .comparisons_wait = true }).first;
+		if (joined != text) {
+			const text_around_scope typed(joined);
+			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
+				defs.get_definition_heads(), { .diagnostics = &r.report(),
+					.comparisons_wait = true }).first;
+		}
 		if (!whole) {
 			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
 				"does not type with the definitions it calls",
@@ -2922,9 +2927,14 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
 	}
+	// a comparison with an open constant folds to a value and hides it
+	TAU_TRY(const bool open, has_open_tau_fm_in_constant<node>(whole));
+	if (open) return r.with_error(code::type_error,
+		messages::formula_has_semantic_error);
 	rr<node> rules = own;
-	if (whole != text) {
-		TAU_TRY(rules, get_nso_rr<node>(reget_canonized<node>(whole)));
+	if (tref read = reget_canonized<node>(whole); read != text) {
+		TAU_TRY(rules, get_nso_rr<node>(read));
+		rules.as_typed = own.as_typed;
 	}
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(rules), code::internal_error,
 		"failed to apply recurrence relations to the spec");
@@ -2957,8 +2967,10 @@ result<tref> apply_defs_to_spec(const rr<node>& own) {
 	result<tref> r;
 	const tref spec = own.main->get();
 	LOG_TRACE << "apply_defs_to_spec/spec: " << LOG_FM(spec);
-	TAU_TRY(tref applied, tau::get(spec).find_top(is<node, tau::ref>)
-		? apply_definitions_in_force<node>(own, {}) : nso_rr_apply<node>(own));
+	const bool calls = tau::get(spec).find_top([](tref n) {
+		return tau::get(n).is(tau::ref) || is_calling_constant<node>(n); });
+	TAU_TRY(tref applied, calls ? apply_definitions_in_force<node>(own, {})
+		: nso_rr_apply<node>(own));
 	LOG_TRACE << "apply_defs_to_spec/result: " << LOG_FM(applied);
 	return r.with_value(applied);
 }

@@ -764,9 +764,10 @@ result<void> refuse_orders_over_bits(tref fm);
 template <NodeType node>
 result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g = {});
 
-/// Whether @p fm states or calls a definition over finite traces, where it
-/// keeps its comparisons as typed until the calls are expanded
-/// (comparisons_over_finite).
+/// Whether @p fm keeps its comparisons as typed until calls are expanded: over
+/// finite traces where it states or calls a definition (comparisons_over_finite),
+/// and while a text around it is typed where a constant in it calls one, which that
+/// text may state.
 template <NodeType node>
 bool waits_for_expansion(tref fm);
 

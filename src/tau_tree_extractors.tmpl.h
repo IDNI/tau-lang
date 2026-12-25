@@ -1954,14 +1954,21 @@ static bool calls_definition(tref n) {
 /// the definitions they state (expand_enclosing_definitions).
 inline thread_local trefs texts_around{};
 
-// Whether @p n is a constant that calls a definition it does not state, while a text
-// around it is typed: that text may state the definition.
+/// The extent of the typing of a text.
+struct text_around_scope {
+	explicit text_around_scope(tref text) { texts_around.push_back(text); }
+	~text_around_scope() { texts_around.pop_back(); }
+	text_around_scope(const text_around_scope&) = delete;
+	text_around_scope& operator=(const text_around_scope&) = delete;
+};
+
+// Whether @p n is a constant that calls a definition it does not state. While a text
+// around it is typed it waits: that text may state the definition.
 template <NodeType node>
-static bool waits_for_text_around(tref n) {
-	if (texts_around.empty() || !tree<node>::get(n).is_ba_constant()) return false;
+static bool is_calling_constant(tref n) {
 	bool all = true;
-	return std::ranges::any_of(call_refs_at_any_depth<node>(n, all),
-		calls_definition<node>);
+	return tree<node>::get(n).is_ba_constant() && std::ranges::any_of(
+		call_refs_at_any_depth<node>(n, all), calls_definition<node>);
 }
 
 // Returns true, with a warning naming the constant, at the first converted
@@ -1980,7 +1987,8 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 		// the whole scan here would let an open tau constant hide
 		// behind an earlier unparsed one.
 		if (tau::get(ba_const).get_ba_constant_id() == 0
-			|| waits_for_text_around<node>(ba_const)) continue;
+			|| (!texts_around.empty()
+				&& is_calling_constant<node>(ba_const))) continue;
 		TAU_TRY(auto is_closed_val,
 			node::ba::is_closed(tt(ba_const) | tt::ba_constant));
 		if (!is_closed_val) {
@@ -4779,9 +4787,11 @@ result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g) {
 template <NodeType node>
 bool waits_for_expansion(tref fm) {
 	using tau = tree<node>;
-	return fm && ltl_finite_routing() && !reads_as_written
-		&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
-			|| calls_definition<node>(fm));
+	return fm && ((!texts_around.empty()
+			&& tau::get(fm).find_top(is_calling_constant<node>))
+		|| (ltl_finite_routing() && !reads_as_written
+			&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
+				|| calls_definition<node>(fm))));
 }
 
 // @p fm, built with the hooks off, with the types the hooks give: a node without a

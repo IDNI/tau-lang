@@ -2429,7 +2429,7 @@ static tref expanded_main(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	tref m = element_main(x);
 	if (!m || (x.nso_rr.rec_relations.empty()
-		&& !tau::get(m).find_top(is<node, tau::ref>))) return m;
+		&& !reads_definitions<node>(m))) return m;
 	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
 	if (!applied.has_value()) {
 		note_pending_failure(std::move(applied));
