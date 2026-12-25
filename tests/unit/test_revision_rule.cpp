@@ -367,6 +367,58 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(open > 100);
 	}
 
+	// A goal is met at the first step at which it can for every input, else never.
+	TEST_CASE("a goal is asked for once") {
+		std::mt19937 rng(7);
+		size_t late = 0, never = 0;
+		for (size_t round = 0; round < 2000; ++round) {
+			table t(1 + rng() % 2, 2 + rng() % 2, 1 + rng() % 2);
+			const region asks = any_rule(t, rng, 3);
+			// the goal can say something else at its first two steps
+			const rule::steps goal = rng() % 2
+				? rule::steps{ any_rule(t, rng, 2) }
+				: rule::steps{ { any_rule(t, rng, 2), 2 }, any_rule(t, rng, 2) };
+			const auto kept = t.kept(asks);
+			auto after = [&](const region& steps, const std::vector<bool>& to) {
+				std::vector<bool> from(t.places, true);
+				for (size_t p = 0; p < t.places; ++p)
+					for (size_t x = 0; x < t.inputs; ++x) {
+						bool some = false;
+						for (size_t y = 0; y < t.places; ++y)
+							some = some || (to[y] && steps[t.at(p, x, y)]);
+						if (!some) from[p] = false;
+					}
+				return from;
+			};
+			// where the goal is met n steps later; every set there can be has
+			// come up long before the last one
+			std::vector<std::vector<bool>> met;
+			for (size_t n = 0; n < 200; ++n) {
+				auto from = after(t.r.conj(asks,
+					n < 2 ? goal.front().asks : goal.back().asks), kept);
+				for (size_t k = n; k--; ) from = after(asks, from);
+				met.push_back(std::move(from));
+			}
+			const size_t start = rng() % t.places;
+			const auto now = rule(t.r).once({ asks }, goal, [&](const region& w) {
+				return w[t.at(start, 0, 0)]; });
+			const auto first = std::ranges::find_if(met,
+				[&](const auto& from) { return from[start]; });
+			CHECK(now.has_value() == (first != met.end()));
+			if (!now) { ++never; continue; }
+			const size_t n = static_cast<size_t>(first - met.begin());
+			late += n > 0;
+			rule::steps right;
+			if (n) right.emplace_back(asks, n);
+			right.push_back(t.r.conj(asks,
+				n < 2 ? goal.front().asks : goal.back().asks));
+			right.push_back(asks);
+			CHECK(*now == right);
+		}
+		CHECK(late > 50);
+		CHECK(never > 50);
+	}
+
 	TEST_CASE("the parts, and what they ask together") {
 		std::mt19937 rng(2);
 		size_t several = 0;

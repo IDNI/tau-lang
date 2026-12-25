@@ -7102,12 +7102,17 @@ the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was a
 update what is to hold.
 
 This is so for `always` statements about a step and the values before it, also where they ask something
-else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update with a goal, such as `F`, a
-statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`, `(always A) || (always B)`,
-and rules that Tau cannot compare this way are revised by the steps below. The goals of the update are met there, and older goals
-stay, one at a time in the order written, when they can still be met. A goal of the running
-specification beside an update that is a rule stays where it can be met beside what the rules
-leave. How much of the old is kept beside a goal may change.
+else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update of such statements with goals
+`sometimes A` is asked first beside all that its rules leave. Where that has no program, each goal is
+met at the first step at which it can be whatever the inputs, one after the other in the order written, and
+the older rules give way for that step only. With `always o1[t] = 0` running, the update
+`sometimes o1[t] = 1` plays 1 at the next step, and then 0 again. How long a goal waits may change.
+
+A statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`,
+`(always A) || (always B)`, goals of another kind, and rules that Tau cannot compare this way are revised by
+the steps below. The goals of the update are met there, and older goals stay, one at a time in the order
+written, when they can still be met. A goal of the running specification beside an update that is a rule
+stays where it can be met beside what the rules leave. How much of the old is kept beside a goal may change.
 
 The following steps are performed:
 

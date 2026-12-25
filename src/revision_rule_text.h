@@ -7,6 +7,7 @@
 #ifndef __IDNI__TAU__REVISION_RULE_TEXT_H__
 #define __IDNI__TAU__REVISION_RULE_TEXT_H__
 
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -234,16 +235,22 @@ struct rules_that_stay {
 /// asks @p older; the groups of @p by where @p older asks nothing. nullopt when the
 /// formulas do not decide it; the report says why. A rule that no program can
 /// keep stays alone, with no values to begin at.
+/// The update meets each of @p goals too, at the first step at which it can
+/// (revision_rule::once); nullopt where there is none. @p begins tells whether the
+/// values played meet a formula.
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
-	const int_t start)
+	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
+	const std::function<bool(tref)>& begins = {})
 {
 	result<std::optional<rules_that_stay<node>>> r;
 	const data_arena<node> no_game;
 	trefs both;
-	for (const auto* asks : { &older, &by })
-		for (const auto& x : *asks) both.push_back(x.asks);
+	auto names = [&](const std::vector<asked_steps>& asks) {
+		for (const auto& x : asks) both.push_back(x.asks); };
+	names(older), names(by);
+	for (const auto& goal : goals) names(goal);
 	rule_formulas<node> formulas(no_game, both);
 	using rule = revision_rule<rule_formulas<node>>;
 	rule of(formulas);
@@ -260,8 +267,14 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 	};
 	auto body = [&](const std::vector<asked_steps>& asks) {
 		return body_asking<node>(asks, start); };
-	const auto update = said(by);
+	auto update = said(by);
 	std::optional<rules_that_stay<node>> found(std::in_place);
+	for (const auto& goal : goals) {
+		auto met = of.once(update, said(goal), [&](const auto& x) {
+			return begins(x.shown); });
+		if (!met) return r.with_value(std::nullopt);
+		update = std::move(*met);
+	}
 	if (formulas.empty(of.lasting(update).front().asks))
 		found->rules.push_back({ by, body(by), tree<node>::_F() });
 	else {

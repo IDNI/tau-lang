@@ -164,6 +164,32 @@ rule_updated_by_rules(first_steps_of_an_update
 rule_updated_by_rules(a_million_first_steps
 	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
 	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
+# An update with a goal. Where nothing meets it beside the older rule, that one gives way for it at
+# one step, the first that can meet it.
+rule_updated_by_rules(a_goal_costs_one_step
+	"o1\\[1\\] := [{ ]*1.*o1\\[2\\] := 2.*o1\\[4\\] := 2.*o1\\[6\\] := 2"
+	"G (o1[t]:bv[2] = {2}:bv[2])" "F (o1[t]:bv[2] = {1}:bv[2])")
+# 1 and 2 are not met at one step.
+rule_updated_by_rules(two_goals_cost_two_steps
+	"o1\\[1\\] := [{ ]*1.*o1\\[2\\] := 2.*o1\\[3\\] := 0.*o1\\[6\\] := 0"
+	"G (o1[t]:bv[2] = 0)"
+	"G (o1[t]:bv[2] != {3}:bv[2]) && F (o1[t]:bv[2] = {1}:bv[2]) && F (o1[t]:bv[2] = {2}:bv[2])")
+# 3 is three steps away, and there o1 stays.
+rule_updated_by_rules(a_goal_some_steps_ahead
+	"o1\\[1\\] := [{ ]*1.*o1\\[2\\] := 2.*o1\\[3\\] := 3.*o1\\[4\\] := 3.*o1\\[6\\] := 3"
+	"o1[0]:bv[2] = 0 && G ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2])"
+	"G ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] || o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && F (o1[t]:bv[2] = {3}:bv[2])")
+# The counter comes to 2 by itself, so nothing gives way for it; after 2 it leaves out the 3.
+rule_updated_by_rules(a_goal_that_the_rules_meet
+	"o1\\[1\\] := [{ ]*1.*o1\\[2\\] := 2.*o1\\[3\\] := [{ ]*[012]"
+	"o1[0]:bv[2] = 0 && G ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])"
+	"G (o1[t]:bv[2] != {3}:bv[2]) && F (o1[t]:bv[2] = {2}:bv[2])")
+# o1 follows i3 but at step 1, where the goal is met whatever i3 is, and at step 3, where i3 = 3.
+add_raw_repl_test(rules_after_rules-a_goal_beside_an_input
+	"printf 'G (o1[t]:bv[2] != {3}:bv[2]) && F (o1[t]:bv[2] != 0)\\nF\\nF\\nF\\nF\\nF\\n' > goal_beside_i0.txt; printf '1\\n2\\n0\\n3\\n1\\n2\\n' > goal_beside_i3.txt; printf 'i0 : tau := in file(\"goal_beside_i0.txt\")\\ni3 : bv[2] := in file(\"goal_beside_i3.txt\")\\nrun 6 steps ${_u_takes} && G (o1[t]:bv[2] = i3[t]:bv[2])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f goal_beside_i0.txt goal_beside_i3.txt; exit $r"
+	"o1\\[1\\] := 2.*o1\\[2\\] := 0.*o1\\[3\\] := [{ ]*[012].*o1\\[4\\] := [{ ]*1.*o1\\[5\\] := 2"
+	FAIL_REGEX "Error|no update was performed|not decided|Assertion|Aborted"
+	REQUIRES bv hostfs)
 # After a 2 the first update cannot be kept for every input, but it says what follows; the second
 # one leads there.
 add_raw_repl_test(rules_after_rules-after_a_value_without_program

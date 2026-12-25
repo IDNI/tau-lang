@@ -1864,11 +1864,10 @@ fixed_step_beside_a_goal(on_either_value "${_o2_is_1}"
 # o4 can do what is asked, and then no rule gives way
 fixed_step_beside_a_goal(of_a_choice "${_o2_is_0} && G (o4[t]:bv[1] = o2[t]:bv[1] || o4[t]:bv[1] = i3[t]:bv[1])"
 	"(o2[1]:bv[1] = 1 || o4[1]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 0 "0\n.*o4\\[4\\] := 1" 0 0)
-# The rule cannot stay beside this goal, and the run says so
-add_multiline_repl_test(revision_pointwise-fixed_step_beside_a_goal_that_ends_the_rule
-	"single steps and goals only: it replaces the specification"
-	STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && ${_o2_is_1}\\nF\\no2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+# The rule cannot stay beside this goal: it gives way at the first step that can meet it, and holds
+# again
+fixed_step_beside_a_goal(for_which_the_rule_gives_way "${_o2_is_1}"
+	"o2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 1 1 1 1 0 1 1)
 # CONTROLS: with an `always` around it, and with no goal, it was kept
 fixed_step_beside_a_goal(always_written "${_o2_is_0}"
 	"G (o2[0]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
