@@ -277,6 +277,30 @@ TEST_SUITE("the result of an update") {
 		CHECK(run.output(done.value(), "o5") == "1");
 	}
 
+	// Each rule begins at its own step again. Where both ask, the newer one
+	// decides: o5[t-2] at steps 2, 4 and 5, o5[t-1] at step 1.
+	TEST_CASE("two rules under clocks of their own play again after a reset") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		CHECK_UPDATE(run.give("always ([t > 0] && i8[t]:sbf = 1 -> "
+			"o5[t]:sbf = o5[t-1]:sbf).").update, applied(1));
+		CHECK_UPDATE(run.give("always ([t > 1] && i9[t]:sbf = 1 -> "
+			"o5[t]:sbf = o5[t-2]:sbf).").update, applied(2));
+		auto reset = run.i.reset();
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		const std::array<std::array<const char*, 4>, 6> steps{ {
+			// i7, i8, i9 and what o5 is
+			{ "1", "1", "1", "1" }, { "0", "1", "1", "1" },
+			{ "0", "0", "1", "1" }, { "0", "0", "0", "0" },
+			{ "1", "1", "1", "1" }, { "1", "0", "1", "0" } } };
+		for (const auto& [i7, i8, i9, o5] : steps) {
+			auto done = tau_api::take_step(run.i, { { "i0", "F." },
+				{ "i7", i7 }, { "i8", i8 }, { "i9", i9 } });
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			CHECK(run.output(done.value(), "o5") == o5);
+		}
+	}
+
 	// A rule that asks something only of some inputs can be kept by every
 	// program, though no program can force its negation: it is applied, as
 	// the same rule written with ?: is.
