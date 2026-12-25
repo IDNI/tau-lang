@@ -79,6 +79,8 @@ struct rule_formulas : formula_regions<node>,
 			&& !get_io_var_shift<node>(v); });
 	}
 	size_t step_outputs() const { return outputs_named.size(); }
+	const std::string& name_of_output(size_t i) const {
+		return outputs_named[i].first; }
 	region output(const region& x, size_t i, bool some) {
 		return at(x, { i, 0 }, some); }
 	region other(const region& x, size_t i) {
@@ -263,8 +265,8 @@ struct rules_that_stay {
 	/// input.
 	struct one { std::vector<asked_steps> asks; tref body, after; };
 	std::vector<one> rules;
-	/// The bodies that met, the older one and the one of the update.
-	std::vector<std::pair<tref, tref>> met;
+	/// The older bodies that give way.
+	std::vector<rules_met> met;
 	/// Whether they ask what the older rule asked already.
 	bool as_before = false;
 
@@ -350,8 +352,13 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 			found.rules.push_back({ text(p.asks), written(p.asks),
 				shown(of.answered(p.asks.front().asks)) });
 		}
-		for (const auto& m : met)
-			found.met.emplace_back(written(m.older), written(m.by));
+		auto names = [&](const auto& outputs) {
+			std::set<std::string> out;
+			for (size_t k : outputs) out.insert(r.name_of_output(k));
+			return out;
+		};
+		for (const auto& m : met) found.met.push_back({ written(m.older),
+			written(m.by), names(m.changed), names(m.free) });
 	}
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }

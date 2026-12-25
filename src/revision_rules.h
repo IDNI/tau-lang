@@ -81,6 +81,24 @@ tref body_in_stretch(tref body, const int_t at, const int_t start) {
 	return build_wff_and<node>(asked);
 }
 
+/// Where rules give way to an update, and what is left there.
+struct rules_given_way {
+	/// The condition on a step, T when it is every step; null when the
+	/// condition is not given (arithmetic, a failed normalization).
+	tref where = nullptr;
+	/// The outputs whose rules do not hold at such a step.
+	std::set<std::string> rules;
+	/// Those of them no rule speaks of there.
+	std::set<std::string> free;
+};
+
+/// An older body that gives way to the one of an update, with the outputs that change
+/// there and those of them that no rule speaks of there any more.
+struct rules_met {
+	tref older = nullptr, by = nullptr;
+	std::set<std::string> changed = {}, free = {};
+};
+
 /// The steps from @p from up to the one before @p next as a condition on the
 /// time variable @p tv; all steps from @p from on when @p next is null.
 template <NodeType node>

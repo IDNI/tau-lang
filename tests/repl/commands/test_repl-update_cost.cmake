@@ -14,11 +14,12 @@ include(add_repl_test)
 set(_machine "always ( u[t] = i1[t] && ([t = 0] -> o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0) && ([t > 0] -> ( (i2[t]:bv[3] = {1}:bv[3] -> (o1[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 0 && o3[t-1]:bv[1] = 0))) && (i2[t]:bv[3] = {3}:bv[3] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:bv[1] = 0)) && (i2[t]:bv[3] != {1}:bv[3] && i2[t]:bv[3] != {3}:bv[3] -> o1[t]:bv[1] = 0) && (o2[t]:bv[1] = 1 <-> ((i2[t]:bv[3] = {1}:bv[3] && o1[t]:bv[1] = 1) || (o2[t-1]:bv[1] = 1 && i2[t]:bv[3] != {2}:bv[3]))) && (o3[t]:bv[1] = 1 <-> ((i2[t]:bv[3] = {3}:bv[3] && o1[t]:bv[1] = 1) || (o3[t-1]:bv[1] = 1 && i2[t]:bv[3] != {4}:bv[3]))) )) )")
 
 # The new rule allows no other job. Without it o1 = 1 at i2 = 3 exactly when
-# no other job ran (o3[t-1] = 0), so there it contradicts the running rules. u
-# keeps its rule there. The note does not say at which steps the rules contradict
+# no other job ran (o3[t-1] = 0), so there it contradicts the running rules. What
+# o2 and o3 are follows from the step before and the inputs without o1, so only the
+# rule of o1 gives way. The note does not say at which steps the rules contradict
 # each other: the condition is no longer written out.
 add_multiline_repl_test(update_cost-memory_left_free
-	"At a step where they contradict the new rule, the old rules of o1, o2 and o3 give way to the new one: o2 and o3 are free there\\.\r?\nThe rule of u holds at every step\\."
+	"the old rule of o1 gives way to the new one\\.\r?\nThe rules of u, o2 and o3 hold at every step\\."
 	STDIN "run 4 steps ${_machine}\\nT\\nT\\n1\\nalways (i2[t]:bv[3] = {3}:bv[3] -> o1[t]:bv[1] = 0)\\n0\\nT\\n3\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 

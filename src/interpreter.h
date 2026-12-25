@@ -21,6 +21,7 @@
 #include "early_time.h"
 #include "engine_streams.h"
 #include "pointwise_revision.h"
+#include "revision_by_rule.h"
 
 #include <array>
 #include <deque>
@@ -38,17 +39,6 @@
 #include <vector>
 
 namespace idni::tau_lang {
-
-/// Where rules give way to an update, and what is left there.
-struct rules_given_way {
-	/// The condition on a step, T when it is every step; null when the
-	/// condition is not given (arithmetic, a failed normalization).
-	tref where = nullptr;
-	/// The outputs whose rules do not hold at such a step.
-	std::set<std::string> rules;
-	/// Those of them no rule speaks of there.
-	std::set<std::string> free;
-};
 
 /**
  * @brief The input stream a run feeds to an input of the universe of
@@ -2219,9 +2209,8 @@ private:
 			htref by;
 			/// Whether the clause alone took the place of the part.
 			bool replaced = false;
-			/// Whether the outputs the clause leaves open keep to the rules
-			/// that give way as far as they can: none is free then.
-			bool keeps_the_rest = false;
+			/// Which outputs change, where the meaning of the rules tells it.
+			std::optional<rules_met> met = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).

@@ -63,6 +63,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
   up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
   specification says the stage as it was given.
+- **Which outputs change is read off the steps:** where a step is no longer one of the
+  older rule, an output changes when no older step after the same past and inputs has its value.
+  Outputs that the older rule ties there change together: after `o1 < o2` the update `o1 = 1` changes
+  both. It leaves o2 above some o1, so o2 is bound still. After `o1 != 1 && (o1 & o2) = 0` it
+  leaves o2 without a rule, and the lines under the update say so.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.

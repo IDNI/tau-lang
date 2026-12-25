@@ -12601,16 +12601,16 @@ result<typename interpreter<node>::update_plan>
 		// no formula: where `keeps_goals` is refuted, each goal of the update
 		// at the first step at which it can be met
 		bool goals_by_step = false;
-		// where it holds the rules left, the older and the newer that met
-		std::vector<std::pair<tref, tref>> met = {};
+		// where it holds the rules left, those that gave way
+		std::vector<rules_met> met = {};
 	};
 	// The lines about what gives way are read from the rules that met.
 	auto tell_rules_met = [](update_plan& plan,
-		const std::vector<std::pair<tref, tref>>& met)
+		const std::vector<rules_met>& met)
 	{
-		for (const auto& [older, by] : met) plan.revised.push_back({
-			tau::geth(build_wff_always<node>(older)),
-			tau::geth(build_wff_always<node>(by)), false, true });
+		for (const rules_met& x : met) plan.revised.push_back({
+			tau::geth(build_wff_always<node>(x.older)),
+			tau::geth(build_wff_always<node>(x.by)), false, x });
 	};
 	std::unordered_set<tref> refuted;
 	// Whether some candidate was skipped without being refuted: no update
@@ -14391,7 +14391,7 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 			auto found = rules_given_way_to<node>(body, by, time_point);
 			if (!found.has_value()) continue;
 			g = std::move(found.value());
-			if (part.keeps_the_rest) g.free.clear();
+			if (part.met) g.rules = part.met->changed, g.free = part.met->free;
 		}
 		// Where the rules define their outputs one after the other, the
 		// steps at which the part gives way are those at which one of its
