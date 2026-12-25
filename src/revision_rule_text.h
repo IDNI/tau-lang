@@ -509,6 +509,8 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 							regions.simplified(body, elsewhere), not_there),
 						tau::build_wff_and(where,
 							build_wff_and<node>(x.said[now])));
+				// in one spelling, as the whole way gives it
+				body = read_at_time<node>(body, time);
 				found->rules.push_back({ { { body } }, body, tau::_T() });
 			}
 		}

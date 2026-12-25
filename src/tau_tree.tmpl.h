@@ -383,13 +383,14 @@ using call_definitions = std::vector<std::pair<tref, tref>>;
 
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {},
-	calls_of_t calls_of = &calls_in<node>);
+	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>);
 
 /**
  * @brief The heads of the definitions of @p fm, a spec root; none for
  * anything else.
  */
+template <NodeType node>
+trefs stated_heads(tref fm);
 template <NodeType node>
 std::vector<rr_sig> own_definition_heads(tref fm);
 
@@ -397,8 +398,8 @@ std::vector<rr_sig> own_definition_heads(tref fm);
  * @brief The definitions of @p registered that @p fm, a formula, a term or
  * a spec root whose main is a formula, calls, and those their bodies call,
  * also in the constants of type tau;
- * none for a head the spec defines itself, or when @p fm is a spec root
- * whose main is a term.
+ * none that gives way to one the spec states itself, and none when @p fm is a
+ * spec root whose main is a term.
  */
 template <NodeType node>
 rewriter::rules registered_definitions_called(tref fm,
@@ -763,9 +764,10 @@ result<void> refuse_orders_over_bits(tref fm);
 template <NodeType node>
 result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g = {});
 
-/// Whether @p fm states or calls a definition over finite traces, where it
-/// keeps its comparisons as typed until the calls are expanded
-/// (comparisons_over_finite).
+/// Whether @p fm keeps its comparisons as typed until calls are expanded: over
+/// finite traces where it states or calls a definition (comparisons_over_finite),
+/// and while a text around it is typed where a constant in it calls one, which that
+/// text may state.
 template <NodeType node>
 bool waits_for_expansion(tref fm);
 

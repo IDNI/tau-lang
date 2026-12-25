@@ -1936,6 +1936,8 @@ private:
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
 		htref prepared_update;
+		/// The same with its rules as they are written (written_rules_after).
+		htref written_update;
 		/// Whether the running specification asks all that the update
 		/// asks: the run then goes on as it did (update()).
 		bool keeps_run = false;

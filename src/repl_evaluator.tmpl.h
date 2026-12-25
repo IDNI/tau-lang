@@ -696,11 +696,10 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 		->adt_streams.contains(root_sid);
 }
 
-// The definitions of the session, @p stored in @p places, that the command
+// The definitions of the session, @p stored, that the command
 // @p fm, a formula, a term or a specification, is read with.
-// - None that one of the command's own takes the place of
-//   (definition_places): both kept would be two cases of one recurrence,
-//   refused when their types differ.
+// - None that gives way to one of the command's own (gives_way): both kept
+//   would be two cases of one recurrence, refused when their types differ.
 // - None that the command does not call, directly, through another
 //   definition or in a constant of type tau: the types of all that are joined
 //   are checked together, so one that no longer fits a definition it calls
@@ -708,22 +707,15 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 //   later command, those that call neither included.
 // Where not every call is known, all are given but the ones of the first kind.
 template <NodeType node>
-std::vector<htref> definitions_read_with(std::vector<htref> stored,
-	definition_places<node> places, tref fm)
-{
+std::vector<htref> definitions_read_with(std::vector<htref> stored, tref fm) {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	if (!fm || stored.empty()) return stored;
 	const tref root = tau::get(fm).is(tau::start)
 		&& tau::get(fm).child_is(tau::spec) ? tau::get(fm).first() : fm;
-	// the command's own stand among them as nullptr
-	if (tau::get(root).is(tau::spec))
-		for (tref d : tt(root) | tau::definitions || tt::children
-			|| tt::refs) if (tau::get(d).is(tau::rec_relation))
-				places.put_at(stored, places.put(
-					untyped_definition_head<node>(tau::get(d).first())),
-					htref());
-	std::erase(stored, nullptr);
+	const trefs own = stated_heads<node>(root);
+	std::erase_if(stored, [&own](const htref& d) {
+		return std::ranges::any_of(own, [&d](tref head) {
+			return gives_way<node>(tau::get(d->get()).first(), head); }); });
 	call_definitions<node> defs; // the heads and the whole of them
 	for (const htref& hd : stored) {
 		const tref ref = unwrap_to_ref<node>(tau::get(hd->get()).first());
@@ -732,7 +724,7 @@ std::vector<htref> definitions_read_with(std::vector<htref> stored,
 	}
 	bool all = true;
 	auto calls_of = [&all](tref n) { return calls_at_any_depth<node>(n, all); };
-	auto called = definitions_reached<node>(calls_of(root), defs, {}, calls_of);
+	auto called = definitions_reached<node>(calls_of(root), defs, calls_of);
 	if (!all) return stored;
 	std::ranges::sort(called);
 	std::vector<htref> read;
@@ -758,8 +750,7 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	// called or not: a value the run reads may call it.
 	if (gate) for (const htref& hd : defs)
 		if (reject_unsupported_spec(hd->get())) return false;
-	for (const htref& hd : definitions_read_with<node>(defs, rr_def_places,
-		main))
+	for (const htref& hd : definitions_read_with<node>(defs, main))
 		spec.add(hd->get());
 	// After the session's relations: tau_spec::get keeps the later of two
 	// definitions of a head, and the command's own is the nearer one.

@@ -368,11 +368,44 @@ fixed_point_of_a_quantified_variable
 	> h[n](x:sbf) := h[n-1](x)
 	> valid all x:sbf h(x) = x
 
+fixed_point_of_some_element
+	right T
+	> h[0](x:sbf) := x'
+	> h[n](x:sbf) := h[n-1](x)
+	> sat ex x:sbf h(x) = 0
+
 fixed_point_of_a_quantified_variable_over_numbers
 	right T
 	> p[0](x:bv[2]) := T
 	> p[n](x:bv[2]) := p[n-1](x) && x = 1
 	> sat ex x:bv[2] p(x)
+
+# The value of q keeps a quantifier, below a temporal operator, that says nothing of x.
+fixed_point_whose_value_keeps_a_quantifier
+	right text %1: \(ex b1:sbf b1 != 0\) && always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\)
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && G ex a:sbf foo(a, o1[t]:sbf)
+	> n ex x:sbf q(x)
+
+# The quantifier below F speaks of x, the one below G does not.
+fixed_point_whose_value_keeps_two_quantifiers
+	right text always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\) && \(all b2:sbf b2 = 0 \|\| F \(ex b1:sbf b1 != b2 && foo\(b1, o1\[t\]:sbf\)\)\)
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && (F ex a:sbf (foo(a, o1[t]:sbf) && a != x)) && G ex a:sbf foo(a, o1[t]:sbf)
+	> n all x:sbf (x = 0 || q(x))
+
+# q(x) says x != 0, and that o1 never changes.
+fixed_point_whose_value_keeps_a_quantifier_for_all
+	right F
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat all x:sbf q(x)
+
+fixed_point_whose_value_keeps_a_quantifier_for_some
+	right T
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat ex x:sbf q(x)
 
 # x = y and y = x in turn, which say the same.
 fixed_point_of_two_quantified_variables
@@ -1144,7 +1177,6 @@ fixed_point_at_a_constant_value
 # No argument moves here: h() reads the stream, and stands in step 1 as a call whose value is not
 # put in before the step is normalized.
 fixed_point_beside_a_fixed_point_that_reads_a_stream
-	open
 	right F
 	> h[0]() := o3[t]:sbf = 0
 	> h[n]() := h[n-1]()
@@ -1261,6 +1293,58 @@ loop_at_an_undefined_name_once_it_is_defined
 	> p[0]() := T. p[n]() := !p[n-1]() || (u(0:sbf) = 0:sbf)
 	> u(x:sbf):sbf := x
 	> normalize p() fallback last
+
+# The steps are u(0) = 0, F, T, F, T and so on. With u(0) = 0 the values go round from
+# step 0 on, T first, and otherwise from step 1 on, F first.
+first_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: p\(\) fallback first
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback first
+
+last_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: p\(\) fallback last
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback last
+
+first_of_a_loop_behind_a_step_with_an_undefined_name_is_not_decided
+	right refused
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> sat p() fallback first
+
+default_of_a_loop_behind_a_step_with_an_undefined_name
+	right text %1: F
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p()
+
+first_of_a_loop_behind_a_step_whose_name_is_defined
+	right T
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[n]() := !p[n-1]()
+	> u(x:sbf):sbf := x
+	> normalize p() fallback first
+
+# No rule gives p[0], so nothing says whether the loop begins there.
+first_of_a_loop_behind_an_index_without_a_rule
+	right text %1: p\(\) fallback first
+	> p[1]() := F. p[n]() := !p[n-1]()
+	> normalize p() fallback first
+
+# From step 1 on the values are F, T, F, F, T, F and so on. If step 0 is F, the loop
+# begins there with F, F, T: its first value is F as well, and its last one is not.
+first_of_a_loop_that_an_undefined_name_cannot_change
+	right text %1: F
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[2]() := T. p[3]() := F. p[n]() := p[n-3]()
+	> normalize p() fallback first
+
+last_of_a_loop_that_an_undefined_name_can_change
+	right text %1: p\(\) fallback last
+	> p[0]() := u(0:sbf) = 0:sbf. p[1]() := F. p[2]() := T. p[3]() := F. p[n]() := p[n-3]()
+	> normalize p() fallback last
+
+# Step 0 is the fixed point itself, and the loop begins there if that is T.
+first_of_a_loop_behind_a_step_that_asks_for_it
+	right refused
+	> r[0]() := r(). r[1]() := F. r[n]() := !r[n-1]()
+	> sat r() fallback first
 
 # The same through the fixed point of q, which u leaves open.
 loop_at_a_fixed_point_that_an_undefined_name_leaves_open
@@ -1434,13 +1518,15 @@ missing_rule_that_an_argument_makes_needless
 read_before_step_0_two_calls_deep
 	right refused
 	open
-	> a(x:bv[2],x:bv[2]):sbf := o1[t-1]:sbf
-	> a(x:bv[2],y:bv[2]):sbf := a(x - {1},y)
+	> a(x:bv[2],x:bv[2]):bv[2] := o1[t-1]:bv[2]
+	> a(x:bv[2],y:bv[2]):bv[2] := a(x - {1},y)
 	> sat G (a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
 
+# The calls of a formula with a time constraint are written out first. No other rule may
+# take a call there in the place of a head that is refused.
 head_with_the_index_n_minus_0_beside_a_guard
 	right refused
-	open
+	right text offset shift
 	> g[n-0](x:sbf) := F
 	> g[n](x:sbf) := o1[t-1]:sbf = x
 	> sat G ([t > 0] -> g[0](0:sbf))
@@ -2553,11 +2639,24 @@ number_in_a_call_without_a_definition_stays_there
 	right text %[0-9]+: q\(y(:bv\[2\])?\)(:bv\[2\])?\n
 	> n q(y:bv[2]):bv[2]
 
+# A stored entry stands for a formula, never for a term in one.
 call_without_a_definition_in_mnf_is_given_one_later
 	right T
+	> mnf q(o1[t]:bv[2]):bv[2] = o1[t] + {1}
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1
+
+call_without_a_definition_in_mnf_is_given_one_later_broken
+	right F
+	> mnf q(o1[t]:bv[2]):bv[2] = o1[t]
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1
+
+term_without_a_definition_in_mnf_is_given_one_later
+	right text %2: o1\[t\](:bv\[2\])?\+\{ 1 \}:bv\[2\]\n
 	> mnf q(o1[t]:bv[2]):bv[2]
 	> q(x:bv[2]):bv[2] := x + {1}
-	> valid G %1 = o1[t] + {1}
+	> n %1
 
 number_beside_a_call_with_itself_stays_there
 	right no q\([01]
@@ -2805,10 +2904,123 @@ nearest_definition_with_other_types_is_refused_without_braces
 	> foo(x:sbf) := x = 0
 	> sat foo(x:bv[4]) := x = {1}. foo(0:sbf)
 
+# Rules at two places are one recurrence: the steps of f are F, T, T, and so on, wherever
+# its two rules stand. Only a rule with an equal head is hidden by the nearer one.
+rules_of_a_recurrence_in_the_session_and_in_the_command
+	right T
+	> f[n]() := T
+	> sat f[0]() := F. f()
+
+rules_of_a_recurrence_around_and_inside_braces
+	right T
+	> sat f[n]() := T. { f[0]() := F. G f() }:tau != 0
+
+rules_of_a_recurrence_in_the_session_and_inside_braces
+	right T
+	> f[n]() := T
+	> sat { f[0]() := F. G f() }:tau != 0
+
+rule_of_a_number_around_the_braces
+	right F
+	> sat f[0]() := F. { f[n]() := T. G f[0]() }:tau != 0
+
+rule_of_a_number_in_the_session_beside_braces
+	right F
+	> f[0]() := F
+	> sat { f[n]() := T. G f[0]() }:tau != 0
+
+rule_of_a_number_around_the_braces_and_another_index
+	right T
+	> sat f[0]() := F. { f[n]() := T. G f[1]() }:tau != 0
+
+rule_of_a_number_hidden_by_an_equal_head_in_braces
+	right T
+	> sat f[0]() := F. f[n]() := F. { f[0]() := T. G f[0]() }:tau != 0
+
+# The steps are F, F, T, T, and so on.
+rules_of_a_recurrence_at_three_places
+	right T
+	> f[2]() := T
+	> sat f[1]() := F. { f[0]() := F. f[n]() := f[n-1](). G f() }:tau != 0
+
+rule_for_equal_arguments_around_the_braces
+	right F
+	> sat g(x:sbf,x:sbf) := F. { g(x:sbf,y:sbf) := T. G g(0:sbf,0:sbf) }:tau != 0
+
+rule_for_equal_arguments_around_the_braces_and_others
+	right T
+	> sat g(x:sbf,x:sbf) := F. { g(x:sbf,y:sbf) := T. G g(0:sbf,1:sbf) }:tau != 0
+
+# The h of the braces is stated later than the recurrence around them, which keeps the
+# calls with an index.
+definition_without_an_index_inside_braces_beside_a_recurrence_around
+	right T
+	> sat h[0](x:sbf) := F. h[n](x:sbf) := h[n-1](x). { h(x:sbf) := T. G (h(0:sbf) && !h[1](0:sbf)) }:tau != 0
+
+recurrence_inside_braces_beside_a_definition_without_an_index_around
+	right T
+	> sat h(x:sbf) := F. { h[0](x:sbf) := T. h[n](x:sbf) := h[n-1](x). G h(0:sbf) }:tau != 0
+
+# A constant is closed at any depth, and a quantifier around it binds nothing in it.
+free_variable_two_constants_deep
+	right refused
+	right text must be closed: y is a free variable
+	> sat { { G y:sbf = 0 }:tau != 0 }:tau != 0
+
+free_variable_two_constants_deep_under_a_quantifier
+	right refused
+	right text must be closed: x is a free variable
+	> sat { ex x:sbf { G x = 0 }:tau != 0 }:tau != 0
+
+free_variable_beside_a_call_two_constants_deep
+	right refused
+	right text must be closed: y is a free variable
+	> sat foo(x:sbf) := x = 0. { { G y:sbf = 0 }:tau != 0 && { G foo(0:sbf) }:tau != 0 }:tau != 0
+
 # A variable that is free in a definition is free in a constant that calls it, at any depth.
 free_variable_of_a_definition_two_constants_deep
 	right refused
 	> sat foo(x:sbf) := y:sbf = x. { { G foo(0:sbf) }:tau != 0 }:tau != 0
+
+free_variable_of_a_definition_of_the_session_two_constants_deep
+	right refused
+	> foo(x:sbf) := y:sbf = x
+	> sat { { G foo(0:sbf) }:tau != 0 }:tau != 0
+
+# The outer constant states the definition that the inner one calls.
+definition_of_a_constant_reaches_the_constant_in_it
+	right T
+	> sat { p(x:sbf) := x = 0. { G p(0:sbf) }:tau != 0 }:tau != 0
+
+definition_of_a_constant_reaches_the_constant_in_it_broken
+	right F
+	> sat { p(x:sbf) := x = 1. { G p(0:sbf) }:tau != 0 }:tau != 0
+
+# Each constant keeps its own p.
+two_constants_with_definitions_of_one_name_for_constants_in_them
+	right T
+	> sat { p(x:sbf) := x = 0. { G p(0:sbf) }:tau != 0 }:tau & { p(x:sbf) := x = 1. { G p(1:sbf) }:tau != 0 }:tau != 0
+
+two_constants_with_definitions_of_one_name_for_constants_in_them_broken
+	right F
+	> sat { p(x:sbf) := x = 0. { G p(0:sbf) }:tau != 0 }:tau & { p(x:sbf) := x = 1. { G p(0:sbf) }:tau != 0 }:tau != 0
+
+definition_of_the_command_three_constants_deep
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { { { G foo(0:sbf) }:tau != 0 }:tau != 0 }:tau != 0
+
+definition_of_the_command_three_constants_deep_broken
+	right F
+	> foo(x:sbf) := x = 0
+	> sat foo(x:sbf) := x = 1. { { { G foo(0:sbf) }:tau != 0 }:tau != 0 }:tau != 0
+
+definition_with_a_constant_in_a_constant_follows_a_redefinition
+	right F
+	> foo(x:sbf) := x = 0
+	> a():tau := { { G foo(0:sbf) }:tau != 0 }:tau
+	> foo(x:sbf) := x = 1
+	> sat a() != 0
 
 # The type of the outer constant is known only when k is called.
 constant_without_a_type_in_a_definition_takes_the_command_s

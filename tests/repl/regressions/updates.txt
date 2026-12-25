@@ -3863,10 +3863,11 @@ rules_that_an_update_brings_beside_a_relation_stay_as_written
 	> F
 	> F
 
-# The first update asks for no more than o1 leaves open, so no rule gives way. The second one speaks of o1 alone: o2 = o1 holds on.
+# The first update asks for no more than o1 leaves open, so no rule gives way. The second one
+# speaks of o1 alone, so what is asked of o2 last, o2 = 1, holds on, and o2 = o1 cannot.
 rules_stay_as_written_after_an_update_that_nothing_gives_way_to
 	right o1 x 1 0 0
-	right o2 x 1 0 0
+	right o2 x 1 1 1
 	> set revision-by-rule on
 	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = o1[t]:bv[1])
 	> G (o2[t]:bv[1] = 1)
@@ -4219,6 +4220,75 @@ update_of_another_output_with_a_complement
 	> i0 : tau := in console
 	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf' = {a}:sbf)
 	> G (o1[t]:sbf = o2[t]:sbf' && o1[t]:sbf != {a}:sbf)
+	> F
+	> F
+	> F
+
+# A rule of more than eight comparisons is revised only for the inputs for which the update
+# asks something. o4 is the complement of i5, and at i1 = 1 it is said again that they differ. The update makes them
+# equal at i1 = 1. So o4 is i5' at the steps with i1 = 2 and i5 at those with i1 = 1.
+complement_said_twice_and_an_update_that_makes_them_equal
+	right o4 1 1 1 0 0 1
+	input i1 2 1 1 2 1 2
+	input i5 0 1 1 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> i5 : sbf := in file("i5")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i5[t]:sbf' && (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf != i5[t]:sbf) && (i1[t]:bv[8] = {10}:bv[8] -> o3[t]:bv[8] = {1}:bv[8]) && (i1[t]:bv[8] = {11}:bv[8] -> o3[t]:bv[8] = {2}:bv[8]) && (i1[t]:bv[8] = {12}:bv[8] -> o3[t]:bv[8] = {3}:bv[8]) && (i1[t]:bv[8] = {13}:bv[8] -> o3[t]:bv[8] = {4}:bv[8]))
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf = i5[t]:sbf)
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The same where the long part speaks of o4 too, so that the rule of o4 itself has 15 comparisons: the run
+# revises the outputs that have nothing to do with the update by themselves. At i1 = 10 with o4 = 0, o3 is 1.
+complement_said_twice_in_a_long_rule_of_its_own
+	right o4 1 1 1 0 0 1 0
+	right o3 x x x x x x 1
+	input i1 2 1 1 2 1 2 10
+	input i5 0 1 1 1 0 0 1
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> i5 : sbf := in file("i5")
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i5[t]:sbf' && (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf != i5[t]:sbf) && (i1[t]:bv[8] = {10}:bv[8] && o4[t]:sbf = 0 -> o3[t]:bv[8] = {1}:bv[8]) && (i1[t]:bv[8] = {11}:bv[8] && o4[t]:sbf = 0 -> o3[t]:bv[8] = {2}:bv[8]) && (i1[t]:bv[8] = {12}:bv[8] && o4[t]:sbf = 0 -> o3[t]:bv[8] = {3}:bv[8]) && (i1[t]:bv[8] = {13}:bv[8] && o4[t]:sbf = 0 -> o3[t]:bv[8] = {4}:bv[8]))
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf = i5[t]:sbf)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# At step 3 i1 is 2 and i2 is 0. The older rule has o1 = 1 and o2 = 0 there, the update asks o2 != 0. So o1 stays 1.
+rule_that_says_a_complement_and_a_difference
+	right o1 1 x x 1
+	right o2 0 x 0 x
+	input i1 2 3 1 2
+	input i2 0 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[2] := in file("i1")
+	> i2 : sbf := in file("i2")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf != i2[t]:sbf && (i1[t]:bv[2] = {2}:bv[2] -> o1[t]:sbf = i2[t]:sbf') && (i1[t]:bv[2] = {1}:bv[2] -> o2[t]:sbf = 0:sbf) && (i1[t]:bv[2] != {1}:bv[2] -> (o1[t]:sbf = o2[t]:sbf' || o2[t]:sbf = 1:sbf)) && (i1[t]:bv[2] = {2}:bv[2] -> o2[t]:sbf != i2[t]:sbf'))
+	> G ((i1[t]:bv[2] = {2}:bv[2] -> o1[t]:sbf != i2[t]:sbf) && (i1[t]:bv[2] = {2}:bv[2] -> o2[t]:sbf != i2[t]:sbf))
+	> F
+	> F
+	> F
+
+# From step 3 on o1 is 0 but for i1 = 2. At i1 = 0 the older rule has o2 = o1, at i1 = 3 the update has o2 = i2.
+rule_with_a_value_or_its_complement
+	right o1 x x 0 0 0 0
+	right o2 x x 0 0 0 0
+	input i1 0 0 1 0 3 0
+	input i2 1 1 1 0 0 1
+	> i0 : tau := in console
+	> i1 : bv[2] := in file("i1")
+	> i2 : sbf := in file("i2")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ((i1[t]:bv[2] != {2}:bv[2] -> (o1[t]:sbf != o2[t]:sbf' || o2[t]:sbf != 1:sbf)) && (o1[t]:sbf = i2[t]:sbf' || o1[t]:sbf = i2[t]:sbf) && (i1[t]:bv[2] = {1}:bv[2] -> o2[t]:sbf = 0:sbf) && (i1[t]:bv[2] = {0}:bv[2] -> o2[t]:sbf = o1[t]:sbf))
+	> F
+	> G ((i1[t]:bv[2] = {3}:bv[2] -> o2[t]:sbf = i2[t]:sbf) && (i1[t]:bv[2] != {2}:bv[2] -> o1[t]:sbf = 0:sbf))
+	> F
 	> F
 	> F
 	> F

@@ -5504,13 +5504,16 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		LOG_TRACE << "infer/expr: " << LOG_FM(expr);
 
 		auto& defs = definitions<node>::instance();
-		auto infer_result = infer_ba_types<node>(expr,
-			defs.get_global_scope(),
-			defs.get_definition_heads(),
-			{ .use_defaults = use_defaults,
-				.default_type = default_type,
-				.diagnostics = &r.report(),
-				.comparisons_wait = true });
+		auto infer_result = [&] {
+			const text_around_scope text(expr);
+			return infer_ba_types<node>(expr,
+				defs.get_global_scope(),
+				defs.get_definition_heads(),
+				{ .use_defaults = use_defaults,
+					.default_type = default_type,
+					.diagnostics = &r.report(),
+					.comparisons_wait = true });
+		}();
 		tref inferred = canonize_quantifier_ids<node>(infer_result.first);
 		if (!inferred) {
 			LOG_DEBUG << "Type inference produced no formula for: "
