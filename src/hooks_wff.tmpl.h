@@ -414,12 +414,31 @@ tref build_parity(const trefs& atoms, size_t lo, size_t hi) {
 		hooks_detail::build_parity<node_t>(atoms, mid, hi));
 }
 
+// Two spellings of an equation in a Boolean algebra. Compare their
+// differences without changing the spelling of an atom that survives.
+template <typename node_t>
+bool same_equation(tref l, tref r) {
+	using tau = tree<node_t>;
+	const auto& a = tau::get(l);
+	const auto& b = tau::get(r);
+	if (!((a.child_is(tau::bf_eq) && b.child_is(tau::bf_eq))
+		|| (a.child_is(tau::bf_neq) && b.child_is(tau::bf_neq)))) return false;
+	const size_t type = a[0][0].get_ba_type();
+	if (!type || a[0][1].get_ba_type() != type || b[0][0].get_ba_type() != type
+		|| b[0][1].get_ba_type() != type || !(pack_type_is_atomless<node_t>(type)
+			|| pack_type_is_two_element<node_t>(type))) return false;
+	auto difference = [](const tau& eq) {
+		return eq[1].equals_0() ? eq.first()
+			: tau::build_bf_xor(eq.first(), eq.second());
+	};
+	return tau::subtree_equals(difference(a[0]), difference(b[0]));
+}
+
 // `l <-> r` (@p equiv) or `l ^^ r` when either operand is itself a chain of
 // `<->` and `^^`: the chain flattened to its operands, the negations and
 // the constants counted in one parity bit, the operands that occur twice
-// dropped in pairs, and the rest rebuilt as a balanced chain. Nullopt when
-// no operand is such a chain, or when nothing cancels and the chain is too
-// short for its shape to matter; the caller then builds `l op r` as it is.
+// dropped in pairs, and the rest rebuilt as a balanced chain. Two equal
+// equations cancel even on their own. Nullopt leaves the operands as given.
 template <typename node_t>
 std::optional<tref> parity_rewrite(tref l, tref r, bool equiv) {
 	using tau = tree<node_t>;
@@ -427,6 +446,8 @@ std::optional<tref> parity_rewrite(tref l, tref r, bool equiv) {
 	c.odd = equiv; // `l <-> r` is `!(l ^^ r)`
 	hooks_detail::collect_parity<node_t>(l, c);
 	hooks_detail::collect_parity<node_t>(r, c);
+	if (c.atoms.size() == 2 && same_equation<node_t>(c.atoms[0], c.atoms[1]))
+		return c.odd ? tau::_T() : tau::_F();
 	if (!c.nested) return std::nullopt;
 	trefs kept;
 	bool cancelled = false;

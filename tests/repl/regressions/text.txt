@@ -236,6 +236,11 @@ difference_written_in_two_ways_is_one_equation
 	right T
 	> n (c:sbf != d) <-> ((c ^ d) != 0)
 
+# The exclusive or of two spellings of one equation is false.
+exclusive_or_of_an_equation_and_its_difference
+	right F
+	> n (c:sbf = d) ^^ ((c ^ d) = 0)
+
 # The member of a constant is written <:c>.a.
 member_of_a_constant_prints_as_it_is_typed
 	right text %1: <:c>\.a
