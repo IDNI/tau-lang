@@ -3183,10 +3183,10 @@ update_that_compares_an_input_with_a_later_one_and_has_no_program
 	> F
 	> F
 
-# The newest update holds, and each older one is kept where it can be, newer
-# first: 0, then 2, then 1 or 3, then 1.
-four_updates_in_a_row_each_keep_what_still_fits
-	right o1 0 0 2 x 1
+# Each update leaves one rule: where i3 is 0, first 0; then every value but 0, since 2 was
+# taken away by the running rule o1 = 0; then 1 or 3; then 1. The run plays the first value.
+four_updates_in_a_row_leave_one_rule
+	right o1 0 0 1 1 1
 	input i3 0 0 0 0 0
 	> i1 : tau := in console
 	> i3 : bv[2] := in file("i3")
@@ -3195,6 +3195,18 @@ four_updates_in_a_row_each_keep_what_still_fits
 	> G(o1[t]:bv[2] != {0}:bv[2])
 	> G(o1[t]:bv[2] != {2}:bv[2])
 	> G(o1[t]:bv[2] != {3}:bv[2])
+	> F
+
+# What an earlier update asked and the run took away holds again where the update says it.
+update_that_asks_again_what_was_taken_away
+	right o1 0 0 2 2
+	input i3 0 0 0 0
+	> i1 : tau := in console
+	> i3 : bv[2] := in file("i3")
+	> run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t])
+	> G(o1[t]:bv[2] = {0}:bv[2] || o1[t]:bv[2] = {2}:bv[2])
+	> G(o1[t]:bv[2] != {0}:bv[2] && (o1[t]:bv[2] = {0}:bv[2] || o1[t]:bv[2] = {2}:bv[2]))
+	> F
 	> F
 
 # o2 is 1 from step 1 on, so its complement a step later is 0 from step 2 on.
