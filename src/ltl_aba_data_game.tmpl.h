@@ -4847,14 +4847,13 @@ struct data_game_strategy {
 		// outputs after it, `wish` for s where that is no nullptr
 		auto left = [&](size_t s, tref wish) -> result<std::optional<values>> {
 			result<std::optional<values>> r;
-			const tref x = build_out_var_at_n<node>(streams[s].name, t,
-				streams[s].tid);
+			const tref x = asked_output(s);
 			if (!wish) {
 				TAU_TRY(const tref open, choice_left(at, w, s, x, t));
-				return solve(open, t);
+				return solve(open, 0);
 			}
-			TAU_TRY(const tref open, values_left(at, w, s, x, t));
-			return solve(tau::build_wff_and(open, tau::build_bf_eq(x, wish)), t);
+			TAU_TRY(const tref open, values_left(at, w, s, x));
+			return solve(tau::build_wff_and(open, tau::build_bf_eq(x, wish)), 0);
 		};
 		for (const auto& [name, x] : wishes) {
 			const auto it = index.find(name);
@@ -4877,13 +4876,10 @@ struct data_game_strategy {
 					"the data game strategy has no outputs in its move");
 				for (size_t s2 : outputs) {
 					if (w[s2][0] || (s2 != s && !together())) continue;
-					const auto it = sol->find(build_out_var_at_n<node>(
-						streams[s2].name, t, streams[s2].tid));
+					const auto it = sol->find(asked_output(s2));
 					if (it != sol->end()) w[s2][0] = it->second;
 					else w[s2][0] = free_output_value<node>(streams[s2].tid);
 				}
-				// what the formula names besides (an output of no stream)
-				for (const auto& [x, value] : *sol) out.emplace(x, value);
 			}
 			else w[s][0] = free_output_value<node>(streams[s].tid);
 		}
@@ -4941,22 +4937,22 @@ struct data_game_strategy {
 			if (i == open.size()) return all.push_back(chosen), r.with_value();
 			const auto& of = streams[open[i]];
 			tref& value = w[open[i]][0];
-			const tref x = of.input
+			const tref x = asked_output(open[i]), key = of.input
 				? build_in_var_at_n<node>(of.name, t, of.tid)
 				: build_out_var_at_n<node>(of.name, t, of.tid);
 			tref rest = tau::_T(), next = rest;
 			if (!of.input && v[at.at].picks == 1) {
-				TAU_TRY(rest, values_left(at.at, w, open[i], x, t));
+				TAU_TRY(rest, values_left(at.at, w, open[i], x));
 				TAU_TRY(next, choice_left(at.at, w, open[i], x, t));
 			}
 			while (all.size() < most) {
 				poll_limits();
-				TAU_TRY(const auto sol, solve(next, t));
+				TAU_TRY(const auto sol, solve(next, 0));
 				if (!sol) break;
 				const auto it = sol->find(x);
 				value = it != sol->end() ? it->second
 					: free_output_value<node>(of.tid);
-				chosen.insert_or_assign(x, value);
+				chosen.insert_or_assign(key, value);
 				next = rest = tau::build_wff_and(rest, tau::build_wff_neg(
 					tau::build_bf_eq(x, value)));
 				TAU_TRY_VOID(from(i + 1, at));
@@ -5217,18 +5213,22 @@ protected:
 	// whether move `j` of system vertex `i` holds
 	virtual result<std::optional<bool>> holds_move(size_t i, size_t j,
 		const window& w) = 0;
-	// The values the moves of system vertex `i` leave to output `s` of step `t`,
-	// said of `x`, its variable at that step: some move is left for just these,
+	// Stream `s` in the questions of a step: the same name at every step, so what a
+	// step asks as one before it did is answered already.
+	tref asked_output(size_t s) const {
+		return build_out_var_at_n<node>(streams[s].name, 0, streams[s].tid); }
+	// The values the moves of system vertex `i` leave to output `s` of the step,
+	// said of `x`, asked_output(s): some move is left for just these,
 	// the values `w` has, and some values of the outputs it has none for. Where
 	// the strategy speaks of the outputs `together`, the formula names the
 	// others too, and its solutions are the moves.
 	virtual result<tref> values_left(size_t i, const window& w, size_t s,
-		tref x, int_t t) = 0;
+		tref x) = 0;
 	virtual bool together() const { return true; }
 	// The same of the values among which output `s` is chosen: all of them but
 	// for a type with a rule of its own.
 	virtual result<tref> choice_left(size_t i, const window& w, size_t s,
-		tref x, int_t t) { return values_left(i, w, s, x, t); }
+		tref x, int_t t) { return (void)t, values_left(i, w, s, x); }
 	// Whether output `s` has a rule of its own (docs/design/strings.md). Those
 	// are chosen first, the shorter name first.
 	virtual bool own_rule(size_t s) const { return (void)s, false; }
@@ -6350,8 +6350,8 @@ protected:
 	// outputs that `all` has no value for. A stream that the moves read bit by
 	// bit is said bit by bit.
 	bool together() const override { return false; }
-	result<tref> values_left(size_t i, const window& all, size_t s, tref x,
-		int_t) override
+	result<tref> values_left(size_t i, const window& all, size_t s, tref x)
+		override
 	{
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
@@ -6378,7 +6378,7 @@ protected:
 	result<tref> choice_left(size_t i, const window& all, size_t s, tref x,
 		int_t t) override
 	{
-		if (!own_rule(s)) return values_left(i, all, s, x, t);
+		if (!own_rule(s)) return values_left(i, all, s, x);
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
@@ -7729,13 +7729,11 @@ protected:
 		return r.with_value(v);
 	}
 
-	result<tref> values_left(size_t i, const window& win, size_t, tref,
-		int_t t) override
-	{
+	result<tref> values_left(size_t i, const window& win, size_t, tref) override {
 		tref any = tau::_F();
 		for (const auto& m : moves[i])
 			any = tau::build_wff_or(any, m->get());
-		return result<tref>{}.with_value(at_step(any, win, t));
+		return result<tref>{}.with_value(at_step(any, win, 0));
 	}
 
 	result<bool> choose_before(typename base::place& p,
