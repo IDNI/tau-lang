@@ -17052,8 +17052,9 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 	// No input to look for (e.g. a spec without inputs): skip the scan,
 	// which substitutes and simplifies every formula at every lookahead t.
 	if (vars.empty()) return r.with_value(appeared);
-	// Conjuncts of this step's formula that name none of `vars`: a
-	// lookahead step may assume them (the current step decides them before that step reads memory).
+	// Conjuncts of this step's formula that name none of `vars`: a lookahead step
+	// may assume them (the current step decides them before that step reads
+	// memory). An atom that a table asks for is no conjunct: it can be false.
 	trefs implied;
 	// @p at is the step @p fm is asked at for step @p t.
 	auto check = [&](tref fm, int_t t, int_t at) -> result<bool>
@@ -17082,7 +17083,7 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 			TAU_TRY(step_ubt_ctn, propagate_step_definitions<node>(
 				step_ubt_ctn, propagated));
 		}
-		if (t == time_point)
+		if (t == time_point && live_probe_atoms.empty())
 			for (tref c : get_cnf_wff_clauses<node>(step_ubt_ctn))
 				if (std::ranges::none_of(vars, [&](tref v) {
 						return contains<node>(c, v); }))
