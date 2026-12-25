@@ -7308,8 +7308,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// Gives the outputs of a case in `b` the values that a run takes where the
 	// moves `rest` are left; false where the case has no such value for all of its
 	// inputs, or where one hangs on an input bit that is split on first (`split`).
-	// A number, and a value that its code tells by a list or a class of values, is asked
-	// of the operation that chooses for a run. Any other output is 0 where that is
+	// A number, a choice of named sets and a value told by a list or a class
+	// are asked of the operation that chooses for a run. Any other output is 0 where that is
 	// left, as in a run, 1 where any value but finitely many is, and is else known only
 	// where nothing but one value is left. An
 	// output with a rule of its own (own_rule) is known there alone: that rule reads
@@ -7387,7 +7387,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				if (!x.two && !x.orbit && counts(s, 1) && left(1)
 					&& pack_type_is_atomless<node>(streams[s].tid))
 				{
-					size_t other = 2;
+					size_t other = constants(s);
 					while (held(other)) ++other;
 					if (other < size_t{1} << x.width && left(other)) {
 						set_code(b, s, 0, 1);
@@ -7396,10 +7396,31 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				if (split != data_bdd::leaf) return false;
 				std::optional<size_t> only;
+				tref choices = nullptr;
 				for (size_t c = 0; c < size_t{1} << x.width; ++c) {
 					const bool some = left(c);
-					if (split != data_bdd::leaf || (some && only)) return false;
-					if (some) only = c;
+					if (split != data_bdd::leaf) return false;
+					if (!some) continue;
+					if (!only) { only = c; continue; }
+					// All values left have names. Their code order says
+					// nothing about which of them the run takes.
+					if (this->own_rule(s) || x.orbit || c >= constants(s))
+						return false;
+					if (!choices) choices = tau::build_bf_eq(out_of(s),
+						named(s, *only));
+					choices = tau::build_wff_or(choices,
+						tau::build_bf_eq(out_of(s), named(s, c)));
+				}
+				if (choices) {
+					const tref value = taken(s, choices);
+					if (!value) return false;
+					auto code = w.template named_code<node>(x.tid, value);
+					for (size_t j = 0; !code && j < constants(s); ++j)
+						if (this->same(value, named(s, j)).value_or(false))
+							code = static_cast<int>(j);
+					if (!code || !left(*code) || split != data_bdd::leaf)
+						return false;
+					only = *code;
 				}
 				const bool named = only && constant(s, *only) >= 0
 					&& counts(s, static_cast<size_t>(constant(s, *only)));

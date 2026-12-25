@@ -105,6 +105,9 @@ When the comparisons ask only whether whole sets are equal, the game and the
 revision give each distinct constant a code (`number_values`). Only a comparison
 that looks inside a set needs the cells cut out by the constants. A complement
 also needs the relation between a value and its complement.
+When a move leaves a choice of named sets, the Mealy machine asks
+`nearest_step_outputs` which set a run takes. The first code for an
+unnamed set follows all the named sets, including 0 and 1.
 
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
