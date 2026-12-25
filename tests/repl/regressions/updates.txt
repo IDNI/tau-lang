@@ -3155,3 +3155,14 @@ update_that_looks_back_two_steps_at_an_input_nobody_read
 	> F
 	> F
 	> F
+
+# The until ends with o5 = 1, against the older rule. o5 is met where it first can be.
+update_with_an_until_that_an_older_rule_holds_back
+	right o4 x x 0 x x
+	right o5 0 0 1 x x
+	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])
+	> F
+	> (o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F

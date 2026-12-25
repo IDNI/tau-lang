@@ -14713,7 +14713,8 @@ result<typename interpreter<node>::update_plan>
 		candidates.insert(candidates.begin(), first.begin(), first.end());
 	}
 	// The rules left where each goal of the update is met at the first step at which
-	// it can be; nullopt where there is no such step.
+	// it can be; nullopt where there is no such step, or with a goal that is no
+	// `sometimes`: an until asks something of the steps before as well.
 	auto rules_meeting_goals = [&]()
 		-> result<std::optional<rules_that_stay<node>>>
 	{
@@ -14721,7 +14722,8 @@ result<typename interpreter<node>::update_plan>
 		std::vector<std::vector<asked_steps>> goals;
 		for (tref goal : goals_brought) {
 			const tref body = tau::trim2(goal);
-			auto asks = goal_body_nests_temporal<node>(body)
+			auto asks = !tau::get(goal).child_is(tau::wff_sometimes)
+				|| goal_body_nests_temporal<node>(body)
 				|| tau::get(body).find_top(is_uconst<node>) ? std::nullopt
 				: asked_from<node>(played(body), (int_t)time_point);
 			if (!asks) return r.with_value(std::nullopt);
