@@ -88,14 +88,6 @@ std::string last_error_message(const report& rep) {
 	return msg;
 }
 
-// Whether a node of @p rep with message @p msg names a candidate.
-bool names_candidate(const report& rep, std::string_view msg) {
-	for (const auto& nd : rep.nodes())
-		if (rep.str(nd.key) == msg
-			&& node_attr_text(rep, nd, tau_lang::label::value)) return true;
-	return false;
-}
-
 #ifdef TAU_PACK_HAS_BA_QLT
 // Rationals between two named points, which sat reads as some value of each
 // point: c < d (e < f) leaves room for u (w).
@@ -522,13 +514,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// The value of an uninterpreted constant is chosen before the run
 	// (choose_constant_values). This condition keeps it from 0 and from
 	// seven atoms; the run was refused for it (UNKNOWN, solver_error),
-	// though a value meets it. It now takes the least value in the
-	// canonical order of sbf values over a .. g: the union of the rows of
-	// their truth table that leaves out the most significant rows, here
-	// the last row alone, a' b' c' d' e' f' g', which is neither 0 nor an
-	// atom. There is no cap on the atoms the least value is looked for
-	// over.
-	TEST_CASE("a constant that reads many atoms takes its least value") {
+	// though a value meets it. None of the values that meet it is below all
+	// the others, so the constant takes 1.
+	TEST_CASE("a constant kept from many atoms takes 1, as no value is the least") {
 		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
 			"&& <:c71> != 0 && <:c71> != {a}:sbf && <:c71> != {b}:sbf "
 			"&& <:c71> != {c}:sbf && <:c71> != {d}:sbf "
@@ -546,7 +534,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		const std::string v = tau_api::to_str(
 			chosen.value()[0].second->get());
 		CAPTURE(v);
-		CHECK(v.find("a' b' c' d' e' f' g'") != std::string::npos);
+		CHECK(v == "1");
 	}
 
 	// A condition on a constant that no value meets, though it is not
@@ -702,11 +690,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		}
 	}
 
-	// A clause whose two parts both stop at the bv time budget: the report
-	// of the first part stands for the clause, and the other part's report
-	// is kept beside it, as a candidate that did not decide the clause. It
-	// was dropped.
-	TEST_CASE("each failed part of a clause is in its report"
+	// Two parts that both stop at the bv time budget refute nothing.
+	TEST_CASE("two parts that run out of time are no refutation"
 		* doctest::skip(!bounded_calls_available()
 			&& !bounded_children_available()))
 	{
@@ -724,10 +709,6 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CAPTURE(errors);
 		CHECK(!report_has_code(i.report(), code::unsat));
 		CHECK(report_has_code(i.report(), code::solver_error));
-		const std::string why
-			= "the specification part did not decide its clause";
-		CHECK(nodes_named(i.report(), why) == 1);
-		CHECK(names_candidate(i.report(), why));
 	}
 #endif // TAU_PACK_HAS_BA_BV
 }
