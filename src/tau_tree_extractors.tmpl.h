@@ -7329,8 +7329,8 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			.select_top(is_child<node, tau::io_var>))
 		{
 			const std::string& name = get_var_name<node>(v);
-			if (is_input_stream<node>(v) || !names.insert(name).second)
-				continue;
+			if (io_var_direction<node>(tau::trim(v)) == 1
+				|| !names.insert(name).second) continue;
 			tref o = tau::build_out_var_at_t(build_var_name<node>(name),
 				find_ba_type<node>(v));
 			out.push_back(tau::build_wff_always(tau::build_bf_eq(o, o)));
