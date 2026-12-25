@@ -1774,7 +1774,7 @@
 + n x:bv[65536] = 0
 ~ a bitvector width is a number from 1 to 65535
 
-+ n x:sbf[8] = 0
++ valid x:sbf[8] = 0
 ~ has a type of functions, sbf[8], but no ex or all binds it
 
 + n x:qlt[8] = 0

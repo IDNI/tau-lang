@@ -772,8 +772,8 @@ add_repl_test(second_order-operator_of_a_definition
 	"h(x:sbf) := x'. solve hemi({p}:sbf -> {q}:sbf)(h(0)) = x && y = 0"
 	"x := { q }:sbf" FAIL_REGEX "Error|no solution|\\(x1\\) :=" NO_TRACE)
 
-# The other commands take no free function, as they take no free variable. Both
-# ways out are named, but for a predicate, which can only be defined.
+# A decision needs a closed formula. A function can be defined or quantified,
+# while a predicate needs a definition.
 set(_no_free_function "no definition applies to it\\. Define f, or let a quantifier bind it as a function, with ex f or all f; only solve takes a free function")
 foreach(_command sat valid unsat realizable)
 	add_repl_test(second_order-free_function_${_command}
@@ -807,10 +807,10 @@ add_repl_test(second_order-free_predicate
 # It is printed in the answers and messages that name it, as here for a
 # variable that no quantifier binds.
 add_repl_test(second_order-type_of_a_free_function_is_printed
-	"n f:bf[1]<sbf>(0) = 0" "no ex or all binds it: write ex f:bf.1.<sbf> or all f:bf.1.<sbf> in front" NO_TRACE
+	"sat f:bf[1]<sbf>(0) = 0" "no ex or all binds it: write ex f:bf.1.<sbf> or all f:bf.1.<sbf> in front" NO_TRACE
 	FAIL_REGEX "Segmentation fault")
 add_repl_test(second_order-type_of_a_free_function_over_bv_is_printed
-	"n f:bf[2]<bv[2]> = 0" "no ex or all binds it: write ex f:bf.2.<bv.2.> or" NO_TRACE
+	"sat f:bf[2]<bv[2]> = 0" "no ex or all binds it: write ex f:bf.2.<bv.2.> or" NO_TRACE
 	FAIL_REGEX "Segmentation fault")
 # Two equations of a path that contradict each other leave it without a solution; the next
 # equation of the path is not joined to them. The program ended there.
