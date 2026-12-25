@@ -354,7 +354,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			missing_in_update_from(var, line, time_step + 1));
 
 		const size_t type = ctx.type_of(vn);
-		if (line.empty() || (type && it->second->asks_again()
+		if (line.empty() || (type && it->second->bare_answer()
 			&& ends_the_run<node>(line, get_ba_type_tree<node>(type))))
 		{ // no more inputs
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)

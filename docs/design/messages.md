@@ -65,6 +65,11 @@ the corrected formula would be another one than the user believes to have asked.
 
 ## What has to stay true
 
+- A console line that names a stream and step gives a value. Even `q` there
+  gets the type's diagnostic if it cannot be read. The REPL handles commands
+  before handing the value to the run. A file run checks only bare answers
+  at its own prompt.
+
 - `hide_consequences` hides an error only when an error that is no consequence comes before
   it in the same report. An error of that kind alone is shown. The reason of
   `formula_has_semantic_error` is a warning, since the check that finds it answers a
