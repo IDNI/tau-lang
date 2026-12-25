@@ -1274,8 +1274,8 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 //   stay in sync with the rewritten tree;
 // - bf operators always absorb their children's replacements and, when
 //   selected (their own kind, or tau::typeable_symbol as a wildcard, is
-//   listed), take their type from a child (update_ba_symbol; the
-//   arithmetic operators require arith_ops);
+//   listed), take their type from a child (update_ba_symbol). The
+//   arithmetic operators keep the type term_typer gave them;
 // - bf_ref wrappers, when listed, hoist the subtree type onto
 //   themselves (update_bf_ref);
 // - every other node just absorbs child replacements (update_default);
@@ -1388,43 +1388,53 @@ std::variant<tref, inference_error, parse_error> update(
 			}
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
-			case tau::bf_shl: case tau::bf_xnor: case tau::bf_nand:
-			case tau::bf_nor: case tau::bf_min: case tau::bf_max:
-			case tau::bf_float_op: {
+			case tau::bf_shl: case tau::bf_min: case tau::bf_max: {
+				// The operands do not say the type of an arithmetic
+				// operator: under `overflow off` x + y is wider than both.
+				// term_typer gives it, with the whole comparison before it.
+				// One without a type is a comparison that waits for a later
+				// one, or stands beside a capture, which has no type.
 				auto nn = update_default<node>(n, changes);
-				// Keep an operation's chosen result, including the bits
-				// of a lowered floating-point conversion. Only an open
-				// operator in a single-type scope inherits its operands' type.
+				if (nn != n) changes.insert_or_assign(n, nn);
+				if (!to_be_updated.contains(tau::typeable_symbol)) break;
 				const auto& op = tau::get(nn);
 				const size_t type = op.get_ba_type();
-				if (to_be_updated.contains(nt) || to_be_updated.contains(tau::typeable_symbol)) {
-					// A later atom can still type an operand. Until then
-					// the next walk must enter this operator again.
-					if (!type && has_open_operand<node>(nn)) {
-						if (options.use_defaults && arith_overflow_off)
-							error = inference_error{n, untyped_type_id<node>(),
-								untyped_type_id<node>()};
-					} else if (nt != tau::bf_float_op
-						|| !float_core::call::unpack(op.value.data).is_typed())
-					{
-						const size_t t = type ? type : op[0].get_ba_type();
-						// A substitution can change a child of a typed
-						// operation. All conversions to its working type
-						// are explicit in a typed tree.
-						if (type && arithmetic_of<tau>(nt) != arithmetic_op::c_none)
-							for (tref c : op.children()) {
-								const size_t own = tau::get(c).get_ba_type();
-								if (own && own != type && !is_untyped<node>(own)
-									&& !unify<node>(type, own).has_value()) {
-									error = inference_error{c, type, own};
-									return false;
-								}
-							}
-						if (pack_type_has_arith_ops<node>(t)) {
-							if (!type) nn = update_ba_symbol<node>(nn);
-						} else if (options.use_defaults)
-							error = inference_error{n, untyped_type_id<node>(), t};
+				if (!type) {
+					if (options.use_defaults && arith_overflow_off)
+						error = inference_error{n, untyped_type_id<node>(),
+							untyped_type_id<node>()};
+					break;
+				}
+				// A substitution can change a child of a typed
+				// operation. All conversions to its working type
+				// are explicit in a typed tree.
+				for (tref c : op.children()) {
+					const size_t own = tau::get(c).get_ba_type();
+					if (own && own != type && !is_untyped<node>(own)
+						&& !unify<node>(type, own).has_value()) {
+						error = inference_error{c, type, own};
+						return false;
 					}
+				}
+				if (options.use_defaults && !pack_type_has_arith_ops<node>(type))
+					error = inference_error{n, untyped_type_id<node>(), type};
+				break;
+			}
+			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
+			case tau::bf_float_op: {
+				auto nn = update_default<node>(n, changes);
+				// (a floating-point operation that was lowered has the type
+				// of its bits, which is not that of a converted operand)
+				if (to_be_updated.contains(tau::typeable_symbol)
+					&& !has_open_operand<node>(nn) && (nt != tau::bf_float_op
+						|| !float_core::call::unpack(
+							tau::get(nn).value.data).is_typed()))
+				{
+					const size_t type = tau::get(nn)[0].get_ba_type();
+					if (pack_type_has_arith_ops<node>(type))
+						nn = update_ba_symbol<node>(nn);
+					else if (options.use_defaults)
+						error = inference_error{n, untyped_type_id<node>(), type};
 				}
 				if (nn != n) changes.insert_or_assign(n, nn);
 				break;

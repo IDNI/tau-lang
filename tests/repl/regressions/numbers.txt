@@ -990,3 +990,22 @@ two_pairs_of_a_substitution_beside_a_sum
 	right ends
 	right no rejected|Incompatible
 	> s (x = 0 && y = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
+
+# README 4423 to 4434: x + y has nine bits. z has eight by the second comparison, so the right
+# side is 255 + 1 = 256, and x = y = 128 is a solution.
+exact_sum_of_two_typed_names_waits_for_a_third
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z (x + y = z + {1}:bv[8] && z = {255}:bv[8])
+
+# The control: the comparison that types z stands first.
+exact_sum_of_two_typed_names_after_the_third
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z (z = {255}:bv[8] && x + y = z + {1}:bv[8])
+
+# The same sum under a cast, where no width can disagree: 128 + 128 is 256, and it must not wrap.
+exact_sum_in_a_cast_waits_for_a_name_beside_it
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z ((bv[16]) (x + y) = (bv[16]) (z & {256}) && z = {256}:bv[9])
