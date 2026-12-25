@@ -923,19 +923,23 @@ add_repl_test(definitions-bare_conjunct_scoped_at_call_under_sometimes
 add_repl_test(definitions-bare_conjunct_call_under_sometimes_unsat
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (G (o1[t]:sbf = 1)) && F q()"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
-# The scoping check reads such a body with its bare conjunct beside F scoped,
-# as the call scopes it: the definition is kept, not refused as a bare atom.
+# A body gets its scope at the call: the definition is kept, whatever stands
+# beside F in it.
 add_repl_test(definitions-bare_conjunct_beside_sometimes_passes_scope_check
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat G (q())"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "must be scoped by a temporal quantifier|semantic error|%1: F|Error"
 	REQUIRES ltlsynt)
-# Control: a bare atom in an alternative of F in a body is scoped by no
-# reading, and is still refused.
-add_repl_test(definitions-bare_atom_beside_sometimes_alternative_refused
+add_repl_test(definitions-bare_atom_beside_sometimes_alternative_scoped_at_call
 	"q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1). sat G (q())"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "must be scoped by a temporal quantifier|%1: F|Error")
+# Control: a call that brings the bare atom outside every temporal operator is
+# refused.
+add_repl_test(definitions-bare_atom_beside_sometimes_alternative_refused_at_call
+	"q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1). n q()"
 	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
-	NO_TRACE FAIL_REGEX "%1: [TF]")
+	NO_TRACE FAIL_REGEX "%1: ")
 
 # A prefix temporal operator word followed by a parenthesized formula is the
 # operator, also when the formula is a single call that could stand as the
@@ -1968,7 +1972,10 @@ foreach(_case
 	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
 	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
 	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
-	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F")
+	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F"
+	# the input's own p(x) has the call without an index
+	"own_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = 0. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"own_with_the_constant_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = <:c>:sbf. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _def)

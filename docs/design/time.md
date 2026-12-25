@@ -117,10 +117,10 @@ A call is short for its body, so the pass puts the body there
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
 parse. Values that are decided together have one start (`start_lookback_beside`), so a
-call in one of them is written out as well where another looks back. A recurrence
-called without its index has no such text and is still refused, and so is a call at
-other types than its definition was read with, since the evaluation infers the types
-of both together.
+call in one of them is written out as well where another looks back. What the text of a
+call is, and which calls have none, is in [definitions.md](definitions.md). Refused here
+are a recurrence called without its index, and a call at other types than its definition
+was read with, since the evaluation infers the types of both together.
 
 ### Finite traces
 
@@ -217,6 +217,11 @@ also when a substitution makes it one. `solve` and
 `lgrs` ask no step: they take each formula as typed, and one that has its constraints
 already where every step it reads exists (`where_all_reads_exist`). A time constraint of
 the user is refused there, as no value is asked of it.
+
+A formula of the history is put into the line, as it was typed, when the line is read
+(`history_lookup`). So `sat %1`, `sat (%1)` and the formula written there are one
+question. `explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it
+stands alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
 A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
 chooses, over finite traces as over infinite ones.

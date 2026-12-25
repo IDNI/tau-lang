@@ -137,14 +137,10 @@ TEST_SUITE("rec relations fixed point") {
 		// nothing to disagree with): `a`'s one case requires its
 		// argument :sbf, `b`'s requires :tau. A same-index mutual
 		// reference here (`a[n](x):=b[n](x)`, `b[n](x):=a[n](x)`, no
-		// "-1") would be rejected earlier by the PRE-EXISTING
-		// is_well_founded cyclic check -- see "detect cycle indirect"
-		// above, which is exactly that shape -- so this uses a
-		// decreasing (well-founded) mutual reference instead: `a[n]`
-		// hands off to `b[n-1]`, `b[n]` hands off to `a[n-1]`, well-
-		// founded because a genuinely decreasing offset never adds an
-		// edge to is_well_founded's same-index dependency graph (see
-		// get_ref_info/is_well_founded above). Enumerating `a(x)`:
+		// "-1") would be refused as cyclic -- see "detect cycle
+		// indirect" below, which is exactly that shape -- so this uses
+		// a decreasing mutual reference instead: `a[n]` hands off to
+		// `b[n-1]`, `b[n]` hands off to `a[n-1]`. Enumerating `a(x)`:
 		// steps 0 and 1 dead-end on the shift itself (index 0 has
 		// nowhere to decrement to, both typed and untyped -- the same
 		// "no initial condition" shape above, legitimately

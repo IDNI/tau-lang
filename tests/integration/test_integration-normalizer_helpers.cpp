@@ -5,7 +5,7 @@
 // denorm_equation, syntactic_variable_simplification,
 // syntactic_atomic_formula_simplification, term_boole_decomposition (both
 // overloads), term_boole_normal_form, is_non_temp_nso_unsat, is_valid,
-// is_well_founded, calculate_fixed_point, plus the fold_trivial_quantifiers and
+// calculate_fixed_point, plus the fold_trivial_quantifiers and
 // push_negation_one_in branches added while fixing NZ-9 and NF-13.
 
 #include "test_init.h"
@@ -354,8 +354,8 @@ TEST_SUITE("push_negation_one_in double negation") {
 	}
 }
 
-// --- is_valid / is_well_founded / calculate_fixed_point ----------------------
-// All three are recurrence-relation gates with no direct test (report 4.1).
+// --- is_valid / calculate_fixed_point -----------------------------------------
+// Both are recurrence-relation gates.
 // The formulas below are the ones argued in their own doc comments.
 
 TEST_SUITE("recurrence relation validity") {
@@ -376,28 +376,6 @@ TEST_SUITE("recurrence relation validity") {
 			"h[0](X):tau := X.", "h[n](Y)").value();
 		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
 		CHECK( is_valid<node_t>(rr_captures).has_error() );
-	}
-
-	TEST_CASE("is_well_founded accepts the same recurrence") {
-		auto nso_rr = get_bf_nso_rr(
-			"h[n](X):tau := h[n - 1](X)'."
-			"h[0](X):tau := X.", "h[8](Y)").value();
-		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
-		CHECK( is_well_founded<node_t>(rr_captures) );
-	}
-
-	TEST_CASE("is_well_founded rejects initial conditions only") {
-		// With no capture-offset rule there is no relative rule, which the
-		// implementation reports as "no rules other than initial
-		// conditions".
-		auto nso_rr = get_bf_nso_rr(
-			"h[0](X):tau := X.", "h[0](Y)").value();
-		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
-		CHECK( !is_well_founded<node_t>(rr_captures) );
-		std::string why;
-		CHECK( !is_well_founded<node_t>(rr_captures, &why) );
-		CHECK( why == "the recurrence relation has no rules other than "
-			"initial conditions" );
 	}
 
 	// The documented example: h alternates between X and X' forever, so no
@@ -428,7 +406,7 @@ TEST_SUITE("recurrence relation validity") {
 		CHECK( report_has_code(fp.report(), code::type_error) );
 	}
 
-	TEST_CASE("calculate_fixed_point rejects a non-well-founded relation") {
+	TEST_CASE("calculate_fixed_point rejects initial conditions only") {
 		auto nso_rr = get_bf_nso_rr(
 			"h[0](X):tau := X.", "h(Y)").value();
 		auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);

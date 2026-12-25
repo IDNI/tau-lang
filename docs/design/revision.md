@@ -39,7 +39,8 @@ It takes the running rules and the update as sets of steps, a step being the val
 and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on the
 bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
-- **The groups are those of the meaning.** `o8 = i2 && o1 = i2` is two rules in every
+- **The groups are those of the meaning:** a rule falls into groups of outputs where it says
+  the same after every past as a conjunction of one rule for each. `o8 = i2 && o1 = i2` is two rules in every
   spelling, so an update of `o1` leaves `o8` alone. A step after which the rule cannot be
   kept is left out first: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
   What is left counts after all values before, also after those that no program comes to:
@@ -53,11 +54,14 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   answer, as in a counter that runs down, none is asked for.
 - **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
   first steps. A rule is then a list of what it asks, each for a number of steps in a row and
-  the last one for ever, and all of the above goes from the last one back to the first. Steps
-  in a row that ask the same are worked out until one is like the step after it: the same
-  steps stay, and the numbers are the same or all greater by the same. Then so are those
-  before it. An update from step 1000000 on is no dearer than one from step 2 on unless the
+  the last one for ever, and all of the above goes from the last one back to the first. Of
+  the numbers only what one is above another counts. So steps in a row that ask the same are
+  worked out until the numbers of an earlier one come again, and the steps before go round in
+  the same way. An update from step 1000000 on is no dearer than one from step 2 on unless the
   numbers grow at different speeds after different values.
+- **A goal of the update** is no step, so the rule does not speak of it. Where the rules that
+  are left never meet it, the update is taken with the goal at one step, the first at which a
+  program can meet it (`src/revision_goal.h`), and what gives way is told as before.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule

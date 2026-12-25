@@ -6676,9 +6676,7 @@ result<typename node::constant_with_type>
 		tau_spec<node> with_called;
 		with_called.no_implicit_always_warning();
 		if (!with_called.parse(text)) return r.with_value(std::move(c));
-		for (const auto& [head, body] : called)
-			with_called.add(tau::get(tau::rec_relation, head->get(),
-				body->get()));
+		add_called_definitions<node>(with_called, root, called);
 		TAU_TRY(auto joined, with_called.get_nso_rr());
 		// An indexed definition reaches its base case only when the hooks
 		// fold the offset of each call (is_tau_closed).
@@ -6729,13 +6727,15 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 		// The definitions of the session the input calls, each body at the
 		// run's values, are typed and classified with it, as those of an
 		// input that reads no constant are (input_with_definitions).
-		if (in_session)
-			for (const auto& [head, body] : registered_definitions_called<
-				node>(as_written,
-					definitions<node>::instance().get_sym_defs()))
-				if (!at_values.add(tau::get(tau::rec_relation,
-					head->get(), read_chosen_constants_deep<node>(
-						body->get(), chosen)))) return nullptr;
+		if (in_session) {
+			rewriter::rules called = registered_definitions_called<node>(
+				as_written, definitions<node>::instance().get_sym_defs());
+			for (auto& [_, body] : called) body = tau::geth(
+				read_chosen_constants_deep<node>(body->get(), chosen));
+			if (!add_called_definitions<node>(at_values,
+				read_chosen_constants_deep<node>(as_written, chosen),
+				called)) return nullptr;
+		}
 		auto joined = at_values.get_nso_rr();
 		if (!joined.has_value()) return nullptr;
 		auto applied = nso_rr_apply<node>(joined.value());
@@ -13595,8 +13595,8 @@ std::vector<std::string> spec_free_variables(tref spec) {
 		if (!own.has_value()) return names;
 		calls = own.value();
 	} else calls.main = tree<node>::geth(spec);
-	for (const auto& def : definitions<node>::instance().get_sym_defs())
-		calls.rec_relations.push_back(def);
+	add_given_definitions<node>(calls.rec_relations,
+		definitions<node>::instance().get_sym_defs());
 	auto applied = nso_rr_apply<node>(calls);
 	if (!applied.has_value() || !applied.value()) return names;
 	const auto left = free_variable_names<node>(applied.value());

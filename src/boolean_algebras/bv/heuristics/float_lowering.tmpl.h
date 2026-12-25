@@ -443,10 +443,8 @@ struct float_raiser {
 	/// The call `name(x)` of a name every number has: neg and abs.
 	static tref call(std::string_view name, tref x, size_t type) {
 		use_hooks_guard<node> hooks_off(false);
-		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-			tau::get(tau::ref, trefs{ tau::get(tau::sym, std::string(name)),
-				tau::get(tau::ref_args, tau::get(tau::ref_arg, x)) }), type),
-			type);
+		return build_bf_ref<node>(
+			build_ref<node>(std::string(name), { x }), type);
 	}
 
 	/// The value of the call @p t (is_float_call) at the type @p type as it

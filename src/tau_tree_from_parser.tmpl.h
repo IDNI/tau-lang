@@ -110,6 +110,19 @@ inline bool is_parsed_wff(size_t nt) {
 		|| nt == tau_parser::and_item;
 }
 
+/// Whether a history reference right below a node of the kind @p nt stands for
+/// the stored formula as it was typed. The others take the entry itself: to
+/// show it, to solve it, or to replace parts of it, where a pattern such as
+/// `o1[t] = 0` is no part of the specification.
+inline bool reads_history_as_typed(size_t nt) {
+	return nt != tau_parser::history_print_cmd
+		&& nt != tau_parser::explicit_cmd
+		&& nt != tau_parser::explicit_valid_cmd
+		&& nt != tau_parser::solve_cmd && nt != tau_parser::lgrs_cmd
+		&& nt != tau_parser::subst_cmd && nt != tau_parser::subst_group
+		&& nt != tau_parser::inst_cmd && nt != tau_parser::inst_group;
+}
+
 /// The parse-tree wrappers for a term: a rule per level of precedence.
 inline bool is_parsed_bf(size_t nt) {
 	switch (nt) {
@@ -341,17 +354,12 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 				&& is_tau_type<node>(t.get_ba_type());
 		});
 		if (literals.empty()) continue;
-		// As in tau_spec::build, a later definition replaces the same head.
-		rewriter::rules rules;
+		// put in place as in tau_spec::build
+		placed_definitions<node> placed;
 		for (const auto& rule : get_rec_relations<node>(
 			ctx ? *ctx : *definitions<node>::instance().get_io_context(), sp))
-		{
-			auto prior = std::ranges::find_if(rules, [&](const auto& other) {
-				return same_definition_head<node>(
-					other.first->get(), rule.first->get()); });
-			if (prior == rules.end()) rules.push_back(rule);
-			else *prior = rule;
-		}
+				placed.put(rule, true);
+		const rewriter::rules& rules = placed.rules;
 		if (rules.empty()) continue;
 		subtree_map<node, tref> changes;
 		for (tref c : literals) {
@@ -747,7 +755,7 @@ definition_names definitions_in_reach(
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			out.emplace(rr_dict_name(sig.name), sig.arg_arity);
+			out.emplace(dict(sig.name), sig.arg_arity);
 		}
 	return out;
 }
@@ -763,7 +771,7 @@ std::string with_names_marked(const std::string& text,
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			before.definitions.emplace(rr_dict_name(sig.name),
+			before.definitions.emplace(dict(sig.name),
 				sig.arg_arity);
 		}
 	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);
@@ -1458,7 +1466,20 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (!joined) break;
 					ch = std::move(*joined);
 				}
-				x = getx(ch);
+				// a history reference standing as a formula, or alone as
+				// what a command takes: the stored tree, as it is typed.
+				// A stored term that a command takes stays a reference.
+				tref entry = nullptr;
+				if (options.history_lookup && reads_history_as_typed(nt))
+					for (tref& c : ch) {
+						if (!tree<node>::get(c).is(tree<node>::history))
+							continue;
+						entry = (*options.history_lookup)(c);
+						if (entry) c = entry = mark_entry(entry), spliced = true;
+						else if (nt == wff) r.error(code::invalid_argument,
+							"the history reference cannot be used here");
+					}
+				x = nt == wff && entry ? entry : getx(ch);
 				if (const size_t how = like_application(t, ptr); how) {
 					x = get(node(nt, how, is_term, ba_type), ch);
 					written_like_applications = true;
@@ -1468,16 +1489,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					&& tree<node>::get(ch[0]).is(tree<node>::ref))
 						if (tref c = builtin_call_of(ch[0], nt == bf_ref))
 							x = c;
-				// a history reference standing as a formula: the stored
-				// tree, as it is typed
-				if (nt == wff && options.history_lookup && ch.size() == 1
-					&& tree<node>::get(ch[0]).is(tree<node>::history))
-				{
-					tref stored = (*options.history_lookup)(ch[0]);
-					if (!stored) r.error(code::invalid_argument,
-						"the history reference cannot be used here");
-					else x = mark_entry(stored), spliced = true;
-				}
 
 				// A stream Tau makes for itself (engine_streams.h) is
 				// refused where the text names it: read, or declared
@@ -1693,16 +1704,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (options.check_spec_time) {
 			// as written, each specification run with the definitions
 			// registered now
-			for (tref spec : input_specifications_of_registered<node>(
-				transformed))
-			{
+			for (tref spec : input_specifications<node>(transformed)) {
 				TAU_TRY([[maybe_unused]] bool bound, options.check_spec_time(spec));
 			}
-			// and, in a REPL line, with the calls written out by the
-			// definitions in force when each command runs, as the
-			// formula typed with each call replaced by its body is,
-			// and as written with those definitions where they differ
-			// from the registered ones
+			// and, in a REPL command, with the calls written out, as the
+			// formula typed with each call replaced by its body is
 			TAU_TRY([[maybe_unused]] bool written_bound,
 				check_spec_time_written_out<node>(transformed,
 					options.check_spec_time));

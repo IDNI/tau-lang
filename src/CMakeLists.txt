@@ -45,6 +45,7 @@ set(TAU_CORE_HEADERS
 	base_ba_dispatcher.h
 	interpreter.h
 	pointwise_revision.h
+	revision_goal.h
 	revision_rule.h
 	revision_rule_bits.h
 	revision_rule_codes.h
