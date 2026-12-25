@@ -2026,11 +2026,12 @@ bool note_uconst_type(uconst_types<node>& uc, tref key, size_t type,
 // Notes in @p uc the types of the constants in @p typed, the tree the
 // inference of @p n built (or @p n itself), where @p annotated holds the
 // constants @p n gives a type to: an occurrence with the default type that
-// no annotation gave is weak. False on a conflict.
+// no annotation gave is weak. In a stored rule only the type remains,
+// and the head names the source of that type. False on a conflict.
 template <NodeType node>
 bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
-	const subtree_map<node, size_t>& annotated,
-	const type_inference_options& options)
+	const type_inference_options& options,
+	const subtree_map<node, size_t>* annotated, tref head = nullptr)
 {
 	const size_t default_type = options.default_type.value_or(
 		tau_type_id<node>());
@@ -2041,21 +2042,10 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 		if (type == 0 || is_untyped<node>(type)) return;
 		tref key = canonize<node>(occ);
 		const bool weak = type == default_type
-			&& (in_value || !annotated.contains(key));
-		ok = note_uconst_type<node>(uc, key, type, weak, typed, n, options);
+			&& (in_value || !annotated || !annotated->contains(key));
+		ok = note_uconst_type<node>(uc, key, type, weak, head ? head : typed, n, options);
 	});
 	return ok;
-}
-
-// The signature <symbol, offset arity, argument arity> of the definition
-// head or call @p t, or of the first reference in it; none when it has none.
-template <NodeType node>
-std::optional<rr_sig> uconst_ref_sig(tref t) {
-	using tau = tree<node>;
-	tref ref = tau::get(t).is(tau::ref) ? t : tau::get(t).find_top(
-		[](tref x) { return tau::get(x).is(tau::ref); });
-	if (!ref) return std::nullopt;
-	return get_rr_sig<node>(ref);
 }
 
 // Whether the command @p c may hold an uninterpreted constant.
@@ -2099,77 +2089,32 @@ std::set<tref> uconst_definitions_outside_program(tref n) {
 	return outside;
 }
 
-// Notes in @p uc the constant types in the bodies of the stored definitions
-// @p n calls, directly or through other definitions, except the ones @p n
-// defines itself, and in those of the commands before @p n on its line
-// (uconst_types::line_rules), which replace the stored ones of their
-// heads. A call reads the rules of its signature only: `p()` is not
-// `p(x)`. False on a conflict.
+// A constant gets its type from the rules a command calls. Its own rules
+// are typed with it. Among earlier commands on the line and in the session,
+// a nearer rule hides only the heads it replaces.
 template <NodeType node>
 bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
-	auto& defs = definitions<node>::instance();
+	const auto& defs = definitions<node>::instance();
 	if (defs.size() == 0 && uc.line_rules.empty()) return true;
-	std::vector<rr_sig> own;
+	nearer_heads<node> here;
 	for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
-		if (auto s = uconst_ref_sig<node>(tau::get(rr).first()))
-			own.push_back(*s);
-	std::set<rr_sig> called;
-	std::vector<rr_sig> todo;
-	auto calls_in = [&](tref t) {
-		for (tref ref : tau::get(t).select_all(is<node, tau::ref>)) {
-			const rr_sig s = get_rr_sig<node>(ref);
-			if (defines_call(own, s)) continue;
-			if (called.insert(s).second) todo.push_back(s);
-		}
-	};
-	calls_in(n);
-	if (todo.empty()) return true;
-	// A rule of the line replaces the stored rule of the same head only,
-	// as definitions::add will (types left out): a stored rule of another
-	// head of its symbol stays in force.
-	using rule_t = std::pair<rr_sig, std::pair<htref, htref>>;
-	std::multimap<size_t, rule_t> by_symbol;
-	nearer_heads<node> on_line;
-	for (const auto& rule : uc.line_rules) {
-		const auto s = uconst_ref_sig<node>(rule.first->get());
-		if (!s) continue;
-		on_line.add(rule.first->get());
-		by_symbol.emplace(s->name, rule_t{ *s, rule });
+		here.add(tau::get(rr).first());
+	call_definitions<node> earlier;
+	for (const auto& [head, body] : uc.line_rules | std::views::reverse) {
+		if (!here.replaces(head->get())) earlier.emplace_back(head->get(), body->get());
+		here.add(head->get());
 	}
+	std::ranges::reverse(earlier);
 	for (size_t i = 0; i < defs.size(); ++i) {
-		const auto rule = defs[i];
-		const auto s = uconst_ref_sig<node>(rule.first->get());
-		if (!s) continue;
-		if (on_line.replaces(rule.first->get())) continue;
-		by_symbol.emplace(s->name, rule_t{ *s,
-			std::make_pair(rule.first, rule.second) });
+		const auto [head, body] = defs[i];
+		if (!here.replaces(head->get())) earlier.emplace_back(head->get(), body->get());
 	}
-	const size_t default_type = options.default_type.value_or(
-		tau_type_id<node>());
-	while (!todo.empty()) {
-		const rr_sig s = todo.back();
-		todo.pop_back();
-		for (auto [it, end] = by_symbol.equal_range(s.name);
-			it != end; ++it)
-		{
-			if (!defines_call(it->second.first, s)) continue;
-			tref head = it->second.second.first->get();
-			tref body = it->second.second.second->get();
-			calls_in(body);
-			bool ok = true;
-			for_each_uconst<node>(body, [&](tref occ, bool) {
-				if (!ok) return;
-				const size_t type = get_effective_ba_type<node>(occ);
-				if (type == 0 || is_untyped<node>(type)) return;
-				ok = note_uconst_type<node>(uc, canonize<node>(occ), type,
-					type == default_type, head, n, options);
-			});
-			if (!ok) return false;
-		}
-	}
+	for (const auto& [head, body] : called_definitions<node>(n, earlier))
+		if (!record_uconst_types<node>(uc, n, body, options, nullptr, head))
+			return false;
 	return true;
 }
 
@@ -3006,13 +2951,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	// and a firm type is never dropped: the passes end.
 	for (;;) {
 		if (outermost) uc.changed = uc.stale = false;
-		if (!record_uconst_types<node>(uc, n, n, annotated, options))
+		if (!record_uconst_types<node>(uc, n, n, options, &annotated))
 			return failed;
 		auto result = infer_ba_types_pass<node>(n, scope,
 			definition_heads, options);
 		if (!result.first) return result;
-		if (!record_uconst_types<node>(uc, n, result.first, annotated,
-				options))
+		if (!record_uconst_types<node>(uc, n, result.first, options,
+				&annotated))
 			return failed;
 		if (!outermost || !uc.stale || !uc.changed) return result;
 		LOG_DEBUG << "Typing again with the constant types found: "

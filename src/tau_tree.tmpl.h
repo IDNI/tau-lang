@@ -385,6 +385,10 @@ template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>);
 
+template <NodeType node>
+call_definitions<node> called_definitions(tref fm,
+	const call_definitions<node>& all);
+
 /**
  * @brief The heads of the definitions of @p fm, a spec root; none for
  * anything else.

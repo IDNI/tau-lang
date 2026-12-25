@@ -3931,3 +3931,15 @@ outer_width_does_not_type_a_function_parameter
 outer_type_does_not_type_a_predicate_parameter
 	right T
 	> n p(x) := x = 0. p(0:tau) && x:sbf = x
+
+# Only the second p is called. Its one-bit constant can equal zero.
+constant_of_a_replaced_definition_on_the_same_line
+	right T
+	> p() := <:c>:sbf = 0. p() := <:c>:bv[1] = 0. sat p() && <:c>:bv[1] = 0
+
+# The local base case leaves the stored step in force. In the step and
+# in the braces c is a bit, so it cannot differ from both zero and one.
+constant_of_a_stored_step_beside_a_local_base_case
+	right F
+	> p[n]() := <:c>:bv[1] = 0
+	> sat p[0]() := T. p[1]() && { <:c> != 0 && <:c> != 1 }:tau != 0

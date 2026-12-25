@@ -99,18 +99,25 @@ template <NodeType node, typename calls_of_t>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	const call_definitions<node>& defs, calls_of_t calls_of)
 {
-	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
-	for (const auto& [head, _] : defs)
-		heads.push_back(unwrap_to_ref<node>(head)
-			? std::optional(get_rr_sig<node>(head)) : std::nullopt);
+	if (calls.empty() || defs.empty()) return {};
+	// Keep the order of cases of a symbol. A call visits only those
+	// cases, and no body goes into the queue twice.
+	std::multimap<size_t, std::pair<rr_sig, size_t>> heads;
+	for (size_t i = 0; i < defs.size(); ++i)
+		if (tref h = unwrap_to_ref<node>(defs[i].first)) {
+			const auto sig = get_rr_sig<node>(h);
+			heads.emplace(sig.name, std::pair{ sig, i });
+		}
 	std::vector<size_t> reached;
 	std::set<rr_sig> seen;
-	for (size_t i = 0; i < calls.size(); ++i) {
+	for (size_t i = 0; i < calls.size() && !heads.empty(); ++i) {
 		const rr_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
-		for (size_t j = 0; j < defs.size(); ++j) {
-			if (!heads[j] || !defines_call(*heads[j], call)) continue;
-			heads[j].reset();
+		auto [it, end] = heads.equal_range(call.name);
+		while (it != end) {
+			const auto [sig, j] = it->second;
+			if (!defines_call(sig, call)) { ++it; continue; }
+			it = heads.erase(it);
 			reached.push_back(j);
 			for (const rr_sig& c : calls_of(defs[j].second))
 				calls.push_back(c);
@@ -3409,6 +3416,7 @@ call_definitions<node> called_definitions(tref fm,
 	const call_definitions<node>& all)
 {
 	using tau = tree<node>;
+	if (all.empty()) return {};
 	std::vector<rr_sig> calls;
 	for (tref n : tau::get(fm).select_top([](tref x) {
 			const auto& t = tau::get(x);
