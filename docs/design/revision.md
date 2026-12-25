@@ -159,6 +159,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   o1 = 1 goes on with o2 = 0, and no rule gives way. A way can go on when it and the update
   have a common play from some step on for some inputs. So one that gives way at a few steps
   can, and a way that a step has broken does not take its place for leaving more.
+  What a way remembers through a past operator is read from the step that the way came with
+  (`rule_ways::from`), and carried along as for the rules that run when the run drops steps.
+  The bits of all ways stand in each of them, since what was played tells them, whichever way it was.
+  A way whose memory hangs on an input that no step has read is dropped. Reading that
+  input for its sake would make a run ask for more than the way it plays needs.
   What a way asks after values from which it cannot go on is read off its own nearest values,
   never off another way, which can have nearer ones. An update that asks nothing new of any
   way leaves the one that runs.
@@ -491,8 +496,8 @@ leaves the revision number alone.
   no longer keeps is no such value: an update that can depend on one is refused. Its clause was
   left out there too, and with it all that stood beside the read, a rule that is to hold
   against every later update among it.)
-- A goal of an update beside a rule with a past operator, and a union that meets one, do not
-  go by the meaning of a step yet: the bits would have to be shared by all sides.
+- A goal of an update beside a rule with a past operator does not go by the meaning of a step
+  yet.
 - In a past operator of an update, a comparison that reads a value the run does not have
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.

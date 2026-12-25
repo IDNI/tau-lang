@@ -7119,7 +7119,9 @@ the run plays. A side that the steps played have broken comes back only where no
 the update from some step on, whatever the inputs will be. The run plays the first of them in the order of choice (see [Execution](#execution)):
 where their answers differ for the first time, for the least inputs, the side with the first answer. With
 `o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }` plays `o1 = i1`, since that answers 0
-to the input 0.
+to the input 0. What a side remembers through a past operator goes on while the run plays another one. Where
+that hangs on an input that no step has read, since the side played did not need it, the next update that
+meets the union drops the side.
 
 **An update about some steps** is a rule that asks something at these steps only. The running rules give
 way there and hold on: with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` plays 0 once,
@@ -7147,7 +7149,7 @@ much of the old is kept beside a goal, may change.
 **Other statements.** A choice between statements, as `(always A) || (always B)`, one that reads the same
 fixed step again and again, as `o1[t] = o1[5]`, a past operator under a quantifier, and rules that Tau
 cannot compare are not told by a step and the values before it. Beside these, and where a rule with a past
-operator meets a union or a goal of the update, the run takes the first of the following that has a program
+operator meets a goal of the update, the run takes the first of the following that has a program
 from the values played:
 
 1. the update with the running statements as they are;

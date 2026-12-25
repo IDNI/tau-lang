@@ -6225,33 +6225,23 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 template <NodeType node>
 void interpreter<node>::record_broken_ways(int_t completed_time_point) {
 	const int_t j = completed_time_point;
-	auto breaks = [&](tref s) {
-		if (!tau::get(s).child_is(tau::wff_always)) return false;
-		// the goal `F !body` is met where the body does not hold
-		tref no = ::idni::tau_lang::goal_body_at<node>(tau::build_wff_sometimes(
-			tau::build_wff_neg(tau::trim2(s))), j, 0);
-		if (!no) return false;
-		// memory keeps what the way that is played reads
-		subtree_map<node, tref> values;
-		for (tref v : tau::get(no).select_top(is_child<node, tau::io_var>)) {
-			tref key = tau::get(tau::bf, v);
-			if (memory.contains(key)) continue;
-			if (tref x = history_.value(get_var_name<node>(v),
-				tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
-				get_io_time_point<node>(v))) values.emplace(key, x);
-		}
-		if (!values.empty()) no = rewriter::replace<node>(no, values);
-		return ::idni::tau_lang::decide_goal_body<node>(no, j, memory).first
-			== goal_verdict::met;
-	};
-	for (rule_ways& x : open_ways_)
-		for (size_t i = 0; i < x.ways.size(); ++i) {
+	for (rule_ways& x : open_ways_) {
+		if (j < x.from) continue;
+		auto history = history_reader(x.from, j + 1, history_.kept_from(), {},
+			true);
+		// the run plays the first one
+		for (size_t i = 1; i < x.ways.size(); ++i) {
 			if (x.broken.contains(i)) continue;
 			trefs statements;
 			::idni::tau_lang::gather_top_conjuncts<node>(
 				x.ways[i]->get(), statements);
-			if (std::ranges::any_of(statements, breaks)) x.broken.insert(i);
+			if (std::ranges::any_of(statements, [&](tref s) {
+				const tref holds = history.value_at(tau::get(s).child_is(
+					tau::wff_always) ? tau::trim2(s) : s, j);
+				return holds && tau::get(holds).equals_F(); }))
+					x.broken.insert(i);
 		}
+	}
 }
 
 /** @internal @copydoc interpreter::still_asked @endinternal */
@@ -8278,22 +8268,46 @@ private:
 
 /** @internal @copydoc interpreter::parts_read_by_revision @endinternal */
 template <NodeType node>
-std::vector<std::pair<tref, int_t>> interpreter<node>::parts_read_by_revision()
-{
+auto interpreter<node>::parts_read_by_revision() -> std::vector<part_read> {
 	// as plan_data_game_update reads them: the game's spec from the step
 	// it started at, and every part of a compositional run from its own
-	std::vector<std::pair<tref, int_t>> parts;
+	std::vector<part_read> parts;
 	auto dg = std::dynamic_pointer_cast<data_game_step_provider<node>>(
 		provider_);
 	auto comp = std::dynamic_pointer_cast<composite_step_provider<node>>(
 		provider_);
 	if (dg) {
-		if (dg->spec) parts.emplace_back(dg->spec->get(), dg->offset);
+		if (dg->spec) parts.push_back({ dg->spec->get(), dg->offset });
 	} else if (comp) {
 		for (const auto& part : comp->parts)
-			parts.emplace_back(part->spec->get(), part->offset);
+			parts.push_back({ part->spec->get(), part->offset });
 	}
+	for (const rule_ways& x : open_ways_)
+		for (size_t i = 1; i < x.ways.size(); ++i)
+			parts.push_back({ x.ways[i]->get(), x.from, true });
 	return parts;
+}
+
+/** @internal @copydoc interpreter::history_reader @endinternal */
+template <NodeType node>
+fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
+	int_t start, int_t oldest,
+	std::function<std::optional<bool>(tref, int_t)> guess, bool open_way) const
+{
+	if (open_way && !guess) guess = [](tref, int_t) {
+		return std::optional<bool>{}; };
+	return fold_run_history<node>(anchor, start,
+		[this](tref v, int_t pos) -> tref {
+			tref x = history_.value(get_var_name<node>(v),
+				tau::get(v).get_ba_type(),
+				tau::get(v).is_input_variable(), pos);
+			return x ? tau::trim(x) : nullptr;
+		}, oldest,
+		[this, anchor, open_way](tref op) -> std::optional<carried_past> {
+			auto it = past_carry_.find({ op, anchor, open_way });
+			if (it == past_carry_.end()) return std::nullopt;
+			return it->second.second;
+		}, std::move(guess));
 }
 
 /** @internal @copydoc interpreter::carry_past_operators @endinternal */
@@ -8326,8 +8340,9 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			? step + 1 - (int_t)revision_history_steps : 0);
 	decltype(past_carry_) next;
 	for (const auto& part : parts_read_by_revision()) {
-		const tref fm = part.first;
-		const int_t anchor = part.second;
+		const tref fm = part.fm;
+		const int_t anchor = part.anchor;
+		const bool open_way = part.open_way;
 		if (!fm || step < anchor || !has_past_operators<node>(fm))
 			continue;
 		trefs ops;
@@ -8338,20 +8353,10 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		// further now: a revision reads the steps after it that the run
 		// still keeps
 		for (tref op : ops)
-			if (auto it = past_carry_.find({ op, anchor });
+			if (auto it = past_carry_.find({ op, anchor, open_way });
 				it != past_carry_.end()) next.insert(*it);
-		fold_run_history<node> fold(anchor, step + 1,
-			[&](tref v, int_t pos) -> tref {
-				tref x = history_.value(get_var_name<node>(v),
-					tau::get(v).get_ba_type(),
-					tau::get(v).is_input_variable(), pos);
-				return x ? tau::trim(x) : nullptr;
-			}, history_.kept_from(),
-			[&](tref op) -> std::optional<carried_past> {
-				auto it = past_carry_.find({ op, anchor });
-				if (it == past_carry_.end()) return std::nullopt;
-				return it->second.second;
-			});
+		auto fold = history_reader(anchor, step + 1, history_.kept_from(), {},
+			open_way);
 		// each operator with its value, and whether the tree node budget
 		// stopped the fold by the end of its reading: the operators read
 		// before it did have their own value
@@ -8367,7 +8372,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			trefs within = tau::get(op).select_all(is_past);
 			within.push_back(op);
 			for (tref p : within)
-				if (auto it = past_carry_.find({ p, anchor });
+				if (auto it = past_carry_.find({ p, anchor, open_way });
 					it != past_carry_.end()
 					&& it->second.second.out_of_budget)
 						return &it->second.second;
@@ -8384,7 +8389,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		std::vector<std::string> why(n);
 		for (size_t i = 0; i < n; ++i) {
 			const auto& [op, v, lost] = values[i];
-			if (auto it = next.find({ op, anchor }); it != next.end())
+			if (auto it = next.find({ op, anchor, open_way }); it != next.end())
 				before[i] = it->second.second;
 			if (v) continue;
 			const carried_past* loss = lost ? nullptr : carried_loss(op);
@@ -8413,7 +8418,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			const tref op = values[i].op, v = values[i].v;
 			if (plan[i] == budget_carry::keep) continue;
 			if (plan[i] == budget_carry::lost) {
-				next.insert_or_assign({ op, anchor },
+				next.insert_or_assign({ op, anchor, open_way },
 					std::make_pair(tau::geth(op), carried_past{
 						step, -1, std::move(why[i]), true }));
 				continue;
@@ -8432,7 +8437,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 						&& get_io_time_point<node>(x) > step; }))
 				continue;
 			else c.failure = fold.failure;
-			next.insert_or_assign({ op, anchor },
+			next.insert_or_assign({ op, anchor, open_way },
 				std::make_pair(tau::geth(op), std::move(c)));
 		}
 	}
@@ -8442,7 +8447,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 /** @internal @copydoc interpreter::read_history @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
-	bool update)
+	past_of what)
 {
 	result<tref> r;
 	const int_t start = (int_t)time_point;
@@ -8461,19 +8466,10 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// value the revision reads is unknown because of such a step, the
 	// revision is not made.
 	const int_t oldest = oldest_kept_step();
-	using fold_t = fold_run_history<node>;
-	auto reader = [&](typename fold_t::guess_fn guess) {
-		return fold_t(anchor, start, [&](tref v, int_t pos) -> tref {
-			tref x = history_.value(get_var_name<node>(v),
-				tau::get(v).get_ba_type(),
-				tau::get(v).is_input_variable(), pos);
-			return x ? tau::trim(x) : nullptr;
-		}, oldest, [&](tref op) -> std::optional<carried_past> {
-			auto it = past_carry_.find({ op, anchor });
-			if (it == past_carry_.end()) return std::nullopt;
-			return it->second.second;
-		}, std::move(guess));
-	};
+	const bool update = what == past_of::update;
+	auto reader = [&](std::function<std::optional<bool>(tref, int_t)> guess) {
+		return history_reader(anchor, start, oldest, std::move(guess),
+			what == past_of::open_way); };
 	// The atoms of the update that read a sample the run does not have,
 	// each with the step it is read at, and the truth tried for each: bit i
 	// of `tried` for the first `known` of them, the others unknown.
@@ -8486,7 +8482,7 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 		if (i >= known) return std::nullopt;
 		return (tried >> i & 1) != 0;
 	};
-	auto fold = update ? reader(guess) : reader({});
+	auto fold = what == past_of::running ? reader({}) : reader(guess);
 	tref out = fold(fm);
 	// The update depends on such atoms when it reads differently with other
 	// truth values of them: `(a && X) || X` is X whatever a is, though X is
@@ -8516,6 +8512,8 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// undecided: not one the steps since decide, so a reading undecided
 	// for a step the run dropped alone reports that step
 	const bool budget = fold.ran_out() || !fold.budget_loss.empty();
+	if (!out && !budget && what == past_of::open_way)
+		return r.with_value(nullptr);
 	// what a past operator of an update can say to read fewer steps
 	static constexpr const char* guard = "guard the read inside the past "
 		"operator, as in O([t >= 0] && ...), where t = 0 is the first step "
@@ -8769,7 +8767,7 @@ result<typename interpreter<node>::update_plan>
 		result<tref> r;
 		TAU_TRY(const tref at_step, prepare_update_at_time_point(fm));
 		if (!at_step) return r.with_value(nullptr);
-		auto got = read_history(at_step, 0, true);
+		auto got = read_history(at_step, 0, past_of::update);
 		const tref read = got.has_value() ? got.value() : nullptr;
 		r.append(std::move(got).report());
 		if (r.has_error()) return r;
@@ -8798,7 +8796,7 @@ result<typename interpreter<node>::update_plan>
 		bool unread = false;
 		trefs parts;
 		for (const auto& [fm, anchor] : started) {
-			auto got = read_history(fm, anchor, false);
+			auto got = read_history(fm, anchor, past_of::running);
 			const tref out = got.has_value() ? got.value() : nullptr;
 			r.append(std::move(got).report());
 			if (out) parts.push_back(out);
@@ -9018,8 +9016,17 @@ result<typename interpreter<node>::update_plan>
 		for (tref part : touched) {
 			rule_ways& one = older.emplace_back();
 			one.add<node>(part);
-			for (const rule_ways& x : open_ways_)
-				if (x.shares(one.outputs)) one = x;
+			// the run plays the first way; another one is no longer open where
+			// what it remembers hangs on a value that nobody knows
+			for (const rule_ways& x : open_ways_) if (x.shares(one.outputs))
+				for (size_t i = 1; i < x.ways.size(); ++i) {
+					TAU_TRY(const tref way, read_history(x.ways[i]->get(),
+						x.from, past_of::open_way));
+					if (!way) continue;
+					if (x.broken.contains(i))
+						one.broken.insert(one.ways.size());
+					one.add<node>(way);
+				}
 		}
 		auto several = [](const rule_ways& x) { return x.ways.size() > 1; };
 		if (update_ways.empty()) {
@@ -9027,12 +9034,23 @@ result<typename interpreter<node>::update_plan>
 				return r.with_value(std::nullopt);
 			update_ways = ways_of(shifted_update);
 		}
+		if (!goals_beside.empty()) return r.with_value(std::nullopt);
+		// what the past operators of any way remember is asked in all of them
+		past_as_outputs<node> of_ways((int_t)time_point);
+		for (const auto* rules : { &older, &update_ways })
+			for (const rule_ways& x : *rules)
+				for (const htref& way : x.ways) of_ways.told_by_bits(way->get());
+		bits_of_memory bits{ of_ways.names(), {}, of_ways.rules() };
+		if (!bits.empty()) {
+			auto asks = steps_of(bits.rules);
+			if (!asks) return r.with_value(std::nullopt);
+			bits.asks = std::move(*asks);
+		}
 		auto rule_alone = [&](tref fm) {
 			trefs goals;
-			auto asks = rule_steps(fm, &goals);
+			auto asks = rule_steps(fm, &goals, &of_ways);
 			return goals.empty() ? asks : std::nullopt;
 		};
-		if (!goals_beside.empty()) return r.with_value(std::nullopt);
 		auto value_at = [&](tref v, int_t step) -> tref {
 			const size_t type = tau::get(v).get_ba_type();
 			const bool input = tau::get(v).is_input_variable();
@@ -9088,11 +9106,13 @@ result<typename interpreter<node>::update_plan>
 			TAU_TRY(const trefs wishes, output_preferences_of_rule<node>(
 				build_wff_and<node>(ways)));
 			TAU_TRY(auto found, ways_revised<node>(asks, by, (int_t)time_point,
-				value_at, wishes));
+				value_at, wishes, bits));
 			if (!found) return r.with_value(std::nullopt);
+			for (auto& way : found->ways) of_ways.say_as_operators(way);
 			asked.push_back(x.by.ways[found->by]->get());
 			all.as_before = all.as_before && found->as_before;
 			rule_ways& out = left.emplace_back();
+			out.from = (int_t)time_point;
 			for (const auto& way : found->ways) out.add<node>(way.statement());
 			std::ranges::move(found->ways[0].rules, std::back_inserter(all.rules));
 			std::ranges::move(found->ways[0].met, std::back_inserter(all.met));
@@ -10041,7 +10061,9 @@ result<typename interpreter<node>::update_plan>
 			return r.with_assert_check_value(std::move(*plan));
 	}
 	// the bits of past operators are no streams of the run
-	if (by_rules && remembered.empty()) {
+	if (by_rules && remembered.empty()
+		&& !holds_past_operator<node>(rules_left))
+	{
 		TAU_TRY(auto plan, played_as_rules(*stay));
 		if (unopened) return refuse_unopened(std::move(*unopened));
 		if (plan) plan->ways = std::move(ways_after);

@@ -282,11 +282,20 @@ struct rules_that_stay {
 };
 
 /// Outputs that remember what a past operator reads (revision_memory.h), and what
-/// their rules ask, which both rules ask as well.
+/// their rules ask, which both rules ask as well, with the body of their statement.
 struct bits_of_memory {
 	std::set<std::string> names = {};
 	std::vector<asked_steps> asks = {};
+	tref rules = nullptr;
 	bool empty() const { return names.empty(); }
+
+	/// The outputs of @p r that are such bits.
+	std::set<size_t> among(const auto& r) const {
+		std::set<size_t> out;
+		for (size_t k = 0; !empty() && k < r.step_outputs(); ++k)
+			if (names.contains(r.name_of_output(k))) out.insert(k);
+		return out;
+	}
 };
 
 /// The texts of @p parts, the rules left of @p older and @p by, beside the rules of the
@@ -312,9 +321,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {})
 {
 	using rule = revision_rule<R>;
-	typename rule::group bits;
-	for (size_t k = 0; !memory.empty() && k < r.step_outputs(); ++k)
-		if (memory.names.contains(r.name_of_output(k))) bits.insert(k);
+	const typename rule::group bits = memory.among(r);
 	rule of(r, {}, bits);
 	auto said = [&](const std::vector<asked_steps>& asks) {
 		typename rule::steps out;
