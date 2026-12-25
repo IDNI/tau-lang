@@ -27,7 +27,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "pointwise_revision.h"
-#include "revision_rules.h"
+#include "revision_by_rule.h"
 
 using namespace idni::tau_lang;
 
