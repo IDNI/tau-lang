@@ -5589,12 +5589,15 @@ protected:
 		return win;
 	}
 
-	// `win` without the values of type tau that no function of `which` reads.
-	// Whether such a value is 0, 1 or equal to another is a question about all
-	// runs of a specification, which can take any time: the updates a run was
-	// given are such values, and few games compare them.
+	// `win` without the values that no function of `which` reads. What code a value
+	// has is asked by comparing it with the others: a rule that looks a hundred steps
+	// back has five thousand pairs, also at a step where it says nothing. And whether a
+	// value of type tau is 0, 1 or equal to another is a question about all runs of a
+	// specification, which can take any time: the updates a run was given are such
+	// values, and few games compare them. The places in an order and the cells of sets
+	// are told by all their values.
 	window values_read(const window& win, size_t which) {
-		auto asks = [&](size_t s) { return is_tau_type<node>(streams[s].tid)
+		auto asks = [&](size_t s) { return !w.streams[s].order
 			&& w.streams[s].set == SIZE_MAX; };
 		bool any = false;
 		for (size_t s = 0; s < streams.size(); ++s) any = any || asks(s);
