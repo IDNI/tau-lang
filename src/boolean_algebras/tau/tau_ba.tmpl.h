@@ -1320,6 +1320,10 @@ static bool at_absolute_time(tref t) {
  * whose body holds a temporal operator of its own, for which the decision
  * of the whole formula may take another procedure than the decision of a
  * group.
+ *
+ * Over finite traces the units share the end of the trace, so a unit with
+ * temporal operators of its own is never decided apart: it can need more
+ * steps than another unit has.
  */
 template <typename node>
 static bool refers_to_absolute_time(tref unit) {

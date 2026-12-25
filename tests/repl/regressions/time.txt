@@ -1221,3 +1221,25 @@ fixed_step_past_the_end_without_a_way_out
 	flags --ltl-semantics finite
 	right F
 	> sat (G [t = 0]) && o1[2]:bv[2] > {2}:bv[2]
+
+# The parts of a constant share the end of the trace. The first asks that o1 is 1
+# at some step, before or after, and 0 at some step: it needs two steps.
+part_of_a_constant_that_needs_two_steps
+	flags --ltl-semantics finite
+	right T
+	> sat { G ((F (o1[t]:bv[1] = 1) || once (o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 0) || once (o1[t]:bv[1] = 0))) }:tau != 0
+
+# o2 is neither 0 nor 1 at the next step, so there is none.
+part_of_a_constant_that_ends_after_one_step
+	flags --ltl-semantics finite
+	right T
+	> k() := 0:bv[1]
+	> sat { G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
+
+# Together they have no program, though they share no stream. A constant that
+# calls a definition is the one that is decided in parts.
+parts_of_a_constant_that_share_the_end_of_the_trace
+	flags --ltl-semantics finite
+	right F
+	> k() := 0:bv[1]
+	> sat { G ((F (o1[t]:bv[1] = 1) || once (o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 0) || once (o1[t]:bv[1] = 0))) && G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
