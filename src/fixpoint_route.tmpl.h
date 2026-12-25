@@ -2202,9 +2202,34 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
 	const data_game_question_scope asked(one_step);
-	auto game = solve_data_game<node>(std::string{}, g->atoms, {}, {},
-		!needs_machine, strategy, nullptr, false, !needs_machine,
-		&g->arena);
+	auto solve = [&] { return solve_data_game<node>(std::string{}, g->atoms,
+		{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
+		&g->arena); };
+	// Where every step is played for itself, all that meets the rules of a step is
+	// a move of the winner. So the table of the moves, which make the quickest
+	// steps, is made only when it is small, and else the verdict is enough: three
+	// products o1[t] * i1[t] >= i1[t] of eight bits take gigabytes in a table.
+	tref step = nullptr;
+	if (strategy && !needs_machine && start_time == 0 && warm_up == 0) {
+		TAU_TRY(tref written, widened<node>(fm));
+		step = each_step_alone<node>(written);
+	}
+	auto game = [&] {
+		const data_game_work_scope small(step ? size_t{ 1 } << 20
+			: data_game_most_work);
+		return solve();
+	}();
+	if (step && (!game.has_value() || (!*strategy
+		&& game.value() != data_game_verdict::unrealizable)))
+	{
+		*strategy = nullptr;
+		TAU_TRY(const fixpoint_verdict won, play<node>(fm, 0, 0, nullptr,
+			false));
+		if (won == fixpoint_verdict::realizable)
+			*strategy = strategy_of_step<node>(step);
+		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
+		game = solve();
+	}
 	if (!game.has_value()) {
 		if (strategy) *strategy = nullptr;
 		reject_game<node>(r, "the game of the direct fixpoint route could "
