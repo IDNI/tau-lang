@@ -119,7 +119,7 @@ bool off_has_arith_or_call(tref n) {
 	}) != nullptr;
 }
 
-// Only a comparison without calls or conversions needs no term reader.
+// A bare call that defines an alias can still turn out to be a term.
 template <NodeType node>
 bool needs_term_types(tref n) {
 	using tau = tree<node>;
@@ -127,7 +127,8 @@ bool needs_term_types(tref n) {
 		const auto& t = tau::get(x);
 		return t.is(tau::bf_cast) || t.is(tau::bf_float_op)
 			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
-			|| t.is(tau::bf_ref);
+			|| t.is(tau::bf_ref)
+			|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()));
 	}) != nullptr;
 }
 

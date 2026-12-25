@@ -872,30 +872,15 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// calls in the rr and close the body scope
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable, tau::ref }, options);
 	if (!std::holds_alternative<tref>(updated)) return updated;
-	// Finally, we get the new body and reference and create a new rr
-	// assuming the type of the head
-	tref head = untype<node>(tau::get(std::get<tref>(updated)).child(0));
-	tref body = untype<node>(tau::get(std::get<tref>(updated)).child(1));
-	// A relation reclassified as functional because its symbol is called
-	// from a term position still carries the wff_ref the parser gave it,
-	// and rewrapping that as-is yields a wff_ref holding a bf, which
-	// matches nothing. Strip that wrapper so the rewrap below sees the bare
-	// reference. A bf > bf_ref wrapper is stripped too and made again with
-	// the type found now: a relation wrapped untyped and typed in a later
-	// round must match its typed calls.
-	auto unwrap_wff_ref = [](tref n) {
-		if (!tau::get(n).is(tau::wff)) return n;
-		tref ref = unwrap_to_ref<node>(n);
-		return ref ? ref : n;
+	// A later round can change both the kind and the type of a call.
+	// Take off its old wrappers before giving it the inferred ones.
+	auto bare = [](tref side) {
+		side = untype<node>(side);
+		if (tref ref = unwrap_to_ref<node>(side)) return ref;
+		return side;
 	};
-	auto unwrap_bf_ref = [](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
-		tref ref = tau::get(t.first()).first();
-		return is<node, tau::ref>(ref) ? ref : n;
-	};
-	head = unwrap_bf_ref(unwrap_wff_ref(head));
-	body = unwrap_bf_ref(unwrap_wff_ref(body));
+	const auto& rel = tau::get(std::get<tref>(updated));
+	tref head = bare(rel.first()), body = bare(rel.second());
 	// If the body is a formula and not a term, reject with a proper error:
 	// a null tref returned here used to flow into the caller's transformed
 	// map unchecked and crash the parent rebuild (update_default) on a null
@@ -913,8 +898,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// or in that of the body.
 	if (is_untyped<node>(type))
 		for (size_t i : { size_t{ 0 }, size_t{ 1 } })
-			if (tref r = unwrap_to_ref<node>(tau::get(
-					std::get<tref>(updated)).child(i)); r)
+			if (tref r = unwrap_to_ref<node>(rel.child(i)); r)
 				if (const size_t written = get_effective_ba_type<node>(r);
 					written && !is_untyped<node>(written)
 					&& !type_needs_param<node>(written))
@@ -922,34 +906,14 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 					type = written;
 					break;
 				}
-	// A function that is only an alias of another (`b() := c()`, or `c()
-	// := 0` called only from such a body) has no type of its own: it takes
-	// the type its symbol got from a call or from the definition that
-	// calls it.
-	if (is_untyped<node>(type))
-		if (tref h = unwrap_to_ref<node>(head); h)
-			if (auto it = function_symbols.find(
-					get_function_signature<node>(h));
-				it != function_symbols.end()
-				&& !is_untyped<node>(it->second))
-					type = it->second;
-	tref new_head = is<node, tau::ref>(head)
-				? tau::get_typed(tau::bf,
-					tau::get_typed(tau::bf_ref, head, type),
-					type)
-				: head;
-	tref new_body = is<node, tau::ref>(body)
-				? tau::get_typed( tau::bf,
-					tau::get_typed(tau::bf_ref, body, type),
-					type)
-				: body;
-
-	// Add new function definition to available definitions
-	if (!is_untyped<node>(type)) {
-		auto sig = get_function_signature<node>(tau::trim2(new_head));
-		function_symbols.insert_or_assign(sig, type);
-	}
-	return tau::get(tau::rec_relation, { new_head, new_body });
+	const auto sig = get_function_signature<node>(head);
+	if (is_untyped<node>(type)) type = declared_function_type(function_symbols, sig);
+	else function_symbols.insert_or_assign(sig, type);
+	auto wrap = [type](tref side) {
+		return is<node, tau::ref>(side) ? tau::get_typed(tau::bf,
+			tau::get_typed(tau::bf_ref, side, type), type) : side;
+	};
+	return tau::get(tau::rec_relation, { wrap(head), wrap(body) });
 }
 
 // Rewraps a rec_relation classified as a predicate: retypes its
@@ -2327,8 +2291,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// makes progress types at least one more atom or term, so there are at
 	// most as many as the tree has of them (and a fixed count would refuse
 	// a long enough chain that has a solution).
-	size_t max_rounds = !st.wrapping || (n && (needs_term_types<node>(n)
-		|| tau::get(n).find_top(is<node, tau::rec_relation>))) ? 2 : 0;
+	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n)) ? 2 : 0;
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
 		st.pending.reset();
@@ -3387,9 +3350,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// A bare call as the body of a definition has the same kind as
 	// its head. Either end of a chain of aliases can settle the kind.
 	std::set<off_signature> heads;
+	const auto rels = tau::get(n).select_all(is<node, tau::rec_relation>);
 	{
-		const auto rels = tau::get(n).select_all(
-			is<node, tau::rec_relation>);
 		std::map<off_signature, std::vector<off_signature>> links;
 		for (tref rel : rels) {
 			const auto& t = tau::get(rel);
@@ -3438,7 +3400,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	tref declaring = nullptr;
 	// Include heads written later in a specification.
 	if (!off) {
-		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
+		for (tref rel : rels)
 			if (!is_functional_relation<node>(rel,
 					available_function_symbols))
 				if (tref h = unwrap_to_ref<node>(tau::get(rel).first()); h)
