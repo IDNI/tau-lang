@@ -1479,63 +1479,30 @@ std::variant<tref, inference_error, parse_error> update(
 		resolver.current_types(), options);
 }
 
-// Reconciles a scope's merged type with previously recorded function
-// definitions. @p type_map maps each canonized reference in the scope
-// to its type id (the tau::ref slice of a typeables map). If @p type is
-// still untyped, the first reference whose signature has a genuinely
-// typed entry in @p available_function_symbols gets that type assigned
-// through @p resolver (signature-only entries recorded merely to classify a
-// symbol as functional are skipped). The resulting type, assigned or
-// already concrete, must then unify with every referenced definition's
-// recorded type (TI-1 note below); on success the untyped id is returned --
-// callers only test for inference_error.
+// The first typed declaration can supply the scope's missing type.
+// Every declaration, even in an already typed scope, must agree with it.
+// Only exact signatures supply a type. A fixed point takes its argument
+// type from the call. Callers use only the error alternative.
 template <NodeType node>
 std::variant<size_t, inference_error> type_by_function_symbol(
 		type_scoped_resolver<node>& resolver,
 		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
 		size_t type, const auto& type_map) {
-	// If the merged type is untyped, we try to update the type
-	// information by considering previously defined function definitions
-	// contained in available_function_symbols
-	if (type == untyped_type_id<node>()) {
-		bool assigned = false;
-		for (auto [func, _] : type_map) {
-			if (auto it = available_function_symbols.find(get_function_signature<node>(func));
-					it != available_function_symbols.end()) {
-				// A signature recorded only to mark the symbol as a
-				// function carries no type; assigning it would
-				// pin the scope to untyped.
-				if (is_untyped<node>(it->second)) continue;
-				// The first typed definition gives the scope its type;
-				// the TI-1 check below then compares every other
-				// referenced definition against it, so the outcome does
-				// not depend on the order of the references.
-				auto res = resolver.assign(func, it->second);
-				if (std::holds_alternative<inference_error>(res))
-					return res;
-				type = std::get<size_t>(res);
-				assigned = true;
-				break;
-			}
-		}
-		if (!assigned) return untyped_type_id<node>();
-	}
-	// TI-1: when the scope already has a type, this used to return
-	// immediately and never look at what the callee was declared as, so
-	// `f(x:bv[8]) := x. g(y:sbf) := f(y).` passed -- a reference handing a
-	// bv[8] function an sbf. A definition carries ONE type across its head,
-	// body and parameters (update_functional_rr unifies its arguments with
-	// the header type), so a call site whose own type disagrees with the
-	// callee's recorded type is inconsistent with that same model.
 	for (auto [func, _] : type_map) {
 		auto it = available_function_symbols.find(
 			get_function_signature<node>(func));
+		// A signature alone only classifies the symbol as functional.
 		if (it == available_function_symbols.end()
 			|| is_untyped<node>(it->second)) continue;
+		if (type == untyped_type_id<node>()) {
+			auto assigned = resolver.assign(func, it->second);
+			if (std::holds_alternative<inference_error>(assigned)) return assigned;
+			type = std::get<size_t>(assigned);
+			continue;
+		}
 		auto unified = unify<node>(type, it->second);
-		if (unified.has_value()) continue;
-		return inference_error{ func, it->second, type,
-			std::move(unified).report() };
+		if (!unified.has_value())
+			return inference_error{func, it->second, type, std::move(unified).report()};
 	}
 	return untyped_type_id<node>();
 }
