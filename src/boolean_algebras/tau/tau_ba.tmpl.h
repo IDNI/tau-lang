@@ -2426,7 +2426,6 @@ bool reads_uconst(tref t) {
 template <typename... BAs>
 static tref expanded_main(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	tref m = element_main(x);
 	if (!m || (x.nso_rr.rec_relations.empty()
 		&& !reads_definitions<node>(m))) return m;
