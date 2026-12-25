@@ -45,10 +45,12 @@ namespace detail {
 // into a lookup, and a row lives as long as its key tree.
 template <typename node>
 struct tau_decision_cache {
-	/// Memo of `normalize_tau`: main tree -> normalized main. One table
+	/// Memo of `normalize_tau`: main tree -> normalized main, or for a
+	/// term whose literals stayed the same, term -> rebuilt main. One table
 	/// for finite and one for infinite traces (`ltl-semantics`): the normal
 	/// forms can differ, and a constant is read over the same ones wherever
 	/// it is asked (`tau_constant_traces_scope`).
+	template <bool Term = false>
 	static auto& normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -229,7 +231,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
-		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf = nullptr);
+		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf = nullptr,
+	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized = nullptr);
 
 template <typename... BAs>
 tref term_with_fewer_literals(tref t);
@@ -2155,9 +2158,12 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 	const auto& e = out ? tau::get(tau::get(t)[0].first())[0] : tau::get(t)[0];
 	const bool either = e.is(out ? tau::bf_and : tau::bf_or);
 	if (!either && !(e.is(tau::bf_xor) && e.children_size() == 2)) return r;
+	// Read a union or a complemented meet without rebuilding each prefix.
+	const trefs parts = either ? get_leaves<node>(e.get(), e.get_type())
+		: e.get_children();
 	std::vector<tau_ba<BAs...>> v;
-	for (size_t i = 0; i < e.children_size(); ++i) {
-		TAU_TRY(auto side, value_of_term<BAs...>(e.child(i)));
+	for (size_t i = 0; i < parts.size(); ++i) {
+		TAU_TRY(auto side, value_of_term<BAs...>(parts[i]));
 		if (out && (either || i == 0)) v.push_back(~side);
 		else v.push_back(std::move(side));
 	}
@@ -3703,9 +3709,15 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// a value computed from the one before does not grow at every step.
 	if (tau_ba_detail::is_expression(fm)) {
 		result<tau_ba<BAs...>> r;
+		const tref t = fm.term->get();
+		const bool remember = run_values_depth && tree<node>::use_hooks
+			&& !fm.run_update && !fm.written_relative
+			&& fm.nso_rr.rec_relations.empty()
+			&& !tau_ba_detail::reads_definitions<node>(t);
 		TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(
-			fm.term->get(), [](const tau_ba<BAs...>& literal) {
-				return normalize_tau(literal); }));
+			t, [](const tau_ba<BAs...>& literal) {
+				return normalize_tau(literal); },
+			remember ? &cache::template normalize_memo<true>() : nullptr));
 		const auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(v);
 		return r.with_value(tau_ba_detail::marked_written_relative(
 			tau_ba<BAs...>(fewer ? *fewer : v, fm.run_update),
@@ -4079,7 +4091,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
-		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf)
+		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf,
+	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
@@ -4117,8 +4130,14 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 		if (!e) return refuse(t);
 		return mapped(*e);
 	}
+	// A value of a preceding step can be a whole operand of this one.
+	if (normalized) {
+		t = tau::trim_right_sibling(t);
+		if (auto it = normalized->find(t); it != normalized->end())
+			return r.with_value(tau_ba<BAs...>(rewriter::rules{}, it->second, t));
+	}
 	auto operand = [&](size_t i) {
-		return value_of_term<BAs...>(c.child(i), leaf);
+		return value_of_term<BAs...>(c.child(i), leaf, normalized);
 	};
 	if (c.is(tau::bf_neg)) {
 		TAU_TRY(auto a, operand(0));
@@ -4138,6 +4157,10 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 		else if (c.is(tau::bf_or)) acc.emplace(*acc | next);
 		else acc.emplace(*acc + next);
 	}
+	if (normalized && element_term_tree(*acc) == t && !acc->run_update
+		&& !acc->written_relative && acc->nso_rr.rec_relations.empty()
+		&& !bdd_node_table_exhausted)
+		normalized->emplace(t, element_main(*acc));
 	return r.with_value(std::move(*acc));
 }
 
@@ -4680,6 +4703,11 @@ struct term_function {
 		return { s.bdd.var((uint32_t)n), 1 };
 	}
 
+	// Follow a path to true, taking a direct edge to true first.
+	static bool take_high(const data_bdd::nd& x) {
+		return x.lo != data_bdd::T && x.hi != data_bdd::F;
+	}
+
 	// Whether no program makes @p f true, a function of the literals, as far as
 	// their statements show it. Each round takes a choice of literals that f allows
 	// and learns why it is impossible; true when none is left. The bounds cost no
@@ -4712,8 +4740,7 @@ struct term_function {
 			std::vector<uint32_t> held, failed;
 			for (auto n = left; n != data_bdd::T; ) {
 				const auto x = table.nodes[n];
-				const bool holds = x.lo != data_bdd::T
-					&& x.hi != data_bdd::F;
+				const bool holds = take_high(x);
 				(holds ? held : failed).push_back(x.var);
 				n = holds ? x.hi : x.lo;
 			}
@@ -4870,14 +4897,12 @@ struct term_function {
 	}
 };
 
-// Whether the expression @p key is empty, when its literals are independent
-// of each other; nullopt when they are not, or that is not seen here.
+// Whether the expression @p key is empty by its form, or has a path to true
+// over independent literals. Otherwise nullopt.
 //
-// The literals are independent when no two share an output stream or an
-// uninterpreted constant, and none is empty or holds every program. The
-// expression is then empty exactly when it is as a propositional formula over
-// them. Two literals of which one lies below the other share their outputs, so
-// they are not independent.
+// The literals of the path are independent when no two share an output
+// stream or an uninterpreted constant, and none is empty or holds every
+// program. The other literals can share outputs freely.
 //
 // A value the solver computes in a run is of this kind: each literal
 // speaks of a splitter stream or a constant of its own. Compiled, one such
@@ -4902,7 +4927,10 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 	if (fn.s.bdd.full) return std::nullopt;
 	std::vector<tau_ba<BAs...>> literals;
 	std::set<std::string> taken; // the outputs and constants of literals read
-	for (tref l : fn.literals) {
+	for (auto n = p.f; n != data_bdd::T; ) {
+		const auto x = fn.s.bdd.nodes[n];
+		n = fn.take_high(x) ? x.hi : x.lo;
+		const tref l = fn.literals[x.var];
 		auto c = constant_of_term<BAs...>(l);
 		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
 			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;

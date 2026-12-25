@@ -795,6 +795,18 @@ TEST_CASE("G(o1=T) is not one (not universally valid)") {	auto b = from_spec("G 
 	CHECK(b.is_one().value() == false);
 }
 
+TEST_CASE("one excluded set suffices even when both read the same output") {
+	const auto a = from_spec("G (o81[t]:tau = 0).");
+	const auto b = from_spec("G (o81[t]:tau = 1).");
+	const auto neither = ~a & ~b;
+	// The program that always writes F belongs to a.
+	const size_t before = program_set_detail::set_parts_decided;
+	auto all = neither.is_one();
+	REQUIRE(all.has_value());
+	CHECK_FALSE(all.value());
+	CHECK(program_set_detail::set_parts_decided == before);
+}
+
 TEST_CASE("G(o1=T) & G(o1!=T) is zero (contradiction)") {	auto sat = from_spec("G (o1[t]:tau = {T.}:tau).");
 	auto unsat = from_spec("G (o1[t]:tau != {T.}:tau).");
 	CHECK((sat & unsat).is_zero().value() == true);
