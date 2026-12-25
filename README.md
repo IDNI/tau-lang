@@ -2818,7 +2818,7 @@ constant may still hold a comparison of constants inside its formula, as in
 
 A constant applies the definitions it holds first, then those of the
 specification it is written in (also from the body of another definition
-there), then those of the session. In
+there, and in a constant inside a constant), then those of the session. In
 `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
 `{ always o1[t]:sbf = 0 }:tau`. A redefinition changes the value from then on.
 

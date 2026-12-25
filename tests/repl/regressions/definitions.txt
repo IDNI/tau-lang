@@ -2297,3 +2297,33 @@ function_of_type_tau_beside_sbf
 	right refused
 	> k() := 1
 	> sat o1[0]:sbf = k()
+
+# The definitions of a command go before those of the session in every constant of it, at
+# any depth: foo(x) is x = 0 here, though the session's is x = 1.
+constant_in_a_constant_takes_the_definition_of_the_command
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(0:sbf) }:tau != 0) }:tau != 0
+
+constant_in_a_constant_takes_the_definition_of_the_command_broken
+	right F
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(1:sbf) }:tau != 0) }:tau != 0
+
+# Every program breaks G foo(1) and meets F foo(0), so the union is not empty and the
+# complement of G foo(0), which every program meets, is.
+set_expression_takes_the_definition_of_the_command
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { (G foo(1:sbf)) ||| (F foo(0:sbf)) }:tau != 0
+
+complement_takes_the_definition_of_the_command
+	right F
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { -(G foo(0:sbf)) }:tau != 0
+
+# p(0) asks whether the constant is empty, and the constant asks p(0).
+definition_of_a_command_that_comes_back_through_its_constant
+	right refused
+	right text comes back to itself
+	> sat p(x:sbf) := x = 1 || { G p(0:sbf) }:tau != 0. p(0:sbf)

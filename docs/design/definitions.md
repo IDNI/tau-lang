@@ -123,6 +123,11 @@ type from being used in between: an order between terms, a constant without its 
 rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
 tau, and called beside a value of `sbf` it is refused inside braces as outside them.
 
+A definition of the command itself never reaches the session, so it is put into the constants
+of the command when that is read (`expand_enclosing_definitions`), at every depth: a constant
+inside a constant, and the literals of a set expression. Left there, a call would be taken by
+a definition of the session with the same head, and answer another question.
+
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
 the call. The binder is renamed where it would. The binders of elements are kept apart by

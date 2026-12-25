@@ -1319,7 +1319,7 @@ tref expansion_state(tref fm) {
 // bound variables: `p(x) := x = {0} || ex y (y < x && p(y))` has a value at {1}, but
 // no text.
 template <NodeType node>
-result<tref> definition_expansion_cycles(tref at, bool renamed = false) {
+result<tref> definition_expansion_cycles(tref at, bool renamed) {
 	result<tref> r;
 	const std::string_view msg = renamed
 		? "a call of a definition comes back to itself with another "
