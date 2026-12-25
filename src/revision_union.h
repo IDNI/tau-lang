@@ -184,22 +184,25 @@ result<std::optional<way_pairs>> nearest_ways(
 	};
 	// the outputs at the step just played, and at those before it that are read
 	trefs just_played, seen;
-	for (const auto* rules : { &older, &by }) for (const auto& rule : *rules)
-		for (const auto& x : rule) for (tref v : tau::get(x.asks).select_top(
-			is_child<node, tau::io_var>))
-		{
-			if (is_input_stream<node>(v)) continue;
-			for (int_t k = 0; k < get_io_var_shift<node>(v); ++k) {
-				const tref value = played(v, start - 1 - k);
-				if (!value) return r.with_value(std::nullopt);
-				const tref is_it = tau::build_bf_eq(
-					build_out_var_at_t_minus<node>(get_var_name_node<node>(v),
-						static_cast<size_t>(k), tau::get(v).get_ba_type()),
-					tau::get(tau::bf, value));
-				if (!k) just_played.push_back(is_it);
-				seen.push_back(is_it);
+	for (const auto* rules : { &older, &by }) for (const auto& rule : *rules) {
+		int_t from = 0;
+		for (const auto& x : rule) {
+			for (tref v : tau::get(x.asks).select_top(is_child<node, tau::io_var>)) {
+				if (is_input_stream<node>(v)) continue;
+				for (int_t k = 0; k < get_io_var_shift<node>(v) - from; ++k) {
+					const tref value = played(v, start - 1 - k);
+					if (!value) return r.with_value(std::nullopt);
+					const tref is_it = tau::build_bf_eq(
+						build_out_var_at_t_minus<node>(get_var_name_node<node>(v),
+							static_cast<size_t>(k), tau::get(v).get_ba_type()),
+						tau::get(tau::bf, value));
+					if (!k) just_played.push_back(is_it);
+					seen.push_back(is_it);
+				}
 			}
+			from += static_cast<int_t>(x.steps);
 		}
+	}
 	for (tref x : { some(ran, older.size()), some(side, by.size()) })
 		just_played.push_back(x);
 	const auto before = joined(ran, tau::_T(), older),
@@ -321,7 +324,8 @@ result<bool> asks_all_of(const std::vector<asked_steps>& x,
 
 /// What stays when an update with the ways @p by meets rules with the ways @p older,
 /// of which the run plays the first. A way that asks all that another one asks adds
-/// nothing to it. nullopt when it is not decided.
+/// nothing to it. Where the update asks nothing new of any way, the run goes on with
+/// the one it plays. nullopt when it is not decided.
 template <NodeType node>
 result<std::optional<ways_that_stay<node>>> ways_revised(
 	const std::vector<std::vector<asked_steps>>& older,
@@ -364,8 +368,11 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 		}
 		ways.push_back(std::move(one));
 	}
+	ways_that_stay<node> out;
+	out.as_before = unchanged.size() == older.size() && std::ranges::all_of(ways,
+		[](const way& x) { return x.rules.as_before; });
 	size_t first = 0;
-	if (ways.size() > 1) {
+	if (ways.size() > 1 && !out.as_before) {
 		std::vector<std::vector<asked_steps>> open;
 		for (const way& x : ways) open.push_back(x.asks);
 		const auto same = first_answering<node>(open, start, played, r.report());
@@ -374,13 +381,8 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 				ways[y].rules.statement()); });
 	}
 	std::swap(ways[0], ways[first]);
-	ways_that_stay<node> out;
 	out.by = ways[0].by;
-	out.as_before = first == 0 && unchanged.size() == older.size();
-	for (way& x : ways) {
-		out.as_before = out.as_before && x.rules.as_before;
-		out.ways.push_back(std::move(x.rules));
-	}
+	for (way& x : ways) out.ways.push_back(std::move(x.rules));
 	return r.with_value(std::optional(std::move(out)));
 }
 
