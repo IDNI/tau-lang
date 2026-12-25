@@ -7530,11 +7530,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	std::vector<bool> done(blocks, false);
 	using medges = std::vector<typename base::mealy_edge>;
 	std::vector<medges> machine(blocks);
-	std::vector<std::vector<bool>> asked(blocks);
+	std::vector<std::vector<bool>> inputs_of_block(blocks);
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (done[block[q]]) continue;
 		done[block[q]] = true;
-		asked[block[q]] = asked_at[q];
+		inputs_of_block[block[q]] = asked_at[q];
 		for (const auto& e : edges[q])
 			machine[block[q]].push_back({ { e.guard.begin(), e.guard.end() },
 				e.out, block[e.dst] });
@@ -7555,7 +7555,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	for (size_t q = 0; q < blocks; ++q) {
 		std::vector<size_t> unread;
 		for (size_t s = 0; s < S; ++s) {
-			if (!asked[q][s]) continue;
+			if (!inputs_of_block[q][s]) continue;
 			bool here = false;
 			for (const auto& e : machine[q]) {
 				for (auto g : e.guard)
