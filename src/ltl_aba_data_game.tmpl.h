@@ -6859,14 +6859,26 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// Gives the outputs of a case in `b` the values that a run takes where the
 	// moves `rest` are left; false where the case has no such value for all of its
 	// inputs, or where one hangs on an input bit that is split on first (`split`).
-	// A number is asked of the operation that chooses for a run. Any other output is
-	// 0 where that is left, as in a run, and is else known only where nothing but one
-	// value is left. An output with a rule of its own (own_rule) is known there alone:
-	// that rule reads the values of the run. More cases with a number to choose than
-	// `most_asked` make no machine: the question of each takes about as long as a step,
-	// and the program asks for its steps when it runs.
+	// A number, and a value that its code tells by a list or a class of values, is asked
+	// of the operation that chooses for a run. Any other output is 0 where that is
+	// left, as in a run, and is else known only where nothing but one value is left. An
+	// output with a rule of its own (own_rule) is known there alone: that rule reads
+	// the values of the run. More cases with a value to choose than `most_asked` make no
+	// machine: the question of each takes about as long as a step, and the program asks
+	// for its steps when it runs.
 	size_t asked = 0;
 	constexpr size_t most_asked = 64;
+	auto out_of = [&](size_t s) { return build_out_var_at_n<node>(
+		streams[s].name, 0, streams[s].tid); };
+	// what a run gives output s where `left`, said of out_of(s), is left to it
+	auto taken = [&](size_t s, tref left) -> tref {
+		if (++asked > most_asked) return nullptr;
+		auto chosen = nearest_step_outputs<node>(left, 0);
+		if (!chosen.has_value() || !chosen.value()) return nullptr;
+		const auto it = chosen.value()->find(out_of(s));
+		return it == chosen.value()->end()
+			? build_bf_f_type<node>(streams[s].tid) : it->second;
+	};
 	auto as_a_run = [&](data_bdd::id rest, std::vector<int>& b,
 		const std::vector<bool>& open, uint32_t& split) -> bool
 	{
@@ -6885,6 +6897,29 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				continue;
 			}
 			if (split != data_bdd::leaf) return false;
+			if (!blasted(s) && (!x.values.empty() || !x.classes.empty())) {
+				auto says = [&](size_t c, tref y) { return x.classes.empty()
+					? tau::build_bf_eq(y, x.values[c]->get())
+					: x.template at<node>(x.classes[c]->get(), y); };
+				std::vector<size_t> codes;
+				tref any = tau::_F();
+				for (size_t c = 0; c < (x.classes.empty() ? x.values.size()
+					: x.classes.size()); ++c)
+				{
+					if (!x.classes.empty() && x.class_of[c] != c) continue;
+					if (left(c)) codes.push_back(c),
+						any = tau::build_wff_or(any, says(c, out_of(s)));
+					if (split != data_bdd::leaf) return false;
+				}
+				const tref value = codes.size() < 2 ? nullptr : taken(s, any);
+				if (value) std::erase_if(codes, [&](size_t c) {
+					auto is = normalize_non_temp<node>(says(c, value));
+					return !is.has_value() || !is.value()
+						|| !tau::get(is.value()).equals_T(); });
+				if (codes.size() != 1) return false;
+				set_code(b, s, 0, codes[0]);
+				continue;
+			}
 			if (!blasted(s)) {
 				std::optional<size_t> only;
 				for (size_t c = 0; c < size_t{1} << x.width; ++c) {
@@ -6892,10 +6927,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (split != data_bdd::leaf || (some && only)) return false;
 					if (some) only = c;
 				}
-				const bool named = only && (!x.values.empty()
-					|| (x.classes.empty() && constant(s, *only) >= 0));
+				const bool named = only && constant(s, *only) >= 0;
 				bool held = false;
-				if (only && !named && x.classes.empty())
+				if (only && !named)
 					for (size_t s2 = 0; s2 < S; ++s2)
 						for (size_t k = 0; k <= d; ++k)
 							held = held || (streams[s2].tid == streams[s].tid
@@ -6931,21 +6965,15 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					b[w.var(s, 0, i)] = one[w.var(s, 0, i)] > 0;
 				continue;
 			}
-			if (++asked > most_asked) return false;
-			const tref out = build_out_var_at_n<node>(streams[s].name, 0,
-				streams[s].tid);
 			std::map<uint32_t, tref> said;
 			for (size_t i = 0; i < x.width; ++i) {
-				auto what = this->says(w.var(s, 0, i), {}, s, out);
+				auto what = this->says(w.var(s, 0, i), {}, s, out_of(s));
 				if (!what.has_value()) return false;
 				said.emplace(w.var(s, 0, i), what.value());
 			}
-			auto chosen = nearest_step_outputs<node>(
-				this->in_words(f, b, said), 0);
-			if (!chosen.has_value() || !chosen.value()) return false;
-			const auto it = chosen.value()->find(out);
-			const auto digits = it == chosen.value()->end() ? std::nullopt
-				: pack_modular_bits<node>(streams[s].tid, it->second);
+			const tref chosen = taken(s, this->in_words(f, b, said));
+			const auto digits = !chosen ? std::nullopt
+				: pack_modular_bits<node>(streams[s].tid, chosen);
 			if (!digits || digits->size() > 64) return false;
 			uint64_t value;
 			bits_to_words(*digits, { &value, 1 });
