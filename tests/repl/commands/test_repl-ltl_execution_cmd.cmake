@@ -58,11 +58,11 @@ add_ltl_run_test(data_game_strategy_input_goals
 # over the default type the goal needs a value no stream holds: o2 takes it
 # at step 0, as i1 is F there. The value strictly between 0 and 1 is the
 # tau splitter's, which reads the engine's stream o__split1 (no
-# uninterpreted constant). Since 21 Dec 2026 the split of E is the term
-# E & { always o__split<n>[t]:tau = 0 }:tau, so the braces are accepted.
+# uninterpreted constant). The goal met, no later step reads i1: Enter goes on, and
+# o1 and o2 are 0.
 add_ltl_run_test(data_game_strategy_new_value
-	"run (always ([t > 0] -> o2[t] = o1[t-1])) && (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).\\nF.\\nT.\\nF.\\nq\\nq\\n"
-	"o2\\[0\\] := [^\n]*always o__split1\\[t\\]:tau = 0( \\}:tau)?\n.*o1\\[2\\] := "
+	"run (always ([t > 0] -> o2[t] = o1[t-1])) && (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).\\nF.\\n\\nq\\nq\\n"
+	"o1\\[0\\] := F\n.*o2\\[0\\] := \\{ always o__split1\\[t\\]:tau = 0 \\}:tau'\n.*o1\\[1\\] := F\n.*o2\\[1\\] := F\n"
 	"no strategy|not executable|unsat|o2\\[0\\] := <")
 
 # the strategy of a game on codes of complement pairs: o1 is the complement
