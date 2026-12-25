@@ -6601,7 +6601,8 @@ result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm,
 // inputs that a run asks for there (inputs_asked): one that no guard names is compared
 // with 0, so that its own step reads it. The machine found is minimized. Every case
 // plays what a run
-// plays there: where one move for the case cannot, there is no machine (as_a_run).
+// plays there: where one move for the case cannot, there is no machine (as_a_run),
+// unless the machine makes choices of its own (machine_chooses).
 // It becomes `view`, a
 // solution over those atoms, read at the absolute step played, with
 // `history` giving the values before step 0; false, and no view, when it
@@ -7140,7 +7141,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			return false;
 	// A run chooses the values before step 0 one by one where 0 for all of them
 	// does not win.
-	if (!from) for (uint32_t v = 0; v < w.code_vars(); ++v)
+	if (!from && !machine_chooses) for (uint32_t v = 0; v < w.code_vars(); ++v)
 		if (start[v] > 0) return false;
 	const size_t first = state(this->follow(this->init), canonical(start));
 
@@ -7236,7 +7237,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				const data_bdd::id any = any_move(next);
 				if (bdd.full) return false;
 				auto choose_codes = [&](data_bdd::id rest, std::vector<int>& b) {
-					return as_a_run(rest, b, open, split)
+					return (machine_chooses || as_a_run(rest, b, open, split))
 						&& pick(rest, b, &open, &split); };
 				if (!settle(any, full, slots, choose_codes, &open, &split)) {
 					if (bdd.full) return false;
