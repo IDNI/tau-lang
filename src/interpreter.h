@@ -722,6 +722,9 @@ private:
 struct rule_ways {
 	std::set<std::string> outputs;
 	std::vector<htref> ways;
+	/// The numbers of the ways that a step played has broken (record_broken_ways). An
+	/// update goes over to one only where no other can go on.
+	std::set<size_t> broken;
 
 	bool shares(const std::set<std::string>& others) const {
 		return std::ranges::any_of(outputs, [&](const std::string& o) {
@@ -739,8 +742,13 @@ struct rule_ways {
 	template <NodeType node>
 	rule_ways with(const rule_ways& other) const {
 		rule_ways out;
-		for (const htref& x : ways) for (const htref& y : other.ways)
-			out.add<node>(build_wff_and<node>(x->get(), y->get()));
+		for (size_t i = 0; i < ways.size(); ++i)
+			for (size_t j = 0; j < other.ways.size(); ++j) {
+				if (broken.contains(i) || other.broken.contains(j))
+					out.broken.insert(out.ways.size());
+				out.add<node>(build_wff_and<node>(ways[i]->get(),
+					other.ways[j]->get()));
+			}
 		return out;
 	}
 };
@@ -1899,6 +1907,10 @@ private:
 	/// at this step. Called at the end of step(), before the memory of
 	/// that step can be pruned.
 	void record_fulfilled_goals(int_t completed_time_point);
+	/// @brief Mark the open ways of the rules that step
+	/// @p completed_time_point does not follow (rule_ways::broken). A
+	/// way that reads a value nobody knows is not marked.
+	void record_broken_ways(int_t completed_time_point);
 	/// @brief Whether the goal @p st counting from @p start is met.
 	bool goal_fulfilled(tref st, int_t start) const;
 	/// The statements given so far once @p update is applied (preview()):

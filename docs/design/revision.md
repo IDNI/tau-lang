@@ -151,9 +151,12 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 - **Sides that leave as much are all kept.** The specification then holds its rule in several
   ways, and shows as the union of them. The next update meets every way: which of them ran is
   a choice like the side of the update, and free too, since the specification never said which
-  one it was. The steps just played ask that some way is chosen, and no more, so a way that
-  they did not follow is no further away for that: after `{ G (o1 = 0) } | { G (o2 = 0) }`
-  played o1 = 0, the update o1 = 1 goes on with o2 = 0, and no rule gives way.
+  one it was. The steps just played ask that some way is chosen, and no more. But each step
+  marks the ways that it breaks (`rule_ways::broken`), and an update meets these only where no
+  other way can go on. After `{ G (o1 = 0) } | { G (o2 = 0) }` played o1 = 0, the update
+  o1 = 1 goes on with o2 = 0, and no rule gives way. A way can go on when it and the update
+  have a common play from some step on for some inputs. So one that gives way at a few steps
+  can, and a way that a step has broken does not take its place for leaving more.
   What a way asks after values from which it cannot go on is read off its own nearest values,
   never off another way, which can have nearer ones. An update that asks nothing new of any
   way leaves the one that runs.

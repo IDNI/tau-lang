@@ -7115,7 +7115,8 @@ update what is to hold.
 **An update that is a union** goes on with the side for which the least gives way, and keeps to it
 whatever the inputs are. The order of its sides says nothing. Where several sides leave as much, the
 specification keeps them all: `this` is their union, and the next update can still take another one than
-the run plays. The run plays the first of them in the order of choice (see [Execution](#execution)):
+the run plays. A side that the steps played have broken comes back only where none of the others can hold beside
+the update from some step on, whatever the inputs will be. The run plays the first of them in the order of choice (see [Execution](#execution)):
 where their answers differ for the first time, for the least inputs, the side with the first answer. With
 `o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }` plays `o1 = i1`, since that answers 0
 to the input 0.
