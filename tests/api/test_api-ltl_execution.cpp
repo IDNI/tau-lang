@@ -214,10 +214,11 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 				i9 = i9 || in.name == "i9";
 				assigned[in] = step % 2 ? "0" : "1";
 			}
-			CHECK(std::ranges::any_of(inputs.value(),
-				[](const auto& in) { return in.name == "i7"; }));
-			CHECK(std::ranges::any_of(inputs.value(),
-				[](const auto& in) { return in.name == "i8"; }));
+			// i7[0] = 1 and o8[1] = i8[0] meet the other two goals, and
+			// no input matters after that
+			for (const char* name : { "i7", "i8" })
+				CHECK(std::ranges::any_of(inputs.value(), [&](const auto& in) {
+					return in.name == name; }) == (step < 2));
 			asked_i9 = asked_i9 || i9;
 			dropped_i9 = dropped_i9 || (asked_i9 && !i9);
 			auto outputs = tau_api::step(i, assigned, /*interactive=*/false);

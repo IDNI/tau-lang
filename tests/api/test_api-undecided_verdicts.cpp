@@ -522,13 +522,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// The value of an uninterpreted constant is chosen before the run
 	// (choose_constant_values). This condition keeps it from 0 and from
 	// seven atoms; the run was refused for it (UNKNOWN, solver_error),
-	// though a value meets it. It now takes the least value in the
-	// canonical order of sbf values over a .. g: the union of the rows of
-	// their truth table that leaves out the most significant rows, here
-	// the last row alone, a' b' c' d' e' f' g', which is neither 0 nor an
-	// atom. There is no cap on the atoms the least value is looked for
-	// over.
-	TEST_CASE("a constant that reads many atoms takes its least value") {
+	// though a value meets it. None of the values that meet it is below all
+	// the others, so the constant takes 1.
+	TEST_CASE("a constant kept from many atoms takes 1, as no value is the least") {
 		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
 			"&& <:c71> != 0 && <:c71> != {a}:sbf && <:c71> != {b}:sbf "
 			"&& <:c71> != {c}:sbf && <:c71> != {d}:sbf "
@@ -546,7 +542,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		const std::string v = tau_api::to_str(
 			chosen.value()[0].second->get());
 		CAPTURE(v);
-		CHECK(v.find("a' b' c' d' e' f' g'") != std::string::npos);
+		CHECK(v == "1");
 	}
 
 	// A condition on a constant that no value meets, though it is not

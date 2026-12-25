@@ -524,7 +524,7 @@ TEST_SUITE("the result of an update") {
 			"o2[t]:sbf = 0)) && (sometimes o1[t+1]:sbf = 1).");
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
-			{ { 0, true, "F (o1[t]:sbf = 1 && [t >= 1])", "" } });
+			{ { 0, true, "F ([t >= 1] && o1[t]:sbf = 1)", "" } });
 		// a statement beside the goal is broken at a step
 		check_preview(built.value(), "always o2[t]:sbf = 1", applied(0),
 			{ { 0, true, "always", "i1[t]:sbf = 0" } });
