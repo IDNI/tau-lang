@@ -6511,16 +6511,44 @@ protected:
 		return r.with_value(any);
 	}
 
+	// The first number of output `s` of the step for which `f` holds beside `bits`, of
+	// 0, 1, 2, ... and then -1, -2, ... (nearest_number). nullopt for none, where `f`
+	// reads more than the bits of `s`, and for a float, whose bits do not count up.
+	std::optional<size_t> first_number(data_bdd::id f, size_t s,
+		std::vector<int> bits)
+	{
+		const size_t n = w.streams[s].modular, tid = streams[s].tid;
+		const bool below_0 = n && has_signed_reading<node>(tid);
+		if (!n || bdd.full || (below_0 && pack_type_of_reading<node>(tid, true,
+			static_cast<unsigned short>(n)) != tid)) return std::nullopt;
+		for (uint32_t x : read_beside(f, bits)) if (x >= w.code_vars()
+			|| w.slot(x) != std::pair{ s, size_t{0} }) return std::nullopt;
+		size_t c = 0;
+		for (size_t b = n; b--; ) {
+			int& bit = bits[w.var(s, 0, b)];
+			bit = below_0 && c >> (n - 1) & 1;
+			if (auto some = bits; !pick(f, some)) bit = !bit;
+			c |= static_cast<size_t>(bit) << b;
+		}
+		return eval(f, bits).value_or(false) ? std::optional(c) : std::nullopt;
+	}
+
 	bool own_rule(size_t s) const override { return w.has_named_codes(s); }
+	// A number is told from its bits, so no solver has to look for it.
 	result<tref> choice_left(size_t i, const window& all, size_t s, tref x,
 		int_t t) override
 	{
-		if (!own_rule(s)) return values_left(i, all, s, x);
+		if (!own_rule(s) && !w.streams[s].modular) return values_left(i, all, s, x);
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
 		if (!known) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
+		if (!own_rule(s)) {
+			const auto c = first_number(left_to(i, s, win), s, *known);
+			return c ? code_left(i, win, s, *c, x, *known)
+				: values_left(i, all, s, x);
+		}
 		std::vector<size_t> chosen;
 		for (size_t s2 : streams_by_name())
 			if (!streams[s2].input && own_rule(s2) && all[s2][0])
