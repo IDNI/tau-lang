@@ -3038,3 +3038,55 @@ two_conditions_that_leave_an_output_out
 	> F
 	> F
 	> F
+
+# The rule of o1 is lost only where the new one asks something else.
+preview_says_where_a_rule_is_lost
+	right text always o1\[t\]:sbf = 0\n +where i1\[t\]:sbf != 0\n
+	> i0:tau := in console
+	> run 2 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = 0)
+	> preview G (o1[t]:sbf = i1[t]:sbf)
+	> 0
+	> F
+	> 0
+
+# Both sides break the rule of o1; the second leaves that of o2 alone.
+side_of_a_union_that_changes_fewer_outputs
+	right o1 1 0 0
+	right o2 1 1 1
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# Both sides change o1 for good. The second does it two steps later.
+side_of_a_union_that_changes_an_output_later
+	right o1 1 1 1 0
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G ([t > 1] -> o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
+
+# The counter goes on where i1 is 1, and 5 is left out: 6 is the value from which it can be
+# kept from the 5 the longest. The inputs alone choose the way there, up to 2^32 steps.
+counter_of_an_input_that_leaves_out_a_value
+	right o1 0 1 2 2 3 4 6 7 8
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[32] = {0}:bv[32] && G ([t > 0] -> ((i1[t]:bv[1] = 1 -> o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32]) && (i1[t]:bv[1] = 0 -> o1[t]:bv[32] = o1[t-1]:bv[32])))
+	> F
+	> 1
+	> G (o1[t]:bv[32] != {5}:bv[32])
+	> 1
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 1
+	> F
+	> 1
+	> F
+	> 1
+	> F
+	> 1

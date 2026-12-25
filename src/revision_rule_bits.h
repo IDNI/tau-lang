@@ -5,7 +5,8 @@
 //
 // Where no input is read, many steps are one relation between the values before
 // them and the values they end with, and two of these put together make twice as
-// many steps. So a counter over 32 bits is followed to its end in 32 rounds.
+// many steps. So a counter over 32 bits is followed to its end in 32 rounds. The same
+// holds where inputs are read and leave one step each: the inputs alone choose the way.
 
 #ifndef __IDNI__TAU__REVISION_RULE_BITS_H__
 #define __IDNI__TAU__REVISION_RULE_BITS_H__
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -97,9 +99,16 @@ struct bit_regions {
 		return at(x, i / depth, i % depth + 1, true); }
 
 	/// The steps of @p here, and those of @p go that lead to a step of either for
-	/// all inputs to come; nullopt where an input is read.
+	/// all inputs to come; nullopt where both the inputs and the outputs can choose.
 	std::optional<region> for_ever(region here, region go) {
-		if (reads_input(here) || reads_input(go)) return std::nullopt;
+		if (reads_input(here) || reads_input(go)) {
+			const region on = minus(go, outputs(here, true));
+			if (!one_each(on)) return std::nullopt;
+			region ends = neg(inputs(outputs(disj(here, go), true), false)),
+				many = inputs(path(on), true);
+			while (grows(ends, many) && !failed) many = joined(many, many);
+			return disj(here, conj(go, later(neg(ends))));
+		}
 		region many = path(go), ends = outputs(here, true);
 		auto lasts = [&] { return disj(ends, copy(many, 1, false)); };
 		for (region all = lasts(); !failed; ) {
@@ -138,9 +147,13 @@ struct bit_regions {
 	}
 	/// Makes the order @p x of the values after the steps @p of, followed by steps
 	/// like them, look more steps ahead: twice as many where no input is read.
-	/// Whether it tells more values apart then.
+	/// Whether it tells more values apart then. The first change comes first in the
+	/// order, so where the inputs alone choose until then, it is looked for at once.
 	bool farther(order& x, region of, const std::vector<region>& upto) {
 		const region was = x.before;
+		if (was == data_bdd::T && !x.path)
+			if (x.before = by_first_change(conj(of, upto[0])); x.before != was)
+				return true;
 		if (!x.path) {
 			order next = order_before(of, upto, x);
 			if (was == data_bdd::T && !reads_input(of)
@@ -240,11 +253,54 @@ private:
 	// From the values before a step of `x` to those after it, one copy further.
 	region path(region x) {
 		region out = x;
-		for (size_t s : outs) for (size_t k = depth; k; --k)
-			for (size_t b = streams[s].bits; b--; )
+		const auto read = bdd.support(x);
+		for (size_t s = 0; s < streams.size(); ++s) {
+			// an input matters for as many steps as it is read after
+			size_t back = depth;
+			if (streams[s].input) while (back && std::ranges::none_of(
+				std::views::iota(size_t(0), streams[s].bits), [&](size_t b) {
+					return read.contains(var(s, back, b)); })) --back;
+			for (size_t k = back; k; --k) for (size_t b = streams[s].bits; b--; )
 				out = conj(out, bdd.iff(bdd.var(var(s, apart + k, b)),
 					bdd.var(var(s, k - 1, b))));
+		}
 		return outputs(out, true);
+	}
+	// Whether there is one step of `x` at most for the same values before and inputs.
+	bool one_each(region x) {
+		const region two = conj(x, moved(x, [&](size_t s, size_t k) {
+			return k || streams[s].input ? k : apart; }));
+		region same = data_bdd::T;
+		for (size_t s : outs) for (size_t b = streams[s].bits; b--; )
+			same = conj(same, bdd.iff(bdd.var(var(s, 0, b)),
+				bdd.var(var(s, apart, b))));
+		return empty(minus(two, same));
+	}
+	// Adds to the values `ends` those from which a way of `many` leads to them;
+	// whether there are any.
+	bool grows(region& ends, region many) {
+		const region was = ends;
+		ends = disj(ends, copy(conj(many, put(ends, 1, 1)), 1, false));
+		return ends != was;
+	}
+	// The order of the values before the steps `of`, which change nothing, by how
+	// long the inputs can be kept from ending them: the longest first. T where the
+	// outputs have a choice too, or no input is read.
+	region by_first_change(region of) {
+		if (!reads_input(of) || !one_each(of)) return data_bdd::T;
+		region ends = neg(inputs(outputs(of, true), false)),
+			many = inputs(path(of), true),
+			before = disj(neg(ends), put(ends, 1, 1));
+		for (region was = ends; grows(ends, many) && !failed; was = ends) {
+			// where neither ends before: each way from the one leads to values
+			// that are no worse than some to which the other one can be led
+			const region led = copy(conj(put(many, 1, 0), put(before, 2, 0)), 0,
+				false), no_worse = copy(disj(neg(put(many, 0, 2)), led), 2, true);
+			const region other = put(was, 1, 1);
+			before = bdd.ite(other, before, conj(neg(was), no_worse));
+			many = joined(many, many);
+		}
+		return before;
 	}
 	// The way x, then the way y.
 	region joined(region x, region y) {

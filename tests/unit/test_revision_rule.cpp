@@ -203,6 +203,14 @@ region any_rule(const table& t, std::mt19937& rng, size_t most) {
 	return f;
 }
 
+// One step for the same values before and inputs, as of a rule that counts.
+region one_step_each(const table& t, std::mt19937& rng) {
+	std::vector<size_t> to(t.places * t.inputs);
+	for (size_t& y : to) y = rng() % t.places;
+	return t.r.where([&](size_t p, size_t x, size_t y) {
+		return to[p * t.inputs + x] == y; });
+}
+
 bool any(const std::vector<bool>& w) { return std::ranges::contains(w, true); }
 
 // What `asks` holds for step `k`.
@@ -327,6 +335,31 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(staged > 50);
 	}
 
+	// A rule with one step for each input, and a value is left out: the inputs alone
+	// choose until the rule gives way, and the values of the step in which it does are
+	// told apart by how long they can keep it from there.
+	TEST_CASE("the inputs choose the way") {
+		using over_bits = revision_rule<bit_regions>;
+		std::mt19937 rng(3);
+		size_t alone = 0;
+		for (size_t round = 0; round < 1000; ++round) {
+			table t(1, 4, 2);
+			const region older = one_step_each(t, rng);
+			const size_t out = rng() % t.places;
+			const region by = t.r.where([&](size_t, size_t, size_t y) {
+				return y != out; });
+			in_bits b(t);
+			using steps = over_bits::steps;
+			const steps right = b.steps_of<steps>(
+				updated(rule(t.r), { older }, { by }, t.all()));
+			CHECK(updated(over_bits(b.r), b.steps_of<steps>({ older }),
+				b.steps_of<steps>({ by }), t.all()) == right);
+			CHECK(!b.r.failed);
+			alone += !any(t.kept(t.r.conj(older, by)));
+		}
+		CHECK(alone > 100);
+	}
+
 	// A counter over 32 bits, and 5 is left out: after 4 it goes on from 6, from where
 	// the next change is 2^32 - 1 steps away.
 	TEST_CASE("a wide counter") {
@@ -355,6 +388,41 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(now == over_bits::steps{ bdd.disj(bdd.conj(counts, not5),
 			bdd.conj(is(1, 4), is(0, 6))) });
 		CHECK(!r.failed);
+	}
+
+	// The same counter, which goes on only where the input is 1. It can come to the 5
+	// from every value, so 6 is again the one from which that takes the longest.
+	TEST_CASE("a wide counter of an input") {
+		data_bdd bdd(1u << 20);
+		constexpr size_t wide = 32;
+		bit_regions r(bdd, { { false, wide }, { true, 1 } }, 1,
+			[](size_t s, size_t k, size_t b) {
+				return static_cast<uint32_t>(s ? k : 6 + b * 6 + k); });
+		auto bits = [&](size_t k) {
+			bit_circuits::bits x;
+			for (size_t b = 0; b < wide; ++b) x.push_back(bdd.var(r.var(0, k, b)));
+			return x;
+		};
+		auto number = [&](uint32_t n) {
+			bit_circuits::bits x;
+			for (size_t b = 0; b < wide; ++b)
+				x.push_back(n >> b & 1 ? data_bdd::T : data_bdd::F);
+			return x;
+		};
+		auto is = [&](size_t k, uint32_t n) {
+			return bit_circuits::same(bdd, bits(k), number(n)); };
+		using over_bits = revision_rule<bit_regions>;
+		const auto in = bdd.var(r.var(1, 0, 0));
+		const auto counts = bdd.ite(in, bit_circuits::same(bdd, bits(0),
+			bit_circuits::add(bdd, bits(1), number(1))),
+			bit_circuits::same(bdd, bits(0), bits(1)));
+		const auto not5 = bdd.neg(is(0, 5));
+		const auto now = updated(over_bits(r), { counts }, { not5 }, { 0 });
+		CHECK(!r.failed);
+		// after a 5, which the update does not allow, it cannot stay either
+		CHECK(now == over_bits::steps{ bdd.disj(bdd.conj(counts, not5),
+			bdd.conj(bdd.disj(bdd.conj(is(1, 4), in),
+				bdd.conj(is(1, 5), bdd.neg(in))), is(0, 6))) });
 	}
 
 	// o2 = 1, and o1 = 1 after every 0 of o1; then not both are 1. After 1, 1 one of
