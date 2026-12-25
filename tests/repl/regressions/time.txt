@@ -468,6 +468,15 @@ definition_with_a_constant_after_a_switch_to_finite_traces
 	> set ltl-semantics finite
 	> sat p()
 
+# At the last step the plain equality is false. Reading the printed
+# comparison over finite traces supplies that condition again.
+dnf_after_a_switch_to_finite_traces
+	right text o1\[t\+1\]
+	right no o__
+	> sometimes o1[t+1]:sbf = 0
+	> set ltl-semantics finite
+	> dnf %1
+
 # Over infinite traces o1 = 0 is a program.
 definition_with_a_constant_over_infinite_traces
 	right F

@@ -375,10 +375,8 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // error on this (their calls unify against the recorded signature type in
 // infer_ba_types); predicates have no recorded signature, so their calls
 // are checked here instead, where the definitions and every call site are
-// both in hand. Rule matching treats an untyped node and :tau
-// interchangeably (an untyped parameter materializes as :tau, and an
-// untyped argument matches one -- verified against nso_rr_apply), so both
-// normalize to tau before comparing; every other pairing must be exact. A
+// both in hand. An untyped parameter or argument takes the default
+// type of the pack. Every other pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
 // in the main formula or a rule body, the definition whose body holds it
@@ -418,7 +416,7 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	if (families.empty()) return r.with_value(true);
 	auto norm = [](size_t t) {
 		return !t || t == untyped_type_id<node>()
-			? tau_type_id<node>() : t;
+			? default_type_id<node>() : t;
 	};
 	// the name of type @p t as the user writes it after a colon
 	auto type_name = [](size_t t) {
@@ -3366,67 +3364,25 @@ template <NodeType node>
 tref unnest_nested_always(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return fm;
-
-	// Is this a G(body) node? (wff wrapping wff_always)
-	if (t.child_is(tau::wff_always)) {
-		tref body = tau::trim2(fm); // unwrap wff > wff_always > body
-
-		trefs conjuncts = get_cnf_wff_clauses<node>(body);
-
-		// Recurse into each conjunct; separate G-parts from plain parts
-		std::vector<tref> g_parts, plain_parts;
-		bool changed = false;
-		for (tref c : conjuncts) {
-			tref rc = unnest_nested_always<node>(c);
-			if (rc != c) changed = true;
-			if (tau::get(rc).child_is(tau::wff_always))
-				g_parts.push_back(rc);
-			else
-				plain_parts.push_back(rc);
-		}
-
-		if (g_parts.empty()) {
-			if (!changed) return fm;
-			tref nb = plain_parts[0];
-			for (size_t i = 1; i < plain_parts.size(); ++i)
-				nb = tau::build_wff_and(nb, plain_parts[i]);
-			return tau::build_wff_always(nb);
-		}
-
-		tref result;
-		if (!plain_parts.empty()) {
-			tref pb = plain_parts[0];
-			for (size_t i = 1; i < plain_parts.size(); ++i)
-				pb = tau::build_wff_and(pb, plain_parts[i]);
-			result = tau::build_wff_always(pb);
-			for (tref g : g_parts) result = tau::build_wff_and(result, g);
-		} else {
-			result = g_parts[0];
-			for (size_t i = 1; i < g_parts.size(); ++i)
-				result = tau::build_wff_and(result, g_parts[i]);
-		}
-		return result;
-	}
-
-	// Do not recurse into ABA comparison nodes (bf_eq, bf_neq, …).
-	// Their internal subtrees (BA constants) use a different tree
-	// layout; calling get_children()/get() on them causes SIGSEGV.
-	if (is_atomic_fm<node>(fm) || t.child_is(tau::bf_interval)) return fm;
-
-	// Recurse into all children of non-comparison, non-G nodes.
-	trefs ch = t.get_children();
-	bool changed = false;
-	trefs new_ch;
-	for (tref c : ch) {
-		tref rc = unnest_nested_always<node>(c);
-		if (rc != c) changed = true;
-		new_ch.push_back(rc);
-	}
-	if (!changed) return fm;
-	// Preserve the full node value (including ba_type) with new children.
-	return tau::get(t.value, new_ch);
+	// A call can occur under many other calls. Unnest each distinct
+	// body once, after its children, without entering comparisons.
+	auto enter = [](tref n) {
+		return !is_atomic_fm<node>(n)
+			&& !tau::get(n).child_is(tau::bf_interval);
+	};
+	auto unnest = [](tref n) {
+		if (!tau::get(n).child_is(tau::wff_always)) return n;
+		trefs always, plain;
+		for (tref c : get_cnf_wff_clauses<node>(tau::trim2(n)))
+			(tau::get(c).child_is(tau::wff_always)
+				? always : plain).push_back(c);
+		if (always.empty()) return n;
+		if (plain.empty()) return tau::build_wff_and(always);
+		tref out = tau::build_wff_always(tau::build_wff_and(plain));
+		for (tref c : always) out = tau::build_wff_and(out, c);
+		return out;
+	};
+	return post_order<node>(fm).apply_unique(unnest, enter);
 }
 
 /** @internal @copydoc is_future_temporal_quantifier @endinternal */
@@ -4398,6 +4354,75 @@ static known_steps steps_known(tref n, bool value,
 	use_hooks_guard<node> hooks_on(true);
 	const auto& held = tau::get(tau::reget(end_guards_held<node>(n)));
 	return (value ? held.equals_T() : held.equals_F()) ? read : known;
+}
+
+// In a printed answer a plain comparison already asks for the step it
+// reads. Leave its end guard implicit. If a normal form has separated
+// the guard from the comparison, x[k] = x[k] asks for that step alone.
+// The stored formula keeps the guards, even when printed under another
+// trace semantics.
+template <NodeType node>
+tref written_trace_guards(tref fm, const htrefs& texts) {
+	using tau = tree<node>;
+	if (!reads_ltl_guard_stream<node>(fm)) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	auto offset = [](tref v) { return tau::get(io_var_node<node>(v))[1].first(); };
+	auto visible = [](tref v) {
+		return is_child<node, tau::io_var>(v)
+			&& tau::get(io_var_node<node>(v)).children_size() > 1
+			&& !is_engine_hidden_stream_name(get_var_name<node>(v));
+	};
+	std::map<std::pair<tref, bool>, known_steps> found;
+	auto guard = [](tref n) {
+		return is_atomic_fm<node>(n) && reads_ltl_guard_stream<node>(n);
+	};
+	auto required = [&](tref n, bool value) {
+		return !steps_known<node>(n, value, found).none();
+	};
+	auto implicit = [&](tref n) {
+		const auto& t = tau::get(n);
+		const bool both = t.child_is(tau::wff_and);
+		if (!both && !t.child_is(tau::wff_or)) return n;
+		for (size_t i : { 0, 1 }) {
+			tref g = t[0].child(i), a = t[0].child(1 - i);
+			if (!guard(g) || !is_read_comparison<node>(a)
+				|| is_negated_comparison<node>(a) == both
+				|| !required(g, both)) continue;
+			tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+			if (tau::get(a).find_top([&](tref v) {
+				return visible(v) && tau::subtree_equals(offset(v), at); }))
+					return tau::trim_right_sibling(a);
+		}
+		return n;
+	};
+	fm = post_order<node>(fm).apply_unique(implicit, while_is_formula<node>);
+	subtree_map<node, tref> shown;
+	tref stream = nullptr;
+	for (tref g : tau::get(fm).select_top(guard)) {
+		const bool present = required(g, true);
+		if (!present && !required(g, false)) {
+			// A comparison with other operands keeps them.
+			shown.emplace(g, end_guards_held<node>(g));
+			continue;
+		}
+		if (!stream) {
+			stream = tau::get(fm).find_top(visible);
+			// A comparison that folded away may have held the
+			// only stream of the entry.
+			for (const htref& text : texts) {
+				if (stream) break;
+				stream = tau::get(text).find_top(visible);
+			}
+		}
+		tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+		// When only the length remains, the stream's value is arbitrary.
+		tref read = stream ? tau::get(tau::bf, io_var_read_at<node>(stream, at))
+			: build_io_var_at<node>(node::output_variable(),
+				build_var_name<node>("o1"), at, untyped_type_id<node>());
+		shown.emplace(g, present ? tau::build_bf_eq(read, read)
+			: tau::build_bf_neq(read, read));
+	}
+	return shown.empty() ? fm : rewriter::replace<node>(fm, shown);
 }
 
 // The first since or trigger in @p fm with a read of a later step `x[t+k]`

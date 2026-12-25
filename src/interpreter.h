@@ -1702,7 +1702,8 @@ public:
 	/// the definitions of the session only when the step applies them.
 	/// nullptr when none reads one, when the input reads a constant the
 	/// run has no value for, or when the text does not build.
-	tref input_definitions_at_the_values(tref as_written, size_t type) const;
+	tref input_definitions_at_the_values(tref as_written, size_t type,
+		const typename node::constant& original) const;
 
 	/// @brief The text as written of an input of the current step that is
 	/// false as the run reads it (its constants at the run's values) and

@@ -2869,18 +2869,26 @@ std::optional<bool> arguments_equal(
 // a definition as it was read, so one that states no types has none.
 template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
-	const rewriter::rules& around)
+	const rewriter::rules& around, bool keep_syntax)
 {
 	result<tref> r;
+	std::optional<use_hooks_guard<node>> hooks_off;
+	hooks_off.emplace(false);
 	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
 	rewriter::rules in_force = own.rec_relations;
 	const size_t of_own = in_force.size();
 	add_given_definitions<node>(in_force, around);
 	const size_t stated = in_force.size();
-	if (stated && defs.read_with) {
-		const tref scope = stated == of_own ? text
-			: text_of<node>(rr<node>{ in_force, own.main });
+	// Identify the question before reading any session body. Its constants
+	// can ask the same question while that body is being typed.
+	const tref scope = stated == of_own ? text
+		: text_of<node>(rr<node>{ in_force, own.main });
+	static thread_local subtree_set<node> under_way;
+	if (!under_way.insert(scope).second)
+		return definition_expansion_cycles<node>(main);
+	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ scope };
+	if ((stated || keep_syntax) && defs.read_with) {
 		TAU_TRY(auto called, (*defs.read_with)(scope));
 		for (const auto& d : called) {
 			const auto& t = tree<node>::get(d->get());
@@ -2888,7 +2896,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				tree<node>::geth(t.second()));
 		}
 	} else add_given_definitions<node>(in_force, defs.get_sym_defs());
-	const bool taken = around.empty()
+	const bool taken = keep_syntax || around.empty()
 		|| tree<node>::get(text).find_top(is_calling_constant<node>)
 		|| std::ranges::any_of(
 		definitions_reached<node>(calls_in<node>(main),
@@ -2897,20 +2905,14 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	const tref joined = join_registered_definitions<node>(text,
 		rewriter::rules(std::next(in_force.begin(),
 			std::ssize(own.rec_relations)), in_force.end()));
-	// Building a body asks for the value of the constants in it, so a definition
-	// can come back to a text through a constant.
-	static thread_local subtree_set<node> under_way;
-	if (!under_way.insert(joined).second)
-		return definition_expansion_cycles<node>(main);
-	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ joined };
 	tref whole = joined;
 	{
-		use_hooks_guard<node> hooks_off(false); // for the same reason
 		if (joined != text) {
 			const text_around_scope typed(joined);
 			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
 				defs.get_definition_heads(), { .diagnostics = &r.report(),
-					.comparisons_wait = true }).first;
+					.comparisons_wait = true,
+					.keep_value_syntax = keep_syntax }).first;
 		}
 		if (!whole) {
 			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
@@ -2918,11 +2920,25 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
 			return r;
 		}
-		in_force.resize(stated);
-		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
+		// A value being evaluated needs the session's calls in its
+		// constants too. While reading an enclosing text, only its own
+		// definitions bind now. A session definition may still change.
+		if (!keep_syntax && !around.empty()) in_force.resize(stated);
+		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force,
+			keep_syntax));
 		if (!taken && with == whole) return r.with_value(nullptr);
 		whole = with;
 	}
+	// The coordinates of an extremum include even a name in x = x.
+	if (keep_syntax) {
+		TAU_TRY(auto read, get_nso_rr<node>(whole));
+		TAU_TRY(tref written, calls_written_out<node>(read));
+		if (!calls_definition<node>(written)) return r.with_value(written);
+		read.main = tree<node>::geth(written);
+		TAU_TRY(written, nso_rr_apply<node>(read));
+		return r.with_value(written);
+	}
+	hooks_off.reset();
 	// a comparison with an open constant folds to a value and hides it
 	TAU_TRY(const bool open, has_open_tau_fm_in_constant<node>(whole));
 	if (open) return r.with_error(code::type_error,
@@ -4333,7 +4349,8 @@ private:
 		expansion_round round;
 		expansion_pass<node> pass(*rules, round);
 		if (!f.now) {
-			const auto taken = pass.rule_of(f.call);
+			const auto taken = pass.rule_of(f.call, rule_counting);
+			round.count(*rules);
 			if (taken.fit != rule_fit::takes) return without_rule(f, taken.fit);
 			add_calls(f, taken.rule);
 			f.now = canonize_quantifier_ids<node>(taken.body);
@@ -4341,6 +4358,10 @@ private:
 		}
 		pass.tell = [&](tref call) { return tell(f, call); };
 		const tref next = pass(f.now);
+		if (rule_counting) {
+			round.finish();
+			round.count(*rules);
+		}
 		if (outcome.has_error()) return answer{ std::exchange(outcome, {}) };
 		if (asked && !tau::get(next).find_top([this](tref n) {
 			return tau::subtree_equals(n, asked->written); })) asked.reset();

@@ -1338,7 +1338,7 @@ void inference_error_message(
 	};
 	auto element_of = [](tref element) {
 		const std::string part = second_order::operator_part<node>(element);
-		return part.empty() ? truncate_for_message(TAU_TO_STR(element)) : part;
+		return part.empty() ? type_error_text<node>(element) : part;
 	};
 	// The annotation of @p element names the type @p type_name, which is none.
 	auto unknown_type_message = [](const std::string& element,
@@ -2045,7 +2045,7 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 	const subtree_map<node, size_t>* annotated, tref head = nullptr)
 {
 	const size_t default_type = options.default_type.value_or(
-		tau_type_id<node>());
+		default_type_id<node>());
 	bool ok = true;
 	for_each_uconst<node>(typed, [&](tref occ, bool in_value) {
 		if (!ok) return;
@@ -2803,8 +2803,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	}
 	// (a stream nothing types is left to the command's own defaults, which
 	// are the same)
-	const size_t by_default = options.default_type
-		? *options.default_type : tau_type_id<node>();
+	const size_t by_default = options.default_type.value_or(default_type_id<node>());
 	for (auto& [name, ty] : types) {
 		if (ty) scope.insert_or_assign(build_canonized_io_var<node>(name),
 			ty);
@@ -3396,7 +3395,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		term_typer<node> ty(resolver, available_function_symbols, state);
 		if (options.use_defaults)
 			ty.default_type = options.default_type.value_or(
-				tau_type_id<node>());
+				default_type_id<node>());
 		return ty;
 	};
 	// What to do with a term the width rule could not type yet.
@@ -3874,8 +3873,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						if (take_error(error, a)) break;
 					}
 				if (error) break;
-				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
-				if (!take_update(n, updated)) break;
+				// In the last round a closed binder must carry its type
+				// into calls before their definitions are specialized.
+				// Earlier rounds leave it open in the tree.
+				const bool settle = !options.use_defaults && state.round == state.finish;
+				auto update_scope = [&] {
+					return take_update(n, update<node>(resolver, new_n,
+						{ tau::variable }, options));
+				};
+				if (!settle && !update_scope()) break;
 				// A function has no default algebra: which functions there
 				// are, and so the answer, depends on it.
 				trefs open;
@@ -3908,8 +3914,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// one still untyped when the scope closes gets the pack's
 				// default type even with defaults off, and so does every free
 				// variable unified with it: a later different type is a mismatch.
-				// Assigned after the update, the scope's own nodes stay as
-				// they are, to be typed with the defaults.
 				if (!options.use_defaults) {
 					auto bound = get_typeable_type_ids_by_type<node>(
 						tau::get(new_n).child(0), { tau::variable });
@@ -3930,7 +3934,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								error = unknown(f);
 					if (error.has_value()) break;
 				}
-				if(resolver.close()) {
+				if (settle && !update_scope()) break;
+				if (resolver.close()) {
 					error = scope_error{n};
 					break;
 				}

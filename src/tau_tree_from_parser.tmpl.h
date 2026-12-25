@@ -331,13 +331,14 @@ result<trefs> join_statements(const trefs& ch) {
 // Defined in normalizer.tmpl.h.
 template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
-	const rewriter::rules& around);
+	const rewriter::rules& around, bool keep_syntax = false);
 
 // @p fm with each constant of type tau in it that a definition of @p around takes a call of
 // written out, by the definitions in force there (apply_definitions_in_force). The literals
 // of a set expression and the constants inside a constant are read so too.
 template <NodeType node>
-result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
+result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
+	bool keep_syntax = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -351,7 +352,7 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 			if (v.term) {
 				const tref term = v.term->get();
 				TAU_TRY(tref inner,
-					with_enclosing_definitions<node>(term, around));
+					with_enclosing_definitions<node>(term, around, keep_syntax));
 				if (inner == term) return r.with_value(std::nullopt);
 				TAU_TRY(auto with, tau_with_term(v, inner));
 				return r.with_value(constant(std::in_place_type<BA>,
@@ -359,16 +360,16 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around)
 			}
 			if (!v.nso_rr.main || (!tau::get(text_of<node>(v.nso_rr))
 					.find_top(is_calling_constant<node>)
-				&& (around.empty() || !tau::get(v.nso_rr.main)
+				&& ((!keep_syntax && around.empty()) || !tau::get(v.nso_rr.main)
 					.find_top([&](tref n) {
 						return tau::get(n).is(tau::ref)
 							|| holds_programs(n); }))))
 				return r.with_value(std::nullopt);
 			// as in apply_defs_to_constant
-			use_hooks_guard<node> hooks_on(true);
+			use_hooks_guard<node> hooks(!keep_syntax);
 			tau_constant_shift_scope constant_shift(true);
 			TAU_TRY(tref whole,
-				apply_definitions_in_force<node>(v.nso_rr, around));
+				apply_definitions_in_force<node>(v.nso_rr, around, keep_syntax));
 			if (!whole) return r.with_value(std::nullopt);
 			return r.with_value(constant(std::in_place_type<BA>,
 				BA(BA{ whole }, false, v.written_relative)));

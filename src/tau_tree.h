@@ -1648,6 +1648,10 @@ tref substitute(tref formula, const subtree_map<node, tref>& changes,
 // Printer free functions (tau_tree_printers.tmpl.h)
 // ---------------------------------------------------------------------------
 
+/** @brief The text of a typed expression with the width rule's casts implicit. */
+template <NodeType node>
+std::string type_error_text(tref n);
+
 /** @brief Print BA variant @p v to @p os. */
 template <typename... BAs>
 requires BAsPack<BAs...>

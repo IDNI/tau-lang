@@ -341,7 +341,7 @@ std::string off_type_name(size_t type) {
 /// The printed form of @p t for a message, without untyped markers.
 template <NodeType node>
 std::string off_str(tref t) {
-	std::string s = truncate_for_message(TAU_TO_STR(t));
+	std::string s = type_error_text<node>(t);
 	for (const std::string& u : { std::string(":untyped") })
 		for (size_t p; (p = s.find(u)) != std::string::npos; )
 			s.erase(p, u.size());
@@ -795,7 +795,9 @@ struct term_typer {
 			f.fallback_done = true;
 			tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
 			if (!fb) return std::nullopt;
-			if (tau::get(fb).is(tau::wff))
+			// A term read apart from its family keeps the fallback
+			// until calculate_fixed_point knows the rule it belongs to.
+			if (f.ps && tau::get(fb).is(tau::wff))
 				fail("the fallback of the fixed point call does not have "
 					"the type of the call: `" + off_str<node>(fb) + "` is a formula");
 			if (tau::get(fb).is(tau::bf) || tau::get(fb).is(tau::ref)) {
