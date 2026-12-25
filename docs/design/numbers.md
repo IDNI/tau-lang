@@ -54,7 +54,7 @@ marked only `:int` already have a reading. After conversion the cast that carrie
 an unsigned count into a shift of an `int` can look like a signed cast in the
 source. A shift typed already keeps that conversion. So the question whether a count
 is signed is asked when the shift gets its type, and never again
-(`signed_shift_count`). In `x << (bv[4]) y` over `int[4]` the two casts keep the bits
+(`term_typer::shift_step`). In `x << (bv[4]) y` over `int[4]` the two casts keep the bits
 and fold, the count of the typed shift is `y` itself, and a normal form or the call of
 a definition that asked again would refuse what was right. The printer writes the cast
 over such a count.

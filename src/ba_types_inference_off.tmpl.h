@@ -1524,6 +1524,12 @@ struct term_typer {
 				set_type(k.seg, t, k.inner);
 			return false;
 		}
+		// A bare top is an algebra element. Use the algebra's
+		// explanation of how to write the number one.
+		if (k.kind == i_top && !own) {
+			auto why = pack_bare_one_refusal<node>(t);
+			if (!why.empty()) { fail(why); return false; }
+		}
 		if (auto n = literal_amount(k.bf); n && !own) {
 			it.literal_count = true;
 			it.amount = std::min(*n, off_width<node>(t).value_or(*n));

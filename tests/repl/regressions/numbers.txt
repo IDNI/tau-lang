@@ -960,3 +960,10 @@ sum_of_a_stream_before_the_call_that_types_it
 sum_with_a_number_before_the_bare_cast_that_types_it
 	right T
 	> sat ex x:bv[4] ex y (y + {1} = {2} && y = (bv) x)
+
+# README 4058 to 4060: a bare 1 at int[4] is refused, and the message says to write {1}. It has
+# no type that could be left out.
+bare_one_as_the_count_of_a_signed_shift
+	right refused
+	right text write \{1\}
+	> sat {-4}:int[4] >> 1 = {-2}:int[4]
