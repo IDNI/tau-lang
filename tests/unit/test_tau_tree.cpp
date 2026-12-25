@@ -48,6 +48,19 @@ TEST_SUITE("tree::get and operand types") {
 		CHECK(a == argument(true));
 	}
 
+	TEST_CASE("a raw call keeps the result type supplied by its caller") {
+		const size_t type = tau_type_id<node_t>();
+		tref ref = tau::get_typed(tau::bf_ref, tau::build_ref("f", {}), type);
+		use_hooks_guard<node_t> off(false);
+		tref raw = tau::get(tau::bf, ref);
+		CHECK(tau::get(raw).get_ba_type() == 0);
+		CHECK(tau::get(raw)[0].get_ba_type() == type);
+		tref typed = tau::get_typed(tau::bf, ref, type);
+		CHECK(tau::get(typed).get_ba_type() == type);
+		use_hooks_guard<node_t> on(true);
+		CHECK(tau::get(tau::bf, ref) == typed);
+	}
+
 	TEST_CASE("time does not become the type of a rebuilt stream read") {
 		auto read = [](bool hooks) {
 			use_hooks_guard<node_t> use(hooks);
