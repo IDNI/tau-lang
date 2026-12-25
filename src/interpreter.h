@@ -880,14 +880,6 @@ struct run_step {
 		int_t step;
 		htref value;
 	};
-	/// What keep_older_ found at the last two steps, by its two formulas:
-	/// a step that brings the inputs of the step before asks nothing again.
-	struct choice_answers {
-		using by_question = std::map<std::pair<tref, tref>,
-			std::array<htref, 3>>;
-		int_t step = -1;
-		by_question now, before;
-	} choice_answers_;
 	/// The rules offered at the steps the specification still reads.
 	std::vector<offered_rule> offered_rules;
 	/// Every such input of the run so far, by the formula the run read
@@ -1041,7 +1033,6 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
-	using run_step<node>::choice_answers_;
 	using run_call<node>::inputs_from_text_;
 	using run_call<node>::inputs_texts_;
 	using run_call<node>::inputs_as_written_;
@@ -1194,7 +1185,7 @@ public:
 	 * What failed work says of itself stays as well: the refusal of its
 	 * update (last_update), the input it stopped at (input_ended, ended_stream,
 	 * failed_read_stream), the step it announced, and the failure of a build
-	 * that would fail again (demote_failure_).
+	 * that would fail again.
 	 *
 	 * One opened while another is open does nothing: the outer one decides
 	 * for all of the work. With @p apart it stands for its own part of that
@@ -1329,7 +1320,7 @@ public:
 	 * @param values Input variable assignments for this step; stored in
 	 *        `memory`.
 	 * @return The step's outputs (always present on success) and whether
-	 * @p values was non-empty; an `unsat` error when a spec part or the step
+	 * @p values was non-empty; an `unsat` error when the step
 	 * provider finds no solution. Advances the time point on success and
 	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
 	 * memory as it was, so a step at the same time point may follow. The
@@ -1805,7 +1796,7 @@ public:
 	/// run. A constraint that holds for every value (`o1[t] <= 1` of a bv[1]
 	/// o1) and a goal that is met by itself are dropped, and with them the
 	/// stream; the user wrote the stream, so it gets a value at every step,
-	/// chosen as for any other output that is left free (zero_default_outputs).
+	/// chosen as for any other output that is left free.
 	/// A written stream without a type (neither its own nor a declared one) is
 	/// left alone. A stream is an output by its declaration in the context of
 	/// the run, and by its name only when it has none: `o5 := in console` is an
@@ -2401,7 +2392,7 @@ bool is_over_time(tref fm);
  *
  * Free function (no interpreter state read, hence unmemoized): shared by
  * any `step_provider` (e.g. table_step_provider) that needs to phrase a
- * spec part at a time point without an interpreter instance to hand.
+ * formula at a time point without an interpreter instance to hand.
  * `interpreter::step` and other members use the memoized member of the
  * same name instead.
  * @tparam node Tree node type.

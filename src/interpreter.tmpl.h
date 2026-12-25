@@ -4888,11 +4888,8 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 		<< ", " << dt_us << " us";
 }
 
-// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
-// continuation kept as its always body, without the executability transform
-// that turns the constraints into flag streams (own_step_body), holds them as written, as does the executable of a part whose body reads
-// no step before its own (clock_read_body), and the solver takes no time
-// constraint.
+// @p f with each time constraint (`[t > 3]`) decided at step @p t: a rule holds
+// them as written, and the solver takes none.
 template <NodeType node>
 static tref decide_time_constraints(tref f, const int_t t) {
 	using tau = tree<node>;
@@ -6315,7 +6312,7 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		if (m_read && m_value) inputs_as_written_.emplace_back(
 			tau::geth(m_read), tau::geth(m_value));
 	}
-	// the input's text as written, kept for the run (input_text_of): an
+	// the input's text as written, kept for the run (input_texts_of): an
 	// update the run reads takes the order of its values from it. Not
 	// among inputs_as_written_, whose fallback gives an update the
 	// streams of every input of its step.
@@ -11966,7 +11963,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// Each alternative's always body and the update's keep the
 			// step they are written at: both hold at every step from the
 			// one the update takes effect at, reading the steps before
-			// it as the run played them (revised_step_).
+			// it as the run played them.
 			tref u_body = upd_always
 				? tau::trim2(upd_always) : nullptr;
 			for (size_t i = 0; i < n; ++i) {
@@ -13106,8 +13103,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// update alone), and a candidate is refuted only when no value of the
 	// constants wins it; within a candidate the least value is taken.
 	// The stream instead (C1) had no value before time_point, and the data
-	// game reads a stream the run never had as 0 there (prior_values_of,
-	// from_memory): the first operand always, the running specification
+	// game reads a stream the run never had as 0 there (prior_values_of):
+	// the first operand always, the running specification
 	// dropped where the second keeps it. Read at its own step, it would be
 	// chosen with the inputs of time_point, which no program of the union
 	// may depend on. A constant also adds no lookback, so the operands'
@@ -14212,7 +14209,6 @@ result<bool> interpreter<node>::collect_input_streams(tref dnf,
 				{{label::value, truncate_for_message(
 					tau::get(var_node).to_str())}});
 		tref var = canonize<node>(var_node);
-		// size_t var_sid = get_var_name_sid<node>(var);
 		// update current input streams by known stream id
 		if (auto it = ctx.inputs.find(var); it != ctx.inputs.end()) {
 			current_inputs[var] = it->second;
@@ -14274,7 +14270,6 @@ result<bool> interpreter<node>::collect_output_streams(tref dnf,
 				{{label::value, truncate_for_message(
 					tau::get(var_node).to_str())}});
 		tref var = canonize<node>(var_node);
-		// size_t var_sid = get_var_name_sid<node>(var);
 		// update current output streams by known stream id
 		if (auto it = ctx.outputs.find(var); it != ctx.outputs.end()) {
 			current_outputs[var] = it->second;
