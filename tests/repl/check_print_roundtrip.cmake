@@ -205,10 +205,11 @@ endfunction()
 # Runs `<cmd> <text>` for sat or valid, whose variables are bound: a decision
 # refuses a free one and names it. They are bound in front, or written as
 # constants where that gives no verdict: a quantifier in front of a temporal
-# operator is decided for finite types only.
+# operator is decided for finite types only. A name is compared as a string: the
+# name `n` alone counts as false in if().
 function(rt_decide prefix pre cmd text)
 	rt_run(_p "" "${pre}${cmd} ${text}")
-	if(NOT _p_ok AND _p_free)
+	if(NOT _p_ok AND NOT _p_free STREQUAL "")
 		set(_q "ex")
 		if(cmd STREQUAL "valid")
 			set(_q "all")
