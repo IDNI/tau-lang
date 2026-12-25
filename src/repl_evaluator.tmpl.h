@@ -579,7 +579,7 @@ bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
 		}, is<node, tau::offsets>) != nullptr;
 	};
 	if (relative(fm)) return true;
-	return std::ranges::any_of(definitions_of_calls<node>(fm),
+	return std::ranges::any_of(definitions_read_by_calls<node>(fm),
 		[&](const auto& d) { return relative(d.second); });
 }
 
