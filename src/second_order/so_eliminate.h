@@ -768,25 +768,26 @@ private:
 		for (vid f : F) if (g.mentions(phi, f)) fs.push_back(f);
 		std::ranges::stable_sort(fs, std::greater{},
 			[&](vid f) { return g.vars[f].arity; });
-		std::vector<bounded> is;
-		for (vid f : fs) {
-			is.push_back(bounds_of(f, F, phi));
-			if (o.pinned && is.back().everywhere)
-				if (auto r = known(f, is.back())) return settled(F, *r);
-		}
 		const fid before = phi;
-		for (size_t i = 0; i < fs.size(); ++i) {
-			if (!g.mentions(phi, fs[i])) continue;
-			if (phi != before) is[i] = bounds_of(fs[i], F, phi);
-			auto r = together(fs[i], is[i], F, phi, front);
-			if (!r) r = alone(fs[i], F, is[i], front);
+		for (vid f : fs) {
+			if (!g.mentions(phi, f)) continue;
+			bounded is = bounds_of(f, F, phi);
+			if (is.everywhere) {
+				const auto [lo, nhi] = halves(is.E, g.app(f, is.whole.at));
+				is.whole.lo = lo, is.whole.nhi = nhi;
+			}
+			auto r = o.pinned && is.everywhere ? known(f, is) : std::nullopt;
+			if (r) r = settled(F, *r);
+			else r = together(f, is, F, phi, front);
+			if (!r) r = alone(f, F, is, front);
 			if (r) phi = *r;
 		}
 		return phi == before ? std::nullopt
 			: std::optional<fid>(g.ex(std::move(front), phi));
 	}
 	/// The bounds that phi has for f. An equation with one f(t) in it is a lower and
-	/// an upper one: E[f(t) := 0] <= f(t) <= E[f(t) := 1]'.
+	/// an upper one: E[f(t) := 0] <= f(t) <= E[f(t) := 1]'. Those at the bound tuple
+	/// are left as one equation, all that `together` asks of the others.
 	bounded bounds_of(vid f, const vidset& F, fid phi) {
 		bounded is{ { {}, {}, g.zero(), g.zero() }, g.zero() };
 		auto& [whole, E_X, images, nes, plain, open, everywhere, other] = is;
@@ -835,10 +836,6 @@ private:
 			auto p = o.inequations ? reader.read(m) : std::nullopt;
 			if (!p || p->eq) other = true;
 			else nes.push_back(std::move(*p));
-		}
-		if (everywhere) {
-			const auto [lo, nhi] = halves(E_X, g.app(f, whole.at));
-			whole.lo = lo, whole.nhi = nhi;
 		}
 		return is;
 	}
@@ -992,16 +989,17 @@ private:
 		}
 		for (size_t i = 0; i < images.size(); ++i) {
 			const bound& a = images[i];
-			out.push_back(eq_all(a.V, g.disj({ g.conj(a.lo, a.nhi), apart(whole_at(a.at), a) })));
+			if (everywhere) out.push_back(eq_all(a.V, apart(whole_at(a.at), a)));
 			for (size_t j = 0; j <= i; ++j) {
-				// the second over its own copy of its variables
+				// the second over its own copy of its variables; one with itself, once
 				const vids V = each(images[j].V, [&](vid v) { return g.fresh(g.vars[v].name); });
 				const auto to = each(V, [&](vid v) { return g.var(v); });
 				auto own = [&](tid t) { return placed(t, images[j].V, to); };
 				const bound b{ V, each(images[j].at, own), own(images[j].lo), own(images[j].nhi) };
 				vids both = a.V;
 				both.insert(both.end(), V.begin(), V.end());
-				out.push_back(eq_all(both, g.conj({ g.exponent(a.at, b.at), apart(a, b) })));
+				out.push_back(eq_all(both, g.conj({ g.exponent(a.at, b.at),
+					i == j ? g.conj(a.lo, b.nhi) : apart(a, b) })));
 			}
 		}
 		out.push_back(g.eq0(side));
