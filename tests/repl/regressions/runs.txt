@@ -1211,3 +1211,11 @@ value_chosen_beside_another_that_is_open
 	right text <:d>:sbf := 0\n
 	right o1 1
 	> run 1 steps G (o1[t]:sbf = <:c>:sbf) && <:c>:sbf & <:d>:sbf = 0 && <:c>:sbf != 0
+
+# The first steps of a rule with a time constraint are played without asking whether to go
+# on: up to one step after its last change, t = 1, and one that it looks back.
+first_steps_of_a_time_constraint_are_not_asked_for
+	right o1 1 0 1
+	right no o1\[3\]
+	> run G ([t > 0] -> o1[t]:bv[8] != o1[t-1]:bv[8]) && o1[0]:bv[8] = {1}:bv[8]
+	> q
