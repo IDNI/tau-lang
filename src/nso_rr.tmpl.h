@@ -387,7 +387,9 @@ struct expansion_rules {
 	// a rule for what its variables stand for, or nullptr at an index from which it
 	// would step back below 0, where the rule says nothing.
 	template <typename build_t>
-	taker rule_of(tref call, const std::vector<size_t>& choices, build_t&& build) const {
+	taker rule_of(tref call, const std::vector<size_t>& choices, build_t&& build,
+		const std::function<tref(tref)>& value = {}) const
+	{
 		for (size_t i : choices) {
 			subtree_map<node, tref> env;
 			std::vector<std::pair<tref, tref>> equated;
@@ -395,6 +397,12 @@ struct expansion_rules {
 				continue;
 			tref body = build(i, env);
 			if (!body) continue;
+			// A repeated parameter compares values. The body above still
+			// gets the arguments as written, including all their reads.
+			if (!equated.empty() && value) for (auto& [a, b] : equated) {
+				a = value(a);
+				b = value(b);
+			}
 			if (const rule_fit fit = fits(equated); fit != rule_fit::no)
 				return { fit, i, body };
 		}
@@ -577,6 +585,8 @@ struct expansion_pass {
 		tref as = nullptr;
 	};
 	std::function<std::optional<told>(tref call)> tell;
+	// When writing out calls the construction hooks are off.
+	std::function<tref(tref)> argument_value;
 
 	expansion_pass(const expansion_rules<node>& rules, expansion_round& round)
 		: rules(rules), round(round) {}
@@ -623,7 +633,7 @@ private:
 	typename expansion_rules<node>::taker take(tref call,
 		const std::vector<size_t>& choices, bool record, auto&& build)
 	{
-		const auto taken = rules.rule_of(call, choices, build);
+		const auto taken = rules.rule_of(call, choices, build, argument_value);
 		if (record) {
 			round.tried.insert(round.tried.end(), choices.begin(), choices.end());
 			if (taken.fit == rule_fit::takes) round.hit.push_back(taken.rule);
@@ -1714,6 +1724,7 @@ struct call_writer {
 			trefs brought;
 			expansion_round round;
 			expansion_pass<node> pass(rules, round);
+			pass.argument_value = [this](tref a) { return folded(a, false); };
 			pass.largest_id = largest_id;
 			for (tref c : todo) {
 				check_limits();

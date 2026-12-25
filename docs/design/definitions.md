@@ -296,8 +296,10 @@ and with several the call stays as it was written.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
-- The folded copy of `call_writer` decides which calls have a say, and nothing else. What it
-  folds never reaches the text.
+- `call_writer` folds a copy to tell which calls have a say. It folds the
+  arguments compared for a repeated parameter the same way, leaving calls
+  that still matter to be written out. Only the original arguments go into
+  the body.
 - A new way to tell two arguments apart belongs into `arguments_equal`, and "not decided"
   must stay without an answer there.
 
