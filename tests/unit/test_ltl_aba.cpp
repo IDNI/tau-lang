@@ -5112,11 +5112,10 @@ TEST_SUITE("Data game strategy") {
 		}
 		CHECK(without_i1);
 		// and so does a play of the moves without the view
-		data->view = nullptr;
 		size_t bv1 = 0;
 		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
 		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
-		auto at = data->opening();
+		auto at = data->opening(true);
 		CHECK(data->reads(at) == std::set<std::string>{ "i1", "i2" });
 		auto out = data->step(at,
 			[&](const std::string&, size_t, bool, int_t) { return one->get(); },
@@ -5136,11 +5135,10 @@ TEST_SUITE("Data game strategy") {
 		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
 		REQUIRE(full.has_value());
 		REQUIRE(data != nullptr);
-		data->view = nullptr;
 		size_t bv1 = 0;
 		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
 		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
-		auto at = data->opening();
+		auto at = data->opening(true);
 		std::map<int_t, bool> asked;
 		for (int_t t = 0; t < 4; ++t) {
 			asked[t] = data->reads(at).contains("i1");
