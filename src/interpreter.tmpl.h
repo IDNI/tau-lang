@@ -2862,7 +2862,11 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			const tref side = tau::build_bf_xor(t[0].first(), t[0].second());
 			const tref at_0 = reduce(with(side, c, tau::_0(tid)));
 			const tref at_1 = reduce(with(side, c, tau::_1(tid)));
-			if (!at_0 || !at_1) continue;
+			// one that reads another value still open gives no bound yet
+			if (!at_0 || !at_1 || std::ranges::any_of(trefs{ at_0, at_1 },
+				[](tref x) { return tau::get(x).find_top([](tref n) {
+					return is<node, tau::variable>(n)
+						|| is_uconst<node>(n); }) != nullptr; })) continue;
 			low = tau::build_bf_or(low, at_0);
 			out = tau::build_bf_or(out, at_1);
 		}
