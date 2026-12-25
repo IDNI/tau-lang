@@ -1027,20 +1027,13 @@ add_repl_test(run_cmd-rejected_candidates_print_nothing
 	"o1\\[0\\] := [^\n]+\n.*o1\\[1\\] := (2|4|6|8|10|12|14)[\r\n].*o1\\[2\\] := (2|4|6|8|10|12|14)[\r\n]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
-# After the update o1 != 0 the run copies i2 where it is not 0: at step 1, with
-# i2 at 0, that alternative has no solution, and only the step report of the
-# benchmarks says so. An update made rule by rule has no alternatives.
+# After the update o1 != 0 the run copies i2 where it is not 0, and plays 1, the first
+# number left, where it is, as at step 1. That is one formula: the step has no
+# alternative to reject, and the step report of the benchmarks names none either.
 foreach(_benchmarks true false)
-	set(_rejected "the alternative did not solve under the current memory")
-	set(_pass "o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := (2|3|\\{ 1 \\})\n")
-	set(_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
-	if(_benchmarks)
-		string(APPEND _pass ".*${_rejected}")
-	else()
-		string(APPEND _fail "|did not solve")
-	endif()
 	add_multiline_repl_test(run_cmd-rejected_alternative_in_benchmarks_${_benchmarks}
-		"${_pass}" FAIL_REGEX "${_fail}" FLAGS --benchmarks ${_benchmarks}
+		"o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := \\{ 1 \\}\n" FLAGS --benchmarks ${_benchmarks}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|did not solve"
 		STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
 		REQUIRES bv)
 endforeach()
@@ -1164,17 +1157,14 @@ add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
 	"reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\].*Execution step: 2"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f1\\[")
 
-# A part with several alternatives, as an update leaves it, is solved once a
-# step too: the step provider takes the first alternative it solves, and
-# nothing probes the alternatives before it.
-# The equality can be both satisfied and violated by a program. A
-# constraint whose negation the inputs can always prevent folds to 1
-# as a tau value and would leave no alternatives to exercise. i3 is new to the
-# run, so its read is starred: the comparison is true where i3 has no step.
+# A part that an update revised is solved once a step too: it is one formula, whose
+# old rule holds at some steps and whose new one at others. i3 is new to the run, so
+# its read is starred: the comparison is true where i3 has no step, and o1 = i2 plays
+# on at steps 2 and 3. From step 4 on o1 is i3 two steps back, and i2 is not read.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
-	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
-	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)
+	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*Execution step: 4.*o1\\[4\\] := 1\n.*produce_step_solution"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n0\n1\nF.\n1\n0\nF.\n0\nq\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part|solution_with_max_update:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update" REQUIRES sbf)
 
 # o2 is i3 & i2, whatever the rule for o3 makes of i2: with both inputs 1 it is
 # 1, and o3 = 1 + 1 is 0.
