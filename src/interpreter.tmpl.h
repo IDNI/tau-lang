@@ -4943,6 +4943,34 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 	return r.with_value(std::move(atoms));
 }
 
+// preferred_outputs of the outputs of `rule`, at each of its steps: `o[t] = value`,
+// and `o[t] = o[t-1]` for `prev`.
+template <NodeType node>
+result<trefs> output_preferences_of_rule(tref rule) {
+	using tau = tree<node>;
+	result<trefs> r;
+	if (output_prefer_param.empty()) return r.with_value(trefs{});
+	std::vector<std::pair<std::string, size_t>> outs;
+	assignment<node> before;
+	for (tref v : tau::get(rule).select_top(is_child<node, tau::io_var>)) {
+		if (tau::get(v).is_input_variable()) continue;
+		const std::pair out(get_var_name<node>(v), tau::get(v).get_ba_type());
+		if (std::ranges::contains(outs, out)) continue;
+		outs.push_back(out);
+		before.emplace(build_out_var_at_n<node>(out.first, 0, out.second),
+			build_out_var_at_t_minus<node>(out.first, 1, out.second));
+	}
+	TAU_TRY(const auto wishes, preferred_outputs<node>(outs, 1, before));
+	trefs atoms;
+	for (const auto& [name, value] : wishes) {
+		const size_t tid = std::ranges::find(outs, name,
+			&std::pair<std::string, size_t>::first)->second;
+		atoms.push_back(build_bf_eq<node>(build_out_var_at_t<node>(
+			build_var_name<node>(name), tid), value));
+	}
+	return r.with_value(std::move(atoms));
+}
+
 // A solution of `fm` by `solve` that keeps the most `output-prefer` atoms it
 // can, the earlier ones first: all of them, else each one in order that
 // leaves the formula solvable. Every solution of `fm` is a move of the
@@ -12250,11 +12278,20 @@ result<typename interpreter<node>::update_plan>
 			for (auto& [_, rep] : create_spec_partition(fm, uf))
 				if (rep) reps.push_back(rep->get());
 		};
-		for (const rule_ways& x : open_ways_) {
+		auto one_part = [&](const trefs& rules) {
 			trefs own;
-			for (const htref& way : x.ways) tie(way->get(), own);
+			for (tref rule : rules) tie(rule, own);
 			for (tref o : own) uf.merge(own.front(), o);
+		};
+		for (const rule_ways& x : open_ways_) {
+			trefs ways;
+			for (const htref& way : x.ways) ways.push_back(way->get());
+			one_part(ways);
 		}
+		// a rule as written can tie outputs that what the rules say together does
+		// not: `o1 = 0 && o2 = o1` runs as `o1 = 0 && o2 = 0`
+		if (tref written = revision_by_rule ? written_rules_fm() : nullptr)
+			for (tref c : get_cnf_wff_clauses<node>(written)) one_part({ c });
 		auto parts = create_spec_partition(running, uf);
 		trefs update_reps;
 		for (const rule_ways& x : update_ways)
@@ -12381,7 +12418,7 @@ result<typename interpreter<node>::update_plan>
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
 	// the update asks in the one that the run plays. nullopt where one of them has a
-	// goal, or stands beside one, or is not decided: the first ways are revised then.
+	// goal or is not decided: the first ways are revised then.
 	std::vector<rule_ways> ways_after;
 	auto revise_ways = [&]() -> result<std::optional<rules_that_stay<node>>> {
 		result<std::optional<rules_that_stay<node>>> r;
@@ -12403,9 +12440,7 @@ result<typename interpreter<node>::update_plan>
 			auto asks = rule_steps(fm, &goals);
 			return goals.empty() ? asks : std::nullopt;
 		};
-		if (!goals_beside.empty() || !std::ranges::all_of(untouched,
-			[&](tref part) { return rule_alone(part).has_value(); }))
-				return r.with_value(std::nullopt);
+		if (!goals_beside.empty()) return r.with_value(std::nullopt);
 		auto value_at = [&](tref v, int_t step) -> tref {
 			const size_t type = tau::get(v).get_ba_type();
 			const bool input = tau::get(v).is_input_variable();
@@ -12434,8 +12469,13 @@ result<typename interpreter<node>::update_plan>
 						if (!steps) return r.with_value(std::nullopt);
 						to->push_back(std::move(*steps));
 					}
+			trefs ways;
+			for (const rule_ways* from : { &x.older, &x.by })
+				for (const htref& way : from->ways) ways.push_back(way->get());
+			TAU_TRY(const trefs wishes, output_preferences_of_rule<node>(
+				build_wff_and<node>(ways)));
 			TAU_TRY(auto found, ways_revised<node>(asks, by, (int_t)time_point,
-				value_at));
+				value_at, wishes));
 			if (!found) return r.with_value(std::nullopt);
 			asked.push_back(x.by.ways[found->by]->get());
 			all.as_before = all.as_before && found->as_before;
@@ -12603,6 +12643,8 @@ result<typename interpreter<node>::update_plan>
 		bool goals_by_step = false;
 		// where it holds the rules left, those that gave way
 		std::vector<rules_met> met = {};
+		// and the ways they can be kept in, of which it holds the first
+		std::vector<rule_ways> ways = {};
 		// whether it is what one_by_one leaves
 		bool one_by_one = false;
 	};
@@ -12739,7 +12781,10 @@ result<typename interpreter<node>::update_plan>
 		for (candidate& c : out) c.met = left.met;
 		return out;
 	};
-	if (by_rules) candidates = beside_goals(*stay, {});
+	if (by_rules) {
+		candidates = beside_goals(*stay, {});
+		for (candidate& c : candidates) c.ways = ways_after;
+	}
 	if (one_by_one.body) {
 		if (one_by_one.whole_first) candidates.push_back({
 			with_kept(drop_repeated_conjuncts<node>(build_wff_and<node>(
@@ -14315,6 +14360,7 @@ result<typename interpreter<node>::update_plan>
 					tree<node>::geth(revised_part),
 					tree<node>::geth(revised_clause), alone });
 		tell_rules_met(plan, cand.met);
+		plan.ways = cand.ways;
 		if (cand.one_by_one) plan.one_by_one = one_by_one;
 		plan.solution = std::move(view);
 		return r.with_assert_check_value(std::move(plan));
@@ -14344,27 +14390,29 @@ void interpreter<node>::keep_written_rules(tref applied) {
 /** @internal @copydoc interpreter::written_rules_after @endinternal */
 template <NodeType node>
 tref interpreter<node>::written_rules_after(const update_plan& plan) const {
-	const tref by = plan.prepared_update
-		? rules_alone<node>(plan.prepared_update->get()) : nullptr;
 	std::set<std::string> changed;
 	auto change = [&](tref fm) {
 		for (tref o : pwr_step_outputs<node>(fm))
 			changed.insert(get_var_name<node>(o)); };
-	tref now = by ? by : tau::_T();
-	if (plan.one_by_one) change(now = plan.one_by_one->body);
-	else if (!plan.revised.empty()) {
-		// the rules made of these are in no form a person wrote
-		for (const auto& part : plan.revised)
-			change(part.before->get()), change(part.by->get());
-		now = tau::_T();
-	}
+	if (plan.one_by_one) change(plan.one_by_one->body);
+	// the rules made of these are in no form a person wrote
+	else for (const auto& part : plan.revised)
+		change(part.before->get()), change(part.by->get());
 	trefs out;
-	if (rules_written_)
-		for (tref c : get_cnf_wff_clauses<node>(rules_written_->get()))
+	auto keep = [&](tref rules) {
+		for (tref c : get_cnf_wff_clauses<node>(rules))
 			if (std::ranges::none_of(pwr_step_outputs<node>(c), [&](tref o) {
 				return changed.contains(get_var_name<node>(o)); }))
-					out.push_back(c);
-	out.push_back(now);
+					out.push_back(c); };
+	if (rules_written_) keep(rules_written_->get());
+	if (plan.one_by_one) out.push_back(plan.one_by_one->body);
+	else if (plan.prepared_update) {
+		trefs statements;
+		::idni::tau_lang::gather_top_conjuncts<node>(
+			plan.prepared_update->get(), statements);
+		for (tref s : statements)
+			if (tref body = rules_alone<node>(s)) keep(body);
+	}
 	return build_wff_and<node>(out);
 }
 

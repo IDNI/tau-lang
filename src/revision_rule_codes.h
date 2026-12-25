@@ -457,7 +457,8 @@ private:
 				auto reads = [&](tref f) {
 					return tau::get(f).find_top([&](tref n) {
 						return tau::subtree_equals(n, v); }) != nullptr; };
-				if (!is_child<node, tau::io_var>(v) || reads(is)) continue;
+				if (!is_child<node, tau::io_var>(tau::trim(v)) || reads(is))
+					continue;
 				for (const auto& [_, c] : rules) {
 					if (c == equal || !reads(c)) continue;
 					const tref at = rewriter::replace<node>(c,

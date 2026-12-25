@@ -134,9 +134,13 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   one it was. The steps just played ask that some way is chosen, and no more, so a way that
   they did not follow is no further away for that: after `{ G (o1 = 0) } | { G (o2 = 0) }`
   played o1 = 0, the update o1 = 1 goes on with o2 = 0, and no rule gives way.
+  What a way asks after values from which it cannot go on is read off its own nearest values,
+  never off another way, which can have nearer ones. An update that asks nothing new of any
+  way leaves the one that runs.
 - **What is played of several ways** follows the order of choice, as at any step that leaves a
   choice. Each way has its first answer to a step. Where these differ for the first time, for
-  the least values before and inputs, the way with the first one is played. So neither the
+  the least values before and inputs, the way with the first one is played. An answer that
+  meets a wish of `output-prefer` comes before one that does not. So neither the
   order of writing nor an input that did not come decides. Playing whichever way has the
   first answer to the input at hand would be a program of neither side: with
   `{ G (o1 = i1) } | { G (o1 = i1') }` it would play 0 for ever.
@@ -153,7 +157,8 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
 A goal of the update with another temporal operator in it, a rule that a step and the values before it do
 not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
-quantifiers do not go away are revised as the rest of this page says.
+quantifiers do not go away are revised as the rest of this page says. So is the way that runs of
+rules that can be kept in several ways, where a goal speaks of their outputs.
 
 ## Why this operator
 
