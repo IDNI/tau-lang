@@ -4431,12 +4431,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// leave_node sees the map of the node it leaves as transformed, and the
 	// node's own replacement then goes to its parent's map. A node whose
 	// children enter_node skips gets no leave_node, so it needs no map.
-	// After the walk, transformed is the map of the root.
+	// The first map receives the root, even when it is typed on entry.
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	auto on_enter = [&](tref n, tref parent) {
 		poll_limits();
-		// a node typed as the walk enters it (an atom under `overflow
-		// off`) is a replacement among its parent's children
 		transformed = std::move(child_maps.back());
 		const bool walk = enter_node(n, parent);
 		child_maps.back() = std::move(transformed);
@@ -4545,9 +4543,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	pre_order<node>(n).visit(on_enter, idni::all, on_leave, on_between);
 	if (error) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
-	// We add to the transformed map the untyping of the bf_t's and the bf_f's.
-	// ...some code here...
-	tref new_n = transformed.contains(n) ? transformed[n] : n;
+	DBG(assert(child_maps.size() == 1);)
+	const auto& roots = child_maps.front();
+	const auto replacement = roots.find(n);
+	tref new_n = replacement == roots.end() ? n : replacement->second;
 
 	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
 		<< LOG_VAL(new_n);
