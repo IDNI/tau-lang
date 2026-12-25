@@ -38,7 +38,8 @@
  *                     `all z f(z) < g(z)`, not `f <= g && f != g`. A constant of
  *                     the base algebra is a constant function; in a constant
  *                     of type sbf the letters x1, x2, ... are the arguments.
- *   bf<bf<B>[m->1]>[k->1]   a function whose arguments and values are functions
+ *   bf<bf<B>[m->1]>[k->1]
+ *                     a function whose arguments and values are functions
  *                     of m arguments is one of k + m arguments over B:
  *                     F(g)(z) = F(g(z), z). With coefficients 0 and 1 it is
  *                     one over the finite algebra sbf[m], bf<sbf[m]>[k->1].
