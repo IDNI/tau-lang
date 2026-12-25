@@ -4448,43 +4448,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					is_over_time<node>(as_given)));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
-		// A formula a decision takes over infinite traces was started at
-		// step 0 when it was read (start_reads_at_zero): each statement
-		// holds from step 0, and the parts the start writes say the same
-		// from any start up to their deepest lookback. The forward shift
-		// that follows delays the always statements as one group with one
-		// start, the deepest lookback k of the always part, which sat and
-		// realizable merge into one (flatten_always_conjuncts):
-		// `always o1[t+1] = 1` is read as `always o1[t] = 1` from step 1,
-		// with a literal that reads t-1. Each always conjunct is checked
-		// with an anchor at k, so dropping the conjunct that reads k does
-		// not start the others earlier: without the anchors a subset could
-		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces every conjunct starts
-		// at step 0 and needs none (body_max_lookback). The core
-		// prints the conjuncts of the formula as it was given.
-		auto always_body = [](tref c) -> tref {
-			const auto& t = tau::get(c);
-			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-		};
-		int_t k = 0;
-		for (tref c : cs)
-			if (tref b = always_body(c))
-				k = std::max(k, body_max_lookback<node>(b));
-		// A conjunct with no stream of its own at a relative step (it
-		// reads fixed steps, or the step in a time constraint, only) is
-		// anchored on a stream of the formula: k > 0, so the conjunct
-		// that reads k has one. Unanchored, `always [t >= 1]` would be
-		// checked from step 0, where it fails.
-		trefs checked = cs;
-		for (tref& c : checked)
-			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k) {
-				tref a = lookback_anchor<node>(b, k);
-				if (!a) a = lookback_anchor<node>(fm, k);
-				if (!a) continue;
-				use_hooks_guard<node> hooks_off(false);
-				c = tau::build_wff_always(tau::build_wff_and(b, a));
-			}
 		// An undecided sub-check is a losing candidate, not a failure of
 		// the core: its error is demoted to a warning in its own scope and
 		// its conjunct stays.
@@ -4528,15 +4491,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
 		for (size_t i = 0; i < cs.size() && cs.size() > 1; ) {
-			trefs rest, rest_checked;
+			trefs rest;
 			for (size_t j = 0; j < cs.size(); ++j)
-				if (j != i) {
-					rest.push_back(cs[j]);
-					rest_checked.push_back(checked[j]);
-				}
-			if (auto c = conflicts(rest_checked); c && *c) {
+				if (j != i) rest.push_back(cs[j]);
+			if (auto c = conflicts(rest); c && *c) {
 				cs = std::move(rest);
-				checked = std::move(rest_checked);
 				continue;
 			}
 			++i;

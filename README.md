@@ -8789,9 +8789,9 @@ prints the error.
   rule there does not decide is refused, naming the read, and gets no core.
   The conjuncts are those the start at step 0 writes: `always B` over a
   lookback k counts as its instances at the steps before k and
-  `always ([t > k-1] -> B)`. Every subset it checks keeps the one start that
-  reading ahead gives the always part: dropping a conjunct does not start
-  the others earlier.
+  `always ([t > k-1] -> B)`, and one that reads ahead is printed with the step it
+  starts at, `always ([t < k] || B)`. Each says its start itself: dropping a conjunct
+  does not start the others earlier.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
