@@ -949,9 +949,9 @@ add_multiline_repl_test(revision_pointwise-implied_by_every_step_of_the_alternat
 	STDIN "run 4 steps (always u[t] = i1[t]) && (always o4[t]:sbf = i2[t]:sbf) && (always ((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0))).\\nalways o1[t]:sbf = 0.\\n0\\nalways ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1)).\\n0\\nalways (i2[t]:sbf = 0 || o1[t]:sbf = 1).\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*(i2\\[t\\]:sbf = 0 \\|\\| o1\\[t\\]:sbf = 1|o1\\[t\\]:sbf = 1 \\|\\| i2\\[t\\]:sbf = 0)(\\)|\n)|no update was performed|Error|Assertion|Aborted")
 add_multiline_repl_test(revision_pointwise-implied_goal_stays_unsaid
-	"Updated specification[^\n]*o1\\[t\\]:sbf = 1\\)\n.*o1\\[2\\] *:= 1\n"
+	"says this already.*o1\\[2\\] *:= 1\n"
 	STDIN "run 3 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 1).\\nF.\\nsometimes o1[t]:sbf = 1.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification[^\n]* F |no update was performed|Error|Assertion|Aborted")
+	FAIL_REGEX "Updated specification|no update was performed|Error|Assertion|Aborted")
 # Each update speaks of the step after the next one alone, "o1 keeps its value
 # there". That is a new rule: two programs are the same only when they agree after every
 # past, and after o1 = 1 this one says 1. It leaves the specification with its step, so
