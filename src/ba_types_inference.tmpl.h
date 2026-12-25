@@ -432,8 +432,7 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 			bad = std::pair{ x, point_misuse::order };
 			return false;
 		}
-		if (!end && !fq && !t.is(tau::bf_and) && !t.is(tau::bf_or)
-			&& !t.is(tau::bf_xor) && !t.is(tau::bf_neg)) return true;
+		if (!end && !is_boolean_operation<node>(x)) return true;
 		const size_t type = fq ? find_ba_type<node>(x) : t.get_ba_type();
 		if (!type || !pack_type_is_non_aba_omcat<node>(type)) return true;
 		if (end) {
@@ -622,6 +621,31 @@ inline std::string point_type_misuse_message(const std::string& type_name,
 		"values are points, and &, |, ', ^, fex and fall do not "
 		"apply to them. Compare points with " + (equality_only
 			? "= and !=." : "=, !=, <, <=, > and >=.");
+}
+
+// A conflict can stop a comparison before point_type_misuse sees it.
+// Only a Boolean operation at the comparison itself requires this type
+// to be an algebra. A cast or a nested argument has its own context.
+template <NodeType node>
+void explain_point_conflict(inference_error& e, tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::bf_eq) && !t.is(tau::bf_neq)
+		&& !is_order_comparison_nt<node>(t.get_type())) return;
+	for (tref side : t.children()) {
+		const auto& b = tau::get(side);
+		if (!b.is(tau::bf) || !b.has_child()
+			|| !is_boolean_operation<node>(b.first())) continue;
+		for (size_t type : { e.expected, e.found }) {
+			if (!type || !pack_type_is_non_aba_omcat<node>(type)) continue;
+			e.detail.error(code::type_error, point_type_misuse_message(
+				ba_types<node>::name_or_invalid(type), point_misuse::operation,
+				pack_type_is_equality_only<node>(type)),
+				{{label::value, truncate_for_message(TAU_TO_STR(side))}});
+			break;
+		}
+		return;
+	}
 }
 
 // Returns the type to assign to @p n: if @p n is already typed, the
@@ -3828,7 +3852,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			break;
 		}
 
-		if (error) report(error.value());
+		if (error) {
+			if (auto e = std::get_if<inference_error>(&*error))
+				explain_point_conflict<node>(*e, n);
+			report(error.value());
+		}
 
 		// Stop traversal on error
 		return !error && !skip;

@@ -1330,3 +1330,14 @@ repeated_variable_joins_widths_across_a_cast
 bare_family_visible_in_an_incomplete_comparison
 	right text Incomplete type :bv in \(bv\) x:sbf = y:bv
 	> n ((bv) x:sbf) = y:bv
+
+# Substitution must check the whole comparison before folding a meet.
+# Neither a definition nor a quantifier gives rational points a meet.
+point_in_a_comparison_with_a_bound_meet
+	right text The type :qlt is not a Boolean algebra
+	> s (a+b=c || ex v (v & v = z)) [z/w:qlt]
+
+point_from_a_call_in_a_meet
+	right text The type :qlt is not a Boolean algebra
+	> k() := {2}:qlt
+	> i (a+b=c || x:sbf & y:sbf = z:sbf) [x:sbf/k(),y:sbf/k(),z:sbf/k()]
