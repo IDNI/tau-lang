@@ -4261,56 +4261,21 @@ result<tref> bind_solve_captures(tref form) {
 	trefs vars;
 	TAU_TRY(tref replaced, type_solve_captures<node>(form, vars));
 	if (vars.empty()) return r.with_value(form);
-	// ex v (A && B) is A && ex v B when A does not read v: only
-	// the conjuncts that read a bound capture are quantified, in
-	// groups that share one, so the conjuncts that read none stay
-	// conjuncts of the formula (the solver splits a conjunction
-	// into parts that share no variable).
-	const trefs conjs = get_cnf_wff_clauses<node>(replaced);
-	std::vector<size_t> parent(vars.size());
-	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-	auto root = [&](size_t i) {
-		while (parent[i] != i) i = parent[i] = parent[parent[i]];
-		return i;
-	};
-	std::vector<std::vector<size_t>> reads(conjs.size());
-	for (size_t c = 0; c < conjs.size(); ++c) {
-		for (size_t i = 0; i < vars.size(); ++i)
-			if (tau::get(conjs[c]).find_top([&](tref n) {
-				return n == vars[i]; }))
-				reads[c].push_back(i);
-		for (size_t i : reads[c]) {
-			const size_t a = root(reads[c].front()), b = root(i);
-			if (a < b) parent[b] = a; else parent[a] = b;
-		}
-	}
-	// each group in the place of its first conjunct
-	std::map<size_t, trefs> body;
-	for (size_t c = 0; c < conjs.size(); ++c)
-		if (!reads[c].empty())
-			body[root(reads[c].front())].push_back(conjs[c]);
+	// Keep each existential at the first conjunct that needs it. The
+	// binder order is that of the typed captures, even across a group.
+	const auto conjs = get_cnf_wff_clauses<node>(replaced);
 	trefs out;
-	std::set<size_t> placed;
-	for (size_t c = 0; c < conjs.size(); ++c) {
-		if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
-		const size_t g = root(reads[c].front());
-		if (!placed.insert(g).second) continue;
-		trefs group_vars;
-		for (size_t i = 0; i < vars.size(); ++i)
-			if (root(i) == g) group_vars.push_back(vars[i]);
-		out.push_back(build_wff_ex_many<node>(group_vars,
-			tau::build_wff_and(body.at(g))));
+	for (const auto& group : group_by_shared_vars<node>(conjs, vars)) {
+		tref body = tau::build_wff_and(group);
+		const auto free = get_free_vars<node>(body);
+		trefs bound;
+		for (tref v : vars)
+			if (subtree_vec_contains<node>(free, v)) bound.push_back(v);
+		out.push_back(bound.empty() ? body : build_wff_ex_many<node>(bound, body));
 	}
 	return r.with_value(tau::build_wff_and(out));
 }
 
-/** @internal @copydoc solve(tref, solver_options) @endinternal */
-// The conjuncts of @p form in groups that share no variable, in the order
-// of their first conjunct; empty when there are fewer than two groups or
-// when a conjunct may relate to another beyond its free variables: a
-// stream or a temporal operator (the steps link them), a constant of type
-// tau (an uninterpreted constant inside it is one value everywhere), or a
-// constant of a point type (a named point is one value everywhere).
 // @p form with each free capture bound by an ex, as a variable named as the
 // capture (a name no variable written can have) of the type of the
 // comparisons that read it, tau when they leave it untyped. A free capture
@@ -4320,7 +4285,7 @@ result<tref> bind_solve_captures(tref form) {
 template <NodeType node>
 tref close_free_captures(tref form) {
 	using tau = tree<node>;
-	if (!form) return form;
+	if (!form || !tau::get(form).find_top(is<node, tau::capture>)) return form;
 	std::map<std::string, std::set<size_t>> types;
 	for (tref atom : tau::get(form).select_all([](tref n) {
 		return is_atomic_fm<node>(n); }))
@@ -4346,8 +4311,16 @@ tref close_free_captures(tref form) {
 		rewriter::replace<node>(form, changes));
 }
 
+// The conjuncts of @p form in groups that share no variable, in the order
+// of their first conjunct; empty when there are fewer than two groups or
+// when a conjunct may relate to another beyond its free variables: a
+// stream or a temporal operator (the steps link them), a constant of type
+// tau (an uninterpreted constant inside it is one value everywhere), or a
+// constant of a point type (a named point is one value everywhere).
 template <NodeType node>
-static std::vector<trefs> independent_conjuncts(tref form) {
+static std::vector<trefs> independent_conjuncts(tref form,
+	const trefs& request, std::vector<trefs>& asked)
+{
 	using tau = tree<node>;
 	trefs conjs = get_cnf_wff_clauses<node>(form);
 	if (conjs.size() < 2) return {};
@@ -4383,6 +4356,12 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 		groups[it->second].push_back(conjs[i]);
 	}
 	if (groups.size() < 2) return {};
+	asked.resize(groups.size());
+	for (tref v : request) {
+		auto it = first_of.find(variable_key<node>(v));
+		if (it == first_of.end()) return {};
+		asked[group_of.at(root(it->second))].push_back(v);
+	}
 	return groups;
 }
 
@@ -4398,21 +4377,9 @@ template <NodeType node>
 static result<solution<node>> solve_groups(tref form, const solver_options& options) {
 	if (options.mode != solver_mode::general)
 		return solve_form<node>(form, options);
-	const auto groups = independent_conjuncts<node>(form);
+	std::vector<trefs> asked;
+	const auto groups = independent_conjuncts<node>(form, options.asked_points, asked);
 	if (groups.empty()) return solve_form<node>(form, options);
-	std::vector<std::set<std::string>> keys(groups.size());
-	for (size_t g = 0; g < groups.size(); ++g)
-		for (tref c : groups[g])
-			for (tref v : get_free_vars<node>(c))
-				keys[g].insert(variable_key<node>(v));
-	std::vector<trefs> asked(groups.size());
-	for (tref v : options.asked_points) {
-		const std::string k = variable_key<node>(v);
-		size_t g = 0;
-		while (g < groups.size() && !keys[g].contains(k)) ++g;
-		if (g == groups.size()) return solve_form<node>(form, options);
-		asked[g].push_back(v);
-	}
 	LOG_DEBUG << "Solving " << groups.size() << " groups of conjuncts that "
 		<< "share no variable, one at a time";
 	// Every group is solved: one with no solution answers for the whole,
@@ -4421,11 +4388,11 @@ static result<solution<node>> solve_groups(tref form, const solver_options& opti
 	std::optional<result<solution<node>>> failed;
 	for (size_t g = 0; g < groups.size(); ++g) {
 		solver_options part = options;
-		part.asked_points = asked[g];
+		part.asked_points = std::move(asked[g]);
 		auto r = solve_form<node>(
 			tree<node>::build_wff_and(groups[g]), part);
 		if (r.has_value()) {
-			for (auto& [var, value] : r.value()) all[var] = value;
+			all.merge(r.value());
 			continue;
 		}
 		if (report_fails_only_with(r.report(), code::unsat)) return r;
