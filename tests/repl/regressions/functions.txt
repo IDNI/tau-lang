@@ -83,6 +83,12 @@ normalize_keeps_the_type_of_a_free_function_at_zero
 	right text %1: f:bf\[1\]<sbf>\(0\) = 0
 	> n f:bf[1]<sbf>(0) = 0
 
+# A unary Boolean function is zero exactly when both corner values are zero.
+normalize_projects_both_corners_of_a_free_bitvector_function
+	right ends
+	right text %1: f:bf\[1\]<bv\[2\]>\(1\)\|f\(0\) = 0|%1: f:bf\[1\]<bv\[2\]>\(0\)\|f\(1\) = 0
+	> n f:bf[1]<bv[2]> = 0
+
 # A Boolean function over bitvectors is determined by its four corner values.
 normalize_compares_a_free_bitvector_function_with_zero
 	right ends

@@ -32,6 +32,7 @@
 #include "../shared/parts.h"
 #include "../normalisers/joins.h"
 #include "../witness/common_choice.h"
+#include "atomless.h"
 #include "conditions.h"
 
 namespace idni::tau_lang::anti_prenexing {
