@@ -596,7 +596,12 @@ result<tref> desugar_semantic_operators(tref root, trefs& terms) {
 						? tau::bf_and : tau::bf_or, sides, type), type));
 			}
 			trefs parts;
-			if (defs && t.find_top(is<node, tau::ref>)) {
+			// a constant of type tau in the side can hold the call
+			if (defs && t.find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::ref) || (t.is_ba_constant()
+					&& is_tau_type<node>(t.get_ba_type())); }))
+			{
 				trefs called;
 				for (tref d : tau::get(defs).children())
 					if (tau::get(d).is(tau::rec_relation))
