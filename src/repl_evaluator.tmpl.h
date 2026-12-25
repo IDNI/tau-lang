@@ -3404,9 +3404,8 @@ void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
 
 /// The source spans of the history references in the parse tree @p n that
 /// stand for a formula, in source order: as a whole formula (`wff =>
-/// history`), or alone after a command that decides or runs it. Where the
-/// latter begin goes into @p alone too. @p parent is the kind of the node
-/// above @p n.
+/// history`), or alone as what a command takes. Where the latter begin goes
+/// into @p alone too. @p parent is the kind of the node above @p n.
 inline void collect_formula_history_refs(tref n,
 	std::vector<std::array<size_t, 2>>& out,
 	std::set<size_t>* alone = nullptr, size_t parent = 0)
@@ -3414,25 +3413,24 @@ inline void collect_formula_history_refs(tref n,
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
 	const size_t nt = t.get_nt();
-	if (const bool lone = decides_or_runs(parent);
-		nt == tau_parser::history && (lone || is_parsed_wff(parent)))
-	{
+	if (nt == tau_parser::history && reads_history_as_typed(parent)) {
 		const auto loc = t.get_location();
 		out.push_back({ loc[0], loc[1] });
-		if (lone && alone) alone->insert(loc[0]);
+		if (alone && !is_parsed_wff(parent)) alone->insert(loc[0]);
 		return;
 	}
 	for (tref c : t.get_children())
 		collect_formula_history_refs(c, out, alone, nt);
 }
 
-/// Whether the parse tree @p n holds a node of the kind @p nt.
-inline bool parse_tree_holds(tref n, size_t nt) {
+/// Whether the parse tree @p n holds a node of a kind @p asked says yes to.
+template <typename Asked>
+bool parse_tree_holds(tref n, const Asked& asked) {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return false;
-	if (t.get_nt() == nt) return true;
+	if (asked(t.get_nt())) return true;
 	for (tref c : t.get_children())
-		if (parse_tree_holds(c, nt)) return true;
+		if (parse_tree_holds(c, asked)) return true;
 	return false;
 }
 
@@ -3733,8 +3731,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		std::sort(refs.begin(), refs.end());
 	}
 	auto holds = [ptree](auto... nts) {
-		return (parse_tree_holds(ptree, static_cast<size_t>(nts))
-			|| ...);
+		return parse_tree_holds(ptree, [&](size_t nt) {
+			return ((nt == static_cast<size_t>(nts)) || ...); });
 	};
 	// An entry a decision or a run over infinite traces refuses
 	// (H_relative) is refused here, before the line is read, where the
@@ -3746,11 +3744,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const bool infinite = !ltl_finite_routing();
 	const bool kept_apart = infinite && (start != tau::cli
 		|| holds(tau_parser::rec_relation));
-	const bool decides = infinite && holds(tau_parser::sat_cmd,
-		tau_parser::unsat_cmd, tau_parser::valid_cmd,
-		tau_parser::realizable_cmd, tau_parser::unrealizable_cmd,
-		tau_parser::unrealizable_core_cmd, tau_parser::explain_cmd,
-		tau_parser::run_cmd, tau_parser::ltl_cmd)
+	const bool decides = infinite && parse_tree_holds(ptree, decides_or_runs)
 		&& !holds(tau_parser::wff_semantic_neg, tau_parser::wff_sem_and,
 			tau_parser::wff_sem_or, tau_parser::ref);
 	// for a solver a read is a value, over any traces

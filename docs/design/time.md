@@ -218,9 +218,10 @@ also when a substitution makes it one. `solve` and
 already where every step it reads exists (`where_all_reads_exist`). A time constraint of
 the user is refused there, as no value is asked of it.
 
-A formula of the history that a command decides or runs is put into the line, as it was
-typed, when the line is read (`history_lookup`). So `sat %1`, `sat (%1)` and the formula
-written there are one question.
+A formula of the history is put into the line, as it was typed, when the line is read
+(`history_lookup`). So `sat %1`, `sat (%1)` and the formula written there are one
+question. `explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it
+stands alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
 A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
 chooses, over finite traces as over infinite ones.

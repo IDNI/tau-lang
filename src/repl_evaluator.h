@@ -568,8 +568,8 @@ private:
 		stream_names_memo_;
 
 	/// @brief @p src with each history reference that stands for a formula
-	/// in a command, inside one (`(%1) && T`) or alone after a command that
-	/// decides or runs it (`sat %1`), checked: it names an entry,
+	/// in a command, inside one (`(%1) && T`) or alone (`sat %1`,
+	/// reads_history_as_typed), checked: it names an entry,
 	/// usable in the session's mode (history_usable). A term taken alone
 	/// stays a reference. An entry that holds
 	/// a node marked exact, also inside its tau constants

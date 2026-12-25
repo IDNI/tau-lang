@@ -1024,3 +1024,21 @@ stored_set_of_programs_alone
 	right o2 0
 	> G (o1[t]:sbf = 0) &&& G (o2[t]:sbf = 0)
 	> run 1 steps %1
+
+# The call of the stored line gives its step no operator any more, beside a goal:
+# the line is refused where it is used, like the line typed there.
+stored_line_that_a_new_definition_leaves_open
+	right refused
+	> p(x:sbf) := G (o1[t]:sbf = x)
+	> p(1) && F (o2[t]:sbf = 1)
+	> p(x:sbf) := o1[t]:sbf = x
+	> n %1
+
+# By the first definition o1 would be 1 and 0. The one in force when the line is
+# used asks for 0 only.
+stored_line_read_by_the_definition_in_force
+	right T
+	> p(x:sbf) := o1[t]:sbf = x
+	> G (p(1) && o1[t]:sbf = 0)
+	> p(x:sbf) := o1[t]:sbf = 0 && x = 1
+	> sat %1
