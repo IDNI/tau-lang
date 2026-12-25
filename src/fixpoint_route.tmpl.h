@@ -111,7 +111,13 @@ class letters {
 	using tau = tree<node>;
 	const int_t from_;
 	data_bdd functions_{ data_bdd::max_ids };
-	uint32_t atoms_ = 0;
+	// A predicate and its copies at other steps have variables beside each other
+	// (place). A step that is read from a later one spells all its predicates
+	// further back (instance): the variables of these, given at the end, would
+	// stand far from those that the same reads have already.
+	static constexpr uint32_t most_copies = 1 << 10;
+	subtree_map<node, uint32_t> places_;
+	std::vector<uint32_t> copies_;
 	enum class connective { none, neg, conj, disj, equiv };
 	// a letter as a connective of letters written smaller, or as `f`; `f`
 	// is built when it is asked for. One with the clock has no formula, and
@@ -146,12 +152,39 @@ class letters {
 			+ (k == connective::neg ? 0 : spelled_[b].size) + 1),
 			nullptr, spelled_[a].clock || spelled_[b].clock });
 	}
+	// @p f read as late as can be: the same for its copies at other steps
+	static tref at_its_latest(tref f) {
+		const int_t last = last_fixed_step<node>(f);
+		if (last >= 0) f = read_from<node>(f, last, last);
+		std::optional<int_t> least;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+			const int_t back = get_io_var_shift<node>(v);
+			least = std::min(least.value_or(back), back);
+		}
+		return least.value_or(0) ? read_from<node>(f, *least, 0) : f;
+	}
+	uint32_t new_place() {
+		copies_.push_back(0);
+		return static_cast<uint32_t>(copies_.size() - 1);
+	}
+	// The place of the predicate @p f, its negation, and their copies.
+	uint32_t place(tref f) {
+		tref k = at_its_latest(f);
+		if (auto it = places_.find(k); it != places_.end()) return it->second;
+		auto no = places_.find(at_its_latest(tau::build_wff_neg(f)));
+		return places_.emplace(k, no != places_.end() ? no->second
+			: new_place()).first->second;
+	}
+	uint32_t new_variable(uint32_t at) {
+		if (copies_[at] == most_copies) at = new_place();
+		return at * most_copies + copies_[at]++;
+	}
 	// a predicate, or the negation of one met before
 	int atom(tref f) {
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
-		const uint32_t v = atoms_++;
+		const uint32_t v = new_variable(place(f));
 		read_.push_back(f);
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
@@ -193,12 +226,14 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
-	// Gives the predicates of @p fms the first variables, those that one part of them
+	// Gives the predicates of @p fms the first places, those that one part of them
 	// reads close to each other (close_order). In the order a formula has them,
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
 	// remembers all the outputs before it reads the first a.
 	void number_close(const trefs& fms) {
-		trefs read;
+		// the predicates of each place, the places as they are met
+		std::vector<trefs> read;
+		subtree_map<node, uint32_t> place_of;
 		std::vector<std::vector<uint32_t>> parts;
 		subtree_map<node, std::set<uint32_t>> known;
 		auto of = [&](auto&& self, tref f) -> const std::set<uint32_t>& {
@@ -208,10 +243,16 @@ class letters {
 			const auto operands = t.get_children();
 			if (operands.empty()) {}
 			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
-				auto no = known.find(tau::build_wff_neg(f));
-				if (no != known.end()) all = no->second;
-				else all.insert(static_cast<uint32_t>(read.size())),
-					read.push_back(f);
+				auto it = place_of.find(at_its_latest(f));
+				if (it == place_of.end()) it = place_of.find(
+					at_its_latest(tau::build_wff_neg(f)));
+				if (it == place_of.end()) {
+					it = place_of.emplace(at_its_latest(f),
+						static_cast<uint32_t>(read.size())).first;
+					read.emplace_back();
+				}
+				all.insert(it->second);
+				read[it->second].push_back(f);
 			} else {
 				// a chain of one connective is one part
 				subtree_set<node> met;
@@ -237,7 +278,7 @@ class letters {
 		};
 		for (tref fm : fms) of(of, fm);
 		for (uint32_t v : close_order(static_cast<uint32_t>(read.size()), parts))
-			number(read[v]);
+			for (tref f : read[v]) number(f);
 	}
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.
@@ -292,7 +333,7 @@ public:
 			named(constraint_numeral<node>(c));
 	}
 	int clock() {
-		if (clock_ < 0) clock_ = spell(functions_.var(atoms_++),
+		if (clock_ < 0) clock_ = spell(functions_.var(new_variable(new_place())),
 			{ .size = 1, .clock = true });
 		return clock_;
 	}
