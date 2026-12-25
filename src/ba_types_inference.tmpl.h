@@ -3405,11 +3405,9 @@ tref streams_annotated_in(const std::string& source) {
 
 // The bodies @p sources, of constants of type tau, and those of the
 // constants of type tau in @p n and in them, at any depth, each parsed as a
-// specification of its own and not typed: the semantic operators at its
-// top level read as the constants of their leaves, which count as nested
-// constants. A constant of no type yet counts when its body names a stream
-// or holds a constant, at any depth, other than a number in a body that
-// names no uninterpreted constant. A definition a body gives is its own: one
+// specification of its own and not typed. A constant of no type yet counts
+// when its body names a stream or holds a constant, at any depth, other than
+// a number in a body that names no uninterpreted constant. A definition a body gives is its own: one
 // whose name @p n, another body or the session (@p definition_heads) defines
 // too is renamed apart, and prints with its written name. A body that does not
 // parse is left out: its reading says why.
@@ -3772,6 +3770,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	}
 }
 
+/// @p typed with each side of -, &&& and ||| as the constant of type tau of the
+/// programs that realize it (tau_tree_from_parser.tmpl.h).
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> with_program_sets(
+	std::pair<tref, subtree_map<node, size_t>> typed,
+	const type_inference_options& options);
+
 /** @internal @copydoc infer_ba_types @endinternal */
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
@@ -3790,7 +3795,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
-	return lower_inferred<node>(n, std::move(r), options);
+	return with_program_sets<node>(
+		lower_inferred<node>(n, std::move(r), options), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope
