@@ -1811,10 +1811,14 @@ private:
 		};
 		return in(in, x);
 	}
+	bool is_read(int x) const {
+		const op k = f_[x].k;
+		return k == op::letter || k == op::fixed || k == op::now
+			|| own_flags_.contains(x);
+	}
 	int with_fixed(int x, int c, int value) {
-		return rebuilt(x, [&](int y) { return y == c ? value
-			: f_[y].k == op::letter || f_[y].k == op::fixed
-				|| own_flags_.contains(y) ? y : -1; });
+		return rebuilt(x, [&](int y) {
+			return y == c ? value : is_read(y) ? y : -1; });
 	}
 	// the last fixed step x reads at step t, outside its flags
 	std::map<std::pair<int, int>, int> last_fixed_;
@@ -1929,13 +1933,65 @@ private:
 			: placed_beside_fixed(k, p, start, c);
 		return placed_[key] = e;
 	}
-	// Whether no step that x fixes is later than @p start.
-	bool fixed_by(int x, int start) const {
-		bool all = true;
-		std::set<int> seen;
-		each_node(x, seen, [&](int y) { all = all && (f_[y].k != op::fixed
-			|| l_.fixed_step(f_[y].a) <= start); });
-		return all;
+	// What the time constraints alone tell of x at step t: 1, 0, or -1 for nothing.
+	std::map<std::pair<int, int>, int> told_;
+	int told_by_time(int x, int t) {
+		if (x == true_ || x == false_) return x == true_;
+		const formula f = f_[x];
+		if (f.k != op::letter && f.k != op::neg && f.k != op::conj
+			&& f.k != op::disj) return -1;
+		if (auto it = told_.find({ x, t }); it != told_.end()) return it->second;
+		int v = -1;
+		if (f.k == op::letter) {
+			std::set<int> at;
+			if (l_.changes(f.a, at, false); !at.empty())
+				v = l_.instance(f.a, t, t);
+			if (v > 1) v = -1;
+		} else {
+			v = told_by_time(f.a, t);
+			if (f.k == op::neg) v = v < 0 ? v : 1 - v;
+			else if (const int ends = f.k == op::disj; v != ends)
+				if (const int w = told_by_time(f.b, t); w == ends || v < 0
+					|| w < 0) v = w == ends ? w : -1;
+		}
+		return told_[{ x, t }] = v;
+	}
+	// The comparisons of a fixed step that x, asked from step @p start on, depends on
+	// before that step, as `i1[2] = 1` does and `[t >= 2] && i1[2] = 1` does not. What
+	// a past operator says depends on its operands at each step, but for the left one
+	// of a since at the first.
+	std::map<std::pair<int, int>, std::set<int>> early_;
+	const std::set<int>& early(int x, int start) {
+		const auto [it, fresh] = early_.try_emplace({ x, start });
+		std::set<int>& out = it->second;
+		if (!fresh) return out;
+		int last = 0;
+		std::set<std::pair<int, int>> asked{ { x, start } };
+		std::set<int> nodes;
+		each_node(x, nodes, [&](int y) {
+			const formula f = f_[y];
+			if (f.k == op::fixed) last = std::max(last, l_.fixed_step(f.a));
+			else if (f.k == op::prev) asked.insert({ f.a, start });
+			else if (f.k == op::since)
+				asked.insert({ f.a, start + 1 }), asked.insert({ f.b, start });
+		});
+		for (const auto& [y, from] : asked)
+			for (int i = number_of(from); i <= last_ && from_[i] < last; ++i) {
+				tick();
+				std::set<int> seen;
+				auto open = [&](auto&& self, int z) -> void {
+					if (told_by_time(z, from_[i]) >= 0
+						|| !seen.insert(z).second) return;
+					const formula f = f_[z];
+					if (f.k == op::fixed && l_.fixed_step(f.a) > from_[i])
+						out.insert(z);
+					if (f.k == op::neg || f.k == op::conj || f.k == op::disj)
+						self(self, f.a);
+					if (f.k == op::conj || f.k == op::disj) self(self, f.b);
+				};
+				open(open, y);
+			}
+		return out;
 	}
 	// What the comparison @p x of a fixed step said, from that step on: a flag. No
 	// formula reads a step before the first one of the game (see `letters`).
@@ -1947,8 +2003,8 @@ private:
 		return make({ op::now, it->second, -1 });
 	}
 	// The parts over fixed steps have one value for the whole trace: they
-	// stand outside where they are operands. Others are recalled, each by one flag,
-	// where the statement starts no earlier, and else are told by cases.
+	// stand outside where they are operands. Of the others each is recalled by one
+	// flag, but for those that an earlier step depends on: they are told by cases.
 	int placed_beside_fixed(op k, int p, int start, int c) {
 		const auto [o, xs] = opened(p);
 		if (o == op::conj || o == op::disj) {
@@ -1966,10 +2022,11 @@ private:
 				return join(o, es);
 			}
 		}
-		if (fixed_by(p, start)) return placed_moving(k, rebuilt(p, [&](int y) {
-			return f_[y].k == op::fixed ? recalled(y)
-				: f_[y].k == op::letter || own_flags_.contains(y)
-					? y : -1; }), start);
+		const std::set<int>& by_cases = early(p, start);
+		const int q = rebuilt(p, [&](int y) { return !is_read(y) ? -1
+			: f_[y].k == op::fixed && !by_cases.contains(y) ? recalled(y) : y; });
+		if (by_cases.empty()) return placed_moving(k, q, start);
+		if (q != p) return placed(k, q, start);
 		if (o == op::conj || o == op::disj) {
 			for (int x : xs) {
 				const auto [q, ys] = opened(x);
@@ -2165,6 +2222,7 @@ private:
 		from_.clear(), flags_.clear(), flag_ids_.clear();
 		rows_.clear(), row_ids_.clear(), instances_.clear();
 		placed_.clear(), placed_fixed_.clear(), merged_.clear();
+		told_.clear(), early_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
 		subjects_.clear(), came_.clear();
 		decided_.clear(), renamed_.clear(), trees_.clear();

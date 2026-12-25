@@ -1862,6 +1862,18 @@ TEST_SUITE("the size of the game") {
 		CHECK(game("(G (S i (F (G p))))").r.flags()
 			== game("(F (G p))").r.flags());
 	}
+	TEST_CASE("a comparison of a fixed step is recalled where a time constraint guards it") {
+		// one flag for each comparison and one for each since; told by cases,
+		// each comparison would double them
+		std::string f = "(S i q)";
+		for (size_t k = 1; k < 9; ++k) {
+			const std::string n = std::to_string(k);
+			f = "(S (& t>=" + n + " i[" + n + "]) " + f + ")";
+			const game g("(G (<-> p " + f + "))");
+			REQUIRE_MESSAGE(g.arena, f);
+			CHECK(g.r.flags() == 2 * k + 1);
+		}
+	}
 	TEST_CASE("an until over weak untils is followed as a whole") {
 		CHECK(vertices("(U (& (W q@1 i) (W i p)) (G q))") < 60);
 		CHECK(vertices("(U (& (W i@2 i) (W q (& i@1 p[1]))) (G (! q)))")

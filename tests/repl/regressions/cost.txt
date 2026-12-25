@@ -25,6 +25,23 @@ rule_replaced_fourteen_times
 	> always (i12[t]:bv[16] = {15}:bv[16] ? o5[t]:bv[24] = {15}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
 	> always (i12[t]:bv[16] = {16}:bv[16] ? o5[t]:bv[24] = {16}:bv[24] : o5[t]:bv[24] = {0}:bv[24])
 
+# Each input at a fixed step stands under its time constraint, so no step before asks it.
+three_sinces_over_four_fixed_steps
+	right T
+	> a:bv[1] := in file("a")
+	> b:bv[1] := in file("b")
+	> c:bv[1] := in file("c")
+	> o:bv[1] := out console
+	> realizable G (o[t] = 1 <-> (([t < 1] || a[1] = 1) S ((([t >= 1] && b[1] = 1) || ([t >= 2] && c[2] = 1)) S (c[0] = 1 S (b[t] = 1)))))
+
+three_sinces_and_a_historically_over_three_fixed_steps
+	right T
+	> a:bv[1] := in file("a")
+	> b:bv[1] := in file("b")
+	> c:bv[1] := in file("c")
+	> o2:bv[1] := out console
+	> realizable always (o2[t] = 1 <-> (((([t >= 1] && b[1] = 1) S (a[t] = 1)) && (([t >= 2] && c[2] = 1) S ([t > 0] && a[t-1] = 1))) S (([t >= 2] && a[2] = 1 && [t > 0] && c[t-1] = 1) || H (b[t] = 1))))
+
 # o1 may lie above o2.
 valid_of_two_falling_chains_of_fractions
 	right F

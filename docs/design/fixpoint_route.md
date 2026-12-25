@@ -102,6 +102,12 @@ where it stands when it asks for a trace that refutes the formula.
 Thus a `sometimes` that mentions only the current inputs and outputs
 and time guards needs no separate search through the numerals.
 
+A statement that starts before such a position asks for the comparison at each of its
+steps. Where a time constraint stands in front of it, as in `[t >= 2] && i1[2] = 1`, no
+step before position 2 depends on it (`early`), so one flag remembers it from there on
+(`recalled`). Else the statement is told by cases, once with the comparison true and once
+with it false, and each such comparison doubles the game.
+
 The files: `fixpoint_reduction.h` does steps 1 to 5 and knows no Tau type; its
 letters are numbers. `fixpoint_reading.h` prepares finite traces.
 `fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
