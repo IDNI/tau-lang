@@ -1567,7 +1567,43 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			+ f + (now ? "" : " under charvar off");
 		return note + "; only solve takes a free function";
 	};
+	// Whether the definitions of a call without an index ask for that call again,
+	// themselves or through others: a call with an index asks for a step before.
+	auto needs_itself = [&rules](tref ref) {
+		auto family = [](rr_sig s) { s.offset_arity = 0; return s; };
+		const rr_sig sig = get_rr_sig<node>(ref);
+		if (sig.offset_arity) return false;
+		std::multimap<rr_sig, tref> bodies;
+		auto see = [&](const rewriter::rules& defs) {
+			for (const auto& [h_tree, body] : defs)
+				if (tref head = unwrap_to_ref<node>(h_tree->get()); head)
+					bodies.emplace(family(get_rr_sig<node>(head)),
+						body->get());
+		};
+		see(rules);
+		see(definitions<node>::instance().get_sym_defs());
+		std::set<rr_sig> seen{ sig };
+		for (std::vector<rr_sig> todo{ sig }; !todo.empty(); ) {
+			const auto [from, to] = bodies.equal_range(todo.back());
+			todo.pop_back();
+			for (auto it = from; it != to; ++it)
+				for (tref c : tau::get(it->second).select_all(
+					is<node, tau::ref>))
+				{
+					const rr_sig called = get_rr_sig<node>(c);
+					if (called == sig) return true;
+					if (seen.insert(family(called)).second)
+						todo.push_back(family(called));
+				}
+		}
+		return false;
+	};
 	auto refuse = [&](tref ref, bool as_value) {
+		if (needs_itself(ref)) return r.with_error(code::not_found,
+			"unresolved function or predicate symbol: its definition "
+			"needs the value that it defines; a definition calls itself "
+			"with an index, as q[n]() calls q[n-1](), and q[0]() starts it",
+			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 		std::string note = arity_note(ref);
 		if (note.empty() && as_value) note = kind_note(ref);
 		if (note.empty() && as_value) note = function_note(ref);

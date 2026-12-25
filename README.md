@@ -5041,7 +5041,10 @@ naming the call, before it decides anything:
 `realizable G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))` gives that error for
 `q(o1[t]:bv[8])`. For a call that stands as a value, as in `sat f(0) = 1:sbf`, the
 message names both ways out: define `f`, or bind it as a function with `ex f` or
-`all f`. `solve` refuses such a call only where the name has definitions of
+`all f`. So is a call without an index whose definition asks for the same call again:
+the message for `q(x) := q(x) && x = 0` says that the definition `needs the value that
+it defines`, and that for `q(x) := q(x)` that the expansion comes back to a form it had.
+`solve` refuses such a call only where the name has definitions of
 another form, where the call stands as a formula, and where it has an index, a
 fallback or no arguments; any other applied name without a definition is a free
 function there, one of the unknowns. The transformations
