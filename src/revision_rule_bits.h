@@ -108,13 +108,8 @@ struct step_regions {
 	region other(region x, size_t i) {
 		for (const set_values& g : sets) {
 			const size_t own = g.value(outs[i], 0);
-			if (own == g.spare()) continue;
-			auto beside = [&](size_t v) { return v == own ? g.spare() : v; };
-			std::vector<region> to = as_they_are();
-			read_cells(x, g, beside, to);
-			return for_some(conj(composed(x, to), some_cell(g, [&](size_t c) {
-				return (c >> own & 1) != (c >> g.spare() & 1); })),
-				g, g.spare());
+			if (own != g.spare()) return beside(x, g, own, [&](size_t c) {
+				return (c >> own & 1) != (c >> g.spare() & 1); });
 		}
 		region out = data_bdd::F;
 		for (size_t b = 0; b < streams[outs[i]].bits; ++b) {
@@ -138,7 +133,8 @@ struct step_regions {
 		return at(x, i / depth, i % depth + 1, true); }
 
 	/// The steps of @p x whose outputs come first in the order of choice, for the same
-	/// values before and inputs. Among sets only 0 comes before the others.
+	/// values before and inputs. Among sets this is 0, else the least, else 1; where
+	/// none of them is there, all are left.
 	region first_outputs(region x) {
 		std::vector<std::pair<size_t, size_t>> of;
 		for (size_t s : outs) of.emplace_back(s, 0);
@@ -220,17 +216,24 @@ protected:
 	// back), one after the other.
 	region first(region x, const std::vector<std::pair<size_t, size_t>>& of) {
 		for (size_t i = 0; i < of.size(); ++i) {
+			// for some values of `of` from the place `at` on
+			auto any_from = [&](region y, size_t at) {
+				return over(y, true, [&](size_t s, size_t k) {
+					return std::find(of.begin() + static_cast<std::ptrdiff_t>(at),
+						of.end(), std::pair{ s, k }) != of.end(); }); };
 			auto prefer = [&](region wanted) {
-				const region some = conj(x, wanted), there = over(some, true,
-					[&](size_t s, size_t k) { return std::find(of.begin()
-						+ static_cast<std::ptrdiff_t>(i), of.end(),
-						std::pair{ s, k }) != of.end(); });
-				x = disj(some, minus(x, there));
+				const region some = conj(x, wanted);
+				x = disj(some, minus(x, any_from(some, i)));
 			};
 			const auto& [s, k] = of[i];
 			for (const set_values& g : sets) if (const size_t v = g.value(s, k);
-				v != g.spare()) prefer(neg(some_cell(g, [&](size_t c) {
-					return c >> v & 1; })));
+				v != g.spare())
+			{
+				prefer(neg(some_cell(g, [&](size_t c) { return c >> v & 1; })));
+				prefer(neg(beside(any_from(x, i + 1), g, v, [&](size_t c) {
+					return (c >> v & 1) && !(c >> g.spare() & 1); })));
+				prefer(neg(some_cell(g, [&](size_t c) { return !(c >> v & 1); })));
+			}
 			const size_t n = streams[s].bits;
 			for (size_t b = n; b--; ) {
 				const region one = bdd.var(var(s, k, b));
@@ -276,6 +279,13 @@ private:
 			return seen[n] = bdd.ite(at[at_n.var], hi, lo);
 		};
 		return check(go(x));
+	}
+	// Where `x` holds with another value in place of `own`, and some cell with in(c),
+	// which reads the other one as the spare value, is not empty.
+	region beside(region x, const set_values& g, size_t own, auto&& in) {
+		std::vector<region> to = as_they_are();
+		read_cells(x, g, [&](size_t v) { return v == own ? g.spare() : v; }, to);
+		return for_some(conj(composed(x, to), some_cell(g, in)), g, g.spare());
 	}
 	// `x` for some value of `g`. The value cuts each cell of the others in two, and that
 	// cell is empty where both parts are.

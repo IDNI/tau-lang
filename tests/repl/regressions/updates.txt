@@ -3906,3 +3906,19 @@ rules_with_an_input_stay_as_written_after_three_updates
 	> G (o1[t]:bv[2] = {2}:bv[2])
 	> G (o1[t]:bv[2] = {3}:bv[2])
 	> F
+
+# 1 and a are what the sides leave, and a is the least.
+sides_that_are_two_sets
+	right o1 0 a a
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf = 0)
+	> { G (o1[t]:sbf = 1) }:tau | { G (o1[t]:sbf = {a}:sbf) }:tau
+	> F
+	> F
+
+# The same with the sides the other way round.
+sides_that_are_two_sets_the_other_way_round
+	right o1 0 a a
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf = 0)
+	> { G (o1[t]:sbf = {a}:sbf) }:tau | { G (o1[t]:sbf = 1) }:tau
+	> F
+	> F
