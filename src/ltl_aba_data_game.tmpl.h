@@ -6420,6 +6420,26 @@ protected:
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
+	// The variables that `f` reads beside those `bits` know, -1 for an unknown one:
+	// of a table that remembers forty values a step looks at one way through it.
+	std::set<uint32_t> read_beside(data_bdd::id f, const std::vector<int>& bits)
+		const
+	{
+		std::set<uint32_t> out;
+		std::unordered_set<data_bdd::id> seen;
+		std::vector<data_bdd::id> todo{ f };
+		while (!todo.empty()) {
+			const data_bdd::id n = todo.back();
+			todo.pop_back();
+			if (n <= data_bdd::T || !seen.insert(n).second) continue;
+			const auto& x = bdd.nodes[n];
+			if (bits[x.var] < 0) out.insert(x.var);
+			if (bits[x.var] <= 0) todo.push_back(x.lo);
+			if (bits[x.var]) todo.push_back(x.hi);
+		}
+		return out;
+	}
+
 	// left_to(i, s, win) with `bits` in place, what they do not know said of `x`,
 	// output `s` of the step.
 	result<tref> left_in_words(size_t i, const window& win, size_t s, tref x,
@@ -6430,7 +6450,7 @@ protected:
 		if (bdd.full) return r.with_error(code::internal_error,
 			"the data game strategy has no room to choose a move");
 		std::map<uint32_t, tref> said;
-		for (uint32_t v : bdd.support(f)) if (bits[v] < 0 && !codes(v)) {
+		for (uint32_t v : read_beside(f, bits)) if (!codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}
@@ -7030,7 +7050,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				&& !(v < w.code_vars() && w.slot(v) == std::pair{ s, size_t{ 0 } });
 			const data_bdd::id f = bdd.quantify(rest, gone, true);
 			if (bdd.full) return false;
-			for (uint32_t v : bdd.support(f)) if (b[v] < 0 && open[v]) {
+			for (uint32_t v : read_beside(f, b)) if (open[v]) {
 				split = v;
 				return false;
 			}

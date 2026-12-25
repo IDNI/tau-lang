@@ -9664,9 +9664,14 @@ void interpreter<node>::compute_lookback_and_initial() {
 		// the step after it
 		int_t last_change = -1;
 		bool goal = false;
-		for (const htrefs& part : ubt_ctn) for (const auto& h : part) {
-			goal = goal || mentions_ltl_state_var<node>(h->get());
-			for (tref c : tau::get(h->get()).select_all(
+		trefs texts; // of the parts, and of the specification a game plays
+		for (const htrefs& part : ubt_ctn) for (const auto& h : part)
+			texts.push_back(h->get());
+		if (tref fm = provider_spec_fm<node>(provider_)) texts.push_back(fm);
+		for (tref fm : texts) {
+			goal = goal || mentions_ltl_state_var<node>(fm)
+				|| realizability_has_game_operators<node>(fm);
+			for (tref c : tau::get(fm).select_all(
 				is<node, tau::constraint>))
 				if (const int_t k = fixpoint_route_detail
 					::constraint_numeral<node>(c); k < last_time_point)
