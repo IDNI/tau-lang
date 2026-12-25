@@ -275,10 +275,26 @@ its value (`pwr_without_past_constraints`). The rules of the part as they were w
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
-At reset the revised statements start at step 0, with the same check of missing
-reads as `run` (`start_at_step_zero`). The check precedes replacement of the
-strategies and clearing of the history. A star on a relative read keeps the
-guard for the beginning of the run even when the update has the sample.
+**The first steps of a revised rule.** The text on `this` and the strategy
+of the continuing run start the revised stages at the step of the revision.
+The first of the remaining stages says nothing about the steps before it.
+For example, an update at step 1 can set a counter to 0 there and have it
+count from step 2 on. Quoting that rule leaves step 0 open.
+
+At reset each delayed start counts from zero. With a copy followed by
+two rules guarded by `[t > 0]` and `[t > 1]`, the copy decides step 0,
+the first revision decides step 1 and both apply from step 2 on.
+`keep_initial_stages` reads the clocks before the values played settle
+them. Where the new guard opens after the last change of the older rule,
+`rules_at_restart` keeps its first stages and uses the repeating stage
+already found. Where the clocks cross, the rules meet at their own steps.
+The player holds the resulting body alongside the continuation. A further
+revision takes those stages as its starting point.
+
+Reset checks missing reads as `run` does (`start_at_step_zero`) before
+replacing the strategies or clearing the history. A star on a relative
+read keeps the guard for the beginning of the run even when the update
+has the sample.
 
 A step still to come that a rule names, as every rule does right after an update about the
 next step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`).
