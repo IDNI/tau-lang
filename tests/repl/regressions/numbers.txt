@@ -1040,6 +1040,19 @@ number_in_an_argument_beside_a_name_typed_later
 	> f(x):bv[8] := x
 	> sat ex a ex b:bv[8] ex c ((f(a & {3}) | b) = (bv[8]) (c & {1}) && c = {1}:bv[4])
 
+# README 5150 to 5159. The recurrence alternates 0 and its complement.
+# The fallback gives 3 in two bits, so masking a = 1 leaves 1.
+number_in_a_fallback_beside_a_name_typed_later
+	right T
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> sat ex a:bv[2] ex c (((f(a):bv[2] fallback {3}) & a) = (bv[2]) (c & {1}) && a = {1} && c = {1}:bv[3])
+
+# README 3380 to 3393. The join of x & 3 over all two-bit x is 3.
+number_in_a_functional_quantifier_beside_a_name_typed_later
+	right T
+	> sat ex c ((fex x:bv[2] (x & {3})) = (bv[2]) (c & {3}) && c = {3}:bv[3])
+
 # README 6422 to 6424: everything in a comparison has one type, so x and y have. x gets eight bits
 # before the inner quantifier is reached, and y with it. x = 0, y = 1, w = 1 is a solution.
 name_beside_a_typed_one_in_a_sum_before_a_quantifier

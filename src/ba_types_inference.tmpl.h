@@ -397,51 +397,6 @@ bool is_functional_ref(tref n, const auto& function_symbols) {
 			false) != function_symbols.end();
 }
 
-// Retypes an interior term node from its children: rebuilds @p n typed
-// with the first non-zero type found among them (0 when none carries
-// one). The children themselves are kept as they are.
-template<NodeType node>
-tref update_ba_symbol(tref n) {
-	using tau = tree<node>;
-
-	// We have one child at least and we know that the types of the
-	// children have already been updated and they are consistent.
-	auto t = tau::get(n);
-	auto chs = t.get_children();
-	size_t n_type = 0;
-	for (tref c : chs) {
-		const size_t ct = tau::get(c).get_ba_type();
-		if (ct != 0) {
-			n_type = ct;
-			break;
-		}
-	}
-	auto new_n = tau::get_raw(t.value.ba_retype(n_type), chs.data(), chs.size());
-	return new_n;
-}
-
-// Whether something that the term or comparison @p n is computed from has no
-// type yet, or only the family of one. A cast has its type from the text and a
-// call that of its function, so they are asked for their source and their
-// arguments: with a type, an operator is not entered again (term_typer), and a
-// number below it that nobody has read would stay unread.
-template<NodeType node>
-bool has_open_operand(tref n) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	auto open = [](tref x) {
-		const size_t type = tau::get(x).get_ba_type();
-		return !type || is_untyped<node>(type) || type_needs_param<node>(type);
-	};
-	if (tau::get(n).is(tau::bf_ref))
-		return std::ranges::any_of((tt(n) | tau::ref | tau::ref_args
-			|| tau::ref_arg || tau::bf).values(), open);
-	for (tref c : tau::get(n).children())
-		if (open(c) || (tau::get(c).is(tau::bf_cast)
-			&& has_open_operand<node>(c))) return true;
-	return false;
-}
-
 // What a term or a comparison of a point type may not hold.
 enum class point_misuse {
 	end,       // a bare 0 or 1
@@ -1284,8 +1239,8 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 //   stay in sync with the rewritten tree;
 // - bf operators always absorb their children's replacements and, when
 //   selected (their own kind, or tau::typeable_symbol as a wildcard, is
-//   listed), take their type from a child (update_ba_symbol). The
-//   arithmetic operators keep the type term_typer gave them;
+//   listed), take the common type of their operands once ready. The
+//   arithmetic operators keep the working type term_typer gave them;
 // - bf_ref wrappers, when listed, hoist the subtree type onto
 //   themselves (update_bf_ref);
 // - every other node just absorbs child replacements (update_default);
@@ -1347,24 +1302,45 @@ std::variant<tref, inference_error, parse_error> update(
 			default_typing_message<node>(u, type_environment.back());
 	};
 
-	// The operands of an operator or a comparison have one type, an
-	// arithmetic operator has it too, and every conversion is written out in
-	// a typed tree. A substitution can break this below an operator that has
-	// its type, which no scope enters again.
-	auto operands_agree = [&](tref n) {
-		const auto& t = tau::get(n);
-		size_t type = arithmetic_of<tau>(t.get_type()) == arithmetic_op::c_none
-			? 0 : t.get_ba_type();
+	// Only a closed term may give its type to its parent. The next
+	// term_typer skips an operator that already has a type, so a literal
+	// below a cast or inside a call must have been read by then.
+	auto open = [](tref x) {
+		const size_t type = tau::get(x).get_ba_type();
+		return !type || is_untyped<node>(type) || type_needs_param<node>(type);
+	};
+	auto open_arguments = [&](tref n) {
+		using tt = tau::traverser;
+		tref fallback = tt(n) | tau::ref | tau::fp_fallback | tau::bf | tt::ref;
+		if (fallback && open(fallback)) return true;
+		return std::ranges::any_of((tt(n) | tau::ref | tau::ref_args
+			|| tau::ref_arg || tau::bf).values(), open);
+	};
+
+	// Conversions are explicit in a typed tree. A substitution can
+	// break the agreement of operands even below a typed operator.
+	auto operand_type = [&](const tau& t, size_t type) -> size_t {
+		// A functional quantifier returns the join or meet of its body.
+		// Its binder alone says nothing about the body being ready.
+		if (t.is(tau::bf_fall) || t.is(tau::bf_fex)) {
+			tref body = t.child(t.children_size() - 1);
+			return open(body) ? 0 : tau::get(body).get_ba_type();
+		}
 		tref source = nullptr;
 		for (tref c : t.children()) {
-			const size_t own = tau::get(c).get_ba_type();
-			if (!own || own == type || is_untyped<node>(own)) continue;
-			if (!type) { type = own, source = c; continue; }
-			if (auto u = unify<node>(type, own); !u.has_value())
-				return error = inference_error{ c, type, own,
-					std::move(u).report(), source }, false;
+			if (open(c)) return 0;
+			const auto& child = tau::get(c);
+			if (child.is(tau::bf_cast) && open(child.first())) return 0;
+			const size_t own = child.get_ba_type();
+			if (!type) { type = own; source = c; }
+			else if (own != type) {
+				if (auto u = unify<node>(type, own); !u.has_value()) {
+					error = inference_error{c, type, own, std::move(u).report(), source};
+					return 0;
+				}
+			}
 		}
-		return true;
+		return type;
 	};
 
 	auto f = [&](tref n) -> bool {
@@ -1405,98 +1381,57 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
 			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
 			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
-			case tau::bf_or:
-			case tau::bf_xor: case tau::bf_and: case tau::bf_neg: {
-				// all types allowed; no is_processed check — always propagate child changes
-				auto nn = update_default<node>(n, changes);
-				if ((!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol))
-					|| has_open_operand<node>(nn)) {
-					if (nn != n) changes.insert_or_assign(n, nn);
-				} else if (!operands_agree(nn)) break;
-				else if (auto updated = update_ba_symbol<node>(nn); updated != n)
-					changes.insert_or_assign(n, updated);
-				break;
-			}
+			case tau::bf_or: case tau::bf_xor: case tau::bf_and: case tau::bf_neg:
+			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
+			case tau::bf_float_op: case tau::bf_fall: case tau::bf_fex:
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
 			case tau::bf_shl: case tau::bf_min: case tau::bf_max: {
-				// The operands do not say the type of an arithmetic
-				// operator: under `overflow off` x + y is wider than both.
-				// term_typer gives it, with the whole comparison before it.
-				// One without a type is a comparison that waits for a later
-				// one, or stands beside a capture, which has no type.
 				auto nn = update_default<node>(n, changes);
-				if (nn != n) changes.insert_or_assign(n, nn);
-				if (!to_be_updated.contains(tau::typeable_symbol)) break;
-				const size_t type = tau::get(nn).get_ba_type();
-				if (!type) {
+				if (!to_be_updated.contains(tau::typeable_symbol)
+					&& !to_be_updated.contains(nt)) break;
+				const auto& op = tau::get(nn);
+				// A lowered float operation carries the type of its bits.
+				if (nt == tau::bf_float_op
+					&& float_core::call::unpack(op.value.data).is_typed()) break;
+
+				// Only term_typer knows the working width of arithmetic.
+				// An operator waiting for a later atom or a capture stays
+				// open even if its children have since acquired types.
+				const bool arith = arithmetic_of<tau>(nt) != arithmetic_op::c_none;
+				if (arith && !op.get_ba_type()) {
 					if (options.use_defaults && arith_overflow_off)
 						error = inference_error{n, untyped_type_id<node>(),
 							untyped_type_id<node>()};
-				} else if (operands_agree(nn) && options.use_defaults
-					&& !pack_type_has_arith_ops<node>(type))
-						error = inference_error{n, untyped_type_id<node>(), type};
-				break;
-			}
-			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
-			case tau::bf_float_op: {
-				auto nn = update_default<node>(n, changes);
-				// (a floating-point operation that was lowered has the type
-				// of its bits, which is not that of a converted operand)
-				if (to_be_updated.contains(tau::typeable_symbol)
-					&& !has_open_operand<node>(nn) && (nt != tau::bf_float_op
-						|| !float_core::call::unpack(
-							tau::get(nn).value.data).is_typed())
-					&& operands_agree(nn))
-				{
-					const size_t type = tau::get(nn)[0].get_ba_type();
-					if (pack_type_has_arith_ops<node>(type))
-						nn = update_ba_symbol<node>(nn);
-					else if (options.use_defaults)
-						error = inference_error{n, untyped_type_id<node>(), type};
-				}
-				if (nn != n) changes.insert_or_assign(n, nn);
-				break;
-			}
-			case tau::bf_fall: case tau::bf_fex: {
-				// A functional quantifier denotes a value of its body's
-				// type (its variable's, while the body has none). Left
-				// untyped, it could not be the left operand of
-				// arithmetic, which takes its type from that operand.
-				auto nn = update_default<node>(n, changes);
-				if (!to_be_updated.contains(nt)
-					&& !to_be_updated.contains(tau::typeable_symbol))
-				{
-					if (nn != n) changes.insert_or_assign(n, nn);
 					break;
 				}
-				const auto& q = tau::get(nn);
-				size_t type = tau::get(q.second()).get_ba_type();
-				if (!type) type = tau::get(q.first()).get_ba_type();
-				auto chs = q.get_children();
-				tref updated = tau::get_raw(q.value.ba_retype(type),
-					chs.data(), chs.size());
-				if (updated != n) changes.insert_or_assign(n, updated);
+				const size_t type = operand_type(op, arith ? op.get_ba_type() : 0);
+				if (!type) break;
+				if ((arith || nt == tau::bf_xnor || nt == tau::bf_nand
+						|| nt == tau::bf_nor || nt == tau::bf_float_op)
+					&& !pack_type_has_arith_ops<node>(type)) {
+					if (options.use_defaults)
+						error = inference_error{n, untyped_type_id<node>(), type};
+					break;
+				}
+				if (op.get_ba_type() != type) {
+					auto ch = op.get_children();
+					changes.insert_or_assign(n, tau::get_raw(op.value.ba_retype(type),
+						ch.data(), ch.size()));
+				}
 				break;
 			}
 			case tau::bf_ref: {
 				auto nn = update_default<node>(n, changes);
-				// An atom's scope lists its references (tau::ref): it
-				// is the only scope that knows the type of a call
-				// without arguments.
-				if ((!to_be_updated.contains(nt)
-					&& !to_be_updated.contains(tau::ref))
-						|| has_open_operand<node>(nn)) break;
-				// TODO (HIGH) check if we need to pass options
+				// Only the atom's scope knows the type of a call without
+				// arguments. The final pass can finish the other calls.
+				if ((!to_be_updated.contains(nt) && !to_be_updated.contains(tau::ref))
+					|| open_arguments(nn)) break;
 				if (auto updated = update_bf_ref<node>(nn, types); updated != n)
 					changes.insert_or_assign(n, updated);
 				break;
 			}
-			default: {
-				if (auto updated = update_default<node>(n, changes); updated != n) {
-					changes.insert_or_assign(n, updated);
-				}
-			}
+			default: update_default<node>(n, changes);
 		}
 
 		return !error;
