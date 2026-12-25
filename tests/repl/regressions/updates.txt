@@ -3197,6 +3197,19 @@ four_updates_in_a_row_leave_one_rule
 	> G(o1[t]:bv[2] != {3}:bv[2])
 	> F
 
+# Every update takes away the value that is played: of 1, 2 and 3 the run takes 1, of 2 and 3 it takes 2, then 3 is left.
+four_updates_that_each_take_the_value_played
+	right o1 0 0 1 2 3
+	input i3 0 0 0 0 0
+	> i1 : tau := in console
+	> i3 : bv[2] := in file("i3")
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t])
+	> G(o1[t]:bv[2] = {0}:bv[2] || o1[t]:bv[2] = {2}:bv[2])
+	> G(o1[t]:bv[2] != {0}:bv[2])
+	> G(o1[t]:bv[2] != {1}:bv[2])
+	> G(o1[t]:bv[2] != {2}:bv[2])
+	> F
+
 # What an earlier update asked and the run took away holds again where the update says it.
 update_that_asks_again_what_was_taken_away
 	right o1 0 0 2 2
