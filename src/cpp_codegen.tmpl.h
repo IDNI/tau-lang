@@ -568,7 +568,7 @@ inline result<program_desc> build_program_desc_prop(
 namespace codegen_detail {
 
 // Borrow the supplied machine when it plays as is. Only a refinement
-// needs a new owner, the view of the data game's strategy.
+// must be held anew, the view of the data game's strategy.
 template <NodeType node>
 result<std::shared_ptr<ltl_aba_solution<node>>> table_refinement(
 	const ltl_aba_solution<node>& sol, std::pair<int, int>& bounds)
