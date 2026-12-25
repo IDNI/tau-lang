@@ -510,8 +510,9 @@ private:
 				if (const region of = bdd.conj(in, side);
 					of != data_bdd::F && of != side)
 						share += share_of(side), open.push_back(of);
+			if (share > least) return;
 			if (share < least) least = share, best.clear();
-			if (share == least) best.push_back({ c, fm, std::move(open) });
+			best.push_back({ c, fm, std::move(open) });
 		};
 		for (const auto& [c, fm] : can) weigh(c, fm);
 		// one cell of the values read tells apart what no equation does
