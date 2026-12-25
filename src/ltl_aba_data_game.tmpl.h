@@ -5688,13 +5688,13 @@ protected:
 		}
 	}
 
-	// Whether `f` depends on value `i` of group `g`, one of an input of the
+	// Where `f` depends on value `i` of group `g`, one of an input of the
 	// step or of a step before. The cells `f` reads are cut by that value too,
 	// so the variables do not tell. With 0 in place of the value a cell inside
 	// it is empty and the one beside it takes what it had; `f` does not depend
 	// on the value when that changes `f` for no cells that are parts of each
 	// other.
-	bool depends_on(data_bdd::id f, const code_window::set_group& g, size_t i)
+	data_bdd::id depends_on(data_bdd::id f, const code_window::set_group& g, size_t i)
 		const
 	{
 		const size_t inside = size_t{ 1 } << i;
@@ -5722,8 +5722,12 @@ protected:
 			g.cells.parts(bdd, set_cells::inputs),
 			g.cells.parts(bdd, set_cells::outputs));
 		const data_bdd::id apart = bdd.conj(cells, bdd.exor(f, without));
-		return bdd.full || apart != data_bdd::F;
+		return bdd.full ? data_bdd::T : apart;
 	}
+
+	// The conditions for reading a set at this step, by vertex and input.
+	mutable std::map<size_t, std::vector<std::pair<size_t, data_bdd::id>>>
+		set_reads;
 
 	std::vector<bool> find_slots(size_t i) const override {
 		const size_t row = this->depth + 1;
@@ -5732,10 +5736,19 @@ protected:
 			[&](size_t s, size_t k) { read[s * row + k] = true; });
 		const auto fs = functions(i);
 		const std::set<data_bdd::id> all(fs.begin(), fs.end());
-		for (const auto& g : w.sets) for (auto [s, k] : g.slots)
-			if (k || streams[s].input) read[s * row + k] =
-				std::ranges::any_of(all, [&](data_bdd::id f) {
-					return depends_on(f, g, g.value(s, k)); });
+		for (const auto& g : w.sets) for (auto [s, k] : g.slots) {
+			if (!k && !streams[s].input) continue;
+			const size_t value = g.value(s, k);
+			for (data_bdd::id f : all) {
+				if (f <= data_bdd::T) continue;
+				const auto where = depends_on(f, g, value);
+				if (where == data_bdd::F) continue;
+				read[s * row + k] = true;
+				if (k) break;
+				set_reads[i].emplace_back(s, where);
+				if (where == data_bdd::T) break;
+			}
+		}
 		return read;
 	}
 
@@ -6493,15 +6506,13 @@ protected:
 		return go(f);
 	}
 
-	// A value read through the cells of sets counts whatever the others are.
 	std::vector<bool> reads_now(size_t i, const window& win) override {
-		auto known = encode(values_read(with_unread_sets(win), i));
+		// Only earlier steps are known. Filling a current set with zero
+		// would also decide the cells that depend on that input.
+		auto known = encode(values_read(win, i));
 		if (!known.has_value() || !known.value())
 			return std::vector<bool>(streams.size(), true);
-		auto read = reads_beside(i, *known.value());
-		for (size_t s = 0; s < streams.size(); ++s)
-			if (w.streams[s].set != SIZE_MAX) read[s] = true;
-		return read;
+		return reads_beside(i, *known.value());
 	}
 	// The same with the values of the window as `bits`, -1 for an unknown one. Each
 	// function is read again with the known bits in place, equal parts as one, so that
@@ -6514,6 +6525,7 @@ protected:
 		std::unordered_map<data_bdd::id, size_t> seen{
 			{ data_bdd::F, data_bdd::F }, { data_bdd::T, data_bdd::T } };
 		std::vector<bool> read(streams.size());
+		bool mark = true;
 		const std::function<size_t(data_bdd::id)> go = [&](data_bdd::id n)
 			-> size_t
 		{
@@ -6526,12 +6538,18 @@ protected:
 			else {
 				part = made.try_emplace({ x.var, lo, hi }, made.size() + 2)
 					.first->second;
-				slots_of(x.var, [&](size_t of, size_t k) {
+				if (mark) slots_of(x.var, [&](size_t of, size_t k) {
 					if (!k) read[of] = true; });
 			}
 			return seen.emplace(n, part).first->second;
 		};
 		for (const data_bdd::id f : functions(i)) go(f);
+		// A condition counts only for its input. It can still hold if
+		// some choice of the unknown cells distinguishes the two moves.
+		mark = false;
+		if (auto at = set_reads.find(i); at != set_reads.end())
+			for (auto [s, where] : at->second)
+				if (!read[s] && go(where) != data_bdd::F) read[s] = true;
 		if (read_beside_bits.size() == this->most_choices) read_beside_bits.clear();
 		return read_beside_bits.emplace(std::pair{ i, bits }, std::move(read))
 			.first->second;

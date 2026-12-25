@@ -292,6 +292,11 @@ later, as far back as the window goes (`data_game_strategy::direct_reads`). It i
 the vertices, not on the atoms of the formula: once a goal is met, the input it compares with
 is no longer asked for.
 
+For a set the dependence test gives the cells where changing that input
+changes a label or move. The vertex keeps this condition. At a read the
+cells of the steps already played are put in, leaving the inputs of this
+step free. A later read of the value still takes precedence.
+
 **`ltlsynt` runs as a separate program and is never linked.** Spot has the GPL
 licence, which Tau does not. The wrapper in `backends/spot` therefore exchanges
 text. This also contains its failures: a crash or a time limit ends one call.

@@ -1380,3 +1380,15 @@ chain_of_outputs_each_under_its_own_condition
 	> i13:bv[1] := in file("i13")
 	> i14:bv[1] := in file("i14")
 	> run 2 steps G (o1[t]:bv[1] = i1[t]:bv[1] && (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = o1[t]:bv[1]) && (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = o2[t]:bv[1]) && (i4[t]:bv[1] = 1 -> o4[t]:bv[1] = o3[t]:bv[1]) && (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = o4[t]:bv[1]) && (i6[t]:bv[1] = 1 -> o6[t]:bv[1] = o5[t]:bv[1]) && (i7[t]:bv[1] = 1 -> o7[t]:bv[1] = o6[t]:bv[1]) && (i8[t]:bv[1] = 1 -> o8[t]:bv[1] = o7[t]:bv[1]) && (i9[t]:bv[1] = 1 -> o9[t]:bv[1] = o8[t]:bv[1]) && (i10[t]:bv[1] = 1 -> o10[t]:bv[1] = o9[t]:bv[1]) && (i11[t]:bv[1] = 1 -> o11[t]:bv[1] = o10[t]:bv[1]) && (i12[t]:bv[1] = 1 -> o12[t]:bv[1] = o11[t]:bv[1]) && (i13[t]:bv[1] = 1 -> o13[t]:bv[1] = o12[t]:bv[1]) && (i14[t]:bv[1] = 1 -> o14[t]:bv[1] = o13[t]:bv[1]))
+
+# i2[0] fills the union at step 1. The next line gives i2[1], which
+# leaves the value of step 2 to i1[2].
+union_decided_by_a_previous_input_takes_no_line_for_the_other
+	right o1 x 1 0
+	right no i1\[1\] :
+	right text i1\[2\] : sbf
+	> run 3 steps G (o1[t+1]:sbf = i1[t+1]:sbf | i2[t]:sbf)
+	> 1
+	> 0
+	> 0
+	> 1
