@@ -5166,7 +5166,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		if (term_failure) r.merge(std::move(*term_failure));
 		term_failure.reset();
 	};
-	if (as_value) {
+	if (as_value && !is_statement(src)) {
 		// A stream value written as a term over tau constants is the set
 		// expression the operations of type tau give. It is read with the
 		// hooks off, which would fold the term into one constant; what
