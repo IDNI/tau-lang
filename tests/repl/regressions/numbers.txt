@@ -1071,3 +1071,12 @@ substitution_of_another_width_says_that_two_widths_meet
 	right text Substitution rejected: the result is not well-typed
 	right no has no arithmetic operations
 	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
+
+# README 4192: a floating-point value meets an integer only through a cast. 0 / x is an integer,
+# also when it needs no bits.
+zero_quotient_of_integers_for_a_parameter_of_floats
+	open
+	right refused
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x != 0 && p(0 / x))

@@ -1344,3 +1344,36 @@ definition_typed_again_with_the_width_in_its_body_alone
 specification_defines_a_function_again_at_another_width
 	right T
 	> sat f(x:bv[8]) := x. f(x:bv[16]) := x'. f({0}:bv[16]) = {65535}:bv[16]
+
+# README 4188 to 4191: 20 is no number of bv[4], so the inner cast has no value, and the
+# comparison around it is false. (15, the nearest number, is the answer of `overflow on`.)
+exact_function_whose_cast_has_no_value
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) = {15}
+
+# README 4411 to 4414: a definition keeps the arithmetic it was made under.
+exact_function_whose_cast_has_no_value_called_under_overflow_on
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> overflow on
+	> sat f({20}) = {15}
+
+# README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
+# h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.
+definition_given_again_keeps_its_place_among_the_heads
+	open
+	right T
+	> sat h(x:sbf, x:sbf, y:sbf) := F. h(x:sbf, y:sbf, y:sbf) := F. h(x:sbf, x:sbf, y:sbf) := T. h(0:sbf, 0:sbf, 0:sbf)
+
+# The argument is a value of tau and says so, so the refusal does not tell to write a type behind
+# it.
+refusal_of_a_call_does_not_type_a_value_twice
+	right refused
+	right no write \{
+	> p(x:bv[8]) := x = 0
+	> sat p({ G (o1[t]:sbf = 0) }:tau)
