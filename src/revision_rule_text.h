@@ -600,6 +600,8 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 		steps.v.push_back({ 0, 1, chooser::inputs, { { tau::_T(), at + 1, false } } });
 		steps.v.push_back({ 1, 1, chooser::outputs, { { asks, 0, true } } });
 		atoms.emplace_back(asks, "");
+		std::ranges::copy(get_cnf_wff_clauses<node>(asks),
+			std::back_inserter(steps.rules));
 		st->labels.push_back({ tau::geth(tau::_T()) });
 		st->labels.push_back({ tau::geth(asks) });
 		st->moves.push_back({});

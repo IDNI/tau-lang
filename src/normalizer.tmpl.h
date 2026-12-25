@@ -5109,11 +5109,9 @@ trefs clauses_behind_guard(tref body) {
 	return clauses;
 }
 
-// The clauses of a specification as a run makes its parts of them: the
-// statements of the conjunction @p fm, and of each `always` the clauses of its
-// body, taken out of a guard that stands around several.
+/** @internal @copydoc clauses_of_specification @endinternal */
 template <NodeType node>
-static trefs clauses_of_specification(tref fm) {
+trefs clauses_of_specification(tref fm) {
 	using tau = tree<node>;
 	trefs statements, clauses;
 	collect_top_and_conjuncts<node>(fm, statements);

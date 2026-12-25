@@ -99,6 +99,9 @@ struct data_arena {
 	std::vector<layer> layers;
 	// with layers: the vertices no layer matters to any more
 	std::vector<bool> steady;
+	// the rules the game is made of, where a strategy is to read which outputs they
+	// name together (read_compared_points); without them it is one rule
+	trefs rules;
 	// Whether a play can stay at vertex `i` with no step taken, as at the two
 	// vertices where a player has lost.
 	bool rests(size_t i) const {
@@ -4736,13 +4739,15 @@ struct data_game_strategy {
 			if (n.s == s2 && (int_t)k + n.back == (int_t)k2) return true;
 		return false;
 	}
-	// What the comparisons say about the streams whose values only equality tells
-	// apart (points_in_order).
+	// What the rules compare of the streams whose values only equality tells apart
+	// (points_in_order), by the groups of outputs that rules name together, directly
+	// or through others. An input ties nothing.
 	struct compared_points {
-		// per stream the first of the streams it is compared with, directly or
-		// through others, and the deepest step back a comparison reads it at
-		std::vector<size_t> tie, reach;
-		// the points named, the least first, each with a stream it is compared with
+		// the group of each output
+		std::vector<size_t> group;
+		// the streams that the rules of a group compare, and how many steps back
+		std::map<std::pair<size_t, size_t>, size_t> reach;
+		// the points that the rules of a group name, the least first
 		std::vector<std::pair<size_t, htref>> named;
 	} points;
 	// picks 0: the environment chooses the inputs, 1: the system the
@@ -4963,8 +4968,10 @@ struct data_game_strategy {
 				}
 				if (!sol) return r.with_error(code::internal_error,
 					"the data game strategy has no outputs in its move");
+				// an output with a rule of its own is not taken from the others
 				for (size_t s2 : outputs) {
-					if (w[s2][0] || (s2 != s && !together())) continue;
+					if (w[s2][0] || (s2 != s && (!together() || own_rule(s))))
+						continue;
 					const auto it = sol->find(asked_output(s2));
 					if (it != sol->end()) w[s2][0] = it->second;
 					else w[s2][0] = free_output_value<node>(streams[s2].tid);
@@ -5359,30 +5366,35 @@ protected:
 		auto among = [](const trefs& those, tref x) {
 			return std::ranges::any_of(those, [&](tref y) {
 				return tau::subtree_equals(x, y); }); };
+		const size_t group = points.group[s];
+		size_t back = 0;
+		for (const auto& [of, k] : points.reach)
+			if (of.first == group) back = std::max(back, k);
 		trefs beside, held, given;
-		auto add = [&](size_t s2, tref value, bool read) {
+		auto add = [&](tref value, bool read) {
 			tref x = value ? point_as_constant<node>(tid, value) : nullptr;
 			if (!x) return;
 			held.push_back(x);
-			if (read && points.tie[s2] == points.tie[s] && !among(beside, x))
-				beside.push_back(x);
+			if (read && !among(beside, x)) beside.push_back(x);
 		};
-		for (const auto& [s2, x] : points.named)
-			if (streams[s2].tid == tid) add(s2, x->get(), true);
-		for (const auto& [_, s2] : by_name) if (streams[s2].input)
-			add(s2, w[s2][0], !p.unasked.contains(s2));
+		for (const auto& [of, x] : points.named)
+			if (of == group && find_ba_type<node>(x->get()) == tid)
+				add(x->get(), true);
 		for (const auto& [_, s2] : by_name)
-			for (size_t k = 1; k <= depth; ++k) add(s2, w[s2][k],
-				k <= points.reach[s2]
-				// what start_from gives was played, by the run before
-				&& ((int_t)k <= t || before_given.has_value()));
+			if (streams[s2].input && points.reach.contains({ group, s2 }))
+				add(w[s2][0], !p.unasked.contains(s2));
+		for (const auto& [_, s2] : by_name)
+			if (const auto it = points.reach.find({ group, s2 });
+				it != points.reach.end())
+					for (size_t k = 1; k <= back; ++k) add(w[s2][k],
+						k <= it->second
+						// what start_from gives was played, by the run before
+						&& ((int_t)k <= t || before_given.has_value()));
 		trefs copies = beside;
 		for (const auto& [_, s2] : by_name)
-			if (!streams[s2].input && w[s2][0])
-				if (tref x = point_as_constant<node>(tid, w[s2][0])) {
-					given.push_back(x);
-					if (points.tie[s2] == points.tie[s]) copies.push_back(x);
-				}
+			if (!streams[s2].input && w[s2][0] && points.group[s2] == group)
+				if (tref x = point_as_constant<node>(tid, w[s2][0]))
+					given.push_back(x), copies.push_back(x);
 		trefs tried, taken;
 		auto ended = [&] {
 			return !tried.empty() && !among(given, tried.back()); };
@@ -8207,37 +8219,48 @@ protected:
 	}
 };
 
-// What the comparisons in `atoms` say about the streams of `st` whose values only
-// equality tells apart (data_game_strategy::points_in_order).
+// What `rules`, each the formulas of one, compare of the streams of `st` whose values
+// only equality tells apart (data_game_strategy::points_in_order).
 template <NodeType node>
 void read_compared_points(data_game_strategy<node>& st,
-	const std::vector<std::pair<tref, std::string>>& atoms)
+	const std::vector<trefs>& rules)
 {
 	using tau = tree<node>;
-	auto& [tie, reach, named] = st.points;
-	tie.resize(st.streams.size());
-	std::iota(tie.begin(), tie.end(), size_t{ 0 });
-	reach.assign(st.streams.size(), 0);
-	named.clear();
-	for (const auto& [atom, _] : atoms)
-		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
-			const size_t tid = find_ba_type<node>(c);
-			if (!pack_type_is_equality_only<node>(tid)) continue;
-			std::vector<size_t> read;
-			for (tref x : tau::get(c).select_top(
-				is_child<node, tau::io_var>))
-			{
-				read.push_back(st.index.at(get_var_name<node>(x)));
-				reach[read.back()] = std::max(reach[read.back()],
-					(size_t)get_io_var_shift<node>(x));
-				const size_t a = tie[read[0]], b = tie[read.back()];
-				for (size_t& t : tie) if (t == a || t == b) t = std::min(a, b);
-			}
-			if (!read.empty()) for (size_t i = 0; i < 2; ++i)
-				if (tref x = point_as_constant<node>(tid,
-					tau::get(c)[0].child(i)))
-						named.emplace_back(read[0], tau::geth(x));
+	auto& [group, reach, named] = st.points;
+	group.resize(st.streams.size());
+	std::iota(group.begin(), group.end(), size_t{ 0 });
+	reach.clear(), named.clear();
+	auto streams_of = [&](tref f) {
+		std::vector<size_t> out;
+		for (tref x : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (const auto it = st.index.find(get_var_name<node>(x));
+				it != st.index.end()) out.push_back(it->second);
+		return out;
+	};
+	std::vector<std::optional<size_t>> names(rules.size()); // an output of each
+	for (size_t i = 0; i < rules.size(); ++i)
+		for (tref f : rules[i]) for (size_t s : streams_of(f)) {
+			if (st.streams[s].input) continue;
+			if (!names[i]) names[i] = s;
+			const size_t a = group[*names[i]], b = group[s];
+			for (size_t& g : group) if (g == a || g == b) g = std::min(a, b);
 		}
+	for (size_t i = 0; i < rules.size(); ++i) if (names[i])
+		for (tref f : rules[i])
+			for (tref c : tau::get(f).select_all(is_aba_comparison<node>)) {
+				const size_t tid = find_ba_type<node>(c), g = group[*names[i]];
+				if (!pack_type_is_equality_only<node>(tid)) continue;
+				for (tref x : tau::get(c).select_top(
+					is_child<node, tau::io_var>))
+						for (size_t s : streams_of(x)) {
+							size_t& k = reach[{ g, s }];
+							k = std::max(k, (size_t)get_io_var_shift<node>(x));
+						}
+				for (size_t side = 0; side < 2; ++side)
+					if (tref x = point_as_constant<node>(tid,
+						tau::get(c)[0].child(side)))
+							named.emplace_back(g, tau::geth(x));
+			}
 	std::ranges::stable_sort(named, [](const auto& a, const auto& b) {
 		return atomless_value_order<node>(
 			tau::get(a.second->get())[0].get_ba_constant(),
@@ -8261,7 +8284,11 @@ void describe_strategy(data_game_strategy<node>& st,
 				find_ba_type<node>(x), is_input_stream<node>(x),
 				is_remembered_bit_name(it->first) });
 		}
-	read_compared_points<node>(st, atoms);
+	std::vector<trefs> rules;
+	for (tref rule : arena.rules) rules.push_back({ rule });
+	if (rules.empty()) for (rules.emplace_back(); const auto& [atom, _] : atoms)
+		rules.back().push_back(atom);
+	read_compared_points<node>(st, rules);
 	// the equalities of two streams the atoms state, either way round
 	st.named.assign(st.streams.size(), {});
 	for (auto& [atom, _] : atoms)
@@ -8302,7 +8329,9 @@ template <NodeType node>
 std::shared_ptr<data_game_strategy<node>> strategy_of_step(tref rule) {
 	using tau = tree<node>;
 	auto st = std::make_shared<formula_strategy<node>>();
-	describe_strategy<node>(*st, data_arena<node>{},
+	data_arena<node> arena;
+	arena.rules = get_cnf_wff_clauses<node>(rule);
+	describe_strategy<node>(*st, arena,
 		std::vector<std::pair<tref, std::string>>{ { rule, "" } });
 	const htref any = tau::geth(tau::_T());
 	st->v.resize(2);
