@@ -1590,7 +1590,8 @@ struct fixed_point_patterned_scope {
 //   may have: first each function constant (one fresh variable per name,
 //   indexes and type), then each function the projection onto its k-th
 //   argument (`g(t, ...)` is t, `p(t, ...)` is t = 0), or its constant where
-//   it has no such argument. Different in one of them means different.
+//   it has no such argument, then each call without an index a loop, whose
+//   value is what its `fallback` says. Different in one of them means different.
 //   None is made when a call is of a relation a rule fixes at some
 //   arguments (fixed_point_patterned), whose meaning is not free.
 // - by_corner reads each call as the Boolean function of its arguments it
@@ -1601,7 +1602,8 @@ struct fixed_point_patterned_scope {
 //   so each function and corner is one fresh variable of its type. It is
 //   made when every call is of a function (no predicate) of an algebra
 //   with a complement (no order), on arguments of its own type that hold
-//   no call, at most anti_prenexing::max_corner_args of them, when no
+//   no call, at most anti_prenexing::max_corner_args of them, when none has
+//   a `fallback`, which is the value at the arguments where it loops, when no
 //   binder gives a call another value at each binding, and when the meaning
 //   is free (no fixed_point_patterned relation). Each of its valuations is a
 //   meaning, so its "different" is exact; its "same" is exact too where no
@@ -1664,11 +1666,15 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 		size_t type;
 		trefs args; // the bf of each argument
 		tref constant; // the fresh variable of its function
+		// its value where its function loops, nullptr when that is a call
+		tref in_loop;
 	};
 	std::vector<call_info> info;
 	subtree_map<node, tref> by_call;
 	std::map<std::tuple<rr_sig, std::string, size_t>, tref> of_function;
-	bool free_meaning = true;
+	// the first and the last value of the loop of a function, any two values
+	std::map<std::pair<tref, bool>, tref> end_of_loop;
+	bool free_meaning = true, fallback = false;
 	size_t arity = 0;
 	for (tref c : calls) {
 		call_info ci;
@@ -1689,6 +1695,23 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 			it = of_function.emplace(key, fresh(ci.type)).first;
 		else cr.shared = true;
 		ci.constant = it->second;
+		auto value = [&](tref v) {
+			return ci.predicate ? tau::build_bf_eq_0(v) : v; };
+		const tref otherwise = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
+		fallback = fallback || otherwise;
+		if (offsets) ci.in_loop = value(ci.constant);
+		else if (!otherwise)
+			ci.in_loop = ci.predicate ? tau::_F() : tau::_0(ci.type);
+		else if (has_fallback<node>(ref)) ci.in_loop =
+			tau::get(otherwise).is(ci.predicate ? tau::wff : tau::bf)
+				&& !tau::get(otherwise).find_top(is_call)
+			? otherwise : nullptr;
+		else {
+			tref& end = end_of_loop[{ ci.constant,
+				tau::get(otherwise).is(tau::first_sym) }];
+			if (!end) end = fresh(ci.type);
+			ci.in_loop = value(end);
+		}
 		for (tref arg : (tt(ref) | tau::ref_args || tau::ref_arg).values())
 			if (tau::get(arg).children_size() == 1
 				&& tau::get(arg)[0].is(tau::bf))
@@ -1704,6 +1727,7 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 		"binds a variable the calls may read";
 	else if (!free_meaning) cr.inexact = "a rule fixes the relation "
 		"called at some arguments";
+	else if (fallback) cr.inexact = "a call has a fallback";
 	for (size_t i = 0; !cr.inexact && i != calls.size(); ++i) {
 		const call_info& ci = info[i];
 		if (ci.predicate) cr.inexact = "a predicate is called, and a "
@@ -1770,6 +1794,13 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 		if (!projects) continue;
 		cr.meanings.emplace_back(rewriter::replace<node>(n1, meaning),
 			rewriter::replace<node>(n2, meaning));
+	}
+	if (fallback && std::ranges::all_of(info, &call_info::in_loop)) {
+		subtree_map<node, tref> loops;
+		for (size_t i = 0; i != calls.size(); ++i)
+			loops.emplace(calls[i], info[i].in_loop);
+		cr.meanings.emplace_back(rewriter::replace<node>(n1, loops),
+			rewriter::replace<node>(n2, loops));
 	}
 	return cr;
 }

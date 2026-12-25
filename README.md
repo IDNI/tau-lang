@@ -5272,16 +5272,17 @@ meaning that they do not add to the general expressiveness.
   `g(x) = g(0)x' | g(1)x`, with any values at the corners `g(0)` and `g(1)`.
   This is exact, and decides, when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with at most 6
-  arguments, each of the call's own type and holding no call; when no
-  quantifier or temporal operator is in the two values; and when no rule
+  arguments, each of the call's own type and holding no call, and without a
+  `fallback`; when no quantifier or temporal operator is in the two values; and when no rule
   fixes the relation at some arguments. Over a type with arithmetic (`bv`),
   whose functions need not be Boolean, it decides only that two values
   differ. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
   `g[0](0:sbf) g[0](1)'`. Outside that fragment the comparison tries the
-  calls as values of their own, as constant functions and as projections
-  onto one argument; when none of these settles it, the command stops with
+  calls as values of their own, as constant functions, as projections
+  onto one argument and as loops, whose value the `fallback` of each call
+  says; when none of these settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
   resolves, and no meaning of those calls tried tells them apart" (or "the
   equivalence ..."), which names the two values and the reason the calls

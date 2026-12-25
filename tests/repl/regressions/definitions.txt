@@ -2327,3 +2327,19 @@ definition_of_a_command_that_comes_back_through_its_constant
 	right refused
 	right text comes back to itself
 	> sat p(x:sbf) := x = 1 || { G p(0:sbf) }:tau != 0. p(0:sbf)
+
+# The value of u() fallback c is c where u loops, so the two calls of round 0 can differ.
+# Every later round is T.
+two_fallbacks_of_an_unknown_call_are_two_values
+	right T
+	> p[0]() := (u():sbf fallback 0) = (u():sbf fallback 1)
+	> p[n]() := T
+	> normalize p()
+	> u():sbf := 0
+	> valid %1
+
+two_fallbacks_of_an_unknown_predicate_are_two_values
+	right T
+	> p[0](x:sbf) := (u(x) fallback first) <-> (u(x) fallback last)
+	> p[n](x:sbf) := T
+	> valid p(0:sbf)
