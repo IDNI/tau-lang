@@ -278,9 +278,7 @@ tref decide_closed_functional_parts(tref fm);
  * quantifier left is replaced by its expansion: the conjunction (`all`) or
  * disjunction (`ex`) of its scope with each value of the type, in the
  * order its algebra lists them (pack_first_value, pack_next_value), put in
- * place of the free occurrences of the variable. A scope that names the value
- * itself, at the step of the quantifier or at every step of an `always`
- * (`ex x always (o1[t] + x = o2[t] && ..)`), needs no list. A value is a constant, so
+ * place of the free occurrences of the variable. A value is a constant, so
  * it reads the same at every step: a stream read beside the quantifier
  * (`ex y (y = i1[t] && F(o1[t] = y))`) keeps its step, and no read moves
  * under a temporal operator. Inner quantifiers are expanded first, and the

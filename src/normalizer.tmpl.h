@@ -333,66 +333,6 @@ result<tref> scope_temporal_layer(tref fm) {
 	return r.with_value(res);
 }
 
-// The value that the equation @p eq gives the variable @p x of a type of numbers, as
-// `o1[t] + x = o2[t]` gives o2[t] - o1[t]: sums and differences wrap, so each can be taken
-// to the other side. nullptr where x stands on both sides, or under anything else.
-template <NodeType node>
-static tref value_by_equation(tref eq, tref x) {
-	using tau = tree<node>;
-	if (!tau::get(eq).child_is(tau::bf_eq)) return nullptr;
-	tref side = tau::get(eq)[0].first(), other = tau::get(eq)[0].second();
-	auto holds = [&](tref n) { return contains<node>(n, x); };
-	if (!holds(side)) std::swap(side, other);
-	if (!holds(side) || holds(other)) return nullptr;
-	while (!tau::subtree_equals(tau::trim(side), x)) {
-		const auto& t = tau::get(side)[0];
-		const auto n = t.children_size();
-		if (!n || n > 2) return nullptr;
-		const tref a = t.first(), b = n == 2 ? t.second() : nullptr;
-		const bool left = holds(a);
-		if (b && left == holds(b)) return nullptr;
-		if (t.is(tau::bf_neg)) other = tau::build_bf_neg(other);
-		else if (t.is(tau::bf_xor)) other = tau::build_bf_xor(other, left ? b : a);
-		else if (t.is(tau::bf_add)) other = tau::build_bf_sub(other, left ? b : a);
-		else if (t.is(tau::bf_sub)) other = left ? tau::build_bf_add(other, b)
-			: tau::build_bf_sub(a, other);
-		else if (!t.is(tau::bf_parenthesis)) return nullptr;
-		side = left ? a : b;
-	}
-	return other;
-}
-
-// `ex x always B` without the quantifier where a conjunct of B names x at every step:
-// with x = v[t] there it is `always (B && v[t+1] = v[t])`, v[t] in the place of x. It
-// holds for every run, so for a verdict, a run and a program, and no value of the type is
-// written out. nullptr where no conjunct does, and over finite traces, whose last step
-// has no next one.
-template <NodeType node>
-static tref value_of_every_step(tref x, tref scope) {
-	using tau = tree<node>;
-	scope = flatten_always_conjuncts<node>(scope);
-	while (tau::get(scope).child_is(tau::wff_parenthesis))
-		scope = tau::get(scope)[0].first();
-	const auto type = get_ba_type_name<node>(tau::get(x).get_ba_type());
-	if (!is_plain_always<node>(scope) || ltl_finite_reading()
-		|| pack_widening_active<node>() || !type.has_value()
-		|| !(type.value().starts_with("bv[") || type.value().starts_with("int[")))
-			return nullptr;
-	trefs parts = get_cnf_wff_clauses<node>(tau::get(scope)[0].first());
-	tref value = nullptr, by = nullptr;
-	for (tref p : parts) if (const tref v = value_by_equation<node>(p, x);
-		v && !has_weak_read<node>(v)
-		&& std::ranges::all_of(get_free_vars<node>(v), is_io_var<node>)
-		&& (!value || max_forward_offset<node>(v) < max_forward_offset<node>(value)))
-			value = v, by = p;
-	if (!value) return nullptr;
-	std::erase(parts, by);
-	for (tref& p : parts) p = quantifiers_over_time_detail::put_value<node>(p, x,
-		tau::trim(value));
-	parts.push_back(tau::build_bf_eq(delay_part<node>(value, -1), value));
-	return tau::build_wff_always(tau::build_wff_and(parts));
-}
-
 /** @internal @copydoc eliminate_quantifiers_over_time @endinternal */
 template <NodeType node>
 result<tref> eliminate_quantifiers_over_time(tref fm) {
@@ -420,8 +360,6 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 		if (const tref one = ex_subs_based_elimination<node>(var, body);
 			one != body) return all
 				? to_nnf<node>(tau::build_wff_neg(one)) : one;
-		if (const tref one = value_of_every_step<node>(var, body))
-			return all ? to_nnf<node>(tau::build_wff_neg(one)) : one;
 		trefs instances;
 		for (tref v = pack_first_value<node>(type); v; ) {
 			// a value is a bf around the constant, which takes the
