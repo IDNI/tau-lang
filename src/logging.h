@@ -143,7 +143,6 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "sbf_ba",
 	// "nso_ba",
 	// "bv_ba",
-	// "bv_ba_helpers",
 	// "bv_ba_hooks",
 	// "cvc5",
 	// "spot",

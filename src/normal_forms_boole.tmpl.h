@@ -388,7 +388,7 @@ static bool split_on_operands(tref lhs, tref rhs) {
 	return true;
 }
 
-// Step 2 of boole_normal_form and term_boole_normal_form: both sides of
+// Step 2 of boole_normal_form: both sides of
 // every equation and inequation of fm Boole-decomposed. A term the
 // decomposition could not decide leaves its error in the result.
 //
@@ -505,46 +505,6 @@ result<tref> boole_normal_form(tref formula) {
 	keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE
 	return r.with_value(eq_bnf);
-}
-
-/** @internal @copydoc term_boole_normal_form @endinternal */
-template<NodeType node>
-result<tref> term_boole_normal_form(tref formula) {
-	using tau = tree<node>;
-	result<tref> r;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	using report_cache_t = subtree_unordered_map<node, report>;
-	static report_cache_t& report_cache
-		= tree<node>::template create_cache<report_cache_t>();
-	if (auto it = cache.find(formula); it != cache.end()) {
-		if (auto rit = report_cache.find(formula); rit != report_cache.end())
-			r.report().append(rit->second);
-		return r.with_value(it->second);
-	}
-#endif // TAU_CACHE
-	if (tau::get(formula).equals_T() || tau::get(formula).equals_F())
-		return r.with_value(formula);
-	// Step 1: Syntactically simplify formula
-	LOG_TRACE << "term_boole_normal_form/formula: " << LOG_FM(formula);
-	TAU_TRY(tref tbnf, syntactic_formula_simplification<node>(formula));
-	LOG_DEBUG << "Term Boole normal form, step 1, syntactically"
-		" simplified: " << LOG_FM(tbnf);
-	TAU_TRY(tbnf, boole_decompose_equation_terms<node>(tbnf));
-	LOG_DEBUG << "Term Boole normal form, step 2, terms of every equation"
-		" Boole-decomposed: " << LOG_FM(tbnf);
-	// Step 3: Syntactically simplify resulting formula again after normalization of terms
-	TAU_TRY(tbnf, syntactic_formula_simplification<node>(tbnf));
-	TAU_TRY(tbnf, fold_modular_value_cover<node>(tbnf));
-	LOG_TRACE << "term_boole_normal_form/tbnf: " << LOG_FM(tbnf);
-#ifdef TAU_CACHE
-	cache.emplace(tbnf, tbnf);
-	keep_messages_for_hits(report_cache, tbnf, r.report());
-	cache.emplace(formula, tbnf);
-	keep_messages_for_hits(report_cache, formula, r.report());
-#endif // TAU_CACHE
-	return r.with_value(tbnf);
 }
 
 // Whether every stream of fm is read at step t: no lookback and no fixed

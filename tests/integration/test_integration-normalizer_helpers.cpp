@@ -4,7 +4,7 @@
 // found to have no direct test at all (report sections 4.1/4.2):
 // denorm_equation, syntactic_variable_simplification,
 // syntactic_atomic_formula_simplification, term_boole_decomposition (both
-// overloads), term_boole_normal_form, is_non_temp_nso_unsat, is_valid,
+// overloads), boole_decompose_equation_terms, is_non_temp_nso_unsat, is_valid,
 // is_well_founded, calculate_fixed_point, plus the fold_trivial_quantifiers and
 // push_negation_one_in branches added while fixing NZ-9 and NF-13.
 
@@ -129,23 +129,33 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 	}
 }
 
-// --- term_boole_decomposition / term_boole_normal_form -----------------------
+// --- term_boole_decomposition / boole_decompose_equation_terms ---------------
+
+// The sides of every equation of @p fm Boole-decomposed, between two syntactic
+// simplifications, as boole_normal_form begins.
+static result<tref> with_decomposed_terms(tref fm) {
+	return syntactic_formula_simplification<node_t>(fm)
+		.and_then([](tref f) {
+			return boole_decompose_equation_terms<node_t>(f); })
+		.and_then([](tref f) {
+			return syntactic_formula_simplification<node_t>(f); });
+}
 
 TEST_SUITE("term Boole decomposition") {
 
-	// The documented example of term_boole_normal_form: xy|xy' = x.
-	TEST_CASE("term_boole_normal_form reduces xy|xy' = 0 to x = 0") {
+	// xy|xy' = x.
+	TEST_CASE("the terms of xy|xy' = 0 decompose to x = 0") {
 		tref fm = parse_wff_or_fail("xy|xy' = 0");
-		auto res_r = term_boole_normal_form<node_t>(fm);
+		auto res_r = with_decomposed_terms(fm);
 		REQUIRE( res_r.has_value() );
 		CHECK( str(res_r.value()) == "x = 0" );
 	}
 
-	TEST_CASE("term_boole_normal_form is the identity on T and F") {
-		auto t_r = term_boole_normal_form<node_t>(tau::_T());
+	TEST_CASE("T and F have no terms to decompose") {
+		auto t_r = with_decomposed_terms(tau::_T());
 		REQUIRE( t_r.has_value() );
 		CHECK( tau::get(t_r.value()).equals_T() );
-		auto f_r = term_boole_normal_form<node_t>(tau::_F());
+		auto f_r = with_decomposed_terms(tau::_F());
 		REQUIRE( f_r.has_value() );
 		CHECK( tau::get(f_r.value()).equals_F() );
 	}
@@ -503,14 +513,14 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 		// for a Boolean g, and the normalizer keeps a reference argument
 		// opaque (anti_prenex.md §1, leaf hazard).
 		tref fm = parse_wff_or_fail("x g(y) | x' g(y) = 0");
-		auto res_r = term_boole_normal_form<node_t>(fm);
+		auto res_r = with_decomposed_terms(fm);
 		REQUIRE( res_r.has_value() );
 		REQUIRE( res_r.value() != nullptr );
 	}
 
 	TEST_CASE("two function symbols in one term") {
 		tref fm = parse_wff_or_fail("g(y) h(z) = 0");
-		auto res_r = term_boole_normal_form<node_t>(fm);
+		auto res_r = with_decomposed_terms(fm);
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );

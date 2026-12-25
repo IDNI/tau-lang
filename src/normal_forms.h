@@ -448,28 +448,6 @@ template <NodeType node>
 result<tref> boole_normal_form(tref formula);
 
 /**
- * @brief Convert a formula to term-level Boole Normal Form.
- *
- * A lighter variant of `boole_normal_form`: steps 1 to 3 without the
- * squeeze-absorb, skipping the formula-level BDD step. Memoized when
- * `TAU_CACHE` is defined.
- * @tparam node Tree node type.
- * @param formula Formula to normalize.
- * @return Formula with all terms in Boole normal form, or the error of a
- * simplification step.
- *
- * @par Example
- * @code{.cpp}
- * // xy|xy' = x(y|y') = x
- * tref fm = get_nso_rr("xy|xy' = 0.").value().main->get();
- * tref res = term_boole_normal_form<node_t>(fm).value();
- * // tau::get(res).to_str() == "x = 0"
- * @endcode
- */
-template <NodeType node>
-result<tref> term_boole_normal_form(tref formula);
-
-/**
  * @brief Convert a formula to Prenex Normal Form (PNF).
  *
  * Gives a formula `Q1 x1 ... Qn xn matrix`, equivalent to @p n, whose matrix
