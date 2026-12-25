@@ -270,6 +270,57 @@ five_rules_that_remember_an_input_are_played
 	> allow : bv[1] := out console
 	> run 3 steps (always (no0[t] = 1 <-> O (g0[t] = 1))) && (always (no1[t] = 1 <-> O (g1[t] = 1))) && (always (no2[t] = 1 <-> O (g2[t] = 1))) && (always (no3[t] = 1 <-> O (g3[t] = 1))) && (always (no4[t] = 1 <-> O (g4[t] = 1))) && (always ([t > 0] -> (no9[t] = 1 <-> push[t-1] = 0))) && (always (allow[t] = 1 <-> (no0[t] = 0 && no1[t] = 0 && no2[t] = 0 && no3[t] = 0 && no4[t] = 0 && no9[t] = 0)))
 
+# The bit that says what a rule remembers of step 0 is read beside its input, so the table grows
+# with the rules and does not double with each.
+twenty_rules_that_remember_an_input_are_played
+	right o1 0 0 0
+	right o3 0 1 1
+	right o10 0 1 1
+	right o20 0 0 1
+	right o21 x 0 0
+	right o22 0 1 1
+	input i1 0 0 0
+	input i2 0 0 0
+	input i3 0 1 0
+	input i4 0 0 0
+	input i5 0 0 0
+	input i6 0 0 0
+	input i7 0 0 0
+	input i8 0 0 0
+	input i9 0 0 0
+	input i10 0 1 0
+	input i11 0 0 0
+	input i12 0 0 0
+	input i13 0 0 0
+	input i14 0 0 0
+	input i15 0 0 0
+	input i16 0 0 0
+	input i17 0 0 0
+	input i18 0 0 0
+	input i19 0 0 0
+	input i20 0 0 1
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> i5 : bv[1] := in file("i5")
+	> i6 : bv[1] := in file("i6")
+	> i7 : bv[1] := in file("i7")
+	> i8 : bv[1] := in file("i8")
+	> i9 : bv[1] := in file("i9")
+	> i10 : bv[1] := in file("i10")
+	> i11 : bv[1] := in file("i11")
+	> i12 : bv[1] := in file("i12")
+	> i13 : bv[1] := in file("i13")
+	> i14 : bv[1] := in file("i14")
+	> i15 : bv[1] := in file("i15")
+	> i16 : bv[1] := in file("i16")
+	> i17 : bv[1] := in file("i17")
+	> i18 : bv[1] := in file("i18")
+	> i19 : bv[1] := in file("i19")
+	> i20 : bv[1] := in file("i20")
+	> run 3 steps G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1)) && G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && G (o3[t]:bv[1] = 1 <-> O (i3[t]:bv[1] = 1)) && G (o4[t]:bv[1] = 1 <-> O (i4[t]:bv[1] = 1)) && G (o5[t]:bv[1] = 1 <-> O (i5[t]:bv[1] = 1)) && G (o6[t]:bv[1] = 1 <-> O (i6[t]:bv[1] = 1)) && G (o7[t]:bv[1] = 1 <-> O (i7[t]:bv[1] = 1)) && G (o8[t]:bv[1] = 1 <-> O (i8[t]:bv[1] = 1)) && G (o9[t]:bv[1] = 1 <-> O (i9[t]:bv[1] = 1)) && G (o10[t]:bv[1] = 1 <-> O (i10[t]:bv[1] = 1)) && G (o11[t]:bv[1] = 1 <-> O (i11[t]:bv[1] = 1)) && G (o12[t]:bv[1] = 1 <-> O (i12[t]:bv[1] = 1)) && G (o13[t]:bv[1] = 1 <-> O (i13[t]:bv[1] = 1)) && G (o14[t]:bv[1] = 1 <-> O (i14[t]:bv[1] = 1)) && G (o15[t]:bv[1] = 1 <-> O (i15[t]:bv[1] = 1)) && G (o16[t]:bv[1] = 1 <-> O (i16[t]:bv[1] = 1)) && G (o17[t]:bv[1] = 1 <-> O (i17[t]:bv[1] = 1)) && G (o18[t]:bv[1] = 1 <-> O (i18[t]:bv[1] = 1)) && G (o19[t]:bv[1] = 1 <-> O (i19[t]:bv[1] = 1)) && G (o20[t]:bv[1] = 1 <-> O (i20[t]:bv[1] = 1)) && G (o22[t]:bv[1] = 1 <-> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1 || o4[t]:bv[1] = 1 || o5[t]:bv[1] = 1 || o6[t]:bv[1] = 1 || o7[t]:bv[1] = 1 || o8[t]:bv[1] = 1 || o9[t]:bv[1] = 1 || o10[t]:bv[1] = 1 || o11[t]:bv[1] = 1 || o12[t]:bv[1] = 1 || o13[t]:bv[1] = 1 || o14[t]:bv[1] = 1 || o15[t]:bv[1] = 1 || o16[t]:bv[1] = 1 || o17[t]:bv[1] = 1 || o18[t]:bv[1] = 1 || o19[t]:bv[1] = 1 || o20[t]:bv[1] = 1)) && G ([t > 0] -> o21[t]:bv[1] = o20[t-1]:bv[1])
+
 # Every output is defined.
 eleven_rules_of_a_book_joined_by_one_output
 	slow

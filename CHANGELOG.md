@@ -153,6 +153,7 @@ that was accepted, or gives it another meaning.
 
 ### Fixed
 
+- Many rules with a past operator, joined by one output and beside a rule that reads a step back, no longer fill the memory. A run of fourteen rules `o1[t] = 1 <-> once i1[t] = 1` of this kind ended with "the machine ran out of memory"; twenty take less than a second now. (PRs: none / Issues: none)
 - An update goes on with the side of an earlier union that the run has kept, where that side can go on beside it. After `{ G (o3[t]:bv[2] = {1}) } | { G (o3[t]:bv[2] = {2}) }` had played 1, an update that asked for 2 at one step only went over to the second side for good. (PRs: none / Issues: none)
 - A side of a union that has a past operator stays open while the run plays another one. With `{ G (o1[t]:bv[1] = 0) } | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O ([t = 0]))) }` running, the update `G (o1[t]:bv[1] = 1)` gave `o2 = 0`, as if there had been no second side. (PRs: none / Issues: none)
 - An update keeps what the running rules have asked for and no step has met yet. With `G (i1[t]:bv[8] = 2 -> F o1[t]:bv[8] = 2)` running, any update that came after a step with `i1 = 2` and before one with `o1 = 2`, also one of another output, made the run forget it. (PRs: none / Issues: none)
