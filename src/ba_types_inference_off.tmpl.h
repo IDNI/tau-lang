@@ -1160,126 +1160,76 @@ struct term_typer {
 	/// The atom being typed, for the message of a width conflict.
 	tref atom = nullptr;
 
-	/// The term computing the segment @p s of the constraint @p c has the
-	/// type @p computed, and the segment the type @p have, one of them
-	/// signed: said with the casts that make the sides agree.
-	void type_conflict(size_t s, size_t computed, size_t have, const con& c) {
-		tref term = itm(c.item).bf;
-		const std::string t = off_str<node>(term);
-		const auto wc = off_width<node>(computed), wh = off_width<node>(have);
-		if (!atom || tau::get(atom).children_size() != 2 || !wc || !wh
-			|| find(s) != find(top_seg)
-			|| (tau::get(atom).child(0) != term
-				&& tau::get(atom).child(1) != term))
-		{
-			fail("`" + t + "` has type " + named(computed)
-				+ ", but its position needs type " + named(have)
-				+ ": a type changes only at a cast you write");
-			return;
-		}
-		const bool left = tau::get(atom).child(0) == term;
-		const size_t lt = left ? computed : have;
-		const size_t rt = left ? have : computed;
-		const std::string l = off_str<node>(tau::get(atom).child(0));
-		const std::string r = off_str<node>(tau::get(atom).child(1));
-		const std::string op = atom_op_str();
-		// the signed type that holds the numbers of both sides, and the
-		// narrower of the two types
-		auto as_signed = [&](size_t ty) {
-			return *off_width<node>(ty) + (reads_signed(ty) ? 0 : 1); };
-		const auto both = pack_type_of_reading<node>(computed, true,
-			static_cast<unsigned short>(std::min<size_t>(0xffff,
-				std::max(as_signed(lt), as_signed(rt)))));
-		const size_t low = *off_width<node>(lt) <= *off_width<node>(rt)
-			? lt : rt;
-		auto at = [&](const std::string& x, size_t ty, size_t to) {
-			return ty == to ? x : "(" + named(to) + ") (" + x + ")"; };
-		std::string msg = "the sides of `" + off_str<node>(atom)
-			+ "` have types " + named(lt) + " and " + named(rt) + ".\n  Write `"
-			+ at(l, lt, low) + " " + op + " " + at(r, rt, low)
-			+ "` to compare modulo 2^" + std::to_string(*off_width<node>(low));
-		if (both) msg += ", or `" + at(l, lt, *both) + " " + op + " "
-			+ at(r, rt, *both) + "` to compare exactly";
-		fail(msg + ".");
-	}
-
-	void width_conflict(size_t s, size_t computed, size_t have, const con& c) {
-		const std::string t = off_str<node>(itm(c.item).bf);
-		bool at_side = false;
-		if (atom) for (tref side : tau::get(atom).children())
-			if (side == itm(c.item).bf) at_side = true;
-		if (atom && at_side && find(s) == find(top_seg)) {
-			// order the widths as the sides are written
-			std::vector<std::string> ws;
-			for (tref side : tau::get(atom).children()) {
-				bool is_this = side == itm(c.item).bf;
-				ws.push_back(std::to_string(is_this ? computed : have));
-			}
-			std::string list;
-			for (size_t i = 0; i < ws.size(); ++i)
-				list += (i == 0 ? "" : i + 1 == ws.size() ? " and " : ", ")
-					+ ws[i];
-			std::string msg = "the sides of `" + off_str<node>(atom)
-				+ "` have widths " + list + ".";
-			if (tau::get(atom).children_size() == 2) {
-				const std::string l = off_str<node>(
-					tau::get(atom).child(0));
-				const std::string r = off_str<node>(
-					tau::get(atom).child(1));
-				const std::string op = atom_op_str();
-				const bool left = tau::get(atom).child(0)
-					== itm(c.item).bf;
-				const size_t lw = left ? computed : have;
-				const size_t rw = left ? have : computed;
-				const size_t lo = std::min(lw, rw), hi = std::max(lw, rw);
-				// the family of the sides, `bv` or `int`
-				std::string family = named(family_of(segs[find(s)].type));
-				if (family.empty()) family = "bv";
-				auto narrow = [&](const std::string& x, size_t w) {
-					return "(" + family + "[" + std::to_string(lo) + "]) ("
-						+ x + ")" + (w == lo ? "" : "");
-				};
-				// a cast binds tighter than any operator: a side that
-				// is not a single operand is widened in parentheses,
-				// or only its first operand would be
-				auto wide = [&](const std::string& x, tref side) {
-					const auto& sb = tau::get(side);
-					const bool single = sb.is(tau::bf)
-						&& sb.children_size() == 1
-						&& (sb.first_tree().is(tau::variable)
-							|| sb.first_tree().is(tau::ba_constant)
-							|| sb.first_tree().is(tau::bf_t)
-							|| sb.first_tree().is(tau::bf_f)
-							|| sb.first_tree().is(tau::bf_ref)
-							|| sb.first_tree().is(tau::bf_cast));
-					return "(" + family + "[" + std::to_string(hi) + "]) "
-						+ (single ? x : "(" + x + ")");
-				};
-				const std::string mod = lw > rw
-					? narrow(l, lw) + " " + op + " " + r
-					: l + " " + op + " " + narrow(r, rw);
-				const std::string exact = lw > rw
-					? l + " " + op + " " + wide(r, tau::get(atom).child(1))
-					: wide(l, tau::get(atom).child(0)) + " " + op + " " + r;
-				msg += "\n  Write `" + mod + "` to compare modulo 2^"
-					+ std::to_string(lo) + ", or `" + exact
-					+ "` to compare exactly.";
-			}
-			fail(msg);
-			return;
-		}
-		for (auto& [ps, req] : param_of)
-			if (find(ps) == find(s)) {
-				fail("the argument `" + off_str<node>(
-					tau::get(req.arg).first()) + "` has width "
-					+ std::to_string(computed) + ", but the parameter of "
-					+ sym_name(req.sig) + " has width "
-					+ std::to_string(have) + ": cast the argument");
+	/// The computed result disagrees with its position. Give widths when
+	/// only the width differs, and types when the readings differ too.
+	void result_conflict(size_t s, size_t computed, size_t have, tref term) {
+		DBG(assert(s == find(s) && have == segs[s].type);)
+		const bool mixed = reads_signed(computed) != reads_signed(have);
+		auto bits = [](size_t t) { return off_width<node>(t).value_or(0); };
+		auto describe = [&](size_t t) {
+			return mixed ? named(t) : std::to_string(bits(t));
+		};
+		const std::string what = mixed ? "type" : "width";
+		if (atom && s == find(top_seg)) {
+			const auto sides = tau::get(atom).get_children();
+			if (std::ranges::find(sides, term) != sides.end()
+				&& bits(computed) && bits(have) && (!mixed || sides.size() == 2))
+			{
+				auto type = [&](size_t i) { return sides[i] == term ? computed : have; };
+				std::string msg = "the sides of `" + off_str<node>(atom)
+					+ "` have " + what + "s " + describe(type(0));
+				for (size_t i = 1; i < sides.size(); ++i)
+					msg += (i + 1 == sides.size() ? " and " : ", ") + describe(type(i));
+				if (sides.size() == 2) msg += comparison_casts(type(0), type(1));
+				fail(msg + ".");
 				return;
 			}
-		fail("`" + t + "` has width " + std::to_string(computed)
-			+ ", but its position needs width " + std::to_string(have)
-			+ ": a width changes only at a cast you write");
+		}
+		if (!mixed) for (const auto& [ps, req] : param_of)
+			if (find(ps) == s) {
+				fail("the argument `" + off_str<node>(
+					tau::get(req.arg).first()) + "` has width "
+					+ describe(computed) + ", but the parameter of "
+					+ sym_name(req.sig) + " has width "
+					+ describe(have) + ": cast the argument");
+				return;
+			}
+		fail("`" + off_str<node>(term) + "` has " + what + " " + describe(computed)
+			+ ", but its position needs " + what + " " + describe(have)
+			+ ": a " + what + " changes only at a cast you write");
+	}
+
+	/// Compare modulo the narrower width, or at a type holding both numbers.
+	std::string comparison_casts(size_t left, size_t right) {
+		const size_t lw = *off_width<node>(left), rw = *off_width<node>(right);
+		const size_t low = lw <= rw ? left : right;
+		const bool mixed = reads_signed(left) != reads_signed(right);
+		std::optional<size_t> wide = lw > rw ? left : right;
+		if (mixed) {
+			const size_t width = std::max(lw + !reads_signed(left),
+				rw + !reads_signed(right));
+			wide = pack_type_of_reading<node>(left, true,
+				static_cast<unsigned short>(std::min<size_t>(width, 0xffff)));
+		}
+		auto at = [&](size_t i, size_t type, size_t to) {
+			const auto& side = tau::get(atom)[i];
+			const std::string text = off_str<node>(side.get());
+			if (type == to) return text;
+			// A cast binds tighter than an operator. Parenthesize the
+			// whole expression, even when only its first operand is typed.
+			const bool single = side.is(tau::bf) && side.children_size() == 1
+				&& (is_typeable<node>(side.first()) || side.child_is(tau::bf_ref)
+					|| side.child_is(tau::bf_cast));
+			return "(" + named(to) + ") "
+				+ (single && !mixed && to != low ? text : "(" + text + ")");
+		};
+		auto compare = [&](size_t to) {
+			return at(0, left, to) + " " + atom_op_str() + " " + at(1, right, to);
+		};
+		std::string msg = ".\n  Write `" + compare(low)
+			+ "` to compare modulo 2^" + std::to_string(std::min(lw, rw));
+		if (wide) msg += ", or `" + compare(*wide) + "` to compare exactly";
+		return msg;
 	}
 
 	std::string atom_op_str() {
@@ -1578,9 +1528,7 @@ struct term_typer {
 		if (!have || (type_needs_param<node>(have)
 			&& reads_signed(have) == sgn))
 				return segs[s].type = *t, segs[s].zero = false, true;
-		if (reads_signed(have) == sgn)
-			width_conflict(s, w, off_width<node>(have).value_or(0), c);
-		else type_conflict(s, *t, have, c);
+		result_conflict(s, *t, have, itm(c.item).bf);
 		return false;
 	}
 
