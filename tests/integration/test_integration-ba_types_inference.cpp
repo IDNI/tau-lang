@@ -2447,20 +2447,20 @@ TEST_SUITE("ba_types_inference: conflicts in definitions and references") {
 	TEST_CASE("TI-2: a conflicting bf fallback is rejected") {
 		CHECK( !infers_spec("g[n](x:bv[8]) := g[n-1](x)."
 				    "g[0](x:bv[8]) := x."
-				    "all x:bv[8] g(x) fallback x:sbf = 0.") );
+				    "all x:bv[8] (g(x) fallback x:sbf) = 0.") );
 	}
 
 	TEST_CASE("a matching bf fallback is accepted") {
 		CHECK( infers_spec("g[n](x:bv[8]) := g[n-1](x)."
 				   "g[0](x:bv[8]) := x."
-				   "all x:bv[8] g(x) fallback x = 0.") );
+				   "all x:bv[8] (g(x) fallback x) = 0.") );
 	}
 
 	TEST_CASE("a reference used as the fallback is itself typed") {
 		CHECK( infers_spec("f(x:bv[8]) := x."
 				   "g[n](x:bv[8]) := g[n-1](x)."
 				   "g[0](x:bv[8]) := x."
-				   "all x:bv[8] g(x) fallback f(x) = 0.") );
+				   "all x:bv[8] (g(x) fallback f(x)) = 0.") );
 	}
 
 	TEST_CASE("consistent definitions and references are accepted") {
