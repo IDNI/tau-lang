@@ -162,8 +162,8 @@ template <NodeType node> tref build_wff_trigger(tref l, tref r);
 template <NodeType node> int_t find_biggest_var_id(tref fm);
 /**
  * @brief Rename every bound variable of @p fm to its id plus @p off
- * (alpha-renaming); @p fm unchanged when @p off <= 0. An id that would
- * overflow `int_t` keeps its name.
+ * (alpha-renaming); @p fm unchanged when @p off <= 0. An id that is free in
+ * @p fm, or that would overflow `int_t`, keeps its name.
  */
 template <NodeType node> tref shift_bound_var_ids(tref fm, int_t off);
 

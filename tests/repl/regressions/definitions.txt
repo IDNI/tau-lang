@@ -361,6 +361,34 @@ named_always_under_ex_over_the_first_input
 	right T
 	> r(x:sbf) := G(o3[t]:sbf = x). realizable ex x:sbf (x = i1[0]:sbf && r(x) && G(o2[t]:sbf = 0))
 
+# The value of h is x' at every step, for the x of the quantifier too.
+fixed_point_of_a_quantified_variable
+	right F
+	> h[0](x:sbf) := x'
+	> h[n](x:sbf) := h[n-1](x)
+	> valid all x:sbf h(x) = x
+
+fixed_point_of_a_quantified_variable_over_numbers
+	right T
+	> p[0](x:bv[2]) := T
+	> p[n](x:bv[2]) := p[n-1](x) && x = 1
+	> sat ex x:bv[2] p(x)
+
+# x = y and y = x in turn, which say the same.
+fixed_point_of_two_quantified_variables
+	right T
+	> r[0](x:sbf, y:sbf) := x = y
+	> r[n](x:sbf, y:sbf) := r[n-1](y, x)
+	> valid all x:sbf ex y:sbf r(x, y)
+
+# The value holds a quantifier of its own beside the x of the one around it. Some a splits
+# every x that is not 0.
+fixed_point_of_a_quantified_variable_whose_value_has_a_quantifier
+	right T
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && ex a:sbf (a x != 0 && a' x != 0)
+	> valid all x:sbf (x = 0 || q(x))
+
 # p(x) says x = 1 from the first round on.
 recurrence_with_a_quantifier_on_an_element_that_fails
 	right F
