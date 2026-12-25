@@ -1115,10 +1115,10 @@ add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
 # proves nothing. Writing 1 at every step keeps the first disjunct. It said
 # "it is unrealizable". The formula reads the operator negated, so the
 # system's tester need only stay at or above it (append_tester_constraints)
-# and predicts nothing: `run` plays o2 = 1.
+# and predicts nothing: `run` plays o2 = 1. With i2 = 1 the step reads i3 as well.
 add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
 	"o2\\[0\\] := 1"
-	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
+	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\n0\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
 
 # A part with one alternative is solved once a step, by the step provider:

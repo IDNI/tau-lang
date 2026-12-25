@@ -73,11 +73,11 @@ add_multiline_repl_test(revision_alternatives-a_rule_in_force_stays
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 
 # A rule for the next step only, sent at every step. Once its step is over it says
-# nothing, and o1 = i2 is the rule again: i2 is 1 at each even step and 0 at each odd
-# one, the updates ask the opposite at steps 1 to 6, and step 7 follows i2.
+# nothing, and o1 = i2 is the rule again. The updates say what o1 is at steps 1 to 6,
+# which do not read i2, and step 7 follows it.
 add_multiline_repl_test(revision_alternatives-a_rule_for_one_step_leaves
-	"o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0.*o1\\[5\\] := 1.*o1\\[6\\] := 0.*o1\\[7\\] := 0"
-	STDIN "run 8 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	"o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0.*o1\\[5\\] := 1.*o1\\[6\\] := 0.*o1\\[7\\] := 1"
+	STDIN "run 8 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\nF\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification \\(([4-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars\\)|Error|Assertion|Aborted"
 	REQUIRES bv)
 # No rule of an update speaks at every step, but the two together do: nothing older can
