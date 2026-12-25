@@ -4150,3 +4150,69 @@ sixteen_conditions_that_each_name_a_set
 	> F
 	> F
 	> F
+
+# Each update cuts a value of its own out of i4, under a condition of its own; inside of i4
+# the output is a_k there, and else the first rule stays.
+twelve_conditions_that_each_cut_a_set
+	right o4 b b b b b b b b b b b b b x x b
+	right text o4\[13\] := a1 b\n.*o4\[14\] := a12 b\n
+	input i1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 12 17
+	input i4 b b b b b b b b b b b b b b b b
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> i4 : sbf := in file("i4")
+	> run 16 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i4[t]:sbf)
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a1}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a2}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a3}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a4}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a5}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a6}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a7}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a8}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {9}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a9}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {10}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a10}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {11}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a11}:sbf & i4[t]:sbf)
+	> G (i1[t]:bv[8] = {12}:bv[8] -> o4[t]:sbf & i4[t]:sbf = {a12}:sbf & i4[t]:sbf)
+	> F
+	> F
+	> F
+	> F
+
+# o1' = a says o1 = a', and a' is another value than a. Where i1 is 1 the update overrules the
+# rule, elsewhere the rule stays.
+update_with_the_constant_of_a_complement
+	right o1 a' a' a a' a
+	input i1 x 0 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf' = {a}:sbf)
+	> G (i1[t]:bv[1] = 1 -> o1[t]:sbf = {a}:sbf)
+	> F
+	> F
+	> F
+	> F
+
+# the other way round
+update_with_a_complement_and_the_constant_of_the_rule
+	right o1 a a a' a a'
+	input i1 x 0 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = {a}:sbf)
+	> G (i1[t]:bv[1] = 1 -> o1[t]:sbf' = {a}:sbf)
+	> F
+	> F
+	> F
+	> F
+
+# Both can hold: o1 is a' and o2 is a. The update takes nothing away.
+update_of_another_output_with_a_complement
+	right o1 a' a' a' a'
+	right o2 x a a a
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf' = {a}:sbf)
+	> G (o1[t]:sbf = o2[t]:sbf' && o1[t]:sbf != {a}:sbf)
+	> F
+	> F
+	> F

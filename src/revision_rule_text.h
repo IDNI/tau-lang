@@ -8,6 +8,7 @@
 #define __IDNI__TAU__REVISION_RULE_TEXT_H__
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -432,7 +433,7 @@ void on_regions(const trefs& rules, report& rep, auto&& ask) {
 
 /// The same on the regions of the rules (on_regions).
 template <NodeType node>
-result<std::optional<rules_that_stay<node>>> rule_revised(
+result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
 	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {})
@@ -448,6 +449,122 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 		found = rule_revised_on<node>(regions, older, by, start, goals, begins,
 			memory); });
 	return r.with_value(std::move(found));
+}
+
+/// The most comparisons of an older rule that every update revises as a whole.
+inline constexpr size_t most_revised_whole = 8;
+
+/// The same for a long older rule where the update asks something only for some inputs, as
+/// `i1[t] = 3 -> o1[t] = 5` does, and neither reads a step before. Every step is by itself
+/// then, and for the other inputs nothing changes. So the older rule is revised for these
+/// inputs alone, simplified as it is for them, and an update costs what it touches.
+/// nullopt where it is not so.
+template <NodeType node>
+result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older, tref by,
+	const int_t start)
+{
+	using tau = tree<node>;
+	result<std::optional<rules_that_stay<node>>> r;
+	auto comparisons = [](tref f) {
+		return tau::get(f).select_top(is_aba_comparison<node>); };
+	auto reads = [](tref f) {
+		return tau::get(f).select_top(is_child<node, tau::io_var>); };
+	if (comparisons(older).size() <= most_revised_whole) return r.with_value(std::nullopt);
+	for (tref f : { older, by }) for (tref v : reads(f))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v))
+			return r.with_value(std::nullopt);
+	// what is said of outputs that have to do with each other: by the older rule, by
+	// the update, and what is left where the update asks
+	struct item {
+		std::set<std::string> outputs;
+		std::array<trefs, 3> said = {};
+	};
+	enum said_by : size_t { was, asked, now };
+	std::vector<item> items;
+	auto put = [&](tref f, said_by who) {
+		item x;
+		for (tref v : reads(f))
+			if (!is_input_stream<node>(v)) x.outputs.insert(get_var_name<node>(v));
+		std::erase_if(items, [&](item& y) {
+			if (std::ranges::none_of(y.outputs, [&](const auto& name) {
+				return x.outputs.contains(name); })) return false;
+			x.outputs.merge(y.outputs);
+			for (size_t i = 0; i < x.said.size(); ++i)
+				x.said[i].insert(x.said[i].end(), y.said[i].begin(), y.said[i].end());
+			return true;
+		});
+		x.said[who].push_back(f);
+		items.push_back(std::move(x));
+	};
+	for (tref c : get_cnf_wff_clauses<node>(older)) put(c, was);
+	for (tref c : get_cnf_wff_clauses<node>(by)) put(c, asked);
+	trefs touched, seen{ by };
+	for (const item& x : items) {
+		if (x.outputs.empty()) return r.with_value(std::nullopt);
+		if (!x.said[asked].empty()) touched.insert(touched.end(),
+			x.said[was].begin(), x.said[was].end());
+	}
+	const tref old = build_wff_and<node>(touched);
+	for (tref c : comparisons(old)) if (std::ranges::all_of(reads(c), [](tref v) {
+		return is_input_stream<node>(v); })) seen.push_back(c);
+	const auto before = items;
+	const tref time = time_variable_of<node>(trefs{ older, by });
+	std::optional<rules_that_stay<node>> found;
+	on_regions<node>(seen, r.report(), [&](auto& regions) {
+		found.reset(), items = before;
+		if constexpr (requires { regions.simplified(by, regions.top()); }) {
+			const auto there = regions.outputs(regions.minus(regions.top(),
+					regions.said(by)), true),
+				elsewhere = regions.minus(regions.top(), there);
+			if (regions.failed || regions.empty(there) || regions.empty(elsewhere))
+				return;
+			const tref where = read_at_time<node>(regions.shown(there), time),
+				not_there = tau::build_wff_neg(where);
+			if (regions.failed || comparisons(where).size() > most_revised_whole)
+				return;
+			auto left = rule_revised_whole<node>(std::vector<asked_steps>{ {
+				tau::build_wff_or(not_there, regions.simplified(old, there)) } },
+				std::vector<asked_steps>{ { by } }, start);
+			if (!left.has_value() || !left.value()) return;
+			auto& rules = *left.value();
+			for (const auto& x : rules.rules) {
+				if (tau::get(x.after).equals_F()) return;
+				put(regions.simplified(x.body, there), now);
+			}
+			std::ranges::sort(items, {}, &item::outputs);
+			found.emplace();
+			found->met = std::move(rules.met), found->as_before = rules.as_before;
+			for (const item& x : items) {
+				tref body = build_wff_and<node>(x.said[was]);
+				// an item that the update does not touch asks what it did
+				if (const bool alone = x.said[was].empty(); !rules.as_before
+					&& (alone || found->met.empty()))
+						body = tau::build_wff_and(body,
+							build_wff_and<node>(x.said[asked]));
+				else if (!rules.as_before && !x.said[asked].empty())
+					body = tau::build_wff_or(tau::build_wff_and(
+							regions.simplified(body, elsewhere), not_there),
+						tau::build_wff_and(where,
+							build_wff_and<node>(x.said[now])));
+				found->rules.push_back({ { { body } }, body, tau::_T() });
+			}
+		}
+	});
+	return r.with_value(std::move(found));
+}
+
+/// What stays of @p older when @p by updates it from step @p start on (rule_revised_on).
+template <NodeType node>
+result<std::optional<rules_that_stay<node>>> rule_revised(
+	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
+	const int_t start, const std::vector<std::vector<asked_steps>>& goals = {},
+	const std::function<bool(tref)>& begins = {}, const bits_of_memory& memory = {})
+{
+	if (goals.empty() && memory.empty() && older.size() == 1 && by.size() == 1) {
+		auto part = rule_revised_where_asked<node>(older[0].asks, by[0].asks, start);
+		if (part.has_value() && part.value()) return part;
+	}
+	return rule_revised_whole<node>(older, by, start, goals, begins, memory);
 }
 
 /// The strategy that plays @p rule: at each step any outputs that its body
