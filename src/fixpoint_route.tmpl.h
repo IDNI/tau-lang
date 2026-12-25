@@ -244,10 +244,11 @@ class letters {
 	static bool over_formulas(const tau& t) {
 		return t.has_child()
 			&& std::ranges::all_of(t.get_children(), is<node, tau::wff>); }
-	// Whether what @p fms say together takes no more than @p most nodes with the
-	// predicates @p read in the order @p order. An operator over time counts as what
-	// one of its operands says: a step of the game puts the rules around it together.
-	static bool fits(const trefs& fms, const std::vector<trefs>& read,
+	// The nodes that what @p fms say together takes with the predicates @p read in the
+	// order @p order; more than @p most count as SIZE_MAX. An operator over time counts
+	// as what one of its operands says: a step of the game puts the rules around it
+	// together.
+	static size_t nodes_of(const trefs& fms, const std::vector<trefs>& read,
 		const std::vector<uint32_t>& order, int_t from, size_t most)
 	{
 		letters l(from, {});
@@ -255,11 +256,12 @@ class letters {
 		l.functions_.max_nodes = l.functions_.limit = most;
 		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
 		int all = 1;
-		return std::ranges::all_of(fms, [&](tref f) {
-			all = l.conj(all, l.number(f));
-			return !l.functions_.full;
-		});
+		for (tref f : fms) if (all = l.conj(all, l.number(f)); l.functions_.full)
+			return SIZE_MAX;
+		return l.size();
 	}
+	// The most nodes of a trial: an order is as good as another where both take more.
+	static constexpr size_t most_tried = size_t{ 1 } << 18;
 	// Gives the predicates of @p fms the first places, in the order a formula has them
 	// or with those that one part of it reads close to each other (close_order),
 	// whichever has the smaller table. As it is written,
@@ -319,14 +321,12 @@ class letters {
 		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
 		// The two take turns with more and more room, so the trials cost a small
 		// multiple of the smaller table.
-		if (close != order) for (size_t most = 1 << 10; ; most *= 2) {
-			if (fits(fms, read, order, from_, most)) break;
-			if (most > data_bdd::max_ids / 2
-				|| fits(fms, read, close, from_, most))
-			{
-				order = close;
-				break;
-			}
+		if (close != order) for (size_t most = 1 << 10; most <= most_tried; most *= 4) {
+			const size_t as_read = nodes_of(fms, read, order, from_, most),
+				beside = nodes_of(fms, read, close, from_, most);
+			if (as_read == SIZE_MAX && beside == SIZE_MAX) continue;
+			if (beside < as_read) order = close;
+			break;
 		}
 		for (uint32_t v : order) for (tref f : read[v]) number(f);
 	}

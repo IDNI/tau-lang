@@ -125,6 +125,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   them. So a hundred updates of the form `G (i1[t] = k -> o4[t] = a)`, each with another a, need
   seven bits for a. An order of choice, which a union asks for, looks into the values, and reads
   them as sets.
+- **An update costs what it touches.** `G (i1[t] = 3 -> o1[t] = 5)` asks nothing where i1 is not
+  3. Where neither rule reads a step before, every step is by itself, so nothing changes there.
+  A long older rule is then revised only for the inputs for which the update asks something, and
+  simplified as it is for them (`rule_revised_where_asked`): after a hundred such updates it says
+  `o1[t] = i2[t]` there, as at the start.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own. `G F A`,

@@ -197,6 +197,9 @@ struct rule_codes : R {
 	}
 	const std::string& name_of_output(size_t i) const {
 		return codes->w.streams[at[base::outs[i]]].name; }
+	/// @p f without what says nothing where @p among holds, which other streams than
+	/// those here can stand in.
+	tref simplified(tref f, region among) { return where_it_counts(f, among).second; }
 	report& rep() { return codes->rep; }
 
 private:
@@ -693,7 +696,10 @@ private:
 			if (a && b) x = both ? bdd.conj(*a, *b) : bdd.disj(*a, *b);
 			f = both ? tau::build_wff_and(left, right)
 				: tau::build_wff_or(left, right);
-		} else x = read(f);
+		} else if (std::ranges::all_of(tau::get(f).select_top(
+			is_child<node, tau::io_var>), [&](tref v) {
+				return codes->w.index.contains(get_var_name<node>(v)); }))
+					x = read(f);
 		if (x) if (const region here = bdd.conj(among, *x);
 			here == bottom() || here == among)
 				f = here == among ? tau::_T() : tau::_F();

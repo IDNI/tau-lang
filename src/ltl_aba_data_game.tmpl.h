@@ -1584,8 +1584,11 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 		flip = complement[0] != complement[1];
 		return sides;
 	}
-	for (size_t i = 0; i < 2; ++i)
-		if (complement[i]) sides[1 - i].constant = 1 - sides[1 - i].constant;
+	for (size_t i = 0; i < 2; ++i) if (complement[i]) {
+		// the complement of another constant is no constant that is named
+		if (sides[1 - i].point) return std::nullopt;
+		sides[1 - i].constant = 1 - sides[1 - i].constant;
+	}
 	return sides;
 }
 
