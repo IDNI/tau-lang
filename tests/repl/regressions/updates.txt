@@ -5198,3 +5198,27 @@ update_that_remembers_the_step_before_it
 	> F
 	> F
 	> F
+
+# A since that stands in another one, in each side. Side 1 is played first, since o1 = 0 comes first, and it cannot
+# stay beside the update; side 2 holds as it is. Each inner since is true at step 0 and b is 0 there, so o2 stays 1.
+# With `(b = 1) S (O (b = 0))`, which says the same here, the update is taken.
+update_beside_two_sides_with_a_since_in_a_since
+	right o1 x 0 1 1 1 1 1
+	right o2 x 1 1 1 1 1 1
+	input a 1 0 0 0 1 0 1
+	input b 0 1 0 0 0 0 1
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> i0 : tau := in console
+	> ra : bv[1] := out console
+	> rb : bv[1] := out console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (ra[t]:bv[1] = a[t]:bv[1] && rb[t]:bv[1] = b[t]:bv[1])
+	> { G (o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 <-> ((a[t]:bv[1] = 1) S ((a[t]:bv[1] = 0) S (a[t]:bv[1] = 0))))) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> ((b[t]:bv[1] = 1) S ((b[t]:bv[1] = 0) S (b[t]:bv[1] = 0))))) }:tau
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
