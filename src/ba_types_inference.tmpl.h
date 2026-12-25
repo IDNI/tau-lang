@@ -16,6 +16,7 @@
 #include "tau_tree.h"
 #include "union_find.h"
 #include "ba_types.h"
+#include "boolean_algebras/ba_pack_traits.h"
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
 #include "second_order/so_link_operators.h"
@@ -28,9 +29,9 @@
 
 namespace idni::tau_lang {
 
-// Declared here as well: this header is read ahead of the normal-form
-// headers that define it.
+// The normal-form and tree extractor headers follow this one.
 template <NodeType node> tref fuse_constants(tref fm);
+template <NodeType node> bool reads_ltl_guard_stream(tref n);
 
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
@@ -779,6 +780,24 @@ std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
 			return parse_error{ canonize<node>(c), type,
 				parse_detail(std::move(parsed)), false,
 				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
+		// Guard a finite comparison before it can fold, but keep the
+		// quotation's source beside the guarded pool value for printing.
+		if (ltl_finite_reading() && is_tau_type<node>(type)) {
+			const auto& value = tree<node>::get(parsed.value());
+			auto guarded = [](const auto& v) {
+				if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
+					const auto& spec = v.nso_rr;
+					if (spec.main && reads_ltl_guard_stream<node>(
+						spec.main->get())) return true;
+					for (const auto& rel : spec.rec_relations)
+						if (reads_ltl_guard_stream<node>(rel.second->get()))
+							return true;
+				}
+				return false;
+			};
+			if (std::visit(guarded, *value.get_ba_constant_shared()))
+				return tree<node>::get(value.value, t.first());
+		}
 		return parsed.value();
 	}
 	if (t.get_ba_type() == type && !t.has_child())
@@ -1836,14 +1855,14 @@ bool off_has_directive_parts(tref n) {
 				return true;
 		return false;
 	}
-	if (t.is(tau::spec))
-		if (tref ds = tt(n) | tau::definitions | tt::ref; ds)
-			for (tref d : tau::get(ds).children())
-				if (tau::get(d).is(tau::rounding_directive)
-					|| (tau::get(d).is(tau::overflow_directive)
-					&& (arith_overflow_off
-						|| tau::get(d).find_top(is<node, tau::overflow_off>))))
-					return true;
+	tref parts = t.is(tau::spec) ? tt(n) | tau::definitions | tt::ref
+		: t.is(tau::spec_multiline) ? n : nullptr;
+	if (parts) for (tref d : tau::get(parts).children())
+		if (tau::get(d).is(tau::rounding_directive)
+			|| (tau::get(d).is(tau::overflow_directive)
+				&& (arith_overflow_off
+					|| tau::get(d).find_top(is<node, tau::overflow_off>))))
+			return true;
 	return false;
 }
 
@@ -2401,29 +2420,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (!flush()) return failed;
 		return { tau::get(t.value, out), global };
 	}
+	// A parsed multiline body has its parts in order. In an assembled
+	// specification the definitions are grouped ahead of the main.
+	auto spec_part = [&](tref d) -> tref {
+		if (tau::get(d).is(tau::rounding_directive))
+			rounding_mode = rounding_directive_mode<node>(d);
+		else if (tau::get(d).is(tau::overflow_directive))
+			arith_overflow_off = off_directive_is_off<node>(d);
+		else return part(d);
+		return d;
+	};
 	trefs out;
 	for (tref c : t.children()) {
 		if (tau::get(c).is(tau::definitions)) {
 			trefs ds;
 			for (tref d : tau::get(c).children()) {
-				if (tau::get(d).is(tau::rounding_directive)) {
-					rounding_mode = rounding_directive_mode<node>(d);
-					ds.push_back(d);
-					continue;
-				}
-				if (tau::get(d).is(tau::overflow_directive)) {
-					arith_overflow_off = off_directive_is_off<node>(d);
-					ds.push_back(d);
-					continue;
-				}
-				tref typed = part(d);
+				tref typed = spec_part(d);
 				if (!typed) return failed;
 				ds.push_back(typed);
 			}
 			out.push_back(tau::get(tau::get(c).value, ds));
 			continue;
 		}
-		tref typed = part(c);
+		tref typed = spec_part(c);
 		if (!typed) return failed;
 		out.push_back(typed);
 	}
@@ -2537,56 +2556,6 @@ bool holds_unread_tau_constant(tref n) {
 	return n && tree<node>::get(n).find_top(is_unread_tau_constant<node>);
 }
 
-// Whether the text of a constant begins with a directive, `overflow off.` or
-// `rounding up.`, after white space and comments.
-inline bool starts_with_directive(std::string_view text) {
-	for (;;) {
-		const size_t at = text.find_first_not_of(" \t\r\n\v\f");
-		if (at == text.npos) return false;
-		text.remove_prefix(at);
-		if (text.front() != '#') break;
-		const size_t end = text.find('\n');
-		if (end == text.npos) return false;
-		text.remove_prefix(end);
-	}
-	for (std::string_view word : { "overflow", "rounding" })
-		if (text.starts_with(word) && text.size() > word.size()
-			&& std::isspace(static_cast<unsigned char>(text[word.size()])))
-				return true;
-	return false;
-}
-
-// A specification that says of each stream the constant @p source writes a type
-// on that it has it, `o1[t]:bv[8] = o1[t]:bv[8]`, or nullptr. A constant that
-// begins with a directive is typed in the mode it sets, in which an arithmetic
-// term can have another width, so its formula takes no part in the typing of a
-// command; a type that is written holds in every mode.
-template <NodeType node>
-tref streams_annotated_in(const std::string& source) {
-	using tau = tree<node>;
-	use_hooks_guard<node> hooks_off(false);
-	typename tau::get_options opts{ .parse = { .start = tau::spec_multiline },
-		.infer_ba_types = false, .reget_with_hooks = false,
-		.context = definitions<node>::instance().get_io_context() };
-	auto parsed = tau::get(source, opts);
-	if (!parsed.has_value() || !parsed.value()) return nullptr;
-	tref all = nullptr;
-	for (tref v : tau::get(parsed.value()).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.child_is(tau::variable)
-			|| !t[0].child_is(tau::io_var)) return false;
-		// before the inference a type stands beside the name as written
-		for (tref c : t[0].children())
-			if (tau::get(c).is(tau::typed)) return true;
-		return t[0].get_ba_type()
-			&& !is_untyped<node>(t[0].get_ba_type()); }))
-	{
-		tref eq = tau::build_bf_eq(v, v);
-		all = all ? tau::build_wff_and(all, eq) : eq;
-	}
-	return all ? tau::get(tau::spec, tau::get(tau::main, all)) : nullptr;
-}
-
 // The bodies @p sources, of constants of type tau, and those of the
 // constants of type tau in @p n and in them, at any depth, each parsed as a
 // specification of its own and not typed. A constant of no type yet counts
@@ -2644,20 +2613,20 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
-		if (starts_with_directive(sources[i])) {
-			seen.insert(sources[i]);
-			if (tref types = streams_annotated_in<node>(sources[i]))
-				bodies.push_back(types);
-			continue;
-		}
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false,
 			.context = definitions<node>::instance().get_io_context() };
 		auto parsed = tau::get(sources[i], opts);
-		if (!parsed.has_value() || !parsed.value()) continue;
-		tref body = parsed.value();
+		tref body = parsed.has_value() ? parsed.value() : nullptr;
+		if (!body) {
+			// The multiline grammar also takes arithmetic directives.
+			opts.parse.start = tau::spec_multiline;
+			auto parts = tau::get(sources[i], opts);
+			if (!parts.has_value() || !parts.value()) continue;
+			body = parts.value();
+		}
 		if (!tau_typed[i] && !counts(body)) continue;
 		seen.insert(sources[i]);
 		collect(body);
@@ -2732,20 +2701,21 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		const type_inference_options& options, bool text_first = false)
 {
 	using tau = tree<node>;
-	trefs parts;
+	trefs parts, regions;
 	if (n) parts.push_back(n);
-	parts.insert(parts.end(), bodies.begin(), bodies.end());
+	for (tref body : bodies)
+		(off_has_directive_parts<node>(body) ? regions : parts).push_back(body);
 	// no constant of type tau is read meanwhile: its body takes part
 	tau_stream_typing typing;
 	typing.typing = true;
 	tau_stream_typing_scope in_force(&typing);
-	const tref joint = tau::get(tau::cli, parts);
+	if (!parts.empty()) regions.push_back(tau::get(tau::cli, parts));
 	auto is_stream = [](tref x) {
 		const auto& t = tau::get(x);
 		return t.is(tau::variable) && t.has_child()
 			&& t.child_is(tau::io_var);
 	};
-	// the type the typed @p joint gives each stream, 0 for none
+	// the type the typed tree gives each stream, 0 for none
 	auto types_of = [&](tref typed) {
 		std::map<std::string, size_t> m;
 		for (tref v : tau::get(typed).select_all(is_stream)) {
@@ -2756,6 +2726,46 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 			if (!fresh && !it->second) it->second = ty;
 		}
 		return m;
+	};
+	// A directive changes how a body types arithmetic, but a type found
+	// there binds everywhere. Pass the firm stream types between regions
+	// until no further stream gets one, before applying any defaults.
+	auto infer = [&](const subtree_map<node, size_t>& initial,
+		type_inference_options local) -> tref {
+		local.as_typed = nullptr; // only the command gives its typed tree back
+		if (regions.size() == 1)
+			return infer_ba_types_pass<node>(regions.front(), &initial,
+				definition_heads, local).first;
+		auto known = initial;
+		bool more;
+		do {
+			more = false;
+			for (tref part : regions) {
+				report scratch;
+				auto quiet = local;
+				quiet.diagnostics = &scratch;
+				quiet.use_defaults = false;
+				auto typed = infer_ba_types_pass<node>(part, &known,
+					definition_heads, quiet);
+				if (!typed.first) continue;
+				for (const auto& [name, ty] : types_of(typed.first)) if (ty) {
+					const tref v = build_canonized_io_var<node>(name);
+					auto& old = known[v];
+					if (old && !is_untyped<node>(old)
+						&& !type_needs_param<node>(old)) continue;
+					old = ty;
+					more = true;
+				}
+			}
+		} while (more);
+		trefs all;
+		for (tref part : regions) {
+			auto typed = infer_ba_types_pass<node>(part, &known,
+				definition_heads, local);
+			if (!typed.first) return nullptr;
+			all.push_back(typed.first);
+		}
+		return tau::get(tau::cli, all);
 	};
 	subtree_map<node, size_t> scope;
 	if (base) scope = *base;
@@ -2777,9 +2787,8 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		type_inference_options quiet = options;
 		quiet.use_defaults = false;
 		quiet.diagnostics = &scratch;
-		const auto text = infer_ba_types_pass<node>(joint, &declared,
-			definition_heads, quiet);
-		if (text.first) types = types_of(text.first);
+		const tref text = infer(declared, quiet);
+		if (text) types = types_of(text);
 		std::erase_if(scope, [&](const auto& kv) {
 			if (!is_io_var<node>(kv.first)) return false;
 			auto it = types.find(get_var_name<node>(kv.first));
@@ -2791,15 +2800,14 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		std::set<std::string> in_session;
 		for (const auto& [k, ty] : scope) if (is_io_var<node>(k))
 			in_session.insert(get_var_name<node>(k));
-		again = !text.first;
+		again = !text;
 		for (const auto& [name, ty] : types)
 			if (!ty && in_session.contains(name)) again = true;
 	}
 	if (again) {
-		auto typed = infer_ba_types_pass<node>(joint, &scope,
-			definition_heads, options);
-		if (!typed.first) return std::nullopt;
-		types = types_of(typed.first);
+		tref typed = infer(scope, options);
+		if (!typed) return std::nullopt;
+		types = types_of(typed);
 	}
 	// (a stream nothing types is left to the command's own defaults, which
 	// are the same)

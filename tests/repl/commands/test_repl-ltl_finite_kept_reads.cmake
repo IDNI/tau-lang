@@ -876,6 +876,19 @@ kept_read_test(entry_float_in_a_constant
 	"G (o1[t-1]:f16 < {1.0}:f16). sat { %1 }:tau != 0" F)
 kept_read_test(entry_float_in_a_constant_at_least
 	"G (o1[t-1]:f16 >= {0.0}:f16). sat { %1 }:tau != 0" T)
+# No finite trace has a next step at its last step. Even equality
+# with itself is false there. A starred read makes the equality true.
+foreach(_case "plain|o1[t+1]:bv[1] = 0|T"
+	"self|o1[t+1]:bv[1] = o1[t+1]|T" "star|o1[t+1*]:bv[1] = 0|F")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _read)
+	list(GET _parts 2 _answer)
+	add_repl_test(ltl_finite_kept_reads-quotation_${_name}
+		"{ always ${_read} }:tau = 0. sat %1"
+		"%1: .*o1\\[t\\+1.*%2: ${_answer}[\r\n]" NO_TRACE
+		ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "o__ltl_alive|Error" REQUIRES bv ltlsynt)
+endforeach()
 add_repl_test(ltl_finite_kept_reads-definition_printed_as_typed
 	"c(x:sbf) := o1[t+1]:f16 < {1.0}:f16 && x = 0"
 	"o1\\[t\\+1\\]:f16 < " ENV TAU_LTL_SEMANTICS=finite
