@@ -22,6 +22,14 @@
 
 namespace idni::tau_lang {
 
+// Two options without an effect: the pass that rewrote bitvector operations
+// into predicates over single bits is gone. They can still be set and read.
+//
+// NOT thread-safe: the tau library assumes single-threaded access. Do not
+// set them concurrently from multiple threads.
+inline bool bv_blasting = true;
+inline size_t bv_blasting_max_nodes = 500'000;
+
 /// The options of bv. Each name carries the type prefix, so the command
 /// line, the REPL and the environment use one name.
 inline const option_set bv_option_set{ {

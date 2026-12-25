@@ -557,3 +557,27 @@ TEST_SUITE("bv_eval_node and a width it cannot read") {
 		CHECK( report_has_code(take_pending_report(), code::type_error) );
 	}
 }
+
+// A formula that masks single bits is not closed under its free variables for
+// the solver: cvc5 does not end on what that gives.
+TEST_SUITE("formulas that mask single bits stay off the solver path") {
+
+	TEST_CASE("a mask of one bit is recognised") {
+		CHECK( has_blasting_residue<node_t>(parse_wff_or_fail(
+			"ex x (x:bv[4] & { 2 }:bv[4] = y:bv[4])")) );
+	}
+
+	// A formula the solver owns natively must keep its shortcut: bv
+	// arithmetic carries no bit masks, so the screen leaves it alone.
+	TEST_CASE("bv arithmetic is not residue") {
+		CHECK( !has_blasting_residue<node_t>(parse_wff_or_fail(
+			"ex x (x:bv[4] + y:bv[4] = { 1 }:bv[4])")) );
+	}
+
+	// Guards the screen against matching everything: ordinary bitwise
+	// content over whole bitvectors is not residue.
+	TEST_CASE("non-masking bitwise bv content is not residue") {
+		CHECK( !has_blasting_residue<node_t>(parse_wff_or_fail(
+			"ex x (x:bv[4] & y:bv[4] = z:bv[4])")) );
+	}
+}

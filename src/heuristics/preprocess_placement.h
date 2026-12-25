@@ -4,23 +4,17 @@
  * pass may run, and what to do with a preprocessed result.
  *
  * Preprocessing is a pack-level *policy*: `pack_preprocess` chains every BA's
- * `preprocess` in pack order (only bv rewrites anything, as predicate
- * blasting; the rest return their input unchanged), and core decides whether
+ * `preprocess` in pack order (no BA of the full pack has one), and core decides whether
  * to invoke it, where, and how to fold its result back in -- without knowing
  * which algebra, if any, actually rewrites the formula.
- * That is why these three knobs live here, in core, rather than beside
- * `bv_predicate_blasting` where the pass itself lives: a pack without bv
- * still needs somewhere to keep "preprocessing is off" and its placement
- * defaults, and this header must compile the same way regardless of the
- * configured pack.
+ * That is why these three knobs live here, in core: this header must compile
+ * the same way regardless of the configured pack.
  *
  * They are split into their own dependency-free header so that they can be
  * read and written without the tau tree behind them: `tests/test_main.cpp`
  * defines every test binary's `main()` and includes no engine header, so it
- * cannot pull in `boolean_algebras/bv/heuristics/bv_predicate_blasting.h`
- * -- it includes this file instead and applies the `TAU_*` environment
- * overrides before the first test runs. `bv_predicate_blasting.h` includes
- * this file too, so bv's own pass reads the same knobs core writes.
+ * includes this file and applies the `TAU_*` environment overrides before the
+ * first test runs.
  *
  * All three are plain runtime globals, per the project's runtime-parameter
  * policy (placement and resource limits belong in a runtime parameter, never in

@@ -721,8 +721,7 @@ pipeline. `api::realizable` asks the route and then the pipeline
 (`is_ltl_aba_realizable`). `src/solver.h` finds values that satisfy a formula without time.
 `src/normalizer.h` and `src/normal_forms.h` bring formulas to normal form and
 eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`).
-`src/antiprenexing/` is the elimination it replaced: predicate blasting of
-bitvectors still uses it (`resolve_quantifiers2`), core does not.
+`src/antiprenexing/` is the elimination it replaced: core does not use it.
 
 ### Quantifiers over functions (`src/second_order/`)
 
@@ -784,7 +783,6 @@ in that plugin instead (see below):
 
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:
-- `bv_predicate_blasting.h` — blast bitvector operations to Boolean formulas with predicates (implementation split into `bv_predicate_blasting{,_logic,_comparisons,_arithmetic,_helpers}.tmpl.h`)
 - `bv_lowering.h`, `float_lowering.h` — the operators of `int[n]` and `float[e,p]` over `bv[n]`
 - `bv_case_split.h`, `bv_definitional_elimination.h` — quantified variables compared with constants only, or determined by a definition
 - `bv_widening.h` — the older option `bv-widening`; the widths of `overflow off` are part of type inference (`src/ba_types_inference_off.tmpl.h`)

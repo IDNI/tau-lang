@@ -998,9 +998,8 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 #ifdef TAU_CACHE
-	// The order depends on nothing but the rules, and callers (the bit
-	// blasting rules of a width, say) apply the same rule set over and over:
-	// do the walk over the heads once per rule set.
+	// The order depends on nothing but the rules, and callers apply the same
+	// rule set over and over: do the walk over the heads once per rule set.
 	using cache_t = std::map<rewriter::rules, rewriter::rules>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	if (auto it = cache.find(rs); it != cache.end()) return it->second;

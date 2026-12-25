@@ -499,22 +499,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief Predicate-blast @p n; returns it unchanged unless BOTH the
-	 * core master `preprocessing` switch and bv's own `bv_blasting` switch
-	 * are on. A blasting failure carries its own report rather than a
-	 * bare null tree.
-	 */
-	static result<tref> preprocess(tref n) {
-		if (!preprocessing || !bv_blasting) return result<tref>{n};
-		// its predicates are over bv[n]
-		result<tref> r;
-		subtree_map<node_t, tref> written;
-		TAU_TRY(tref blasted, bv_predicate_blasting<node_t>(
-			bv_carrier_view<node_t>(n, written)));
-		return r.with_value(bv_written_view<node_t>(blasted, written));
-	}
-
-	/**
 	 * @brief Eliminate a quantified bitvector variable tested only against
 	 * constants; returns @p n unchanged when `bv_case_split` is disabled.
 	 */
@@ -620,42 +604,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 */
 	static bool has_preprocessing_residue(tref form) {
 		return idni::tau_lang::has_blasting_residue<node_t>(form);
-	}
-
-	/**
-	 * @brief `true` when predicate blasting can make progress on @p form.
-	 *
-	 * Blasting rewrites embedded bv arithmetic/comparisons into per-bit
-	 * predicates; it has nothing to rewrite when `is_bv_solvable_formula`
-	 * rejected @p form because some variable's ba_type falls outside the bv
-	 * family (`non_bv_variable`) -- every other rejection (an unresolved
-	 * ref, a missing bitwidth, no bv content at all) leaves that judgment to
-	 * the caller, so this only answers `false` for the one reason blasting
-	 * itself can never resolve.
-	 */
-	static bool formula_is_preprocessable(tref form) {
-		bv_unsolvable_reason reason = bv_unsolvable_reason::ok;
-		is_bv_solvable_formula<node_t>(form, reason);
-		return reason != bv_unsolvable_reason::non_bv_variable;
-	}
-
-	/**
-	 * @brief `true` when @p term's own arithmetic operator has the constant
-	 * argument predicate blasting needs.
-	 *
-	 * Only `*`, `/`, `%`, `<<` and `>>` are constrained -- each blasts only
-	 * with a constant second (`*`: either) argument (bv_predicate_blasting.
-	 * tmpl.h). `+`, `-` and a cast blast unconditionally, so anything else
-	 * answers `true`.
-	 */
-	static bool term_is_blasteable(tref term) {
-		const auto& t = tau::get(term);
-		if (t.is(tau::bf_mul))
-			return get_bvmul_arguments<node_t>(term).second != nullptr;
-		if (t.is(tau::bf_shl) || t.is(tau::bf_shr)
-			|| t.is(tau::bf_div) || t.is(tau::bf_mod))
-			return get_arguments<node_t>(term).second != nullptr;
-		return true;
 	}
 
 	/**

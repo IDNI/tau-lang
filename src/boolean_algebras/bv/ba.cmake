@@ -18,14 +18,8 @@ set(TAU_BA_TESTS
 	tests/test_float_lowering.cpp
 	tests/test_float_terms.cpp
 	tests/test_bv_widening_oracle.cpp
-	tests/test_integration-blasting_correctness_check1.cpp
-	tests/test_integration-blasting_correctness_check2.cpp
-	tests/test_integration-blasting_correctness_check3.cpp
-	tests/test_integration-blasting_correctness_check4.cpp
-	tests/test_integration-blasting_correctness_check5.cpp
+	tests/test_integration-bv_answers.cpp
 	tests/test_integration-bv_hooks.cpp
-	tests/test_integration-heuristics-bv_predicate_blasting.cpp
-	tests/test_integration-heuristics-bv_predicate_blasting_predicates.cpp
 	tests/test_integration-interpreter-bv.cpp
 	tests/test_integration-satisfiability-bv.cpp
 	tests/test_integration-solver-bv.cpp

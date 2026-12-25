@@ -416,12 +416,11 @@ bool is_bv_solvable_formula(tref form);
 /**
  * @brief Does @p form contain the residue of a blasted bitvector predicate?
  *
- * `bit` (bv_predicate_blasting_logic.tmpl.h) extracts bit @e i of an operand as
- * `operand & bit_mask_cte(i)`, a conjunction with a bitvector constant having
- * exactly one bit set. Every blasted comparison and every blasted arithmetic
- * constraint is built out of those bit extractions, so a one-hot masking
- * conjunction is what blasting leaves behind and nothing else in the pipeline
- * produces in bulk.
+ * A blasted predicate reads bit @e i of an operand as a conjunction with the
+ * bitvector constant that has bit @e i set and no other. Every blasted
+ * comparison and every blasted arithmetic constraint is built out of those
+ * bits, so a one-hot masking conjunction is what blasting leaves behind and
+ * nothing else in the pipeline produces in bulk.
  *
  * `resolve_quantifiers` uses this to keep its "ask the solver before blasting"
  * rule true across passes: it queries cvc5 for a bv scope because cvc5 handles
@@ -752,7 +751,6 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 #include "boolean_algebras/bv/bv_ba_solver.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_helpers.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_hooks.tmpl.h"
-#include "boolean_algebras/bv/heuristics/bv_predicate_blasting.h"
 #include "boolean_algebras/bv/heuristics/bv_case_split.h"
 #include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"

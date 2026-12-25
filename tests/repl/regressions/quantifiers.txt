@@ -1,0 +1,13 @@
+# Quantifiers: a formula, and whether it holds. The formulas are from the tests
+# of eliminations that are gone.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# The values of x + y are all four, so their join is 3, and x is 3.
+join_of_a_sum_over_all_values
+	right T
+	> valid ex x:bv[2] ((fex y:bv[2] (x + y)) = x)
+
+# Every bit of x + 1 is in the meet with some y, and no other bit is.
+join_of_a_meet_with_a_sum
+	right T
+	> valid all x:bv[2] ((fex y:bv[2] (y & (x + {1}:bv[2]))) = x + {1}:bv[2])

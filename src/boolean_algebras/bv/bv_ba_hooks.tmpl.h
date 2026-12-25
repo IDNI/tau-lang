@@ -603,7 +603,7 @@ tref term_cast(tref symbol, size_t target_type_id) {
 			return symbol;
 		}
 	} else {
-		// Not a constant - variables require predicate blasting
+		// Not a constant
 		return symbol;
 	}
 

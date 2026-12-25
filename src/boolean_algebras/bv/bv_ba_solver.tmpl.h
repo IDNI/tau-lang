@@ -605,11 +605,7 @@ bool is_bv_solvable_formula(tref form, bv_unsolvable_reason& reason) {
 
 	reason = bv_unsolvable_reason::ok;
 	// Temporal operators have no cvc5 encoding; bail out before translating.
-	// Left as `ok` (not one of the specific rejections above): unlike a
-	// foreign-typed variable/constant, a temporal wrapper is not something
-	// blasting needs to give up on -- blasting rewrites the atomic bv
-	// predicates it finds regardless of what logical/temporal operators
-	// wrap them, so routing based on this reason should still allow it.
+	// Left as `ok`, not one of the specific rejections below.
 	if (tau::get(form).find_top(is_temporal_quantifier<node>))
 		return false;
 
@@ -644,7 +640,7 @@ bool is_bv_solvable_formula(tref form, bv_unsolvable_reason& reason) {
 		// test_integration-satisfiability3, whose six cases are all bv[16]
 		// over io_vars, adding io_var to this list turned 1.4s and all-pass
 		// into a >1500s timeout with a wrong answer, because every scope then
-		// missed the solver shortcut and went to blasting instead.
+		// missed the solver shortcut.
 		if (is<node>(n, tau::ref)) {
 			reason = bv_unsolvable_reason::has_unresolved_ref;
 			return solvable = false;
@@ -672,9 +668,7 @@ bool is_bv_solvable_formula(tref form, bv_unsolvable_reason& reason) {
 			// its variable has already been substituted by a concrete
 			// value (e.g. during interpretation); checking only
 			// `variable` nodes above is not enough to catch this
-			// mixed-type case. Reused non_bv_variable: like a
-			// foreign-typed variable, blasting has no arithmetic to
-			// rewrite here either.
+			// mixed-type case. Reused non_bv_variable.
 			size_t t = tau::get(n).get_ba_type();
 			if (t != 0 && !is_bv_type_family<node>(t)) {
 				reason = bv_unsolvable_reason::non_bv_variable;

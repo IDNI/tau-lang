@@ -10,7 +10,7 @@
 #include "boolean_algebras/bv/bv_ba.h"
 #include "test_bv_sat_status.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
-#include "boolean_algebras/bv/heuristics/bv_predicate_blasting.h"
+#include "test_answers.h"
 
 using tau_api = api<node_t>;
 
@@ -1844,9 +1844,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 	// (solver.tmpl.h) already treats bf_cast as arithmetic, so a widened
 	// atom routes to solve_bv, not lgrs. A quantified widened atom must
 	// still decide correctly through the FULL stack (is_tau_formula_sat),
-	// not be silently dropped by a blasting-classification mismatch
-	// between has_bv_arithmetic and atom_arith_verdict's
-	// blasting_unsupported lambda (eliminability.tmpl.h:138).
+	// not be silently dropped on the way.
 	TEST_CASE("route/eliminability audit: quantified widened atom stays satisfiable") {
 		bv_widening_scope widen;
 		// ex x (x*x <= {200}): x=0 makes 0<=200 true even at the exact
@@ -1922,20 +1920,10 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		CHECK(widened.has_error());
 	}
 
-	// A stricter variant of the audit above: `x * {3}` (a genuine constant
-	// factor) is the shape get_bvmul_arguments<node>/atom_arith_verdict's
-	// `blasting_unsupported` lambda considers blasting-SUPPORTED --
-	// classifying the widened atom `blasteable` -- yet after widening the
-	// non-constant operand is `(bv[16]) x`, a bf_cast, not a bare
-	// variable. Reading confirms this is not actually a gap:
-	// bv_predicate_blasting.tmpl.h's own traversal has a dedicated
-	// `case tau::bf_cast` (line ~920, pre-existing, unrelated to this
-	// feature -- casts were already legal user syntax) that introduces an
-	// auxiliary variable plus a linking `bvcast` predicate for any cast
-	// node it visits, so a widened `bf_cast`-wrapped operand is blasted
-	// like any other cast, not a special or unsupported case. Kept as an
-	// empirical guard rather than relying on that reading alone: x=0
-	// trivially satisfies the atom under both modular and exact semantics.
+	// A stricter variant of the audit above, `x * {3}` with a genuine
+	// constant factor: after widening the operand that is no constant is
+	// `(bv[16]) x`, a bf_cast, not a bare variable. x=0 trivially satisfies
+	// the atom under both modular and exact semantics.
 	TEST_CASE("route/eliminability audit: widened constant-factor mul stays satisfiable") {
 		bv_widening_scope widen;
 		const char* sample = "ex x (x:bv[8] * { 3 }:bv[8] <= { 200 }:bv[8]).";
@@ -2041,100 +2029,34 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 }
 
 // ---------------------------------------------------------------------------
-// Blasting backend support for widened bv atoms.
+// The widths inside a widened atom.
 //
-// atomic_blasting (bv_predicate_blasting.tmpl.h) hoists a fresh auxiliary
-// variable for every bf_add/bf_sub/bf_shl/bf_shr/bf_mul/bf_div/bf_mod/
-// bf_min/bf_max node it blasts. Before this task, every such hoisted
-// variable was typed with the ATOM's own single ba_type (captured once,
-// `auto type_id = tau::get(term).get_ba_type();`, term being the whole
-// atomic comparison) rather than the specific subterm's own width.
+// A comparison widens every operator to the atom's own width, so the atom and
+// all its subterms have one width. An assignment `o = ...` does not: the outer
+// cast gives the atom o's width back, while everything inside that cast runs
+// at the wider one. Whoever gives a subterm the atom's width there gets a wrong
+// answer. These cases have that shape, with a product or a sum and a min in it.
 //
-// That coincides with the atom's type in two situations: (1) any unwidened
-// atom (today's production trees always have one uniform width throughout
-// an atom, casts aside -- and bf_cast already reads its OWN target type,
-// not the shared type_id), and (2) a widened "extend-all" shape
-// (comparisons, both-compound equality, bf_interval): the amended D2/D3
-// rule widens EVERY operator uniformly to the atom's own final W, so the
-// atom's type and every subterm's type are the same value again.
-//
-// It breaks for the widened "truncating assignment" shape (o = ...): the
-// outer cast resets the ATOM's own type back to base_w, while everything
-// INSIDE that cast still runs at the wider, genuinely different W -- see
-// widen_atom's own "assignment truncation" tests above. These cases build
-// exactly that shape with a real (non-constant-folded) bf_mul/bf_add and
-// bf_min node inside it, so the hoisted intermediates' widths actually
-// matter to the final bit-level constraints.
-//
-// Literal-constant-only analogues of the pipeline suite's end-to-end samples (e.g.
-// "o = min({16}*{16}, {200})") do NOT exercise this: with both operands
-// literal, the widened RHS folds away to a single constant before blasting
-// ever sees a bf_mul/bf_min node.
-// These cases instead bind the variable side through a separate equality
-// conjunct (`x = { 16 }:bv[8] && ... x * { 16 }:bv[8] ...`), which pins the
-// value just as deterministically while keeping `x` a genuine `variable`
-// node the tree can never constant-fold -- the same idiom the existing
-// bv_predicate_blasting integration suite already uses throughout (e.g.
-// "ex x (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 8 }:bv[4])").
+// Literals alone, "o = min({16}*{16}, {200})", do not ask this: the right side
+// folds to one constant before anything reads a width. So the cases bind the
+// operand through an equality of its own, `x = { 16 }:bv[8] && ... x *
+// { 16 }:bv[8] ...`, which fixes the value and keeps `x` a variable.
 // ---------------------------------------------------------------------------
 
-namespace {
-
-// Sets bv_blasting for the lifetime of the enclosing scope and restores
-// whatever value it had before, even on a REQUIRE-failure stack unwind --
-// same RAII shape as bv_widening_scope/bv_max_width_scope above.
-struct bv_blasting_scope {
-	bool prev;
-	bv_blasting_scope() : prev(bv_blasting) { bv_blasting = true; }
-	~bv_blasting_scope() { bv_blasting = prev; }
-};
-
-// Direct-call idiom, mirroring tests/integration/test_integration-heuristics-
-// bv_predicate_blasting.cpp's own blast_normalize helper: widen (only when
-// bv_widening is on -- widen_bv_arithmetic is otherwise a pass-through
-// no-op, per the "OFF mode" test above, so calling it unconditionally would
-// also be fine, but skipping it when off keeps this helper honest about
-// which stage a nullptr came from), blast, then normalize the result down
-// to a printed constant.
-std::string widen_blast_normalize(tref fm) {
-	tref widened = bv_widening ? widen_bv_arithmetic<node_t>(fm).value_or(nullptr) : fm;
-	if (!widened) return "widen_error";
-	tref blasted = bv_predicate_blasting<node_t>(widened).value_or(nullptr);
-	if (!blasted) return "blast_error";
-	tref result = normalizer<node_t>(blasted).value_or(nullptr);
-	if (!result) return "null";
-	return tree<node_t>::get(result).to_str();
-}
-
-} // namespace
-
-TEST_SUITE("bv widening - blasting backend (Task 7)") {
+TEST_SUITE("bv widening - the widths inside an atom") {
 
 	TEST_CASE("checked multiply under truncating assignment: per-subterm width required") {
 		// o:bv[8] = min(x * {16}, {200}): needed_width(mul) = 8+8 = 16;
 		// min keeps max(16,8) = 16 -- both the mul AND the min node end up
-		// typed bv[16], while the atom itself resets to bv[8] (truncating
-		// assignment). x is pinned to 16 via a separate equality conjunct
-		// so the mul survives blasting as a genuine bf_mul node (a literal
-		// "{16}*{16}" would instead fold away to a plain 256:bv[16]
-		// constant before blasting ever ran -- see the block comment
-		// above). Exact: 16*16 = 256 (fits in 16 bits); min(256,200) =
-		// 200; truncating cast to bv[8] is lossless (200 <= 255) -> o
-		// must equal 200 for the whole conjunction to hold.
-		//
-		// Under the pre-fix code, the hoisted "product" (mul) and "result"
-		// (min) aux variables are wrongly typed bv[8] instead of bv[16] --
-		// this either corrupts the bit-level constraints (silently wrong
-		// verdict) or trips a cross-width construction guard (an abort in
-		// Debug, an "Incompatible type information" error in Release),
-		// per the project's established pattern for that class of defect.
+		// typed bv[16], while the atom itself resets to bv[8]. Exact:
+		// 16*16 = 256 (fits in 16 bits); min(256,200) = 200; truncating
+		// cast to bv[8] is lossless (200 <= 255) -> o must equal 200.
 		bv_widening_scope widen;
-		bv_blasting_scope blast;
-		tref fm = parse_wff_or_fail(
-			"ex x ex o (x = { 16 }:bv[8] && "
-			"o:bv[8] = min(x * { 16 }:bv[8], { 200 }:bv[8]) && "
-			"o = { 200 }:bv[8])");
-		CHECK(widen_blast_normalize(fm) == "T");
+		check_answers({
+			{ "T", "ex x ex o (x = { 16 }:bv[8] && "
+				"o:bv[8] = min(x * { 16 }:bv[8], { 200 }:bv[8]) && "
+				"o = { 200 }:bv[8])" },
+		});
 	}
 
 	TEST_CASE("saturating add under truncating assignment: per-subterm width required") {
@@ -2145,56 +2067,21 @@ TEST_SUITE("bv widening - blasting backend (Task 7)") {
 		// in 9 bits, max 511, no wrap); min(290,250) = 250; truncating
 		// cast to bv[8] is lossless (250 <= 255) -> o must equal 250.
 		bv_widening_scope widen;
-		bv_blasting_scope blast;
-		tref fm = parse_wff_or_fail(
-			"ex x ex o (x = { 200 }:bv[8] && "
-			"o:bv[8] = min(x + { 90 }:bv[8], { 250 }:bv[8]) && "
-			"o = { 250 }:bv[8])");
-		CHECK(widen_blast_normalize(fm) == "T");
+		check_answers({
+			{ "T", "ex x ex o (x = { 200 }:bv[8] && "
+				"o:bv[8] = min(x + { 90 }:bv[8], { 250 }:bv[8]) && "
+				"o = { 250 }:bv[8])" },
+		});
 	}
 
-	TEST_CASE("identity for unwidened trees: same shape, bv_widening off") {
-		// Same shape as the checked-multiply case above, bv_widening left
-		// at its default (off): with no widening, the mul's own ba_type
-		// is bv[8], identical to the atom's own type -- the pre-fix
-		// shared-type_id code and the per-subterm fix compute the exact
-		// same value here, so this must already pass before this task's
-		// fix and must keep passing after it (the brief's "identity for
-		// unwidened trees" requirement, pinned as an explicit test rather
-		// than only relied on via the full-suite regression run).
+	TEST_CASE("the same shape without widening") {
 		// Modular: 16*16 mod 256 = 0; min(0,200) = 0; o must equal 0.
 		REQUIRE(!bv_widening);
-		bv_blasting_scope blast;
-		tref fm = parse_wff_or_fail(
-			"ex x ex o (x = { 16 }:bv[8] && "
-			"o:bv[8] = min(x * { 16 }:bv[8], { 200 }:bv[8]) && "
-			"o = { 0 }:bv[8])");
-		CHECK(widen_blast_normalize(fm) == "T");
-	}
-
-	TEST_CASE("decline cleanly: variable*variable multiply is outside blasting's constant-factor limit") {
-		// o:bv[8] = min(x * y, {200}), x and y both free variables --
-		// neither side of the widened mul is a compile-time constant, so
-		// get_bvmul_arguments<node> (bv_predicate_blasting.tmpl.h:25-41)
-		// returns (nullptr, nullptr) and atomic_blasting's bf_mul case
-		// sets error=true (bv_predicate_blasting_arithmetic.tmpl.h's
-		// bvmul requires a constant factor; bv_predicate_blasting.tmpl.h
-		// :897-899's "if (!constant) { error = true; break; }"). This is
-		// unrelated to this task's fix (the decline happens before
-		// build_variable is ever reached) -- kept here as the required
-		// "outside blasting's limits" companion case, confirming the
-		// widened tree still makes blasting decline CLEANLY (the term
-		// unchanged, not nullptr -- a decline is a legitimate value), not
-		// crash. Calling bv_predicate_blasting directly (rather than
-		// through solver.tmpl.h's has_bv_arithmetic-gated dispatch) means
-		// the cvc5 fallback this would normally trigger in production is
-		// not reachable from here.
-		bv_widening_scope widen;
-		bv_blasting_scope blast;
-		tref fm = parse_wff_or_fail("o:bv[8] = min(x * y, { 200 }:bv[8])");
-		tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
-		REQUIRE(widened != nullptr);
-		CHECK(bv_predicate_blasting<node_t>(widened).value_or(nullptr) == widened);
+		check_answers({
+			{ "T", "ex x ex o (x = { 16 }:bv[8] && "
+				"o:bv[8] = min(x * { 16 }:bv[8], { 200 }:bv[8]) && "
+				"o = { 0 }:bv[8])" },
+		});
 	}
 }
 

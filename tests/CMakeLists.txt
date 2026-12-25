@@ -102,11 +102,6 @@ set(TAU_SKIP_TESTS
 	test_by_grammar
 	test_tau_tree_printers
 	test_integration-quantifiers
-	test_integration-blasting_correctness_check1
-	test_integration-blasting_correctness_check2
-	test_integration-blasting_correctness_check3
-	test_integration-blasting_correctness_check4
-	test_integration-blasting_correctness_check5
 	CACHE STRING "C++ test targets not built by default, because the REPL tests cover the same ground. test_ltl_benchmarks is one: the realizable_cmd REPL cases run its ten formulas. The other LTL suites, the qlt-solver and the hsb suites are built, as the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
 
 # The REPL tests that cover these are not built for wasm, so nothing would
@@ -133,7 +128,6 @@ set(TAU_SLOW_TESTS
 	test_repl-ba_compile-qint
 	test_repl-ba_compile-nlang
 	test_repl-ba_hsb-fold_of_two_constants
-	test_integration-heuristics-bv_predicate_blasting
 	test_integration-program_set_crosscheck)
 option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 
@@ -154,12 +148,6 @@ set(TAU_TEST_SHARDS_test_integration-far_fixed_steps
 # oracle), each well inside the default timeout.
 set(TAU_TEST_SHARDS_test_bv_overflow_oracle
 	1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-)
-# test_integration-heuristics-bv_predicate_blasting: cases 204 and 205, the
-# bv[64] size guards of "aux var elimination" (the nested shifts and
-# a+b>=c), take 185 s and 260 s of an unoptimized build, as long as the other
-# 253 cases together, so each runs in a test of its own.
-set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
-	1-203 204-204 205-205 206-)
 
 # test_integration-splitter: the temporal splitters of
 # `G([t>0] -> ...) && F(...) && F(o1[t] = 0|1)` (Tau_splitter_5 and 6 of

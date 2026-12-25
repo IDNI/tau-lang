@@ -152,11 +152,9 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(!ba_has_solve<N, sbf_ba> && !ba_has_solve<N, qlt>);
 		static_assert(ba_has_can_solve<N, bv> && ba_has_sat_status<N, bv>);
 		static_assert(!ba_has_can_solve<N, qlt> && !ba_has_sat_status<N, qlt>);
-		static_assert(ba_has_preprocess<N, bv> && ba_has_set_preprocessing<N, bv>);
+		static_assert(!ba_has_preprocess<N, bv> && ba_has_set_preprocessing<N, bv>);
 		static_assert(!ba_has_preprocess<N, sbf_ba>);
-		static_assert(ba_has_formula_is_preprocessable<N, bv>);
 		static_assert(ba_has_preprocessing_residue<N, bv>);
-		static_assert(ba_has_term_is_blasteable<N, bv>);
 		static_assert(ba_has_set_charvar<N, sbf_ba> && !ba_has_set_charvar<N, bv>);
 		static_assert(ba_has_component_factoring<N, tau_t>);
 		static_assert(!ba_has_component_factoring<N, sbf_ba>);

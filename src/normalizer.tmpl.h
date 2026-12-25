@@ -404,7 +404,7 @@ result<tref> normalize(tref form) {
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	// The first computation can leave user-facing warnings (a limit hit
-	// while eliminating quantifiers, a declined blast): a hit tells them
+	// while eliminating quantifiers): a hit tells them
 	// again, as boole_normal_form does, so a repeated request explains an
 	// undecided answer the same way the first one did.
 	using report_cache_t = subtree_unordered_map<node, report>;
