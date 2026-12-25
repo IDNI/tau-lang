@@ -1208,7 +1208,7 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 		else ch.push_back(c);
 	}
 
-	if (auto new_n = tau::get_raw(tau::get(n).value, ch.data(), ch.size()); new_n != n)
+	if (auto new_n = tau::get(tau::get(n).value, ch); new_n != n)
 		changes.insert_or_assign(n, new_n);
 	return (changes.find(n) != changes.end()) ? changes[n] : n;
 };

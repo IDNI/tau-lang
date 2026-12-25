@@ -2047,72 +2047,6 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 	return r.with_assert_check_value(applied);
 }
 
-// @p nso_rr with the arguments of each call of one of its own definitions
-// typed as their terms, in its main formula and in the heads and bodies of
-// those definitions, as type_call_arguments types them for the check. A
-// spec read with the hooks off (parse_as_written, as realizable reads it)
-// keeps the arguments of its calls untyped, while
-// transform_ref_args_to_captures types the arguments of a head and the
-// matcher compares the types: no head with an argument would match such a
-// call, which inference (simplify) types. The calls of other definitions
-// are left as calls_typed_as typed them.
-template <NodeType node>
-rr<node> own_call_arguments_typed(const rr<node>& nso_rr) {
-	using tau = tree<node>;
-	std::vector<rr_sig> own;
-	for (const auto& [head, _] : nso_rr.rec_relations)
-		if (tref h = head ? unwrap_to_ref<node>(head->get()) : nullptr)
-			own.push_back(get_rr_sig<node>(h));
-	if (own.empty()) return nso_rr;
-	use_hooks_guard<node> hooks_off(false);
-	auto type_arguments = [&own](tref m) {
-		const auto& t = tau::get(m);
-		if (!t.is(tau::ref)) return m;
-		const rr_sig sig = get_rr_sig<node>(m);
-		if (std::ranges::none_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return m;
-		bool changed = false;
-		trefs children;
-		for (tref c : t.get_children()) {
-			const auto& ct = tau::get(c);
-			if (!ct.is(tau::ref_args)) {
-				children.push_back(c);
-				continue;
-			}
-			trefs args;
-			for (tref a : ct.get_children()) {
-				const auto& at = tau::get(a);
-				const size_t type = at.has_child()
-					? at[0].get_ba_type() : 0;
-				if (!at.is(tau::ref_arg) || at.get_ba_type()
-					|| !type)
-				{
-					args.push_back(a);
-					continue;
-				}
-				args.push_back(at.replace_value(
-					at.value.ba_retype(type)));
-				changed = true;
-			}
-			children.push_back(tau::get(ct.value, args));
-		}
-		return changed ? tau::get(t.value, children) : m;
-	};
-	auto typed = [&type_arguments](const htref& h) {
-		if (!h) return h;
-		tref n = post_order<node>(h->get()).apply_unique(type_arguments);
-		return n == h->get() ? h : tau::geth(n);
-	};
-	rr<node> out(nso_rr);
-	for (auto& [head, body] : out.rec_relations) {
-		head = typed(head);
-		body = typed(body);
-	}
-	out.main = typed(out.main);
-	return out;
-}
-
 // @p applied, the definitions applied to calls whose typed arguments were
 // wrapped in parameters of other types (call_typing::rewrapped), as
 // inference types it, or nullptr when it does not type: an expansion that
@@ -2199,11 +2133,7 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 				if (first) {
 					// the application's own report, apart from r
 					result<tref> r;
-					TAU_TRY(auto read, get_nso_rr(e));
-					// the calls of the spec's own definitions typed as
-					// their heads are, before the given ones join
-					auto nso_rr = tau_lang::own_call_arguments_typed<
-						node>(read);
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
 					for (const auto& [head, body] : given)
 						nso_rr.rec_relations.emplace_back(head,
 							tau::geth(resolve_io_vars<node>(
@@ -2274,11 +2204,7 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 				if (first) {
 					// the application's own report, apart from r
 					result<tref> r;
-					TAU_TRY(auto read, get_nso_rr(e));
-					// the calls of the spec's own definitions typed as
-					// their heads are, before the registered ones join
-					auto nso_rr = tau_lang::own_call_arguments_typed<
-						node>(read);
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
 					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
 						defs.begin(), defs.end());
 					rules = nso_rr.rec_relations;
@@ -5956,7 +5882,7 @@ tref calls_typed_as(tref fm, const rewriter::rules& rules,
 				? tau::get(tau::get(args).value, typed) : c);
 		return tau::get(tau::get(n).value, children);
 	};
-	// a hook gives an untyped node the type of its first typed child
+	// Wrap the arguments without simplifying the formula around the call.
 	use_hooks_guard<node> hooks_off(false);
 	return post_order<node>(fm).apply_unique(retype);
 }

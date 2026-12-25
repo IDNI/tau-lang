@@ -493,13 +493,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd_step(tref f,
 		}
 		case tau::BDD_ID: {
 			// Get the BDD corresponding to the ID.
-			// Invariant: U's keys are TYPED bf nodes; this
-			// plain get(bf, ...) key only matches because the
-			// construction hook propagates the child's ba_type up.
-			// If build_bdd ever runs inside a hooks-off scope
-			// (use_hooks_guard(false)), this lookup misses and the
-			// DBG-assert below fires (Release would fall back to
-			// treating the BDD as one opaque atom).
+			// The bf key carries its child's type even with hooks off.
 			const auto& m = term_handle<node>::U;
 			auto it = m.find(term_handle<node>::key_of(f));
 			if (it != m.end()) {

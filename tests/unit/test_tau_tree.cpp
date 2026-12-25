@@ -32,6 +32,32 @@ TEST_SUITE("parse_whole_integer and parse_whole_double") {
 	}
 }
 
+TEST_SUITE("tree::get and operand types") {
+	TEST_CASE("a term and its argument have the same type with either hook setting") {
+		const size_t type = tau_type_id<node_t>();
+		tref x = tau::build_variable("x", type);
+		auto argument = [&](bool hooks) {
+			use_hooks_guard<node_t> use(hooks);
+			return tau::get(tau::ref_arg, tau::get(tau::bf, x));
+		};
+		tref a = argument(false);
+		CHECK(tau::get(a).get_ba_type() == type);
+		CHECK(tau::get(a)[0].get_ba_type() == type);
+		CHECK(a == argument(true));
+	}
+
+	TEST_CASE("time does not become the type of a rebuilt stream read") {
+		auto read = [](bool hooks) {
+			use_hooks_guard<node_t> use(hooks);
+			return tau::build_out_var_at_t_minus("o1", 1, 0);
+		};
+		tref o = read(true);
+		CHECK(tau::get(o).get_ba_type() == 0);
+		CHECK(tau::get(o)[0].get_ba_type() == 0);
+		CHECK(o == read(false));
+	}
+}
+
 TEST_SUITE("tree::build_shift") {
 
 	TEST_CASE("string overload builds a shift over a fresh variable") {

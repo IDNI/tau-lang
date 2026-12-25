@@ -738,7 +738,11 @@ tref build_bf_binary(typename node::type nt, tref l, tref r) {
 	using tau = tree<node>;
 	DBG(assert(l != nullptr && r != nullptr);)
 	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(nt, l, r));
+	// The operands of a built operation are already at its working type.
+	// A parsed operation gets that type from term_typer.
+	const size_t type = tau::get(l).get_ba_type();
+	return tau::get(tau::bf, tau::get_typed(nt, l, r,
+		type == tau::get(r).get_ba_type() ? type : 0));
 }
 
 // If calculate_quant_id is false no variable renaming in r is performed,

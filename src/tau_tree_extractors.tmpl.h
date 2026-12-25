@@ -172,8 +172,7 @@ std::vector<size_t> collect_immediate_ref_arg_types(tref r) {
 			types.push_back(get_effective_ba_type<node>(a));
 			continue;
 		}
-		// A spec kept as written leaves the ref_arg untyped; its
-		// argument expression still carries the inferred type.
+		// A variable can still carry its written annotation.
 		if (at[0].children_size() > 0 && at[0][0].is(tau::variable)) {
 			types.push_back(get_effective_ba_type<node>(at[0][0].get()));
 			continue;
@@ -3062,25 +3061,6 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 	return tau::get(e).find_top(defined) ? nullptr : e;
 }
 
-// @p n with each untyped argument of a call typed as its term, as the
-// construction hooks type it. transform_ref_args_to_captures types the
-// arguments of a head, and the matcher compares the types: a call read with
-// the hooks off (the REPL's parse) keeps its arguments untyped, and no head
-// with an argument would match it.
-template <NodeType node>
-tref type_call_arguments(tref n) {
-	using tau = tree<node>;
-	if (!n || !tau::get(n).find_top(is<node, tau::ref_arg>)) return n;
-	auto type_argument = [](tref m) {
-		const auto& t = tau::get(m);
-		if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
-			return t.replace_value(
-				t.value.ba_retype(t[0].get_ba_type()));
-		return m;
-	};
-	return post_order<node>(n).apply_unique(type_argument);
-}
-
 // Whether a call of the main formula of @p nso_rr, or a call its expansion
 // holds, reaches itself again in its own expansion by the definitions of
 // @p nso_rr in a way that grows (calls_end_statically): with nothing folded
@@ -3335,15 +3315,8 @@ tref expand_calls_for_check(tref fm, bool& differ,
 	auto expand = [&defined](tref w, const rewriter::rules& ds,
 		bool body) -> tref
 	{
-		// the arguments typed as the heads, which the matcher compares
-		rewriter::rules typed;
-		for (const auto& [head, def] : ds)
-			typed.emplace_back(
-				tau::geth(type_call_arguments<node>(head->get())),
-				tau::geth(type_call_arguments<node>(def->get())));
-		w = type_call_arguments<node>(w);
 		const rr<node> captured = transform_ref_args_to_captures<node>(
-			rr<node>(typed, tau::geth(w)));
+			rr<node>(ds, tau::geth(w)));
 		const rewriter::rules rules =
 			order_rules_most_specific_first<node>(captured.rec_relations);
 		tref e = expand_calls_statically<node>(
@@ -7952,9 +7925,6 @@ static result<tref> write_calls_out(tref fm,
 				return left.contains(c); }); });
 		if (left.size() == before) return no_text(recursive);
 	}
-	auto numbered = [](tref n) {
-		return canonize_quantifier_ids<node>(type_call_arguments<node>(n));
-	};
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
 		const bool formula = tau::get(body).is(tau::wff);
@@ -7963,12 +7933,10 @@ static result<tref> write_calls_out(tref fm,
 			? tau::get(tau::wff, tau::get(tau::wff_ref, ref))
 			: tau::get_typed(tau::bf,
 				tau::get_typed(tau::bf_ref, ref, type), type);
-		// the arguments typed as those of the calls, which the matcher
-		// compares
-		rules.emplace_back(tau::geth(type_call_arguments<node>(head)),
-			tau::geth(numbered(body)));
+		rules.emplace_back(tau::geth(head),
+			tau::geth(canonize_quantifier_ids<node>(body)));
 	}
-	tref e = numbered(fm);
+	tref e = canonize_quantifier_ids<node>(fm);
 	rules = order_rules_most_specific_first<node>(
 		transform_ref_args_to_captures<node>(
 			rr<node>(rules, tau::geth(e))).rec_relations);
