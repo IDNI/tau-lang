@@ -121,6 +121,93 @@ std::string compile_and_run(const std::string& header_src,
 
 TEST_SUITE("cpp_codegen_roundtrip") {
 
+	TEST_CASE("fixed tables take the first matching edge without allocating"
+		* doctest::skip(!has_cxx())) {
+		std::ostringstream os;
+		os << R"(#include "program_main.h"
+#include <cstdlib>
+static unsigned allocations, calls;
+void* operator new(std::size_t n) {
+	++allocations;
+	if (void* p = std::malloc(n ? n : 1)) return p;
+	std::abort();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+static std::int64_t box[7];
+static idni::tref make(int k) { ++calls; return &box[k]; }
+)";
+		program_desc d;
+		d.class_name = "Dense";
+		d.needs_tau_link = true;
+		d.inputs = {{"a", "a"}, {"b", "b"}, {"c", "c"}, {"d", "d"}};
+		d.outputs = {{"f", "f"}, {"w", "w", field_kind::witness}};
+		d.num_states = 1;
+		d.edges.resize(1);
+		auto edge = [](size_t key, size_t value) {
+			edge_desc e;
+			for (size_t bit : {1u, 2u, 4u, 8u, 2u})
+				e.guard.push_back(static_cast<std::int8_t>(key & bit ? 1 : -1));
+			e.witness_ctors = {{"w", "make(" + std::to_string(value) + ")"}};
+			return e;
+		};
+		// All valuations, in an order different from the input bits.
+		for (size_t i = 0; i < 16; ++i) {
+			const size_t key = (5 * i + 3) % 16;
+			d.edges[0].push_back(edge(key, key % 7));
+		}
+		REQUIRE(emit_program(d, os).has_value());
+
+		// Still sixteen edges, but two for 3 and none for 14.
+		d.class_name = "Hole";
+		d.edges[0].back() = edge(3, 0);
+		REQUIRE(emit_program(d, os).has_value());
+
+		// No edge for 11. For the other prefixes the first edge tests c,
+		// the next takes either c. Only the first changes state.
+		d.class_name = "Overlap";
+		d.num_states = 2;
+		d.initial_state = 1;
+		d.edges = {{}, {}};
+		for (size_t s : {0u, 1u}) for (size_t key : {2u, 0u, 1u}) {
+			auto e = edge(key, 3 * s + key);
+			e.guard[2] = 1;
+			e.guard[3] = 0;
+			e.dst = 1 - s;
+			d.edges[s].push_back(e);
+			e.guard.resize(2);
+			e.witness_ctors.clear();
+			e.dst = s;
+			d.edges[s].push_back(e);
+		}
+		REQUIRE(emit_program(d, os).has_value());
+		auto src = std::filesystem::path(__FILE__).parent_path()
+			.parent_path().parent_path() / "src";
+		CHECK(compile_and_run(os.str(), R"(
+			const auto before = allocations;
+			Dense p;
+			Overlap q;
+			for (int i = 0; i < 16; ++i) {
+				auto o = p.step({bool(i&1), bool(i&2), bool(i&4), bool(i&8)});
+				if (!o.ok || o.f != bool(i&2) || o.w != &box[i%7]) return 1;
+			}
+			if (calls != 7) return 2;
+			Hole h;
+			if (h.step({false,true,true,true}).ok) return 7;
+			auto z = h.step({true,true,false,false});
+			if (!z.ok || z.w != &box[3]) return 8;
+			for (std::size_t s : {1, 0}) {
+				if (q.step({true,true,true,true}).ok || q.state() != s) return 3;
+				auto x = q.step({true,false,false,true});
+				if (!x.ok || x.f || x.w || q.state() != s) return 4;
+				auto y = q.step({false,true,true,true});
+				if (!y.ok || !y.f || y.w != &box[3*s+2] || q.state() == s) return 5;
+			}
+			if (allocations != before) return 6;
+			std::puts("OK");
+		)", "fixed", "", src.string()) == "OK");
+	}
+
 	TEST_CASE("echo spec: emit → host C++ compiler → run passes"
 		* doctest::skip(!has_cxx())) {
 		auto d = build_program_desc_prop(
