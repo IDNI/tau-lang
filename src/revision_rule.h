@@ -248,6 +248,8 @@ public:
 					after.push_back(next);
 					const numbers here = i + 1 == of.size() ? last : weigh(c, next);
 					add(out, best(c, here, read_back, more), 1), ++n;
+					// no step before these is chosen by its number
+					if (i == open && n == c.times) break;
 					next = asked_before(c, here);
 					// when they come again, so do the steps before them; those are left
 					// out where all of them stay alike
@@ -337,12 +339,13 @@ public:
 		return out;
 	}
 
-	/// Whether a program that keeps @p older keeps @p now with the same steps.
-	bool go_on(const std::vector<part>& older, const std::vector<part>& now) {
+	/// Whether @p now asks what @p older does after every value played before, also
+	/// one after which the older one has no step: an update can lead there.
+	bool same_after_all(const std::vector<part>& older, const std::vector<part>& now) {
 		return std::ranges::equal(older, now, [&](const part& x, const part& y) {
 			bool alike = x.outputs == y.outputs;
 			together([&](const region& a, const region& b, size_t) {
-				alike = alike && same(a, r.conj(answered(a), b));
+				alike = alike && same(a, b);
 			}, x.asks, y.asks);
 			return alike;
 		});

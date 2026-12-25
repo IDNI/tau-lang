@@ -509,9 +509,23 @@ TEST_SUITE("a rule updated by a rule") {
 				return p == 2 || y != 2; }),
 			stronger = r.where([](size_t, size_t x, size_t y) { return y == x; });
 		const auto older = parts_of(rule, { next });
-		CHECK(rule.go_on(older, rule.revised(older, parts_of(rule, { weaker }))));
-		CHECK(rule.go_on(older, rule.revised(older, older)));
-		CHECK(!rule.go_on(older, rule.revised(older, parts_of(rule, { stronger }))));
+		CHECK(rule.same_after_all(older, rule.revised(older, parts_of(rule, { weaker }))));
+		CHECK(rule.same_after_all(older, rule.revised(older, older)));
+		CHECK(!rule.same_after_all(older, rule.revised(older, parts_of(rule, { stronger }))));
+	}
+
+	// 0 as long as it was 0, and no step after 1. "It stays" says the same after 0, and
+	// it goes on after 1, where an update of one step can lead.
+	TEST_CASE("an update that has a step where the rules have none") {
+		finite_regions r(2, 1);
+		revision_rule<finite_regions> rule(r);
+		const auto stays = r.where([](size_t p, size_t, size_t y) { return y == p; }),
+			at_0 = r.where([](size_t p, size_t, size_t y) { return !p && !y; });
+		const auto older = parts_of(rule, { at_0 }),
+			now = rule.revised(older, parts_of(rule, { stays }));
+		REQUIRE(now.size() == 1);
+		CHECK(now[0].asks[0].asks == stays);
+		CHECK(!rule.same_after_all(older, now));
 	}
 
 	// What an update asks at its first one or three steps only.

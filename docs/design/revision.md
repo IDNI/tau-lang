@@ -60,11 +60,22 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   worked out until the numbers of an earlier one come again, and the steps before go round in
   the same way. An update from step 1000000 on is no dearer than one from step 2 on unless the
   numbers grow at different speeds after different values.
-- **A goal of the update** is no step, so the rule does not speak of it. Where the rules that
-  are left never meet it, the update is taken with the goal at one step, the first at which a
+  What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
+  up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
+  specification says the stage as it was given.
+- **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
+  the update is met by a few inputs and values played, the older text holds except there, and
+  what holds there is said beside it. The specification then grows by what an update says.
+  What is asked there is put together from the comparisons of the two rules. The bits of the
+  values are the last resort: the text of `o1 = o2 + 1 && (o1 = i2 || o2 = i2)` in bits fills
+  pages.
+- **A goal of the update** is no step, so the rule does not speak of it. One that the rules
+  left meet by themselves stays unsaid. Where they never meet it, the update is taken with the goal at one step, the first at which a
   program can meet it (`src/revision_goal.h`), and what gives way is told as before.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
+  So an update says nothing new only where the rules stay as they are after every value. With
+  `o5[t-1] = 0 && o5[t] = 0`, "o5 stays as it was" is new: it goes on after an `o5 = 1`.
 - **The result is a rule again.** It depends on the values played and not on when a rule
   was broken. There is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own
