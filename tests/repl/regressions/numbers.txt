@@ -1148,6 +1148,29 @@ substitution_of_another_width_says_that_two_widths_meet
 	right no has no arithmetic operations
 	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
 
+# README 4488: a function has one type for its result and all its parameters. The call below the
+# sum keeps eight bits, and its argument would get four. README 8541 to 8545: that is rejected.
+substitution_in_an_argument_of_a_call_below_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> f(x):bv[8] := x'
+	> s f(x:bv[8]) + {1}:bv[8] = 0 [x:bv[8] / w:bv[4]]
+
+substitution_in_an_argument_of_a_call_without_a_definition
+	right text Substitution rejected: the result is not well-typed
+	> s h(x:bv[8]):bv[8] + {1}:bv[8] = 0 [x:bv[8] / w:bv[4]]
+
+substitution_in_the_second_argument_of_a_call_below_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> f(x, y):bv[8] := x & y
+	> s f(x:bv[8], y:bv[8]) + {1}:bv[8] = 0 [y:bv[8] / w:sbf]
+
+# An argument of eight bits is put in.
+substitution_of_the_same_width_in_an_argument_below_a_sum
+	right text f[(]w[)]
+	right no rejected|Incompatible
+	> f(x):bv[8] := x'
+	> s f(x:bv[8]) + {1}:bv[8] = 0 [x:bv[8] / w:bv[8]]
+
 # README 4192: a floating-point value meets an integer only through a cast. 0 / x is an integer,
 # also when it needs no bits.
 zero_quotient_of_integers_for_a_parameter_of_floats

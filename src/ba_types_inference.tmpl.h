@@ -1301,25 +1301,14 @@ std::variant<tref, inference_error, parse_error> update(
 		const size_t type = tau::get(x).get_ba_type();
 		return !type || is_untyped<node>(type) || type_needs_param<node>(type);
 	};
-	auto open_arguments = [&](tref n) {
-		using tt = tau::traverser;
-		tref fallback = tt(n) | tau::ref | tau::fp_fallback | tau::bf | tt::ref;
-		if (fallback && open(fallback)) return true;
-		return std::ranges::any_of((tt(n) | tau::ref | tau::ref_args
-			|| tau::ref_arg || tau::bf).values(), open);
-	};
 
-	// Conversions are explicit in a typed tree. A substitution can
-	// break the agreement of operands even below a typed operator.
-	auto operand_type = [&](const tau& t, size_t type) -> size_t {
-		// A functional quantifier returns the join or meet of its body.
-		// Its binder alone says nothing about the body being ready.
-		if (t.is(tau::bf_fall) || t.is(tau::bf_fex)) {
-			tref body = t.child(t.children_size() - 1);
-			return open(body) ? 0 : tau::get(body).get_ba_type();
-		}
+	// Conversions are explicit in a typed tree. A substitution can break the
+	// agreement of operands even below a typed operator or call. The type
+	// @p operands share, with the @p type of their value where it is known,
+	// or 0 while one of them is open.
+	auto common_type = [&](const auto& operands, size_t type) -> size_t {
 		tref source = nullptr;
-		for (tref c : t.children()) {
+		for (tref c : operands) {
 			if (open(c)) return 0;
 			const auto& child = tau::get(c);
 			if (child.is(tau::bf_cast) && open(child.first())) return 0;
@@ -1387,7 +1376,11 @@ std::variant<tref, inference_error, parse_error> update(
 							untyped_type_id<node>()};
 					break;
 				}
-				const size_t type = operand_type(op, arith ? op.get_ba_type() : 0);
+				// A functional quantifier returns the join or meet of its
+				// body. Its binder alone says nothing about the body.
+				const size_t type = nt == tau::bf_fall || nt == tau::bf_fex
+					? common_type(trefs{ op.child(op.children_size() - 1) }, 0)
+					: common_type(op.children(), arith ? op.get_ba_type() : 0);
 				if (!type) break;
 				if ((arith || nt == tau::bf_xnor || nt == tau::bf_nand
 						|| nt == tau::bf_nor || nt == tau::bf_float_op)
@@ -1405,10 +1398,20 @@ std::variant<tref, inference_error, parse_error> update(
 			}
 			case tau::bf_ref: {
 				auto nn = update_default<node>(n, changes);
+				if (!to_be_updated.contains(nt)
+					&& !to_be_updated.contains(tau::ref)) break;
 				// Only the atom's scope knows the type of a call without
 				// arguments. The final pass can finish the other calls.
-				if ((!to_be_updated.contains(nt) && !to_be_updated.contains(tau::ref))
-					|| open_arguments(nn)) break;
+				// A function has one type for its value, its arguments and
+				// its fallback.
+				using tt = tau::traverser;
+				trefs operands = (tt(nn) | tau::ref | tau::ref_args
+					|| tau::ref_arg || tau::bf).values();
+				if (tref fallback = tt(nn) | tau::ref | tau::fp_fallback
+					| tau::bf | tt::ref; fallback)
+						operands.push_back(fallback);
+				if (!operands.empty() && !common_type(operands,
+					tau::get(nn).get_ba_type())) break;
 				if (auto updated = update_bf_ref<node>(nn, types); updated != n)
 					changes.insert_or_assign(n, updated);
 				break;
