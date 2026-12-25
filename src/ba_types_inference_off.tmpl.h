@@ -619,11 +619,8 @@ struct term_typer {
 		}
 		if (type_needs_param<node>(own) || !l.is(tau::ba_constant)
 			|| l.data() != 0) return true;
-		auto saved_hooks = tau::use_hooks;
-		tau::use_hooks = true;
-		auto parsed = tau::get_ba_constant_from_source(
+		auto parsed = constant_read_with_hooks<node>(
 			l.first_tree().get_string_id(), own);
-		tau::use_hooks = saved_hooks;
 		if (parsed.has_value() && parsed.value()) return true;
 		note_pending_failure(std::move(parsed));
 		fail("Unable to parse " + off_str<node>(l.get())
@@ -2122,17 +2119,14 @@ struct term_typer {
 		const auto bits = natural_bits::of_size(k);
 		const auto text = reads_signed(t) && bits.size() == off_width<node>(t)
 			? "#b" + bits : std::to_string(k);
-		auto saved_hooks = tau::use_hooks;
-		tau::use_hooks = true;
-		auto parsed = tau::get_ba_constant_from_source(dict(text), t);
-		tau::use_hooks = saved_hooks;
+		auto parsed = constant_read_with_hooks<node>(dict(text), t);
 		if (!parsed.has_value() || !parsed.value()) {
 			note_pending_failure(std::move(parsed));
 			fail("the shift amount " + std::to_string(k)
 				+ " does not fit " + off_type_name<node>(t));
 			return nullptr;
 		}
-		return wrap(update_tref<node>(parsed.value(), t), t);
+		return wrap(parsed.value(), t);
 	}
 
 	/// A call: its arguments at their parameters' types (under `overflow

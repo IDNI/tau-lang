@@ -837,7 +837,11 @@ std::string number_of_no_number_type(const std::string& text, size_t type) {
 template <NodeType node>
 static result<tref> constant_read_with_hooks(size_t source, size_t type) {
 	use_hooks_guard<node> hooks_on(true);
-	return tree<node>::get_ba_constant_from_source(source, type);
+	// The constant pool interns a value together with its type.
+	auto r = tree<node>::get_ba_constant_from_source(source, type);
+	DBG(assert(!r.has_value() || !r.value()
+		|| tree<node>::get(r.value()).get_ba_type() == type);)
+	return r;
 }
 
 // The constant @p c as one of the type @p type: its text parsed as one while
@@ -852,8 +856,10 @@ std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
 			return parse_error{ canonize<node>(c), type,
 				parse_detail(std::move(parsed)), false,
 				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
-		c = parsed.value();
+		return parsed.value();
 	}
+	if (t.get_ba_type() == type && !t.has_child())
+		return tree<node>::trim_right_sibling(c);
 	return update_tref<node>(c, type);
 }
 
@@ -911,7 +917,7 @@ std::variant<tref, parse_error> quotient_as_constant(tref n, size_t type)
 		return parse_error{ tau::get(tau::ba_constant,
 			tau::get(tau::source, text)), type,
 			parse_detail(std::move(parsed)) };
-	return update_tref<node>(parsed.value(), type);
+	return parsed.value();
 }
 
 // True iff the scope snapshot knows @p n but its entry is still the
