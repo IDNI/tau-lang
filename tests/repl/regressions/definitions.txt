@@ -595,14 +595,8 @@ formula_that_calls_a_predicate_defined_on_a_later_line
 	> foo(x:sbf) := x = 0
 	> sat %1
 
-# Hot is declared in the same text, so the capital is no operator there.
-output_with_a_capital_declared_behind_its_use
-	open
-	right text Hot\[1\] := 1
-	right no \not\[
-	> run 2 steps G Hot[t]:sbf = 1. Hot:sbf := out console
-
-# The commands of a line run one by one: Hot has no direction yet, and it is Hot.
+# README, "A line of several commands": its commands run one by one. So `run` plays
+# before Hot is declared, and is refused with that reason; it plays no stream `ot`.
 stream_with_a_capital_declared_in_a_later_command_is_named
 	right text undefined I/O stream Hot:
 	right no ot\[0\]
