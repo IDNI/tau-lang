@@ -62,14 +62,15 @@ struct left_values : code_strategy<node_t> {
 	static result<tref> of(code_strategy<node_t>& st, size_t i,
 		const std::vector<std::vector<tref>>& window, size_t s, tref x)
 	{
-		return (st.*&left_values::values_left)(i, window, s, x, 0);
+		return (st.*&left_values::values_left)(i, window, s, x);
 	}
 };
 
 // What the moves of the game of @p spec leave to o1 next to i1, and to o2
 // next to i1 and the value of o1, asked for each of @p values by its place:
 // @p first and @p second say what is right. The spec has a goal, on an output
-// that nothing ties to these.
+// that nothing ties to these. The game is asked as for a run: a program plays
+// no cells of sets.
 void leaves(const std::string& spec, const std::vector<std::string>& values,
 	const std::function<bool(size_t, size_t)>& first,
 	const std::function<bool(size_t, size_t, size_t)>& second)
@@ -77,7 +78,7 @@ void leaves(const std::string& spec, const std::vector<std::string>& values,
 	CAPTURE(spec);
 	std::shared_ptr<data_game_strategy<node_t>> strategy;
 	REQUIRE(verdict(solution_of((spec
-		+ " && G (F (o9[t]:sbf = 1)).").c_str()), true, &strategy)
+		+ " && G (F (o9[t]:sbf = 1)).").c_str()), false, &strategy)
 			== data_game_verdict::realizable);
 	auto st = std::dynamic_pointer_cast<code_strategy<node_t>>(strategy);
 	REQUIRE(st != nullptr);
