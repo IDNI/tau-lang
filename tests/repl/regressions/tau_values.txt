@@ -38,6 +38,21 @@ overflow_line_in_one_of_two_constants
 	right T
 	> sat ({ overflow off. G(o1[t]:bv[8] = 0) }:tau & { G(o1[t] = 0) }:tau) != 0
 
+# Equality gives o1 the width of o2. Both streams can stay zero.
+stream_typed_through_equality_after_a_directive
+	right T
+	> sat ({ overflow off. G(o1[t] = o2[t]:bv[8]) }:tau & { G(o1[t] = 0) }:tau) != 0
+
+# Every finite trace has a last step, with no next sample. The
+# quotation is empty, and the read itself says why.
+finite_quotation_prints_the_read_without_the_private_stream
+	flags --ltl-semantics finite
+	right text o1\[t\+1\]:bv\[1\] = 0
+	right no o__ltl_alive
+	right T
+	> { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> sat %1
+
 # After a past with o2[-1] = 0 the value has a program.
 equal_only_after_every_past
 	right F

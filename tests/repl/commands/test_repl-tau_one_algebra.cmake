@@ -560,3 +560,28 @@ foreach(_case "overflow_off|overflow off." "overflow_on|overflow on." "rounding|
 		"sat (${_a} & { G(o1[t]:sbf = 0) }:tau) != 0"
 		"Incompatible|failed" FAIL_REGEX "%1: [TF]" NO_TRACE)
 endforeach()
+
+# o1 and o2 have one type by equality. Both can stay zero. Reversing
+# the operands must still let the equality supply the missing type.
+foreach(_prefix "overflow off." "rounding up." "p() := T. overflow off."
+	"overflow off. p() := T.")
+	string(MAKE_C_IDENTIFIER "${_prefix}" _name)
+	set(_left "{ ${_prefix} G(o1[t] = o2[t]:bv[8]) }:tau")
+	set(_right "{ G(o1[t] = 0) }:tau")
+	add_repl_test(tau_one_algebra-inferred_after_${_name}
+		"sat (${_left} & ${_right}) != 0" "%1: T[\r\n]" REQUIRES bv)
+	add_repl_test(tau_one_algebra-inferred_before_${_name}
+		"sat (${_right} & ${_left}) != 0" "%1: T[\r\n]" REQUIRES bv)
+endforeach()
+
+# The equality can stand in the definition itself. Its all-zero
+# solution also satisfies the second specification.
+add_repl_test(tau_one_algebra-type_in_local_definition
+	"sat ({ overflow off. p() := G(o1[t] = o2[t]:bv[8]). p() }:tau & { G(o1[t] = 0) }:tau) != 0"
+	"%1: T[\r\n]" REQUIRES bv)
+
+# The width travels from o3 through o2 to o1. The two rules then
+# require o1 to be zero and nonzero at the same step.
+add_repl_test(tau_one_algebra-type_across_two_directives
+	"sat ({ overflow off. G(o1[t] = o2[t]) }:tau & { rounding up. G(o2[t] = o3[t]:bv[8]) }:tau & { G(o1[t] = 0 && o3[t] != 0) }:tau) != 0"
+	"%1: F[\r\n]" REQUIRES bv)

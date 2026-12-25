@@ -512,6 +512,20 @@ add_repl_test(start_at_zero-history_same_shift_lookback_last_alone
 add_repl_test(start_at_zero-history_same_shift_forward_last_alone
 	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat %"
 	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# A delay of one leaves exactly step 0 free. A guarded copy instead
+# equates every pair of consecutive values, starting at steps 0 and 1.
+foreach(_form n nnf cnf dnf mnf pnf qelim)
+	add_repl_test(start_at_zero-${_form}_free_first_step
+		"${_form} G (o1[t+1]:bv[1] = 0). sat (% && o1[0]:bv[1] = 1)"
+		"%2: T[\r\n]" REQUIRES bv)
+	add_repl_test(start_at_zero-${_form}_first_constrained_step
+		"${_form} G (o1[t+1]:bv[1] = 0). q() := %1. sat (q() && o1[1]:bv[1] = 1)"
+		"%2: F[\r\n]" REQUIRES bv)
+	add_repl_test(start_at_zero-${_form}_guarded_copy
+		"${_form} G ([t > 0] -> o1[t]:bv[1] = o1[t-1]). sat (% && o1[0]:bv[1] != o1[1])"
+		"%2: F[\r\n]" REQUIRES bv)
+endforeach()
+
 # The delayed statement carries its start. It asks for o1 = 1 from
 # step 1 on and leaves o1[0] free, also after expanding p(t).
 add_repl_test(start_at_zero-history_normalized_inside_formula

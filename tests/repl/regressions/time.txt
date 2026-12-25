@@ -1503,6 +1503,24 @@ normal_form_says_where_a_rule_that_reads_ahead_starts
 	right text \[t < 1\]
 	> n G (o1[t+1]:bv[1] = 0)
 
+# The next step is never step 0, and at t = 0 it is step 1.
+normal_form_leaves_step_zero_free_in_history
+	right T
+	> n always o1[t+1]:bv[1] = 0
+	> sat (% && o1[0]:bv[1] = 1)
+
+normal_form_applies_at_step_one_in_a_definition
+	right F
+	> n always o1[t+1]:bv[1] = 0
+	> q() := %1
+	> sat (q() && o1[1]:bv[1] = 1)
+
+# At t = 1 the guard holds and asks that o1[0] and o1[1] agree.
+guarded_copy_in_history_keeps_the_first_pair
+	right F
+	> dnf G ([t > 0] -> o1[t]:bv[1] = o1[t-1])
+	> sat (% && o1[0]:bv[1] != o1[1])
+
 # The first rule asks nothing of o1 at steps 0 and 1.
 normal_form_says_where_each_of_two_rules_starts
 	right text \[t < 2\]
