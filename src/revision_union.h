@@ -341,7 +341,7 @@ result<bool> asks_all_of(const std::vector<asked_steps>& x,
 	const std::vector<asked_steps>& y, const int_t start)
 {
 	result<bool> r;
-	TAU_TRY(const auto both, rule_revised<node>(x, y, start));
+	TAU_TRY(const auto both, rule_revised_whole<node>(x, y, start));
 	return r.with_value(both && both->as_before);
 }
 
@@ -372,7 +372,8 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 	std::vector<way> ways;
 	std::set<size_t> unchanged;
 	for (const auto& [i, j] : left) {
-		TAU_TRY(auto rules, rule_revised<node>(older[i], by[j], start));
+		// a side that no program can keep is told as a whole
+		TAU_TRY(auto rules, rule_revised_whole<node>(older[i], by[j], start));
 		if (!rules) return r.with_value(std::nullopt);
 		auto asks = asked_from<node>(tau::trim2(rules->statement()), start);
 		if (!asks) return r.with_value(std::nullopt);

@@ -1307,3 +1307,58 @@ solve_of_a_stored_formula_that_reads_ahead
 	right text solution: \{
 	> o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
 	> solve %1
+
+# `always p` with a since in p, beside a rule that reads a step back. Every statement starts at step 0, so at
+# step 0 a since holds only if its second side does. Read from step 1 on instead, each F here would be T.
+since_that_nothing_starts_at_step_0
+	right F
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_that_starts_at_step_0
+	right T
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[1]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_whose_first_side_breaks
+	right F
+	> sat G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[1]:sbf = 0 && o2[1]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+plain_part_beside_a_since_starts_at_step_0
+	right F
+	> sat G (o5[t]:sbf = 1 && ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && o5[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_in_one_of_two_ways
+	right F
+	> sat (G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) || G (o5[t]:sbf = 1)) && o3[0]:sbf = 0 && o5[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_in_the_other_of_two_ways
+	right T
+	> sat (G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) || G (o5[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+denial_of_a_since_that_nothing_starts
+	right T
+	> valid !(G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && o3[0]:sbf = 0 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf))
+
+denial_of_a_since_that_can_start
+	right F
+	> valid !(G ((o2[t]:sbf = 1) S (o3[t]:sbf = 1)) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf))
+
+since_that_an_input_would_have_to_start
+	right F
+	> realizable G ((o2[t]:sbf = 1) S (i1[t]:sbf = 1)) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+output_that_tells_a_since
+	right T
+	> realizable G ((o3[t]:sbf = 1) <-> ((i2[t]:sbf = 1) S (i1[t]:sbf = 1))) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+# From step 2 on o3 has to have been 1 at step 0, 1 or 2 with o2 at 1 since.
+since_from_step_2_on_that_nothing_starts
+	right F
+	> sat G ([t < 2] || ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && G (o3[t]:sbf = 0) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+since_from_step_2_on_that_step_0_starts
+	right T
+	> sat G ([t < 2] || ((o2[t]:sbf = 1) S (o3[t]:sbf = 1))) && G ([t < 1] || o3[t]:sbf = 0) && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)
+
+two_sinces_of_which_one_ends_the_other
+	right F
+	> sat G ((o3[t]:sbf = 1) <-> ((o2[t]:sbf = 1) S (o1[t]:sbf = 1))) && G ((o1[t]:sbf = 0) S (o3[t]:sbf = 0)) && o1[0]:sbf = 1 && G ([t > 0] -> o4[t]:sbf = o4[t-1]:sbf)

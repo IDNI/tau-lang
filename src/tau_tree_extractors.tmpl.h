@@ -93,13 +93,11 @@ std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
 }
 
 // The definitions that @p calls reach, each directly or through the body of
-// another one: their places in @p defs, in the order they are reached. A call
-// that a definition of one of the heads @p own applies to reaches none.
+// another one: their places in @p defs, in the order they are reached.
 // @p calls_of gives the calls of a body.
 template <NodeType node, typename calls_of_t>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, const std::vector<rr_sig>& own,
-	calls_of_t calls_of)
+	const call_definitions<node>& defs, calls_of_t calls_of)
 {
 	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
 	for (const auto& [head, _] : defs)
@@ -109,7 +107,7 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	std::set<rr_sig> seen;
 	for (size_t i = 0; i < calls.size(); ++i) {
 		const rr_sig call = calls[i];
-		if (!seen.insert(call).second || defines_call(own, call)) continue;
+		if (!seen.insert(call).second) continue;
 		for (size_t j = 0; j < defs.size(); ++j) {
 			if (!heads[j] || !defines_call(*heads[j], call)) continue;
 			heads[j].reset();
@@ -135,11 +133,10 @@ call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
 // @p rules.
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
-	const rewriter::rules& rules, const std::vector<rr_sig>& own = {},
-	calls_of_t calls_of = &calls_in<node>)
+	const rewriter::rules& rules, calls_of_t calls_of = &calls_in<node>)
 {
 	auto places = definitions_reached<node>(calls,
-		heads_and_bodies<node>(rules), own, calls_of);
+		heads_and_bodies<node>(rules), calls_of);
 	std::ranges::sort(places);
 	rewriter::rules reached;
 	for (size_t i : places) reached.push_back(rules[i]);
@@ -570,20 +567,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 			definition_head_non_parameter_message<node>(head, arg),
 			{{label::name, truncate_for_message(TAU_TO_STR(head))},
 			 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
-	const tref key = untyped_definition_head<node>(head);
-	// Only a registered head of the hash of the new one can be of its
-	// head: the others are kept without being untyped and compared.
-	const size_t hash = definition_head_hash<node>(head);
-	const rr_sig new_sig = get_rr_sig<node>(head);
-	rewriter::rules rules;
-	for (const auto& rule : registered)
-		if (takes_calls_of(new_sig, get_rr_sig<node>(rule.first->get())))
-			continue;
-		else if (definition_head_hash<node>(rule.first->get()) != hash
-			|| !same_definition_head<node>(
-				untyped_definition_head<node>(
-					rule.first->get()), key))
-						rules.push_back(rule);
+	rewriter::rules rules = definitions_beside<node>({ head }, registered);
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
@@ -1794,17 +1778,26 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	return names;
 }
 
-/** @internal @copydoc own_definition_heads @endinternal */
+/** @internal @copydoc stated_heads @endinternal */
 template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
+trefs stated_heads(tref fm) {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	std::vector<rr_sig> own;
-	if (!fm || !tau::get(fm).is(tau::spec)) return own;
+	trefs heads;
+	if (!fm || !tau::get(fm).is(tau::spec)) return heads;
 	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
 		if (tau::get(d).is(tau::rec_relation))
-			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				own.push_back(get_rr_sig<node>(h));
+			heads.push_back(tau::get(d).first());
+	return heads;
+}
+
+// The signatures of the heads of @p fm (stated_heads).
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm) {
+	std::vector<rr_sig> own;
+	for (tref head : stated_heads<node>(fm))
+		if (tref h = unwrap_to_ref<node>(head))
+			own.push_back(get_rr_sig<node>(h));
 	return own;
 }
 
@@ -1825,8 +1818,8 @@ rewriter::rules registered_definitions_called(tref fm,
 		[[maybe_unused]] bool all = true;
 		return calls_at_any_depth<node>(n, all);
 	};
-	return rules_reached<node>(calls_of(fm), registered,
-		own_definition_heads<node>(fm), calls_of);
+	return rules_reached<node>(calls_of(fm),
+		definitions_beside<node>(stated_heads<node>(fm), registered), calls_of);
 }
 
 // A definition or a call by its name and its indexes, nothing for one that is no number.
@@ -1956,9 +1949,32 @@ static bool calls_definition(tref n) {
 			&& !second_order::is_application<node>(x); }) != nullptr;
 }
 
+/// While a text is typed, its tree, after those of the texts it stands in. A
+/// constant of type tau in it is read and checked on its own meanwhile, and calls
+/// the definitions they state (expand_enclosing_definitions).
+inline thread_local trefs texts_around{};
+
+/// The extent of the typing of a text.
+struct text_around_scope {
+	explicit text_around_scope(tref text) { texts_around.push_back(text); }
+	~text_around_scope() { texts_around.pop_back(); }
+	text_around_scope(const text_around_scope&) = delete;
+	text_around_scope& operator=(const text_around_scope&) = delete;
+};
+
+// Whether @p n is a constant that calls a definition it does not state. While a text
+// around it is typed it waits: that text may state the definition.
+template <NodeType node>
+static bool is_calling_constant(tref n) {
+	bool all = true;
+	return tree<node>::get(n).is_ba_constant() && std::ranges::any_of(
+		call_refs_at_any_depth<node>(n, all), calls_definition<node>);
+}
+
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
-// (BA constant id 0) are skipped. Fails when is_closed fails.
+// (BA constant id 0) are skipped, and so are those that wait for the text around
+// them, which is checked in turn. Fails when is_closed fails.
 template <NodeType node>
 result<bool> has_open_tau_fm_in_constant(tref fm) {
 	using tau = tree<node>;
@@ -1970,7 +1986,9 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 		// Skip a ba_constant not converted to a constant yet; aborting
 		// the whole scan here would let an open tau constant hide
 		// behind an earlier unparsed one.
-		if (tau::get(ba_const).get_ba_constant_id() == 0) continue;
+		if (tau::get(ba_const).get_ba_constant_id() == 0
+			|| (!texts_around.empty()
+				&& is_calling_constant<node>(ba_const))) continue;
 		TAU_TRY(auto is_closed_val,
 			node::ba::is_closed(tt(ba_const) | tt::ba_constant));
 		if (!is_closed_val) {
@@ -3017,11 +3035,6 @@ tref without_ltl_guards_for_message(tref fm) {
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
-/// While a text is typed, its tree, after those of the texts it stands in. A
-/// constant of type tau in it is read and checked on its own meanwhile, and calls
-/// the definitions they state (expand_enclosing_definitions).
-inline thread_local trefs texts_around{};
-
 // The calls that bring no time t of their own: no definition such a call can
 // reach, by name, reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas
@@ -3317,12 +3330,8 @@ result<bool> has_semantic_error(tref fm) {
 	result<bool> r;
 	TAU_TRY(bool nesting, invalid_nesting_of_quants<node>(fm));
 	if (nesting) return r.with_assert_check_value(true);
-	// a constant in a constant can call a definition of the text around both, which
-	// checks it (with_enclosing_definitions)
-	if (texts_around.empty()) {
-		TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
-		if (open_in_const) return r.with_assert_check_value(true);
-	}
+	TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
+	if (open_in_const) return r.with_assert_check_value(true);
 	if (invalid_nesting_of_temp_quants<node>(fm)) return r.with_assert_check_value(true);
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);
@@ -4778,9 +4787,11 @@ result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g) {
 template <NodeType node>
 bool waits_for_expansion(tref fm) {
 	using tau = tree<node>;
-	return fm && ltl_finite_routing() && !reads_as_written
-		&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
-			|| calls_definition<node>(fm));
+	return fm && ((!texts_around.empty()
+			&& tau::get(fm).find_top(is_calling_constant<node>))
+		|| (ltl_finite_routing() && !reads_as_written
+			&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
+				|| calls_definition<node>(fm))));
 }
 
 // @p fm, built with the hooks off, with the types the hooks give: a node without a
@@ -7310,6 +7321,22 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return false;
 		return true;
 	};
+	// The statement is met by its first steps and asks nothing more. A run still plays
+	// the outputs that it names.
+	auto met = [&] {
+		std::set<std::string> names;
+		if (!mark && !under_or) for (tref v : tau::get(c)
+			.select_top(is_child<node, tau::io_var>))
+		{
+			const std::string& name = get_var_name<node>(v);
+			if (is_input_stream<node>(v) || !names.insert(name).second)
+				continue;
+			tref o = tau::build_out_var_at_t(build_var_name<node>(name),
+				find_ba_type<node>(v));
+			out.push_back(tau::build_wff_always(tau::build_bf_eq(o, o)));
+		}
+		return tau::_T();
+	};
 	if (always && b) {
 		// The instances are one statement, `always` over their
 		// conjunction: K statements of their own would make an always
@@ -7348,11 +7375,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return zero_open_read<node>(c, x);
 			if (x.kind == zero_value::t_v) {
 				++early_steps_written;
-				// met at its first steps; a run still plays the outputs
-				// that it names
-				if (!mark && !under_or && told_from_0(b, k))
-					out.push_back(c);
-				return r.with_value(tau::_T());
+				return r.with_value(met());
 			}
 			if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
@@ -7373,6 +7396,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
 	if (x.kind == zero_value::open_v) return zero_open_read<node>(c, x);
+	if (x.kind == zero_value::t_v) return r.with_value(met());
 	if (x.kind == zero_value::f_v) out.push_back(tau::_F());
 	if (x.kind == zero_value::formula_v) {
 		std::map<tref, tref> done;

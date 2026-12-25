@@ -2607,7 +2607,7 @@ std::set<tref> uconst_definitions_outside_program(tref n) {
 		}
 	bool all = true;
 	auto calls_of = [&all](tref t) { return calls_at_any_depth<node>(t, all); };
-	const auto reached = definitions_reached<node>(calls_of(main), parts, {},
+	const auto reached = definitions_reached<node>(calls_of(main), parts,
 		calls_of);
 	if (!all) return {};
 	std::set<tref> outside;

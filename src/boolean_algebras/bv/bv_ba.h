@@ -134,6 +134,11 @@ inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 /// o * a >= a; 2^16 of them take up to a quarter of a second.
 inline constexpr size_t bv_quick_units = size_t{1} << 16;
 
+/// The gates that the products and quotients of such a question may have. cvc5 writes
+/// their circuits before it searches and does not count that work: a quotient of 32
+/// bits took it 0.4 s for each question of a loop, and none of 60 was answered.
+inline constexpr size_t bv_quick_gates = size_t{1} << 9;
+
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. A formula holding fex or fall is taken

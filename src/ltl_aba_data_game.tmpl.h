@@ -3745,6 +3745,9 @@ struct code_regions {
 		auto sides = code_equality<node>(f, equal, flip, true);
 		if (!sides) return std::nullopt;
 		auto& [l, rr] = *sides;
+		// only orbit codes tell the complement of a value
+		if (flip && !w.streams[w.index.at(get_var_name<node>(l.var))].orbit)
+			return std::nullopt;
 		for (auto* x : { &l, &rr })
 			if (x->point) {
 				auto c = w.template named_code<node>(

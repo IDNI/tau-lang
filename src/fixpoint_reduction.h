@@ -1931,7 +1931,7 @@ private:
 	int last_fixed(int x, int t) {
 		const formula f = f_[x];
 		if (f.k == op::letter) return l_.last_fixed(f.a, t);
-		if (f.k == op::since || f.k == op::prev) return -1;
+		if (f.k == op::since || f.k == op::prev || f.k == op::now) return -1;
 		if (auto it = last_fixed_.find({ x, t }); it != last_fixed_.end())
 			return it->second;
 		int last = last_fixed(f.a, t);
@@ -1950,6 +1950,7 @@ private:
 		case op::letter: return letter(l_.instance(f.a, t, at));
 		case op::since: return make({ op::now, flag_of(x, start), -1 });
 		case op::prev: return make({ op::before, flag_of(f.a, start), -1 });
+		case op::now: return x;
 		case op::neg: return neg(instance(f.a, t, at, start));
 		default: return join_each(f.k, x,
 				[&](int o) { return instance(o, t, at, start); });
@@ -2035,8 +2036,30 @@ private:
 			: placed_beside_fixed(k, p, start);
 		return placed_[key] = e;
 	}
+	// Whether no step that x fixes is later than @p start.
+	bool fixed_by(int x, int start) const {
+		bool all = true;
+		std::set<int> seen;
+		each_node(x, seen, [&](int y) { all = all && (f_[y].k != op::fixed
+			|| l_.fixed_step(f_[y].a) <= start); });
+		return all;
+	}
+	// What the comparison @p x of a fixed step said, from that step on: a flag.
+	int recalled(int x) {
+		const auto [it, fresh] = flag_ids_.try_emplace({ x, 0 },
+			static_cast<int>(flags_.size()));
+		if (fresh) {
+			flag s{ int_vector<int>(from_.size(), true_),
+				int_vector<int>(from_.size(), false_) };
+			s.b[number_of(l_.fixed_step(f_[x].a))]
+				= letter(l_.fixed_instance(f_[x].a));
+			flags_.push_back(std::move(s));
+		}
+		return make({ op::now, it->second, -1 });
+	}
 	// The parts over fixed steps have one value for the whole trace: they
-	// stand outside, by cases where they are operands of an operand.
+	// stand outside where they are operands. Others are recalled, each by one flag,
+	// where the statement starts no earlier, and else are told by cases.
 	int placed_beside_fixed(about k, int p, int start) {
 		const auto [o, xs] = opened(p);
 		if (o == op::conj || o == op::disj) {
@@ -2053,6 +2076,12 @@ private:
 					es.push_back(placed(k, join(o, rest), start));
 				return o == op::conj ? all(es) : any(es);
 			}
+		}
+		if (fixed_by(p, start)) return placed_moving(k, rebuilt(p, [&](int y) {
+			return f_[y].k == op::fixed ? recalled(y)
+				: f_[y].k == op::letter || own_flags_.contains(y)
+					? y : -1; }), start);
+		if (o == op::conj || o == op::disj) {
 			for (int x : xs) {
 				const auto [q, ys] = opened(x);
 				if (q != op::disj) continue;
