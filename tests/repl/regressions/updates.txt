@@ -4079,6 +4079,27 @@ always_so_far_after_an_exception
 	> F
 	> F
 
+# While b stays 0, c does not matter to the rule and no step reads it. The rule that the
+# update leaves looks back at c from the step after the update on.
+first_step_after_an_update_beside_an_input_that_no_step_read
+	right a 1 1 1 1 1 1
+	input b 0 0 0 0 0 0
+	input c 1 1 1 1 1 1
+	input d 0 0 0 0 0 0
+	> a : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> c : bv[1] := in file("c")
+	> d : bv[1] := in file("d")
+	> i0 : tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> (b[t]:bv[1] = 0 since (c[t]:bv[1] = 1 && b[t]:bv[1] = 0)))
+	> F
+	> F
+	> G (d[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
 # The rule reads its past beside the present step, and the update an input of its own.
 once_beside_a_condition_and_an_update_with_another_input
 	right a 0 0 0 1 1 0

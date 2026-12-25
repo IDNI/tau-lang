@@ -9701,9 +9701,10 @@ result<typename interpreter<node>::update_plan>
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
 			&& !decide_missing_reads_(fm).read;
 		// the steps before this one @p fm reads each stream at: those a
-		// conjunct of an always statement reads where its time constraints
-		// ask it, else each as far back as the statement reads. A read ahead
-		// moves the statement that holds it, so nothing is known then.
+		// conjunct reads where its time constraints ask it. An operator over
+		// time asks its operands at steps of their own, so each is looked at by
+		// itself. A read ahead moves the statement that holds it, so nothing is
+		// known then.
 		std::set<std::string> names;
 		std::set<std::pair<std::string, int_t>> read;
 		bool ahead = false;
@@ -9716,25 +9717,20 @@ result<typename interpreter<node>::update_plan>
 		}
 		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
 			is_child<node, tau::io_var>); };
-		auto reads_of = [&](auto&& self, tref st) -> void {
-			const auto& t = tau::get(st);
-			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-				self(self, t[0].first());
-				self(self, t[0].second());
-				return;
-			}
-			if (!t.child_is(tau::wff_always)
-				|| goal_body_nests_temporal<node>(tau::trim2(st)))
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		auto reads_of = [&](auto&& self, tref f) -> void {
+			subtree_map<node, tref> operators; // each as a value nobody knows
+			for (tref n : tau::get(f).select_top(
+				is_child_temporal_quantifier<node>))
 			{
-				for (tref v : io_vars_of(st))
-					for (int_t k = 1; k <= get_io_var_shift<node>(v); ++k)
-						read.emplace(get_var_name<node>(v),
-							(int_t)time_point - k);
-				return;
+				for (tref x : tau::get(n)[0].get_children()) self(self, x);
+				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
+					"_said" + std::to_string(operators.size()), type),
+					build_bf_t_type<node>(type)));
 			}
 			trefs cs;
-			::idni::tau_lang::gather_top_conjuncts<node>(
-				tau::trim2(st), cs);
+			::idni::tau_lang::gather_top_conjuncts<node>(operators.empty()
+				? f : rewriter::replace<node>(f, operators), cs);
 			for (tref c : cs)
 				for (int_t u = 0; u < get_max_shift<node>(io_vars_of(c));
 					++u)
