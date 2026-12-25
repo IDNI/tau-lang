@@ -91,12 +91,12 @@ add_repl_test(ltl_refinement-ltl_forbids_the_triple_in_the_first_round
 	"ABA consistency constraints added \\(1\\):[\r\n]+ +G\\(!\\(p0 && p1 && p2\\)\\).*First round: ltlsynt found no strategy.*UNREALIZABLE"
 	FAIL_REGEX "INFEASIBLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# without the data game `ltl` shows the safety formula `run` executes, in
-# either spelling of o1 = 1
-add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
+# `ltl` says what a run plays: the strategy of the game, also where the tables and the
+# formulas of the game are switched off for the verdict
+add_repl_test(ltl_refinement-ltl_says_what_a_run_plays
 	"ltl F(o1[t]:bv[1] = 1)"
-	"Safety formula: always (o1\\[t\\]:bv\\[1\\]' = 0|o1\\[t\\]:bv\\[1\\] = 1)[\r\n].*REALIZABLE"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
+	"Execution plays the strategy of the data game[\r\n]+REALIZABLE"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN|not executable"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
