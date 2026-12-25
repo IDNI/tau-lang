@@ -2890,7 +2890,7 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	if (free.empty()) return false;
 	if (free.names.size() == 1 && free.function && tau::get(free.function).is(tau::ref)) {
 		fail(no_definition_applies<node>(free.function,
-			function_call_advice(free.names.front())));
+			function_call_advice(free.names.front(), free.function_in_body)));
 		return true;
 	}
 	// inside a formula an entry keeps its variables free

@@ -1803,8 +1803,19 @@ specification_variables<node> variables_as_written(tref spec,
 	names = free_variable_names<node>(main);
 	// Look at the same calls that lead to the bodies below. Any definition
 	// of a name reserves it, even one that takes another number of arguments.
-	std::map<size_t, tref> applied;
-	auto calls = [&](tref n) {
+	struct use { tref call; bool in_body; };
+	std::map<size_t, use> applied;
+	auto note_function = [&](tref call, bool in_body, tref scope = nullptr) {
+		if (out.function && (!in_body || out.function_in_body)) return;
+		if (scope) {
+			const tref f = second_order::applied_variable<node>(call);
+			if (!f || !subtree_vec_contains<node>(get_free_vars<node>(scope), f))
+				return;
+		}
+		out.function = call;
+		out.function_in_body = in_body;
+	};
+	auto calls = [&](tref n, bool in_body = true) {
 		std::vector<rr_sig> refs;
 		auto look = [&](tref x) {
 			const auto& t = tau::get(x);
@@ -1813,18 +1824,20 @@ specification_variables<node> variables_as_written(tref spec,
 			const tref call = t.first();
 			if (second_order::is_application<node>(call)) {
 				// Its first argument already contributes the name.
-				if (!out.function)
-					if (tref f = second_order::applied_variable<node>(call);
-						f && subtree_vec_contains<node>(get_free_vars<node>(n), f))
-						out.function = call;
-			} else if (second_order::function_call_name<node>(call))
-				applied.try_emplace(tau::get(call)[0].get_string_id(), call);
+				note_function(call, in_body, n);
+			} else if (second_order::function_call_name<node>(call)) {
+				// Even one use in a body is outside a binder around the call.
+				auto [it, fresh] = applied.try_emplace(
+					tau::get(call)[0].get_string_id(), use{ call, in_body });
+				if (!fresh && in_body && !it->second.in_body)
+					it->second = { call, true };
+			}
 			return true;
 		};
 		if (n) pre_order<node>(n).visit_unique(look);
 		return refs;
 	};
-	for (size_t i : definitions_reached<node>(calls(main), all, calls)) {
+	for (size_t i : definitions_reached<node>(calls(main, false), all, calls)) {
 		// the head's variables are its parameters and indices. A member
 		// `x.a` of a flattened tuple parameter is the parameter x, by
 		// which free_variable_names names a member read in the body.
@@ -1845,17 +1858,19 @@ specification_variables<node> variables_as_written(tref spec,
 		if (tref ref = unwrap_to_ref<node>(head))
 			applied.erase(tau::get(ref)[0].get_string_id());
 	}
-	for (auto [_, call] : applied) {
-		names.push_back(tau::get(call)[0].get_string());
-		if (!out.function) out.function = call;
+	for (const auto& [_, u] : applied) {
+		names.push_back(tau::get(u.call)[0].get_string());
+		note_function(u.call, u.in_body);
 	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
 	return out;
 }
 
-inline std::string function_call_advice(const std::string& f) {
+inline std::string function_call_advice(const std::string& f, bool in_body = false) {
 	std::string note = ". Define " + f;
+	if (in_body) return note + ". A quantifier around a call does not bind "
+		+ f + " in the definition.";
 	const bool now = is_readable_var_name(f, pretty_printer_charvar);
 	if (now || is_readable_var_name(f, false)) note += ", or let a "
 		"quantifier bind it as a function, with ex " + f + " or all "
@@ -1874,7 +1889,10 @@ std::string spec_free_variables_message(const specification_variables<node>& var
 			vars.function != nullptr);
 	const auto& f = names.front();
 	if (tau::get(vars.function).is(tau::ref))
-		return messages::no_definition + function_call_advice(f);
+		return messages::no_definition
+			+ function_call_advice(f, vars.function_in_body);
+	if (vars.function_in_body)
+		return f + " is a free function in a definition. Give it a value there.";
 	// A comparison can give a name its function type without an annotation.
 	if (written && !tau::get(written).find_top([&](tref x) {
 		const auto& t = tau::get(x);

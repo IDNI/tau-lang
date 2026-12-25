@@ -78,7 +78,9 @@ the corrected formula would be another one than the user believes to have asked.
   `messages::`. A changed text changes in one place.
 - A decision names all free elements and functions together, once each. For a
   single function give its type in the suggested quantifier, or, for a plain
-  call, say how to define the function as well.
+  call, say how to define the function as well. A quantifier around a call
+  cannot bind a name in its definition. For an undefined call there, advise
+  defining the function.
 - `typed_text_now` holds the line only while a command reads it. A caller of the library has
   no line, and gets the message without the part that quotes it.
 - A type conflict names the occurrence that brought the two requirements
