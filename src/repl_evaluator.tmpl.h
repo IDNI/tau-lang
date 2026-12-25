@@ -3030,6 +3030,8 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 		}
 		tref either = read(asked.value(), true);
 		if (!either || reject_unsupported_spec(either)) return {};
+		const fixpoint_trace_scope no_trace(false);
+		const inner_question_scope quiet;
 		auto agree = tau_api::valid(either);
 		print_benchmarks(agree);
 		if (!agree.has_value()) { fail(agree); return {}; }

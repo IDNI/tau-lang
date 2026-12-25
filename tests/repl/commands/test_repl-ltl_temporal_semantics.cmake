@@ -616,11 +616,9 @@ past_over_future_case(finite_hidden_tester
 # be false, and neither can it know. (`(o1 = 1) W (O (F (i1 = 1)))` reads its
 # operator as it is, and the system's tester, which may stay at or below it,
 # wins it: uncovered_weak_until.) Every statement starts at step 0, where
-# i2[t-1] reads a missing sample under O: the rule gives T, as the formula
-# holds on every run whatever the value of that sample, but no constraint
-# covers the read. The cases of `_hidden_win` ask for that refusal, which is
-# what comes today; T is right: the open questions
-# `past_over_a_future_that_holds_on_every_run*` of ../regressions/time.txt.
+# i2[t-1] reads a missing sample under O. The formula holds on every run
+# whatever the value of that sample, so the verdict is T, with no constraint
+# that covers the read.
 set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
@@ -630,8 +628,8 @@ set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1
 # environment gives one from step 2 on exactly when o1[1] was 0.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	"set ltl-witness on. realizable ${_hidden_win}"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "COUNTER-STRATEGY|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "COUNTER-STRATEGY|before step 0|UNKNOWN|%1: F|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
 	"set ltl-witness on. realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
@@ -702,8 +700,8 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 	"set ltl-export-strategy hoa. realizable ${_hidden_win}"
-	"reads? before step 0" NO_TRACE
-	FAIL_REGEX "__hidden|__past|UNKNOWN|%1: [TF]|Assertion|Segmentation fault"
+	"=== STRATEGY HOA ===\n.*--END--\n.*%1: T" NO_TRACE
+	FAIL_REGEX "STRATEGY HOA.*STRATEGY HOA|__hidden|__past|before step 0|UNKNOWN|%1: F|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 
 # `G((o2 = 1) || !O psi)` with psi `(i2[t-1] = 1) && G (i3 = 0)` is met by
@@ -730,14 +728,12 @@ foreach(_mode atoms subformulas hybrid)
 		REQUIRES ltlsynt bv)
 endforeach()
 # The clause as the revision decides it: its truth on a trace never hangs on
-# that value, so T is right; refused today: the open question
-# `clause_of_a_revision_that_no_value_before_step_0_changes` of
-# ../regressions/time.txt
+# that value, so it is T: o2 = 1 at every step meets it.
 foreach(_mode atoms subformulas hybrid)
 	add_repl_test(ltl_temporal-past_over_future_negated_revision_${_mode}
-		"${_pof_revision}" "reads? before step 0"
+		"${_pof_revision}" "%1: T"
 		FLAGS --ltl-propositions ${_mode} NO_TRACE
-		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: [TF]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|before step 0|UNKNOWN|%1: F"
 		REQUIRES ltlsynt bv)
 endforeach()
 # `run` plays the system-owned tester: i2 is 1 at step 0, so from step 1 on

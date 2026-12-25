@@ -721,11 +721,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// (ltl-witness, `explain`): the verdict checked here is a T, which
 	// shows none.
 	fixpoint_trace_scope no_trace(false);
-	struct decision_output_scope {
-		bool saved = std::exchange(ltl_decision_output_on, false);
-		~decision_output_scope() { ltl_decision_output_on = saved; }
-	} quiet_decision;
-	ltl_witness_suppressed_scope quiet_witness(true);
+	const inner_question_scope quiet;
 	// the run's report is the check's own business. A program that cannot
 	// be built is a check that cannot start, which proves nothing either:
 	// a stop before the first step.
@@ -1276,11 +1272,7 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 		// asking may decide again: its trace and output, a
 		// counter-strategy included, are not the verdict's
 		fixpoint_trace_scope no_trace(false);
-		struct decision_output_scope {
-			bool saved = std::exchange(ltl_decision_output_on, false);
-			~decision_output_scope() { ltl_decision_output_on = saved; }
-		} quiet_decision;
-		ltl_witness_suppressed_scope quiet_witness(true);
+		const inner_question_scope quiet;
 		return by_satisfiability();
 	};
 	if (*found && (*found)->not_made && !(*found)->refuted
