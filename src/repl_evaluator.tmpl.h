@@ -1700,6 +1700,11 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 	tref value = nullptr;
 	// the specification is a history reference, not a formula
 	bool by_reference = false;
+	// a refused specification replaces no session
+	auto refused = [this] {
+		if (running) print_warning("the run before this one is still there: "
+			"`run` and `run N steps` go on with it, `stop` discards it");
+	};
 	tau_spec<node> spec;
 	auto fc = bounded ? (n | tt::third) : (n | tt::second);
 	if (fc) {
@@ -1717,7 +1722,6 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			value = get_spec_as_written(fc | tt::ref, true,
 				!ltl_finite_routing());
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
-			// a specification given and refused: no run to continue
 			if (!value) return r.with_value(false);
 			if (reject_unsupported_spec(value)) return r.with_value(false);
 			// A run follows infinite traces: a formula read under finite
@@ -1739,8 +1743,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			return r.with_value(add_session_defs(spec, value, true));
 		});
 		// a limit reached during the preparation is its answer
-		if (!prepared.has_value()) { fail(prepared); return; }
-		if (!prepared.value()) return;
+		if (!prepared.has_value()) { fail(prepared); return refused(); }
+		if (!prepared.value()) return refused();
 	}
 
 	if (value) {
@@ -1775,7 +1779,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			// the failure it led to.
 			gi.append(std::move(setup_rep));
 			fail(gi);
-			return;
+			return refused();
 		}
 
 		// Shown before the run starts: the setup report itself prints
@@ -5867,8 +5871,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  stop                    discard the stored run session\n"
 		<< "  memory                  print the stored run session's current memory\n"
 		<< "\n"
-		<< "a new `run <tau>` replaces any stored session; `run` / `run N steps`\n"
-		<< "with no formula continue the stored one. `N step` (singular) also works.\n"
+		<< "a new `run <tau>` replaces any stored session, unless it is refused; `run` /\n"
+		<< "`run N steps` with no formula continue the stored one. `N step` (singular)\n"
+		<< "also works.\n"
 		<< "a step that fails, for instance on an output that cannot be written,\n"
 		<< "ends the run and prints the error.\n"
 		<< "\n"

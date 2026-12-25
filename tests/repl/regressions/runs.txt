@@ -1120,3 +1120,17 @@ two_operators_and_nothing_else
 operator_onto_another_value
 	right text o1\[0\] := x1'
 	> run 1 steps G (hemi(1:sbf -> {b}:sbf)(o1[t]:sbf) = {b}:sbf && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf != 0)
+
+# No program keeps F, so the second line starts no run. The first one is still there, and
+# Tau says so before the third line goes on with it.
+refused_run_says_that_the_run_before_is_still_there
+	right text the run before this one is still there
+	right o1 1 1 1
+	> run 2 steps G (o1[t]:bv[1] = 1)
+	> run F
+	> run 2 steps
+
+refused_run_without_a_run_before_it_says_nothing_of_one
+	right refused
+	right no the run before this one
+	> run F

@@ -8475,7 +8475,8 @@ stream reads `q` as the variable `q`, and there `quit.` ends the run.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more
-steps and a bare `run` continues it until it ends or needs input. A step that
+steps and a bare `run` continues it until it ends or needs input. A formula that
+is refused starts no run: the stored session stays, and a warning says so. A step that
 fails, for instance on an output file that cannot be written, ends the run and
 prints the error.
 
