@@ -297,7 +297,68 @@ fid with_inequations(ir& g, generator& r, unsigned w, int n, bool closed) {
 
 } // namespace
 
+/// Rules that note their name and say what follows.
+struct noted_rules {
+	struct options { bool third = true; };
+	explicit noted_rules(ir& g) : g(g), op(g) {}
+	ir& g;
+	ops op;
+	options o;
+	std::string tried{};
+	after last = after::done;
+
+	after first(quantified& b) {
+		tried += '1';
+		return b.phi == g.F() ? after::refused : by_parts(*this, b);
+	}
+	after second(quantified& b) {
+		tried += '2';
+		return b.round < 1 ? after::again : after::next;
+	}
+	after third(quantified&) { tried += '3'; return after::next; }
+	after fourth(quantified& b) { tried += '4'; b.phi = g.T(); return last; }
+	static std::span<const rule<noted_rules>> rules() {
+		using E = noted_rules;
+		static constexpr rule<E> all[] = {
+			{ "first", &E::first },
+			{ "second", &E::second },
+			{ "third", &E::third, &options::third },
+			{ "third", &E::third, {},
+				[](E& e, const quantified&) { return !e.o.third; } },
+			{ "fourth", &E::fourth }
+		};
+		return all;
+	}
+};
+
 TEST_SUITE("second order") {
+
+	TEST_CASE("the loop over a table of rules") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const fid one = g.ne0(g.app(f, { g.zero() })), other = g.ne0(g.app(h, { g.zero() }));
+		auto run = [&](fid phi, std::string_view tried, std::optional<fid> r,
+			bool third = true, after last = after::done)
+		{
+			noted_rules e(g);
+			e.o.third = third;
+			e.last = last;
+			CHECK(by_rules(e, { { f, h }, phi }) == r);
+			CHECK(e.tried == tried);
+		};
+		run(one, "121234", g.T());
+		// switched off, and the row whose condition holds then
+		run(one, "121234", g.T(), false);
+		run(one, "121234", std::nullopt, true, after::refused);
+		// no rule is left
+		run(one, "121234", std::nullopt, true, after::next);
+		run(g.F(), "1", std::nullopt);
+		// each part by itself, and none after one that is refused
+		run(g.disj(one, other), "1121234121234", g.T());
+		run(g.conj(one, other), "1121234121234", g.T());
+		run(g.conj(one, other), "1121234", std::nullopt, true, after::refused);
+	}
 
 	TEST_CASE("all rules, random formulas") {
 		const tally t = run(1200, 1, {}, [](ir& g, generator& r, unsigned w) {

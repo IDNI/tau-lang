@@ -10,10 +10,11 @@
  * inner quantifiers of phi, and new existential element variables that name
  * values or minterm coefficients. `all F phi` is `!ex F !phi`.
  *
- * THE LOOP. Quantifiers are narrowed first (`ex F` goes over a disjunction,
- * leaves the conjuncts without F outside, and splits into groups of
- * conjuncts that share a function). Then the rules below are tried, cheapest
- * first, and again after every step:
+ * The rules stand in a table, `eliminator::rules`, for the loop of so_rules.h.
+ * Quantifiers are narrowed first (`ex F` goes over a disjunction, leaves the
+ * conjuncts without F outside, and splits into groups of conjuncts that share a
+ * function). Then the rules below are tried, cheapest first, and again after
+ * every step:
  *
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
@@ -88,6 +89,7 @@
 
 #include "so_horn.h"
 #include "so_prefix.h"
+#include "so_rules.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -131,6 +133,7 @@ struct elimination_stats {
 inline constexpr unsigned max_arity = 16;
 
 struct eliminator {
+	using options = elimination_options;
 	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}
 	ir& g;
 	ops op;
@@ -139,7 +142,7 @@ struct eliminator {
 
 	/// `ex F phi` without F, or nullopt when F cannot be eliminated.
 	std::optional<fid> ex_block(const vids& F, fid phi) {
-		return block({ F.begin(), F.end() }, phi, 0);
+		return by_rules(*this, { { F.begin(), F.end() }, phi });
 	}
 	/// `all F phi` without F.
 	std::optional<fid> all_block(const vids& F, fid phi) {
@@ -190,6 +193,49 @@ struct eliminator {
 		return g.conj(std::move(parts));
 	}
 
+	/// The rules, in the order in which they are tried.
+	static std::span<const rule<eliminator>> rules() {
+		using E = eliminator;
+		using O = elimination_options;
+		using B = quantified;
+		using enum after;
+		static constexpr rule<E> all[] = {
+			{ "unread terms", &E::unread },
+			{ "coefficients", &E::gives<&E::coefficients, done, refused>, {},
+				[](E& e, const B& b) { return b.round == e.o.max_rounds; } },
+			{ "Horn step", &E::on_elements, &O::horn },
+			{ "narrowing", &E::narrowing },
+			{ "parts", &E::parts },
+			{ "ex in front", &E::below_ex },
+			{ "constant", &E::gives<&E::constant, again>, &O::constant },
+			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
+			{ "coefficients 0 and 1", &E::bits },
+			{ "lifting", &E::lifting },
+			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
+			{ "bounds", &E::bounds },
+			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
+			{ "inequations", &E::split_inequations, &O::inequations },
+			// the plan's size is known before a term is rewritten: a closed
+			// sentence with a large one goes to the solver first
+			{ "prefix", &E::prefix<&O::named_before_decide>, {}, solver_first },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn,
+				solver_first },
+			{ "solver", &E::gives<&E::decide, done>, {}, solver_first },
+			{ "prefix", &E::prefix<&O::max_named>, &O::prefix },
+			{ "flatten", &E::gives<&E::flatten, again> },
+			{ "fold", &E::gives<&E::fold, again>, &O::fold },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn },
+			// the hard core: open one variable, or give the rest away
+			{ "opening", &E::opening, &O::open,
+				[](E& e, const B& b) { return b.opens < e.o.opens_before_decide; } },
+			{ "solver", &E::gives<&E::decide, done> },
+			{ "opening", &E::opening, &O::open,
+				[](E& e, const B& b) { return b.opens >= e.o.opens_before_decide; } },
+			{ "coefficients", &E::gives<&E::coefficients, done, refused> }
+		};
+		return all;
+	}
+
 private:
 	fid horn(fid phi, const vidset& keep) {
 		horn_eliminator h(g, op);
@@ -200,6 +246,7 @@ private:
 	/// phi over the coefficients of F, when they are few and every quantifier
 	/// leaves by the Horn step; for finite algebras.
 	std::optional<fid> horn_block(const vidset& F, fid phi) {
+		if (g.C.atomless()) return std::nullopt;
 		size_t n = 0;
 		for (vid f : F) {
 			if (g.vars[f].arity > 16) return std::nullopt;
@@ -243,111 +290,86 @@ private:
 		})(phi);
 	}
 
-	std::optional<fid> block(vidset F, fid phi, size_t opens) {
-		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
-		for (size_t round = 0; round < o.max_rounds; ++round) {
-			if (o.horn) phi = horn(phi, op.argument_vars(phi, F));
-			phi = narrowed(settled(F, phi));
-			std::erase_if(F, [&](vid f) { return !g.mentions(phi, f); });
-			if (F.empty()) return phi;
-			const fnode n = g.f(phi);
-			// ex F goes over || and past ex x
-			if (n.k == fk::disj) {
-				std::vector<fid> m;
-				for (fid c : n.ch) {
-					auto r = block(F, c, opens);
-					if (!r) return r;
-					m.push_back(*r);
-				}
-				return g.disj(std::move(m));
-			}
-			if (n.k == fk::ex) {
-				auto r = block(F, n.ch[0], opens);
-				if (!r) return r;
-				return narrowed(g.ex(n.vars, *r));
-			}
-			if (n.k == fk::conj) {
-				const auto groups = op.grouped(n.ch, F);
-				if (groups.size() > 1) {
-					std::vector<fid> m;
-					for (const auto& grp : groups) {
-						auto r = block(F, g.conj(grp), opens);
-						if (!r) return r;
-						m.push_back(*r);
-					}
-					return g.conj(std::move(m));
-				}
-			}
-			if (o.constant)
-				if (auto r = constant(F, phi)) { phi = *r; continue; }
-			if (o.dropped)
-				if (auto r = dropped(F, phi)) { phi = *r; continue; }
-			vidset bits;
-			for (vid f : F) if (g.vars[f].bool_coeffs) bits.insert(f);
-			if (!bits.empty()) {
-				auto r = coefficients(bits, phi);
-				if (!r) return r;
-				phi = *r;
-				continue;
-			}
-			// an ex that no all encloses commutes with ex F
-			vids front;
-			binders_apart names(g, op);
-			phi = names.run(phi);
-			if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
-			const fid body = names.lifted(phi, op.argument_vars(phi, F), front);
-			if (!front.empty()) {
-				auto r = block(F, body, opens);
-				if (!r) return r;
-				return narrowed(g.ex(std::move(front), *r));
-			}
-			if (o.colouring)
-				if (auto r = colouring(F, phi)) return r;
-			if (o.pinned || o.naming || o.inequations)
-				if (auto r = by_bounds(F, phi)) {
-					phi = narrowed(*r);
-					if (!op.meets(g.fv(phi), F)) return phi;
-					continue;
-				}
-			if (g.f(phi).k == fk::conj) {
-				if (o.pinned)
-					if (auto r = one_definition(F, phi)) { phi = *r; continue; }
-				if (o.inequations && g.C.atomless())
-					if (auto r = split_inequations(F, phi, opens)) return narrowed(*r);
-			}
-			if (o.prefix) {
-				// the plan's size is known before a term is rewritten: a
-				// closed sentence with a large one goes to the solver first
-				const bool closed = decidable(F, phi);
-				for (size_t most : { closed ? o.named_before_decide : o.max_named,
-					o.max_named })
-				{
-					if (auto r = name_in_prefix(g, op, F, phi, most,
-						st.opened, o.any_plan)) { ++st.prefix; return *r; }
-					if (!closed || most == o.max_named) break;
-					if (o.horn && !g.C.atomless())
-						if (auto r = horn_block(F, phi)) return r;
-					if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
-				}
-			}
-			if (auto r = flatten(F, phi)) { phi = *r; continue; }
-			if (o.fold)
-				if (auto r = fold(F, phi)) { phi = *r; continue; }
-			if (o.horn && !g.C.atomless())
-				if (auto r = horn_block(F, phi)) return r;
-			// the hard core: open one variable, or give the rest away
-			const auto v = o.open ? choose(F, phi) : std::nullopt;
-			std::optional<fid> next;
-			if (v) next = opened(F, *v, phi);
-			const bool fits = next && op.apps_of(*next, F).size() <= o.max_apps;
-			if (!fits || opens >= o.opens_before_decide)
-				if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
-			if (!fits) return coefficients(F, phi);
-			phi = *next;
-			++opens;
-			++st.opened;
-		}
-		return coefficients(F, phi);
+	/// The rule R as a row of the table: what follows when it fits, and when not.
+	template <auto R, after Fits, after Not = after::next>
+	after gives(quantified& b) {
+		const auto r = (this->*R)(b.F, b.phi);
+		if (!r) return Not;
+		b.phi = *r;
+		return Fits;
+	}
+	static bool solver_first(eliminator& e, const quantified& b) {
+		return e.o.prefix && e.o.named_before_decide != e.o.max_named
+			&& e.decidable(b.F, b.phi);
+	}
+
+	after unread(quantified& b) {
+		return op.hidden_in_leaf(b.phi, b.F) ? after::refused : after::next;
+	}
+	after on_elements(quantified& b) {
+		b.phi = horn(b.phi, op.argument_vars(b.phi, b.F));
+		return after::next;
+	}
+	after narrowing(quantified& b) {
+		b.phi = narrowed(settled(b.F, b.phi));
+		std::erase_if(b.F, [&](vid f) { return !g.mentions(b.phi, f); });
+		return b.F.empty() ? after::done : after::next;
+	}
+	after parts(quantified& b) { return by_parts(*this, b); }
+	/// ex F ex xs body, as ex xs of what the rules make of ex F body.
+	after below(vids xs, fid body, quantified& b) {
+		const auto r = by_rules(*this, { b.F, body, {}, b.opens });
+		if (!r) return after::refused;
+		b.phi = narrowed(g.ex(std::move(xs), *r));
+		return after::done;
+	}
+	after below_ex(quantified& b) {
+		const fnode n = g.f(b.phi);
+		return n.k == fk::ex ? below(n.vars, n.ch[0], b) : after::next;
+	}
+	/// Functions with coefficients 0 and 1 go to them.
+	after bits(quantified& b) {
+		vidset fs;
+		for (vid f : b.F) if (g.vars[f].bool_coeffs) fs.insert(f);
+		if (fs.empty()) return after::next;
+		const auto r = coefficients(fs, b.phi);
+		if (!r) return after::refused;
+		b.phi = *r;
+		return after::again;
+	}
+	/// An ex that no all encloses commutes with ex F.
+	after lifting(quantified& b) {
+		vids front;
+		binders_apart names(g, op);
+		b.phi = names.run(b.phi);
+		if (op.meets(g.fv(b.phi), names.shared))
+			return gives<&eliminator::coefficients, after::done, after::refused>(b);
+		const fid body = names.lifted(b.phi, op.argument_vars(b.phi, b.F), front);
+		return front.empty() ? after::next : below(std::move(front), body, b);
+	}
+	after bounds(quantified& b) {
+		if (!o.pinned && !o.naming && !o.inequations) return after::next;
+		const auto r = by_bounds(b.F, b.phi);
+		if (!r) return after::next;
+		b.phi = narrowed(*r);
+		return op.meets(g.fv(b.phi), b.F) ? after::again : after::done;
+	}
+	template <size_t elimination_options::* Most>
+	after prefix(quantified& b) {
+		const auto r = name_in_prefix(g, op, b.F, b.phi, o.*Most, st.opened, o.any_plan);
+		if (!r) return after::next;
+		++st.prefix;
+		b.phi = *r;
+		return after::done;
+	}
+	after opening(quantified& b) {
+		const auto v = choose(b.F, b.phi);
+		const auto r = v ? opened(b.F, *v, b.phi) : std::nullopt;
+		if (!r || op.apps_of(*r, b.F).size() > o.max_apps) return after::next;
+		b.phi = *r;
+		++b.opens;
+		++st.opened;
+		return after::again;
 	}
 
 	/// The number of distinct nodes of t, counted up to @p cap.
@@ -381,11 +403,12 @@ private:
 			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
 			&& std::ranges::none_of(op.bound_in(phi), [&](vid v) { return g.is_fn(v); });
 	}
-	std::optional<bool> decide(const vidset& F, fid phi) {
+	std::optional<fid> decide(const vidset& F, fid phi) {
 		if (!decidable(F, phi)) return std::nullopt;
-		auto r = o.decide(g, vids(F.begin(), F.end()), phi);
-		if (r) ++st.decided;
-		return r;
+		const auto r = o.decide(g, vids(F.begin(), F.end()), phi);
+		if (!r) return std::nullopt;
+		++st.decided;
+		return *r ? g.T() : g.F();
 	}
 	std::optional<fid> coefficients(const vidset& F, fid phi) {
 		std::map<vid, vids> cs;
@@ -989,6 +1012,7 @@ private:
 
 	/// A single conjunct may determine f even where the combined bounds mention f.
 	std::optional<fid> one_definition(const vidset& F, fid phi) {
+		if (g.f(phi).k != fk::conj) return std::nullopt;
 		const auto& ms = g.f(phi).ch;
 		for (fid m : ms) {
 			const fnode& n = g.f(m);
@@ -1008,23 +1032,25 @@ private:
 	}
 
 	/// Several prefixed inequations over an atomless algebra, with common equations.
-	std::optional<fid> split_inequations(const vidset& F, fid phi, size_t opens) {
-		prefix_reader reader(g, op, F);
+	after split_inequations(quantified& b) {
+		if (g.f(b.phi).k != fk::conj || !g.C.atomless()) return after::next;
+		prefix_reader reader(g, op, b.F);
 		std::vector<fid> eqs, nes;
-		for (fid m : g.f(phi).ch) {
+		for (fid m : g.f(b.phi).ch) {
 			auto p = reader.read(m);
-			if (!p) return std::nullopt;
+			if (!p) return after::next;
 			(p->eq ? eqs : nes).push_back(m);
 		}
-		if (nes.size() < 2) return std::nullopt;
+		if (nes.size() < 2) return after::next;
 		const fid common = g.conj(std::move(eqs));
 		for (fid& n : nes) {
-			auto r = block(F, g.conj(common, n), opens);
-			if (!r) return r;
+			const auto r = by_rules(*this, { b.F, g.conj(common, n), {}, b.opens });
+			if (!r) return after::next;
 			n = *r;
 		}
 		++st.inequations;
-		return g.conj(std::move(nes));
+		b.phi = narrowed(g.conj(std::move(nes)));
+		return after::done;
 	}
 
 	/// E with the variables of V not in @p keep quantified away:

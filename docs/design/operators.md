@@ -38,7 +38,7 @@ operators. The two must not meet in one rule.
 | `so_link_terms` | the terms over functions that this leaves to `so_link` |
 | `so_written` | written operators in the bodies of definitions |
 | `so_tau_operators` | translates a Tau tree over several algebras into `so_ir` and back |
-| `so_operators` | removes the operators of a block of quantifiers |
+| `so_operators` | the rules that remove the operators of a block of quantifiers, in a table for the loop of `so_rules` |
 | `so_types` | decides closed sentences over atomless algebras |
 
 The way of a formula: `constant_operators` and `link_operators` when the text is read,

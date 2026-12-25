@@ -12,8 +12,8 @@
  * `operator_eliminator::run(phi)` returns a formula without the quantifiers
  * `ex h`, `all h` of phi, equivalent to it in every pair of algebras, or says
  * which operator it cannot remove and why. `all h phi` is `!ex h !phi`. The
- * quantifiers are first narrowed as far as they go. Then, for the operators
- * of one block:
+ * quantifiers are first narrowed as far as they go. Then the rules for the
+ * operators of one block, a table for the loop of so_rules.h:
  *
  *   one direction  every application of a hemi only helps when it shrinks, or
  *                  only when it grows: h is 0, or the greatest hemimorphism,
@@ -46,6 +46,7 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_OPERATORS_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_OPERATORS_H__
 
+#include "so_rules.h"
 #include "so_types.h"
 
 namespace idni::tau_lang::second_order {
@@ -77,6 +78,7 @@ struct operator_refusal {
 };
 
 struct operator_eliminator {
+	using options = operator_options;
 	operator_eliminator(ir& g, algebras& A, operator_options o = {})
 		: g(g), op(g), A(A), o(o) {}
 	ir& g;
@@ -92,6 +94,21 @@ struct operator_eliminator {
 		refused.reset();
 		const fid r = innermost_first(defined(binders_apart(g, op).run(phi)));
 		return refused ? std::nullopt : std::optional<fid>(r);
+	}
+	/// The rules, in the order in which they are tried.
+	static std::span<const rule<operator_eliminator>> rules() {
+		using E = operator_eliminator;
+		static constexpr rule<E> all[] = {
+			{ "narrowing", &E::narrowing },
+			{ "parts", &E::parts },
+			{ "ex in front", &E::below_ex },
+			{ "unread terms", &E::unread },
+			{ "one direction", &E::direction, &operator_options::direction },
+			{ "lifting", &E::lifting },
+			{ "columns", &E::columns },
+			{ "values", &E::by_values }
+		};
+		return all;
 	}
 	/// The condition that some operator has the values of @p t.
 	fid condition(const op_table& t) {
@@ -123,8 +140,8 @@ private:
 			vids xs;
 			for (vid v : n.vars) if (g.is_op(v)) H.insert(v); else xs.push_back(v);
 			if (H.empty()) return g.quant(n.k, xs, body);
-			const auto r = block(H, { xs.begin(), xs.end() },
-				narrowed(ex ? body : defined(g.neg(body))));
+			const auto r = by_rules(*this, { H,
+				narrowed(ex ? body : defined(g.neg(body))), { xs.begin(), xs.end() } });
 			return !r ? x : ex ? *r : g.neg(*r);
 		})(phi);
 	}
@@ -240,66 +257,49 @@ private:
 
 	// --- the block -------------------------------------------------------------------
 
-	/// `ex M ex H phi` without H; phi has no quantifier over operators.
-	std::optional<fid> block(vidset H, vidset M, fid phi) {
-		while (true) {
-			std::erase_if(H, [&](vid h) { return !g.mentions(phi, h); });
-			std::erase_if(M, [&](vid v) { return !g.mentions(phi, v); });
-			if (H.empty()) return ex(M, phi);
-			const fnode n = g.f(phi);
-			if (n.k == fk::disj) {
-				std::vector<fid> m;
-				for (fid c : n.ch) {
-					auto r = block(H, M, c);
-					if (!r) return r;
-					m.push_back(*r);
-				}
-				return g.disj(std::move(m));
-			}
-			if (n.k == fk::ex) {
-				M.insert(n.vars.begin(), n.vars.end());
-				phi = n.ch[0];
-				continue;
-			}
-			if (n.k == fk::conj) {
-				vidset HM = H;
-				HM.insert(M.begin(), M.end());
-				const auto groups = op.grouped(n.ch, HM);
-				if (groups.size() > 1) {
-					std::vector<fid> m;
-					for (const auto& s : groups) {
-						auto r = block(H, M, g.conj(s));
-						if (!r) return r;
-						m.push_back(*r);
-					}
-					return g.conj(std::move(m));
-				}
-			}
-			for (vid h : H) if (op.hidden_in_leaf(phi, { h })) {
-				refused = { operator_refusal::reason::unread, text_name(h) };
-				return std::nullopt;
-			}
-			if (o.direction)
-				if (auto r = direction(H, M, phi)) { phi = *r; continue; }
-			vids front;
-			binders_apart names(g, op);
-			phi = names.run(phi);
-			phi = names.lifted(phi, op.argument_vars(phi, H), front);
-			if (!front.empty()) { M.insert(front.begin(), front.end()); continue; }
-			// a finite domain: its columns, unless few values are simpler
-			vidset named, cols;
-			for (vid h : H) (by_columns(h, phi) ? cols : named).insert(h);
-			for (vid h : named)
-				if (auto v = blocked(h, phi)) {
-					refused = { operator_refusal::reason::argument,
-						text_name(h), said(*v) };
-					return std::nullopt;
-				}
-			for (vid h : cols) phi = columns(h, phi, M);
-			if (named.empty()) return ex(M, phi);
-			if (!cols.empty()) { H = named; continue; }
-			return by_values(H, M, phi);
+	after narrowing(quantified& b) {
+		std::erase_if(b.F, [&](vid h) { return !g.mentions(b.phi, h); });
+		std::erase_if(b.M, [&](vid v) { return !g.mentions(b.phi, v); });
+		if (!b.F.empty()) return after::next;
+		b.phi = ex(b.M, b.phi);
+		return after::done;
+	}
+	after parts(quantified& b) { return by_parts(*this, b); }
+	after below_ex(quantified& b) {
+		const fnode n = g.f(b.phi);
+		if (n.k != fk::ex) return after::next;
+		b.M.insert(n.vars.begin(), n.vars.end());
+		b.phi = n.ch[0];
+		return after::again;
+	}
+	after unread(quantified& b) {
+		for (vid h : b.F) if (op.hidden_in_leaf(b.phi, { h })) {
+			refused = { operator_refusal::reason::unread, text_name(h) };
+			return after::refused;
 		}
+		return after::next;
+	}
+	after lifting(quantified& b) {
+		vids front;
+		binders_apart names(g, op);
+		b.phi = names.run(b.phi);
+		b.phi = names.lifted(b.phi, op.argument_vars(b.phi, b.F), front);
+		b.M.insert(front.begin(), front.end());
+		return front.empty() ? after::next : after::again;
+	}
+	/// The operators of a finite domain leave by its columns, unless few values
+	/// are simpler. The others need arguments without a variable bound inside.
+	after columns(quantified& b) {
+		vidset cols;
+		for (vid h : b.F) if (by_columns(h, b.phi)) cols.insert(h);
+		for (vid h : b.F) if (!cols.contains(h))
+			if (const auto v = blocked(h, b.phi)) {
+				refused = { operator_refusal::reason::argument,
+					text_name(h), said(*v) };
+				return after::refused;
+			}
+		for (vid h : cols) b.phi = columns_of(h, b.phi, b.M);
+		return cols.empty() ? after::next : after::again;
 	}
 	fid ex(const vidset& M, fid phi) {
 		return narrowed(g.ex({ M.begin(), M.end() }, phi));
@@ -391,10 +391,10 @@ private:
 	// --- one direction -------------------------------------------------------------------
 
 	/// Replaces a hemi that may be 0 everywhere, or as large as can be.
-	std::optional<fid> direction(const vidset& H, vidset& M, fid phi) {
+	after direction(quantified& b) {
 		struct can { bool shrink = true, grow = true; };
 		std::map<vid, can> may;
-		for (vid h : H) may[h] = { g.vars[h].op == opkind::hemi,
+		for (vid h : b.F) may[h] = { g.vars[h].op == opkind::hemi,
 			g.vars[h].op == opkind::hemi };
 		// up: the place likes a larger value; down: a smaller one
 		std::set<std::tuple<tid, bool, bool>> seen;
@@ -410,7 +410,7 @@ private:
 				const bool u = d == 1 ? up : d == -1 ? down : true;
 				const bool w = d == 1 ? down : d == -1 ? up : true;
 				const tnode n = g.t(a);
-				if (H.contains(n.a)) {
+				if (b.F.contains(n.a)) {
 					if (u) may[n.a].shrink = false;
 					if (w) may[n.a].grow = false;
 				}
@@ -419,17 +419,19 @@ private:
 				for (tid c : n.ch) read(c, monotone ? u : true, monotone ? w : true);
 			}
 		};
-		g.visit(phi, [&](fid x) {
+		g.visit(b.phi, [&](fid x) {
 			const fnode& n = g.f(x);
 			if (n.is_atom()) read(n.a, n.k == fk::ne0, n.k == fk::eq0);
 			return true;
 		});
 		for (const auto& [h, c] : may) if (c.shrink || c.grow) {
 			++st.direction;
-			if (c.shrink) return by_pairs(h, phi, {}, {}, M);
-			return by_pairs(h, phi, { g.one() }, { g.one() }, M);
+			std::vector<tid> all;
+			if (!c.shrink) all.push_back(g.one());
+			b.phi = by_pairs(h, b.phi, all, all, b.M);
+			return after::again;
 		}
-		return std::nullopt;
+		return after::next;
 	}
 	/// The applications in t that are in no argument of another one.
 	std::vector<tid> outer_apps(tid t) {
@@ -457,7 +459,7 @@ private:
 		t = distinct(t, cs);
 		return !clauses(t, cs, left);
 	}
-	fid columns(vid h, fid phi, vidset& M) {
+	fid columns_of(vid h, fid phi, vidset& M) {
 		++st.columns;
 		const auto info = g.vars[h];
 		std::vector<tid> block, image;
@@ -498,24 +500,26 @@ private:
 		}
 		return *op.subst(phi, s);
 	}
-	std::optional<fid> by_values(const vidset& H, const vidset& M, fid phi) {
+	after by_values(quantified& b) {
 		std::vector<op_table> tables;
 		vidset names;
-		const fid named = with_names(H, phi, tables, names);
-		const bool closed = std::ranges::all_of(g.fv(phi), [&](vid v) {
-			return H.contains(v) || (M.contains(v) && !g.is_fn(v)); });
+		const fid named = with_names(b.F, b.phi, tables, names);
+		const bool closed = std::ranges::all_of(g.fv(b.phi), [&](vid v) {
+			return b.F.contains(v) || (b.M.contains(v) && !g.is_fn(v)); });
 		if (o.types && closed) {
 			type_elimination e(g, A);
 			if (auto r = e.decide(named, tables)) {
 				++st.types;
-				return *r ? g.T() : g.F();
+				b.phi = *r ? g.T() : g.F();
+				return after::done;
 			}
 		}
 		++st.values;
 		std::vector<fid> parts{ named };
 		for (const op_table& t : tables) parts.push_back(condition(t));
-		names.insert(M.begin(), M.end());
-		return ex(names, g.conj(std::move(parts)));
+		names.insert(b.M.begin(), b.M.end());
+		b.phi = ex(names, g.conj(std::move(parts)));
+		return after::done;
 	}
 
 	/// @p t without the arguments that are 0 or equal to another one for
