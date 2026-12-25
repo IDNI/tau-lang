@@ -9182,11 +9182,6 @@ result<typename interpreter<node>::update_plan>
 			const bool last = &x == &asks.back();
 			const int_t end = last ? std::numeric_limits<int_t>::max()
 				: u + (int_t)x.steps;
-			if (u < (int_t)time_point) {
-				const int_t until = std::min(end, (int_t)time_point);
-				out.push_back({ x.asks, static_cast<size_t>(until - u) });
-				u = until;
-			}
 			const int_t looks_back = (int_t)time_point
 				+ get_max_shift<node>(reads(x.asks));
 			for (; u < std::min(end, looks_back); ++u) {
@@ -9267,16 +9262,6 @@ result<typename interpreter<node>::update_plan>
 			if (no_step(bodies.back())) return std::nullopt;
 		}
 		const tref body = build_wff_and<node>(bodies);
-		// Keep the stages in which a guarded lookback leaves the older
-		// rule in force, even those only a restart can play.
-		if (from_zero && time_point && goals->empty() && remembered->empty()
-			&& tau::get(body).find_top(is<node, tau::constraint>)
-			&& get_deepest_lookback<node>(body)) {
-			if (auto asks = steps_of(body, true)) {
-				*from_zero = true;
-				return asks;
-			}
-		}
 		return steps_of(body);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
@@ -9422,17 +9407,10 @@ result<typename interpreter<node>::update_plan>
 			std::optional<std::vector<asked_steps>> bits;
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
-				if (from_zero) {
-					const size_t before = static_cast<size_t>(time_point);
-					older_asks->front().steps += before;
-					TAU_TRY(stay, rule_revised_whole<node>(*older_asks,
-						*update_asks, 0, {}, {}, {}, before));
-				} else {
 					TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
 						(int_t)time_point, {}, {},
 						{ remembered.names(), bits.value_or(
 							std::vector<asked_steps>{}) }));
-				}
 				if (stay) remembered.say_as_operators(*stay);
 			}
 			if (stay) {
