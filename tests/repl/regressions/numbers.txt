@@ -1124,8 +1124,21 @@ substitution_of_another_width_says_that_two_widths_meet
 # README 4192: a floating-point value meets an integer only through a cast. 0 / x is an integer,
 # also when it needs no bits.
 zero_quotient_of_integers_for_a_parameter_of_floats
-	open
 	right refused
 	> overflow off
 	> p(a:f16) := a = {0.0}
 	> sat ex x:bv[2] (x != 0 && p(0 / x))
+
+# README 4186 and 4249. The written conversion gives floating-point
+# zero when the divisor is nonzero. It cannot give a value to 0 / 0.
+zero_quotient_converted_for_a_parameter_of_floats
+	right T
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x != 0 && p((f16) (0 / x)))
+
+zero_quotient_converted_for_a_parameter_keeps_its_condition
+	right F
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x = 0 && p((f16) (0 / x)))

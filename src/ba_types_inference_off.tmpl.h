@@ -1524,26 +1524,27 @@ struct term_typer {
 
 	/// Pass a family to untyped leaves. Intermediate results take
 	/// their reading from the operator that produces them.
+	/// A cast may supply a family only to a source made entirely of
+	/// untyped zeros. In (f16) (0 / x), x gives the zero its family.
 	bool give_family(size_t like, size_t to, bool zeros_only = false) {
 		if (!like || segs[to].type) return false;
 		const size_t family = family_of(like);
 		if (!family) return false;
-		bool changed = false;
-		std::vector<size_t> todo{to};
+		std::vector<size_t> todo{to}, leaves;
 		std::set<size_t> seen;
 		while (!todo.empty()) {
 			poll_limits();
 			const size_t x = find(todo.back());
 			todo.pop_back();
-			auto& group = segs[x];
-			if (group.type || (zeros_only && group.nonzero_leaf)) continue;
-			if (!produced(x)) {
-				group.type = family;
-				changed = true;
-			} else if (seen.insert(x).second)
+			const auto& group = segs[x];
+			if (zeros_only && (group.type || group.nonzero_leaf)) return false;
+			if (group.type) continue;
+			if (!produced(x)) leaves.push_back(x);
+			else if (seen.insert(x).second)
 				todo.insert(todo.end(), group.inputs.begin(), group.inputs.end());
 		}
-		return changed;
+		for (size_t x : leaves) segs[x].type = family;
+		return !leaves.empty();
 	}
 
 	/// The family, then the widths, of this operation. Information flows
@@ -2172,7 +2173,7 @@ struct term_typer {
 		size_t fam = segs[find(top_seg)].type;
 		if (!fam) for (auto& s : segs) if (s.type) { fam = s.type; break; }
 		if (!fam) return 0;
-		if (off_width<node>(context)
+		if (off_width<node>(context) && !pack_keeps_type<node>(context)
 			&& pack_owner_index<node>(context) == pack_owner_index<node>(fam))
 			return context;
 		return pack_type_with_width<node>(fam, 1).value_or(fam);
