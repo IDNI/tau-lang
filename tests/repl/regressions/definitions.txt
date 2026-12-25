@@ -648,6 +648,22 @@ recurrence_of_a_time_constraint_under_eventually
 	> e[n]() := e[n-1]()
 	> sat F e()
 
+# The dot ends the REPL question before the predicate is defined.
+predicate_defined_in_the_next_command_is_too_late
+	right refused
+	right text neg gives a value|no definition applies to it.*value=neg\(
+	> sat G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0.
+
+# In braces the definition belongs to the same specification. neg(0) holds.
+predicate_defined_below_its_call_in_a_constant
+	right T
+	> sat { G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0. }:tau != 0
+
+# The question declares its predicate before the main formula.
+predicate_named_neg_in_the_question
+	right T
+	> sat neg(x:sbf) := x = 0. G o1[t]:sbf = 0 && neg(0)
+
 # neg(0) says 0 = 0.
 predicate_named_neg_defined_after_the_formula_that_calls_it
 	right T
@@ -919,11 +935,27 @@ local_abs_through_two_stored_functions
 	> n abs(x:int[8]):int[8] := x + {3}:int[8]. g({-2}:int[8])
 	> n g({-2}:int[8])
 
-# The function of the question gives zero for every float.
+# A function has one type for its arguments and its result.
+stored_function_cannot_return_a_bitvector_for_a_float
+	right refused
+	right text expected :bv\[16\], found :f16
+	> f(x:f16):bv[16] := bits(x):bv[16]
+
+local_function_cannot_return_a_bitvector_for_a_float
+	right refused
+	right text expected :bv\[16\], found :f16
+	> sat bits(x:f16):bv[16] := {0}:bv[16]. bits({1.0}:f16) = {0}:bv[16]
+
+# The bits of 1.0 are nonzero. Only the local function gives zero.
 local_bits_in_a_stored_function
 	right T
-	> f(x:f16):bv[16] := bits(x):bv[16]
-	> sat bits(x:f16):bv[16] := {0}:bv[16]. f({1.0}:f16) = {0}:bv[16]
+	> f(x:f16):f16 := (f16) bits(x)
+	> sat bits(x:f16):f16 := {0.0}:f16. f({1.0}:f16) = {0.0}:f16
+
+stored_function_keeps_the_builtin_bits_outside_the_question
+	right T
+	> f(x:f16):f16 := (f16) bits(x)
+	> sat f({1.0}:f16) != {0.0}:f16
 
 # The local predicate holds of one.
 local_predicate_in_a_stored_predicate
