@@ -1305,6 +1305,20 @@ fixed_point_at_an_argument_handed_on_twice
 	> p[n]() := h[n]({a}:sbf) = 0
 	> normalize p()
 
+# The second argument goes through the even numbers and never meets 3.
+argument_that_goes_round_and_never_meets_the_other
+	right T
+	> f[0](x:bv[6],y:bv[6]) := T
+	> f[n](x:bv[6],y:bv[6]) := f[n-1](x,(y | {1}) + {1})
+	> f[n](x:bv[6],x:bv[6]) := F
+	> valid f({3}:bv[6],{0}:bv[6])
+
+call_a_thousand_indexes_deep
+	right text %[0-9]+: T
+	> h[0]() := T. h[n]() := h[n-1]()
+	> p[n]() := h[1000]()
+	> normalize p()
+
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
 	right T
