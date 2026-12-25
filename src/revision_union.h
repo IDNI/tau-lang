@@ -252,15 +252,17 @@ result<std::optional<way_pairs>> nearest_ways(
 /// Which of @p ways a run from step @p start on plays, when all of them leave as much:
 /// it goes on with their first answers in the order of choice until these differ, and
 /// there, for the first values before and inputs, with the way that has the first one.
-/// Ways that play alike are left, and those whose answers are sets that this order does
+/// An answer that meets the first of @p wishes comes before the others, then one that
+/// meets the next, and so on. Ways that play alike are left, and those whose answers are sets that this order does
 /// not tell apart.
 template <NodeType node>
 std::vector<size_t> first_answering(
-	const std::vector<std::vector<asked_steps>>& ways, const int_t start,
-	const value_before& played, report& rep)
+	std::vector<std::vector<asked_steps>> ways, const int_t start,
+	const value_before& played, const trefs& wishes, report& rep)
 {
 	std::vector<size_t> all(ways.size()), left;
 	std::iota(all.begin(), all.end(), size_t{ 0 });
+	for (tref wish : wishes) ways.push_back({ { wish } });
 	const auto rows = side_by_side<node>(ways, start, played, true);
 	if (!rows) return all;
 	trefs asked;
@@ -270,10 +272,17 @@ std::vector<size_t> first_answering(
 		using region = decltype(r.top());
 		left = all;
 		std::vector<std::vector<region>> first;
+		auto answer = [&](region x, const trefs& asks) {
+			for (size_t i = all.size(); i < asks.size(); ++i) {
+				const region met = r.conj(x, r.said(asks[i]));
+				x = r.disj(met, r.minus(x, r.outputs(met, true)));
+			}
+			return r.first_outputs(x);
+		};
 		for (const auto& [asks, _] : *rows) {
 			first.emplace_back();
-			for (tref x : asks)
-				first.back().push_back(r.first_outputs(r.said(x)));
+			for (size_t i : all)
+				first.back().push_back(answer(r.said(asks[i]), asks));
 		}
 		auto differ = [&](const std::vector<region>& x) {
 			region out = r.bottom();
@@ -297,7 +306,7 @@ std::vector<size_t> first_answering(
 					region any = r.bottom();
 					for (size_t i : left)
 						any = r.disj(any, r.conj(at, first[row][i]));
-					any = r.first_outputs(any);
+					any = answer(any, (*rows)[row].first);
 					if (!std::erase_if(left, [&](size_t i) {
 						return r.empty(r.conj(first[row][i], any)); })) return;
 				}
@@ -339,12 +348,13 @@ result<bool> asks_all_of(const std::vector<asked_steps>& x,
 /// What stays when an update with the ways @p by meets rules with the ways @p older,
 /// of which the run plays the first. A way that asks all that another one asks adds
 /// nothing to it. Where the update asks nothing new of any way, the run goes on with
-/// the one it plays. nullopt when it is not decided.
+/// the one it plays. @p wishes are asked at every step of the choice between ways that
+/// leave as much. nullopt when it is not decided.
 template <NodeType node>
 result<std::optional<ways_that_stay<node>>> ways_revised(
 	const std::vector<std::vector<asked_steps>>& older,
 	const std::vector<std::vector<asked_steps>>& by, const int_t start,
-	const value_before& played)
+	const value_before& played, const trefs& wishes)
 {
 	using tau = tree<node>;
 	result<std::optional<ways_that_stay<node>>> r;
@@ -389,7 +399,8 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 	if (ways.size() > 1 && !out.as_before) {
 		std::vector<std::vector<asked_steps>> open;
 		for (const way& x : ways) open.push_back(x.asks);
-		const auto same = first_answering<node>(open, start, played, r.report());
+		const auto same = first_answering<node>(open, start, played, wishes,
+			r.report());
 		first = *std::ranges::min_element(same, [&](size_t x, size_t y) {
 			return tau::subtree_less(ways[x].rules.statement(),
 				ways[y].rules.statement()); });
