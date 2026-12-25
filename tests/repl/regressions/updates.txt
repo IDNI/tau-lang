@@ -5182,3 +5182,19 @@ update_with_a_past_operator_beside_three_sides
 	> F
 	> F
 	> F
+
+# The update remembers of its first step that i2 was 1 at the step before, which it was. Another run
+# would lose it.
+update_that_remembers_the_step_before_it
+	right o2 x x x 1 1 1 1
+	input i2 0 0 1 0 0 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 7 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> F
+	> G ((o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && O ([t = 0] && i2[t-1]:bv[1] = 1))
+	> F
+	> F
+	> F
+	> F

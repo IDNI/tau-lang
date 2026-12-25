@@ -5044,10 +5044,12 @@ static tref bind_steps_from(tref fm, const int_t from);
 // them. In a choice between statements each side is written out by itself. With
 // @p goals so is a goal: `F (o1[t] != o1[t-1])` from step 2 on, after
 // o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`, whose first step the game would
-// not count. nullptr when nothing looks back, a goal does without @p goals, a statement
-// nests a temporal operator, the value of an output is missing, or a first step cannot
-// hold with the values played, which sets @p cannot_hold. A goal that reads no step
-// before @p from stays as it is.
+// not count. Where an always statement nests a temporal operator, a first step counts at
+// later ones too, so each comparison is written out in its place: `O (i2[t-1] = 1)` as
+// `O ([t = 2] || i2[t-1] = 1 && [t >= 3])`. nullptr when nothing looks back, a goal does
+// without @p goals or nests a temporal operator, the value of an output is missing, or a
+// first step cannot hold with the values played, which sets @p cannot_hold. A goal that
+// reads no step before @p from stays as it is.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	const auto& played, const bool for_every_value, const bool goals,
@@ -5074,6 +5076,43 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	trefs statements = conjuncts_of(fm), asked;
 	std::vector<trefs> bodies(statements.size());
 	bool changed = false;
+	// @p body with each comparison that looks back written out in its place; nullptr
+	// where it reads a value the run does not have
+	auto comparisons_written_out = [&](tref body) -> tref {
+		const tref t = tau::get(tau::ctnvar, relative_time_variable<node>(body));
+		auto step = [](int_t u) { return tau::get_num(static_cast<size_t>(u)); };
+		subtree_map<node, tref> said;
+		for (tref c : tau::get(body).select_top(is_aba_comparison<node>)) {
+			const int_t k = lookback(c);
+			if (k == 0) continue;
+			trefs ways{ tau::build_wff_and(c,
+				tau::build_wff_ctn_gteq(t, step(from + k))) };
+			for (int_t u = from; u < from + k; ++u) {
+				subtree_map<node, tref> before;
+				for (tref v : tau::get(c).select_top(
+					is_child<node, tau::io_var>))
+				{
+					const int_t at = u - get_io_var_shift<node>(v);
+					if (is_io_initial<node>(v) || at >= from) continue;
+					const tref name = get_var_name_node<node>(v);
+					const size_t type = tau::get(v).get_ba_type();
+					before.emplace(v, tau::trim(tau::get(v).is_input_variable()
+						? build_in_var_at_n<node>(name, at, type)
+						: build_out_var_at_n<node>(name, at, type)));
+				}
+				const tref here = played(rewriter::replace<node>(c, before));
+				if (tau::get(here).find_top([&](tref v) {
+					return is_child<node, tau::io_var>(v)
+						&& is_io_initial<node>(v)
+						&& get_io_time_point<node>(v) < from; }))
+							return nullptr;
+				ways.push_back(tau::build_wff_and(here,
+					tau::build_wff_ctn_eq(t, step(u))));
+			}
+			said.emplace(c, build_wff_or<node>(ways));
+		}
+		return rewriter::replace<node>(body, said);
+	};
 	// the statement @p st written out: a conjunct of the whole goes to
 	// bodies[i], a part of a choice comes back
 	auto write = [&](auto&& self, tref st, const size_t i, const bool whole)
@@ -5143,7 +5182,14 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 			if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
 		}
 		tref body = tau::trim2(st);
-		if (goal_body_nests_temporal<node>(body)) return nullptr;
+		if (goal_body_nests_temporal<node>(body)) {
+			body = comparisons_written_out(body);
+			if (!body) return nullptr;
+			changed = true;
+			if (!whole) return tau::build_wff_always(body);
+			bodies[i] = { body };
+			return st;
+		}
 		trefs out;
 		for (tref c : conjuncts_of(body)) {
 			const int_t k = lookback(c);
