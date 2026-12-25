@@ -360,7 +360,13 @@ public:
 			: tau::build_out_var_at_t(build_var_name<node>(name), type),
 			build_bf_t_type<node>(type));
 	}
-	int remembered(int i) { return number(bit(i, 1)); }
+	int remembered(int i, int l) {
+		tref f = bit(i, 1);
+		if (const auto read = functions_.support(id(l)); !read.empty())
+			places_.try_emplace(at_its_latest(f),
+				*read.rbegin() / most_copies);
+		return number(f);
+	}
 	int last_fixed(int l, int t) {
 		return last_fixed_in(constraints_at<node>(formula(l), from_ + t));
 	}
