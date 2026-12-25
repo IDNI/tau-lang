@@ -13,6 +13,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <unordered_set>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_ba_solver"
@@ -1322,6 +1323,35 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 	return holds ? bv_sat_status::sat : bv_sat_status::unsat;
 }
 
+// Count the circuit after translation, where the operations of a float are
+// visible too. A closed quantified question can build it in both polarities.
+inline bool bv_quick_circuit(const cvc5::Term& form, bool both_signs) {
+	size_t left = both_signs ? bv_quick_gates / 2 : bv_quick_gates;
+	std::unordered_set<cvc5::Term> seen;
+	std::vector<cvc5::Term> todo{ form };
+	while (!todo.empty()) {
+		poll_limits();
+		const auto t = todo.back();
+		todo.pop_back();
+		if (!t.getNumChildren() || !seen.insert(t).second) continue;
+		const auto k = t.getKind();
+		if (t.getSort().isBitVector()) {
+			const size_t width = t.getSort().getBitVectorSize();
+			if (width > left) return false;
+			const size_t gates = k == Kind::BITVECTOR_MULT
+				|| k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM
+				? width * width : width;
+			if (gates > left) return false;
+			left -= gates;
+		}
+		// A binder's list of variables has no circuit.
+		const size_t first = k == Kind::FORALL || k == Kind::EXISTS ? 1 : 0;
+		for (size_t i = first; i < t.getNumChildren(); ++i)
+			todo.push_back(t[i]);
+	}
+	return true;
+}
+
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
@@ -1462,6 +1492,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(matrix);
 					return memo(std::nullopt);
 				}
+				if (quick && !bv_quick_circuit(qf_expr.value(), false))
+					return memo(bv_sat_status::unknown);
 				// The bits first, as below, within the budget of a
 				// matrix: a narrow one is decided there in a fraction of
 				// the construction of a solver, which the many small
@@ -1552,6 +1584,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
 		return memo(std::nullopt);
 	}
+	if (quick && !bv_quick_circuit(expr.value(), free_vars.empty()))
+		return memo(bv_sat_status::unknown);
 	LOG_DEBUG << "Formula translated to cvc5"
 		<< (alternating ? " (alternating quantifiers)" : "")
 		<< ": " << expr.value();
