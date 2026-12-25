@@ -4460,7 +4460,7 @@ tref written_trace_guards(tref fm, const htrefs& texts) {
 		const auto& t = tau::get(n);
 		const bool both = t.child_is(tau::wff_and);
 		if (!both && !t.child_is(tau::wff_or)) return n;
-		for (size_t i : { 0, 1 }) {
+		for (size_t i = 0; i < 2; ++i) {
 			tref g = t[0].child(i), a = t[0].child(1 - i);
 			if (!guard(g) || !is_read_comparison<node>(a)
 				|| is_negated_comparison<node>(a) == both
