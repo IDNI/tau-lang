@@ -7303,6 +7303,22 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return false;
 		return true;
 	};
+	// The statement is met by its first steps and asks nothing more. A run still plays
+	// the outputs that it names.
+	auto met = [&] {
+		std::set<std::string> names;
+		if (!mark && !under_or) for (tref v : tau::get(c)
+			.select_top(is_child<node, tau::io_var>))
+		{
+			const std::string& name = get_var_name<node>(v);
+			if (is_input_stream<node>(v) || !names.insert(name).second)
+				continue;
+			tref o = tau::build_out_var_at_t(build_var_name<node>(name),
+				find_ba_type<node>(v));
+			out.push_back(tau::build_wff_always(tau::build_bf_eq(o, o)));
+		}
+		return tau::_T();
+	};
 	if (always && b) {
 		// The instances are one statement, `always` over their
 		// conjunction: K statements of their own would make an always
@@ -7341,11 +7357,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return zero_open_read<node>(c, x);
 			if (x.kind == zero_value::t_v) {
 				++early_steps_written;
-				// met at its first steps; a run still plays the outputs
-				// that it names
-				if (!mark && !under_or && told_from_0(b, k))
-					out.push_back(c);
-				return r.with_value(tau::_T());
+				return r.with_value(met());
 			}
 			if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
@@ -7366,6 +7378,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
 	if (x.kind == zero_value::open_v) return zero_open_read<node>(c, x);
+	if (x.kind == zero_value::t_v) return r.with_value(met());
 	if (x.kind == zero_value::f_v) out.push_back(tau::_F());
 	if (x.kind == zero_value::formula_v) {
 		std::map<tref, tref> done;
