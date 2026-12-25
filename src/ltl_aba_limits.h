@@ -431,6 +431,14 @@ inline std::string ltl_export_strategy_file_param;
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
+/// A question asked beside a decision, for its lifetime: neither a strategy nor a
+/// counter-strategy of it is shown, since those shown are the decision's own.
+struct inner_question_scope {
+	const bool outer = std::exchange(ltl_decision_output_on, false);
+	const ltl_witness_suppressed_scope no_witness{ true };
+	~inner_question_scope() { ltl_decision_output_on = outer; }
+};
+
 /// Whether a machine of a strategy makes choices of its own where several moves win:
 /// one that is printed, traced or written as a circuit. The table of a compiled
 /// program plays what `run` plays.
