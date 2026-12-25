@@ -103,15 +103,6 @@ bool is_child_temporal_quantifier(tref n) {
 	return is_temporal_quantifier<node>(t.first());
 }
 
-/** @internal @copydoc is_ba_element @endinternal */
-template <NodeType node>
-bool is_ba_element(tref n) {
-	return tree<node>::get(n).is(node::type::ba_constant)
-		|| tree<node>::get(n).is(node::type::variable)
-		|| tree<node>::get(n).is(node::type::bf_t)
-		|| tree<node>::get(n).is(node::type::bf_f);
-}
-
 /** @internal @copydoc is_uconst @endinternal */
 template <NodeType node>
 bool is_uconst(tref n) {

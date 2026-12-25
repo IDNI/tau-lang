@@ -337,11 +337,6 @@ tref get_ba_type_tree(size_t ba_type_id) {
 }
 
 template <NodeType node>
-size_t get_ba_type_count() {
-	return ba_types<node>::count();
-}
-
-template <NodeType node>
 result<std::string> get_ba_type_name(size_t ba_type_id) {
 	result<std::string> r;
 	// This is needed in order to initialize the type trees

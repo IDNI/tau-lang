@@ -400,16 +400,6 @@ struct definitions {
 		return &ctx;
 	}
 
-	/** @brief Return a reference to the named input-stream definition map. */
-	subtree_htref_map<node, size_t>& get_input_defs() {
-		return ctx.inputs;
-	}
-
-	/** @brief Return a reference to the named output-stream definition map. */
-	subtree_htref_map<node, size_t>& get_output_defs() {
-		return ctx.outputs;
-	}
-
 	/**
 	 * @brief Return a pointer to the global type scope, merging in I/O-context types.
 	 *

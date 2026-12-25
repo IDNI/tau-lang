@@ -300,10 +300,6 @@ inline cvc5::Term make_bitvector_false() {
 	return cvc5_term_manager.mkBoolean(false);
 }
 
-inline cvc5::Term make_bitvector_one(const size_t size) {
-	return cvc5_term_manager.mkBitVector(static_cast<uint32_t>(size), 1);
-}
-
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__

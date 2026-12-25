@@ -660,8 +660,6 @@ template <NodeType node> std::optional<float_core::format> float_format(
  *  the type @p ba_type_id. */
 template <NodeType node> size_t bv_type_id_like(size_t ba_type_id,
 	size_t bitwidth);
-/** @brief Return `true` if node @p t carries a bitvector type. */
-template <NodeType node> bool is_tref_bv_type_family(tref t);
 /** @brief Checked bitwidth lookup: a type without an explicit bitwidth, or
  *  a width outside 1..65535, is an error. */
 template <NodeType node> result<size_t> get_bv_width(tref t);

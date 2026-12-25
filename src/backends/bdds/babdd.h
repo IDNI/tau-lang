@@ -261,11 +261,6 @@ struct bdd_reference {
 		return (long long)id <=> (long long)x.id;
 	}
 
-	// Toggle the input inverter (denotes the child-swapped node)
-	static bdd_reference flip_in(const bdd_reference x) {
-		return bdd_reference(x.in ? 0 : 1, x.out, x.shift, x.id);
-	}
-
 	// Toggle the output inverter (denotes the complement function)
 	static bdd_reference flip_out(const bdd_reference x) {
 		return bdd_reference(x.in, x.out == 1 ? 0 : 1, x.shift, x.id);
@@ -366,11 +361,6 @@ struct bdd_reference<false, INV_ORDER, ID_WIDTH, SHIFT_WIDTH> {
 		if (in != x.in) return (int)in <=> (int)x.in;
 		if (out != x.out) return (int)out <=> (int)x.out;
 		return (long long)id <=> (long long)x.id;
-	}
-
-	// Toggle the input inverter (denotes the child-swapped node)
-	static bdd_reference flip_in(const bdd_reference x) {
-		return bdd_reference(x.in == 1 ? 0 : 1, x.out, x.id);
 	}
 
 	// Toggle the output inverter (denotes the complement function)

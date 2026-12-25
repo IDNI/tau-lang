@@ -28,21 +28,6 @@ struct formula_type_set {
 	using tau = tree<node>;
 
 	/**
-	 * @brief Collect the BA type of every typed node of @p fm.
-	 * @param fm Formula to scan; every node is visited.
-	 * @return The set of nonzero type ids found.
-	 */
-	static formula_type_set from_formula(tref fm) {
-		formula_type_set fts;
-		tau::get(fm).find_top([&](tref n) {
-			size_t t = tree<node>::get(n).get_ba_type();
-			if (t != 0) fts.type_ids_.insert(t);
-			return false;
-		});
-		return fts;
-	}
-
-	/**
 	 * @brief Collect the BA type of each atom, as `find_ba_type` gives it,
 	 * and the type of each of its streams: a data subformula may read
 	 * streams of several types.
@@ -53,8 +38,8 @@ struct formula_type_set {
 			const std::vector<std::pair<tref, std::string>>& atoms) {
 		formula_type_set fts;
 		for (const auto& [f, _] : atoms) {
-			// Skip untyped (0) like from_formula does -- an untyped
-			// atom otherwise defeats single_type().
+			// An untyped (0) atom is left out: it would defeat
+			// single_type().
 			if (size_t tid = find_ba_type<node>(f); tid != 0)
 				fts.type_ids_.insert(tid);
 			for (tref v : tau::get(f).select_top(

@@ -133,11 +133,6 @@ const tree<node>& get_hook<node>::arg2(const tref* ch) {
 }
 
 template <NodeType node>
-const tree<node>& get_hook<node>::arg3(const tref* ch) {
-	return tau::get(ch[0])[2][0];
-}
-
-template <NodeType node>
 const tree<node>& get_hook<node>::arg1_fm(const tref* ch) {
 	return tau::get(ch[0])[0];
 }
@@ -178,11 +173,6 @@ const tree<node>& get_hook<node>::logic_operator(const tref* ch) {
 template <NodeType node>
 const tree<node>& get_hook<node>::quantifier(const tref* ch) {
 	return tau::get(ch[0]);
-}
-
-template <NodeType node>
-const tree<node>& get_hook<node>::quantified_formula(const tref* ch) {
-	return tau::get(ch[0])[0];
 }
 
 template <NodeType node>
