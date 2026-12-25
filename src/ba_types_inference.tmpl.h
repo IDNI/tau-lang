@@ -3902,7 +3902,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// p(x) := q(x):sbf  (F) x is sbf typed in body
 				// p(x, y) := x + y  (F) x and y are typed in body
 
-				declaring = unwrap_to_ref<node>(t.first());
 				// We open a new scope with all the vars in the header.
 				auto header_type = has_ba_type<node>(t[0].get())
 					? get_effective_ba_type<node>(t[0].get())
@@ -4069,12 +4068,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 		// Stop traversal on error
 		return !error && !skip;
-	};
-
-	auto on_between = [&](tref, tref parent) {
-		if (declaring && tau::get(parent).is(tau::rec_relation))
-			declaring = nullptr;
-		return !error;
 	};
 
 	// We update types (changing nodes while leaving them) while closing scopes
@@ -4359,6 +4352,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	auto on_enter = [&](tref n, tref parent) {
 		poll_limits();
+		// A skipped head has no leave or between callback. The sibling
+		// link distinguishes the head even in f(x) := f(x).
+		if (parent && tau::get(parent).is(tau::rec_relation))
+			declaring = n == tau::get(parent).first()
+				? unwrap_to_ref<node>(n) : nullptr;
 		transformed = std::move(child_maps.back());
 		const bool walk = enter_node(n, parent);
 		child_maps.back() = std::move(transformed);
@@ -4464,7 +4462,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 	// We visit the tree and return the transformed root if no error happened.
 	// If an error happened we return nullptr.
-	pre_order<node>(n).visit(on_enter, idni::all, on_leave, on_between);
+	pre_order<node>(n).visit(on_enter, idni::all, on_leave);
 	if (error) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	DBG(assert(child_maps.size() == 1);)

@@ -1408,6 +1408,37 @@ wrapping_function_called_under_overflow_off
 	> overflow off
 	> sat f({20}) = {15}
 
+# README 4411 to 4414. The three-bit function returns 2. The sum
+# at the call adds 5 exactly, giving 7 in four bits.
+wrapping_function_in_an_exact_sum
+	right T
+	> f(x:bv[3]) := x + {3}
+	> overflow off
+	> sat f({7}:bv[3]) + {5}:bv[3] = {7}:bv[4]
+
+# The inner cast has no value at 20, including when its operand is
+# supplied by another call or by a variable (README 4523 and 4536).
+exact_conversion_in_a_second_function
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> g(x):bv[8] := f(x) & x
+	> sat ex a:bv[8] (a = {20} && g(a) = {4})
+
+exact_conversion_at_an_index
+	right F
+	> overflow off
+	> h[0](x):bv[8] := x
+	> h[n](x):bv[8] := (bv[8]) (bv[4]) (f16) h[n-1](x)
+	> sat h[1]({20}) = {15}
+
+# A signed four-bit integer ends at 7. The atom is false at 8.
+exact_conversion_to_a_signed_value
+	right T
+	> overflow off
+	> f(x):int[8] := (int[8]) (int[4]) (f16) x
+	> sat !(f({8}) = {7})
+
 # README 4434 and 4488 to 4493. A cast of 20 to four bits leaves 4.
 # The minimum of 4 and 20 is 4 at the wider width.
 minimum_of_different_widths_under_a_cast
@@ -1420,6 +1451,13 @@ minimum_of_different_widths_under_a_cast_in_a_function
 	> overflow off
 	> f(x):bv[8] := (bv[8]) min((bv[4]) x, x)
 	> sat f({20}) = {4}
+
+# The maximum is the wider operand, 20, at the width of the head.
+maximum_of_different_widths_in_a_function
+	right T
+	> overflow off
+	> f(x):bv[8] := max((bv[4]) x, x)
+	> sat f({20}) = {20}
 
 # README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
 # h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.
