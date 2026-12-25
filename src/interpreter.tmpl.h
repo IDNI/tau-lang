@@ -9727,11 +9727,11 @@ result<typename interpreter<node>::update_plan>
 		const assignment<node> played = played_before(g);
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
 			&& !decide_missing_reads_(fm).read;
-		// the steps before this one @p fm reads each stream at: those a
-		// conjunct reads where its time constraints ask it. An operator over
-		// time asks its operands at steps of their own, so each is looked at by
-		// itself. A read ahead moves the statement that holds it, so nothing is
-		// known then.
+		// the steps before this one @p fm reads each stream at, where its time
+		// constraints ask it. An operator over time asks its operands at steps
+		// of their own, so each is looked at by itself, and whole: `[t > 0] &&
+		// i1[t-1] = 1` reads no step before the first. A read ahead moves the
+		// statement that holds it, so nothing is known then.
 		std::set<std::string> names;
 		std::set<std::pair<std::string, int_t>> read;
 		bool ahead = false;
@@ -9755,18 +9755,14 @@ result<typename interpreter<node>::update_plan>
 					"_said" + std::to_string(operators.size()), type),
 					build_bf_t_type<node>(type)));
 			}
-			trefs cs;
-			::idni::tau_lang::gather_top_conjuncts<node>(operators.empty()
-				? f : rewriter::replace<node>(f, operators), cs);
-			for (tref c : cs)
-				for (int_t u = 0; u < get_max_shift<node>(io_vars_of(c));
-					++u)
-						for (tref v : io_vars_of(
-							asked_at_step<node>(c, u)))
-								if (get_io_var_shift<node>(v) > u)
-									read.emplace(get_var_name<node>(v),
-										(int_t)time_point + u
-										- get_io_var_shift<node>(v));
+			if (!operators.empty())
+				f = rewriter::replace<node>(f, operators);
+			for (int_t u = 0; u < get_max_shift<node>(io_vars_of(f)); ++u)
+				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
+					if (get_io_var_shift<node>(v) > u)
+						read.emplace(get_var_name<node>(v),
+							(int_t)time_point + u
+							- get_io_var_shift<node>(v));
 		};
 		reads_of(reads_of, fm);
 		const unread_step unread = [&](const std::string& name, int_t at) {
