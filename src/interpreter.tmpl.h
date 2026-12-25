@@ -9172,24 +9172,18 @@ result<typename interpreter<node>::update_plan>
 						to->push_back(std::move(*steps));
 					}
 			// A side in force goes before those that the steps played have
-			// broken, where it can be kept beside the update for some inputs
-			// but for finitely many steps: by what both ask at last.
+			// broken, where it can be kept beside the update from some step on.
 			const auto& broken = x.older.broken;
 			bool goes_on = false;
 			for (size_t i = 0; !broken.empty() && i < asks.size(); ++i)
 				for (size_t k = 0; !goes_on && !broken.contains(i)
 					&& k < by.size(); ++k)
 				{
-					// after any values before
-					const tref last = build_wff_and<node>(
-						asks[i].back().asks, by[k].back().asks);
-					const auto back = static_cast<size_t>(std::max<int_t>(1,
-						get_max_shift<node>(tau::get(last).select_top(
-							is_child<node, tau::io_var>))));
-					auto both = is_tau_formula_sat<node>(inputs_as_outputs<node>(
-						tau::build_wff_always(body_asking<node>(
-							{ { tau::_T(), back }, { last } }, 0))),
-						0, false, 0);
+					const tref continuation = continuation_of_way<node>(
+						asks[i].back().asks, by[k], (int_t)time_point, value_at);
+					if (!continuation) return r.with_value(std::nullopt);
+					auto both = is_tau_formula_sat<node>(
+						inputs_as_outputs<node>(continuation));
 					// what is not decided can go on
 					goes_on = !both.has_value() || both.value();
 					report rep = std::move(both).report();

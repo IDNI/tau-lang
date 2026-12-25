@@ -159,6 +159,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   o1 = 1 goes on with o2 = 0, and no rule gives way. A way can go on when it and the update
   have a common play from some step on for some inputs. So one that gives way at a few steps
   can, and a way that a step has broken does not take its place for leaving more.
+  The update and the rules of the memory bits hold from the first step of the
+  continuation. Only the older rule can wait. In particular, `O ([t = 0])`
+  starts true and stays true, even though its last equation alone would let
+  it stay false.
   What a way remembers through a past operator is read from the step that the way came with
   (`rule_ways::from`), and carried along as for the rules that run when the run drops steps.
   The bits of all ways stand in each of them, since what was played tells them, whichever way it was.
