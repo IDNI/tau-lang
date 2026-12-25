@@ -266,6 +266,39 @@ TEST_SUITE("run_compile_script") {
 		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.1"));
 	}
 
+	TEST_CASE("a failed build reports the end before trailing blank lines") {
+		const auto sdk = fake_sdk("log_tail",
+			"string(REPEAT \"\\n\" 9000 blank)\n"
+			"message(SEND_ERROR \"end of the build\")\n"
+			"message(\"${blank}\")\n");
+		const auto out = cg_tmp("_tau_log_tail");
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {});
+		REQUIRE(r.has_error());
+		std::ostringstream why;
+		r.print(why);
+		CHECK(has(why.str(), "end of the build"));
+	}
+
+	TEST_CASE("a reserved wasm pair keeps both files and its reservation") {
+		namespace fs = std::filesystem;
+		const auto sdk = fake_sdk("busy",
+			"file(WRITE \"${TAU_OUTPUT}.js\" \"new\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"new\")\n");
+		const auto out = cg_tmp("_tau_busy");
+		REQUIRE(fs::create_directory(out + ".tau-install"));
+		for (auto suffix : { ".js", ".wasm" }) std::ofstream(out + suffix) << "old";
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {});
+		REQUIRE(r.has_error());
+		CHECK(fs::is_directory(out + ".tau-install"));
+		for (auto suffix : { ".js", ".wasm" }) {
+			std::string value;
+			std::ifstream(out + suffix) >> value;
+			CHECK(value == "old");
+		}
+	}
+
 	TEST_CASE("a compile never replaces a directory with a program") {
 		const auto sdk = fake_sdk("directory",
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");

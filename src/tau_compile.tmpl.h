@@ -140,37 +140,33 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		"compile: cannot create the output directory",
 		{{label::path, parent.string()}});
 	struct temporary_files {
-		std::vector<std::string> owned;
+		std::string program, loader, module, lock;
 		void clear() {
 			std::error_code ignored;
-			for (const auto& p : owned)
-				if (!p.empty()) fs::remove(p, ignored);
-			owned.clear();
+			for (auto* p : { &program, &loader, &module, &lock })
+				if (!p->empty()) fs::remove(std::exchange(*p, {}), ignored);
 		}
 		~temporary_files() { clear(); }
 	} stage;
-	auto& temps = stage.owned;
 	for (size_t i = 0; ; ++i) {
 		const auto base = out_exe + ".tau-build." + std::to_string(i);
-		for (const auto* suffix : { "", ".js", ".wasm" }) {
-			const auto name = base + suffix;
-			auto* file = std::fopen(name.c_str(), "wbx");
-			if (!file) {
-				if (errno == EEXIST) break;
-				return r.with_error(code::io_error,
-					"compile: cannot reserve a build output",
-					{{label::path, name}});
-			}
-			std::fclose(file);
-			temps.push_back(name);
+		for (auto [path, suffix] : { std::pair{ &stage.program, "" },
+			std::pair{ &stage.loader, ".js" }, std::pair{ &stage.module, ".wasm" } })
+		{
+			auto name = base + suffix;
+			if (auto* file = std::fopen(name.c_str(), "wbx")) {
+				std::fclose(file);
+				*path = std::move(name);
+			} else if (errno == EEXIST) break;
+			else return r.with_error(code::io_error,
+				"compile: cannot reserve a build output", {{label::path, name}});
 		}
-		if (temps.size() == 3) break;
+		if (!stage.module.empty()) break;
 		stage.clear();
 	}
-	const std::string temp_base = temps.front();
 
 	std::vector<std::string> argv = { "cmake",
-		"-DTAU_ARTIFACT_DIR=" + artifact_dir, "-DTAU_OUTPUT=" + temp_base,
+		"-DTAU_ARTIFACT_DIR=" + artifact_dir, "-DTAU_OUTPUT=" + stage.program,
 		platform.empty() ? "-DTAU_NATIVE=ON" : "-DTAU_PRESET=" + platform,
 		"-DTAU_SDK_DIR=" + sdk_dir };
 	if (!joined.empty()) argv.push_back("-DTAU_EXTRA_ARGS=" + joined);
@@ -195,37 +191,21 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		r.merge(std::move(spawned));
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
-		// The log of a long build is large: read the end of it, not all of
-		// it. The window is wider than the tail, for the line ends that are
-		// cut off the tail first.
-		const std::streamoff window = 4096;
-		std::ifstream log_in(script_log, std::ios::binary);
-		log_in.seekg(0, std::ios::end);
-		const std::streamoff size = std::max<std::streamoff>(0, log_in.tellg());
-		auto load = [&](std::streamoff from) {
-			std::string text(static_cast<size_t>(size - from), '\0');
-			log_in.clear();
-			log_in.seekg(from);
-			log_in.read(text.data(), static_cast<std::streamsize>(text.size()));
-			text.resize(static_cast<size_t>(std::max<std::streamsize>(0,
-				log_in.gcount())));
-			return text;
-		};
-		auto trimmed = [](const std::string& text) {
-			std::string_view t = text;
-			while (!t.empty() && (t.back() == '\n' || t.back() == '\r'))
-				t.remove_suffix(1);
-			return t;
-		};
-		std::string log_text = load(std::max<std::streamoff>(0, size - window));
-		std::string_view tail = trimmed(log_text);
-		// a window that holds less than a tail (mostly line ends) of a larger
-		// log: read the whole log, as the tail then reaches before the window
-		if (tail.size() < tail_len && size > window) {
-			log_text = load(0);
-			tail = trimmed(log_text);
+		// Skip any number of trailing line ends without loading the whole log.
+		std::ifstream in(script_log, std::ios::binary | std::ios::ate);
+		std::string tail;
+		char block[4096];
+		for (std::streamoff end = in.tellg(); end > 0 && tail.size() < tail_len; ) {
+			const auto n = std::min<std::streamoff>(end, sizeof block);
+			end -= n;
+			in.seekg(end);
+			in.read(block, n);
+			tail.insert(0, block, static_cast<size_t>(in.gcount()));
+			while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r'))
+				tail.pop_back();
+			if (!in) break;
 		}
-		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
+		if (tail.size() > tail_len) tail.erase(0, tail.size() - tail_len);
 		return r.with_error(code::runtime_error,
 			"compile: the cmake build failed",
 			{{label::path, script_log},
@@ -239,12 +219,14 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		return fs::is_regular_file(path, ec) && fs::file_size(path, ec) > 0
 			&& !ec;
 	};
+	auto replaceable = [&](const std::string& path) {
+		const auto st = fs::symlink_status(path, ec);
+		return !fs::exists(st) || fs::is_regular_file(st) || fs::is_symlink(st);
+	};
 	// Moves `from` to `to`; on failure `why` says why and nothing moved.
 	std::string why;
 	auto install = [&](const std::string& from, const std::string& to) {
-		const auto dest = fs::symlink_status(to, ec);
-		if (fs::exists(dest) && !fs::is_regular_file(dest)
-			&& !fs::is_symlink(dest)) {
+		if (!replaceable(to)) {
 			why = "the destination is not a file";
 			return false;
 		}
@@ -257,38 +239,35 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		r.error(code::io_error, "compile: cannot install the program",
 			{{label::path, to}, {label::value, why}});
 	};
-	if (built(temps[0])) {
-		if (install(temps[0], out_exe)) {
-			temps[0].clear();
-			return r.with_value(out_exe);
-		}
-		// Keep the program that was built: only the install failed.
-		const std::string kept = temps[0];
-		temps[0].clear();
-		return r.with_error(code::io_error, "compile: cannot move " + kept
+	if (built(stage.program)) {
+		// Leave a native program beside its destination on either outcome.
+		const auto built_path = std::exchange(stage.program, {});
+		if (install(built_path, out_exe)) return r.with_value(out_exe);
+		return r.with_error(code::io_error, "compile: cannot move " + built_path
 			+ " to " + out_exe + " (" + why + "); the program is left there");
 	}
 	const auto js = out_exe + ".js", wasm = out_exe + ".wasm";
-	if (!built(temps[1]) || !built(temps[2]))
+	if (!built(stage.loader) || !built(stage.module))
 		return r.with_error(code::not_found,
 			"compile: the cmake build produced no "
-				+ (built(temps[1]) ? wasm : out_exe));
+				+ (built(stage.loader) ? wasm : out_exe));
 
 	// The loader names its module as built; make it name the installed one.
 	{
-		std::ifstream in(temps[1], std::ios::binary);
+		std::ifstream in(stage.loader, std::ios::binary);
 		std::ostringstream text;
 		text << in.rdbuf();
 		const auto base = fs::path(out_exe).filename().string();
-		const auto loader = retarget_wasm_loader(text.str(), base);
+		const auto original = std::move(text).str();
+		const auto loader = retarget_wasm_loader(original, base);
 		in.close();
-		if (loader != text.str()) {
-			std::ofstream out(temps[1], std::ios::binary | std::ios::trunc);
+		if (loader != original) {
+			std::ofstream out(stage.loader, std::ios::binary | std::ios::trunc);
 			out << loader;
 			out.close();
 			if (!out) return r.with_error(code::io_error,
 				"compile: cannot point the loader at its module",
-				{{label::path, temps[1]}});
+				{{label::path, stage.loader}});
 		}
 	}
 
@@ -300,39 +279,33 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 			"compile: cannot reserve the WebAssembly output pair; if no "
 			"other compile to this output is running, remove the reservation",
 			{{label::path, installing}});
-	temps.push_back(installing);
+	stage.lock = installing;
+	for (const auto& to : { js, wasm })
+		if (!replaceable(to)) return r.with_error(code::io_error,
+			"compile: the output is not a file", {{label::path, to}});
 
-	// Refuse a destination that is no file before moving anything.
-	for (const auto& to : { js, wasm }) {
-		const auto st = fs::symlink_status(to, ec);
-		if (fs::exists(st) && !fs::is_regular_file(st) && !fs::is_symlink(st))
-			return r.with_error(code::io_error,
-				"compile: the output is not a file", {{label::path, to}});
-	}
 	// The native slot is unused. Save an existing loader there until
 	// the second rename succeeds, so a failed move restores the pair.
-	const auto previous = fs::symlink_status(js, ec);
-	const bool saved = fs::exists(previous);
-	if (saved && !install(js, temps[0])) { install_error(js); return r; }
-	const bool installed = install(temps[1], js);
-	if (installed) temps[1].clear();
-	if (!installed || !install(temps[2], wasm)) {
+	const bool saved = fs::exists(fs::symlink_status(js, ec));
+	if (saved && !install(js, stage.program)) { install_error(js); return r; }
+	const bool installed = install(stage.loader, js);
+	if (installed) stage.loader.clear();
+	if (!installed || !install(stage.module, wasm)) {
 		install_error(installed ? wasm : js);
 		if (saved) {
-			if (!install(temps[0], js))
+			if (!install(stage.program, js))
 				r.error(code::io_error, "compile: previous loader kept here",
-					{{label::path, temps[0]}});
-			temps[0].clear();
+					{{label::path, stage.program}});
+			stage.program.clear();
 		} else if (installed) {
-			std::error_code rm_ec;
-			fs::remove(js, rm_ec);
-			if (rm_ec) r.error(code::io_error,
+			fs::remove(js, ec);
+			if (ec) r.error(code::io_error,
 				"compile: the new loader is left without its module",
-				{{label::path, js}, {label::value, rm_ec.message()}});
+				{{label::path, js}, {label::value, ec.message()}});
 		}
 		return r;
 	}
-	temps[2].clear();
+	stage.module.clear();
 	return r.with_value(js);
 }
 
