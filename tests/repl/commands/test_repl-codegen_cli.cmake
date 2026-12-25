@@ -137,12 +137,13 @@ add_codegen_cli_test(test_codegen_cli-data_game_only_emits
 
 # a fixed step under a temporal operator is latched: the program sets o3
 # from step 3 on to the value i1 took at step 3
+# The program asks for i1 at step 3 alone, the only step that is read.
 add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 	"G([t >= 3] -> (o3[t]:bv[2] = {1} <-> i1[3]:bv[2] = {2})) && F(o2[t]:bv[2] = {2})"
 	"test_codegen_cli-positional_atom_latched.scratch"
 	"EXIT=0.*o3\\[3\\] := \\{ 1 \\}.*o3\\[4\\] := \\{ 1 \\}"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
-	PROGRAM_STDIN "\\n\\n\\n2\\n\\n\\n"
+	PROGRAM_STDIN "2\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
 
 # a comparison of a fixed step with step t reads a hidden held copy: the
