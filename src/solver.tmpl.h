@@ -123,27 +123,9 @@ result<tref> solved_value(tref t) {
 		&& v.child_is(tree<node>::ba_constant)));
 }
 
-/**
- * @brief Recursive worker solving one equality f = 0 by successive
- * variable elimination (TABA Theorem 3.1, quoted in the body).
- * find_solution(eq), find_maximal_solution and find_minimal_solution
- * seed @p substitution and call it; lgrs and solve_minterm_system reach
- * it through find_solution(eq).
- *
- * Each level picks the first variable x of f, forms g = f[x:=1] and
- * h = f[x:=0], and recurses on g & h = 0; while unwinding, x is assigned
- * h(Z) (g'(Z) in maximum mode) evaluated under the deeper assignments,
- * so on success @p substitution maps every variable of f to a constant.
- *
- * @param substitution In-out. Callers pre-seed a default value for every
- * variable (1 for maximum, 0 for minimum); entries are overwritten in
- * place and the map is also returned.
- * @param mode maximum assigns g'(Z) per variable, any other mode h(Z).
- * @return nullopt when @p eq has no bf_eq child, when the variable-free
- * residual g & h is non-zero (the equality is unsatisfiable), or when f
- * itself has no variables (callers handle constant equalities upfront);
- * the report of a failed `bf_reduce_canonical` otherwise.
- */
+// Eliminate x from f = 0 by meeting its cofactors g = f(1) and h = f(0).
+// Once the remaining variables are fixed, x ranges from h to g' (TABA 3.1).
+// Save only the chosen end. The seed covers variables lost to reduction.
 template <NodeType node>
 result<std::optional<solution<node>>> find_solution(equality eq,
 	solution<node>& substitution, solver_mode mode)
@@ -151,84 +133,31 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<std::optional<solution<node>>> r;
-	// We would use the algorithm subyaccent to the following theorem (of Taba Book):
-	//
-	// Theorem 3.1. For f (x,X) = xg (X) + x′h (X), let Z be a zero of
-	// g (Z) h (Z) (which is guaranteed to exist by Boole’s consistency condition).
-	// Then both f (h (Z) ,Z) = 0 and f (g′ (Z) ,Z) = 0.
-	// find a variable, say x, in the equality
-	LOG_TRACE << "find_solution/eq: " << LOG_FM(eq);
-	auto has_no_var = [](tref f) {
-		return !tau::get(f).find_top(is_child<node, tau::variable>);
-	};
-
-	if (!(tt(eq) | tau::bf_eq).has_value()) {
-		LOG_DEBUG << "Not an equation f = 0, no solution: " << LOG_FM(eq);
-		return r.with_value(std::nullopt);
-	}
-
-	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
-
-	// FIXME convert vars to a set
-	if (trefs vars = tau::get(f)
-		.select_top(is_child<node, tau::variable>); vars.size())
-	{
-		// compute g(X) and h(X) from the equality by substituting x with 0 and 1
-		// with x <- h(Z)
-		tref g = rewriter::replace<node>(f, vars[0], tau::_1(find_ba_type<node>(vars[0])));
-		tref h = rewriter::replace<node>(f, vars[0], tau::_0(find_ba_type<node>(vars[0])));
-		TAU_TRY(tref gh, solver_reduce<node>(
-			(tau::get(g) & tau::get(h)).get()));
-		LOG_DEBUG << "Eliminating " << LOG_FM(vars[0])
-			<< " (Theorem 3.1): g = " << LOG_FM(g) << ", h = "
-			<< LOG_FM(h) << ", residual g & h = " << LOG_FM(gh);
-
-		if (has_no_var(gh)) {
+	std::vector<std::pair<tref, tref>> ends;
+	for (;;) {
+		tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
+		if (!f) return r.with_value(std::nullopt);
+		tref x = tau::get(f).find_top(is_child<node, tau::variable>);
+		if (!x) return r.with_value(std::nullopt);
+		const size_t type = find_ba_type<node>(x);
+		tref g = rewriter::replace<node>(f, x, tau::_1(type));
+		tref h = rewriter::replace<node>(f, x, tau::_0(type));
+		TAU_TRY(tref gh, solver_reduce<node>((tau::get(g) & tau::get(h)).get()));
+		ends.emplace_back(x, mode == maximum ? g : h);
+		if (!tau::get(gh).find_top(is_child<node, tau::variable>)) {
 			TAU_TRY(bool consistent, reduced_is_zero<node>(gh));
-			if (!consistent) {
-				LOG_DEBUG << "Variable-free residual g & h is not 0, "
-					<< "the equation is unsat: " << LOG_FM(gh);
-				return r.with_value(std::nullopt);
-			}
-			else {
-				TAU_TRY(substitution[vars[0]],
-					solved_value<node>(mode
-						== solver_mode::maximum
-					? rewriter::replace<node>(
-						(~tau::get(g)).get(),
-								substitution)
-					: rewriter::replace<node>(h,
-								substitution)));
-				LOG_DEBUG << "Residual g & h = 0, last variable "
-					<< LOG_FM(vars[0]) << " assigned: "
-					<< LOG_FM(substitution.at(vars[0]));
-				LOG_TRACE << "find_solution/substitution: "
-					<< LOG_VAL(substitution);
-				return r.with_value(substitution);
-			}
+			if (!consistent) return r.with_value(std::nullopt);
+			break;
 		}
-		TAU_TRY(auto restricted, find_solution<node>(
-			build_bf_eq_0<node>(gh), substitution, mode));
-		if (restricted) {
-			//solution.insert(restricted.value().begin(), restricted.value().end());
-			TAU_TRY(substitution[vars[0]],
-				solved_value<node>(
-				mode == solver_mode::maximum
-					? rewriter::replace<node>(
-						(~tau::get(g)).get(),
-							restricted.value())
-					: rewriter::replace<node>(h,
-							restricted.value())));
-			LOG_DEBUG << "Back-substituted " << LOG_FM(vars[0])
-				<< " := " << LOG_FM(substitution.at(vars[0]));
-			LOG_TRACE << "find_solution/substitution: "
-				<< LOG_VAL(substitution);
-			return r.with_value(substitution);
-		}
+		eq = build_bf_eq_0<node>(gh);
 	}
-
-	LOG_DEBUG << "No solution of " << LOG_FM(f);
-	return r.with_value(std::nullopt);
+	for (auto it = ends.rbegin(); it != ends.rend(); ++it) {
+		auto [x, end] = *it;
+		if (mode == maximum) end = (~tau::get(end)).get();
+		TAU_TRY(substitution[x], solved_value<node>(
+			rewriter::replace<node>(end, substitution)));
+	}
+	return r.with_value(std::move(substitution));
 }
 
 /**
@@ -372,18 +301,7 @@ result<std::optional<solution<node>>> find_minimal_solution(
 /** @internal @copydoc find_solution(equality) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> find_solution(equality eq) {
-	using tau = tree<node>;
-	result<std::optional<solution<node>>> r;
-	trefs vars = get_variables<node>(eq);
-	if (vars.empty()) {
-		TAU_TRY(bool holds, var_free_holds<node>(eq));
-		return r.with_value(holds
-			? std::optional<solution<node>>{ solution<node>() }
-			: std::nullopt);
-	}
-	auto substitution = solution<node>();
-	for (tref var : vars) substitution[var] = tau::_1(find_ba_type<node>(var));
-	return find_solution<node>(eq, substitution, solver_mode::maximum);
+	return find_extreme_solution<node>({ eq, {} }, maximum);
 }
 
 /** @internal @copydoc lgrs @endinternal */
@@ -457,359 +375,160 @@ result<solution<node>> lgrs(equality eq) {
 	return r.with_assert_check_value(std::move(phi));
 }
 
-// Input iterator enumerating the non-zero minterms of a BF f: every
-// polarity assignment H over f's variables yields the candidate minterm
-// x^H & f(H) (literal product times coefficient), and assignments whose
-// coefficient reduces to 0 are skipped. Dereferencing yields the current
-// minterm as a BF.
-//
-// Worst case enumerates all 2^vars polarity combinations with no cutoff.
-// Do not cap it: callers treat the enumeration as exhaustive, so a cap
-// would turn a hang into a wrong (incomplete) solve result until the
-// solver pipeline can report an unknown answer.
+// Enumerate X^H & f(H), negative before positive, last variable fastest.
+// Each level holds the prefix before that variable. Skip a zero cofactor
+// with all its descendants, without recursing for each rejected choice.
 template <NodeType node>
 struct minterm_iterator {
-	// iterator traits
-	using difference_type = size_t;
+	using tau = tree<node>;
+	using difference_type = std::ptrdiff_t;
 	using value_type = minterm;
 	using pointer = const minterm*;
 	using reference = const minterm&;
 	using iterator_category = std::input_iterator_tag;
-
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// sentinel class
-	class sentinel {};
-	static constexpr sentinel end{};
-
-	// Builds one choice per variable of f, each caching partial_bf (f
-	// with the preceding variables already substituted per their
-	// polarity) and partial_minterm (the product of the literals up to
-	// and including this one), then positions on the first non-zero
-	// minterm starting from the all-negative polarity vector. A
-	// variable-free f gives an immediately exhausted iterator.
-	minterm_iterator(tref f) {
-		// FIXME convert vars to a set
-		if (trefs vars = tau::get(f)
-				.select_top(is_child<node, tau::variable>);
-			vars.size())
-		{
-			// we start with the full bf...
-			tref partial_bf = f;
-			// ... and the first variable (for computing the first partial minterm)
-			tref partial_minterm = tau::_1(find_ba_type<node>(f));
-			for (tref v : vars) {
-				// we add the current choice to the list of choices...
-				partial_minterm = (tau::get(partial_minterm)
-					& ~tau::get(v)).get();
-				choices.emplace_back(v, false, partial_bf,
-							partial_minterm);
-				partial_bf = rewriter::replace<node>(partial_bf,
-					v, tau::_0(find_ba_type<node>(v)));
-				// ... and compute new values for the next one
-			}
-			// if the current choices correspond to a proper minterm, we update the current
-			// minterm, otherwise we compute the next valid choice
-			if (tref minterm = make_current_minterm();
-				!tau::get(minterm).equals_0())
-			{
-				current = minterm;
-			}
-			else make_next_choice();
-		// otherwise, i.e. no vars, we return an empty iterator as we have no vars.
-		} else exhausted = true;
-	}
-
-	/// Advances to the next non-zero minterm; no-op once exhausted.
-	minterm_iterator<node>& operator++() {
-		if (exhausted) return *this;
-		make_next_choice();
-		return *this;
-	}
-
-	minterm_iterator<node> operator++(int) {
-		minterm_iterator tmp = *this;
-		++*this;
-		return tmp;
-	}
-
-	bool operator==(const minterm_iterator<node>& that) const = default;
-	bool operator!=(const minterm_iterator<node>& that) const = default;
-
-	bool operator==(const sentinel&) const {
-		return exhausted;
-	}
-
-	bool operator!=(const sentinel&) const {
-		return !exhausted;
-	}
-
-	/// The current minterm, nullptr once exhausted.
-	minterm operator*() const {
-		return exhausted ? nullptr : current;
-	}
-
-private:
-	struct choice {
-		tref var;
-		bool value;
-		tref partial_bf;
-		tref partial_minterm;
-
-		bool operator==(const choice&) const = default;
-		bool operator!=(const choice&) const = default;
-	};
-
-	std::vector<choice> choices;
-	tref current = nullptr;
-	bool exhausted = false;
-
-	// Minterm selected by the current polarity vector: the last choice's
-	// partial_bf with its variable substituted per its polarity (the
-	// coefficient f(H)) conjoined with the full literal product; 0 means
-	// the coefficient vanishes and no minterm exists for this vector.
-	tref make_current_minterm() {
-		tref cte = choices.back().value
-			? rewriter::replace<node>(choices.back().partial_bf,
-				choices.back().var, tau::_1(
-					find_ba_type<node>(choices.back().var)))
-			: rewriter::replace<node>(choices.back().partial_bf,
-				choices.back().var, tau::_0(
-					find_ba_type<node>(choices.back().var)));
-		tref current = (tau::get(cte) & tau::get(choices.back()
-						.partial_minterm)).get();
-
-		return current;
-	}
-
-	// Advances the polarity vector like a binary counter (rightmost bit
-	// flips first), refreshes the partials the flip invalidated, and
-	// skips vectors whose minterm is 0; sets exhausted once the counter
-	// wraps around.
-	// Iterative on purpose: one recursion frame per skipped zero minterm
-	// overflows the stack for formulas with many variables.
-	void make_next_choice() {
-		while (!exhausted) {
-			// update the choices from right to left
-			size_t last_changed_value = choices.size();
-			while (last_changed_value > 0) {
-				bool& value = choices[--last_changed_value].value;
-				value = !value;
-				if (value) break;
-			}
-			// if all choices are exhausted, we are done
-			if (last_changed_value == 0
-				&& choices[0].value == false) {
-				exhausted = true; return;
-			}
-			// update the choices from the last changed one on
-			update_choices_from(last_changed_value);
-			// a valid (nonzero) minterm updates current; a zero
-			// one loops to try the next choice
-			if (tref mt = make_current_minterm();
-				!tau::get(mt).equals_0()) {
-				current = mt; return;
-			}
-		}
-	}
-
-	// Recomputes partial_minterm and partial_bf from index start on,
-	// after a polarity flip. When a partial_bf reduces to 0 every
-	// minterm sharing that prefix is 0 as well, so the tail is forced
-	// to all-true and the next increment carries straight past it.
-	void update_choices_from(size_t start) {
-		if (start == 0) {
-			choices[0].partial_minterm = choices[0].value
-					? choices[0].var
-					: (~tau::get(choices[0].var)).get();
-			++start;
-		}
-		for (size_t i = start; i < choices.size(); ++i) {
-			choices[i].partial_minterm = ((choices[i].value
-					? tau::get(choices[i].var)
-					: ~tau::get(choices[i].var))
-				& tau::get(choices[i - 1].partial_minterm)).get();
-			choices[i].partial_bf = choices[i - 1].value
-				? rewriter::replace<node>(choices[i - 1].partial_bf,
-					choices[i - 1].var, tau::_1(
-						find_ba_type<node>(choices[i - 1].var)))
-				: rewriter::replace<node>(choices[i - 1].partial_bf,
-					choices[i - 1].var, tau::_0(
-						find_ba_type<node>(choices[i - 1].var)));
-			// if current partial bf is 0, we can skip the rest of the choices
-			// as the corresponding minterms will be 0.
-			if (tau::get(choices[i].partial_bf).equals_0()) {
-				for (size_t j = i + 1; j < choices.size(); ++j) {
-					choices[j].partial_bf = tau::_0(find_ba_type<node>(choices[j].partial_bf));
-					choices[j].value = true;
-				}
-				return;
-			}
-		}
-	}
-};
-
-// Range adaptor over minterm_iterator: the non-zero minterms of a BF.
-template <NodeType node>
-struct minterm_range {
-	explicit minterm_range(tref f): f (f) {}
-
-	/// True when f has no non-zero minterm (or no variable).
-	bool empty() { return begin() == end(); }
-
-	minterm_iterator<node> begin() {
-		minterm_iterator<node> begin(f);
-		return begin;
-	}
-
-	minterm_iterator<node>::sentinel end() const {
-		return minterm_iterator<node>::end;
-	}
-
-	bool operator==(const minterm_range<node>&) const = default;
-	bool operator!=(const minterm_range<node>&) const = default;
-
-private:
-	const tref f;
-};
-
-// Input iterator over the candidate minterm systems of an inequality
-// system {g_i != 0}: the Cartesian product of the g_i's non-zero
-// minterms, one per inequality. Each dereference yields the set
-// {m_i != 0}, one candidate for solve_minterm_system; a solution of any
-// candidate solves the original system (cf. solve_inequality_system).
-template <NodeType node>
-struct minterm_inequality_system_iterator {
-
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// iterator traits
-	using difference_type = size_t;
-	using value_type = minterm_system<node>;
-	using pointer = const minterm_system<node>*;
-	using reference = const minterm_system<node>&;
-	using iterator_category = std::input_iterator_tag;
-
-	// sentinel class
 	struct sentinel {};
 	static constexpr sentinel end{};
 
-	// Builds one minterm range per row g != 0 (over g, so a row must have
-	// 0 on its right: solve_inequality_system brings it there) and one
-	// iterator per range; exhausted from the start when the system is
-	// empty or some row has no non-zero minterm.
-	minterm_inequality_system_iterator(const inequality_system<node>& sys) {
-		if (sys.empty()) { exhausted = true; return; }
-		// for each inequality in the system, we create a minterm range
-		for (tref neq : sys) {
-			tref f = tt(neq) | tau::bf_neq | tau::bf | tt::ref;
-			ranges.push_back(minterm_range<node>(f));
-		}
-		// we initialize the minterm iterators
-		for (auto& range : ranges) {
-			minterm_iterators.push_back(range.begin());
-			if (minterm_iterators.back() == range.end()) {
-				exhausted = true;
-				return;
-			}
-		}
-		current = make_current_minterm_system();
+	explicit minterm_iterator(tref f) : original(f) {
+		for (tref v : get_variables<node>(f)) levels.push_back({ v });
+		reset();
 	}
-
-	/// Advances to the next candidate system; no-op once exhausted.
-	minterm_inequality_system_iterator<node> &operator++() {
-		if (exhausted) return *this;
-		make_next_choice();
+	void reset() {
+		if (levels.empty()) return;
+		levels.front().term = original;
+		levels.front().product = tau::_1(find_ba_type<node>(original));
+		seek(0, true);
+	}
+	bool operator==(const minterm_iterator&) const = default;
+	bool operator==(sentinel) const { return !current; }
+	minterm operator*() const { return current; }
+	minterm_iterator& operator++() {
+		if (current) seek(levels.size(), false);
 		return *this;
 	}
-
-	minterm_inequality_system_iterator<node> operator++(int) {
-		minterm_inequality_system_iterator tmp = *this;
+	minterm_iterator operator++(int) {
+		auto old = *this;
 		++*this;
-		return tmp;
-	}
-
-	bool operator==(const minterm_inequality_system_iterator<node>& that) const = default;
-	bool operator!=(const minterm_inequality_system_iterator<node>& that) const = default;
-
-	bool operator==(const sentinel&) const {
-		return exhausted;
-	}
-
-	bool operator!=(const sentinel&) const {
-		return !exhausted;
-	}
-
-	const minterm_system<node>& operator*() const {
-		return current;
+		return old;
 	}
 
 private:
-	std::vector<minterm_range<node>> ranges;
-	std::vector<minterm_iterator<node>> minterm_iterators;
-	minterm_system<node> current;
-	bool exhausted = false;
+	struct level {
+		tref var, term = nullptr, product = nullptr;
+		bool positive = false;
+		bool operator==(const level&) const = default;
+	};
+	tref original, current = nullptr;
+	std::vector<level> levels;
 
-	// Current candidate: each per-inequality iterator's minterm m,
-	// collected as an m != 0 atom.
-	minterm_system<node> make_current_minterm_system() {
-		minterm_system<node> minterms;
-		for (auto& it : minterm_iterators)
-			minterms.insert(build_bf_neq_0<node>(*it));
-
-		return minterms;
-	}
-
-	// Odometer step over the per-inequality iterators: the rightmost
-	// advances, wrapping back to begin() and carrying leftwards;
-	// exhausted once every position has wrapped.
-	void make_next_choice() {
-		if (exhausted) return;
-		size_t last_changed_value = minterm_iterators.size();
-		while (last_changed_value > 0) {
-			--last_changed_value;
-			if (++minterm_iterators[last_changed_value]
-				== ranges[last_changed_value].end())
-					minterm_iterators[last_changed_value]
-					   = ranges[last_changed_value].begin();
-			else break;
+	void seek(size_t i, bool first) {
+		current = nullptr;
+		bool positive = !first;
+		for (;;) {
+			if (positive) {
+				while (i && levels[i - 1].positive) --i;
+				if (!i) return;
+				--i;
+				first = false;
+			}
+			auto& at = levels[i];
+			at.positive = positive;
+			const size_t type = find_ba_type<node>(at.var);
+			tref c = rewriter::replace<node>(at.term, at.var,
+				positive ? tau::_1(type) : tau::_0(type));
+			++i;
+			positive = true;
+			if (tau::get(c).equals_0()) continue;
+			const auto& v = tau::get(at.var);
+			const auto& lit = at.positive ? v : ~v;
+			const auto& prefix = tau::get(at.product);
+			// Keep the product order used to rank the rows of a system.
+			tref product = first ? (prefix & lit).get()
+				: i == 1 ? lit.get() : (lit & prefix).get();
+			if (i == levels.size()) {
+				const auto& m = tau::get(c) & tau::get(product);
+				if (m.equals_0()) continue;
+				current = m.get();
+				return;
+			}
+			levels[i].term = c;
+			levels[i].product = product;
+			positive = false;
 		}
-		if (last_changed_value == 0
-			&& minterm_iterators[0] == ranges[0].begin())
-		{
-			exhausted = true; return;
-		}
-		current = make_current_minterm_system();
 	}
 };
 
-// Range adaptor over minterm_inequality_system_iterator for one
-// inequality system.
+// One nonzero minterm per row, last row fastest. Reset a row only on
+// carry, keeping its variables and storage for the next traversal.
 template <NodeType node>
-class minterm_inequality_system_range {
-public:
+struct minterm_inequality_system_iterator {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	using difference_type = std::ptrdiff_t;
+	using value_type = minterm_system<node>;
+	using pointer = const value_type*;
+	using reference = const value_type&;
+	using iterator_category = std::input_iterator_tag;
+	struct sentinel {};
+	static constexpr sentinel end{};
 
-	explicit minterm_inequality_system_range(
-		const inequality_system<node>& sys): sys(sys) {};
-
-	/// True when the system has no inequality; a non-empty system may
-	/// still yield no candidate.
-	bool empty() { return sys.empty(); }
-
-	minterm_inequality_system_iterator<node> begin() {
-		minterm_inequality_system_iterator<node> begin(sys);
-		return begin;
+	explicit minterm_inequality_system_iterator(const inequality_system<node>& sys) {
+		rows.reserve(sys.size());
+		for (tref neq : sys) {
+			auto& row = rows.emplace_back(tt(neq) | tau::bf_neq | tau::bf | tt::ref);
+			if (row == row.end) return;
+		}
+		collect();
 	}
-
-	minterm_inequality_system_iterator<node>::sentinel end() {
-		return minterm_inequality_system_iterator<node>::end;
+	bool operator==(const minterm_inequality_system_iterator&) const = default;
+	bool operator==(sentinel) const { return current.empty(); }
+	reference operator*() const { return current; }
+	minterm_inequality_system_iterator& operator++() {
+		if (current.empty()) return *this;
+		current.clear();
+		for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+			if (++*it != it->end) {
+				collect();
+				break;
+			}
+			it->reset();
+		}
+		return *this;
+	}
+	minterm_inequality_system_iterator operator++(int) {
+		auto old = *this;
+		++*this;
+		return old;
 	}
 
 private:
-	inequality_system<node> sys;
+	std::vector<minterm_iterator<node>> rows;
+	value_type current;
+	void collect() {
+		for (const auto& row : rows) current.insert(build_bf_neq_0<node>(*row));
+	}
 };
+
+template <typename Iterator, typename Input>
+struct minterm_choices {
+	explicit minterm_choices(const Input& input) : input(input) {}
+	Iterator begin() const { return Iterator(input); }
+	auto end() const { return Iterator::end; }
+	bool empty() const {
+		if constexpr (std::is_same_v<Input, tref>) return begin() == end();
+		else return input.empty();
+	}
+	bool operator==(const minterm_choices&) const = default;
+private:
+	Input input;
+};
+
+template <NodeType node>
+using minterm_range = minterm_choices<minterm_iterator<node>, tref>;
+
+template <NodeType node>
+using minterm_inequality_system_range = minterm_choices<
+	minterm_inequality_system_iterator<node>, inequality_system<node>>;
 
 // A factor of the exponent, as opposed to a ground factor.
 template <NodeType node>
@@ -920,145 +639,81 @@ result<bool> minterm_is_zero(const tree<node>& product) {
 	return r.with_value(zero);
 }
 
-/**
- * @brief One step of minterm-system disjointing: rewrites @p m and the
- * members of @p disjoint so that any two minterms whose exponents
- * contradict each other end up with disjoint, still non-zero coefficients
- * (the five cases in the body; case 4, equal coefficients, needs a
- * splitter). Minterms whose exponents agree (exponents_agree) are left as
- * they are: they hold at one point together, so the equation
- * solve_minterm_system squeezes them into has a zero however their
- * coefficients overlap.
- *
- * Precondition: @p disjoint is already pairwise disjoint in this sense.
- * @param options type_id selects the algebra of the coefficients;
- * splitter_one must be set for splitting a coefficient equal to 1.
- * @return The enlarged system, or nullopt when the coefficient of @p m is
- * zero once its constants are merged, or when a required splitter is
- * missing or degenerates to 0: solve_minterm_system then decides by
- * solve_minterms_on_parts, so nullopt here is no answer of its own.
- */
+// Only a nonempty proper part separates contradictory literals. A missing
+// split can still be supplied by the coefficients of later rows.
+template <NodeType node>
+result<tref> minterm_split(tref part, const solver_options& options,
+	bool& supplied, const char* missing)
+{
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	result<tref> r;
+	const auto& p = tau::get(part);
+	tref s = options.splitter_one;
+	if (!p.equals_1()) {
+		tref value = tt(p) | tau::ba_constant | tt::ref;
+		if (!value) return r.with_error(code::unsupported_operation, missing);
+		TAU_TRY(s, tau_splitter(tau::get(value)));
+	}
+	supplied = s != nullptr;
+	if (!s || tau::get(s).equals_0()) return r.with_value(nullptr);
+	TAU_TRY(bool covers, minterm_is_zero<node>(p & ~tau::get(s)));
+	TAU_TRY(bool misses, minterm_is_zero<node>(p & tau::get(s)));
+	return r.with_value(covers || misses ? nullptr : s);
+}
+
+// Prefer the existing disjoint representatives. Where exponents conflict,
+// keep the part outside the other coefficient, preferring the earlier row.
+// Only equal coefficients require a split.
 template <NodeType node>
 result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 	const minterm_system<node>& disjoint, minterm m,
 	const solver_options& options)
 {
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<std::optional<minterm_system<node>>> r;
-
-	LOG_TRACE << "add_minterm_to_disjoint/disjoint: " << LOG_VAL(disjoint);
-	LOG_TRACE << "add_minterm_to_disjoint/m: " << LOG_FM(m);
-	tref new_m = fuse_constants<node>(m);
-	if (tau::get(new_m).equals_F()) {
-		LOG_DEBUG << "Coefficient is zero once merged, no solution: "
-			<< LOG_FM(m);
-		return r.with_value(std::nullopt);
-	}
-	minterm_system<node> new_disjoint;
-
+	m = fuse_constants<node>(m);
+	if (tau::get(m).equals_F()) return r.with_value(std::nullopt);
+	minterm_system<node> next;
+	const auto exponent = get_exponent<node>(m);
+	tref coefficient = nullptr;
 	for (tref d : disjoint) {
-		auto new_m_exp = get_exponent<node>(new_m);
-
-		// case 1: exponents that contradict each other in no variable
-		// (the same exponent, or xy' and y'z) need no disjoint
-		// coefficients. A split here would ask a two-element algebra,
-		// which has none, for a split it cannot make, and lose the
-		// solution that sets every variable the way both exponents say.
-		if (exponents_agree<node>(get_exponent<node>(d), new_m_exp)) {
-			LOG_DEBUG << "Case 1, exponent agreeing with that of "
-				<< LOG_FM(new_m) << ", kept: " << LOG_FM(d);
-			new_disjoint.insert(d);
+		if (exponents_agree<node>(get_exponent<node>(d), exponent)) {
+			next.insert(d);
 			continue;
 		}
 		TAU_TRY(tref a, minterm_coefficient_value<node>(
 			get_constant<node>(d, options.type_id)));
-		TAU_TRY(tref b, minterm_coefficient_value<node>(
-			get_constant<node>(new_m, options.type_id)));
-		const auto& d_cte = tau::get(a);
-		const auto& new_m_cte = tau::get(b);
-		// Each comparison is decided only where the cases below read it.
-		TAU_TRY(bool disjoint_ctes, minterm_is_zero<node>(d_cte & new_m_cte));
-		bool d_within_m = false, m_within_d = false;
-		if (!disjoint_ctes) {
-			TAU_TRY(bool within, minterm_is_zero<node>(d_cte & ~new_m_cte));
-			d_within_m = within;
+		if (!coefficient) {
+			TAU_TRY(coefficient, minterm_coefficient_value<node>(
+				get_constant<node>(m, options.type_id)));
 		}
-		if (d_within_m) {
-			TAU_TRY(bool within, minterm_is_zero<node>(~d_cte & new_m_cte));
-			m_within_d = within;
+		const auto& old = tau::get(a);
+		const auto& added = tau::get(coefficient);
+		TAU_TRY(bool apart, minterm_is_zero<node>(old & added));
+		if (apart) {
+			next.insert(d);
+			continue;
 		}
-		if (!disjoint_ctes) {
-			// case 2
-			if (!d_within_m) {
-				const auto& x = ~new_m_cte & tau::get(d);
-				new_disjoint.insert(x.get());
-				LOG_DEBUG << "Case 2, coefficients overlap and "
-					<< LOG_FM(d) << " is not within the coefficient of "
-					<< LOG_FM(new_m) << ", restricted to: "
-					<< LOG_FM(x.get());
-
-			// case 3
-			} else if (!m_within_d) {
-				new_disjoint.insert(d);
-				TAU_TRY(new_m, solver_reduce<node>(
-					(~d_cte & tau::get(new_m)).get()));
-				LOG_DEBUG << "Case 3, coefficient of " << LOG_FM(d)
-					<< " is strictly within that of the new minterm, "
-					<< "which is restricted to: " << LOG_FM(new_m);
-
-			// case 4
-			} else {
-				tref s = options.splitter_one;
-				if (!d_cte.equals_1()) {
-					tref value = tt(d_cte) | tau::ba_constant | tt::ref;
-					if (!value) return r.with_error(code::unsupported_operation,
-						"the common coefficient has no value to split");
-					TAU_TRY(s, tau_splitter(tau::get(value)));
-				}
-
-				// no splitter available (e.g. options.splitter_one
-				// unset for a coefficient of one), or one that is not strictly
-				// between 0 and the coefficient (an algebra that cannot
-				// split an atom gives the coefficient back): leave the
-				// system to the search over parts instead of dereferencing
-				// a null tref or inserting a 0 minterm, which drops its
-				// inequality.
-				bool degenerate = !s || tau::get(s).equals_0();
-				if (!degenerate) {
-					TAU_TRY(bool covers, minterm_is_zero<node>(
-						d_cte & ~tau::get(s)));
-					TAU_TRY(bool misses, minterm_is_zero<node>(
-						d_cte & tau::get(s)));
-					degenerate = covers || misses;
-				}
-				if (degenerate) {
-					LOG_DEBUG << "Case 4, no usable splitter of the "
-						<< "common coefficient, left to the search over "
-						<< "parts: "
-						<< LOG_FM(d_cte.get());
-					return r.with_value(std::nullopt);
-				}
-				const auto& st = tau::get(s);
-				new_disjoint.insert((st & tau::get(d)).get());
-				TAU_TRY(new_m, solver_reduce<node>(
-					(~st & tau::get(new_m)).get()));
-				LOG_DEBUG << "Case 4, equal coefficients "
-					<< LOG_FM(d_cte.get()) << " split by " << LOG_FM(s)
-					<< ": " << LOG_FM((st & tau::get(d)).get())
-					<< " and " << LOG_FM(new_m);
-			}
-		// case 5
-		} else {
-			new_disjoint.insert(d);
-			LOG_DEBUG << "Case 5, coefficients already disjoint, kept: "
-				<< LOG_FM(d);
+		TAU_TRY(bool within, minterm_is_zero<node>(old & ~added));
+		if (!within) {
+			next.insert((~added & tau::get(d)).get());
+			continue;
 		}
+		TAU_TRY(bool equal, minterm_is_zero<node>(~old & added));
+		if (equal) {
+			bool supplied;
+			TAU_TRY(a, minterm_split<node>(a, options, supplied,
+				"the common coefficient has no value to split"));
+			if (!a) return r.with_value(std::nullopt);
+			d = (tau::get(a) & tau::get(d)).get();
+		}
+		next.insert(d);
+		TAU_TRY(m, solver_reduce<node>((~tau::get(a) & tau::get(m)).get()));
+		coefficient = nullptr;
 	}
-	new_disjoint.insert(new_m);
-	LOG_TRACE << "add_minterm_to_disjoint/new_disjoint: "
-		<< LOG_VAL(new_disjoint);
-	return r.with_value(std::move(new_disjoint));
+	next.insert(m);
+	return r.with_value(std::move(next));
 }
 
 /**
@@ -1076,115 +731,75 @@ result<std::optional<minterm_system<node>>> make_minterm_system_disjoint(
 	const minterm_system<node>& sys, const solver_options& options)
 {
 	result<std::optional<minterm_system<node>>> r;
-	LOG_TRACE << "make_minterm_system_disjoint/sys: " << LOG_VAL(sys);
-
-	minterm_system<node> disjoints;
-	for (auto it = sys.begin(); it != sys.end(); ++it) {
-		TAU_TRY(auto new_disjoints, add_minterm_to_disjoint<node>(disjoints, *it, options));
-		if (new_disjoints) disjoints = std::move(new_disjoints).value();
-		else {
-			LOG_DEBUG << "Minterm system cannot be made disjoint: "
-				<< LOG_VAL(sys);
-			return r.with_value(std::nullopt);
-		}
+	minterm_system<node> disjoint;
+	for (tref m : sys) {
+		TAU_TRY(auto next, add_minterm_to_disjoint<node>(disjoint, m, options));
+		if (!next) return r.with_value(std::nullopt);
+		disjoint = std::move(*next);
 	}
-	LOG_DEBUG << "Minterm system made disjoint: " << LOG_VAL(disjoints);
-	LOG_TRACE << "make_minterm_system_disjoint/disjoints: "
-		<< LOG_VAL(disjoints);
-
-	return r.with_value(std::move(disjoints));
+	return r.with_value(std::move(disjoint));
 }
 
-// An earlier split may have reserved for x' the very atom that a later
-// row requires of x. Try the original rows on the two parts of one, with
-// each variable constant on each part. This is complete for two atoms
-// when the splitter separates them. In a larger algebra it only finds
-// additional witnesses: failure here says nothing about finer splits.
-//
-// A row can use a part iff its coefficient meets that part. Two rows
-// requiring opposite literals must use opposite parts. In each connected
-// component the first row fixes all the others, so try both orientations.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_minterms_on_two_parts(
-	const minterm_system<node>& system, const solver_options& options)
+struct minterm_row {
+	subtree_set<node> literals;
+	std::vector<size_t> choices;
+	size_t next = 0;
+};
+
+// With two choices a conflict forces the other choice. Link the rows of
+// each variable by two stars and orient each component from its first row.
+// This avoids backtracking across unrelated components.
+template <NodeType node>
+bool choose_two_parts(const std::vector<minterm_row<node>>& rows,
+	std::vector<size_t>& chosen)
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	result<std::optional<solution<node>>> r;
-	if (!options.splitter_one) return r.with_value(std::nullopt);
-	const tref part[] = { options.splitter_one,
-		(~tau::get(options.splitter_one)).get() };
 	struct occurrences { std::vector<size_t> pos, neg; };
 	subtree_map<node, occurrences> uses;
-	std::vector<unsigned> allowed;
-	for (tref row : system) {
-		poll_limits();
-		const size_t i = allowed.size();
-		TAU_TRY(tref c, minterm_coefficient_value<node>(
-			get_constant<node>(row, options.type_id)));
-		unsigned mask = 0;
-		for (unsigned j : { 0u, 1u }) {
-			TAU_TRY(bool empty, minterm_is_zero<node>(
-				tau::get(c) & tau::get(part[j])));
-			if (!empty) mask |= 1u << j;
-		}
-		if (!mask) return r.with_value(std::nullopt);
-		allowed.push_back(mask);
-		for (tref lit : get_exponent<node>(row)) {
+	for (size_t i = 0; i < rows.size(); ++i)
+		for (tref lit : rows[i].literals) {
 			poll_limits();
 			if (tref v = tt(lit) | tau::bf_neg | tau::bf | tt::ref)
 				uses[v].neg.push_back(i);
 			else uses[lit].pos.push_back(i);
 		}
-	}
-
-	// A variable occurring both ways forces all its positive rows onto
-	// one side and all its negative rows onto the other. Two stars give
-	// the same constraints as every positive-negative pair.
-	std::vector<std::vector<size_t>> edges(system.size());
+	std::vector<std::vector<size_t>> edges(rows.size());
 	auto opposite = [&](size_t i, size_t j) {
 		poll_limits();
 		edges[i].push_back(j);
 		edges[j].push_back(i);
 	};
-	for (const auto& [v, rows] : uses) {
-		if (rows.pos.empty() || rows.neg.empty()) continue;
-		for (size_t i : rows.pos) opposite(i, rows.neg.front());
-		for (size_t j : rows.neg)
-			if (j != rows.neg.front()) opposite(rows.pos.front(), j);
+	for (const auto& [v, use] : uses) {
+		if (use.pos.empty() || use.neg.empty()) continue;
+		for (size_t i : use.pos) opposite(i, use.neg.front());
+		for (size_t j : use.neg)
+			if (j != use.neg.front()) opposite(use.pos.front(), j);
 	}
-	std::vector<int> side(system.size(), -1);
-	for (size_t root = 0; root < side.size(); ++root) {
-		if (side[root] != -1) continue;
+	for (size_t root = 0; root < rows.size(); ++root) {
+		if (chosen[root] != 2) continue;
 		std::vector<size_t> component{ root };
-		side[root] = 0;
-		bool keep = true, flip = true;
+		chosen[root] = 0;
+		std::optional<size_t> flip;
 		for (size_t k = 0; k < component.size(); ++k) {
 			poll_limits();
 			const size_t i = component[k];
-			keep = keep && (allowed[i] & (1u << side[i]));
-			flip = flip && (allowed[i] & (1u << (1 - side[i])));
-			if (!keep && !flip) return r.with_value(std::nullopt);
+			if (rows[i].choices.size() == 1) {
+				size_t required = chosen[i] ^ rows[i].choices.front();
+				if (flip && *flip != required) return false;
+				flip = required;
+			}
 			for (size_t j : edges[i]) {
-				if (side[j] == side[i]) return r.with_value(std::nullopt);
-				if (side[j] != -1) continue;
-				side[j] = 1 - side[i];
+				if (chosen[j] == chosen[i]) return false;
+				if (chosen[j] != 2) continue;
+				chosen[j] = 1 - chosen[i];
 				component.push_back(j);
 			}
 		}
-		if (!keep) for (size_t i : component) side[i] = 1 - side[i];
+		if (flip.value_or(0)) for (size_t i : component) chosen[i] ^= 1;
 	}
-
-	// Include exactly the parts on which a positive row requires v.
-	// Every negative occurrence therefore has v false on its chosen part.
-	solution<node> answer;
-	for (const auto& [v, rows] : uses) {
-		unsigned mask = 0;
-		for (size_t i : rows.pos) mask |= 1u << side[i];
-		answer.emplace(v, !mask ? tau::_0(options.type_id)
-			: mask == 3 ? tau::_1(options.type_id) : part[mask - 1]);
-	}
-	return r.with_value(std::move(answer));
+	return true;
 }
 
 // Each of n rows needs one piece meeting its coefficient. With n choices
@@ -1199,7 +814,6 @@ result<trefs> minterm_parts(const trefs& coefficients,
 	const solver_options& options, tref* unsplit = nullptr)
 {
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	result<trefs> r;
 	trefs parts{ tau::_1(options.type_id) };
 	const size_t n = coefficients.size();
@@ -1251,23 +865,16 @@ result<trefs> minterm_parts(const trefs& coefficients,
 			poll_limits();
 			const size_t j = hits[k];
 			const auto& p = tau::get(parts[j]);
-			tref s = options.splitter_one;
-			if (!p.equals_1()) {
-				tref value = tt(p) | tau::ba_constant | tt::ref;
-				if (!value) return r.with_error(code::unsupported_operation,
-					"the minterm part has no value to split");
-				TAU_TRY(s, tau_splitter(tau::get(value)));
-			}
-			if (!s) { not_split(parts[j], false); ++k; continue; }
-			const auto& a = p & tau::get(s);
-			const auto& b = p & ~tau::get(s);
-			TAU_TRY(bool left_empty, minterm_is_zero<node>(a));
-			TAU_TRY(bool right_empty, minterm_is_zero<node>(b));
-			if (left_empty || right_empty) {
-				not_split(parts[j], true);
+			bool supplied;
+			TAU_TRY(tref s, minterm_split<node>(parts[j], options, supplied,
+				"the minterm part has no value to split"));
+			if (!s) {
+				not_split(parts[j], supplied);
 				++k;
 				continue;
 			}
+			const auto& a = p & tau::get(s);
+			const auto& b = p & ~tau::get(s);
 			TAU_TRY(parts[j], minterm_coefficient_value<node>(a.get()));
 			TAU_TRY(tref other, minterm_coefficient_value<node>(b.get()));
 			hits.push_back(parts.size());
@@ -1309,19 +916,9 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 	}
 	tref unsplit = nullptr;
 	TAU_TRY(auto parts, minterm_parts<node>(coefficients, options, &unsplit));
-	if (parts.size() == 2) {
-		auto two = options;
-		two.splitter_one = parts.front();
-		TAU_TRY(auto answer, solve_minterms_on_two_parts<node>(system, two));
-		if (!answer) return minterm_parts_exhausted<node>(unsplit);
-		return r.with_value(std::move(answer));
-	}
-
-	struct row {
-		subtree_set<node> literals;
-		std::vector<size_t> choices;
-		size_t next = 0;
-	};
+	const bool two = parts.size() == 2;
+	if (two) parts.back() = (~tau::get(parts.front())).get();
+	using row = minterm_row<node>;
 	std::vector<row> rows;
 	for (tref m : system) {
 		const auto& c = tau::get(coefficients[rows.size()]);
@@ -1334,27 +931,32 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 		if (entry.choices.empty()) return r.with_value(std::nullopt);
 		rows.push_back(std::move(entry));
 	}
-	std::stable_sort(rows.begin(), rows.end(), [](const row& a, const row& b) {
-		return a.choices.size() < b.choices.size();
-	});
-	std::vector<std::vector<size_t>> occupants(parts.size());
-	std::vector<size_t> chosen(rows.size());
-	for (size_t i = 0; i < rows.size();) {
-		poll_limits();
-		auto& current = rows[i];
-		if (current.next == current.choices.size()) {
-			if (!i) return minterm_parts_exhausted<node>(unsplit);
-			current.next = 0;
-			--i;
-			occupants[chosen[i]].pop_back();
-			continue;
+	std::vector<size_t> chosen(rows.size(), parts.size());
+	if (two) {
+		if (!choose_two_parts<node>(rows, chosen))
+			return minterm_parts_exhausted<node>(unsplit);
+	} else {
+		std::stable_sort(rows.begin(), rows.end(), [](const row& a, const row& b) {
+			return a.choices.size() < b.choices.size();
+		});
+		std::vector<std::vector<size_t>> occupants(parts.size());
+		for (size_t i = 0; i < rows.size();) {
+			poll_limits();
+			auto& current = rows[i];
+			if (current.next == current.choices.size()) {
+				if (!i) return minterm_parts_exhausted<node>(unsplit);
+				current.next = 0;
+				--i;
+				occupants[chosen[i]].pop_back();
+				continue;
+			}
+			const size_t j = current.choices[current.next++];
+			if (std::ranges::any_of(occupants[j], [&](size_t prior) {
+				return !exponents_agree<node>(current.literals, rows[prior].literals);
+			})) continue;
+			occupants[j].push_back(i);
+			chosen[i++] = j;
 		}
-		const size_t j = current.choices[current.next++];
-		if (std::ranges::any_of(occupants[j], [&](size_t prior) {
-			return !exponents_agree<node>(current.literals, rows[prior].literals);
-		})) continue;
-		occupants[j].push_back(i);
-		chosen[i++] = j;
 	}
 
 	solution<node> answer;
@@ -1364,9 +966,14 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 			tref neg = tt(lit) | tau::bf_neg | tau::bf | tt::ref;
 			auto& value = answer[neg ? neg : lit];
 			if (!value) value = tau::_0(options.type_id);
-			if (!neg) {
+			if (neg) continue;
+			tref part = parts[chosen[i]];
+			if (two) {
+				if (tau::get(value).equals_0()) value = part;
+				else if (value != part) value = tau::_1(options.type_id);
+			} else {
 				TAU_TRY(value, minterm_coefficient_value<node>(
-					(tau::get(value) | tau::get(parts[chosen[i]])).get()));
+					(tau::get(value) | tau::get(part)).get()));
 			}
 		}
 	}
@@ -1412,8 +1019,8 @@ result<std::optional<solution<node>>> solve_minterm_system(
 	return find_solution<node>(eq);
 }
 
-// Splitter for a ba_constant coefficient, matching add_minterm_to_disjoint's
-// case-4 call: options.splitter_one for the top element, tau_splitter
+// Splitter for a ba_constant coefficient, as for minterm_split:
+// options.splitter_one for the top element, tau_splitter
 // otherwise. Re-normalizes first since red_and's AND of two DNF operands
 // isn't itself in DNF, which tau_splitter requires.
 template <NodeType node>
@@ -1533,48 +1140,6 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 	}
 
 	return r.with_value(x);
-}
-
-// Whole-system entry point for the fast path above: `gs` (already XOR-
-// folded, per solve_inequality_system_atomless) constrains exactly one
-// variable `var` -- the shape ocltl_direct_decode_edge always hands in.
-// Cofactor computation mirrors atomless_witness's own (rewriter::replace +
-// bf_reduce_canonical, syntactic, no solver call); atomless_witness's own
-// recursion is not needed since there is nothing left to eliminate after
-// `var`.
-template <NodeType node>
-result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
-	const trefs& gs, tref var, const solver_options& options)
-{
-	using tau = tree<node>;
-	result<std::optional<solution<node>>> r;
-	size_t type = find_ba_type<node>(var);
-
-	auto cofactor = [&](tref g, bool value) {
-		tref v = value ? tau::_1(type) : tau::_0(type);
-		return solver_reduce<node>(
-			rewriter::replace<node>(g, var, v));
-	};
-
-	std::vector<std::pair<tref, tref>> cofactors;
-	cofactors.reserve(gs.size());
-	for (tref g : gs) {
-		TAU_TRY(tref c0, cofactor(g, false));
-		TAU_TRY(tref c1, cofactor(g, true));
-		cofactors.emplace_back(c0, c1);
-	}
-
-	TAU_TRY(auto x, atomless_choose_value_ledger<node>(cofactors, type, options));
-	if (!x) {
-		LOG_DEBUG << "Ledger fast path declined for " << LOG_FM(var);
-		return r.with_value(std::nullopt);
-	}
-
-	solution<node> sol;
-	sol[var] = *x;
-	LOG_DEBUG << "Ledger fast path: fresh value for " << LOG_FM(var)
-		<< " := " << LOG_FM(*x);
-	return r.with_value(std::move(sol));
 }
 
 // Registers a committed witness with the ledger and shrinks its fresh
@@ -2000,21 +1565,10 @@ result<std::optional<tref>> atomless_choose_value(
 		if (!is_and_zero(x, c1)) continue;
 		if (is_and_zero(red_not(x), c0)) {
 			if (failed) return r;
-			// No row is identically 0, so over an atomless algebra a
-			// value exists (TABA cor. Multivariate-BFs-over); this one
-			// was built wrong, by an operation on the representatives
-			// that broke a Boolean law. Tau values combine as sets of
-			// programs (`&`, `|`, `'` of tau_ba, each literal keeping
-			// the start of its always parts), which keep every law, and
-			// their split is a proper part by construction (tau_ba.tmpl.h
-			// splitter()), so a hit is a defect of an operation or of a
-			// zero test, never an answer. The caller sees a rejected
-			// candidate, as before; `solve` reads the count and reports
-			// an internal error.
-			LOG_DEBUG << "The value built for " << LOG_FM(var)
-				<< " fails a row it was built for: " << LOG_FM(x);
-			++unbuilt_value_hits;
-			return r.with_value(std::nullopt);
+			// With no identically zero row a value exists. A failed
+			// check must never refute the path.
+			return r.with_error(code::internal_error,
+				messages::built_value_failed_its_check);
 		}
 	}
 	if (failed) return r;
@@ -2024,63 +1578,68 @@ result<std::optional<tref>> atomless_choose_value(
 	return r.with_value(x);
 }
 
-// Per-variable elimination witness for a pure atomless inequality system:
-// eliminate `var` via g_i(0,.)|g_i(1,.), recurse for a solution s', then
-// pick var's value from the ground cofactors. Boole's expansion guarantees
-// g_i not identically zero implies the eliminated form isn't either, so no
-// per-step re-check is needed.
+// Eliminate in the stable variable order. Keep the two cofactors together
+// for back-substitution, including those computed for a ledger attempt.
 template <NodeType node>
 result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 	const trefs& vars, const solver_options& options)
 {
 	using tau = tree<node>;
+	using pairs = std::vector<std::pair<tref, tref>>;
 	result<std::optional<solution<node>>> r;
-
-	if (vars.empty()) return r.with_value(solution<node>{});
-
-	LOG_TRACE << "atomless_witness/gs: " << LOG_VAL(gs);
-	tref var = vars.front();
-	trefs rest_vars(vars.begin() + 1, vars.end());
-	size_t type = find_ba_type<node>(var);
-
-	auto cofactor = [&](tref g, bool value) {
-		tref v = value ? tau::_1(type) : tau::_0(type);
-		return solver_reduce<node>(
-			rewriter::replace<node>(g, var, v));
+	auto cofactors = [](const trefs& rows, tref v) -> result<pairs> {
+		result<pairs> r;
+		pairs out;
+		out.reserve(rows.size());
+		const size_t type = find_ba_type<node>(v);
+		for (tref g : rows) {
+			TAU_TRY(tref a, solver_reduce<node>(
+				rewriter::replace<node>(g, v, tau::_0(type))));
+			TAU_TRY(tref b, solver_reduce<node>(
+				rewriter::replace<node>(g, v, tau::_1(type))));
+			out.emplace_back(a, b);
+		}
+		return r.with_value(std::move(out));
 	};
-
-	trefs c0s, c1s, gs_elim;
-	c0s.reserve(gs.size()); c1s.reserve(gs.size()); gs_elim.reserve(gs.size());
+	std::vector<pairs> saved;
+	saved.reserve(vars.size());
+	if (options.ledger && vars.size() == 1) {
+		TAU_TRY(auto row, cofactors(gs, vars.front()));
+		TAU_TRY(auto fresh, atomless_choose_value_ledger<node>(
+			row, find_ba_type<node>(vars.front()), options));
+		if (fresh) return r.with_value(solution<node>{{vars.front(), *fresh}});
+		saved.push_back(std::move(row));
+	}
 	for (tref g : gs) {
-		TAU_TRY(tref c0, cofactor(g, false));
-		TAU_TRY(tref c1, cofactor(g, true));
-		c0s.push_back(c0); c1s.push_back(c1);
-		TAU_TRY(tref elim, solver_reduce<node>(
-			(tau::get(c0) | tau::get(c1)).get()));
-		gs_elim.push_back(elim);
+		TAU_TRY(tref dnf, bf_reduced_dnf<node>(g));
+		TAU_TRY(bool zero, reduced_is_zero<node>(dnf));
+		if (zero) return r.with_value(std::nullopt);
 	}
-	LOG_DEBUG << "Eliminated " << LOG_FM(var) << ", rows g(0) | g(1): "
-		<< LOG_VAL(gs_elim);
-
-	TAU_TRY(auto rest, atomless_witness<node>(gs_elim, rest_vars, options));
-	if (!rest) return r.with_value(std::nullopt);
-
-	std::vector<std::pair<tref, tref>> cofactors;
-	cofactors.reserve(gs.size());
-	for (size_t i = 0; i < gs.size(); ++i) {
-		TAU_TRY(tref c0, solver_reduce<node>(
-			rewriter::replace<node>(c0s[i], rest.value())));
-		TAU_TRY(tref c1, solver_reduce<node>(
-			rewriter::replace<node>(c1s[i], rest.value())));
-		cofactors.emplace_back(c0, c1);
+	trefs residual;
+	for (size_t i = saved.size(); i < vars.size(); ++i) {
+		TAU_TRY(auto row, cofactors(i ? residual : gs, vars[i]));
+		if (i + 1 < vars.size()) {
+			residual.clear();
+			residual.reserve(gs.size());
+			for (auto [a, b] : row) {
+				TAU_TRY(tref g, solver_reduce<node>((tau::get(a) | tau::get(b)).get()));
+				residual.push_back(g);
+			}
+		}
+		saved.push_back(std::move(row));
 	}
-
-	TAU_TRY(auto value, atomless_choose_value<node>(cofactors, var, options));
-	if (!value) return r.with_value(std::nullopt);
-
-	solution<node> sol = std::move(rest).value();
-	sol[var] = value.value();
-	LOG_TRACE << "atomless_witness/sol: " << LOG_VAL(sol);
+	solution<node> sol;
+	for (size_t i = vars.size(); i-- > 0;) {
+		auto& row = saved.back();
+		for (auto& [a, b] : row) {
+			TAU_TRY(a, solver_reduce<node>(rewriter::replace<node>(a, sol)));
+			TAU_TRY(b, solver_reduce<node>(rewriter::replace<node>(b, sol)));
+		}
+		TAU_TRY(auto x, atomless_choose_value<node>(row, vars[i], options));
+		if (!x) return r.with_value(std::nullopt);
+		sol.emplace(vars[i], *x);
+		saved.pop_back();
+	}
 	return r.with_value(std::move(sol));
 }
 
@@ -2267,32 +1826,12 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 		}
 		vars.assign(vs.begin(), vs.end());
 	}
-	// Elimination order (atomless_witness always peels vars.front()) feeds
+	// Elimination order (atomless_witness starts at vars.front()) feeds
 	// intermediate-expression size directly: fix it to the same print-stable
 	// order as the rows, for the same reason.
 	vars = atomless_stable_sort<node>(std::move(vars));
 	LOG_DEBUG << "Atomless inequality system g_i != 0 with rows "
 		<< LOG_VAL(gs) << ", eliminating in order " << LOG_VAL(vars);
-
-	// Ledger fast path: only for the single-variable exclusion
-	// shape ocltl_direct_decode_edge hands in; runs ahead of the per-row
-	// zero pre-check below, which is provably redundant for that row shape
-	// (atomless_choose_value_ledger's own doc). Falls through unchanged on
-	// any other shape.
-	if (options.ledger && vars.size() == 1) {
-		TAU_TRY(auto fast, atomless_exclusion_system_ledger<node>(gs, vars.front(), options));
-		if (fast) return r.with_value(std::move(fast));
-	}
-
-	for (tref g : gs) {
-		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
-		if (zero) {
-			LOG_DEBUG << "Row is identically 0, the system is unsat: "
-				<< LOG_FM(g);
-			return r.with_value(std::nullopt);
-		}
-	}
 
 	TAU_TRY(auto sol, atomless_witness<node>(gs, vars, options));
 	LOG_TRACE << "solve_inequality_system_atomless/sol: " << LOG_VAL(sol);
@@ -2445,9 +1984,8 @@ result<std::optional<solution<node>>> solve_general_system(
 	// for each inequality g_i we apply the transformation given by lgrs solution
 	// of the equality
 	for (tref g_i : system.second) {
-		auto nphi = phi;
 		TAU_TRY(tref ng_i, solver_reduce<node>(
-			rewriter::replace<node>(g_i, nphi)));
+			rewriter::replace<node>(g_i, phi)));
 		if (tau::get(ng_i).equals_F()) {
 			LOG_DEBUG << "Inequality " << LOG_FM(g_i)
 				<< " is F under phi, the system is unsat";
@@ -2506,47 +2044,52 @@ static tref expose_solve_guards(tref fm, solver_options options) {
 	});
 }
 
-// A block can read a parameter beside streams, with no rigid guard to split
-// on, as in `{always (o1[t] = <:c>)}`. On a path of the disjunctive form an
-// equation c = k between the parameter and a constant, written as a
-// conjunct of the path, holds wherever the path does, and c is rigid: the
-// blocks of that path read k for c. The equation stays on the path, so the
-// formula keeps its solutions and the plain solver orders c among the other
-// variables as written. The disjunction of the specialized paths is the
-// formula. An equation below a negation or a quantifier is no conjunct of a
-// path. If any path still reads a parameter inside a block, the formula is
-// declined (nullptr), and the caller keeps its other route.
+// Orient a variable equation once, preferring the left side when both
+// sides are names. A point can take only another point.
+template <NodeType node>
+std::pair<tref, tref> variable_equation(tref eq) {
+	using tau = tree<node>;
+	const auto& t = tau::get(eq);
+	tref v = t.first(), a = t.second();
+	if (!tau::get(v).child_is(tau::variable)) std::swap(v, a);
+	if (!tau::get(v).child_is(tau::variable)) return {};
+	const size_t type = find_ba_type<node>(eq);
+	if (pack_type_is_non_aba_omcat<node>(type) && !is_point_term<node>(type, a))
+		return {};
+	return { v, a };
+}
+
+template <NodeType node>
+std::pair<tref, tref> constant_equation(tref clause, bool literal_only = false) {
+	using tau = tree<node>;
+	const auto& w = tau::get(clause);
+	if (!w.is(tau::wff) || !w.child_is(tau::bf_eq)) return {};
+	auto [v, a] = variable_equation<node>(w.first());
+	if (!v) return {};
+	const auto& value = tau::get(a);
+	if (!value.is(tau::bf)) return {};
+	if (value.has_child() && value[0].is_ba_constant()) return { v, a };
+	if (!literal_only && (value.child_is(tau::bf_t) || value.child_is(tau::bf_f)))
+		return { v, a };
+	return {};
+}
+
+// Specialize only inside the blocks. The equation stays on the path so
+// its parameter retains its place in the request.
 template <NodeType node>
 static tref specialize_fixed_block_parameters(tref fm,
 	const subtree_set<node>& parameters)
 {
 	using tau = tree<node>;
-	auto is_parameter = [&](tref t) {
-		return tau::get(t).child_is(tau::variable)
-			&& parameters.contains(tau::get(tau::bf, tau::trim(t)));
-	};
 	trefs alternatives;
 	for (tref path : expression_paths<node>(fm)) {
 		poll_limits();
 		solution<node> fixed;
 		for (tref clause : get_cnf_wff_clauses<node>(path)) {
-			const auto& w = tau::get(clause);
-			if (!w.is(tau::wff) || !w.child_is(tau::bf_eq)) continue;
-			tref var = w[0].first(), val = w[0].second();
-			if (!is_parameter(var)) std::swap(var, val);
-			if (!is_parameter(var)) continue;
-			const auto& value = tau::get(val);
-			const size_t type = find_ba_type<node>(var);
-			if (!value.is(tau::bf) || find_ba_type<node>(val) != type)
-				continue;
-			if (!value.child_is(tau::bf_t) && !value.child_is(tau::bf_f)
-				&& !(value.has_child() && value[0].is_ba_constant()))
-				continue;
-			// a qlt constant that is no single point (an interval) does
-			// not fix the parameter
-			if (pack_type_is_non_aba_omcat<node>(type)
-				&& !is_point_term<node>(type, val)) continue;
-			fixed.emplace(var, val);
+			auto [v, a] = constant_equation<node>(clause);
+			if (v && parameters.contains(tau::get(tau::bf, tau::trim(v)))
+				&& find_ba_type<node>(v) == find_ba_type<node>(a))
+				fixed.emplace(v, a);
 		}
 		path = bind_parameters<node>(path, fixed, true);
 		if (!parameters_in_values<node>(path).empty()) return nullptr;
@@ -2666,12 +2209,9 @@ result<solution<node>> solve_parameter_form(tref form,
 	solver_options fiber = options;
 	std::erase_if(fiber.asked_points, [&](tref v) {
 		return parameters.contains(tau::get(tau::bf, v)); });
-	const size_t failed = unbuilt_value_hits;
 	auto found = solve_plain_form<node>(fixed, fiber);
-	// A genuine model of the projection has a nonempty fiber. A witness
-	// dropped for its failed check has its own diagnostic at the solve
-	// boundary.
-	if (!found.has_value() && failed == unbuilt_value_hits
+	// The parameters solved the projection, so some extension must exist.
+	if (!found.has_value()
 		&& report_fails_only_with(found.report(), code::unsat))
 		return r.with_error(code::internal_error,
 			messages::solution_failed_its_check);
@@ -2738,17 +2278,13 @@ result<solution<node>> solve_form(tref form, solver_options options) {
 	// it rests on, and those notes are about formulas it went past. They
 	// stay only with a failure other than no solution, which they may
 	// explain. A definite no solution decided every path as well: an atom
-	// left undecided fails with its own error, not unsat. A value that
-	// failed its own check turns an unsat into another answer (solve), so
-	// the notes then stay.
+	// left undecided fails with its own error, not unsat.
 	report before = take_pending_report();
-	const size_t unbuilt = unbuilt_value_hits;
 	auto out = solve_parameter_form<node>(form, options, parameters);
 	report during = take_pending_report();
 	note_pending_report(std::move(before));
 	const bool decided = out.has_value()
-		|| (report_fails_only_with(out.report(), code::unsat)
-			&& unbuilt == unbuilt_value_hits);
+		|| report_fails_only_with(out.report(), code::unsat);
 	if (!decided) note_pending_report(std::move(during));
 	return out;
 }
@@ -2784,104 +2320,40 @@ result<bool> check_extreme_solution(const equation_system<node>& system,
 	return r.with_value(true);
 }
 
-/**
- * @brief Tries the maximal solution of the equality part and keeps it
- * only if it also satisfies the inequalities; nullopt otherwise,
- * letting solve_system fall back to other strategies.
- */
+// General solve tries the two ends in this order before constructing a
+// witness. A failed check is still relevant if no other attempt succeeds.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_maximum_system(
-	const equation_system<node>& system)
+result<std::optional<solution<node>>> solve_system(
+	const equation_system<node>& system, const solver_options& options)
 {
-	result<std::optional<solution<node>>> r;
-	TAU_TRY(auto s, find_maximal_solution<node>(system));
-	if (!s) return r.with_value(std::nullopt);
-	TAU_TRY(bool ok, check_extreme_solution<node>(system, *s));
-	return r.with_value(ok ? std::move(s)
-		: std::optional<solution<node>>());
-}
-
-/**
- * @brief Tries the minimal solution of the equality part and keeps it
- * only if it also satisfies the inequalities; nullopt otherwise,
- * letting solve_system fall back to other strategies.
- */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_minimum_system(
-	const equation_system<node>& system)
-{
-	result<std::optional<solution<node>>> r;
-	TAU_TRY(auto s, find_minimal_solution<node>(system));
-	if (!s) return r.with_value(std::nullopt);
-	TAU_TRY(bool ok, check_extreme_solution<node>(system, *s));
-	return r.with_value(ok ? std::move(s)
-		: std::optional<solution<node>>());
-}
-
-/** @internal @copydoc solve_system @endinternal */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_system(const equation_system<node>& system,
-					const solver_options& options)
-{
-	result<std::optional<solution<node>>> r;
-	LOG_TRACE << "solve_system/system.first: " << LOG_VAL(system.first);
-	LOG_TRACE << "solve_system/system.second: " << LOG_VAL(system.second);
-	// An extreme candidate whose check is left undecided (a comparison of
-	// constants the hooks do not decide) is not taken. In its own mode it
-	// is the answer, so its error is; otherwise the other strategies are
-	// tried, and when none finds a solution the error is the answer, not
-	// "no solution": the candidate may have been one.
-	std::optional<result<std::optional<solution<node>>>> undecided;
-	auto extreme = [&](result<std::optional<solution<node>>>&& sr,
-		solver_mode own, const char* found, const char* none)
-		-> std::optional<result<std::optional<solution<node>>>>
-	{
-		if (!sr.has_value()) {
-			if (options.mode == own) return std::move(sr);
-			if (!undecided) undecided.emplace(std::move(sr));
-			return std::nullopt;
+	using answer = result<std::optional<solution<node>>>;
+	answer r;
+	auto attempt = [&](solver_mode mode) -> answer {
+		answer r;
+		TAU_TRY(auto s, find_extreme_solution<node>(system, mode));
+		if (s) {
+			TAU_TRY(bool holds, check_extreme_solution<node>(system, *s));
+			if (!holds) s.reset();
 		}
-		auto solution = r.merge_take(std::move(sr)).value();
-		if (solution) {
-			LOG_DEBUG << found << LOG_VAL(solution);
-			return std::move(r.with_value(std::move(solution)));
-		}
-		if (options.mode == own) {
-			LOG_DEBUG << none;
-			return std::move(r.with_value(std::nullopt));
-		}
-		return std::nullopt;
+		return r.with_value(std::move(s));
 	};
-	// we try to find a maximal solution
-	if (options.mode != solver_mode::minimum)
-		if (auto done = extreme(solve_maximum_system<node>(system),
-			solver_mode::maximum, "Maximal solution found: ",
-			"No maximal solution in maximum mode")) return std::move(*done);
-	// if it fails, we try a minimum solution
-	if (auto done = extreme(solve_minimum_system<node>(system),
-		solver_mode::minimum, "Minimal solution found: ",
-		"No minimal solution in minimum mode")) return std::move(*done);
-	auto rest = [&]() -> result<std::optional<solution<node>>> {
-		// if we have no equality we try to solve the inequalities
-		if (!system.first.has_value()) {
-			LOG_DEBUG << "No extreme solution, solving the inequalities "
-				<< "through minterm systems";
-			return solve_inequality_system<node>(system.second, options);
+	if (options.mode != general) return attempt(options.mode);
+	std::optional<answer> undecided;
+	for (solver_mode mode : { maximum, minimum }) {
+		auto end = attempt(mode);
+		if (!end.has_value()) {
+			if (!undecided) undecided.emplace(std::move(end));
+			continue;
 		}
-		// otherwise we try a general solution
-		LOG_DEBUG << "No extreme solution, solving the general system "
-			<< "with the LGRS of the equation";
-		return solve_general_system<node>(system, options);
-	}();
-	if (undecided && rest.has_value() && !rest.value()) {
-		LOG_DEBUG << "No solution found, and an extreme candidate was "
-			<< "left undecided";
+		TAU_TRY(auto s, std::move(end));
+		if (s) return r.with_value(std::move(s));
+	}
+	TAU_TRY(auto s, solve_general_system<node>(system, options));
+	if (!s && undecided) {
 		r.merge(std::move(*undecided));
 		return r;
 	}
-	auto found = r.merge_take(std::move(rest));
-	if (!found) return r;
-	return r.with_value(std::move(*found));
+	return r.with_value(std::move(s));
 }
 
 // Returns true if n is an ordering atom: wff with bf_lt/bf_gt/bf_lteq/bf_gteq
@@ -3002,6 +2474,20 @@ result<bool> ordering_atoms_hold(const inequality_system<node>& ords,
 	return r.with_value(true);
 }
 
+// Add a normalized equality to the disjunction of left sides. A
+// contradiction has no left side for the next addition.
+template <NodeType node>
+void squeeze_equality(std::optional<equality>& sum, tref eq) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	if (!sum) sum = eq;
+	else if (!tau::get(*sum).equals_F()) {
+		tref a = tt(*sum) | tau::bf_eq | tau::bf | tt::ref;
+		tref b = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
+		sum = build_bf_eq_0<node>((tau::get(a) | tau::get(b)).get());
+	}
+}
+
 /** @internal @copydoc solve(const equations<node>&, const solver_options&) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -3009,51 +2495,33 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 {
 	result<std::optional<solution<node>>> r;
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	LOG_TRACE << "solve/eqs: " << LOG_VAL(eqs);
 	// A variable of a non-ABA omega-categorical type is a point, so the
 	// owning BA's point solver answers the whole system, in every mode:
 	// the Boolean-algebra solve below would answer with elements of the
 	// constants' algebra, which are no points.
 	if (pack_type_is_non_aba_omcat<node>(options.type_id)) {
-		inequality_system<node> all(eqs);
 		LOG_DEBUG << "Non-ABA omega-categorical type, the owning BA's "
-			<< "point solver answers: " << LOG_VAL(all);
-		return omcat_solve_verified<node>(all, options);
+			<< "point solver answers: " << LOG_VAL(eqs);
+		return omcat_solve_verified<node>(eqs, options);
 	}
 	// The squeeze below, find_solution and the minterm path read an atom
 	// as `f = 0` or `f != 0`, so an equation of a type without arithmetic
 	// is brought to that shape first, as solve_paths does.
 	const bool normalize_atoms
 		= !pack_type_has_arith_ops<node>(options.type_id);
-	// split among equalities and inequalities
 	equation_system<node> system;
+	inequality_system<node> ords;
 	for (tref eq : eqs) {
 		if (normalize_atoms && !is_ordering_atom<node>(eq))
 			eq = apply_all_xor_def<node>(norm_equation<node>(eq));
 		if (tau::get(eq).child_is(tau::bf_eq)) {
-			if (!system.first.has_value())
-				system.first = std::optional<equality>(eq);
-			else {
-				// squeeze the equalities
-				tref l = tt(system.first.value())
-					| tau::bf_eq | tau::bf | tt::ref;
-				tref r = tt(eq)
-					| tau::bf_eq | tau::bf | tt::ref;
-				system.first = build_bf_eq_0<node>(
-					(tau::get(l) | tau::get(r)).get());
-			}
-			// Two that contradict each other, as `x = 0` and `x' = 0`,
-			// join to F: no solution, and no left side for the next
-			// equation.
-			if (tau::get(system.first.value()).equals_F())
+			squeeze_equality<node>(system.first, eq);
+			if (tau::get(*system.first).equals_F())
 				return r.with_value(std::nullopt);
-		}
+		} else if (is_ordering_atom<node>(eq)) ords.insert(eq);
 		else system.second.insert(eq);
 	}
-	bool has_ordering = false;
-	for (tref neq : system.second)
-		if (is_ordering_atom<node>(neq)) { has_ordering = true; break; }
 	// solve_inequality_system takes disequalities only. Solve the
 	// system without its ordering atoms, then
 	// verify them against the solution (ordering_atoms_hold). When it fails
@@ -3074,7 +2542,7 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// that there is no solution. A type with arithmetic whose owner
 	// declares no solve, or no extreme solve in an extreme mode, is
 	// answered by the tries below.
-	if (has_ordering) {
+	if (!ords.empty()) {
 		if constexpr (pack_has_arithmetic_theory_v<node>) {
 			if (pack_type_has_arithmetic_theory<node>(
 				options.type_id))
@@ -3093,15 +2561,9 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 						options.mode == solver_mode::maximum);
 			}
 		}
-		equation_system<node> rest;
-		rest.first = system.first;
-		inequality_system<node> ords;
-		for (tref neq : system.second)
-			if (is_ordering_atom<node>(neq)) ords.insert(neq);
-			else rest.second.insert(neq);
 		LOG_DEBUG << "Ordering atoms set aside, checked on the solution "
 			<< "of the rest: " << LOG_VAL(ords);
-		TAU_TRY(auto sol, solve_system<node>(rest, options));
+		TAU_TRY(auto sol, solve_system<node>(system, options));
 		if (!sol) return r.with_value(std::nullopt);
 		TAU_TRY(bool holds, ordering_atoms_hold<node>(ords, sol.value()));
 		if (holds) {
@@ -3120,7 +2582,7 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			tref off = build_bf_neq<node>(v, value->second);
 			if (normalize_atoms)
 				off = apply_all_xor_def<node>(norm_equation<node>(off));
-			equation_system<node> other = rest;
+			equation_system<node> other = system;
 			other.second.insert(off);
 			LOG_DEBUG << "Solving the rest again with " << LOG_FM(off);
 			TAU_TRY(auto alt, solve_system<node>(other, options));
@@ -3165,10 +2627,6 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term) {
 			for (tref el : cv) term_cv.insert(el);
 	// var reachable from its own term through any chain -> cycle
 	if (term_cv.contains(var)) return false;
-	// A cycle also arises iff some assigned v reaches var while the term
-	// (transitively) reaches v
-	for (const auto& [v, cv] : var_assignments)
-		if (cv.contains(var) && term_cv.contains(v)) return false;
 	// Propagate the CLOSED reach set into every predecessor of var
 	for (auto& [v, cv] : var_assignments)
 		if (cv.contains(var))
@@ -3271,6 +2729,73 @@ bool lgrs_route_too_wide(const subtree_set<node>& conjs) {
 		for (tref v : tau::get(conj).select_all(is<node, tau::variable>))
 			vars.insert(v);
 	return vars.size() > lgrs_max_vars;
+}
+
+// A cast can relate widths on the same path. Only a set of pure
+// equalities can safely be solved one width at a time.
+template <NodeType node>
+result<std::optional<solution<node>>> solve_arithmetic_partition(
+	size_t type, equations<node> pending, solver_mode mode, const trefs& order)
+{
+	using tau = tree<node>;
+	result<std::optional<solution<node>>> r;
+	solution<node> values;
+	// Substituting a literal can expose another one. Keep the set order on
+	// every pass, including the last pass handed to the theory solver.
+	for (;;) {
+		equations<node> next;
+		bool changed = false;
+		for (tref atom : pending) {
+			tref c = values.empty() ? atom : rewriter::replace<node>(atom, values);
+			if (tau::get(c).equals_F()) return r.with_value(std::nullopt);
+			auto [v, a] = constant_equation<node>(c, true);
+			if (v) values[v] = a;
+			else if (!tau::get(c).equals_T()) {
+				next.insert(c);
+				continue;
+			}
+			changed = true;
+		}
+		pending = std::move(next);
+		if (pending.empty()) return r.with_value(std::move(values));
+		if (!changed) break;
+	}
+	const bool extreme = mode != general && pack_type_solves_extreme<node>(type);
+	if (!extreme && conjs_only_pure_equality<node>(pending)
+		&& !lgrs_route_too_wide<node>(pending)) {
+		std::map<size_t, std::optional<equality>> sums;
+		for (tref eq : pending)
+			squeeze_equality<node>(sums[find_ba_type<node>(eq)],
+				apply_all_xor_def<node>(norm_equation<node>(eq)));
+		for (const auto& [width, sum] : sums) {
+			TAU_TRY(auto zero, find_solution<node>(*sum));
+			if (!zero) return r.with_value(std::nullopt);
+			for (auto [v, a] : *zero) values[v] = a;
+		}
+	} else if constexpr (pack_has_arithmetic_theory_v<node>) {
+		tref form = tau::build_wff_and(pending);
+		auto answer = extreme
+			? pack_solve_extreme<node, solution<node>>(type, form, mode == maximum, order)
+			: pack_solve<node, solution<node>>(type, form);
+		if (!answer.has_value() && pending.size() > 1
+			&& report_has_code(answer.report(), code::unsupported_operation)) {
+			// The readable atoms alone can refute an unreadable path.
+			trefs readable;
+			for (tref atom : pending)
+				if (pack_solve<node, solution<node>>(type, atom).has_value())
+					readable.push_back(atom);
+			if (!readable.empty() && readable.size() < pending.size()) {
+				auto relaxed = pack_solve<node, solution<node>>(
+					type, tau::build_wff_and(readable));
+				if (relaxed.has_value() && !relaxed.value())
+					return r.with_value(std::nullopt);
+			}
+		}
+		TAU_TRY(auto s, std::move(answer));
+		if (!s) return r.with_value(std::nullopt);
+		for (auto [v, a] : *s) values[v] = a;
+	} else return r.with_value(std::nullopt);
+	return r.with_value(std::move(values));
 }
 
 template <NodeType node>
@@ -3499,7 +3024,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 {
 	result<solution<node>> r;
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	if (!form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -3514,27 +3038,13 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		return !type || type == untyped_type_id<node>()
 			|| pack_type_is_non_aba_omcat<node>(type);
 	};
-	auto unbounded_point = [&](tref f) -> tref {
-		if (options.mode == solver_mode::general
-			|| options.asked_points.empty()) return nullptr;
-		std::set<std::string> present;
-		for (tref v : get_free_vars<node>(f))
-			present.insert(variable_key<node>(v));
-		for (tref v : options.asked_points)
-			if (point_coordinate(v) && !present.contains(variable_key<node>(v)))
-				return v;
-		return nullptr;
-	};
-	// A proof, not a give-up: a point that nothing bounds takes every
-	// value of a dense order without ends, so no solution is least or
-	// greatest, and the answer says that there is none.
-	auto no_extreme_of = [&](tref var) {
+	auto no_extreme_of = [&](tref var, const trefs& free_vars) {
 		const bool maximum = options.mode == solver_mode::maximum;
 		std::string said = std::string(maximum
 			? messages::no_greatest_solution : messages::no_least_solution)
 			+ ": nothing bounds the variable";
 		if (std::ranges::all_of(options.asked_points, point_coordinate)
-			&& std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
+			&& std::ranges::all_of(free_vars, point_coordinate))
 			said += std::string(", so the solutions have no ")
 				+ (maximum ? "greatest" : "least") + " point";
 		return r.with_error(code::solver_error, said,
@@ -3575,55 +3085,33 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			: options.mode == solver_mode::minimum ? "minimum"
 			: "general")
 		<< " mode, path by path, the normalized formula: " << LOG_FM(form);
-	if (tref var = unbounded_point(form)) {
-		// no extreme, unless there is no solution at all
-		solver_options any = options;
-		any.mode = solver_mode::general;
-		any.asked_points.clear();
-		auto found = solve_form<node>(form, any);
-		if (!found.has_value()) return found;
-		return no_extreme_of(var);
-	}
-	// A coordinate of a Boolean algebra or a bitvector type that the
-	// normalized formula no longer has is bounded by nothing: in minimum
-	// (maximum) mode it takes the least (greatest) value of its type, as a
-	// value left out of a solution compares (solution_below), and as the
-	// product order below gives it.
-	trefs folded;
-	auto with_folded = [&](solution<node> s) {
-		for (tref v : folded) {
-			const size_t t = find_ba_type<node>(v);
-			s.emplace(tau::get(tau::bf, v), pack_order_end<node>(t,
-				options.mode == solver_mode::maximum));
-		}
-		return s;
-	};
-	if (options.mode != solver_mode::general) {
+	const trefs free_vars = options.mode == general ? trefs{} : get_free_vars<node>(form);
+	if (options.mode != general) {
 		const bool maximum = options.mode == solver_mode::maximum;
-		const trefs free_vars = get_free_vars<node>(form);
-		// A free coordinate can disappear when an atom folds to T.
-		trefs coords = free_vars;
 		std::set<std::string> present;
-		for (tref v : coords) present.insert(variable_key<node>(v));
+		for (tref v : free_vars) present.insert(variable_key<node>(v));
+		for (tref v : options.asked_points) {
+			if (!point_coordinate(v) || present.contains(variable_key<node>(v))) continue;
+			solver_options any = options;
+			any.mode = general;
+			any.asked_points.clear();
+			auto found = solve_form<node>(form, any);
+			if (!found.has_value()) return found;
+			return no_extreme_of(v, free_vars);
+		}
+		// Preserve the surviving order and the first type of a lost name.
+		trefs folded, coords = free_vars;
 		auto include_missing = [&](const trefs& vars) {
-			for (tref v : vars)
-				if (present.insert(variable_key<node>(v)).second)
-					coords.push_back(v);
+			for (tref v : vars) {
+				if (!present.insert(variable_key<node>(v)).second
+					|| !tau::get(v).is(tau::variable)) continue;
+				coords.push_back(v);
+				if (!point_coordinate(v)) folded.push_back(v);
+			}
 		};
 		include_missing(before_normalization);
 		include_missing(options.asked_points);
-		// A free capture is no variable of the answer (as in
-		// beyond_solution) and has no type of its own: no coordinate.
-		std::erase_if(coords, [](tref v) {
-			return !tau::get(v).is(tau::variable); });
-		{
-			std::set<std::string> kept;
-			for (tref v : free_vars) kept.insert(variable_key<node>(v));
-			for (tref v : coords)
-				if (find_ba_type<node>(v) && !point_coordinate(v)
-					&& !kept.contains(variable_key<node>(v)))
-					folded.push_back(v);
-		}
+		std::erase_if(coords, [](tref v) { return !tau::get(v).is(tau::variable); });
 		const size_t type = coords.empty() ? 0
 			: find_ba_type<node>(coords.front());
 		const bool several_types = std::ranges::any_of(coords,
@@ -3813,25 +3301,11 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				solution<node> a;
 				std::set<std::string> seen;
 				for (tref c : clauses) {
-					const auto& w = tau::get(c);
-					if (!w.is(tau::wff) || !w.child_is(tau::bf_eq))
-						return std::nullopt;
-					tref var = w[0].first(), val = w[0].second();
-					if (!tau::get(var).child_is(tau::variable))
-						std::swap(var, val);
-					const auto& vt = tau::get(var);
-					const auto& ct = tau::get(val);
-					if (!vt.child_is(tau::variable) || !ct.is(tau::bf))
-						return std::nullopt;
+					auto [var, val] = constant_equation<node>(c);
+					if (!var) return std::nullopt;
 					const size_t t = find_ba_type<node>(var);
-					if (!t || t == untyped_type_id<node>()
-						|| is_tau_type<node>(t)) return std::nullopt;
-					if (!ct.child_is(tau::bf_t) && !ct.child_is(tau::bf_f)
-						&& !(ct.has_child() && ct[0].is_ba_constant()))
-						return std::nullopt;
-					if (pack_type_is_non_aba_omcat<node>(t)
-						&& !is_point_term<node>(t, val)) return std::nullopt;
-					if (!seen.insert(variable_key<node>(vt.first())).second)
+					if (!t || t == untyped_type_id<node>() || is_tau_type<node>(t)
+						|| !seen.insert(variable_key<node>(tau::trim(var))).second)
 						return std::nullopt;
 					a.emplace(var, val);
 				}
@@ -4077,7 +3551,10 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			std::erase_if(inner.asked_points, [&](tref v) {
 				return gone.contains(variable_key<node>(v)); });
 			TAU_TRY(auto sol, solve_paths<node>(form, inner, whole_extreme, order));
-			return r.with_assert_check_value(with_folded(std::move(sol)));
+			for (tref v : folded)
+				sol.emplace(tau::get(tau::bf, v),
+					pack_order_end<node>(find_ba_type<node>(v), maximum));
+			return r.with_assert_check_value(std::move(sol));
 		}
 		if (type && !several_types && !free_vars.empty()
 			&& pack_type_is_non_aba_omcat<node>(type)
@@ -4096,7 +3573,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	// comparing the extremes of its paths cannot give: they can be
 	// incomparable while a solution of one path lies below that of another.
 	if constexpr (pack_has_arithmetic_theory_v<node>) {
-		const trefs free_vars = get_free_vars<node>(form);
 		if (options.mode != solver_mode::general && !free_vars.empty()
 			&& pack_can_solve<node>(form)
 			&& std::ranges::all_of(free_vars, [](tref var) {
@@ -4121,13 +3597,11 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	// solution has no strictly better one among those seen: any that was
 	// better than it would also have been better than every solution it
 	// replaced.
-	const trefs coordinates = options.mode == solver_mode::general
-		? trefs{} : get_free_vars<node>(form);
 	auto keep_extreme = [&](solution<node>&& cand) -> result<void> {
 		result<void> r;
 		// An absent variable is free on this path. Keep the very endpoint
 		// used to compare it with a solution on another path.
-		for (tref v : coordinates) {
+		for (tref v : free_vars) {
 			if (!tau::get(v).is(tau::variable)) continue;
 			tref b = tau::get(tau::bf, v);
 			if (!cand.contains(b))
@@ -4168,64 +3642,25 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	std::optional<result<std::optional<solution<node>>>> undecided;
 	auto _s = r.open("expression_paths");
 	for (tref path : expression_paths<node>(form)) {
-		// collect assignments, i.e. variable = expression
-		// early to simplify solving
-
-		// Find equations amounting to single variable assignments
 		subtree_map<node, tref> var_assignments;
 		subtree_map<node, subtree_set<node>> assignment_check;
-		auto find_assigment = [&](tref n) {
+		auto assign = [&](tref n) {
 			if (!is<node, tau::bf_eq>(n)) return true;
-			// Do not extract variable assignments from an
-			// arithmetic type due to possible quantification
-			if (pack_type_has_arith_ops<node>(
-					tau::get(n).get_ba_type()))
-				return false;
-			const tau& n_t = tau::get(n);
-			// A variable of a non-ABA omega-categorical type is a
-			// point: it takes another variable or a constant that
-			// is one point, never a set. Any other equation stays
-			// for the owner's point solver.
-			const size_t type = find_ba_type<node>(n);
-			auto assignable = [&](tref term) {
-				return !pack_type_is_non_aba_omcat<node>(type)
-					|| is_point_term<node>(type, term);
-			};
-			if (n_t[0].child_is(tau::variable)
-				&& assignable(n_t.second()))
-			{
-				// First child is a single variable
-				tref var = n_t.first();
-				tref term = n_t.second();
-				if (check_var_assignment<node>(
-					assignment_check, var, term))
-					normalize_and_add_assignment<node>(
-						var_assignments, var, term);
-			} else if (n_t[1].child_is(tau::variable)
-				&& assignable(n_t.first()))
-			{
-				// Second child is a single variable
-				tref var = n_t.second();
-				tref term = n_t.first();
-				if (check_var_assignment<node>(
-					assignment_check, var, term))
-					normalize_and_add_assignment<node>(
-						var_assignments, var, term);
-			}
+			auto [v, a] = variable_equation<node>(n);
+			if (v && check_var_assignment<node>(assignment_check, v, a))
+				normalize_and_add_assignment<node>(var_assignments, v, a);
 			return false;
 		};
 		// Do not look into the scope of a quantifier: an equation there
 		// holds only for the values of its bound variable, so reading it
 		// off as an unconditional assignment is unsound, and substituting
-		// a bound variable for a free one would capture it. The guard in
-		// find_assigment cannot do this, since the type of the equation
-		// node itself is never set.
+		// a bound variable for a free one would capture it.
 		auto outside_quantifier = [](tref n) {
 			return while_is_formula<node>(n)
 				&& !is_child_quantifier<node>(n);
 		};
 		pre_order<node>(path).visit_unique(
-			find_assigment, outside_quantifier, identity);
+			assign, outside_quantifier, identity);
 		// Replace found variables with chosen terms
 		LOG_DEBUG << "Expression path: " << LOG_FM(path)
 			<< ", variable assignments read off: "
@@ -4238,24 +3673,14 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 
 		// Partition all found atomic equations according to their type
 		std::map<size_t, subtree_set<node>> type_partition;
-		// the atoms of an ordered type as the path states them, before
-		// the Boolean-algebra rewriting below
-		std::map<size_t, subtree_set<node>> order_atoms;
 		// per owning BA (pack position), the key of its arithmetic partition
 		std::map<size_t, size_t> arith_partition_key;
 		// Partition types
 		bool path_false = false;
 		for (tref conj : get_cnf_wff_clauses<node>(path)) {
-			// If path is T, we skip in order to have empty type_partition
-			if (tau::get(conj).equals_T()) continue;
-			// Unwrap temporal quantifiers (always/sometimes) to reach the atomic equation
-			{
-				const auto& t = tau::get(conj);
-				if (t.is(tau::wff) && t[0].is(tau::wff_always))
-					conj = t[0].first();
-				else if (t.is(tau::wff) && t[0].is(tau::wff_sometimes))
-					conj = t[0].first();
-			}
+			const auto& t = tau::get(conj);
+			if (t.is(tau::wff) && (t.child_is(tau::wff_always)
+				|| t.child_is(tau::wff_sometimes))) conj = t[0].first();
 			if (tau::get(conj).equals_T()) continue;
 			if (tau::get(conj).equals_F()) { path_false = true; break; }
 			size_t type = find_ba_type<node>(conj);
@@ -4278,28 +3703,17 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 					"term the solver cannot handle",
 					{{label::value, truncate_for_message(TAU_TO_STR(path))}});
 			}
-			if (pack_type_is_non_aba_omcat<node>(type))
-				order_atoms[type].insert(conj);
 			if (!pack_type_has_arith_ops<node>(type)) {
-				conj = norm_equation<node>(conj);
-				conj = apply_all_xor_def<node>(conj);
+				if (!pack_type_is_non_aba_omcat<node>(type))
+					conj = apply_all_xor_def<node>(norm_equation<node>(conj));
 			} else {
-				// Every type of one BA goes into ONE partition: a cast
-				// lets the same variable occur in atoms of two widths
-				// (`((bv[16]) d:bv[8]) ... && d:bv[8] != 0`), and solving
-				// those atoms separately assigned d twice, the second
-				// value silently overwriting the first. The arithmetic
-				// branch below regroups by type where it still matters
-				// (lgrs), and hands the partition to its key's owner.
-				// pack_type_has_arith_ops found the owner
+				// Casts can link all widths of the same arithmetic theory.
 				const auto owner = pack_owner_index<node>(type);
 				DBG(assert(owner.has_value());)
 				type = arith_partition_key.try_emplace(
 					owner.value_or(0), type).first->second;
 			}
-			if (auto it = type_partition.find(type); it != type_partition.end()) {
-				it->second.insert(conj);
-			} else type_partition.emplace(type, subtree_set<node>{conj});
+			type_partition[type].insert(conj);
 		}
 		if (path_false) {
 			LOG_DEBUG << "Path has a false conjunct, next path";
@@ -4308,233 +3722,28 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		bool skip = false;
 		solution<node> clause_solution;
 		for (auto& [type, conjs] : type_partition) {
-			LOG_DEBUG << "Solving the atoms of type " << LOG_BA_TYPE(type)
-				<< ": " << LOG_VAL(conjs);
-			// The options for the solver depend on the equation type.
-			// The variables asked for are the whole formula's: the atoms
-			// of one type do not hold them all.
-			solver_options op = options;
-			op.asked_points.clear();
 			TAU_TRY(tref type_tree, ba_types<node>::type_tree(type));
-			op.type_id = get_ba_type_id<node>(type_tree);
-			if (pack_type_has_arith_ops<node>(type_tree)) {
-				// Read off every `var = constant` conjunct before choosing a
-				// route, substituting it into the rest until nothing new is
-				// read off: a normalized step formula is one such equation
-				// per output, and the Boole expansion of the algebraic
-				// route below is exponential in the variables it is handed
-				// (GitHub #121). A conjunct that folds to F under the
-				// substitution refutes the clause; one folding to T is done.
-				subtree_map<node, tref> read_off;
-				subtree_set<node> remaining;
-				bool conflict = false;
-				{
-					subtree_set<node> pending = conjs;
-					for (bool changed = true; changed && !conflict;) {
-						changed = false;
-						subtree_set<node> next;
-						for (tref conj : pending) {
-							tref c = read_off.empty() ? conj
-								: rewriter::replace<node>(conj, read_off);
-							const tau& tc = tau::get(c);
-							if (tc.equals_T()) { changed = true; continue; }
-							if (tc.equals_F()) { conflict = true; break; }
-							if (tc.child_is(tau::bf_eq)) {
-								const tau& eq = tc[0];
-								tref l = eq[0].get(), r = eq[1].get();
-								const bool lv = tau::get(l).child_is(tau::variable);
-								const bool rv = tau::get(r).child_is(tau::variable);
-								const bool lc = tau::get(l).first()
-									&& tau::get(l)[0].is_ba_constant();
-								const bool rc = tau::get(r).first()
-									&& tau::get(r)[0].is_ba_constant();
-								if ((lv && rc) || (rv && lc)) {
-									read_off[lv ? l : r] = lv ? r : l;
-									changed = true;
-									continue;
-								}
-							}
-							next.insert(c);
-						}
-						pending = std::move(next);
-					}
-					remaining = std::move(pending);
-				}
-				LOG_DEBUG << "Constants read off: " << LOG_VAL(read_off)
-					<< ", atoms left: " << LOG_VAL(remaining);
-				const bool theory_extreme =
-					options.mode != solver_mode::general
-					&& pack_type_solves_extreme<node>(type);
-				if (conflict) {
-					LOG_DEBUG << "An atom is F under the constants read "
-						<< "off, the clause is refuted";
-					skip = true;
-				}
-				else if (remaining.empty()) {
-					for (const auto& [var, value] : read_off)
-						clause_solution[var] = value;
-				} else if (!theory_extreme
-					&& conjs_only_pure_equality<node>(remaining)
-					&& !lgrs_route_too_wide<node>(remaining)) {
-					LOG_DEBUG << "Pure equalities, a ground zero per width";
-					for (const auto& [var, value] : read_off)
-						clause_solution[var] = value;
-					// Without arithmetic (a cast counts as arithmetic) no variable
-					// spans two widths, so each width is an independent Boolean
-					// algebra: squeeze per width and find a ground zero.
-					std::map<size_t, std::optional<equality>> squeezed_by_width;
-					for (tref raw_eq : remaining) {
-						tref conj = norm_equation<node>(raw_eq);
-						conj = apply_all_xor_def<node>(conj);
-						auto& squeezed = squeezed_by_width[find_ba_type<node>(raw_eq)];
-						if (!squeezed.has_value()) {
-							squeezed = conj;
-						} else if (tau::get(squeezed.value()).equals_F()) {
-							// two that contradict each other have
-							// joined to F, which has no zero below
-							continue;
-						} else {
-							tref l = tt(squeezed.value()) | tau::bf_eq | tau::bf | tt::ref;
-							tref r_bf = tt(conj)           | tau::bf_eq | tau::bf | tt::ref;
-							squeezed = build_bf_eq_0<node>((tau::get(l) | tau::get(r_bf)).get());
-						}
-					}
-					DBG(assert(!squeezed_by_width.empty());)
-					// A ground zero of each squeezed equality: lgrs'
-					// reproductive solution still mentions the variables
-					// it solves, so a caller could not commit it as a
-					// model. solve_system answers the same way when a
-					// system has no inequalities.
-					// The route serves general mode only: a type that
-					// solves extremes takes min and max to its theory.
-					for (const auto& [_, squeezed] : squeezed_by_width) {
-						DBG(assert(squeezed.has_value());)
-						TAU_TRY(auto zero,
-							find_solution<node>(squeezed.value()));
-						if (zero.has_value()) {
-							for (const auto& [var, value] : zero.value())
-								clause_solution[var] = value;
-						} else { // no zero; advisory, a later route may solve
-							LOG_DEBUG << "Squeezed equality has no zero: "
-								<< LOG_FM(squeezed.value());
-							skip = true; break; }
-					}
-				} else if constexpr (pack_has_arithmetic_theory_v<node>) {
-					LOG_DEBUG << "Arithmetic atoms, solved by the theory "
-						<< "solver of the type";
-					tref theory_form = tau::build_wff_and(remaining);
-					auto theory_r = theory_extreme
-						? (pack_solve_extreme<node, solution<node>>(type,
-							theory_form,
-							options.mode == solver_mode::maximum, order))
-						: (pack_solve<node, solution<node>>(type,
-							theory_form));
-					// A path the theory solver could not decide (a
-					// formula it does not read, a question it left
-					// open) is no proof that the path has no model.
-					// Another path may still have one, and the error is
-					// the answer only when none has. In minimum and
-					// maximum mode the candidate of the other paths is
-					// no extreme yet: solve_form asks the whole formula,
-					// this path included, for a solution beyond it, and
-					// answers this error while that stays undecided.
-					if (!theory_r.has_value()) {
-						// The atoms it does read, alone, may already
-						// have no model: dropping an atom only adds
-						// models, so the path then has none.
-						if (report_has_code(theory_r.report(),
-							code::unsupported_operation)
-							&& remaining.size() > 1)
-						{
-							trefs readable;
-							for (tref atom : remaining)
-								if (pack_solve<node, solution<node>>(
-									type, atom).has_value())
-									readable.push_back(atom);
-							if (!readable.empty()
-								&& readable.size() < remaining.size())
-							{
-								auto relaxed = pack_solve<node,
-									solution<node>>(type,
-									tau::build_wff_and(readable));
-								if (relaxed.has_value()
-									&& !relaxed.value())
-								{
-									LOG_DEBUG << "The atoms the theory "
-										<< "solver reads have no model, "
-										<< "the clause is refuted";
-									skip = true; break;
-								}
-							}
-						}
-						if (!undecided)
-							undecided.emplace(std::move(theory_r));
-						skip = true; break;
-					}
-					auto theory_solution = std::move(theory_r).value();
-					if (theory_solution.has_value()) {
-						for (const auto& [var, value] : read_off)
-							clause_solution[var] = value;
-						for (const auto& [var, value]: theory_solution.value()) {
-							clause_solution[var] = value;
-						}
-					} else {
-						LOG_DEBUG << "Theory solver found no solution";
-						skip = true; // theory part unsolved, skip this clause
-					}
-				} else skip = true;
-			} else {
-				op.splitter_one = node::ba::splitter_one(type_tree);
-				// A variable of an ordered type that is no Boolean
-				// algebra stands for one point of the order, so its
-				// model comes from the owner's point solver, in every
-				// mode: points have no least or greatest model. The
-				// Boolean-algebra solve below answers with elements
-				// (top, bot, intervals) that are no points, so it is
-				// never asked.
-				// A path the point solver cannot decide makes the
-				// whole answer unknown.
-				if (pack_type_is_non_aba_omcat<node>(type)) {
-					auto points_r = omcat_solve_verified<node>(
-						order_atoms[type], op);
-					if (!points_r.has_value()) {
-						if (!undecided)
-							undecided.emplace(std::move(points_r));
-						skip = true; break;
-					}
-					auto points = std::move(points_r).value();
-					if (!points) {
-						LOG_DEBUG << "Point solver found no model";
-						skip = true; break;
-					}
-					for (const auto& [var, value]: points.value())
-						clause_solution[var] = value;
-				} else {
-					// An order comparison no try of solve met
-					// leaves this path undecided, as the point
-					// solver may: another path can still answer.
-					auto solution_r = solve<node>(conjs, op);
-					if (!solution_r.has_value()) {
-						if (!undecided)
-							undecided.emplace(
-								std::move(solution_r));
-						skip = true; break;
-					}
-					auto solution = r.merge_take(
-						std::move(solution_r)).value();
-					if (solution) {
-						for (const auto& [var, value]: solution.value()) {
-							clause_solution[var] = value;
-						}
-					}
-					else {
-						LOG_DEBUG << "No solution for the atoms of type "
-							<< LOG_BA_TYPE(type);
-						skip = true; // if we cannot solve, skip this clause
-					}
-				}
+			auto part = [&]() -> result<std::optional<solution<node>>> {
+				if (pack_type_has_arith_ops<node>(type_tree))
+					return solve_arithmetic_partition<node>(type,
+						std::move(conjs), options.mode, order);
+				solver_options op{ .splitter_one = node::ba::splitter_one(type_tree),
+					.mode = options.mode, .type_id = get_ba_type_id<node>(type_tree),
+					.ledger = options.ledger };
+				return solve<node>(conjs, op);
+			}();
+			if (!part.has_value()) {
+				if (!undecided) undecided.emplace(std::move(part));
+				skip = true;
+				break;
 			}
-			if (skip) break;
+			TAU_TRY(auto s, std::move(part));
+			if (!s) {
+				skip = true;
+				break;
+			}
+			clause_solution.merge(*s);
+			for (auto [v, a] : *s) clause_solution[v] = a;
 		}
 		if (skip) {
 			LOG_DEBUG << "Path has no solution, next path";
@@ -4545,8 +3754,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		// Add variables defined by assignments to solution
 		for (auto& [v, a] : var_assignments) {
 			// Apply the found solutions
-			const trefs fv_a = get_free_vars<node>(a);
-			for (tref fv : fv_a) {
+			for (tref fv : get_free_vars<node>(a)) {
 				fv = tau::get(tau::bf, fv);
 				// Skip already solved variables
 				if (clause_solution.contains(fv)) continue;
@@ -4661,10 +3869,6 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // inference, constants_as_symbols): `solve --min ({c}:qlt <= x:qlt)` has no
 // minimum, since c has no least value.
 //
-// A check beyond the candidate that gave up on a value for its size, or
-// built one that failed its own check, leaves open whether a solution lies
-// beyond it: its code::unsat goes back, and solve answers it with the
-// budget message or the internal error of that value.
 template <NodeType node>
 result<solution<node>> solve_plain_form(tref form, solver_options options) {
 	using tau = tree<node>;
@@ -4696,16 +3900,9 @@ result<solution<node>> solve_plain_form(tref form, solver_options options) {
 			: beyond_in_order(cand);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
-		const size_t unbuilt = unbuilt_value_hits;
 		auto above = solve_paths<node>(narrowed, any);
 		if (!above.has_value()) {
-			// a value beyond built that failed its own check leaves a
-			// solution beyond possible
-			const bool gave_up = unbuilt_value_hits != unbuilt;
-			if (gave_up) LOG_DEBUG << "A value beyond the candidate "
-				"failed its own check, the candidate is not known to be "
-				"extreme: " << LOG_VAL(cand);
-			if (gave_up || !report_has_code(above.report(), code::unsat)) {
+			if (!report_fails_only_with(above.report(), code::unsat)) {
 				r.merge(std::move(above));
 				return r;
 			}
@@ -4817,56 +4014,21 @@ result<tref> bind_solve_captures(tref form) {
 	trefs vars;
 	TAU_TRY(tref replaced, type_solve_captures<node>(form, vars));
 	if (vars.empty()) return r.with_value(form);
-	// ex v (A && B) is A && ex v B when A does not read v: only
-	// the conjuncts that read a bound capture are quantified, in
-	// groups that share one, so the conjuncts that read none stay
-	// conjuncts of the formula (the solver splits a conjunction
-	// into parts that share no variable).
-	const trefs conjs = get_cnf_wff_clauses<node>(replaced);
-	std::vector<size_t> parent(vars.size());
-	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-	auto root = [&](size_t i) {
-		while (parent[i] != i) i = parent[i] = parent[parent[i]];
-		return i;
-	};
-	std::vector<std::vector<size_t>> reads(conjs.size());
-	for (size_t c = 0; c < conjs.size(); ++c) {
-		for (size_t i = 0; i < vars.size(); ++i)
-			if (tau::get(conjs[c]).find_top([&](tref n) {
-				return n == vars[i]; }))
-				reads[c].push_back(i);
-		for (size_t i : reads[c]) {
-			const size_t a = root(reads[c].front()), b = root(i);
-			if (a < b) parent[b] = a; else parent[a] = b;
-		}
-	}
-	// each group in the place of its first conjunct
-	std::map<size_t, trefs> body;
-	for (size_t c = 0; c < conjs.size(); ++c)
-		if (!reads[c].empty())
-			body[root(reads[c].front())].push_back(conjs[c]);
+	// Keep each existential at the first conjunct that needs it. The
+	// binder order is that of the typed captures, even across a group.
+	const auto conjs = get_cnf_wff_clauses<node>(replaced);
 	trefs out;
-	std::set<size_t> placed;
-	for (size_t c = 0; c < conjs.size(); ++c) {
-		if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
-		const size_t g = root(reads[c].front());
-		if (!placed.insert(g).second) continue;
-		trefs group_vars;
-		for (size_t i = 0; i < vars.size(); ++i)
-			if (root(i) == g) group_vars.push_back(vars[i]);
-		out.push_back(build_wff_ex_many<node>(group_vars,
-			tau::build_wff_and(body.at(g))));
+	for (const auto& group : group_by_shared_vars<node>(conjs, vars)) {
+		tref body = tau::build_wff_and(group);
+		const auto free = get_free_vars<node>(body);
+		trefs bound;
+		for (tref v : vars)
+			if (subtree_vec_contains<node>(free, v)) bound.push_back(v);
+		out.push_back(bound.empty() ? body : build_wff_ex_many<node>(bound, body));
 	}
 	return r.with_value(tau::build_wff_and(out));
 }
 
-/** @internal @copydoc solve(tref, solver_options) @endinternal */
-// The conjuncts of @p form in groups that share no variable, in the order
-// of their first conjunct; empty when there are fewer than two groups or
-// when a conjunct may relate to another beyond its free variables: a
-// stream or a temporal operator (the steps link them), a constant of type
-// tau (an uninterpreted constant inside it is one value everywhere), or a
-// constant of a point type (a named point is one value everywhere).
 // @p form with each free capture bound by an ex, as a variable named as the
 // capture (a name no variable written can have) of the type of the
 // comparisons that read it, tau when they leave it untyped. A free capture
@@ -4876,7 +4038,7 @@ result<tref> bind_solve_captures(tref form) {
 template <NodeType node>
 tref close_free_captures(tref form) {
 	using tau = tree<node>;
-	if (!form) return form;
+	if (!form || !tau::get(form).find_top(is<node, tau::capture>)) return form;
 	std::map<std::string, std::set<size_t>> types;
 	for (tref atom : tau::get(form).select_all([](tref n) {
 		return is_atomic_fm<node>(n); }))
@@ -4902,8 +4064,16 @@ tref close_free_captures(tref form) {
 		rewriter::replace<node>(form, changes));
 }
 
+// The conjuncts of @p form in groups that share no variable, in the order
+// of their first conjunct; empty when there are fewer than two groups or
+// when a conjunct may relate to another beyond its free variables: a
+// stream or a temporal operator (the steps link them), a constant of type
+// tau (an uninterpreted constant inside it is one value everywhere), or a
+// constant of a point type (a named point is one value everywhere).
 template <NodeType node>
-static std::vector<trefs> independent_conjuncts(tref form) {
+static std::vector<trefs> independent_conjuncts(tref form,
+	const trefs& request, std::vector<trefs>& asked)
+{
 	using tau = tree<node>;
 	trefs conjs = get_cnf_wff_clauses<node>(form);
 	if (conjs.size() < 2) return {};
@@ -4939,6 +4109,12 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 		groups[it->second].push_back(conjs[i]);
 	}
 	if (groups.size() < 2) return {};
+	asked.resize(groups.size());
+	for (tref v : request) {
+		auto it = first_of.find(variable_key<node>(v));
+		if (it == first_of.end()) return {};
+		asked[group_of.at(root(it->second))].push_back(v);
+	}
 	return groups;
 }
 
@@ -4950,30 +4126,13 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 // theirs. Minimum and maximum mode keep the formula whole: they answer for
 // the variables as written, which a group may have lost to a fold.
 //
-// @p decided is set when a group has no solution without having given up on
-// a value for its size or built one that failed its check: then the answer
-// is no solution, whatever another group gave up on.
 template <NodeType node>
-static result<solution<node>> solve_groups(tref form,
-	const solver_options& options, bool& decided)
-{
+static result<solution<node>> solve_groups(tref form, const solver_options& options) {
 	if (options.mode != solver_mode::general)
 		return solve_form<node>(form, options);
-	const auto groups = independent_conjuncts<node>(form);
+	std::vector<trefs> asked;
+	const auto groups = independent_conjuncts<node>(form, options.asked_points, asked);
 	if (groups.empty()) return solve_form<node>(form, options);
-	std::vector<std::set<std::string>> keys(groups.size());
-	for (size_t g = 0; g < groups.size(); ++g)
-		for (tref c : groups[g])
-			for (tref v : get_free_vars<node>(c))
-				keys[g].insert(variable_key<node>(v));
-	std::vector<trefs> asked(groups.size());
-	for (tref v : options.asked_points) {
-		const std::string k = variable_key<node>(v);
-		size_t g = 0;
-		while (g < groups.size() && !keys[g].contains(k)) ++g;
-		if (g == groups.size()) return solve_form<node>(form, options);
-		asked[g].push_back(v);
-	}
 	LOG_DEBUG << "Solving " << groups.size() << " groups of conjuncts that "
 		<< "share no variable, one at a time";
 	// Every group is solved: one with no solution answers for the whole,
@@ -4982,23 +4141,14 @@ static result<solution<node>> solve_groups(tref form,
 	std::optional<result<solution<node>>> failed;
 	for (size_t g = 0; g < groups.size(); ++g) {
 		solver_options part = options;
-		part.asked_points = asked[g];
-		const size_t unbuilt = unbuilt_value_hits;
+		part.asked_points = std::move(asked[g]);
 		auto r = solve_form<node>(
 			tree<node>::build_wff_and(groups[g]), part);
 		if (r.has_value()) {
-			for (auto& [var, value] : r.value()) all[var] = value;
+			all.merge(r.value());
 			continue;
 		}
-		// A group that built a value that failed its check does not know
-		// that it has no solution: solve answers it with the internal
-		// error, unless another group has no solution.
-		if (report_fails_only_with(r.report(), code::unsat)
-			&& unbuilt_value_hits == unbuilt)
-		{
-			decided = true;
-			return r;
-		}
+		if (report_fails_only_with(r.report(), code::unsat)) return r;
 		if (!failed) failed.emplace(std::move(r));
 	}
 	if (failed) return std::move(*failed);
@@ -5022,18 +4172,7 @@ result<solution<node>> solve(tref form, solver_options options) {
 				{ label::type_name, ba_types<node>::name_or_invalid(type) }});
 		}
 	}
-	const size_t unbuilt = unbuilt_value_hits;
-	bool decided = false;
-	auto r = solve_groups<node>(form, options, decided);
-	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
-		return r;
-	if (unbuilt_value_hits == unbuilt) return r;
-	// a value the solver built failed its check: a defect of the solver,
-	// not an undecided system. The unsat verdict of r is left out, or a
-	// caller would still read it as no solution.
-	result<solution<node>> out;
-	return out.with_error(code::internal_error,
-		messages::built_value_failed_its_check);
+	return solve_groups<node>(form, options);
 }
 
 /** @internal @copydoc solve(const trefs&, solver_options) @endinternal */
