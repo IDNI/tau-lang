@@ -2877,8 +2877,10 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					{
 						if (!first || *first) return first;
 						trefs cut = names;
-						const tref sp = atoms_alone ? new_atom(names, tid)
-							: splitter_of_rows(names, tid, range.second);
+						// without a constant in cur nothing tells yet
+						// whether those of the type have atoms
+						tref sp = atoms_alone ? new_atom(names, tid) : nullptr;
+						if (!sp) sp = splitter_of_rows(names, tid, range.second);
 						if (!sp) return std::nullopt;
 						cut.push_back(sp);
 						return least_union(c, cut, range);
