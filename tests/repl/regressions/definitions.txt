@@ -1439,6 +1439,15 @@ exact_conversion_to_a_signed_value
 	> f(x):int[8] := (int[8]) (int[4]) (f16) x
 	> sat !(f({8}) = {7})
 
+# Even at an existing step of a finite trace the conversion of 20
+# has no value. The comparison fails at the first step.
+exact_conversion_at_a_finite_step
+	right F
+	> set ltl-semantics finite
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat G (o1[t]:bv[8] = {20} && f(o1[t]) = {15})
+
 # README 4434 and 4488 to 4493. A cast of 20 to four bits leaves 4.
 # The minimum of 4 and 20 is 4 at the wider width.
 minimum_of_different_widths_under_a_cast
@@ -1507,7 +1516,7 @@ fixed_point_without_a_type_below_a_sum
 # Naming the result on one call does not declare an unindexed f.
 fixed_point_in_an_alias_does_not_type_another_call
 	right refused
-	> sat f[0](x):sbf := x. f[n](x):sbf := f[n-1](x). g(x):sbf := f(x):sbf. f(a) = 0
+	> sat f[0](x):sbf := x. f[n](x):sbf := f[n-1](x). g(x):sbf := f(x):sbf. ex a (f(a) = 0)
 
 # The explicit type at the limit and the declaration at step 1 both
 # type the argument of this identity (README 5834 to 5838).
