@@ -1125,7 +1125,7 @@
 ~ solve read `--` as two semantic negations of its formula; put the formula in parentheses to pass an option: solve --min (x = y)
 
 + run 1 steps G(o1[t]:int[8] = <:c>:int[8]) && <:c> < {-3}
-~ o1[0] := -128
+~ o1[0] := -4
 
 [Floating point]
 
@@ -2026,8 +2026,8 @@
 ~ solution: { }
 
 + run 1 steps always o1[t]:qlt != o2[t]:qlt
-~ o1[0] := 1
-~ o2[0] := 0
+~ o1[0] := 0
+~ o2[0] := 1
 
 + run 1 steps always i1[t]:qlt < {1}:qlt
 ~ Tau specification is unsat
@@ -2905,8 +2905,8 @@
 @ widened (--bv-widening)        ->  o1[0] := { 1 }, o1[1] := { 1 }, ...  (the product runs at W = 16, so it always holds)
 
 > run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
-~ o1[0] := 240
-@ modular                        ->  o1[0] := 240                (240 * 16 = 3840 wraps to 0)
+~ o1[0] := 16
+@ modular                        ->  o1[0] := 16                 (16 * 16 = 256 wraps to 0)
 
 + set bv-widening on
 > run 1 steps always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8])
@@ -2976,8 +2976,8 @@
 < 0
 < q
 < q
-~ the old rules of o1 and o2 give way to the new one: o2 is free there.
-@ Where i3[t] = 1 && i2[t] != 0, the old rules of o1 and o2 give way to the new one: o2 is free there.
+~ Where i3[t] = 1 && i2[t] != 0, the old rule of o1 gives way to the new one.
+~ The rules of u and o2 hold at every step.
 
 [Which inputs a run asks for, and in what order]
 
@@ -3837,11 +3837,11 @@
 ~ i1, o1 are free variables
 
 + set output-prefer "o1=1"
-> run 2 steps always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)
++ run 2 steps always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)
 < 1
 < 1
-~ o1[0] := 0
-~ o1[1] := 0
+~ o1[0] := 1
+~ o1[1] := 1
 
 + set ltl-self-check-steps 64
 > sat F([t >= 800] && o1[t-800]:bv[1] = 1)
@@ -4039,7 +4039,6 @@
 - i1 : bv[8] := in file("samples.in") | reads a file; test_repl-cli runs it
 - i0[1] : tau := preview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) | a prompt of a run, typed under "Pointwise revision details"
 - aag 3 2 0 1 1 | the file that `tau gen --aiger` writes
-- r1(o1:bv[2]) := (o1 != 0). r2(o1:bv[2]) := r1(o1) && ((o1 = i2[t]) || !(ex y1:bv[2] (r1(y1) && (y1 = i2[t])))). always r2(o1[t]:bv[2]) | a specification a run prints
 - (G local_spec1) && (F local_spec2) | a shape, not a formula
 - !, F, G, O, H | the order of precedence
 - all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ) | says what the program knows at a step; streams cannot be bound
