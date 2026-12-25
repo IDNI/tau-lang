@@ -3068,13 +3068,6 @@ struct code_regions {
 		return qs;
 	}
 
-	// Whether the chooser of stage `st` chooses a set of group `g`.
-	static bool adds_values(const code_window::set_group& g,
-		set_cells::stage st)
-	{
-		return g.cells.values[st] != g.cells.values[st - 1];
-	}
-
 	// `body` with the chooser's values at step t-k quantified: over the
 	// codes, or, for order streams, over the places of their slots among the
 	// points `body` relates them to (quantify_slots). A class code

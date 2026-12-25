@@ -175,11 +175,6 @@ private:
 		};
 		return go(go, x);
 	}
-
-	// One more than the last variable.
-	size_t bdd_vars() const {
-		return *std::max_element(at[outputs].begin(), at[outputs].end()) + 1;
-	}
 };
 
 } // namespace idni::tau_lang
