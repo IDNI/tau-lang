@@ -6069,20 +6069,15 @@ static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
 	return { goal_verdict::not_met, fm };
 }
 
-/** @internal @copydoc interpreter::running_goals @endinternal */
+/** @internal @copydoc interpreter::running_statements @endinternal */
 template <NodeType node>
-std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
-	std::vector<std::pair<tref, int_t>> goals;
+std::vector<std::pair<tref, int_t>> interpreter<node>::running_statements() const
+{
+	std::vector<std::pair<tref, int_t>> all;
 	auto add = [&](tref fm, int_t start) {
 		trefs cs;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
-		// a disjunction is met by a goal it leaves the choice of
-		for (tref c : cs) for (tref goal : get_dnf_wff_clauses<node>(c)) {
-			if (!tau::get(goal).child_is(tau::wff_sometimes)) continue;
-			std::pair<tref, int_t> g{ goal, start };
-			if (std::ranges::find(goals, g) == goals.end())
-				goals.push_back(g);
-		}
+		for (tref c : cs) all.emplace_back(c, start);
 	};
 	if (auto dg = std::dynamic_pointer_cast<data_game_step_provider<node>>(
 		provider_))
@@ -6094,6 +6089,21 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
 		for (const auto& part : comp->parts)
 			if (part && part->spec) add(part->spec->get(), part->offset);
 	}
+	return all;
+}
+
+/** @internal @copydoc interpreter::running_goals @endinternal */
+template <NodeType node>
+std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
+	std::vector<std::pair<tref, int_t>> goals;
+	// a disjunction is met by a goal it leaves the choice of
+	for (const auto& [c, start] : running_statements())
+		for (tref goal : get_dnf_wff_clauses<node>(c)) {
+			if (!tau::get(goal).child_is(tau::wff_sometimes)) continue;
+			std::pair<tref, int_t> g{ goal, start };
+			if (std::ranges::find(goals, g) == goals.end())
+				goals.push_back(g);
+		}
 	return goals;
 }
 
@@ -6107,12 +6117,52 @@ void interpreter<node>::sync_goal_records() {
 		// a record moved into `kept` above has no goal any more
 		auto it = std::ranges::find_if(goal_records_,
 			[&](const goal_record& g) {
-				return g.goal && g.goal->get() == goal
+				return g.goal && !g.by && g.goal->get() == goal
 					&& g.start == start; });
 		if (it != goal_records_.end()) kept.push_back(std::move(*it));
 		else kept.push_back({ tree<node>::geth(goal), start, false, {} });
 	}
+	const auto running = running_statements();
+	for (goal_record& g : goal_records_) if (g.by && !g.met
+		&& std::ranges::find(running, std::pair{ tref(g.by->get()), g.by_start })
+			!= running.end()) kept.push_back(std::move(g));
 	goal_records_ = std::move(kept);
+}
+
+/** @internal @copydoc interpreter::record_goals_asked_at @endinternal */
+template <NodeType node>
+void interpreter<node>::record_goals_asked_at(int_t j) {
+	for (const auto& [c, start] : running_statements()) {
+		if (!tau::get(c).child_is(tau::wff_always)
+			|| !goal_body_nests_temporal<node>(tau::trim2(c))) continue;
+		for (tref part : get_cnf_wff_clauses<node>(
+			to_nnf<node>(tau::trim2(c))))
+		{
+			// `!A || F B`: B is owed where A holds, and by a later step
+			// again where it is all that the part says
+			trefs now, later;
+			bool told = true;
+			for (tref d : get_dnf_wff_clauses<node>(part)) {
+				const bool goal = tau::get(d).child_is(tau::wff_sometimes);
+				tref body = goal ? tau::trim2(d) : d;
+				told = told && !goal_body_nests_temporal<node>(body);
+				(goal ? later : now).push_back(body);
+			}
+			if (!told || now.empty() || later.empty()) continue;
+			tref a = ::idni::tau_lang::goal_body_at<node>(
+				tau::build_wff_sometimes(tau::build_wff_neg(
+					tau::build_wff_or(now))), j, start);
+			if (!a || ::idni::tau_lang::decide_goal_body<node>(a, j, memory)
+				.first != goal_verdict::met) continue;
+			tref goal = tau::build_wff_sometimes(tau::build_wff_or(later));
+			// one met from now on meets what was owed before too
+			if (std::ranges::none_of(goal_records_, [&](const goal_record& g) {
+				return g.by && g.goal->get() == goal && g.by->get() == c
+					&& g.by_start == start; }))
+						goal_records_.push_back({ tau::geth(goal), j, false,
+							{}, tau::geth(c), start });
+		}
+	}
 }
 
 /** @internal @copydoc interpreter::goal_fulfilled @endinternal */
@@ -6129,6 +6179,7 @@ template <NodeType node>
 void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 	const int_t j = completed_time_point;
 	sync_goal_records();
+	record_goals_asked_at(j);
 	for (goal_record& g : goal_records_) {
 		if (g.met) continue;
 		// first the bodies that waited for a value played now
@@ -6163,14 +6214,14 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 	}
 }
 
-/** @internal @copydoc interpreter::drop_fulfilled_goals @endinternal */
+/** @internal @copydoc interpreter::still_asked @endinternal */
 template <NodeType node>
-tref interpreter<node>::drop_fulfilled_goals(tref alt, int_t start) const {
-	if (std::ranges::none_of(goal_records_,
-		[](const goal_record& g) { return g.met; })) return alt;
+tref interpreter<node>::still_asked(tref alt, int_t start) const {
+	if (std::ranges::none_of(goal_records_, [](const goal_record& g) {
+		return g.met || g.by; })) return alt;
 	trefs conjuncts, kept;
 	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
-	bool dropped = false;
+	bool changed = false;
 	for (tref c : conjuncts) {
 		if (std::ranges::any_of(get_dnf_wff_clauses<node>(c), [&](tref g) {
 			return tau::get(g).child_is(tau::wff_sometimes)
@@ -6178,12 +6229,17 @@ tref interpreter<node>::drop_fulfilled_goals(tref alt, int_t start) const {
 		{
 			LOG_DEBUG << "Goal already met, dropped before the "
 				"revision: " << LOG_FM(c);
-			dropped = true;
+			changed = true;
 			continue;
 		}
 		kept.push_back(c);
 	}
-	if (!dropped) return alt;
+	for (const goal_record& g : goal_records_) if (g.by && !g.met
+		&& g.by_start == start
+		&& std::ranges::find(conjuncts, g.by->get()) != conjuncts.end()
+		&& std::ranges::find(kept, g.goal->get()) == kept.end())
+			kept.push_back(g.goal->get()), changed = true;
+	if (!changed) return alt;
 	return kept.empty() ? tau::_T() : build_wff_and<node>(kept);
 }
 
@@ -8558,10 +8614,10 @@ result<typename interpreter<node>::update_plan>
 		}
 		return rewriter::replace<node>(fm, values);
 	};
-	// A goal the run has met is no obligation of the revision
-	// (record_fulfilled_goals).
+	// A goal the run has met is no obligation of the revision, and one that a
+	// rule asked for and the run has not met yet is (record_fulfilled_goals).
 	tref running_spec = dg
-		? drop_fulfilled_goals(dg->spec->get(), dg->offset) : tau::_T();
+		? still_asked(dg->spec->get(), dg->offset) : tau::_T();
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
@@ -8585,7 +8641,7 @@ result<typename interpreter<node>::update_plan>
 							get_var_name<node>(v)); });
 			if (hit) {
 				// without the goals this part has met
-				tref revised = drop_fulfilled_goals(fm, part->offset);
+				tref revised = still_asked(fm, part->offset);
 				touched.push_back(revised);
 				started.emplace_back(revised, part->offset);
 			} else kept_parts.push_back(part);

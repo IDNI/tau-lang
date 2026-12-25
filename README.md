@@ -7124,6 +7124,8 @@ ever 1.
 **Goals.** A goal is a statement that asks for something to come and that no single step breaks:
 `sometimes A`, `always sometimes A`, `always (A -> sometimes B)`, `A U B`. A goal of the running
 specification stays, as a whole, where a program can keep it beside what the update leaves of the rules.
+So does what such a rule has asked for and no step has met yet: with `always (i1[t] = 2 -> F o1[t] = 2)`
+running, an update that comes after a step with `i1 = 2` and before one with `o1 = 2` leaves `F o1[t] = 2` to be met.
 When not all can stay, they are asked one after the other in the order written. A goal of the update is
 asked first beside all that its rules leave. Where that has no program, each goal `sometimes A` is met
 at the first step at which it can be whatever the inputs, one after the other in the order written, and

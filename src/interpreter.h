@@ -928,10 +928,15 @@ struct run_step {
 		/// fixed later step): time constraints evaluated, the memory of
 		/// that step put in. Decided by the later steps.
 		std::vector<htref> waiting;
+		/// The `always` statement that asked for it at step `start`, and
+		/// the step that one counts from; none for a statement of its own.
+		htref by = {};
+		int_t by_start = 0;
 	};
-	/// One record per running goal and start (running_goals); a
-	/// revision drops the met ones from the spec it revises. Cleared by
-	/// reset().
+	/// One record per running goal and start (running_goals), and one per
+	/// goal that a running `always` statement has asked for and that is not
+	/// met. A revision drops the met ones from the spec it revises, and asks
+	/// for the others beside it (still_asked). Cleared by reset().
 	std::vector<goal_record> goal_records_;
 };
 
@@ -1885,7 +1890,14 @@ private:
 	/// a top-level disjunction offers too, each with the step it counts from,
 	/// of the specifications the players hold.
 	std::vector<std::pair<tref, int_t>> running_goals() const;
-	/// @brief Keep the records of the running goals only, adding a fresh
+	/// @brief The top-level conjuncts of the running spec, each with the
+	/// step it counts from, of the specifications the players hold.
+	std::vector<std::pair<tref, int_t>> running_statements() const;
+	/// @brief Record what the running `always` statements ask for at step
+	/// @p j and a later step has to meet: the F of `always (A -> F B)`
+	/// where A held.
+	void record_goals_asked_at(int_t j);
+	/// @brief Keep the records of what still runs only, adding a fresh
 	/// record for a goal or start not seen before.
 	void sync_goal_records();
 	/// @brief Record which goals step @p completed_time_point meets:
@@ -1900,10 +1912,12 @@ private:
 	/// term of type tau it was compiled from, if any.
 	std::vector<given_statement<node>> given_after_(tref update, bool changes,
 		const htref& term);
-	/// @brief @p alt without its top-level `sometimes` statements that
-	/// are met, counting from @p start, and without the disjunctions one
-	/// of whose `sometimes` statements is.
-	tref drop_fulfilled_goals(tref alt, int_t start) const;
+	/// @brief What the running spec @p alt, counting from @p start, still asks
+	/// after the steps played: @p alt without its top-level `sometimes`
+	/// statements that are met and the disjunctions one of whose
+	/// `sometimes` statements is, and with the goals that its `always`
+	/// statements have asked for and that are not met.
+	tref still_asked(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
