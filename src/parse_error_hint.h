@@ -1837,14 +1837,18 @@ inline std::string classify_parse_error(const std::string& formula,
 			re_type_decl); d != std::sregex_iterator(); ++d)
 				declared.push_back((*d)[1].str());
 	}
+	// Whether a word names a type: one of the pack's, that of the functions, or a
+	// declared one.
+	constexpr auto known = node::ba::type_names();
+	const auto names_type = [&](std::string_view n) {
+		return n == "bf" || std::ranges::find(known, n) != known.end()
+			|| std::ranges::find(declared, n) != declared.end();
+	};
 	// a `:` before the formula of a quantifier; a word that is a type, or was
 	// meant for one, makes it a type annotation
 	if (located && live.sure) {
-		constexpr auto known = node::ba::type_names();
 		const auto is_type = [&](std::string_view n) {
-			return std::ranges::find(known, n) != known.end()
-				|| std::ranges::find(declared, n) != declared.end()
-				|| !foreign_type_note(n).empty()
+			return names_type(n) || !foreign_type_note(n).empty()
 				|| !near_type(n, known).empty()
 				|| !near_type(n, declared).empty();
 		};
@@ -1857,7 +1861,6 @@ inline std::string classify_parse_error(const std::string& formula,
 	// Syntax: {source}:type, variable:type or stream[offset]:type — match
 	// }:word, \w:word or ]:word.
 	if (regex_ok && std::regex_search(code, re_type_ann)) {
-		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
 		const std::string& s = code;
 		auto it = std::sregex_iterator(s.begin(), s.end(), re_type_extract);
@@ -1867,11 +1870,9 @@ inline std::string classify_parse_error(const std::string& formula,
 			// annotations -- skip them.
 			if (!t.empty() && std::isdigit(
 				static_cast<unsigned char>(t[0]))) continue;
-			if (std::ranges::find(known_types, t) == known_types.end()
-				&& std::ranges::find(declared, t) == declared.end())
-			{
+			if (!names_type(t)) {
 				std::string near_by = near_type(t, declared);
-				if (near_by.empty()) near_by = near_type(t, known_types);
+				if (near_by.empty()) near_by = near_type(t, known);
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")"

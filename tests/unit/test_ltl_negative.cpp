@@ -318,6 +318,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// a type of the pack after a stream's offset is no unknown one
 		CHECK(classify_parse_error<N>("sat G o1[t]:sbf = = 1")
 			.find("unknown type annotation") == std::string::npos);
+		// nor is the type of a function
+		CHECK(classify_parse_error<N>("sat ex f:bf[1]<sbf> f(0) = = 1")
+			.find("unknown type annotation") == std::string::npos);
 	}
 
 	// The grammar reads the text of a constant, a comment and a quoted
