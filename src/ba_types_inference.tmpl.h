@@ -3626,7 +3626,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// What to do with a term the width rule could not type yet.
 	auto unresolved = [&](term_typer<node>& ty, tref where) {
 		if (!state.final_round) { ++state.pending; return; }
-		if (!off) {
+		if (ty.wrapping) {
 			const size_t type = ty.segs[ty.find(ty.top_seg)].type;
 			if (type_needs_param<node>(type))
 				error = incomplete_type_error{where, type};
@@ -3705,6 +3705,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			tref head = unwrap_to_ref<node>(tau::get(relation).first());
 			DBG(assert(head && head_refs.contains(head));)
 			if (head) required = resolver.type_id_of(canonize<node>(head));
+			// A function has one type under `overflow off` as well.
+			ty.wrapping = true;
 		}
 		auto [typed, ok] = nt == tau::bf
 			? ty.type_term(n, required) : ty.type_atom(n);
@@ -3713,7 +3715,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (typed != n) transformed.insert_or_assign(n, typed);
 		// A definition is evaluated where it is called. Its casts
 		// remain in the body for the enclosing comparison.
-		if (!off || relation) return;
+		if (ty.wrapping) return;
 		if (nt == tau::bf) {
 			// a term on its own: no formula to make false. Each
 			// condition `d != 0` of its divisors, and that of a cast

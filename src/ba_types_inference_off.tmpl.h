@@ -372,6 +372,9 @@ struct term_typer {
 	type_scoped_resolver<node>& resolver;
 	const std::map<off_signature, size_t>& fsyms;
 	term_typing_state<node>& st;
+	/// Whether the operands of an operator and its result have one type: so
+	/// under `overflow on`, and in the body of a function under either mode.
+	bool wrapping = st.wrapping;
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
@@ -761,7 +764,7 @@ struct term_typer {
 			return std::nullopt;
 		case tau::bf_cast: case tau::bf_shr: case tau::bf_shl:
 			if (f.next == 0) return ++f.next, std::pair{ in.child(0), f.a };
-			if (f.next == 1 && st.wrapping && !in.is(tau::bf_cast))
+			if (f.next == 1 && wrapping && !in.is(tau::bf_cast))
 				return ++f.next, std::pair{ in.child(1), f.b };
 			return std::nullopt;
 		case tau::bf_ref: {
@@ -781,7 +784,7 @@ struct term_typer {
 				// its domain and its value with its range, and in the
 				// definition of a term both with its blocks: of one type
 				// each, which an argument without a type takes
-				if (st.wrapping || second_order::is_application<node>(ref)
+				if (wrapping || second_order::is_application<node>(ref)
 					|| second_order::is_operator_call<node>(ref))
 					return std::pair{ at.first(), s };
 				size_t as = new_seg();
@@ -798,7 +801,7 @@ struct term_typer {
 			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
 				fb && tau::get(fb).is(tau::bf))
 			{
-				if (!st.wrapping && tau::get(fb).find_top([](tref x) {
+				if (!wrapping && tau::get(fb).find_top([](tref x) {
 					return tau::get(x).is(tau::bf_div)
 						|| tau::get(x).is(tau::bf_mod); }))
 				{
@@ -839,14 +842,14 @@ struct term_typer {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: case tau::bf_sub:
 		case tau::bf_div: case tau::bf_mod: {
-			if (st.wrapping) return add_item(std::move(it));
+			if (wrapping) return add_item(std::move(it));
 			if (nt == tau::bf_div || nt == tau::bf_mod) it.divisor = 1;
 			int self = add_item(std::move(it));
 			add_con({ arithmetic_of<tau>(nt), s, f.a, f.b, 0, self });
 			return self;
 		}
 		case tau::bf_shr: case tau::bf_shl: {
-			if (st.wrapping) {
+			if (wrapping) {
 				const int self = add_item(std::move(it));
 				shifts.push_back(self);
 				return self;
@@ -884,7 +887,7 @@ struct term_typer {
 			const int i = add_item(std::move(it));
 			// Exact casts keep the width of a known source. In wrapping
 			// mode the rest of the expression can still supply a width.
-			if (!st.wrapping && resolved(f.a)) cast_step(i);
+			if (!wrapping && resolved(f.a)) cast_step(i);
 			else casts.push_back(i);
 			return i;
 		}
@@ -1015,7 +1018,7 @@ struct term_typer {
 		case tau::bf_div: case tau::bf_mod:
 		case tau::bf_shr: case tau::bf_shl: {
 			it.kind = i_arith;
-			if (st.wrapping)
+			if (wrapping)
 				return push_frame(std::move(it), s,
 					separate_operand<tau>(nt, 1) ? new_seg() : s);
 			if (nt == tau::bf_shr || nt == tau::bf_shl)
@@ -1099,18 +1102,18 @@ struct term_typer {
 		const auto& a = segs[src];
 		const auto& b = segs[dst];
 		const size_t target = b.type;
-		if (st.wrapping && resolved(dst) && !resolved(src)
+		if (wrapping && resolved(dst) && !resolved(src)
 			&& !produced(src) && (!a.nonzero_leaf || a.type))
 		{
 			set_type(src, target, itm(it.ch[0]).bf);
 			return resolved(src);
 		}
-		if (!st.wrapping && !a.type && target && !a.nonzero_leaf)
+		if (!wrapping && !a.type && target && !a.nonzero_leaf)
 			return give_family(target, src, true);
 		if (!resolved(src)) return false;
 		if (target && a.type && !a.zero && pack_owner_index<node>(a.type)
 			!= pack_owner_index<node>(target)) {
-			if (st.wrapping && !top_bf && !resolved(dst)) return false;
+			if (wrapping && !top_bf && !resolved(dst)) return false;
 			if (!err) err = inference_error{itm(it.ch[0]).bf,
 				family_of(target), a.type};
 			return false;
@@ -1120,7 +1123,7 @@ struct term_typer {
 		// actual floating-point format, which a bit count cannot give.
 		if (tau::get(it.inner).value.data == cast_bits
 			&& !pack_ends_order<node>(ct)) return false;
-		if (st.wrapping && top_bf != it.bf && resolved(dst)
+		if (wrapping && top_bf != it.bf && resolved(dst)
 			&& tau::get(it.inner).value.data != cast_bits) return false;
 		if (a.zero) {
 			if (resolved(dst) || b.nonzero_leaf) return false;
@@ -1319,7 +1322,7 @@ struct term_typer {
 	/// remaining variable can occur on both sides of the comparison.
 	void solve() {
 		propagate();
-		if (err || st.wrapping) return;
+		if (err || wrapping) return;
 		std::vector<size_t> free;
 		for (size_t g = 0; g < segs.size(); ++g)
 			if (find(g) == g && segs[g].nonzero_leaf && !produced(g)
@@ -1550,7 +1553,7 @@ struct term_typer {
 				changed |= cast_step(i);
 			}
 			for (int i : shifts) changed |= shift_step(i);
-			if (st.wrapping) continue;
+			if (wrapping) continue;
 			for (const auto& c : cons) {
 				poll_limits();
 				if (err) return;
@@ -1988,7 +1991,7 @@ struct term_typer {
 		}
 		case i_cast: {
 			tref op = f.got[0];
-			if (!st.wrapping && tau::get(it.inner).value.data == cast_written)
+			if (!wrapping && tau::get(it.inner).value.data == cast_written)
 				if (tref guard = pack_cast_guard<node>(op, t); guard) {
 					partial_cast = true;
 					guards_out.push_back(guard);
@@ -2006,7 +2009,7 @@ struct term_typer {
 	bool plan_arith(emit_frame& f, tref& e) {
 		item& it = itm(f.i);
 		const size_t t = type_of(f.i);
-		if (st.wrapping) {
+		if (wrapping) {
 			if (it.nt == tau::bf_div) {
 				auto q = quotient_as_constant<node>(it.inner, t);
 				if (auto bad = std::get_if<parse_error>(&q)) {
@@ -2043,7 +2046,7 @@ struct term_typer {
 	tref close_arith(emit_frame& f) {
 		const auto& it = itm(f.i);
 		const size_t t = type_of(f.i);
-		if (st.wrapping) {
+		if (wrapping) {
 			if (it.literal_count) {
 				tref k = amount_at(it.amount, t);
 				if (!k) return nullptr;
@@ -2214,7 +2217,7 @@ struct term_typer {
 			// A conversion on its own can lack a destination format.
 			// Preserve the typed source so the algebra can explain
 			// which format the operation needs (e.g. frombits).
-			if (st.wrapping && top_bf && tau::get(top_bf).child_is(tau::bf_cast)
+			if (wrapping && top_bf && tau::get(top_bf).child_is(tau::bf_cast)
 				&& s == find(top_seg) && type_needs_param<node>(group.type))
 				continue;
 			complete = false;
@@ -2222,7 +2225,7 @@ struct term_typer {
 		// Even an incomplete term can settle a name used in another atom.
 		write_back();
 		if (err || !complete) return false;
-		if (!st.wrapping) check_arith_types();
+		if (!wrapping) check_arith_types();
 		return !err;
 	}
 
@@ -2266,7 +2269,7 @@ struct term_typer {
 	/// that typing succeeds; else the first error stands.
 	std::pair<tref, bool> type_atom(tref a) {
 		auto first = type_atom_once(a);
-		if (st.wrapping || !err || !moved_amounts.empty()) return first;
+		if (wrapping || !err || !moved_amounts.empty()) return first;
 		auto moved = shift_digits(a);
 		if (moved.empty()) return first;
 		term_typer again(resolver, fsyms, st, read_only);
