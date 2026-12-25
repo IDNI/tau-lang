@@ -575,11 +575,16 @@ struct step_provider {
 	/**
 	 * @brief The inputs of a step the provider reads.
 	 * @param vars The inputs of the step, one io_var each.
+	 * @param memory The values of the steps before it, by which the provider
+	 * judges what can matter.
+	 * @param time_point The step.
 	 * @return The ones to read, or nullopt to leave the choice to the
 	 * spec's lookback filter (appear_within_lookback).
 	 */
-	virtual std::optional<trefs> read_set(const trefs& vars) const {
-		(void)vars;
+	virtual std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const
+	{
+		(void)vars, (void)memory, (void)time_point;
 		return std::nullopt;
 	}
 

@@ -105,7 +105,8 @@ struct table_step_provider : step_provider<node> {
 	 *         atom of the current state's guards or witness templates reads
 	 *         at the current step; nullopt otherwise.
 	 */
-	std::optional<trefs> read_set(const trefs& vars) const override;
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const override;
 	/// @brief The current strategy state in the from_start mode, nullopt
 	/// otherwise.
 	std::optional<size_t> strategy_state() const override;

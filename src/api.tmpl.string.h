@@ -742,7 +742,8 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 		// as (name, time_point) pairs.
 		auto [step_inputs, _] = i.build_inputs_for_step(i.time_point);
 		std::vector<stream_at> inputs;
-		if (auto reads = i.provider_->read_set(step_inputs))
+		if (auto reads = i.provider_->read_set(step_inputs, i.memory,
+			(int_t)i.time_point))
 			step_inputs = *reads;
 		else {
 			TAU_TRY(step_inputs, i.appear_within_lookback(step_inputs));

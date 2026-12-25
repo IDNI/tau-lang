@@ -1168,8 +1168,10 @@ struct failing_provider : step_provider<node_t> {
 		copy->inner = inner->clone();
 		return copy;
 	}
-	std::optional<trefs> read_set(const trefs& vars) const override {
-		return inner->read_set(vars);
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node_t>& memory, int_t time_point) const override
+	{
+		return inner->read_set(vars, memory, time_point);
 	}
 	int_t lookback() const override { return inner->lookback(); }
 	void collect_live_refs(std::unordered_set<tref>& keep) const override {

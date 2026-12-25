@@ -4787,16 +4787,25 @@ struct data_game_strategy {
 		return vertex_is_state ? std::optional(p.at) : p.state;
 	}
 
-	// The names of the input streams whose values at the step after `p` are
-	// read, at that step or at a later one.
-	std::set<std::string> reads(const place& p) const {
+	// The names of the input streams whose values at step `t`, the one after
+	// `p`, can matter: at a later step, or at that one with the values that
+	// `get` has of the steps before it. Without `get` those do not count.
+	std::set<std::string> reads(const place& p, const value_fn& get = {},
+		int_t t = 0)
+	{
 		using tau = tree<node>;
 		std::set<std::string> names;
 		if (!p.state) {
 			const auto d = direct_reads(p);
+			window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
+			if (get) for (size_t s = 0; s < streams.size(); ++s)
+				for (size_t k = 1; k <= depth; ++k)
+					w[s][k] = value_at(p, get, s, k, t);
 			for (size_t s = 0; s < streams.size(); ++s)
-				if (streams[s].input && d.asked[s])
-					names.insert(streams[s].name);
+				if (streams[s].input && (d.later[s] || (d.asked[s]
+					&& (!get || std::ranges::any_of(d.now, [&](size_t i) {
+						return reads_now(i, w, s); })))))
+							names.insert(streams[s].name);
 			return names;
 		}
 		// many edges read few atoms
@@ -4964,6 +4973,21 @@ protected:
 	// step t before it is chosen
 	using window = std::vector<std::vector<tref>>;
 
+	// The value that stream `s` had `k` steps before step `t` of a play at `p`,
+	// nullptr where it is not known.
+	tref value_at(const place& p, const value_fn& get, size_t s, size_t k,
+		int_t t) const
+	{
+		const int_t time = t - (int_t)k;
+		if (time < 0) return p.ready
+			? p.before[s][(size_t)(-time - 1)]->get() : nullptr;
+		if (!streams[s].own) return get(streams[s].name, streams[s].tid,
+			streams[s].input, time);
+		const auto kept = p.kept.find(s);
+		return kept == p.kept.end() || kept->second.size() < k ? nullptr
+			: kept->second[k - 1]->get();
+	}
+
 	// The values a play at `p` knows at step `t` before an output is chosen, `p`
 	// moved to the vertex the step is played from. An input of the step that is
 	// read and has no value goes to `unknown`, and is an error where nobody asks
@@ -4998,23 +5022,28 @@ protected:
 		p.at = now_at(p.at, p.played);
 		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
 		const auto d = direct_reads(p);
+		auto missing = [&](size_t s, size_t k) -> std::string {
+			return "the data game strategy reads the unknown value of "
+				+ streams[s].name + " at step "
+				+ std::to_string(t - (int_t)k); };
 		for (size_t s = 0; s < streams.size(); ++s)
-			for (size_t k = 0; k <= depth; ++k) {
-				const int_t time = t - (int_t)k;
-				if (k == 0 && !streams[s].input) continue;
-				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
-					: streams[s].own ? p.kept[s].size() < k ? nullptr
-						: p.kept[s][k - 1]->get()
-					: get(streams[s].name, streams[s].tid,
-						streams[s].input, time);
-				if (!x && !d.slots[s * (depth + 1) + k]) continue;
-				if (!x && !k && unknown) { unknown->push_back(s); continue; }
-				if (!x) return r.with_error(code::internal_error,
-					"the data game strategy reads the unknown value of "
-					+ streams[s].name + " at step "
-					+ std::to_string(time));
-				w[s][k] = x;
-			}
+			for (size_t k = 1; k <= depth; ++k)
+				if (!(w[s][k] = value_at(p, get, s, k, t))
+					&& d.slots[s * (depth + 1) + k]) return r.with_error(
+						code::internal_error, missing(s, k));
+		const window from_before = w;
+		for (size_t s = 0; s < streams.size(); ++s) {
+			if (!streams[s].input || (w[s][0] = value_at(p, get, s, 0, t))
+				|| !d.slots[s * (depth + 1)]) continue;
+			// An input that does not matter beside those values was not asked
+			// for (reads): any value does for it.
+			if (std::ranges::none_of(d.now, [&](size_t i) {
+				return reads_now(i, from_before, s); }))
+					w[s][0] = input_before_start<node>(streams[s].tid,
+						pack_type_is_dense_order<node>(streams[s].tid));
+			else if (unknown) unknown->push_back(s);
+			else return r.with_error(code::internal_error, missing(s, 0));
+		}
 		return r.with_value(std::move(w));
 	}
 
@@ -5209,21 +5238,35 @@ protected:
 	virtual std::vector<bool> find_slots(size_t i) const = 0;
 	mutable std::map<size_t, std::vector<bool>> slots_of_vertex;
 
-	// What is read without a view: `slots` by the step after `p`, and
-	// asked[s], whether that step or one it can lead to reads the value stream
-	// s has at it.
-	struct slot_reads { std::vector<bool> slots, asked; };
+	// Whether the labels and moves of vertex `i` depend on the value that input
+	// `s` has at a step, with the values before it that `w` has.
+	virtual bool reads_now(size_t i, const window& w, size_t s) = 0;
+
+	// What is read without a view: `slots` by the step after `p`, asked[s],
+	// whether that step or one it can lead to reads the value stream s has at
+	// it, and later[s], whether a later one does; `now`, the vertices of the
+	// step.
+	struct slot_reads {
+		std::vector<bool> slots, asked, later;
+		std::vector<size_t> now = {};
+	};
 	slot_reads direct_reads(const place& p) const {
 		const size_t row = depth + 1;
 		slot_reads d{ std::vector<bool>(streams.size() * row),
+			std::vector<bool>(streams.size()),
 			std::vector<bool>(streams.size()) };
 		std::set<size_t> from{ p.at };
 		for (size_t ahead = 0; ahead < row && !from.empty(); ++ahead) {
 			auto read = [&](size_t i) {
 				const auto& of = slots_at(i);
 				for (size_t s = 0; s < streams.size(); ++s)
-					if (of[s * row + ahead]) d.asked[s] = true;
-				if (!ahead) for (size_t x = 0; x < of.size(); ++x)
+					if (of[s * row + ahead]) {
+						d.asked[s] = true;
+						if (ahead) d.later[s] = true;
+					}
+				if (ahead) return;
+				d.now.push_back(i);
+				for (size_t x = 0; x < of.size(); ++x)
 					if (of[x]) d.slots[x] = true;
 			};
 			std::set<size_t> system, next;
@@ -6220,6 +6263,40 @@ protected:
 			return seen.emplace(n, r).first->second;
 		};
 		return go(f);
+	}
+
+	// Each function is read again with the known bits in place, equal parts as
+	// one, so that a variable counts only where its two sides still differ. The
+	// table does not grow for it. A value read through the cells of sets counts
+	// whatever the others are.
+	bool reads_now(size_t i, const window& win, size_t s) override {
+		if (w.streams[s].set != SIZE_MAX) return true;
+		auto known = encode(values_read(with_unread_sets(win), i));
+		if (!known.has_value() || !known.value()) return true;
+		const std::vector<int>& bits = *known.value();
+		std::map<std::array<size_t, 3>, size_t> made;
+		std::unordered_map<data_bdd::id, size_t> seen{
+			{ data_bdd::F, data_bdd::F }, { data_bdd::T, data_bdd::T } };
+		bool found = false;
+		const std::function<size_t(data_bdd::id)> go = [&](data_bdd::id n)
+			-> size_t
+		{
+			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			const auto x = bdd.nodes[n];
+			size_t part;
+			if (bits[x.var] >= 0) part = go(bits[x.var] ? x.hi : x.lo);
+			else if (const size_t hi = go(x.hi), lo = go(x.lo); hi == lo)
+				part = hi;
+			else {
+				part = made.try_emplace({ x.var, lo, hi }, made.size() + 2)
+					.first->second;
+				slots_of(x.var, [&](size_t of, size_t k) {
+					found = found || (of == s && !k); });
+			}
+			return seen.emplace(n, part).first->second;
+		};
+		for (const data_bdd::id f : functions(i)) if (go(f); found) return true;
+		return false;
 	}
 
 	result<std::optional<bool>> holds_label(size_t i, size_t j, const window& win)
@@ -7468,6 +7545,32 @@ protected:
 		else if (t.equals_F()) out = false;
 		rep.append(std::move(n).report());
 		return out;
+	}
+
+	// A value that is not known counts as one that can be any, so what reads one
+	// from before the step reads the input as well.
+	bool reads_now(size_t i, const window& win, size_t s) override {
+		for (const auto* fs : { &labels[i], &moves[i] })
+			for (const auto& f : *fs) {
+				bool reads = false, known = true;
+				subtree_map<node, tref> m;
+				for (tref x : tau::get(f->get()).select_top(
+					is_child<node, tau::io_var>))
+				{
+					const size_t of = index.at(get_var_name<node>(x));
+					const size_t k = (size_t)get_io_var_shift<node>(x);
+					if (!k) reads = reads || of == s;
+					else if (win[of][k]) m.emplace(x, tau::trim(win[of][k]));
+					else known = false;
+				}
+				if (reads && (!known || tau::get(rewriter::replace<node>(
+					f->get(), m)).find_top([&](tref x) {
+						return is_child<node, tau::io_var>(x)
+							&& !get_io_var_shift<node>(x)
+							&& get_var_name<node>(x) == streams[s].name; })))
+								return true;
+			}
+		return false;
 	}
 
 	result<std::optional<bool>> won_from(const window& win) override {

@@ -5860,8 +5860,11 @@ struct data_game_step_provider : step_provider<node> {
 		return prior_values_of({ this }, next, memory, time_point, unread);
 	}
 
-	std::optional<trefs> read_set(const trefs& vars) const override {
-		const auto names = strategy->reads(at);
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const override
+	{
+		const auto names = strategy->reads(at, values_of(memory),
+			time_point - offset);
 		trefs read;
 		for (tref v : vars)
 			if (names.contains(get_var_name<node>(v))) read.push_back(v);
@@ -6015,11 +6018,13 @@ struct composite_step_provider : step_provider<node> {
 			memory, time_point, unread);
 	}
 
-	std::optional<trefs> read_set(const trefs& vars) const override {
+	std::optional<trefs> read_set(const trefs& vars,
+		const assignment<node>& memory, int_t time_point) const override
+	{
 		trefs read;
 		std::unordered_set<tref> seen;
 		for (const auto& part : parts) {
-			auto some = part->read_set(vars);
+			auto some = part->read_set(vars, memory, time_point);
 			if (!some) return std::nullopt;
 			for (tref v : *some) if (seen.insert(v).second) read.push_back(v);
 		}
@@ -7148,7 +7153,9 @@ interpreter<node>::step()
 	failed_read_stream.clear();
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
-	if (auto reads = provider_->read_set(step_inputs)) {
+	if (auto reads = provider_->read_set(step_inputs, memory,
+		(int_t)time_point))
+	{
 		// A provider keeps the streams its strategy reads. A stream a
 		// quoted update reads before its own step is read at every step
 		// too: the update takes it from the run's history.

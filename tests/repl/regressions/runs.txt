@@ -980,3 +980,23 @@ rule_on_an_input_beside_a_goal
 	> run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).
 	> 1
 	> 0
+
+# At step 1 o2 was 1 the step before, so i1 cannot matter and nobody asks for it. At
+# step 2 it does.
+input_that_the_step_before_makes_needless
+	right no i1\[1\]
+	right text i1\[2\] : bv\[1\] := 1
+	right o1 0 0 1
+	right o2 1 0 0
+	> run 3 steps always (o2[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> (o1[t]:bv[1] = i1[t]:bv[1] || o2[t-1]:bv[1] = 1)))
+	> 1
+	> 0
+	> 1
+	> 0
+
+# A switch that is on stays on, whatever the input says.
+input_of_a_switch_that_is_on
+	right no i1\[2\]
+	right o1 0 1 1
+	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))
+	> 1
