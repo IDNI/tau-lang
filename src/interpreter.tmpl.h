@@ -7478,7 +7478,9 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // the run dropped: where the update depends on it, it is
 // refused (read_history). In a running part it is false when it is `=`, `<`,
 // `>` or an equation, and true when it negates one (`!=`, and `<=`, `>=` of
-// an ordered type), and so is one over a hidden stream;
+// an ordered type), and so is one over a hidden stream. An input that a step
+// of that part did not read did not matter to it, so any value says the same
+// there: all atoms read one (sample_at);
 // a time constraint is read on the formula's own clock. The steps before k
 // settle h unless an operand has a future operator (`O (i1 = 1 && G (i2 =
 // 0))`): h is then a formula over the steps from k on, and the formula is
@@ -7894,6 +7896,17 @@ private:
 		}
 	}
 
+	// The sample of `v` at step `pos`, nullptr when there is none.
+	tref sample_at(tref v, int_t pos) const {
+		if (pos < 0) return nullptr;
+		tref x = sample(v, pos);
+		if (x || guess || pos < anchor || !tau::get(v).is_input_variable())
+			return x;
+		const size_t type = tau::get(v).get_ba_type();
+		return tau::trim(input_before_start<node>(type,
+			pack_type_is_dense_order<node>(type)));
+	}
+
 	// A formula with no temporal operator at step j < start: a time
 	// constraint is read at step j, an atom that reads a
 	// sample the run does not have takes its edge_value, or the truth
@@ -7906,7 +7919,7 @@ private:
 		};
 		auto missing = [&](tref v) {
 			const int_t pos = pos_of(v);
-			return pos < start && (pos < 0 || !sample(v, pos));
+			return pos < start && !sample_at(v, pos);
 		};
 		// a step the run dropped holds a value the fold does not know:
 		// the formula is unknown there, whatever the steps kept say; so
@@ -7967,7 +7980,7 @@ private:
 		for (tref v : tau::get(g).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
 			if (pos >= start) continue;
-			tref x = pos < 0 ? nullptr : sample(v, pos);
+			tref x = sample_at(v, pos);
 			if (!x) {
 				fail("a formula that is no comparison reads "
 					+ get_var_name<node>(v) + " at step "
@@ -8396,7 +8409,8 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// a sample the run did not keep, of a stream it did not have yet or
 	// an input a step did not read, is none, as one of a step before 0: an
 	// atom of the update reading it is unknown, and one of a running part
-	// takes its value at the edge of the run (fold_run_history::edge_value).
+	// takes its value at the edge of the run (fold_run_history::edge_value),
+	// but for an input that its own steps did not read (sample_at).
 	// The update is refused when the value the revision reads is unknown
 	// because of such a sample. A step
 	// older than the ones the run keeps (revision_history_steps) is one
@@ -9701,9 +9715,10 @@ result<typename interpreter<node>::update_plan>
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
 			&& !decide_missing_reads_(fm).read;
 		// the steps before this one @p fm reads each stream at: those a
-		// conjunct of an always statement reads where its time constraints
-		// ask it, else each as far back as the statement reads. A read ahead
-		// moves the statement that holds it, so nothing is known then.
+		// conjunct reads where its time constraints ask it. An operator over
+		// time asks its operands at steps of their own, so each is looked at by
+		// itself. A read ahead moves the statement that holds it, so nothing is
+		// known then.
 		std::set<std::string> names;
 		std::set<std::pair<std::string, int_t>> read;
 		bool ahead = false;
@@ -9716,25 +9731,20 @@ result<typename interpreter<node>::update_plan>
 		}
 		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
 			is_child<node, tau::io_var>); };
-		auto reads_of = [&](auto&& self, tref st) -> void {
-			const auto& t = tau::get(st);
-			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-				self(self, t[0].first());
-				self(self, t[0].second());
-				return;
-			}
-			if (!t.child_is(tau::wff_always)
-				|| goal_body_nests_temporal<node>(tau::trim2(st)))
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		auto reads_of = [&](auto&& self, tref f) -> void {
+			subtree_map<node, tref> operators; // each as a value nobody knows
+			for (tref n : tau::get(f).select_top(
+				is_child_temporal_quantifier<node>))
 			{
-				for (tref v : io_vars_of(st))
-					for (int_t k = 1; k <= get_io_var_shift<node>(v); ++k)
-						read.emplace(get_var_name<node>(v),
-							(int_t)time_point - k);
-				return;
+				for (tref x : tau::get(n)[0].get_children()) self(self, x);
+				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
+					"_said" + std::to_string(operators.size()), type),
+					build_bf_t_type<node>(type)));
 			}
 			trefs cs;
-			::idni::tau_lang::gather_top_conjuncts<node>(
-				tau::trim2(st), cs);
+			::idni::tau_lang::gather_top_conjuncts<node>(operators.empty()
+				? f : rewriter::replace<node>(f, operators), cs);
 			for (tref c : cs)
 				for (int_t u = 0; u < get_max_shift<node>(io_vars_of(c));
 					++u)
