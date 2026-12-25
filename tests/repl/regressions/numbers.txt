@@ -850,3 +850,37 @@ two_alternatives_do_not_both_go_for_each_other
 	right T
 	> n (x:bv[1] = 0 && (a:bv[1] = 1 || b:bv[1] = 0)) || ((b:bv[1] = 0 || a:bv[1] = 1) && (((b:bv[1] = 0 || a:bv[1] = 1) && ((x:bv[1] = 0 && b:bv[1] = 1) || (x:bv[1] = 0 && (b:bv[1] = 0 || a:bv[1] = 1)))) || x:bv[1] = 1))
 	> n (%1) <-> (b:bv[1] = 0 || a:bv[1] = 1)
+
+# o1 is int[2] in the stored line, so it is int[2] in the side too, and no program
+# keeps it below 1 and equal to an input that is 1.
+stored_order_beside_a_side_without_a_type
+	right F
+	> overflow off
+	> G(o1[t]:int[2] < {1}:int[2])
+	> realizable %1 &&& G(o1[t] = i1[t])
+
+side_without_a_type_before_a_stored_order
+	right F
+	> overflow off
+	> G(o1[t]:int[2] < {1}:int[2])
+	> realizable G(o1[t] = i1[t]) &&& %1
+
+stored_sum_beside_a_side_without_a_type
+	right F
+	> overflow off
+	> G(o1[t]:bv[2] + {1}:bv[2] = {1}:bv[3])
+	> realizable %1 &&& G(o1[t] = i1[t])
+
+# One stream has one type, as when both parts are typed in one line.
+stored_order_beside_the_same_stream_of_another_type_is_refused
+	right text Incompatible type information in o1
+	> overflow off
+	> G(o1[t]:int[2] < {1}:int[2])
+	> realizable %1 && G(o1[t] = i1[t]:tau)
+
+# The bound x of the stored sum is no x of the other part.
+stored_sum_with_a_bound_name_beside_that_name
+	right T
+	> overflow off
+	> all x:int[2] (x + {1}:int[2] > (int[3]) x)
+	> sat %1 && (ex x:sbf x = 0)
