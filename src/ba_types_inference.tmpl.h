@@ -1401,7 +1401,7 @@ std::variant<tref, inference_error, parse_error> update(
 					// A later atom can still type an operand. Until then
 					// the next walk must enter this operator again.
 					if (!type && has_open_operand<node>(nn)) {
-						if (options.use_defaults && options.off_state)
+						if (options.use_defaults && arith_overflow_off)
 							error = inference_error{n, untyped_type_id<node>(),
 								untyped_type_id<node>()};
 					} else if (nt != tau::bf_float_op
@@ -2384,11 +2384,9 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	return true;
 }
 
-// Types @p n in the mode in force (arith_overflow_off): under `overflow on`
-// by one walk of the worker; under `overflow off` by rounds of it, each
-// one typing what the previous ones learned (term_typing_state), and a
-// last round in which a term still untyped is an error. @p symbols and
-// @p params, the known definitions, are extended with those of @p n.
+// Type a region in its own mode. An operand can learn its type from
+// a later atom. Repeat with the bindings the walk recorded, then apply
+// the caller's defaults. Only the last round extends the declarations.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const subtree_map<node, size_t>& global,
@@ -2413,14 +2411,50 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 			resolver.assign(key, e.type);
 		}
 	};
-	if (!arith_overflow_off) {
+	term_typing_state<node> st;
+	st.wrapping = !arith_overflow_off;
+	st.params = params;
+	type_inference_options o = options;
+	o.term_state = &st;
+	auto new_round = [&](bool final_round) {
+		st.final_round = final_round;
+		st.pending = 0;
+		st.guards.clear();
+	};
+	tref cur = n;
+	// Rounds without defaults while they make progress: each one types
+	// the terms whose widths the previous ones determined. A round that
+	// makes progress types at least one more atom or term, so there are at
+	// most as many as the tree has of them (and a fixed count would refuse
+	// a long enough chain that has a solution).
+	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n, true)) ? 2 : 0;
+	for (size_t round = 0; round < max_rounds; ++round) {
+		poll_limits();
+		new_round(false);
+		// the first round types what the walk reaches in order; a later one
+		// first propagates among the atoms (off_prelearn)
+		st.prelearn = round > 0;
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
-		// the known predicates' parameters type a bare 0 or 1 passed to
-		// them (type_arguments)
-		type_inference_options on = options;
-		on.definition_parameters = &params;
-		auto r = infer_ba_types<node>(n, symbols, resolver, on);
+		auto syms = symbols;
+		o.use_defaults = false;
+		auto r = infer_ba_types<node>(cur, syms, resolver, o);
+		if (!r.first) return r;
+		const bool progress = r.first != cur;
+		cur = r.first;
+		if (st.pending == 0 || !progress) break;
+		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
+			poll_limits();
+			const auto& xt = tau::get(x);
+			return xt.is(tau::bf) || is_atomic_fm<node>(x)
+				|| xt.is(tau::ref_arg); }).size();
+	}
+	new_round(true);
+	type_scoped_resolver<node> resolver;
+	seeded(resolver);
+	o.use_defaults = options.use_defaults;
+	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
+	if (st.wrapping) {
 		// A function typed only through the body of a definition that
 		// comes after its own (`c() := 0. b() := c(). ... b() = 0`) is
 		// still untyped when its definition is typed: type the result once
@@ -2446,64 +2480,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (r.first && untyped_function_left(r.first)) {
 			type_scoped_resolver<node> again;
 			seeded(again);
-			auto second = infer_ba_types<node>(r.first, symbols, again,
-				on);
-			if (second.first) r = std::move(second);
+			auto second = infer_ba_types<node>(r.first, symbols, again, o);
+			if (!second.first) return second;
+			r = std::move(second);
 		}
-		// the parameter types of the definitions typed here, for the
-		// calls of a later part under `overflow off`
-		if (r.first)
-			for (tref d : tau::get(r.first).select_all(
-					is<node, tau::rec_relation>))
-				if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h)
-					params.insert_or_assign(get_function_signature<node>(h),
-						off_head_params<node>(h));
-		return r;
 	}
-	term_typing_state<node> st;
-	st.params = params;
-	auto new_round = [&](bool final_round) {
-		st.final_round = final_round;
-		st.pending = 0;
-		st.guards.clear();
-	};
-	tref cur = n;
-	// Rounds without defaults while they make progress: each one types
-	// the terms whose widths the previous ones determined. A round that
-	// makes progress types at least one more atom or term, so there are at
-	// most as many as the tree has of them (and a fixed count would refuse
-	// a long enough chain that has a solution).
-	size_t max_rounds = 2;
-	if (n) max_rounds += tau::get(n).select_all([](tref x) {
-		poll_limits();
-		const auto& xt = tau::get(x);
-		return xt.is(tau::bf) || is_atomic_fm<node>(x)
-			|| xt.is(tau::ref_arg); }).size();
-	for (size_t round = 0; round < max_rounds; ++round) {
-		poll_limits();
-		new_round(false);
-		// the first round types what the walk reaches in order; a later one
-		// first propagates among the atoms (off_prelearn)
-		st.prelearn = round > 0;
-		type_scoped_resolver<node> resolver;
-		seeded(resolver);
-		auto syms = symbols;
-		type_inference_options o = options;
-		o.use_defaults = false;
-		o.off_state = &st;
-		auto r = infer_ba_types<node>(cur, syms, resolver, o);
-		if (!r.first) return r;
-		const bool progress = r.first != cur;
-		cur = r.first;
-		if (st.pending == 0 || !progress) break;
-	}
-	new_round(true);
-	type_scoped_resolver<node> resolver;
-	seeded(resolver);
-	type_inference_options o = options;
-	o.off_state = &st;
-	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
-	params = st.params;
+	params = std::move(st.params);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
 	// operators only. The run reads the types of its streams from here. A
@@ -3448,134 +3430,6 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
-// An annotation can occur after the use that needs it, across atoms or
-// on the other side of a binder. Collect the equalities between names in
-// the wrapping mode before opening local scopes. Only fill in missing
-// names. The term solver checks all annotations, including conflicts.
-template <NodeType node>
-struct written_types {
-	using tau = tree<node>;
-	written_types(tref n, type_scoped_resolver<node>& resolver)
-		: session(resolver.current_types())
-	{ walk(n, fresh(), false); }
-
-	tref annotate(tref n) {
-		next = 0;
-		return walk(n, fresh(), true);
-	}
-
-private:
-	// The names the resolver holds before the inference begins. A copy:
-	// asked for a name it does not hold (type_id_of), it would enter the
-	// name in the outermost scope, and what a name first met under a
-	// quantifier is typed by depends on the scope it is entered in.
-	const subtree_map<node, size_t> session;
-	std::vector<size_t> parents;
-	std::vector<size_t> types; // by class, joined ones by the root
-	// The classes the walk begins, in its order, which is the same in the
-	// walk that reads the types and in the one that rewrites.
-	std::vector<size_t> begun;
-	size_t next = 0;
-	std::map<tref, std::vector<size_t>> bound; // by key, innermost last
-	std::map<tref, size_t> unbound;
-
-	size_t new_class() {
-		types.push_back(0);
-		parents.push_back(parents.size());
-		return parents.size() - 1;
-	}
-	size_t fresh() {
-		if (next == begun.size()) begun.push_back(new_class());
-		return begun[next++];
-	}
-	size_t root(size_t c) {
-		while (parents[c] != c) c = parents[c] = parents[parents[c]];
-		return c;
-	}
-	void give(size_t c, size_t type) {
-		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
-			return;
-		if (size_t& known = types[root(c)]; !known) known = type;
-	}
-	void join(size_t a, size_t b) {
-		a = root(a), b = root(b);
-		if (a == b) return;
-		if (a > b) std::swap(a, b);
-		parents[b] = a;
-		if (!types[a]) types[a] = types[b];
-	}
-	void bind(tref key) { bound[key].push_back(fresh()); }
-	void unbind(tref key) { bound[key].pop_back(); }
-
-	size_t class_of(tref var) {
-		tref key = canonize<node>(var);
-		if (auto it = bound.find(key);
-			it != bound.end() && !it->second.empty())
-				return it->second.back();
-		auto [it, first] = unbound.try_emplace(key, 0);
-		if (first) {
-			it->second = new_class();
-			if (auto known = session.find(key); known != session.end())
-				give(it->second, known->second);
-		}
-		return it->second;
-	}
-
-	tref walk(tref x, size_t s, bool annotate) {
-		poll_limits();
-		const auto& t = tau::get(x);
-		if (t.is(tau::offset)) return x;
-		if (t.is(tau::variable)) {
-			const size_t c = class_of(x);
-			if (annotate) {
-				const size_t ty = types[root(c)];
-				const size_t own = get_effective_ba_type<node>(x);
-				return ty && (!own || is_untyped<node>(own))
-					? update_tref<node>(x, ty) : x;
-			}
-			give(c, get_effective_ba_type<node>(x));
-			join(c, s);
-			return x;
-		}
-		const bool cast = t.is(tau::bf_cast);
-		if (cast || t.is(tau::ba_constant) || t.is(tau::bf_t)
-			|| t.is(tau::bf_f))
-		{
-			if (!annotate) give(s, get_effective_ba_type<node>(x));
-			if (!cast) return x;
-		}
-		trefs ch = t.get_children();
-		std::vector<tref> keys;
-		if (is_logical_or_functional_quant<node>(x)) {
-			if (tref key = binder_key<node>(t.first()); key)
-				keys.push_back(key);
-		} else if (t.is(tau::rec_relation))
-			// a definition binds the variables of its head
-			for (tref v : tau::get(t.first()).select_all(
-				is<node, tau::variable>))
-					if (tref key = binder_key<node>(v); key
-						&& std::ranges::find(keys, key) == keys.end())
-							keys.push_back(key);
-		for (tref key : keys) bind(key);
-		// a formula and a definition begin a class: the terms of one atom
-		// are beside each other under one formula
-		size_t inner = s;
-		if (t.is(tau::wff) || t.is(tau::rec_relation))
-			inner = fresh();
-		if (t.is(tau::rec_relation) && !annotate)
-			give(inner, get_effective_ba_type<node>(t.first()));
-		bool changed = false;
-		for (size_t i = 0; i < ch.size(); ++i) {
-			if (t.is(tau::ref_args) || separate_operand<tau>(t.get_type(), i))
-				inner = fresh();
-			if (tref r = walk(ch[i], inner, annotate); r != ch[i])
-				ch[i] = r, changed = true;
-		}
-		for (tref key : keys) unbind(key);
-		return changed ? tau::get_raw(t.value, ch.data(), ch.size()) : x;
-	}
-};
-
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
 // state can be inspected after the inference. @p available_function_symbols
 // maps <symbol id, offset arity, argument arity> to the type of a known
@@ -3607,8 +3461,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	n = functional_binders_apart<node>(n, written);
 	n = typed_tops_as_constants<node>(n);
 	const bool bare_ones = options.diagnostics && writes_bare_one<node>(n);
-	if (!options.off_state && needs_term_types<node>(n, true))
-		n = written_types<node>(n, resolver).annotate(n);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -3676,15 +3528,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 	}
 
-	auto* off = static_cast<term_typing_state<node>*>(options.off_state);
-	term_typing_state<node> wrapping;
-	wrapping.wrapping = wrapping.final_round = true;
-	auto& state = off ? *off : wrapping;
+	term_typing_state<node> local;
+	local.wrapping = local.final_round = true;
+	auto& state = options.term_state
+		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
+	auto* off = state.wrapping ? nullptr : &state;
 	std::set<tref> head_refs;
 	// Include heads written later in a specification.
-	if (!options.off_state) {
-		if (options.definition_parameters)
-			state.params = *options.definition_parameters;
+	if (!off) {
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
 			if (!is_functional_relation<node>(rel,
 					available_function_symbols))
@@ -3768,6 +3619,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	// What to do with a term the width rule could not type yet.
 	auto unresolved = [&](term_typer<node>& ty, tref where) {
+		if (!state.final_round) { ++state.pending; return; }
 		if (!off) {
 			const size_t type = ty.segs[ty.find(ty.top_seg)].type;
 			if (type_needs_param<node>(type))
@@ -3780,9 +3632,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			return;
 		}
-		if (off->final_round && (options.use_defaults || ty.missing_width))
+		if (options.use_defaults || ty.missing_width)
 			error = width_error{ ty.undetermined(where) };
-		else ++off->pending;
 	};
 	auto failed = [&](const term_typer<node>& ty) {
 		if (!ty.err) return false;
@@ -4694,7 +4545,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// Of the kinds updated here, only an arithmetic operator fails:
 		// one whose type declares no arith_ops.
 		if (auto err = std::get_if<inference_error>(&updated);
-			err && options.off_state && is_untyped<node>(err->found))
+			err && off && is_untyped<node>(err->found))
 		{
 			// an arithmetic operator nothing typed under `overflow off`
 			const std::string msg = "the width of `"

@@ -936,3 +936,27 @@ exact_mask_before_the_comparison_that_types_it
 substitution_in_a_typed_sum_changes_the_width_of_one_operand
 	right text Substitution rejected: the result is not well-typed
 	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
+
+# README 8541 to 8545 gives this line and says that it is rejected as a substitution whose
+# result is not typed. (Asked by the cloud of 35190a885: the message is gone.)
+substitution_of_a_point_into_a_line_with_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> s (a + b = c || x & x = z) [z / w:qlt]
+
+# README 6452 to 6455, example 4: a gets the type tau in the first part, so the second part is
+# a mismatch. The sum says nothing of a and changes nothing.
+order_of_types_does_not_depend_on_a_sum_elsewhere
+	right refused
+	right text expected :tau, found :sbf
+	> sat ex a ((ex z a = z) && a = 0:sbf && {1}:bv[2] + {1}:bv[2] = {2})
+
+# The same in a specification over streams.
+sum_of_a_stream_before_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat G (o1[t] + {1} = o2[t] && o1[t] = f(i1[t]))
+
+# The cast without a width takes that of x (README 4027 to 4029), so y has four bits: y = x = 1.
+sum_with_a_number_before_the_bare_cast_that_types_it
+	right T
+	> sat ex x:bv[4] ex y (y + {1} = {2} && y = (bv) x)

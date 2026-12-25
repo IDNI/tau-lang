@@ -44,7 +44,7 @@ namespace idni::tau_lang {
 /// The signature of a definition: <symbol, offset arity, argument arity>.
 using off_signature = std::tuple<size_t, int_t, int_t>;
 
-/// One region of a question. Exact arithmetic can need several rounds
+/// One region of a question. Either mode can need several rounds
 /// when the width of a name first becomes known in a later atom.
 template <NodeType node>
 struct term_typing_state {
