@@ -217,7 +217,6 @@ goal_under_a_comparison_with_the_step_before
 
 # A constant stream is a model.
 always_eventually_a_look_back_of_20000_steps
-	open
 	right T
 	> sat always sometimes o1[t]:bv[1] = o1[t-20000]:bv[1]
 

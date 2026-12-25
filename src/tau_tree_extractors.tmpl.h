@@ -6975,6 +6975,21 @@ static bool zero_reads_relative(tref c) {
 	return false;
 }
 
+// Refuses the statement @p c when the start at step 0 would have to write it out
+// at more than zero_start_max_lookback first steps, @p k of them.
+template <NodeType node>
+static result<void> first_steps_can_be_written(tref c, int_t k) {
+	result<void> r;
+	if (static_cast<size_t>(k) <= zero_start_max_lookback) return r;
+	return r.with_error(code::unsupported_operation,
+		"a read " + std::to_string(k) + " steps before the current "
+		"step is not supported, as every statement starts at step 0 "
+		"and is written out at each step before its lookback: a "
+		"formula may read at most "
+		+ std::to_string(zero_start_max_lookback) + " steps back",
+		{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+}
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
@@ -7045,6 +7060,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(c);
 		return r.with_value(tau::_T());
 	}
+	// a sometimes statement outside a disjunction takes its own first steps
+	TAU_TRY_VOID(first_steps_can_be_written<node>(c,
+		sometimes && b && !under_or ? zero_lookback<node>(b) : K));
 	// An always statement of a constant that nests a temporal operator and
 	// reads no earlier step is written as the clause of its own it is, `φ W
 	// F`, which starts at step 0 whatever stands beside it. Written out over
@@ -7547,18 +7565,9 @@ result<tref> start_reads_at_zero(tref fm,
 			if (tref both = comparisons_of_interval<node>(n)) m[n] = both;
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
-	// The instances below are written out at each of the K steps before
-	// the lookback, and read up to the step K-1 plus the furthest forward
-	// reference: a lookback past zero_start_max_lookback, or a step past
-	// the last one an int_t holds, is refused before any is written.
-	if (static_cast<size_t>(K) > zero_start_max_lookback)
-		return r.with_error(code::unsupported_operation,
-			"a read " + std::to_string(K) + " steps before the current "
-			"step is not supported, as every statement starts at step 0 "
-			"and is written out at each step before its lookback: a "
-			"formula may read at most "
-			+ std::to_string(zero_start_max_lookback) + " steps back",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	// The instances below read up to the step K-1 plus the furthest forward
+	// reference: one past the last step an int_t holds is refused before any
+	// is written.
 	if (const int64_t last = int64_t{K} - 1
 			+ int64_t{max_forward_offset<node>(fm)};
 		last > int64_t{std::numeric_limits<int_t>::max()})
@@ -7580,6 +7589,7 @@ result<tref> start_reads_at_zero(tref fm,
 	// K-1, and B itself, which reads no step before 0 from K on. `o1[t] = 0
 	// && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1` is asked at step 0 too.
 	if (!zero_has_temporal<node>(fm)) {
+		TAU_TRY_VOID(first_steps_can_be_written<node>(fm, K));
 		trefs instances;
 		for (int_t u = 0; u < K; ++u) {
 			const zero_value x = zero_at<node>(fm, u, mark);

@@ -72,7 +72,8 @@ over the first K steps in the same way, and each operator goes on from step K. T
 alternative was to teach the start to every engine: two fixpoint searches, the
 temporal pipeline, the data game, the interpreter and code generation. One pass is
 one place to be right. The cost is a longer formula when K is large, so more than
-16384 steps are refused. `valid` decides the negation of its formula, so the pass starts
+16384 steps are refused for a statement that is written out. `always sometimes o1[t] =
+o1[t-20000]` is not. `valid` decides the negation of its formula, so the pass starts
 that one, with the negation moved into its statements, and negates the result back.
 
 **A verdict needs at most two questions, a run needs the formula itself.** Every open
