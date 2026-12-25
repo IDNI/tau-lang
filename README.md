@@ -5603,9 +5603,11 @@ and `all x sometimes ...`, one value for all steps, are decided for a type with
 finitely many values, such as `bv[2]` (where Tau finds no shorter way it tries every
 value, which can take minutes for a type of 16 values or more), and for any type
 where the formula names the value: in `ex x (x != 0 && always o1[t] = x)` it is
-the value of `o1`, which keeps it from step 0 on. Where it names none, the value can still be
-one that serves every step, or one that a program or the inputs name at step 0 (see
-[Known LTL limitations](#known-ltl-limitations) for what is left).
+the value of `o1`, which keeps it from step 0 on, and in `ex x always o1[t] ^ x = o2[t]`,
+or with `+` over numbers whose sums wrap, what `o1` and `o2` leave for it. Where it
+names none, the value can still be one that serves every step, or one that a program or
+the inputs name at step 0 (see [Known LTL limitations](#known-ltl-limitations) for what
+is left).
 
 | Command | Answer |
 |---|---|
