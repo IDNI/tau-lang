@@ -49,8 +49,12 @@ add_raw_repl_test(aiger_export-two_step_history
 if(NOT WIN32 AND NOT EMSCRIPTEN)
 	foreach(_name far_lookback lookback_of_a_million_steps)
 		set(_steps 100000)
+		# ltlsynt takes about 700 bytes of stack for each step, and macOS
+		# gives a process 64 MiB at most
+		if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+			set(_steps 10000)
+		endif()
 		if(_name STREQUAL "lookback_of_a_million_steps")
-			# more stack than macOS gives a process
 			if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 				continue()
 			endif()

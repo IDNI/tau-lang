@@ -194,6 +194,11 @@ function(add_multiline_repl_test test_name test_regex)
 		endif()
 	endif()
 	if(CMAKE_HOST_WIN32)
+		# A limit is for tau: the start of PowerShell comes on top of it,
+		# up to half a minute on an arm64 runner.
+		if(_tau_TIMEOUT)
+			math(EXPR _tau_TIMEOUT "${_tau_TIMEOUT} + 60")
+		endif()
 		# PowerShell needs real newlines. It doubles a single quote inside a
 		# single-quoted string.
 		string(REPLACE "\\n" "\n" _ps_stdin "${_payload}")

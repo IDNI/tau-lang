@@ -24,7 +24,7 @@ tauModule().then((tau) => {
 
 	// An interpreter is a handle. interpreter_input_vars names the inputs of the
 	// next step and interpreter_step takes their values.
-	const handle = tau.interpreter_create('o[t] = i[t].');
+	const handle = tau.interpreter_create('G(o[t] = i[t]).');
 	for (let step = 1; step <= 3; step++) {
 		const inputs = {};
 		for (const name of tau.interpreter_input_vars(handle))

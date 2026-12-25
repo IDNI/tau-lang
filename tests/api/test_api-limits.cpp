@@ -255,7 +255,10 @@ TEST_SUITE("Tau API - runtime limits") {
 			return false;
 		};
 		const size_t st = time_limit_param;
-		time_limit_param = 1;
+		// No time passes for a reading, so a long limit costs nothing. The
+		// last call needs it: the first use of the solver loads its code,
+		// which can take a second from a slow disk.
+		time_limit_param = 60;
 		{
 			limits_reading read(400ms);
 			const auto before = clock::now();
@@ -264,21 +267,21 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( limits_scope::reached() == limit_kind::none );
 			const auto deadline = limits_deadline();
 			REQUIRE( deadline.has_value() );
-			CHECK( *deadline >= before + 600ms );
-			CHECK( *deadline <= after + 600ms );
+			CHECK( *deadline >= before + 60s - 400ms );
+			CHECK( *deadline <= after + 60s - 400ms );
 			CHECK( limits_spent_reading() == clock::duration::zero() );
 			// an inner scope shares the deadline
 			limits_scope inner;
 			CHECK( limits_deadline() == deadline );
 		}
 		{
-			limits_reading read(2s);
+			limits_reading read(120s);
 			limits_scope command;
 			CHECK( limits_scope::reached() == limit_kind::time );
 			CHECK_THROWS_AS( check_limits(), limit_reached );
 		}
 		{
-			limits_reading read(2s);
+			limits_reading read(120s);
 			auto r = tau_api::sat("x = 0");
 			CHECK_FALSE( r.has_value() );
 			CHECK( says(r.report(), "time limit reached") );

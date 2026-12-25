@@ -849,6 +849,22 @@ if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
 endif ()
 
 #
+# The smoke tests of the CommonJS and the ESM library (bindings/js/tau.node.js
+# and tau.node.mjs), from the copies beside the library.
+#
+if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
+	enable_testing()
+	foreach (_smoke js mjs)
+		add_test(NAME js_smoke_${_smoke}
+			COMMAND "${NODE_EXECUTABLE}"
+				"${PROJECT_BINARY_DIR}/tau.node.${_smoke}")
+		set_tests_properties(js_smoke_${_smoke} PROPERTIES
+			TIMEOUT 120
+			LABELS node_only)
+	endforeach ()
+endif ()
+
+#
 # The JavaScript parity check: the wasm module against a native tau from this
 # same source and pack (bindings/js/tests/parity.js). A preset that promises
 # this gate sets TAU_PARITY_REQUIRE_NATIVE, which fails on a missing or stale one.
