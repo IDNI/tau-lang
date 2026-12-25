@@ -13315,6 +13315,9 @@ result<typename interpreter<node>::update_plan>
 		}
 		update = typed;
 	}
+	// The streams of the update are streams of the revised run, also one that the
+	// value of a constant takes out of the formula.
+	const tref as_given = update;
 	// a constant that took its type from a running stream just now reads
 	// its value like the ones plan_update found
 	{
@@ -14261,9 +14264,7 @@ result<typename interpreter<node>::update_plan>
 				r.merge(std::move(ctn));
 			}
 			if (!executable) continue;
-			// the streams the update names as written: read at the run's
-			// values of its constants it can have lost one
-			trefs fms{ clause };
+			trefs fms{ clause, as_given };
 			if (tref written = input_as_written(update))
 				fms.push_back(written);
 			auto opened = open_candidate_streams(fms);
@@ -14609,9 +14610,7 @@ result<typename interpreter<node>::update_plan>
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> players,
 		tref revised, std::string shown) -> std::optional<update_plan>
 	{
-		// the streams the update names as written: read at the run's values
-		// of its constants it can have lost one
-		trefs fms{ revised };
+		trefs fms{ revised, as_given };
 		if (tref written = input_as_written(update))
 			fms.push_back(written);
 		auto opened = open_candidate_streams(fms);
