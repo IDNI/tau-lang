@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -553,20 +554,16 @@ std::pair<int, int> compute_auto_continue_bounds(
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
-	int highest_initial_pos = 0;
-	trefs relative_io_vars;
+	int lookback = 0, highest_initial_pos = 0;
 	for (auto& [atom_ref, prop] : atoms) {
 		if (atom_is_positional<node>(atom_ref)) {
 			highest_initial_pos = std::max(highest_initial_pos,
 				(int)atom_max_position<node>(atom_ref));
 		} else {
-			auto io_vars = tau::get(atom_ref).select_top(
-				is_child<node, tau::io_var>);
-			relative_io_vars.insert(relative_io_vars.end(),
-				io_vars.begin(), io_vars.end());
+			lookback = std::max(lookback, (int)get_max_shift<node>(
+				tau::get(atom_ref).select_top(is_child<node, tau::io_var>)));
 		}
 	}
-	int lookback = (int)get_max_shift<node>(relative_io_vars);
 	return {lookback, highest_initial_pos};
 }
 
@@ -731,26 +728,29 @@ inline result<program_desc> build_program_desc_prop(
 	return r.with_value(std::move(d));
 }
 
-/** @internal @copydoc playable_table_solution @endinternal */
+namespace codegen_detail {
+
+// Borrow the supplied machine when it plays as is. Only a refinement
+// needs a new owner, the view of the data game's strategy.
 template <NodeType node>
-result<ltl_aba_solution<node>> playable_table_solution(
-	const ltl_aba_solution<node>& sol)
+result<std::shared_ptr<ltl_aba_solution<node>>> table_refinement(
+	const ltl_aba_solution<node>& sol, std::pair<int, int>& bounds)
 {
 	using tau = tree<node>;
-	result<ltl_aba_solution<node>> r;
-	if (sol.data_game) return r.with_value(sol);
+	result<std::shared_ptr<ltl_aba_solution<node>>> r;
+	if (sol.data_game) return r.with_value(nullptr);
+	bounds = compute_auto_continue_bounds<node>(sol.atoms);
 	// A table grounds every atom at the deepest lookback until the play
 	// reaches it, so a part of the spec starting earlier (a step guard
 	// below that lookback) goes unplayed on the steps between.
-	const int_t lookback =
-		codegen_detail::compute_auto_continue_bounds<node>(sol.atoms).first;
+	const int_t lookback = bounds.first;
 	const bool staggered = std::ranges::any_of(sol.step_guard_ks,
 		[&](int_t k) { return k < lookback; });
 	std::optional<tref> unforced;
 	if (!staggered) {
 		TAU_TRY(auto first, first_unforced_claim<node>(sol));
 		unforced = first;
-		if (!unforced) return r.with_value(sol);
+		if (!unforced) return r.with_value(nullptr);
 	}
 	std::string reason;
 	if (sol.game_skeleton.empty())
@@ -763,7 +763,7 @@ result<ltl_aba_solution<node>> playable_table_solution(
 			sol.atoms, sol.input_props, sol.output_props, false,
 			&strategy, &unbuilt, true));
 		if (strategy && strategy->view)
-			return r.with_value(*strategy->view);
+			return r.with_value(strategy->view);
 		reason = verdict == data_game_verdict::undecided
 			? "the data game does not decide the skeleton"
 			: verdict == data_game_verdict::unrealizable
@@ -787,6 +787,53 @@ result<ltl_aba_solution<node>> playable_table_solution(
 		{ { label::value, claim } });
 }
 
+template <NodeType node>
+trefs table_atoms(const ltl_aba_solution<node>& sol) {
+	trefs atoms;
+	atoms.reserve(sol.atoms.size());
+	for (const auto& [atom, prop] : sol.atoms) atoms.push_back(atom);
+	return atoms;
+}
+
+template <NodeType node>
+struct table_source {
+	// The provider as well as the atoms must be built under this carrier.
+	bool_carrier_scope<node> carrier;
+	std::shared_ptr<ltl_aba_solution<node>> refined;
+	std::pair<int, int> bounds;
+
+	explicit table_source(const ltl_aba_solution<node>& given)
+		: carrier(table_atoms(given)) {}
+
+	result<void> select(const ltl_aba_solution<node>& given) {
+		result<void> r;
+		TAU_TRY(refined, table_refinement(given, bounds));
+		const auto& sol = refined ? *refined : given;
+		if (sol.data_game || refined) {
+			bounds = compute_auto_continue_bounds<node>(sol.atoms);
+			if (sol.data_game)
+				bounds.first = std::max(bounds.first, (int)sol.lookback);
+		}
+		// Positional atoms now read the step counter.
+		if (sol.counter_highest_initial_pos >= 0)
+			bounds.second = (int)sol.counter_highest_initial_pos;
+		return r.with_value();
+	}
+};
+
+} // namespace codegen_detail
+
+/** @internal @copydoc playable_table_solution @endinternal */
+template <NodeType node>
+result<ltl_aba_solution<node>> playable_table_solution(
+	const ltl_aba_solution<node>& sol)
+{
+	result<ltl_aba_solution<node>> r;
+	std::pair<int, int> bounds;
+	TAU_TRY(auto view, codegen_detail::table_refinement(sol, bounds));
+	return r.with_value(view ? *view : sol);
+}
+
 /** @internal @copydoc build_program_desc @endinternal */
 template <NodeType node>
 result<program_desc> build_program_desc(
@@ -798,11 +845,7 @@ result<program_desc> build_program_desc(
 	using tau = tree<node>;
 	using namespace codegen_detail;
 	result<program_desc> r;
-	// the fields in the carrier the strategy's atoms name
-	trefs atom_trees;
-	for (const auto& [atom_ref, prop] : given.atoms)
-		atom_trees.push_back(atom_ref);
-	bool_carrier_scope<node> carrier(atom_trees);
+	table_source<node> source(given);
 
 	// Precondition: build_program_desc is handed a solved strategy, not a
 	// formula, so it cannot run inference itself -- that is compile_spec's
@@ -818,7 +861,8 @@ result<program_desc> build_program_desc(
 					"build_program_desc",
 					{{label::name, get_var_name<node>(v)}});
 			}
-	TAU_TRY(const auto sol, playable_table_solution<node>(given));
+	TAU_TRY_VOID(source.select(given));
+	const auto& sol = source.refined ? *source.refined : given;
 
 	std::set<std::string> input_set(sol.input_props.begin(), sol.input_props.end());
 	std::map<std::string, atom_field_info> ameta;
@@ -927,18 +971,7 @@ result<program_desc> build_program_desc(
 	d.atoms = std::move(atoms);
 	// An atom template needs the same tau_pack/ba_constants surface a witness factory expression does.
 	d.needs_tau_link = !witness_vars.empty() || !d.atoms.empty();
-	std::tie(d.lookback, d.highest_initial_pos) =
-		compute_auto_continue_bounds<node>(sol.atoms);
-	// The Mealy view's atoms all read the step played; the steps before 0
-	// its strategy reads are the view's own lookback, as in
-	// make_table_provider.
-	if (sol.data_game) d.lookback = std::max(d.lookback, (int)sol.lookback);
-	// Atoms carrying a positional step were rewritten to current-time
-	// equivalents by apply_step_counter_encoding, so the scan above finds
-	// none -- highest_initial_pos comes from the pre-desugared step it
-	// recorded instead.
-	if (sol.counter_highest_initial_pos >= 0)
-		d.highest_initial_pos = (int)sol.counter_highest_initial_pos;
+	std::tie(d.lookback, d.highest_initial_pos) = source.bounds;
 	d.data_game = sol.data_game;
 	for (tref h : sol.history) {
 		TAU_TRY(auto ge, build_atom_ground_expr<node>(h));

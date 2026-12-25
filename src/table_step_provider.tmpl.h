@@ -443,15 +443,12 @@ result<std::pair<std::shared_ptr<table_step_provider<node>>,
 	std::pair<int, int>>>
 make_table_provider(const ltl_aba_solution<node>& given)
 {
-	// the flags in the carrier the strategy's atoms name
-	trefs atom_trees;
-	for (const auto& [atom_ref, prop] : given.atoms)
-		atom_trees.push_back(atom_ref);
-	bool_carrier_scope<node> carrier(atom_trees);
 	using namespace codegen_detail;
 	result<std::pair<std::shared_ptr<table_step_provider<node>>,
 		std::pair<int, int>>> r;
-	TAU_TRY(const auto sol, playable_table_solution<node>(given));
+	table_source<node> source(given);
+	TAU_TRY_VOID(source.select(given));
+	const auto& sol = source.refined ? *source.refined : given;
 
 	std::map<std::string, tref> prop_to_atom;
 	for (auto& [atom_ref, prop] : sol.atoms) prop_to_atom[prop] = atom_ref;
@@ -563,13 +560,7 @@ make_table_provider(const ltl_aba_solution<node>& given)
 		return er.with_value();
 	}));
 
-	auto [lookback, hip] = compute_auto_continue_bounds<node>(sol.atoms);
-	if (sol.data_game) lookback = std::max(lookback, (int)sol.lookback);
-	// Positional atoms were relativized by apply_step_counter_encoding; the
-	// pre-desugared highest step it recorded wins, as in build_program_desc.
-	if (sol.counter_highest_initial_pos >= 0)
-		hip = (int)sol.counter_highest_initial_pos;
-
+	const auto [lookback, hip] = source.bounds;
 	std::optional<typename table_step_provider<node>::from_start> start;
 	if (sol.data_game) start = { sol.history, lookback };
 	auto provider = std::make_shared<table_step_provider<node>>(
