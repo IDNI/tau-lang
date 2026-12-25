@@ -896,7 +896,8 @@ struct term_typer {
 			|| nt == tau::bf_xor || nt == tau::bf_neg
 			|| nt == tau::bf_nand || nt == tau::bf_nor
 			|| nt == tau::bf_xnor || nt == tau::bf_fall
-			|| nt == tau::bf_float_op || nt == tau::bf_fex) && in.get_ba_type() != 0)
+			|| nt == tau::bf_float_op || nt == tau::bf_fex)
+			&& in.get_ba_type() && !type_needs_param<node>(in.get_ba_type()))
 		{
 			it.kind = i_typed;
 			set_type(s, in.get_ba_type(), bfn);

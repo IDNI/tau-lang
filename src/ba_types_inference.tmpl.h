@@ -119,18 +119,26 @@ size_t find_effective_ba_type(tref t) {
 template <NodeType node>
 bool type_needs_param(size_t type_id) {
 	using tau = tree<node>;
+	// Type ids are stable. Check the family once, even when a name
+	// occurs in many scopes and is visited in several typing rounds.
+	enum : unsigned char { unknown, complete, incomplete };
+	static std::vector<unsigned char> known;
+	if (type_id < known.size() && known[type_id] != unknown)
+		return known[type_id] == incomplete;
 	auto type_tree = ba_types<node>::type_tree(type_id);
 	// an invalid id needs nothing; its report waits for the next boundary
 	if (!type_tree.has_value())
 		return note_pending_failure(std::move(type_tree)), false;
-	if (pack_type_family_incomplete<node>(type_id, type_tree.value()))
-		return true;
+	bool needs = pack_type_family_incomplete<node>(type_id, type_tree.value());
 	// `sbf[8]`: the owner reads no parameter where the tree has one
-	if (!type_tree.value()
-		|| !tau::get(type_tree.value()).find_top(is<node, tau::subtype>))
-		return false;
-	auto family = pack_type_family_param<node>(type_tree.value());
-	return family && !family->second.has_value();
+	if (!needs && type_tree.value()
+		&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>)) {
+		auto family = pack_type_family_param<node>(type_tree.value());
+		needs = family && !family->second.has_value();
+	}
+	if (type_id >= known.size()) known.resize(type_id + 1, unknown);
+	known[type_id] = needs ? incomplete : complete;
+	return needs;
 }
 
 // Logs, at debug level, that @p var received the default type inside the
