@@ -841,7 +841,7 @@ private:
 	/// force: over finite traces as it was typed (rr_defs_typed).
 	tref session_def(size_t i) const;
 	/// @brief Registers every session_def() again, after the trace semantics
-	/// changed.
+	/// changed or a command registered some of them simplified.
 	void register_session_defs();
 	/// @brief Infer @p n's BA types and rebuild it through the hooks, so it
 	/// can be matched against a command's result. Returns @p n if

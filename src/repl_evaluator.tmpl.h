@@ -2849,6 +2849,9 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		}
 		untyped_as = id;
 	}
+	// Reading the argument registered the definitions it calls simplified
+	// (get_applied); the coordinates are asked of their text.
+	if (mode != solver_mode::general) register_session_defs();
 	auto res = solve_as_written<node>(value, mode, written, untyped_as);
 	print_solver_result(res, value);
 }

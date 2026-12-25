@@ -1217,6 +1217,20 @@ least_solution_takes_the_names_of_a_recurrence_in_the_order_of_its_text
 	> g[n](x:bv[1]) := <:u>:bv[1] = <:u>:bv[1] && g[n-1](x)
 	> solve --min g[2](<:t>:bv[1])
 
+# The same where the call stands in a value: s = s && G o3[t] = 0 can be kept for
+# every s, so s takes the least value and r the other one.
+least_solution_takes_the_names_of_a_definition_called_in_a_value
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> p() := <:s>:bv[1] = <:s>:bv[1] && G o3[t]:sbf = 0
+	> solve --min ({p()}:tau != 0 && <:r>:bv[1] != <:s>:bv[1])
+
+least_solution_names_what_only_a_definition_called_in_a_value_names
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	> p() := <:s>:bv[1] = <:s>:bv[1] && G o3[t]:sbf = 0
+	> solve --min ({p()}:tau != 0 && <:r>:bv[1] = {1}:bv[1])
+
 least_solution_gives_an_argument_that_no_definition_reads_a_value
 	right text <:s>(:[a-z]+(\[1\])?)? := \{ 1 \}
 	right text y(:bv\[1\])? := \{ 0 \}
