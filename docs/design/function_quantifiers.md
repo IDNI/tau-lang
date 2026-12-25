@@ -41,13 +41,16 @@ normalized and before any quantifier is pushed.
 The loop of `so_eliminate` first narrows the scope of `ex f`: it goes over `||`,
 leaves out the conjuncts without `f`, and splits conjuncts that share no
 function. Then it tries the rules, cheapest first, and starts again after each
-one that applies. The file header lists them. The central one is **naming**: each
-value `f(t)` becomes a new element `y`, and two values are tied by "where the
-arguments agree, the values agree". That needs one element for each application
-that occurs, not 2^k. When no rule applies, one bound variable is **opened** out
-of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`, and the rules are tried
-again. There are finitely many bound variables, and once none sits in an argument
-naming applies, so the loop ends.
+one that applies. The file header lists them. The central one is **bounds**: an
+equation with one `f(t)` in it gives that value a lower and an upper bound, and a
+function between all of them exists when no lower bound is above an upper one where
+two arguments agree. `all x (a & x <= f(x) && f(x) <= b)` leaves
+`all x a & x <= b`, which is `a <= b`. Where nothing bound stands in `t` the value
+becomes a new element `y`, which is its own lower and upper bound. That needs one
+element for each application that occurs, not 2^k. When no rule applies, one bound
+variable is **opened** out of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`,
+and the rules are tried again. There are finitely many bound variables, and once none
+sits in an argument every value has a name, so the loop ends.
 
 ## Why it is done this way
 
@@ -162,6 +165,12 @@ written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
 `ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
 Such a formula is not worked out yet, so this case is refused where one has to
 come back (free variables, streams) and accepted in closed formulas and in `solve`.
+
+**Functions that stand in each other's bounds leave together.** In
+`all x f(x) ^ g(x) = x` both bounds of f hold `g(x)`. Taken one after the other, each
+function writes the rest of the equation twice, so the work doubles with each of them.
+Their values at x get names in one step instead. Where only one bound holds another
+function nothing is written twice, and they leave one by one.
 
 ## What must stay true
 

@@ -1348,7 +1348,25 @@ TEST_SUITE("second order") {
 		}
 		std::cout << "atomless: same " << same << " inequations "
 			<< st.inequations << " prefix " << st.prefix << "\n";
-		CHECK(st.inequations > 200);
+		// once for all inequations of a formula
+		CHECK(st.inequations > 80);
+	}
+	TEST_CASE("a value that one conjunct bounds and another says is not 0") {
+		// ex f all x (c f(0) != 0 && x | f(x) | (x ^ f(a)) = 0 && f(a) != 0)
+		for (const uint64_t c0 : { 1u, 3u }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), a = g.new_var("a"), x = g.new_var("x");
+			const tid fa = g.app(f, { g.var(a) }), fx = g.app(f, { g.var(x) });
+			const fid phi = g.ex({ f }, g.all({ x }, g.conj({
+				g.ne0(g.conj(g.cst(c0), g.app(f, { g.zero() }))),
+				g.eq0(g.disj(g.disj(g.var(x), fx), g.xr(g.var(x), fa))),
+				g.ne0(fa) })));
+			elimination_stats st;
+			std::string why;
+			INFO(why);
+			CHECK(check(g, 2, phi, {}, st, &why) == verdict::same);
+		}
 	}
 	TEST_CASE("two inequations over a finite algebra are not split") {
 		mask_constants c(1);
