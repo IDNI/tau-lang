@@ -317,7 +317,6 @@ struct linker {
 	// what the atoms say about names bound without a type: binder -> dims
 	std::map<size_t, dims_t> found;
 	std::map<size_t, tref> found_base; // and the algebra that a use writes
-	std::map<std::string, dims_t> found_free;
 	bool changed = false;
 	std::optional<std::string> error;
 	size_t binders = 0, tuples = 0;
@@ -953,7 +952,6 @@ struct linker {
 			if (found.try_emplace(ask(name, nullptr).binder, d).second)
 				changed = true;
 		}
-		else if (found_free.try_emplace(name, d).second) changed = true;
 		return t;
 	}
 
@@ -1268,12 +1266,6 @@ result<tref> link_functions(tref n, bool asked,
 	} while (l.changed);
 	if (l.error) {
 		r.error(code::type_error, *l.error);
-		return r;
-	}
-	if (!l.found_free.empty()) {
-		r.error(code::type_error, l.found_free.begin()->first + " is compared "
-			"with a function but is not bound by ex or all; only solve takes a "
-			"free function");
 		return r;
 	}
 	return r.with_value(out);
