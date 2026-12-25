@@ -331,6 +331,50 @@ TEST_SUITE("the result of an update") {
 		}
 	}
 
+	TEST_CASE("a goal beside a copy leaves the copy at step zero") {
+		for (size_t check : { 0u, 8u }) {
+			CAPTURE(check);
+			struct restore_check {
+				size_t steps = tau_api::get_ltl_self_check_steps();
+				~restore_check() { tau_api::set_ltl_self_check_steps(steps); }
+			} restore;
+			tau_api::set_ltl_self_check_steps(check);
+			tau_api::reset_definitions();
+			auto built = tau_api::get_interpreter(
+				"(always o5[t]:sbf = i7[t]:sbf) && (sometimes o6[t]:sbf = 1).");
+			REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+			auto& i = built.value();
+			REQUIRE(tau_api::take_step(i, { { "i7", "0" } }).has_value());
+			auto told = tau_api::update(i, "always ([t > 0] && i8[t]:sbf = 1 "
+				"-> o5[t]:sbf = o5[t-1]:sbf).");
+			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+			REQUIRE(told.value());
+			auto reset = i.reset();
+			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			for (size_t t = 0; t < 2; ++t) {
+				auto done = tau_api::take_step(i,
+					{ { "i7", t ? "0" : "1" }, { "i8", "1" } });
+				REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+				REQUIRE(done.value().outputs.contains({ "o5", t }));
+				CHECK(done.value().outputs.at({ "o5", t }).text == "1");
+			}
+		}
+	}
+
+	TEST_CASE("an update names step zero on its own clock at reset") {
+		for (const char* rule : { "always ([t < 1] -> o5[t]:sbf = 1).",
+			"o5[0]:sbf = 1." }) {
+			CAPTURE(rule);
+			auto run = router::make();
+			run.give("always o5[t]:sbf = 0.");
+			CHECK_UPDATE(run.give(rule).update, applied(1));
+			auto reset = run.i.reset();
+			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			CHECK(run.output(run.give("F."), "o5") == "1");
+			CHECK(run.output(run.give("F."), "o5") == "0");
+		}
+	}
+
 	TEST_CASE("a clock that has already changed still decides the first step") {
 		tau_api::reset_definitions();
 		auto built = tau_api::get_interpreter("always ([t = 0] ? "
