@@ -4083,3 +4083,34 @@ six_updates_that_each_name_another_value
 	> G ((o4[t]:sbf & i4[t]:sbf) | (o5[t]:sbf & i4[t]:sbf') = {a5}:sbf)
 	> F
 	> F
+
+# Sixteen conditions, each with a value of its own over an algebra without atoms, and the
+# first rule where none of them holds.
+sixteen_conditions_that_each_name_a_set
+	right o4 b b b b b b b b b b b b b b b b b a1 a16 b
+	input i1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 16 17
+	input i4 b b b b b b b b b b b b b b b b b b b b
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> i4 : sbf := in file("i4")
+	> run 20 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i4[t]:sbf)
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o4[t]:sbf = {a1}:sbf)
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o4[t]:sbf = {a2}:sbf)
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o4[t]:sbf = {a3}:sbf)
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o4[t]:sbf = {a4}:sbf)
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o4[t]:sbf = {a5}:sbf)
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o4[t]:sbf = {a6}:sbf)
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o4[t]:sbf = {a7}:sbf)
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o4[t]:sbf = {a8}:sbf)
+	> G (i1[t]:bv[8] = {9}:bv[8] -> o4[t]:sbf = {a9}:sbf)
+	> G (i1[t]:bv[8] = {10}:bv[8] -> o4[t]:sbf = {a10}:sbf)
+	> G (i1[t]:bv[8] = {11}:bv[8] -> o4[t]:sbf = {a11}:sbf)
+	> G (i1[t]:bv[8] = {12}:bv[8] -> o4[t]:sbf = {a12}:sbf)
+	> G (i1[t]:bv[8] = {13}:bv[8] -> o4[t]:sbf = {a13}:sbf)
+	> G (i1[t]:bv[8] = {14}:bv[8] -> o4[t]:sbf = {a14}:sbf)
+	> G (i1[t]:bv[8] = {15}:bv[8] -> o4[t]:sbf = {a15}:sbf)
+	> G (i1[t]:bv[8] = {16}:bv[8] -> o4[t]:sbf = {a16}:sbf)
+	> F
+	> F
+	> F
+	> F

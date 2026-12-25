@@ -38,6 +38,10 @@ struct step_regions {
 		size_t bits;
 		/// whether the highest bit says that a number is below 0
 		bool below_0 = false;
+		/// whether the bits number values that are only compared for equality: the
+		/// numbers say nothing of their order, and the last ones stand for any
+		/// values that no constant names
+		bool numbered = false;
 	};
 	/// Values of an atomless algebra that comparisons relate to each other: constants,
 	/// then those of `slots` (stream, steps back), and one more that no rule reads.
@@ -226,6 +230,7 @@ protected:
 				x = disj(some, minus(x, any_from(some, i)));
 			};
 			const auto& [s, k] = of[i];
+			failed = failed || streams[s].numbered;
 			for (const set_values& g : sets) if (const size_t v = g.value(s, k);
 				v != g.spare())
 			{
