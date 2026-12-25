@@ -16,6 +16,7 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -104,7 +105,7 @@ struct data_bdd {
 	std::map<std::vector<uint32_t>, uint32_t> rename_ops;
 	// The memo op codes given to callers (caller_op).
 	uint32_t caller_ops = 0;
-	// For tests: the nodes quantify() and rename() and their kept variants
+	// For tests: the nodes quantify(), composed() and their kept variants
 	// walked without a remembered result, in every table; with
 	// `keep_walks` false the kept variants remember nothing, as the plain
 	// ones.
@@ -321,27 +322,46 @@ struct data_bdd {
 		return v < nodes[lo].var && v < nodes[hi].var ? mk(v, lo, hi)
 			: ite(var(v), hi, lo);
 	}
-	// Every variable v of `a` renamed to[v]; false in `ok` when to[v] is
-	// `leaf`. It ends with the first variable that fails and with a full table: the
-	// result has no meaning then, and nothing more is remembered of the
-	// nodes walked, so the walk would take each path to a node again.
-	id rename(id a, const std::vector<uint32_t>& to, bool& ok) {
-		std::unordered_map<id, id> seen;
-		std::function<id(id)> go = [&](id n) -> id {
+	// `a` with the function at(v) in place of each variable v; `leaf` when at(v) is
+	// `leaf` for a variable that is met. What becomes of a node is remembered in
+	// `found`: a map, or a memo op code for these functions alone. The walk ends
+	// with the first variable that fails and with a full table: nothing more is
+	// remembered then, so it would take each path to a node again.
+	id composed(id a, auto&& at, auto&& found) {
+		constexpr bool in_memo
+			= std::is_integral_v<std::remove_cvref_t<decltype(found)>>;
+		bool ok = true;
+		auto go = [&](auto&& self, id n) -> id {
 			if (n <= T || full || !ok) return n <= T ? n : F;
-			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			if constexpr (in_memo) {
+				if (const id* r = recall(found, n, F)) return *r;
+			} else if (auto it = found.find(n); it != found.end())
+				return it->second;
 			++walks;
 			const nd x = nodes[n];
-			if (x.var >= to.size() || to[x.var] == leaf) {
-				ok = false;
-				return F;
-			}
-			const id lo = go(x.lo), hi = go(x.hi);
-			const id r = choice(to[x.var], lo, hi);
-			seen.emplace(n, r);
+			const id by = at(x.var);
+			if (by == leaf) ok = false;
+			if (!ok) return F;
+			const id lo = self(self, x.lo),
+				hi = by == F ? lo : self(self, x.hi);
+			const nd y = nodes[by];
+			const id r = y.lo == F && y.hi == T ? choice(y.var, lo, hi)
+				: ite(by, hi, lo);
+			if (!ok || full) return r;
+			if constexpr (in_memo) remember(found, n, F, r);
+			else found.emplace(n, r);
 			return r;
 		};
-		return go(a);
+		const id r = go(go, a);
+		return ok ? r : leaf;
+	}
+	id composed(id a, auto&& at) {
+		return composed(a, at, std::unordered_map<id, id>());
+	}
+	// Every variable v of `a` renamed to[v]; false in `ok` when to[v] is
+	// `leaf` for one that is met.
+	id rename(id a, const std::vector<uint32_t>& to, bool& ok) {
+		return rename_kept(a, to, ok, std::unordered_map<id, id>());
 	}
 	// The memo op code of `key` in `ops`, a new one for a new key.
 	template <typename Key>
@@ -403,25 +423,13 @@ struct data_bdd {
 		return rename_kept(a, to, ok, rename_op(to));
 	}
 	// rename_kept() under `op`, the code rename_op(to) gave.
-	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok,
-		uint32_t op)
-	{
-		if (!keep_walks) return rename(a, to, ok);
-		std::function<id(id)> go = [&](id n) -> id {
-			if (n <= T || full || !ok) return n <= T ? n : F;
-			if (const id* r = recall(op, n, F)) return *r;
-			++walks;
-			const nd x = nodes[n];
-			if (x.var >= to.size() || to[x.var] == leaf) {
-				ok = false;
-				return F;
-			}
-			const id lo = go(x.lo), hi = go(x.hi);
-			const id r = choice(to[x.var], lo, hi);
-			if (ok && !full) remember(op, n, F, r);
-			return r;
-		};
-		return go(a);
+	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok, auto&& op) {
+		if constexpr (std::is_integral_v<std::remove_cvref_t<decltype(op)>>)
+			if (!keep_walks) return rename(a, to, ok);
+		const id r = composed(a, [&](uint32_t v) {
+			return v < to.size() && to[v] != leaf ? var(to[v]) : leaf; }, op);
+		ok = ok && r != leaf;
+		return ok ? r : F;
 	}
 
 	// Calls f(n) once for each node of `a`; how many there are.
