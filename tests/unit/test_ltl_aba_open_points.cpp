@@ -379,15 +379,17 @@ TEST_SUITE("LTL(ABA) open points: qlt verdicts and game acceptance") {
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
 
+	// A formula whose propositions are all inputs is realizable exactly when
+	// it is a tautology. This one has no proposition.
 	TEST_CASE("tautology check takes a formula beyond the argument limit"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		std::string phi = "1";
 		while (phi.size() < 200000) phi += " & 1";
-		auto r = is_tautology(phi, 60);
+		auto r = synthesize(phi, {}, {}, 60);
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
-		CHECK(r.value());
+		CHECK(r.value().realizable);
 	}
 
 	TEST_CASE("a child ignoring SIGTERM does not outlive the timeout")

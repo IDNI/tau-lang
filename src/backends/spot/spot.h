@@ -209,12 +209,6 @@ result<std::string> synthesize_game(const std::string& formula,
 	const std::string& algo = {},
 	const std::vector<std::string>& unobservable_ins = {});
 
-/// Run `ltlfilt -r -F` on a formula (written to a temporary file) and report
-/// whether it printed "1": the simplifications of -r reduce `q | !q` across
-/// clauses, which the basic rewriting alone leaves. A caller using this as an
-/// optimization fast path treats any error the same as "not proven".
-result<bool> is_tautology(const std::string& formula, int timeout_sec);
-
 /// Run `ltlfilt --from-ltlf=<alive>` on an LTLf formula (written to a
 /// temporary file) and return the LTL formula it prints: @p alive holds on
 /// a prefix of the trace, the finite trace the formula is read over, and
@@ -223,13 +217,6 @@ result<bool> is_tautology(const std::string& formula, int timeout_sec);
 /// nothing.
 result<std::string> from_ltlf(const std::string& formula,
 	const std::string& alive, int timeout_sec);
-
-/// is_tautology over several formulas in one `ltlfilt -r -F` run, one formula
-/// per line: element i is true iff formula i printed "1". An error when
-/// ltlfilt is missing, times out or prints a line count other than the
-/// number of formulas.
-result<std::vector<bool>> are_tautologies(
-	const std::vector<std::string>& formulas, int timeout_sec);
 
 /// True iff this build can spawn ltlsynt: always false under Emscripten (no
 /// process model), else whether `ltlsynt --version` starts, under a

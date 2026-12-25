@@ -1574,22 +1574,12 @@ result<std::string> synthesize_game(const std::string& formula,
 	return all_gave_up_refusal(r, asked, *why);
 }
 
-result<bool> is_tautology(const std::string& formula, int timeout_sec) {
-	result<bool> r;
-	// a file, as in synthesize: a long formula passed inline exceeds
-	// MAX_ARG_STRLEN
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
-	TAU_TRY(auto out, spawn_capture({"ltlfilt", "-r", "-F", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
-	while (!out.empty() && std::isspace((unsigned char) out.back()))
-		out.pop_back();
-	return r.with_value(out == "1");
-}
-
 result<std::string> from_ltlf(const std::string& formula,
 	const std::string& alive, int timeout_sec)
 {
 	result<std::string> r;
+	// a file, as in synthesize: a long formula passed inline exceeds
+	// MAX_ARG_STRLEN
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
 	TAU_TRY(auto out, spawn_capture({"ltlfilt", "--from-ltlf=" + alive,
 		"-F", tmp.path()}, timeout_sec, [](int c) { return c == 0; },
@@ -1601,36 +1591,6 @@ result<std::string> from_ltlf(const std::string& formula,
 			"ltlfilt printed no formula for an LTLf formula",
 			{{label::value, truncate_for_message(formula)}});
 	return r.with_value(std::move(out));
-}
-
-result<std::vector<bool>> are_tautologies(
-	const std::vector<std::string>& formulas, int timeout_sec)
-{
-	result<std::vector<bool>> r;
-	if (formulas.empty()) return r.with_value(std::vector<bool>{});
-	std::string text;
-	for (const auto& f : formulas) text += f + "\n";
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", text));
-	TAU_TRY(auto out, spawn_capture({"ltlfilt", "-r", "-F", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
-	std::vector<bool> taut;
-	taut.reserve(formulas.size());
-	size_t start = 0;
-	while (start < out.size()) {
-		size_t end = out.find('\n', start);
-		if (end == std::string::npos) end = out.size();
-		std::string line = out.substr(start, end - start);
-		while (!line.empty() && std::isspace((unsigned char) line.back()))
-			line.pop_back();
-		taut.push_back(line == "1");
-		start = end + 1;
-	}
-	if (taut.size() != formulas.size())
-		return r.with_error(code::solver_error,
-			"ltlfilt printed a line count other than the number of "
-			"formulas", {{label::expected, std::to_string(formulas.size())},
-			{label::actual, taut.size()}});
-	return r.with_value(std::move(taut));
 }
 
 bool available(int timeout_sec) {
