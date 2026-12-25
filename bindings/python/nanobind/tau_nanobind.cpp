@@ -893,6 +893,14 @@ NB_MODULE(tau, m) {
 			"Propagate the constants a step formula determines "
 			"before its paths are enumerated "
 			"(--step-definitional-propagation); on by default." },
+		{ "set_revision_by_rule",
+			&tau_api::set_revision_by_rule,
+			"get_revision_by_rule",
+			&tau_api::get_revision_by_rule,
+			"Let an update take the place of the rules of the outputs "
+			"it speaks of alone, in a specification that defines its "
+			"outputs one after the other (--revision-by-rule); off by "
+			"default." },
 	};
 	for (const flag_setter& s : flag_setters) {
 		m.def(s.name, [set = s.set](bool state) {
@@ -1324,7 +1332,8 @@ NB_MODULE(tau, m) {
 					[](interpreter_t& i) {
 						return tau_api::current_state(i); });
 			}, nb::kw_only(), "limits"_a.none() = nb::none(),
-			"Opaque Mealy-state index (0 if no Mealy strategy). "
+			"The name of the place of the strategy that the run stands at, 0 at "
+			"the start; of two names only the same or different means something. "
 			"Returns a result carrying the value and the report.")
 		.def("accumulator_state",
 			[](py_interpreter& self, const std::string& name,

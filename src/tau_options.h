@@ -251,6 +251,8 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("output-prefer", output_prefer_param,
 		output_prefer_codec{}, hook));
+	TAU_TRY_VOID(repo.bind("revision-by-rule", interp::revision_by_rule,
+		hook));
 	TAU_TRY_VOID(repo.bind("revision-history-steps",
 		interp::revision_history_steps, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));

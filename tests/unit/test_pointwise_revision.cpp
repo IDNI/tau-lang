@@ -1590,3 +1590,189 @@ TEST_SUITE("[rules that give way to an update]") {
 				"o2: o2 is left without a rule." );
 	}
 }
+
+// ============================================================================
+// Revision rule by rule (revise_rule_by_rule)
+// ============================================================================
+
+TEST_SUITE("[revision rule by rule]") {
+
+	static tref body(const char* spec) {
+		tref fm = spec_main(spec);
+		REQUIRE( fm != nullptr );
+		REQUIRE( tau::get(fm).child_is(tau::wff_always) );
+		return tau::trim2(fm);
+	}
+
+	static bool same(tref a, const char* b) {
+		tref fm = body(b);
+		auto ab = is_nso_impl<node_t>(a, fm), ba = is_nso_impl<node_t>(fm, a);
+		REQUIRE( ab.has_value() );
+		REQUIRE( ba.has_value() );
+		return ab.value() && ba.value();
+	}
+
+	static rule_revision revised(const char* running, const char* update) {
+		// the rules as written are the running body here
+		auto r = revise_rule_by_rule<node_t>(body(running), body(update), 3,
+			body(running));
+		REQUIRE( r.has_value() );
+		return std::move(r.value());
+	}
+
+	// The outputs of @p spec, in the order of their rules for @p update.
+	static std::string order(const char* spec,
+		const std::set<std::string>& named = {},
+		const char* update = nullptr)
+	{
+		auto rules = rules_of_outputs<node_t>(body(spec),
+			update ? body(update) : tau::_T(), named);
+		REQUIRE( rules.has_value() );
+		std::string names;
+		for (const auto& rule : rules.value())
+			names += get_var_name<node_t>(rule.out) + " ";
+		return names;
+	}
+
+	TEST_CASE("each output comes after those its rule reads") {
+		CHECK( order("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = (o1[t]:sbf | o2[t-1]:sbf)).") == "o1 o2 " );
+		CHECK( order("always (o2[t]:sbf = i1[t]:sbf && "
+			"o1[t]:sbf = (o2[t]:sbf & i2[t]:sbf)).") == "o2 o1 " );
+		// o1 is free: the update speaks of it, so o2 follows it
+		CHECK( order("always o1[t]:sbf = o2[t]:sbf.", { "o1" }) == "o1 o2 " );
+		CHECK( order("always o1[t]:sbf = o2[t]:sbf.", { "o2" }) == "o2 o1 " );
+	}
+
+	// The update defines the one by the other: the one it defines comes after
+	// the one it reads, whatever their names are.
+	TEST_CASE("an output the update defines comes after those it reads") {
+		const char* apart =
+			"always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = i2[t]:sbf).";
+		const char* first = "always o1[t]:sbf = (i1[t]:sbf | o2[t]:sbf').";
+		CHECK( order(apart, { "o1", "o2" }, first) == "o2 o1 " );
+		CHECK( order(apart, { "o1", "o2" },
+			"always o2[t]:sbf = (i2[t]:sbf | o1[t]:sbf').") == "o1 o2 " );
+		auto r = revised(apart, first);
+		REQUIRE( r.body != nullptr );
+		CHECK( same(r.body, "always (o1[t]:sbf = (i1[t]:sbf | o2[t]:sbf') && "
+			"o2[t]:sbf = i2[t]:sbf).") );
+		// the rule of o2 reads o1: no order fits the update
+		CHECK( revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = (o1[t]:sbf | i2[t]:sbf)).", first).body == nullptr );
+	}
+
+	TEST_CASE("what defines no output has no rules") {
+		// no o2 above o1 = 1, no o1 below o2 = 0
+		CHECK( order("always o1[t]:sbf < o2[t]:sbf.") == "" );
+		CHECK( order("always (o1[t]:sbf = 0 && i1[t]:sbf = 0).") == "" );
+	}
+
+	TEST_CASE("the rule of the output the update speaks of gives way") {
+		auto r = revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = (o1[t]:sbf | o2[t-1]:sbf)).",
+			"always (i2[t]:sbf = 1 -> o1[t]:sbf = 0).");
+		REQUIRE( r.body != nullptr );
+		CHECK( !r.whole_first );
+		CHECK( same(r.body, "always ((i2[t]:sbf = 1 -> o1[t]:sbf = 0) && "
+			"(i2[t]:sbf = 1 && i1[t]:sbf != 0 || o1[t]:sbf = i1[t]:sbf) && "
+			"o2[t]:sbf = (o1[t]:sbf | o2[t-1]:sbf)).") );
+		REQUIRE( r.given.size() == 1 );
+		CHECK( r.given[0].rules == std::set<std::string>{ "o1" } );
+		CHECK( same(r.given[0].where,
+			"always (i2[t]:sbf = 1 && i1[t]:sbf != 0).") );
+	}
+
+	// The author of the second defined o2 without o1: what the update makes
+	// of o1 does not reach it. Both specifications have the same programs.
+	TEST_CASE("the way a rule is written decides what follows") {
+		const char* update = "always o1[t]:sbf = 1.";
+		auto by_name = revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = o1[t]:sbf).", update);
+		auto by_value = revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = i1[t]:sbf).", update);
+		REQUIRE( by_name.body != nullptr );
+		REQUIRE( by_value.body != nullptr );
+		CHECK( same(by_name.body,
+			"always (o1[t]:sbf = 1 && o2[t]:sbf = 1).") );
+		CHECK( same(by_value.body,
+			"always (o1[t]:sbf = 1 && o2[t]:sbf = i1[t]:sbf).") );
+	}
+
+	// The normal form of a specification can define an output by another one
+	// than its author did, or drop that it does.
+	TEST_CASE("which output is defined from which is read as written") {
+		tref played = body("always (o1[t]:sbf = o2[t]:sbf && "
+			"o2[t]:sbf = i1[t]:sbf).");
+		tref update = body("always o2[t]:sbf = 1.");
+		auto r = revise_rule_by_rule<node_t>(played, update, 3,
+			body("always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = i1[t]:sbf)."));
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().body != nullptr );
+		CHECK( same(r.value().body,
+			"always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 1).") );
+		// rules that say something else are not used, nor is a part
+		// without any
+		auto other = revise_rule_by_rule<node_t>(played, update, 3,
+			body("always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 0)."));
+		REQUIRE( other.has_value() );
+		CHECK( other.value().body == nullptr );
+		auto unknown = revise_rule_by_rule<node_t>(played, update, 3,
+			nullptr);
+		REQUIRE( unknown.has_value() );
+		CHECK( unknown.value().body == nullptr );
+	}
+
+	TEST_CASE("nothing gives way where all can hold") {
+		auto r = revised("always (o1[t]:sbf != 0 && o2[t]:sbf = o1[t]:sbf).",
+			"always o3[t]:sbf = o2[t]:sbf.");
+		REQUIRE( r.body != nullptr );
+		CHECK( r.given.empty() );
+		CHECK( same(r.body, "always (o1[t]:sbf != 0 && "
+			"o2[t]:sbf = o1[t]:sbf && o3[t]:sbf = o2[t]:sbf).") );
+	}
+
+	// o1 has several values, and one of them leaves no conflict.
+	TEST_CASE("a free choice before the conflict is tried with the whole") {
+		auto r = revised("always (o1[t]:sbf != 0 && o2[t]:sbf = o1[t]:sbf).",
+			"always o2[t]:sbf = 1.");
+		REQUIRE( r.body != nullptr );
+		CHECK( r.whole_first );
+	}
+
+	TEST_CASE("what is revised as a whole") {
+		// an update that binds an output through a later one
+		CHECK( revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = o1[t]:sbf).", "always o1[t]:sbf & o2[t]:sbf = 1.")
+				.body == nullptr );
+		CHECK( revised("always o1[t]:sbf < o2[t]:sbf.",
+			"always o1[t]:sbf = 0.").body == nullptr );
+	}
+
+	// what the update says of step 7 is asked at step 7
+	TEST_CASE("a fixed step to come has its own rules") {
+		auto r = revised("always o1[t]:sbf = i1[t]:sbf.",
+			"always (o1[7]:sbf = 1 && o1[t]:sbf != 0).");
+		REQUIRE( r.body != nullptr );
+		CHECK( same(body_in_stretch<node_t>(r.body, 7, 3),
+			"always o1[t]:sbf = 1.") );
+		for (int_t at : { 3, 6, 8 }) {
+			CAPTURE(at);
+			CHECK( same(body_in_stretch<node_t>(r.body, at, 3),
+				"always (o1[t]:sbf != 0 && "
+				"(i1[t]:sbf = 0 || o1[t]:sbf = i1[t]:sbf)).") );
+		}
+	}
+
+	TEST_CASE("each stretch of a time constraint has its own rules") {
+		auto r = revised("always (([t < 5] -> o1[t]:sbf = 0) && "
+			"([t >= 5] -> o1[t]:sbf = i1[t]:sbf) && o2[t]:sbf = o1[t]:sbf).",
+			"always o1[t]:sbf = 1.");
+		REQUIRE( r.body != nullptr );
+		for (int_t at : { 3, 4, 5, 6 }) {
+			CAPTURE(at);
+			CHECK( same(body_in_stretch<node_t>(r.body, at, 3),
+				"always (o1[t]:sbf = 1 && o2[t]:sbf = 1).") );
+		}
+	}
+}

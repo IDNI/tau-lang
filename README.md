@@ -394,9 +394,9 @@ Tau-lang offers two ways to execute a specification:
    Use `tau`.  Best for iteration and REPL use.
 2. **Compile** the spec to a standalone executable ahead of time.
    Use `tau compile`.  Best for deployment: the program makes the moves
-   `tau` makes.  When `tau` plays a finite machine of at most
-   `compile-max-table-edges` edges, the synthesis happens once, at compile
-   time, and the program only steps that machine.
+   `tau` makes.  Where a finite machine of at most
+   `compile-max-table-edges` edges plays them, the synthesis happens once, at
+   compile time, and the program only steps that machine.
 
 Both use the same spec language.  You can start with the interpreter while
 authoring a spec and switch to the compiler for production.
@@ -461,8 +461,9 @@ does, and writes a small CMake project next to the spec (`<spec.tau>.build/`): o
 with one preset per platform (with the `platforms.json` and the
 `cmake/toolchains/` files those presets read). `tau compile` runs `gen` and
 then configures and builds that project with the SDK script, and copies the
-program to the requested path. The program makes the moves `run` makes. When
-`run` plays the finite machine of the data game's strategy, the program
+program to the requested path. The program makes the moves `run` makes. Where a
+finite machine of the data game's strategy plays in each of its cases the value that
+`run` takes there, the program
 carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written into it (`sbf`,
 `bv`, `int`, `float`, `qlt` and `qint` constants can), unless the specification revises itself through
@@ -2243,6 +2244,7 @@ The limits of the engine:
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
 | `revision-history-steps` | 32 (0 = every step) |
+| `revision-by-rule` | off |
 | `block-max-splits` | 0 (unlimited). Has no effect. |
 | `block-max-rounds` | 0 (unlimited). Has no effect. |
 | `ba-decision-pins` | 4096 (0 = none) |
@@ -5772,13 +5774,12 @@ blocks of the specification in them: `run` of a specification with
 of their own, a constant takes its type's zero when the conditions allow
 it, else the least value they allow, and where none is the least, 1 when they
 allow it: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and so does
-the same block over `sbf`. What is left then takes a value that needs as few
-atoms of the conditions as possible, the last ones by name left out first, so
-that an atom that says nothing in them changes no value:
-`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { x1' }:sbf`, with a
-new atom `x1`, and with `<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it gives
+the same block over `sbf`. What is left then takes a value made of a new atom alone
+where one is allowed: `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
+`<:c> := { x1' }:sbf`. Otherwise the atoms of the conditions make the value: with
+`<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it is
 `{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants; for a type whose
-constants have none, such as `tau`, the constants themselves, of which none is left out)
+constants have none, such as `tau`, the constants themselves)
 cut the values into the rows of a truth table, and a
 value that leaves out the first row where two values differ comes first.
 Over `sbf` this is the canonical order of its values. When no value made of
@@ -6942,9 +6943,12 @@ To make `o2` follow the new `o1`, say the rule of `o2` again in the update.
 Where the rules cannot be compared this way (see
 [Pointwise revision details](#pointwise-revision-details)), those that share outputs give way together,
 so an update can leave an output free that it does not name; the line says so.
-The condition is left out when it is long, and when the rules it is about
+The condition is left out when it is long, and, with the option `revision-by-rule` off, when the rules it is about
 read or give a value of a type such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the
-line then begins with "At a step where they contradict the new rule".
+line then begins with "At a step where they contradict the new rule". With the option
+`revision-by-rule` on, the line
+also says when nothing settles what an output is where its rule gives way: a counter that is never to be 2
+(`always o1[t]:bv[2] != {2}`) needs a rule for what comes after 1, or it goes on from any other value.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 For a program that uses Tau as a library, the step that carried the update is then not taken, and
@@ -7114,13 +7118,17 @@ the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was a
 update what is to hold.
 
 This is so for `always` statements about a step and the values before it, also where they ask something
-else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update with a goal, such as `F`, a
-statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`, `(always A) || (always B)`, a
-time constraint about a step more than 1000 steps ahead, and rules that Tau cannot compare this way are
-revised by the steps below. The goals of the update are met there, and older goals
-stay, one at a time in the order written, when they can still be met. A goal of the running
-specification beside an update that is a rule stays where it can be met beside what the rules
-leave. How much of the old is kept beside a goal may change.
+else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update of such statements with goals
+`sometimes A` is asked first beside all that its rules leave. Where that has no program, each goal is
+met at the first step at which it can be whatever the inputs, one after the other in the order written, and
+the older rules give way for that step only. With `always o1[t] = 0` running, the update
+`sometimes o1[t] = 1` plays 1 at the next step, and then 0 again. How long a goal waits may change.
+
+A statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`,
+`(always A) || (always B)`, goals of another kind, and rules that Tau cannot compare this way are revised by
+the steps below. The goals of the update are met there, and older goals stay, one at a time in the order
+written, when they can still be met. A goal of the running specification beside an update that is a rule
+stays where it can be met beside what the rules leave. How much of the old is kept beside a goal may change.
 
 The following steps are performed:
 
@@ -7244,6 +7252,25 @@ are the output streams of the step:
 at a step where the current input lets `update` and the old specification hold together, both are
 executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
 The guard formula itself is never built.
+
+With the option `revision-by-rule` on (off by default), a part with one alternative that defines its
+outputs one after the other is revised rule by rule instead. An output's rule is the conjuncts that
+say what it is given the outputs before it; the last output of the order is one whose conjuncts have
+a solution for it whatever the others are, and the outputs before it are found the same way. In
+`always (o1[t] = i1[t] && ([t > 0] -> o2[t] = (o2[t-1] | o1[t])))`, `o2` is defined from `o1` and not
+the other way round. Each conjunct of `aw_update` speaks of the last output it reads, `x` say, and the
+rule `D` of `x` becomes `B && ((ex x. B && D) -> D)`, with `B` the conjuncts that speak of it. The
+rules of the other outputs stay as they are: they read the new value of `x`, and always have a
+solution. So `always (i2[t] = 1 -> o1[t] = 0)` changes `o1`, and `o2` goes on from what it remembers
+and the new `o1`. Where a rule in conflict reads an output that is itself left several values, `update`
+with the whole part is tried first at the step, as without the option. The parts that are not
+written so (a relation such as `o1[t] < o2[t]`, which has no solution for either output at some values
+of the other, a condition on inputs alone, a goal), and the updates that bind an output through another one or have a goal, are
+revised as above. An update about one step, such as `o1[0] = 0` ("not tomorrow"), is a rule of that step: the same as
+`always ([t = 0] -> o1[t] = 0)`. This depends on how the specification is written, not only
+on its programs: with the rule of `o1` put in the place of `o1` in the rule of `o2`, `o2` no longer
+follows `o1`. The rules are read as they were written, with definitions applied, and a part whose
+written rules are not shown to say what it plays is revised as above.
 
 A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
 counting from the step they did. This is not so when `update` issues again an `F` statement the part
@@ -7615,6 +7642,7 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
+|     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
@@ -7759,11 +7787,12 @@ on every failure, with the reason in the error message (see
 [Generate and compile a
 spec](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)).  The
 program makes the moves `run` makes, because `tau compile` asks the
-interpreter what it executes.  When `run` plays the Mealy machine of the data
-game's strategy, and the spec has no update stream `u`, the program carries
-that machine as a table of at most `--compile-max-table-edges` edges (400 by
-default).  A larger table would take the C++ compiler longer than the program
-below, which builds the machine when it starts, as `run` does.  Otherwise `run`
+interpreter what it executes.  Where a Mealy machine of the data game's strategy
+plays in each of its cases the value that `run` takes there, and the spec has no
+update stream `u`, the program carries that machine as a table of at most
+`--compile-max-table-edges` edges (400 by default).  A larger table would take
+the C++ compiler longer than the program below, which solves the game when it
+starts, as `run` does.  Otherwise `run`
 solves as it goes: each step through the safety pipeline, and, for a strategy of the
 abstraction or of a data game with no such machine, that game or synthesis
 when it starts.  The program then executes the embedded spec the same way,
@@ -8096,6 +8125,11 @@ sweeps. A store that takes three quarters of `memory-limit` still sweeps.
 * `spec-size-warn`: warn when an updated specification exceeds this many
 printed characters. 0 (off) by default.
 
+* `revision-by-rule`: Can be on/off. A revision keeps the rules of a specification one by
+one, where it defines its outputs one after the other (see
+[Pointwise revision details](#pointwise-revision-details)). It is
+off by default.
+
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
 that names an older step by a fixed position, or whose past operators need one,
@@ -8112,8 +8146,7 @@ the stream took at the step before. A step keeps all of them when it can, otherw
 in order that still leaves a move. Every move a step can make keeps the spec, so a
 preference never changes a verdict or whether a step runs. It applies to `run`
 and to programs `tau gen` builds, which read `TAU_OUTPUT_PREFER` when they
-run; a program that plays a table prefers only among the values that the edge
-it takes leaves open. An entry without `=`, a name that is not an identifier, or an empty value
+run. An entry without `=`, a name that is not an identifier, or an empty value
 is an error; a value the stream's type does not parse is an error of the run.
 In the REPL the value needs double quotes:
 `set output-prefer "o1=1,o2=prev"`. Empty by default.
@@ -9170,7 +9203,9 @@ a failed initialization the decisions, the interpreter calls and the options
 by name raise `RuntimeError`. `get_interpreter` and `step` return a
 `tau.result`: `unwrap()` gives its value or raises with its report. An
 interpreter also takes revisions (`update`, `can_extend`, `preview`) and tells its
-state (`current_spec`, `spec_revision`, `time_point`), `admissible_outputs(n)` lists
+state (`current_spec`, `spec_revision`, `time_point`), `current_state` names the place of
+the strategy that the run stands at (0 at the start; of two names of one run only whether
+they are the same means something), `admissible_outputs(n)` lists
 up to `n` answers that keep the specification at the current step, the first the one
 `step` gives without `output-prefer`, and `last_update` tells what became of the last update.
 `interpreter.step(inputs)` takes one step with the inputs by stream name. Its

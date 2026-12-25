@@ -959,6 +959,18 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
+	/// An always body of the specification as it was written.
+	struct written_rule {
+		htref body;
+	};
+	/// The rules of the running specification as written, its definitions
+	/// applied, for a revision rule by rule. original_spec holds the normal
+	/// form, which says the same and can define one output by another
+	/// one than the author did: `o1 = i2 && o2 = i2` is kept as
+	/// `o1 = o2 && o2 = i2`, and `o1 = 0 && o2 = (o2[t-1] | o1)` as
+	/// `o1 = 0 && o2 = o2[t-1]`. An output none of them speaks of has no
+	/// written rule.
+	std::vector<written_rule> rules_written_;
 	/// Per stream an update brought, or brought back, the first step the run
 	/// has it at; set by update() and reset().
 	std::map<std::string, int_t> stream_since_;
@@ -1233,6 +1245,8 @@ private:
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::part_goal_start_;
+	using run_revision<node>::rules_written_;
+	using typename run_revision<node>::written_rule;
 	using run_revision<node>::stream_since_;
 	using run_step<node>::formula_time_point;
 	using run_step<node>::announced_step_;
@@ -1295,6 +1309,22 @@ public:
 	 * `TAU_REVISION_HISTORY_STEPS`) or `api::set_revision_history_steps`.
 	 */
 	static inline size_t revision_history_steps = 32;
+
+	/**
+	 * @brief Whether a revision keeps the rules of a specification one by one.
+	 *
+	 * The rules that share outputs give way to an update together, at a step
+	 * where they have no solution with it. With this option, a part that
+	 * defines its outputs one after the other, `o2` from `o1` and the steps
+	 * before, is revised rule by rule (revise_rule_by_rule): the update takes
+	 * the place of the rules of the outputs it speaks of, where they have no
+	 * solution with it, and every other rule holds at every step. A part or
+	 * an update of another form is revised as without the option.
+	 * OFF by default. Set via the option `revision-by-rule`
+	 * (`--revision-by-rule`, `set revision-by-rule on`,
+	 * `TAU_REVISION_BY_RULE`) or `api::set_revision_by_rule`.
+	 */
+	static inline bool revision_by_rule = false;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
@@ -1707,12 +1737,13 @@ public:
 	/// @return An error when an anchor's io var cannot be built.
 	result<void> seed_since_aux_bits();
 
-	/// @brief Opaque identifier for the current Mealy state (or interpreter
-	/// snapshot if the spec has no Mealy strategy).
+	/// @brief The name of the place of the strategy that the run stands at, 0 before
+	/// its first step.
 	///
-	/// Two states with the same identifier are equivalent for value-function
-	/// lookup and audit-log purposes. A step provider that plays a strategy
-	/// reports its own state. Otherwise, when `cached_solution` holds a
+	/// Of two names only "the same" or "different" means something, and only
+	/// within one run and the runs of the same specification. The values of
+	/// earlier steps are no part of the place. A step provider that plays a
+	/// strategy says it. Otherwise, when `cached_solution` holds a
 	/// multi-state strategy, this is the state whose code the binary state
 	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
 	/// `memory` at the last committed step (the automaton's initial state
@@ -2014,6 +2045,10 @@ public:
 	/// @param normalized The specification the interpreter was made from.
 	/// @return true; the report names a stream that cannot be opened.
 	result<bool> keep_written_outputs(tref written, tref normalized);
+	/// @brief Keeps the always statements of @p applied, the specification
+	/// of the run with its definitions applied and not normalized, as its
+	/// rules as written (rules_written_).
+	void keep_written_rules(tref applied);
 
 private:
 	/// Prepare the execution state of one safety clause at step zero.
@@ -2178,10 +2213,8 @@ private:
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
 		int_t strategy_start = 0;
-		/// Set by a safety plan that keeps every part of the running
-		/// specification as it was and adds none: an update the
-		/// specification already implies. The run then goes on as it
-		/// did, with no restart of its lookback (update()).
+		/// Whether the running specification asks all that the update
+		/// asks: the run then goes on as it did (update()).
 		bool keeps_run = false;
 		/// The lookback of the always statements of the update clause the
 		/// plan took: the executable forms of the parts it built are asked
@@ -2208,6 +2241,9 @@ private:
 			/// Whether the outputs the clause leaves open keep to the rules
 			/// that give way as far as they can: none is free then.
 			bool keeps_the_rest = false;
+			/// Set when the part was revised rule by rule: the rules that
+			/// give way, each alone.
+			std::optional<std::vector<rules_given_way>> by_rule = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
@@ -2243,6 +2279,10 @@ private:
 	/// a revision. Leaves the interpreter, `ctx` included, unchanged.
 	/// @return The streams, or the report of the first that fails.
 	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @brief The rules as written that still run, with the values of the
+	/// constants and of the steps the run played in place; nullptr when
+	/// there are none.
+	tref written_rules_fm() const;
 	/// @brief What the update of @p plan costs, for the lines under
 	/// "Updated specification": the steps at which old rules give way to
 	/// the new one, the outputs without a rule there, and the outputs whose
@@ -2761,13 +2801,17 @@ private:
 	/// a whole (the data game): a guard is no program of the revision
 	/// there, and the caller builds the operator as one formula itself.
 	/// @param own_steps As in pwr_free_where_named, for every alternative.
+	/// @param by_rule When not null, receives the rules that give way when
+	/// the part was revised rule by rule (@ref revision_by_rule); left as
+	/// it is otherwise.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
 		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		bool step_guards = true, bool* own_steps = nullptr);
+		bool step_guards = true, bool* own_steps = nullptr,
+		std::optional<std::vector<rules_given_way>>* by_rule = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

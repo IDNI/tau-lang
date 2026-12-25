@@ -48,13 +48,16 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   numbers are found only as far as they tell steps apart: where the update leaves one
   answer, as in a counter that runs down, none is asked for.
 - **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
-  first steps. A rule is then a list of what it asks at each of them, the last one for
-  ever, and all of the above goes from the last one back to the first. A list has an entry for
-  each step, so a rule with more than 1000 of them is left to the rest of this page.
+  first steps. A rule is then a list of what it asks, each for a number of steps in a row and
+  the last one for ever, and all of the above goes from the last one back to the first. Steps
+  in a row that ask the same are worked out until one is like the step after it: the same
+  steps stay, and the numbers are the same or all greater by the same. Then so are those
+  before it. An update from step 1000000 on is no dearer than one from step 2 on unless the
+  numbers grow at different speeds after different values.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
 - **The result is a rule again.** It depends on the values played and not on when a rule
-  was broken, so there is no list of older updates and no order of their age.
+  was broken. There is no list of older updates and no order of their age.
 - **The run plays the result as it stands.** Each group of outputs gets a player of its own
   (`strategy_of_rule`): at a step it takes values that the body allows, one output after the
   other. No game is solved: the body holds only steps after which it can be kept, and
@@ -63,11 +66,19 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   no codes of a table: a constant that an update brings changes nothing in what is kept.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
-  update would leave other rules behind for a goal on an output of its own.
+  update would leave other rules behind for a goal on an output of its own. `G F A`,
+  `G (A -> F B)` and `A U B` are goals here as `F A` is: a statement that asks for something to
+  come, kept as a whole or lost.
+- **A goal of the update** has to be met. Where a program can promise it beside the result,
+  nothing gives way for it. Else the older rules do, and only at one step: the update asks
+  its goal at the first step at which it can be met for every input
+  (`revision_rule::once`), and is a rule with first steps of its own then. That step is
+  the next one in most cases. Waiting longer could spare a change where an input
+  comes that meets the goal by itself, but no program could tell how long to wait.
 
-An update with a goal, a rule that a step and the values before it do not tell (a fixed
-step that is read again and again, `(G a) || (G b)`), and formulas whose quantifiers do not
-go away are revised as the rest of this page says.
+A goal of the update with another temporal operator in it, a rule that a step and the values before it do
+not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
+quantifiers do not go away are revised as the rest of this page says.
 
 ## Why this operator
 
@@ -438,8 +449,9 @@ So for updates with goals something has to be added, such as how long a goal may
 for the old rule. What is done today is one possible answer, chosen for being simple:
 goals of the update must be met, goals of the old specification stay when they can
 still be met, one at a time in the order they are written, and the operator acts on
-the `always` part. Expect this to change. Please do not build anything that relies on
-which goals survive an update.
+the `always` part. A goal `sometimes A` of an update waits only where the older rules meet it
+by themselves ("When rules are updated by a rule"). Expect this to change. Please do not
+build anything that relies on which goals survive an update.
 
 ## Where it is checked
 

@@ -414,7 +414,6 @@ TAU_PACK_INST(2447837869, 1971, std::optional<std::string> idni::tau_lang::moved
 TAU_PACK_INST(544373849, 1026, std::optional<std::pair<std::string, bool>> idni::tau_lang::name_literal<TAU_PACK_NODE>(idni::tau_lang::guard_lit<TAU_PACK_NODE> const&, std::vector<std::pair<long const*, std::string>, std::allocator<std::pair<long const*, std::string>>> const&))
 TAU_PACK_INST(1840138108, 231, long const* idni::tau_lang::nat_type<TAU_PACK_NODE>())
 TAU_PACK_INST_FULL(3923458764, 4345, idni::diagnostics::result<unsigned long> idni::tau_lang::needed_width<TAU_PACK_NODE>(long const*, unsigned long, unsigned long&))
-TAU_PACK_INST(2047685387, 2540, bool idni::tau_lang::nests_always_or_sometimes<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(4018529950, 10659, idni::diagnostics::result<long const*> idni::tau_lang::normalize<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2592783075, 5472, long const* idni::tau_lang::normalize_atomic_formula_operators<TAU_PACK_NODE, false, false>(long const*))
 TAU_PACK_INST(3071549585, 5038, long const* idni::tau_lang::normalize_atomic_formula_operators<TAU_PACK_NODE, true, false>(long const*))

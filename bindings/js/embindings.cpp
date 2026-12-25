@@ -338,6 +338,8 @@ constexpr flag_setter flag_setters[] = {
 	{ "set_step_definitional_propagation",
 		&tau_api::set_step_definitional_propagation,
 		&tau_api::get_step_definitional_propagation },
+	{ "set_revision_by_rule", &tau_api::set_revision_by_rule,
+		&tau_api::get_revision_by_rule },
 };
 
 } // namespace

@@ -273,10 +273,18 @@ void term_table::constant(const char* name, std::size_t type, tref value) {
 
 namespace {
 
+// Plays the embedded specification as `run` does.
+int play_spec(driver& d, const settings& s) {
+	return d.play([&] {
+		return api<node_t>::get_interpreter(std::string(s.spec)); });
+}
+
 int play_table(int argc, char** argv, const settings& s, const table& t) {
 	using tau = tree<node_t>;
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
+	// a wish chooses among all moves, and a table has one for each case
+	if (!output_prefer_param.empty()) return play_spec(d, s);
 	if (!replay_types(t.types)) return 2;
 	const auto ctx = streams_of(t);
 	// The text of a value of type tau can name any stream of the
@@ -378,9 +386,7 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 int solve_spec(int argc, char** argv, const settings& s) {
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
-	return d.play([&] {
-		return api<node_t>::get_interpreter(std::string(s.spec));
-	});
+	return play_spec(d, s);
 }
 
 } // namespace
