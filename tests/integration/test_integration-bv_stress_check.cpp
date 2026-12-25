@@ -257,12 +257,12 @@ std::string build_template_rule(rng_t& rng, strings exprs, size_t idx,
 			" && (o" + out_b + "[t]:bv[" + w + "] = (" + tertiary
 			+ " - (" + primary + " >> " + k(1) + "))) ).";
 	case 2: // temporal classifier
-		return "always ( ((" + primary + " > " + prev + " && o" + out_a
+		return "always ([t > 0] -> ( ((" + primary + " > " + prev + " && o" + out_a
 			+ "[t] = " + k(1) + ")"
 			" || (" + primary + " <= " + prev + " && o" + out_a
 			+ "[t] = " + k(0) + "))"
 			" && (o" + out_b + "[t]:bv[" + w + "] = (" + secondary
-			+ " + (" + tertiary + " >> " + k(1) + "))) ).";
+			+ " + (" + tertiary + " >> " + k(1) + "))) )).";
 	case 3: // multi output
 		return "always ( (o" + out_a + "[t]:bv[" + w + "] = " + folded
 			+ ")"

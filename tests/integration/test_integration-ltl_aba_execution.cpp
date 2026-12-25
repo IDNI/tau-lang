@@ -280,7 +280,7 @@ TEST_SUITE("LTL Execution (tau): G two outputs") {
 TEST_SUITE("LTL Execution (tau): G lookback inputs") {
 
 	TEST_CASE("G(o1[t]:tau = i1[t-1]:tau) – 5 steps, o1[k] = i1[k-1]") {
-		auto spec = spec_or_fail("G(o1[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		// 5 input values; step 0 has no i1[-1] so output may be T or F
 		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0", "<:x> = 0", "<:w> = 0"};
@@ -298,7 +298,7 @@ TEST_SUITE("LTL Execution (tau): G lookback inputs") {
 	}
 
 	TEST_CASE("G(o1[t]:tau = i1[t-2]:tau) – 6 steps, o1[k] = i1[k-2]") {
-		auto spec = spec_or_fail("G(o1[t]:tau = i1[t-2]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0", "<:x> = 0", "<:y> = 0", "<:w> = 0"};
 		ctx.add_input("i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
@@ -315,7 +315,7 @@ TEST_SUITE("LTL Execution (tau): G lookback inputs") {
 	}
 
 	TEST_CASE("G(o1[t]:tau = i1[t-3]:tau) – 7 steps, o1[k] = i1[k-3]") {
-		auto spec = spec_or_fail("G(o1[t]:tau = i1[t-3]:tau).");
+		auto spec = spec_or_fail("G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0",
@@ -335,7 +335,7 @@ TEST_SUITE("LTL Execution (tau): G lookback inputs") {
 	}
 
 	TEST_CASE("G(o1[t]:tau = i1[t-1]:tau) – 4 steps compound inputs") {
-		auto spec = spec_or_fail("G(o1[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:w> = 0",
@@ -356,7 +356,7 @@ TEST_SUITE("LTL Execution (tau): G lookback inputs") {
 	}
 
 	TEST_CASE("G(o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i1[t-1]:tau) – 5 steps two lookbacks") {
-		auto spec = spec_or_fail("G(o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i1[t-1]:tau).");
+		auto spec = spec_or_fail("G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i1[t-1]:tau)).");
 		io_context<node_t> ctx;
 		strings i1_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0", "<:w> = 0", "<:x> = 0"
@@ -666,7 +666,7 @@ TEST_SUITE("LTL Execution (sbf): G with lookback") {
 		              std::make_shared<vector_input_stream>(i1_values));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:sbf = i1[t-1]:sbf).");
+		auto spec = create_spec(ctx, "G ([t > 0] -> (o1[t]:sbf = i1[t-1]:sbf)).");
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -684,7 +684,7 @@ TEST_SUITE("LTL Execution (sbf): G with lookback") {
 		              std::make_shared<vector_input_stream>(i1_values));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:sbf = i1[t-1]:sbf).");
+		auto spec = create_spec(ctx, "G ([t > 0] -> (o1[t]:sbf = i1[t-1]:sbf)).");
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -702,7 +702,7 @@ TEST_SUITE("LTL Execution (sbf): G with lookback") {
 		              std::make_shared<vector_input_stream>(i1_values));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:sbf = i1[t-2]:sbf).");
+		auto spec = create_spec(ctx, "G ([t > 1] -> (o1[t]:sbf = i1[t-2]:sbf)).");
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -720,7 +720,7 @@ TEST_SUITE("LTL Execution (sbf): G with lookback") {
 		              std::make_shared<vector_input_stream>(i1_values));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:sbf = i1[t-3]:sbf).");
+		auto spec = create_spec(ctx, "G ([t > 2] -> (o1[t]:sbf = i1[t-3]:sbf)).");
 		auto maybe_i = run<node_t>(spec, ctx, 6);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -735,7 +735,7 @@ TEST_SUITE("LTL Execution (sbf): G with lookback") {
 		io_context<node_t> ctx;
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:sbf = o1[t-1]:sbf).");
+		auto spec = create_spec(ctx, "G ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf)).");
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -937,7 +937,7 @@ TEST_SUITE("LTL Execution (bv): G input mirroring and LTL operators") {
 		              std::make_shared<vector_input_stream>(i1_values));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", bv_type_id<node_t>(8), o1);
-		auto spec = create_spec(ctx, "G (o1[t]:bv[8] = i1[t-1]:bv[8]).");
+		auto spec = create_spec(ctx, "G ([t > 0] -> (o1[t]:bv[8] = i1[t-1]:bv[8])).");
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK(maybe_i.has_value());
 		auto values = o1->get_values();
@@ -1050,8 +1050,8 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 		ctx.add_output("o1", qlt_type_id<node_t>(), o1);
 		ctx.add_output("o2", qlt_type_id<node_t>(), o2);
 		auto spec = create_spec(ctx,
-			"((o1[t]:qlt != i1[t-1]:qlt || {1}:qlt <= o2[t-1]:qlt)) U "
-			"((o1[t-2]:qlt <= {0}:qlt && o1[t]:qlt = {1/2}:qlt)).");
+			"([t < 2] || (o1[t]:qlt != i1[t-1]:qlt || {1}:qlt <= o2[t-1]:qlt)) U "
+			"([t > 1] && (o1[t-2]:qlt <= {0}:qlt && o1[t]:qlt = {1/2}:qlt)).");
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK(maybe_i.has_value());
 		auto v1 = o1->get_values(), v2 = o2->get_values();
@@ -1079,7 +1079,7 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
 		ctx.add_output("o2", tau_type_id<node_t>(), o2);
 		auto spec = create_spec(ctx,
-			"(always o2[t]:tau = o1[t-1]:tau) && (sometimes (o2[t]:tau != 0 "
+			"(always ([t > 0] -> o2[t]:tau = o1[t-1]:tau)) && (sometimes (o2[t]:tau != 0 "
 			"&& o2[t]:tau != 1 && o2[t]:tau != i1[t]:tau)).");
 		auto maybe_i = run<node_t>(spec, ctx, 3);
 		CHECK(maybe_i.has_value());
@@ -1110,9 +1110,9 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
 		ctx.add_output("o2", tau_type_id<node_t>(), o2);
 		auto spec = create_spec(ctx,
-			"(always (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && "
-			"i1[t-2] = o1[t]')) && (sometimes (o1[t] = 1 && "
-			"o2[t] = o2[t-1]')) && (sometimes (o1[t-1] = i2[t-1])).");
+			"(always ([t > 1] -> (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && "
+			"i1[t-2] = o1[t]'))) && (sometimes ([t > 0] && o1[t] = 1 && "
+			"o2[t] = o2[t-1]')) && (sometimes ([t > 0] && o1[t-1] = i2[t-1])).");
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK(maybe_i.has_value());
 		auto v1 = o1->get_values();
@@ -1138,9 +1138,9 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
 		ctx.add_output("o2", tau_type_id<node_t>(), o2);
 		auto spec = create_spec(ctx,
-			"(always (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && "
-			"i1[t-2] = o1[t]')) && (sometimes (o1[t] = 1 && "
-			"o2[t] = o2[t-1]')) && (sometimes (o1[t-1] = i2[t-1])).");
+			"(always ([t > 1] -> (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && "
+			"i1[t-2] = o1[t]'))) && (sometimes ([t > 0] && o1[t] = 1 && "
+			"o2[t] = o2[t-1]')) && (sometimes ([t > 0] && o1[t-1] = i2[t-1])).");
 		auto maybe_i = run<node_t>(spec, ctx, 4);
 		CHECK(maybe_i.has_value());
 		auto v1 = o1->get_values(), v2 = o2->get_values();
@@ -1179,7 +1179,7 @@ struct blocking_input_stream : serialized_constant_input_stream {
 TEST_SUITE("LTL Execution (sbf): triggered eventuality with a lagged witness") {
 
 	static const char* triggered_spec =
-		"(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && "
+		"(always (([t > 0] && i1[t]:sbf = 1) -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && "
 		"(always o1[t]:sbf != i1[t]:sbf).";
 
 	// Against the blocking environment the system has to change its output
