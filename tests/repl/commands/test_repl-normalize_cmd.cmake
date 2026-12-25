@@ -1302,19 +1302,14 @@ add_repl_test(normalize_cmd-disjunction_history
 add_repl_test(normalize_cmd-disjunction_syntax_error
 	"n F||T@bad" "Unexpected '@' at 1:7" NO_TRACE NO_FAIL_REGEX)
 
-# Every statement starts at step 0 over infinite traces (README "Lookback
-# initialization"). A history entry that a command derived from a formula
-# that reads back, such as the normal form of this formula, which merges
-# two eventualities under a negation, one of them over o1[t-1], is not
-# decided there: it is refused, also after n % again.
+# The first eventuality holds at step 0, whatever the second one says.
+# The normal form is satisfiable, also after normalizing it again.
 add_repl_test(normalize_cmd-merged_eventualities_sat
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). sat %"
-	"derived from a formula that reads ahead or back"
-	FAIL_REGEX "%2: [TF]" TIMEOUT 60)
+	"%1: .+[\r\n].*%[12]: T[\r\n]" FAIL_REGEX ": F|not supported|rror" TIMEOUT 60)
 add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). n %. sat %"
-	"derived from a formula that reads ahead or back"
-	FAIL_REGEX "%[23]: [TF]" TIMEOUT 60)
+	"%1: .+[\r\n].*%[123]: T[\r\n]" FAIL_REGEX ": F|not supported|rror" TIMEOUT 60)
 # Without a lookback to keep the normal form is unchanged.
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"

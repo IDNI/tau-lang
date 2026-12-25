@@ -512,44 +512,37 @@ add_repl_test(start_at_zero-history_same_shift_lookback_last_alone
 add_repl_test(start_at_zero-history_same_shift_forward_last_alone
 	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat %"
 	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
-# An entry a command stored as its result is decided over infinite traces
-# only when neither the result nor the formulas it was derived from, through
-# the entries it names, read ahead or back: the result has its reads ahead
-# moved back, which the start at step 0 would read again. Otherwise it is
-# refused, alone and inside a formula, never decided.
-set(_derived_refused "derived from a formula that reads ahead or back")
-add_repl_test(start_at_zero-history_normalized_inside_formula_refused
+# The delayed statement carries its start. It asks for o1 = 1 from
+# step 1 on and leaves o1[0] free, also after expanding p(t).
+add_repl_test(start_at_zero-history_normalized_inside_formula
 	"n always o1[t+1] = 1. sat (%1) && o1[0] = 0"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
-add_repl_test(start_at_zero-history_normalized_alone_refused
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_normalized_alone
 	"n always o1[t+1] = 1. sat %1"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
-# through an entry typed alone, and with a call beside the read ahead: the
-# entry typed alone is decided as typed (T), the normalized one refused
-add_repl_test(start_at_zero-history_normalized_entry_refused
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_normalized_entry
 	"always o1[t+1] = 1. n %1. sat (%) && o1[0] = 0"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
-add_repl_test(start_at_zero-history_normalized_with_call_refused
+	"%[23]: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+add_repl_test(start_at_zero-history_normalized_with_call
 	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). n %1. sat (%2) && o1[0] = 0"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
 add_repl_test(start_at_zero-history_typed_with_call_decided
 	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). sat (%1) && o1[0] = 0"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
-# a formula typed alone that names a refused entry is refused too
-add_repl_test(start_at_zero-history_typed_naming_refused_entry
+add_repl_test(start_at_zero-history_typed_naming_normal_form
 	"n always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
-# A selection of a formula that reads ahead or back is refused, alone and
-# inside a formula; one of a formula that reads at t alone is decided.
-add_repl_test(start_at_zero-history_selected_read_ahead_refused
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# Selecting the whole formula keeps the time constraint too. An uncovered
+# read still fails for the same reason it does when typed.
+add_repl_test(start_at_zero-history_selected_read_ahead
 	"always o1[t+1] = 1. select 1 %1. sat (%2) && o1[0] = 0"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
-add_repl_test(start_at_zero-history_selected_read_ahead_refused_alone
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+add_repl_test(start_at_zero-history_selected_read_ahead_alone
 	"always o1[t+1] = 1. select 1 %1. sat %2"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
 add_repl_test(start_at_zero-history_selected_read_back_refused
 	"always o1[t] = o1[t-1]. select 1 %1. sat %2"
-	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
 add_repl_test(start_at_zero-history_selected_reads_at_t_decided
 	"always o1[t] = 1. select 1 %1. sat (%2) && o1[0] = 0"
 	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
@@ -568,34 +561,26 @@ add_repl_test(start_at_zero-history_derived_finite_covered_decided
 	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-history_derived_infinite_refused
 	"n G o5[t] = o5[t-1]. sat %1"
-	"${_derived_refused}" NO_TRACE
+	"o5\\[t-1\\] at step 0 is a read before step 0" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
-# A T or F that a command other than a decision stored is refused alike:
-# the normalizer folds this formula to F, while the start at step 0 leaves
-# its verdict to the values of the two reads before step 0 (both true make
-# it satisfiable). The verdict a decision stored was decided from step 0
-# already: it is decided again.
-add_repl_test(start_at_zero-history_folded_to_f_refused
+# The question is about the result F. F alone has no model, while
+# F || o2[t] = 0 holds on the all-zero trace.
+add_repl_test(start_at_zero-history_folded_to_f
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat %1"
-	"${_derived_refused}"
-	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
-add_repl_test(start_at_zero-history_folded_to_f_refused_inside_formula
+	"%1: F[\r\n].*%[12]: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-history_folded_to_f_inside_formula
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat (%1) || o2[t] = 0"
-	"${_derived_refused}"
-	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
+	"%1: F[\r\n].*%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
 add_repl_test(start_at_zero-history_decided_verdict_decided
 	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|derived from|not supported|rror")
-# In a definition the entry is refused even when nothing decides it: it is
-# stored as read, where `T && %1` is the entry alone, which `sat q()` would
-# decide as F.
-add_repl_test(start_at_zero-history_derived_in_definition_refused
+# Defining q asks for no step. The second definition says T && F.
+add_repl_test(start_at_zero-history_derived_in_definition
 	"n G o1[t] = o1[t-1]. q() := %1"
-	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
-add_repl_test(start_at_zero-history_folded_in_definition_beside_t_refused
+	"\\[1\\] q\\(\\) :=" FAIL_REGEX "not supported|rror")
+add_repl_test(start_at_zero-history_folded_in_definition_beside_t
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := T && %1. sat q()"
-	"${_derived_refused}"
-	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
+	"%1: F[\r\n].*%[12]: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
 # A call taken alone is the body it calls: G o1[t] = 0 asks o1[0] = 0 against
 # o1[0] = 1, and the read o5[t-1] is refused as in the body typed in place.
 add_repl_test(start_at_zero-call_argument_reads_back
@@ -816,12 +801,10 @@ set(_two_clauses "((G o1[t]:sbf = 0) && (F (o1[t]:sbf != 0 && o3[t]:sbf = 0))) |
 add_repl_test(start_at_zero-always_statements_in_two_clauses
 	"sat ${_two_clauses}"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
-# its conjunctive normal form, taken from the history, reads back: refused,
-# never decided as one statement over both clauses
-add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf_refused
+# Changing to conjunctive normal form leaves both contradictions.
+add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf
 	"cnf ${_two_clauses} . sat %"
-	"${_derived_refused}"
-	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+	"%[12]: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
 
 # ── a negated conjunction of always statements beside the same statements ───
 
