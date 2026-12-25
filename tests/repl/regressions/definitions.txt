@@ -651,9 +651,10 @@ recurrence_of_a_time_constraint_under_eventually
 # The dot ends the REPL question before the predicate is defined.
 predicate_defined_in_the_next_command_is_too_late
 	right refused
+	right text neg gives a value|no definition applies to it.*value=neg\(
 	> sat G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0.
 
-# Both statements belong to one specification in braces. neg(0) holds.
+# In braces the definition belongs to the same specification. neg(0) holds.
 predicate_defined_below_its_call_in_a_constant
 	right T
 	> sat { G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0. }:tau != 0
@@ -937,10 +938,12 @@ local_abs_through_two_stored_functions
 # A function has one type for its arguments and its result.
 stored_function_cannot_return_a_bitvector_for_a_float
 	right refused
+	right text expected :bv\[16\], found :f16
 	> f(x:f16):bv[16] := bits(x):bv[16]
 
 local_function_cannot_return_a_bitvector_for_a_float
 	right refused
+	right text expected :bv\[16\], found :f16
 	> sat bits(x:f16):bv[16] := {0}:bv[16]. bits({1.0}:f16) = {0}:bv[16]
 
 # The bits of 1.0 are nonzero. Only the local function gives zero.
