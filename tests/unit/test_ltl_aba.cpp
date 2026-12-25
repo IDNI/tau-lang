@@ -6651,6 +6651,13 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 TEST_SUITE("safety encoding of a Mealy strategy") {
 
+	// Whether @p fm, the encoding of a strategy of @p states states, is past
+	// the bounds.
+	static bool refused(tref fm, size_t states, const char* what) {
+		return strategy_formula_refused<node_t>(fm, states,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	}
+
 	// ltlsynt's machines are input-complete and in range, so these
 	// automata are built by hand.
 	ltl_aba_solution<node_t> two_states(size_t second_dst) {
@@ -6873,23 +6880,20 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		ltl_strategy_not_executable.clear();
 	}
 
-	// The interpreter normalizes the encoding it runs and measures it
-	// before and after (encoding_too_large): a ring of 12 states fits the
-	// bounds as built and in its normal form.
-	TEST_CASE("an encoding within the bound runs, one deeper is refused") {
+	// A ring of 12 states written as a safety formula, as `ltl` prints it,
+	// fits the bounds as built and in its normal form.
+	TEST_CASE("an encoding within the bound is given, one deeper is refused") {
 		ltl_strategy_not_executable.clear();
 		auto fits = encode_mealy_as_safety<node_t>(ring(12));
 		REQUIRE(fits.has_value());
 		REQUIRE(fits.value() != nullptr);
 		CHECK(tau::get(fits.value())[0].is(tau::wff_always));
 		CHECK(ltl_strategy_not_executable.empty());
-		CHECK_FALSE(encoding_too_large<node_t>(fits.value(), 12,
-			"before the normalization the interpreter makes of it"));
+		CHECK_FALSE(refused(fits.value(), 12, "as built"));
 		auto normal = normalizer<node_t>(fits.value());
 		REQUIRE(normal.has_value());
 		REQUIRE(normal.value() != nullptr);
-		CHECK_FALSE(encoding_too_large<node_t>(normal.value(), 12,
-			"in the normal form the interpreter runs"));
+		CHECK_FALSE(refused(normal.value(), 12, "in its normal form"));
 		CHECK(ltl_strategy_not_executable.empty());
 		// with a bound of 8 nodes it is refused for its depth
 		auto deep = encode_mealy_as_safety<node_t>(ring(12), 8);
@@ -6901,12 +6905,9 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		ltl_strategy_not_executable.clear();
 	}
 
-	// The interpreter's own refusal of a normal form too large to execute
-	// (encoding_too_large, before the walks of make_interpreter, of a reset
-	// and of a revision): one conjunction of more operands than
-	// ltl_executable_max_width is refused, with its reason, and one within
-	// the bound is not.
-	TEST_CASE("the interpreter refuses a normal form too large to execute") {
+	// One conjunction of more operands than ltl_executable_max_width is
+	// refused, with its reason, and one within the bound is not.
+	TEST_CASE("an encoding with too wide a conjunction is refused") {
 		std::vector<tref> atoms;
 		for (size_t i = 0; i <= ltl_executable_max_width; ++i) {
 			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
@@ -6915,19 +6916,17 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		}
 		tref wide = build_balanced<node_t>(atoms, true);
 		ltl_strategy_not_executable.clear();
-		CHECK(encoding_too_large<node_t>(wide, 7,
-			"in the normal form the interpreter runs"));
+		CHECK(refused(wide, 7, "in its normal form"));
 		CHECK(ltl_strategy_not_executable == "the strategy of 7 states "
 			"encodes into a formula with a conjunction or disjunction of "
 			"more than " + std::to_string(ltl_executable_max_width)
-			+ " operands in the normal form the interpreter runs");
+			+ " operands in its normal form");
 		CHECK(strategy_too_large_message() == ltl_strategy_not_executable
 			+ "; it is too large to execute");
 		atoms.pop_back();
 		ltl_strategy_not_executable.clear();
-		CHECK_FALSE(encoding_too_large<node_t>(
-			build_balanced<node_t>(atoms, true), 7,
-			"in the normal form the interpreter runs"));
+		CHECK_FALSE(refused(build_balanced<node_t>(atoms, true), 7,
+			"in its normal form"));
 		CHECK(ltl_strategy_not_executable.empty());
 	}
 
