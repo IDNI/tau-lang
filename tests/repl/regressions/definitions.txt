@@ -1262,6 +1262,13 @@ loop_behind_a_second_index_that_reaches_the_numbers_later
 	> p[0]() := T. p[n]() := g[n,n-1]()
 	> normalize p() fallback last
 
+# No rule gives g[n,-1], so g[1,0] stands for itself, and `|| T` needs no value of it.
+second_index_that_runs_below_the_rules_beside_true
+	right text %[0-9]+: T
+	> g[n,m]() := g[n,m-1]() || T
+	> p[0]() := T. p[n]() := g[n,n-1]()
+	> normalize p()
+
 # Each step calls u at another index, and no rule gives any of these values: the search
 # would meet a new one for ever.
 undefined_name_at_every_index

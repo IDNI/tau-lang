@@ -4478,11 +4478,8 @@ private:
 			v = values[place].reps[c];
 			classes[top][place] = c;
 			read(top);
-			// each index that moves counts: in g[2,1] the second can still be
-			// at a number of a rule when the first is past them all
-			for (size_t k = 0; k != at.size(); ++k)
-				if (f.moves[k] && !past_numbers(at[k].value))
-					comparable_from = std::max(comparable_from, step);
+			if (!past_numbers(at, f.moves))
+				comparable_from = std::max(comparable_from, step);
 		}
 		auto& kept = memory[f.moves][f.call];
 		if (!tau::subtree_equals(v, f.call)) kept.emplace(rewriter::rule{
@@ -4491,11 +4488,15 @@ private:
 		return r.with_value(c);
 	}
 
-	// Whether which rule takes a call with the index @p i, which moves, is the same at
-	// every later one.
-	bool past_numbers(int_t i) const {
-		return std::cmp_greater(i, max_lookback)
-			&& std::cmp_greater_equal(i, max_shift);
+	// Whether which rule takes a call at the indexes @p at, of which @p moves tells what
+	// moves, is the same at every later step. Each that moves counts: in g[2,1] the
+	// second can still be at a number of a rule when the first is past them all.
+	bool past_numbers(const indexes& at, const moves_t& moves) const {
+		if (top_of(at, moves) < 0) return false;
+		for (size_t k = 0; k != at.size(); ++k)
+			if (moves[k] && (std::cmp_less_equal(at[k].value, max_lookback)
+				|| std::cmp_less(at[k].value, max_shift))) return false;
+		return true;
 	}
 
 	// The answer for the call of @p f, which no rule surely takes. Where a number of the
@@ -4504,7 +4505,7 @@ private:
 	answer without_rule(const frame& f, rule_fit fit) const {
 		result<tref> r;
 		if (auto why = why_left(f, f.call, fit)) return { std::move(*why) };
-		if (!past_numbers(top_of(indexes_of_ref<node>(ref_of(f.call)), f.moves)))
+		if (!past_numbers(indexes_of_ref<node>(ref_of(f.call)), f.moves))
 			return { r.with_value(f.call) };
 		const std::string value = truncate_for_message(TAU_TO_STR(f.call));
 		if (!tau::subtree_equals(f.call, main_at(step))) return {

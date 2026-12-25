@@ -442,6 +442,14 @@ struct machine_chooses_scope {
 	machine_chooses_scope& operator=(const machine_chooses_scope&) = delete;
 };
 
+/// Whether the run that is made gives its table to a compiled program. Another run
+/// makes none where every step is played for itself.
+inline thread_local bool program_takes_table = false;
+struct program_takes_table_scope {
+	const bool outer = std::exchange(program_takes_table, true);
+	~program_takes_table_scope() { program_takes_table = outer; }
+};
+
 /// Whether the winning strategy is asked for beside the verdict
 /// (`ltl-export-strategy`, `ltl-export-strategy-file`).
 inline bool strategy_export_asked() {
