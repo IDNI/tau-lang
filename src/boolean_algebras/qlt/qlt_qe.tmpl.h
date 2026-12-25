@@ -14,7 +14,6 @@
 
 #include <limits>
 
-#include "boolean_algebras/exact_rational.h"
 #include "boolean_algebras/qlt/qlt.h"
 #include "global_limits.h"
 #include "tau_tree.h"

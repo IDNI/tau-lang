@@ -480,7 +480,7 @@ in `ba_literal_parse.h` runs the generated parser, reports a syntax error
 or a tree without the literal's node, and hands the node to your
 evaluator; `literal_incomplete_with<Parser>(src)` is the whole body of a
 `literal_incomplete` over that grammar. The rationals of qint and qlt are
-read by `exact_rational::parse_number` (`exact_rational.h`).
+read by `exact_rational::parse_big_number` (`exact_rational.h`).
 
 ## Dispatch
 
