@@ -312,6 +312,55 @@ TEST_SUITE("Tau API - string") {
 	}
 
 
+	TEST_CASE_FIXTURE(api_fixture, "free functions survive printing and reading") {
+		for (bool normalize : { false, true }) {
+			CAPTURE(normalize);
+			auto transform = [normalize](const std::string& text) {
+				return normalize ? tau_api::normalize_formula(text)
+					: tau_api::eliminate_quantifiers(text);
+			};
+			auto read_again = [&](const std::string& text) {
+				CAPTURE(text);
+				auto first = transform(text);
+				REQUIRE(first.has_value());
+				const auto answer = first.value();
+				CAPTURE(answer);
+				auto second = transform(answer);
+				REQUIRE(second.has_value());
+				CHECK(second.value() == answer);
+				return answer;
+			};
+			const auto meet = read_again("ex x:sbf f7:bf[1]<sbf>(x) = 0");
+			auto solution = tau_api::solve(meet);
+			REQUIRE(solution.has_value());
+			CHECK(solution.value().contains("f7(x1)"));
+			auto closed = tau_api::sat("ex f7 (" + meet + ")");
+			REQUIRE(closed.has_value());
+			CHECK(closed.value());
+
+			auto equivalent = [&](const std::string& binders,
+				const std::string& text, const std::string& expected) {
+				const auto answer = read_again(text);
+				const auto question = binders + " ((" + answer
+					+ ") <-> (" + expected + "))";
+				CAPTURE(question);
+				auto valid = tau_api::valid(question);
+				REQUIRE(valid.has_value());
+				CHECK(valid.value());
+			};
+			equivalent("all f7:bf[1]<tau> all x:tau",
+				"f7:bf[1]<tau>(x) = f7(f7(x))", "f7(x) = f7(f7(x))");
+			equivalent("all f7:bf[1]<sbf> all a, b",
+				"ex g7:bf[1]<sbf> (g7(a) = f7:bf[1]<sbf>(b) && g7(b) = 0)",
+				"f7(b) & (a ^ b)' = 0");
+			equivalent("all f7:bf[2]<sbf> all h7:bf[1]<sbf> all a",
+				"ex x:sbf f7:bf[2]<sbf>(x, h7:bf[1]<sbf>(a)) = 0",
+				"f7(0, h7(a)) & f7(1, h7(a)) = 0");
+			equivalent("all f7:bf[1]<sbf> all g7:bf[1]<sbf>",
+				"f7:bf[1]<sbf> = g7", "f7(0) = g7(0) && f7(1) = g7(1)");
+		}
+	}
+
 	// The free functions are asked for, as under the solve command; each is given
 	// with its arguments x1, x2, ... and its value in them. The names are used
 	// nowhere else: one with a definition, also from another test, is called and

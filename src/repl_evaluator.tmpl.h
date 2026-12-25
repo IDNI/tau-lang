@@ -2886,14 +2886,19 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	if (tau::get(main).is(tau::spec))
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	if (!main || tau::get(main).is(tau::bf)) return false;
-	const auto names = spec_free_variables<node>(written);
-	if (names.empty()) return false;
+	const auto free = spec_free_variables<node>(written);
+	if (free.empty()) return false;
+	if (free.names.size() == 1 && free.function && tau::get(free.function).is(tau::ref)) {
+		fail(no_definition_applies<node>(free.function,
+			function_call_advice(free.names.front())));
+		return true;
+	}
 	// inside a formula an entry keeps its variables free
-	if (written == arg) for (size_t pos : expanded_history_refs_)
+	if (written == arg && free.names.size() == 1) for (size_t pos : expanded_history_refs_)
 		for (const auto& n : spec_free_variables<node>(
-			history_as_typed(pos)))
+			history_as_typed(pos)).names)
 	{
-		if (std::ranges::find(names, n) == names.end()) continue;
+		if (free.names.front() != n) continue;
 		const std::string entry = "%" + std::to_string(pos + 1);
 		print_error(code::invalid_argument, n + " is a free variable of "
 			+ entry + ", and a quantifier written around " + entry
@@ -2903,8 +2908,8 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 		return true;
 	}
 	print_error(code::invalid_argument,
-		spec_free_variables_message(names, formula,
-			is_over_time<node>(written)));
+		spec_free_variables_message(free, formula,
+			is_over_time<node>(written), cmd_as_written_));
 	return true;
 }
 

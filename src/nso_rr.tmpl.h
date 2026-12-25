@@ -1401,8 +1401,7 @@ result<tref> refuse_value_as_formula(tref fm, bool whole) {
 template <NodeType node>
 static result<tref> no_definition_applies(tref ref, const std::string& note) {
 	result<tref> r;
-	return r.with_error(code::not_found, "unresolved function or predicate "
-		"symbol: no definition applies to it" + note,
+	return r.with_error(code::not_found, messages::no_definition + note,
 		{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 }
 
@@ -1498,9 +1497,9 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	// a function: say how it is written. A predicate, a call with an index or a
 	// fallback, and one without arguments can only be defined.
 	auto function_note = [&rules](tref ref) -> std::string {
+		const auto name = second_order::function_call_name<node>(ref);
+		if (!name) return {};
 		const rr_sig sig = get_rr_sig<node>(ref);
-		if (sig.offset_arity || sig.arg_arity == 0 || has_fallback<node>(ref))
-			return {};
 		auto same_name = [&sig](const htref& h) {
 			const tref head = unwrap_to_ref<node>(h->get());
 			return head && get_rr_sig<node>(head).name == sig.name;
@@ -1510,14 +1509,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 		if (const auto* heads =
 			definitions<node>::instance().get_definition_heads();
 			heads && std::ranges::any_of(*heads, same_name)) return {};
-		const std::string f = tau::get(ref)[0].get_string();
-		std::string note = ". Define " + f;
-		// a quantifier takes a name of several letters under charvar off
-		const bool now = is_readable_var_name(f, pretty_printer_charvar);
-		if (now || is_readable_var_name(f, false)) note += ", or let a "
-			"quantifier bind it as a function, with ex " + f + " or all "
-			+ f + (now ? "" : " under charvar off");
-		return note + "; only solve takes a free function";
+		return function_call_advice(*name);
 	};
 	// Whether the definitions of a call without an index ask for that call again,
 	// themselves or through others: a call with an index asks for a step before.

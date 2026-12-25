@@ -833,6 +833,15 @@
 > n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)
 = a:sbf^b = 0
 
+> n f:bf[1]<sbf>(x) = f(x)
+= T
+
+> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+~ f:bf[1]<sbf>(0)
+
+> sat f:bf[1]<tau>(x) = f(f(x))
+~ f, x are free variables
+
 [solve]
 
 > solve all x:sbf f(x) = x'
@@ -1774,7 +1783,7 @@
 + n x:bv[65536] = 0
 ~ a bitvector width is a number from 1 to 65535
 
-+ n x:sbf[8] = 0
++ valid x:sbf[8] = 0
 ~ has a type of functions, sbf[8], but no ex or all binds it
 
 + n x:qlt[8] = 0

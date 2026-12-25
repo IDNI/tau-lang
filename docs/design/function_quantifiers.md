@@ -136,15 +136,13 @@ specifications with function quantifiers still form a Boolean algebra as values
 of type `tau`. A limit on the size of the coefficients once broke this: a formula
 could be accepted alone and refused in a conjunction.
 
-**A free function is an unknown, and only `solve` takes unknowns.** `solve` gives values
-to what is free, so `solve f(0):sbf = 0` gives an f, and `solve ex f:bf[1]<sbf> f(0) = 0`
-has nothing to give, as `solve ex x x = 0` has not. Everywhere else a free function
-is refused, as a free element is: `sat f(0) = 0` would mean "some f" and
-`valid f(0) = 0` "every f", and the text says neither. `n` and `qelim` decide nothing
-and keep the calls. What they have to do is take a quantified element out of the
-arguments, `ex b g(b) = a`, and that needs no quantifier over g: its values at 0 and 1
-are the free unknowns of the answer. The elimination of elements does it, for calls and
-for free variables of type sbf that are applied (`CALLS_AT_CORNERS` in
+**A free function follows the same rule as a free element.** Decisions and runs
+require a closed formula. `spec_free_variables` collects the free names together
+before simplification, including those in definitions the formula calls. `solve`
+gives values to the free names. `n` and `qelim` leave them free. In
+`ex b:sbf g:bf[1]<sbf>(b) = 0` the element goes and the condition on g is
+`g(0) & g(1) = 0`. The same elimination handles calls awaiting a definition,
+free Boolean functions and applied elements of type sbf (`CALLS_AT_CORNERS` in
 [anti_prenex.md](../../anti_prenex.md)).
 
 **A name with a definition is called, never solved for.** This holds for any number of
@@ -197,12 +195,14 @@ function nothing is written twice, and they leave one by one.
 - Functions are recognized after declared types are resolved and before types are
   inferred. What a name means is settled by the quantifier that binds it: a call of a
   bound name is an application or an error, never a call of a definition.
-- The argument of `solve` is read as if a quantifier for each of its free functions
-  stood in front, which binds the name and is not written. A mark in the formula keeps
-  each of them asked for when the formula simplifies to one without it.
-- A formula of the history and the body of a definition were read for no `solve`, so a
-  free function is still a call there. `read_free_functions` applies the definitions
-  and reads the formula again, before anything gets a default type. A call
+- A function type written on a free name or inferred by comparison holds for the
+  expression. The linker reads its applications as it does under a quantifier.
+  The printer puts the type on the first free application so the text gives back
+  the algebra and arity. Only `solve` marks a function to give it a value even
+  when simplification drops the last application.
+- A plain call in a history entry or definition can still get a definition later.
+  For `solve`, `read_free_functions` applies the definitions and links the remaining
+  calls before anything gets a default type. A call
   already typed by its context gives its algebra to the new function variable.
   An enclosing operation can already be typed and need no further inference.
 - `f = h()` for a definition `h` is read at the arguments only when `h` is expanded

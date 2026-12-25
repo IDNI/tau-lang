@@ -77,6 +77,10 @@ struct messages {
 	static constexpr sv substitution_failed = "Substitution failed";
 	static constexpr sv spec_contains_free_variables
 		= "Spec contains free variables";
+	static constexpr const char* no_definition = "unresolved function or predicate "
+		"symbol: no definition applies to it";
+	static constexpr const char* solve_for_function =
+		"; only solve takes a free function as an unknown";
 	static constexpr sv specification_could_not_be_compiled
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";

@@ -1776,6 +1776,13 @@ template <NodeType node>
 std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs)
 {
+	return variables_as_written<node>(spec, defs).names;
+}
+
+template <NodeType node>
+specification_variables<node> variables_as_written(tref spec,
+	const std::vector<std::pair<tref, tref>>& defs)
+{
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (!spec) return {};
@@ -1791,8 +1798,33 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	}
 	all.insert(all.end(), defs.begin(), defs.end());
-	std::vector<std::string> names = free_variable_names<node>(main);
-	for (size_t i : definitions_reached<node>(calls_in<node>(main), all)) {
+	specification_variables<node> out;
+	auto& names = out.names;
+	names = free_variable_names<node>(main);
+	// Look at the same calls that lead to the bodies below. Any definition
+	// of a name reserves it, even one that takes another number of arguments.
+	std::map<size_t, tref> applied;
+	auto calls = [&](tref n) {
+		std::vector<rr_sig> refs;
+		auto look = [&](tref x) {
+			const auto& t = tau::get(x);
+			if (t.is(tau::ref)) refs.push_back(get_rr_sig<node>(x));
+			if (!t.is(tau::bf_ref)) return true;
+			const tref call = t.first();
+			if (second_order::is_application<node>(call)) {
+				// Its first argument already contributes the name.
+				if (!out.function)
+					if (tref f = second_order::applied_variable<node>(call);
+						f && subtree_vec_contains<node>(get_free_vars<node>(n), f))
+						out.function = call;
+			} else if (second_order::function_call_name<node>(call))
+				applied.try_emplace(tau::get(call)[0].get_string_id(), call);
+			return true;
+		};
+		if (n) pre_order<node>(n).visit_unique(look);
+		return refs;
+	};
+	for (size_t i : definitions_reached<node>(calls(main), all, calls)) {
 		// the head's variables are its parameters and indices. A member
 		// `x.a` of a flattened tuple parameter is the parameter x, by
 		// which free_variable_names names a member read in the body.
@@ -1808,9 +1840,54 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		for (auto& n : free_variable_names<node>(all[i].second))
 			if (!params.contains(n)) names.push_back(std::move(n));
 	}
+	for (const auto& [head, _] : all) {
+		if (applied.empty()) break;
+		if (tref ref = unwrap_to_ref<node>(head))
+			applied.erase(tau::get(ref)[0].get_string_id());
+	}
+	for (auto [_, call] : applied) {
+		names.push_back(tau::get(call)[0].get_string());
+		if (!out.function) out.function = call;
+	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
-	return names;
+	return out;
+}
+
+inline std::string function_call_advice(const std::string& f) {
+	std::string note = ". Define " + f;
+	const bool now = is_readable_var_name(f, pretty_printer_charvar);
+	if (now || is_readable_var_name(f, false)) note += ", or let a "
+		"quantifier bind it as a function, with ex " + f + " or all "
+		+ f + (now ? "" : " under charvar off");
+	return note + messages::solve_for_function;
+}
+
+template <NodeType node>
+std::string spec_free_variables_message(const specification_variables<node>& vars,
+	bool formula, bool over_time, tref written)
+{
+	using tau = tree<node>;
+	const auto& names = vars.names;
+	if (!vars.function || names.size() != 1)
+		return spec_free_variables_message(names, formula, over_time,
+			vars.function != nullptr);
+	const auto& f = names.front();
+	if (tau::get(vars.function).is(tau::ref))
+		return messages::no_definition + function_call_advice(f);
+	// A comparison can give a name its function type without an annotation.
+	if (written && !tau::get(written).find_top([&](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::variable) && t.child_is(tau::var_name)
+			&& t[0].get_string() == f && t.children_size() > 1; }))
+		return f + " is compared with a function but is not bound by ex or all"
+			+ messages::solve_for_function;
+	const auto type = second_order::function_type<node>(
+		second_order::applied_variable<node>(vars.function), vars.function);
+	const auto typed = f + ":" + type;
+	return typed + " has a type of functions, " + type
+		+ ", but no ex or all binds it: write ex " + typed + " or all "
+		+ typed + " in front" + messages::solve_for_function;
 }
 
 /** @internal @copydoc stated_heads @endinternal */

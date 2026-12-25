@@ -1598,11 +1598,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					for (tref c : get(arg).children()) todo.emplace_back(c, scope);
 				continue;
 			}
-			// the binder of a function prints its type (function_binders)
-			if (n.is(application)) if (tref f
-				= second_order::applied_variable<node>(m); f
-				&& get(f).has_child() && get(f)[0].is(var_name)
-				&& in_scope(bound, get(f)[0].get_string())) return source_of_type::supplied;
+			// The binder or the first free application types the function.
+			if (n.is(application) && second_order::applied_variable<node>(m))
+				return source_of_type::supplied;
 			if (n.is(ref_args) || n.is(offsets)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
@@ -1889,7 +1887,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 	// The function of the application being entered: its node has the type of
 	// the algebra, which is not the function's, and its binder prints its own.
-	tref applied = nullptr;
+	tref applied = nullptr, application_of_name = nullptr;
+	std::unordered_set<size_t> printed_functions;
+	auto needs_function_type = [&](tref v) {
+		if (!v) return false;
+		const auto& f = get(v);
+		return f.child_is(var_name) && f.children_size() == 1
+			&& !in_scope(scope_binders, f[0].get_string())
+			&& !printed_functions.contains(f[0].get_string_id());
+	};
 	// The variables that quantifiers bind to functions, with the types that
 	// their applications give: the node has the type of the algebra only.
 	const bool has_functions = second_order::has_application<node>(this->get());
@@ -1997,6 +2003,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						pos.applied = parent && second_order::is_application<node>(parent);
 						if (pos.applied) {
 							applied = second_order::applied_variable<node>(parent);
+							application_of_name = parent;
 							++in_application;
 						} else out("(");
 						pos.step = parent && get(parent).child_is(sym)
@@ -2450,7 +2457,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 							return true;
 					return ends_infix(h.call || stream ? std::string_view{} : next, last, h.call);
 				};
+				// a f:B(x) without a separator would apply (a f:B) to x.
 				if (l.child_is(bf_cast) || r.child_is(bf_cast)
+					|| (r.child_is(bf_ref) && r[0].child_is(application)
+						&& needs_function_type(second_order::applied_variable<node>(
+							r[0].first())))
 					|| infix()
 					|| (since_wff == since_wff_head.size()
 						&& std::ranges::any_of(prefix_words, [&](auto word) {
@@ -2727,7 +2738,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			}
 			case variable: {
-				if (ref == applied) { applied = nullptr; break; }
+				if (ref == applied) {
+					applied = nullptr;
+					if (needs_function_type(ref)) {
+						printed_functions.insert(t[0].get_string_id());
+						out(":" + second_order::function_type<node>(ref,
+							application_of_name));
+					}
+					break;
+				}
 				if ((pnt == wff_ex || pnt == wff_all)
 					&& function_binders.contains(ref))
 				{

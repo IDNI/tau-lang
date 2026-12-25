@@ -4202,14 +4202,12 @@ result<tref> read_free_functions(tref fm,
 		if (tref head = unwrap_to_ref<node>(rule.first->get());
 			head && tau::get(head).child_is(tau::sym))
 				defined.insert(tau::get(head)[0].get_string());
-	// an operator is kept as a call of a reserved name, which starts with @
 	auto applies_other = [&defined](tref n) {
 		return tau::get(n).find_top([&defined](tref x) {
 			const auto& t = tau::get(x);
-			if (!t.is(tau::bf_ref) || !t.child_is(tau::ref)
-				|| !t[0].child_is(tau::sym)) return false;
-			const std::string& name = t[0][0].get_string();
-			return !name.starts_with('@') && !defined.contains(name);
+			if (!t.is(tau::bf_ref)) return false;
+			auto name = second_order::function_call_name<node>(t.first());
+			return name && !defined.contains(*name);
 		}) != nullptr;
 	};
 	const rewriter::rules called =
@@ -4475,6 +4473,12 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		result<subtree_map<node, tref>> r;
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
+		if (second_order::has_application<node>(equation))
+			if (auto functions = second_order::free_functions<node>(equation);
+				!functions.empty())
+				return r.with_error(code::invalid_argument,
+					"lgrs gives values to elements. Use solve for the free function "
+					+ get_var_name<node>(functions.front()));
 		if (equation && ltl_finite_routing() && !reads_as_written)
 			equation = where_all_reads_exist<node>(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
