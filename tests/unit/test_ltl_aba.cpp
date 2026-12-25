@@ -4913,7 +4913,7 @@ TEST_SUITE("Data game strategy") {
 		std::shared_ptr<data_game_strategy<node_t>> data;
 		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, aux] = full.value();
+		auto& [safety, sol] = full.value();
 		CHECK(safety == nullptr);
 		REQUIRE(data != nullptr);
 		CHECK(data->depth == 1);
@@ -5709,7 +5709,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		// solving must not throw and must produce a real Mealy strategy.
 		auto full = ltl_to_safety_formula_full<node_t>(fm);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
+		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
 		REQUIRE(sol.has_value());
 		CHECK(sol->aut.num_states > 0);
@@ -5744,7 +5744,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 
 		auto full = ltl_to_safety_formula_full<node_t>(fm);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
+		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
 		REQUIRE(sol.has_value());
 		CHECK(sol->atoms.size() == 1); // the duplicate merged away
@@ -5759,9 +5759,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 } // TEST_SUITE("Positional atoms: executed safety path")
 
 
-// build_carrier_eq_aux's bare-reparsed S-operator auxiliary atom
-// (o__ltl_s0__) registers as a real output stream too, so a stepped run
-// with real vector I/O succeeds and the S semantics hold at step 0.
+// A stepped run with real vector I/O succeeds, and the S semantics hold at step 0.
 TEST_SUITE("Since (S) operator: executed safety path") {
 
 	TEST_CASE("(o1=T) S (o2=T) with real streams: o2 lands T at step 0") {

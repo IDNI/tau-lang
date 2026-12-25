@@ -3045,15 +3045,13 @@ result<tref> mealy_as_safety_formula(
 // ltl_past_testers_by_environment, hidden from it. The formula is played
 // from its start, as the decision reads it (ltl_decided_formula).
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
 	bool* unrealizable, bool predicts)
 {
 	using tau = tree<node>;
-	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-		std::vector<std::string>>;
+	using full_t = std::pair<tref, std::optional<ltl_aba_solution<node>>>;
 	result<full_t> r;
 	auto nothing = [&r]() { return r.with_value(full_t{}); };
 	// A losing candidate whose report folds into the answer another route
@@ -3068,10 +3066,8 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (predicts) unrealizable = nullptr;
 	ltl_witness_suppressed_scope quiet(predicts);
 
-	// Fast path: if all LTL operators are past (S/T), compile them away and
-	// return the G(curr <-> rhs) tracking invariant of each S operator.
-	// No Mealy synthesis is needed on this path; the returned solution is empty.
-	// Wraps each top-level conjunct in G unless it already is one.
+	// Each top-level conjunct in G unless it already is one. `wff_and` is N-ary, so
+	// every child is read.
 	std::function<tref(tref)> wrap_always = [&](tref n) -> tref {
 		trefs kids;
 		{
@@ -3100,41 +3096,15 @@ ltl_strategy_as_safety_formula(tref fm,
 		return acc;
 	};
 
-	TAU_TRY(auto since_trigger, compile_since_trigger<node>(fm));
+	if (!synthesize && !realizability_has_game_operators<node>(fm)
+		&& !has_past_operators<node>(fm) && body_max_lookback<node>(fm) > 0)
 	{
-		auto& [compiled_fast, safety_fm, unanchored_aux] =
-			since_trigger;
-		// The compiled invariants read their auxiliaries at t-1, and the
-		// interpreter seeds each one to 0 at the step before the first
-		// enforced one. The testers of the decision start at step 0 and
-		// read the warm-up steps a lookback leaves, so a spec with past
-		// operators runs on the Mealy route, which plays the strategy the
-		// decision found. Without past operators this is plain safety.
-		if (!synthesize
-			&& !realizability_has_game_operators<node>(compiled_fast)
-			&& !has_past_operators<node>(fm)
-			&& body_max_lookback<node>(fm) > 0)
-		{
-			LOG_DEBUG << "Pure past LTL: S/T compiled away into a "
-				"safety formula, no synthesis needed";
-			// The compiled formula has no past operator and no game
-			// operator: a conjunct of it that is no always statement reads
-			// streams at fixed steps only (a time t outside every temporal
-			// operator is refused before), and says the same at every step,
-			// so the obligation is G(compiled).
-			//
-			// The wrap is distributed over top-level conjuncts and skips a
-			// conjunct that is already an `always`, so `(φ S ψ) && G(χ)` gives
-			// `G(curr) && G(χ)` rather than the nested `G(curr && G(χ))` that
-			// the normalizer would then have to unpick. `wff_and` is N-ary,
-			// so wrap_always reads every child.
-			tref obligation = wrap_always(compiled_fast);
-			tref out = tau::build_wff_and(obligation, safety_fm);
-			// hand the inner-S auxiliaries to the caller so the
-			// interpreter can seed their t=0 anchor (S(-1) = false)
-			return r.with_value(full_t{ out, std::nullopt,
-				std::move(unanchored_aux) });
-		}
+		LOG_DEBUG << "Plain safety, no synthesis needed";
+		// A conjunct of a formula without such operators that is no always
+		// statement reads streams at fixed steps only (a time t outside every
+		// temporal operator is refused before), and says the same at every step,
+		// so the obligation is G of it.
+		return r.with_value(full_t{ wrap_always(fm), std::nullopt });
 	}
 
 	// A pure-past spec rerouted here is asked at its start, as the
@@ -3374,20 +3344,20 @@ ltl_strategy_as_safety_formula(tref fm,
 		TAU_TRY_VOID(played_by_game());
 		if (*data_strategy) {
 			plays_abstraction();
-			return r.with_value(full_t{ nullptr, std::move(sol), {} });
+			return r.with_value(full_t{ nullptr, std::move(sol) });
 		}
 	}
 
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty()) {
 		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
+		return r.with_value(full_t{ tau::_T(), std::move(sol) });
 	}
 
 	// Trivially realizable: empty automaton.
 	if (sol.aut.num_states == 0) {
 		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
+		return r.with_value(full_t{ tau::_T(), std::move(sol) });
 	}
 
 	auto encoded = mealy_as_safety_formula<node>(sol);
@@ -3406,7 +3376,7 @@ ltl_strategy_as_safety_formula(tref fm,
 	const tref safety = encoded.value();
 	r.merge(std::move(encoded));
 	plays_abstraction();
-	return r.with_value(full_t{ safety, std::move(sol), {} });
+	return r.with_value(full_t{ safety, std::move(sol) });
 }
 
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */
@@ -3418,15 +3388,13 @@ ltl_strategy_as_safety_formula(tref fm,
 // the run plays it on the streams alone, and every formula realizable
 // answers T for on that route has a strategy here.
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
 	bool* unrealizable, bool needs_machine)
 {
 	using tau = tree<node>;
-	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-		std::vector<std::string>>;
+	using full_t = std::pair<tref, std::optional<ltl_aba_solution<node>>>;
 	result<full_t> r;
 	LOG_TRACE << "ltl_to_safety_formula_full/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing())
@@ -3622,7 +3590,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				r.append(std::move(cand));
 				out << "\nThe strategy is not executable\n";
 			} else {
-				auto& [safety, machine, _] = full.value();
+				auto& [safety, machine] = full.value();
 				// a machine of the abstraction is shown as the formula
 				// that says its steps
 				if (data && machine && !machine->atoms.empty()

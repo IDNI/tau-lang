@@ -923,12 +923,6 @@ result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  *
  * On the multi-state encoding path, the caller can read sol.aut.num_states,
  * sol.aut.edges, sol.atoms etc. without re-running synthesis.
- *
- * The third element lists the auxiliary outputs `o__ltl_s<k>__` of a
- * compiled S that the interpreter seeds to 0 at t = formula_time_point - 1
- * (seed_since_aux_bits). compile_since_trigger runs only on a formula
- * without past operators, so the list is empty: the ppLTLTT testers anchor
- * S(-1) = false inside the skeleton instead.
  * @tparam node Tree node type.
  * With @p data_strategy, a formula the data game decides gets that game's
  * strategy there instead, and the first element is nullptr. The game is the
@@ -946,13 +940,11 @@ result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * proves nothing (is_ltl_aba_realizable decides the same way).
  * @param needs_machine The caller plays a machine only: a strategy of the
  * direct fixpoint route without one is not taken.
- * @return {safety formula or nullptr, optional solution, unanchored
- * auxiliary output names}; an error when the strategy cannot be
+ * @return {safety formula or nullptr, optional solution}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.
  */
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
-                  std::vector<std::string>>>
+result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy = nullptr,
 	bool synthesize = false, bool* unrealizable = nullptr,
