@@ -802,6 +802,29 @@ TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 
 TEST_SUITE("fixpoint route: strategies") {
 
+	// Each output can take a new value outside any finite list.
+	// Keep the comparisons of a move in a small table even before the
+	// inputs and the values of the earlier steps are known.
+	TEST_CASE_FIXTURE(own_session, "three outputs avoid two steps and an input") {
+		const no_mealy_view moves_only;
+		std::string spec = "G ([t > 1] -> (";
+		for (int i = 1; i <= 3; ++i) {
+			const std::string x = "o" + std::to_string(i) + "[t]:tau";
+			if (i > 1) spec += " && ";
+			spec += x + " != i1[t]:tau";
+			for (int j = 1; j <= 3; ++j)
+				for (int k = j < i ? 0 : 1; k <= 2; ++k)
+					spec += " && " + x + " != o" + std::to_string(j)
+						+ (k ? "[t-" + std::to_string(k) + "]" : "[t]") + ":tau";
+		}
+		spec += ")).";
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		REQUIRE(strategy_of(spec.c_str(), strategy) == fixpoint_verdict::realizable);
+		auto st = std::dynamic_pointer_cast<code_strategy<node_t>>(strategy);
+		REQUIRE(st != nullptr);
+		CHECK(st->bdd.size() < 8192);
+	}
+
 	TEST_CASE_FIXTURE(own_session, "a strategy comes with realizable alone") {
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		CHECK(strategy_of("(always sometimes o1[t]:sbf = 0)"
