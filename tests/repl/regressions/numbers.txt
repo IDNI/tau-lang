@@ -1005,6 +1005,13 @@ two_pairs_of_a_substitution_beside_a_sum
 	right no rejected|Incompatible
 	> s (x = 0 && y = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
 
+# With the two types given in the input there is no default to decide.
+# The same written zero belongs to two independent comparisons.
+substitution_beside_a_sum_keeps_two_declared_types
+	right ends
+	right no rejected|Incompatible
+	> s (x:sbf = 0 && y:bv[1] = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
+
 # README 4423 to 4434: x + y has nine bits. z has eight by the second comparison, so the right
 # side is 255 + 1 = 256, and x = y = 128 is a solution.
 exact_sum_of_two_typed_names_waits_for_a_third
