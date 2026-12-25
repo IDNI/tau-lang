@@ -2044,7 +2044,8 @@ private:
 			|| l_.fixed_step(f_[y].a) <= start); });
 		return all;
 	}
-	// What the comparison @p x of a fixed step said, from that step on: a flag.
+	// What the comparison @p x of a fixed step said, from that step on: a flag. No
+	// formula reads a step before the first one of the game (see `letters`).
 	int recalled(int x) {
 		const auto [it, fresh] = flag_ids_.try_emplace({ x, 0 },
 			static_cast<int>(flags_.size()));

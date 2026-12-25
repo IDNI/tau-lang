@@ -6925,7 +6925,9 @@ Note, in order to interpret the output, that `1` of type `tau` is represented as
 Furthermore, Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 When rules of the running specification give way to the update, the lines after it say at which steps, and
-which outputs no rule speaks of there; when none does, nothing more is printed.
+which outputs no rule speaks of there; when none does, nothing more is printed. The lines go by what the rules
+say together, and not by how each was typed: with `o1[t] = 1` and `o2[t] = o1[t]` running, the rule of `o2` is
+`o2[t] = 1`, and it holds on when an update changes `o1` alone.
 
 The condition is left out when it is long, or when the rules it is about read or give a value of a type
 such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the line then begins with "At a step where they contradict
