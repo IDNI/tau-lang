@@ -169,9 +169,12 @@ public:
 
 	/// The outputs @p fixed never change, so values before a step that have others of
 	/// them are not near, however few of the rest differ. A change of the outputs
-	/// @p uncounted is no change.
-	explicit revision_rule(R& regions, group fixed = {}, group uncounted = {})
-		: r(regions), fixed(std::move(fixed)), uncounted(std::move(uncounted)) {}
+	/// @p uncounted is no change. The first @p over steps are over: nothing has to
+	/// follow from them and nothing is chosen there. What a rule asked at them it still
+	/// asks, but for a stage that goes on, which stays one stage.
+	explicit revision_rule(R& regions, group fixed = {}, group uncounted = {},
+		size_t over = 0) : r(regions), fixed(std::move(fixed)),
+		uncounted(std::move(uncounted)), over(over) {}
 
 	/// What two rules ask of outputs that one of them ties together: the older
 	/// one and its update.
@@ -198,9 +201,10 @@ public:
 	/// all inputs to come.
 	steps lasting(const steps& rule) {
 		steps out{ for_ever(r.bottom(), rule.back().asks) };
+		const auto gone = steps_over(rule);
 		for (size_t i = rule.size() - 1; i--; ) {
 			bool again = false;
-			for (size_t n = 0; n < rule[i].times && !r.failed; again = true) {
+			for (size_t n = gone[i]; n < rule[i].times && !r.failed; again = true) {
 				r.tick();
 				region here = r.conj(rule[i].asks,
 					r.later(answered(out.back().asks)));
@@ -210,6 +214,9 @@ public:
 				add(out, std::move(here), alike);
 				n += alike;
 			}
+			if (gone[i]) add(out, gone[i] == rule[i].times
+				|| same(rule[i].asks, r.top()) ? rule[i].asks
+					: region(out.back().asks), gone[i]);
 		}
 		return in_order(std::move(out));
 	}
@@ -231,6 +238,11 @@ public:
 			of.push_back({ y, x, r.disj(r.conj(kept, free), left),
 				several(left, outputs), times });
 		}, older, by, lasting(both(older, by)));
+		const auto gone = steps_over(of);
+		for (size_t i = 0; i + 1 < of.size() && gone[i] == of[i].times; ++i) {
+			of[i].open = r.bottom();
+			if (same(of[i].steps, r.top())) of[i].stays = of[i].allowed;
+		}
 		// steps that differ in other outputs alone are followed by the same
 		group read_back;
 		for (const choice& c : of) for (const region* x : { &c.allowed, &c.steps })
@@ -253,13 +265,14 @@ public:
 				}
 				// the numbers after each of its steps so far, from the last one back
 				std::vector<numbers> after;
-				for (size_t n = 0; n < c.times && more == wants::nothing; ) {
+				const size_t times = c.times - gone[i];
+				for (size_t n = 0; n < times && more == wants::nothing; ) {
 					r.tick();
 					after.push_back(next);
 					const numbers here = i + 1 == of.size() ? last : weigh(c, next);
 					add(out, best(c, here, read_back, more), 1), ++n;
 					// no step before these is chosen by its number
-					if (i == open && n == c.times) break;
+					if (i == open && n == times) break;
 					next = asked_before(c, here);
 					// when they come again, so do the steps before them; those are left
 					// out where all of them stay alike
@@ -267,9 +280,10 @@ public:
 						- std::ranges::find_if(after, [&](const numbers& x) {
 							return same(x, next); }));
 					if (!round || out.back().times < round) continue;
-					const size_t more_rounds = (c.times - n) / round * round;
+					const size_t more_rounds = (times - n) / round * round;
 					out.back().times += more_rounds, n += more_rounds;
 				}
+				if (more == wants::nothing) out.back().times += c.times - times;
 			}
 			if (more == wants::nothing || r.failed) return in_order(std::move(out));
 			if (more == wants::total) count(of.back(), last);
@@ -370,6 +384,7 @@ private:
 	R& r;
 	const group fixed;
 	const group uncounted;
+	const size_t over;
 
 	// What gives way of the older rule `m` where the steps `now` are left.
 	void tell_changes(meeting& m, const steps& now) {
@@ -474,6 +489,14 @@ private:
 		steps out;
 		together([&](const region& a, const region& b, size_t n) {
 			out.emplace_back(r.conj(a, b), n); }, x, y);
+		return out;
+	}
+
+	// How many steps of each stage are over; the last one goes on.
+	std::vector<size_t> steps_over(const auto& stages) const {
+		std::vector<size_t> out(stages.size());
+		for (size_t i = 0, left = over; left && i + 1 < stages.size(); ++i)
+			left -= out[i] = std::min(left, stages[i].times);
 		return out;
 	}
 
