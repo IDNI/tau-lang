@@ -368,6 +368,12 @@ fixed_point_of_a_quantified_variable
 	> h[n](x:sbf) := h[n-1](x)
 	> valid all x:sbf h(x) = x
 
+fixed_point_of_some_element
+	right T
+	> h[0](x:sbf) := x'
+	> h[n](x:sbf) := h[n-1](x)
+	> sat ex x:sbf h(x) = 0
+
 fixed_point_of_a_quantified_variable_over_numbers
 	right T
 	> p[0](x:bv[2]) := T
