@@ -167,7 +167,7 @@ struct ops {
 					else if (l == g.one()) r = g.disj(g.neg(p), h);
 					else if (h == g.one()) r = g.disj(p, l);
 					else if (h == g.neg(l)) r = g.xr(p, l);
-					else r = g.disj(g.conj(p, h), g.conj(g.neg(p), l));
+					else r = g.disj({ g.conj(p, h), g.conj(g.neg(p), l) });
 				}
 				return memo[x] = r;
 			};
@@ -325,8 +325,8 @@ struct ops {
 			for (unsigned i = j + 1; i < m; ++i) above[i] = true;
 			const auto h = g.C.from_bits(here), a = g.C.from_bits(above);
 			if (!h || !a) return std::nullopt;
-			all.push_back(g.disj(g.eq0(g.conj(more, g.cst(*h))),
-				g.ne0(g.conj(less, g.cst(*a)))));
+			all.push_back(g.disj({ g.eq0(g.conj(more, g.cst(*h))),
+				g.ne0(g.conj(less, g.cst(*a))) }));
 		}
 		return g.conj(all);
 	}

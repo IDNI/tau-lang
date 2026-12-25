@@ -177,7 +177,7 @@ struct eliminator {
 				const vid c = g.fresh(info.name);
 				cs.push_back(c);
 				if (info.bool_coeffs) parts.push_back(
-					g.disj(g.eq0(g.var(c)), g.eq0(g.neg(g.var(c)))));
+					g.disj({ g.eq0(g.var(c)), g.eq0(g.neg(g.var(c))) }));
 			}
 			coefficients[f] = std::move(cs);
 		}
@@ -189,7 +189,7 @@ struct eliminator {
 			const std::vector<tid> at = each(n.ch, self);
 			tid r = g.zero();
 			for (uint64_t a = 0; a < it->second.size(); ++a)
-				r = g.disj(r, g.conj(g.var(it->second[a]), g.minterm(at, a)));
+				r = g.disj(r, g.conj({ g.var(it->second[a]), g.minterm(at, a) }));
 			return r;
 		})));
 		return g.conj(std::move(parts));
@@ -612,8 +612,8 @@ private:
 					for (size_t q = 0; q < cls[j].size(); ++q) {
 						const datum &a = cls[i][p], &b = cls[j][q];
 						if (a.f != b.f) continue;
-						auto z = op.is_zero(g.conj(g.exponent(a.at, b.at),
-							g.xr(a.value, b.value)));
+						auto z = op.is_zero(g.conj({ g.exponent(a.at, b.at),
+							g.xr(a.value, b.value) }));
 						if (!z) return std::nullopt;
 						clash[{ i, p, j, q }] = !*z;
 					}
@@ -896,7 +896,7 @@ private:
 			if (keep.contains(v) || !g.mentions_t(E, v)) continue;
 			if (g.is_fn(v)) return std::nullopt;
 			if (++n > o.fold_max || op.hidden_in_leaf_t(E, { v })) return std::nullopt;
-			E = g.disj(op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()));
+			E = g.disj({ op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()) });
 		}
 		return E;
 	}
@@ -946,9 +946,9 @@ private:
 				}
 				for (size_t p = 0; p < tb.points.size(); ++p) {
 					const tid y = tb.values.at(f)[p];
-					inner.push_back(g.all(a.V, g.eq0(g.conj(
+					inner.push_back(g.all(a.V, g.eq0(g.conj({
 						g.exponent(a.at, tb.points[p]),
-						g.disj(g.conj(a.lo, g.neg(y)), g.conj(a.nhi, y))))));
+						g.disj({ g.conj(a.lo, g.neg(y)), g.conj(a.nhi, y) }) }))));
 				}
 			}
 		}
@@ -1083,7 +1083,7 @@ private:
 			return std::nullopt;
 		for (size_t l = 0; l < Z.size(); ++l) se.vars[m->X[l]] = g.var(*Z[l]);
 		for (auto [f, a] : m->app_at) se.apps[a] = y(f);
-		fid some = g.conj(g.eq0(subst(m->E, se)), g.ne0(subst(n.term, sn)));
+		fid some = g.conj({ g.eq0(subst(m->E, se)), g.ne0(subst(n.term, sn)) });
 		some = g.ex(ys, some);
 		for (size_t i = n.blocks.size(); i-- > 0; )
 			some = n.blocks[i].all ? g.all(n.blocks[i].vars, some)

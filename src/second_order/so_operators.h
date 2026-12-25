@@ -213,7 +213,7 @@ private:
 		}
 		if (inner.empty()) return phi;
 		std::vector<fid> eqs;
-		for (vid v : inner) eqs.push_back(g.eq(g.var(v), *definition(v, phi, ex)));
+		for (vid v : inner) eqs.push_back(g.eq({ g.var(v), *definition(v, phi, ex) }));
 		for (fid c : members(phi, ex ? fk::conj : fk::disj))
 			if (std::ranges::find(eqs, ex ? c : g.neg(c)) == eqs.end())
 				rest.push_back(c);
@@ -464,8 +464,8 @@ private:
 				if (yes != g.T()) {
 					names.push_back(value_name(h));
 					z = g.var(names.back());
-					defs.push_back(g.disj(g.conj(yes, g.eq(z, image[p])),
-						g.conj(no, g.eq0(z))));
+					defs.push_back(g.disj({ g.conj(yes, g.eq(z, image[p])),
+						g.conj(no, g.eq0(z)) }));
 				}
 				r = sum ? g.xr(r, z) : g.disj(r, z);
 			}
@@ -661,7 +661,7 @@ private:
 	/// more than @p left would be needed.
 	bool clauses(const op_table& t, std::vector<fid>& out, size_t& left) {
 		auto add = [&](tid when, tid then) {
-			const fid c = g.disj(g.ne0(when), g.eq0(then));
+			const fid c = g.disj({ g.ne0(when), g.eq0(then) });
 			if (c == g.T()) return true;
 			if (!left) return false;
 			--left;
@@ -677,17 +677,20 @@ private:
 				if (v == g.zero()) return true;
 				if (i == n || op.surely_zero(m)) return add(op.surely_zero(m)
 					? g.zero() : m, v);
-				return signs(i + 1, g.conj(m, t.at[i]), g.conj(v, t.value[i]))
-					&& signs(i + 1, g.conj(m, g.neg(t.at[i])),
-						g.conj(v, g.neg(t.value[i])));
+				const tid m1 = g.conj(m, t.at[i]), v1 = g.conj(v, t.value[i]);
+				if (!signs(i + 1, m1, v1)) return false;
+				const tid m0 = g.conj(m, g.neg(t.at[i])),
+					v0 = g.conj(v, g.neg(t.value[i]));
+				return signs(i + 1, m0, v0);
 			};
 			return signs(0, g.one(), g.one());
 		}
 		case opkind::xhemi: {
 			std::function<bool(size_t, tid, tid)> sums = [&](size_t i, tid m, tid v) {
 				if (i == n) return add(m, v);
-				return sums(i + 1, m, v) && sums(i + 1, g.xr(m, t.at[i]),
-					g.xr(v, t.value[i]));
+				if (!sums(i + 1, m, v)) return false;
+				const tid m1 = g.xr(m, t.at[i]), v1 = g.xr(v, t.value[i]);
+				return sums(i + 1, m1, v1);
 			};
 			return sums(0, g.zero(), g.zero());
 		}
@@ -722,8 +725,9 @@ private:
 		const size_t i = with[k];
 		for (size_t l : in) if (below(t, i, l) || below(t, l, i)) return true;
 		in.push_back(i);
-		return unions(t, j, with, k + 1, std::move(in),
-			g.conj(when, g.neg(t.at[i])), g.conj(then, g.neg(t.value[i])), add);
+		when = g.conj(when, g.neg(t.at[i]));
+		then = g.conj(then, g.neg(t.value[i]));
+		return unions(t, j, with, k + 1, std::move(in), when, then, add);
 	}
 	bool below(const op_table& t, size_t i, size_t l) {
 		return op.surely_zero(g.conj(t.at[i], g.neg(t.at[l])));
@@ -743,12 +747,12 @@ private:
 			all.push_back(g.fresh("r", info.sort));
 			r.push_back(g.var(all.back()));
 			// not a pair of selectors
-			out.push_back(g.neg(g.disj(
-				g.conj(g.eq0(s[i]), g.eq0(r[i])),
-				g.conj(g.eq0(g.neg(s[i])), g.eq0(g.neg(r[i]))))));
+			out.push_back(g.neg(g.disj({
+				g.conj({ g.eq0(s[i]), g.eq0(r[i]) }),
+				g.conj({ g.eq0(g.neg(s[i])), g.eq0(g.neg(r[i])) }) })));
 		}
 		auto clause = [&](tid when, tid then) {
-			return g.disj(g.ne0(when), g.eq0(then)); };
+			return g.disj({ g.ne0(when), g.eq0(then) }); };
 		tid when = g.zero(), then = g.zero();
 		switch (info.op) {
 		case opkind::hom:
@@ -772,9 +776,11 @@ private:
 				then = g.disj(then, g.conj(r[i], t.value[i]));
 			}
 			std::vector<fid> each;
-			for (size_t j = 0; j < s.size(); ++j)
-				each.push_back(clause(g.conj(t.at[j], g.neg(when)),
-					g.conj(t.value[j], g.neg(then))));
+			for (size_t j = 0; j < s.size(); ++j) {
+				const tid m = g.conj(t.at[j], g.neg(when)),
+					v = g.conj(t.value[j], g.neg(then));
+				each.push_back(clause(m, v));
+			}
 			out.push_back(g.conj(std::move(each)));
 		}
 		}

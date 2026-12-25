@@ -318,6 +318,12 @@ struct ir {
 		if (x > y) std::swap(x, y);
 		return mk_t({ tk::xr, 0, { x, y } });
 	}
+	// Two sides in braces, conj({ a, b }): what stands in braces is made from left
+	// to right, while a compiler is free in which argument of a call it makes first.
+	// The number of a node decides on which side it stands, and so the text.
+	tid conj(const tid (&s)[2]) { return conj(s[0], s[1]); }
+	tid disj(const tid (&s)[2]) { return disj(s[0], s[1]); }
+	tid xr(const tid (&s)[2]) { return xr(s[0], s[1]); }
 	tid conj(const std::vector<tid>& xs) {
 		tid r = one_;
 		for (tid x : xs) r = conj(r, x);
@@ -366,6 +372,7 @@ struct ir {
 	}
 	/// t = s, as (t + s) = 0.
 	fid eq(tid x, tid y) { return eq0(xr(x, y)); }
+	fid eq(const tid (&s)[2]) { return eq(s[0], s[1]); }
 	fid opaque(uint32_t id, bool pos) {
 		fnode n{ fk::opaque, id };
 		n.pos = pos;
