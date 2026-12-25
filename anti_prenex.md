@@ -1299,7 +1299,12 @@ stronger, `c < 2 ∨ c < 5` keeping `c < 5` — and a tie, `t < 1` beside
 `t = 0`, folds nothing — constants
 folding through the construction hooks; a COMPOUND GUARD member of a junction (§1,
 `guard_size_max`) is a key like a literal — `g` holds its frame's value and
-`neg(g)`, demanded and cached, the opposite, each matched as a whole node.
+`neg(g)`, demanded and cached, the opposite, each matched as a whole node. Such
+a member, a binder unit too, may itself come back rewritten, and what it was
+is then no fact for the members its rewriting rests on: so its keys hold in the
+LARGER members of its junction only (of two of one size, in the later one). In
+`(x = 0 ∧ g) ∨ (g ∧ (x = 1 ∨ (x = 0 ∧ g)))` the first member shortens the second
+to `g ∧ x = 1`, and the second, equal to `g`, may then not take the first away.
 Neither pass re-spells an atom (inv. 4). Absorption, the ∨-join's entailment,
 merge and shrink, and canonical assembly are NOT `SIMPLIFY`'s: they belong to the
 result joins at the construction sites; `SIMPLIFY` rewrites in place, and a chain keeps its nesting
@@ -4651,7 +4656,8 @@ algorithm's:
   node on any other; a looked-up constant is read only once its term is
   found to have a RANGE. A compound guard key
   binds its node as a whole, met before any atom inside it, so it commutes
-  with them too.
+  with them too; among each other compound members do not commute, and the
+  order by size (§3) says which rests on which.
 - **The ∨-join pays for its new pairs only.** Its entailment, merge and
   shrink test pairs of members, and a join's result is flattened into
   enclosing joins again and again. The `closed_join` facet lets an
