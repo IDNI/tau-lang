@@ -2525,6 +2525,19 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 		}
 	}
 
+	TEST_CASE("a call over finite traces leaves the working width open") {
+		tref fm = tau::get("((bv[8]) x) + f(y) <= z",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		const auto saved = std::exchange(ltl_semantics_param, "finite");
+		tref kept = reget_read_now<node_t>(fm);
+		ltl_semantics_param = saved;
+		REQUIRE(kept != nullptr);
+		tref sum = tau::get(kept).find_top(is<node_t>(tau::bf_add));
+		REQUIRE(sum != nullptr);
+		CHECK(tau::get(sum).get_ba_type() == 0);
+	}
+
 	TEST_CASE("a call inside a definition must match the callee's type") {
 		CHECK( !infers_defs("g(x:sbf) := x. f(x:tau) := g(x).") );
 		CHECK( !infers_defs("f(x:tau) := g(x). g(x:sbf) := x.") );

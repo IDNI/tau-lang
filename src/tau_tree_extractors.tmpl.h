@@ -5442,25 +5442,6 @@ bool waits_for_expansion(tref fm) {
 			|| calls_definition<node>(fm))));
 }
 
-// @p fm, built with the hooks off, with the types the hooks give: a node without a
-// type takes that of its first child with one (tree::get). Nothing is folded. An
-// argument of a call without its type matches no head whose parameter has one.
-template <NodeType node>
-static tref typed_by_operands(tref fm) {
-	using tau = tree<node>;
-	auto typed = [](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (t.get_ba_type() || t.is(tau::wff) || t.is(tau::ref_args)
-			|| t.is(tau::fp_fallback)) return n;
-		for (tref c : t.children())
-			if (const size_t type = tau::get(c).get_ba_type(); type)
-				return t.replace_value(t.value.ba_retype(type));
-		return n;
-	};
-	use_hooks_guard<node> hooks_off(false);
-	return post_order<node>(fm).apply_unique(typed);
-}
-
 /** @internal @copydoc reget_read_now @endinternal */
 template <NodeType node>
 tref reget_read_now(tref fm) {
@@ -5474,8 +5455,7 @@ tref reget_read_now(tref fm) {
 			if (!waits_for_expansion<node>(w))
 				if (tref x = tau::reget(w); x != w) m[w] = x;
 	use_hooks_guard<node> hooks_off(false);
-	return typed_by_operands<node>(m.empty() ? fm
-		: rewriter::replace<node>(fm, m));
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
 /** @internal @copydoc reget_canonized @endinternal */

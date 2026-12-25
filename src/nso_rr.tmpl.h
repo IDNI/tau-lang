@@ -1799,8 +1799,7 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 	}
 	rr<node> out = rules_reached_from_main<node>(nso_rr);
 	for (auto& [head, body] : out.rec_relations) {
-		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain,
-			typed_by_operands<node>(body->get())));
+		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain, body->get()));
 		if (expanded != body->get())
 			body = tau::geth(canonize_quantifier_ids<node>(expanded));
 	}
