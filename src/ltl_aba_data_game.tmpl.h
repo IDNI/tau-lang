@@ -4880,12 +4880,12 @@ struct data_game_strategy {
 		// a wish and a rule that reads the number of the step (own_rule). So what
 		// was chosen there is not asked for again.
 		choice now{ at, {}, {} };
-		const bool kept = !sink && wishes.empty() && std::ranges::none_of(outputs,
+		const bool same = !sink && wishes.empty() && std::ranges::none_of(outputs,
 			[&](size_t s) { return own_rule(s); });
-		if (kept) for (size_t i = 0; i < slots_at(at).size(); ++i)
+		if (same) for (size_t i = 0; i < slots_at(at).size(); ++i)
 			if (tref x = w[i / (depth + 1)][i % (depth + 1)]; slots_at(at)[i])
 				now.read.push_back(x ? tau::geth(x) : nullptr);
-		const auto before = !kept ? choices.end() : std::ranges::find_if(choices,
+		const auto before = !same ? choices.end() : std::ranges::find_if(choices,
 			[&](const choice& c) { return c.at == at && std::ranges::equal(
 				c.read, now.read, [](const htref& a, const htref& b) {
 					return a == b || (a && b
@@ -4916,7 +4916,7 @@ struct data_game_strategy {
 			}
 			else w[s][0] = free_output_value<node>(streams[s].tid);
 		}
-		if (kept && !again) {
+		if (same && !again) {
 			for (size_t s : outputs) now.chosen.push_back(tau::geth(w[s][0]));
 			choices.push_back(std::move(now));
 			if (choices.size() > most_choices) choices.pop_front();
