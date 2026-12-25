@@ -1392,31 +1392,35 @@ static result<tref> no_definition_applies(tref ref, const std::string& note) {
 		{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 }
 
-// The error of a call in @p fm that stands as a value, `p(y) = 0`, and of which the
-// definitions, those of its name and number of arguments among @p rules and the
-// session's, are formulas: `p(x) := x = 0`. One that is only a call can be either.
+// A value cannot be supplied by a family of formulas. A body that is
+// itself a call can still be either. Resolve the family as at a typed call.
 template <NodeType node>
-static result<tref> refuse_formula_as_value(tref fm, rewriter::rules rules) {
+static result<tref> refuse_formula_as_value(tref fm, const rewriter::rules& rules) {
 	using tau = tree<node>;
 	result<tref> r;
-	if (!fm || !calls_definition<node>(fm)) return r.with_value(fm);
-	for (auto& rule : definitions<node>::instance().get_sym_defs())
-		rules.push_back(std::move(rule));
-	auto stands_as_value = [&rules](tref n) {
-		if (!tau::get(n).is(tau::bf_ref)) return false;
-		const rr_sig sig = get_rr_sig<node>(tau::get(n).first());
-		bool formula = false;
-		for (const auto& [head, body] : rules) {
-			const tref h = unwrap_to_ref<node>(head->get());
-			if (!h) continue;
-			const rr_sig of = get_rr_sig<node>(h);
-			if (of.name != sig.name || of.arg_arity != sig.arg_arity)
-				continue;
-			if (!tau::get(body->get()).is(tau::wff)
-				|| unwrap_to_ref<node>(body->get())) return false;
-			formula = true;
-		}
-		return formula;
+	if (!fm || !tau::get(fm).find_top(is<node, tau::bf_ref>)) return r.with_value(fm);
+	std::map<rr_sig, bool> formulas;
+	auto record = [&](const rewriter::rule& rule) {
+		const tref h = unwrap_to_ref<node>(rule.first->get());
+		if (!h) return;
+		const tref b = rule.second->get();
+		formulas.try_emplace(get_rr_sig<node>(h), true).first->second
+			&= tau::get(b).is(tau::wff) && !unwrap_to_ref<node>(b);
+	};
+	const auto& session = definitions<node>::instance();
+	nearer_heads<node> here;
+	for (const auto& rule : rules) {
+		record(rule);
+		if (session.size()) here.add(rule.first->get());
+	}
+	for (size_t i = 0; i < session.size(); ++i) {
+		const auto rule = session[i];
+		if (!here.replaces(rule.first->get())) record(rule);
+	}
+	auto stands_as_value = [&formulas](tref n) {
+		if (!tau::get(n).is(tau::bf_ref) || !wraps_definition_call<node>(n)) return false;
+		const auto it = find_called(formulas, get_rr_sig<node>(n));
+		return it != formulas.end() && it->second;
 	};
 	const tref at = tau::get(fm).find_top(stands_as_value);
 	if (!at) return r.with_value(fm);
