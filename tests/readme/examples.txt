@@ -833,6 +833,15 @@
 > n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)
 = a:sbf^b = 0
 
+> n f:bf[1]<sbf>(x) = f(x)
+= T
+
+> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
+~ f:bf[1]<sbf>(0)
+
+> sat f:bf[1]<tau>(x) = f(f(x))
+~ f, x are free variables
+
 [solve]
 
 > solve all x:sbf f(x) = x'
