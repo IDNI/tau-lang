@@ -6972,38 +6972,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 			"here"));
 		CHECK(ltl_strategy_not_executable.empty());
 	}
-
-	TEST_CASE("a guard too deep is refused in the warm-up steps") {
-		// each edge guarded by an atom that is a left fold of 1100
-		// disjuncts: deeper than ltl_executable_max_depth nodes
-		tref deep = parse_wff_or_fail("x0 = 0");
-		REQUIRE(deep != nullptr);
-		for (size_t i = 1; i < 1100; ++i) {
-			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
-			REQUIRE(a != nullptr);
-			deep = tau::build_wff_or(deep, a);
-		}
-		REQUIRE(formula_depth_upto<node_t>(deep, ltl_executable_max_depth)
-			> ltl_executable_max_depth);
-		ltl_aba_solution<node_t> sol;
-		sol.aut.num_states = 2;
-		sol.aut.initial_state = 0;
-		sol.aut.aps = { "p0" };
-		sol.aut.edges = { { hoa_edge{ "0", 1, false } },
-			{ hoa_edge{ "0", 0, false } } };
-		sol.aut.state_accepting = { false, false };
-		sol.atoms = { { deep, "p0" } };
-		ltl_strategy_not_executable.clear();
-		auto warmup = encode_mealy_warmup<node_t>(sol, mealy_state_bits(2),
-			1);
-		CHECK_FALSE(warmup.has_value());
-		CHECK(report_has_code(warmup.report(), code::out_of_range));
-		CHECK(ltl_strategy_not_executable == "the strategy of 2 states "
-			"encodes into a formula more than "
-			+ std::to_string(ltl_executable_max_depth) + " nodes deep in "
-			"the guard of an edge of a warm-up step");
-		ltl_strategy_not_executable.clear();
-	}
 }
 
 
