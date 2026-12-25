@@ -1258,3 +1258,13 @@ parts_of_a_constant_that_share_the_end_of_the_trace
 	right F
 	> k() := 0:bv[1]
 	> sat { G ((F (o1[t]:bv[1] = 1) || once (o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 0) || once (o1[t]:bv[1] = 0))) && G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
+
+# The outer G binds the relative read in either disjunct. Keeping o1 at
+# one satisfies every call. Without G the first read has no time.
+disjunction_in_a_definition_takes_the_time_of_its_call
+	right T
+	> sat p(a:bv[1]) := (o1[t]:bv[1] = a) || (G (o2[t]:bv[1] = a)). G p(1)
+
+disjunction_in_a_definition_with_an_unscoped_call
+	right refused
+	> sat p(a:bv[1]) := (o1[t]:bv[1] = a) || (G (o2[t]:bv[1] = a)). p(1)

@@ -3255,8 +3255,7 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 // it is stated: those in force when its command runs and the command's own
 // stated before it, but none of its own name or of the name of a later
 // definition of fm, whose calls stay calls. It is unnested as the parse
-// unnests a body, and keeps its bare conjuncts, which the check scopes as
-// those of a body (scope_bare_conjuncts_for_check).
+// unnests a body, and gets its time scope at each call.
 //
 // A formula or a body with a call left (expand_calls_statically) stays as
 // written: the check reads it as before, a call as an atom. nullptr when
@@ -3462,22 +3461,9 @@ tref expand_calls_for_check(tref fm, bool& differ,
 // parts of its scope need what they need outside it, so the check reads the scope
 // in its place.
 //
-// A definition body keeps its bare conjuncts as written, though they get
-// their scope at each call: the check reads them with that scope written
-// out (scope_bare_conjuncts_for_check).
-//
-// A call of a definition is read as its expansion scopes it: the check
-// reads the formula written out (expand_calls_for_check), so it refuses a
-// formula with a call exactly when it refuses the formula written out, and
-// a definition whose body calls one stated before it exactly when it
-// refuses the definition written out. A call that does not expand
-// statically (a fixpoint call, a recursion that does not end, a call of the
-// definition itself or of a later one in its body) is an atom. Two copies
-// of a formula in one command that read differently there are refused.
-template <NodeType node>
-static tref scope_bare_conjuncts_for_check(tref fm);
-
-// missing_temp_quants of fm with its calls written out
+// A definition gets its time scope at each call. Read the formula with
+// those calls written out. A call that cannot expand statically stays
+// an atom.
 template <NodeType node>
 result<bool> missing_temp_quants_written_out(tref fm);
 
@@ -3670,7 +3656,6 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 		}
 		return r.with_value(false);
 	}
-	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
 	// A quantifier over time is asked at step 0 where no operator stands around
 	// it, as every statement is, so its scope is read as a formula there is.
@@ -3684,8 +3669,7 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 		fm = post_order<node>(fm).apply_unique(scope_of, visit);
 	}
 	// All parts of the formula have to be under a temporal quantifier
-	const trefs fms = tau::get(fm).select_top(
-		is<node>({ tau::wff, tau::rec_relation }));
+	const trefs fms = top_formulas<node>(fm);
 	if (fms.empty()) return r.with_value(false);
 	auto atom = [](tref n) {
 		const tau& n_t = tau::get(n);
@@ -3722,37 +3706,21 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 	auto scoped = [&atom, &fixed](tref n) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
-	for (tref f : fms) {
-		const bool body = tau::get(f).is(tau::rec_relation);
-		if (body) {
-			f = tau::get(f).second();
-			if (!f || !tau::get(f).is(tau::wff)) continue;
-		}
-		// A body gets its scope at each call: without a future operator,
-		// a conjunct of it with no temporal operator needs no scope of its
-		// own (a call outside every temporal operator that brings a time t
-		// is refused there, check_spec_time). A formula a command reads
-		// has no implicit always: each of its parts needs a scope.
-		const bool invariant = body && !tau::get(f).find_top(
-			is_future_temporal_quantifier<node>);
-		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
-			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
-				continue;
-			if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
-				// a guard stands at the scope of the comparison it
-				// guards: name that comparison, or the clause without
-				// its guards where no comparison is left beside them
-				if (reads_ltl_guard_stream<node>(a)) {
-					const tref shown =
-						without_ltl_guards_for_message<node>(c);
-					const tref b = tau::get(shown).find_top_until(atom, scoped);
-					a = b ? b : shown;
-				}
-				r.warning(messages::part_without_temporal_operator,
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(a))}});
-				return r.with_value(true);
+	for (tref c : fms) {
+		if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
+			// a guard stands at the scope of the comparison it
+			// guards: name that comparison, or the clause without
+			// its guards where no comparison is left beside them
+			if (reads_ltl_guard_stream<node>(a)) {
+				const tref shown =
+					without_ltl_guards_for_message<node>(c);
+				const tref b = tau::get(shown).find_top_until(atom, scoped);
+				a = b ? b : shown;
 			}
+			r.warning(messages::part_without_temporal_operator,
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(a))}});
+			return r.with_value(true);
 		}
 	}
 	return r.with_value(false);
@@ -3999,9 +3967,7 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 // operators are S/T), and returns `fm` unchanged when there is nothing to wrap.
 // A conjunct that calls a definition of `defs` with a future temporal operator
 // in its body stays as written: the call is expanded later, and an `always`
-// around it would turn that `F` into `GF`. No command reads a formula through
-// it (no implicit always: such a conjunct is read at step 0); the scoping check
-// of a definition body, which gets its scope at each call, uses it.
+// around it would turn that `F` into `GF`.
 template <NodeType node>
 static tref always_of_bare_conjuncts_with(tref fm,
 	const call_definitions<node>& defs)
@@ -4052,29 +4018,6 @@ tref scope_bare_clauses(tref fm) {
 		if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
 			changes[w] = s;
 	return with_top_formulas<node>(fm, changes);
-}
-
-// fm with the bare conjuncts of a definition body beside a future operator
-// written under `always`, for missing_temp_quants: a body gets its scope at
-// each call. A formula a command reads, the argument of explicit_valid too,
-// is checked as written (no implicit always). A part that no reading scopes
-// is still found.
-template <NodeType node>
-static tref scope_bare_conjuncts_for_check(tref fm) {
-	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is<node, tau::rec_relation>)) return fm;
-	const call_definitions<node> defs = definitions_of_calls<node>(fm);
-	subtree_map<node, tref> changes;
-	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>)) {
-		// a definition rebuilt as a whole: a body may also stand
-		// outside it
-		subtree_map<node, tref> body;
-		for (tref w : tau::get(d).select_top(is<node, tau::wff>))
-			if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
-				body[w] = s;
-		if (!body.empty()) changes[d] = rewriter::replace<node>(d, body);
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
 // -----------------------------------------------------------------------------
