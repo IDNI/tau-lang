@@ -2880,7 +2880,6 @@ std::optional<bool> arguments_equal(
 // definition as it was read, so one that states no types has none.
 template <NodeType node>
 result<rr<node>> with_definitions_of_session(const rr<node>& own) {
-	using tau = tree<node>;
 	result<rr<node>> r;
 	const tref main = own.main->get();
 	const tref text = text_of<node>(own);
