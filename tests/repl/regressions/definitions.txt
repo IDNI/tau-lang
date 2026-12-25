@@ -2348,8 +2348,17 @@ call_without_a_definition_in_mnf_is_given_one_later
 	> valid G %1 = o1[t] + {1}
 
 number_beside_a_call_with_itself_stays_there
-	right text q\(y
+	right no q\([01]
 	> mnf q(y:bv[2]):bv[2] & y = 0
+
+number_in_a_call_of_an_equation_stays_there
+	right text %[0-9]+: q\(y(:bv\[4\])?\)(:bv\[4\])? = 0
+	> mnf q(y:bv[4]) = 0:bv[4]
+
+# With q(x) := x + {1} it holds at 3 only, and between the bounds from q(0) and q({3}) lies 1, too.
+number_in_a_call_has_no_bounds_in_onf
+	right no q\(0
+	> onf y q(y:bv[2]):bv[2] = 0
 
 argument_of_a_call_with_a_fallback_stays_there
 	right no q\(0
