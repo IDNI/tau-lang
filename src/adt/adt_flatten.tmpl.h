@@ -1051,192 +1051,112 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 	return r.with_value(changed ? tau::get_typed(t.get_type(), out, t.get_ba_type()) : n);
 }
 
-// Generic dispatch: quantifiers and `=`/`!=` are special-cased,
-// `variable` nodes are resolved/rewritten in place, rec_relation opens its
-// own scope (formals untouched, see adt_flatten_rewrite_rec_relation),
-// `definitions`/`spec_multiline` have their `type_def` children erased,
-// `wff`/`bf` wrappers and every other node kind (`spec`/`start`, `main`,
-// wff_and, bf_or, ref_args, offsets, ...) are rebuilt bottom-up with
-// rewritten children, reusing the original node (no reconstruction) when
-// nothing under it changed. This is deliberately
-// agnostic about which nonterminal is the tree's actual root (`spec` vs.
-// whatever the grammar's start symbol really materializes as, or
-// `spec_multiline` when a caller parses with that start symbol instead --
-// e.g. REPL scripting): `definitions`/`spec_multiline` are found and erased
-// wherever normal descent from the root reaches them, and if
-// erasing every type_def empties a `definitions` (which, unlike
-// `spec_multiline`, cannot itself be empty per the grammar's `+` repetition
-// -- `spec_multiline`'s own `_` alternative already allows zero items, so an
-// emptied one is a legitimately printable node as-is), a child that comes
-// back as a null tref (adt_flatten_rewrite's own "drop me" signal, distinct
-// from an error in the report) is simply omitted from its parent's rebuilt
-// children list -- so an emptied `definitions` node disappears the same way
-// it would if the source had no definitions at all, however many/few levels
-// above the root that turns out to be.
-//
-// The descent through the rebuilt nodes and the quantifiers keeps its own
-// stack instead of recursing: the depth of the tree is the nesting the user
-// writes (a formula in 20000 parentheses, or as many nested quantifiers),
-// and one native frame per level overflowed the process stack. The
-// children of a node are rewritten in order, so the reports come in the
-// order a recursive descent gave them.
+// Walk in source order on an explicit stack. An ordinary frame replaces
+// its children in place. A quantifier visits just its body and saves the
+// binders to wrap around the result.
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 		adt_scope_stack& scopes, io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
+	if (!root) return r.with_value(root);
 	adt_restore_scopes restore{ scopes };
-	// An input_def/output_def appears as a direct child of `definitions`/
-	// `spec_multiline` (parser/tau.tgf's `spec_part`) in a spec-file-shaped
-	// tree, or as the sole child of a `def_input_cmd`/`def_output_cmd` node
-	// (parser/tau.tgf's `input_def :def_input_cmd` / `output_def
-	// :def_output_cmd`) in the REPL's `cli` grammar -- never nested inside a
-	// quantifier/rec_relation/ref/equality -- so these are the only two
-	// places that need to special-case it (adt_flatten_rewrite_io_def is
-	// never reached any other way). See the `case tau::def_input_cmd`
-	// below for the REPL path.
-	auto rewrite_child = [&](tref g) -> result<tref> {
-		if (tau::get(g).is(tau::input_def) || tau::get(g).is(tau::output_def))
-			return adt_flatten_rewrite_io_def<node>(g, reg, ctx);
-		return adt_flatten_rewrite<node>(g, reg, scopes, ctx);
-	};
-
-	// A node whose children are being rewritten: a quantifier, whose only
-	// child here is its body, or a node rebuilt from its children.
 	struct frame {
 		tref n;
 		trefs kids;
-		size_t next = 0;
-		trefs new_kids{};
+		bool quantifier = false;
 		bool changed = false;
-		bool quantifier = false; // its scope is pushed on scopes
-		std::vector<tref> member_vars{};
+		size_t next = 0;
 	};
 	std::vector<frame> stack;
-	if (!root) return r.with_value(root);
-	tref value = nullptr;   // the rewrite of the node last done
-	bool done = false;      // whether value is to be handed to its parent
-	tref pending = root;    // the node to start next
+	tref n = root;
 	for (;;) {
-		if (pending) {
-			tref n = pending;
-			pending = nullptr;
-			poll_limits();
-			const auto& t = tau::get(n);
-			const auto nt = t.get_type();
-			done = true;
-			switch (nt) {
-			case tau::wff_all: case tau::wff_ex:
-			case tau::bf_fall: case tau::bf_fex: {
-				stack.push_back(frame{ n, trefs{ t.second() } });
-				TAU_TRY(stack.back().member_vars,
-					adt_flatten_open_quantifier<node>(n, reg, scopes));
-				stack.back().quantifier = true;
-				done = false;
-				break;
-			}
-			case tau::bf_eq: case tau::bf_neq: {
-				TAU_TRY(value, adt_flatten_rewrite_equality<node>(
-					n, nt, reg, scopes, ctx));
-				break;
-			}
-			case tau::variable: {
-				TAU_TRY(value, adt_flatten_rewrite_variable<node>(n, reg, scopes));
-				break;
-			}
-			case tau::ba_constant: case tau::bf_t: case tau::bf_f:
-				value = adt_flatten_rewrite_constant<node>(n, reg);
-				break;
-			case tau::ref: {
-				// A CALL SITE ref (inside wff_ref/bf_ref, or a rec_relation body
-				// that is itself a bare ref) -- a rec_relation's own HEAD ref is
-				// never reached here, see adt_flatten_rewrite_rec_relation.
-				TAU_TRY(value, adt_flatten_rewrite_ref<node>(
-					n, reg, scopes, false, ctx));
-				break;
-			}
-			case tau::rec_relation: {
-				TAU_TRY(value, adt_flatten_rewrite_rec_relation<node>(
-					n, reg, scopes, ctx));
-				break;
-			}
-			case tau::subst_group: case tau::inst_group: {
-				TAU_TRY(value, adt_flatten_rewrite_subst_group<node>(
-					n, reg, scopes, ctx));
-				break;
-			}
-			case tau::def_input_cmd: case tau::def_output_cmd: {
-				// REPL form of an io def. adt_flatten_rewrite_io_def's registration
-				// side effect (ctx->adt_streams plus the per-member ctx->inputs/
-				// outputs entries -- what lets the grouped reader/writer and
-				// continue_running's combined tuple-literal prompt find a tuple
-				// stream's members) must run here too, exactly like the
-				// definitions/spec_multiline case below. Unlike that case, though,
-				// a REPL command is never erased: def_input_cmd()/def_output_cmd()
-				// (repl_evaluator.tmpl.h) need their own child intact afterward, to
-				// store and echo it back to the user -- so a tuple-typed def's
-				// "drop me" (nullptr) signal is deliberately NOT propagated
-				// upward here; only an alias rewrite (a non-null, changed tref)
-				// replaces the child, and the original child is kept otherwise.
-				tref g = t.first();
-				TAU_TRY(tref new_child, adt_flatten_rewrite_io_def<node>(g, reg, ctx));
-				if (!new_child) new_child = g;
-				value = new_child == g ? n
-					: tau::get_typed(nt, trefs{ new_child }, t.get_ba_type());
-				break;
-			}
-			case tau::definitions: {
-				trefs kept;
-				for (tref g : t.get_children()) {
-					if (tau::get(g).is(tau::type_def)) continue; // erased
-					TAU_TRY(tref child, rewrite_child(g));
-					if (child) kept.push_back(child); // child == nullptr: a tuple-typed io def, dropped
-				}
-				value = kept.empty() ? nullptr // signal: drop this node
-					: tau::get(tau::definitions, kept);
-				break;
-			}
-			case tau::spec_multiline: {
-				trefs kept;
-				for (tref g : t.get_children()) {
-					if (tau::get(g).is(tau::type_def)) continue; // erased
-					TAU_TRY(tref child, rewrite_child(g));
-					if (child) kept.push_back(child); // child == nullptr: a tuple-typed io def, dropped
-				}
-				value = tau::get(tau::spec_multiline, kept); // may legitimately be empty
-				break;
-			}
-			default: // a cast, or a node rebuilt from its children
-				stack.push_back(frame{ n, t.get_children() });
-				done = false;
-				break;
-			}
-		}
-		if (done) {
-			if (stack.empty()) return r.with_value(value);
-			frame& p = stack.back();
-			tref c = p.kids[p.next++];
-			if (p.quantifier) p.new_kids.push_back(value);
-			else if (value == nullptr) p.changed = true; // dropped (emptied definitions)
-			else {
-				p.changed = p.changed || value != c;
-				p.new_kids.push_back(value);
-			}
-			done = false;
-		}
-		frame& f = stack.back();
-		if (f.next < f.kids.size()) {
-			pending = f.kids[f.next];
+		poll_limits();
+		const auto& t = tau::get(n);
+		const auto nt = t.get_type();
+		tref value;
+		switch (nt) {
+		case tau::wff_all: case tau::wff_ex:
+		case tau::bf_fall: case tau::bf_fex: {
+			TAU_TRY(auto binders, adt_flatten_open_quantifier<node>(n, reg, scopes));
+			stack.push_back({ n, std::move(binders), true });
+			n = t.second();
 			continue;
 		}
-		if (f.quantifier) {
-			value = adt_flatten_close_quantifier<node>(
-				tau::get(f.n).get_type(), f.member_vars, f.new_kids[0]);
-			scopes.open.pop_back();
-		} else value = adt_flatten_rebuild<node>(f.n, f.new_kids, f.changed, reg);
-		stack.pop_back();
-		done = true;
+		case tau::bf_eq: case tau::bf_neq: {
+			TAU_TRY(value, adt_flatten_rewrite_equality<node>(n, nt, reg, scopes, ctx));
+			break;
+		}
+		case tau::variable: {
+			TAU_TRY(value, adt_flatten_rewrite_variable<node>(n, reg, scopes));
+			break;
+		}
+		case tau::ba_constant: case tau::bf_t: case tau::bf_f:
+			value = adt_flatten_rewrite_constant<node>(n, reg);
+			break;
+		case tau::ref: {
+			TAU_TRY(value, adt_flatten_rewrite_ref<node>(n, reg, scopes, false, ctx));
+			break;
+		}
+		case tau::rec_relation: {
+			TAU_TRY(value, adt_flatten_rewrite_rec_relation<node>(n, reg, scopes, ctx));
+			break;
+		}
+		case tau::subst_group: case tau::inst_group: {
+			TAU_TRY(value, adt_flatten_rewrite_subst_group<node>(n, reg, scopes, ctx));
+			break;
+		}
+		case tau::def_input_cmd: case tau::def_output_cmd: {
+			// The REPL stores and echoes even a tuple declaration.
+			TAU_TRY(tref child, adt_flatten_rewrite_io_def<node>(t.first(), reg, ctx));
+			value = !child || child == t.first() ? n
+				: tau::get_typed(nt, child, t.get_ba_type());
+			break;
+		}
+		case tau::definitions: case tau::spec_multiline: {
+			trefs kept;
+			for (tref g : t.children()) {
+				if (tau::get(g).is(tau::type_def)) continue;
+				TAU_TRY(tref child, is<node>(g, { tau::input_def, tau::output_def })
+					? adt_flatten_rewrite_io_def<node>(g, reg, ctx)
+					: adt_flatten_rewrite<node>(g, reg, scopes, ctx));
+				if (child) kept.push_back(child);
+			}
+			// Only spec_multiline can be empty.
+			value = kept.empty() && nt == tau::definitions ? nullptr : tau::get(nt, kept);
+			break;
+		}
+		default:
+			if (t.has_child()) {
+				stack.push_back({ n, t.get_children() });
+				n = t.first();
+				continue;
+			}
+			value = adt_flatten_rebuild<node>(n, {}, false, reg);
+		}
+
+		// Return completed subtrees until the next sibling is due.
+		for (;;) {
+			if (stack.empty()) return r.with_value(value);
+			auto& f = stack.back();
+			if (f.quantifier) {
+				value = adt_flatten_close_quantifier<node>(
+					tau::get(f.n).get_type(), f.kids, value);
+				scopes.open.pop_back();
+			} else {
+				tref& child = f.kids[f.next++];
+				f.changed = f.changed || child != value;
+				child = value;
+				if (f.next < f.kids.size()) {
+					n = f.kids[f.next];
+					break;
+				}
+				if (f.changed) std::erase(f.kids, nullptr);
+				value = adt_flatten_rebuild<node>(f.n, f.kids, f.changed, reg);
+			}
+			stack.pop_back();
+		}
 	}
 }
 
