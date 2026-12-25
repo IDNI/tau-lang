@@ -38,6 +38,7 @@
 //   int  remembered(int i, int l)    bit i as the step before set it; l is a letter
 //                                    its value reads, 0 for none
 //   void tick()                      called in every loop that can be long
+//   size_t size()                    the nodes of the table that holds them
 
 #ifndef __IDNI__TAU__FIXPOINT_REDUCTION_H__
 #define __IDNI__TAU__FIXPOINT_REDUCTION_H__
@@ -371,6 +372,8 @@ private:
 	// The work spent on a game, and the most it may take: past that none is
 	// made, and what the functions below return is not used.
 	size_t work_ = 0, most_work_ = no_limit;
+	// how large the table of the letters was before
+	size_t size_ = 0;
 	// Whether another way to the winner is through, asked now and then, and
 	// whether it was: no more work is done then.
 	std::function<bool()> ended_;
@@ -381,7 +384,11 @@ private:
 		if (ended_ && !other_ended_ && ++asked_ % 64 == 0)
 			other_ended_ = ended_();
 	}
-	bool spent() const { return other_ended_ || work_ > most_work_; }
+	// 64 nodes in the table count as a step: with five `since` and a value of the step
+	// before, few steps write labels that fill the memory, and with the flags in bits
+	// (game_with_bits) there is one label.
+	size_t worked() const { return work_ + (l_.size() - size_) / 64; }
+	bool spent() const { return other_ended_ || worked() > most_work_; }
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -1175,8 +1182,8 @@ private:
 	int or_tracked(R by_rule, F tracked) {
 		if (no_rule_) return bottom_;
 		const size_t outer = most_work_;
-		if (depth_ == 0 && work_ + some_work < outer)
-			most_work_ = work_ + some_work;
+		if (depth_ == 0 && worked() + some_work < outer)
+			most_work_ = worked() + some_work;
 		++depth_;
 		int e = by_rule();
 		--depth_;
@@ -1197,18 +1204,18 @@ private:
 		{
 			const size_t outer = std::exchange(most_, flags);
 			const size_t outer_work = most_work_;
-			if (work < no_limit - work_)
-				most_work_ = std::min(most_work_, work_ + work);
+			if (work < no_limit - worked())
+				most_work_ = std::min(most_work_, worked() + work);
 			const int e = make();
 			most_ = outer, most_work_ = outer_work;
 			if (std::exchange(no_rule_, false)) return std::nullopt;
 			return e;
 		};
-		const size_t before = work_;
+		const size_t before = worked();
 		auto whole = within(tracked, most);
 		const auto parts = within(by_rule, whole
 			? std::min(most, flags_of(*whole)) : most,
-			some_work + 64 * (work_ - before));
+			some_work + 64 * (worked() - before));
 		if (!parts) return whole ? *whole : no_rule(bottom_);
 		const size_t flags = flags_of(*parts);
 		if (!whole) whole = within(tracked, flags);
@@ -2217,7 +2224,7 @@ private:
 	// The game of the clauses as they are; nullopt when it is refused or takes
 	// more than the most work.
 	std::optional<reduced_arena> made(const clause_expr& written) {
-		work_ = 0, no_rule_ = false;
+		work_ = 0, size_ = l_.size(), no_rule_ = false;
 		const size_t clauses = starts_.size();
 		auto a = made_of(ends_joined(written));
 		starts_.resize(clauses);
@@ -2385,7 +2392,7 @@ private:
 		for (bool stronger : { true, false }) open_from(written, stronger, 0);
 		for (size_t done = 0;
 			done < 4 * work && !open.empty() && !other_ended_;
-			done += work_)
+			done += worked())
 		{
 			const candidate at = *open.begin();
 			open.erase(open.begin());
