@@ -4098,6 +4098,129 @@ since_beside_a_condition
 	> F
 	> F
 
+# The rule of p looks back a step, so every rule counts its steps, that of o as well.
+since_beside_a_rule_that_looks_back
+	right o 0 1 0 1 1 0 1 0 1 0
+	right p x 0 0 1 0 0 0 0 1 0
+	input a 0 0 1 0 0 0 0 1 0 0
+	input b 0 1 0 1 0 0 0 0 1 0
+	input e 0 0 0 0 0 1 0 0 0 1
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> (a[t]:bv[1] = 0 since b[t]:bv[1] = 1)) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# p shows o a step later, also where the update made it 0.
+since_beside_a_look_back_at_its_own_output
+	right o 0 1 0 1 1 0 1 0 1 0
+	right p x 0 1 0 1 1 0 1 0 1
+	input a 0 0 1 0 0 0 0 1 0 0
+	input b 0 1 0 1 0 0 0 0 1 0
+	input e 0 0 0 0 0 1 0 0 0 1
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> (a[t]:bv[1] = 0 since b[t]:bv[1] = 1)) && G ([t > 0] -> p[t]:bv[1] = o[t-1]:bv[1])
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The since itself reads the step before.
+since_that_looks_back
+	right o 0 1 1 1 1 0 1 1 1 0
+	input a 0 0 1 0 0 0 0 1 0 0
+	input b 0 1 0 1 0 0 0 0 1 0
+	input e 0 0 0 0 0 1 0 0 0 1
+	> o : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> (a[t-1*]:bv[1] = 0 since b[t]:bv[1] = 1))
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The second update meets what the first one left.
+since_beside_a_look_back_and_two_updates
+	right o 0 1 0 1 1 0 1 1 1 0
+	right p x 0 0 1 0 0 0 0 1 0
+	input a 0 0 1 0 0 0 0 1 0 0
+	input b 0 1 0 1 0 0 0 0 1 0
+	input e 0 0 0 0 0 1 0 0 0 1
+	input f 0 0 0 0 0 0 1 1 0 0
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> f : bv[1] := in file("f")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> (a[t]:bv[1] = 0 since b[t]:bv[1] = 1)) && G (p[t]:bv[1] = a[t-1*]:bv[1])
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> G (f[t]:bv[1] = 1 -> o[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# b counts from step 4 on, which is after the update.
+since_that_counts_from_a_later_step
+	right o 0 0 0 0 0 0 0 0 1 0
+	input a 0 0 1 0 0 0 0 1 0 0
+	input b 0 1 0 1 0 0 0 0 1 0
+	input e 0 0 0 0 0 1 0 0 0 1
+	> o : bv[1] := out console
+	> a : bv[1] := in file("a")
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 1 <-> (a[t]:bv[1] = 0 since (b[t]:bv[1] = 1 && [t >= 4])))
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> o[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
 # o2 tells whether o1 was ever 1, but at step 7.
 once_of_an_output_after_an_exception
 	right o1 0 0 0 0 0 0 1 0 0 0
