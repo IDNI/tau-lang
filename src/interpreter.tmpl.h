@@ -14229,26 +14229,6 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	if (const std::string why = stream_before_start_message<node>(form);
 		!why.empty())
 			return r.with_error(code::invalid_argument, why);
-	// A run follows infinite traces: a formula read under finite semantics
-	// gets the infinite reading of its reads here, as the REPL's run does.
-	if (!ltl_finite_routing()) {
-		TAU_TRY(form, shift_forward_references<node>(form));
-	}
-	// The REPL's run adds the definitions of its session to the
-	// specification (add_session_defs); the ones registered through the
-	// API are the same thing here. The ones the formula calls are applied
-	// before the clear below drops them, or the call would stay in the
-	// program as a reference no clause can execute.
-	if (const auto registered = definitions<node>::instance().get_sym_defs();
-		!registered.empty()
-		&& (tau::get(form).is(tau::wff) || tau::get(form).is(tau::bf))
-		&& tau::get(form).find_top(is<node, tau::ref>))
-	{
-		TAU_TRY_OR(form, nso_rr_apply_to_run<node>(rr<node>(registered,
-				tau::geth(form))),
-			code::internal_error, "Failed to apply definitions");
-	}
-
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).
 	definitions<node>::instance().clear();

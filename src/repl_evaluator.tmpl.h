@@ -1788,17 +1788,6 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			if (!value) return r.with_value(false);
 			if (reject_unsupported_spec(value)) return r.with_value(false);
-			// A run follows infinite traces: a formula read under finite
-			// semantics gets the infinite reading of its reads here, as a
-			// decision gets it when it infers the formula again.
-			if (!ltl_finite_routing()) {
-				auto shifted = shift_forward_references<node>(value);
-				if (!shifted.has_value()) {
-					fail(shifted);
-					return r.with_value(false);
-				}
-				value = shifted.value();
-			}
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
 			// formulas. The definition bodies are conjoined into the

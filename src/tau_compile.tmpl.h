@@ -996,15 +996,6 @@ result<codegen_result> gen_spec(
 	// (trailing '.', stream/rec-relation definitions) -- through the same
 	// nso_rr/normalizer pipeline get_interpreter uses.
 	using tau_api = api<Node>;
-	// the early-time rule (early_time.h), while its warnings are
-	// switched on: a read the rule makes false
-	std::string early;
-	if (early_time_warnings_on()) {
-		tau_spec<Node> checked;
-		if (checked.parse(spec_src) && checked.get().has_value())
-			early = early_time_warning<Node>(checked.as_written());
-		if (!early.empty()) r.warning(early);
-	}
 	// What `run` says before its first step, in its order (get_interpreter).
 	// A program with a table does not read the spec, and says it from here.
 	std::vector<std::string> warnings;

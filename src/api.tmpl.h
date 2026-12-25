@@ -4761,16 +4761,6 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
-	// An output the user wrote is an output of the run, also when nothing
-	// constrains it: it gets a value at every step like any free output.
-	result<bool> kept = r.value().keep_written_outputs(written);
-	if (!kept.has_value()) {
-		result<interpreter<node>> failed;
-		failed.append(std::move(r).report());
-		failed.merge(std::move(kept));
-		return failed;
-	}
-	r.append(std::move(kept).report());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);
