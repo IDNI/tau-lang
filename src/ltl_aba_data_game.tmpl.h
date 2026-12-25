@@ -5849,7 +5849,7 @@ protected:
 	// places, and by the elimination it holds at some place of this one. One
 	// condition that all slots are in order would grow like a factorial with
 	// their number. `choose` picks the bits of what is left, as pick() or
-	// pick_outputs(). A search that meets an unknown variable `stop` flags
+	// as_a_run. A search that meets an unknown variable `stop` flags
 	// ends there, false, with that variable in `*met`.
 	template <typename Choose>
 	bool settle(data_bdd::id f, std::vector<int>& bits,
@@ -5905,7 +5905,18 @@ protected:
 	}
 
 	// The codes of output `s`, a stream of an equality-only type, in the order in
-	// which they are tried (pick_outputs), `chosen` the outputs before it.
+	// which they are tried (docs/design/strings.md, "Which string a program gives";
+	// choose_points does the same without a game). Beside an output stand the named
+	// points and, of the streams it is tied to (code_window::stream::group), the
+	// inputs of the step and the values before it as far back as the atoms read each.
+	// First come the points not beside it: that of code 0, of code 1, then one that
+	// no atom names and no value of the window is; after one that no output of the
+	// step has yet the others differ in nothing. Then the named points, the least
+	// first, the inputs of the step, the values before it, the latest first for each
+	// stream, and `chosen`, the outputs before it, each by name. So among streams the
+	// choice follows where a value stands and not its text.
+	// `known` tells of which slots before the step and of which inputs of the step
+	// the player has a value, `played` of which of them a step gave it.
 	std::vector<size_t> codes_in_order(size_t s, const std::vector<int>& bits,
 		const std::function<bool(size_t, size_t)>& known,
 		const std::function<bool(size_t, size_t)>& played,
@@ -5945,56 +5956,6 @@ protected:
 						codes.push_back(c);
 		codes.insert(codes.end(), copies.begin(), copies.end());
 		return codes;
-	}
-
-	// pick for a move `any` of a step, by the rule of an equality-only type
-	// for the outputs it lets several points stand at (docs/design/strings.md,
-	// "Which string a program gives"; choose_points does the same without a
-	// game). The outputs are chosen one after the other by their names, the
-	// shorter name first. Beside an output stand the named points and, of the
-	// streams it is tied to (code_window::stream::group), the inputs of the step
-	// and the values before it as far back as the atoms read each. An output
-	// takes the first that `any` allows of
-	// - the points not beside it: that of code 0, of code 1, then one that no
-	//   atom names and no value of the window is. After one that no output of
-	//   the step has yet the others differ in nothing;
-	// - the named points, the least first, the inputs of the step, the values
-	//   before it, the latest first for each stream, the outputs chosen
-	//   before, each by name.
-	// So among streams the choice follows where a value stands and not its
-	// text.
-	// `known` tells of which slots before the step and of which inputs of the
-	// step the player has a value, `played` of which of them a step gave it.
-	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,
-		const std::function<bool(size_t, size_t)>& known,
-		const std::function<bool(size_t, size_t)>& played,
-		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
-	{
-		if (w.named.empty()) return pick(any, bits, stop, met);
-		std::vector<size_t> chosen;
-		for (size_t s : streams_by_name()) {
-			if (streams[s].input || !w.has_named_codes(s)) continue;
-			if (known(s, 0)) {
-				chosen.push_back(s);
-				continue;
-			}
-			const auto& x = w.streams[s];
-			for (size_t c : codes_in_order(s, bits, known, played, chosen)) {
-				if (c >> x.width) continue;
-				std::vector<int> with = bits;
-				for (size_t b = 0; b < x.width; ++b)
-					with[w.var(s, 0, b)] = (int)(c >> b & 1);
-				const std::vector<int> set = with;
-				if (pick(any, with, stop, met)) {
-					bits = set;
-					chosen.push_back(s);
-					break;
-				}
-				// a bit that is split on first
-				if (met && *met != data_bdd::leaf) return false;
-			}
-		}
-		return pick(any, bits, stop, met);
 	}
 
 	// The code of stream `s` at step back `k` in `bits`; an unknown bit
@@ -6860,13 +6821,12 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// inputs, or where one hangs on an input bit that is split on first (`split`).
 	// A number is asked of the operation that chooses for a run. Any other output is
 	// 0 where that is left, as in a run, and is else known only where nothing but one
-	// value is left. An output with a rule of its own is left to pick_outputs, which
-	// has that rule.
+	// value is left. An output with a rule of its own (own_rule) is known there alone:
+	// that rule reads the values of the run.
 	auto as_a_run = [&](data_bdd::id rest, std::vector<int>& b,
 		const std::vector<bool>& open, uint32_t& split) -> bool
 	{
 		for (size_t s : this->outputs_in_order()) {
-			if (w.has_named_codes(s)) continue;
 			const auto& x = w.streams[s];
 			if (x.order) return false;
 			auto left = [&](size_t c) {
@@ -6874,7 +6834,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				set_code(with, s, 0, c);
 				return pick(rest, with, &open, &split);
 			};
-			if (x.values.empty() && x.classes.empty() && left(0)) {
+			if (!this->own_rule(s) && x.values.empty() && x.classes.empty()
+				&& left(0))
+			{
 				set_code(b, s, 0, 0);
 				continue;
 			}
@@ -6983,23 +6945,13 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// does not win.
 	if (!from) for (uint32_t v = 0; v < w.code_vars(); ++v)
 		if (start[v] > 0) return false;
-	// With named codes a state also counts the steps played, up to the
-	// depth of the window, those before `from` among them: what stands for
-	// steps before the first one is no value beside an output (pick_outputs).
-	auto aged = [&](std::vector<int> bits, int age) {
-		if (!w.named.empty()) bits.push_back(std::min(age, (int)d));
-		return bits;
-	};
-	const size_t first = state(this->follow(this->init),
-		aged(canonical(start), from ? (int)d : 0));
+	const size_t first = state(this->follow(this->init), canonical(start));
 
 	for (size_t q = 0; q < states.size(); ++q) {
 		if (states.size() > max_states || edge_count > max_edges)
 			return false;
 		const size_t vx = states[q].first;
 		std::vector<int> cbits = states[q].second;
-		const int age = cbits.size() > V ? cbits[V] : (int)d;
-		cbits.resize(V);
 		if (vs[vx].picks != 0) {
 			// a sink: the play is decided
 			edges[q].push_back({ {}, {}, q });
@@ -7101,14 +7053,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				const data_bdd::id any = any_move(next);
 				if (bdd.full) return false;
-				auto known = [&](size_t s, size_t k) {
-					return k ? kept(s, k) : (bool)need[s]; };
-				auto played = [&](size_t, size_t k) {
-					return (int)k <= age; };
 				auto choose_codes = [&](data_bdd::id rest, std::vector<int>& b) {
 					return as_a_run(rest, b, open, split)
-						&& pick_outputs(rest, b, known, played, &open,
-							&split); };
+						&& pick(rest, b, &open, &split); };
 				if (!settle(any, full, slots, choose_codes, &open, &split)) {
 					if (bdd.full) return false;
 					if (split != data_bdd::leaf) return branch();
@@ -7272,7 +7219,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			for (uint32_t v = w.code_vars(); v < V; ++v)
 				if (w.shift[v] != data_bdd::leaf)
 					shifted[v] = full[w.shift[v]] > 0;
-			e.dst = state(after, aged(canonical(shifted), age + 1));
+			e.dst = state(after, canonical(shifted));
 			// an order output is solved after the outputs it is placed
 			// against, so its atoms keep the order of the outputs
 			if (!w.has_order()) std::sort(e.out.begin(), e.out.end());

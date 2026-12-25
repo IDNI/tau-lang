@@ -461,10 +461,11 @@ add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
 add_raw_repl_test(compile_verb-machine_gen_table
 	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && ! grep -q program::run_spec \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
 	"TABLE" REQUIRES hostfs bv ltlsynt)
-# a spec outside the bit fragment follows `run`, with the reason,
+# a spec outside the bit fragment follows `run`, with the reason: `run` has one value to
+# choose at each step, so the program carries the machine that plays it,
 add_raw_repl_test(compile_verb-machine_falls_back
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = i1[t]:bv[2])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
-	"has no bit machine to play.*takes bv\\[1\\] streams only.*SOLVING"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = i1[t]:bv[2])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo AS_RUN; r=$?; rm -rf \"$d\"; exit $r"
+	"has no bit machine to play.*takes bv\\[1\\] streams only.*AS_RUN"
 	REQUIRES hostfs bv ltlsynt)
 # a machine above compile-max-table-edges also follows `run`,
 add_raw_repl_test(compile_verb-machine_above_table_edges
