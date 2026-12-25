@@ -1187,27 +1187,35 @@ finite_traces_quantifier_over_time_absorbed_beside_a_lost_goal
 	> set ltl-semantics finite
 	> realizable ((G (all x:sbf F (i2[t]:sbf = x))) && (F ((o1[t+1]:bv[1] = 1) S (i1[t]:bv[1] = 1)))) || (F ((o1[t+1]:bv[1] = 1) S (i1[t]:bv[1] = 1)))
 
+# A definition fixes the stream's type, here the default tau. A comparison
+# inside a constant must respect it just as one outside the braces does.
+read_ahead_definition_keeps_the_default_type
+	flags --ltl-semantics finite
+	right refused
+	> k() := o2[t+1]
+	> sat { G (o1[t]:bv[2] = k()) }:tau != 0
+
 # A constant is decided in parts that share no stream. The comparison with k()
 # and what it says past the end come into different ones. At the last step there
 # is no o2[t+1], so the comparison is false there.
 constant_decided_in_parts_with_a_read_ahead_has_no_program
 	flags --ltl-semantics finite
 	right F
-	> k() := o2[t+1]
+	> k() := o2[t+1]:bv[2]
 	> sat { G (o1[t]:bv[2] = k()) }:tau != 0
 
 # o3 = 0 says it at the last step.
 constant_decided_in_parts_with_a_read_ahead_and_a_way_out
 	flags --ltl-semantics finite
 	right T
-	> k() := o2[t+1]
+	> k() := o2[t+1]:bv[2]
 	> sat { G (o1[t]:bv[2] = k() || o3[t]:sbf = 0) }:tau != 0
 
 # ... and o3 = 1 at every step takes that way out again.
 constant_decided_in_parts_with_a_read_ahead_and_no_way_out
 	flags --ltl-semantics finite
 	right F
-	> k() := o2[t+1]
+	> k() := o2[t+1]:bv[2]
 	> sat { G (o1[t]:bv[2] = k() || o3[t]:sbf = 0) && G (o3[t]:sbf = 1) }:tau != 0
 
 # A normal form writes the two ways of `o1[2] >= 2` apart, `there is no step 2` and
