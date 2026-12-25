@@ -5324,7 +5324,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			&& pack_is_lowered_comparison<node>(a)) refused = c;
 		const bool negated = is_negated_comparison<node>(a, g.types);
 		if (negated ? as.false_at_all : as.true_at_all)
-			for (tref v : s.lacking) warn(v, c);
+			for (tref v : s.lacking) warn(v, a);
 		if (s.starred.never && s.plain.none())
 			return negated ? tau::_F() : tau::_T();
 		if (g.infinite) return negated
