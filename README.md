@@ -5766,8 +5766,9 @@ atoms of the conditions as possible, the last ones by name left out first, so
 that an atom that says nothing in them changes no value:
 `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { x1' }:sbf`, with a
 new atom `x1`, and with `<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it gives
-`{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants) cut the values
-into the rows of a truth table, and a
+`{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants; for a type whose
+constants have none, such as `tau`, the constants themselves, of which none is left out)
+cut the values into the rows of a truth table, and a
 value that leaves out the first row where two values differ comes first.
 Over `sbf` this is the canonical order of its values. When no value made of
 those rows is allowed, each row is cut in two by a new atom.
