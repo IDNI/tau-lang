@@ -5819,7 +5819,7 @@ tref shift_time_constraints(tref f, const int_t by, const bool update)
 	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
 		const auto& rel = tau::get(c)[0];
 		const bool num_left = rel[0].is(tau::num);
-		if (update && is_run_time_variable(rel[num_left ? 1 : 0].get_string()))
+		if (update && rel[num_left ? 1 : 0].get_string() == run_time_variable)
 		{
 			tref t = tau::get(tau::ctnvar, "t");
 			moved.emplace(c, tau::get(tau::constraint, tau::get(

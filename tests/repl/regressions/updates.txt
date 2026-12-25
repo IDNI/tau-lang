@@ -3916,7 +3916,7 @@ one_step_of_a_revised_rule_is_written_as_one_equality
 star_on_an_update_shows_the_clock_of_the_run
 	right o5 x 1 1 1
 	right text u\[1\] +:= [^\n]*\[run < 1\]
-	right no t__run
+	right no [a-z]__run
 	input i7 x 1 0 0
 	> i0:tau := in console
 	> i7:sbf := in file("i7")

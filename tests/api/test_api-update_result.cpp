@@ -253,7 +253,7 @@ TEST_SUITE("the result of an update") {
 				"o5[t]:sbf = o5[t-1*]:sbf).");
 			CHECK_UPDATE(done.update, applied(1));
 			text = run.output(done, "u");
-			CHECK(text.find("t__run") == std::string::npos);
+			CHECK(text.find("__") == std::string::npos);
 			REQUIRE(text.find("[run ") != std::string::npos);
 		}
 		if (!text.ends_with('.')) text += '.';
