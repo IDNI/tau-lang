@@ -9088,9 +9088,15 @@ result<typename interpreter<node>::update_plan>
 				for (size_t k = 0; !goes_on && !broken.contains(i)
 					&& k < by.size(); ++k)
 				{
+					// after any values before
+					const tref last = build_wff_and<node>(
+						asks[i].back().asks, by[k].back().asks);
+					const auto back = static_cast<size_t>(std::max<int_t>(1,
+						get_max_shift<node>(tau::get(last).select_top(
+							is_child<node, tau::io_var>))));
 					auto both = is_tau_formula_sat<node>(inputs_as_outputs<node>(
-						tau::build_wff_always(build_wff_and<node>(
-							asks[i].back().asks, by[k].back().asks))),
+						tau::build_wff_always(body_asking<node>(
+							{ { tau::_T(), back }, { last } }, 0))),
 						0, false, 0);
 					// what is not decided can go on
 					goes_on = !both.has_value() || both.value();

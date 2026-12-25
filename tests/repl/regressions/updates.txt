@@ -1138,6 +1138,20 @@ broken_side_comes_back_when_the_other_can_not_go_on
 	> G (o3[t]:bv[2] != {2}:bv[2])
 	> F
 
+# The side in force keeps the 1 it began with, and the update takes nothing from it. That no 0
+# could be kept beside the update says nothing here, and the side that is broken stays away,
+# though it would answer with o0 = 0.
+side_in_force_goes_on_with_the_value_it_keeps
+	right o1 x 1 1 1 1
+	right o0 x x x 1 1
+	> i1 : tau := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau)
+	> { G (([t = 0] -> o1[t]:bv[2] = {1}:bv[2]) && ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2])) }:tau | { G (o1[t]:bv[2] = {2}:bv[2]) }:tau
+	> F
+	> G (o1[t]:bv[2] != 0 && (o0[t]:bv[1] = 0 <-> o1[t]:bv[2] = {2}:bv[2]))
+	> F
+	> F
+
 # An update about one step is over with it, so the side in force can go on.
 update_about_one_step_does_not_bring_a_broken_side_back
 	right o3 x 1 1 2 1 1
