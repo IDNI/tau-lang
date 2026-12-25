@@ -1373,10 +1373,9 @@ parameter_repeated_three_times_at_arguments_that_are_never_all_equal
 	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
 	> valid all a !h(a:sbf, 0, 1)
 
-# The second argument is 2, then 3 at every step. Beside a head with a repeated
-# parameter it stays as written, 2 | 1, 2 | 1 | 1 and so on, a new value each time.
+# The second argument is 2, then 3 at every step, however it is written: 2 | 1,
+# 2 | 1 | 1 and so on.
 fixed_point_whose_argument_is_computed_beside_a_repeated_parameter
-	open
 	right T
 	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := f[n-1](x, y | x)
 	> f[n](x:bv[2], x:bv[2]) := T
@@ -1384,12 +1383,28 @@ fixed_point_whose_argument_is_computed_beside_a_repeated_parameter
 	> valid f({1}:bv[2], {2}:bv[2])
 
 loop_whose_argument_is_computed_beside_a_repeated_parameter
-	open
 	right F
 	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := !f[n-1](x, y | x)
 	> f[n](x:bv[2], x:bv[2]) := T
 	> set time-limit 5
 	> valid f({1}:bv[2], {2}:bv[2])
+
+# The second argument goes 2, 4, 6, 8. From index 4 on it meets the first above index 0,
+# so four rounds are T and all later ones are F.
+computed_argument_that_meets_the_other_after_three_steps
+	right F
+	> f[0](x:bv[4], y:bv[4]) := T. f[n](x:bv[4], y:bv[4]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[4], x:bv[4]) := F
+	> set time-limit 5
+	> valid f({8}:bv[4], {2}:bv[4])
+
+# 0, 2, 4 and so on up to 254, then 0 again: 128 arguments in turn, and T at each.
+computed_argument_with_a_long_way_round
+	right T
+	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], y:bv[8]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[8], x:bv[8]) := F
+	> set time-limit 60
+	> valid f({3}:bv[8], {0}:bv[8])
 
 # k[n](0) is g[n](1, 1), which is 1.
 repeated_parameter_at_an_argument_that_moves_with_the_step

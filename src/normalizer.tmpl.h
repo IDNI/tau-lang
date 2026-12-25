@@ -4599,6 +4599,36 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 
 	const std::set<rr_sig> patterned
 		= selecting(nso_rr.rec_relations, std::identity{});
+	// @p call of such a relation with each argument that holds no call at its value:
+	// `y | x` at 2 and 1 is 3, and at 3 and 1 again. As the rules write them, `2 | 1`,
+	// `(2 | 1) | 1` and so on, the arguments would make a new call of each step.
+	auto with_computed_args = [&](tref call) -> result<tref> {
+		result<tref> r;
+		tref computed = with_arguments<node>(call, [&r](tref arg, size_t) {
+			if (tau::get(arg).find_top(is<node, tau::ref>)) return arg;
+			auto value = r.merge_take(
+				bf_reduced_dnf<node>(fuse_constants<node>(arg)));
+			return value ? *value : nullptr;
+		});
+		if (!computed) return r;
+		return r.with_value(computed);
+	};
+	// @p fm with each call whose value is known replaced by it
+	auto with_known_values = [&](tref fm) -> result<tref> {
+		result<tref> r;
+		if (patterned.empty()) return r.with_value(
+			rewriter::replace<node>(fm, known_values));
+		subtree_map<node, tref> known = known_values;
+		for (tref call : tau::get(fm).select_all(is_call)) {
+			if (!patterned.contains(get_rr_sig<node>(
+				tau::get(call)[0][0].get()))) continue;
+			TAU_TRY(tref computed, with_computed_args(call));
+			if (auto it = known_values.find(computed);
+				it != known_values.end())
+					known.emplace(call, it->second);
+		}
+		return r.with_value(rewriter::replace<node>(fm, known));
+	};
 
 	// The rules as the unfolding applies them: one round after another, each
 	// call to the rule that takes it.
@@ -4671,9 +4701,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			// point call is unfolded in full, so that its printed
 			// value is the one it was, unless known_too: only its
 			// class is wanted then)
-			current = (q || known_too) && !known_values.empty()
-				? rewriter::replace<node>(round.fm, known_values)
-				: round.fm;
+			current = round.fm;
+			if ((q || known_too) && !known_values.empty()) {
+				TAU_TRY(current, with_known_values(current));
+			}
 			if (!step_states.insert(
 				expansion_state<node>(current)).second)
 				return definition_expansion_cycles<node>(current);
@@ -5021,11 +5052,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				for (int_t k : *ix)
 					pat.emplace_back(moves(k), moves(k) ? top - k : k);
 				const size_t lag = discover - static_cast<size_t>(top);
-				if (selects && !by_moving
-					&& !(call = others.expand_arguments(call)))
-				{
+				if (selects && !by_moving) {
+					call = others.expand_arguments(call);
 					r.merge(std::exchange(others.outcome, {}));
-					return r;
+					if (!call) return r;
+				}
+				if (selects) {
+					TAU_TRY(call, with_computed_args(call));
 				}
 				// keyed at index `discover`, whatever its lag
 				tref at_top = later(call, static_cast<int_t>(lag));
