@@ -7837,8 +7837,7 @@ may distribute one scope into. Unlimited by default. Has no effect.
 
 * `lgrs-max-vars`: above this many distinct variables, a partition of pure
 bitvector equalities goes to the solver. It is not squeezed per width and
-given a ground solution algebraically (`find_solution`, or
-`find_minimal_solution` in minimum mode), whose Boole expansion is
+given a ground solution algebraically, by a Boole expansion that is
 exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
 

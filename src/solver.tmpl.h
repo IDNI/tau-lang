@@ -282,22 +282,6 @@ result<std::optional<solution<node>>> find_extreme_solution(
 	return find_solution<node>(system.first.value(), substitution, mode);
 }
 
-/// @brief find_extreme_solution in maximum mode: the all-1 seed.
-template <NodeType node>
-result<std::optional<solution<node>>> find_maximal_solution(
-	const equation_system<node>& system)
-{
-	return find_extreme_solution<node>(system, solver_mode::maximum);
-}
-
-/// @brief find_extreme_solution in minimum mode: the all-0 seed.
-template <NodeType node>
-result<std::optional<solution<node>>> find_minimal_solution(
-	const equation_system<node>& system)
-{
-	return find_extreme_solution<node>(system, solver_mode::minimum);
-}
-
 /** @internal @copydoc find_solution(equality) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> find_solution(equality eq) {
