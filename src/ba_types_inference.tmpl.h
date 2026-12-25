@@ -178,10 +178,12 @@ trefs canonize(trefs ts) {
 	return new_ts;
 }
 
-// Returns true if n has already been typed (ba_type != 0).
+// A variable can carry the reading of a bare cast between rounds.
 template<NodeType node>
 bool is_processed(tref n) {
-	return tree<node>::get(n).get_ba_type() != 0;
+	const auto& t = tree<node>::get(n);
+	return t.get_ba_type() && (!t.is(tree<node>::variable)
+		|| !type_needs_param<node>(t.get_ba_type()));
 }
 
 // Descends through the single-child wrappers the grammar puts around a
@@ -1341,7 +1343,7 @@ std::variant<tref, inference_error, parse_error> update(
 		switch (nt) {
 			case tau::variable: case tau::ba_constant:
 			case tau::bf_t: case tau::bf_f: {
-				if (is_processed<node>(n) || !to_be_updated.contains(nt)) break;
+				if (!to_be_updated.contains(nt) || is_processed<node>(n)) break;
 				// Only a written constant has text to read in its type.
 				take_leaf(n, nt == tau::ba_constant
 					? update_ba_constant<node>(resolver, n, types, options)
@@ -3541,7 +3543,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto merged = merge<node>(resolver, map);
 		if (take_error(error, merged)) return;
 		const size_t type = std::get<size_t>(merged);
-		if (!standalone && type_needs_param<node>(type)) {
+		if (!standalone && state.round == state.finish && type_needs_param<node>(type)) {
 			error = incomplete_type_error{x, type};
 			return;
 		}
@@ -4150,7 +4152,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
 					break;
 				}
-				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
+				// Resolve a conditional type before the ordinary default.
+				if (!resolver.defaults.empty())
+					for (tref v : resolver.scoped.innermost_members()) {
+						auto root = resolver.scoped.root(resolver.insert(v));
+						auto d = resolver.defaults.find(root);
+						if (d == resolver.defaults.end() || resolver.type_id_of(v)) continue;
+						auto a = resolver.assign(v, d->second);
+						if (take_error(error, a)) break;
+					}
+				if (error) break;
+				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 				if (!take_update(n, updated)) break;
 				// A function has no default algebra: which functions there
 				// are, and so the answer, depends on it.

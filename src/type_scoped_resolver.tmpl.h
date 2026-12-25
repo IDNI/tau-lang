@@ -77,7 +77,16 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(tref a, 
 	auto merged = unify<node>(type_a, type_b);
 	if (!merged.has_value()) // conflicting or invalid type id
 		return inference_error{a, type_a, type_b, std::move(merged).report()};
-	auto new_root = scoped.merge(a, b);
+	element new_root;
+	if (defaults.empty()) new_root = scoped.merge(a, b);
+	else {
+		auto ra = scoped.root(scoped.insert(a)), rb = scoped.root(scoped.insert(b));
+		new_root = scoped.uf.merge(ra, rb);
+		if (ra != rb) {
+			auto other = defaults.extract(ra == new_root ? rb : ra);
+			if (other) defaults.try_emplace(new_root, other.mapped());
+		}
+	}
 	type_ids.insert_or_assign(new_root, merged.value());
 	return merged.value();
 }

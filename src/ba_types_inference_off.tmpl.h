@@ -2255,15 +2255,16 @@ struct term_typer {
 	/// What the variables of the term have learned, for the other atoms of
 	/// the scope: their types, and while a segment has none, that its
 	/// variables have one type, so that what types one of them types all
-	/// (README, Type inference). A family without a width is kept back. In the
-	/// resolver it would stand for a type, and the variable count as typed.
+	/// (README, Type inference). A bare cast fixes the reading even while
+	/// its source has no width. An arithmetic estimate of a family does not.
 	void write_back() {
 		if (read_only) return;
 		std::map<size_t, tref> open; // a variable of each segment without a type
 		for (auto& [k, s] : var_keys) {
 			const size_t g = find(s), type = segs[g].type;
 			const size_t before = resolver.type_id_of(k);
-			if (type && (before == type || type_needs_param<node>(type)))
+			if (type && (before == type || (!segs[g].bare_cast
+				&& type_needs_param<node>(type))))
 				continue;
 			auto a = type ? resolver.assign(k, type)
 				: resolver.merge(open.try_emplace(g, k).first->second, k);
@@ -2273,6 +2274,15 @@ struct term_typer {
 			}
 			if (st.log_learned && std::get<size_t>(a) != before)
 				st.learned_keys.push_back(k);
+		}
+		// A quantifier can end before the next round. A typed count
+		// supplies the unsigned default for the whole value class.
+		for (int i : shifts) {
+			const auto& shift = itm(i);
+			auto v = open.find(find(shift.seg));
+			if (v != open.end() && resolved(itm(shift.ch[1]).seg))
+				resolver.defaults.try_emplace(
+					resolver.scoped.root(resolver.insert(v->second)), type_of(shift.ch[1]));
 		}
 	}
 

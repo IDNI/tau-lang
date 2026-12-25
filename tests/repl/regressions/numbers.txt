@@ -1110,6 +1110,28 @@ shift_count_preempts_a_cast_waiting_for_its_width
 	right T
 	> sat ex x ex y (x >> {1}:bv[4] = {2} && x = (int) y && y = {4}:bv[8])
 
+# The right shift of y takes eight bits from its count. The bare cast
+# gives x type int[8], so its own count can have four bits. Both can be 4.
+two_counts_and_one_bare_cast_in_one_comparison
+	right T
+	> sat ex x ex y ((x >> {1}:bv[4]) = (int) (y >> {1}:bv[8]))
+
+two_counts_and_one_bare_cast_across_comparisons
+	right T
+	> sat ex x ex y (x >> {1}:bv[4] = {2} && x = (int) y && y >> {1}:bv[8] = {2})
+
+# The count gives the value four bits before z's scope ends. At a = 2
+# the shift gives z = 4.
+count_before_a_quantifier_closes
+	right T
+	> sat ex a ((ex z (a << {1}:bv[4] = z)) && a = {2}:bv[4])
+
+# The same type reaches z through equality. Both shifts and ordinary
+# equalities join names before the quantifier ends.
+count_reaches_a_bound_name_through_equality
+	right T
+	> sat ex a ex b ((ex z (a << {1}:bv[4] = b && b = z)) && a = {2}:bv[4])
+
 # The second operand of & gets another width. README 8541 to 8545: a conflict is rejected.
 substitution_in_a_typed_mask_changes_the_width_of_one_operand
 	right text Substitution rejected: the result is not well-typed
