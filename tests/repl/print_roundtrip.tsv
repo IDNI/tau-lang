@@ -15,15 +15,6 @@
 # value of its own. Where that value can change the verdict, the formula
 # is refused rather than decided: under <-> always (equiv), and for sat
 # where the verdict could depend on the missing sample (sat).
-# known start-at-zero-gap: the formula is a tautology or a contradiction,
-# so no value of a read before step 0 can change its verdict, and the rule
-# gives the old one; the pass still refuses the read (beside U, in F of a
-# formula with a temporal operator, or sat of a tautology, which the bound
-# of sat does not decide). The texts echo prints for a forward read hold
-# the anchor x[t-1] = x[t-1], such a read.
-# known ahead-start: a statement that reads ahead begins later than step 0,
-# and its printed text, delayed, speaks of step 0 too: read back it is another
-# statement.
 # known undefined-call: n reorders the operands of a formula that calls a
 # function with no definition. No verdict is given on such a call, so valid
 # cannot compare the two texts; it answers only where they are the same.
@@ -90,7 +81,7 @@ ok	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
 ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
-known stream-session start-at-zero-gap echo:session dnf:sat	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+known stream-session echo:session	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
 known stream-session echo:session	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
 ok	w		x:bv[8] = {0x1F}:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
@@ -275,8 +266,8 @@ ok	b		x:sbf | x
 # a variable whose name begins with an operator
 ok	w		G2:bv[8] = x
 # the start of a statement that reads ahead
-known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv n:sat dnf:equiv dnf:sat	w		(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)
-known ahead-start start-at-zero-gap echo:equiv echo:sat n:equiv dnf:equiv	w		sometimes o2[t+1]:bv[1] = 0
+ok	w		(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)
+ok	w		sometimes o2[t+1]:bv[1] = 0
 # A temporal word in the middle term belongs to the product.
 ok	w		1 <= o1[0]:sbf & S & i1[0]:sbf <= 1	echo
 ok	w		all S:sbf x:sbf <= y & S & z <= 1	echo

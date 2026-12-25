@@ -460,10 +460,11 @@ free_time_beside_an_always_is_refused
 	right text outside a temporal operator
 	> sat o1[t]:sbf = 0 && G o2[t]:sbf = 0
 
-# The last step has no next one, so over finite traces the set is empty.
+# The constant holds what the line said over infinite traces, and is not read otherwise
+# without a word.
 definition_with_a_constant_after_a_switch_to_finite_traces
-	open
-	right T
+	right refused
+	right text read under .ltl-semantics infinite.*type the line again
 	> p() := { always o1[t+1]:bv[1] = 0 }:tau = 0
 	> set ltl-semantics finite
 	> sat p()
@@ -475,16 +476,16 @@ definition_with_a_constant_over_infinite_traces
 	> sat p()
 
 result_with_a_constant_after_a_switch_to_finite_traces
-	open
-	right T
+	right refused
+	right text read under .ltl-semantics infinite.*type the line again
 	> { always o1[t+1]:bv[1] = 0 }:tau = 0
 	> set ltl-semantics finite
 	> sat %1
 
 # As definition_with_a_constant_after_a_switch_to_finite_traces.
 constant_with_an_operator_after_a_switch_to_finite_traces
-	open
-	right F
+	right refused
+	right text read under .ltl-semantics infinite.*type the line again
 	> { K(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x) = {p}:sbf. always K(o1[t+1]:sbf) }:tau != 0
 	> set ltl-semantics finite
 	> sat %1
