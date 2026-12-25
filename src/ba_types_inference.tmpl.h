@@ -1117,6 +1117,29 @@ std::string number_of_no_number_type(const std::string& text, size_t type) {
 	return {};
 }
 
+template <NodeType node>
+static result<tref> constant_read_with_hooks(size_t source, size_t type) {
+	use_hooks_guard<node> hooks_on(true);
+	return tree<node>::get_ba_constant_from_source(source, type);
+}
+
+// The constant @p c as one of the type @p type: its text parsed as one while
+// nothing has read it (data() == 0); a parse_error when it is none.
+template <NodeType node>
+std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
+	const auto& t = tree<node>::get(c);
+	if (t.data() == 0) {
+		auto parsed = constant_read_with_hooks<node>(
+			t.first_tree().get_string_id(), type);
+		if (!parsed.has_value() || !parsed.value())
+			return parse_error{ canonize<node>(c), type,
+				parse_detail(std::move(parsed)), false,
+				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
+		c = parsed.value();
+	}
+	return update_tref<node>(c, type);
+}
+
 // Retypes a ba_constant from the scope snapshot (resolve_scope_type,
 // whose errors it returns) and, if the constant is still unevaluated
 // (data() == 0), parses its source text under the inferred type: a
@@ -1129,28 +1152,14 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
-	using tau = tree<node>;
-
 	auto resolved = resolve_scope_type<node>(resolver, n, types, options);
 	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
 	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
 	auto type = std::get<std::optional<size_t>>(resolved);
 	if (!type || type.value() == untyped_type_id<node>()) return n;
-	if (tau::get(n).data() == 0) {
-		auto parsed = [&] {
-			use_hooks_guard<node> hooks_on(true);
-			return tau::get_ba_constant_from_source(
-				tau::get(n).first_tree().get_string_id(),
-				type.value());
-		}();
-		if (!parsed.has_value() || parsed.value() == nullptr)
-			return parse_error{canonize<node>(n), type.value(),
-				parse_detail(std::move(parsed)), false,
-				number_of_no_number_type<node>(tau::get(n)
-					.first_tree().get_string(), type.value())};
-		n = parsed.value();
-	}
-	return update_tref<node>(n, type.value());
+	auto read = read_constant_as<node>(n, type.value());
+	if (auto typed = std::get_if<tref>(&read)) return *typed;
+	return std::get<parse_error>(std::move(read));
 }
 
 // The quotient @p n of two numbers, `1/2`, at a type whose values are the points
@@ -1182,10 +1191,7 @@ std::variant<tref, inference_error, parse_error> quotient_as_constant(tref n,
 	const std::string a = number(t.first()), b = number(t.second());
 	if (a.empty() || b.empty()) return tref{ nullptr };
 	const std::string text = a + "/" + b;
-	auto parsed = [&] {
-		use_hooks_guard<node> hooks_on(true);
-		return tau::get_ba_constant_from_source(dict(text), type);
-	}();
+	auto parsed = constant_read_with_hooks<node>(dict(text), type);
 	if (!parsed.has_value() || parsed.value() == nullptr)
 		return parse_error{ tau::get(tau::ba_constant,
 			tau::get(tau::source, text)), type,
