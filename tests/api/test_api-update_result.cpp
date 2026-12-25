@@ -307,6 +307,37 @@ TEST_SUITE("the result of an update") {
 		CHECK(run.output(done.value(), "o5") == "1");
 	}
 
+	TEST_CASE("the printed rule and reset both read the first input at step one") {
+		for (const char* rule : { "always o6[t]:sbf = 1.", "sometimes o6[t]:sbf = 1." }) {
+			CAPTURE(rule);
+			tau_api::reset_definitions();
+			auto built = tau_api::get_interpreter(
+				"always ([t > 0] -> o5[t]:sbf = i7[t-1]:sbf).");
+			REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+			auto& run = built.value();
+			for (int j = 0; j < 3; ++j)
+				REQUIRE(tau_api::take_step(run, { { "i7", "0" } }).has_value());
+			auto told = tau_api::update(run, rule);
+			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+			REQUIRE(told.value());
+			const auto text = tau_api::current_spec(run);
+			INFO(text);
+			auto read = tau_api::get_interpreter(text + ".");
+			REQUIRE_MESSAGE(read.has_value(), text_of(read.report()));
+			auto reset = run.reset();
+			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			for (auto* i : { &run, &read.value() }) {
+				for (size_t t = 0; t < 4; ++t) {
+					auto done = tau_api::take_step(*i, { { "i7", t % 2 ? "0" : "1" } });
+					REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+					if (!t) continue;
+					REQUIRE(done.value().outputs.contains({ "o5", t }));
+					CHECK(done.value().outputs.at({ "o5", t }).text == (t % 2 ? "1" : "0"));
+				}
+			}
+		}
+	}
+
 	// README, “The time of an update”. The guards received at steps 2
 	// and 3 open at 3 and 5. At 5 the newer rule reads step 3.
 	TEST_CASE("two guarded reads keep their steps on the run clock at reset") {
