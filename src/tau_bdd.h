@@ -594,6 +594,9 @@ struct tau_term_bdd_handle {
 	 * remains anywhere in the result.
 	 */
 	static tref convert_to_tau_terms(tref formula);
+	/// Apply @p finish to each newly spelled term, once its leaves are plain.
+	template <typename Finish>
+	static tref convert_to_tau_terms(tref formula, const Finish& finish);
 
 	/** @brief AND with @p other. */
 	term_handle bdd_and(term_handle other) const;

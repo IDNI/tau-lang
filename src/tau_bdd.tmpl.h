@@ -1433,13 +1433,21 @@ tref tau_term_bdd_handle<node>::to_tau_term(size_t term_type) const {
 /** @internal @copydoc tau_term_bdd_handle::convert_to_tau_terms(tref) @endinternal */
 template<NodeType node>
 tref tau_term_bdd_handle<node>::convert_to_tau_terms(tref formula) {
-	auto f = [](tref n) -> tref {
+	return convert_to_tau_terms(formula, [](tref t) { return t; });
+}
+
+template<NodeType node>
+template<typename Finish>
+tref tau_term_bdd_handle<node>::convert_to_tau_terms(tref formula,
+	const Finish& finish)
+{
+	auto f = [&finish](tref n) -> tref {
 		if (!is_bdd_backed(n)) return n;
 		tref plain = convert_to_handle(n).to_tau_term(find_ba_type<node>(n));
 		// The traversal does not re-enter what it replaced, and a leaf may
 		// hold a BDD_ID of its own (inside a reference argument, say), so
 		// the produced term is converted here.
-		return convert_to_tau_terms(plain);
+		return finish(convert_to_tau_terms(plain, finish));
 	};
 	// Every node kind is entered: binders, functional-quantifier bodies,
 	// reference arguments, temporal scopes.
