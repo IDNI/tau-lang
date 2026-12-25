@@ -138,6 +138,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   them. So a hundred updates of the form `G (i1[t] = k -> o4[t] = a)`, each with another a, need
   seven bits for a. An order of choice, which a union asks for, looks into the values, and reads
   them as sets.
+- When choosing constants, `values_nearest_to_0` keeps the condition with
+  each accepted value in place for the next choice. In an atomless algebra,
+  when the equations leave the full range and the inequalities rule out 0,
+  a unary conjunction has no least value. A successful trial of 1 then
+  settles the choice before the rows of the generators are formed.
 - **An update costs what it touches.** `G (i1[t] = 3 -> o1[t] = 5)` asks nothing where i1 is not
   3. Where neither rule reads a step before, every step is by itself, so nothing changes there.
   A long older rule is then revised only for the inputs for which the update asks something, and

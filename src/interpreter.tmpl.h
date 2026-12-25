@@ -2852,14 +2852,17 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		const size_t tid = tau::get(c).get_ba_type();
 		tref zero = typed_default_constant<node>(tid);
 		tref value = nullptr;
-		// whether the zero of the type meets the condition
+		// Keep the condition of a successful trial for the next value.
 		const bool occurs = present(cur, c);
-		tref at_zero = cur;
+		tref checked = occurs ? nullptr : zero, at_checked = cur;
+		auto accepts = [&](tref candidate) {
+			tref at = with(cur, c, candidate);
+			auto ok = sat(at);
+			if (ok && *ok) checked = candidate, at_checked = at;
+			return ok;
+		};
 		std::optional<bool> zero_meets = false;
-		if (zero && occurs) {
-			at_zero = with(cur, c, zero);
-			zero_meets = sat(at_zero);
-		}
+		if (zero && occurs) zero_meets = accepts(zero);
 		if (!zero_meets) return undecided(c);
 		if (!occurs || *zero_meets) value = zero;
 		else if (pack_type_is_dense_order<node>(tid)) {
@@ -2874,7 +2877,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				"the points that " + what + " of a dense order can take "
 				"were not listed", {{label::value, shown_name(c)}});
 			for (tref p : *candidates) {
-				auto ok = sat(with(cur, c, p));
+				auto ok = accepts(p);
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
@@ -2889,7 +2892,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					tau::get(a)[0].get_ba_constant(),
 					tau::get(b)[0].get_ba_constant()) < 0; });
 			for (tref p : points) {
-				auto ok = sat(with(cur, c, p));
+				auto ok = accepts(p);
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
@@ -2922,7 +2925,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			// union of rows. It is itself a union of whole rows.
 			if (no_least && tau::get(range.second).equals_1()) {
 				const tref one = tau::_1(tid);
-				const auto ok = sat(with(cur, c, one));
+				const auto ok = accepts(one);
 				if (!ok) return undecided(c);
 				if (*ok) value = one;
 			}
@@ -2951,7 +2954,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 						tau::build_wff_neg(build_bf_lteq<node>(value, c))));
 					if (!above) return undecided(c);
 					if (*above) {
-						const auto ok = sat(with(cur, c, one));
+						const auto ok = accepts(one);
 						if (!ok) return undecided(c);
 						value = *ok ? one : nullptr;
 					}
@@ -3029,14 +3032,14 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		// Every branch above takes a value that keeps cur satisfiable: one
 		// that does not, or none, is a state the steps above rule out.
-		if (value) cur = value == zero ? at_zero : with(cur, c, value);
 		const std::optional<bool> meets = !value ? false
-			: value == zero ? true : sat(cur);
+			: value == checked ? true : accepts(value);
 		if (!meets) return undecided(c);
 		if (!*meets) return r.with_error(code::internal_error,
 			"the value chosen for " + what + " does not meet the condition it "
 			"is chosen from, which some value meets",
 			{{label::value, shown_name(c)}});
+		cur = at_checked;
 		model.emplace(c, value);
 	}
 	for (tref c : order) if (!model.contains(c)) model.emplace(c,
