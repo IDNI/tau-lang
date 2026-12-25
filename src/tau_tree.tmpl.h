@@ -400,10 +400,8 @@ std::vector<rr_sig> own_definition_heads(tref fm);
 
 /**
  * @brief The definitions of @p registered that @p fm, a formula, a term or
- * a spec root whose main is a formula, calls, and those their bodies call,
- * also in the constants of type tau;
- * none that gives way to one the spec states itself, and none when @p fm is a
- * spec root whose main is a term.
+ * a spec root, calls, and those their bodies call, also in the constants
+ * of type tau. A definition the spec states itself takes precedence.
  */
 template <NodeType node>
 rewriter::rules registered_definitions_called(tref fm,

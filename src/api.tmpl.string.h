@@ -77,16 +77,10 @@ result<std::string> api<node>::apply_def(
 	});
 }
 
-// Reads the expression given to the string apply_defs and apply_all_defs.
-// A formula or a term is read untyped, as the definitions are: a spec infers
-// default types into the call's arguments. A call typed as written
-// (`f(z:sbf)`) is typed against its head when the definitions are applied
-// (calls_typed_as), as simplify types it. A formula written as a spec, with the
-// trailing '.', is read the same way. Only an input that is no formula or
-// term, a spec with its own definitions, is read as a spec. A bare call
-// parses as a predicate call; it is a function call when one of @p heads,
-// the heads of the definitions applied, is a function head of its
-// signature.
+// Read the expression of apply_defs or apply_all_defs without defaults,
+// even with a trailing dot. A text with definitions needs the spec parser.
+// A bare call is a function call when @p heads holds a function of its
+// signature. The definitions are typed with the expression at application.
 template <NodeType node>
 result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 	using tau = tree<node>;

@@ -3443,13 +3443,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				? !arg[0].find_top(is<node, tau::variable>)
 				: types_its_argument<node>(expected)
 					&& is_untyped_constant_argument<node>(ch[i]);
-			// A name without a type here can still be typed by the
-			// enclosing formula, including the fallback of this call.
-			if (!infer && arg[0].child_is(tau::variable)
+			// In a specification read without defaults a declared tau
+			// parameter still needs a tau argument for rule matching.
+			// Give just this term its default in the last round, after
+			// its variables have had a chance to get their own types.
+			const bool declared_tau = !options.use_defaults && expected
+				&& state.round == state.finish && tau::get(n).is(tau::spec)
+				&& expected == tau_type_id<node>();
+			if (!infer && !declared_tau && arg[0].child_is(tau::variable)
 				&& !has_ba_type<node>(arg[0].first())
 				&& !resolver.type_id_of(canonize<node>(arg[0].first())))
 					continue;
 			auto ty = make_typer();
+			if (declared_tau) ty.default_type = expected;
 			auto [value, ok] = ty.type_term(arg.first(), expected, infer);
 			if (failed(ty)) return;
 			if (!ok) {

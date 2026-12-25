@@ -68,6 +68,16 @@ that names them, and those types are kept for the process. A decision (`sat`,
 (`definitions_scope`). Without it, asking about one rule changed which rules were
 accepted later.
 
+**A call and the definitions it reaches are typed together.** `apply_defs` and
+`apply_all_defs` use `join_registered_definitions` to put them in one specification.
+An open parameter can take a different type at each call. A free variable in the
+body keeps one type throughout the specification. With `p(x) := x = y`, calling
+`p(z:sbf)` gives `y` type `sbf`, so a second call `p(w:tau)` in the same formula
+conflicts with it. A declared `tau` parameter gives a bare zero its type even
+when the caller leaves other terms open.
+As at the prompt, `infer_ba_types` types the specification and
+`get_nso_rr` checks the calls before `nso_rr_apply` expands them.
+
 **The bounds are the user's: time and memory.** No hidden bound ends a decision. One that
 turned into "unknown" would make the answer depend on the engine's version. Limits can be
 given per call, with a token that another thread can cancel. A call that is cancelled ends
@@ -135,6 +145,7 @@ answers come from a language model outside.
 ## Where it is checked
 
 `tests/api/test_api-clone.cpp`, `-failed_step`, `-update_result`, `-cancel`,
-`-statements`, `-hidden_names`; `tests/bindings/python/test_clone.py`,
+`-statements`, `-hidden_names`, `-registered_definitions`, `-tref_api`,
+`tests/bindings/python/test_clone.py`,
 `test_failed_step.py`. The expected answers of a clone or a restored run come from a
 fresh run that replays the same steps.
