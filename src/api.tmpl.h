@@ -455,6 +455,12 @@ void api<node>::set_step_definitional_propagation(bool on) {
 }
 
 template <NodeType node>
+void api<node>::set_revision_by_rule(bool on) {
+	// what a revision makes; no normalization or decision reads it
+	interpreter<node>::revision_by_rule = on;
+}
+
+template <NodeType node>
 void api<node>::set_indenting(bool indenting) {
 	pretty_printer_indenting = indenting;
 }
@@ -848,6 +854,11 @@ bool api<node>::get_ltl_verify_strategy() {
 template <NodeType node>
 bool api<node>::get_step_definitional_propagation() {
 	return interpreter<node>::definitional_propagation;
+}
+
+template <NodeType node>
+bool api<node>::get_revision_by_rule() {
+	return interpreter<node>::revision_by_rule;
 }
 
 template <NodeType node>
@@ -5381,6 +5392,11 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 		return failed;
 	}
 	r.append(std::move(kept).report());
+	// The rules as written, for a revision rule by rule: a specification
+	// whose definitions cannot be applied did not get here. They are applied as
+	// for the program that runs, which reads each rule at the same step.
+	if (auto applied = nso_rr_apply_to_run<node>(nso_rr); applied.has_value())
+		r.value().keep_written_rules(applied.value());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);

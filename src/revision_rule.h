@@ -386,9 +386,7 @@ private:
 	}
 
 	// The finest groups of outputs that are independent in the steps @p leads. The
-	// outputs come in one after the other. The groups of those before stay groups or
-	// are joined by the new one: what of them is independent beside it was so
-	// without it.
+	// outputs come in one after the other. A new one joins the groups it is tied to.
 	std::vector<group> apart(const region& leads) {
 		const region steps = r.conj(answered(leads), leads);
 		std::vector<group> found;

@@ -13446,7 +13446,10 @@ result<typename interpreter<node>::update_plan>
 			(int_t)time_point);
 	};
 	{
-		older_asks = rule_steps(revised_part, &goals_beside);
+		// the option goes by the rules as they are written, which their meaning
+		// does not tell
+		if (!revision_by_rule)
+			older_asks = rule_steps(revised_part, &goals_beside);
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought);
 		if (update_asks && (goals_brought.empty() || !nothing_to_revise)) {
 			TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
@@ -15310,6 +15313,34 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
+/** @internal @copydoc interpreter::keep_written_rules @endinternal */
+template <NodeType node>
+void interpreter<node>::keep_written_rules(tref applied) {
+	rules_written_.clear();
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(applied, statements);
+	for (tref s : statements) {
+		const auto& t = tau::get(s);
+		tref body = t.child_is(tau::wff_always) ? tau::trim2(s) : s;
+		// a goal, or a statement that nests a temporal operator, is no
+		// rule of a step
+		if (t.equals_T() || tau::get(body).find_top(
+			is_temporal_quantifier<node>)) continue;
+		rules_written_.push_back({ tau::geth(body) });
+	}
+}
+
+/** @internal @copydoc interpreter::written_rules_fm @endinternal */
+template <NodeType node>
+tref interpreter<node>::written_rules_fm() const {
+	trefs bodies;
+	for (const written_rule& rule : rules_written_)
+		bodies.push_back(rule.body->get());
+	if (bodies.empty()) return nullptr;
+	return rewriter::replace<node>(read_chosen_constants<node>(
+		build_wff_and<node>(bodies), constants_), memory);
+}
+
 /** @internal @copydoc interpreter::update_cost_text @endinternal */
 template <NodeType node>
 std::string interpreter<node>::update_cost_text(const update_plan& plan) const
@@ -15338,6 +15369,17 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 		return shown.size() > longest_condition ? std::string() : shown;
 	};
 	for (const auto& part : plan.revised) {
+		if (part.by_rule) {
+			for (rules_given_way g : *part.by_rule) {
+				g.rules = shown_names(std::move(g.rules));
+				if (g.rules.empty()) continue;
+				text += (text.empty() ? "" : "\n") + rule_replaced_text(g,
+					condition(g.where), g.where
+						&& tau::get(g.where).equals_T());
+				given_way.insert(g.rules.begin(), g.rules.end());
+			}
+			continue;
+		}
 		trefs bodies;
 		for (const htref& alt : part.before) {
 			tref body = body_of(alt->get());
@@ -15361,7 +15403,24 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 			if (!g.where && !part.can_give_way) continue;
 			if (part.keeps_the_rest) g.free.clear();
 		}
-		const std::string where = condition(g.where);
+		// Where the rules define their outputs one after the other, the
+		// steps at which the part gives way are those at which one of its
+		// rules would: the same condition, in the terms of the rules as
+		// written, where that of the whole part can be too long to read.
+		std::string where = condition(g.where);
+		if (g.where && !tau::get(g.where).equals_T() && bodies.size() == 1)
+			if (auto ruled = revise_rule_by_rule<node>(bodies[0], by,
+				time_point, written_rules_fm()); ruled.has_value()
+				&& ruled.value().body && !ruled.value().whole_first
+				&& !ruled.value().given.empty())
+			{
+				tref any = tau::_F();
+				for (const rules_given_way& x : ruled.value().given)
+					any = build_wff_or<node>(any, x.where);
+				const std::string shorter = condition(any);
+				if (!shorter.empty() && (where.empty()
+					|| shorter.size() < where.size())) where = shorter;
+			}
 		g.rules = shown_names(std::move(g.rules));
 		g.free = shown_names(std::move(g.free));
 		const std::string line = given_way_text(g, where,
@@ -15655,6 +15714,8 @@ result<bool> interpreter<node>::update(tref update) {
 	far_fold_memory_.clear();
 	given_ = std::move(given);
 	ubt_ctn = std::move(plan->ubt_ctn);
+	// the revised specification has no text of the rules as written
+	rules_written_.clear();
 	original_spec = std::move(plan->spec);
 	// The continuations played by an always body: those the plan built,
 	// and those of the parts it kept as they were.
@@ -16658,7 +16719,8 @@ template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
 	bool check_goals, tref* revised_clause, const int_t aw_warm_up,
-	bool step_guards, bool* own_steps)
+	bool step_guards, bool* own_steps,
+	std::optional<std::vector<rules_given_way>>* by_rule)
 {
 	const bool cut_at_own_steps = !own_steps || *own_steps;
 	if (own_steps) *own_steps = false;
@@ -16974,6 +17036,43 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// outputs are the ones the step chooses
 			// (pwr_exists_current_outputs)
 			const trefs own_bodies = bodies;
+			// A part that defines its outputs one after the other is
+			// revised rule by rule: what the update does not speak of
+			// holds on, reading what the update made of the rest.
+			if (revision_by_rule && n == 1 && bodies[0] && u_body
+				&& alt_sometimes[0].empty() && upd_sometime.empty())
+			{
+				TAU_TRY(auto ruled, revise_rule_by_rule<node>(bodies[0],
+					u_body, start_time, written_rules_fm()));
+				tref all = ruled.body
+					? build_wff_always<node>(ruled.body) : nullptr;
+				bool plays = false;
+				if (all) {
+					TAU_TRY(plays, pwr_memo_sat<node>(all, start_time,
+						&memo, aw_warm_up));
+				}
+				if (plays) {
+					trefs ruled_alts;
+					if (ruled.whole_first) {
+						TAU_TRY(tref whole, normalize_non_temp<node>(
+							build_wff_and<node>(bodies[0], u_body)));
+						whole = build_wff_always<node>(whole);
+						TAU_TRY(bool alive, is_tau_formula_sat<node>(
+							inputs_as_outputs<node>(whole), start_time,
+							false, aw_warm_up));
+						if (alive) ruled_alts.push_back(whole);
+					}
+					ruled_alts.push_back(all);
+					LOG_DEBUG << "The part is revised rule by rule: "
+						<< LOG_FM(all);
+					TAU_TRY(htrefs kept, finalize_alternatives(
+						ruled_alts));
+					if (by_rule) *by_rule = std::move(ruled.given);
+					revised_by(clause);
+					return r.with_assert_check_value(
+						std::optional<htrefs>(std::move(kept)));
+				}
+			}
 			// the alternatives that leave some steps to the next one
 			// (pwr_free_where_named)
 			std::vector<bool> leaves_steps(n, false);

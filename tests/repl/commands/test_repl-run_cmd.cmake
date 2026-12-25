@@ -1029,7 +1029,7 @@ add_repl_test(run_cmd-rejected_candidates_print_nothing
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 # After the update o1 != 0 the run copies i2 where it is not 0: at step 1, with
 # i2 at 0, that alternative has no solution, and only the step report of the
-# benchmarks says so.
+# benchmarks says so. An update made rule by rule has no alternatives.
 foreach(_benchmarks true false)
 	set(_rejected "the alternative did not solve under the current memory")
 	set(_pass "o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := (2|3|\\{ 1 \\})\n")
