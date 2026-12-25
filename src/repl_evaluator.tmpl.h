@@ -690,31 +690,6 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 		->adt_streams.contains(root_sid);
 }
 
-// The calls in @p n, also those in its constants of type tau, at any depth. @p all
-// becomes false when it may hold others: a source not read yet and a history reference
-// are not looked into.
-template <NodeType node>
-std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
-	using tau = tree<node>;
-	std::vector<rr_sig> calls = calls_in<node>(n);
-	for (tref x : tau::get(n).select_all([](tref x) {
-		return tau::get(x).is(tau::history) || tau::get(x).is_ba_constant(); }))
-	{
-		const auto& t = tau::get(x);
-		if (t.is(tau::history)) all = false;
-		else if (t.data() == 0) all = all && t.children_size() == 0;
-		else if (is_spec_type<node>(t.get_ba_type())) std::visit([&](const auto& v) {
-			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>)
-				for (tref part : { v.term ? v.term->get() : nullptr,
-					v.nso_rr.main ? text_of<node>(v.nso_rr) : nullptr })
-						if (part) std::ranges::copy(
-							calls_at_any_depth<node>(part, all),
-							std::back_inserter(calls));
-		}, t.get_ba_constant());
-	}
-	return calls;
-}
-
 // The definitions of the session, @p stored in @p places, that the command
 // @p fm, a formula, a term or a specification, is read with.
 // - None that one of the command's own takes the place of
