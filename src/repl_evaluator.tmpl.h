@@ -499,21 +499,6 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		if (!h || !history_usable(h.value().second,
 			tau::get(arg).to_str())) return nullptr;
 	}
-	// A formula that names, inside it, an entry a decision or a run over
-	// infinite traces refuses (H_relative) is refused.
-	if (start_at_zero && !ltl_finite_routing()
-		&& !tau::get(arg).is(tau::history))
-	{
-		std::vector<size_t> named = named_entries(arg);
-		named.insert(named.end(), expanded_history_refs_.begin(),
-			expanded_history_refs_.end());
-		for (size_t pos : named)
-			if (history_relative(pos))
-			{
-				refuse_relative_entry("%" + std::to_string(pos + 1));
-				return nullptr;
-			}
-	}
 	// The command's input in full, as written: a stream named with a
 	// prefix Tau keeps for its own streams is refused, as `run` refuses it
 	// in a spec file, in the main formula and in a definition given with
