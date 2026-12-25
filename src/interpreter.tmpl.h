@@ -2852,14 +2852,17 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		const size_t tid = tau::get(c).get_ba_type();
 		tref zero = typed_default_constant<node>(tid);
 		tref value = nullptr;
-		// whether the zero of the type meets the condition
+		// Keep the condition of a successful trial for the next value.
 		const bool occurs = present(cur, c);
-		tref at_zero = cur;
+		tref checked = occurs ? nullptr : zero, at_checked = cur;
+		auto accepts = [&](tref candidate) {
+			tref at = with(cur, c, candidate);
+			auto ok = sat(at);
+			if (ok && *ok) checked = candidate, at_checked = at;
+			return ok;
+		};
 		std::optional<bool> zero_meets = false;
-		if (zero && occurs) {
-			at_zero = with(cur, c, zero);
-			zero_meets = sat(at_zero);
-		}
+		if (zero && occurs) zero_meets = accepts(zero);
 		if (!zero_meets) return undecided(c);
 		if (!occurs || *zero_meets) value = zero;
 		else if (pack_type_is_dense_order<node>(tid)) {
@@ -2874,7 +2877,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				"the points that " + what + " of a dense order can take "
 				"were not listed", {{label::value, shown_name(c)}});
 			for (tref p : *candidates) {
-				auto ok = sat(with(cur, c, p));
+				auto ok = accepts(p);
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
@@ -2889,7 +2892,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					tau::get(a)[0].get_ba_constant(),
 					tau::get(b)[0].get_ba_constant()) < 0; });
 			for (tref p : points) {
-				auto ok = sat(with(cur, c, p));
+				auto ok = accepts(p);
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
@@ -2918,11 +2921,19 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			// conjunction is the lower bound of its equations. Here 0 failed.
 			const bool no_least = unary && zero && tau::get(zero).equals_0()
 				&& tau::get(range.first).equals_0();
+			// Where no least value exists, 1 comes before every proper
+			// union of rows. It is itself a union of whole rows.
+			if (no_least && tau::get(range.second).equals_1()) {
+				const tref one = tau::_1(tid);
+				const auto ok = accepts(one);
+				if (!ok) return undecided(c);
+				if (*ok) value = one;
+			}
 			tref only_row = nullptr;
-			tref v = fixed ? range.first
+			tref v = value ? value : fixed ? range.first
 				: no_least ? nullptr : solved_value(cur, c, why);
-			std::optional<bool> other = !fixed;
-			if (v && !fixed) other = sat(tau::build_wff_and(cur, number
+			std::optional<bool> other = false;
+			if (v && !value && !fixed) other = sat(tau::build_wff_and(cur, number
 				? tau::build_bf_neq(c, v)
 				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
 			if (v && other && !*other) value = v;
@@ -2934,17 +2945,16 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				const std::optional<tref> least = least_union(c, gs, range,
 					no_least ? &only_row : nullptr))
 			{
-				value = *least;
+				value = no_least ? nullptr : *least;
 				// the first union is the least value where there is one
 				const tref one = tau::_1(tid);
 				// Without a union of whole rows, 1 is ruled out too.
 				if (value && !tau::get(value).equals_1()) {
-					const auto above = no_least ? std::optional<bool>(true)
-						: sat(tau::build_wff_and(cur, tau::build_wff_neg(
-							build_bf_lteq<node>(value, c))));
+					const auto above = sat(tau::build_wff_and(cur,
+						tau::build_wff_neg(build_bf_lteq<node>(value, c))));
 					if (!above) return undecided(c);
 					if (*above) {
-						const auto ok = sat(with(cur, c, one));
+						const auto ok = accepts(one);
 						if (!ok) return undecided(c);
 						value = *ok ? one : nullptr;
 					}
@@ -3022,14 +3032,14 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		// Every branch above takes a value that keeps cur satisfiable: one
 		// that does not, or none, is a state the steps above rule out.
-		if (value) cur = value == zero ? at_zero : with(cur, c, value);
 		const std::optional<bool> meets = !value ? false
-			: value == zero ? true : sat(cur);
+			: value == checked ? true : accepts(value);
 		if (!meets) return undecided(c);
 		if (!*meets) return r.with_error(code::internal_error,
 			"the value chosen for " + what + " does not meet the condition it "
 			"is chosen from, which some value meets",
 			{{label::value, shown_name(c)}});
+		cur = at_checked;
 		model.emplace(c, value);
 	}
 	for (tref c : order) if (!model.contains(c)) model.emplace(c,
@@ -7917,6 +7927,13 @@ private:
 		if (!a || !b) return nullptr;
 		return tau::build_wff_or(a, b);
 	}
+	// One step of since or trigger, including an unknown operand.
+	static std::pair<tref, tref> past_step(bool since, tref left, tref right,
+		tref prev)
+	{
+		tref inner = since ? and3(left, prev) : or3(left, prev);
+		return { inner, constant(since ? or3(right, inner) : and3(right, inner)) };
+	}
 	static tref neg3(tref a) { return a ? neg(a) : nullptr; }
 	static bool is_temporal(size_t nt) {
 		return nt == tau::wff_always || nt == tau::wff_sometimes
@@ -8229,10 +8246,10 @@ private:
 			// the inner operation, then the outer one: each unknown
 			// because of such a carry when one of the unknown values it
 			// reads is
-			tref inner = since ? and3(f, prev) : or3(f, prev);
+			auto [inner, next] = past_step(since, f, p, prev);
 			const bool inner_lost = !inner
 				&& (lost(phi, i) || (!prev && prev_lost));
-			prev = constant(since ? or3(p, inner) : and3(p, inner));
+			prev = next;
 			prev_lost = !prev && (lost(psi, i) || inner_lost);
 			if (at_memo.emplace(std::make_pair(fm, i), prev).second
 				&& prev_lost) lost_at.emplace(fm, i);
@@ -8366,6 +8383,20 @@ private:
 				return nullptr;
 			}
 			tref phi = done[0];
+			// No memory is needed if every valuation leaves the bit
+			// where the played steps put it.
+			if (is_T(h) || is_F(h)) {
+				tref next = past_step(since, phi, done[1], h).second;
+				if (!has_temporal(next)) {
+					next = constraints_decided_from<node>(next, start);
+					const tref stays = is_T(h) ? next : neg(next);
+					if (is_T(stays)) return h;
+					if (!is_F(stays) && !is_atomic_fm<node>(stays)
+						&& !tau::get(stays).find_top(is<node, tau::constraint>)
+						&& is_T(for_every_value<node>(stays,
+							tau::get(stays).get_free_vars()))) return h;
+				}
+			}
 			tref from_here = since
 				? tau::build_wff_since(phi, done[1])
 				: tau::build_wff_trigger(phi, done[1]);
@@ -9088,19 +9119,68 @@ result<typename interpreter<node>::update_plan>
 				&& !holds_past_operator<node>(body)
 				&& !t.find_top(is_child<node, tau::wff_always>));
 	};
+	// The samples before this step read by @p fm on the game's clock.
+	// A time constraint counts beside a read in the same operand.
+	using prior_reads = std::set<std::pair<std::string, int_t>>;
+	auto reads_before = [&](tref fm) {
+		prior_reads read;
+		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
+			is_child<node, tau::io_var>); };
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		// `a S b` and `a T b` are b at their first step: a is asked from the next on
+		auto reads_of = [&](auto&& self, tref f, const int_t first,
+			prior_reads& into) -> void
+		{
+			subtree_map<node, tref> operators; // each as a value nobody knows
+			for (tref n : tau::get(f).select_top(
+				is_child_temporal_quantifier<node>))
+			{
+				const auto& op = tau::get(n)[0];
+				const bool past = op.is(tau::wff_since)
+					|| op.is(tau::wff_trigger);
+				for (size_t i = 0; i < op.children_size(); ++i)
+					self(self, op.child(i), past && !i, into);
+				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
+					"_said" + std::to_string(operators.size()), type),
+					build_bf_t_type<node>(type)));
+			}
+			if (!operators.empty())
+				f = rewriter::replace<node>(f, operators);
+			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
+				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
+					if (get_io_var_shift<node>(v) > u)
+						into.emplace(get_var_name<node>(v),
+							(int_t)time_point + u
+							- get_io_var_shift<node>(v));
+		};
+		reads_of(reads_of, fm, 0, read);
+		return read;
+	};
+	auto update_reads = [&] {
+		if (shifted_update) return reads_before(shift_time_constraints<node>(
+			shifted_update, -(int_t)time_point));
+		return reads_before(update);
+	};
 	// @p asks, where an input that no step has read can have had any value: at a step
 	// that looks back at it a conjunct is asked for each of them, and not at all where
 	// no output fits them all.
-	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
+	auto whatever_was_not_read = [&](std::vector<asked_steps> asks, int_t u) {
 		auto reads = [](tref f) { return tau::get(f).select_top(
 			is_child<node, tau::io_var>); };
+		// Both sides contain the equations of the memory bits. A sample
+		// only the running rule reads has its value from prior_of.
+		std::optional<prior_reads> asked;
 		std::vector<asked_steps> out;
-		int_t u = (int_t)time_point;
 		bool changed = false;
 		for (const asked_steps& x : asks) {
 			const bool last = &x == &asks.back();
 			const int_t end = last ? std::numeric_limits<int_t>::max()
 				: u + (int_t)x.steps;
+			if (u < (int_t)time_point) {
+				const int_t until = std::min(end, (int_t)time_point);
+				out.push_back({ x.asks, static_cast<size_t>(until - u) });
+				u = until;
+			}
 			const int_t looks_back = (int_t)time_point
 				+ get_max_shift<node>(reads(x.asks));
 			for (; u < std::min(end, looks_back); ++u) {
@@ -9115,8 +9195,11 @@ result<typename interpreter<node>::update_plan>
 							&& !played_value(tau::trim(
 								build_in_var_at_n<node>(
 									get_var_name_node<node>(v), at,
-									tau::get(v).get_ba_type()))))
-							missing.push_back(v);
+									tau::get(v).get_ba_type())))) {
+							if (!asked) asked = update_reads();
+							if (asked->contains({ get_var_name<node>(v), at }))
+								missing.push_back(v);
+						}
 					}
 					if (missing.empty()) continue;
 					const tref all = for_every_value<node>(c, missing);
@@ -9133,9 +9216,10 @@ result<typename interpreter<node>::update_plan>
 		return changed ? out : asks;
 	};
 	// what the always statement with the body @p body asks at each step from now on
-	auto steps_of = [&](tref body) {
-		auto asks = asked_from<node>(played(body), (int_t)time_point);
-		if (asks) asks = whatever_was_not_read(std::move(*asks));
+	auto steps_of = [&](tref body, bool from_zero = false) {
+		const int_t from = from_zero ? 0 : (int_t)time_point;
+		auto asks = asked_from<node>(played(body), from);
+		if (asks) asks = whatever_was_not_read(std::move(*asks), from);
 		return asks;
 	};
 	// what the always statements of @p fm ask at each step from now on, its goals
@@ -9143,7 +9227,7 @@ result<typename interpreter<node>::update_plan>
 	// not told by a step and the values before it. What a past operator remembers is
 	// a bit of @p remembered where that is given.
 	auto rule_steps = [&](tref fm, trefs* goals,
-		past_as_outputs<node>* remembered = nullptr)
+		past_as_outputs<node>* remembered = nullptr, bool* from_zero = nullptr)
 		-> std::optional<std::vector<asked_steps>>
 	{
 		auto no_step = [](tref body) {
@@ -9176,7 +9260,18 @@ result<typename interpreter<node>::update_plan>
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;
 		}
-		return steps_of(build_wff_and<node>(bodies));
+		const tref body = build_wff_and<node>(bodies);
+		// Keep the stages in which a guarded lookback leaves the older
+		// rule in force, even those only a restart can play.
+		if (from_zero && time_point && goals->empty() && remembered->empty()
+			&& tau::get(body).find_top(is<node, tau::constraint>)
+			&& get_deepest_lookback<node>(body)) {
+			if (auto asks = steps_of(body, true)) {
+				*from_zero = true;
+				return asks;
+			}
+		}
+		return steps_of(body);
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
@@ -9312,18 +9407,25 @@ result<typename interpreter<node>::update_plan>
 			if (!shifted_update) return r;
 		}
 		if (nothing_to_revise) revised_clause = shifted_update;
+		bool from_zero = false;
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
-			&remembered);
+			&remembered, !stay && goals_beside.empty() ? &from_zero : nullptr);
 		if (update_asks && (goals_brought.empty()
 			|| (!nothing_to_revise && remembered.empty())))
 		{
 			std::optional<std::vector<asked_steps>> bits;
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
-				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-					(int_t)time_point, {}, {},
-					{ remembered.names(), bits.value_or(
-						std::vector<asked_steps>{}) }));
+				if (from_zero) {
+					older_asks->front().steps += time_point;
+					TAU_TRY(stay, rule_revised_whole<node>(*older_asks,
+						*update_asks, 0, {}, {}, {}, time_point));
+				} else {
+					TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
+						(int_t)time_point, {}, {},
+						{ remembered.names(), bits.value_or(
+							std::vector<asked_steps>{}) }));
+				}
 				if (stay) remembered.say_as_operators(*stay);
 			}
 			if (stay) {
@@ -9990,8 +10092,8 @@ result<typename interpreter<node>::update_plan>
 		// i1[t-1] = 1` reads no step before the first. A read ahead moves the
 		// statement that holds it, so nothing is known then.
 		std::set<std::string> names, inputs;
-		using reads = std::set<std::pair<std::string, int_t>>;
-		reads read, by_update;
+		const auto read = reads_before(fm);
+		const auto by_update = told_by_rules ? prior_reads{} : update_reads();
 		bool ahead = false;
 		for (tref v : tau::get(fm).select_all(
 			is_child<node, tau::io_var>))
@@ -10002,38 +10104,6 @@ result<typename interpreter<node>::update_plan>
 			if (tau::get(v).is_input_variable())
 				inputs.insert(get_var_name<node>(v));
 		}
-		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
-			is_child<node, tau::io_var>); };
-		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		// `a S b` and `a T b` are b at their first step: a is asked from the next on
-		auto reads_of = [&](auto&& self, tref f, const int_t first,
-			reads& into) -> void
-		{
-			subtree_map<node, tref> operators; // each as a value nobody knows
-			for (tref n : tau::get(f).select_top(
-				is_child_temporal_quantifier<node>))
-			{
-				const auto& op = tau::get(n)[0];
-				const bool past = op.is(tau::wff_since)
-					|| op.is(tau::wff_trigger);
-				for (size_t i = 0; i < op.children_size(); ++i)
-					self(self, op.child(i), past && !i, into);
-				operators.emplace(n, tau::build_bf_eq(build_bf_variable<node>(
-					"_said" + std::to_string(operators.size()), type),
-					build_bf_t_type<node>(type)));
-			}
-			if (!operators.empty())
-				f = rewriter::replace<node>(f, operators);
-			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
-				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
-					if (get_io_var_shift<node>(v) > u)
-						into.emplace(get_var_name<node>(v),
-							(int_t)time_point + u
-							- get_io_var_shift<node>(v));
-		};
-		reads_of(reads_of, fm, 0, read);
-		if (!told_by_rules) reads_of(reads_of, shift_time_constraints<node>(
-			shifted_update, -(int_t)time_point), 0, by_update);
 		const unread_step unread = [&, oldest = oldest_kept_step()](
 			const std::string& name, int_t at)
 		{
@@ -12743,6 +12813,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 /** @internal @copydoc interpreter::reset @endinternal */
 template <NodeType node>
 result<void> interpreter<node>::reset() {
+	result<void> r;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	run_session_scope<node> session(ctx);
 	using game_provider = data_game_step_provider<node>;
@@ -12751,26 +12822,31 @@ result<void> interpreter<node>::reset() {
 	game_ptr restart;
 	// Prepare a revised strategy before changing the current snapshot.
 	// A part that already starts at step zero can wait until commit.
-	auto prepare = [&](const game_ptr& game, tref fm) {
+	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
+		result<void> r;
+		if (!ltl_finite_reading() && start_lookback<node>(fm)) {
+			TAU_TRY(fm, start_at_step_zero<node>(fm));
+			fm = tau::reget(fm);
+		}
 		restart = std::make_shared<game_provider>(game->strategy, fm);
 		restart->reset_from_start(true);
+		return r.with_value();
 	};
 	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
-		game && game->needs_restart())
-		prepare(game, game->spec->get());
-	else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
+		game && game->needs_restart()) {
+		TAU_TRY_VOID(prepare(game, game->spec->get()));
+	} else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
 		auto parts = group->parts;
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
-			prepare(part, part->spec->get());
+			TAU_TRY_VOID(prepare(part, part->spec->get()));
 			if (restart->formula_only_after_reset) {
 				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
-					prepare(part, provider_spec_fm<node>(provider_));
+					TAU_TRY_VOID(prepare(part, provider_spec_fm<node>(provider_)));
 					if (!restart->formula_only_after_reset
 						&& restart->unsolved_after_reset)
 					{
-						result<void> r;
 						r.append(std::move(restart->reset_report));
 						// a strategy too large to execute says so
 						const std::string too_large =
@@ -12817,7 +12893,7 @@ result<void> interpreter<node>::reset() {
 	stream_since_.clear();
 	// A new strategy can require a different lookback.
 	compute_lookback_and_initial();
-	return result<void>{}.with_value();
+	return r.with_value();
 }
 
 /** @internal @copydoc interpreter::current_state @endinternal */

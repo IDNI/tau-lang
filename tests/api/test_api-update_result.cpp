@@ -234,7 +234,7 @@ TEST_SUITE("the result of an update") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
-			"o5[t-1]:sbf).").update, applied(1));
+			"o5[t-1*]:sbf).").update, applied(1));
 		REQUIRE(run.i.reset().has_value());
 		for (const char* i7 : { "1", "0" }) {
 			auto done = tau_api::take_step(run.i,
@@ -242,6 +242,39 @@ TEST_SUITE("the result of an update") {
 			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
 			CHECK(run.output(done.value(), "o5") == "1");
 		}
+	}
+
+	TEST_CASE("a reset refuses a rule that needs the output before step 0") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
+			"o5[t-1]:sbf).").update, applied(1));
+		const auto step = run.i.time_point;
+		auto reset = run.i.reset();
+		REQUIRE_FALSE(reset.has_value());
+		const auto why = text_of(reset.report());
+		CHECK(why.find("o5[t-1]") != std::string::npos);
+		CHECK(why.find("at step 0 is a read before step 0, and the statement "
+			"can depend on it there") != std::string::npos);
+		// The refused reset leaves the previous output in place.
+		CHECK(run.i.time_point == step);
+		auto done = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "1" }, { "i8", "1" } });
+		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+		CHECK(run.output(done.value(), "o5") == "0");
+	}
+
+	TEST_CASE("a clock can cover the read at a restart") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		CHECK_UPDATE(run.give("always ([t > 0] && i8[t]:sbf = 1 -> "
+			"o5[t]:sbf = o5[t-1]:sbf).").update, applied(1));
+		auto reset = run.i.reset();
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		auto done = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "1" }, { "i8", "1" } });
+		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+		CHECK(run.output(done.value(), "o5") == "1");
 	}
 
 	// A rule that asks something only of some inputs can be kept by every

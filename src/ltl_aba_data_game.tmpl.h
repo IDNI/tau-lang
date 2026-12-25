@@ -1672,6 +1672,31 @@ static bool is_set_constant(tref n) {
 		&& !t.equals_0() && !t.equals_1();
 }
 
+/// Give 0, 1 and the constants of @p read a code each for equality over @p tid.
+/// False when it is not decided that no two constants are equal.
+template <NodeType node>
+bool number_values(code_window& w, size_t tid, const trefs& read,
+	report& rep)
+{
+	using tau = tree<node>;
+	trefs values{ build_bf_f_type<node>(tid), build_bf_t_type<node>(tid) };
+	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
+		if (std::ranges::any_of(values, [&](tref x) {
+			return tau::subtree_equals(x, c); })) continue;
+		for (tref x : values) {
+			auto same = normalize_non_temp<node>(tau::build_bf_eq(x, c));
+			const bool other = same.has_value() && same.value()
+				&& tau::get(same.value()).equals_F();
+			rep.append(std::move(same).report());
+			if (!other) return false;
+		}
+		values.push_back(c);
+	}
+	auto& named = w.named[tid];
+	for (tref x : values) named.push_back(tau::geth(x));
+	return true;
+}
+
 // Gives the group `g`, whose slots are known, the constants of type `tid` in the
 // comparisons `read`. False with more than `most` values in all, or when it is not
 // decided which parts of its atoms are empty.
@@ -2292,6 +2317,7 @@ std::optional<code_window> make_code_window(
 	// elements, a modular type or a dense order; the types some complement
 	// relates take orbit codes.
 	std::set<size_t> orbit_types, value_types, modular_types, order_types;
+	std::map<size_t, trefs> compared_sets;
 	// The circuits compute at the type's width, which raw atoms under
 	// widening do not.
 	const bool widening = pack_widening_active<node>();
@@ -2305,7 +2331,12 @@ std::optional<code_window> make_code_window(
 			if (std::ranges::all_of(read, [&](size_t s) {
 				return w.streams[s].two; })) continue;
 			bool equal, flip;
-			const auto sides = code_equality<node>(c, equal, flip);
+			const size_t tid = w.streams[read.front()].tid;
+			const auto sides = code_equality<node>(c, equal, flip,
+				pack_type_is_atomless<node>(tid) && !is_spec_type<node>(tid));
+			if (sides && ((*sides)[0].point || (*sides)[1].point)
+				&& !pack_type_is_equality_only<node>(tid))
+					compared_sets[tid].push_back(c);
 			if (sides) for (const auto& side : *sides) if (side.constant >= 0)
 				w.compared.emplace(find_ba_type<node>(vars[0]),
 					side.constant);
@@ -2361,6 +2392,13 @@ std::optional<code_window> make_code_window(
 						.stream = read[0] });
 			}
 		}
+	// A comparison of whole sets needs only their names. A complement
+	// relates names in pairs and a set operation can split them.
+	for (const auto& [tid, read] : compared_sets) {
+		if (value_types.contains(tid)) continue;
+		if (orbit_types.contains(tid) || !number_values<node>(w, tid, read, rep))
+			value_types.insert(tid);
+	}
 	// A dense order has no element for the codes of 0 and 1 to stand
 	// for: its streams take order-type codes even when only equalities
 	// read them.
@@ -4897,6 +4935,9 @@ struct data_game_strategy {
 		const solver_fn& solve,
 		const std::vector<std::pair<std::string, tref>>& wishes = {})
 	{
+		// The game's atoms already have their widths. Keep them through
+		// the choice of each value and the check of the resulting move.
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
 		if (p.state) return play(p, get, t, solve);
 		result<values> r;
 		TAU_TRY(window w, known_at(p, get, t, solve));
@@ -6389,8 +6430,6 @@ protected:
 	data_bdd::id some_move(size_t i) {
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
-		for (const auto& g : w.sets)
-			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
 		return any;
 	}
 
@@ -6413,8 +6452,9 @@ protected:
 			const auto [s2, k] = w.slot(v);
 			gone[v] = open[s2 * row + k];
 		}
-		// With parts in some_move, the input cells already say which
-		// cells remain when every output of a group is open.
+		// A whole group is projected onto the input cells. Where an
+		// output stays, the cells are read from actual sets and already
+		// partition the input cells. Each open output splits them in two.
 		std::vector<std::pair<const set_cells*, size_t>> partial;
 		for (const auto& g : w.sets) {
 			const size_t from = g.cells.values[set_cells::inputs];
@@ -6424,8 +6464,10 @@ protected:
 				return open[s2 * row + k]; };
 			size_t first = from;
 			while (first < count && is_open(first)) ++first;
-			if (first == count) g.cells.mark_new(set_cells::outputs, gone);
-			else for (size_t v = from; v < count; ++v)
+			if (first == count) {
+				f = bdd.conj(f, g.cells.parts(bdd, set_cells::outputs));
+				g.cells.mark_new(set_cells::outputs, gone);
+			} else for (size_t v = from; v < count; ++v)
 				if (is_open(v)) partial.emplace_back(&g.cells, v);
 		}
 		f = bdd.quantify(f, gone, true);
@@ -6462,27 +6504,6 @@ protected:
 			return r.with_value(n % 2 ? tau::build_bf_eq(at(p), at(q))
 				: tau::build_bf_lt(at(p), at(q)));
 		}
-		for (const auto& g : w.sets)
-			for (size_t c = 0; c < g.cells.cells(set_cells::outputs); ++c) {
-				if (g.cells.var(set_cells::outputs, c) != v) continue;
-				TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
-				const size_t from = g.cells.values[set_cells::inputs];
-				tref part = known
-					? (*known)[c & ((size_t{1} << from) - 1)] : nullptr;
-				if (!known) return r.with_error(code::solver_error,
-					"the data game strategy cannot compare the values");
-				if (!part) return r.with_value(tau::_F());
-				for (size_t i = from;
-					i < g.cells.values[set_cells::outputs]; ++i)
-				{
-					auto [s2, k] = g.slots[i - g.constants];
-					tref y = value(s2, k);
-					// an open output was taken out of the cells
-					if (y) part = tau::build_bf_and(part,
-						c >> i & 1 ? y : tau::build_bf_neg(y));
-				}
-				return r.with_value(tau::build_bf_neq_0(part));
-			}
 		for (size_t i = 0; i < w.conditions.size(); ++i)
 			if (w.cond_var(i) == v) return r.with_value(w.conditions[i]->get());
 		return r.with_error(code::internal_error,
@@ -6612,7 +6633,34 @@ protected:
 		if (bdd.full) return r.with_error(code::internal_error,
 			"the data game strategy has no room to choose a move");
 		std::map<uint32_t, tref> said;
-		for (uint32_t v : read_beside(f, bits)) if (!codes(v)) {
+		auto read = read_beside(f, bits);
+		// Each group with some outputs still open can leave cells
+		// to read. Compute its common input partition once.
+		for (const auto& g : w.sets) {
+			if (read.empty()) break;
+			const size_t count = g.cells.cells(set_cells::outputs);
+			const auto first = read.lower_bound(g.cells.var(set_cells::outputs, 0));
+			if (first == read.end()
+				|| *first > g.cells.var(set_cells::outputs, count - 1)) continue;
+			TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
+			if (!known) return r.with_error(code::solver_error,
+				"the data game strategy cannot compare the values");
+			const size_t from = g.cells.values[set_cells::inputs];
+			for (size_t c = 0; c < count; ++c) {
+				const auto v = g.cells.var(set_cells::outputs, c);
+				if (!read.erase(v)) continue;
+				tref part = (*known)[c & (known->size() - 1)];
+				for (size_t j = from; part && j < g.cells.values[set_cells::outputs]; ++j) {
+					auto [s2, k] = g.slots[j - g.constants];
+					tref y = s2 == s && !k ? x : win[s2][k];
+					// An open output was taken out of the cells.
+					if (y) part = tau::build_bf_and(part,
+						c >> j & 1 ? y : tau::build_bf_neg(y));
+				}
+				said.emplace(v, part ? tau::build_bf_neq_0(part) : tau::_F());
+			}
+		}
+		for (uint32_t v : read) if (!codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}

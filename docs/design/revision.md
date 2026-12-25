@@ -78,6 +78,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   bits in it: the operator stands there again. Each group of outputs is
   said by the statements given about it, but for the steps at which they give way, since a
   group of its own would repeat what the others ask of the bits.
+  When every valuation of a step preserves the truth already reached,
+  `fold_run_history` keeps that truth directly. For instance a trigger whose
+  right operand holds for every input stays true.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
@@ -135,6 +138,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   them. So a hundred updates of the form `G (i1[t] = k -> o4[t] = a)`, each with another a, need
   seven bits for a. An order of choice, which a union asks for, looks into the values, and reads
   them as sets.
+- When choosing constants, `values_nearest_to_0` keeps the condition with
+  each accepted value in place for the next choice. In an atomless algebra,
+  when the equations leave the full range and the inequalities rule out 0,
+  a unary conjunction has no least value. A successful trial of 1 then
+  settles the choice before the rows of the generators are formed.
 - **An update costs what it touches.** `G (i1[t] = 3 -> o1[t] = 5)` asks nothing where i1 is not
   3. Where neither rule reads a step before, every step is by itself, so nothing changes there.
   A long older rule is then revised only for the inputs for which the update asks something, and
@@ -223,6 +231,9 @@ steps before (`sample_at`), where their text names a step already played (`playe
 the values a new game starts from (`prior_of`). Without a value the game would start afresh
 and ask nothing for as many steps as it looks back. For the update such an input can matter,
 so it is not 0 there but every value (`whatever_was_not_read`).
+The same walk (`reads_before`) finds the samples the update asks for when
+revising a rule and when starting its game. The equations of the memory bits
+stand on both sides of a revision, even for a sample only the older rule reads.
 
 A candidate whose first steps read an input that the update asks for and the run did not read
 is decided by the forms with those steps written out. Its own game would start from values of its own
@@ -263,6 +274,13 @@ time. Before a revision each comparison of the clock with an earlier step is rep
 its value (`pwr_without_past_constraints`). The rules of the part as they were written are
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
+
+At reset the revised statements start at step 0, with the same check of missing
+reads as `run` (`start_at_step_zero`). The check precedes replacement of the
+strategies and clearing of the history. A star on a relative read keeps the
+guard for the beginning of the run even when the update has the sample.
+The text keeps the stages in which that guard lets the older rule decide the
+output. A strategy continuing the run skips the stages already played.
 
 A step still to come that a rule names, as every rule does right after an update about the
 next step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`).

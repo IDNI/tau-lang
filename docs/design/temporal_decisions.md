@@ -101,6 +101,11 @@ atomless algebra has any number of values, as has `str`, an algebra of `m` atoms
 `2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
 comparisons took more time and memory than the game.
 
+When the comparisons ask only whether whole sets are equal, the game and the
+revision give each distinct constant a code (`number_values`). Only a comparison
+that looks inside a set needs the cells cut out by the constants. A complement
+also needs the relation between a value and its complement.
+
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
 value, and a game with one grant a step has hundreds of labels over the same few
@@ -195,8 +200,11 @@ nonempty parts, so one bit for each cell tells exactly which moves there are, an
 quantifier over the algebra has to be eliminated (`src/set_cells.h`). The cells double
 with each value a step reads together, so this holds for at most 8 values at first and
 16 when the codes are built again. Beyond that the regions are formulas as before.
-A run plays the same cells: it finds which cells of the values it has are empty, picks
-the parts the outputs take, and builds outputs with those parts. Two cases stay on
+A run plays the same cells. Where every output of a group is open, the move is
+projected onto the input cells in one pass. Where an output stays, its value and
+the known sets already partition the input cells. The other outputs split those
+parts. The run computes the input cells once per group the move reads to
+write it as a formula of the output. Two cases stay on
 formulas: a program that is generated, which needs a finite machine, and values of type
 `tau`, which are played as the specification names them and not as another value with
 the same cells.

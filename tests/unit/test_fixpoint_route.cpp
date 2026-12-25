@@ -119,6 +119,20 @@ bool holds_from(const strings& values, size_t from, const char* value) {
 
 TEST_SUITE("fixpoint route: verdicts") {
 
+	TEST_CASE_FIXTURE(own_session, "whole sets compared for equality have one code each") {
+		const tref fm = prepared("G (o1[t]:sbf = i1[t]:sbf && o1[t] != {a}:sbf"
+			" && o1[t] != {b}:sbf && o1[t] != {c}:sbf && o1[t] != {d}:sbf"
+			" && o1[t] != {e}:sbf && o1[t] != {f}:sbf && o1[t] != {g}:sbf).");
+		report rep;
+		const auto w = make_code_window<node_t>({ { fm, "" } }, rep, true);
+		REQUIRE(w.has_value());
+		REQUIRE(w->streams.size() == 2);
+		CHECK(w->sets.empty());
+		// The seven generators, 0 and 1, and room for two other values.
+		CHECK(w->named_count(w->streams.front().tid) == 9);
+		CHECK(w->code_vars() == 8);
+	}
+
 	TEST_CASE_FIXTURE(own_session, "recurring goals and assumptions") {
 		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
 			" (o1[t]:sbf = 1 && i1[t] = 1))."));
@@ -1246,6 +1260,55 @@ TEST_SUITE("fixpoint route: runs") {
 }
 
 namespace {
+
+struct set_moves : code_strategy<node_t> {
+	using code_strategy<node_t>::code_strategy;
+	using code_strategy<node_t>::left_to;
+	using code_strategy<node_t>::left_in_words;
+};
+
+TEST_CASE_FIXTURE(own_session, "a move splitting one cell leaves the other cells out") {
+	const size_t sbf = get_ba_type_id<node_t>(sbf_type<node_t>());
+	code_window w;
+	w.streams.resize(3);
+	w.streams[2].group = 2;
+	auto& g = w.sets.emplace_back();
+	g.constants = 6;
+	g.atoms = { tau::geth(tau::_1(sbf)) };
+	g.cells.values = { 6, 6, 8 };
+	for (size_t s = 0; s < 2; ++s) {
+		w.streams[s].set = 0;
+		w.streams[s].width = 0;
+		g.slots.emplace_back(s, 0);
+	}
+	w.layout();
+	set_moves st(std::move(w), data_bdd(1 << 14));
+	st.streams.resize(3);
+	const auto& cells = st.w.sets.front().cells;
+	auto bit = [&](size_t c) {
+		return st.bdd.var(cells.var(set_cells::outputs, c)); };
+	// The second output splits the part outside the first one in two.
+	st.moves = { { st.bdd.conj(bit(0), bit(128)) } };
+	const std::vector<trefs> open(3, trefs{ nullptr });
+	const auto outside = bit(0);
+	CHECK(st.left_to(0, 0, open) == outside);
+	// With both outputs open the input cell itself must be occupied.
+	const auto occupied = st.bdd.var(cells.var(set_cells::inputs, 0));
+	CHECK(st.left_to(0, 2, open) == occupied);
+	// A move of another group still reads the first output when only
+	// the second one is open. It must leave something outside it.
+	for (bool full : { false, true }) {
+		auto win = open;
+		win[0][0] = full ? tau::_1(sbf) : tau::_0(sbf);
+		auto left = st.left_in_words(0, win, 2, nullptr,
+			std::vector<int>(st.w.vars(), -1));
+		REQUIRE(left.has_value());
+		auto truth = normalize_non_temp<node_t>(left.value());
+		REQUIRE(truth.has_value());
+		CHECK(tau::get(truth.value()).equals_T() == !full);
+	}
+	CHECK_FALSE(st.bdd.full);
+}
 
 // The moves of a strategy over `n` streams of a dense order that comparisons
 // tie to each other, each read at the current step only: point s is stream s.

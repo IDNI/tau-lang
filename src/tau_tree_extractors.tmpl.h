@@ -5260,6 +5260,9 @@ static known_steps steps_of_update(tref v, const step_missing& missing,
 		if (j == needs.from) ++needs.from;
 		else needs.but.insert(j);
 	}
+	// A restart can ask the comparison before the update's first
+	// step. The beginning of the run stays on the run's own clock.
+	if (!in_past && !needs.from) needs.run = k;
 	return needs;
 }
 
