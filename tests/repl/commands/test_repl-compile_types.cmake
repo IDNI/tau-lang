@@ -202,16 +202,17 @@ add_compile_same_test(compile_types-two_types
 	"(always o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8]) && (always o2[t]:qlt > i2[t]:qlt)."
 	INPUT "5~1~250~1/2~7~-3" EXPECT "o1[0] := 6~o1[1] := 251~o1[2] := 8")
 # Outputs over qlt that share nothing with the others are a game of their own in
-# run, and two games have no machine for a table; with a goal over both outputs
-# it is one game.
+# run, and two games have no machine for a table. With a goal over both outputs it
+# is one game, but o2 is the first of 0, 1, 2 and so on above i2: 2 above 1, and 1
+# above 1/2. No table has a case for each, so the program chooses as it runs.
 add_compile_same_test(compile_types-two_types_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes o3[t]:bv[1] = 1)."
 	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
 	KIND SOLVING)
 add_compile_same_test(compile_types-two_types_of_one_goal_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:qlt > i2[t]:qlt) && (sometimes (o1[t]:bv[1] = 1 && o2[t]:qlt > {4}:qlt || o3[t]:bv[1] = 1))."
-	INPUT "0~1~1~1/2~0~-3" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
-	KIND TABLE)
+	INPUT "0~1~1~1/2~0~-3" EXPECT "o2[0] := 2~o2[1] := 1~o2[2] := 0"
+	KIND SOLVING)
 
 # The constants a table holds: the least of a signed type, the negative zero of
 # a float and its nan, one past 64 bits, a fraction past long long, a Boolean
