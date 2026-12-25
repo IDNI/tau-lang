@@ -539,18 +539,22 @@ An output whose constraint holds for every value is 0, and an input nothing
 depends on is no input of the circuit. It is a correct controller, not necessarily
 the one `run` executes: where the strategy leaves an output free, `run` picks it
 per step, and the circuit makes it 0 where it can. An unrealizable spec has no
-circuit. With `ltl-fixpoint-route off`, `ltlsynt --aiger --verify` synthesizes and checks the circuit instead, from a
-formula in which each atom is a Boolean formula over the bits of its streams;
-the spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
+circuit. Plain `always` statements still use the direct route with
+`ltl-fixpoint-route off`. Where the direct route gives no circuit,
+`ltlsynt --aiger --verify` synthesizes and checks one from a formula over the
+bits of its streams. The spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
 `'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
 `&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
 written. A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
+With `--ltl-self-check-steps N`, Tau also plays the final circuit from either
+route for N steps on generated inputs. If the trace violates the specification,
+Tau reports the step and writes no circuit. This check is off by default.
 `--machine` beside `--aiger` builds no program: the circuit is written and a
 warning says the option is ignored.
 
 `tau gen --machine <spec.tau>` (also `tau compile --machine`) builds the
-program from the same strategy, which it plays as a table (with
-`ltl-fixpoint-route off`, `ltlsynt --verify` synthesizes and checks the machine).
+program from the same strategy, which it plays as a table. Where the direct
+route gives no machine, `ltlsynt --verify` synthesizes and checks one.
 The program neither synthesizes nor solves when it runs, so it needs no Spot and
 no solver at start. Like the circuit, it is a controller of the spec, not
 necessarily the one `run` executes: an output the machine leaves free is 0.
