@@ -1260,6 +1260,11 @@ function_named_e_is_called_in_a_term
 	> E(x:sbf):sbf := x'
 	> valid all x:sbf E(E(x)) = x
 
+# No operator is called A, so nothing has to keep the call from being read as one.
+function_named_a_is_printed_as_any_other
+	right text %1: A.x:sbf. = 0
+	> A(x:sbf) = 0
+
 # A declared type stands inside the type of an operator as inside that of a function.
 declared_type_inside_the_type_of_an_operator
 	right T

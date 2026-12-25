@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 
+#include "declared_names.h"
 #include "overflow_mode.h"
 #include "tau_tree.h"
 #include "utils.h"
@@ -1414,17 +1415,12 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// term or command starts a formula too.
 	size_t since_wff = 0;
 	std::string since_wff_head;
-	auto is_prefix_word = [](const std::string& s) {
-		static const std::set<std::string> words = { "G", "A", "E", "O",
-			"H", "F", "always", "sometimes", "once", "historically" };
-		return words.contains(s);
-	};
 	// whether @p name begins with a prefix word and goes on with what can
 	// start a term (a letter, `0`, `1`): `G1` reads as `always 1`, `Gx` as
 	// `always x`, `Go1[0]` as `always o1[0]`; `G2` reads as one name
 	auto starts_with_prefix_word = [&](const std::string& name) {
 		for (size_t k = 1; k < name.size(); ++k) {
-			if (!is_prefix_word(name.substr(0, k))) continue;
+			if (!is_temporal_word(name.substr(0, k))) continue;
 			const unsigned char c = static_cast<unsigned char>(name[k]);
 			if (std::isalpha(c) || c == '0' || c == '1') return true;
 		}
@@ -1849,7 +1845,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const std::string name = leading_name(n, call);
 		if (name.empty()) return false;
 		return starts_with_prefix_word(name)
-			|| (call && is_prefix_word(name));
+			|| (call && is_temporal_word(name));
 	};
 	// Whether the wff or bf node @p n is a call with a fallback that is a
 	// formula or a term, used as an operand of the node type @p pnt. The
@@ -2526,7 +2522,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (!pretty_printer_charvar
 					|| l.child_is(bf_cast) || r.child_is(bf_cast)
 					|| (since_wff == since_wff_head.size()
-						&& (is_prefix_word(since_wff_head)
+						&& (is_temporal_word(since_wff_head)
 						|| completes_prefix_word(since_wff_head,
 							next_name(p[1].get())))))
 						out("&");

@@ -225,15 +225,13 @@ tref indexed_call_with_fallback(tref root) {
 template <NodeType node>
 std::string temporal_word_definition(tref root) {
 	using tau = tree<node>;
-	static const std::set<std::string> words = { "G", "F", "O", "H",
-		"always", "sometimes", "once", "historically" };
 	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
 		const auto& t = tau::get(d);
 		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
 			: tau::get(t.first()).find_top(is<node, tau::ref>);
 		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
 		const std::string name = tau::get(ref).first_tree().get_string();
-		if (words.contains(name)) return name;
+		if (is_temporal_word(name)) return name;
 	}
 	return {};
 }

@@ -3724,9 +3724,11 @@ A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf[k]<..>` 
 `sbf[k]`. They can differ, as in `hemi<bv[4],sbf>`. They may be left out where the
 formula tells them, as in `ex h:hemi h(x:sbf) = y:bv[4]`; an operator whose algebras
 nothing tells is refused, and after `overflow off` they have to be written. The values
-of `int[n]` and `float[e,p]` are numbers: take `bv[n]` for their bits. The only thing
-one does with an operator is to apply it to one argument, and `h(g(x))` is what two do
-one after the other. The parenthesis follows without a space.
+of `int[n]` and `float[e,p]` are numbers: take `bv[n]` for their bits. A declared type
+stands for its definition here as well: with `type A = sbf`, `ex h:hemi<A,bv[4]>` is
+`ex h:hemi<sbf,bv[4]>`. The only thing one does with an operator is to apply it to
+one argument, and `h(g(x))` is what two do one after the other. The parenthesis follows
+without a space.
 
 Over `bv[n]` the union is the bitwise "or", and `<=` is the order of numbers. That
 `a` is a part of `b` is written `a & b' = 0` there. On the other algebras `a <= b`
