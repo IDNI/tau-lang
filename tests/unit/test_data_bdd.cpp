@@ -540,6 +540,19 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( ok );
 	}
 
+	TEST_CASE("quantify with known variables walks what they leave") {
+		data_bdd bdd(size_t{1} << 20);
+		const id f = bdd.ite(bdd.var(0), bdd.var(1), bdd.var(2));
+		const std::vector<bool> second{ false, true, false };
+		const std::vector<int> one{ 1, -1, -1 }, zero{ 0, -1, -1 };
+		CHECK( bdd.quantify(f, second, true, &one) == data_bdd::T );
+		CHECK( bdd.quantify(f, second, false, &one) == data_bdd::F );
+		CHECK( bdd.quantify(f, second, false, &zero) == bdd.var(2) );
+		const size_t before = bdd.walks;
+		CHECK( bdd.quantify(f, second, true, &zero) == bdd.var(2) );
+		CHECK( bdd.walks - before == 2 );
+	}
+
 	// `z <-> o_1 || ... || o_n` beside `o_k <-> a_k && b_k` for each k. In the order in
 	// which they are read here the table remembers all the o before it meets an a. The
 	// order that keeps the parts together has a few nodes for each k.

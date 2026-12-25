@@ -743,3 +743,14 @@ product_above_its_own_input_three_times
 	slow
 	right T
 	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8]))
+
+# A run without a goal remembers nothing. The check of the verdict plays it, and asks for a
+# machine with a case for each of the 2^16 values of the inputs.
+product_of_two_inputs_checked_by_its_steps
+	right T
+	> realizable always o1[t]:int[8] = i1[t]:int[8] * i2[t]:int[8]
+
+quotient_of_two_inputs_checked_by_its_steps
+	right T
+	> set overflow-warnings off
+	> realizable always o1[t]:int[8] = i1[t]:int[8] / i2[t]:int[8]

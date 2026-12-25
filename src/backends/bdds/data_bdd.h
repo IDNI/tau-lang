@@ -292,14 +292,22 @@ struct data_bdd {
 		return r;
 	}
 	// Quantifies the variables flagged in `qs`, existentially when
-	// `exists`, else universally.
-	id quantify(id a, const std::vector<bool>& qs, bool exists) {
+	// `exists`, else universally, with the variables that `known` gives, 0 or 1,
+	// put in: only what they leave of `a` is walked.
+	id quantify(id a, const std::vector<bool>& qs, bool exists,
+		const std::vector<int>* known = nullptr)
+	{
 		std::unordered_map<id, id> seen;
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T || full) return n <= T ? n : F;
 			if (auto it = seen.find(n); it != seen.end()) return it->second;
 			++walks;
 			const nd x = nodes[n];
+			if (const int is = known ? (*known)[x.var] : -1; is >= 0) {
+				const id r = go(is ? x.hi : x.lo);
+				seen.emplace(n, r);
+				return r;
+			}
 			const id lo = go(x.lo), hi = go(x.hi);
 			const id r = x.var < qs.size() && qs[x.var]
 				? apply(exists ? 1 : 0, lo, hi) : mk(x.var, lo, hi);
