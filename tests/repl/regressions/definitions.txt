@@ -387,7 +387,6 @@ recurrence_with_ex_on_two_equal_arguments
 
 # {1}' is 2 in two bits, so o1 = 2 at every step.
 call_of_a_recurrence_under_always_inside_braces
-	open
 	right T
 	> r[0]() := o1[t] = {1}'
 	> r[n]() := r[n-1]()
@@ -536,7 +535,6 @@ call_of_a_recurrence_whose_argument_changes
 
 # p(0) holds, so the value of the constant is 1.
 constant_that_calls_another_definition_inside_a_definition
-	open
 	right T
 	> p(x:bv[4]) := x = {0}:bv[4]
 	> q(x) := x = { p({0}:bv[4]) }:tau
@@ -697,7 +695,6 @@ definition_of_the_session_reaches_a_constant_inside_a_constant
 
 # h(0) holds, a program with o1 = 1 exists, so the set is not 0.
 definition_with_a_constant_that_calls_another
-	open
 	right F
 	> h(x:tau) := x = 0
 	> k(x:tau) := x = { G (o1[t]:sbf = 1 && h(0:tau)) }:tau
@@ -705,7 +702,6 @@ definition_with_a_constant_that_calls_another
 
 # h(1) fails, so no program is in the set.
 definition_with_an_empty_constant_that_calls_another
-	open
 	right T
 	> h(x:tau) := x = 0
 	> k(x:tau) := x = { G (o1[t]:sbf = 1 && h(1:tau)) }:tau
@@ -713,7 +709,6 @@ definition_with_an_empty_constant_that_calls_another
 
 # As definition_with_a_constant_that_calls_another.
 recurrence_with_a_constant_that_calls_the_round_before
-	open
 	right F
 	> g[0](x:tau) := x = 0
 	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
@@ -1938,7 +1933,6 @@ definition_that_hands_on_a_stream_called_in_the_value_of_an_update
 # `sat F (o1[t-2]:sbf = 0)` is refused: the formula can depend on a step before step 0.
 # A call is short for its body.
 stated_definition_that_reads_before_step_0
-	open
 	right refused
 	> sat p() := F (o1[t-2]:sbf = 0). p()
 
@@ -2275,8 +2269,16 @@ relation_or_its_negation_reads_a_step_before
 	> a() := i1[t-1]:sbf = 0
 	> realizable G (a() || !a())
 
+# At step 0 the truth depends on o1[t-1], which has no value there.
 read_a_step_before_behind_two_calls
 	right refused
+	> a() := o1[t-1]:sbf = 0
+	> b(y:sbf) := y = 0 || a()
+	> sat G b(1:sbf)
+
+# 0 = 0 holds, so the truth depends on no read.
+read_a_step_before_behind_two_calls_beside_a_part_that_holds
+	right T
 	> a() := o1[t-1]:sbf = 0
 	> b(y:sbf) := y = 0 || a()
 	> sat G b(0:sbf)
@@ -2699,7 +2701,7 @@ value_called_as_a_formula_is_refused_by_qelim
 
 value_called_in_a_comparison_is_taken_by_dnf
 	right no compares values
-	right text %1: y:sbf = 1
+	right text %1: (y:sbf = 1|y:sbf' = 0)
 	> f(x:sbf) := x'
 	> dnf f(y:sbf) = 0
 
