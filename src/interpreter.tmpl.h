@@ -9417,9 +9417,10 @@ result<typename interpreter<node>::update_plan>
 			if (!remembered.empty()) bits = steps_of(remembered.rules());
 			if (!stay && (bits || remembered.empty())) {
 				if (from_zero) {
-					older_asks->front().steps += time_point;
+					const size_t before = static_cast<size_t>(time_point);
+					older_asks->front().steps += before;
 					TAU_TRY(stay, rule_revised_whole<node>(*older_asks,
-						*update_asks, 0, {}, {}, {}, time_point));
+						*update_asks, 0, {}, {}, {}, before));
 				} else {
 					TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
 						(int_t)time_point, {}, {},

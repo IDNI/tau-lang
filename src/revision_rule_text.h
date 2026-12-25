@@ -403,7 +403,8 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 				const auto& stages = after[i].asks;
 				const auto [at, used] = first(stages);
 				auto left = text(stages);
-				if (at) left.erase(left.begin(), left.begin() + at);
+				left.erase(left.begin(),
+					left.begin() + static_cast<std::ptrdiff_t>(at));
 				if (left.size() > 1) left.front().steps -= used;
 				found.rules.push_back({ std::move(left), said_as[i],
 					shown(of.answered(stages[at].asks)) });

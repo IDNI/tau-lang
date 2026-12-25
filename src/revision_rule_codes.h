@@ -112,7 +112,8 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 		if (!number_values<node>(w, tid, x.second, rep)) return std::nullopt;
 		// One more value beside the streams for step_regions::other.
 		const size_t n = w.named_count(tid) + x.first.size() * (w.depth + 1);
-		for (size_t s : x.first) w.streams[s].width = std::bit_width(n);
+		for (size_t s : x.first)
+			w.streams[s].width = static_cast<size_t>(std::bit_width(n));
 	}
 	w.layout();
 	return w;
