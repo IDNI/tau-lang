@@ -7,6 +7,7 @@
 #ifndef __IDNI__TAU__REVISION_RULE_TEXT_H__
 #define __IDNI__TAU__REVISION_RULE_TEXT_H__
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <map>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -293,8 +295,12 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	for (const auto* rules : { &older, &by })
 		for (const auto& x : *rules) given.push_back(x.asks);
 	const tref time = time_variable_of<node>(given);
+	std::map<typename rule::region, tref> texts;
 	auto shown = [&](const auto& x) {
-		return read_at_time<node>(r.shown(x), time); };
+		auto [it, fresh] = texts.try_emplace(x);
+		if (fresh) it->second = read_at_time<node>(r.shown(x), time);
+		return it->second;
+	};
 	auto text = [&](const typename rule::steps& asks) {
 		std::vector<asked_steps> out;
 		for (const auto& x : asks) out.push_back({ shown(x.asks), x.times });
@@ -311,23 +317,34 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		if (!met) return std::nullopt;
 		update = std::move(*met);
 	}
-	const auto asked = of.lasting(update);
+	const auto asked = of.lasting(update), ran = said(older),
+		running = of.lasting(ran);
+	// The body of the statement that asks @p asks: as it was given where that asks the
+	// same in fewer stages. `o[t] != o[t-1]` over two values up to a step at which o is
+	// 1 is one stage as given, and what can be kept of it changes at every step.
+	auto written = [&](const typename rule::steps& asks) {
+		for (const auto& [all, given_as] : { std::pair(&asked, &update),
+			std::pair(&running, &ran) })
+				if (given_as->size() < asks.size() && std::ranges::equal(asks, *all,
+					[&](const auto& x, const auto& y) { return x.asks == y.asks
+						&& (x.times == y.times || &x == &asks.back()); }))
+							return body(text(*given_as));
+		return body(text(asks));
+	};
 	if (r.empty(asked.front().asks))
 		found.rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
-		const auto parts = of.parts(of.lasting(said(older)));
+		const auto parts = of.parts(running);
 		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
 		found.as_before = of.go_on(parts, after);
 		for (const auto& p : after) {
-			auto asks = text(p.asks);
-			const tref all = body(asks);
-			found.rules.push_back({ std::move(asks), all,
+			found.rules.push_back({ text(p.asks), written(p.asks),
 				shown(of.answered(p.asks.front().asks)) });
 		}
 		for (const auto& m : met)
-			found.met.emplace_back(body(text(m.older)), body(text(m.by)));
+			found.met.emplace_back(written(m.older), written(m.by));
 	}
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }
@@ -375,10 +392,14 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 	auto st = std::make_shared<formula_strategy<node>>();
 	std::vector<std::pair<tref, std::string>> atoms;
 	std::vector<typename data_game_strategy<node>::layer> layers;
+	std::unordered_map<tref, size_t> vertex_of;
 	for (size_t i = rule.asks.size(); i--; ) {
 		const auto& [asks, times] = rule.asks[i];
-		const size_t at = steps.v.size();
-		if (at) layers.insert(layers.begin(), { times, 0, 1, { { { 0, at } } } });
+		const auto [vertex, fresh] = vertex_of.try_emplace(asks, steps.v.size());
+		const size_t at = vertex->second;
+		if (i + 1 < rule.asks.size())
+			layers.push_back({ times, 0, 1, { { { 0, at } } } });
+		if (!fresh) continue;
 		steps.v.push_back({ 0, 1, chooser::inputs, { { tau::_T(), at + 1, false } } });
 		steps.v.push_back({ 1, 1, chooser::outputs, { { asks, 0, true } } });
 		atoms.emplace_back(asks, "");
@@ -387,6 +408,7 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_rule(
 		st->moves.push_back({});
 		st->moves.push_back({ tau::geth(asks) });
 	}
+	std::ranges::reverse(layers);
 	describe_strategy<node>(*st, steps, atoms);
 	st->layers = std::move(layers);
 	st->won_init = tau::geth(rule.after);

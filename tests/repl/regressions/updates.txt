@@ -3090,3 +3090,24 @@ counter_of_an_input_that_leaves_out_a_value
 	> 1
 	> F
 	> 1
+
+# Which of the two values o1 has at a step is told by the last of the 200000 steps. The
+# specification says the rule as it was given.
+update_whose_last_step_tells_its_first
+	right o1 0 1 0 1 0 1
+	right text Updated specification \([0-9][0-9][0-9]? chars\)
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# With 1 at the last step the first one would have to be 0, as the step before it.
+update_whose_last_step_leaves_no_first
+	right o1 0 0 0
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 1
+	> F
+	> F

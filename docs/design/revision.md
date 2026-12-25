@@ -59,6 +59,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   worked out until the numbers of an earlier one come again, and the steps before go round in
   the same way. An update from step 1000000 on is no dearer than one from step 2 on unless the
   numbers grow at different speeds after different values.
+  What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
+  up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
+  specification says the stage as it was given.
 - **A goal of the update** is no step, so the rule does not speak of it. Where the rules that
   are left never meet it, the update is taken with the goal at one step, the first at which a
   program can meet it (`src/revision_goal.h`), and what gives way is told as before.
