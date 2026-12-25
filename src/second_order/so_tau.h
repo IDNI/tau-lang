@@ -55,7 +55,12 @@ result<tref> eliminate_functions(tref phi);
 /// coefficients have none of these letters.
 template <NodeType node>
 struct asked_functions {
-	struct one { tref f; bool bits; trefs coefficients; };
+	struct one {
+		tref f;
+		size_t arity;
+		bool letters;
+		detail::coefficient_map coefficients;
+	};
 	/// The unknown v is U_a parts[a] X^a over the letters X, by coefficients
 	/// for a function; with `letters`, v is a variable of type sbf that is
 	/// applied and its parts are functions of the first `arity` letters.

@@ -50,6 +50,16 @@ tref table_at(const trefs& zs, Value value) {
 	}, value);
 }
 
+/// Read the part of an element at a point of its letters.
+template <NodeType node>
+tref projection(tref value, const std::vector<bool>& bits) {
+	using tau = tree<node>;
+	const size_t type = tau::get(value).get_ba_type();
+	trefs args{ value };
+	for (bool b : bits) args.push_back(b ? tau::_1(type) : tau::_0(type));
+	return build_application<node>(apply_letters, args, type);
+}
+
 /// The occurrences of @p f in @p n written over the same coefficients.
 template <NodeType node, typename Value>
 tref over_coefficients(tref n, tref f, Value value) {
@@ -79,15 +89,34 @@ tref is_bit(tref c) {
 		tau::build_bf_eq(z, tau::_1(type)));
 }
 
+using coefficient_map = std::map<std::vector<bool>, tref>;
+
 /// Those of the variables @p cs that are free in @p n.
 template <NodeType node>
-trefs coefficients_in(tref n, const trefs& cs) {
+trefs coefficients_in(tref n, const coefficient_map& cs) {
 	using tau = tree<node>;
 	const trefs fv = get_free_vars<node>(n);
 	trefs out;
-	for (tref c : cs) if (std::binary_search(fv.begin(), fv.end(), c,
+	for (const auto& [_, c] : cs) if (std::binary_search(fv.begin(), fv.end(), c,
 		tau::subtree_less)) out.push_back(c);
 	return out;
+}
+
+/// One element per point used, shared by all the calls of f. Inside
+/// a term that cannot be split, an sbf coefficient is read at zero in
+/// each argument letter. Its remaining letters are unrestricted.
+template <NodeType node>
+tref open_table(tref body, tref f, size_t& names, coefficient_map& table,
+	bool letters)
+{
+	using tau = tree<node>;
+	const size_t type = tau::get(f).get_ba_type();
+	return over_coefficients<node>(body, f, [&](const auto& p) {
+		auto [it, fresh] = table.try_emplace(p);
+		if (fresh) it->second = fresh_variable<node>(names, type);
+		tref c = tau::get_typed(tau::bf, it->second, type);
+		return letters ? projection<node>(c, std::vector<bool>(p.size())) : c;
+	});
 }
 
 /// The quantifiers over functions left in @p n written over the minterm
@@ -107,18 +136,13 @@ tref expand_functions(tref n, size_t& names, bool across_time = false) {
 		const bool bits = tau::get(a)[0].get_string() == apply_sbf;
 		const size_t type = tau::get(v).get_ba_type();
 		// An applied sbf already is one element for the whole scope.
-		if (tau::get(a)[0].get_string() == apply_letters) return x;
+		const bool letters = tau::get(a)[0].get_string() == apply_letters;
+		if (across_time && letters) return x;
 		if (across_time && (!type || type == untyped_type_id<node>()
 			|| !(pack_type_is_atomless<node>(type)
 				|| pack_type_is_finite<node>(type)))) return x;
-		std::map<std::vector<bool>, tref> table;
-		trefs cs;
-		body = over_coefficients<node>(body, v, [&](const auto& p) {
-			auto [it, fresh] = table.try_emplace(p);
-			if (fresh) cs.push_back(it->second =
-				fresh_variable<node>(names, type));
-			return tau::get_typed(tau::bf, it->second, type);
-		});
+		coefficient_map cs;
+		body = open_table<node>(body, v, names, cs, letters);
 		if (cs.empty()) return x; // an inner binder has the same name
 		// one that the body does not use may be any
 		const trefs used = coefficients_in<node>(body, cs);

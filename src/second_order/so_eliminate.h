@@ -163,20 +163,12 @@ struct eliminator {
 	{
 		std::vector<fid> parts;
 		std::map<vid, std::map<std::vector<bool>, vid>> values;
-		auto bit = [&](tid x) -> std::optional<bool> {
-			if (x == g.zero()) return false;
-			if (x == g.one()) return true;
-			return {};
-		};
-		auto join = [&](tid x, tid lo, tid hi) {
-			return g.disj({ g.conj(g.neg(x), lo), g.conj(x, hi) });
-		};
 		const fid body = g.over_terms(phi, once<tid>([&](tid t, auto& self) -> tid {
 			const tnode& n = g.t(t);
 			if (n.k != tk::app || !F.contains(n.a)) return g.over(t, self);
 			const auto at = each(n.ch, self);
 			auto& table = values[n.a];
-			return at_corners(at, bit, join, [&](const auto& p) {
+			return g.table_at(at, [&](const auto& p) {
 				auto [it, fresh] = table.try_emplace(p);
 				if (fresh) {
 					const vid c = it->second = g.fresh(g.vars[n.a].name);

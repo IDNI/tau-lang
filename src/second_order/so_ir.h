@@ -362,6 +362,18 @@ struct ir {
 			r = conj(r, neg(xr(t[l], s[l])));
 		return r;
 	}
+	template <typename Value>
+	tid table_at(const std::vector<tid>& args, Value value) {
+		auto bit = [&](tid x) -> std::optional<bool> {
+			if (x == zero()) return false;
+			if (x == one()) return true;
+			return {};
+		};
+		auto join = [&](tid x, tid lo, tid hi) {
+			return disj({ conj(neg(x), lo), conj(x, hi) });
+		};
+		return at_corners(args, bit, join, value);
+	}
 	/// The minterm x̄^ā = AND_i x_i^{a_i} for the bitstring @p a (bit i of
 	/// the integer is a_i).
 	tid minterm(const std::vector<tid>& x, uint64_t a) {

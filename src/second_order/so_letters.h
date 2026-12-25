@@ -12,7 +12,8 @@
  *
  * SPREADING. An element b of B is U_a b_a X^a over the bitstrings a of the
  * letters X = x1 .. xK, with parts b_a in A, and the operations act on each
- * part alone. So an element variable is replaced by its 2^K parts, and `t = 0`
+ * part alone. A free element or stream read has its given parts at the
+ * points of 0 and 1. A bound element has 2^K new variables, and `t = 0`
  * says that all parts are 0. In the part a the letters are the bits of a, and
  * f(t)_a is f(t_a) for one and the same f with coefficients in A. What comes
  * out is decided in B itself.
@@ -42,9 +43,12 @@ struct letter_spread {
 	bool may_keep = true; ///< use the case where nothing spreads
 	unsigned split = 0;   ///< by how many letters the sentence was split
 
-	/// The closed sentence @p phi without functions whose coefficients leave
-	/// letters out, or nullopt when it holds what cannot be split into parts:
-	/// a leaf or an atom that is not read and speaks of what is split.
+	/// A part of a parameter is read back at the same point of its letters.
+	struct projection { tid term; std::vector<bool> bits; };
+	std::map<tid, projection> projections;
+
+	/// The formula @p phi without bound functions whose coefficients leave
+	/// letters out. A binder in an unread term stays for the tree expansion.
 	///
 	/// With @p asked, phi is a formula whose free variables of this algebra are
 	/// these, and it is read below `ex asked`. What comes back is satisfied by
@@ -53,6 +57,8 @@ struct letter_spread {
 		collect(phi);
 		for (vid v : asked) if (g.vars[v].letters) own.insert(v);
 		if (own.empty()) return phi;
+		outside = g.fv(phi);
+		for (vid v : asked) outside.erase(v);
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
 		// one block binds what is asked for: those of type sbf come first
 		const bool below = std::ranges::any_of(asked, [&](vid v) {
@@ -82,6 +88,7 @@ struct letter_spread {
 	unsigned letters() const { return K; }
 
 private:
+	varset outside;              // parameters, including reads of streams
 	std::set<vid> own;            // the functions of type sbf
 	unsigned K = 0;
 	bool failed = false;
@@ -119,14 +126,16 @@ private:
 	/// a function or an element?
 	bool splits(uint32_t o) const {
 		return std::ranges::any_of(g.opaque_fv[o], [&](vid v) {
-			return g.vars[v].fn || in_terms.contains(v); });
+			return !outside.contains(v) && (g.vars[v].fn || in_terms.contains(v)); });
 	}
 	bool no_letters(tid t) {
 		bool ok = true;
 		g.visit(t, [&](tid x) {
 			const tnode& m = g.t(x);
-			if (m.k == tk::leaf) ok = false;
-			if (m.k == tk::cst)
+			if (m.k == tk::leaf || ((m.k == tk::var || m.k == tk::app)
+				&& outside.contains(m.a) && !g.vars[m.a].bool_coeffs))
+					ok = false;
+			if (ok && m.k == tk::cst)
 				ok = g.C.at_letters(m.a, std::vector<bool>(K)) == m.a;
 			return ok;
 		});
@@ -153,6 +162,34 @@ private:
 		return it->second;
 	}
 
+	/// An element whose value comes from outside this block. Its projection
+	/// is fixed, including when the element is the value of a free function.
+	tid project(tid t, const point& p) {
+		const tid x = g.var(g.fresh("part"));
+		projections.emplace(x, projection{ t, p.bits });
+		return x;
+	}
+
+	tid application(vid v, std::vector<tid> args, const point& p) {
+		const var_info f = g.vars[v];
+		if (f.bool_coeffs) return g.app(v, std::move(args));
+		if (!outside.contains(v)) {
+			const vid h = f.letters ? own_parts_of(v)[p.tail(f.arity)]
+				: parts_of(v)[p.index];
+			return g.app(h, std::move(args));
+		}
+		if (f.letters) {
+			for (size_t i = args.size(); i < K; ++i)
+				args.push_back(p.bits[i] ? g.one() : g.zero());
+			return g.app(v, std::move(args));
+		}
+		return g.table_at(args, [&](const auto& bits) {
+			std::vector<tid> at;
+			for (bool b : bits) at.push_back(b ? g.one() : g.zero());
+			return project(g.app(v, std::move(at)), p);
+		});
+	}
+
 	const std::vector<tid>& term(tid t) {
 		if (auto it = tmemo.find(t); it != tmemo.end()) return it->second;
 		const tnode n = g.t(t);
@@ -161,9 +198,16 @@ private:
 		std::vector<tid> r;
 		for (point p(K); p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
-		case tk::var: r.push_back(g.var(parts_of(n.a)[p.index])); break;
+		case tk::var:
+			r.push_back(outside.contains(n.a) ? project(t, p)
+				: g.var(parts_of(n.a)[p.index]));
+			break;
 		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, p.bits))); break;
-		case tk::leaf: failed = true; r.push_back(t); break;
+		case tk::leaf:
+			if (std::ranges::any_of(g.leaf_fv[n.a], [&](vid v) {
+				return !outside.contains(v); })) failed = true;
+			r.push_back(project(t, p));
+			break;
 		case tk::neg: r.push_back(g.neg(ch[0][p.index])); break;
 		case tk::conj: r.push_back(g.conj(ch[0][p.index], ch[1][p.index])); break;
 		case tk::disj: r.push_back(g.disj(ch[0][p.index], ch[1][p.index])); break;
@@ -171,11 +215,7 @@ private:
 		case tk::app: {
 			std::vector<tid> args;
 			for (const auto& c : ch) args.push_back(c[p.index]);
-			// a copy: the parts are new variables
-			const var_info f = g.vars[n.a];
-			const vid h = f.letters ? own_parts_of(n.a)[p.tail(f.arity)]
-				: f.bool_coeffs ? n.a : parts_of(n.a)[p.index];
-			r.push_back(g.app(h, std::move(args)));
+			r.push_back(application(n.a, std::move(args), p));
 			break;
 		}
 		}

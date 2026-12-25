@@ -128,9 +128,11 @@ struct translation {
 		for (tref a : tau::get(n).select_all(is_application<node>)) {
 			tref v = applied_variable<node>(a);
 			if (!v || tau::get(v).get_ba_type() != type) continue;
-			heads.try_emplace(tau::trim_right_sibling(v), head{
-				static_cast<unsigned>(call_arguments<node>(a).size() - 1),
-				tau::get(a)[0].get_string() });
+			const unsigned k = static_cast<unsigned>(call_arguments<node>(a).size() - 1);
+			auto [it, fresh] = heads.try_emplace(tau::trim_right_sibling(v),
+				head{ k, tau::get(a)[0].get_string() });
+			if (!fresh && it->second.apply == apply_letters)
+				it->second.arity = std::max(k, it->second.arity);
 		}
 	}
 
@@ -181,6 +183,14 @@ struct translation {
 		tmemo.emplace(tau::trim_right_sibling(t), r);
 		return r;
 	}
+	/// Different scopes can return projections of the same parameter.
+	/// An omitted argument of an element is its own letter.
+	tid at_letters(vid v, std::vector<tid> args = {}) {
+		while (args.size() < g.vars[v].arity)
+			args.push_back(g.cst(C.add(pack_letter_constant<node>(type,
+				"x" + std::to_string(args.size() + 1)))));
+		return g.app(v, std::move(args));
+	}
 	tid read_term(tref t) {
 		const auto& b = tau::get(t);
 		if (!b.is(tau::bf) || !b.has_child()) return leaf(t);
@@ -202,6 +212,7 @@ struct translation {
 			if (c.get_ba_type() != type) return leaf(t);
 			for (tref v : trefs(get_free_vars<node>(t))) {
 				const vid x = id_of(v);
+				if (g.vars[x].letters) return at_letters(x);
 				return g.is_fn(x) ? leaf(t) : g.var(x);
 			}
 			return leaf(t); // a constant <:c>, a symbol with a value of its own
@@ -232,6 +243,7 @@ struct translation {
 		if (tref v = applied_variable<node>(call); v) {
 			if (tau::get(v).get_ba_type() != type) return leaf(t);
 			const vid f = id_of(v);
+			if (g.vars[f].letters) return at_letters(f, std::move(as));
 			if (!g.is_fn(f) || g.vars[f].arity != as.size()) return leaf(t);
 			return g.app(f, std::move(as));
 		}
@@ -346,13 +358,22 @@ struct translation {
 		case tk::app: {
 			trefs args{ tau::get(tau::bf, variable(n.a)) };
 			for (tid c : n.ch) args.push_back(back_t(c));
-			r = build_application<node>(g.vars[n.a].bool_coeffs
-				? apply_sbf : apply_bf, args, type);
+			const auto& f = g.vars[n.a];
+			r = build_application<node>(f.letters ? apply_letters
+				: f.bool_coeffs ? apply_sbf : apply_bf, args, type);
 			break;
 		}
 		}
 		tback[t] = r;
 		return r;
+	}
+	std::optional<fid> spread(letter_spread& s, fid phi,
+		const vids& asked = {})
+	{
+		auto result = s.run(phi, asked);
+		if (result) for (const auto& [x, p] : s.projections)
+			tback.emplace(x, projection<node>(back_t(p.term), p.bits));
+		return result;
 	}
 	tref back(fid f) {
 		if (auto it = fback.find(f); it != fback.end()) return it->second;
@@ -438,11 +459,17 @@ tref constant_at(tref c, const trefs& zs) {
 	});
 }
 
+template <NodeType node>
+bool applies_letters(tref a) {
+	return is_application<node>(a)
+		&& tree<node>::get(a)[0].get_string() == apply_letters;
+}
+
 /// The term @p t that a definition gave, at the arguments @p zs, or nullptr
 /// where a call in it is not expanded yet. An element that is no constant is an
 /// error, as it is where it is compared with a function directly.
 template <NodeType node>
-tref value_at(tref t, const trefs& zs, result<tref>& r) {
+tref value_at(tref t, const trefs& zs, result<tref>& r, bool letters = false) {
 	using tau = tree<node>;
 	const auto& b = tau::get(t);
 	const auto& c = b[0];
@@ -454,12 +481,29 @@ tref value_at(tref t, const trefs& zs, result<tref>& r) {
 		trefs ch;
 		bool open = false;
 		for (tref x : c.children()) {
-			ch.push_back(value_at<node>(x, zs, r));
+			ch.push_back(value_at<node>(x, zs, r, letters));
 			open = open || !ch.back();
 		}
 		return open ? nullptr : tau::get(b.value, tau::get(c.value, ch));
 	}
 	default: break;
+	}
+	if (letters) {
+		// A substitution may have put a term in the place of a. In
+		// a(us)(zs) it is the arguments us that are read at zs, and
+		// the remaining zs replace letters which us did not reach.
+		trefs args;
+		if (c.is(tau::variable)) args.push_back(tau::trim_right_sibling(t));
+		else if (c.is(tau::bf_ref) && applies_letters<node>(c.first())) {
+			args = call_arguments<node>(c.first());
+			for (size_t i = 1; i < args.size(); ++i) {
+				args[i] = value_at<node>(args[i], zs, r, true);
+				if (!args[i]) return nullptr;
+			}
+		} else return nullptr;
+		for (size_t i = args.size() - 1; i < zs.size(); ++i)
+			args.push_back(zs[i]);
+		return build_application<node>(apply_letters, args, b.get_ba_type());
 	}
 	if (!c.find_top(is<node, tau::ref>) && !r.has_error())
 		r.error(code::type_error, "a definition gives an element that is no "
@@ -480,8 +524,10 @@ tref apply_constants(tref n, result<tref>& r) {
 			|| applied_variable<node>(b[0].first())) return y;
 		const trefs args = call_arguments<node>(b[0].first());
 		const trefs zs(args.begin() + 1, args.end());
-		tref u = tau::get(b[0].first())[0].get_string() == apply_value
-			? value_at<node>(args[0], zs, r) : constant_at<node>(args[0], zs);
+		const auto& kind = tau::get(b[0].first())[0].get_string();
+		tref u = kind == apply_value || kind == apply_letters
+			? value_at<node>(args[0], zs, r, kind == apply_letters)
+			: constant_at<node>(args[0], zs);
 		return u ? u : y;
 	};
 	return post_order<node>(n).apply_unique(write);
@@ -532,11 +578,9 @@ result<tref> open_letters(tref n, size_t& names,
 	using tau = tree<node>;
 	result<tref> r;
 	const trefs fv = get_free_vars<node>(n);
-	tref call = tau::get(n).find_top([](tref x) {
-		return is_application<node>(x)
-			&& tau::get(x)[0].get_string() == apply_letters; });
+	tref call = tau::get(n).find_top(applies_letters<node>);
 	if (!call) return r.with_value(n);
-	const size_t type = tau::get(applied_variable<node>(call)).get_ba_type();
+	const size_t type = tau::get(call_arguments<node>(call).front()).get_ba_type();
 	n = names_apart<node>(tau::trim_right_sibling(n), names);
 	translation<node> tr(type, names);
 	tr.read_heads(n);
@@ -550,11 +594,8 @@ result<tref> open_letters(tref n, size_t& names,
 		asked.push_back(tr.id_of(v));
 	}
 	letter_spread s(tr.g);
-	const auto parts = s.run(phi, asked);
-	if (!parts) {
-		r.error(code::unsupported_operation, letters_message);
-		return r;
-	}
+	const auto parts = tr.spread(s, phi, asked);
+	if (!parts) return r.with_value(expand_functions<node>(n, names));
 	for (size_t i = 0; i < vs.size(); ++i) {
 		const auto h = tr.heads.find(vs[i]);
 		const bool function = h != tr.heads.end();
@@ -581,8 +622,7 @@ void letters_apart(const asked_functions<node>& asked,
 		auto& m = reach[tau::get(f).get_ba_type()];
 		m = std::max(m, k);
 	};
-	for (const auto& f : asked.functions) reaches(f.f,
-		static_cast<unsigned>(std::bit_width(f.coefficients.size()) - 1));
+	for (const auto& f : asked.functions) reaches(f.f, static_cast<unsigned>(f.arity));
 	for (const auto& s : asked.splits) reaches(s.v, s.arity
 		+ static_cast<unsigned>(std::bit_width(s.parts.size()) - 1));
 	for (const auto& [type, k] : reach) {
@@ -657,6 +697,34 @@ tref function_value(size_t type, const trefs& cs) {
 	return value;
 }
 
+/// Restore an element or function from the points the formula used.
+/// Missing points have value zero. A complete table has its usual order,
+/// first argument changing fastest.
+template <NodeType node>
+tref close_table(size_t type, const coefficient_map& values, bool letters) {
+	using tau = tree<node>;
+	if (values.empty()) return tau::_0(type);
+	const auto k = values.begin()->first.size();
+	if (std::has_single_bit(values.size()) && std::bit_width(values.size()) - 1 == k) {
+		trefs cs;
+		for (point p(k); p; ++p) cs.push_back(values.at(p.bits));
+		return letters ? join_by_letters<node>(type, cs) : function_value<node>(type, cs);
+	}
+	tref sum = tau::_0(type);
+	for (const auto& [p, c] : values) {
+		if (tau::get(c).equals_0()) continue;
+		tref term = c;
+		for (size_t i = 0; i < p.size(); ++i) {
+			const auto name = "x" + std::to_string(i + 1);
+			tref x = letters ? pack_letter_constant<node>(type, name)
+				: tau::get(tau::bf, tau::build_variable(name, type));
+			term = tau::build_bf_and(term, p[i] ? x : tau::build_bf_neg(x));
+		}
+		sum = tau::build_bf_or(sum, term);
+	}
+	return letters ? fuse_constants<node>(sum) : sum;
+}
+
 /// The work units one sentence may take (so_cegar.h).
 inline constexpr uint64_t decision_budget = 20000000;
 
@@ -690,12 +758,9 @@ result<tref> eliminate_in(tref n, size_t& names) {
 		if (std::ranges::any_of(tr.g.vars,
 			[](const var_info& v) { return v.letters; }))
 		{
-			auto spread = get_free_vars<node>(n).empty()
-				? letter_spread(tr.g).run(phi) : std::nullopt;
-			if (!spread) {
-				r.error(code::unsupported_operation, letters_message);
-				return r;
-			}
+			letter_spread s(tr.g);
+			const auto spread = tr.spread(s, phi);
+			if (!spread) continue; // expand in the tree, including unread parts
 			phi = *spread;
 		}
 		elimination_options o;
@@ -759,7 +824,12 @@ result<tref> eliminate_functions(tref phi) {
 		if (r.has_error() || t.is(tau::bf) || !t.has_child()) return n;
 		if (auto it = memo.find(n); it != memo.end()) return it->second;
 		tref out = n;
-		if (t.is(tau::wff) && binds_function(n)) {
+		// The condition on a neighbour of f can itself apply the
+		// neighbour. Include its binder, also across a connective.
+		if (is_child_quantifier<node>(n)
+			&& (binds_function(n) || t.find_top(detail::applies_letters<node>))
+			&& !t.find_top(is_temporal_quantifier<node>))
+		{
 			auto e = detail::eliminate_in<node>(n, names);
 			if (e.has_value()) out = e.value();
 			r.merge(std::move(e));
@@ -793,19 +863,12 @@ result<asked_functions<node>> open_functions(tref phi) {
 	for (tref v : trefs(get_free_vars<node>(out.formula))) {
 		tref a = application_of<node>(out.formula, v);
 		if (!a) continue;
-		const size_t k = call_arguments<node>(a).size() - 1;
+		const std::string& kind = tau::get(a)[0].get_string();
 		typename asked_functions<node>::one f{ v,
-			tau::get(a)[0].get_string() == apply_sbf, {} };
-		const size_t type = tau::get(v).get_ba_type();
-		for (point p(k); p; ++p)
-			f.coefficients.push_back(detail::fresh_variable<node>(names, type));
-		out.formula = detail::over_coefficients<node>(out.formula, v,
-			[&](const auto& at) {
-				size_t a = 0;
-				for (size_t i = at.size(); i-- > 0; ) a = 2 * a + at[i];
-				return tau::get_typed(tau::bf, f.coefficients[a], type);
-			});
-		if (f.bits) for (tref c : detail::coefficients_in<node>(out.formula,
+			call_arguments<node>(a).size() - 1, kind == apply_letters, {} };
+		out.formula = detail::open_table<node>(out.formula, v, names,
+			f.coefficients, f.letters);
+		if (kind == apply_sbf) for (tref c : detail::coefficients_in<node>(out.formula,
 			f.coefficients)) out.formula = tau::build_wff_and(
 				detail::is_bit<node>(c), out.formula);
 		out.functions.push_back(std::move(f));
@@ -831,44 +894,49 @@ void close_functions(const asked_functions<node>& asked,
 		solution.erase(it);
 		return value;
 	};
-	subtree_map<node, trefs> coefficients;
-	for (const auto& f : asked.functions) {
-		trefs cs;
-		for (tref c : f.coefficients) cs.push_back(take(c));
-		coefficients.emplace(f.f, std::move(cs));
-	}
 	auto give = [&solution](tref v, tref value) {
 		solution.insert_or_assign(tau::get(tau::bf, v), value); };
+	subtree_map<node, detail::coefficient_map> coefficients;
+	for (const auto& f : asked.functions) {
+		auto& cs = coefficients[f.f];
+		for (const auto& [p, c] : f.coefficients) {
+			tref v = take(c);
+			if (f.letters) v = pack_constant_at_letters<node>(
+				tau::get(f.f).get_ba_type(), v, std::vector<bool>(f.arity));
+			cs.emplace(p, v);
+		}
+	}
 	for (const auto& s : asked.splits) {
 		const size_t type = tau::get(s.v).get_ba_type();
-		std::vector<trefs> parts;
-		for (tref p : s.parts) {
-			if (!s.function) { parts.push_back({ take(p) }); continue; }
-			// a part that the formula does not apply may be any function
-			auto it = coefficients.find(p);
-			if (it != coefficients.end()) {
-				parts.push_back(std::move(it->second));
-				coefficients.erase(it);
-			} else {
-				trefs& unused = parts.emplace_back();
-				for (point a(s.arity); a; ++a) unused.push_back(tau::_0(type));
-			}
-		}
-		trefs cs;
-		if (s.letters) {
-			for (const auto& p : parts) cs.insert(cs.end(), p.begin(), p.end());
-			give(s.v, detail::join_by_letters<node>(type, cs));
+		if (!s.function) {
+			trefs values;
+			for (tref p : s.parts) values.push_back(take(p));
+			give(s.v, detail::join_by_letters<node>(type, values));
 			continue;
 		}
-		for (size_t b = 0; b < parts[0].size(); ++b) {
-			trefs at;
-			for (const auto& p : parts) at.push_back(p[b]);
-			cs.push_back(detail::join_by_letters<node>(type, at));
+		detail::coefficient_map cs;
+		std::map<std::vector<bool>, trefs> columns;
+		for (point a(std::bit_width(s.parts.size()) - 1); a; ++a) {
+			auto it = coefficients.find(s.parts[a.index]);
+			if (it == coefficients.end()) continue;
+			for (const auto& [p, c] : it->second) {
+				if (s.letters) {
+					auto key = p;
+					key.insert(key.end(), a.bits.begin(), a.bits.end());
+					cs.emplace(std::move(key), c);
+				} else columns.try_emplace(p, s.parts.size(), tau::_0(type))
+					.first->second[a.index] = c;
+			}
+			coefficients.erase(it);
 		}
-		give(s.v, s.function ? detail::function_value<node>(type, cs) : cs[0]);
+		for (const auto& [p, values] : columns)
+			cs.emplace(p, detail::join_by_letters<node>(type, values));
+		give(s.v, detail::close_table<node>(type, cs, s.letters));
 	}
-	for (const auto& [f, cs] : coefficients)
-		give(f, detail::function_value<node>(tau::get(f).get_ba_type(), cs));
+	for (const auto& f : asked.functions)
+		if (auto it = coefficients.find(f.f); it != coefficients.end())
+			give(f.f, detail::close_table<node>(tau::get(f.f).get_ba_type(),
+				it->second, f.letters));
 	for (const auto& m : asked.unused)
 		give(m.f, tau::_0(tau::get(m.f).get_ba_type()));
 }
@@ -934,10 +1002,9 @@ void name_arguments(const asked_functions<node>& asked,
 	for (const auto& m : asked.unused) if (m.arity) name(m.f, m.arity);
 	// one that was split is no function here, or has its name already
 	for (const auto& f : asked.functions)
-		if (std::ranges::none_of(asked.splits, [&f](const auto& s) {
+		if (!f.letters && std::ranges::none_of(asked.splits, [&f](const auto& s) {
 			return tau::subtree_equals(s.v, f.f); }))
-				name(f.f, static_cast<size_t>(
-					std::bit_width(f.coefficients.size()) - 1));
+				name(f.f, f.arity);
 }
 
 } // namespace idni::tau_lang::second_order
