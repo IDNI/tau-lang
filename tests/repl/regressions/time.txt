@@ -987,21 +987,18 @@ starred_lookback_given_to_a_predicate_with_an_inequality
 # The guard fails at step 0 for an input the environment picks there, whatever the
 # read back is: the same two statements written apart answer F.
 guard_on_an_input_beside_a_goal_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))
 
 # <:c> is one value and i1[0] is any: F, as written apart.
 guard_on_a_constant_beside_a_goal_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))
 
 # At step 0 o2[0] is o2[t], so neither side of the guard holds: F.
 guard_of_fixed_steps_beside_a_goal_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0)) && F (o1[t-1] = 1))
@@ -1009,7 +1006,6 @@ guard_of_fixed_steps_beside_a_goal_back
 # The guard fails at step 0 for an input the environment picks there, whatever the
 # read back is: the same two statements written apart answer F.
 guard_on_an_input_beside_a_goal_two_steps_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))
@@ -1017,7 +1013,6 @@ guard_on_an_input_beside_a_goal_two_steps_back
 # The guard fails at step 0 for an input the environment picks there, whatever the
 # read back is: the same two statements written apart answer F.
 guard_past_the_read_beside_a_goal_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))
@@ -1025,7 +1020,6 @@ guard_past_the_read_beside_a_goal_back
 # The guard fails at step 0 for an input the environment picks there, whatever the
 # read back is: the same two statements written apart answer F.
 guard_on_an_input_beside_a_goal_back_of_nine_streams
-	open
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 1] || i1[t] = 0) && F ((o1[t-1] | o2[t] | o3[t] | o4[t] | o5[t] | o6[t] | o7[t] | o8[t] | o9[t]) = 1))
@@ -1033,7 +1027,6 @@ guard_on_an_input_beside_a_goal_back_of_nine_streams
 # The guard fails at step 0 for an input the environment picks there, whatever the
 # read back is: the same two statements written apart answer F.
 constraint_at_step_0_beside_a_goal_back
-	open
 	right F
 	needs ltlsynt
 	> realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))
@@ -1041,14 +1034,12 @@ constraint_at_step_0_beside_a_goal_back
 # If O (a && G b) holds then G b holds from there on: true on every trace,
 # whatever a reads before step 0.
 past_over_a_future_that_holds_on_every_run
-	open
 	right T
 	needs ltlsynt
 	> realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
 
 # The same clause, true on every trace, beside an output that copies an input.
 past_over_a_future_that_holds_on_every_run_beside_a_copy
-	open
 	right T
 	needs ltlsynt
 	> realizable G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])
@@ -1056,7 +1047,6 @@ past_over_a_future_that_holds_on_every_run_beside_a_copy
 # What holds again and again decides the until, and no step of it reads before
 # step 0.
 goal_again_and_again_past_reads_back
-	open
 	right T
 	needs ltlsynt
 	> realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt))).
@@ -1064,7 +1054,6 @@ goal_again_and_again_past_reads_back
 # With i3 = 0 throughout the first side is false and the second reads nothing
 # back; otherwise G i3 = 0 fails at step 0. o2 = 1 meets it.
 clause_of_a_revision_that_no_value_before_step_0_changes
-	open
 	right T
 	needs ltlsynt
 	> realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])) && (((!(H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0))) && G((o2[t]:bv[1] = 1) || !O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)))) || (H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)))

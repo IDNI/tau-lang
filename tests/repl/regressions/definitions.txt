@@ -755,7 +755,6 @@ member_with_another_type_is_refused
 
 # In the command foo asks x = 0, inside every constant of it too: foo(0) holds.
 definition_of_the_command_reaches_a_constant_inside_a_constant
-	open
 	right T
 	> foo(x:sbf) := x = 1
 	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(0:sbf) }:tau != 0) }:tau != 0
@@ -3400,14 +3399,12 @@ value_called_in_a_comparison_is_taken_by_dnf
 
 # h is k()', and k() is 1 over sbf, so h() is 0 over sbf, whichever of the two is stated first.
 function_that_calls_one_stated_after_it
-	open
 	right T
 	> h() := k()'
 	> k():sbf := 1
 	> sat o1[0]:sbf = h()
 
 function_with_a_parameter_that_calls_one_stated_after_it
-	open
 	right T
 	> h(x) := k(x)'
 	> k(x:sbf):sbf := x

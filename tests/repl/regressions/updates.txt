@@ -358,7 +358,6 @@ third_update_breaks_only_the_rule_it_speaks_of
 # From step 4 on the rule "o2 is o1 two steps before" fits with either side of
 # the union.
 look_back_beside_a_union_of_later_steps
-	open
 	right text o1\[3\] := 0\n.*o2\[5\] := 0\n|o1\[3\] := 1\n.*o2\[5\] := 1\n
 	input i1 1 1 1 0 1 1 0
 	input i2 1 0 1 1 1 0 0
@@ -2547,7 +2546,6 @@ update_that_starts_before_the_rule_that_implies_it
 
 # The request of step 1 is still open at the update, which speaks of o1 alone.
 open_request_is_not_forgotten_at_an_update
-	open
 	right o2 0 0 0 0 1
 	input i2 0 1 0 0 0
 	input i3 1 1 1 1 1
@@ -2747,7 +2745,6 @@ update_with_a_quantifier_over_a_past_operator
 
 # From step 1 on o3 stays, so it has to change between steps 0 and 1.
 goal_of_a_change_beside_an_update_that_ties_the_steps
-	open
 	right text o3\[0\] := 0\n.*o3\[1\] := 1|o3\[0\] := 1\n.*o3\[1\] := 0
 	> i1:tau := in console
 	> run 4 steps G(u[t] = i1[t]) && (sometimes (o3[t+1]:bv[1] != o3[t]:bv[1]))
@@ -2758,7 +2755,6 @@ goal_of_a_change_beside_an_update_that_ties_the_steps
 
 # o9 is 0 at step 0, and from step 1 on it was not 1 once.
 rule_with_once_beside_an_update_that_keeps_the_value
-	open
 	right o9 0 1 1 1
 	> i1:tau := in console
 	> run 4 steps G(u[t] = i1[t]) && (always ((o9[t]:bv[1] = 1) <-> (once (o9[t-1]:bv[1] != 1 && [t >= 1]))))
