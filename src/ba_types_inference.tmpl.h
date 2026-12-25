@@ -2484,12 +2484,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	st.params = params;
 	type_inference_options o = options;
 	o.term_state = &st;
-	auto new_round = [&](bool final_round) {
-		st.final_round = final_round;
-		st.unsigned_values |= final_round;
-		st.pending = 0;
-		st.guards.clear();
-	};
 	tref cur = n;
 	// Rounds without defaults while they make progress: each one types
 	// the terms whose widths the previous ones determined. A round that
@@ -2499,10 +2493,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n, true)) ? 2 : 0;
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
-		new_round(false);
-		// the first round types what the walk reaches in order; a later one
-		// first propagates among the atoms (off_prelearn)
-		st.prelearn = round > 0;
+		st.pending.reset();
+		st.guards.clear();
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
 		auto syms = symbols;
@@ -2511,18 +2503,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
 		cur = r.first;
-		if (st.pending == 0) break;
-		if (!progress) {
-			if (!st.wrapping || st.unsigned_values) break;
-			st.unsigned_values = true;
-		}
+		if (!st.pending) break;
+		if (!progress) st.round = *st.pending;
+		else if (st.round == st.first) st.round = st.retry;
+		if (st.round == st.finish) break;
 		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
 			poll_limits();
 			const auto& xt = tau::get(x);
 			return xt.is(tau::bf) || is_atomic_fm<node>(x)
 				|| xt.is(tau::ref_arg); }).size();
 	}
-	new_round(true);
+	st.round = st.finish;
+	st.guards.clear();
 	type_scoped_resolver<node> resolver;
 	seeded(resolver);
 	o.use_defaults = options.use_defaults;
@@ -3570,7 +3562,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	}
 
 	term_typing_state<node> local;
-	local.wrapping = local.final_round = local.unsigned_values = true;
+	local.wrapping = true;
+	local.round = local.finish;
 	auto& state = options.term_state
 		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
 	auto* off = state.wrapping ? nullptr : &state;
@@ -3653,14 +3646,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	auto make_typer = [&] {
 		term_typer<node> ty(resolver, available_function_symbols, state);
-		if (state.final_round && options.use_defaults)
+		if (state.round == state.finish && options.use_defaults)
 			ty.default_type = options.default_type.value_or(
 				tau_type_id<node>());
 		return ty;
 	};
 	// What to do with a term the width rule could not type yet.
 	auto unresolved = [&](term_typer<node>& ty, tref where) {
-		if (!state.final_round) { ++state.pending; return; }
+		if (state.round != state.finish) {
+			if (state.round < state.counts && !ty.shifts.empty())
+				state.pending = state.counts;
+			else if (!state.pending) state.pending = state.finish;
+			return;
+		}
 		if (ty.wrapping) {
 			const size_t type = ty.segs[ty.find(ty.top_seg)].type;
 			if (type_needs_param<node>(type))
@@ -4574,7 +4572,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		(void) take_pending_report();
 		note_pending_report(std::move(noted));
 	};
-	if (off && off->prelearn && !off->final_round && !error) off_prelearn();
+	if (off && off->round == off->retry && !error) off_prelearn();
 
 	// We visit the tree and return the transformed root if no error happened.
 	// If an error happened we return nullptr.

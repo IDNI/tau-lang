@@ -1075,6 +1075,28 @@ count_types_the_value_of_a_shift
 	right T
 	> sat ex x (x << {2}:bv[8] = {4} && x != 0)
 
+# README 4109–4116. The count of the signed shift has three unsigned bits.
+# It is 2 in either order, and -8 shifted right by two places is -2.
+signed_shift_refuses_a_count_before_its_type_is_known
+	right T
+	> sat ex k ({-8}:int[8] >> k = {-2} && k = {2}:bv[3])
+
+signed_shift_after_the_count_is_typed
+	right T
+	> sat ex k (k = {2}:bv[3] && {-8}:int[8] >> k = {-2})
+
+# The count supplies the width before the sum takes a default. In eight
+# bits x = 0 and y = 1 satisfy both comparisons (README 6422–6426).
+shift_count_types_an_earlier_sum
+	right T
+	> sat ex x ex y (x + {1} = y && y << {2}:bv[8] = {4})
+
+# The cast makes x signed once y supplies the width (README 4027–4029).
+# The four-bit count must wait for that information. Both names can be 4.
+shift_count_preempts_a_cast_waiting_for_its_width
+	right T
+	> sat ex x ex y (x >> {1}:bv[4] = {2} && x = (int) y && y = {4}:bv[8])
+
 # The second operand of & gets another width. README 8541 to 8545: a conflict is rejected.
 substitution_in_a_typed_mask_changes_the_width_of_one_operand
 	right text Substitution rejected: the result is not well-typed

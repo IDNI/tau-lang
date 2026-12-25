@@ -50,22 +50,17 @@ using off_signature = std::tuple<size_t, int_t, int_t>;
 template <NodeType node>
 struct term_typing_state {
 	bool wrapping = false;
-	/// This round is the last: a term still pending is an error.
-	bool final_round = false;
-	/// A value without a type can still turn out to be signed, and the count
-	/// that shifts it to be a number apart. Set when a round has learned
-	/// nothing more: the value then takes the type of its count.
-	bool unsigned_values = false;
-	/// Terms left untyped in this round.
-	size_t pending = 0;
+	/// A shift count can supply an unsigned type only after the value's
+	/// own constraints have settled. Propagate that type before applying
+	/// the ordinary defaults or reporting a missing type.
+	enum phase { first, retry, counts, finish } round = first;
+	/// What to try if the unfinished terms learn nothing more this round.
+	std::optional<phase> pending;
 	/// The parameter types of the definitions known so far.
 	std::map<off_signature, std::vector<size_t>> params;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
-	/// Whether the walk is preceded by off_prelearn (infer_ba_types): set
-	/// from the second round on, when the first one left terms pending.
-	bool prelearn = false;
 	/// While off_prelearn runs: the variables a typer has given a new type
 	/// are appended to learned_keys, to type the atoms using them again.
 	bool log_learned = false;
@@ -1441,7 +1436,7 @@ struct term_typer {
 			fail(signed_amount_message<node>(k.bf));
 			return false;
 		}
-		if (!t && !st.unsigned_values) return false;
+		if (!t && st.round < st.counts) return false;
 		if (!reads_signed(t)) {
 			if (find(it.seg) == find(k.seg)) return false;
 			merge(it.seg, k.seg, k.inner);
@@ -1465,7 +1460,8 @@ struct term_typer {
 			set_type(k.seg, t, k.inner);
 			return true;
 		}
-		fail(signed_amount_message<node>(k.bf));
+		// A later comparison can still type the count itself.
+		if (st.round == st.finish) fail(signed_amount_message<node>(k.bf));
 		return false;
 	}
 
