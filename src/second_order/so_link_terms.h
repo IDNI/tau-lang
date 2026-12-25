@@ -33,11 +33,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "../tau_tree.h"
+#include "so_points.h"
 
 namespace idni::tau_lang::second_order::detail {
 
@@ -89,9 +91,7 @@ struct operator_term {
 		return tau::get(tau::bf, tau::get(one ? tau::bf_t : tau::bf_f)); }
 
 	/// How many arguments the term @p t takes as a function: those of its type,
-	/// or in a constant of type sbf up to its last letter x1, x2, ... that can be
-	/// one. A letter past the most arguments a function has is a part of the
-	/// coefficients, like any other letter.
+	/// or in a constant of type sbf up to its last letter x1, x2, ... that occurs.
 	static size_t letters(auto& linker, tref t) {
 		if (const dims_t d = linker.type_of(t); !d.empty())
 			return linker.points(d);
@@ -107,9 +107,11 @@ struct operator_term {
 					continue; }
 				while (j < s.size()
 					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
-				if (s[i] == 'x' && j > i + 1 && j < i + 5)
-					if (const size_t x = std::stoul(s.substr(i + 1, j - i - 1));
-						x <= max_arguments) n = std::max(n, x);
+				if (s[i] == 'x' && j > i + 1) {
+					size_t x = 0;
+					if (std::from_chars(s.data() + i + 1, s.data() + j, x).ec
+						== std::errc{}) n = std::max(n, x);
+				}
 				i = j;
 			}
 		}
@@ -199,10 +201,10 @@ struct operator_term {
 		tref all = nullptr;
 		const bool ring = kind == term_ring_kernel;
 		if (kind == term_table) {
-			for (size_t p = 0; p < (size_t(1) << m); ++p) {
-				tref x = linker.at(args[p], {}, {});
+			for (point p(m); p; ++p) {
+				tref x = linker.at(args[p.index], {}, {});
 				for (size_t i = 0; i < m; ++i) x = op(tau::bf_and,
-					p >> i & 1 ? z[i] : tau::get(tau::bf,
+					p.bits[i] ? z[i] : tau::get(tau::bf,
 						tau::get(tau::bf_neg, z[i])), x);
 				all = all ? op(tau::bf_or, all, x) : x;
 			}
@@ -218,9 +220,9 @@ struct operator_term {
 				+ " only");
 			return args[1];
 		}
-		for (size_t p = 0; p < (size_t(1) << k); ++p) {
+		for (point p(k); p; ++p) {
 			trefs a;
-			for (size_t i = 0; i < k; ++i) a.push_back(bit(p >> i & 1));
+			for (size_t i = 0; i < k; ++i) a.push_back(bit(p.bits[i]));
 			trefs az = a;
 			az.insert(az.end(), z.begin(), z.end());
 			tref x = op(tau::bf_and, linker.at(args[0], { k + m }, az),

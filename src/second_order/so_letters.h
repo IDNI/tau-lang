@@ -90,8 +90,6 @@ private:
 	std::map<tid, std::vector<tid>> tmemo;
 	std::set<vid> in_terms;       // variables that are elements of B
 
-	size_t width() const { return size_t(1) << K; }
-
 	void collect(fid phi) {
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
@@ -128,25 +126,19 @@ private:
 		g.visit(t, [&](tid x) {
 			const tnode& m = g.t(x);
 			if (m.k == tk::leaf) ok = false;
-			if (m.k == tk::cst) for (size_t a = 0; ok && a < width(); ++a)
-				ok = g.C.at_letters(m.a, bits(a)) == m.a;
+			if (m.k == tk::cst)
+				ok = g.C.at_letters(m.a, std::vector<bool>(K)) == m.a;
 			return ok;
 		});
 		return ok;
 	}
-	std::vector<bool> bits(size_t a) const {
-		std::vector<bool> b;
-		for (unsigned i = 0; i < K; ++i) b.push_back((a >> i) & 1);
-		return b;
-	}
-
 	const std::vector<vid>& parts_of(vid v) {
 		auto [it, fresh] = parts.try_emplace(v);
 		if (fresh) {
 			const var_info info = g.vars[v];
-			for (size_t a = 0; a < width(); ++a)
+			for (point p(K); p; ++p)
 				it->second.push_back(info.fn ? g.new_fn(info.name + "_"
-					+ std::to_string(a), info.arity) : g.fresh(info.name));
+					+ std::to_string(p.index), info.arity) : g.fresh(info.name));
 		}
 		return it->second;
 	}
@@ -154,9 +146,9 @@ private:
 		auto [it, fresh] = own_parts.try_emplace(f);
 		if (fresh) {
 			const var_info info = g.vars[f];
-			for (size_t a = 0; a < (width() >> info.arity); ++a)
+			for (point p(K - info.arity); p; ++p)
 				it->second.push_back(g.new_fn(info.name + "_"
-					+ std::to_string(a), info.arity));
+					+ std::to_string(p.index), info.arity));
 		}
 		return it->second;
 	}
@@ -167,22 +159,22 @@ private:
 		std::vector<std::vector<tid>> ch;
 		for (tid c : n.ch) ch.push_back(term(c));
 		std::vector<tid> r;
-		for (size_t a = 0; a < width(); ++a) switch (n.k) {
+		for (point p(K); p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
-		case tk::var: r.push_back(g.var(parts_of(n.a)[a])); break;
-		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, bits(a)))); break;
+		case tk::var: r.push_back(g.var(parts_of(n.a)[p.index])); break;
+		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, p.bits))); break;
 		case tk::leaf: failed = true; r.push_back(t); break;
-		case tk::neg: r.push_back(g.neg(ch[0][a])); break;
-		case tk::conj: r.push_back(g.conj(ch[0][a], ch[1][a])); break;
-		case tk::disj: r.push_back(g.disj(ch[0][a], ch[1][a])); break;
-		case tk::xr: r.push_back(g.xr(ch[0][a], ch[1][a])); break;
+		case tk::neg: r.push_back(g.neg(ch[0][p.index])); break;
+		case tk::conj: r.push_back(g.conj(ch[0][p.index], ch[1][p.index])); break;
+		case tk::disj: r.push_back(g.disj(ch[0][p.index], ch[1][p.index])); break;
+		case tk::xr: r.push_back(g.xr(ch[0][p.index], ch[1][p.index])); break;
 		case tk::app: {
 			std::vector<tid> args;
-			for (const auto& c : ch) args.push_back(c[a]);
+			for (const auto& c : ch) args.push_back(c[p.index]);
 			// a copy: the parts are new variables
 			const var_info f = g.vars[n.a];
-			const vid h = f.letters ? own_parts_of(n.a)[a >> f.arity]
-				: f.bool_coeffs ? n.a : parts_of(n.a)[a];
+			const vid h = f.letters ? own_parts_of(n.a)[p.tail(f.arity)]
+				: f.bool_coeffs ? n.a : parts_of(n.a)[p.index];
 			r.push_back(g.app(h, std::move(args)));
 			break;
 		}

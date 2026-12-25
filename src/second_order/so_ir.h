@@ -35,6 +35,8 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_IR_H__
 
+#include "so_points.h"
+
 #include <algorithm>
 #include <compare>
 #include <cstdint>
@@ -364,7 +366,10 @@ struct ir {
 	/// the integer is a_i).
 	tid minterm(const std::vector<tid>& x, uint64_t a) {
 		tid r = one_;
-		for (size_t i = 0; i < x.size(); ++i) r = conj(r, lit(x[i], (a >> i) & 1));
+		for (tid term : x) {
+			r = conj(r, lit(term, a & 1));
+			a >>= 1;
+		}
 		return r;
 	}
 

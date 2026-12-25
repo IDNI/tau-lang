@@ -211,7 +211,6 @@ struct operator_syntax : function_syntax<node> {
 		size_t n = 0;
 		tref type = nullptr;   // as it is written, and its base; or nullptr
 		tref base = nullptr;
-		size_t points() const { return size_t(1) << n; }
 	};
 	/// @p type read as the domain or range of the operator called @p name.
 	shape shape_of(const std::string& name, tref type) {
@@ -1149,17 +1148,17 @@ struct operator_linker : operator_syntax<node> {
 			return { out, nullptr };
 		}
 		tref says = nullptr;
-		for (size_t b = 0; b < C.points(); ++b) {
+		for (point b(C.n); b; ++b) {
 			trefs pieces;
-			for (size_t a = 0; a < D.points(); ++a) {
-				const std::string name = part(e.name, a, b);
+			for (point a(D.n); a; ++a) {
+				const std::string name = part(e.name, a.index, b.index);
 				if (D.bits) out.push_back(variable(name, values_type(e)));
 				else for (const auto& [suffix, type] : {
 					std::pair{ domain_suffix, D.base },
 					std::pair{ range_suffix, values_type(e) } })
 						out.push_back(variable(name + suffix, type));
 				if (e.kind != "hom" || !D.functions) continue;
-				const std::string u = D.bits ? name : part(e.name, a, b, "u");
+				const std::string u = D.bits ? name : part(e.name, a.index, b.index, "u");
 				if (!D.bits) out.push_back(variable(u, values_type(e)));
 				for (tref x : pieces) says = both(says, make(tau::bf_eq,
 					term(tau::bf_and, x, bf(variable(u))), bit_term(false)));
@@ -1185,21 +1184,21 @@ struct operator_linker : operator_syntax<node> {
 			: term_kernel, D.n, C.n, { bf(variable(part(e.name, 0, 0))), arg },
 			D.bits);
 		trefs table;
-		for (size_t b = 0; b < C.points(); ++b) {
+		for (point b(C.n); b; ++b) {
 			tref all = nullptr;
-			for (size_t a = 0; a < D.points(); ++a) {
-				const std::string name = part(e.name, a, b);
+			for (point a(D.n); a; ++a) {
+				const std::string name = part(e.name, a.index, b.index);
 				tref x = arg;
 				if (D.functions) {
 					trefs at{ arg };
 					for (size_t i = 0; i < D.n; ++i)
-						at.push_back(bit_term(a >> i & 1, D.base));
+						at.push_back(bit_term(a.bits[i], D.base));
 					x = fn::build(term_point, D.n, 0, at, D.bits);
 				}
 				tref y = D.bits ? chosen(x, bf(variable(name)), true)
 					: value_at(e.kind, name, x, values_type(e));
 				if (e.kind == "hom" && D.functions && !D.bits)
-					y = term(tau::bf_and, bf(variable(part(e.name, a, b, "u"))), y);
+					y = term(tau::bf_and, bf(variable(part(e.name, a.index, b.index, "u"))), y);
 				all = all ? term(e.kind == "xhemi" ? tau::bf_xor : tau::bf_or,
 					all, y) : y;
 			}

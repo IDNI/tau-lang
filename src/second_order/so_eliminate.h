@@ -86,6 +86,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
 #include <array>
+#include <bit>
 
 #include "so_horn.h"
 #include "so_prefix.h"
@@ -160,36 +161,37 @@ struct eliminator {
 		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
-	/// are returned in @p coefficients, indexed by the bitstring of the point.
-	/// It has no limit of its own: a formula is not refused for its size, and
-	/// max_arity bounds the coefficients of one function where it is written.
+	/// are returned in @p coefficients, one per point reached by the calls.
 	std::optional<fid> expand(const vidset& F, fid phi,
 		std::map<vid, vids>& coefficients)
 	{
-		for (vid f : F) if (g.vars[f].arity > max_arity) return std::nullopt;
 		std::vector<fid> parts;
-		for (vid f : F) {
-			vids cs;
-			const auto info = g.vars[f];
-			for (uint64_t a = 0; a < (uint64_t(1) << info.arity); ++a) {
-				const vid c = g.fresh(info.name);
-				cs.push_back(c);
-				if (info.bool_coeffs) parts.push_back(
-					g.disj({ g.eq0(g.var(c)), g.eq0(g.neg(g.var(c))) }));
-			}
-			coefficients[f] = std::move(cs);
-		}
-		parts.push_back(g.over_terms(phi, once<tid>([&](tid t, auto& self) -> tid {
+		std::map<vid, std::map<std::vector<bool>, vid>> values;
+		auto bit = [&](tid x) -> std::optional<bool> {
+			if (x == g.zero()) return false;
+			if (x == g.one()) return true;
+			return {};
+		};
+		auto join = [&](tid x, tid lo, tid hi) {
+			return g.disj({ g.conj(g.neg(x), lo), g.conj(x, hi) });
+		};
+		const fid body = g.over_terms(phi, once<tid>([&](tid t, auto& self) -> tid {
 			const tnode& n = g.t(t);
-			// a function without arguments is an application as well
-			auto it = n.k == tk::app ? coefficients.find(n.a) : coefficients.end();
-			if (it == coefficients.end()) return g.over(t, self);
-			const std::vector<tid> at = each(n.ch, self);
-			tid r = g.zero();
-			for (uint64_t a = 0; a < it->second.size(); ++a)
-				r = g.disj(r, g.conj({ g.var(it->second[a]), g.minterm(at, a) }));
-			return r;
-		})));
+			if (n.k != tk::app || !F.contains(n.a)) return g.over(t, self);
+			const auto at = each(n.ch, self);
+			auto& table = values[n.a];
+			return at_corners(at, bit, join, [&](const auto& p) {
+				auto [it, fresh] = table.try_emplace(p);
+				if (fresh) {
+					const vid c = it->second = g.fresh(g.vars[n.a].name);
+					coefficients[n.a].push_back(c);
+					if (g.vars[n.a].bool_coeffs) parts.push_back(
+						g.disj({ g.eq0(g.var(c)), g.eq0(g.neg(g.var(c))) }));
+				}
+				return g.var(it->second);
+			});
+		}));
+		parts.push_back(body);
 		return g.conj(std::move(parts));
 	}
 
@@ -251,10 +253,11 @@ private:
 		if (g.C.atomless()) return std::nullopt;
 		size_t n = 0;
 		for (vid f : F) {
-			if (g.vars[f].arity > 16) return std::nullopt;
-			n += size_t(1) << g.vars[f].arity;
+			const auto k = g.vars[f].arity;
+			if (k >= static_cast<unsigned>(std::bit_width(o.horn_coefficients - n)))
+				return std::nullopt;
+			n += size_t(1) << k;
 		}
-		if (n > o.horn_coefficients) return std::nullopt;
 		std::map<vid, vids> cs;
 		auto e = expand(F, phi, cs);
 		if (!e) return e;
