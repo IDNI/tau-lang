@@ -39,12 +39,10 @@ tref k(const modular_word& w) {
 }
 tref k(uint64_t v, size_t n) { return k(modular_word(n, v)); }
 
-/// `l nt r` as a `bf`. Without hooks a node gets no type of its own, so it
-/// is given the type of @p l, which the hooks would propagate.
+/// `l nt r` as a `bf`, at the common type of its operands: arithmetic takes
+/// no type from them by itself.
 tref binary(node_t::type nt, tref l, tref r) {
-	if (tau::use_hooks) return tau::get(tau::bf, tau::get(nt, l, r));
-	const size_t type = tau::get(l).get_ba_type();
-	return tau::get_typed(tau::bf, tau::get_typed(nt, l, r, type), type);
+	return build_bf_binary<node_t>(nt, l, r);
 }
 
 tref add(tref l, tref r)  { return binary(tau::bf_add, l, r); }
