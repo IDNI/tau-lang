@@ -411,7 +411,7 @@ add_multiline_repl_test(refusal_advice-arithmetic_without_a_type_overflow_off
 	"overflow off" "sat ex x:sbf x + x = 0" "sat ex x:int[8] x + x = 0"
 	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-floating_point_operation_without_a_type
-	"isnan takes floating-point values, and its operand is of type tau: write its type, as in `isnan[(]x:f32[)]`.*%1: T[\r\n]"
+	"isnan takes floating-point values, and `x` is of type tau: write its type, as in `isnan[(]x:f32[)]`.*%1: T[\r\n]"
 	"sat ex x isnan(x)" "sat ex x isnan(x:f32)"
 	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-floating_point_operation_on_a_whole_number
