@@ -2247,8 +2247,13 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 			"not be built", fm, std::move(made).report());
 		return r.with_value(fixpoint_verdict::not_taken);
 	}
-	const auto g = r.merge_take(std::move(made)).value();
+	auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(fixpoint_verdict::not_taken);
+	// a value that only equality tells apart is chosen by the rules of its output
+	if (strategy && tree<node>::get(fm).find_top([](tref n) {
+		return is_aba_comparison<node>(n)
+			&& pack_type_is_equality_only<node>(find_ba_type<node>(n)); }))
+				g->arena.rules = clauses_of_specification<node>(fm);
 	if (played) *played = g;
 	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");

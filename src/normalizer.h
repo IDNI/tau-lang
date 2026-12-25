@@ -702,6 +702,18 @@ template <NodeType node>
 trefs clauses_behind_guard(tref body);
 
 /**
+ * @brief The clauses of a specification as a run makes its parts of them.
+ *
+ * They are the statements of the conjunction @p fm, and of each `always` the clauses
+ * of its body, taken out of a guard that stands around several
+ * (clauses_behind_guard).
+ * @tparam node Tree node type.
+ * @param fm Specification.
+ */
+template <NodeType node>
+trefs clauses_of_specification(tref fm);
+
+/**
  * @brief The normal form of a specification that a run plays or an update
  * brings, with the parts that its text has.
  *

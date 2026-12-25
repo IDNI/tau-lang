@@ -133,8 +133,10 @@ met is the game's choice; the rule only says with which string.
 A compiled program gives the strings that `run` gives: it carries a table of moves only
 where each move leaves an output one string, and else plays as `run` does.
 
-The rule stands in the code once: `points_in_order` in `src/ltl_aba_data_game.tmpl.h` lists
-the strings to try, and the step takes the first with which the game is still won. What it
+The rule stands in the code once, for every game: `read_compared_points` in
+`src/ltl_aba_data_game.tmpl.h` reads which outputs the rules name together and which strings
+they compare, from the clauses a run makes its parts of. `points_in_order` lists the strings
+to try, and the step takes the first with which the game is still won. What it
 says of the game:
 
 - A string is allowed when a move of the game is left with it. Where a goal has to be
