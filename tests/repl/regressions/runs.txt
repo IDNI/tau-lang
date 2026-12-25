@@ -1131,3 +1131,9 @@ run_with_a_value_that_step_0_decides
 refused_run_names_the_command_that_says_why
 	right text it is unrealizable.*unrealizable_core
 	> run G (o1[t]:bv[1] = i1[t+1]:bv[1]) && G (o2[t]:bv[1] = 0)
+
+# o1 has to be 1 for ever, since no step shows that i1 stays 1. So i1 does not matter.
+input_that_tells_nothing_the_play_goes_by
+	right no i1\[
+	right o1 1 1 1
+	> run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))

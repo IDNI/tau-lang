@@ -5418,6 +5418,57 @@ struct code_strategy : data_game_strategy<node> {
 	bool build_mealy(size_t max_states, size_t max_edges,
 		const std::vector<int>* from = nullptr);
 
+	// Makes the vertices from which the play goes on alike one, and the labels and
+	// moves that lead to one vertex one. An input that only tells such vertices apart
+	// is then not read, and the view has no states for them.
+	void merge_places() {
+		auto& v = this->v;
+		using edge_list = std::vector<std::pair<size_t, data_bdd::id>>;
+		std::vector<size_t> of(v.size());
+		// the edges of a vertex by the class they lead to, in their order
+		auto edges = [&](size_t i) {
+			edge_list out;
+			for (size_t j = 0; j < v[i].dst.size(); ++j) {
+				const data_bdd::id f = v[i].picks < 0 ? data_bdd::T
+					: (v[i].picks ? moves : labels)[i][j];
+				if (f == data_bdd::F) continue;
+				const auto same = std::ranges::find(out, of[v[i].dst[j]],
+					&std::pair<size_t, data_bdd::id>::first);
+				if (same == out.end()) out.emplace_back(of[v[i].dst[j]], f);
+				else same->second = bdd.disj(same->second, f);
+			}
+			return out;
+		};
+		// at first one class for each player, and each sink by itself
+		for (size_t i = 0; i < v.size(); ++i) of[i] = v[i].picks < 0
+			&& this->follow(i) == i ? 3 + i : static_cast<size_t>(v[i].picks + 1);
+		for (size_t classes = 0; ; ) {
+			std::map<std::pair<size_t, edge_list>, size_t> ids;
+			std::vector<size_t> next(v.size());
+			for (size_t i = 0; i < v.size(); ++i) {
+				edge_list to = edges(i);
+				std::ranges::sort(to);
+				next[i] = ids.try_emplace({ of[i], std::move(to) }, i)
+					.first->second;
+			}
+			if (bdd.full) return;
+			of = std::move(next);
+			if (ids.size() == classes) break;
+			classes = ids.size();
+		}
+		// a class is named by its first vertex now
+		std::vector<edge_list> all;
+		for (size_t i = 0; i < v.size(); ++i) all.push_back(edges(i));
+		for (size_t i = 0; i < v.size(); ++i) {
+			v[i].dst.clear();
+			std::vector<data_bdd::id> fs;
+			for (const auto& [x, f] : all[i])
+				v[i].dst.push_back(x), fs.push_back(f);
+			if (v[i].picks >= 0) (v[i].picks ? moves : labels)[i] = fs;
+		}
+		this->init = of[this->init];
+	}
+
 protected:
 
 	// Which functions of the strategy values_read asks: those of one vertex,
@@ -8488,6 +8539,7 @@ result<data_game_verdict> solve_data_game_once(
 				// bounded but by the room of the table and the limits
 				st->unbounded_view = codes_only;
 				// the view would hold every step of the layers
+				if (arena.layers.empty()) st->merge_places();
 				if (arena.layers.empty() && win.sets.empty()
 					&& !win.remembers_bits) st->build_mealy(
 					st->view_max_states(), st->view_max_edges());
