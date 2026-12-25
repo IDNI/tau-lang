@@ -279,13 +279,22 @@ conditional_whose_last_variable_is_also_a_type_name
 	> type Abc = bv[2]
 	> valid all x:Abc, y:Abc, z:Abc, w:Abc ((x:Abc = 0 ? y = z:Abc : w = 0) <-> ((x = 0) ? (y = z) : (w = 0)))
 
+# A name that begins with the letter of an operator stays whole after another operator.
+until_before_a_name_that_begins_with_another_operator
+	right text %1: foo = bar U Wide\(baz\)
+	> set charvar off
+	> foo = bar U Wide(baz)
+
+# With long names the term takes weak_ as a factor, and until is left as the operator.
 # The right operand can hold immediately by setting o2 to zero.
 weak_until_is_one_operator_after_a_term
+	open
 	right T
 	> set charvar off
 	> realizable o1[t]:sbf = i1[t] weak_until o2[t]:sbf = 0
 
 weak_until_keeps_its_whole_name
+	open
 	right text %1: foo = bar W baz = 0
 	right no %1: [^\n]*weak_
 	> set charvar off
