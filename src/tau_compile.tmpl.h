@@ -10,11 +10,14 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -24,7 +27,6 @@
 #include "self_exe_path.h"
 #include "tau_artifact_template.h"
 #include "tau_pack.h"
-#include "utility/escapes.h"
 
 namespace idni::tau_lang {
 
@@ -72,77 +74,6 @@ inline std::string artifact_cmake_text(const std::string& exe_name) {
 	return text;
 }
 
-// Writes the artifact CMakeLists from the template compiled into tau,
-// substituting the executable target name. The template is one source
-// (cmake/tau-artifact-CMakeLists.txt.in), so an installed SDK and the emitted
-// artifact state the same build contract.
-inline result<bool> write_artifact_cmake(
-	const std::string& out_dir, const std::string& exe_name,
-	const std::string& verb)
-{
-	result<bool> r;
-	namespace fs = std::filesystem;
-	std::ofstream out(fs::path(out_dir) / "CMakeLists.txt");
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write CMakeLists.txt in " + out_dir);
-	out << artifact_cmake_text(exe_name);
-	out.close();
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write CMakeLists.txt in " + out_dir);
-	return r.with_value(true);
-}
-
-// Writes one compiled-in artifact file. A failed write is the one failure the
-// caller can act on, so both the open and the close are checked.
-inline result<bool> write_artifact_text(const std::filesystem::path& path,
-	std::string_view text, const std::string& verb)
-{
-	result<bool> r;
-	std::ofstream out(path);
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write " + path.string());
-	// the text fits in the stream's buffer, so a refused write shows
-	// only once the file is closed
-	out << text;
-	out.close();
-	if (!out) return r.with_error(code::io_error,
-		verb + ": cannot write " + path.string());
-	return r.with_value(true);
-}
-
-// Writes the artifact's preset files from the copies compiled into tau:
-// CMakePresets.json, the platforms.json its include names, and the toolchain
-// file that names. The artifact therefore carries no path of the machine that
-// ran `gen`: the box is found at configure time, in CMakeLists.txt.
-inline result<bool> write_artifact_presets(const std::string& out_dir,
-	const std::string& verb) {
-	namespace fs = std::filesystem;
-	result<bool> r;
-	fs::path dir(out_dir);
-	std::error_code ec;
-	fs::create_directories(dir / "cmake" / "toolchains", ec);
-	if (ec) return r.with_error(code::io_error,
-		verb + ": cannot create " + (dir / "cmake" / "toolchains").string()
-		+ ": " + ec.message());
-	TAU_TRY(bool presets_written, write_artifact_text(
-		dir / "CMakePresets.json", tau_artifact_presets_json, verb));
-	(void)presets_written;
-	TAU_TRY(bool platforms_written, write_artifact_text(
-		dir / "platforms.json", tau_platforms_json, verb));
-	(void)platforms_written;
-	// The toolchain files platforms.json names, `_toolchain-mingw` and
-	// `_toolchain-arm64`.
-	TAU_TRY(bool toolchain_written, write_artifact_text(
-		dir / "cmake" / "toolchains" / "mingw-w64-x86_64.cmake",
-		tau_mingw_toolchain, verb));
-	(void)toolchain_written;
-	TAU_TRY(bool arm64_written, write_artifact_text(
-		dir / "cmake" / "toolchains" / "aarch64-linux-gnu.cmake",
-		tau_aarch64_toolchain, verb));
-	(void)arm64_written;
-	return r.with_assert_check_value(true);
-}
-
 // The Emscripten loader asks for the module it was linked with, by name:
 // the artifact target is always `program`, so it names `program.wasm`.
 // Installing the pair under another name must name the module there as well,
@@ -172,16 +103,14 @@ inline std::string retarget_wasm_loader(std::string loader,
 // the failing stage; its exit code is the verdict. The check that out_exe
 // exists only catches a script that reported success without copying. The
 // script output goes to compile.log there, and a failure reports its end.
-// `native` selects the running tau's own build over a platform preset;
-// `target_sdk`, when not empty, is the SDK the configure resolves from.
+// An empty platform selects the running tau's native build.
 // The build has no limit of its own: spawn_capture ends the script, and
 // throws limit_reached, when the command reaches its time or memory limit.
 // Returns the program path: out_exe, or out_exe.js for a wasm build.
 inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	const std::string& artifact_dir, const std::string& out_exe,
-	const std::string& cxx, const std::string& preset,
-	const std::vector<std::string>& extra_args, const std::string& target_sdk,
-	bool native)
+	const std::string& cxx, const std::string& platform,
+	const std::vector<std::string>& extra_args)
 {
 	result<std::string> r;
 	namespace fs = std::filesystem;
@@ -213,50 +142,39 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		"compile: cannot create the output directory",
 		{{label::path, parent.string()}});
 	struct temporary_files {
-		std::vector<std::string> owned;
+		std::string program, loader, module, lock;
 		void clear() {
 			std::error_code ignored;
-			for (const auto& p : owned)
-				if (!p.empty()) fs::remove(p, ignored);
-			owned.clear();
+			for (auto* p : { &program, &loader, &module, &lock })
+				if (!p->empty()) fs::remove(std::exchange(*p, {}), ignored);
 		}
 		~temporary_files() { clear(); }
 	} stage;
-	auto& temps = stage.owned;
 	for (size_t i = 0; ; ++i) {
 		const auto base = out_exe + ".tau-build." + std::to_string(i);
-		for (const auto* suffix : { "", ".js", ".wasm" }) {
-			const auto name = base + suffix;
-			auto* file = std::fopen(name.c_str(), "wbx");
-			if (!file) {
-				if (errno == EEXIST) break;
-				return r.with_error(code::io_error,
-					"compile: cannot reserve a build output",
-					{{label::path, name}});
-			}
-			std::fclose(file);
-			temps.push_back(name);
+		for (auto [path, suffix] : { std::pair{ &stage.program, "" },
+			std::pair{ &stage.loader, ".js" }, std::pair{ &stage.module, ".wasm" } })
+		{
+			auto name = base + suffix;
+			if (auto* file = std::fopen(name.c_str(), "wbx")) {
+				std::fclose(file);
+				*path = std::move(name);
+			} else if (errno == EEXIST) break;
+			else return r.with_error(code::io_error,
+				"compile: cannot reserve a build output", {{label::path, name}});
 		}
-		if (temps.size() == 3) break;
+		if (!stage.module.empty()) break;
 		stage.clear();
 	}
-	const std::string temp_base = temps.front();
 
-	std::vector<std::string> argv = { "cmake" };
-	argv.push_back("-DTAU_ARTIFACT_DIR=" + artifact_dir);
-	argv.push_back("-DTAU_OUTPUT=" + temp_base);
-	if (native) argv.push_back("-DTAU_NATIVE=ON");
-	else argv.push_back("-DTAU_PRESET=" + (preset.empty()
-		? std::string("release") : preset));
+	std::vector<std::string> argv = { "cmake",
+		"-DTAU_ARTIFACT_DIR=" + artifact_dir, "-DTAU_OUTPUT=" + stage.program,
+		platform.empty() ? "-DTAU_NATIVE=ON" : "-DTAU_PRESET=" + platform,
+		"-DTAU_SDK_DIR=" + sdk_dir };
 	if (!joined.empty()) argv.push_back("-DTAU_EXTRA_ARGS=" + joined);
-	// A platform SDK is passed only when one was found: for a tau preset name
-	// that maps to another platform, the script reads it from the artifact's
-	// own presets file instead.
-	if (!target_sdk.empty()) argv.push_back("-DTAU_SDK_DIR=" + target_sdk);
 	if (!cxx.empty()) argv.push_back("-DTAU_CXX=" + cxx);
-	fs::path deps = fs::path(target_sdk.empty() ? sdk_dir : target_sdk)
-		/ "tau-sdk-deps.cmake";
-	if (fs::exists(deps, ec) && !ec)
+	const auto deps = fs::path(sdk_dir) / "tau-sdk-deps.cmake";
+	if (fs::exists(deps, ec))
 		argv.push_back("-DTAU_SDK_DEPS=" + deps.string());
 	argv.push_back("-P");
 	argv.push_back(script.string());
@@ -275,37 +193,21 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		r.merge(std::move(spawned));
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
-		// The log of a long build is large: read the end of it, not all of
-		// it. The window is wider than the tail, for the line ends that are
-		// cut off the tail first.
-		const std::streamoff window = 4096;
-		std::ifstream log_in(script_log, std::ios::binary);
-		log_in.seekg(0, std::ios::end);
-		const std::streamoff size = std::max<std::streamoff>(0, log_in.tellg());
-		auto load = [&](std::streamoff from) {
-			std::string text(static_cast<size_t>(size - from), '\0');
-			log_in.clear();
-			log_in.seekg(from);
-			log_in.read(text.data(), static_cast<std::streamsize>(text.size()));
-			text.resize(static_cast<size_t>(std::max<std::streamsize>(0,
-				log_in.gcount())));
-			return text;
-		};
-		auto trimmed = [](const std::string& text) {
-			std::string_view t = text;
-			while (!t.empty() && (t.back() == '\n' || t.back() == '\r'))
-				t.remove_suffix(1);
-			return t;
-		};
-		std::string log_text = load(std::max<std::streamoff>(0, size - window));
-		std::string_view tail = trimmed(log_text);
-		// a window that holds less than a tail (mostly line ends) of a larger
-		// log: read the whole log, as the tail then reaches before the window
-		if (tail.size() < tail_len && size > window) {
-			log_text = load(0);
-			tail = trimmed(log_text);
+		// Skip any number of trailing line ends without loading the whole log.
+		std::ifstream in(script_log, std::ios::binary | std::ios::ate);
+		std::string tail;
+		char block[4096];
+		for (std::streamoff end = in.tellg(); end > 0 && tail.size() < tail_len; ) {
+			const auto n = std::min<std::streamoff>(end, sizeof block);
+			end -= n;
+			in.seekg(end);
+			in.read(block, n);
+			tail.insert(0, block, static_cast<size_t>(in.gcount()));
+			while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r'))
+				tail.pop_back();
+			if (!in) break;
 		}
-		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
+		if (tail.size() > tail_len) tail.erase(0, tail.size() - tail_len);
 		return r.with_error(code::runtime_error,
 			"compile: the cmake build failed",
 			{{label::path, script_log},
@@ -319,12 +221,14 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		return fs::is_regular_file(path, ec) && fs::file_size(path, ec) > 0
 			&& !ec;
 	};
+	auto replaceable = [&](const std::string& path) {
+		const auto st = fs::symlink_status(path, ec);
+		return !fs::exists(st) || fs::is_regular_file(st) || fs::is_symlink(st);
+	};
 	// Moves `from` to `to`; on failure `why` says why and nothing moved.
 	std::string why;
 	auto install = [&](const std::string& from, const std::string& to) {
-		const auto dest = fs::symlink_status(to, ec);
-		if (fs::exists(dest) && !fs::is_regular_file(dest)
-			&& !fs::is_symlink(dest)) {
+		if (!replaceable(to)) {
 			why = "the destination is not a file";
 			return false;
 		}
@@ -337,38 +241,35 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		r.error(code::io_error, "compile: cannot install the program",
 			{{label::path, to}, {label::value, why}});
 	};
-	if (built(temps[0])) {
-		if (install(temps[0], out_exe)) {
-			temps[0].clear();
-			return r.with_value(out_exe);
-		}
-		// Keep the program that was built: only the install failed.
-		const std::string kept = temps[0];
-		temps[0].clear();
-		return r.with_error(code::io_error, "compile: cannot move " + kept
+	if (built(stage.program)) {
+		// Leave a native program beside its destination on either outcome.
+		const auto built_path = std::exchange(stage.program, {});
+		if (install(built_path, out_exe)) return r.with_value(out_exe);
+		return r.with_error(code::io_error, "compile: cannot move " + built_path
 			+ " to " + out_exe + " (" + why + "); the program is left there");
 	}
 	const auto js = out_exe + ".js", wasm = out_exe + ".wasm";
-	if (!built(temps[1]) || !built(temps[2]))
+	if (!built(stage.loader) || !built(stage.module))
 		return r.with_error(code::not_found,
 			"compile: the cmake build produced no "
-				+ (built(temps[1]) ? wasm : out_exe));
+				+ (built(stage.loader) ? wasm : out_exe));
 
 	// The loader names its module as built; make it name the installed one.
 	{
-		std::ifstream in(temps[1], std::ios::binary);
+		std::ifstream in(stage.loader, std::ios::binary);
 		std::ostringstream text;
 		text << in.rdbuf();
 		const auto base = fs::path(out_exe).filename().string();
-		const auto loader = retarget_wasm_loader(text.str(), base);
+		const auto original = std::move(text).str();
+		const auto loader = retarget_wasm_loader(original, base);
 		in.close();
-		if (loader != text.str()) {
-			std::ofstream out(temps[1], std::ios::binary | std::ios::trunc);
+		if (loader != original) {
+			std::ofstream out(stage.loader, std::ios::binary | std::ios::trunc);
 			out << loader;
 			out.close();
 			if (!out) return r.with_error(code::io_error,
 				"compile: cannot point the loader at its module",
-				{{label::path, temps[1]}});
+				{{label::path, stage.loader}});
 		}
 	}
 
@@ -380,39 +281,33 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 			"compile: cannot reserve the WebAssembly output pair; if no "
 			"other compile to this output is running, remove the reservation",
 			{{label::path, installing}});
-	temps.push_back(installing);
+	stage.lock = installing;
+	for (const auto& to : { js, wasm })
+		if (!replaceable(to)) return r.with_error(code::io_error,
+			"compile: the output is not a file", {{label::path, to}});
 
-	// Refuse a destination that is no file before moving anything.
-	for (const auto& to : { js, wasm }) {
-		const auto st = fs::symlink_status(to, ec);
-		if (fs::exists(st) && !fs::is_regular_file(st) && !fs::is_symlink(st))
-			return r.with_error(code::io_error,
-				"compile: the output is not a file", {{label::path, to}});
-	}
 	// The native slot is unused. Save an existing loader there until
 	// the second rename succeeds, so a failed move restores the pair.
-	const auto previous = fs::symlink_status(js, ec);
-	const bool saved = fs::exists(previous);
-	if (saved && !install(js, temps[0])) { install_error(js); return r; }
-	const bool installed = install(temps[1], js);
-	if (installed) temps[1].clear();
-	if (!installed || !install(temps[2], wasm)) {
+	const bool saved = fs::exists(fs::symlink_status(js, ec));
+	if (saved && !install(js, stage.program)) { install_error(js); return r; }
+	const bool installed = install(stage.loader, js);
+	if (installed) stage.loader.clear();
+	if (!installed || !install(stage.module, wasm)) {
 		install_error(installed ? wasm : js);
 		if (saved) {
-			if (!install(temps[0], js))
+			if (!install(stage.program, js))
 				r.error(code::io_error, "compile: previous loader kept here",
-					{{label::path, temps[0]}});
-			temps[0].clear();
+					{{label::path, stage.program}});
+			stage.program.clear();
 		} else if (installed) {
-			std::error_code rm_ec;
-			fs::remove(js, rm_ec);
-			if (rm_ec) r.error(code::io_error,
+			fs::remove(js, ec);
+			if (ec) r.error(code::io_error,
 				"compile: the new loader is left without its module",
-				{{label::path, js}, {label::value, rm_ec.message()}});
+				{{label::path, js}, {label::value, ec.message()}});
 		}
 		return r;
 	}
-	temps[2].clear();
+	stage.module.clear();
 	return r.with_value(js);
 }
 
@@ -441,19 +336,17 @@ inline std::vector<std::pair<std::string, std::string>>
 	return options;
 }
 
-// @p s as a C++ string literal.
-inline std::string quoted(const std::string& s) {
-	return "\"" + idni::escapes::encode(s, idni::escapes::c_like) + "\"";
-}
+using codegen_detail::cpp_string;
 
 // Writes to f a static array of @p type named @p name, one item a line, and
 // nothing when there is no item: the program's lists are empty by default.
-inline void emit_array(std::ostream& f, const std::string& type,
-	const std::string& name, const std::vector<std::string>& items)
+template <typename Items, typename Render = std::identity>
+void emit_array(std::ostream& f, std::string_view type, std::string_view name,
+	const Items& items, Render render = {})
 {
 	if (items.empty()) return;
 	f << "static const " << type << " " << name << "[] = {\n";
-	for (const auto& i : items) f << "\t" << i << ",\n";
+	for (const auto& i : items) f << "\t" << render(i) << ",\n";
 	f << "};\n";
 }
 
@@ -464,14 +357,13 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"rather than\n// edit it. The tau library it links runs it.\n"
 		"#include \"program_main.h\"\n\n"
 		"namespace program = ::idni::tau_lang::program;\n\n";
-	std::vector<std::string> options;
-	for (const auto& [name, text] : d.options)
-		options.push_back("{ " + quoted(name) + ", " + quoted(text) + " }");
-	emit_array(f, "program::option", "options", options);
+	emit_array(f, "program::option", "options", d.options, [](const auto& opt) {
+		return "{ " + cpp_string(opt.first) + ", " + cpp_string(opt.second) + " }";
+	});
 	f << "\nstatic program::settings spec() {\n"
 		"\tprogram::settings s;\n"
-		"\ts.spec = " << quoted(d.spec_src) << ";\n";
-	if (!options.empty()) f << "\ts.options = options;\n";
+		"\ts.spec = " << cpp_string(d.spec_src) << ";\n";
+	if (!d.options.empty()) f << "\ts.options = options;\n";
 	if (!d.charvar) f << "\ts.charvar = false;\n";
 	f << "\treturn s;\n}\n\n";
 }
@@ -484,51 +376,61 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 	emit_main_head(d, f);
 	auto number = [](auto n) { return std::to_string(n); };
 	auto file = [](const std::string& name) {
-		return name.empty() ? std::string("nullptr") : quoted(name);
+		return name.empty() ? std::string("nullptr") : cpp_string(name);
 	};
 
-	std::vector<std::string> types;
-	for (const auto& e : d.ba_type_table) {
+	// Only named, non-empty arrays need an assignment in main.
+	std::vector<std::string_view> lists;
+	auto array = [&](std::string_view type, std::string_view name,
+		const auto& items, auto render) {
+		if (!items.empty()) lists.push_back(name);
+		emit_array(f, type, name, items, render);
+	};
+	array("program::ba_type", "types", d.ba_type_table, [&](const auto& e) {
 		const char* kind = e.kind == ba_type_entry::recipe::reserved
 			? "reserved" : e.kind == ba_type_entry::recipe::family
 			? "family" : "syntactic";
-		types.push_back(std::string("{ program::ba_type::") + kind + ", "
-			+ quoted(e.name) + ", "
+		return std::string("{ program::ba_type::") + kind + ", "
+			+ cpp_string(e.name) + ", "
 			+ (e.param ? number(int{ *e.param }) : "-1") + ", "
-			+ number(e.id) + " }");
-	}
-	emit_array(f, "program::ba_type", "types", types);
+			+ number(e.id) + " }";
+	});
 
 	// Each value once, however many edges give it.
-	std::map<std::string, size_t> atom_index;
-	std::map<std::pair<std::string, std::string>, size_t> value_index;
+	std::map<std::string_view, size_t> atom_index;
 	f << "\nstatic void terms(program::term_table& t) {\n";
 	if (d.atoms.empty() && d.constants.empty()) f << "\t(void) t;\n";
 	for (const auto& a : d.atoms) {
 		atom_index.emplace(a.prop, atom_index.size());
-		f << "\tt.atom(" << quoted(a.prop) << ", " << a.ground_expr
+		f << "\tt.atom(" << cpp_string(a.prop) << ", " << a.ground_expr
 			<< ");\n";
 	}
-	for (const auto& from : d.edges)
-		for (const auto& e : from)
-			for (const auto& w : e.witness_ctors)
-				if (value_index.emplace(w, value_index.size()).second)
-					f << "\tt.value(" << quoted(w.first) << ", "
-						<< w.second << ");\n";
+	const auto value_index = codegen_detail::index_values(d,
+		[&](size_t, const auto& name, const auto& expr) {
+			f << "\tt.value(" << cpp_string(name) << ", " << expr << ");\n";
+		});
 	if (d.data_game) for (const auto& h : d.history)
 		f << "\tt.history(" << h << ");\n";
 	for (const auto& c : d.constants)
-		f << "\tt.constant(" << quoted(c.name) << ", " << c.ba_type << ", "
+		f << "\tt.constant(" << cpp_string(c.name) << ", " << c.ba_type << ", "
 			<< c.value << ");\n";
 	f << "}\n\n";
 
 	const size_t guard_size = d.inputs.size() + d.step_guard_ks.size()
 		+ d.flag_output_vars.size();
-	std::vector<std::string> edges;
+	// Reuse a single row even for an unbounded table. A state may have
+	// no outgoing edges, so start the array at the first actual edge.
+	std::string line;
 	for (size_t s = 0; s < d.edges.size(); ++s)
 		for (const auto& e : d.edges[s]) {
-			// a guard shorter than its slots leaves the rest free
-			std::string line = number(s) + ", " + number(e.dst) + ", ";
+			if (line.empty()) {
+				lists.push_back("edges");
+				f << "static const std::int32_t edges[] = {\n";
+			}
+			// A guard shorter than its slots leaves the rest free.
+			line.clear();
+			line += number(s);
+			line += ", " + number(e.dst) + ", ";
 			for (size_t k = 0; k < guard_size; ++k)
 				line += " " + number(k < e.guard.size()
 					? int{ e.guard[k] } : 0) + ",";
@@ -546,30 +448,20 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 						e.witness_template_props[k])
 					+ (negated ? 1 : 0) + (counter ? 2 : 0));
 			}
-			edges.push_back(std::move(line));
+			f << "\t" << line << ",\n";
 		}
-	emit_array(f, "std::int32_t", "edges", edges);
+	if (!line.empty()) f << "};\n";
 
-	std::vector<std::string> inputs, step_guards, flags;
-	for (const auto& i : d.inputs) inputs.push_back(quoted(i.prop));
-	for (auto k : d.step_guard_ks) step_guards.push_back(number(k));
-	for (const auto& v : d.flag_output_vars) flags.push_back(quoted(v));
-	emit_array(f, "char* const", "inputs", inputs);
-	emit_array(f, "std::int32_t", "step_guards", step_guards);
-	emit_array(f, "char* const", "flag_outputs", flags);
-
-	auto streams = [&](const std::vector<stream_desc>& from) {
-		std::vector<std::string> out;
-		for (const auto& s : from)
-			out.push_back("{ " + quoted(s.name) + ", " + number(s.ba_type)
-				+ ", " + (s.bind == stream_desc::binding::file
-					? quoted(s.filename) : "nullptr") + " }");
-		return out;
+	array("char* const", "inputs", d.inputs,
+		[](const auto& i) { return cpp_string(i.prop); });
+	array("std::int32_t", "step_guards", d.step_guard_ks, number);
+	array("char* const", "flag_outputs", d.flag_output_vars, cpp_string);
+	auto stream = [&](const stream_desc& s) {
+		return "{ " + cpp_string(s.name) + ", " + number(s.ba_type) + ", "
+			+ (s.bind == stream_desc::binding::file ? cpp_string(s.filename) : "nullptr") + " }";
 	};
-	const auto input_streams = streams(d.input_streams),
-		output_streams = streams(d.output_streams);
-	emit_array(f, "program::stream", "input_streams", input_streams);
-	emit_array(f, "program::stream", "output_streams", output_streams);
+	array("program::stream", "input_streams", d.input_streams, stream);
+	array("program::stream", "output_streams", d.output_streams, stream);
 
 	std::vector<std::string> tuples;
 	for (size_t i = 0; i < d.adt_streams.size(); ++i) {
@@ -579,22 +471,17 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		for (size_t k = 0; k < a.members.size(); ++k) {
 			const auto& m = a.members[k];
 			const std::string path = members + "_" + number(k);
-			std::vector<std::string> names;
-			for (const auto& p : m.path) names.push_back(quoted(p));
-			emit_array(f, "char* const", path, names);
-			items.push_back("{ " + (names.empty() ? "{}" : path) + ", "
-				+ quoted(m.name) + ", " + number(m.ba_type) + " }");
+			emit_array(f, "char* const", path, m.path, cpp_string);
+			items.push_back("{ " + (m.path.empty() ? "{}" : path) + ", "
+				+ cpp_string(m.name) + ", " + number(m.ba_type) + " }");
 		}
 		emit_array(f, "program::tuple_member", members, items);
-		tuples.push_back("{ " + quoted(a.root) + ", " + quoted(a.type)
+		tuples.push_back("{ " + cpp_string(a.root) + ", " + cpp_string(a.type)
 			+ (a.is_input ? ", true, " : ", false, ") + file(a.filename)
 			+ ", " + (items.empty() ? "{}" : members) + " }");
 	}
-	emit_array(f, "program::tuple_stream", "tuple_streams", tuples);
-
-	std::vector<std::string> said;
-	for (const auto& w : warnings) said.push_back(quoted(w));
-	emit_array(f, "char* const", "warnings", said);
+	array("program::tuple_stream", "tuple_streams", tuples, std::identity{});
+	array("char* const", "warnings", warnings, cpp_string);
 
 	f << "\nint main(int argc, char** argv) {\n"
 		"\tprogram::table t;\n"
@@ -602,15 +489,7 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		"\tt.bool_carrier = " << d.bool_carrier << ";\n"
 		"\tt.states = " << d.num_states << ";\n"
 		"\tt.initial_state = " << d.initial_state << ";\n";
-	auto set = [&](const char* list, const auto& items) {
-		if (!items.empty())
-			f << "\tt." << list << " = " << list << ";\n";
-	};
-	set("types", types), set("edges", edges);
-	set("inputs", inputs), set("step_guards", step_guards);
-	set("flag_outputs", flags), set("input_streams", input_streams);
-	set("output_streams", output_streams), set("tuple_streams", tuples);
-	set("warnings", said);
+	for (auto name : lists) f << "\tt." << name << " = " << name << ";\n";
 	f << "\tt.lookback = " << d.lookback << ";\n"
 		"\tt.highest_initial_pos = " << d.highest_initial_pos << ";\n";
 	if (d.data_game) f << "\tt.from_start = true;\n";
@@ -623,6 +502,54 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 	emit_main_head(d, f);
 	f << "int main(int argc, char** argv) {\n"
 		"\treturn program::run_spec(argc, argv, spec());\n}\n";
+}
+
+// The marker goes first so a failed write leaves a directory gen can reuse.
+// Stream main.cpp directly, even for a strategy with an unbounded table.
+inline result<void> write_artifact(const std::filesystem::path& dir,
+	const std::string& verb, const std::string& exe_name, const program_desc& d,
+	bool solving, const std::vector<std::string>& warnings)
+{
+	namespace fs = std::filesystem;
+	result<void> r;
+	auto write = [&](const fs::path& name, auto emit, bool in_dir = false) {
+		const auto path = dir / name;
+		std::ofstream out(path);
+		if (out) {
+			emit(out);
+			out.close(); // the last buffered write can fail
+		}
+		if (out) return true;
+		r.error(code::io_error, verb + ": cannot write " +
+			(in_dir ? name.string() + " in " + dir.string() : path.string()));
+		return false;
+	};
+
+	if (!write(artifact_marker_file, [](auto& f) { f << "tau artifact\n"; }))
+		return r;
+	if (!write("main.cpp", [&](auto& f) {
+		if (solving) emit_solving_main(d, f);
+		else emit_main(d, f, warnings);
+	}, true)) return r;
+	if (!write("CMakeLists.txt", [&](auto& f) {
+		f << artifact_cmake_text(exe_name);
+	}, true)) return r;
+
+	// The presets include platforms.json, which names the two toolchains.
+	const auto tools = fs::path("cmake") / "toolchains";
+	std::error_code ec;
+	fs::create_directories(dir / tools, ec);
+	if (ec) return r.with_error(code::io_error, verb + ": cannot create "
+		+ (dir / tools).string() + ": " + ec.message());
+	const std::pair<fs::path, std::string_view> files[] = {
+		{ "CMakePresets.json", tau_artifact_presets_json },
+		{ "platforms.json", tau_platforms_json },
+		{ tools / "mingw-w64-x86_64.cmake", tau_mingw_toolchain },
+		{ tools / "aarch64-linux-gnu.cmake", tau_aarch64_toolchain }
+	};
+	for (const auto& [name, text] : files)
+		if (!write(name, [&](auto& f) { f << text; })) return r;
+	return r.with_value();
 }
 
 // Adds to @p said the lines a print of the warnings of @p rep writes, from its
@@ -919,23 +846,6 @@ inline result<std::string> preset_platform(const std::string& preset) {
 		"unknown --preset '" + preset + "'; known platforms: " + known);
 }
 
-// The build-tree SDK of one platform: <exe_dir>/../<platform>/sdk. Empty when
-// the executable runs outside a source tree or that platform was not built.
-inline std::string platform_sdk_dir(const std::string& platform) {
-#if defined(__EMSCRIPTEN__)
-	(void)platform;
-	return {};
-#else
-	if (platform.empty()) return {};
-	std::string self = self_exe_path();
-	if (self.empty()) return {};
-	namespace fs = std::filesystem;
-	fs::path dir = fs::path(self).parent_path() / ".." / platform / "sdk";
-	if (!has_sdk_config(dir)) return {};
-	return dir.lexically_normal().string();
-#endif
-}
-
 // A native compile takes the SDK of the platform that built this tau.
 // A multiarch prefix can hold several copies. Prefer lib, then lib64,
 // then multiarch names in lexical order, independently of directory order.
@@ -945,10 +855,10 @@ inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
 	namespace fs = std::filesystem;
 	const std::string want = platform.empty()
 		? std::string(tau_build_platform) : platform;
-	// A binary in a build tree builds for this machine with the SDK of its
-	// own build folder, whatever that folder is called now.
-	if (platform.empty() && has_sdk_config(exe_dir / "sdk"))
-		return (exe_dir / "sdk").lexically_normal().string();
+	// A native build tree can be renamed. A preset names its sibling.
+	const auto built = platform.empty() ? exe_dir / "sdk"
+		: exe_dir / ".." / platform / "sdk";
+	if (has_sdk_config(built)) return built.lexically_normal().string();
 	std::vector<fs::path> candidates;
 	const auto box = fs::path("tau") / "sdk" / want / "lib" / "cmake" / "Tau";
 	const auto lib = exe_dir / ".." / "lib";
@@ -992,7 +902,7 @@ result<std::vector<program_desc::chosen_constant>> constants_of_run(
 			const auto [of, type] = uconst_name_and_type<Node>(c);
 			if (of != name) continue;
 			TAU_TRY(std::string value,
-				codegen_detail::build_atom_term_expr<Node>(v, type));
+				codegen_detail::build_atom_ground_expr<Node>(v, type));
 			out.push_back({ name, type, std::move(value) });
 		}
 		if (out.size() == before)
@@ -1023,11 +933,6 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			return r.with_value(dir.string());
 		return r.with_error(code::not_found,
 			"tau SDK not found at --sdk-dir / TAU_SDK_DIR: " + sdk_dir);
-	}
-	// A source tree keeps every platform's SDK under <exe_dir>/../<platform>.
-	if (!platform.empty()) {
-		std::string built = compile_detail::platform_sdk_dir(platform);
-		if (!built.empty()) return r.with_value(built);
 	}
 	std::string self = self_exe_path();
 	if (self.empty())
@@ -1362,31 +1267,18 @@ result<codegen_result> gen_spec(
 	d.charvar = pretty_printer_charvar;
 	// A stream the strategy reads no atom of still prints, as in `run`, and
 	// so does one the spec names that its normalization dropped.
-	if (sol) compile_detail::add_written_outputs<Node>(run_outputs, written);
-	// An input no atom reads is opened too, and widens the prompts.
-	auto complete = [](std::vector<stream_desc>& streams,
-		const std::vector<std::pair<std::string, size_t>>& of_run,
-		const auto& bound)
-	{
-		for (const auto& [name, type] : of_run) {
-			if (std::ranges::any_of(streams,
-				[&](const auto& s) { return s.name == name; })) continue;
-			stream_desc sd;
-			sd.name = name;
-			sd.ba_type = type;
-			if (auto it = bound.find(build_canonized_io_var<Node>(name));
-				it != bound.end() && it->second != 0)
-			{
-				sd.bind = stream_desc::binding::file;
-				sd.filename = dict(it->second);
-			}
-			streams.push_back(std::move(sd));
-		}
-	};
 	if (sol) {
-		const auto& ctx = *definitions<Node>::instance().get_io_context();
-		complete(d.output_streams, run_outputs, ctx.outputs);
-		complete(d.input_streams, run_inputs, ctx.inputs);
+		compile_detail::add_written_outputs<Node>(run_outputs, written);
+		const auto* ctx = definitions<Node>::instance().get_io_context();
+		// An input no atom reads is opened too, and widens the prompts.
+		for (bool input : {false, true}) {
+			std::set<std::string> seen;
+			for (const auto& s : input ? d.input_streams : d.output_streams)
+				seen.insert(s.name);
+			for (const auto& [name, type] : input ? run_inputs : run_outputs)
+				if (seen.insert(name).second)
+					codegen_detail::add_stream(d, ctx, input, name, type);
+		}
 		// `run` asks nobody whether to go on before the last fixed step of
 		// the spec it plays, which the run tells: fm still names the fixed
 		// steps that the values of the constants settle, and a set of
@@ -1412,41 +1304,10 @@ result<codegen_result> gen_spec(
 		verb + ": cannot create output dir " + bdir.string()
 		+ ": " + ec.message());
 
-	// The marker first: a write that fails below leaves a directory `tau gen`
-	// made, and the marker lets a later `tau gen -o` into it.
-	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
-		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
-	(void)marker_written;
-
-	// 4. Emit the artifact's main.cpp: the table main playing the
-	// strategy, or the solving main.
-	{
-		std::ofstream f(bdir / "main.cpp");
-		if (!f) return r.with_error(code::io_error,
-			verb + ": cannot write main.cpp in " + bdir.string());
-		if (!early.empty()) warnings.push_back(early);
-		if (solves_each_step) compile_detail::emit_solving_main(d, f);
-		else compile_detail::emit_main(d, f, warnings);
-		f.close();
-		if (!f) return r.with_error(code::io_error,
-			verb + ": cannot write main.cpp in " + bdir.string());
-	}
-
-	// 5. Emit CMakeLists.txt from the template compiled into tau.
-	TAU_TRY(bool cmake_written, compile_detail::write_artifact_cmake(
-		bdir.string(), exe_name, verb));
-	(void)cmake_written;
-
-	// 6. Emit the presets, the platform map and the toolchain they name, from
-	// the same templates compiled into tau. No SDK is consulted: `tau gen` is
-	// code generation only, and the artifact carries no path of this machine.
-	TAU_TRY(bool presets_written, compile_detail::write_artifact_presets(
-		bdir.string(), verb));
-	(void)presets_written;
-
-	codegen_result res;
-	res.exe_path = bdir.string();
-	return r.with_assert_check_value(std::move(res));
+	if (!early.empty()) warnings.push_back(early);
+	TAU_TRY_VOID(compile_detail::write_artifact(bdir, verb, exe_name, d,
+		solves_each_step, warnings));
+	return r.with_assert_check_value(codegen_result{ bdir.string() });
 }
 
 /** @internal @copydoc compile_spec @endinternal */
@@ -1464,44 +1325,19 @@ result<codegen_result> compile_spec(
 	namespace stdfs = std::filesystem;
 	result<codegen_result> r;
 
-	// 1. Emit the artifact (parse, synthesize, write main.cpp and the project
-	// files from the templates compiled into tau). The messages name the verb.
 	TAU_TRY(auto gen, gen_spec<Node>(spec_src, build_dir, "program",
 		"compile", machine));
 
-	// 2. Build through the SDK's cmake script, which writes its logs into the
-	// artifact dir and prints the failing stage. Without --preset the build is
-	// native: the SDK of the running tau, found by the path of its binary, and
-	// the compiler that built it. With --preset the name maps to a platform whose
-	// SDK box and toolchain build the artifact.
-	std::string dest = out_exe.empty()
-		? (stdfs::path(gen.exe_path) / "program").string()
-		: out_exe;
-	if (preset.empty()) {
-		TAU_TRY(std::string found, resolve_sdk_dir("", sdk_dir));
-		TAU_TRY(std::string built, compile_detail::run_compile_script(
-			found, gen.exe_path, dest, cxx, "", extra_args, found,
-			true));
-		codegen_result res;
-		res.exe_path = std::move(built);
-		return r.with_assert_check_value(std::move(res));
+	std::string platform;
+	if (!preset.empty()) {
+		TAU_TRY(platform, compile_detail::preset_platform(preset));
 	}
-	TAU_TRY(std::string platform, compile_detail::preset_platform(preset));
-	TAU_TRY(std::string found, resolve_sdk_dir(platform, sdk_dir));
-	// The SDK the configure resolves dependencies from is the platform's box
-	// when this tree has it, else the box that was found.
-	std::string target_sdk = sdk_dir;
-	if (target_sdk.empty()) {
-		target_sdk = compile_detail::platform_sdk_dir(platform);
-		if (target_sdk.empty()) target_sdk = found;
-	}
-	TAU_TRY(std::string built, compile_detail::run_compile_script(
-		found, gen.exe_path, dest, cxx, platform, extra_args, target_sdk,
-		false));
-
-	codegen_result res;
-	res.exe_path = std::move(built);
-	return r.with_assert_check_value(std::move(res));
+	TAU_TRY(auto found, resolve_sdk_dir(platform, sdk_dir));
+	const auto dest = out_exe.empty()
+		? (stdfs::path(gen.exe_path) / "program").string() : out_exe;
+	TAU_TRY(auto built, compile_detail::run_compile_script(found, gen.exe_path,
+		dest, cxx, platform, extra_args));
+	return r.with_assert_check_value(codegen_result{ std::move(built) });
 }
 
 } // namespace idni::tau_lang

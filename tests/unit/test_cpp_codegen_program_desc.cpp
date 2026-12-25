@@ -201,7 +201,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
 		const std::string out = cg_tmp("_tau_fake_native_prog");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out);
 		CHECK(std::filesystem::exists(out));
@@ -214,7 +214,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
 		const std::string out = cg_tmp("_tau_fake_wasm_prog");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out + ".js");
 		CHECK(std::filesystem::exists(out + ".js"));
@@ -231,7 +231,7 @@ TEST_SUITE("run_compile_script") {
 			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
 		const std::string out = cg_tmp("_tau_fake_wasm_sim");
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		REQUIRE(r.has_value());
 		std::ifstream in(out + ".js");
 		std::string loader((std::istreambuf_iterator<char>(in)),
@@ -254,7 +254,7 @@ TEST_SUITE("run_compile_script") {
 			out + ".tau-build.0.js" };
 		for (const auto& name : names) std::ofstream(name) << "keep";
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		CHECK(r.has_error());
 		for (const auto& name : names) {
 			CAPTURE(name);
@@ -266,13 +266,46 @@ TEST_SUITE("run_compile_script") {
 		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.1"));
 	}
 
+	TEST_CASE("a failed build reports the end before trailing blank lines") {
+		const auto sdk = fake_sdk("log_tail",
+			"string(REPEAT \"\\n\" 9000 blank)\n"
+			"message(SEND_ERROR \"end of the build\")\n"
+			"message(\"${blank}\")\n");
+		const auto out = cg_tmp("_tau_log_tail");
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {});
+		REQUIRE(r.has_error());
+		std::ostringstream why;
+		r.print(why);
+		CHECK(has(why.str(), "end of the build"));
+	}
+
+	TEST_CASE("a reserved wasm pair keeps both files and its reservation") {
+		namespace fs = std::filesystem;
+		const auto sdk = fake_sdk("busy",
+			"file(WRITE \"${TAU_OUTPUT}.js\" \"new\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"new\")\n");
+		const auto out = cg_tmp("_tau_busy");
+		REQUIRE(fs::create_directory(out + ".tau-install"));
+		for (auto suffix : { ".js", ".wasm" }) std::ofstream(out + suffix) << "old";
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {});
+		REQUIRE(r.has_error());
+		CHECK(fs::is_directory(out + ".tau-install"));
+		for (auto suffix : { ".js", ".wasm" }) {
+			std::string value;
+			std::ifstream(out + suffix) >> value;
+			CHECK(value == "old");
+		}
+	}
+
 	TEST_CASE("a compile never replaces a directory with a program") {
 		const auto sdk = fake_sdk("directory",
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
 		const auto out = cg_tmp("_tau_keep_dir");
 		REQUIRE(std::filesystem::create_directory(out));
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		CHECK(r.has_error());
 		CHECK(std::filesystem::is_directory(out));
 	}
@@ -285,7 +318,7 @@ TEST_SUITE("run_compile_script") {
 		std::ofstream(out + ".js") << "old";
 		REQUIRE(std::filesystem::create_directory(out + ".wasm"));
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "release-wasm", {}, sdk, false);
+			out, "", "release-wasm", {});
 		CHECK(r.has_error());
 		std::string value;
 		std::ifstream(out + ".js") >> value;
@@ -304,7 +337,7 @@ TEST_SUITE("run_compile_script") {
 		const size_t saved = compile_build_timeout;
 		api<node_t>::set_compile_build_timeout(1);
 		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+			out, "", "", {});
 		compile_build_timeout = saved;
 		REQUIRE(r.has_value());
 		CHECK(r.value() == out);
@@ -326,7 +359,7 @@ TEST_SUITE("run_compile_script") {
 			limits_scope command;
 			try {
 				compile_detail::run_compile_script(sdk,
-					sdk + "/artifact", out, "", "", {}, sdk, true);
+					sdk + "/artifact", out, "", "", {});
 			} catch (const limit_reached& e) { reached = e.kind; }
 		}
 		const auto took = std::chrono::steady_clock::now() - start;
@@ -432,6 +465,23 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "edges[] = {\n\t0, 0,   2, 0, 1,  0,\n};"));
 	}
 
+	TEST_CASE("emit_main starts at the first edge and shares repeated values") {
+		program_desc d;
+		d.num_states = 3;
+		d.edges.resize(3);
+		edge_desc e;
+		e.witness_ctors = {{"o", "make_o()"}};
+		d.edges[1].push_back(e);
+		d.edges[2].push_back(e);
+		std::ostringstream os;
+		compile_detail::emit_main(d, os);
+		const auto s = os.str();
+		REQUIRE(has(s, "t.value(\"o\", make_o());"));
+		CHECK(s.find("t.value(") == s.rfind("t.value("));
+		CHECK(has(s, "edges[] = {\n\t1, 0,   1, 0,  0,\n\t2, 0,   1, 0,  0,\n};"));
+		CHECK(has(s, "\tt.edges = edges;\n"));
+	}
+
 	// What `run` says before its first step, as strings of C++.
 	TEST_CASE("emit_main writes the warnings the program gives") {
 		program_desc d;
@@ -445,6 +495,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		std::ostringstream none;
 		compile_detail::emit_main(d, none);
 		CHECK_FALSE(has(none.str(), "warnings"));
+		CHECK_FALSE(has(none.str(), "edges"));
 	}
 
 	// ── (a) build_program_desc_prop + emit_program ──────────────────────────
@@ -864,9 +915,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: untyped io var is a hard emission error") {
 		// A var whose ba_type is 0 (never went through type inference) is
-		// hand-built here since it can't be reached through synth(). The
-		// entry-point scan catches this before classify_output_field's own
-		// deep check runs, so the message is that scan's.
+		// hand-built here since it cannot be reached through synth().
 		tref untyped_var = build_out_var<node_t>(build_var_name<node_t>("o1"), 0);
 
 		ltl_aba_solution<node_t> sol;
@@ -1606,7 +1655,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	// tau's complement operator (`x'`) wrapping a plain variable is neither a
-	// ground constant nor a bare variable, so build_atom_term_expr recurses
+	// ground constant nor a bare variable, so write_atom_expr recurses
 	// into its operand and re-wraps with the runtime build_bf_neg counterpart.
 	TEST_CASE("build_program_desc: atom_desc rebuilds a tau-BA complement "
 	          "operand via build_bf_neg") {
@@ -1681,7 +1730,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// Owner-without-capability refusal: hsb's output classifies as a
 	// witness template but its atom carries a ground constant hsb cannot
 	// spell into the atoms table -- a hard build-time error, never a
-	// silently-dropped atom. Goes through build_atom_term_expr's non-carrier
+	// silently-dropped atom. Goes through write_atom_expr's non-carrier
 	// refusal, naming hsb, not the carrier's is_one/is_zero marker.
 	TEST_CASE("build_program_desc: a data atom over a BA without "
 	          "codegen_constant_text is a hard emission error") {
@@ -1848,11 +1897,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK((has(e, "build_bf_t_type(") || has(e, "build_bf_f_type(")));
 	}
 
-	// build_program_desc's own precondition, not classify_output_field's
-	// deep one: a variable that never went through type inference is
-	// refused immediately, before any per-atom classification runs.
-	TEST_CASE("build_program_desc: an untyped variable is refused at the "
-	          "entry-point check, not classify_output_field's deep one") {
+	TEST_CASE("build_program_desc: an untyped variable is refused before refinement") {
 		auto untyped_r = api<node_t>::get_formula("o1[t] = 1", false);
 		REQUIRE(untyped_r.has_value());
 		tref untyped = untyped_r.value();

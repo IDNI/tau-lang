@@ -207,6 +207,24 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(s.find("o.o = true") != std::string::npos);
 	}
 
+	// Each disjunct starts with all slots free. An unlisted AP is an
+	// extra output and a listed input absent from the machine stays free.
+	TEST_CASE("guard slots follow field order and clear between cubes") {
+		hoa_automaton a;
+		a.num_states = 1;
+		a.aps = { "out", "b", "extra", "a" };
+		a.edges = {{ hoa_edge{ "3 & !1 & 0 | !3 & 2", 0, false } }};
+		auto d = build_program_desc_prop(a, {"a", "absent", "b"}, {"out"});
+		REQUIRE(d.has_value());
+		REQUIRE(d->outputs.size() == 2);
+		CHECK(d->outputs.back().prop == "extra");
+		REQUIRE(d->edges[0].size() == 2);
+		const std::vector<std::int8_t> first{ 1, 0, -1, 1, 0 };
+		const std::vector<std::int8_t> second{ -1, 0, 0, 0, 1 };
+		CHECK(d->edges[0][0].guard == first);
+		CHECK(d->edges[0][1].guard == second);
+	}
+
 } // TEST_SUITE("cpp_codegen guard parsing (LG-4)")
 
 
@@ -241,25 +259,6 @@ TEST_SUITE("cpp_codegen trivial solution (LG-5)") {
 	}
 
 } // TEST_SUITE("cpp_codegen trivial solution (LG-5)")
-
-// guard_to_cpp had no caller anywhere in the suite (coverage 2026-09-16):
-// pin the token mapping it performs on HOA guard labels.
-TEST_SUITE("cpp_codegen guard_to_cpp") {
-	TEST_CASE("maps HOA guard syntax to a C++ expression over ap[]") {
-		CHECK(codegen_detail::guard_to_cpp("0") == "ap[0]");
-		CHECK(codegen_detail::guard_to_cpp("!0") == "!ap[0]");
-		CHECK(codegen_detail::guard_to_cpp("0 & !1") == "ap[0]&&!ap[1]");
-		CHECK(codegen_detail::guard_to_cpp("(0 | 1) & 12") == "(ap[0]||ap[1])&&ap[12]");
-		CHECK(codegen_detail::guard_to_cpp("t") == "true");
-		CHECK(codegen_detail::guard_to_cpp("f") == "false");
-	}
-
-	TEST_CASE("an empty guard is true and an unknown token passes through") {
-		CHECK(codegen_detail::guard_to_cpp("") == "true");
-		CHECK(codegen_detail::guard_to_cpp("  ") == "true");
-		CHECK(codegen_detail::guard_to_cpp("0^1") == "ap[0]^ap[1]");
-	}
-}
 
 TEST_SUITE("cpp_codegen sanitize") {
 	TEST_CASE("maps a name to a C++ identifier") {
@@ -310,9 +309,9 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
 	}
 
-	TEST_CASE("a witness-bearing program unrolls each edge's guard") {
+	TEST_CASE("a witness-bearing program uses the same guard slots as a flag") {
 		program_desc d;
-		d.class_name = "Unrolled";
+		d.class_name = "Mixed";
 		d.num_states = 1;
 		d.inputs = { { "i", "i", field_kind::flag } };
 		d.outputs = { { "f", "f", field_kind::flag },
@@ -332,17 +331,18 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		auto r = emit_program(d, os);
 		REQUIRE(r.has_value());
 		const std::string s = os.str();
-		CHECK(has(s, "if (in.i && !(step_ >= 2)) {"));
-		CHECK(has(s, "o.f = true;"));
-		CHECK(has(s, "static const tref w_s0_e0_w = make_w();"));
-		CHECK(has(s, "o.w = w_s0_e0_w;"));
-		CHECK(has(s, "else if (!in.i && (step_ >= 2)) {"));
-		CHECK(has(s, "o.f = false;"));
-		CHECK(has(s, "else if (true) {"));
+		CHECK(has(s, "ap[0] = in.i;"));
+		CHECK(has(s, "ap[1] = step_ >= 2;"));
+		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
+		CHECK(has(s, "strat_.edges[0].push_back({{-1,1,-1}, 0});"));
+		CHECK(has(s, "strat_.edges[0].push_back({{0,0,0}, 0});"));
+		CHECK(has(s, "bool f = false;"));
+		CHECK(has(s, "if (e->guard[2] == 1) o.f = true;"));
+		CHECK(has(s, "static const tref v = make_w();"));
+		CHECK(has(s, "o.w = v;"));
+		CHECK(has(s, "{w0,},\n\t\t\t{},\n\t\t\t{},"));
 		CHECK(has(s, "++step_;"));
 		CHECK(has(s, "std::size_t step_ = 0;"));
-		// a witness-bearing step() builds no strategy table
-		CHECK(!has(s, "strat_"));
 	}
 
 	// An edge names a witness by the prop of its output, and the witness
@@ -362,8 +362,8 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		REQUIRE(r.has_value());
 		const std::string s = os.str();
 		CHECK(has(s, "tref o_a = nullptr;"));
-		CHECK(has(s, "static const tref w_s0_e0_o_a = make_a();"));
-		CHECK(has(s, "o.o_a = w_s0_e0_o_a;"));
+		CHECK(has(s, "static const tref v = make_a();"));
+		CHECK(has(s, "o.o_a = v;"));
 	}
 
 	TEST_CASE("a witness of a prop no witness output has is refused") {

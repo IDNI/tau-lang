@@ -90,7 +90,8 @@ bool compile_and_run_echo(const std::string& header_src) {
 std::string compile_and_run(const std::string& header_src,
                              const std::string& main_body,
                              const std::string& tag,
-                             const std::string& preamble = "") {
+                             const std::string& preamble = "",
+                             const std::string& includes = cg_tmp_dir()) {
 	std::string hdr_path  = cg_tmp("_tau_cg_rt_" + tag + ".h");
 	std::string hdr_name  = std::filesystem::path(hdr_path).filename().string();
 	std::string main_path = cg_tmp("_tau_cg_rt_" + tag + "_main.cpp");
@@ -107,7 +108,7 @@ std::string compile_and_run(const std::string& header_src,
 		  << "int main() {\n" << main_body << "\n}\n";
 	}
 
-	if (!tau_test_compile(exe_path, { main_path }, cg_tmp_dir()).ok)
+	if (!tau_test_compile(exe_path, { main_path }, includes).ok)
 		return "";
 	auto run = tau_test_run({ exe_path });
 	if (run.exit_code != 0) return "";
@@ -129,6 +130,69 @@ TEST_SUITE("cpp_codegen_roundtrip") {
 		emit_program(d, os);
 		CHECK(compile_and_run_echo(os.str()));
 	}
+
+	TEST_CASE("two self-contained classes can use the same strategy declarations"
+		* doctest::skip(!has_cxx())) {
+		std::ostringstream os;
+		for (auto name : {"First", "Second"}) {
+			auto d = build_program_desc_prop(echo_spec(), {"in_sig"}, {"out_sig"}, name);
+			REQUIRE(d.has_value());
+			REQUIRE(emit_program(*d, os).has_value());
+		}
+		auto result = compile_and_run(os.str(), R"(
+			auto a = First{}.step({true});
+			auto b = Second{}.step({false});
+			if (!a.ok || !b.ok || !a.out_sig || b.out_sig) return 1;
+			std::puts("OK");
+		)", "two_classes");
+		CHECK(result == "OK");
+	}
+
+	TEST_CASE("a mixed class sets only the chosen edge's values and advances on success"
+		* doctest::skip(!has_cxx())) {
+		program_desc d;
+		d.class_name = "Mixed";
+		d.needs_tau_link = true;
+		d.num_states = 2;
+		d.inputs = {{"i", "i"}};
+		d.step_guard_ks = {2};
+		d.outputs = {{"f", "f"}, {"o.a", "o_a", field_kind::witness},
+			{"b", "b", field_kind::witness}};
+		edge_desc start, repeat, done;
+		start.guard = {1, -1, 1};
+		start.dst = 1;
+		start.witness_ctors = {{"o.a", "make_a()"}};
+		repeat.guard = {0, -1, -1};
+		repeat.dst = 1;
+		repeat.witness_ctors = {{"b", "make_b()"}, {"o.a", "make_a()"}};
+		done.guard = {0, 0, 0};
+		d.edges = {{start}, {repeat, done}};
+		std::ostringstream os;
+		os << R"(#include "program_main.h"
+static int calls_a, calls_b;
+static std::int64_t a, b;
+static idni::tref make_a() { ++calls_a; return &a; }
+static idni::tref make_b() { ++calls_b; return &b; }
+)";
+		REQUIRE(emit_program(d, os).has_value());
+		auto src = std::filesystem::path(__FILE__).parent_path()
+			.parent_path().parent_path() / "src";
+		auto result = compile_and_run(os.str(), R"(
+			Mixed m;
+			if (m.step({false}).ok || m.state() != 0 || calls_a || calls_b) return 1;
+			auto x = m.step({true});
+			if (!x.ok || !x.f || x.o_a != &a || x.b || m.state() != 1) return 2;
+			if (calls_a != 1 || calls_b) return 3;
+			auto y = m.step({false});
+			if (!y.ok || y.f || y.o_a != &a || y.b != &b || m.state() != 1) return 4;
+			auto z = m.step({true});
+			if (!z.ok || z.f || z.o_a || z.b || m.state() != 0) return 5;
+			if (calls_a != 1 || calls_b != 1) return 6;
+			std::puts("OK");
+		)", "mixed", "", src.string());
+		CHECK(result == "OK");
+	}
+
 	// ── Re-ports of the pre-rebase compiled regressions (CG-RT1/CG-RT2/CG-RT5) ──
 
 	// CG-N2 (compiled): the paren'd disjunctive conjunct "(0|1)" must gate

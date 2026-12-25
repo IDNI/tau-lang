@@ -444,6 +444,11 @@ function(tau_generate_pack_header)
 		"${TAU_PACK_HEADER}"
 		@ONLY)
 
+	# A self-contained class carries the same strategy as a linked one.
+	set(_strategy_header "${TAU_BAS_CMAKE_DIR}/../src/codegen_strategy.h")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_strategy_header}")
+	file(READ "${_strategy_header}" TAU_CODEGEN_STRATEGY)
+
 	# The artifact template, its presets and the files they include travel
 	# inside tau, so `tau gen` writes a buildable project with no SDK on disk.
 	# The template's `@TAU_ARTIFACT_EXE_NAME@` placeholder stays literal, and
