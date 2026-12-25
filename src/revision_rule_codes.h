@@ -577,8 +577,10 @@ private:
 		if (!now) return std::nullopt;
 		const tref was = where_it_counts(made.at(from).text,
 			bdd.conj(top(), bdd.neg(at))).second;
-		// what was asked there can be asked besides where that is as much
-		const bool apart = bdd.conj(bdd.conj(from, at), bdd.neg(x)) != data_bdd::F;
+		// what is left of it can be asked there besides where that is as much
+		const auto left = read(was);
+		const bool apart = !left
+			|| bdd.conj(bdd.conj(*left, at), bdd.neg(x)) != data_bdd::F;
 		return piece{ tau::build_wff_or(!apart ? was : tau::build_wff_and(was,
 			tau::build_wff_neg(where->fm)), tau::build_wff_and(where->fm, now->fm)),
 			compared_in(was) + now->size + where->size * (apart ? 2 : 1) };
