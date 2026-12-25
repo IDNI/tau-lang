@@ -34,6 +34,10 @@ There are two programs:
   (`o1[t] = 5`); otherwise each step solves its atoms, as `run` does.
 
 `compile_spec` chooses the second wherever it applies, and falls back to the first.
+It says why the program follows `run` when the strategy has no single
+machine to write or the table cannot hold a constant. A move with several
+named sets to choose from takes the same set as `run` before the generator
+writes the table.
 
 ## Why it is done this way
 
