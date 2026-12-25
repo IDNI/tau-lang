@@ -183,7 +183,10 @@ formula until the command is typed as a whole, so a stream has one type on both 
 and becomes its constant from its tree (`with_program_sets`). That tree is built as the
 body of a constant is, with the construction hooks on, though the command around it is
 typed with them off: the hooks type the arguments of a call, and without these types no
-definition with a parameter matches a call in the side. To print a side and read
+definition with a parameter matches a call in the side. A text read without types
+(`get_formula(text, false)`) keeps the operators and their sides as written, and whether
+each part has a temporal operator is asked of each side alone
+(`missing_temp_quants_written_out`). To print a side and read
 the text as a constant was the other way: every form whose text reads back as something
 else then changed the meaning of the specification without a word: `1 <= x & S & y <= 1`
 with typed names prints as `1 <= x S y <= 1`, a since of two comparisons.

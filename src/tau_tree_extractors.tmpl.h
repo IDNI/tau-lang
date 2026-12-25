@@ -3662,12 +3662,33 @@ private:
 	}
 };
 
+// Whether @p n is -, &&& or ||| (tau_tree_from_parser.tmpl.h).
+template <NodeType node>
+bool is_semantic_operator(tref n);
+
 template <NodeType node>
 result<bool> missing_temp_quants_written_out(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
+	// A side of -, &&& or ||| is a specification of its own: each is asked in the
+	// place of the expression, with the definitions of fm. In a typed formula it is
+	// a constant, asked where that is built (constant_of_specification).
+	if (tref sides = tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.has_child()
+			&& is_semantic_operator<node>(t.first()); }); sides)
+	{
+		use_hooks_guard<node> hooks_off(false);
+		for (tref side : tau::get(sides)[0].get_children()) {
+			TAU_TRY(bool missing, missing_temp_quants_written_out<node>(
+				rewriter::replace<node>(fm, sides,
+					tau::trim_right_sibling(side))));
+			if (missing) return r.with_value(true);
+		}
+		return r.with_value(false);
+	}
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
 	// A quantifier over time is asked at step 0 where no operator stands around

@@ -309,6 +309,13 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("(G o1[t-1] = 0) &&& -(G i1[t] = 0)").empty() );
 		CHECK( uncovered("(G o1[t-1] = 0) ||| (G o2[t-2] = 0)").empty() );
 		CHECK( written("G ([t > 0] -> -(o1[t-1] = 0))") == nullptr );
+		// each operand needs its time scope for itself, whatever the
+		// others are
+		CHECK( written("(o1[t] = 0) ||| (G o2[t] = 0)") != nullptr );
+		CHECK( written("(G o2[t] = 0) ||| (o1[t] = 0 && G o1[t] = 1)")
+			== nullptr );
+		CHECK( written("(G o2[t] = 0) &&& (T ||| -(o1[t] = 0 && G o1[t] = 1))")
+			== nullptr );
 	}
 }
 
