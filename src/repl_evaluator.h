@@ -739,8 +739,8 @@ private:
 	/// @param as_written As in tau_spec::keep_as_written.
 	/// @param failure When given, receives the report of a failure, which
 	/// is then not printed.
-	/// @param run The formula is the one a run takes, started at step 0
-	/// (nso_rr_apply_to_run).
+	/// @param run The formula is one that a decision or a run takes from
+	/// step 0 (nso_rr_apply_to_run).
 	/// @return The applied formula or term, or nullptr (with the report
 	/// printed, or in @p failure) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false,
@@ -778,9 +778,7 @@ private:
 	/// explain, run, and ltl, which prints realizable's verdict): over
 	/// infinite traces it refuses a formula that names an entry
 	/// H_relative marks.
-	/// @param run The command is `run`, over infinite traces (get_applied()).
-	tref get_spec_as_written(tref arg, bool start_at_zero = false,
-		bool run = false) const;
+	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
 	/// its forward references were shifted (H_before_shift); the entry

@@ -1116,3 +1116,24 @@ starred_read_beside_a_plain_one_that_decides_is_refused
 	right text at step 0 is a read before step 0
 	needs ltlsynt
 	> realizable G (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1)
+
+# o1 = 0 and o2 = i1 at every step meets both. The start of the rule of o1 is a time
+# constraint, so the rule of o2 does not have to remember 48 steps.
+rule_that_reads_far_ahead_beside_another
+	right T
+	> realizable G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
+
+# The rule leaves o1[0] free, so its normal form is not `always o1[t] = 0`.
+normal_form_says_where_a_rule_that_reads_ahead_starts
+	right text \[t < 1\]
+	> n G (o1[t+1]:bv[1] = 0)
+
+# The first rule asks nothing of o1 at steps 0 and 1.
+normal_form_says_where_each_of_two_rules_starts
+	right text \[t < 2\]
+	> n G (o1[t+2]:bv[1] = 0) && G (o2[t]:bv[1] = 1)
+
+# F asks for a step from step 2 on, so o1 = 0 at step 0 alone is no witness.
+normal_form_says_from_where_a_goal_that_reads_ahead_counts
+	right text \[t >= 2\]
+	> n F (o1[t+2]:bv[1] = 0)

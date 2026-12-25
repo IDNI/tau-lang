@@ -5048,46 +5048,6 @@ static bool reads_now_or_before(tref part) {
 	return false;
 }
 
-// The first io variable of `n` read at a relative step, null when none is.
-template <NodeType node>
-static tref first_relative_read(tref n) {
-	using tau = tree<node>;
-	for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
-		if (!is_io_initial<node>(x)) return x;
-	return nullptr;
-}
-
-// `part` with the written literal `v[t] = v[t]` on its first relative io
-// variable `v`, or on the first one of `clause` when `part` reads none,
-// conjoined at the body of child `i` when `part` is a statement, a since or a
-// trigger, else at the top. A statement starts at its deepest written lookback
-// (pin_written_warm_ups), so once delayed the literal keeps the start a
-// statement without a reference at `t` or before would lose; one that reads
-// no relative stream, such as `F [t < 0]`, has its time constraints delayed
-// all the same.
-template <NodeType node>
-tref anchor_at_now(tref part, size_t i, bool statement,
-	tref clause = nullptr)
-{
-	using tau = tree<node>;
-	tref v = first_relative_read<node>(part);
-	if (!v && clause) v = first_relative_read<node>(clause);
-	if (!v) return part;
-	// v at `t`: `x[t+k]` delayed by k, `x[t-k]` by -k
-	const auto& off = tau::get(io_var_node<node>(v))[1][0];
-	const int_t ahead = off.is(tau::shift) ? -get_io_shift<node>(v)
-		: forward_offset<node>(v);
-	// typed like the read it copies: the caller builds with the hooks
-	// off, where a node does not take the type of its child
-	tref at = delay_part<node>(v, ahead);
-	tref now = tau::get_typed(tau::bf, at, tau::get(at).get_ba_type());
-	tref lit = tau::build_bf_eq(now, now);
-	if (!statement) return tau::build_wff_and(part, lit);
-	trefs ch = tau::get(part)[0].get_children();
-	ch[i] = tau::build_wff_and(ch[i], lit);
-	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
-}
-
 template <NodeType node>
 static int_t zero_lookback(tref n);
 template <NodeType node>
@@ -5470,30 +5430,26 @@ static tref delay_statements_alone(tref c) {
 	return later.empty() ? c : rewriter::replace<node>(c, later);
 }
 
-// The formula @p fm of a run that takes updates (it has the stream `u`), with
-// its plain always statements delayed one by one (delay_plain_always_alone).
-// What it yields reads back, so it has to be started at step 0
-// (start_reads_at_zero), which keeps the start of every clause beside them:
-// one that reads fixed steps or no stream and a goal as they are, any other
-// with its first steps written out. Of the clauses that read ahead themselves,
-// a goal of its own (F, U, R, W) is delayed alone by
-// shift_forward_references_of_wff, `G F B` says the same read k steps later,
-// and the statements of any other are delayed where they stand
-// (delay_statements_alone). @p fm itself where they cannot be, or where a
-// quantifier stands over a temporal operator, whose first steps
-// start_reads_at_zero cannot write out: every always statement is delayed
+// The formula @p fm, which a decision or a run takes from step 0, with each of its
+// statements that reads ahead delayed by itself, so that a rule beside it keeps the
+// step it speaks of: its plain always statements (delay_plain_always_alone), and of
+// the other clauses `G F B`, which says the same read k steps later, and any other
+// whose statements can be delayed where they stand (delay_statements_alone). A goal
+// of its own (F, U, R, W) is left to shift_forward_references_of_wff, which delays it
+// alone too. What this yields reads back, so it has to be started at step 0
+// (start_reads_at_zero), which keeps the start of every clause beside a delayed
+// one: one that reads fixed steps or no stream and a goal as they are, any other
+// with its first steps written out. @p fm itself where a statement cannot be
+// delayed so, or where a quantifier stands over a temporal operator, whose first
+// steps start_reads_at_zero cannot write out: every always statement is delayed
 // together then.
 template <NodeType node>
-tref delay_alone_for_updates(tref fm) {
+tref delay_alone(tref fm) {
 	using tau = tree<node>;
 	const int_t ahead = max_forward_offset<node>(fm);
 	if (ahead == 0 || static_cast<size_t>(ahead) > zero_start_max_lookback
 		|| tau::get(fm).find_top(is<node, tau::ref>)
 		|| tau::get(fm).find_top(is<node, tau::capture>)) return fm;
-	bool updates = false;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		updates = updates || get_var_name<node>(v) == "u";
-	if (!updates) return fm;
 	use_hooks_guard<node> hooks_off(false);
 	trefs clauses;
 	for (tref c : get_cnf_wff_clauses<node>(fm))
@@ -5525,35 +5481,29 @@ tref delay_alone_for_updates(tref fm) {
 	return delay_plain_always_alone<node>(all_of_them<node>(clauses));
 }
 
-// shift_forward_references on one outermost formula. In a formula with a
-// future operator the top-level `always` clauses, whatever their bodies,
-// are one always part (README "Lookback initialization"): they share one
-// start, so they are delayed together by the furthest forward reference
-// among them, and each is anchored at that delay. A conjunct with a
-// statement that joins them from under `||`, `!` or `->` is delayed with
-// them, by the furthest forward reference among them all. Any other
-// top-level clause is delayed alone, and each statement in it starts at its
-// own lookback. A statement read `delta` steps later starts `delta` steps
-// later, so each keeps its meaning. A formula without a future operator
-// (below) keeps the old grouping: only the always
-// clauses whose bodies have no temporal operator are its always part, with
-// one anchor. Unless @p joint_always, a formula keeps the grouping above
-// with one anchor too, as it was before every statement started at step
-// 0: the caller clears @p joint_always for a formula a command takes over
-// finite traces and one no decision takes on the line it is read on.
+// shift_forward_references on one outermost formula: a clause that reads ahead is
+// read later, by its furthest forward reference, and each of its statements keeps its
+// start in the text, as a time constraint (with_start). So the text says when a
+// statement starts, whatever becomes of its reads.
+//
+// The engine starts all `always` statements of a formula that it decides or runs
+// together, whatever their bodies (README "Lookback initialization"). Those that
+// delay_alone left are delayed together there, by the furthest forward reference
+// among them, and so is a conjunct with a statement that joins them from under `||`,
+// `!` or `->`: none would lose its first steps then. The caller clears @p together for
+// a formula that no decision takes on the line it is read on. There, in a constant and
+// in an update each rule is delayed alone.
 template <NodeType node>
-result<tref> shift_forward_references_of_wff(tref fm,
-	bool joint_always = true)
-{
+result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	using tau = tree<node>;
 	result<tref> r;
-	// the written literals must reach the decision procedures unfolded
+	// the time constraints must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
-	// The statements of a constant and of an update keep their starts by time
-	// constraints, so they need no shared delay.
-	const bool constrained = tau_constant_shift || tau_value_shift
+	// a constant or an update, which speaks of the steps from a later one on
+	const bool floats = tau_constant_shift || tau_value_shift
 		|| missing_in_update;
-	if (constrained) fm = delay_plain_always_alone<node>(fm);
+	const bool alone = floats || !together;
+	if (alone) fm = delay_plain_always_alone<node>(fm);
 	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
 	// A command line leaves a formula that calls a definition as written:
 	// its command shifts it with the calls expanded, so that a clause moves
@@ -5600,33 +5550,6 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
-	// A formula without a future operator (bare_past) has no always
-	// statement: each conjunct of it, one with since or trigger too, is
-	// read from its own lookback and delayed alone (`((o1[t+1] = 1) S
-	// (o3[t] = 1)) && o3[0] = 0` is unsat: the since asks o3[0] = 1). A
-	// formula the caller does not start at step 0 (not @p joint_always)
-	// keeps the grouping of the others, a conjunct that joins the always
-	// part from under a connective included, and has the one anchor below.
-	const bool old_grouping = bare_past;
-	// A top-level clause that is an always statement. Otherwise every
-	// always statement of the formula belongs to one group, also one whose
-	// body holds a temporal operator, such as `G (a S b)` or `G F b`: the
-	// engine starts all of them together, so the group is delayed by one
-	// amount, and each member is anchored at that delay below. A member
-	// with since, trigger or a future operator in its body, delayed alone,
-	// would move the start of the always part by its lookback, and the
-	// other always statements would lose their first steps.
-	auto is_always = [&](tref c) {
-		return tau::get(c).child_is(tau::wff_always)
-			&& (!old_grouping
-				|| !is_temporal(tau::get(c)[0].first()));
-	};
-	// the body a statement's anchor joins: the right side of U, R and W
-	auto body_of = [](tref st) -> size_t {
-		const auto& t = tau::get(st);
-		return t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until) ? 1 : 0;
-	};
 	auto is_statement = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_always) || t.child_is(tau::wff_sometimes)
@@ -5635,14 +5558,11 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	};
 	// Whether a statement of the conjunct `c` joins the always part from
 	// under a Boolean connective: an `always` statement read positively, or
-	// a `sometimes` statement read under a negation, with a body is_always
-	// would accept. The normalizer merges it with the top-level always
-	// clauses in each clause of the disjunctive normal form that holds it
-	// (merge_clause_always_statements), where they share one start.
+	// a `sometimes` statement read under a negation. The normalizer merges it
+	// with the top-level always clauses in each clause of the disjunctive normal
+	// form that holds it (merge_clause_always_statements), where they share one
+	// start.
 	auto joins_always_part = [&](tref c) {
-		auto body_joins = [&](tref body) {
-			return !old_grouping || !is_temporal(body);
-		};
 		// how a subformula is read: 1 positively, 2 under a negation, 3 both
 		std::vector<std::pair<tref, int>> todo{ { c, 1 } };
 		while (!todo.empty()) {
@@ -5654,10 +5574,10 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			const int negated = read == 3 ? 3 : 3 - read;
 			switch (op.value.nt) {
 			case tau::wff_always:
-				if ((read & 1) && body_joins(op.first())) return true;
+				if (read & 1) return true;
 				break;
 			case tau::wff_sometimes:
-				if ((read & 2) && body_joins(op.first())) return true;
+				if (read & 2) return true;
 				break;
 			case tau::wff_parenthesis:
 			case tau::wff_and:
@@ -5729,62 +5649,22 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			if (!is_temporal(e) && reads_relative_stream(e)) return true;
 		return false;
 	};
+	auto in_always_part = [&](tref c) {
+		return tau::get(c).child_is(tau::wff_always) || joins_always_part(c);
+	};
+	// Delayed alone, a statement that joins the always part from under a connective
+	// would read further back than the always clauses it is merged with, and the
+	// deepest lookback starts them all: in `(G a) && ((G b) || (G c))` with a
+	// forward reference in b and in c, `G a` would start one step late, and with
+	// one in `G a`, b and c would.
 	int_t always_ahead = 0;
-	// An always member that reads a relative stream: its read carries the
-	// anchor of a member that reads none (anchor_at_now puts its literal
-	// on a relative stream).
-	tref always_reader = nullptr;
-	// with one anchor: whether a member of the group reads at `t` or before
-	bool always_now = false;
-	for (tref c : conjuncts) if (is_always(c)) {
+	for (tref c : conjuncts) if (in_always_part(c))
 		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
-		always_now = always_now || reads_now_or_before<node>(c);
-		if (!always_reader && reads_relative_stream(c)) always_reader = c;
-	}
-	// The furthest forward reference among the conjuncts that join the
-	// always part from under a connective. Delayed alone, their always
-	// statements would read further back than the always clauses they are
-	// merged with, and the deepest lookback starts them all: in
-	// `(G a) && ((G b) || (G c))` with a forward reference in b and in c,
-	// `G a` would start one step late, and with one in `G a`, b and c would.
-	for (tref c : conjuncts) if (!is_always(c) && joins_always_part(c))
-		always_ahead = std::max(always_ahead,
-			max_forward_offset<node>(c));
 	auto delay_of = [&](tref c) {
-		if (constrained && is_plain_always<node>(c)) return int_t{0};
-		return is_always(c) || joins_always_part(c) ? always_ahead
+		if (alone && is_plain_always<node>(c)) return int_t{0};
+		return in_always_part(c) ? always_ahead
 			: max_forward_offset<node>(c);
 	};
-	// With no always member that reads a relative stream, the anchor of a
-	// member with a time constraint sits on the read of a conjunct that
-	// joins the always part from under a connective: the delay comes from
-	// such a conjunct then. `G ([t < 0] -> o1[0] = 1)` beside
-	// `(G F o2[t+1] = 1) || (G F o3[t+1] = 1)` is delayed to `[t < 1]`,
-	// which must not hold at step 0.
-	tref group_reader = always_reader;
-	if (!group_reader)
-		for (tref c : conjuncts)
-			if (!is_always(c) && joins_always_part(c)
-				&& reads_relative_stream(c))
-			{
-				group_reader = c;
-				break;
-			}
-	// one anchor on the first member that reads a relative stream
-	const bool one_anchor = old_grouping || !joint_always;
-	// Under a quantifier a statement can lose the literal that keeps its
-	// start: the normalizer splits it by the values of the variable, takes it
-	// out and joins it with the always statements beside it, and nothing looks
-	// after the literal there (pin_written_warm_ups leaves a quantifier as
-	// written). A formula with a quantifier around a temporal operator writes
-	// every start as a time constraint, as a constant does (constant_start).
-	// One that looks back needs none: the start at step 0 has written it
-	// (start_reads_at_zero).
-	const bool start_in_text = !constrained && joint_always
-		&& !ltl_finite_reading() && zero_lookback<node>(fm) == 0
-		&& std::ranges::any_of(conjuncts, [](tref c) {
-			return tau::get(c).find_top(is_quantifier_over_time<node>)
-				!= nullptr; });
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
@@ -5792,26 +5672,29 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref c : conjuncts)
 			if (delay_of(c) > 0 && has_past(c))
 				return r.with_value(fm);
-	// In a constant of type tau (tau_constant_shift), and beside a quantifier
-	// around a temporal operator (start_in_text), a delayed statement
-	// keeps its start with a time constraint, which the construction hooks
-	// keep, where anchor_at_now writes a literal they fold away. The bound
-	// is written at 0 and delay_part moves it to the delay: `always ([t <
-	// 0] || b)` becomes `always ([t < k] || b')`, which asks nothing before
-	// step k, and `sometimes ([t >= 0] && b)` takes no witness before it.
-	// `a U b` becomes `([t < k] || a') U ([t >= k] && b')`, `a W b` the same,
-	// and `a R b` `([t >= k] && a') R ([t < k] || b')`: true where the
-	// statement is at step k. A since or a trigger outside every statement
-	// becomes `([t != k] || a') W F` (past_at_start).
-	// One that reads at `t` or before gets it too: in a constant it would
-	// start there by its own lookback once delayed, but an update asks its
-	// statements from its first step on. One that reads no relative stream
-	// and has no time constraint says the same at every step. Where no
-	// constraint keeps the start, `refused` names why.
-	auto constant_start = [&](tref c, bool aw, const char*& refused)
-		-> tref
-	{
-		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(c));
+	// The clause @p c with the start of each of its outermost statements written,
+	// at 0: delay_part moves it to the delay. `always b` becomes `always ([t <
+	// 0] || b)` and then `always ([t < k] || b')`, which asks nothing before
+	// step k, and `sometimes b` `sometimes ([t >= 0] && b)`, which takes no
+	// witness before it. `a U b` becomes `([t < k] || a') U ([t >= k] && b')`,
+	// `a W b` the same, and `a R b` `([t >= k] && a') R ([t < k] || b')`: true
+	// where the statement is at step k. A since or a trigger outside every
+	// statement becomes `([t != k] || a') W F` (past_at_start). A statement that
+	// reads no relative stream and has no time constraint says the same at every
+	// step and needs none.
+	auto with_start = [&](tref c) -> result<tref> {
+		result<tref> r;
+		auto refused = [&](const char* why) -> result<tref> {
+			return r.with_error(code::unsupported_operation, why,
+				{{label::value, as_written(c)}});
+		};
+		if (tau_constant_shift
+			&& tau::get(c).find_top(is<node, tau::ref>))
+				return refused("a forward reference [t+k] in a constant "
+					"of type tau is not supported in a clause that calls "
+					"a definition");
+		const std::string tvar = relative_time_variable<node>(c);
+		tref v = tau::get(tau::ctnvar, tvar);
 		tref zero = tau::get_num(size_t{0});
 		// @p body, true (@p holds) or false before the start
 		auto bound = [&](bool holds, tref body) -> tref {
@@ -5824,7 +5707,24 @@ result<tref> shift_forward_references_of_wff(tref fm,
 			return reads_relative_stream(n) || tau::get(n).find_top(
 				is<node, tau::constraint>);
 		};
-		auto guarded = [&](tref st) -> tref {
+		// A constant without a temporal operator is one invariant. Elsewhere
+		// a `t` under no operator is no statement, and is refused as typed.
+		if (!is_temporal(c)) return r.with_value(floats && needs(c)
+			? bound(true, c) : c);
+		if (tau_constant_shift)
+			for (tref d : get_dnf_wff_clauses<node>(c))
+				if (!tau::get(d).find_top(
+						is_future_temporal_quantifier<node>)
+					&& !reads_now_or_before<node>(d) && bare_reads(d))
+					return refused("a forward reference [t+k] in a "
+						"constant of type tau is not supported in a "
+						"disjunct beside a temporal statement");
+		subtree_map<node, tref> starts;
+		for (tref st : tau::get(c).select_top([&](tref n) {
+			return is_statement(n) || is_past(n); }))
+		{
+			if (is_past(st)) starts[st] = past_at_start(st, tvar);
+			if (is_past(st) || !needs(st)) continue;
 			const auto& t = tau::get(st);
 			trefs ch = t[0].get_children();
 			if (ch.size() == 1)
@@ -5834,122 +5734,31 @@ result<tref> shift_forward_references_of_wff(tref fm,
 				ch[0] = bound(!release, ch[0]);
 				ch[1] = bound(release, ch[1]);
 			}
-			return tau::get(tau::wff, tau::get(t[0].value, ch));
-		};
-		if (tau::get(c).find_top(is<node, tau::ref>)) {
-			refused = "a forward reference [t+k] in a constant of type "
-				"tau is not supported in a clause that calls a "
-				"definition";
-			return c;
-		}
-		if (aw) return needs(c) ? guarded(c) : c;
-		// a formula without a temporal operator is one invariant
-		if (!is_temporal(c)) return needs(c) ? bound(true, c) : c;
-		for (tref d : get_dnf_wff_clauses<node>(c))
-			if (!tau::get(d).find_top(is_future_temporal_quantifier<node>)
-				&& !reads_now_or_before<node>(d)
-				&& bare_reads(d)
-				&& (tau_constant_shift || !has_past(d)))
-			{
-				refused = "a forward reference [t+k] in a constant of "
-					"type tau is not supported in a disjunct beside "
-					"a temporal statement";
-				return c;
-			}
-		subtree_map<node, tref> starts;
-		for (tref st : tau::get(c).select_top([&](tref n) {
-			return is_statement(n) || is_past(n); }))
-		{
-			if (is_statement(st)) {
-				if (needs(st)) starts[st] = guarded(st);
-			} else starts[st] = past_at_start(st,
-				relative_time_variable<node>(c));
+			starts[st] = tau::get(tau::wff, tau::get(t[0].value, ch));
 		}
 		if (auto whole = starts.find(c); whole != starts.end())
-			return whole->second;
-		return starts.empty() ? c : rewriter::replace<node>(c, starts);
+			return r.with_value(whole->second);
+		return r.with_value(starts.empty() ? c
+			: rewriter::replace<node>(c, starts));
 	};
 	for (tref& c : conjuncts) {
-		const bool aw = is_always(c);
 		const int_t delta = delay_of(c);
 		if (delta == 0) continue;
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
-		// since or trigger is refused there, as it was.
+		// since or trigger is refused there.
 		if (ltl_finite_reading() && has_past(c))
 			return r.with_error(code::unsupported_operation,
 				"a forward reference [t+k] in a clause with since or "
 				"trigger is not supported over finite traces",
 				{{label::value, as_written(c)}});
-		// Each member of the always group starts at the shared delay on
-		// its own: one that reads at `t` or before does once delayed, and
-		// one that reads only ahead gets the anchor. A single anchor on
-		// one member would hold only where the engine joins the group into
-		// one always part, which it does not for a body with a nested
-		// temporal operator. A member that reads no relative stream gets
-		// its anchor on the read of another member when the delay moves
-		// its time constraints: `G ([t < 0] -> F o1[0] = 1)` beside
-		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
-		// step 0. With fixed steps only, it says the same at every step
-		// and needs none.
-		const char* refused = nullptr;
-		const bool by_constraint = constrained
-			|| (start_in_text && is_temporal(c));
-		tref started = by_constraint ? constant_start(c, aw, refused) : c;
-		if (refused && tau_constant_shift)
-			return r.with_error(code::unsupported_operation,
-				refused, {{label::value, as_written(c)}});
-		if (by_constraint && !refused) c = started;
-		else if (aw && one_anchor) {
-			if (!always_now && c == always_reader)
-				c = anchor_at_now<node>(c, 0, true);
-		} else if (aw) {
-			if (!reads_now_or_before<node>(c)
-				&& (reads_relative_stream(c)
-					|| tau::get(c).find_top(is<node, tau::constraint>)))
-				c = anchor_at_now<node>(c, 0, true, group_reader);
-		} else if (!is_temporal(c)) {
-			if (!reads_now_or_before<node>(c))
-				c = anchor_at_now<node>(c, 0, false);
-		} else {
-			subtree_map<node, tref> anchored;
-			for (tref st : tau::get(c).select_top([&](tref n) {
-				return is_statement(n) || is_past(n); }))
-			{
-				if (is_past(st)) anchored[st] = past_at_start(st,
-					relative_time_variable<node>(c));
-				else if (!reads_now_or_before<node>(st))
-					anchored[st] = anchor_at_now<node>(st,
-						body_of(st), true, c);
-			}
-			// so does what a disjunct reads outside every temporal
-			// operator: it starts at its own lookback, which the delay
-			// must move with it
-			for (tref d : get_dnf_wff_clauses<node>(c)) {
-				if (tau::get(d).find_top(
-						is_future_temporal_quantifier<node>)
-					|| reads_now_or_before<node>(d)) continue;
-				if (!has_past(d))
-					anchored[d] = anchor_at_now<node>(d, 0, false);
-				else for (tref e : get_cnf_wff_clauses<node>(d))
-					if (!is_temporal(e) && reads_relative_stream(e))
-						anchored[e] = anchor_at_now<node>(e, 0,
-							false);
-			}
-			if (auto whole = anchored.find(c); whole != anchored.end())
-				c = whole->second;
-			else if (!anchored.empty())
-				c = rewriter::replace<node>(c, anchored);
-		}
+		TAU_TRY(c, with_start(c));
 		// a since or a trigger keeps to the steps it read before
 		c = keep_past_ranges<node>(delay_part<node>(c, delta), delta,
-			relative_time_variable<node>(c), constrained);
+			relative_time_variable<node>(c), floats);
 	}
-	tref out = conjuncts[0];
-	for (size_t i = 1; i < conjuncts.size(); ++i)
-		out = tau::build_wff_and(out, conjuncts[i]);
-	return r.with_value(out);
+	return r.with_value(all_of_them<node>(conjuncts));
 }
 
 // A starred lookback `x[t-k*]` makes its comparison true at a step t < k
@@ -7045,7 +6854,7 @@ private:
 			either(zero_not<node>(formula(first())), held));
 		// `kept` holds at the steps before K, so the value there does not
 		// depend on `a`. Where `a` reads back it says so itself: a start
-		// written over this one (keep_rule_steps_for_updates) would find a
+		// written over this one (delay_and_start) would find a
 		// read before step 0 in it, without the constraint that covered it.
 		const bool reads_back = a.kind == zv::formula_v
 			&& zero_lookback<node>(a.fm) > 0;
@@ -7615,47 +7424,26 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	return m.empty() ? fm : with_top_formulas<node>(formulas, m);
 }
 
-// Whether the formula @p fm calls a definition and, read with the bodies
-// @p called of its calls (definitions_read_by_calls), takes updates (it has
-// the stream `u`) and reads ahead. delay_alone_for_updates has to see its
-// statements then, and those of the bodies: the stream, the read ahead and the
-// rule beside it can each stand in a body.
-template <NodeType node>
-static bool calls_hide_delays_from_updates(tref fm,
-	const call_definitions<node>& called)
-{
-	using tau = tree<node>;
-	if (called.empty()) return false;
-	bool updates = false, ahead = false;
-	auto look = [&](tref part) {
-		ahead = ahead || max_forward_offset<node>(part) > 0;
-		for (tref v : tau::get(part).select_top(
-			is_child<node, tau::io_var>))
-				updates = updates || get_var_name<node>(v) == "u";
-	};
-	look(fm);
-	for (const auto& [head, body] : called) look(body);
-	return updates && ahead;
-}
-
 // The text of a formula read whole that calls registered definitions, as
-// delay_alone_for_updates is asked about it: the one the start reads
-// (calls_written_for_start), and @p fm with its calls written out also where
-// only that question needs them (calls_hide_delays_from_updates). Such a
-// formula is delayed before its calls are expanded, so the question cannot wait
-// for nso_rr_apply_to_run. One with a call that has no text to stand in its
-// place, or that the evaluation has to refuse, stays as it is, and its
+// delay_alone is asked about it: the one the start reads
+// (calls_written_for_start), and with every call written out where the formula or
+// a body it calls reads ahead: the read and the rule beside it can each stand in a
+// body. Such a formula is delayed before its calls are expanded, so the question
+// cannot wait for nso_rr_apply_to_run. One with a call that has no text to stand
+// in its place, or that the evaluation has to refuse, stays as it is, and its
 // statements share one delay.
 template <NodeType node>
-static result<tref> calls_written_for_updates(tref fm,
+static result<tref> calls_written_for_delay(tref fm,
 	const call_definitions<node>& stated)
 {
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	TAU_TRY(tref text, calls_written_for_start<node>(fm, stated));
 	const auto called = definitions_read_by_calls<node>(text, stated);
-	if (!calls_hide_delays_from_updates<node>(text, called))
-		return r.with_value(text);
+	if (called.empty() || (max_forward_offset<node>(text) == 0
+		&& std::ranges::none_of(called, [](const auto& d) {
+			return max_forward_offset<node>(d.second) > 0; })))
+				return r.with_value(text);
 	auto written = write_calls_out<node>(text, called);
 	return r.with_value(written.has_value() && written.value()
 		? written.value() : text);
@@ -7800,13 +7588,13 @@ static tref lone_calls_as_formulas(tref fm) {
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
-/** @internal @copydoc keep_rule_steps_for_updates @endinternal */
+/** @internal @copydoc delay_and_start @endinternal */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm, bool mark) {
+result<tref> delay_and_start(tref fm, bool mark) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_value(fm);
-	tref alone = delay_alone_for_updates<node>(fm);
+	tref alone = delay_alone<node>(fm);
 	if (alone == fm) return r.with_value(fm);
 	// no call is left in it: with one it would be fm
 	return start_reads_at_zero<node>(alone, {}, mark);
@@ -8168,19 +7956,14 @@ result<tref> shift_forward_references(tref fm) {
 		TAU_TRY([[maybe_unused]] tref z,
 			start_reads_at_zero<node>(c, stated));
 	}
-	// The always statements of a formula that starts at step 0 are
-	// delayed as one group (shift_forward_references_of_wff). While a
-	// command line or a specification is read, any other formula keeps the
-	// old grouping: one a command takes over finite traces, which sees what
-	// it saw before the start at step 0, and one no decision or run takes
-	// there, such as one stored in the history, which a later command reads
-	// again (repl_evaluator::get_spec_as_written). Read later, by a command
-	// that shifts it over infinite traces, a formula has the group. One
-	// read over finite traces keeps the old grouping.
-	auto joint_always = [&](tref w) {
-		if (ltl_finite_reading()) return false;
-		if (start_reads_at_zero_on && !zero.contains(w)) return false;
-		return true;
+	// Whether the always statements of @p w that are not delayed alone share one
+	// delay, since the engine starts them together. While a command line or a
+	// specification is read, no decision takes a formula that is not started at
+	// step 0 there, such as one stored in the history: the command that reads it
+	// again asks anew.
+	auto together = [&](tref w) {
+		return !ltl_finite_reading()
+			&& (!start_reads_at_zero_on || zero.contains(w));
 	};
 	// The formula @p w of the line as its command reads it, started and delayed.
 	// With @p refutes the command decides the negation of @p w.
@@ -8194,18 +7977,16 @@ result<tref> shift_forward_references(tref fm) {
 			const decided_by_negation_scope negated(refutes);
 			const bool mark = marked.contains(w);
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));
-			// A rule keeps its step under an update whether it has a
-			// name or not. The calls the start left are expanded later
-			// on a command line and in a specification that states
-			// definitions, and the question is asked again then
-			// (nso_rr_apply_to_run).
+			// A rule keeps its step whether it has a name or not. The
+			// calls the start left are expanded later on a command line
+			// and in a specification that states definitions, and the
+			// question is asked again then (nso_rr_apply_to_run).
 			const bool expanded_later =
 				defer_past_forward_shift || at_call_site;
 			TAU_TRY(tref text, expanded_later
 				? calls_written_for_start<node>(w, stated)
-				: calls_written_for_updates<node>(w, stated));
-			TAU_TRY(tref alone,
-				keep_rule_steps_for_updates<node>(text, mark));
+				: calls_written_for_delay<node>(w, stated));
+			TAU_TRY(tref alone, delay_and_start<node>(text, mark));
 			if (alone != text) z = alone;
 		}
 		// A formula that calls a definition is delayed once its calls
@@ -8213,7 +7994,7 @@ result<tref> shift_forward_references(tref fm) {
 		if (at_call_site && tau::get(z).find_top(is<node, tau::ref>))
 			return r.with_value(z);
 		TAU_TRY(tref s,
-			shift_forward_references_of_wff<node>(z, joint_always(w)));
+			shift_forward_references_of_wff<node>(z, together(w)));
 		return r.with_value(s);
 	};
 	// valid decides the negation of its formula. The same formula can stand

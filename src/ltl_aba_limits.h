@@ -949,11 +949,7 @@ inline bool keeps_quantifiers_as_written() {
 /// over finite traces each comparison says itself whether the step it reads
 /// exists (guard_reads_outside_trace). A definition
 /// is read where it is called, and a formula the engine builds is not
-/// rewritten. While it is set, the always statements of a formula that
-/// starts at step 0 are delayed as one group, and those of any other formula
-/// of the input keep the old grouping (one stored in the history, one a
-/// command takes over finite traces): a decision that reads the formula
-/// later over infinite traces shifts it again.
+/// rewritten.
 inline thread_local bool start_reads_at_zero_on = false;
 
 /// The deepest lookback the start at step 0 (start_reads_at_zero) writes

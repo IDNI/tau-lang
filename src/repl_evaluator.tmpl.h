@@ -471,7 +471,7 @@ tref repl_evaluator<BAs...>::get_any(tref arg, bool run) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
-	bool start_at_zero, bool run) const
+	bool start_at_zero) const
 {
 	// A history entry that does not exist, or that this mode cannot use,
 	// is refused once here: both readings below would refuse it, each with
@@ -513,7 +513,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// refused, or folds it away, and prints its own messages.
 	report as_written_failure;
 	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure,
-			run);
+			start_at_zero);
 		check && !tau::get(check.value().second).find_top(
 			is<node, tau::ref>))
 		return shift_now(check.value().second);
@@ -527,7 +527,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
 		print_benchmarks(rep);
 	}
-	return get_any(arg, run);
+	return get_any(arg, start_at_zero);
 }
 
 /** @internal @copydoc repl_evaluator::history_as_typed @endinternal */
@@ -1714,8 +1714,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			if (reject_free_variables(fc | tt::ref))
 				return r.with_value(false);
 			// over finite traces a formula is taken as it is guarded
-			value = get_spec_as_written(fc | tt::ref, true,
-				!ltl_finite_routing());
+			value = get_spec_as_written(fc | tt::ref, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			// a specification given and refused: no run to continue
 			if (!value) return r.with_value(false);

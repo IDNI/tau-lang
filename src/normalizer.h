@@ -723,7 +723,7 @@ trefs clauses_behind_guard(tref body);
  * specification that takes updates (it has the stream `u`) gets none: with
  * the marker in two such parts, an update of one can take the choice of the
  * other away. Its rules are delayed one by one, with their first steps written
- * out (delay_alone_for_updates).
+ * out (delay_alone).
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.
  * @param from_its_start Whether @p fm is a specification that is played from its

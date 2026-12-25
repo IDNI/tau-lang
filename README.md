@@ -1078,12 +1078,13 @@ refers to the previous input and `o1[t+1]` to the next output, so
 `G(o1[t+1] = i1[t])` says that each next output copies the current input.  A
 forward reference is rewritten into lookbacks when the formula is read: each
 top-level clause is read k steps later, k its furthest forward reference, so
-`G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
-with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
-whatever their bodies, move together by the furthest forward reference
-among them, and each one is read from the step that delay starts at, so
-each still starts at step 0 (see
-[Lookback initialization](#lookback-initialization)). So does a conjunct
+`G(o1[t+1] = i1[t])` is `G([t < 1] || o1[t] = i1[t-1])`: the time constraint
+says where the statement starts. The time constraints written in the clause move
+with it (`[t >= 2]` becomes `[t >= 3]`). In a formula that a command decides or
+runs each `always` clause moves by its own forward references. Where that cannot
+be, as beside a quantifier over a temporal operator, the top-level `always` clauses
+move together by the furthest forward reference among them, and each still starts
+at step 0 (see [Lookback initialization](#lookback-initialization)). So does a conjunct
 with a statement that joins them from under `||`, `!` or `->`: in
 `(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1))` the invariant on
 `o1` holds from step 0. The rewrite keeps the meaning, also under `U`, `R`

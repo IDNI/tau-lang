@@ -2041,7 +2041,8 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		// asked here and not at the parse: every call is expanded, one
 		// of a recurrence too, and has the types of the formula
 		if (run && !ltl_finite_routing()) {
-			TAU_TRY(new_main, keep_rule_steps_for_updates<node>(new_main));
+			const decided_by_negation_scope negated(validity_asked);
+			TAU_TRY(new_main, delay_and_start<node>(new_main));
 		}
 		// as the start at step 0 does for a formula written in place
 		// (start_reads_at_zero); the statements of a constant and of an

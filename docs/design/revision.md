@@ -169,7 +169,7 @@ start where they read: at step 0, where the first asks `o1[0]` to be 0 and 1. So
 part gets the literal too. An update gets none: at its first step the past is there.
 Neither does a specification that takes updates: with the literal in two choices, an
 update of one can take the other away. Its rules are delayed one by one, each with its
-first steps written out (`delay_alone_for_updates` in [time.md](time.md)). Where they are
+first steps written out (`delay_alone` in [time.md](time.md)). Where they are
 not, such a choice may still be refused.
 
 **A part is a list of alternatives, strongest first**, and each step plays the first

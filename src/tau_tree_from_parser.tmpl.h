@@ -1745,10 +1745,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
-			// a formula a decision or a run takes starts at step 0, and
-			// any other formula of the input, a revision an update
-			// applies among them, keeps the old grouping of its always
-			// statements
+			// a formula a decision or a run takes starts at step 0
 			std::optional<start_reads_at_zero_scope> zero;
 			if (options.check_spec_time && options.start_at_zero)
 				zero.emplace();

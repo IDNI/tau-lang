@@ -246,37 +246,41 @@ chooses, over finite traces as over infinite ones.
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
 - `G F B` and `F G B` stay as they are.
-- Reads ahead are moved back by delaying the statement that holds them
-  (`shift_forward_references`). All `always` statements share one start, so they are
-  delayed by one amount, the furthest read ahead among them. A since or a trigger
-  outside every statement is asked at step 0 only. One that reads ahead becomes
-  `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a clause that
-  starts by itself. Written as an `always` it would join the others, and its read of
-  `t`, `t-1` once delayed, would take step 0 from each of them. A new rewriting that
-  yields an `always` statement has to be a clause of its own too, or be counted in
-  the shared delay.
-- Where a statement can carry its start in its text, `always ([t < k] || ...)`, it is
-  delayed alone, by its own k: in a constant, in an update, and in a specification with
-  the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
-  has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
+- Reads ahead are moved back by delaying the statement that holds them, by its own k,
+  and the statement carries its start in its text, as a time constraint
+  (`shift_forward_references`): `always o1[t+1] = i1[t]` is
+  `always ([t < 1] || o1[t] = i1[t-1])`. The start must not be a matter of how far the
+  text reads back: such a read can fold away, and then the statement starts too early.
+- A specification has each rule delayed alone, whether it takes updates or not
+  (`delay_alone`), before the start at step 0 is written over it. With one delay for
+  all, a rule beside one that reads k steps ahead has to remember k steps of its own
+  streams, and the cost grows with k. It is also wrong under updates, though it has the
+  same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. Clauses of other kinds may stand
-  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. One
-  that nests operators or stands under a connective and reads ahead itself has each of
-  its outermost statements delayed where it stands (`delay_statements_alone`):
-  `G (p[t] -> F q[t+1])` is `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard
-  leaves `a` out of the steps the delay adds and `b` no witness there. A
-  formula with a call hides the rule, the stream `u` or the read ahead that decide this,
-  so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
-  step whether it has a name or not, beside a call of a recurrence, and when a stored
-  formula is run. The start writes out a call whose body it has to move, and that text
-  is delayed at the parse, so there the question is asked of the text with these calls
-  written out. The one formula whose calls are written out only for this question is
-  one given to the API that calls a registered definition (`calls_written_for_updates`),
-  as it is delayed before they are expanded; with a call that has no text it keeps the
-  shared delay. So do a specification with a quantifier over a temporal operator, and
-  one where a since or a trigger stands in a statement that reads ahead: it would range
-  over the steps the delay adds.
+  step took the rule of `o1` away without speaking of it. Clauses of other kinds may
+  stand beside such rules: the start at step 0 keeps theirs. One that nests operators or
+  stands under a connective and reads ahead itself has each of its outermost statements
+  delayed where it stands (`delay_statements_alone`): `G (p[t] -> F q[t+1])` is
+  `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard leaves `a` out of the
+  steps the delay adds and `b` no witness there.
+- The engine starts all `always` statements of a formula together, at the deepest look
+  back among them, so those that cannot be delayed alone are delayed by one amount, the
+  furthest read ahead among them. That is left for a specification with a call that has
+  no text, one with a quantifier over a temporal operator, and one where a since or a
+  trigger stands in a statement that reads ahead: it would range over the steps the
+  delay adds.
+- A since or a trigger outside every statement is asked at step 0 only. One that reads
+  ahead becomes `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a
+  clause that starts by itself. Written as an `always` it would join the others, and its
+  read of `t`, `t-1` once delayed, would take step 0 from each of them.
+- A call hides the rule or the read ahead that decide this, so a command asks once the
+  calls are expanded (`nso_rr_apply_to_run`): a rule keeps its step whether it has a
+  name or not, beside a call of a recurrence, and when a stored formula is taken. The
+  start writes out a call whose body it has to move, and that text is delayed at the
+  parse, so there the question is asked of the text with these calls written out. The
+  one formula whose calls are written out only for this question is one given to the API
+  that calls a registered definition (`calls_written_for_delay`), as it is delayed before
+  they are expanded.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
   and also below a condition, a choice, a negation or an `all`
   (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
@@ -296,9 +300,7 @@ chooses, over finite traces as over infinite ones.
   stored formula is asked only later. So what the first start writes must cover its own
   reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
   although its value does not depend on it.
-- In a constant of type `tau` a delayed statement keeps its start with a time
-  constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
-  step 0, and the constant's normal form drops it. The body of a definition is
+- The body of a definition is
   delayed when its call is expanded, so a constant's calls are expanded with the
   same rule in force (`apply_defs_to_constant`), and so are those of an update
   (`input_with_definitions`): its statements hold from the step it is given at.
