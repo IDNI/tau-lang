@@ -690,7 +690,7 @@ tref at_point(size_t type, tref c, size_t k, bool letters, Bit bit) {
 template <NodeType node>
 tref function_value(size_t type, const trefs& cs) {
 	using tau = tree<node>;
-	const size_t k = std::bit_width(cs.size()) - 1;
+	const size_t k = static_cast<size_t>(std::bit_width(cs.size()) - 1);
 	size_t letters = 0;
 	for (size_t i = 0; i < k; ++i)
 		for (size_t a = 0; a < cs.size(); ++a)
@@ -856,7 +856,6 @@ result<tref> eliminate_functions(tref phi) {
 
 template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi) {
-	using tau = tree<node>;
 	result<asked_functions<node>> r;
 	std::vector<typename asked_functions<node>::mark> marks;
 	phi = detail::take_marks<node>(phi, marks);
@@ -917,7 +916,9 @@ void close_functions(const asked_functions<node>& asked,
 		}
 		detail::coefficient_map cs;
 		std::map<std::vector<bool>, trefs> columns;
-		for (point a(std::bit_width(s.parts.size()) - 1); a; ++a) {
+		for (point a(static_cast<size_t>(std::bit_width(s.parts.size()) - 1)); a;
+			++a)
+		{
 			auto it = coefficients.find(s.parts[a.index]);
 			if (it == coefficients.end()) continue;
 			for (const auto& [p, c] : it->second) {
