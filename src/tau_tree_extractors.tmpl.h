@@ -4351,11 +4351,6 @@ static bool reads_other_steps(tref n) {
 // decided or run from step 0 it says the same as they do.
 inline constexpr std::string_view run_time_variable = "run";
 
-// Values saved from a run can still carry the earlier spelling.
-inline bool is_run_time_variable(std::string_view name) {
-	return name == run_time_variable || name == "t__run";
-}
-
 // Steps that a read needs, or that are known to exist where a formula is asked:
 // t-from, t+ahead and the fixed step `fixed`, and with each those between it and
 // step t or step 0. A read of an update can need step `run` of the run's clock, lack
