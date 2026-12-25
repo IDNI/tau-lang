@@ -380,6 +380,33 @@ fixed_point_of_a_quantified_variable_over_numbers
 	> p[n](x:bv[2]) := p[n-1](x) && x = 1
 	> sat ex x:bv[2] p(x)
 
+# The value of q keeps a quantifier, below a temporal operator, that says nothing of x.
+fixed_point_whose_value_keeps_a_quantifier
+	right text %1: \(ex b1:sbf b1 != 0\) && always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\)
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && G ex a:sbf foo(a, o1[t]:sbf)
+	> n ex x:sbf q(x)
+
+# The quantifier below F speaks of x, the one below G does not.
+fixed_point_whose_value_keeps_two_quantifiers
+	right text always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\) && \(all b2:sbf b2 = 0 \|\| F \(ex b1:sbf b1 != b2 && foo\(b1, o1\[t\]:sbf\)\)\)
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && (F ex a:sbf (foo(a, o1[t]:sbf) && a != x)) && G ex a:sbf foo(a, o1[t]:sbf)
+	> n all x:sbf (x = 0 || q(x))
+
+# q(x) says x != 0, and that o1 never changes.
+fixed_point_whose_value_keeps_a_quantifier_for_all
+	right F
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat all x:sbf q(x)
+
+fixed_point_whose_value_keeps_a_quantifier_for_some
+	right T
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat ex x:sbf q(x)
+
 # x = y and y = x in turn, which say the same.
 fixed_point_of_two_quantified_variables
 	right T

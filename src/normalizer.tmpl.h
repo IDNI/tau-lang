@@ -4465,6 +4465,9 @@ private:
 	// moves.
 	result<size_t> remember(const frame& f, tref v) {
 		result<size_t> r;
+		// normalize numbers the quantifiers of each temporal part by itself: one can
+		// have the number of a variable that is free beside it
+		v = canonize_quantifier_ids<node>(v);
 		size_t c = 0;
 		const indexes at = indexes_of_ref<node>(ref_of(f.call));
 		if (const int_t top = top_of(at, f.moves); top >= 0) {
