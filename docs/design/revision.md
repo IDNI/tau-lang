@@ -295,7 +295,10 @@ apart until reset. Where the clocks cross, the rules meet at step zero
 while both bodies are available. A fixed read that the revised stages
 cannot express makes reset fail before it changes the run.
 
-Reset checks missing reads as `run` does (`start_at_step_zero`) before
+Reset plays the running specification from step 0. As in the README,
+“The time of an update”, step 4 of an update received at step 2 remains
+step 6 of the run. Reset checks missing reads as `run` does
+(`start_at_step_zero`) before
 replacing the strategies or clearing the history. A star on a relative
 read keeps the guard for the beginning of the run even when the update
 has the sample.

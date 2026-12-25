@@ -13036,20 +13036,18 @@ result<void> interpreter<node>::reset() {
 		game && game->needs_restart()) {
 		if (game->restart_error)
 			return r.with_error(code::unsupported_operation, game->restart_error);
-		TAU_TRY_VOID(prepare(game, game->from_start()));
+		TAU_TRY_VOID(prepare(game, game->spec->get()));
 	} else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
 		auto parts = group->parts;
 		for (const auto& part : parts) if (part->restart_error)
 			return r.with_error(code::unsupported_operation, part->restart_error);
 		for (auto& part : parts) {
 			if (!part->needs_restart()) continue;
-			TAU_TRY_VOID(prepare(part, part->from_start()));
+			TAU_TRY_VOID(prepare(part, part->spec->get()));
 			if (restart->formula_only_after_reset) {
 				// the whole can have a strategy where a part has none
 				if (parts.size() > 1) {
-					trefs all;
-					for (const auto& p : group->parts) all.push_back(p->from_start());
-					TAU_TRY_VOID(prepare(part, build_wff_and<node>(all)));
+					TAU_TRY_VOID(prepare(part, provider_spec_fm<node>(provider_)));
 					if (!restart->formula_only_after_reset
 						&& restart->unsolved_after_reset)
 					{
