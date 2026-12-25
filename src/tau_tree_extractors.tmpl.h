@@ -3472,15 +3472,20 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
+// Whether @p nt is a command that decides or runs a specification.
+inline bool decides_or_runs(size_t nt) {
+	return nt == tau_parser::sat_cmd || nt == tau_parser::unsat_cmd
+		|| nt == tau_parser::valid_cmd || nt == tau_parser::realizable_cmd
+		|| nt == tau_parser::unrealizable_cmd
+		|| nt == tau_parser::unrealizable_core_cmd
+		|| nt == tau_parser::explain_cmd || nt == tau_parser::run_cmd
+		|| nt == tau_parser::ltl_cmd;
+}
+
 // Whether @p n is a command that decides or runs a specification.
 template <NodeType node>
 static bool takes_specification(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::sat_cmd) || t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
-		|| t.is(tau::realizable_cmd) || t.is(tau::unrealizable_cmd)
-		|| t.is(tau::unrealizable_core_cmd) || t.is(tau::explain_cmd)
-		|| t.is(tau::run_cmd) || t.is(tau::ltl_cmd);
+	return decides_or_runs(tree<node>::get(n).get_type());
 }
 
 // Only a command deciding or running a specification binds time here.

@@ -507,12 +507,6 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		fail(named);
 		return nullptr;
 	}
-	// A decision or a run of a history entry takes the formula the entry
-	// stands for, with every statement started at step 0, as it takes a
-	// formula written in its place (a call written alone is refused or
-	// kept when its line is read, shift_forward_references).
-	if (start_at_zero && tau::get(arg).is(tau::history))
-		if (arg = history_started_at_zero(arg); !arg) return nullptr;
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead. A reading as
 	// written that fails is read folded too, which refuses what it
@@ -534,47 +528,6 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		print_benchmarks(rep);
 	}
 	return get_any(arg, run);
-}
-
-/** @internal @copydoc repl_evaluator::history_started_at_zero @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
-	// over finite traces the entry says itself which of its reads exist
-	// (guard_reads_outside_trace)
-	if (ltl_finite_routing()) return arg;
-	auto h = history_retrieve(tt(arg), true);
-	if (!h) return arg;
-	const auto [entry, pos] = h.value();
-	tref stored = entry->get();
-	// The formula the entry was read from: the entry has its reads ahead
-	// moved back already, which the rule would read as reads before step
-	// 0. A result a command stored is the formula itself.
-	tref read = as_read_now(history_as_typed(pos));
-	// a stored call alone, as a formula
-	if (tau::get(read).is(tau::ref))
-		read = build_wff_ref<node>(read);
-	// an entry refused here (H_relative)
-	if (history_relative(pos)) {
-		refuse_relative_entry(tau::get(arg).to_str());
-		return nullptr;
-	}
-	if (!tau::get(read).is(tau::wff)) return arg;
-	const decided_by_negation_scope negated(validity_asked);
-	auto started = start_at_step_zero<node>(read);
-	if (!started.has_value()) {
-		fail(started);
-		return nullptr;
-	}
-	// No formula to start: the entry as it is.
-	if (!started.value()) return arg;
-	if (started.value() != read) return started.value();
-	// Nothing to rewrite. The entry had its reads ahead moved back when
-	// its line was read, with the always statements of the old grouping:
-	// read again, its always statements are delayed as one group.
-	if (read != stored && max_forward_offset<node>(read) > 0
-		&& max_forward_offset<node>(stored) == 0) return read;
-	return arg;
 }
 
 /** @internal @copydoc repl_evaluator::history_as_typed @endinternal */
@@ -3412,30 +3365,34 @@ void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
 }
 
 /// The source spans of the history references in the parse tree @p n that
-/// stand as a whole formula (`wff => history`), in source order;
-/// @p parent_is_wff tells whether @p n's parent is a wff.
-inline void collect_formula_history_refs(tref n, bool parent_is_wff,
-	std::vector<std::array<size_t, 2>>& out)
+/// stand for a formula, in source order: as a whole formula (`wff =>
+/// history`), or alone as what a command takes. Where the latter begin goes
+/// into @p alone too. @p parent is the kind of the node above @p n.
+inline void collect_formula_history_refs(tref n,
+	std::vector<std::array<size_t, 2>>& out,
+	std::set<size_t>* alone = nullptr, size_t parent = 0)
 {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
 	const size_t nt = t.get_nt();
-	if (nt == tau_parser::history && parent_is_wff) {
+	if (nt == tau_parser::history && reads_history_as_typed(parent)) {
 		const auto loc = t.get_location();
 		out.push_back({ loc[0], loc[1] });
+		if (alone && !is_parsed_wff(parent)) alone->insert(loc[0]);
 		return;
 	}
 	for (tref c : t.get_children())
-		collect_formula_history_refs(c, is_parsed_wff(nt), out);
+		collect_formula_history_refs(c, out, alone, nt);
 }
 
-/// Whether the parse tree @p n holds a node of the kind @p nt.
-inline bool parse_tree_holds(tref n, size_t nt) {
+/// Whether the parse tree @p n holds a node of a kind @p asked says yes to.
+template <typename Asked>
+bool parse_tree_holds(tref n, const Asked& asked) {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return false;
-	if (t.get_nt() == nt) return true;
+	if (asked(t.get_nt())) return true;
 	for (tref c : t.get_children())
-		if (parse_tree_holds(c, nt)) return true;
+		if (parse_tree_holds(c, asked)) return true;
 	return false;
 }
 
@@ -3688,7 +3645,7 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 			parse_tree_max_depth());
 	if (!shaped) return;
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(*shaped, false, refs);
+	collect_formula_history_refs(*shaped, refs);
 	for (const auto& [b, e] : refs)
 		out.push_back({ offset + loc[0] + b, offset + loc[0] + e });
 	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
@@ -3721,7 +3678,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	if (!shaped) return src;
 	const tref ptree = *shaped;
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(ptree, false, refs);
+	std::set<size_t> alone;
+	collect_formula_history_refs(ptree, refs, &alone);
 	// A reference inside a tau constant is read with the constant's text,
 	// which make_cli does not splice into: it is always pasted as text.
 	std::set<size_t> in_constants;
@@ -3735,8 +3693,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		std::sort(refs.begin(), refs.end());
 	}
 	auto holds = [ptree](auto... nts) {
-		return (parse_tree_holds(ptree, static_cast<size_t>(nts))
-			|| ...);
+		return parse_tree_holds(ptree, [&](size_t nt) {
+			return ((nt == static_cast<size_t>(nts)) || ...); });
 	};
 	// An entry a decision or a run over infinite traces refuses
 	// (H_relative) is refused here, before the line is read, where the
@@ -3748,11 +3706,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const bool infinite = !ltl_finite_routing();
 	const bool kept_apart = infinite && (start != tau::cli
 		|| holds(tau_parser::rec_relation));
-	const bool decides = infinite && holds(tau_parser::sat_cmd,
-		tau_parser::unsat_cmd, tau_parser::valid_cmd,
-		tau_parser::realizable_cmd, tau_parser::unrealizable_cmd,
-		tau_parser::unrealizable_core_cmd, tau_parser::explain_cmd,
-		tau_parser::run_cmd, tau_parser::ltl_cmd)
+	const bool decides = infinite && parse_tree_holds(ptree, decides_or_runs)
 		&& !holds(tau_parser::wff_semantic_neg, tau_parser::wff_sem_and,
 			tau_parser::wff_sem_or, tau_parser::ref);
 	// for a solver a read is a value, over any traces
@@ -3789,11 +3743,12 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		if (!history_usable(pos, ref)) return std::nullopt;
 		// a reference standing as a formula holds a formula, as a command
 		// argument that is one does (get_); a stored bare call such as
-		// p(y) is a ref, which reads as a formula once its text is pasted
-		if (const auto& h = tau::get(H[pos]->get());
-			!h.is(tau::wff) && !h.is(tau::ref)) {
-			// a stored term, such as a set of programs a semantic
-			// expression was stored as, is taken alone, or written out
+		// p(y) is a ref, which reads as a formula once its text is pasted.
+		// A stored term, such as a set of programs a semantic expression
+		// was stored as, is taken alone, as a reference, or written out.
+		const auto& h = tau::get(H[pos]->get());
+		const bool formula = h.is(tau::wff) || h.is(tau::ref);
+		if (!formula && !alone.contains(b)) {
 			print_error(code::invalid_argument, h.is(tau::bf)
 				? "Argument has a wrong type: the entry is a term, and "
 					"a history reference in a formula stands for a "
@@ -3810,6 +3765,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			refuse_relative_entry(ref);
 			return std::nullopt;
 		}
+		if (!formula) continue;
 		expanded_history_refs_.push_back(pos);
 		// A formula of the history stays a reference in a command:
 		// make_cli splices it in its place, as it was typed
@@ -3896,107 +3852,6 @@ bool repl_evaluator<BAs...>::history_usable(size_t pos,
 		+ " holds arithmetic typed under `overflow on`, which can wrap: "
 		"use it under `overflow on`, or write the formula again");
 	return false;
-}
-
-/** @internal @copydoc repl_evaluator::history_arg_unscoped @endinternal */
-// The check reads the command as make_cli reads a typed one: built with
-// the construction hooks off, unnested, and as the only command of a line.
-// It does not scope the entries again: the command runs an entry as it was
-// stored, so an entry with a call that the parse would now scope otherwise
-// (a call left bare beside a future operator because its body then had one)
-// is refused, and the others are read as they run.
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
-	use_hooks_guard<node> hooks_off(false);
-	// a reference left in a command is an argument standing alone: one
-	// inside a formula was replaced by its entry when the line was read
-	subtree_map<node, tref> entries;
-	bool calls = false;
-	for (tref h : tau::get(cmd).select_all(is<node, tau::history>)) {
-		const auto found = history_retrieve(tt(h), true);
-		if (!found) continue;
-		tref e = found.value().first->get();
-		// as history_usable refuses it, which the command prints
-		if (opt.overflow_off && off_has_modular_arith<node>(e)) continue;
-		// a stored bare call of a formula some definition in force
-		// defines is read as that call standing as a formula
-		if (tau::get(e).is(tau::ref)) {
-			const auto name = get_rr_sig<node>(e).name;
-			bool formula = false;
-			for (const auto& rule
-				: definitions<node>::instance().get_sym_defs())
-			{
-				const tref head = rule.first->get();
-				if (tau::get(head).is(tau::wff)
-					&& get_rr_sig<node>(head).name == name)
-						formula = true;
-			}
-			if (!formula) continue;
-			e = build_wff_ref<node>(e);
-		} else if (!tau::get(e).is(tau::wff)) continue;
-		if (!tau::get(e).find_top(is<node, tau::wff_ref>)) {
-			entries.emplace(h, e);
-			continue;
-		}
-		calls = true;
-		// The command runs the entry as stored, its bare conjuncts as
-		// written (no implicit always is read into a formula), and the
-		// check writes out its calls by the definitions in force now.
-		entries.emplace(h, unnest_nested_always<node>(e));
-	}
-	// the warning about a part read at step 0 only, as the parse gives it
-	// for a formula with a future operator typed in place of the entry (a
-	// decision warns about one without)
-	auto warn = [this](tref line) {
-		report rep;
-		warn_implicit_always_of_input<node>(line, rep);
-		print_warnings(rep);
-	};
-	if (!calls) {
-		if (entries.empty()) return false;
-		// An entry is stored as written, with its time open
-		// (stored_fragments_under_always): a command that decides or
-		// runs it refuses a time t outside every temporal operator, as
-		// for the formula typed in its place.
-		const tref line = tau::get(tau::cli, trefs{
-			rewriter::replace<node>(cmd, entries) });
-		for (tref spec : input_specifications<node>(line))
-			if (auto bound = check_spec_time<node>(spec);
-				!bound.has_value())
-			{
-				fail(bound);
-				return true;
-			}
-		warn(line);
-		return false;
-	}
-	// the entries as they run (unnesting keeps the meaning), as written:
-	// the check scopes nothing more
-	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
-		entries) });
-	// first the time check of the command, its calls written out, as the
-	// parse checks the command typed with the entries in place
-	if (auto bound = check_spec_time_written_out<node>(fm,
-		check_spec_time<node>); !bound.has_value())
-	{
-		fail(bound);
-		return true;
-	}
-	fm = unnest_nested_always<node>(fm);
-	// an entry is stored with its quantifiers as written, and the command
-	// reads them once the calls are expanded (shift_now)
-	const quantified_values_as_written_scope as_written;
-	auto missing = missing_temp_quants<node>(fm);
-	if (missing.has_value() && !missing.value()) {
-		warn(fm);
-		return false;
-	}
-	report rep;
-	rep.append(std::move(missing).report());
-	rep.error(code::type_error, messages::formula_has_semantic_error);
-	fail(rep);
-	return true;
 }
 
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
@@ -4541,12 +4396,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::history_list_cmd: case tau::history_print_cmd:
 		control = true;
 		break;
-	default:
-		// A history entry the command takes as its argument runs with
-		// the definitions in force now: it is checked as the command
-		// typed now would be, before it runs.
-		if (history_arg_unscoped(n.value())) return 0;
-		break;
+	default: break;
 	}
 	// A stream declared inside the specification of a command, as in
 	// `sat i1 : sbf := in console. {{ ... }} != 0`, is declared when that
@@ -5219,7 +5069,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				shaped_tree_within_depth<tau_parser>(parsed,
 					parse_tree_max_depth());
 			if (t) {
-				collect_formula_history_refs(*t, false, refs);
+				collect_formula_history_refs(*t, refs);
 				collect_constant_history_refs(*t, filt, 0, refs);
 				collect_cli_command_spans(*t, commands);
 			}

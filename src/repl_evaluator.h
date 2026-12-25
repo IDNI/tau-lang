@@ -567,9 +567,11 @@ private:
 	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
 		stream_names_memo_;
 
-	/// @brief @p src with each history reference that stands as a whole
-	/// formula inside a command (`(%1) && T`) checked: it names an entry,
-	/// usable in the session's mode (history_usable). An entry that holds
+	/// @brief @p src with each history reference that stands for a formula
+	/// in a command, inside one (`(%1) && T`) or alone (`sat %1`,
+	/// reads_history_as_typed), checked: it names an entry,
+	/// usable in the session's mode (history_usable). A term taken alone
+	/// stays a reference. An entry that holds
 	/// a node marked exact, also inside its tau constants
 	/// (off_history_exact), any entry under `overflow off`, and in a
 	/// command line any formula, stays a reference, which make_cli splices
@@ -605,26 +607,6 @@ private:
 	/// holds arithmetic typed under `overflow on` that can wrap. Prints
 	/// why not.
 	bool history_usable(size_t pos, const std::string& ref) const;
-
-	/// @brief Whether the command @p cmd (a cli_command), with each history
-	/// entry it takes as an argument standing alone (`sat %1`) written in
-	/// place of its reference, is refused by the time check
-	/// (check_spec_time_written_out) or the scoping check
-	/// (missing_temp_quants) as that command typed now would be: its calls
-	/// written out by the definitions in force now, not by those in force
-	/// when the entry was stored. Prints the refusal. An entry is stored
-	/// as written, its time open (stored_fragments_under_always): a command
-	/// that decides or runs an entry without a call refuses a time t
-	/// outside every temporal operator of it (check_spec_time), and warns
-	/// about a part of it read at step 0 only, as for the formula typed in
-	/// its place. The command runs an entry as stored, scoped by the definitions in
-	/// force then: an entry with a call that those in force now would
-	/// scope otherwise is refused, so the check reads the entries as they
-	/// run.
-	/// An entry inside a formula is checked when the line is read, where
-	/// make_cli splices it; a missing or unusable entry is left to the
-	/// command, which reports it.
-	bool history_arg_unscoped(tref cmd) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -793,22 +775,12 @@ private:
 	/// its warm-up (pin_written_warm_ups).
 	/// @param start_at_zero The command decides or runs the specification
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
-	/// explain, run, and ltl, which prints realizable's verdict): a
-	/// history entry or a call it takes is the formula it
-	/// stands for, and over infinite traces every statement of it starts
-	/// at step 0 (start_at_step_zero), as a formula written there does.
+	/// explain, run, and ltl, which prints realizable's verdict): over
+	/// infinite traces it refuses a formula that names an entry
+	/// H_relative marks.
 	/// @param run The command is `run`, over infinite traces (get_applied()).
 	tref get_spec_as_written(tref arg, bool start_at_zero = false,
 		bool run = false) const;
-	/// @brief The history entry @p arg, a formula, with every statement
-	/// started at step 0 when a command that decides it over infinite
-	/// traces takes it (get_spec_as_written): the formula it was read from
-	/// (H_before_shift) rewritten, or the entry itself, when nothing
-	/// changes.
-	/// @return @p arg, the formula that replaces it, or nullptr when the
-	/// rule refuses the formula, or the entry is refused there
-	/// (H_relative), with the error printed.
-	tref history_started_at_zero(tref arg) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
 	/// its forward references were shifted (H_before_shift); the entry
@@ -876,9 +848,8 @@ private:
 	/// formula typed and scoped, before its forward references were
 	/// shifted and its operators written over the types the engines read
 	/// (get_options::before_shift); empty for any other entry. A
-	/// decision over infinite traces starts every statement of it at step
-	/// 0 (history_started_at_zero): the entry itself has the reads ahead
-	/// already moved back.
+	/// decision or a run reads this formula (history_lookup): the entry
+	/// itself has the reads ahead already moved back.
 	std::vector<htref> H_before_shift;
 	/// For each history entry, whether a decision or a run over infinite
 	/// traces refuses it, alone, inside a formula, in a definition or in a
