@@ -167,7 +167,7 @@ add_repl_test(self_check_stop-program_not_made
 add_repl_test(self_check_stop-hidden_tester_win
 	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
 	"%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault"
+	NO_TRACE FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|contradicts itself|Aborted|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 
 # A program that needs what the user has not set up proves nothing against

@@ -195,7 +195,7 @@ add_repl_test(ltl_temporal-false_until_does_not_imply_always
 # The first is F whatever o1[t-1] reads at step 0.
 add_repl_test(ltl_temporal-historically_in_lookback_clause_two_goals
 	"realizable (always (historically (o1[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|terminate called|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-historically_in_lookback_clause_warm_up_goal
 	"realizable (always (historically (o1[t]:bv[1] = i1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1)"
 	"reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
@@ -667,7 +667,7 @@ set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t
 add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	"realizable ${_hidden_win_copy}"
 	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault"
+	FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|contradicts itself|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
 	"reads? before step 0"
