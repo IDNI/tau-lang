@@ -3797,6 +3797,8 @@ struct index_relation {
  */
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
 	result<bool> r;
 	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
@@ -3812,11 +3814,8 @@ result<bool> is_valid(const rr<node>& all_rules) {
 	}
 	TAU_TRY_VOID(refuse_letter_index<node>(nso_rr.main->get()));
 	for (const auto& rule : nso_rr.rec_relations)
-		if (tref h = get_ref<node>(rule.first->get()); h
-			&& std::ranges::any_of(indexes_of_ref<node>(h),
-				[](const call_index& i) {
-					return i.kind == call_index::relative
-						&& i.value; }))
+		if (tref h = get_ref<node>(rule.first->get()); h && (tt(h)
+			| tau::offsets || tau::offset || tau::shift).size())
 	{
 		return r.with_error(code::type_error,
 			"a recurrence relation head contains an offset shift",

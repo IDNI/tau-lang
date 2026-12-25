@@ -1648,7 +1648,6 @@ read_before_step_0_beside_a_rule_that_takes_no_call
 
 # A head has a number or a letter for its index: `n-0` is neither, no more than `n-1` is.
 head_with_an_index_shifted_by_0
-	open
 	right refused
 	> g[n-0](x:sbf) := F. g[n](x:sbf) := T
 	> normalize g[1](0:sbf)
