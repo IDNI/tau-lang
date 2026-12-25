@@ -4100,6 +4100,40 @@ first_step_after_an_update_beside_an_input_that_no_step_read
 	> F
 	> F
 
+# b is 1 or 0 at every step, so no step reads it, and a is 1 wherever the update asks nothing.
+historically_over_a_condition_that_always_holds
+	right a 1 1 1 1 0 1
+	input b 0 1 0 1 1 0
+	input e 0 0 0 0 1 0
+	> a : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> H (b[t]:bv[1] = 1 || b[t]:bv[1] = 0))
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# Once b was 0 the since holds whatever b is, and no step reads b after that.
+since_that_holds_whatever_its_input_is
+	right a 0 1 1 1 0 1
+	input b 1 0 1 1 0 1
+	input e 0 0 0 0 1 0
+	> a : bv[1] := out console
+	> b : bv[1] := in file("b")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> (b[t]:bv[1] = 1 since b[t]:bv[1] = 0))
+	> F
+	> F
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
 # The rule reads its past beside the present step, and the update an input of its own.
 once_beside_a_condition_and_an_update_with_another_input
 	right a 0 0 0 1 1 0
