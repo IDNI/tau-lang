@@ -11,6 +11,7 @@
 //   * Multi-step composition — u applied twice in a row
 //   * "this[t]" introspection — spec available as tau-constant input
 
+#include <set>
 #include "test_integration-interpreter_helper.h"
 
 namespace {
@@ -645,17 +646,24 @@ TEST_CASE("pwr/history: a comparison without a value is unknown") {
 	CHECK( if_yes != if_no );
 }
 
-// Such a value does not stick: the steps since it are read from it, and one
-// that decides the operator whatever it was decides the reading. The carry
-// is of step 0 and i2 has no sample at step 1, where `i2 != 0` holds (its
-// edge value), so `O (i2 != 0)` is true at step 1 and the update is read.
+// Samples of one-bit streams at every step kept. An unread input would
+// contribute zero throughout a running rule, even in a disequality.
+auto bit_samples(std::set<std::string> ones) {
+	return [ones = std::move(ones)](tref v, int_t) {
+		const auto type = tau::get(v).get_ba_type();
+		return tau::trim(ones.contains(get_var_name<node_t>(v))
+			? tau::_1(type) : tau::_0(type));
+	};
+}
+
+// The carry is of step 0 and i2 is 1 at step 1, so `O (i2 != 0)` is
+// true at step 1 whatever the value carried from step 0.
 // A carry the budget kept unknown made every later reading fail, even with
 // the budget raised.
 TEST_CASE("pwr/history: a value the budget kept unknown is read past") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] != 0)).");
 	const std::string why = "memory budget exhausted (--tref-budget)";
-	fold_run_history<node_t> fold(0, 2,
-		[](tref, int_t) -> tref { return nullptr; }, 0,
+	fold_run_history<node_t> fold(0, 2, bit_samples({ "i2" }), 0,
 		[&](tref) -> std::optional<carried_past> {
 			return carried_past{ 0, -1, why, true };
 		});
@@ -780,7 +788,7 @@ TEST_CASE("pwr/history: a carry moved past the one over it reads a dropped "
 // reading undecided, so a reading undecided for a step the run dropped
 // reports that step, not the budget: the revision is warned of and not
 // made, rather than ending with the budget's error. With the run keeping
-// the steps from 1 on and no sample, in `O (O (i2 != 0) && (i3 = 1))` the
+// the steps from 1 on, i2 = 1 and i3 = 0, in `O (O (i2 != 0) && (i3 = 1))` the
 // inner `O`, unknown at step 1 for the budget, is true at step 2, where
 // `i2 != 0` holds; the outer one reads step 0, dropped, and `i3 = 1` is
 // false at steps 1 and 2, so it is unknown at step 2 because of step 0
@@ -797,8 +805,7 @@ TEST_CASE("pwr/history: a value the budget kept unknown, decided since") {
 				&& tau::get(n).child_is(tau::wff_since); }).size() == 1;
 	};
 	bool read_inner = false;
-	fold_run_history<node_t> fold(0, 3,
-		[](tref, int_t) -> tref { return nullptr; }, 1,
+	fold_run_history<node_t> fold(0, 3, bit_samples({ "i2" }), 1,
 		[&](tref op) -> std::optional<carried_past> {
 			if (!is_inner(op)) return std::nullopt;
 			read_inner = true;
@@ -826,7 +833,7 @@ size_t count_disjuncts(tref f) {
 
 // A revision reads the steps of the run before it into the update
 // (fold_run_history). Here the update is read at step 2, after steps 0 and
-// 1, and the run kept no sample of its streams there, so `!=` holds at both.
+// 1, with i2 = 1 and the other inputs 0, so both disequalities hold at both.
 // Clause j, `(o2j = 1) || !O ((i2 != 0) && G (ij != 1))`, leaves the value
 // of its `O` at step 1 open: `G (ij != 1)` from step 2 on, which no step
 // before knows. The update is split on every such value, (h && fm[h := T])
@@ -848,8 +855,7 @@ TEST_CASE("pwr/history: every value left open is split on") {
 			}
 			if (!apart) update = "G(" + update + ")";
 			CAPTURE( update );
-			fold_run_history<node_t> fold(0, 2,
-				[](tref, int_t) -> tref { return nullptr; });
+			fold_run_history<node_t> fold(0, 2, bit_samples({ "i2" }));
 			tref out = fold(spec_or_fail((update + ".").c_str()));
 			CHECK( fold.failure == "" );
 			REQUIRE( out );
@@ -874,8 +880,7 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 		clause + " && G((o3[t]:bv[1] = 1) || !" + inner + ")" })
 	{
 		CAPTURE( update );
-		fold_run_history<node_t> fold(0, 2,
-			[](tref, int_t) -> tref { return nullptr; });
+		fold_run_history<node_t> fold(0, 2, bit_samples({ "i2", "i3", "i4" }));
 		tref out = fold(spec_or_fail((update + ".").c_str()));
 		CHECK( fold.failure == "" );
 		CHECK( out );
