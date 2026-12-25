@@ -1379,7 +1379,8 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_xor: case tau::bf_and: case tau::bf_neg: {
 				// all types allowed; no is_processed check — always propagate child changes
 				auto nn = update_default<node>(n, changes);
-				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
+				if ((!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol))
+					|| has_open_operand<node>(nn)) {
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else if (auto updated = update_ba_symbol<node>(nn); updated != n)
 					changes.insert_or_assign(n, updated);
@@ -1396,18 +1397,29 @@ std::variant<tref, inference_error, parse_error> update(
 				// operator in a single-type scope inherits its operands' type.
 				const auto& op = tau::get(nn);
 				const size_t type = op.get_ba_type();
-				const auto kind = arithmetic_of<tau>(nt);
-				const bool exact = options.off_state && kind != arithmetic_op::c_none
-					&& (kind != arithmetic_op::c_max || has_open_operand<node>(nn));
 				if (to_be_updated.contains(nt) || to_be_updated.contains(tau::typeable_symbol)) {
-					if (exact) {
-						if (!type && options.use_defaults)
+					// A later atom can still type an operand. Until then
+					// the next walk must enter this operator again.
+					if (!type && has_open_operand<node>(nn)) {
+						if (options.use_defaults && options.off_state)
 							error = inference_error{n, untyped_type_id<node>(),
 								untyped_type_id<node>()};
 					} else if (nt != tau::bf_float_op
 						|| !float_core::call::unpack(op.value.data).is_typed())
 					{
 						const size_t t = type ? type : op[0].get_ba_type();
+						// A substitution can change a child of a typed
+						// operation. All conversions to its working type
+						// are explicit in a typed tree.
+						if (type && arithmetic_of<tau>(nt) != arithmetic_op::c_none)
+							for (tref c : op.children()) {
+								const size_t own = tau::get(c).get_ba_type();
+								if (own && own != type && !is_untyped<node>(own)
+									&& !unify<node>(type, own).has_value()) {
+									error = inference_error{c, type, own};
+									return false;
+								}
+							}
 						if (pack_type_has_arith_ops<node>(t)) {
 							if (!type) nn = update_ba_symbol<node>(nn);
 						} else if (options.use_defaults)

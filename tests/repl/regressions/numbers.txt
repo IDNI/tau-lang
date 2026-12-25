@@ -912,3 +912,27 @@ widening_reaches_a_formula_written_out_before_elimination
 	right F
 	> set bv-widening on
 	> qelim ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+
+# f gives a its eight bits, and with it the 3 beside it. a = 126 and b = 129 is a solution.
+# The order of the two comparisons must not matter: the next question is the same.
+sum_with_a_number_before_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (a + {3} = b && a = f(b))
+
+sum_with_a_number_after_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (a = f(b) && a + {3} = b)
+
+# Both: x has eight bits by the second comparison, and so has the 3. x = 1 and y = 3 will do.
+exact_mask_before_the_comparison_that_types_it
+	right T
+	> overflow off
+	> sat ex x ex y ((x & {3}) + y:bv[8] = {4}:bv[9] && x = {1}:bv[8])
+
+# A substitution changes an operand. The operator still needs two
+# operands of its working type, even if the original sum was typed.
+substitution_in_a_typed_sum_changes_the_width_of_one_operand
+	right text Substitution rejected: the result is not well-typed
+	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
