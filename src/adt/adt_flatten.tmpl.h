@@ -2042,9 +2042,9 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 // -----------------------------------------------------------------------------
 // Top-level entry point.
 
-// The declared types inside the types of functions, `bf[2]<A>`: an alias is
-// replaced by its base type; a tuple type is no Boolean algebra whose elements
-// a function takes one by one.
+// The declared types inside the types of functions and operators, `bf[2]<A>` and
+// `hemi<A,B>`: an alias is replaced by its base type; a tuple type is no Boolean
+// algebra whose elements a function takes one by one.
 template <NodeType node>
 result<tref> adt_flatten_function_types(tref spec,
 	const adt_registry<node>& reg)
@@ -2053,7 +2053,7 @@ result<tref> adt_flatten_function_types(tref spec,
 	result<tref> r;
 	auto resolve = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::type) || t.get_string() != "bf") return n;
+		if (!t.is(tau::type)) return n;
 		trefs ch;
 		bool changed = false;
 		for (tref c : t.children()) {
@@ -2064,9 +2064,9 @@ result<tref> adt_flatten_function_types(tref spec,
 			}
 			if (!reg.is_alias(inner.get_string_id())) {
 				if (!r.has_error()) r.error(code::type_error, "a function "
-					"takes and gives elements of a Boolean algebra, not "
-					"tuples: write one argument, or one function, for each "
-					"member", {{label::name, inner.get_string()}});
+					"or an operator takes and gives elements of a "
+					"Boolean algebra, not tuples: write one argument, or "
+					"one function, for each member", {{label::name, inner.get_string()}});
 				return n;
 			}
 			ch.push_back(tau::trim_right_sibling(tau::get(

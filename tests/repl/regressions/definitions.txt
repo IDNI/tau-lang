@@ -1259,3 +1259,25 @@ function_named_e_is_called_in_a_term
 	right T
 	> E(x:sbf):sbf := x'
 	> valid all x:sbf E(E(x)) = x
+
+# A declared type stands inside the type of an operator as inside that of a function.
+declared_type_inside_the_type_of_an_operator
+	right T
+	> type A = sbf
+	> sat ex h:hemi<A,sbf> all x:A h(x) = 0
+
+declared_types_at_both_places_of_the_type_of_an_operator
+	right F
+	> type A = sbf
+	> type B = A
+	> sat ex h:hemi<A,B> h(0) = 1
+
+declared_type_inside_the_type_of_an_exclusive_operator
+	right F
+	> type A = bv[2]
+	> sat ex h:xhemi<A,A> (h({1}:A) != {0}:A && (all x:A h(x) = 0))
+
+tuple_inside_the_type_of_an_operator_is_refused
+	right text a function or an operator takes and gives elements of a Boolean algebra
+	> type P = {a:sbf, b:sbf}
+	> sat ex h:hemi<P,sbf> h(0) = 0
