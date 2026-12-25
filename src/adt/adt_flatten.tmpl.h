@@ -488,51 +488,37 @@ tref adt_flatten_fold_uconst_members(tref spec) {
 template <NodeType node>
 tref adt_flatten_rewrite_constant(tref n, const adt_registry<node>& reg);
 
-// Rule 1 (generic context) / rule 5 (errors): a `variable` node reached
-// anywhere other than as a quantifier's bound variable or a direct bf_eq/
-// bf_neq operand -- i.e. any "other bf context".
+// The binder keeps the annotation of a printed member as written.
+// Elsewhere an alias after a dotted name denotes its base type.
+template <NodeType node>
+tref adt_scalar_variable(tref v, const adt_resolution<node>& res,
+		const adt_registry<node>& reg, bool binder)
+{
+	using tau = tree<node>;
+	if (res.base_type)
+		return adt_flatten_build_flat_var<node>(res.head, res.flat_name,
+			res.base_type, binder || !res.is_bound);
+	if (res.alias_target) return res.locally_typed
+		? tau::get(tau::variable, res.head, res.alias_target) : v;
+	return adt_flatten_fold_uconst_member<node>(
+		binder ? v : adt_flatten_rewrite_constant<node>(v, reg));
+}
+
 template <NodeType node>
 result<tref> adt_flatten_rewrite_variable(tref n,
 		const adt_registry<node>& reg, const adt_scope_stack& scopes)
 {
-	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(n, reg, scopes));
-	switch (res.kind) {
-	case adt_resolution<node>::k_not_adt:
-		// the member of a variable no scope types may carry the alias of a
-		// base type: `x.b:A`, as `x.b:sbf`
-		return r.with_value(adt_flatten_fold_uconst_member<node>(
-			adt_flatten_rewrite_constant<node>(n, reg)));
-	case adt_resolution<node>::k_alias:
-		if (res.locally_typed)
-			return r.with_value(tau::get(tau::variable, tau::get(n).first(), res.alias_target));
-		return r.with_value(n);
-	case adt_resolution<node>::k_full_leaf:
-		// A bound variable's flat member is annotated once, on its binder
-		// (see adt_flatten_open_quantifier); every other occurrence of it
-		// stays bare, exactly like an ordinary quantified variable. A free
-		// (unbound) tuple-typed variable has no binder to carry the
-		// annotation, so every flattened occurrence keeps it.
-		return r.with_value(adt_flatten_build_flat_var<node>(res.head, res.flat_name,
-			res.base_type, !res.is_bound));
-	case adt_resolution<node>::k_partial:
+	TAU_TRY(auto res, adt_resolve_var<node>(n, reg, scopes));
+	if (!res.members.empty())
 		return r.with_error(code::type_error,
 			"tuple-typed term used outside an equality or quantifier context",
 			{{label::value, res.flat_name}});
-	}
-	return r.with_value(n); // unreachable
+	return r.with_value(adt_scalar_variable<node>(n, res, reg, false));
 }
 
-// Marks var, a quantifier's bound variable or a definition's formal, as the
-// binder of its scope; local is the map collected for that scope. If the
-// scope gives the name a tuple type (the binder's own annotation, or for a
-// binder without one an annotated occurrence in the scope), the entry is the
-// binder's, and its flattened occurrences stay bare. Otherwise the binder has
-// a scalar type or none, and it hides an outer tuple of its name: inside the
-// scope, the name means this binder, as for any bound variable. A binder
-// with a member path binds that member only (recorded in binder_path, so
-// the other members stay free) and hides nothing.
+// A binder of x hides an outer x even without a type. A binder of
+// x.a leaves the other members of x free.
 template <NodeType node>
 void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 		adt_scope& local)
@@ -540,25 +526,21 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 	using tau = tree<node>;
 	if (!tau::get(var).is(tau::variable)) return;
 	tref head = tau::get(var).first();
-	auto it = local.find(adt_flatten_var_key<node>(head));
-	if (tref mp = adt_flatten_find_child<node>(var, tau::member_path); mp) {
-		if (it != local.end()) {
-			it->second.is_binder = true;
-			// Record which member is bound: the other members of the
-			// tuple are free, and must keep their declared type.
-			for (tref c : tau::get(mp).children())
-				it->second.binder_path.push_back(tau::get(c).get_string_id());
-		}
+	auto key = adt_flatten_var_key<node>(head);
+	auto it = local.find(key);
+	if (tref mp = adt_flatten_find_child<node>(var, tau::member_path)) {
+		if (it == local.end()) return;
+		it->second.is_binder = true;
+		for (tref c : tau::get(mp).children())
+			it->second.binder_path.push_back(tau::get(c).get_string_id());
 		return;
 	}
 	tref typed = adt_flatten_find_child<node>(var, tau::typed);
-	bool scalar = typed && !reg.defines(adt_type_name<node>(typed));
-	if (!scalar && it != local.end() && it->second.adt_sid) {
+	if (it != local.end() && it->second.adt_sid
+		&& (!typed || reg.defines(adt_type_name<node>(typed))))
 		it->second.is_binder = true;
-		return;
-	}
-	if (!tau::get(head).is(tau::io_var) && !tau::get(head).is(tau::var_name)) return;
-	local[adt_flatten_var_key<node>(head)].hides = true;
+	else if (is<node>(head, { tau::io_var, tau::var_name }))
+		local[key].hides = true;
 }
 
 // The binder carries the type of every member it binds. Its occurrences
@@ -573,7 +555,7 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 	tref body = tau::get(n).second();
 	poll_limits();
 	adt_scope& local = scopes.open.emplace_back();
-	const bool var_binder = tau::get(bound_var).is(tau::variable);
+	if (!tau::get(bound_var).is(tau::variable)) return r.with_value(trefs{ bound_var });
 	if (auto it = scopes.binders.find(n); it != scopes.binders.end()) {
 		auto key = adt_flatten_var_key<node>(tau::get(bound_var).first());
 		if (!it->second.valid(r, key)) return r;
@@ -581,74 +563,36 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 	}
 	adt_flatten_bind<node>(bound_var, reg, local);
 
-	std::vector<tref> member_vars;
-	if (!var_binder) {
-		// a capture is a leaf with no head to resolve; keep it as the binder
-		member_vars.push_back(bound_var);
-	} else {
-		TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(bound_var, reg, scopes));
-		switch (res.kind) {
-		case adt_resolution<node>::k_not_adt:
-			// folded as its occurrences in the body are
-			// (adt_flatten_rewrite_variable), or it would bind none
-			member_vars.push_back(
-				adt_flatten_fold_uconst_member<node>(bound_var));
-			break;
-		case adt_resolution<node>::k_alias:
-			member_vars.push_back(res.locally_typed
-				? tau::get(tau::variable, tau::get(bound_var).first(), res.alias_target)
-				: bound_var);
-			break;
-		case adt_resolution<node>::k_full_leaf:
-			member_vars.push_back(adt_flatten_build_flat_var<node>(
-				res.head, res.flat_name, res.base_type, true));
-			break;
-		case adt_resolution<node>::k_partial:
-			// `f(0)` in its scope is no call of a definition named f
-			if (tau::get(body).find_top([&res](tref x) {
-				const auto& c = tau::get(x);
-				return c.is(tau::bf_ref) && c.has_child()
-					&& c[0].is(tau::ref) && c[0][0].is(tau::sym)
-					&& c[0][0].get_string()
-						== adt_flatten_head_str<node>(res.head); }))
-				return r.with_error(code::type_error,
-					"a variable of a tuple type is applied to arguments",
-					{{label::name, adt_flatten_head_str<node>(res.head)}});
-			for (auto m : res.members)
-				member_vars.push_back(res.variable(m, true));
-			break;
-		}
-	}
-	return r.with_value(std::move(member_vars));
+	TAU_TRY(auto res, adt_resolve_var<node>(bound_var, reg, scopes));
+	if (res.members.empty())
+		return r.with_value(trefs{ adt_scalar_variable<node>(bound_var, res, reg, true) });
+
+	// f(0) in the scope of a tuple binder f cannot be a call.
+	const size_t name = adt_flatten_var_key<node>(res.head).first;
+	if (tau::get(body).find_top([name](tref x) {
+		const auto& c = tau::get(x);
+		return c.is(tau::bf_ref) && c.has_child() && c[0].is(tau::ref)
+			&& c[0][0].is(tau::sym) && c[0][0].get_string_id() == name;
+	})) return r.with_error(code::type_error,
+		"a variable of a tuple type is applied to arguments",
+		{{label::name, dict(name)}});
+	trefs binders;
+	binders.reserve(res.members.size());
+	for (auto m : res.members) binders.push_back(res.variable(m, true));
+	return r.with_value(std::move(binders));
 }
 
-// The quantifier @p nt over each of @p member_vars, outermost first, around
-// @p new_body (already wrapped: wff for wff_all/ex, bf for bf_fall/fex).
+// Rebuild in reverse to keep the first member outermost. As at parse
+// time the binder may also be a capture. No bound name is renamed here.
 template <NodeType node>
-tref adt_flatten_close_quantifier(size_t nt, const std::vector<tref>& member_vars,
-		tref new_body)
+tref adt_flatten_close_quantifier(size_t nt, const std::vector<tref>& binders,
+		tref body)
 {
 	using tau = tree<node>;
-	tref subformula = new_body;
-	const bool wff_quant = nt == tau::wff_all || nt == tau::wff_ex;
-	for (auto it = member_vars.rbegin(); it != member_vars.rend(); ++it) {
-		// A capture binder (`ex $X ...`, kept as the only member by
-		// adt_flatten_open_quantifier) is no variable, which the builders
-		// below assert; the node is rebuilt as the parser built it.
-		if (!tau::get(*it).is(tau::variable)) {
-			subformula = tau::get(wff_quant ? tau::wff : tau::bf,
-				tau::get(static_cast<typename node::type>(nt),
-					*it, subformula));
-			continue;
-		}
-		switch (nt) {
-		case tau::wff_all: subformula = tau::build_wff_all(*it, subformula, false); break;
-		case tau::wff_ex:  subformula = tau::build_wff_ex(*it, subformula, false); break;
-		case tau::bf_fall: subformula = tau::build_bf_fall(*it, subformula, false); break;
-		default:           subformula = tau::build_bf_fex(*it, subformula, false); break;
-		}
-	}
-	return tau::get(subformula).first(); // unwrap: caller rewraps
+	const auto wrapper = nt == tau::wff_all || nt == tau::wff_ex ? tau::wff : tau::bf;
+	for (auto it = binders.rbegin(); it != binders.rend(); ++it)
+		body = tau::get(wrapper, tau::get(static_cast<typename node::type>(nt), *it, body));
+	return tau::get(body).first();
 }
 
 // The head records its parameters in declaration order. A call with
