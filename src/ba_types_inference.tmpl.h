@@ -3492,7 +3492,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto& state = options.term_state
 		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
 	auto* off = state.wrapping ? nullptr : &state;
-	std::set<tref> head_refs;
+	// A declaration is a position. The very same reference can be a
+	// call in the body, or in a later statement.
+	tref declaring = nullptr;
 	// Include heads written later in a specification.
 	if (!off) {
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
@@ -3668,7 +3670,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		size_t required = 0;
 		if (relation) {
 			tref head = unwrap_to_ref<node>(tau::get(relation).first());
-			DBG(assert(head && head_refs.contains(head));)
+			DBG(assert(head);)
 			if (head) required = resolver.type_id_of(canonize<node>(head));
 			ty.function_body = true;
 		}
@@ -3897,8 +3899,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// p(x) := q(x):sbf  (F) x is sbf typed in body
 				// p(x, y) := x + y  (F) x and y are typed in body
 
-				if (tref h = unwrap_to_ref<node>(t[0].get()))
-					head_refs.insert(h);
+				declaring = unwrap_to_ref<node>(t.first());
 				// We open a new scope with all the vars in the header.
 				auto header_type = has_ba_type<node>(t[0].get())
 					? get_effective_ba_type<node>(t[0].get())
@@ -3975,11 +3976,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			case tau::bf: {
 				if (!top_level_bf(parent)) { skip = true; break; }
-				// A definition head declares a signature. Treating it as a
-				// call would let an indexed definition type an unindexed head.
 				tref relation = parent && tau::get(parent).is(tau::rec_relation)
 					? parent : nullptr;
-				if ((!relation || tau::get(relation).first() != n) && needs_solver(n)) {
+				// open_function_scope already took the head's constraints.
+				if (relation && declaring) { skip = true; break; }
+				if (needs_solver(n)) {
 					type_unit(n, relation);
 					skip = true;
 					break;
@@ -4011,7 +4012,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					}
 					break;
 				}
-				if (off) break;
+				if (off || n == declaring) break;
 				if (is_functional_ref<node>(n, available_function_symbols)) {
 					auto arguments = get_scope_typeables<node>(n);
 					if (take_error(error, arguments)) break;
@@ -4028,7 +4029,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			case tau::ref_args:
 				if (parent && tau::get(parent).is(tau::ref)
-					&& !head_refs.contains(parent)
+					&& parent != declaring
 					&& !second_order::is_application<node>(parent)
 					&& !off_has_capture<node>(n)
 					&& (off || is_functional_ref<node>(parent, available_function_symbols)
@@ -4067,9 +4068,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return !error && !skip;
 	};
 
-	// Do nothing between nodes
-	auto on_between = [&] (tref, tref) {
-		// Stop traversal on error
+	auto on_between = [&](tref, tref parent) {
+		if (declaring && tau::get(parent).is(tau::rec_relation))
+			declaring = nullptr;
 		return !error;
 	};
 
@@ -4238,7 +4239,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref: {
-				if (parent && (is_cli_cmd<node>(parent) || is<node, tau::wff_ref>(parent))) {
+				if (n != declaring && parent && (is_cli_cmd<node>(parent)
+					|| is<node, tau::wff_ref>(parent))) {
 					if (has_fallback<node>(n)) {
 						// we must deal with it as a rec relation
 						// We need to adjust the wrapping around refs in the body and

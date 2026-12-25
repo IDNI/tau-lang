@@ -2376,6 +2376,13 @@ bool infers_spec(const std::string& src) {
 
 TEST_SUITE("ba_types_inference: conflicts in definitions and references") {
 
+	TEST_CASE("an unindexed head owns its signature beside an indexed head") {
+		overflow_mode_scope exact(true);
+		const std::string defs = "f[0](b:bv[16]) := b. f(a:bv[8]) := a. ";
+		CHECK( infers_spec(defs + "f({1}:bv[8]) = {1}:bv[8].") );
+		CHECK( !infers_spec(defs + "f({1}:bv[16]) = {1}:bv[16].") );
+	}
+
 	TEST_CASE("a functional definition body conflicting with its parameter") {
 		CHECK( !infers_defs("f(x:bv[8]) := x:sbf.") );
 	}
