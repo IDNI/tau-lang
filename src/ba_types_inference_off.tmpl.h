@@ -33,6 +33,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "global_limits.h"
@@ -77,15 +78,7 @@ namespace off_detail {
 /// `#b...`/`0b...`, in either case; nullopt for anything else; a value past size_t reads
 /// as the largest size_t (an amount past any width).
 inline std::optional<size_t> numeral(const std::string& s) {
-	std::string_view v = s;
-	while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
-	while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
-	int base = 10;
-	if (v.size() > 2 && (v[0] == '#' || v[0] == '0')) {
-		const char p = static_cast<char>(v[1] | 0x20); // either case
-		if (p == 'x') base = 16, v.remove_prefix(2);
-		else if (p == 'b') base = 2, v.remove_prefix(2);
-	}
+	const auto [v, base] = natural_bits::numeral_digits(s);
 	if (v.empty()) return std::nullopt;
 	size_t k = 0;
 	auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
@@ -544,58 +537,42 @@ struct term_typer {
 	/// The canonical key of the variable node @p v.
 	static tref key_of(tref v) { return canonize<node>(v); }
 
-	/// The literal amount of a shift: an untyped or typed number, or 0.
-	std::optional<size_t> literal_amount(tref bfn) {
+	/// Read the literal at this position. Widths and divisors need only a
+	/// machine word, while comparing shift levels needs every digit.
+	template<class N>
+	std::optional<N> literal(tref bfn, std::optional<N> (*number)(const std::string&)) {
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
 		const auto& l = b.first_tree();
-		if (l.is(tau::bf_f)) return 0;
+		if (l.is(tau::bf_f)) return N{};
 		if (l.is(tau::bf_t)) {
 			// a typed 1 is all ones of its width
 			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
 			if (!w) return std::nullopt;
-			// past the host word: larger than any width, saturated
-			if (*w >= static_cast<size_t>(std::numeric_limits<size_t>::digits))
-				return std::numeric_limits<size_t>::max();
-			return (size_t{ 1 } << *w) - 1;
+			if constexpr (std::is_same_v<N, size_t>)
+				return *w >= std::numeric_limits<size_t>::digits
+					? std::numeric_limits<size_t>::max() : (size_t{1} << *w) - 1;
+			else return natural_bits::all_ones(*w);
 		}
 		if (!l.is(tau::ba_constant)) return std::nullopt;
 		if (l.data() == 0) {
 			if (tref src = tt(l.get()) | tau::source | tt::ref; src)
-				return off_detail::numeral(tau::get(src).get_string());
-			if (l.children_size() > 0)
-				return off_detail::numeral(
-					l.first_tree().get_string());
+				return number(tau::get(src).get_string());
+			if (l.has_child()) return number(l.first_tree().get_string());
 			return std::nullopt;
 		}
 		std::stringstream ss;
 		ss << l.get_ba_constant();
-		return off_detail::numeral(ss.str());
+		return number(ss.str());
+	}
+
+	std::optional<size_t> literal_amount(tref bfn) {
+		return literal(bfn, off_detail::numeral);
 	}
 
 	/// The natural number written as the count, of any size.
 	std::optional<natural_bits::natural> literal_level(tref bfn) {
-		const auto& b = tau::get(bfn);
-		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
-		const auto& l = b.first_tree();
-		if (l.is(tau::bf_f)) return natural_bits::natural{};
-		if (l.is(tau::bf_t)) {
-			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
-			if (!w) return std::nullopt;
-			return natural_bits::all_ones(*w);
-		}
-		if (!l.is(tau::ba_constant)) return std::nullopt;
-		if (l.data() == 0) {
-			if (tref src = tt(l.get()) | tau::source | tt::ref; src)
-				return natural_bits::of_numeral(tau::get(src).get_string());
-			if (l.children_size() > 0)
-				return natural_bits::of_numeral(
-					l.first_tree().get_string());
-			return std::nullopt;
-		}
-		std::stringstream ss;
-		ss << l.get_ba_constant();
-		return natural_bits::of_numeral(ss.str());
+		return literal(bfn, natural_bits::of_numeral);
 	}
 
 	/// A written shift amount with a type must be a value of that type,
@@ -2471,7 +2448,8 @@ struct term_typer {
 				++count;
 				// the factors of the summand, and those that are shifts by
 				// a written amount
-				std::vector<tref> factors, shifts, fs{ t };
+				std::vector<tref> factors, fs{ t };
+				std::vector<std::pair<tref, natural>> levels;
 				while (!fs.empty()) {
 					tref f = fs.back();
 					fs.pop_back();
@@ -2484,19 +2462,18 @@ struct term_typer {
 							fs.push_back(fo.child(i));
 						continue;
 					}
-					if (fo.is(tau::bf_shl) && fo.children_size() == 2
-						&& literal_level(fo.child(1)))
-						shifts.push_back(f);
-					else factors.push_back(f);
+					if (fo.is(tau::bf_shl) && fo.children_size() == 2)
+						if (auto k = literal_level(fo.child(1))) {
+							levels.emplace_back(fo.child(0), std::move(*k));
+							continue;
+						}
+					factors.push_back(f);
 				}
-				if (shifts.size() == 1) {
-					const auto& sh = tau::get(shifts[0]).first_tree();
-					factors.push_back(sh.child(0));
+				if (levels.size() == 1) {
+					factors.push_back(levels.front().first);
 					summands.push_back({ std::move(factors),
-						*literal_level(sh.child(1)), true });
-					continue;
-				}
-				summands.push_back({ { t }, natural{}, false });
+						std::move(levels.front().second), true });
+				} else summands.push_back({ { t }, natural{}, false });
 			}
 			most_on_a_side = std::max(most_on_a_side, count);
 		}
