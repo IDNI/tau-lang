@@ -94,8 +94,9 @@ class Registry:
         return self._add(Case(group, slug, 'verdict', '%s %s' % (verb, text),
                               comment, expect=expect, how=how, timeout=timeout))
 
-    def refuse(self, group, slug, cmd, comment, why, check=None, timeout=60, regex='Error'):
-        """`check` is the sentence the oracle side must also reject (as
+    def refuse(self, group, slug, cmd, comment, why, regex, check=None, timeout=60):
+        """`regex` is the text Tau prints; a refusal never contains the word Error.
+        `check` is the sentence the oracle side must also reject (as
         ill-typed or open), so the case is not refused by mistake."""
         if check is not None:
             try:
@@ -275,7 +276,7 @@ def emit_case(c):
     elif c.kind == 'refuse':
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"%s" NO_TRACE TIMEOUT %d' % (c.extra.get('regex', 'Error'), c.timeout))
+        lines.append('\t"%s" NO_TRACE TIMEOUT %d' % (c.extra['regex'], c.timeout))
         lines.append('\tFAIL_REGEX "%%[0-9]+: [TF]|: [TF][\\r\\n]|Syntax Error|%s")' % CRASH)
     elif c.kind == 'witness':
         for part in (c.cmd, c.extra['body'], c.extra['spec']):

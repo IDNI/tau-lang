@@ -704,6 +704,43 @@ TEST_SUITE("second order") {
 		CHECK(truths * 10 > kept + split);
 		CHECK(truths * 10 < (kept + split) * 9);
 	}
+	TEST_CASE("zero and one coincide in the one-element algebra") {
+		mask_constants c(0);
+		ir g(c);
+		CHECK(g.eq0(g.one()) == g.T());
+		CHECK(g.ne0(g.one()) == g.F());
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		const tid fx = g.app(f, { g.var(x) });
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = true;
+		eliminator e(g, o);
+		const fid body = g.all({ x }, g.ne0(g.xr(fx, g.var(x))));
+		CHECK(e.eliminate_all(g.ex({ f }, body)) == g.F());
+		CHECK(e.st.inequations == 1);
+	}
+	TEST_CASE("a parameter of a prescribed value is bound again in a leaf") {
+		mask_constants c(1);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x"), a = g.new_var("a");
+		const tid fx = g.app(f, { g.var(x) }), fa = g.app(f, { g.var(a) });
+		const tid l = g.leaf(g.new_leaf({ a }));
+		const fid phi = g.ex({ f }, g.conj({
+			g.all({ x }, g.eq0(g.conj(g.var(x), fx))),
+			g.eq(g.app(f, { g.zero() }), g.var(a)),
+			g.all({ a }, g.eq(fa, l)) }));
+		eliminator e(g);
+		const fid out = e.eliminate_all(phi);
+		CHECK(e.st.failed == 0);
+		for (uint32_t v : { 0u, 1u }) {
+			oracle o(g, 1);
+			o.env.resize(g.vars.size());
+			o.env[a] = { v };
+			o.leaf_values = { 0 };
+			CHECK(o.eval(phi) == (v == 1));
+			CHECK(o.eval(out) == (v == 1));
+			CHECK_FALSE(o.gave_up);
+		}
+	}
 	TEST_CASE("closed terms that are not read may be 0 or not") {
 		// a leaf without variables is no constant: that it is not identically
 		// 0 does not say that it is not 0
@@ -1270,6 +1307,84 @@ TEST_SUITE("second order") {
 			CHECK(opened == 0);
 		}
 	}
+	TEST_CASE("a shared disjunction supplies its images only once") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		const tid a = g.app(f, { g.neg(g.var(x)) });
+		const tid p = g.conj(g.var(x), a), q = g.conj(g.neg(g.var(x)), g.neg(a));
+		const fid phi = g.ex({ f }, g.all({ x }, g.eq0(g.disj(p, g.disj(p, q)))));
+		const size_t before = g.vars.size();
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, only(false, true, false, true, false, false),
+			st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.pairs == 1);
+		CHECK(g.vars.size() <= before + 3);
+	}
+	TEST_CASE("a partner at the tuple has another equation and a point") {
+		for (bool bit : { false, true }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const tid fx = g.app(f, { g.var(x) }), hx = g.app(h, { g.var(x) });
+			const fid phi = g.ex({ f, h }, g.conj({
+				g.all({ x }, g.eq(g.xr(fx, hx), g.var(x))),
+				g.all({ y }, g.eq(g.app(h, { g.var(y) }), g.neg(g.var(y)))),
+				g.eq(g.app(f, { g.zero() }), bit ? g.one() : g.zero()) }));
+			elimination_stats st;
+			size_t truths = 0;
+			REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
+				st, nullptr, &truths) == verdict::same);
+			CHECK(truths == (bit ? 1u : 0u));
+			CHECK(st.tuple == 1);
+			CHECK(st.coefficients == 0);
+		}
+	}
+	TEST_CASE("an inequation at the tuple names no point") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = true;
+		eliminator e(g, o);
+		const tid fx = g.app(f, { g.var(x) });
+		const fid phi = g.ex({ f }, g.all({ x }, g.ne0(g.xr(fx, g.var(x)))));
+		CHECK(e.eliminate_all(phi) == g.T());
+		CHECK(e.st.inequations == 1);
+		CHECK(e.st.naming == 0);
+	}
+	TEST_CASE("several functions at closed points share one substitution") {
+		mask_constants c(1);
+		ir g(c);
+		const vid h = g.new_fn("h", 1);
+		const vids fs{ g.new_fn("f", 1), g.new_fn("j", 1), g.new_fn("k", 1) };
+		tid t = g.zero();
+		for (vid f : fs) t = g.xr(t, g.app(f, { g.zero() }));
+		const fid phi = g.ex(fs, g.eq0(g.app(h, { t })));
+		const size_t before = g.terms.size();
+		elimination_stats st;
+		REQUIRE(check(g, 1, phi, only(false, true, false, false, false, false),
+			st) == verdict::same);
+		CHECK(st.naming == 1);
+		CHECK(g.terms.size() <= before + 2 * fs.size());
+	}
+	TEST_CASE("one disjunction at a common tuple leaves in one group") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1), x = g.new_var("x");
+		const tid fx = g.app(f, { g.var(x) }), hx = g.app(h, { g.var(x) });
+		const fid phi = g.ex({ f, h }, g.all({ x }, g.eq(g.disj(fx, hx), g.var(x))));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
+			st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.tuple == 1);
+		CHECK(st.coefficients == 0);
+	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
 		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
@@ -1319,6 +1434,60 @@ TEST_SUITE("second order") {
 		print_tally("pinned", t);
 		CHECK(t.st.pinned > 200);
 	}
+	TEST_CASE("one definition survives another equation at the same tuple") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+		auto at = [&](vid v) { return g.app(f, { g.var(v) }); };
+		const fid phi = g.ex({ f }, g.conj({
+			g.all({ x }, g.eq(at(x), g.var(x))),
+			g.all({ y }, g.eq(at(y), g.app(f, { g.zero() }))),
+			g.all({ z }, g.ne0(at(z))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 0);
+		CHECK(st.pinned == 1);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
+	TEST_CASE("a definition with another function at an independent argument") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+		const fid phi = g.ex({ f, h }, g.conj({
+			g.all({ x, y }, g.eq(g.app(f, { g.var(x) }), g.app(h, { g.var(y) }))),
+			g.all({ z }, g.ne0(g.app(f, { g.var(z) }))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.pinned > 0);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
+	TEST_CASE("eliminating the first function leaves a definition of the second") {
+		mask_constants c(2, false, true);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y");
+		const vid z = g.new_var("z"), w = g.new_var("w");
+		auto at = [&](vid a, vid v) { return g.app(a, { g.var(v) }); };
+		auto below = [&](tid a, tid b) { return g.eq0(g.conj(a, g.neg(b))); };
+		const fid phi = g.ex({ f, h }, g.conj({
+			g.all({ x }, below(at(h, x), at(f, x))),
+			g.all({ y }, below(at(f, y), g.app(h, { g.zero() }))),
+			g.all({ z }, g.eq(at(h, z), g.var(z))),
+			g.all({ w }, g.ne0(g.xr(at(h, w), g.neg(g.var(w))))) }));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 0);
+		CHECK(st.opened == 0);
+		CHECK(st.coefficients == 0);
+	}
 	TEST_CASE("equations beside one inequation") {
 		elimination_options o = only(false, false, false, false, false, false);
 		o.inequations = true;
@@ -1348,7 +1517,43 @@ TEST_SUITE("second order") {
 		}
 		std::cout << "atomless: same " << same << " inequations "
 			<< st.inequations << " prefix " << st.prefix << "\n";
-		CHECK(st.inequations > 200);
+		// once for all inequations of a formula
+		CHECK(st.inequations > 80);
+	}
+	TEST_CASE("a value that one conjunct bounds and another says is not 0") {
+		// ex f all x (c f(0) != 0 && x | f(x) | (x ^ f(a)) = 0 && f(a) != 0)
+		for (const uint64_t c0 : { 1u, 3u }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), a = g.new_var("a"), x = g.new_var("x");
+			const tid fa = g.app(f, { g.var(a) }), fx = g.app(f, { g.var(x) });
+			const fid phi = g.ex({ f }, g.all({ x }, g.conj({
+				g.ne0(g.conj(g.cst(c0), g.app(f, { g.zero() }))),
+				g.eq0(g.disj(g.disj(g.var(x), fx), g.xr(g.var(x), fa))),
+				g.ne0(fa) })));
+			elimination_stats st;
+			std::string why;
+			INFO(why);
+			CHECK(check(g, 2, phi, {}, st, &why) == verdict::same);
+		}
+	}
+	TEST_CASE("an atomless inequation at a point beside one at a tuple") {
+		for (size_t limit : { 1u, 256u }) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), x = g.new_var("x");
+			const fid phi = g.ex({ f }, g.conj({
+				g.ne0(g.app(f, { g.zero() })),
+				g.all({ x }, g.ne0(g.neg(g.app(f, { g.var(x) })))) }));
+			elimination_options o;
+			o.max_apps = limit;
+			elimination_stats st;
+			size_t truths = 0;
+			REQUIRE(check(g, 2, phi, o, st, nullptr, &truths) == verdict::same);
+			CHECK(truths == 1);
+			CHECK(st.opened == 0);
+			CHECK(st.coefficients == 0);
+		}
 	}
 	TEST_CASE("two inequations over a finite algebra are not split") {
 		mask_constants c(1);
