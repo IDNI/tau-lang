@@ -683,23 +683,6 @@ private:
 
 	// --- bounds ---------------------------------------------------------------------------
 
-	/// A conjunct `all V E = 0` (V may be empty).
-	struct universal { vids V; tid E; std::vector<tid> apps; };
-
-	std::optional<universal> as_universal(fid m, const vidset& F) {
-		const fnode n = g.f(m);
-		universal u;
-		fid b = m;
-		if (n.k == fk::all) { u.V = n.vars; b = n.ch[0]; }
-		const fnode e = g.f(b);
-		if (e.k != fk::eq0) return std::nullopt;
-		// a function that is still quantified in phi is no element of B
-		for (vid v : u.V) if (g.is_fn(v)) return std::nullopt;
-		u.E = e.a;
-		u.apps = op.apps_in(u.E, F);
-		return u;
-	}
-
 	/// The points at which one function, or several functions applied to one
 	/// tuple, are asked for their values, and the values as terms.
 	struct table {
@@ -768,13 +751,33 @@ private:
 		bool everywhere = false, other = false; // other: a conjunct of no such form
 	};
 
-	/// ex F phi without the functions that leave by the bounds on their values, one
-	/// after the other; to the others it is a formula with parameters. First those
-	/// that their bounds leave no choice, written out. Then the one with the most
-	/// arguments first: its bounds can hold the values of others. Those that stand
-	/// together at one tuple leave together.
+	/// Distinct applications of one function at points independent of the block.
+	table name_points(vid f, const std::vector<tid>& as, vids& front, tid& side, substitution& s) {
+		table tb;
+		if (as.empty()) return tb;
+		for (tid a : as) tb.points.push_back(g.t(a).ch);
+		name_values(tb, { f }, front, side);
+		for (size_t i = 0; i < as.size(); ++i) s.apps[as[i]] = tb.values[f][i];
+		return tb;
+	}
+
+	/// Take functions in decreasing arity, checking each for a forced value first.
 	std::optional<fid> by_bounds(const vidset& F, fid phi) {
 		vids fs, front;
+		if (o.naming && F.size() > 1 && g.f(phi).is_atom()) {
+			const auto as = op.apps_in(g.f(phi).a, F);
+			if (std::ranges::none_of(as, [&](tid a) { return nested(a, F); })) {
+				std::map<vid, std::vector<tid>> points;
+				for (tid a : as) points[g.t(a).a].push_back(a);
+				tid side = g.zero();
+				substitution s;
+				for (const auto& [f, ps] : points) name_points(f, ps, front, side, s);
+				auto r = op.subst(phi, s);
+				if (!r) return r;
+				++st.naming;
+				return g.ex(front, g.conj(*r, g.eq0(side)));
+			}
+		}
 		for (vid f : F) if (g.mentions(phi, f)) fs.push_back(f);
 		std::ranges::stable_sort(fs, std::greater{},
 			[&](vid f) { return g.vars[f].arity; });
@@ -788,8 +791,8 @@ private:
 			}
 			auto r = o.pinned && is.everywhere ? known(f, is) : std::nullopt;
 			if (r) r = settled(F, *r);
-			else r = together(f, is, F, phi, front);
-			if (!r) r = alone(f, F, is, front);
+			else r = together(f, is, F, front, g.f(phi).k == fk::all);
+			if (!r) r = alone(f, F, std::move(is), front);
 			if (r) phi = *r;
 		}
 		return phi == before ? std::nullopt
@@ -805,41 +808,47 @@ private:
 			return std::ranges::none_of(V, [&](vid v) { return g.mentions_t(a, v); }); };
 		auto bounds_in = [&](const vids& V, tid E) {
 			const fid m = g.all(V, g.eq0(E));
-			std::vector<tid> as = op.apps_in(E, { f });
-			std::erase_if(as, [&](tid a) { return closed(a, V); });
-			if (as.empty()) { plain.push_back(m); return; }
-			if (as.size() > 1 || nested(as[0], F)) { open.push_back(m); other = true; return; }
-			if (const auto Y = tuple_of(as[0], V); Y && (o.pinned || o.tuple || o.inequations)) {
-				const vidset in = argument_vars(m, F);
+			std::optional<tid> a;
+			bool another = false;
+			for (tid p : op.apps_in(E, F)) {
+				if (closed(p, V)) continue;
+				if (g.t(p).a != f) { another = true; continue; }
+				if (a) { open.push_back(m); other = true; return; }
+				a = p;
+			}
+			if (!a) { plain.push_back(m); return; }
+			if (nested(*a, F)) { open.push_back(m); other = true; return; }
+			if (const auto Y = tuple_of(*a, V); Y && (o.pinned || o.tuple || o.inequations)) {
 				const vidset y(Y->begin(), Y->end());
+				const vidset in = y.size() == V.size() ? vidset{} : argument_vars(m, F);
 				const auto e = std::ranges::all_of(V, [&](vid v) {
 					return y.contains(v) || !in.contains(v); })
 					? without(E, V, y) : std::nullopt;
 				if (e && !hides(*e, *Y)) {
-					if (!everywhere) whole.V = *Y, whole.at = each(*Y, [&](vid v) { return g.var(v); });
-					E_X = g.disj(E_X, placed(*e, *Y, whole.at));
+					if (!everywhere) whole.V = *Y, whole.at = g.t(*a).ch;
+					E_X = g.disj(E_X, *Y == whole.V ? *e : placed(*e, *Y, whole.at));
 					everywhere = true;
 					return;
 				}
 			}
 			open.push_back(m);
-			const auto all = op.apps_in(E, F);
-			if (hides(E, V) || std::ranges::any_of(all, [&](tid a) {
-				return a != as[0] && !closed(a, V); })) { other = true; return; }
-			const auto [lo, nhi] = halves(E, as[0]);
-			images.push_back({ V, g.t(as[0]).ch, lo, nhi });
+			if (another || hides(E, V)) { other = true; return; }
+			const auto [lo, nhi] = halves(E, *a);
+			images.push_back({ V, g.t(*a).ch, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
 		for (fid m : members(phi, fk::conj)) {
-			if (!g.mentions(m, f)) { plain.push_back(m); continue; }
-			const vidset in = bound_in(m);
-			const auto as = op.apps_of(m, { f });
-			if (std::ranges::all_of(as, [&](tid a) { return closed(a, in); })) {
-				plain.push_back(m);
+			const fnode& n = g.f(m);
+			if (!g.mentions(m, f) || n.is_atom()) { plain.push_back(m); continue; }
+			if (n.k == fk::all && g.f(n.ch[0]).k == fk::eq0
+				&& std::ranges::none_of(n.vars, [&](vid v) { return g.is_fn(v); })) {
+				for (tid e : parts_of(g.f(n.ch[0]).a)) bounds_in(n.vars, e);
 				continue;
 			}
-			if (const auto u = as_universal(m, { f })) {
-				for (tid e : parts_of(u->E)) bounds_in(u->V, e);
+			const vidset in = bound_in(m);
+			if (std::ranges::all_of(op.apps_of(m, { f }),
+				[&](tid a) { return closed(a, in); })) {
+				plain.push_back(m);
 				continue;
 			}
 			open.push_back(m);
@@ -853,57 +862,46 @@ private:
 	/// equations at its tuple X lead to, two at least, all of them only at X or at
 	/// closed arguments: all X ex Y E(X, Y) = 0, and E = 0 at each point, where the
 	/// values have names.
-	std::optional<fid> together(vid f, const bounded& is, const vidset& F, fid phi,
-		vids& front)
+	std::optional<fid> together(vid f, const bounded& is, const vidset& F,
+		vids& front, bool single)
 	{
-		auto elsewhere = [](const bounded& b) {
-			return !b.everywhere || b.other || !b.images.empty() || !b.nes.empty(); };
-		if (!o.tuple || elsewhere(is)) return std::nullopt;
+		if (!o.tuple || F.size() < 2 || !is.everywhere || !is.open.empty()) return std::nullopt;
 		const vids& X = is.whole.V;
-		// where one bound alone holds others, `alone` writes nothing twice
 		auto joined = [&](tid t) {
 			return std::ranges::any_of(op.apps_in(t, F), [&](tid a) {
 				return std::ranges::any_of(X, [&](vid v) { return g.mentions_t(a, v); }); }); };
-		if (!joined(is.whole.lo) || !joined(is.whole.nhi)) return std::nullopt;
+		if (!single && (!joined(is.whole.lo) || !joined(is.whole.nhi))) return std::nullopt;
 		const vidset in(X.begin(), X.end());
 		tid E = is.E;
+		fid rest = g.conj(is.plain);
 		std::map<vid, tid> at{ { f, g.app(f, is.whole.at) } };
+		// Only the conjuncts still outside E need to be read for a new partner.
 		for (bool more = true; more; ) {
 			more = false;
 			for (tid a : op.apps_in(E, F)) {
 				const vid h = g.t(a).a;
+				if (at.contains(h)) continue;
 				const auto Y = tuple_of(a, in);
-				if (Y && Y->size() == X.size() && at.try_emplace(h, a).second) {
-					const bounded b = bounds_of(h, F, phi);
-					if (elsewhere(b)) return std::nullopt;
-					E = g.disj(E, placed(b.E, b.whole.V, g.t(a).ch));
-					more = true;
-				} else if (at.contains(h) && at[h] != a && std::ranges::any_of(X,
-					[&](vid v) { return g.mentions_t(a, v); })) return std::nullopt;
+				if (!Y || Y->size() != X.size()) continue;
+				at.emplace(h, a);
+				if (!g.mentions(rest, h)) continue;
+				bounded b = bounds_of(h, F, rest);
+				if (!b.open.empty()) return std::nullopt;
+				if (!b.everywhere) continue;
+				rest = g.conj(std::move(b.plain));
+				E = g.disj(E, placed(b.E, b.whole.V, g.t(a).ch));
+				more = true;
 			}
 		}
 		if (at.size() < 2) return std::nullopt;
 		vidset G;
 		for (const auto& [h, a] : at) G.insert(h);
-		// the conjuncts, or parts of them, that hold G at closed arguments only
-		std::vector<fid> plain;
-		for (fid m : members(phi, fk::conj)) {
-			auto closed = [&](const auto& as, const auto& V) {
-				return std::ranges::none_of(as, [&](tid a) { return std::ranges::any_of(V,
-					[&](vid v) { return g.mentions_t(a, v); }); }); };
-			if (!op.meets(g.fv(m), G) || closed(op.apps_of(m, G), bound_in(m))) {
-				plain.push_back(m);
-				continue;
-			}
-			const auto u = as_universal(m, G);
-			if (!u) return std::nullopt;
-			for (tid e : parts_of(u->E)) if (closed(op.apps_in(e, G), u->V))
-				plain.push_back(g.all(u->V, g.eq0(e)));
+		std::vector<tid> as = op.apps_of(rest, G);
+		for (tid a : op.apps_in(E, G)) {
+			if (a == at[g.t(a).a]) continue;
+			if (op.meets(g.fv_t(a), in)) return std::nullopt;
+			if (std::ranges::find(as, a) == as.end()) as.push_back(a);
 		}
-		// the points in the order of X
-		std::vector<tid> as = op.apps_of(g.conj(plain), G);
-		for (tid a : op.apps_in(E, G)) if (a != at[g.t(a).a]
-			&& std::ranges::find(as, a) == as.end()) as.push_back(a);
 		table tb;
 		std::vector<size_t> where;
 		for (tid a : as) {
@@ -915,10 +913,10 @@ private:
 			where.push_back(point_index(tb, q));
 		}
 		tid side = g.zero();
-		name_values(tb, G, front, side);
+		if (!as.empty()) name_values(tb, G, front, side);
 		substitution s;
 		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = tb.values[g.t(as[k]).a][where[k]];
-		E = subst(E, s);
+		if (!s.empty()) E = subst(E, s);
 		vids ys;
 		substitution top;
 		for (const auto& [h, a] : at)
@@ -929,17 +927,21 @@ private:
 			for (const auto& [h, a] : at) here.apps[a] = tb.values[h][q];
 			side = g.disj(side, subst(E, here));
 		}
-		auto r = op.subst(g.conj(plain), s);
+		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
 		if (!r) return r;
 		++st.tuple;
 		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(subst(E, top)))) });
 	}
 	/// The terms that t joins.
 	std::vector<tid> parts_of(tid t) {
-		const tnode& n = g.t(t);
-		if (n.k != tk::disj) return { t };
+		if (g.t(t).k != tk::disj) return { t };
 		std::vector<tid> r;
-		for (tid c : std::vector<tid>(n.ch)) std::ranges::copy(parts_of(c), std::back_inserter(r));
+		g.visit(t, [&](tid c) {
+			if (g.t(c).k == tk::disj) return true;
+			r.push_back(c);
+			return false;
+		});
+		std::ranges::reverse(r);
 		return r;
 	}
 	/// `ex f` of the conjuncts that @p is was read from, as `ex front r`. There is
@@ -960,7 +962,8 @@ private:
 			|| (nes.empty() && !(everywhere ? o.tuple || o.pairs : o.naming))) return std::nullopt;
 
 		// the values at closed arguments, wherever they are asked for
-		std::vector<tid> as = op.apps_of(g.conj(plain), { f });
+		const fid rest = g.conj(std::move(plain));
+		std::vector<tid> as = op.apps_of(rest, { f });
 		auto collect = [&](const bound& b) {
 			for (tid t : { b.lo, b.nhi }) for (tid a : op.apps_in(t, { f }))
 				if (std::ranges::find(as, a) == as.end()) as.push_back(a); };
@@ -980,20 +983,22 @@ private:
 			}
 			++st.inequations;
 		}
-		table tb;
-		for (tid a : as) point_index(tb, g.t(a).ch);
 		tid side = g.zero();
 		substitution s;
-		name_values(tb, { f }, front, side);
-		for (tid a : as) s.apps[a] = tb.values[f][point_index(tb, g.t(a).ch)];
-		for (bound* b : [&] { std::vector<bound*> r{ &whole };
-			for (bound& i : images) r.push_back(&i);
-			return r; }()) b->lo = subst(b->lo, s), b->nhi = subst(b->nhi, s);
+		table tb = name_points(f, as, front, side, s);
+		if (!s.empty()) {
+			auto replace = [&](bound& b) {
+				b.lo = subst(b.lo, s);
+				b.nhi = subst(b.nhi, s);
+			};
+			replace(whole);
+			std::ranges::for_each(images, replace);
+		}
 		if (everywhere) out.push_back(eq_all(X, g.conj(whole.lo, whole.nhi)));
 		for (size_t p = 0; p < tb.points.size(); ++p) {
 			const tid y = tb.values[f][p];
 			const bound at_p{ {}, tb.points[p], y, g.neg(y) };
-			side = g.disj(side, apart(whole_at(at_p.at), at_p));
+			if (everywhere) side = g.disj(side, apart(whole_at(at_p.at), at_p));
 			for (const bound& b : images) out.push_back(eq_all(b.V,
 				g.conj({ g.exponent(b.at, at_p.at), apart(b, at_p) })));
 		}
@@ -1002,21 +1007,27 @@ private:
 			if (everywhere) out.push_back(eq_all(a.V, apart(whole_at(a.at), a)));
 			for (size_t j = 0; j <= i; ++j) {
 				// the second over its own copy of its variables; one with itself, once
-				const vids V = each(images[j].V, [&](vid v) { return g.fresh(g.vars[v].name); });
-				const auto to = each(V, [&](vid v) { return g.var(v); });
-				auto own = [&](tid t) { return placed(t, images[j].V, to); };
-				const bound b{ V, each(images[j].at, own), own(images[j].lo), own(images[j].nhi) };
+				const bound& b = images[j];
 				vids both = a.V;
-				both.insert(both.end(), V.begin(), V.end());
-				out.push_back(eq_all(both, g.conj({ g.exponent(a.at, b.at),
-					i == j ? g.conj(a.lo, b.nhi) : apart(a, b) })));
+				substitution copy;
+				for (vid v : b.V) {
+					both.push_back(g.fresh(g.vars[v].name));
+					copy.vars[v] = g.var(both.back());
+				}
+				auto own = [&](tid t) { return subst(t, copy); };
+				const auto at = each(b.at, own);
+				tid clash = g.conj(a.lo, own(b.nhi));
+				if (i != j) clash = g.disj(clash, g.conj(own(b.lo), a.nhi));
+				out.push_back(eq_all(both, g.conj(g.exponent(a.at, at), clash)));
 			}
 		}
 		out.push_back(g.eq0(side));
-		auto r = op.subst(g.conj(plain), s);
+		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
 		if (!r) return r;
 		out.push_back(*r);
-		++(!images.empty() ? st.pairs : everywhere ? st.tuple : st.naming);
+		if (!images.empty()) ++st.pairs;
+		else if (everywhere) ++st.tuple;
+		else if (!as.empty()) ++st.naming;
 		return g.conj(std::move(out));
 	}
 	/// The inequation n at the bound tuple of its own, met by the better one of the

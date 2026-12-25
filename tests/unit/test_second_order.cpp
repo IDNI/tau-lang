@@ -1307,6 +1307,84 @@ TEST_SUITE("second order") {
 			CHECK(opened == 0);
 		}
 	}
+	TEST_CASE("a shared disjunction supplies its images only once") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		const tid a = g.app(f, { g.neg(g.var(x)) });
+		const tid p = g.conj(g.var(x), a), q = g.conj(g.neg(g.var(x)), g.neg(a));
+		const fid phi = g.ex({ f }, g.all({ x }, g.eq0(g.disj(p, g.disj(p, q)))));
+		const size_t before = g.vars.size();
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, only(false, true, false, true, false, false),
+			st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.pairs == 1);
+		CHECK(g.vars.size() <= before + 3);
+	}
+	TEST_CASE("a partner at the tuple has another equation and a point") {
+		for (bool bit : { false, true }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const tid fx = g.app(f, { g.var(x) }), hx = g.app(h, { g.var(x) });
+			const fid phi = g.ex({ f, h }, g.conj({
+				g.all({ x }, g.eq(g.xr(fx, hx), g.var(x))),
+				g.all({ y }, g.eq(g.app(h, { g.var(y) }), g.neg(g.var(y)))),
+				g.eq(g.app(f, { g.zero() }), bit ? g.one() : g.zero()) }));
+			elimination_stats st;
+			size_t truths = 0;
+			REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
+				st, nullptr, &truths) == verdict::same);
+			CHECK(truths == (bit ? 1u : 0u));
+			CHECK(st.tuple == 1);
+			CHECK(st.coefficients == 0);
+		}
+	}
+	TEST_CASE("an inequation at the tuple names no point") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x");
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = true;
+		eliminator e(g, o);
+		const tid fx = g.app(f, { g.var(x) });
+		const fid phi = g.ex({ f }, g.all({ x }, g.ne0(g.xr(fx, g.var(x)))));
+		CHECK(e.eliminate_all(phi) == g.T());
+		CHECK(e.st.inequations == 1);
+		CHECK(e.st.naming == 0);
+	}
+	TEST_CASE("several functions at closed points share one substitution") {
+		mask_constants c(1);
+		ir g(c);
+		const vid h = g.new_fn("h", 1);
+		const vids fs{ g.new_fn("f", 1), g.new_fn("j", 1), g.new_fn("k", 1) };
+		tid t = g.zero();
+		for (vid f : fs) t = g.xr(t, g.app(f, { g.zero() }));
+		const fid phi = g.ex(fs, g.eq0(g.app(h, { t })));
+		const size_t before = g.terms.size();
+		elimination_stats st;
+		REQUIRE(check(g, 1, phi, only(false, true, false, false, false, false),
+			st) == verdict::same);
+		CHECK(st.naming == 1);
+		CHECK(g.terms.size() <= before + 2 * fs.size());
+	}
+	TEST_CASE("one disjunction at a common tuple leaves in one group") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1), x = g.new_var("x");
+		const tid fx = g.app(f, { g.var(x) }), hx = g.app(h, { g.var(x) });
+		const fid phi = g.ex({ f, h }, g.all({ x }, g.eq(g.disj(fx, hx), g.var(x))));
+		elimination_stats st;
+		size_t truths = 0;
+		REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
+			st, nullptr, &truths) == verdict::same);
+		CHECK(truths == 1);
+		CHECK(st.tuple == 1);
+		CHECK(st.coefficients == 0);
+	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
 		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
