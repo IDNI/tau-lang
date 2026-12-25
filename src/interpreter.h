@@ -741,6 +741,34 @@ private:
 	std::shared_ptr<const T> value;
 };
 
+/// Rules that share no output with others, in each of the ways they can be kept: what
+/// an update that is a union leaves, or one that can be met in several ways.
+struct rule_ways {
+	std::set<std::string> outputs;
+	std::vector<htref> ways;
+
+	bool shares(const std::set<std::string>& others) const {
+		return std::ranges::any_of(outputs, [&](const std::string& o) {
+			return others.contains(o); });
+	}
+	template <NodeType node>
+	void add(tref way) {
+		for (tref v : tree<node>::get(way).select_top(
+			is_child<node, tree<node>::io_var>))
+				if (!is_input_stream<node>(v))
+					outputs.insert(get_var_name<node>(v));
+		ways.push_back(tree<node>::geth(way));
+	}
+	/// Both rules, a way of each with every way of the other.
+	template <NodeType node>
+	rule_ways with(const rule_ways& other) const {
+		rule_ways out;
+		for (const htref& x : ways) for (const htref& y : other.ways)
+			out.add<node>(build_wff_and<node>(x->get(), y->get()));
+		return out;
+	}
+};
+
 /// @brief The specification a run plays and what was computed with it. An update
 /// replaces it; a step changes only the constants an input brings, and the far
 /// parts it takes back to their step-by-step form.
@@ -820,6 +848,9 @@ struct run_revision {
 	/// Why the hidden choices of the last revision cannot be read back as
 	/// written in the specification the run plays (empty when they can).
 	std::string choices_unwritable_;
+	/// The rules of the specification that can be kept in several ways, of which the
+	/// run plays the first: an update meets them all, and spec_as_shown says them all.
+	std::vector<rule_ways> open_ways_;
 	/// Order of the output streams in output_partition.
 	static bool stream_comp(tref s1, tref s2) {
 		return tau::subtree_less(s1, s2);
@@ -1176,6 +1207,7 @@ private:
 	using run_revision<node>::written_term_clauses_;
 	using run_revision<node>::choices_written_;
 	using run_revision<node>::choices_unwritable_;
+	using run_revision<node>::open_ways_;
 	using run_revision<node>::stream_comp;
 	using run_revision<node>::output_partition;
 	using typename run_revision<node>::far_entry;
@@ -2051,10 +2083,12 @@ public:
 	/// printed specification agree. nullptr with @p why set when there is
 	/// no exact written form (see written_form).
 	tref spec_as_shown(tref fm, std::string& why) const;
-	/// Whether the running specification, the hidden choices of the last
-	/// revision as constants again, reads a hidden stream or a hidden
-	/// choice constant of a compiled union or complement: then it is
-	/// printed only as current_spec() prints it (spec_as_shown).
+	/// Whether @p fm, a specification the run plays, shows only as spec_as_shown
+	/// shows it: it can be kept in several ways, or reads, the hidden choices of the
+	/// last revision as constants again, a hidden stream or a hidden choice constant
+	/// of a compiled union or complement.
+	bool shows_as_value(tref fm) const;
+	/// The same of the running specification.
 	bool spec_reads_hidden() const;
 	/// @p fm, a specification the run plays (with_choices_written applied
 	/// first), as a value of type tau that names nothing hidden: the set
@@ -2165,6 +2199,8 @@ private:
 		/// (is_hidden_choice_constant_name): as played, their values put
 		/// in, and as written, them left as constants (this_as_written).
 		htref played_choices, written_choices;
+		/// What the update leaves in several ways (run_revision::open_ways_).
+		std::vector<rule_ways> ways;
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
 		htref prepared_update;
