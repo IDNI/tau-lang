@@ -418,6 +418,12 @@ shift_amount_of_a_signed_value_prints_without_a_type
 	right text >>\{ 1 \} =
 	> n x:int[8] >> {1} = {3}
 
+# A cast makes operand types visible. The zero in the count position
+# is still a number. Giving it the signed working type prevents re-entry.
+cast_prints_a_signed_type_on_the_zero_shift_count
+	right text <<\{ 0 \}\)
+	> (bv[2]) (<:z>:int[2] << {0}) = {1}:bv[2]
+
 # Float division is total. At x = 1 the quotient has a set bit, so the join does too.
 float_division_treated_as_partial_inside_fex
 	right T
