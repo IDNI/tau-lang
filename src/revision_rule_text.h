@@ -98,6 +98,11 @@ struct rule_formulas : formula_regions<node>,
 	size_t past_outputs() const { return before.size(); }
 	size_t past_of(size_t i) const { return before[i].output; }
 	region past(const region& x, size_t i) { return at(x, before[i], true); }
+	/// Formulas do not tell which values come first.
+	region first_outputs(const region& x) const { return x; }
+	region first_met(const region& x) const { return x; }
+	/// All values: which of them a step leads to is not worked out.
+	region after(const region&) { return this->top(); }
 
 private:
 	static trefs reads(tref f) {
@@ -351,10 +356,30 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	return r.failed ? std::nullopt : std::optional(std::move(found));
 }
 
-/// The same by the bits of the values where each stream holds two values, numbers of
-/// at most 64 bits or values of an atomless algebra, else, or where the table gets too
-/// large, by formulas. All hold the same steps, so what stays is the same; only the
-/// time differs. The report says why none decides it.
+/// Asks @p ask of the regions of @p rules: by the bits of the values where each stream
+/// holds two values, numbers of at most 64 bits or values of an atomless algebra, else,
+/// or where the table gets too large, by formulas. All hold the same steps, so the
+/// answer is the same; only the time differs. @p rep says why none decides it.
+template <NodeType node>
+void on_regions(const trefs& rules, report& rep, auto&& ask) {
+	const data_arena<node> no_game;
+	auto on = [&](auto&& regions) {
+		ask(regions);
+		regions.rep().demote_errors_to_warnings();
+		rep.append(std::move(regions.rep()));
+		return !regions.failed;
+	};
+	size_t depth = 0;
+	report constants;
+	const auto w = window_of_rules<node>(rules, depth, constants);
+	constants.demote_errors_to_warnings();
+	rep.append(std::move(constants));
+	if (!w || !(w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
+		: on(rule_codes<node, cell_regions>(no_game, *w, depth))))
+			on(rule_formulas<node>(no_game, rules));
+}
+
+/// The same on the regions of the rules (on_regions).
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
@@ -362,27 +387,14 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::function<bool(tref)>& begins = {})
 {
 	result<std::optional<rules_that_stay<node>>> r;
-	const data_arena<node> no_game;
 	trefs all;
 	auto names = [&](const std::vector<asked_steps>& asks) {
 		for (const auto& x : asks) all.push_back(x.asks); };
 	names(older), names(by);
 	for (const auto& goal : goals) names(goal);
 	std::optional<rules_that_stay<node>> found;
-	auto on = [&](auto&& regions) {
-		found = rule_revised_on<node>(regions, older, by, start, goals, begins);
-		regions.rep().demote_errors_to_warnings();
-		r.append(std::move(regions.rep()));
-		return !regions.failed;
-	};
-	size_t depth = 0;
-	report constants;
-	const auto w = window_of_rules<node>(all, depth, constants);
-	constants.demote_errors_to_warnings();
-	r.append(std::move(constants));
-	if (!w || !(w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
-		: on(rule_codes<node, cell_regions>(no_game, *w, depth))))
-			on(rule_formulas<node>(no_game, all));
+	on_regions<node>(all, r.report(), [&](auto& regions) {
+		found = rule_revised_on<node>(regions, older, by, start, goals, begins); });
 	return r.with_value(std::move(found));
 }
 
