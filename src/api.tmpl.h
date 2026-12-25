@@ -2606,7 +2606,6 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	if (!refuse_unresolved) {
 		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
-		TAU_TRY(normal, refuse_value_as_formula<node>(normal, false));
 		return r.with_value(normal);
 	}
 	// normalizer(nso_rr) in two parts, with the check between them: the

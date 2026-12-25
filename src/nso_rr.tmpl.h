@@ -2037,6 +2037,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		if (waits) hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
+	TAU_TRY(new_main, refuse_value_as_formula<node>(new_main, false));
 	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
 		nso_rr.rec_relations));
 	// the constraints of a formula read under `ltl-semantics finite`, over

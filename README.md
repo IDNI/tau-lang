@@ -5099,7 +5099,7 @@ with quantified elements in more than 6 arguments, or when it has a `fallback`.
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:
 `sat ex y:sbf p(y)` and `sat ex y:sbf f(y) = 0`. The other way round is
-refused: `sat ex y:sbf p(y) = 0` and `normalize p(y:sbf) = 0` with "its
+refused, in every command: `sat ex y:sbf p(y) = 0` and `normalize p(y:sbf) = 0` with "its
 definition is a formula, true or false, and the call stands where a value is
 expected", and `sat ex y:sbf f(y)`
 with "takes a formula, and a value follows it". Of a value below a connective

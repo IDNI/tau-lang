@@ -2343,3 +2343,31 @@ two_fallbacks_of_an_unknown_predicate_are_two_values
 	> p[0](x:sbf) := (u(x) fallback first) <-> (u(x) fallback last)
 	> p[n](x:sbf) := T
 	> valid p(0:sbf)
+
+# f is a value, which is neither true nor false. Every command says so.
+value_called_as_a_formula_is_refused_by_dnf
+	right refused
+	right text is a value, and a formula compares values
+	> f(x:sbf) := x'
+	> dnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_cnf
+	right refused
+	> f(x:sbf) := x'
+	> cnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_nnf
+	right refused
+	> f(x:sbf) := x'
+	> nnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_qelim
+	right refused
+	> f(x:sbf) := x'
+	> qelim ex y:sbf f(y)
+
+value_called_in_a_comparison_is_taken_by_dnf
+	right no compares values
+	right text %1: y:sbf = 1
+	> f(x:sbf) := x'
+	> dnf f(y:sbf) = 0
