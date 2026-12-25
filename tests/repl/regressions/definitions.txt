@@ -1314,13 +1314,44 @@ fixed_point_that_calls_a_constant_index
 	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
 	> normalize f(0)
 
-# Nothing says which of the rules of f the constant stands for.
+# No number is known for c, so nothing says how many steps f takes.
 recurrence_called_at_a_constant_index
-	open
-	flags --time-limit 3
-	right no limit reached
+	right refused
+	right text constant whose value is not known
 	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
 	> n f[<:c>](0:sbf)
+
+# g is F at 0 and T at every other index, and c may be 0: the rule for n does not take the call.
+valid_of_a_call_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> valid g[<:c>](0:sbf)
+
+sat_of_a_negated_call_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> sat !g[<:c>](0:sbf)
+
+call_at_a_constant_index_less_one_in_a_definition
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T. p(x:sbf) := g[<:c> - 1](x)
+	> valid p(0:sbf)
+
+call_at_a_constant_index_inside_a_constant
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> valid { g[<:c>](0:sbf) }:tau = 1
+
+fixed_point_of_a_rule_that_calls_another_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
+	> valid f(0:sbf)
 
 # T, F, F, T, F, T: the first F is followed by another one, so the values go round from
 # step 2 on.

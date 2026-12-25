@@ -281,7 +281,8 @@ enum class rule_fit {
 	no,    // the head repeats a parameter at arguments that differ
 	takes, // the call is the rule's
 	waits, // told once the calls in the arguments are written out
-	open   // the arguments are equal for some values of theirs and not for all
+	open   // the arguments are equal for some values of theirs and not for all, or
+	       // a letter of the head stands at a constant, `f[<:c>](x)`
 };
 
 // Whether the arguments of each of @p pairs, at which a head repeats a parameter, are
@@ -450,6 +451,8 @@ private:
 						equated.emplace_back(it->second, n);
 				// two indexes are equal when they are written so
 				} else if (!same) return false;
+				else if (tau::get(nc).find_top(is<node, tau::uconst_name>))
+					equated.emplace_back(pc, nc);
 				continue;
 			}
 			if (tau::subtree_equals(pc, nc)) continue;
@@ -476,6 +479,10 @@ private:
 		// arguments that differ are enough, whatever the others will be
 		const std::optional<bool> equal = arguments_equal<node>(written);
 		if (equal && !*equal) return rule_fit::no;
+		// a letter is a number, and that of a constant is not known
+		if (std::ranges::any_of(equated, [](const auto& e) {
+			return tau::get(e.first).is(tau::capture); }))
+				return rule_fit::open;
 		return written.size() != equated.size() ? rule_fit::waits
 			: equal ? rule_fit::takes : rule_fit::open;
 	}
@@ -811,11 +818,19 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nso_rr_apply<node>(rewriter::rules{ r }, n);
 }
 
-// The error at @p call, of which the arguments leave open which rule takes it
-// (rule_fit::open).
+// The error at @p call, of which the arguments or a constant index leave open which
+// rule takes it (rule_fit::open).
 template <NodeType node>
 result<tref> rule_depends_on_values(tref call) {
+	using tau = tree<node>;
 	result<tref> r;
+	const tref indexes = tau::get(call).find_top(is<node, tau::offsets>);
+	if (indexes && tau::get(indexes).find_top(is<node, tau::uconst_name>))
+		return r.with_error(code::unsupported_operation,
+			"the index of this call is a constant whose value is not known, "
+			"so no rule of its definition is taken for it; write the index "
+			"as a number, as in f[3](x)",
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 	return r.with_error(code::unsupported_operation,
 		"which definition rule applies to this call depends on the "
 		"values of its arguments: a head of its definition repeats a "

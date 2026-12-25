@@ -45,7 +45,9 @@ which its body can be built, and whose repeated parameters stand at equal argume
 - `no`: no rule does, and the call stays, since a definition given later may;
 - `waits`: an argument holds a call that is still written out, or a fixed point that is
   still calculated, and the rule depends on its value;
-- `open`: the arguments are equal for some values and not for others. That is refused.
+- `open`: the arguments are equal for some values and not for others, or a letter of the head
+  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`. That is
+  refused.
 
 The types that are compared stand on the arguments. `transform_ref_args_to_captures`, which
 prepares every set of rules and the formula they are applied to, gives each argument of a
@@ -183,6 +185,10 @@ ends the way back.
 
 ## What is missing
 
+- A call at a constant index, `g[<:c>](x)`, is refused where a letter of a head would take it.
+  The constant is one number for the whole query, so the call is what it is at each number
+  under the condition that the constant is that number. Only a head that has the constant
+  itself, `g[<:c>](x) := ...`, takes it.
 - A relation with a repeated parameter that hands an argument which moves on to itself
   (`g[n](x, y) := g[n-1](x, y)` called as `g[n](k[n-1](x), 1)`) is refused: the argument
   falls further behind at each step, so the calls the search has to follow have no end.

@@ -5258,6 +5258,11 @@ meaning that they do not add to the general expressiveness.
 
 ### Known recurrence relation limitations
 
+- **An uninterpreted constant as an index**: with `g[0](x) := F` and
+  `g[n](x) := T` the call `g[<:c>](0)` is refused today, since no rule is taken for
+  an index whose number is not known. It will mean what `<:c>` means everywhere,
+  one value for the whole query: `sat` asks whether `g[c](0)` holds at some number
+  c, `valid` whether it holds at every one.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
