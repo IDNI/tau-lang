@@ -58,9 +58,11 @@ using call_definitions = std::vector<std::pair<tref, tref>>;
 // The definitions that @p calls reach, each directly or through the body of
 // another one: their places in @p defs, in the order they are reached. A call
 // that a definition of one of the heads @p own applies to reaches none.
-template <NodeType node>
+// @p calls_of gives the calls of a body.
+template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {})
+	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {},
+	calls_of_t calls_of = &calls_in<node>)
 {
 	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
 	for (const auto& [head, _] : defs)
@@ -75,7 +77,7 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 			if (!heads[j] || !defines_call(*heads[j], call)) continue;
 			heads[j].reset();
 			reached.push_back(j);
-			for (const rr_sig& c : calls_in<node>(defs[j].second))
+			for (const rr_sig& c : calls_of(defs[j].second))
 				calls.push_back(c);
 		}
 	}
@@ -615,7 +617,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	const auto& t = tau::get(ref).is(tau::start) ? tau::get(ref)[0]
 						     : tau::get(ref);
 	ref = t.get();
-	if (t.is(tau::bf) || t.is(tau::ref))
+	if (t.is(tau::bf) || t.is(tau::wff) || t.is(tau::ref))
 		return r.with_value(rr<node>{ {}, tau::geth(ref) });
 	if (t.is(tau::rec_relation)) {
 		auto rec_only = rr<node>(get_rec_relations<node>(ctx, ref),
@@ -3161,8 +3163,12 @@ result<bool> has_semantic_error(tref fm) {
 	result<bool> r;
 	TAU_TRY(bool nesting, invalid_nesting_of_quants<node>(fm));
 	if (nesting) return r.with_assert_check_value(true);
-	TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
-	if (open_in_const) return r.with_assert_check_value(true);
+	// a constant in a constant can call a definition of the text around both, which
+	// checks it (with_enclosing_definitions)
+	if (texts_around.empty()) {
+		TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
+		if (open_in_const) return r.with_assert_check_value(true);
+	}
 	if (invalid_nesting_of_temp_quants<node>(fm)) return r.with_assert_check_value(true);
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);

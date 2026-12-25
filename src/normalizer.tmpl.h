@@ -2875,29 +2875,59 @@ std::optional<bool> arguments_equal(
 	return answer(equal);
 }
 
-// @p own, a formula with the definitions it states, joined with those of the session
-// that it calls and typed with them as one text, as a command is: the session keeps a
-// definition as it was read, so one that states no types has none.
+// The main formula of @p own with the definitions in force there applied, each call by the
+// nearest one: those of @p own, then those of the texts @p around it, then the session's.
+// So are the calls in its constants of type tau (with_enclosing_definitions). nullptr where
+// there are texts around and none of their definitions takes a call.
+//
+// The text and the definitions it calls are typed as one, as a command is: the session keeps
+// a definition as it was read, so one that states no types has none.
 template <NodeType node>
-result<rr<node>> with_definitions_of_session(const rr<node>& own) {
-	using tau = tree<node>;
-	result<rr<node>> r;
-	const tref main = own.main->get();
-	const tref text = text_of<node>(own);
-	const tref joined = join_registered_definitions<node>(text);
-	if (joined == text) return r.with_value(own);
+result<tref> apply_definitions_in_force(const rr<node>& own,
+	const rewriter::rules& around)
+{
+	result<tref> r;
+	const tref main = own.main->get(), text = text_of<node>(own);
 	auto& defs = definitions<node>::instance();
-	const tref typed = infer_ba_types<node>(joined, defs.get_global_scope(),
-		defs.get_definition_heads(), { .diagnostics = &r.report(),
-			.comparisons_wait = true }).first;
-	if (!typed) {
-		if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
-			"does not type with the definitions it calls",
-			{{label::value, truncate_for_message(TAU_TO_STR(main))}});
-		return r;
+	rewriter::rules given = around;
+	add_given_definitions<node>(given, defs.get_sym_defs());
+	const bool taken = around.empty() || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(text),
+			heads_and_bodies<node>(given), own_definition_heads<node>(text)),
+		[&around](size_t i) { return i < around.size(); });
+	const tref joined = join_registered_definitions<node>(text, given);
+	// Building a body asks for the value of the constants in it, so a definition
+	// can come back to a text through a constant.
+	static thread_local subtree_set<node> under_way;
+	if (!under_way.insert(joined).second)
+		return definition_expansion_cycles<node>(main);
+	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ joined };
+	tref whole = joined;
+	{
+		use_hooks_guard<node> hooks_off(false); // for the same reason
+		if (joined != text) whole = infer_ba_types<node>(joined,
+			defs.get_global_scope(), defs.get_definition_heads(),
+			{ .diagnostics = &r.report(), .comparisons_wait = true }).first;
+		if (!whole) {
+			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
+				"does not type with the definitions it calls",
+				{{label::value, truncate_for_message(TAU_TO_STR(main))}});
+			return r;
+		}
+		rewriter::rules in_force = own.rec_relations;
+		add_given_definitions<node>(in_force, around);
+		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force));
+		if (!taken && with == whole) return r.with_value(nullptr);
+		whole = with;
 	}
-	TAU_TRY(auto rules, get_nso_rr<node>(reget_canonized<node>(typed)));
-	return r.with_value(std::move(rules));
+	rr<node> rules = own;
+	if (whole != text) {
+		TAU_TRY(rules, get_nso_rr<node>(reget_canonized<node>(whole)));
+	}
+	TAU_TRY_OR(tref applied, nso_rr_apply<node>(rules), code::internal_error,
+		"failed to apply recurrence relations to the spec");
+	LOG_DEBUG << "Definitions in force applied: " << LOG_FM(applied);
+	return r.with_value(applied);
 }
 
 /**
@@ -2925,18 +2955,8 @@ result<tref> apply_defs_to_spec(const rr<node>& own) {
 	result<tref> r;
 	const tref spec = own.main->get();
 	LOG_TRACE << "apply_defs_to_spec/spec: " << LOG_FM(spec);
-	if (!tau::get(spec).find_top(is<node, tau::ref>)) return nso_rr_apply<node>(own);
-	// Building a body asks for the value of the constants in it, so a definition
-	// can come back to a formula through a constant.
-	static thread_local subtree_set<node> under_way;
-	const tref text = text_of<node>(own);
-	if (!under_way.insert(text).second)
-		return definition_expansion_cycles<node>(spec);
-	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ text };
-	TAU_TRY(const auto joined, with_definitions_of_session<node>(own));
-	TAU_TRY_OR(tref applied, nso_rr_apply<node>(joined), code::internal_error,
-		"failed to apply recurrence relations to the spec");
-	LOG_DEBUG << "Registered definitions applied to the spec: " << LOG_FM(applied);
+	TAU_TRY(tref applied, tau::get(spec).find_top(is<node, tau::ref>)
+		? apply_definitions_in_force<node>(own, {}) : nso_rr_apply<node>(own));
 	LOG_TRACE << "apply_defs_to_spec/result: " << LOG_FM(applied);
 	return r.with_value(applied);
 }

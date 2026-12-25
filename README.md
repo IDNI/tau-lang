@@ -2820,7 +2820,10 @@ A constant applies the definitions it holds first, then those of the
 specification it is written in (also from the body of another definition
 there, and in a constant inside a constant), then those of the session. In
 `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
-`{ always o1[t]:sbf = 0 }:tau`. A redefinition changes the value from then on.
+`{ always o1[t]:sbf = 0 }:tau`. The calls in a definition go the same way: after
+`foo(x:sbf) := x = 1` and `bar(x:sbf) := foo(x)` in the session,
+`sat foo(x:sbf) := x = 0. { always bar(0:sbf) }:tau != 0` is `T`, since `bar` calls the nearest
+`foo`, the one of the command. A redefinition changes the value from then on.
 
 Before its first step, a program chooses the value of each stream that a
 constant reads before step 0, inputs included, by a fixed step (`i1[-1]`) or by

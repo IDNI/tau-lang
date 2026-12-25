@@ -81,10 +81,10 @@ p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})).
 p({1})      {1} = {0} || (o1[t-1]:sbf = 0 && ({0} = {0} || (o1[t-1]:sbf = 0 && T)))
 ```
 
-A call means the definition that its name had where the call was written, and it is short for
-the body. So a formula with calls means the text a user would type who writes each body in
-place of its call. `calls_written_out` gives this text. The checks of time and the start at
-step 0 read it, and say of a formula with calls what they say of the text.
+A command and all it calls are one text. A call means the nearest definition of its name, and
+it is short for the body. So a formula with calls means the text a user would type who writes
+each body in place of its call. `calls_written_out` gives this text. The checks of time and the
+start at step 0 read it, and say of a formula with calls what they say of the text.
 
 **Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
 reads a step before step 0. The same read behind a call has to be refused as well, and a fold
@@ -109,8 +109,8 @@ growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each roun
 text, and that the same call stands in it is not noticed.
 
 **A constant of type tau.** Its value is asked for wherever a comparison with it is built, also
-while a definition that holds it is put in place. So `apply_defs_to_spec` gives it only the
-definitions of the session that its calls reach. With all of them, the definition that holds
+while a definition that holds it is put in place. So `apply_definitions_in_force` gives it only
+the definitions that its calls reach. With all of them, the definition that holds
 the constant would be among them, and building its body would ask for the constant again.
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
 refused like any other call that comes back to itself. A constant is known by its main formula
@@ -119,16 +119,31 @@ hold another one with the main formula `q()`, whose `q` is another.
 
 The session keeps a definition as it was read, so one that states no types has none. The
 constant and the definitions it calls are therefore typed as one text before any call is
-written out (`with_definitions_of_session`), as a command and the definitions it calls are.
+written out, as a command and the definitions it calls are.
 The other order, the calls first and then the types, has to keep every rule that depends on a
 type from being used in between: an order between terms, a constant without its value, the
 rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
 tau, and called beside a value of `sbf` it is refused inside braces as outside them.
 
-A definition of the command itself never reaches the session, so it is put into the constants
-of the command when that is read (`expand_enclosing_definitions`), at every depth: a constant
-inside a constant, and the literals of a set expression. Left there, a call would be taken by
-a definition of the session with the same head, and answer another question.
+The nearest definition is the constant's own, then one of the text around the constant, from
+the inside out, and last the session's. This holds for the calls in a body as well. With
+`foo(x) := x = 1` and `bar(x) := foo(x)` in the session, the constant in the command
+`foo(x) := x = 0. { G bar(0) }:tau != 0` calls the session's `bar`, and that calls the `foo` of
+the command. So such a constant is written out by all three lists at once, and not by one after
+the other: after the command's alone nothing in it would call `foo` yet, and the session's
+would bring their own.
+
+A definition of the command never reaches the session, so its constants are written out when
+the command is read (`expand_enclosing_definitions`), at every depth: a constant inside a
+constant, the literals of a set expression, and a constant in the body of a definition of the
+session that the command calls (`tau_spec::build` puts the two together). Only the outermost
+text does this. A constant inside it is read earlier, when nobody knows yet which definitions
+stand around, and so is a definition that is stored. Where no text around a constant states a
+definition, it stays as it is and asks the session when its value is asked for.
+
+The definitions of the session that a command does not call are not read with it
+(`definitions_read_with`). One that no longer types, or whose constant leads back to it, would
+refuse a command that has nothing to do with it.
 
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
