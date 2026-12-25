@@ -809,14 +809,9 @@ struct defer_past_forward_shift_scope {
 };
 
 /// True while the formula of a constant of type tau is parsed (parse_tau,
-/// not a stream value). shift_forward_references then keeps the start of a
-/// delayed statement with a time constraint, `always ([t < k] || ...)` or
-/// `sometimes ([t >= k] && ...)`, in place of the written literal
-/// `x[t-k] = x[t-k]`: the constant keeps its main as the construction
-/// hooks fold it, and they fold that literal away, so the statement would
-/// start k steps early (`{o2[0] = 0 && always o2[t+1] = 1}` would read
-/// o2[0] = 1). A start the constraints cannot keep (a delayed disjunct beside
-/// a statement, or a call) is refused.
+/// not a stream value). A start that a time constraint cannot keep when
+/// shift_forward_references delays a statement (a delayed disjunct beside a
+/// statement, or a call) is refused there.
 inline thread_local bool tau_constant_shift = false;
 
 /// True while a stream value of type tau is parsed (parse_tau). Its delayed

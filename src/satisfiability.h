@@ -377,7 +377,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
 template <NodeType node>
 tref inputs_before_start_as_outputs(tref fm);
 
-
 /**
  * @brief Check whether temporal formula @p f1 implies @p f2 on every trace.
  *

@@ -2916,11 +2916,8 @@ result<tref> apply_defs_to_spec(tref spec) {
  * and the session's applied.
  *
  * A call stays in the constant as written, so the reads ahead of the body it
- * brings in are moved back here and not when the constant is read. The
- * delayed statement keeps its start with a time constraint, as one written in
- * the constant does (tau_constant_shift): the literal `x[t-k] = x[t-k]`, which
- * keeps it elsewhere, reads before step 0, and the normalization of a constant
- * drops it.
+ * brings in are moved back here and not when the constant is read
+ * (tau_constant_shift).
  * @tparam node Tree node type.
  * @param nso_rr The definitions of the constant and its main formula.
  * @param as_value Whether the constant is a stream value (tau_value_shift).
