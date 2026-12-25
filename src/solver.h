@@ -31,12 +31,6 @@ namespace idni::tau_lang {
 /// `TAU_LGRS_MAX_VARS`).
 inline size_t lgrs_max_vars = 8;
 
-/// How many times the atomless solver built a value that failed its own
-/// check against the inequalities it was built for. None of them was
-/// identically 0, so a solution exists: `solve` reads the count to answer
-/// unknown, never unsat.
-inline size_t unbuilt_value_hits = 0;
-
 /// For tests: the overlap tests of `atomless_choose_value` that built and
 /// reduced the intersection of their operands to ask whether it is 0, and
 /// those decided on its BDD of the operands' atoms instead (only inside a
@@ -133,9 +127,8 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * or F.
  * @param options The solver options.
  * @return A solution (empty for an empty system); nullopt when some
- * inequality is identically zero, when no witness could be built, or when a
- * value was given up for its size; an error when a row is not a
- * disequality, or from a BA splitter.
+ * inequality is identically zero. A malformed row, a failed split or a
+ * value that fails its check gives an error.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system_atomless(
@@ -244,16 +237,13 @@ tref var, tref term);
  * clause gets a ground zero of each equation, so every value is a constant
  * a caller can commit as a model (min and max of a bitvector go to its
  * theory solver); `lgrs` returns the reproductive solution instead. Reads
- * `lgrs_max_vars`, and `unbuilt_value_hits` to tell a value that failed its
- * own check from unsatisfiability.
+ * `lgrs_max_vars`.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
  * @return The solution. Errors: `code::unsat` alone when no clause has a
- * solution; `code::solver_error` when a value was given up for its size
- * (beside the `code::unsat` of the search it stopped, also the check for a
- * solution beyond a minimum or maximum) or a point solver cannot decide;
+ * solution; `code::solver_error` when a point solver cannot decide;
  * `code::internal_error` when a value built failed its own check (no
  * `code::unsat` then) or a point solver's model fails an atom;
  * `code::unsupported_operation` for a

@@ -1607,21 +1607,10 @@ result<std::optional<tref>> atomless_choose_value(
 		if (!is_and_zero(x, c1)) continue;
 		if (is_and_zero(red_not(x), c0)) {
 			if (failed) return r;
-			// No row is identically 0, so over an atomless algebra a
-			// value exists (TABA cor. Multivariate-BFs-over); this one
-			// was built wrong, by an operation on the representatives
-			// that broke a Boolean law. Tau values combine as sets of
-			// programs (`&`, `|`, `'` of tau_ba, each literal keeping
-			// the start of its always parts), which keep every law, and
-			// their split is a proper part by construction (tau_ba.tmpl.h
-			// splitter()), so a hit is a defect of an operation or of a
-			// zero test, never an answer. The caller sees a rejected
-			// candidate, as before; `solve` reads the count and reports
-			// an internal error.
-			LOG_DEBUG << "The value built for " << LOG_FM(var)
-				<< " fails a row it was built for: " << LOG_FM(x);
-			++unbuilt_value_hits;
-			return r.with_value(std::nullopt);
+			// With no identically zero row a value exists. A failed
+			// check must never refute the path.
+			return r.with_error(code::internal_error,
+				messages::built_value_failed_its_check);
 		}
 	}
 	if (failed) return r;
@@ -2272,12 +2261,9 @@ result<solution<node>> solve_parameter_form(tref form,
 	solver_options fiber = options;
 	std::erase_if(fiber.asked_points, [&](tref v) {
 		return parameters.contains(tau::get(tau::bf, v)); });
-	const size_t failed = unbuilt_value_hits;
 	auto found = solve_plain_form<node>(fixed, fiber);
-	// A genuine model of the projection has a nonempty fiber. A witness
-	// dropped for its failed check has its own diagnostic at the solve
-	// boundary.
-	if (!found.has_value() && failed == unbuilt_value_hits
+	// The parameters solved the projection, so some extension must exist.
+	if (!found.has_value()
 		&& report_fails_only_with(found.report(), code::unsat))
 		return r.with_error(code::internal_error,
 			messages::solution_failed_its_check);
@@ -2344,17 +2330,13 @@ result<solution<node>> solve_form(tref form, solver_options options) {
 	// it rests on, and those notes are about formulas it went past. They
 	// stay only with a failure other than no solution, which they may
 	// explain. A definite no solution decided every path as well: an atom
-	// left undecided fails with its own error, not unsat. A value that
-	// failed its own check turns an unsat into another answer (solve), so
-	// the notes then stay.
+	// left undecided fails with its own error, not unsat.
 	report before = take_pending_report();
-	const size_t unbuilt = unbuilt_value_hits;
 	auto out = solve_parameter_form<node>(form, options, parameters);
 	report during = take_pending_report();
 	note_pending_report(std::move(before));
 	const bool decided = out.has_value()
-		|| (report_fails_only_with(out.report(), code::unsat)
-			&& unbuilt == unbuilt_value_hits);
+		|| report_fails_only_with(out.report(), code::unsat);
 	if (!decided) note_pending_report(std::move(during));
 	return out;
 }
@@ -4191,10 +4173,6 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // inference, constants_as_symbols): `solve --min ({c}:qlt <= x:qlt)` has no
 // minimum, since c has no least value.
 //
-// A check beyond the candidate that gave up on a value for its size, or
-// built one that failed its own check, leaves open whether a solution lies
-// beyond it: its code::unsat goes back, and solve answers it with the
-// budget message or the internal error of that value.
 template <NodeType node>
 result<solution<node>> solve_plain_form(tref form, solver_options options) {
 	using tau = tree<node>;
@@ -4226,16 +4204,9 @@ result<solution<node>> solve_plain_form(tref form, solver_options options) {
 			: beyond_in_order(cand);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
-		const size_t unbuilt = unbuilt_value_hits;
 		auto above = solve_paths<node>(narrowed, any);
 		if (!above.has_value()) {
-			// a value beyond built that failed its own check leaves a
-			// solution beyond possible
-			const bool gave_up = unbuilt_value_hits != unbuilt;
-			if (gave_up) LOG_DEBUG << "A value beyond the candidate "
-				"failed its own check, the candidate is not known to be "
-				"extreme: " << LOG_VAL(cand);
-			if (gave_up || !report_has_code(above.report(), code::unsat)) {
+			if (!report_fails_only_with(above.report(), code::unsat)) {
 				r.merge(std::move(above));
 				return r;
 			}
@@ -4480,13 +4451,8 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 // theirs. Minimum and maximum mode keep the formula whole: they answer for
 // the variables as written, which a group may have lost to a fold.
 //
-// @p decided is set when a group has no solution without having given up on
-// a value for its size or built one that failed its check: then the answer
-// is no solution, whatever another group gave up on.
 template <NodeType node>
-static result<solution<node>> solve_groups(tref form,
-	const solver_options& options, bool& decided)
-{
+static result<solution<node>> solve_groups(tref form, const solver_options& options) {
 	if (options.mode != solver_mode::general)
 		return solve_form<node>(form, options);
 	const auto groups = independent_conjuncts<node>(form);
@@ -4513,22 +4479,13 @@ static result<solution<node>> solve_groups(tref form,
 	for (size_t g = 0; g < groups.size(); ++g) {
 		solver_options part = options;
 		part.asked_points = asked[g];
-		const size_t unbuilt = unbuilt_value_hits;
 		auto r = solve_form<node>(
 			tree<node>::build_wff_and(groups[g]), part);
 		if (r.has_value()) {
 			for (auto& [var, value] : r.value()) all[var] = value;
 			continue;
 		}
-		// A group that built a value that failed its check does not know
-		// that it has no solution: solve answers it with the internal
-		// error, unless another group has no solution.
-		if (report_fails_only_with(r.report(), code::unsat)
-			&& unbuilt_value_hits == unbuilt)
-		{
-			decided = true;
-			return r;
-		}
+		if (report_fails_only_with(r.report(), code::unsat)) return r;
 		if (!failed) failed.emplace(std::move(r));
 	}
 	if (failed) return std::move(*failed);
@@ -4552,18 +4509,7 @@ result<solution<node>> solve(tref form, solver_options options) {
 				{ label::type_name, ba_types<node>::name_or_invalid(type) }});
 		}
 	}
-	const size_t unbuilt = unbuilt_value_hits;
-	bool decided = false;
-	auto r = solve_groups<node>(form, options, decided);
-	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
-		return r;
-	if (unbuilt_value_hits == unbuilt) return r;
-	// a value the solver built failed its check: a defect of the solver,
-	// not an undecided system. The unsat verdict of r is left out, or a
-	// caller would still read it as no solution.
-	result<solution<node>> out;
-	return out.with_error(code::internal_error,
-		messages::built_value_failed_its_check);
+	return solve_groups<node>(form, options);
 }
 
 /** @internal @copydoc solve(const trefs&, solver_options) @endinternal */
