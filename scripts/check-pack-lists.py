@@ -158,7 +158,9 @@ class Index:
             if f in seen: continue
             seen.add(f)
             b = os.path.basename(f)
-            if b.startswith(("instantiate_", "extern_template_", "pack_extern")):
+            # doctest.h is put into src by the configure step of the suites
+            if b == "doctest.h" or b.startswith(
+                    ("instantiate_", "extern_template_", "pack_extern")):
                 continue
             self._scan(f, root)
 
